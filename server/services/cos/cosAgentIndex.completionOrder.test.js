@@ -20,9 +20,9 @@ const fixture = await vi.hoisted(async () => {
   return await mkdtemp(joinPath(tmpdir(), 'cos-completion-order-'));
 });
 
-// Counts the two reads that separate "bounded page" from "scan the day":
-// one metadata.json per returned row, and a readdir of the date bucket.
-const io = vi.hoisted(() => ({ metadata: 0, dayScans: 0 }));
+// Counts the reads and index.order.json flushes that separate bounded work from
+// full scans or per-day writes.
+const io = vi.hoisted(() => ({ metadata: 0, dayScans: 0, orderFlushes: 0 }));
 
 vi.mock('./cosState.js', () => ({ AGENTS_DIR: fixture }));
 vi.mock('../codexSummaryRepair.js', () => ({ repairCodexTaskSummary: vi.fn(async () => null) }));
@@ -38,6 +38,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     readdir: async (path, ...rest) => {
       if (dateBucket.test(String(path))) io.dayScans += 1;
       return actual.readdir(path, ...rest);
+    },
+    rename: async (oldPath, newPath, ...rest) => {
+      if (String(newPath).endsWith('index.order.json')) io.orderFlushes += 1;
+      return actual.rename(oldPath, newPath, ...rest);
     },
   };
 });
@@ -89,6 +93,7 @@ beforeEach(async () => {
   await owned.drain();
   io.metadata = 0;
   io.dayScans = 0;
+  io.orderFlushes = 0;
   vi.resetModules();
 });
 
@@ -242,5 +247,183 @@ describe('selectArchivedCompletions (#17309)', () => {
     expect(forTask.map(row => row.id)).toEqual([agentIdAt(1)]);
     expect(io.metadata).toBe(0);
     expect(io.dayScans).toBe(0);
+  });
+
+  it('backfills multiple unprojected days concurrently and flushes index.order.json once', async () => {
+    await rm(fixture, { recursive: true, force: true });
+    await mkdir(fixture, { recursive: true });
+    const dayCount = 12;
+    const baseMs = Date.parse('2026-03-01T00:00:00.000Z');
+    const legacyIndex = {};
+    const expectedAppA = [];
+    const expectedAppB = [];
+
+    for (let d = 0; d < dayCount; d += 1) {
+      const day = new Date(baseMs + d * 86400_000).toISOString().slice(0, 10);
+      for (const [slot, app] of [[0, 'app-a'], [1, 'app-b']]) {
+        const id = `agent-${day}-${slot}`;
+        const completedAt = new Date(baseMs + d * 86400_000 + (slot + 1) * 60_000).toISOString();
+        legacyIndex[id] = day;
+        if (app === 'app-a') expectedAppA.push(id);
+        else expectedAppB.push(id);
+        await writeArchive({
+          id,
+          status: 'completed',
+          taskId: `task-${day}-${slot}`,
+          startedAt: completedAt,
+          completedAt,
+          metadata: { taskType: 'user', app },
+        }, day);
+      }
+    }
+    await writeFile(join(fixture, 'index.json'), JSON.stringify(legacyIndex));
+
+    const index = await import('./cosAgentIndex.js');
+    const forAppA = await index.selectArchivedCompletions({ app: 'app-a' });
+    expect(forAppA.map(row => row.id)).toEqual(expectedAppA.reverse());
+    expect(io.dayScans).toBe(dayCount);
+    expect(io.orderFlushes).toBe(1);
+
+    io.metadata = 0;
+    io.dayScans = 0;
+    io.orderFlushes = 0;
+    const forAppB = await index.selectArchivedCompletions({ app: 'app-b' });
+    expect(forAppB.map(row => row.id)).toEqual(expectedAppB.reverse());
+    expect(io.metadata).toBe(0);
+    expect(io.dayScans).toBe(0);
+    expect(io.orderFlushes).toBe(0);
+  });
+});
+
+describe('bounded concurrent search and cursor pagination', () => {
+  async function seedArchiveDays(dayCount, agentsPerDay, matchingPerDay) {
+    await rm(fixture, { recursive: true, force: true });
+    await mkdir(fixture, { recursive: true });
+    const baseMs = Date.parse('2026-02-01T00:00:00.000Z');
+    const legacyIndex = {};
+    const days = [];
+    const matchingRecords = [];
+
+    for (let d = 0; d < dayCount; d += 1) {
+      const day = new Date(baseMs + d * 86400_000).toISOString().slice(0, 10);
+      days.push(day);
+      for (let a = 0; a < agentsPerDay; a += 1) {
+        const id = `agent-${day}-${String(a).padStart(2, '0')}`;
+        const completedAt = new Date(baseMs + d * 86400_000 + a * 60_000).toISOString();
+        const isMatch = a < matchingPerDay;
+        const record = {
+          id,
+          status: 'completed',
+          completedAt,
+          metadata: {
+            taskType: 'user',
+            providerId: isMatch ? 'target-provider' : 'other-provider',
+            taskDescription: isMatch ? `Target task ${day}-${a}` : `Other task ${day}-${a}`,
+          },
+        };
+        legacyIndex[id] = day;
+        await writeArchive(record, day);
+        if (isMatch) matchingRecords.push({ day, record });
+      }
+    }
+    await writeFile(join(fixture, 'index.json'), JSON.stringify(legacyIndex));
+    return { days, matchingRecords };
+  }
+
+  it('stops scanning after filling a 25-row search page within a bounded day window', async () => {
+    const { matchingRecords } = await seedArchiveDays(32, 4, 3);
+    const index = await import('./cosAgentIndex.js');
+
+    const page = await index.getCompletedAgentPage({ q: 'target-provider', limit: 25 });
+    const expectedNewest25 = [...matchingRecords]
+      .sort((a, b) => `${b.day}|${b.record.completedAt}|${b.record.id}`
+        .localeCompare(`${a.day}|${a.record.completedAt}|${a.record.id}`))
+      .slice(0, 25)
+      .map(entry => entry.record.id);
+
+    expect(page.items.map(agent => agent.id)).toEqual(expectedNewest25);
+    expect(page.total).toBeNull();
+    expect(page.nextCursor).toMatch(/^\d{4}-\d{2}-\d{2}\|[^|]*\|[^|]+$/);
+    // 25 rows at 3/day fills on day 9 (2nd window of 8 days); must not scan all 32 days.
+    expect(io.dayScans).toBeLessThanOrEqual(16);
+    expect(io.dayScans).toBeLessThan(32);
+  });
+
+  it('pages across cursor boundaries in descending completionKey order, skipping newer days and preferring live records', async () => {
+    const { days, matchingRecords } = await seedArchiveDays(12, 3, 2);
+    const index = await import('./cosAgentIndex.js');
+
+    const overridden = matchingRecords.find(entry => entry.day === '2026-02-10').record;
+    const liveOverride = {
+      ...overridden,
+      metadata: { ...overridden.metadata, taskSummary: 'Live override summary' },
+    };
+    const liveNewer = {
+      id: 'agent-live-newer',
+      status: 'completed',
+      completedAt: '2026-02-15T12:00:00.000Z',
+      metadata: { taskType: 'user', providerId: 'target-provider', taskDescription: 'Live newer day' },
+    };
+    const liveMiddle = {
+      id: 'agent-live-middle',
+      status: 'completed',
+      completedAt: '2026-02-05T12:00:00.000Z',
+      metadata: { taskType: 'user', providerId: 'target-provider', taskDescription: 'Live middle day' },
+    };
+    const liveRunning = {
+      id: 'agent-live-running',
+      status: 'running',
+      completedAt: '2026-02-16T12:00:00.000Z',
+      metadata: { taskType: 'user', providerId: 'target-provider', taskDescription: 'Still running' },
+    };
+    const liveAgents = [liveOverride, liveNewer, liveMiddle, liveRunning];
+
+    const page1 = await index.getCompletedAgentPage({ q: 'target-provider', limit: 10, liveAgents });
+    expect(page1.items).toHaveLength(10);
+    expect(page1.total).toBeNull();
+    expect(page1.nextCursor).toEqual(expect.any(String));
+
+    io.dayScans = 0;
+    const cursor1Day = page1.nextCursor.slice(0, 10);
+    const archiveDaysAtOrBeforeCursor1 = days.filter(day => day <= cursor1Day).length;
+    const page2 = await index.getCompletedAgentPage({
+      q: 'target-provider',
+      limit: 10,
+      liveAgents,
+      cursor: page1.nextCursor,
+    });
+    expect(page2.items).toHaveLength(10);
+    expect(page2.total).toBeNull();
+    expect(page2.nextCursor).toEqual(expect.any(String));
+    expect(io.dayScans).toBeLessThanOrEqual(archiveDaysAtOrBeforeCursor1);
+
+    io.dayScans = 0;
+    const cursor2Day = page2.nextCursor.slice(0, 10);
+    const archiveDaysAtOrBeforeCursor2 = days.filter(day => day <= cursor2Day).length;
+    const page3 = await index.getCompletedAgentPage({
+      q: 'target-provider',
+      limit: 10,
+      liveAgents,
+      cursor: page2.nextCursor,
+    });
+    expect(page3.items).toHaveLength(6);
+    expect(page3.total).toBeNull();
+    expect(page3.nextCursor).toBeNull();
+    expect(io.dayScans).toBe(archiveDaysAtOrBeforeCursor2);
+
+    const allItems = [...page1.items, ...page2.items, ...page3.items];
+    const allIds = allItems.map(agent => agent.id);
+    expect(allIds).toHaveLength(26);
+    expect(new Set(allIds).size).toBe(26);
+    expect(allIds[0]).toBe(liveNewer.id);
+    expect(allIds).toContain(liveMiddle.id);
+    expect(allIds).not.toContain(liveRunning.id);
+    expect(allItems.find(agent => agent.id === overridden.id)?.metadata.taskSummary)
+      .toBe('Live override summary');
+
+    // Verify strict descending completionKey order across all pages.
+    const keys = allItems.map(agent => `${agent.completedAt.slice(0, 10)}|${agent.completedAt}|${agent.id}`);
+    const sortedKeys = [...keys].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+    expect(keys).toEqual(sortedKeys);
   });
 });
