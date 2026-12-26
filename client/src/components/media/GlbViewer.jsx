@@ -322,9 +322,15 @@ export default function GlbViewer({
   pose,
   // Names of glTF nodes to tint. Memoize it.
   highlightNodes,
+  // Fill a parent that has its own height instead of sizing the canvas square
+  // from its width. The canvas then takes whatever height the toolbar and the
+  // studio lighting panel leave, so opening the panel never pushes the canvas
+  // out of a clipped parent. The parent must give the viewer a definite height.
+  fill = false,
 }) {
   const backgroundInputId = useId();
   const canvasHandle = useRef(null);
+  const rootRef = useRef(null);
   // Studio lighting lab: off by default, so the plain preview is unchanged.
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioSetup, setStudioSetup] = useState(() => presetSetup('studio'));
@@ -359,6 +365,25 @@ export default function GlbViewer({
   const modelKey = modelKeyForSrc(src);
   const savedForModel = useMemo(() => savedSetupsForModel(savedSetups, modelKey), [savedSetups, modelKey]);
   const studioModified = !!getPreset(studioSetup.presetId) && !sameLighting(studioSetup, getPreset(studioSetup.presetId).setup);
+  // Opening the lab adds a tall panel under the canvas. On a scrolling page the
+  // browser then scrolls a focused preset into view, which pushes the canvas
+  // off the top and leaves only the model's feet showing. Bring the viewer back
+  // to the top of its scroll area; the panel scrolls on its own below the canvas.
+  useEffect(() => {
+    if (!studioOpen || fill) return undefined;
+    // After the panel has laid out and the browser has scrolled the focused
+    // control into view, so this correction is the last scroll.
+    const frame = requestAnimationFrame(() => {
+      rootRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+    const timer = setTimeout(() => {
+      rootRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }, 250);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [studioOpen, fill]);
 
   const captureCurrent = useCallback((setup) => captureStudioPng(canvasHandle.current, {
     background: setup.backdrop ? setup.background : background,
@@ -407,10 +432,13 @@ export default function GlbViewer({
   // a bare `download` attribute is enough; otherwise infer a name from the URL.
   const download = downloadHref ? '' : (downloadName || filenameFromSrc(src));
   return (
-    <div className={`overflow-hidden rounded-xl border border-port-border bg-port-bg ${className}`}>
+    <div
+      ref={rootRef}
+      className={`${fill ? 'flex h-full min-h-0 flex-col overflow-clip' : studioOpen ? 'flex max-h-[calc(100dvh-7rem)] flex-col overflow-clip' : 'overflow-hidden'} rounded-xl border border-port-border bg-port-bg ${className}`}
+    >
       <div
         data-testid="glb-preview-surface"
-        className="relative aspect-square w-full"
+        className={fill ? `relative min-h-[260px] w-full ${studioOpen ? 'h-[58%] shrink-0' : 'flex-1'}` : studioOpen ? 'relative aspect-square max-h-[min(52dvh,520px)] w-full' : 'relative aspect-square w-full'}
         style={{ backgroundColor: studioOpen && renderedSetup.backdrop ? renderedSetup.background : background }}
       >
         {/* Settings live in a collapsed strip BELOW the canvas, not an overlay —
@@ -615,6 +643,7 @@ export default function GlbViewer({
       </div>
       {studioOpen && !loadError && (
         <Suspense fallback={null}>
+          <div className={fill || studioOpen ? 'flex min-h-0 flex-col overflow-y-auto' : 'contents'} data-testid={fill || studioOpen ? 'glb-studio-scroll' : undefined}>
           <StudioLightingPanel
             setup={studioSetup}
             modified={studioModified}
@@ -641,6 +670,7 @@ export default function GlbViewer({
             onLoadSaved={(entry) => applyStudioSetup({ ...entry.setup, presetId: entry.setup.presetId })}
             onDeleteSaved={(id) => setSavedSetups(deleteSavedSetup(id))}
           />
+          </div>
         </Suspense>
       )}
     </div>

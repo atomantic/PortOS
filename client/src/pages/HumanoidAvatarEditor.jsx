@@ -546,13 +546,13 @@ export default function HumanoidAvatarEditor() {
 
       {/* Right column: Live 3D Preview + Studio Lighting */}
       <section className="flex-1 min-h-[420px] flex flex-col gap-2 overflow-y-auto">
-        <div className="bg-port-card border border-port-border rounded-lg overflow-hidden relative">
+        <div className="bg-port-card border border-port-border rounded-lg overflow-clip relative flex-1 min-h-0 flex flex-col">
           {selectedAvatar?.modelUrl ? (
             <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-gray-400">Loading 3D viewer…</div>}>
               <GlbViewer
                 src={selectedAvatar.modelUrl}
                 filename={`${selectedAvatar.id}.glb`}
-                height="520px"
+                fill
               />
             </Suspense>
           ) : (

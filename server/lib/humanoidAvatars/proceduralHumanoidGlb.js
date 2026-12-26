@@ -151,7 +151,7 @@ class MeshBuilder {
   }
 
   /** Add a tapered skinned limb/torso tube between points p0 and p1. */
-  addTaperedSegment(p0, p1, r0x, r0z, r1x, r1z, j0, j1, { segU = 14, segV = 6 } = {}) {
+  addTaperedSegment(p0, p1, r0x, r0z, r1x, r1z, j0, j1, { segU = 14, segV = 6, profile = null } = {}) {
     const dx = p1[0] - p0[0];
     const dy = p1[1] - p0[1];
     const dz = p1[2] - p0[2];
@@ -178,8 +178,11 @@ class MeshBuilder {
       const cx = p0[0] + dx * t;
       const cy = p0[1] + dy * t;
       const cz = p0[2] + dz * t;
-      const rx = r0x + (r1x - r0x) * t;
-      const rz = r0z + (r1z - r0z) * t;
+      // Optional radius multiplier along the segment, so a limb can swell at
+      // the muscle and narrow at the joint instead of staying a straight tube.
+      const shape = profile ? profile(t) : 1;
+      const rx = (r0x + (r1x - r0x) * t) * shape;
+      const rz = (r0z + (r1z - r0z) * t) * shape;
       const w1 = t;
       const w0 = 1 - t;
       for (let iu = 0; iu <= segU; iu++) {
@@ -425,9 +428,12 @@ function buildAvatarGeometry(spec) {
   const isOuterwear = spec.outfit.top === 'leather_jacket' || spec.outfit.top === 'jacket' || spec.outfit.top === 'suit' || spec.outfit.top === 'hoodie';
   const topPad = isOuterwear ? 1.1 : 1.02;
 
-  topMesh.addTaperedSegment(joints.hips, joints.spine, hipRx * topPad, hipRz * topPad, waistRx * topPad, waistRz * topPad, JOINT_INDEX.hips, JOINT_INDEX.spine);
-  topMesh.addTaperedSegment(joints.spine, joints.chest, waistRx * topPad, waistRz * topPad, chestRx * topPad, chestRz * topPad, JOINT_INDEX.spine, JOINT_INDEX.chest);
-  topMesh.addTaperedSegment(joints.chest, joints.neck, chestRx * topPad * 0.94, chestRz * topPad * 0.92, 0.072 * scale * topPad, 0.066 * scale * topPad, JOINT_INDEX.chest, JOINT_INDEX.neck);
+  // Waist pinch and chest swell, stronger on a feminine presentation.
+  const feminine = spec.body.presentation === 'feminine' ? 1 : spec.body.presentation === 'masculine' ? 0 : 0.5;
+  const waistPinch = 0.94 - feminine * 0.05;
+  topMesh.addTaperedSegment(joints.hips, joints.spine, hipRx * topPad, hipRz * topPad, waistRx * topPad * waistPinch, waistRz * topPad * waistPinch, JOINT_INDEX.hips, JOINT_INDEX.spine, { profile: (t) => 1 - 0.04 * Math.sin(Math.PI * t) });
+  topMesh.addTaperedSegment(joints.spine, joints.chest, waistRx * topPad * waistPinch, waistRz * topPad * waistPinch, chestRx * topPad, chestRz * topPad * (1.02 + feminine * 0.06), JOINT_INDEX.spine, JOINT_INDEX.chest, { segV: 8, profile: (t) => 1 + 0.05 * Math.sin(Math.PI * t) });
+  topMesh.addTaperedSegment(joints.chest, joints.neck, chestRx * topPad * 0.94, chestRz * topPad * 0.92, 0.072 * scale * topPad, 0.066 * scale * topPad, JOINT_INDEX.chest, JOINT_INDEX.neck, { profile: (t) => 1 - 0.06 * t * t });
 
   // Collar / hoodie accent
   if (spec.outfit.top === 'leather_jacket' || spec.outfit.top === 'suit') {
@@ -457,9 +463,9 @@ function buildAvatarGeometry(spec) {
       topMesh.addTaperedSegment(pU, mid, armR * 1.1, armR * 1.1, armR * 1.02, armR * 1.02, uJoint, uJoint, { segU: 10, segV: 3 });
       upperTarget.addTaperedSegment(mid, pL, armR * 0.9, armR * 0.9, armR * 0.78, armR * 0.78, uJoint, lJoint, { segU: 10, segV: 4 });
     } else {
-      upperTarget.addTaperedSegment(pU, pL, armR * sleevePad, armR * sleevePad, armR * 0.85 * sleevePad, armR * 0.85 * sleevePad, uJoint, lJoint, { segU: 10, segV: 5 });
+      upperTarget.addTaperedSegment(pU, pL, armR * 1.04 * sleevePad, armR * 1.04 * sleevePad, armR * 0.8 * sleevePad, armR * 0.8 * sleevePad, uJoint, lJoint, { segU: 10, segV: 6, profile: (t) => 1 + 0.08 * Math.sin(Math.PI * Math.min(1, t * 1.6)) * (1 - t) });
     }
-    lowerTarget.addTaperedSegment(pL, pH, armR * 0.82 * sleevePad, armR * 0.82 * sleevePad, wristR * sleevePad, wristR * sleevePad, lJoint, hJoint, { segU: 10, segV: 5 });
+    lowerTarget.addTaperedSegment(pL, pH, armR * 0.84 * sleevePad, armR * 0.84 * sleevePad, wristR * sleevePad, wristR * sleevePad, lJoint, hJoint, { segU: 10, segV: 6, profile: (t) => 1 + 0.1 * Math.sin(Math.PI * t) * (1 - t * 0.6) });
     // Hand
     skinMesh.addEllipsoid(pH[0], pH[1] - 0.02 * scale, pH[2], wristR * 1.15, 0.048 * scale, wristR * 0.82, hJoint, { segU: 10, segV: 8 });
   }
@@ -494,11 +500,11 @@ function buildAvatarGeometry(spec) {
     const pF = joints[`${side}Foot`];
 
     const upperLegTarget = (spec.outfit.top === 'dress' || spec.outfit.bottom === 'skirt') ? skinMesh : legOutfitTarget;
-    upperLegTarget.addTaperedSegment(pU, pL, thighR, thighR, kneeR, kneeR, uJoint, lJoint, { segU: 12, segV: 5 });
+    upperLegTarget.addTaperedSegment(pU, pL, thighR * 1.06, thighR * 1.02, kneeR, kneeR * 0.96, uJoint, lJoint, { segU: 12, segV: 6, profile: (t) => 1 + 0.05 * Math.sin(Math.PI * t) });
 
     const lowerLegTarget = bareLowerLegs ? skinMesh : legOutfitTarget;
     const bootTop = [pF[0], pF[1] + (spec.outfit.footwear === 'boots' ? 0.16 : 0.06) * scale, pF[2] * 0.6];
-    lowerLegTarget.addTaperedSegment(pL, bootTop, kneeR, kneeR, ankleR * 1.05, ankleR * 1.05, lJoint, fJoint, { segU: 12, segV: 5 });
+    lowerLegTarget.addTaperedSegment(pL, bootTop, kneeR * 0.96, kneeR * 0.96, ankleR * 1.02, ankleR * 1.02, lJoint, fJoint, { segU: 12, segV: 7, profile: (t) => 1 + 0.16 * Math.sin(Math.PI * Math.min(1, t * 1.5)) * (1 - t * 0.5) });
 
     // Footwear
     footwearMesh.addTaperedSegment(bootTop, pF, ankleR * 1.16, ankleR * 1.16, ankleR * 1.22, ankleR * 1.22, lJoint, fJoint, { segU: 10, segV: 3 });
