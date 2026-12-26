@@ -10,7 +10,10 @@ import * as THREE from 'three';
 import { useNavigate } from '../../lib/router/index.js';
 import { Plus, Wand2, Type } from '../icons';
 import SearchField from '../ui/SearchField';
-import { GOALS_TREE_PATH, goalTreeDetailPath, restingGoalLabel } from './goalConstants';
+import {
+  CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL,
+  GOALS_TREE_PATH, goalTreeDetailPath, restingGoalLabel
+} from './goalConstants';
 import { layoutGoalNodes } from './goalTreeLayout';
 import {
   DIMMED_LABEL_OPACITY,
@@ -27,7 +30,7 @@ import {
 } from './goalTreeScene';
 import useDraftExit from '../../hooks/useDraftExit.js';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
-import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL } from './GoalDetailPanel';
+import GoalDetailPanel from './GoalDetailPanel';
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';

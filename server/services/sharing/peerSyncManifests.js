@@ -140,7 +140,7 @@ export function referenceCollectionAssetManifest(collection, videoFilenames) {
   ].filter(Boolean);
 }
 
-// assetIntegrityForRecord / assetShaListForRecord (per-kind integrity-hash
+// assetIntegrityForRecord (per-kind integrity-hash
 // dispatch) moved to recordKinds.js (#6843) — its dispatch reads RECORD_KINDS,
 // and this module must never import that table (recordKinds.js ->
 // peerSyncManifests.js is the only allowed direction between the two).

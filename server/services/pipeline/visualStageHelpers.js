@@ -134,15 +134,6 @@ const loraRenderOptions = (loras) => (loras.length
 // slot, even if a future client bypasses the route schema.
 const resolveVariant = (target) => (target === 'final' ? 'final' : 'proof');
 
-// `buildRenderSlot` moved to server/lib/renderSlot.js so season-cover
-// render paths (which don't import from visualStages.js) can share the
-// shape. Imported for the shared cover-render persist path below and
-// re-exported for back-compat with route-level callers that still import it
-// from this module.
-import { buildRenderSlot } from '../../lib/renderSlot.js';
-
-export { buildRenderSlot };
-
 // Default denoise strength for the "use proof as base" upscale path. Low
 // enough to preserve composition (panel layout, character placement),
 // high enough to let the model add the extra detail the larger canvas

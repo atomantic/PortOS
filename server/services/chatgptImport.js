@@ -124,9 +124,6 @@ const renderParts = (parts, assetResolver) => {
   return { text, renderedIds };
 };
 
-// Kept for back-compat with the existing unit tests (`__test.partsToText`).
-const partsToText = (parts) => renderParts(parts, null).text;
-
 /**
  * Render a message's `metadata.attachments` (files the user attached) as a
  * markdown footer of links — skipping any already inlined as image parts.
@@ -685,4 +682,4 @@ export async function importConversations(parsed, options = {}) {
   };
 }
 
-export const __test = { sanitizeTag, cleanTitle, partsToText, buildContent, assetPointerId };
+export const __test = { sanitizeTag, cleanTitle, buildContent, assetPointerId };

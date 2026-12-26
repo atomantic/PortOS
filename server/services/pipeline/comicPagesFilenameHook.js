@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { GALLERY_IMAGE_EXTENSIONS, PATHS, isSafeFilename } from '../../lib/fileUtils.js';
 import { parseComicPagesOwner, slotKeyForVariant } from './owners.js';
 import { createFilenameHook } from './filenameHookFactory.js';
-import { buildRenderSlot } from './visualStages.js';
+import { buildRenderSlot } from '../../lib/renderSlot.js';
 import { getIssue } from './issues.js';
 import { fileCoverIntoAutoCollection } from './coverUniverseFiler.js';
 import { refreshSeriesCoverImage } from './seriesCoverImage.js';
