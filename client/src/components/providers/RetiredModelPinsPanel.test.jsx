@@ -39,7 +39,7 @@ describe('RetiredModelPinsPanel', () => {
 
     // Composed from the client's own registries, so the panel and the Settings
     // page it deep-links to name the same row the same way.
-    expect(await screen.findByText('Agy image model:')).toBeTruthy();
+    expect(await screen.findByText('Gemini via Agy image model:')).toBeTruthy();
     expect(screen.getByText('gemini-3.5-flash-low')).toBeTruthy();
     expect(screen.getByText(/Media Gen Settings/)).toBeTruthy();
     expect(screen.getByText(/Now offered: gemini-3.6-flash/)).toBeTruthy();
@@ -120,7 +120,7 @@ describe('RetiredModelPinsPanel', () => {
     await waitFor(() => expect(clearModelPin).toHaveBeenCalledWith('settings:imageGen.agy.model'));
     // Exactly one write, naming the pin — no substitute model id anywhere in it.
     expect(clearModelPin).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.queryByText('Agy image model:')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Gemini via Agy image model:')).toBeNull());
     // The write already landed, so the row goes without a second audit read.
     expect(getModelPinWarnings).toHaveBeenCalledTimes(1);
   });
@@ -133,7 +133,7 @@ describe('RetiredModelPinsPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Clear pin' }));
 
     await waitFor(() => expect(clearModelPin).toHaveBeenCalled());
-    expect(await screen.findByText('Agy image model:')).toBeTruthy();
+    expect(await screen.findByText('Gemini via Agy image model:')).toBeTruthy();
   });
 
   it('re-reads when the caller signals a catalog refresh landed', async () => {
@@ -144,7 +144,7 @@ describe('RetiredModelPinsPanel', () => {
     getModelPinWarnings.mockResolvedValue(STALE);
     rerender(<MemoryRouter><RetiredModelPinsPanel reloadKey={1} /></MemoryRouter>);
 
-    expect(await screen.findByText('Agy image model:')).toBeTruthy();
+    expect(await screen.findByText('Gemini via Agy image model:')).toBeTruthy();
   });
 });
 

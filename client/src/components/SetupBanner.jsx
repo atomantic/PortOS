@@ -4,14 +4,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CircleAlert } from './icons';
 import { useLocation, useNavigate } from '../lib/router/index.js';
 import { isFirstRunCardVisible, subscribeFirstRunCardVisible } from '../lib/firstRunMissions.js';
-import { readShellBootstrap } from '../services/shellBootstrap.js';
-import { useSocketResource } from '../hooks/useSocketResource';
-import { getCapabilities } from '../services/apiAppShell.js';
+import { useSetupReadiness } from '../lib/setupReadiness.js';
 import { safeReadJsonSession, safeWriteJsonSession } from '../lib/safeStorage.js';
 import { AdvisoryBanner, useRegisterGlobalAdvisory } from './GlobalAdvisoryBar.jsx';
 
-const setupIsIncomplete = data => data?.setup?.complete === false;
-const CAPABILITY_EVENTS = ['capabilities:changed'];
 const DISMISSED_KEY = 'portos-setup-banner-dismissed';
 
 export default function SetupBanner() {
@@ -26,51 +22,21 @@ export default function SetupBanner() {
   const onSetupPage = /^\/capabilities\/?$/.test(location.pathname);
   const suppressedByFirstRunCard = location.pathname === '/' && firstRunCardVisible;
   const wasOnSetupPage = useRef(onSetupPage);
-  const started = useRef(false);
-  const { data: setupState, refetch } = useSocketResource(() => {
-    const read = () => getCapabilities({ silent: true });
-    if (started.current) return read();
-    started.current = true;
-    return readShellBootstrap('setup', read);
-  }, {
-    namespace: 'readiness',
-    events: CAPABILITY_EVENTS,
-    subscribeWhen: setupIsIncomplete,
-  });
+  const { readiness, refetch } = useSetupReadiness({ subscribeWhenIncomplete: true });
 
   useEffect(() => {
     if (wasOnSetupPage.current && !onSetupPage) void refetch();
     wasOnSetupPage.current = onSetupPage;
   }, [onSetupPage, refetch]);
 
-  const setup = setupState?.setup;
-  const caps = Array.isArray(setupState?.capabilities) ? setupState.capabilities : [];
-  const network = caps.find((entry) => entry.id === 'network');
-  const providers = caps.find((entry) => entry.id === 'providers');
-  const nextNetwork = setupState?.network?.setup?.nextStep;
-  const nextNetworkStep = nextNetwork?.title;
-  // A dismissal belongs to the exact state the user postponed. Re-show after
-  // progress (or a newly discovered blocker) even when both top-level booleans
-  // remain false—for example, installing a CLI but still needing to sign in.
-  const signature = [
-    network?.setupComplete === true,
-    nextNetwork?.id || '',
-    network?.summary || '',
-    providers?.setupComplete === true,
-    providers?.summary || '',
-  ].join(':');
+  // A dismissal belongs to the exact required-setup state the user postponed.
+  // Re-show after progress (or a newly discovered blocker) even when completion
+  // remains false—for example, installing a CLI but still needing to sign in.
+  const signature = readiness.dismissSignature;
   const active = Boolean(
-    setup && !setup.complete && !onSetupPage && !suppressedByFirstRunCard && dismissed !== signature,
+    readiness.hasIncompleteRequired && !onSetupPage && !suppressedByFirstRunCard && dismissed !== signature,
   );
-
-  const missing = [];
-  if (network?.setupComplete !== true) missing.push(nextNetworkStep || 'Tailscale HTTPS');
-  if (providers?.setupComplete !== true) missing.push('a ready AI provider');
-  const message = active
-    ? (missing.length > 0
-      ? `Finish setup: ${missing.join(' and ')}.`
-      : `${setup.remaining} setup ${setup.remaining === 1 ? 'step needs' : 'steps need'} attention.`)
-    : '';
+  const message = active ? readiness.bannerMessage : '';
 
   const dismiss = () => {
     safeWriteJsonSession(DISMISSED_KEY, signature);

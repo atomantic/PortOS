@@ -1,4 +1,5 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
+import { SkeletonCard, SkeletonRegion } from '../../ui/Skeleton';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { CheckCircle, XCircle } from '../../icons';
 
@@ -168,9 +169,9 @@ export default function PostDrillRunner({ session }) {
 
   if (state === 'loading') {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-port-text-muted">Loading drill...</div>
-      </div>
+      <SkeletonRegion label="Loading drill" className="max-w-2xl mx-auto py-8">
+        <SkeletonCard titleWidthClass="w-1/2" lineWidths={['w-3/4', 'w-1/2']} />
+      </SkeletonRegion>
     );
   }
 

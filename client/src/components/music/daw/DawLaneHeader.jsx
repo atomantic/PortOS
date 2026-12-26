@@ -1,6 +1,6 @@
 /** One lane's header: engine badge, name, color swatch, reorder, mute/solo, level, pan, live meter and removal. */
 
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, RotateCcw, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { focusGroup } from '../../../lib/a11yKeyboard';
@@ -104,7 +104,7 @@ export function RemoveLane({ lane, className, onEdit }) {
   );
 }
 
-export default function DawLaneHeader({
+const DawLaneHeader = memo(function DawLaneHeader({
   lane, color, engine, playing, groups, returns, selected, onSelect, onEdit,
   canMoveUp = false, canMoveDown = false, onMoveUp = null, onMoveDown = null,
   automationMode = false, automationTarget = 'gainDb', onAutomationTargetChange = null,
@@ -230,4 +230,6 @@ export default function DawLaneHeader({
       )}
     </div>
   );
-}
+});
+
+export default DawLaneHeader;

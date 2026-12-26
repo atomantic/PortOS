@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
-import { Loader } from '../../icons';
 import { getMemoryMastery, getMemoryItem, attestMemoryMastery } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
+import { SkeletonCard, SkeletonRegion, SkeletonRows } from '../../ui/Skeleton';
 import { ElementsSongMain } from './elementsSong/ElementsPeriodicTable';
 import LearnMode from './elementsSong/LearnMode';
 import ElementStudyMode from './elementsSong/ElementStudyMode';
@@ -57,10 +57,10 @@ export default function ElementsSong({ item: itemProp, onBack, loadItemOnMount, 
 
   if (!item) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 gap-3">
-        <Loader size={32} className="text-emerald-400 animate-spin" />
-        <div className="text-gray-400">Loading elements...</div>
-      </div>
+      <SkeletonRegion label="Loading Elements Song" className="max-w-3xl mx-auto space-y-4">
+        <SkeletonCard titleWidthClass="w-1/3" lineWidths={['w-2/3', 'w-1/2']} />
+        <SkeletonRows rows={3} columnWidthClasses={['flex-1', 'w-24', 'w-16']} />
+      </SkeletonRegion>
     );
   }
 

@@ -198,7 +198,8 @@ describe('canonical action previews', () => {
     expect(within(bell).queryByText('0+')).not.toBeInTheDocument();
     const actions = screen.getByRole('region', { name: 'Actions' });
     expect(within(actions).getByText('Checks incomplete')).toHaveClass('text-port-text-muted');
-    expect(within(actions).getByText('Some checks for Software updates are unverified; automatic checks will retry.')).toBeInTheDocument();
+    expect(within(actions).getByText('Some action checks are unverified; automatic checks will retry.')).toBeInTheDocument();
+    expect(within(actions).queryByText(/Software updates/)).not.toBeInTheDocument();
     expect(within(actions).queryByText('All caught up!')).not.toBeInTheDocument();
   });
 
@@ -222,20 +223,22 @@ describe('canonical action previews', () => {
     // An empty Daily recommendations card hides itself instead of saying so.
     expect(screen.queryByRole('region', { name: 'Daily recommendations', hidden: true })).not.toBeInTheDocument();
     expect(screen.queryByText('No recommendations today.')).not.toBeInTheDocument();
-    const notices = screen.getAllByText(/Showing a limited preview of Stored review obligations/);
+    const notices = screen.getAllByText(/Showing a limited preview of available actions\. Open Actions for source details\./);
     expect(notices).toHaveLength(2);
     for (const notice of notices) expect(notice).not.toHaveClass('text-port-warning');
-    expect(screen.queryByText(/Could not load/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Stored review obligations/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Some action sources are unavailable/)).not.toBeInTheDocument();
   });
 
-  it('names failed sources and offers recovery only in affected previews', async () => {
+  it('shows a plain-language unavailable notice without raw source names and offers recovery only in affected previews', async () => {
     mock.getReviewQueue.mockResolvedValue({ ...envelope([], true), sources: {
       review: { label: 'Stored review obligations', availability: 'unavailable', available: false },
       product: { label: 'Product recommendations', availability: 'available', truncation: false },
       health: { label: 'Health anomalies', availability: 'available', truncation: false },
     } });
     show();
-    const notice = await screen.findByText(/Could not load Stored review obligations/);
+    const notice = await screen.findByText(/Some action sources are unavailable\./);
+    expect(screen.queryByText(/Stored review obligations/)).not.toBeInTheDocument();
     expect(within(notice).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(within(notice).getByRole('link', { name: 'View source details' })).toHaveAttribute('href', '/review?view=today');
     expect(screen.queryByRole('region', { name: 'Daily recommendations' })).not.toBeInTheDocument();
@@ -322,7 +325,8 @@ describe('canonical action previews', () => {
     } });
     show();
     const daily = await screen.findByRole('region', { name: 'Daily recommendations' });
-    expect(within(daily).getByText(/Could not load Product recommendations/)).toBeInTheDocument();
+    expect(within(daily).getByText(/Some action sources are unavailable\./)).toBeInTheDocument();
+    expect(within(daily).queryByText(/Product recommendations/)).not.toBeInTheDocument();
   });
 
   it('drops an older response when completion invalidates a pending read', async () => {

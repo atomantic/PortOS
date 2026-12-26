@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { ChevronLeft, Check, X, SkipForward, RotateCcw, Target, ChevronDown, Loader, ShieldCheck } from '../../icons';
+import { ChevronLeft, Check, X, SkipForward, RotateCcw, Target, ChevronDown, ShieldCheck } from '../../icons';
 import {
   submitMemoryPractice,
   getChunkMastery,
@@ -13,6 +13,7 @@ import { startRetryableSave } from './completionSave';
 import useListResource from '../../../hooks/useListResource';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import ListLoadError from '../../ui/ListLoadError';
+import { SkeletonCard, SkeletonRegion, SkeletonRows } from '../../ui/Skeleton';
 import MemoryTrackPlayer from './MemoryTrackPlayer.jsx';
 import { MEMORY_PRACTICE_MODES as MODES } from './trainerModes';
 import { isMemorySpotCheckDue } from './constants';
@@ -99,10 +100,9 @@ export default function MemoryPractice({ itemId, item: seedItem, mode, onSelectM
 
   if (!item) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 gap-3">
-        <Loader size={32} className="text-emerald-400 animate-spin" />
-        <div className="text-gray-400">Loading item...</div>
-      </div>
+      <SkeletonRegion label="Loading memory item" className="max-w-2xl space-y-4">
+        <SkeletonCard titleWidthClass="w-1/2" lineWidths={['w-3/4', 'w-2/3', 'w-1/2']} />
+      </SkeletonRegion>
     );
   }
 
@@ -394,9 +394,10 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   if (mode === 'spaced') {
     if (chunkMasteryState === 'loading') {
       return (
-        <div className="space-y-6 max-w-2xl">
-          <div className="text-gray-400 text-sm">Loading chunk mastery...</div>
-        </div>
+        <SkeletonRegion label="Loading chunk mastery" className="space-y-4 max-w-2xl">
+          <SkeletonCard titleWidthClass="w-1/2" lineWidths={['w-2/3', 'w-1/3']} />
+          <SkeletonRows rows={4} columnWidthClasses={['flex-1', 'w-16']} />
+        </SkeletonRegion>
       );
     }
 

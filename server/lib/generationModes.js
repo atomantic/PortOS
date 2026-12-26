@@ -16,19 +16,19 @@ const TEXT_OR_FRAME = Object.freeze(['text', 'image']);
 // One row per backend, ordered so each lane and the shared labels retain their
 // published order. Local and external participate only in the mode alphabets.
 const GENERATION_BACKENDS = Object.freeze([
-  { id: LOCAL, label: 'Local', hosted: false, mindDefaultRule: 'allow' },
-  { id: 'codex', label: 'Codex', image: true },
-  { id: 'grok', label: 'Grok', image: true, video: true, conditionsOn: Object.freeze(['image']), enabledSetting: 'imageGen.grok.enabled', mindDefaultRule: 'review' },
-  { id: 'agy', label: 'Agy', image: true },
-  { id: EXTERNAL, label: 'External', hosted: false },
-  { id: 'fal', label: 'fal.ai', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'fal', metered: true },
-  { id: 'reactor', label: 'Reactor.inc', video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'reactor', metered: true },
-  { id: 'runway', label: 'Runway', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'runway', metered: true },
+  { id: LOCAL, label: 'Local', description: 'Run diffusion models on this machine', hosted: false, mindDefaultRule: 'allow' },
+  { id: 'codex', label: 'Codex', description: 'OpenAI Codex CLI image generation', image: true },
+  { id: 'grok', label: 'Grok', description: 'xAI Grok CLI image and video generation', image: true, video: true, conditionsOn: Object.freeze(['image']), enabledSetting: 'imageGen.grok.enabled', mindDefaultRule: 'review' },
+  { id: 'agy', label: 'Gemini via Agy', description: 'Gemini image generation through the Antigravity CLI', image: true },
+  { id: EXTERNAL, label: 'External', description: 'External Stable Diffusion API endpoint', hosted: false },
+  { id: 'fal', label: 'fal.ai', description: 'Metered fal.ai cloud models', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'fal', metered: true },
+  { id: 'reactor', label: 'Reactor.inc', description: 'Metered Reactor.inc cloud video models', video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'reactor', metered: true },
+  { id: 'runway', label: 'Runway', description: 'Metered Runway cloud models', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'runway', metered: true },
   // Only the render can check whether the PortOS Browser is signed in.
-  { id: 'gemini', label: 'Gemini', image: true, video: true, conditionsOn: TEXT_OR_FRAME, audio: true, alwaysUsable: true },
-  { id: 'higgsfield', label: 'Higgsfield', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'higgsfield', metered: true },
-  { id: 'google', label: 'Google', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'google-cloud', metered: true },
-  { id: 'vivix', label: 'Vivix', video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'vivix', metered: true },
+  { id: 'gemini', label: 'Gemini', description: 'Gemini web app in PortOS Browser', image: true, video: true, conditionsOn: TEXT_OR_FRAME, audio: true, alwaysUsable: true },
+  { id: 'higgsfield', label: 'Higgsfield', description: 'Metered Higgsfield cloud models', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'higgsfield', metered: true },
+  { id: 'google', label: 'Google', description: 'Metered Google Cloud image and video models', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'google-cloud', metered: true },
+  { id: 'vivix', label: 'Vivix', description: 'Metered Vivix cloud video models', video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'vivix', metered: true },
 ].map(Object.freeze));
 
 // Creative provider policy reads this. `metered` is a paid upstream API; every other
@@ -88,6 +88,9 @@ export const audioJobMode = (engineId) => (
 );
 
 export const GENERATION_MODE_LABELS = Object.freeze(Object.fromEntries(GENERATION_BACKENDS.map(({ id, label }) => [id, label])));
+export const GENERATION_MODE_DESCRIPTIONS = Object.freeze(Object.fromEntries(
+  GENERATION_BACKENDS.filter(({ description }) => Boolean(description)).map(({ id, description }) => [id, description]),
+));
 
 /**
  * THE media-queue execution-lane rule, shared by the scheduler and the public job projection so the UI

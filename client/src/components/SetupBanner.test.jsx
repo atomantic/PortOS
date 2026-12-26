@@ -136,4 +136,62 @@ describe('SetupBanner', () => {
     expect(reviewBtn).toHaveClass('min-h-[44px]');
     expect(laterBtn).toHaveClass('min-h-[44px]');
   });
+
+  it('does not warn about Tailscale on non-Dashboard routes when network has setupRequired: false', async () => {
+    api.getCapabilities.mockResolvedValue({
+      setup: { total: 1, ready: 0, remaining: 1, complete: false },
+      network: { setup: { nextStep: { id: 'install', title: 'Install Tailscale' } } },
+      capabilities: [
+        { id: 'network', setupRequired: false, setupComplete: false, summary: 'HTTP only' },
+        { id: 'providers', setupRequired: true, setupComplete: false, summary: 'No AI providers configured' },
+      ],
+    });
+    renderBanner('/apps');
+
+    const messageEl = await screen.findByText('Finish setup: a ready AI provider.');
+    expect(messageEl).toBeInTheDocument();
+    expect(screen.queryByText(/Tailscale/i)).not.toBeInTheDocument();
+  });
+
+  it('stays hidden on non-Dashboard routes when all required capabilities are complete and only optional Tailscale is incomplete', async () => {
+    api.getCapabilities.mockResolvedValue({
+      setup: { total: 1, ready: 1, remaining: 0, complete: true },
+      network: { setup: { nextStep: { id: 'install', title: 'Install Tailscale' } } },
+      capabilities: [
+        { id: 'network', setupRequired: false, setupComplete: false, summary: 'HTTP only' },
+        { id: 'providers', setupRequired: true, setupComplete: true, summary: '1 enabled · 1 ready' },
+      ],
+    });
+    renderBanner('/apps');
+
+    await waitFor(() => expect(api.getCapabilities).toHaveBeenCalled());
+    expect(screen.queryByTestId('setup-banner')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Tailscale/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps dismissal active when only optional network state changes', async () => {
+    const freshInstall = {
+      setup: { total: 1, ready: 0, remaining: 1, complete: false },
+      network: { setup: { nextStep: { id: 'install', title: 'Install Tailscale' } } },
+      capabilities: [
+        { id: 'network', setupRequired: false, setupComplete: false, summary: 'HTTP only' },
+        { id: 'providers', setupRequired: true, setupComplete: false, summary: 'No AI providers configured' },
+      ],
+    };
+    api.getCapabilities.mockResolvedValue(freshInstall);
+    const { unmount } = renderBanner('/apps');
+    await userEvent.click(await screen.findByRole('button', { name: 'Later' }));
+    unmount();
+
+    api.getCapabilities.mockResolvedValue({
+      ...freshInstall,
+      network: { setup: { nextStep: { id: 'magic-dns', title: 'Enable MagicDNS' } } },
+      capabilities: freshInstall.capabilities.map((entry) => (
+        entry.id === 'network' ? { ...entry, summary: 'Tailscale installed' } : entry
+      )),
+    });
+    renderBanner('/apps');
+    await waitFor(() => expect(api.getCapabilities).toHaveBeenCalledTimes(4));
+    expect(screen.queryByRole('button', { name: 'Review setup' })).not.toBeInTheDocument();
+  });
 });

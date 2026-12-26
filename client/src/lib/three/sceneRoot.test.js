@@ -247,3 +247,67 @@ describe('frames', () => {
     root.deactivate();
   });
 });
+
+describe('context loss and restoration', () => {
+  it('pauses runFrame and reports wantsFrame() === false while context is lost', () => {
+    const root = mountedRoot(undefined, { frameloop: 'always' });
+    const gl = renderers[0];
+    const tick = vi.fn();
+    root.subscribeFrame({ current: tick });
+    root.activate();
+    expect(root.wantsFrame()).toBe(true);
+    runFrame();
+    expect(tick).toHaveBeenCalledTimes(1);
+    expect(gl.render).toHaveBeenCalledTimes(1);
+
+    root.setContextLost(true);
+    expect(root.isContextLost()).toBe(true);
+    expect(root.wantsFrame()).toBe(false);
+    root.invalidate();
+    expect(root.wantsFrame()).toBe(false);
+    runFrame();
+    root.advance(5);
+    expect(tick).toHaveBeenCalledTimes(1);
+    expect(gl.render).toHaveBeenCalledTimes(1);
+    root.deactivate();
+  });
+
+  it('re-applies pixel ratio, size, and shadows and resumes rendering on restoration', () => {
+    const root = mountedRoot(undefined, { frameloop: 'always' });
+    const gl = renderers[0];
+    gl.resetState = vi.fn();
+    root.setShadows('basic');
+    root.setDpr(1.5);
+    root.activate();
+    runFrame();
+    gl.setSize.mockClear();
+    gl.setPixelRatio.mockClear();
+    gl.render.mockClear();
+    gl.shadowMap.needsUpdate = false;
+
+    root.setContextLost(true);
+    expect(root.wantsFrame()).toBe(false);
+
+    root.setContextLost(false);
+    expect(root.isContextLost()).toBe(false);
+    expect(root.wantsFrame()).toBe(true);
+    expect(gl.resetState).toHaveBeenCalledOnce();
+    expect(gl.setPixelRatio).toHaveBeenLastCalledWith(1.5);
+    expect(gl.setSize).toHaveBeenLastCalledWith(400, 200, true);
+    expect(gl.shadowMap).toMatchObject({ enabled: true, type: BasicShadowMap, needsUpdate: true });
+
+    runFrame();
+    expect(gl.render).toHaveBeenCalledTimes(1);
+    root.deactivate();
+  });
+
+  it('marks intentional teardown as disposed and keeps dispose idempotent', () => {
+    const root = mountedRoot();
+    expect(root.isDisposed()).toBe(false);
+    root.dispose();
+    expect(root.isDisposed()).toBe(true);
+    root.dispose();
+    expect(renderers[0].dispose).toHaveBeenCalledOnce();
+    expect(renderers[0].forceContextLoss).toHaveBeenCalledOnce();
+  });
+});

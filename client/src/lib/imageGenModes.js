@@ -25,6 +25,7 @@
 import {
   CLOUD_IMAGE_GEN_MODES,
   CLOUD_VIDEO_GEN_MODES,
+  GENERATION_MODE_DESCRIPTIONS as MODE_DESCRIPTIONS,
   GENERATION_MODE_LABELS as MODE_LABELS,
   IMAGE_GEN_MODE,
   MEDIA_JOB_EXECUTION_LANES,
@@ -190,7 +191,7 @@ export {
   assertInputImagesFact,
 };
 
-export { MODE_LABELS };
+export { MODE_DESCRIPTIONS, MODE_LABELS };
 
 // The Media Gen Settings → Defaults rows are `RENDER_TARGET_OPTIONS`, declared beside the alphabet in `server/lib/renderTargets.js`.
 export { RENDER_TARGET_OPTIONS } from '../../../server/lib/renderTargets.js';
@@ -346,10 +347,11 @@ export function applyRecordRenderPin(cfg, sources, availableBackends = null) {
   };
 }
 
-// Human-facing name for a backend ('Local', 'Codex', 'Grok', 'Agy', 'External').
+// Human-facing name and tooltip description for a backend ('Local', 'Codex', 'Grok', 'Gemini via Agy', 'External').
 // Shared so label ladders (`isCodex ? 'Codex model' : …`) don't re-type what
 // MODE_LABELS already holds and grow a branch per backend.
 export const modeLabel = (mode) => MODE_LABELS[mode] || mode || '';
+export const modeDescription = (mode) => MODE_DESCRIPTIONS[mode] || '';
 
 // True when a mode can run image-to-image.
 export const isI2iCapableMode = (mode) => I2I_CAPABLE_MODES.includes(mode);

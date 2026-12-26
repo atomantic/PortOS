@@ -214,7 +214,7 @@ describe('getImageGenQuota', () => {
     const card = await getImageGenQuota({ enabledModes: ['agy'], now });
     expect(card.limits).toHaveLength(1);
     expect(card.limits[0]).toMatchObject({
-      label: 'Agy · generate_image',
+      label: 'Gemini via Agy · generate_image',
       percentUsed: 100,
       percentRemaining: 0,
       resetsAt: '2026-07-31T21:38:09.000Z',
@@ -293,7 +293,7 @@ describe('getImageGenQuota', () => {
     await recordImageGenOutcome({ mode: 'agy', ok: false, error: AGY_429, at: now });
     await recordImageGenOutcome({ mode: 'grok', ok: true, at: now });
     const card = await getImageGenQuota({ enabledModes: ['agy', 'grok'], now });
-    expect(card.limits.map((l) => l.model)).toEqual(['Agy']);
+    expect(card.limits.map((l) => l.model)).toEqual(['Gemini via Agy']);
     expect(card.metrics.map((m) => m.label)).toEqual(['Grok · image_gen']);
   });
 

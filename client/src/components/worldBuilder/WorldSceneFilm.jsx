@@ -2,6 +2,7 @@ import { Clapperboard, Download, Square, Video } from '../icons';
 import FilmLivePreview from '../musicVideo/blender/FilmLivePreview.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import ProgressBar from '../ui/ProgressBar';
+import { SkeletonBlock, SkeletonRegion } from '../ui/Skeleton';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMusicVideoBlender from '../../hooks/useMusicVideoBlender.js';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';
@@ -16,7 +17,7 @@ import { activeSceneRun, waitText } from './SceneParts';
  * The scene as it is now: its film once every shot of it is rendered, and pictures of it until then.
  * One button makes a preview of the film, another the video to keep.
  */
-export default function WorldSceneFilm({ project, scene, filmId, arranged, onSaved }) {
+export default function WorldSceneFilm({ project, scene, sceneError = null, filmId, arranged, onSaved }) {
   useSocketSubscription('code-animation');
   const { state: film, status, error, refresh } = useMusicVideoBlender(filmId, { api: codeAnimationFilmApi, socketChannel: 'code-animation:film' });
   const [act, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not do that' });
@@ -36,16 +37,30 @@ export default function WorldSceneFilm({ project, scene, filmId, arranged, onSav
   const held = busy || Boolean(run || wait) || scene?.dataValid !== true;
   const make = (final) => act(() => startWorldRun(project.id, { kind: 'film', ...(final ? { final } : {}) }, { silent: true }));
 
-  if (!scene || status === 'loading') return null;
+  if ((!scene && !sceneError) || status === 'loading') {
+    return (
+      <SkeletonRegion label="Loading scene film" className="space-y-3">
+        <SkeletonBlock className="aspect-video w-full border border-port-border" roundedClass="rounded-lg" />
+        <div className="flex flex-wrap items-center gap-2">
+          <SkeletonBlock className="h-9 w-36" />
+          <SkeletonBlock className="h-9 w-40" />
+        </div>
+        <SkeletonBlock className="h-4 w-56" />
+      </SkeletonRegion>
+    );
+  }
+  if (!scene) return null;
   return (
-    <section aria-label="The film" className="space-y-3">
+    <section aria-label="The film" className="@container space-y-3">
       {status === 'error' && <ListLoadError what="the film" error={{ message: error }} onRetry={refresh} />}
       {watchable ? <FilmLivePreview heading={null} state={film} durationSec={film.timeline.durationSec} audioUrl={film.audioUrl} mediaUrl={mediaUrl} />
         : stills.length > 0 ? (
-          <ul aria-label="Pictures of the scene" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <ul aria-label="Pictures of the scene" className="grid grid-cols-1 gap-3 @[28rem]:grid-cols-2">
             {stills.map((still) => (
               <li key={still.shotId} className="min-w-0 space-y-1">
-                <img src={mediaUrl(still.path)} alt={`${still.label} render of the scene`} className="w-full rounded border border-port-border" loading="lazy" />
+                <div className="aspect-video w-full overflow-hidden rounded border border-port-border bg-port-bg">
+                  <img src={mediaUrl(still.path)} alt={`${still.label} render of the scene`} className="h-full w-full object-contain" loading="lazy" />
+                </div>
                 <p className="break-words text-xs text-port-text-muted">{still.label}</p>
               </li>
             ))}

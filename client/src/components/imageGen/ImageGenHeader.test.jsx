@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from '../../lib/router/index.js';
 import ImageGenHeader from './ImageGenHeader';
 
 describe('ImageGenHeader', () => {
@@ -97,5 +98,70 @@ describe('ImageGenHeader', () => {
     expect(alert).toContainElement(remedyBtn);
     fireEvent.click(remedyBtn);
     expect(onInstallRuntime).toHaveBeenCalledWith('install-torch-venv');
+  });
+
+  it('renders a clickable Link to /ai/harnesses when probe action specifies a path', () => {
+    render(
+      <MemoryRouter>
+        <ImageGenHeader
+          status={{
+            ready: false,
+            unknown: false,
+            value: {
+              mode: 'agy',
+              reason: 'Agy is not installed on this machine. Install it under Models → Harnesses, or choose another provider.',
+              action: { label: 'Open Models → Harnesses', path: '/ai/harnesses' },
+            },
+          }}
+          backends={{ available: [] }}
+          remix={{}}
+          actions={{ onOpenSettings: vi.fn(), onRefresh: vi.fn() }}
+        />
+      </MemoryRouter>,
+    );
+
+    const alert = screen.getByRole('alert');
+    const link = within(alert).getByRole('link', { name: 'Open Models → Harnesses' });
+    expect(link).toHaveAttribute('href', '/ai/harnesses');
+    expect(link).toHaveClass('min-h-[44px]');
+  });
+
+  it('renders a settings button inside the alert when probe action targets settings', () => {
+    const onOpenSettings = vi.fn();
+    render(
+      <ImageGenHeader
+        status={{
+          ready: false,
+          unknown: false,
+          value: {
+            mode: 'grok',
+            reason: 'Grok could not be started on this machine. Check its path in Media Gen Settings.',
+            action: { label: 'Open Media Gen Settings', target: 'settings' },
+          },
+        }}
+        backends={{ available: [] }}
+        remix={{}}
+        actions={{ onOpenSettings, onRefresh: vi.fn() }}
+      />,
+    );
+
+    const alert = screen.getByRole('alert');
+    const actionBtn = within(alert).getByRole('button', { name: 'Open Media Gen Settings' });
+    expect(actionBtn).toHaveClass('min-h-[44px]');
+    fireEvent.click(actionBtn);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('derives the ready badge fallback label from the shared backend registry', () => {
+    render(
+      <ImageGenHeader
+        status={{ ready: true, value: { mode: 'agy' } }}
+        backends={{ available: [] }}
+        remix={{}}
+        actions={{ onOpenSettings: vi.fn(), onRefresh: vi.fn() }}
+      />,
+    );
+
+    expect(screen.getByText('Ready — Gemini via Agy')).toBeInTheDocument();
   });
 });

@@ -3,6 +3,7 @@ import { AmbientLight, Box3, Color, DirectionalLight } from 'three';
 import { clone as cloneSkinnedScene } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { Bounds, useBounds } from '../../lib/three/bounds.jsx';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { WebGLCanvasGuard } from '../../lib/three/WebGLCanvasGuard.jsx';
 import { OrbitControls } from '../../lib/three/controls.jsx';
 import { Environment } from '../../lib/three/environment.jsx';
 import { GltfPrimitive, useGLTF } from '../../lib/three/gltf.js';
@@ -586,7 +587,7 @@ export default function GlbViewer({
         {loadError ? (
           <GlbLoadFailure error={loadError} onRetry={retryLoad} />
         ) : (
-          <ErrorBoundary fallback={null} onError={(error) => setFailure({ src, error })}>
+          <WebGLCanvasGuard errorFallback={null} onError={(error) => setFailure({ src, error })}>
             <ThreeCanvas
               camera={{ position: [0, 0, 3], fov: 45 }}
               dpr={[1, 2]}
@@ -644,7 +645,7 @@ export default function GlbViewer({
               </Suspense>
               <OrbitControls makeDefault enablePan enableZoom enableRotate />
             </ThreeCanvas>
-          </ErrorBoundary>
+          </WebGLCanvasGuard>
         )}
         {!loadError && !meshReady && (
           <div

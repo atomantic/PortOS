@@ -20,13 +20,6 @@ const EDIT_MODE_ORDER = Object.freeze([
   IMAGE_GEN_MODE.LOCAL,
 ]);
 
-// Agy renders with Gemini's image model and Gemini mode drives the Gemini web app; name what renders.
-const GROUP_LABELS = Object.freeze({
-  [IMAGE_GEN_MODE.AGY]: 'Gemini via Agy',
-  [IMAGE_GEN_MODE.GEMINI]: 'Gemini (web)',
-  [IMAGE_GEN_MODE.LOCAL]: 'This machine',
-});
-
 const refsText = (count) => `up to ${count} ref${count === 1 ? '' : 's'}`;
 const labelFrom = (options, id, fallback) => options.find((row) => row.id === id)?.label || fallback;
 
@@ -64,7 +57,7 @@ function modelsFor(mode, { localModels, runwayModels }) {
 export function imageEditChoices({ backends = [], localModels = [], runwayModels = [] } = {}) {
   const enabled = new Set(backends.map((backend) => backend.id));
   return EDIT_MODE_ORDER.filter((mode) => enabled.has(mode) && isI2iCapableMode(mode)).flatMap((mode) => {
-    const label = GROUP_LABELS[mode] || modeLabel(mode);
+    const label = modeLabel(mode);
     const models = modelsFor(mode, { localModels, runwayModels });
     if (!models) return [{ mode, label, single: true, options: [{ value: mode, label, request: { mode } }] }];
     if (!models.length) return [];

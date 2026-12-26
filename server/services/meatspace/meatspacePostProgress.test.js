@@ -32,6 +32,24 @@ vi.mock('../settings.js', () => ({
   getSettings: () => Promise.resolve(settingsState),
 }));
 
+// Transparent spies on recordDayKey and skillEvidenceSessions preserve real
+// behavior across every test while letting regression tests verify that full
+// history normalization and day-key derivation run once per request.
+const spyHolders = vi.hoisted(() => ({
+  recordDayKey: null,
+  skillEvidenceSessions: null,
+}));
+vi.mock('../../lib/post/postStreak.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  spyHolders.recordDayKey = vi.fn(actual.recordDayKey);
+  return { ...actual, recordDayKey: spyHolders.recordDayKey };
+});
+vi.mock('./postSkillEvidence.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  spyHolders.skillEvidenceSessions = vi.fn(actual.skillEvidenceSessions);
+  return { ...actual, skillEvidenceSessions: spyHolders.skillEvidenceSessions };
+});
+
 import {
   getPostProgress,
   getMasteredSkills,
@@ -1106,5 +1124,288 @@ describe('postProgressQuerySchema clamping', () => {
     const parsed = postProgressQuerySchema.parse({ days: '30' });
     expect(parsed.days).toBe(30);
     expect(parsed.bucket).toBe('day');
+  });
+});
+
+describe('request-scoped history index and single-pass pre-sort', () => {
+  function buildMultiLadderHistory() {
+    const sessions = [
+      {
+        id: 's-1',
+        date: '2026-08-01',
+        startedAt: '2026-08-01T10:00:00.000Z',
+        completedAt: '2026-08-01T10:05:00.000Z',
+        durationMs: 60000,
+        score: 85,
+        benchmark: {
+          protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+          protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+          scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+        },
+        tasks: [
+          {
+            module: 'mental-math',
+            type: 'multiplication',
+            score: 90,
+            config: { level: 0 },
+            questions: [q(true, 1000), q(true, 1200)],
+          },
+          {
+            module: 'cognitive',
+            type: 'n-back',
+            score: 80,
+            accuracy: 0.9,
+            completion: 1,
+            avgResponseMs: 800,
+            totalCount: 10,
+            config: { level: 0 },
+            questions: [],
+          },
+        ],
+      },
+      {
+        id: 's-2',
+        date: '2026-08-10',
+        startedAt: '2026-08-10T14:00:00.000Z',
+        completedAt: '2026-08-10T14:06:00.000Z',
+        durationMs: 60000,
+        score: 92,
+        tasks: [
+          {
+            module: 'mental-math',
+            type: 'powers',
+            score: 95,
+            config: { level: 0 },
+            questions: [{ prompt: '2^3', answered: 8, correct: true, responseMs: 1100 }],
+          },
+          {
+            module: 'mental-math',
+            type: 'doubling-chain',
+            score: 88,
+            accuracy: 0.88,
+            completion: 1,
+            totalCount: 5,
+            config: { level: 0 },
+            questions: [],
+          },
+          {
+            module: 'mental-math',
+            type: 'applied-numeracy',
+            score: 90,
+            accuracy: 0.9,
+            completion: 1,
+            config: { difficulty: 1 },
+            questions: [],
+          },
+        ],
+      },
+      {
+        id: 's-3',
+        date: '2026-08-20',
+        startedAt: '2026-08-20T10:00:00.000Z',
+        completedAt: '2026-08-20T10:05:00.000Z',
+        durationMs: 60000,
+        score: 94,
+        benchmark: {
+          protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+          protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+          scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+        },
+        tasks: [
+          {
+            module: 'cognitive',
+            type: 'digit-span',
+            score: 94,
+            accuracy: 0.94,
+            completion: 1,
+            totalCount: 6,
+            config: { level: 0 },
+            questions: [],
+          },
+        ],
+      },
+    ];
+    const training = [
+      {
+        id: 't-1',
+        runId: 'run-1',
+        date: '2026-08-05',
+        timestamp: '2026-08-05T12:00:00.000Z',
+        module: 'mental-math',
+        drillType: 'multiplication',
+        difficulty: { level: 0 },
+        questionCount: 2,
+        correctCount: 2,
+        accuracy: 1,
+        completion: 1,
+        totalMs: 4000,
+        questions: [q(true, 1000), q(true, 1000)],
+      },
+      {
+        id: 't-2',
+        runId: 'run-2',
+        date: '2026-08-15',
+        timestamp: '2026-08-15T12:00:00.000Z',
+        module: 'cognitive',
+        drillType: 'stroop',
+        difficulty: { level: 0 },
+        questionCount: 8,
+        correctCount: 7,
+        accuracy: 0.875,
+        completion: 1,
+        totalMs: 12000,
+        questions: [],
+      },
+    ];
+    return { sessions, training };
+  }
+
+  it('runs skillEvidenceSessions, recordDayKey, and chronological timestamp parsing once per request in getMasteredSkills', async () => {
+    const history = buildMultiLadderHistory();
+    const totalRecords = history.sessions.length + history.training.length;
+    const dateParseSpy = vi.spyOn(Date, 'parse');
+    spyHolders.skillEvidenceSessions.mockClear();
+    spyHolders.recordDayKey.mockClear();
+
+    try {
+      await getMasteredSkills(history);
+
+      expect(spyHolders.skillEvidenceSessions).toHaveBeenCalledTimes(1);
+      expect(spyHolders.recordDayKey).toHaveBeenCalledTimes(totalRecords);
+      expect(dateParseSpy).toHaveBeenCalledTimes(totalRecords);
+    } finally {
+      dateParseSpy.mockRestore();
+    }
+  });
+
+  it('runs skillEvidenceSessions, recordDayKey, and chronological timestamp parsing once per request in getPostProgress', async () => {
+    const history = buildMultiLadderHistory();
+    const totalRecords = history.sessions.length + history.training.length;
+    const dateParseSpy = vi.spyOn(Date, 'parse');
+    spyHolders.skillEvidenceSessions.mockClear();
+    spyHolders.recordDayKey.mockClear();
+
+    const recordTimestamps = new Set([
+      ...history.sessions.map(s => s.completedAt || s.startedAt),
+      ...history.training.map(t => t.timestamp),
+    ]);
+    const countHistoryParses = () => dateParseSpy.mock.calls.filter(([arg]) => recordTimestamps.has(arg)).length;
+
+    try {
+      const progress = await getPostProgress({
+        days: 90,
+        history,
+        now: new Date('2026-08-25T12:00:00.000Z'),
+      });
+
+      expect(progress.totals.sessions).toBe(3);
+      expect(progress.totals.practiceEntries).toBe(2);
+      expect(progress.series.benchmark.byDay).toHaveLength(2);
+      expect(progress.series.benchmark.trainingExposure).toEqual({
+        fromDate: '2026-08-01',
+        toDate: '2026-08-20',
+        byDomain: { 'mental-math': 2, cognitive: 1 },
+      });
+      expect(spyHolders.skillEvidenceSessions).toHaveBeenCalledTimes(1);
+      expect(spyHolders.recordDayKey).toHaveBeenCalledTimes(totalRecords);
+      expect(countHistoryParses()).toBe(totalRecords);
+
+      // Reusing the same ephemeral history object in getMasteredSkills reuses the
+      // WeakMap-memoized index with zero additional sorts or day-key passes.
+      await getMasteredSkills(history);
+      expect(spyHolders.skillEvidenceSessions).toHaveBeenCalledTimes(1);
+      expect(spyHolders.recordDayKey).toHaveBeenCalledTimes(totalRecords);
+      expect(countHistoryParses()).toBe(totalRecords);
+    } finally {
+      dateParseSpy.mockRestore();
+    }
+  });
+
+  it('re-keys immediately when timezone changes without leaking cross-request cache state', async () => {
+    // 2026-07-17T22:30:00Z is 2026-07-17 in UTC and 2026-07-18 in Asia/Tokyo.
+    const sharedHistory = {
+      sessions: [{
+        id: 'tz-session',
+        date: '2026-07-17',
+        startedAt: '2026-07-17T22:30:00.000Z',
+        completedAt: '2026-07-17T22:35:00.000Z',
+        durationMs: 60000,
+        score: 90,
+        tasks: [{
+          module: 'mental-math',
+          type: 'multiplication',
+          score: 90,
+          config: { level: 0 },
+          questions: [q(true, 1000)],
+        }],
+      }],
+      training: [],
+    };
+    const now = new Date('2026-07-18T00:30:00.000Z');
+
+    settingsState.timezone = 'UTC';
+    const utcProgress = await getPostProgress({ days: 1, history: sharedHistory, now });
+    expect(utcProgress.totals.sessions).toBe(0);
+    expect(utcProgress.series.byDay).toEqual([]);
+
+    // Same history object under a new timezone must build a separate timezone entry.
+    settingsState.timezone = 'Asia/Tokyo';
+    const tokyoProgress = await getPostProgress({ days: 1, history: sharedHistory, now });
+    expect(tokyoProgress.totals.sessions).toBe(1);
+    expect(tokyoProgress.series.byDay).toEqual([
+      expect.objectContaining({ date: '2026-07-18', sessions: 1, score: 90 }),
+    ]);
+
+    // And a fresh request reading from store (no shared history) reflects timezone changes too.
+    state.sessions = sharedHistory.sessions;
+    settingsState.timezone = 'UTC';
+    const freshUtc = await getPostProgress({ days: 1, now });
+    expect(freshUtc.totals.sessions).toBe(0);
+  });
+
+  it('preserves chronological tie-breaking (day, timestamp, original index) across sessions and training', async () => {
+    // Three same-day runs: two with out-of-order timestamps, one without a timestamp.
+    const history = {
+      sessions: [
+        {
+          id: 'late',
+          date: '2026-08-10',
+          startedAt: '2026-08-10T18:00:00.000Z',
+          completedAt: '2026-08-10T18:00:00.000Z',
+          tasks: [{ module: 'mental-math', type: 'multiplication', config: { level: 0 }, questions: [q(true), q(false)] }],
+        },
+        {
+          id: 'early',
+          date: '2026-08-10',
+          startedAt: '2026-08-10T08:00:00.000Z',
+          completedAt: '2026-08-10T08:00:00.000Z',
+          tasks: [{ module: 'mental-math', type: 'multiplication', config: { level: 0 }, questions: [q(true), q(true)] }],
+        },
+      ],
+      training: [
+        {
+          id: 'mid',
+          date: '2026-08-10',
+          timestamp: '2026-08-10T12:00:00.000Z',
+          module: 'mental-math',
+          drillType: 'multiplication',
+          difficulty: { level: 0 },
+          questionCount: 4,
+          correctCount: 3,
+          questions: [q(true), q(true), q(true), q(false)],
+        },
+      ],
+    };
+
+    const { stats, floorLevel } = await getMultiplicationLevelStats(30, history, {
+      now: new Date('2026-08-15T12:00:00.000Z'),
+      timezone: 'UTC',
+    });
+    expect(floorLevel).toBe(0);
+    expect(stats[0].runs).toEqual([
+      { order: 0, samples: 2, accuracy: 1 },
+      { order: 1, samples: 4, accuracy: 0.75 },
+      { order: 2, samples: 2, accuracy: 0.5 },
+    ]);
   });
 });
