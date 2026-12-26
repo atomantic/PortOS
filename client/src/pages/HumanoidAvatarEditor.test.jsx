@@ -68,4 +68,35 @@ describe('HumanoidAvatarEditor', () => {
     });
     expect(await screen.findByTestId('instruction-feedback')).toHaveTextContent('top: hoodie');
   });
+
+  it('saves unsaved edits before attaching to Cast, and picking a Cast target alone does not dirty the build', async () => {
+    const edited = { ...SAMPLE_AVATAR, spec: { ...SAMPLE_AVATAR.spec, body: { ...SAMPLE_AVATAR.spec.body, heightCm: 195 } } };
+    mockApi.updateHumanoidAvatar.mockResolvedValue({ avatar: { ...edited, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=2' } });
+    mockApi.attachHumanoidAvatarToCast.mockResolvedValue({
+      avatar: { ...edited, spec: { ...edited.spec, castIngredientId: 'cast-elena' }, castMediaKey: 'media-1' },
+    });
+
+    render(<HumanoidAvatarEditor />);
+    await screen.findByTestId('mock-glb-viewer');
+
+    // Choosing a Cast target alone leaves the build clean.
+    fireEvent.change(screen.getByLabelText('Cast catalog entry'), { target: { value: 'cast-elena' } });
+    expect(screen.getByRole('button', { name: '3D Model Up to Date' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Attach to Cast' })).toBeEnabled();
+
+    // Edit a proportion, then attach before saving.
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '195' } });
+    expect(screen.getByRole('button', { name: 'Rebuild 3D Model' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to Cast' }));
+
+    await waitFor(() => expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalled());
+    expect(mockApi.updateHumanoidAvatar).toHaveBeenCalledTimes(1);
+    const savedSpec = mockApi.updateHumanoidAvatar.mock.calls[0][1].spec;
+    expect(savedSpec.body.heightCm).toBe(195);
+    expect(mockApi.updateHumanoidAvatar.mock.invocationCallOrder[0])
+      .toBeLessThan(mockApi.attachHumanoidAvatarToCast.mock.invocationCallOrder[0]);
+    expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalledWith('avatar-test1', { castIngredientId: 'cast-elena' }, { silent: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: '3D Model Up to Date' })).toBeDisabled());
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('195');
+  });
 });

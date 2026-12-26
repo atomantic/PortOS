@@ -134,13 +134,15 @@ export default function HumanoidAvatarEditor() {
     setLastFeedback('');
   };
 
-  const patchDraft = (section, key, value) => {
+  // `visual: false` for the Cast target: picking who to attach to does not
+  // change the model, so it must not mark the build dirty.
+  const patchDraft = (section, key, value, { visual = true } = {}) => {
     setDraftSpec((prev) => {
       if (!prev) return prev;
       if (!section) return { ...prev, [key]: value };
       return { ...prev, [section]: { ...prev[section], [key]: value } };
     });
-    setDirty(true);
+    if (visual) setDirty(true);
   };
 
   const handleSaveBuild = async (overrideSpec = null) => {
@@ -204,6 +206,12 @@ export default function HumanoidAvatarEditor() {
     if (!selectedId || !draftSpec?.castIngredientId) return;
     setBusy(true);
     try {
+      // Attach uploads the saved GLB. Unsaved edits are saved and rebuilt first,
+      // so the Cast entry gets what the preview shows and the draft is kept.
+      if (dirty) {
+        const saved = await updateHumanoidAvatar(selectedId, { spec: draftSpec }, { silent: true });
+        setAvatars((prev) => prev.map((a) => (a.id === saved.avatar.id ? saved.avatar : a)));
+      }
       const res = await attachHumanoidAvatarToCast(selectedId, { castIngredientId: draftSpec.castIngredientId }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
       setDraftSpec(res.avatar.spec);
@@ -363,7 +371,7 @@ export default function HumanoidAvatarEditor() {
               <select
                 aria-label="Cast catalog entry"
                 value={draftSpec.castIngredientId || ''}
-                onChange={(e) => patchDraft(null, 'castIngredientId', e.target.value || null)}
+                onChange={(e) => patchDraft(null, 'castIngredientId', e.target.value || null, { visual: false })}
                 className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white"
               >
                 <option value="">Unlinked</option>
