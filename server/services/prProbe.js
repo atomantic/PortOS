@@ -60,9 +60,11 @@ export async function probePrForBranch(sourceWorkspace, branchName, resolvedForg
   // `none` is a real answer, not a gap — callers that need "the agent never
   // opened one" distinguished from "we couldn't ask" read `readable` for that.
   if (found.status !== 'found') return { prState: null, prUrl: null, prNumber: null, cli, readable: true };
+  const forgeState = found.detail ? String(found.detail).toUpperCase() : null;
+  const prState = cli === 'glab' && forgeState === 'OPENED' ? 'OPEN' : forgeState;
   // A remote handoff — GitHub auto-merge or a server pending-merge receipt
   // (#12247) — cannot cover local commits the agent never published.
-  const open = cli === 'gh' && String(found.detail || '').toUpperCase() === 'OPEN';
+  const open = cli === 'gh' && prState === 'OPEN';
   const localHead = open
     ? await execGit(['rev-parse', '--verify', `refs/heads/${branchName}`], sourceWorkspace)
       .then(result => result.exitCode === 0 ? result.stdout.trim().toLowerCase() : null).catch(() => null)
@@ -72,7 +74,7 @@ export async function probePrForBranch(sourceWorkspace, branchName, resolvedForg
     && await (await import('./cos/cosMergeHandoff.js')).hasQueuedMergeHandoff({ prUrl: found.url, prBranch: branchName, headSha: localHead })
       .catch(() => false);
   return {
-    prState: found.detail ? String(found.detail).toUpperCase() : null,
+    prState,
     prUrl: found.url || null,
     // The forge's own identifier for the change request — a GitLab `glab mr
     // merge` line needs the IID, and emitting a literal `<iid>` placeholder

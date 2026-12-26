@@ -104,15 +104,20 @@ describe('probePrForBranch', () => {
     expect(result.readable).toBe(false);
   });
 
-  it('routes to GitLab, with the IID, when the forge is glab', async () => {
+  it.each([
+    ['opened', 'OPEN'],
+    ['merged', 'MERGED'],
+    ['closed', 'CLOSED'],
+    [null, null],
+  ])('routes to GitLab with the IID and normalizes state %s', async (detail, prState) => {
     resolveForgeForRepo.mockResolvedValue({ cli: 'glab', env: null });
-    findMergeRequestForBranch.mockResolvedValue({ status: 'found', url: 'https://gitlab.example.com/mr/4', number: 4, detail: 'merged' });
+    findMergeRequestForBranch.mockResolvedValue({ status: 'found', url: 'https://gitlab.example.com/mr/4', number: 4, detail });
 
     const result = await probePrForBranch('/repo', 'my-branch');
 
     expect(findMergeRequestForBranch).toHaveBeenCalledWith('my-branch', '/repo');
     expect(findPullRequestForBranch).not.toHaveBeenCalled();
-    expect(result).toEqual({ prState: 'MERGED', prUrl: 'https://gitlab.example.com/mr/4', prNumber: 4, prHead: null, cli: 'glab', readable: true });
+    expect(result).toEqual({ prState, prUrl: 'https://gitlab.example.com/mr/4', prNumber: 4, prHead: null, cli: 'glab', readable: detail !== null });
   });
 });
 
@@ -175,10 +180,10 @@ describe('probeChangeRequestState', () => {
 
   it('cross-checks the IID on GitLab, where the state is only reachable by branch', async () => {
     resolveForgeForRepo.mockResolvedValue({ cli: 'glab', env: null });
-    findMergeRequestForBranch.mockResolvedValue({ status: 'found', url: 'https://example.com/mr/12', number: 12, detail: 'merged' });
+    findMergeRequestForBranch.mockResolvedValue({ status: 'found', url: 'https://example.com/mr/12', number: 12, detail: 'opened' });
 
     expect(await probeChangeRequestState('/repo', { number: 12, branch: 'feature' }))
-      .toEqual({ prState: 'MERGED', cli: 'glab', readable: true });
+      .toEqual({ prState: 'OPEN', cli: 'glab', readable: true });
     // The delegation reuses the forge it already resolved rather than paying for
     // the `gh auth` probe chain twice to answer one question.
     expect(resolveForgeForRepo).toHaveBeenCalledOnce();
