@@ -638,7 +638,6 @@ export default function Game() {
         onChange={setActiveTab}
         ariaLabel="Game workspace sections"
         controlsIdPrefix="game-panel"
-        mobileCompact
         className="px-4"
       />
 

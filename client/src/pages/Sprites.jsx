@@ -550,7 +550,6 @@ export default function Sprites() {
                 <TabPills
                   variant="pills"
                   size="sm"
-                  mobileCompact
                   ariaLabel="Sprite workspace"
                   controlsIdPrefix="sprite-panel"
                   tabs={[

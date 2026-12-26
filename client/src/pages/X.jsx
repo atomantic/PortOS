@@ -743,7 +743,7 @@ export default function XPage() {
         </p>
       )}
       <TabPills tabs={selected ? TABS : TABS.map(tab => ({ ...tab, disabled: tab.id !== 'accounts' }))} activeTab={activeTab}
-        onChange={(tab) => { if (accountId) navigate(xAccountPath(accountId, tab)); }} ariaLabel="X sections" mobileCompact controlsIdPrefix="x-panel" />
+        onChange={(tab) => { if (accountId) navigate(xAccountPath(accountId, tab)); }} ariaLabel="X sections" controlsIdPrefix="x-panel" />
       <TabPanel prefix="x-panel" tabId={activeTab} isolate={false} className="flex-1 overflow-auto p-4">
         <TabbedSectionOutlet
           label={TABS.find((t) => t.id === activeTab)?.label || activeTab}

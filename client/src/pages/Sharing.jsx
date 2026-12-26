@@ -497,7 +497,6 @@ function SharingBuckets({ selectedId }) {
                 activeTab={activeTab}
                 onChange={setActiveTab}
                 size="sm"
-                mobileCompact
                 ariaLabel="Bucket views"
                 controlsIdPrefix="bucket-panel"
                 className="mb-3"

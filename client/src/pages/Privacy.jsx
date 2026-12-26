@@ -137,7 +137,6 @@ export default function Privacy() {
         tabs={TABS}
         activeTab={activeTab}
         onChange={goToTab}
-        mobileCompact
         ariaLabel="Privacy Center sections"
         controlsIdPrefix="privacy-panel"
       />

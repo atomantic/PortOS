@@ -320,7 +320,6 @@ export default function PipelineSeriesRoadmap() {
         size="sm"
         ariaLabel="Reader Map view"
         controlsIdPrefix="reader-map-panel"
-        mobileCompact
       />
 
       {loadError ? (

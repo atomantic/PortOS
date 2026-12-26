@@ -428,7 +428,6 @@ export default function MusicDesigner() {
         tabs={STEPS}
         activeTab={step}
         onChange={goTo}
-        mobileCompact
         ariaLabel="Music designer steps"
         controlsIdPrefix="music-designer-step"
       />
@@ -683,7 +682,6 @@ export default function MusicDesigner() {
             onChange={setRenderEngine}
             variant="pills"
             size="sm"
-            mobileCompact
             ariaLabel="Render engine"
             controlsIdPrefix="music-designer-engine"
           />

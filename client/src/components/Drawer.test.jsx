@@ -201,8 +201,7 @@ describe('Drawer', () => {
     it('keeps overlapping page and drawer tabs and mobile selects uniquely associated', () => {
       const { container } = render(
         <>
-          <TabPills tabs={TABS} activeTab="general" onChange={() => {}} controlsIdPrefix="page-panel"
-            mobileCompact mobileSelectId="page-tab-select" />
+          <TabPills tabs={TABS} activeTab="general" onChange={() => {}} controlsIdPrefix="page-panel" />
           <div id="page-panel-general" role="tabpanel" aria-labelledby="page-panel-tab-general">page body</div>
           <Drawer open onClose={() => {}} title="Settings" tabs={TABS}>drawer body</Drawer>
         </>,

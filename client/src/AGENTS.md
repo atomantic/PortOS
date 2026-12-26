@@ -20,7 +20,7 @@ Navigation: [services](services/README.md) and [hooks](hooks/README.md) list the
 - Give icon-only buttons a 44px hit area, using coarse-pointer variants in dense rows.
 - Set `touch-none` on drag handles. Use long-press when the drag source must keep native panning.
 - Size fields to their content, share rows where they fit and stack in narrow containers.
-- Use `TabPills mobileCompact` for sub-nav that outgrows phones.
+- Use `TabPills` for sub-nav (scrollable labeled strip with edge fades and conditional chevrons on phones).
 - Keep actionable content visible without scrolling.
 - Build host URLs from `window.location.hostname` for Tailscale. Never hardcode localhost.
 - Use `.port-media-overlay` variants for chrome over media in both themes.

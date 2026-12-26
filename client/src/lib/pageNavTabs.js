@@ -39,7 +39,7 @@ export const buildPageNavGroups = (tabs, isFeatureEnabled = () => true) => {
 
 /**
  * The same merge for the SECTION axis (`getSectionNavTabs(section)`), whose tabs are sidebar destinations, so icons come from the sidebar's own registry and a section's sub-nav can never disagree with its sidebar row.
- * Missing icon throws: on a phone the bar collapses to icons, and ONE tab without one silently demotes the whole section to the `<select>` the product rejected (see TabPills' `mobileCompact`).
+ * Missing icon throws so section sub-nav tabs always stay in sync with their sidebar presentation icons.
  * @param {Array<{id: string, to: string}>} sectionTabs from `getSectionNavTabs(section)`
  * @param {Record<string, {icon?: Function}>} presentation path-keyed, i.e. NAV_PRESENTATION
  * @param {string} section used in the drift error, e.g. Settings

@@ -138,7 +138,7 @@ function BlenderModelPage({ id }) {
     <FilmApiContext value={BLENDER_MODEL_FILM_API}>
       <PageLayout
         header={<PageHeader icon={Boxes} title={state.name} subtitle={state.description || 'Blender model'} actions={actions} />}
-        navigation={<TabPills tabs={TABS} activeTab={tab} onChange={(next) => openTab(next)} mobileCompact ariaLabel="Blender model" controlsIdPrefix="blender-model-panel" runningKind={building ? 'builds' : null} />}
+        navigation={<TabPills tabs={TABS} activeTab={tab} onChange={(next) => openTab(next)} ariaLabel="Blender model" controlsIdPrefix="blender-model-panel" runningKind={building ? 'builds' : null} />}
         bodyClassName="overflow-auto space-y-3 p-4 md:p-6"
         isolateBody={false}
       >

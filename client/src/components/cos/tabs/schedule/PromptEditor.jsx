@@ -13,9 +13,8 @@ const STAGE_ICONS = [
 ];
 
 // Stages are data-driven and unbounded, so the fixed icon table cannot cover
-// them all. A stage past the end of STAGE_ICONS must still render a glyph:
-// one iconless tab drops the whole `mobileCompact` bar to the `<select>`
-// fallback (see TabPills' `iconRow` gate).
+// them all. A stage past the end of STAGE_ICONS falls back to a default glyph
+// so every stage tab renders consistently.
 const FALLBACK_STAGE_ICON = Shapes;
 
 export default function PromptEditor({ config, stagePrompts, promptLoaded = true, promptError = null, promptValue, setPromptValue, editingPrompt, setEditingPrompt, handleSavePrompt, updating, activeApps }) {
@@ -131,7 +130,6 @@ export default function PromptEditor({ config, stagePrompts, promptLoaded = true
           variant="underline"
           stretch
           size="sm"
-          mobileCompact
           ariaLabel="Stage prompts"
           controlsIdPrefix={tabPrefix}
         />

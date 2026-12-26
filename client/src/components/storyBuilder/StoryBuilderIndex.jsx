@@ -304,7 +304,6 @@ export default function StoryBuilderIndex() {
           tabs={INTAKE_TAB_ITEMS}
           activeTab={mode}
           onChange={setMode}
-          mobileCompact
           ariaLabel="How to start"
           controlsIdPrefix="story-intake-panel"
           className="px-2 pt-2"

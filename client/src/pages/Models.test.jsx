@@ -173,19 +173,14 @@ describe('Models', () => {
     }
   });
 
-  // The tab bar collapses to an icon row under `sm` — this section is now too
-  // wide for a phone pill row — so every destination has to stay reachable and
-  // named there, with an icon of its own to be reachable BY.
-  it('keeps every destination in the phone icon row, named and drawn', () => {
+  // The tab bar stays a scrollable labeled strip under `sm`, so every
+  // destination keeps its icon and visible text label without hiding labels.
+  it('keeps every destination in the scrollable tab strip with icon and visible label', () => {
     renderAt('/models/performance');
     const bar = screen.getByRole('tablist', { name: 'Models sections' });
     const tabs = within(bar).getAllByRole('tab');
     expect(tabs.map((t) => t.textContent)).toEqual(TABS.map((t) => t.label));
-    expect(tabs.every((t) => t.querySelector('svg') && (
-      t.getAttribute('aria-selected') === 'true'
-        ? !t.querySelector('.max-sm\\:sr-only')
-        : Boolean(t.querySelector('.max-sm\\:sr-only'))
-    ))).toBe(true);
+    expect(tabs.every((t) => Boolean(t.querySelector('svg')) && !t.querySelector('.max-sm\\:sr-only'))).toBe(true);
   });
 
   // A tab listed in the header but missing from TAB_CONTENT falls through to the

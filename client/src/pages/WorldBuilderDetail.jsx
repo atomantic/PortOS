@@ -82,7 +82,7 @@ function WorldProjectPage({ id }) {
           </div>
         </>
       )}
-      navigation={<TabPills tabs={TABS} activeTab={tab} onChange={(next) => navigate(worldProjectPath(id, next))} mobileCompact ariaLabel="World Builder" controlsIdPrefix="world-project-panel" />}
+      navigation={<TabPills tabs={TABS} activeTab={tab} onChange={(next) => navigate(worldProjectPath(id, next))} ariaLabel="World Builder" controlsIdPrefix="world-project-panel" />}
       isolateBody={false}
     >
       {error && <ListLoadError className="mb-3" what="the latest state. What is shown may be out of date" error={error} onRetry={refetch} />}

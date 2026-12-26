@@ -406,7 +406,6 @@ function TabletopEditor({ id }) {
         onChange={(next) => navigate(`/tabletop/${game.id}/${next}`)}
         ariaLabel="Game sections"
         controlsIdPrefix="tabletop-panel"
-        mobileCompact
         className="px-4"
       />
 

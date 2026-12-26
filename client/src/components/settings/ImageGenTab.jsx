@@ -580,7 +580,6 @@ export function ImageGenTab({ onDirtyStateChange }) {
         activeTab={mediaTab}
         onChange={setMediaTab}
         variant="pills"
-        mobileCompact
         ariaLabel="Media generation settings sections"
         controlsIdPrefix="media-settings-tabpanel"
       />

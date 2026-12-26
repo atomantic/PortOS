@@ -150,7 +150,6 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
               onChange={goToStep}
               ariaLabel="Story stages"
               controlsIdPrefix="story-stage-panel"
-              mobileCompact
               variant="pills"
               className="story-stage-tabs"
             />

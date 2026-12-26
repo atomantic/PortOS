@@ -364,7 +364,6 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
           variant="underline"
           stretch
           size="sm"
-          mobileCompact
           ariaLabel="Writing or storyboard"
           controlsIdPrefix="writers-room-work-panel"
           className="lg:hidden shrink-0"

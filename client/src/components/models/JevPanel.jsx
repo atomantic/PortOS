@@ -207,7 +207,7 @@ export default function JevPanel() {
 
       <p className="text-xs text-gray-400">Integrations: {featureError || !feature ? 'unknown' : feature.enabled ? 'enabled' : 'disabled'}. Manual scoring and training are explicit actions.</p>
       <TabPills tabs={TASK_VIEWS} activeTab={activeView} onChange={openView}
-        ariaLabel={`${LOCAL_MODEL_ENGINES.jev.name} tasks`} controlsIdPrefix="jev-task" mobileCompact />
+        ariaLabel={`${LOCAL_MODEL_ENGINES.jev.name} tasks`} controlsIdPrefix="jev-task" />
       {(installing || trainingActive || scoring) && (
         <div role="status" className="flex flex-wrap gap-3 text-xs text-port-accent">
           {installing && <button type="button" onClick={() => openView('setup')} className="underline">Installation in progress</button>}

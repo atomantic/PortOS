@@ -116,7 +116,7 @@ export default function FeatureAgentDetail() {
       />
       {!isCreate && (
         <TabPills tabs={TABS} activeTab={activeTab} onChange={(tab) => navigate(`/feature-agents/${id}/${tab}`)}
-          ariaLabel="Feature agent sections" controlsIdPrefix={tabPrefix} mobileCompact className="shrink-0 min-w-0" />
+          ariaLabel="Feature agent sections" controlsIdPrefix={tabPrefix} className="shrink-0 min-w-0" />
       )}
 
       {/* Content */}

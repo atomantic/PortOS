@@ -650,7 +650,6 @@ export default function UniverseBuilder({ pageHeader = null }) {
           controlsIdPrefix="universe-builder-panel"
           variant="pills"
           size="sm"
-          mobileCompact
           activeTab={activeTab}
           onChange={setTab}
           tabs={[

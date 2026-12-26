@@ -186,7 +186,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}{saving ? 'Saving…' : 'Save plan'}
           </button>
         </div>
-        <TabPills tabs={PLAN_SECTIONS} activeTab={requestedSection} onChange={setSection} mobileCompact ariaLabel="Series plan section" controlsIdPrefix="series-section" />
+        <TabPills tabs={PLAN_SECTIONS} activeTab={requestedSection} onChange={setSection} ariaLabel="Series plan section" controlsIdPrefix="series-section" />
       </div>
       <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
         <div className="max-w-5xl mx-auto">

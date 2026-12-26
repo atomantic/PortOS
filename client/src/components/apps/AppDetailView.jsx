@@ -552,7 +552,6 @@ function AppDetail() {
           tabs={visibleTabs.map((t) => ({ ...t, icon: APP_DETAIL_TAB_ICONS[t.id] }))}
           activeTab={effectiveTab}
           onChange={(id) => navigate(`/apps/${appId}/${id}`)}
-          mobileCompact
           ariaLabel="App sections"
           controlsIdPrefix="app-detail-tabpanel"
           className="mt-4 -mb-3 sm:-mb-4"
