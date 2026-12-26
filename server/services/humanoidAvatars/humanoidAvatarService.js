@@ -1,15 +1,16 @@
 /**
- * Storage, build orchestration, and Cast-catalog linking for agent-customizable
- * humanoid avatars.
+ * Storage, build orchestration, MetaHuman import, and Cast-catalog linking for
+ * agent-customizable humanoid avatars.
  *
  * Each avatar lives in `<dataDir>/<id>/` with:
  * - `record.json` (spec, build metadata, cast link, timestamps)
- * - `avatar.glb`  (self-contained binary glTF 2.0 with 17-bone Mixamo rig + 19 OpenXR face morphs)
+ * - `avatar.glb`  (self-contained binary glTF 2.0 with skeleton + OpenXR face morphs)
  */
 
 import { randomUUID } from 'node:crypto';
-import { readdir, readFile, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdtemp, readdir, readFile, rm, stat, writeFile as fsWriteFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, extname, isAbsolute, join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
@@ -19,10 +20,15 @@ import {
   normalizeAvatarSpec,
   parseAvatarInstructions,
 } from '../../lib/humanoidAvatars/humanoidAvatarSpec.js';
+import { normalizeMetaHumanGlb } from '../../lib/humanoidAvatars/metahumanImport.js';
 import { buildHumanoidAvatarGlb } from '../../lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { MAX_BASE64_UPLOAD_BYTES } from '../../lib/uploadLimits.js';
+import { MAX_VOICE_RIG_BYTES } from '../../lib/voice/riggedAvatar.js';
 import { uploadIngredientMediaFile } from '../catalog/catalogMedia.js';
+import { convertMetaHumanFbxToGlb } from './metahumanFbxConverter.js';
 
 const AVATAR_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const SUPPORTED_METAHUMAN_EXTS = new Set(['.glb', '.fbx']);
 
 export function defaultAvatarsDir() {
   return join(PATHS.data, 'humanoid-avatars');
@@ -141,8 +147,10 @@ export async function attachHumanoidAvatarToCast(
       humanoidAvatar: {
         avatarId: id,
         backend: existing.build?.backend || 'procedural',
+        license: existing.build?.license || null,
         skeleton: existing.build?.skeleton || 'mixamo',
-        morphCount: existing.build?.morphCount || 19,
+        morphCount: existing.build?.morphCount ?? 19,
+        voiceLipSyncReady: existing.build?.voiceLipSyncReady ?? true,
         portraitCamera: existing.build?.portraitCamera || null,
       },
     },
@@ -205,15 +213,228 @@ export async function createHumanoidAvatar(
   return { avatar: record, instructionResult, media: attachedMedia };
 }
 
+/**
+ * Import a user-exported Epic MetaHuman (.glb or .fbx converted via headless
+ * Blender), detect its skeleton and ARKit/MetaHuman face blendshapes, wire the
+ * 19 OpenXR speech morph targets for voice lip sync, and persist under the
+ * PortOS data directory with `backend: "metahuman"`.
+ */
+export async function importMetaHumanAvatar(
+  {
+    name = null,
+    filename = null,
+    dataBase64 = null,
+    sourcePath = null,
+    castIngredientId = null,
+    attachToCast = false,
+    allowLocalPath = false,
+  } = {},
+  {
+    dataDir = defaultAvatarsDir(),
+    attachMediaFn = uploadIngredientMediaFile,
+    convertFbxFn = convertMetaHumanFbxToGlb,
+  } = {},
+) {
+  let rawBytes = null;
+  let sourceFormat = null;
+  let sourceFilename = null;
+  let tempDir = null;
+
+  try {
+    if (sourcePath) {
+      if (!allowLocalPath) {
+        throw new ServerError(
+          'Importing from a local file path requires host control; upload the file from the browser instead.',
+          { status: 403, code: 'HOST_CONTROL_REQUIRED' },
+        );
+      }
+      if (!isAbsolute(sourcePath)) {
+        throw new ServerError('sourcePath must be an absolute path to a .glb or .fbx file.', {
+          status: 400,
+          code: 'INVALID_SOURCE_PATH',
+        });
+      }
+      const ext = extname(sourcePath).toLowerCase();
+      if (!SUPPORTED_METAHUMAN_EXTS.has(ext)) {
+        throw new ServerError('MetaHuman import supports .glb or .fbx files only.', {
+          status: 400,
+          code: 'UNSUPPORTED_FORMAT',
+        });
+      }
+      let info;
+      try {
+        info = await stat(sourcePath);
+      } catch {
+        throw new ServerError('MetaHuman source file not found.', { status: 404, code: 'SOURCE_NOT_FOUND' });
+      }
+      if (!info.isFile() || info.size <= 0 || info.size > MAX_VOICE_RIG_BYTES) {
+        throw new ServerError('MetaHuman source file is empty or exceeds the 128 MiB limit.', {
+          status: 400,
+          code: 'INVALID_SOURCE_SIZE',
+        });
+      }
+      sourceFormat = ext.slice(1);
+      sourceFilename = basename(sourcePath).slice(0, 128);
+      rawBytes = ext === '.fbx'
+        ? await convertFbxFn(sourcePath, { allowExternalTextures: true })
+        : new Uint8Array(await readFile(sourcePath));
+    } else if (dataBase64) {
+      const safeName = basename(String(filename || '')).slice(0, 128);
+      const ext = extname(safeName).toLowerCase();
+      if (!SUPPORTED_METAHUMAN_EXTS.has(ext)) {
+        throw new ServerError('MetaHuman upload must be a .glb or .fbx file.', {
+          status: 400,
+          code: 'UNSUPPORTED_FORMAT',
+        });
+      }
+      const cleanedB64 = String(dataBase64).replace(/^data:[^;]+;base64,/i, '').trim();
+      const decoded = Buffer.from(cleanedB64, 'base64');
+      if (decoded.byteLength <= 0) {
+        throw new ServerError('Uploaded MetaHuman file is empty.', {
+          status: 400,
+          code: 'INVALID_UPLOAD_SIZE',
+        });
+      }
+      if (decoded.byteLength > MAX_BASE64_UPLOAD_BYTES) {
+        const maxMiB = Math.floor(MAX_BASE64_UPLOAD_BYTES / (1024 * 1024));
+        throw new ServerError(
+          `Uploaded MetaHuman file exceeds the ${maxMiB} MiB browser upload limit. For larger exports, use the local file path option on this machine.`,
+          { status: 413, code: 'UPLOAD_TOO_LARGE' },
+        );
+      }
+      sourceFormat = ext.slice(1);
+      sourceFilename = safeName;
+      if (ext === '.fbx') {
+        tempDir = await mkdtemp(join(tmpdir(), 'portos-metahuman-upload-'));
+        const tempFbx = join(tempDir, 'input.fbx');
+        await fsWriteFile(tempFbx, decoded);
+        rawBytes = await convertFbxFn(tempFbx, { allowExternalTextures: false, allowedRoot: tempDir });
+      } else {
+        rawBytes = new Uint8Array(decoded.buffer, decoded.byteOffset, decoded.byteLength);
+      }
+    } else {
+      throw new ServerError('Provide either an uploaded file (dataBase64 + filename) or a local sourcePath.', {
+        status: 400,
+        code: 'SOURCE_REQUIRED',
+      });
+    }
+
+    let normalized;
+    try {
+      normalized = normalizeMetaHumanGlb(rawBytes);
+    } catch (err) {
+      throw new ServerError(err?.message || 'Failed to parse MetaHuman GLB.', {
+        status: 400,
+        code: 'INVALID_METAHUMAN_GLB',
+      });
+    }
+
+    const baseName = sourceFilename.replace(/\.(glb|fbx)$/i, '').replace(/[_-]+/g, ' ').trim();
+    const displayName = (typeof name === 'string' && name.trim()) || baseName || 'Imported MetaHuman';
+    const spec = normalizeAvatarSpec({
+      name: displayName.slice(0, 120),
+      style: 'realistic',
+      castIngredientId: castIngredientId || null,
+    });
+
+    const now = new Date().toISOString();
+    const id = `avatar-${randomUUID().slice(0, 8)}`;
+    const record = {
+      id,
+      spec,
+      castMediaKey: null,
+      history: [{
+        at: now,
+        instructions: `Imported MetaHuman (${sourceFormat.toUpperCase()})`,
+        summary: `Skeleton: ${normalized.skeleton} (${normalized.mappedJointCount}/17 joints), Voice morphs: ${Object.keys(normalized.mappedMorphs).length}/19 mapped (${normalized.morphFormat})`,
+      }],
+      build: {
+        backend: normalized.backendUsed,
+        license: normalized.license,
+        licenseNotice: normalized.licenseNotice,
+        skeleton: normalized.skeleton,
+        boneCount: normalized.boneCount,
+        mappedJointCount: normalized.mappedJointCount,
+        boneMap: normalized.boneMap,
+        morphFormat: normalized.morphFormat,
+        sourceMorphCount: normalized.sourceMorphCount,
+        morphCount: normalized.morphCount,
+        mappedMorphs: normalized.mappedMorphs,
+        unmappedOpenXrTargets: normalized.unmappedOpenXrTargets,
+        voiceLipSyncReady: normalized.voiceLipSyncReady,
+        lipSyncStatus: normalized.lipSyncStatus,
+        sourceFormat,
+        sourceFilename,
+        portraitCamera: normalized.portraitCamera,
+        byteLength: normalized.byteLength,
+        warnings: normalized.warnings,
+        builtAt: now,
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const { dir, recordPath, glbPath } = avatarPaths(id, dataDir);
+    await ensureDir(dir);
+    await atomicWrite(glbPath, Buffer.from(normalized.glb));
+    await atomicWrite(recordPath, JSON.stringify(record, null, 2));
+
+    const importReport = {
+      sourceFormat,
+      sourceFilename,
+      skeleton: normalized.skeleton,
+      boneCount: normalized.boneCount,
+      mappedJointCount: normalized.mappedJointCount,
+      morphFormat: normalized.morphFormat,
+      sourceMorphCount: normalized.sourceMorphCount,
+      mappedMorphCount: Object.keys(normalized.mappedMorphs).length,
+      voiceLipSyncReady: normalized.voiceLipSyncReady,
+      lipSyncStatus: normalized.lipSyncStatus,
+      warnings: normalized.warnings,
+    };
+
+    let attachedMedia = null;
+    if (attachToCast && record.spec.castIngredientId) {
+      const attached = await attachHumanoidAvatarToCast(id, {
+        castIngredientId: record.spec.castIngredientId,
+        dataDir,
+        attachMediaFn,
+      });
+      attachedMedia = attached.media;
+      return { avatar: attached.avatar, importReport, media: attachedMedia };
+    }
+
+    return { avatar: withModelUrl(record), importReport, media: attachedMedia };
+  } finally {
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+  }
+}
+
 export async function updateHumanoidAvatar(
   id,
   { spec = null, instructions = null, castIngredientId = undefined, attachToCast = false, backend = 'auto' } = {},
   { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile } = {},
 ) {
   const existing = await getHumanoidAvatar(id, { dataDir });
+  const isMetaHuman = existing.build?.backend === 'metahuman';
+
+  if (isMetaHuman && typeof instructions === 'string' && instructions.trim()) {
+    throw new ServerError(
+      'Imported MetaHuman avatars cannot be reshaped by instructions. Re-export from Unreal Engine MetaHuman Creator and re-import, or update name and Cast link only.',
+      { status: 400, code: 'METAHUMAN_READ_ONLY_GEOMETRY' },
+    );
+  }
+
   let nextSpec = normalizeAvatarSpec(existing.spec || DEFAULT_AVATAR_SPEC);
   if (spec && typeof spec === 'object') {
-    nextSpec = mergeAvatarSpec(nextSpec, spec);
+    nextSpec = isMetaHuman
+      ? mergeAvatarSpec(nextSpec, {
+          ...(spec.name !== undefined ? { name: spec.name } : {}),
+          ...(spec.style !== undefined ? { style: spec.style } : {}),
+          ...(spec.castIngredientId !== undefined ? { castIngredientId: spec.castIngredientId } : {}),
+          ...(spec.referenceImageUrl !== undefined ? { referenceImageUrl: spec.referenceImageUrl } : {}),
+        })
+      : mergeAvatarSpec(nextSpec, spec);
   }
   let instructionResult = null;
   const now = new Date().toISOString();
@@ -236,7 +457,14 @@ export async function updateHumanoidAvatar(
   };
   delete nextRecord.modelUrl;
 
-  const { record } = await buildAndPersist(nextRecord, { dataDir, backend });
+  let record;
+  if (isMetaHuman) {
+    const { recordPath } = avatarPaths(id, dataDir);
+    await atomicWrite(recordPath, JSON.stringify(nextRecord, null, 2));
+    record = withModelUrl(nextRecord);
+  } else {
+    ({ record } = await buildAndPersist(nextRecord, { dataDir, backend }));
+  }
 
   let attachedMedia = null;
   if (attachToCast && record.spec.castIngredientId) {

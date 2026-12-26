@@ -5,6 +5,7 @@ const mockApi = vi.hoisted(() => ({
   getHumanoidAvatarPresets: vi.fn(),
   listHumanoidAvatars: vi.fn(),
   createHumanoidAvatar: vi.fn(),
+  importMetaHumanAvatar: vi.fn(),
   updateHumanoidAvatar: vi.fn(),
   instructHumanoidAvatar: vi.fn(),
   attachHumanoidAvatarToCast: vi.fn(),
@@ -20,6 +21,8 @@ vi.mock('../components/media/GlbViewer', () => ({
 }));
 
 import HumanoidAvatarEditor from './HumanoidAvatarEditor.jsx';
+
+const LICENSE_NOTE = 'Created with MetaHuman (Epic). Use under the Unreal Engine EULA; not for AI training.';
 
 const SAMPLE_AVATAR = {
   id: 'avatar-test1',
@@ -39,12 +42,42 @@ const SAMPLE_AVATAR = {
   },
 };
 
+const SAMPLE_METAHUMAN = {
+  id: 'avatar-mh1',
+  modelUrl: '/api/humanoid-avatars/avatar-mh1/model.glb?v=1',
+  castMediaKey: null,
+  build: {
+    backend: 'metahuman',
+    license: 'Unreal Engine EULA (MetaHuman)',
+    licenseNotice: LICENSE_NOTE,
+    skeleton: 'metahuman',
+    boneCount: 17,
+    mappedJointCount: 17,
+    morphFormat: 'arkit',
+    sourceMorphCount: 52,
+    morphCount: 19,
+    mappedMorphs: { jaw_drop: 'jawOpen', eyes_closed_l: 'eyeBlinkLeft' },
+    voiceLipSyncReady: true,
+    sourceFilename: 'nova.glb',
+    sourceFormat: 'glb',
+    byteLength: 420_000,
+    warnings: [],
+  },
+  spec: {
+    ...SAMPLE_AVATAR.spec,
+    name: 'Nova MetaHuman',
+    style: 'realistic',
+    castIngredientId: 'cast-elena',
+  },
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockApi.getHumanoidAvatarPresets.mockResolvedValue({
     defaultSpec: SAMPLE_AVATAR.spec,
+    metahumanLicenseNotice: LICENSE_NOTE,
     presets: [{ id: 'p1', label: 'Silver Leather Lead', description: 'Stylized lead', spec: SAMPLE_AVATAR.spec }],
-    options: { styles: ['realistic', 'stylized'] },
+    options: { styles: ['realistic', 'stylized'], backends: ['auto', 'procedural', 'mpfb2', 'metahuman'] },
   });
   mockApi.listHumanoidAvatars.mockResolvedValue({ avatars: [SAMPLE_AVATAR] });
 });
@@ -192,5 +225,42 @@ describe('HumanoidAvatarEditor', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Rebuild 3D Model' })).toBeEnabled());
     expect(screen.getByLabelText(/Height/i)).toHaveValue('160');
     expect(screen.getByLabelText('Cast catalog entry')).toHaveValue('cast-elena');
+  });
+
+  it('opens the MetaHuman import panel with the Epic license note and imports a MetaHuman avatar', async () => {
+    mockApi.importMetaHumanAvatar.mockResolvedValue({
+      avatar: SAMPLE_METAHUMAN,
+      importReport: { sourceFormat: 'glb', skeleton: 'metahuman', voiceLipSyncReady: true },
+    });
+
+    render(<HumanoidAvatarEditor />);
+    expect(await screen.findByTestId('mock-glb-viewer')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('toggle-metahuman-import'));
+    const panel = await screen.findByTestId('metahuman-import-panel');
+    expect(panel).toHaveTextContent(LICENSE_NOTE);
+
+    fireEvent.change(screen.getByLabelText('MetaHuman local file path'), {
+      target: { value: '/Users/adam/MetaHumans/nova.glb' },
+    });
+    fireEvent.change(screen.getByLabelText('MetaHuman avatar name'), {
+      target: { value: 'Nova MetaHuman' },
+    });
+
+    const submitButtons = screen.getAllByRole('button', { name: /Import MetaHuman/i });
+    fireEvent.click(submitButtons[submitButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(mockApi.importMetaHumanAvatar).toHaveBeenCalledWith(
+        { name: 'Nova MetaHuman', sourcePath: '/Users/adam/MetaHumans/nova.glb' },
+        { silent: true },
+      );
+    });
+
+    const detailsCard = await screen.findByTestId('metahuman-details-card');
+    expect(detailsCard).toHaveTextContent(LICENSE_NOTE);
+    expect(detailsCard).toHaveTextContent(/Voice lip sync & visemes wired/i);
+    expect(screen.getByTestId('mock-glb-viewer')).toHaveTextContent('avatar-mh1/model.glb?v=1');
+    expect(screen.getByRole('button', { name: 'Attach to Cast' })).toBeInTheDocument();
   });
 });

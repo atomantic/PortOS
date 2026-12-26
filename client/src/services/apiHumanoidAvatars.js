@@ -1,4 +1,4 @@
-/** Client API helpers for creating, customizing, listing, and Cast-linking rigged humanoid avatars. */
+/** Client API helpers for creating, customizing, importing MetaHumans, listing, and Cast-linking rigged humanoid avatars. */
 import { request } from './apiCore.js';
 
 const enc = encodeURIComponent;
@@ -13,6 +13,9 @@ export const listHumanoidAvatars = ({ castIngredientId } = {}, options) => {
 
 export const createHumanoidAvatar = (payload, options) =>
   request('/humanoid-avatars', { method: 'POST', body: JSON.stringify(payload), ...options });
+
+export const importMetaHumanAvatar = (payload, options) =>
+  request('/humanoid-avatars/import-metahuman', { method: 'POST', body: JSON.stringify(payload), ...options });
 
 export const updateHumanoidAvatar = (id, payload, options) =>
   request(`/humanoid-avatars/${enc(id)}`, { method: 'PATCH', body: JSON.stringify(payload), ...options });
