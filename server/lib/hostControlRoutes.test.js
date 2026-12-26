@@ -6,9 +6,20 @@ describe('isHostControlRoute (#16018)', () => {
     '/api/daw/sessions/example/bundle', '/api/daw/sessions/example/bundle-stream',
     '/api/writers-room/works/example/film-bundle', '/api/writers-room/works/example/film-bundle-stream',
     '/api/code-animation/films/example/bundle-stream', '/api/code-animation/films/example/video-history', '/api/music-video/mv-example/bundle-stream',
+    '/api/world-builder/projects/world-1/scene/asset-pack',
   ])('gates the private bundle download %s', path => {
     expect(isHostControlRoute('GET', path)).toBe(true);
     expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+  });
+
+  it('gates the World Builder asset pack export while keeping other World Builder reads open', () => {
+    const path = '/api/world-builder/projects/world-1/scene/asset-pack';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/world-builder/projects/:id/scene/asset-pack');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/world-builder/projects')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/world-builder/projects/world-1/scene')).toBe(false);
   });
 
   it('gates all /api/daw reads including Suno sources by operator mount', () => {
