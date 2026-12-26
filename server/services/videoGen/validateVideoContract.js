@@ -535,15 +535,19 @@ export function validateDeclaredInputs({ body, uploads, backend, effectiveModel,
 
   // Pin the mode from the declared shape so a missing gallery file cannot
   // turn a requested image render into a text render at the resolved pass.
+  const sourceImagePath = uploads.sourceImage || body.sourceImageFile;
+  const declaredMode = musicVideoContractMode || body.mode || (sourceImagePath ? 'image' : 'text');
   const contractParams = {
     ...body,
     backend,
-    sourceImagePath: uploads.sourceImage || body.sourceImageFile,
+    sourceImagePath,
     lastImagePath: uploads.lastImage || body.lastImageFile,
     extendFromVideoPath: body.extendFromVideoId,
-    audioFilePath: uploads.audioFile || body.musicVideo,
+    // A Music Video tag only carries project audio conditioning in `a2v` mode;
+    // passing it on silent `image` cutaways tripped extraConditioningUnsupported
+    // on distilled LTX (Sulphur 2) and MiniMax H3 models.
+    audioFilePath: uploads.audioFile || (declaredMode === 'a2v' ? body.musicVideo : null),
   };
-  const declaredMode = musicVideoContractMode || body.mode || (contractParams.sourceImagePath ? 'image' : 'text');
   assertVideoDecoderSupported(body, effectiveModel, declaredMode, backend);
   const validatedNumFrames = validateLocalVideoContract(effectiveModel, contractParams, declaredMode);
 
