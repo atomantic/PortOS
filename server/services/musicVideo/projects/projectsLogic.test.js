@@ -1319,6 +1319,7 @@ describe('create-schema parity', () => {
     cardText: 'Card',
     codeOverlay: true,
     codeClip: true,
+    code: { files: ['scenes/s1/'], run: 'python quick.py s1', note: 'SEED changes the waves.' },
     cardColor: '#112233',
     textZone: 'upper-left',
     lyricRole: 'hook',

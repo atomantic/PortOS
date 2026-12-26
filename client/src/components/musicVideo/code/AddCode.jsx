@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { FilePlus, FolderPlus, Upload } from '../../icons';
 import FilePickerButton from '../../ui/FilePickerButton';
+import JobProgress from '../../ui/JobProgress.jsx';
 import toast from '../../ui/Toast';
 import { saveMusicVideoShotCodeFile } from '../../../services/apiMusicVideo.js';
 import { isShotCodePath } from '../../../../../server/lib/musicVideo/musicVideoShotCode.js';
@@ -53,7 +54,7 @@ export default function AddCode({ code, target, keepFolderName = false, onAdded 
           <FilePlus size={14} aria-hidden="true" /> New file
         </button>
         {children}
-        {code.adding && <span role="status" className="text-xs text-port-text-muted">Adding {formatCount(code.adding.done + 1)} of {formatCount(code.adding.total)}…</span>}
+        {code.adding && <JobProgress label="Adding" detail={`${formatCount(code.adding.done + 1)} of ${formatCount(code.adding.total)}`} className="text-xs text-port-text-muted" />}
       </div>
       {name !== null && (
         <form onSubmit={create} className="flex min-w-0 items-end gap-1.5">
