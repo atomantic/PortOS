@@ -56,6 +56,7 @@ it('formats ENOENT spawn errors into plain language and moves raw output to tech
     mode: 'grok',
     reason: 'Grok is not installed on this machine. Install it under Models → Harnesses, or choose another provider.',
     technicalDetail: 'spawn grok ENOENT',
+    action: { label: 'Open Models → Harnesses', path: '/ai/harnesses' },
   });
   expect(res.reason).not.toMatch(/spawn|ENOENT/i);
 });
@@ -69,6 +70,7 @@ it('formats EACCES spawn errors into plain language with technicalDetail', async
     mode: 'grok',
     reason: 'Grok could not be run because permission was denied. Check its permissions or path in Media Gen Settings.',
     technicalDetail: 'spawn grok EACCES',
+    action: { label: 'Open Media Gen Settings', target: 'settings' },
   });
 });
 
@@ -80,6 +82,7 @@ it('formats generic spawn errors into plain language with technicalDetail', asyn
     mode: 'grok',
     reason: 'Grok could not be started on this machine. Check its path in Media Gen Settings.',
     technicalDetail: 'unexpected failure',
+    action: { label: 'Open Media Gen Settings', target: 'settings' },
   });
 });
 
@@ -91,6 +94,7 @@ it('formats probe timeouts into plain language with technicalDetail', async () =
     mode: 'grok',
     reason: 'Grok took too long to respond. Try refreshing or check its configuration in Media Gen Settings.',
     technicalDetail: expect.stringContaining('--version timed out'),
+    action: { label: 'Open Media Gen Settings', target: 'settings' },
   });
 });
 
@@ -102,6 +106,7 @@ it('formats non-zero probe exits into plain language with technicalDetail', asyn
     mode: 'grok',
     reason: 'Grok reported an error during the readiness check. Check its configuration in Media Gen Settings.',
     technicalDetail: expect.stringContaining('exited with code 2: invalid config flag'),
+    action: { label: 'Open Media Gen Settings', target: 'settings' },
   });
 });
 

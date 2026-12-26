@@ -164,6 +164,21 @@ describe('deriveAvailableBackends', () => {
       .toEqual([IMAGE_GEN_MODE.LOCAL, IMAGE_GEN_MODE.CODEX, IMAGE_GEN_MODE.AGY]);
     expect(deriveAvailableBackends(undefined)).toEqual([]);
   });
+
+  it('exposes plain-language labels and tooltip descriptions from the shared backend registry', () => {
+    const available = deriveAvailableBackends({
+      imageGen: {
+        local: { pythonPath: '/usr/bin/python3' },
+        agy: { enabled: true },
+      },
+    });
+    const agy = available.find((b) => b.id === IMAGE_GEN_MODE.AGY);
+    expect(agy).toMatchObject({
+      id: 'agy',
+      label: 'Gemini via Agy',
+      description: expect.stringMatching(/Gemini.*Antigravity/i),
+    });
+  });
 });
 
 describe('renderPinLadder', () => {

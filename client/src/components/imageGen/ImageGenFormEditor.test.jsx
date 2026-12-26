@@ -65,10 +65,40 @@ function renderEditor({
 }
 
 describe('ImageGenFormEditor submit guard', () => {
-  it('names the batch size control and hides its multiplication glyph', () => {
+  it('names the batch size control with a visible Batch label and hides its multiplication glyph', () => {
     renderEditor();
     expect(screen.getByRole('spinbutton', { name: 'Batch size' })).toBeInTheDocument();
+    expect(screen.getByText('Batch')).toBeInTheDocument();
     expect(screen.getByText('×', { selector: 'span[aria-hidden="true"]' })).toBeInTheDocument();
+  });
+
+  it('renders prompt hints in a dedicated secondary row separate from the batch control', () => {
+    renderEditor({
+      derived: {
+        needsPrompt: true,
+        promptHint: 'Gemini via Agy text-to-image needs a prompt',
+        providerUnavailable: false,
+      },
+    });
+    const validationRow = screen.getByTestId('image-action-validation');
+    expect(validationRow).toHaveTextContent('Gemini via Agy text-to-image needs a prompt');
+    expect(within(validationRow).queryByRole('spinbutton', { name: 'Batch size' })).toBeNull();
+  });
+
+  it('suppresses inline prompt and edit-image hints when the active provider is unavailable', () => {
+    renderEditor({
+      derived: {
+        needsPrompt: true,
+        promptHint: 'Grok text-to-image needs a prompt',
+        editImageMissing: true,
+        providerUnavailable: true,
+        submitBlock: { disabled: true, reason: 'Grok is not installed on this machine.' },
+      },
+    });
+    expect(screen.queryByTestId('image-action-validation')).toBeNull();
+    expect(screen.queryByText('Grok text-to-image needs a prompt')).toBeNull();
+    expect(screen.queryByText(/upload a source image/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Generate' })).toHaveAttribute('title', 'Grok is not installed on this machine.');
   });
 
   it('allows a ready render and can queue more while generating', () => {
