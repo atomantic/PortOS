@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   sanitizeTrack, buildTrackRecord, applyTrackPatch, mergeTrackRecord, trackAudioFilename,
-  sanitizeRender, makeRender, summarizeTrack, selectRenderPatch, deleteRenderPatch,
+  sanitizeRender, makeRender, summarizeTrack, codeSongRow, selectRenderPatch, deleteRenderPatch,
   TITLE_MAX, CONCEPT_MAX, LYRICS_MAX, DURATION_MIN_SEC, DURATION_MAX_SEC, RENDERS_MAX,
 } from './logic.js';
 
@@ -428,4 +428,37 @@ it('retains the duration of a long Synth take through track readback', () => {
   const track = sanitizeTrack({ id: 't', title: 'Long', ...render, renders: [{ ...render, codeProvenance }] });
   expect(track.durationSec).toBe(4000);
   expect(track.renders[0]).toMatchObject({ durationSec: 4000, codeProvenance });
+});
+
+describe('codeSongRow', () => {
+  it('drops rows whose audioFilename fails trackAudioFilename even when renderId is valid', () => {
+    expect(codeSongRow({
+      trackId: 'track-1',
+      renderId: 'r-valid',
+      title: 'Broken Take',
+      language: 'synth',
+      audioFilename: '../missing.wav',
+      savedAt: '2026-01-05T00:00:00.000Z',
+    })).toBeNull();
+    expect(codeSongRow({
+      trackId: 'track-1',
+      renderId: 'r-valid',
+      title: 'Blank Audio',
+      language: 'synth',
+      audioFilename: '   ',
+      savedAt: '2026-01-05T00:00:00.000Z',
+    })).toBeNull();
+    expect(codeSongRow({
+      trackId: 'track-1',
+      renderId: '',
+      title: 'Valid Legacy ID',
+      language: 'strudel',
+      audioFilename: '  take.wav  ',
+      savedAt: '2026-01-05T00:00:00.000Z',
+    })).toMatchObject({
+      trackId: 'track-1',
+      renderId: 'r-take-wav',
+      language: 'strudel',
+    });
+  });
 });

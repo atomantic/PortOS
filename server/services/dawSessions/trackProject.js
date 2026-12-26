@@ -2,8 +2,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { DAW_CODE_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX, DAW_SYNTH_SOURCE_MAX } from '../../lib/daw/dawLimits.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { listCodeSongs, newestCodeTake } from '../tracks/codeSongs.js';
-import { listTracks } from '../tracks/index.js';
+import { newestCodeTake } from '../tracks/codeSongs.js';
+import { listDawTrackSummaries } from '../tracks/index.js';
 import { requireTrack } from '../tracks/requireTrack.js';
 import { createDawSessionIfAbsent, patchDawSession, prepareDawSessionsBackend } from './index.js';
 import { buildTrackLanes } from './importTrack.js';
@@ -31,15 +31,14 @@ const normalizeCodeLang = (language) => (language === 'walzer' ? 'synth' : langu
 export async function listDawProjects() {
   const store = await prepareDawSessionsBackend();
   const [tracks, projects] = await Promise.all([
-    listTracks(),
+    listDawTrackSummaries(),
     store.listSummaries({ includeDeleted: true }),
   ]);
   const known = new Set(projects.map(({ id }) => id));
   const sessions = projects.flatMap(({ deleted, ...summary }) => (deleted ? [] : [summary]));
-  const codeByTrack = new Map(listCodeSongs(tracks).map(({ trackId, language }) => [trackId, normalizeCodeLang(language)]));
   const library = tracks.flatMap((track) => {
     if (known.has(stableProjectId(track.id))) return [];
-    const language = codeByTrack.get(track.id) || undefined;
+    const language = normalizeCodeLang(track.codeLanguage) || undefined;
     return [{
       trackId: track.id,
       title: track.title,
@@ -48,7 +47,7 @@ export async function listDawProjects() {
       ...(track.engine ? { engine: track.engine } : {}),
       ...(track.durationSec ? { durationSec: track.durationSec } : {}),
       ...(track.audioFilename ? { audioFilename: track.audioFilename } : {}),
-      renderCount: Array.isArray(track.renders) ? track.renders.length : 0,
+      renderCount: track.renderCount,
       updatedAt: track.updatedAt || track.createdAt,
     }];
   });

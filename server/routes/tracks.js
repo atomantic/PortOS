@@ -90,8 +90,6 @@ import { assertCancelResult } from '../lib/cancelResponse.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { getTrackUsage } from '../services/tracks/usage.js';
 import { renderChimera } from '../services/tracks/chimera.js';
-import { listCodeSongs } from '../services/tracks/codeSongs.js';
-import { listRatedTakes } from '../services/tracks/ratedTakes.js';
 import { withLibraryNames } from '../services/tracks/libraryNames.js';
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -214,8 +212,10 @@ router.patch('/:id/analyze/sections', asyncHandler(async (req, res) => {
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
   const { view, q, rating, ...page } = validateRequest(trackListQuerySchema, req.query);
-  let list = view === 'summary' ? await tracks.listTrackSummaries() : await tracks.listTracks();
-  if (view === 'takes') list = listRatedTakes(list, { rating });
+  let list;
+  if (view === 'summary') list = await tracks.listTrackSummaries();
+  else if (view === 'takes') list = await tracks.listRatedTakeRows({ rating });
+  else list = await tracks.listTracks();
   const words = q?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
   const matches = words.length ? list.filter(({ title, trackTitle, artist }) => {
     const name = `${title} ${trackTitle || ''} ${artist || ''}`.toLowerCase();
@@ -230,7 +230,7 @@ router.get('/', asyncHandler(async (req, res) => {
 // before /:id so the literal `library` segment can't be read as a track id.
 router.get('/library', asyncHandler(async (req, res) => {
   const page = validateRequest(paginationQuerySchema, req.query);
-  const libraryTracks = await withLibraryNames(await listMusicLibrary(), () => tracks.listTracks());
+  const libraryTracks = await withLibraryNames(await listMusicLibrary(), () => tracks.listTrackLibraryNames());
   if (!isPaginationRequested(page)) return res.json({ tracks: libraryTracks });
   res.json(paginateArray(libraryTracks, page, { maxLimit: 500 }));
 }));
@@ -245,7 +245,7 @@ router.post('/code/chimera', asyncHandler(async (req, res) => {
 // source; the picker loads the one track it opens. Routed before /:id.
 router.get('/code-songs', asyncHandler(async (req, res) => {
   const query = validateRequest(codeSongsQuerySchema, req.query);
-  const rows = listCodeSongs(await tracks.listTracks(), query);
+  const rows = await tracks.listCodeSongRows(query);
   res.json(paginateArray(rows, query, { defaultLimit: 50, maxLimit: 200 }));
 }));
 

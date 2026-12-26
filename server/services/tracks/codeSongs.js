@@ -18,30 +18,39 @@ export function newestCodeTake(track) {
   return newest;
 }
 
+/** Filter projected code-song rows by multi-word query (`q`) and exact `language`, sorted newest first. */
+export function filterCodeSongs(rows, { q = '', language = '' } = {}) {
+  const words = text(q).toLowerCase().split(/\s+/).filter(Boolean);
+  const filtered = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (language && row.language !== language) continue;
+    const title = text(row.title).trim();
+    const haystack = `${title} ${row.language}`.toLowerCase();
+    if (!words.every((word) => haystack.includes(word))) continue;
+    filtered.push(row);
+  }
+  return filtered.sort((a, b) => (a.savedAt < b.savedAt ? 1 : a.savedAt > b.savedAt ? -1 : 0));
+}
+
 /**
  * Library rows for every code song in `tracks`. `q` keeps rows whose title or
  * language contains every word; `language` keeps one language.
  */
-export function listCodeSongs(tracks, { q = '', language = '' } = {}) {
-  const words = text(q).toLowerCase().split(/\s+/).filter(Boolean);
+export function listCodeSongs(tracks, options = {}) {
   const rows = [];
   for (const track of Array.isArray(tracks) ? tracks : []) {
     const take = newestCodeTake(track);
     if (!take) continue;
     const provenance = take.codeProvenance;
-    if (language && provenance.language !== language) continue;
-    const title = text(track.title).trim();
-    const haystack = `${title} ${provenance.language}`.toLowerCase();
-    if (!words.every((word) => haystack.includes(word))) continue;
     rows.push({
       trackId: track.id,
       renderId: take.id,
-      title,
+      title: text(track.title).trim(),
       language: provenance.language,
       tempoBpm: provenance.settings?.tempoBpm ?? null,
       durationSec: take.durationSec ?? provenance.settings?.durationSec ?? null,
       savedAt: text(take.createdAt),
     });
   }
-  return rows.sort((a, b) => (a.savedAt < b.savedAt ? 1 : a.savedAt > b.savedAt ? -1 : 0));
+  return filterCodeSongs(rows, options);
 }

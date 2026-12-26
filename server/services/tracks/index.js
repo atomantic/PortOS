@@ -101,6 +101,26 @@ export async function listTrackSearchRows() {
   return (await selectBackend()).listTrackSearchRows();
 }
 
+/** DAW project-browser rows (summary fields, renderCount, and newest code language; no renders or source). */
+export async function listDawTrackSummaries() {
+  return (await selectBackend()).listDawTrackSummaries();
+}
+
+/** Code-song picker rows (7 scalar fields for each live track's newest code take; no source). */
+export async function listCodeSongRows(options = {}) {
+  return (await selectBackend()).listCodeSongRows(options);
+}
+
+/** Shared music-library naming rows (track + render audioFilename, title, durationSec only). */
+export async function listTrackLibraryNames() {
+  return (await selectBackend()).listTrackLibraryNames();
+}
+
+/** Rated-take rows (14 fields per rated render on live tracks, newest first). */
+export async function listRatedTakeRows(options = {}) {
+  return (await selectBackend()).listRatedTakeRows(options);
+}
+
 export async function listTrackIds(options = {}) {
   return (await selectBackend()).listTrackIds(options);
 }

@@ -113,6 +113,101 @@ describe('tracks file backend — listTrackSearchRows', () => {
   });
 });
 
+describe('tracks file backend — projection helpers', () => {
+  it('projects DAW summaries, code songs, library names, and rated takes while skipping tombstones', async () => {
+    const codeTrack = await file.createTrack({
+      title: 'Synth Drive',
+      artist: 'Fictional Band',
+      engine: 'code',
+      durationSec: 42,
+      audioFilename: 'synth-2.wav',
+      renders: [
+        {
+          id: 'r-old',
+          audioFilename: 'synth-1.wav',
+          title: 'Early',
+          engine: 'code',
+          durationSec: 30,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          codeProvenance: { language: 'strudel', source: 's("bd")', settings: { tempoBpm: 110, durationSec: 30 } },
+          rating: 'down',
+          note: 'muddy',
+          prompt: 'raw synth',
+        },
+        {
+          id: 'r-new',
+          audioFilename: 'synth-2.wav',
+          title: 'Final',
+          engine: 'code',
+          durationSec: 42,
+          createdAt: '2026-01-02T00:00:00.000Z',
+          codeProvenance: { language: 'synth', source: 'export default song({})', settings: { tempoBpm: 124, durationSec: 42 } },
+          rating: 'up',
+          note: 'crisp',
+          authoredPrompt: 'bright lead',
+          lyrics: 'la la',
+        },
+      ],
+    });
+    const dead = await file.createTrack({
+      title: 'Deleted Song',
+      audioFilename: 'dead.wav',
+      renders: [{
+        id: 'r-dead',
+        audioFilename: 'dead.wav',
+        rating: 'up',
+        createdAt: '2026-01-03T00:00:00.000Z',
+        codeProvenance: { language: 'synth', source: 'dead code' },
+      }],
+    });
+    await file.deleteTrack(dead.id);
+
+    const dawRows = await file.listDawTrackSummaries();
+    expect(dawRows).toEqual([{
+      id: codeTrack.id,
+      title: 'Synth Drive',
+      artist: 'Fictional Band',
+      engine: 'code',
+      durationSec: 42,
+      audioFilename: 'synth-2.wav',
+      createdAt: codeTrack.createdAt,
+      updatedAt: codeTrack.updatedAt,
+      renderCount: 2,
+      codeLanguage: 'synth',
+    }]);
+
+    expect(await file.listCodeSongRows()).toEqual([{
+      trackId: codeTrack.id,
+      renderId: 'r-new',
+      title: 'Synth Drive',
+      language: 'synth',
+      tempoBpm: 124,
+      durationSec: 42,
+      savedAt: '2026-01-02T00:00:00.000Z',
+    }]);
+    expect(await file.listCodeSongRows({ language: 'strudel' })).toEqual([]);
+    expect(await file.listCodeSongRows({ q: 'drive synth' })).toHaveLength(1);
+
+    expect(await file.listTrackLibraryNames()).toEqual([{
+      title: 'Synth Drive',
+      artist: 'Fictional Band',
+      audioFilename: 'synth-2.wav',
+      durationSec: 42,
+      renders: [
+        { audioFilename: 'synth-1.wav', title: 'Early', durationSec: 30 },
+        { audioFilename: 'synth-2.wav', title: 'Final', durationSec: 42 },
+      ],
+    }]);
+
+    const rated = await file.listRatedTakeRows();
+    expect(rated.map((r) => [r.renderId, r.rating, r.style])).toEqual([
+      ['r-new', 'up', 'bright lead'],
+      ['r-old', 'down', 'raw synth'],
+    ]);
+    expect((await file.listRatedTakeRows({ rating: 'up' })).map((r) => r.renderId)).toEqual(['r-new']);
+  });
+});
+
 describe('tracks content hash', () => {
   it('excludes the render history (additive backfilled field stays base-hash compatible)', () => {
     // A pre-renders track and the same track carrying a render history must hash
