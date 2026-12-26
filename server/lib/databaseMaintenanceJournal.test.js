@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { createDatabaseMaintenanceJournal } from './databaseMaintenanceJournal.js';
 import { createMaintenanceAdmission } from './maintenanceAdmission.js';
 import { copyEcosystemConfig } from '../test/fixtures/ecosystemConfigCopy.js';
@@ -385,9 +385,9 @@ describe('persistent database maintenance boundary', () => {
     copyEcosystemConfig(root);
     const config = 'PGMODE=native\nPGPORT=6543\nPGPORT_DOCKER=6544\n';
     writeFileSync(join(root, '.env'), config);
-    const cli = new URL('../../scripts/database-maintenance.mjs', import.meta.url);
+    const cli = join(import.meta.dirname, '../../scripts/database-maintenance.mjs');
     let overrides = {};
-    const run = (...args) => spawnSync(process.execPath, [fileURLToPath(cli), ...args], {
+    const run = (...args) => spawnSync(process.execPath, [cli, ...args], {
       encoding: 'utf8', timeout: 10_000,
       env: { ...childEnv, PORTOS_DATA_ROOT: root, PGPORT: '', PGPORT_DOCKER: '',
         PORTOS_NATIVE_PGPORT: '', PGHOST: 'localhost', PGUSER: 'example', PGDATABASE: 'example_test', PGPASSWORD: 'example-only', ...overrides },

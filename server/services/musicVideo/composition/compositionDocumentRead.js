@@ -5,7 +5,6 @@ import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { extname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { pathWithin } from '../../../../lib/pathWithin.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS } from '../../../lib/fileUtils.js';
@@ -133,7 +132,7 @@ export async function withSharedDocumentPainters(files) {
   return files;
 }
 
-const SHIPPED_CAMERA_RIG = new URL('../../../lib/musicVideo/cameraRig.js', import.meta.url);
+const SHIPPED_CAMERA_RIG = join(import.meta.dirname, '../../../lib/musicVideo/cameraRig.js');
 
 // Known compatible shipped layered engines. Recognition only;
 // customized engines belong to the author and are never silently replaced.
@@ -223,11 +222,11 @@ export const engineDigest = bytes => createHash('sha256').update(bytes.toString(
 // The still-effect module only ever grew its exports, so every earlier shipped copy is replaceable.
 export const STOCK_HELPERS = [
   { rel: 'cameraRig.js', source: SHIPPED_CAMERA_RIG, stale: STALE_SHIPPED_CAMERA_RIG },
-  { rel: 'lyricType.js', source: new URL('../documentTemplates/shared/lyricType.js', import.meta.url), stale: STALE_SHIPPED_LYRIC_TYPE_JS },
-  { rel: 'lyricType.css', source: new URL('../documentTemplates/shared/lyricType.css', import.meta.url), stale: new Set() },
-  { rel: 'musicVideoImageEffects.js', source: new URL('../../../lib/musicVideo/musicVideoImageEffects.js', import.meta.url),
+  { rel: 'lyricType.js', source: join(import.meta.dirname, '../documentTemplates/shared/lyricType.js'), stale: STALE_SHIPPED_LYRIC_TYPE_JS },
+  { rel: 'lyricType.css', source: join(import.meta.dirname, '../documentTemplates/shared/lyricType.css'), stale: new Set() },
+  { rel: 'musicVideoImageEffects.js', source: join(import.meta.dirname, '../../../lib/musicVideo/musicVideoImageEffects.js'),
     stale: new Set([...UPGRADABLE_IMAGE_EFFECT_MODULES, ...COMPATIBLE_IMAGE_EFFECT_MODULES]) },
-  { rel: 'musicVideoDocumentPainters.js', source: new URL('../../../lib/musicVideo/musicVideoDocumentPainters.js', import.meta.url),
+  { rel: 'musicVideoDocumentPainters.js', source: join(import.meta.dirname, '../../../lib/musicVideo/musicVideoDocumentPainters.js'),
     stale: new Set() },
 ];
 
@@ -251,7 +250,7 @@ export async function collectTemplateFiles(templateId) {
   if (templateId === 'layered') {
     const data = await readLayeredEngine();
     // Export and browser preview use the same classic script as the native client.
-    files.push({ rel: 'cameraRig.js', abs: fileURLToPath(SHIPPED_CAMERA_RIG), size: (await stat(SHIPPED_CAMERA_RIG)).size });
+    files.push({ rel: 'cameraRig.js', abs: SHIPPED_CAMERA_RIG, size: (await stat(SHIPPED_CAMERA_RIG)).size });
     return files.map(file => file.rel === 'engine.js' ? { rel: file.rel, data, size: data.length } : file);
   }
   return files;

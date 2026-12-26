@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import * as childProcess from './childProcess.js';
 import { spawn, spawnSync } from 'node:child_process';
@@ -143,8 +142,8 @@ describe('durable detached launch admission', () => {
 
   it('reports bounded operator diagnostics without publishing local identities or claiming quiescence', () => {
     const writer = registry.reserve(join(root, 'private-control'));
-    const cli = new URL('../../scripts/database-maintenance.mjs', import.meta.url);
-    const result = spawnSync(process.execPath, [fileURLToPath(cli), 'writers'], {
+    const cli = join(import.meta.dirname, '../../scripts/database-maintenance.mjs');
+    const result = spawnSync(process.execPath, [cli, 'writers'], {
       encoding: 'utf8', env: { ...process.env, PORTOS_DATA_ROOT: root }, timeout: 10000,
     });
     expect(result.status).toBe(0);

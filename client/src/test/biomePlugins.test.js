@@ -74,6 +74,8 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '<div className={`overflow-hidden rounded-full ${tone}`}><i /><span style={{ background: color, width: `${percent}%` }}></span></div>;',
       'fileURLToPath(import.meta.url);',
       'fileURLToPath(new URL("./fixture.js", import.meta.url));',
+      'const fixtureUrl = new URL("./fixture.js", import.meta.url); fileURLToPath(fixtureUrl);',
+      'const fixtureUrls = { a: new URL("./a.js", import.meta.url) }; fileURLToPath(fixtureUrls[key]);',
       '<div role="tabpanel">Panel</div>;',
       "<section role={'tabpanel'}>Panel</section>;",
       '<div role={active ? "tabpanel" : undefined}>Panel</div>;',
@@ -117,6 +119,8 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '`createElement(MyContext.Provider, { value }, children)`;',
       '// <MyContext.Provider value={value} /> createElement(MyContext.Provider, { value })',
       'fileURLToPath(new URL(file, dir));',
+      'function resolveParam(urlParam) { return fileURLToPath(urlParam); }',
+      'function resolveMap(urlMap, key) { return fileURLToPath(urlMap[key]); }',
       '<TabPanel prefix="demo" tabId="one">Panel</TabPanel>;',
       '<div role="tablist">Tabs</div>;',
       '"<div role=\\"tabpanel\\">Panel</div>";',
@@ -151,7 +155,10 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       [
         'fileURLToPath(import.meta.url);',
         'fileURLToPath(new URL("./fixture.js", import.meta.url));',
+        'const fixtureUrl = new URL("./fixture.js", import.meta.url); fileURLToPath(fixtureUrl);',
+        'const fixtureUrls = { a: new URL("./a.js", import.meta.url) }; fileURLToPath(fixtureUrls[key]);',
         'fileURLToPath(new URL(file, dir));',
+        'function resolveParam(urlParam, urlMap, key) { return [fileURLToPath(urlParam), fileURLToPath(urlMap[key])]; }',
       ].join('\n'),
     );
     const testFileResult = spawnSync(process.execPath, [
@@ -162,7 +169,7 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
     const { diagnostics: testFileDiagnostics } = JSON.parse(testFileResult.stdout);
     expect(testFileDiagnostics.map(({ category, severity, location }) => [
       category, severity, location?.start?.line,
-    ])).toEqual([['plugin', 'error', 1], ['plugin', 'error', 2]]);
+    ])).toEqual([['plugin', 'error', 1], ['plugin', 'error', 2], ['plugin', 'error', 3], ['plugin', 'error', 4]]);
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

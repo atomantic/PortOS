@@ -136,7 +136,10 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
       'const file = fileURLToPath(import.meta.url);',
       'const ns = url.fileURLToPath(import.meta.url);',
       "const asset = fileURLToPath(new URL('./asset.txt', import.meta.url));",
+      "const staticUrl = new URL('./asset.txt', import.meta.url); const indirect = fileURLToPath(staticUrl);",
+      "const staticUrls = { a: new URL('./a.js', import.meta.url) }; const mapped = fileURLToPath(staticUrls[key]);",
       'const dynamic = fileURLToPath(new URL(file, dir));',
+      'function fromParam(targetUrl, targetMap, k) { return [fileURLToPath(targetUrl), fileURLToPath(targetMap[k])]; }',
       'const nativeDir = import.meta.dirname;',
       'const nativeFile = import.meta.filename;',
       "const note = 'fileURLToPath(import.meta.url)';",
@@ -160,6 +163,8 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
       'scripts/paths.js:2',
       'scripts/paths.js:3',
       'scripts/paths.js:4',
+      'scripts/paths.js:5',
+      'scripts/paths.js:6',
     ]);
     assert.deepEqual(diagnostics(serverDir, ['services', 'scripts', 'lib']), [
       'scripts/db-migrations/020-cos-agents-from-state.js:2',
@@ -178,6 +183,8 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
       'services/paths.js:2',
       'services/paths.js:3',
       'services/paths.js:4',
+      'services/paths.js:5',
+      'services/paths.js:6',
       'services/paths.test.js:1',
       'services/promise-tails.js:1',
       'services/promise-tails.js:2',
