@@ -84,6 +84,16 @@ describe.skipIf(!canRun)('Gemini Web answer text in Chrome', () => {
     await expect(checkGeminiComposerLimit(page)).resolves.toBeUndefined();
   });
 
+  it.each(['<user-query>New prompt</user-query>', '<div data-testid="user-query">New prompt</div>'])(
+    'ignores the earlier player while the newest prompt is unanswered (%s)', async (query) => {
+      const waiting = '<model-response><audio preload="none" src="data:audio/wav,old"></audio></model-response>' + query;
+      await page.setContent(waiting);
+      expect(await readLatestResponse(page, 'audio, video')).toEqual({ responded: false });
+      await page.setContent(waiting + '<div data-testid="model-response"><video preload="none" src="data:video/mp4,new"></video></div>');
+      expect(await readLatestResponse(page, 'audio, video')).toMatchObject({ mediaUrl: 'data:video/mp4,new' });
+    },
+  );
+
   it.each([['classic', CLASSIC], ['React island', ISLAND]])('reads only the words of a finished %s answer', async (_layout, answer) => {
     await page.setContent(`<!doctype html><html><body><model-response><p>An earlier answer</p></model-response>${answer}</body></html>`);
     for (const read of [readLatestImageResponse, readLatestResponse]) {
