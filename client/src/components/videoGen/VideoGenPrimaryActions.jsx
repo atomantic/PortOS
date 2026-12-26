@@ -84,11 +84,11 @@ export default function VideoGenPrimaryActions({
           display go black reads it as a crash and wakes it — which puts
           WindowServer back in contention with Metal and risks the GPU
           watchdog panic the sleep exists to avoid. */}
-      {rendersSleepDisplay && !generating && (
+      {rendersSleepDisplay && (
         <p className="flex items-start gap-1.5 text-[11px] text-port-warning">
           <MonitorOff className="w-3.5 h-3.5 mt-px shrink-0" />
           <span>
-            This render will put your display to sleep. The screen will go dark shortly
+            {generating ? 'The next queued render' : 'This render'} will put your display to sleep. The screen will go dark shortly
             after you start — that is expected, and waking it can crash the render. Uncheck
             “Sleep display during this render” in Options to keep the screen on.
           </span>

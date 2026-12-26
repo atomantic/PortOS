@@ -207,6 +207,19 @@ export default function VideoGen() {
   const shot = continuityShotOf(searchParams);
   const [continuityRevision, setContinuityRevision] = useState(0);
   const [houseRules, setHouseRules] = useState(true);
+  const houseRulesRevision = useRef(0);
+  const changeHouseRules = (value) => {
+    houseRulesRevision.current += 1;
+    setHouseRules(value);
+  };
+  // A filing override belongs to the submitted draft. Reset it at queue
+  // acknowledgement, never at render completion or over a newer user edit.
+  const resetHouseRulesOnAccept = () => {
+    const revision = houseRulesRevision.current;
+    return () => {
+      if (houseRulesRevision.current === revision) setHouseRules(true);
+    };
+  };
   const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams, { houseRules }), ...filmFilingFields(searchParams, { houseRules }), ...continuity });
 
   // The same request as Generate, each upload named instead of attached (#11317).
@@ -264,8 +277,9 @@ export default function VideoGen() {
     enqueueingRef.current = true;
     setEnqueueing(true);
     try {
+      const resetHouseRules = resetHouseRulesOnAccept();
       const data = await generateVideo(generatePayload(), { silent: true });
-      setHouseRules(true);
+      resetHouseRules();
       const position = Number.isInteger(data?.position) ? ` (position ${data.position})` : '';
       toast.success(`Queued${position}`);
     } catch (err) {
@@ -290,7 +304,7 @@ export default function VideoGen() {
     // be pointing at a lapsed peer — re-derive at the moment of commit and say
     // so, rather than letting the peer reject a render already paid for.
     if (!verifyRemoteTarget()) return;
-    await run.runGeneration(generatePayload()).then(() => setHouseRules(true)).catch(() => {});
+    await run.runGeneration(generatePayload(), { onAcknowledged: resetHouseRulesOnAccept() }).catch(() => {});
   };
 
   const runwayPerformance = runway.runwayPerformance;
@@ -364,7 +378,7 @@ export default function VideoGen() {
             <section aria-label="Prompt and source media" className="min-w-0 space-y-3 @3xl/video-form:col-start-1 @3xl/video-form:row-start-1">
               <h2 className="text-sm font-semibold text-port-text">Create your clip</h2>
               {!runwayPerformance && (
-                <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} houseRules={filesOntoShot(searchParams) ? { on: houseRules, onChange: setHouseRules } : null} />
+                <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} houseRules={filesOntoShot(searchParams) ? { on: houseRules, onChange: changeHouseRules } : null} />
               )}
 
               {shot && <ShotContinuityLedger kind={shot.kind} projectId={shot.id} draftId={shot.draftId} shotId={shot.shotId}
@@ -406,7 +420,6 @@ export default function VideoGen() {
               systemMemoryGb={modelContext?.systemMemoryGb}
               runwayCatalog={runwayCatalog}
               reactorContinuableClips={reactorContinuableClips}
-              generating={run.generating}
               onOpenSettings={openSettings}
             />
             <div className="min-w-0 space-y-3 @3xl/video-form:col-start-1 @3xl/video-form:row-start-2">
@@ -440,7 +453,7 @@ export default function VideoGen() {
                 </section>
                 <VideoGenAdvancedRenderSettings
                   lane={lane} model={model} sampler={sampler} keyframesActive={keyframes.keyframesActive}
-                  weights={weights} rendersOffMachine={rendersOffMachine} generating={run.generating}
+                  weights={weights} rendersOffMachine={rendersOffMachine}
                   displaySleep={{ canSleepDisplay, displaySleepEnabled, setDisplaySleepOverride }}
                 />
               </MediaOptionsDisclosure>
@@ -465,8 +478,8 @@ export default function VideoGen() {
         statusMsg={run.statusMsg}
         error={run.error}
         startedAt={run.renderStartedAt}
-        sleepsDisplay={rendersSleepDisplay}
-        remote={rendersOffMachine}
+        sleepsDisplay={run.presentation.sleepsDisplay}
+        remote={run.presentation.remote}
       />
 
       <MediaJobsQueue kind="video" hideWhenEmpty practiceOffer={!run.generating} />
