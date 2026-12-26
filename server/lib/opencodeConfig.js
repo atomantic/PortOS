@@ -31,7 +31,7 @@ import { PROVIDER_GATEWAY_IDS, gatewayById, isGatewayNamespace } from './provide
 import { isPublicReviewNoToolProfile } from './agent/agentExecutionProfiles.js';
 import { isPlainObject } from './objects.js';
 import { MKSERVE_CONTEXT, MKSERVE_MODEL } from './mkserveRuntime.js';
-import { SPLASH_CONTEXT, splashModelById } from './splashRuntime.js';
+import { SPLASH_CONTEXT, isSplashSlotModelId } from './splashRuntime.js';
 
 import { isTruthyMeta } from './metadataFlags.js';
 import { isLocalInstanceEndpoint } from './localEndpoint.js';
@@ -124,7 +124,7 @@ const splashResponseTokens = (context) => Math.min(32768, Math.max(1, Math.floor
 function localModelEntry(providerKey, id, existing) {
   if (providerKey === 'splash' || providerKey === 'mkserve') {
     // OpenCode otherwise assumes 0 context for a custom ID and never compacts.
-    const context = providerKey === 'splash' && splashModelById(id) ? SPLASH_CONTEXT
+    const context = providerKey === 'splash' && isSplashSlotModelId(id) ? SPLASH_CONTEXT
       : providerKey === 'mkserve' && id === MKSERVE_MODEL ? MKSERVE_CONTEXT : null;
     const stored = asObject(existing);
     const limit = asObject(stored.limit);
@@ -473,7 +473,7 @@ function applyOpenCodeContext(config, namespace, override, base) {
   const existing = asObject(models[id]);
   const limit = asObject(existing.limit);
   const storedOutput = base?.provider?.[key]?.models?.[id]?.limit?.output;
-  const output = key === 'splash' && splashModelById(id)
+  const output = key === 'splash' && isSplashSlotModelId(id)
     ? storedOutput ?? splashResponseTokens(tokens)
     : limit.output ?? Math.min(4096, Math.floor(tokens / 4));
   if (output >= tokens || limit.input > tokens) return; // A later environment edit can invalidate the saved override.

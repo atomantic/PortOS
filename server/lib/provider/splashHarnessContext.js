@@ -1,6 +1,6 @@
 /** Identify Splash coding presets that follow the managed runtime or retain an explicit context limit. */
 
-import { SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN, SPLASH_CONTEXT, SPLASH_ORIGIN, splashModelById } from '../splashRuntime.js';
+import { SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN, SPLASH_CONTEXT, SPLASH_ORIGIN, isLocalSplashModelId, splashModelById } from '../splashRuntime.js';
 import { isLocalInstanceHost } from '../localEndpoint.js';
 import { bareLocalModelId, getOpencodeLocalProviderNamespace, isClaudeCommand, isOpencodeCommand, parseOpencodeConfigContent } from './providerModels.js';
 
@@ -17,7 +17,8 @@ export const CLAUDE_CONTEXT_ENV_KEY = 'CLAUDE_CODE_MAX_CONTEXT_TOKENS';
 
 export function splashHarnessTarget(provider, model = provider?.defaultModel) {
   if (provider?.splashBacked !== true) return null;
-  const modelId = splashModelById(bareLocalModelId(model, 'splash'))?.id;
+  const bareId = bareLocalModelId(model, 'splash');
+  const modelId = splashModelById(bareId)?.id ?? (isLocalSplashModelId(bareId) ? bareId : null);
   if (!modelId) return null;
   if (provider.command && isClaudeCommand(provider.command)) {
     const endpoint = provider.envVars?.ANTHROPIC_BASE_URL;
