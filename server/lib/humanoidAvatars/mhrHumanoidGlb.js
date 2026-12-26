@@ -331,7 +331,6 @@ function buildMhrFaceMorphTargets(model, evaluated) {
   const eyeY = (leftEye[1] + rightEye[1]) * 0.5;
   const eyeSpan = Math.max(0.04, Math.abs(leftEye[0] - rightEye[0]));
   const mouthY = head[1] + (eyeY - head[1]) * 0.28;
-  const mouthZ = leftEye[2] + 0.015;
   const mouthHalfW = eyeSpan * 0.45;
   const deltaScale = scaleToMeters * 100; // ~1.0 at 172 cm
 
@@ -431,8 +430,7 @@ function buildMhrFaceMorphTargets(model, evaluated) {
  * Measure the evaluated MHR skull bounds so hair meshes fit tightly without floating.
  */
 function measureSkullBounds(evaluated) {
-  const { positions, specialJoints, mixamoJoints } = evaluated;
-  const neckY = mixamoJoints.neck[1];
+  const { positions, specialJoints } = evaluated;
   const eyeY = (specialJoints.leftEye[1] + specialJoints.rightEye[1]) * 0.5;
   let minX = Infinity;
   let maxX = -Infinity;
@@ -608,10 +606,8 @@ function buildMhrOutfits(evaluated, spec) {
   const waistY = spineY + (chestY - spineY) * 0.25;
 
   const lShoulder = mixamoJoints.leftUpperArm;
-  const lElbow = mixamoJoints.leftLowerArm;
   const lWrist = mixamoJoints.leftHand;
   const rShoulder = mixamoJoints.rightUpperArm;
-  const rElbow = mixamoJoints.rightLowerArm;
   const rWrist = mixamoJoints.rightHand;
 
   const armProgress = (v) => {
@@ -642,7 +638,6 @@ function buildMhrOutfits(evaluated, spec) {
     (v) => {
       const y = positions[v * 3 + 1];
       const arm = regions.arms[v];
-      const leg = regions.legs[v];
       if (arm > 0.35) {
         const t = armProgress(v);
         const maxT = isShortSleeve ? 0.36 : 0.92;
