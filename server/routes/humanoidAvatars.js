@@ -64,15 +64,32 @@ router.get('/presets', asyncHandler(async (_req, res) => {
   });
 }));
 
-router.get('/mpfb2/status', asyncHandler(async (_req, res) => {
+function sanitizeMpfb2Status(status, includePaths) {
+  if (includePaths || !status || typeof status !== 'object') return status;
+  const { addon, assets, blender, ...rest } = status;
+  return {
+    ...rest,
+    ...(blender ? { blender: { ready: blender.ready, reason: blender.reason, version: blender.version, detail: blender.detail } } : {}),
+    ...(addon ? { addon: { installed: addon.installed, version: addon.version, commitSha: addon.commitSha } } : {}),
+    ...(assets ? { assets: { installed: assets.installed, packs: assets.packs, availablePacks: assets.availablePacks } } : {}),
+  };
+}
+
+router.get('/mpfb2/status', asyncHandler(async (req, res) => {
   const status = await probeMpfb2Readiness();
-  res.json(status);
+  res.json(sanitizeMpfb2Status(status, requestHasHostControl(req)));
 }));
 
 router.post('/mpfb2/install', asyncHandler(async (req, res) => {
   const { includeStarterPacks = true } = validateRequest(installMpfb2BodySchema, req.body || {});
+  const includePaths = requestHasHostControl(req);
   const result = await installMpfb2Runtime({ includeStarterPacks });
-  res.json(result);
+  if (includePaths) {
+    res.json(result);
+    return;
+  }
+  const { mpfb2Dir: _dir, ...safeResult } = result;
+  res.json({ ...safeResult, status: sanitizeMpfb2Status(result.status, false) });
 }));
 
 router.get('/', asyncHandler(async (req, res) => {

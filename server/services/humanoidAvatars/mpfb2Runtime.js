@@ -267,7 +267,7 @@ export async function probeMpfb2Readiness({
       ...base,
       ready: false,
       reason: 'mpfb2-assets-missing',
-      detail: `MakeHuman CC0 base assets are missing in ${paths.assetsDataDir}. Re-run ${MPFB2_SETUP_COMMAND}.`,
+      detail: `MakeHuman CC0 base assets are missing. Re-run ${MPFB2_SETUP_COMMAND}.`,
     };
   }
 
