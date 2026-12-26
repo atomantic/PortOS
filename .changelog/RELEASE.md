@@ -48,7 +48,7 @@ Released: 2026-12-26
 - Optional POST practice keeps return destinations and Learn handoffs, resumes interrupted runs within 24 hours, and saves partial progress during the first drill.
 - POST makes untimed Training and Learn Cards easier to find, visualizes music theory cards, and groups drill settings into searchable tabs.
 - Voice Studio lets you rename voices and saved output clips inline and offers expanded modulation controls.
-- GitHub account settings accept human and bot logins under Trusted authors and route their pull requests and issues through trusted review.
+- GitHub account settings accept human and bot logins under Trusted authors and treat those authors as trusted when triaging pull request and issue notifications.
 
 ## Fixed
 
