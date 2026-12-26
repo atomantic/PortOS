@@ -343,7 +343,16 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
             const bounds = panel.getBoundingClientRect();
             return panel.scrollWidth > panel.clientWidth + 1 || [...panel.querySelectorAll('input, select, button, a')].some(el => {
               const rect = el.getBoundingClientRect();
-              return rect.width && (rect.left < bounds.left - 1 || rect.right > bounds.right + 1);
+              if (!rect.width || (rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1)) return false;
+              const tablist = el.matches('[role="tab"][aria-selected="false"]') && el.closest('[role="tablist"]');
+              if (tablist) {
+                const { overflowX } = getComputedStyle(tablist);
+                const stripBounds = tablist.getBoundingClientRect();
+                if ((overflowX === 'auto' || overflowX === 'scroll') && stripBounds.left >= bounds.left - 1 && stripBounds.right <= bounds.right + 1) {
+                  return false;
+                }
+              }
+              return true;
             });
           });
           return [document.documentElement.scrollWidth - window.innerWidth, ...clipped.map(el => el.id)];
