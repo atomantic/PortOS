@@ -10,7 +10,6 @@ import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 import { TEST_TIMEOUT_MS } from '../test/timeouts.js';
 import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../server/lib/voice/modelCatalog.js';
 import { buildProceduralHumanoidGlb } from '../../../server/lib/humanoidAvatars/proceduralHumanoidGlb.js';
-import { normalizeMetaHumanGlb } from '../../../server/lib/humanoidAvatars/metahumanImport.js';
 import { parseGlb, serializeGlb } from '../../../server/lib/humanoidAvatars/glbContainer.js';
 import { DEFAULT_AVATAR_SPEC, AVATAR_PRESETS } from '../../../server/lib/humanoidAvatars/humanoidAvatarSpec.js';
 import { RIG_MOUTH_TARGETS } from '../../../server/lib/voice/riggedAvatar.js';
@@ -767,11 +766,16 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       id: 'fixture-avatar', modelUrl: '/api/humanoid-avatars/fixture-avatar/model.glb?v=1', spec: DEFAULT_AVATAR_SPEC,
       build: { backend: 'procedural', portraitCamera, skeleton: 'mixamo', boneCount: 17, morphCount: 19, license: 'MIT', byteLength: glb.byteLength },
     };
-    // Exercise the real import metadata and model response with a synthetic rig.
-    const { glb: importedGlb, backendUsed, ...metadata } = normalizeMetaHumanGlb(textured ? withPortraitMaps(glb) : glb);
+    // Match the library's wire format. The importer and its camera estimates
+    // run in the server suite. The browser loads a self-contained test rig.
+    const importedGlb = textured ? withPortraitMaps(glb) : glb;
     const imported = {
       id: 'fixture-import', modelUrl: '/api/humanoid-avatars/fixture-import/model.glb?v=1',
-      spec: { ...DEFAULT_AVATAR_SPEC, name: 'Imported face' }, build: { ...metadata, backend: backendUsed },
+      spec: { ...DEFAULT_AVATAR_SPEC, name: 'Imported face' },
+      build: {
+        ...avatar.build, backend: 'metahuman', voiceLipSyncReady: true, byteLength: importedGlb.byteLength,
+        mappedMorphs: Object.fromEntries(RIG_MOUTH_TARGETS.map(name => [name, name])),
+      },
     };
     const downloads = [];
     const writes = [];
@@ -867,6 +871,8 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     try {
       const { preview, downloads, writes } = await openHumanoidEditor(page, { library: true, textured: true });
       const settings = page.getByRole('region', { name: 'Portrait settings' });
+      const generate = page.getByRole('button', { name: 'Generate avatar', exact: true });
+      expect((await generate.innerText()).trim()).toBe('Generate avatar');
       await settings.getByLabel('Iris color').selectOption('green');
       await settings.getByLabel('Brow density').press('ArrowLeft');
       expect(await preview.getByRole('button', { name: 'Use in Voice Call' }).isDisabled()).toBe(true);
@@ -878,6 +884,9 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       await preview.getByRole('button', { name: 'Revert' }).click();
       expect(await settings.getByLabel('Iris color').inputValue()).toBe('hazel');
       expect(await preview.getByRole('button', { name: 'Use in Voice Call' }).isEnabled()).toBe(true);
+      await page.setViewportSize({ width: 320, height: 720 });
+      const remove = page.getByRole('button', { name: 'Delete avatar', exact: true });
+      expect(await generate.evaluate(el => el.offsetTop)).toBe(await remove.evaluate(el => el.offsetTop));
       expect(downloads).toHaveLength(1);
       expect(writes).toEqual([]);
       expect(errors).toEqual([]);

@@ -183,7 +183,7 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
             <label className="flex min-w-0 items-center gap-2">
               <span className="hidden @min-[50rem]/editor:inline">Inspect angle</span>
               <input aria-label="Inspect angle" type="range" min="-75" max="75" value={angle}
-                className="h-6 w-28 accent-port-accent" onChange={e => setAngle(Number(e.target.value))} />
+                className="h-6 w-20 accent-port-accent @min-[24rem]/editor:w-28" onChange={e => setAngle(Number(e.target.value))} />
               <span className="w-9 font-mono">{angle}°</span>
             </label>
             <button type="button" className="port-btn port-btn-secondary text-xs" disabled={!angle}

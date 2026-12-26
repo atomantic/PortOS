@@ -545,8 +545,12 @@ export default function HumanoidAvatarEditor() {
           <button type="button" disabled={busy} aria-expanded={showMetaHumanImport} data-testid="toggle-metahuman-import"
             onClick={() => { setShowMetaHumanImport(v => !v); setMhError(''); setMhFile(null); }}
             className="port-btn port-btn-secondary text-xs"><Upload size={14} /> Import MetaHuman</button>
-          <button type="button" disabled={busy} onClick={() => draft.leave(() => { void handleCreateNew(); })}
-            className="port-btn port-btn-secondary text-xs"><Plus size={14} /> Generate<span className="hidden @min-[30rem]/editor:inline">avatar</span></button>
+          <button type="button" disabled={busy} aria-label="Generate avatar" title="Generate avatar"
+            onClick={() => draft.leave(() => { void handleCreateNew(); })}
+            className="port-btn port-btn-secondary min-w-11 text-xs @max-[22rem]/editor:min-h-11">
+            <Plus size={14} />
+            <span className="hidden @min-[22rem]/editor:inline">Generate<span className="hidden @min-[30rem]/editor:inline"> avatar</span></span>
+          </button>
           {selectedId && (
             <button type="button" onClick={() => setConfirmDelete(true)} disabled={busy} aria-label="Delete avatar"
               className="port-btn port-btn-ghost min-h-11 min-w-11 text-port-text-muted hover:text-port-error"><Trash2 size={15} /></button>
