@@ -76,7 +76,7 @@ export function ProjectTitleControl({ id, title, onCommit, onOpenBrowser }) {
     >
       <button
         type="button"
-        className="flex h-full shrink-0 items-center pl-1.5 pr-1 text-port-accent hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-8"
+        className="port-hit-target-24 flex h-full shrink-0 items-center justify-center pl-1.5 pr-1 text-port-accent hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11"
         onClick={onOpenBrowser}
         aria-label={`Open DAW project, now ${title}`}
         title="Switch project, open a library track, or start a new project"
@@ -107,7 +107,7 @@ export function ProjectTitleControl({ id, title, onCommit, onOpenBrowser }) {
       />
       <button
         type="button"
-        className="flex h-full shrink-0 items-center pl-0.5 pr-1.5 text-port-text-muted hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-8"
+        className="port-hit-target-24 flex h-full shrink-0 items-center justify-center pl-0.5 pr-1.5 text-port-text-muted hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11"
         onClick={onOpenBrowser}
         aria-label="Switch project"
         title="Switch project, open a library track, or start a new project"
@@ -330,7 +330,7 @@ export function DawShortcutsPopover() {
             <button
               type="button"
               aria-label="Close shortcuts"
-              className="rounded p-0.5 text-port-text-muted hover:bg-port-border/40 hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-port-text-muted hover:bg-port-border/40 hover:text-port-text"
               onClick={() => { setOpen(false); triggerRef.current?.focus(); }}
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
