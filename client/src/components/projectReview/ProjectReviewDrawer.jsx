@@ -27,9 +27,9 @@ const EVENTS = ['project-review:changed'];
 const NOTE_LIMIT = 2000;
 const MODES = [
   { id: 'review', label: 'Review', hint: 'A professional crew reviews the project in detail and recommends edits. Nothing changes until you accept them.',
-    codeHint: 'The agent reads the code, looks at the pictures it draws and recommends changes, with file and line. Nothing changes until you accept them.' },
+    codeHint: 'The agent reads the code, looks at the finished clips and recommends changes, with file and line. It never runs the code, and nothing changes until you accept it.' },
   { id: 'action', label: 'Act', hint: 'The agent makes the edits itself: rewrites prompts, reorders or cuts shots, renders new frames and clips on free or subscription models, recuts, and opens a pull request for any code fix. Paid renders come back as priced recommendations.',
-    codeHint: 'The agent changes the code itself, draws the shot again and adds the new clip as a take when it is better.' },
+    codeHint: 'The agent changes the code itself and lists the shots to draw again. It never runs the code, so the clips stay as they are.' },
 ];
 
 export default function ProjectReviewDrawer({ open, onClose, kind, targetId, title, subjects = null, subject = null, onSubject = null }) {

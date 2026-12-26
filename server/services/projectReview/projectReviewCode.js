@@ -1,9 +1,9 @@
 /**
  * The code behind a Music Video's shots, as a director review reads and changes it.
  *
- * PortOS never runs this code. A review agent reads the files itself; an
- * accepted `code-replace` changes one passage of one file, and the shot's clip
- * stays as it is until the shot is drawn again.
+ * PortOS never runs this code, and tells no agent to. A review agent reads the
+ * files itself; an accepted `code-replace` changes one passage of one file, and
+ * the shot's clip stays as it is until the shot is drawn again.
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import { shotCodeFiles } from '../../lib/musicVideo/musicVideoShotCode.js';
@@ -15,8 +15,8 @@ import { listShotCode, readShotCodeFile, writeShotCodeText } from '../musicVideo
 const brief = ({ sceneId, label, startSec, endSec, visualIntent, videoHistoryId, code }) => ({ sceneId, label, startSec, endSec, visualIntent, videoHistoryId, code });
 
 /**
- * What a run is told about the code: `{ files, shots, trusted, shot }`, or null when the project keeps none
- * on this machine. A run scoped to the code needs some, and one scoped to a shot needs that shot's.
+ * What a run is told about the code: `{ files, shots, shot }`, or null when the project keeps none on this
+ * machine. A run scoped to the code needs some, and one scoped to a shot needs that shot's.
  */
 export async function reviewedCode(projectId, scope = null) {
   const project = await requireProject(projectId);
@@ -31,7 +31,6 @@ export async function reviewedCode(projectId, scope = null) {
   return {
     files: files.length,
     shots: (project.scenes || []).filter((entry) => entry.code?.files?.length).length,
-    trusted: project.importedCodeInert !== true,
     shot: scene && brief(scene),
   };
 }

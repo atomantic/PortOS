@@ -158,6 +158,14 @@ say which runs wait for each other: reviews of different things run side by
 side, agents that edit take turns. An accepted `code-replace` finding changes
 one passage of one file, only while its text is there exactly once.
 
+Every one of these runs is static, in review and in action mode alike: the agent
+reads the code and looks at clips that already exist. The code and `code.run`
+can reach any project by upload, sync or bundle, whatever its
+`importedCodeInert` mark says, and the agent has a full shell, so its prompt
+forbids running them and never offers to. Running stored code would need an
+explicit approval of that exact code and a confined runner such as
+[the one for Code Animation](../../server/services/codeAnimation/containedWorker.js).
+
 ## Authored section lenses
 
 New or regenerated Canvas documents and authored Three.js documents expose
