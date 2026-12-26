@@ -234,6 +234,7 @@ export async function attachMediaBatch(items = [], { client, skipWritableCheck =
     const key = `${item.ingredientId}\0${item.mediaKey}\0${item.kind}`;
     const hasMetadata = hasOwn(item, 'metadata') && hasMeaningfulMetadata(item.metadata);
     const hasLibrary = hasOwn(item, 'library');
+    const mergeLibrary = item.mergeLibrary === true;
     const preserveOnConflict = item.preserveExistingOnConflict === true;
     const prev = coalesced.get(key);
     if (!prev) {
@@ -246,6 +247,7 @@ export async function attachMediaBatch(items = [], { client, skipWritableCheck =
         hasMetadata,
         metadata: hasMetadata ? item.metadata : {},
         hasLibrary,
+        mergeLibrary: hasLibrary && mergeLibrary,
         library: hasLibrary ? normalizeLibrary(item.library) : {},
         preserveOnConflict,
       });
@@ -257,32 +259,44 @@ export async function attachMediaBatch(items = [], { client, skipWritableCheck =
         prev.metadata = item.metadata;
       }
       if (hasLibrary) {
+        const nextLibrary = normalizeLibrary(item.library);
+        if (mergeLibrary) {
+          prev.library = prev.hasLibrary ? { ...prev.library, ...nextLibrary } : nextLibrary;
+          prev.mergeLibrary = prev.hasLibrary ? prev.mergeLibrary : true;
+        } else {
+          prev.library = nextLibrary;
+          prev.mergeLibrary = false;
+        }
         prev.hasLibrary = true;
-        prev.library = normalizeLibrary(item.library);
       }
       prev.preserveOnConflict = false;
     }
   }
 
-  // Group by (preserveOnConflict, hasLibrary) so bulk-import (all false/false)
+  // Group by (preserveOnConflict, hasLibrary, mergeLibrary) so bulk-import
   // executes in a single unnest upsert while preserving exact conflict semantics.
   const groups = new Map();
   for (const entry of coalesced.values()) {
     const deleted = entry.kind === 'portrait' && lastPortraitByIngredient.get(entry.ingredientId) !== entry.mediaKey;
-    const groupKey = `${entry.preserveOnConflict ? 1 : 0}:${entry.hasLibrary ? 1 : 0}`;
-    if (!groups.has(groupKey)) groups.set(groupKey, { preserveOnConflict: entry.preserveOnConflict, hasLibrary: entry.hasLibrary, rows: [] });
+    const mergeLibrary = entry.hasLibrary && entry.mergeLibrary;
+    const groupKey = `${entry.preserveOnConflict ? 1 : 0}:${entry.hasLibrary ? 1 : 0}:${mergeLibrary ? 1 : 0}`;
+    if (!groups.has(groupKey)) groups.set(groupKey, { preserveOnConflict: entry.preserveOnConflict, hasLibrary: entry.hasLibrary, mergeLibrary, rows: [] });
     groups.get(groupKey).rows.push({ ...entry, deleted });
   }
 
   const out = [];
-  for (const { preserveOnConflict, hasLibrary, rows } of groups.values()) {
+  for (const { preserveOnConflict, hasLibrary, mergeLibrary, rows } of groups.values()) {
     const fieldsUpdate = preserveOnConflict ? '' : ', role = EXCLUDED.role, caption = EXCLUDED.caption';
     const metadataUpdate = preserveOnConflict
       ? ''
       : ", metadata = CASE WHEN EXCLUDED.metadata <> '{}'::jsonb THEN EXCLUDED.metadata ELSE catalog_ingredient_media.metadata END";
     const libraryColumn = hasLibrary ? ', library' : '';
     const librarySelect = hasLibrary ? ', t.library' : '';
-    const libraryUpdate = hasLibrary && !preserveOnConflict ? ', library = EXCLUDED.library' : '';
+    const libraryUpdate = hasLibrary && !preserveOnConflict
+      ? (mergeLibrary
+        ? ", library = COALESCE(catalog_ingredient_media.library, '{}'::jsonb) || EXCLUDED.library"
+        : ', library = EXCLUDED.library')
+      : '';
     const params = [
       rows.map((r) => r.ingredientId),
       rows.map((r) => r.mediaKey),

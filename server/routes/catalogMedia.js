@@ -11,6 +11,7 @@ import {
   catalogMediaVoiceMemoSchema, catalogPortraitSetSchema, catalogGeneratedImageAttachSchema, catalogImageHoldersQuerySchema,
 } from '../lib/catalog/catalogValidation.js';
 import { resolveImageInputPath } from '../lib/fileUtils.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { readImageGenerationMetadata, uploadIngredientMediaFile, recordIngredientVoiceMemo } from '../services/catalog/catalogMedia.js';
 import { getBoard as getMoodBoard } from '../services/moodBoard/index.js';
 import { filterLibraryMedia, parseLibraryMediaKey, inferAgeFromText } from '../lib/catalog/catalogMediaLibrary.js';
@@ -28,6 +29,7 @@ const router = Router();
 // Only image kinds resolve against the gallery today; audio/video/document
 // keys have no library resolver yet, so they skip the existence guard.
 const IMAGE_MEDIA_KINDS = new Set(['portrait', 'reference']);
+const MOOD_BOARD_METADATA_CONCURRENCY = 8;
 
 // The records holding a library image, each with the depth maps, normal maps and masks made from it there.
 router.get('/media/holders', asyncHandler(async (req, res) => {
@@ -67,23 +69,43 @@ router.post('/ingredients/:id/media/from-mood-board', asyncHandler(async (req, r
   const board = await getMoodBoard(body.boardId);
   if (!board) throw new ServerError('Mood board not found', { status: 404 });
   const items = new Map((board.items || []).map((item) => [item.id, item]));
-  const attached = [];
+  const validEntries = [];
   const skipped = [];
   for (const itemId of body.itemIds) {
     const item = items.get(itemId);
     const parsed = parseLibraryMediaKey(item?.mediaKey);
-    if (!parsed || (parsed.kind === 'reference' && !resolveImageInputPath(parsed.mediaKey))) { skipped.push(itemId); continue; }
+    if (!parsed || (parsed.kind === 'reference' && !resolveImageInputPath(parsed.mediaKey))) {
+      skipped.push(itemId);
+      continue;
+    }
+    validEntries.push({ item, parsed });
+  }
+  if (!validEntries.length) {
+    return res.status(201).json({ attached: [], skipped });
+  }
+  const metadataByIndex = await mapWithConcurrency(
+    validEntries,
+    MOOD_BOARD_METADATA_CONCURRENCY,
+    ({ parsed }) => (parsed.kind === 'reference' ? readImageGenerationMetadata(parsed.mediaKey) : {}),
+  );
+  const batchItems = validEntries.map(({ item, parsed }, index) => {
     const caption = typeof item.caption === 'string' ? item.caption.slice(0, 2000) : null;
-    const metadata = parsed.kind === 'reference' ? await readImageGenerationMetadata(parsed.mediaKey) : {};
-    await catalogDB.attachMedia(req.params.id, parsed.mediaKey, parsed.kind, {
-      role: null, caption,
-      ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
-    });
+    const metadata = metadataByIndex[index] || {};
     const age = body.variant?.age ?? (body.inferAge ? inferAgeFromText(caption) : undefined);
     const variant = { ...(body.variant || {}), ...(age !== undefined ? { age } : {}) };
     const patch = { ...(Object.keys(variant).length ? { variant } : {}), ...(body.tags ? { tags: body.tags } : {}) };
-    attached.push(Object.keys(patch).length ? await catalogDB.updateMediaLibrary(req.params.id, parsed.mediaKey, parsed.kind, patch) : { mediaKey: parsed.mediaKey, kind: parsed.kind });
-  }
+    return {
+      ingredientId: req.params.id,
+      mediaKey: parsed.mediaKey,
+      kind: parsed.kind,
+      role: null,
+      caption,
+      ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+      library: patch,
+      mergeLibrary: true,
+    };
+  });
+  const attached = await catalogDB.attachMediaBatch(batchItems);
   res.status(201).json({ attached, skipped });
 }));
 

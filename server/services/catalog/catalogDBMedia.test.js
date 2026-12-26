@@ -38,6 +38,7 @@ vi.mock('../../lib/db.js', () => ({
     };
   }),
   withTransaction: vi.fn(),
+  afterTransactionCommit: vi.fn((_client, cb) => cb()),
   pgvectorToArray: vi.fn(),
   arrayToPgvector: vi.fn(),
 }));
@@ -91,6 +92,79 @@ describe('attachMedia', () => {
     });
     const conflict = calls.at(-1).sql.split('ON CONFLICT')[1];
     expect(conflict).not.toMatch(/role = EXCLUDED|caption = EXCLUDED|metadata = EXCLUDED|library = EXCLUDED/);
+  });
+});
+
+describe('attachMediaBatch', () => {
+  it('merges library JSONB on conflict when mergeLibrary is true and runs in one transaction', async () => {
+    await catalogDB.attachMediaBatch([
+      {
+        ingredientId: 'i1',
+        mediaKey: 'a.png',
+        kind: 'reference',
+        caption: 'First',
+        metadata: { prompt: 'A' },
+        library: { variant: { age: 17 }, tags: ['Rain'] },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: 'i1',
+        mediaKey: 'b.png',
+        kind: 'reference',
+        caption: 'Second',
+        library: { tags: ['Coat'] },
+        mergeLibrary: true,
+      },
+    ]);
+
+    expect(db.withTransaction).toHaveBeenCalledTimes(1);
+    const insertCalls = calls.filter((c) => c.sql.includes('INSERT INTO catalog_ingredient_media'));
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0].sql).toContain("library = COALESCE(catalog_ingredient_media.library, '{}'::jsonb) || EXCLUDED.library");
+    expect(insertCalls[0].params[1]).toEqual(['a.png', 'b.png']);
+    expect(insertCalls[0].params[7].map((v) => JSON.parse(v))).toEqual([
+      { variant: { age: 17 }, tags: ['rain'] },
+      { tags: ['coat'] },
+    ]);
+  });
+
+  it('keeps default library overwrite semantics when mergeLibrary is omitted', async () => {
+    await catalogDB.attachMediaBatch([
+      { ingredientId: 'i1', mediaKey: 'a.png', kind: 'reference', library: { tags: ['only'] } },
+    ]);
+    const insertCall = calls.find((c) => c.sql.includes('INSERT INTO catalog_ingredient_media'));
+    expect(insertCall.sql).toContain('library = EXCLUDED.library');
+    expect(insertCall.sql).not.toContain('COALESCE(catalog_ingredient_media.library');
+  });
+
+  it('coalesces duplicate (ingredientId, mediaKey, kind) keys in input order before UNNEST', async () => {
+    await catalogDB.attachMediaBatch([
+      {
+        ingredientId: 'i1',
+        mediaKey: 'dup.png',
+        kind: 'reference',
+        caption: 'Earlier',
+        library: { variant: { age: 17 } },
+        mergeLibrary: true,
+      },
+      {
+        ingredientId: 'i1',
+        mediaKey: 'dup.png',
+        kind: 'reference',
+        caption: 'Later',
+        library: { tags: ['outdoor'] },
+        mergeLibrary: true,
+      },
+    ]);
+
+    const insertCalls = calls.filter((c) => c.sql.includes('INSERT INTO catalog_ingredient_media'));
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0].params[1]).toEqual(['dup.png']);
+    expect(insertCalls[0].params[4]).toEqual(['Later']);
+    expect(JSON.parse(insertCalls[0].params[7][0])).toEqual({
+      variant: { age: 17 },
+      tags: ['outdoor'],
+    });
   });
 });
 
