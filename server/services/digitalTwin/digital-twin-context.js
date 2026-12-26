@@ -108,7 +108,7 @@ export async function getActiveTwinBriefing({ creative = false } = {}) {
     maxTokens: ACTIVE_TWIN_BRIEFING_TOKENS - (creative ? CREATIVE_HEADER_TOKENS : 0),
     personaId: 'active',
     includePrivacyContext: false,
-    preferCreativeDocuments: creative,
+    creativeDocumentsOnly: creative,
   }).catch(() => {
     console.log('⚠️ Digital Twin briefing unavailable');
     return '';
@@ -133,7 +133,7 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
   // Callers decide whether the twin belongs in their prompt; CoS agents get it
   // only when their task opted in (task.metadata.includeDigitalTwin).
   const {
-    maxTokens: requestedMaxTokens, personaId, includePrivacyContext = true, preferCreativeDocuments = false, firstDocument
+    maxTokens: requestedMaxTokens, personaId, includePrivacyContext = true, creativeDocumentsOnly = false, firstDocument
   } = options;
   const meta = await loadMeta();
   // Explicit caller override wins; otherwise the saved Digital Twin setting governs.
@@ -146,19 +146,15 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
   const preamble = buildPersonaPreamble(resolvePersona(meta, personaId), meta.traits, maxChars);
 
   // Get enabled documents sorted by weight (desc) then priority (asc)
-  // Higher weight = more important = included first
+  // Higher weight = more important = included first. Creative briefings only
+  // need creative preferences, not the general identity/biography. Filter
+  // before reading any documents so that private context never enters the prompt.
   const docs = meta.documents
-    .filter(d => d.enabled && d.category !== 'behavioral')
+    .filter(d => d.enabled && d.category !== 'behavioral' && (!creativeDocumentsOnly || d.category === 'creative'))
     .sort((a, b) => {
       if (firstDocument && a.filename !== b.filename) {
         if (a.filename === firstDocument) return -1;
         if (b.filename === firstDocument) return 1;
-      }
-      // Aesthetic Preferences is a creative document. Give creative documents
-      // space before general identity material fills the briefing.
-      if (preferCreativeDocuments) {
-        const creativeOrder = Number(b.category === 'creative') - Number(a.category === 'creative');
-        if (creativeOrder) return creativeOrder;
       }
       const weightA = a.weight || 5;
       const weightB = b.weight || 5;

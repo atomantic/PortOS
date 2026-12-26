@@ -1388,7 +1388,7 @@ Forgets the budget and recommends lodging that exceeds it.
   // ==========================================================================
 
   describe('getDigitalTwinForPrompt', () => {
-    it('briefs Ask and creative prompts from enabled documents, with creative taste prioritized within the budget', async () => {
+    it('briefs Ask with enabled identity documents but creative prompts with only creative preferences', async () => {
       const meta = makeMeta({
         documents: [
           makeDocMeta({ filename: 'BRIEFING_SOUL.md', weight: 10 }),
@@ -1411,12 +1411,30 @@ Forgets the budget and recommends lodging that exceeds it.
       expect(ask).toContain('Soul voice.');
       expect(ask.length).toBeLessThanOrEqual(8000);
 
+      readFile.mockClear();
+      stat.mockClear();
       const prompt = await withCreativeTwinBriefing('Project prompt');
       expect(prompt).toContain('Prefer spare prose.');
       expect(prompt).toContain('Prefer muted colors.');
+      expect(prompt).not.toContain('Soul voice.');
+      expect(prompt).not.toContain('[Truncated due to token limit]');
       expect(prompt).not.toContain('Disabled content.');
+      expect(readFile).not.toHaveBeenCalledWith(expect.stringContaining('BRIEFING_SOUL.md'), expect.anything());
+      expect(stat).not.toHaveBeenCalledWith(expect.stringContaining('BRIEFING_SOUL.md'));
       expect(prompt).toMatch(/^Project prompt\n\n## Digital Twin voice and taste\n[\s\S]*\n```$/);
       expect(prompt.length - 'Project prompt\n\n'.length).toBeLessThanOrEqual(8000);
+    });
+
+    it('returns the original creative prompt when only identity documents are enabled', async () => {
+      const meta = makeMeta({ documents: [makeDocMeta({ filename: 'IDENTITY.md', category: 'core' })] });
+      await saveMeta(meta);
+      readFile.mockImplementation(async file => file.endsWith('IDENTITY.md') ? 'PRIVATE_IDENTITY_SENTINEL' : JSON.stringify(meta));
+      await expect(getActiveTwinBriefing()).resolves.toContain('PRIVATE_IDENTITY_SENTINEL');
+      readFile.mockClear();
+      stat.mockClear();
+      await expect(withCreativeTwinBriefing('Project prompt')).resolves.toBe('Project prompt');
+      expect(stat).not.toHaveBeenCalledWith(expect.stringContaining('IDENTITY.md'));
+      expect(readFile).not.toHaveBeenCalledWith(expect.stringContaining('IDENTITY.md'), expect.anything());
     });
 
     it('returns the original creative prompt when no preferences are enabled', async () => {
