@@ -899,10 +899,14 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
         await preview.getByRole('button', { name: 'Front', exact: true }).click();
         expect(await preview.getByLabel('Inspect angle').inputValue()).toBe('0');
       });
-      await step('revert to restore studio materials and enable assignment', async () => {
-        await settings.getByLabel('Studio portrait').uncheck();
+      // Keyboard activation exercises the native controls without Playwright's
+      // pointer stability checks competing with software WebGL frames.
+      await step('turning off the studio portrait to hide its material controls', async () => {
+        await settings.getByLabel('Studio portrait', { exact: true }).press('Space');
         expect(await settings.getByLabel('Iris color').count()).toBe(0);
-        await preview.getByRole('button', { name: 'Revert' }).click();
+      });
+      await step('revert to restore studio materials and enable assignment', async () => {
+        await preview.getByRole('button', { name: 'Revert', exact: true }).press('Enter');
         expect(await settings.getByLabel('Iris color').inputValue()).toBe('hazel');
         expect(await preview.getByRole('button', { name: 'Use in Voice Call' }).isEnabled()).toBe(true);
       });
