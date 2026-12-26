@@ -1720,6 +1720,31 @@ describe('<DawStudio>', () => {
       expect(screen.queryByRole('region', { name: 'Range actions' })).not.toBeInTheDocument();
     });
 
+    it('discards inline project title edits on Escape without saving, and commits edits on Enter', async () => {
+      const user = userEvent.setup();
+      await openSession();
+      const title = screen.getByRole('textbox', { name: 'Project' });
+      expect(title).toHaveValue('Night drive');
+
+      await user.clear(title);
+      await user.type(title, 'Discarded title{Escape}');
+      expect(title).toHaveValue('Night drive');
+      expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Project' }));
+      expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+      expect(patchDawSession).not.toHaveBeenCalled();
+
+      await user.clear(title);
+      await user.type(title, 'Saved title{Enter}');
+      expect(title).toHaveValue('Saved title');
+      expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Project' }));
+      expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'false');
+      await waitFor(() => expect(patchDawSession).toHaveBeenCalledWith(
+        SESSION_ID,
+        expect.objectContaining({ title: 'Saved title' }),
+        { silent: true },
+      ), { timeout: 2000 });
+    });
+
     it('opens the Shortcuts popover with accurate timeline, automation, and keyboard gesture cues', async () => {
       await openSession();
       fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts and gestures' }));

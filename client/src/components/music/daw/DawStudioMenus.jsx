@@ -52,8 +52,13 @@ const SHORTCUT_SECTIONS = [
 export function ProjectTitleControl({ id, title, onCommit, onOpenBrowser }) {
   const [state, setState] = useState({ saved: title ?? '', draft: title ?? '' });
   if (state.saved !== (title ?? '')) setState({ saved: title ?? '', draft: title ?? '' });
+  const cancelingRef = useRef(false);
 
   const commit = () => {
+    if (cancelingRef.current) {
+      cancelingRef.current = false;
+      return;
+    }
     const next = state.draft.trim();
     if (!next) {
       setState({ saved: title ?? '', draft: title ?? '' });
@@ -90,8 +95,10 @@ export function ProjectTitleControl({ id, title, onCommit, onOpenBrowser }) {
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
+            cancelingRef.current = true;
             setState({ saved: title ?? '', draft: title ?? '' });
             focusGroup(event.currentTarget.closest('[role="group"]'));
+            cancelingRef.current = false;
             return;
           }
           commitOnEnterToGroup(event);
