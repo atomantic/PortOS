@@ -22,7 +22,7 @@ import {
   parseAvatarInstructions,
 } from '../../lib/humanoidAvatars/humanoidAvatarSpec.js';
 import { normalizeMetaHumanGlb } from '../../lib/humanoidAvatars/metahumanImport.js';
-import { buildHumanoidAvatarGlb } from '../../lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { buildHumanoidAvatarGlb } from '../../lib/humanoidAvatars/avatarBackendRegistry.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../../lib/uploadLimits.js';
 import { MAX_VOICE_RIG_BYTES } from '../../lib/voice/riggedAvatar.js';
 import { uploadIngredientMediaFile } from '../catalog/catalogMedia.js';

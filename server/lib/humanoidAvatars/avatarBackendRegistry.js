@@ -9,6 +9,9 @@
  */
 
 import { normalizeAvatarSpec } from './humanoidAvatarSpec.js';
+import { buildMhrHumanoidGlb } from './mhrHumanoidGlb.js';
+import { MHR_LICENSE_LABEL } from './mhrAssets.js';
+import { buildProceduralHumanoidGlb } from './proceduralHumanoidGlb.js';
 
 const registry = new Map();
 
@@ -63,7 +66,7 @@ export function resolveAvatarBackendId(requestedBackend, rawSpec) {
  * When `requestedBackend === 'auto'` and `mhr` fails (for example, offline
  * without cached MHR assets), falls back cleanly to `procedural`.
  */
-export async function buildAvatarWithRegistry(rawSpec, options = {}) {
+export async function buildHumanoidAvatarGlb(rawSpec, options = {}) {
   const spec = normalizeAvatarSpec(rawSpec);
   const requested = normalizeBackendId(options.backend || 'auto');
   const resolvedId = resolveAvatarBackendId(requested, spec);
@@ -106,3 +109,33 @@ export async function buildAvatarWithRegistry(rawSpec, options = {}) {
 
   return entry.build(spec, options);
 }
+
+registerAvatarBackend('procedural', {
+  label: 'Procedural (MIT)',
+  license: 'MIT',
+  available: true,
+  description: 'Fast built-in MIT parametric humanoid generator (default for stylized avatars).',
+  build: async (spec) => buildProceduralHumanoidGlb(spec),
+});
+
+registerAvatarBackend('mhr', {
+  label: 'Meta MHR v1.2.2 (Apache 2.0)',
+  license: MHR_LICENSE_LABEL,
+  available: true,
+  description: 'Realistic Meta Momentum Human Rig body downloaded on first use (default for realistic avatars).',
+  build: (spec, options) => buildMhrHumanoidGlb(spec, options),
+});
+
+registerAvatarBackend('metahuman', {
+  label: 'Epic MetaHuman Import',
+  license: 'Epic MetaHuman EULA',
+  available: false,
+  description: 'Epic MetaHuman DCC import workflow (provided by MetaHuman import backend).',
+});
+
+registerAvatarBackend('makehuman', {
+  label: 'MakeHuman / MPFB2 (Optional)',
+  license: 'CC0-1.0',
+  available: false,
+  description: 'Optional headless Blender MakeHuman/MPFB2 backend (#27027).',
+});

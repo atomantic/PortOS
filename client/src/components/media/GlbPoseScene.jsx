@@ -23,7 +23,7 @@ function jointTexture() {
   return texture;
 }
 
-function PoseJoint({ joint, draggable, selected, texture, drag, onSelect, onStart, onMove, onEnd }) {
+function PoseJoint({ joint, hasIkHandle, selected, texture, drag, onSelect, onStart, onMove, onEnd }) {
   const sprite = useSceneObject(() => {
     const marker = new Sprite(new SpriteMaterial({
       map: texture,
@@ -36,9 +36,9 @@ function PoseJoint({ joint, draggable, selected, texture, drag, onSelect, onStar
     marker.geometry = marker.geometry.clone();
     return marker;
   }, [texture]);
-  const size = selected || draggable ? 0.043 : 0.03;
+  const size = selected || hasIkHandle ? 0.043 : 0.03;
   useObjectProps(sprite, { renderOrder: 1000, scale: [size, size, size], name: joint });
-  useObjectProps(sprite.material, { color: selected ? '#fbbf24' : draggable ? '#67e8f9' : '#f8fafc' });
+  useObjectProps(sprite.material, { color: selected ? '#fbbf24' : hasIkHandle ? '#67e8f9' : '#f8fafc' });
 
   useObjectEvents(sprite, {
     // Selection is on press, so the same gesture can start an IK drag.
@@ -46,7 +46,7 @@ function PoseJoint({ joint, draggable, selected, texture, drag, onSelect, onStar
       if (event.button !== 0 || drag.current) return;
       event.stopPropagation();
       onSelect(joint);
-      onStart(event, joint, sprite.position, draggable);
+      onStart(event, joint, sprite.position, hasIkHandle);
     },
     onPointerMove(event) { if (drag.current?.joint === joint) onMove(event); },
     onPointerUp(event) { if (drag.current?.joint === joint) onEnd(event); },
@@ -89,20 +89,20 @@ function PoseJointOverlay({ rig, rotations, selected, onSelect, onEdit, showHand
     };
   }, [surface, showHandles]);
 
-  const start = (event, joint, point, draggable) => {
+  const start = (event, joint, point, hasIkHandle) => {
     const plane = new Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new Vector3()), point);
     const hit = event.ray.intersectPlane(plane, new Vector3());
     if (!hit) return;
     const { pointerId, target } = event;
     target.setPointerCapture(pointerId);
-    drag.current = { joint, pointerId, target, controls, wasEnabled: controls?.enabled, plane, offset: point.clone().sub(hit), rotations, draggable };
+    drag.current = { joint, pointerId, target, controls, wasEnabled: controls?.enabled, plane, offset: point.clone().sub(hit), rotations, hasIkHandle };
     if (controls) controls.enabled = false;
   };
   const move = (event) => {
     const current = drag.current;
     if (event.pointerId !== current.pointerId) return;
     event.stopPropagation();
-    if (!current.draggable) return;
+    if (!current.hasIkHandle) return;
     const hit = event.ray.intersectPlane(current.plane, new Vector3());
     if (!hit) return;
     const updates = solveGlbLimb(rig, current.joint, hit.add(current.offset), current.rotations);
@@ -120,7 +120,7 @@ function PoseJointOverlay({ rig, rotations, selected, onSelect, onEdit, showHand
         <PoseJoint
           key={joint}
           joint={joint}
-          draggable={canDragGlbJoint(rig, joint)}
+          hasIkHandle={canDragGlbJoint(rig, joint)}
           selected={selected === joint}
           texture={texture}
           drag={drag}

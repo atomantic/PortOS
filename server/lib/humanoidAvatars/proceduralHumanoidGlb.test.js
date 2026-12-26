@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { inspectVoiceRigGlb } from '../voice/riggedAvatar.js';
 import { reduceBoneMapping, SKELETON_BONE_MAPPINGS } from '../rigging/skeletonMapping.js';
 import { AVATAR_PRESETS } from './humanoidAvatarSpec.js';
-import { buildHumanoidAvatarGlb, buildProceduralHumanoidGlb } from './proceduralHumanoidGlb.js';
+import { buildHumanoidAvatarGlb } from './avatarBackendRegistry.js';
+import { buildProceduralHumanoidGlb } from './proceduralHumanoidGlb.js';
 
 function parseGlbJson(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

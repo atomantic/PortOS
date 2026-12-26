@@ -1,10 +1,9 @@
 /** Sample a cloned Mixamo or CC3 avatar at the previz playhead and apply the actor's hand and foot targets. */
 import { AnimationClip, AnimationMixer, Box3, Euler, Group, Quaternion, Vector3 } from 'three';
-import { FIGURE_HEIGHT, previzPoseBody, solvePrevizLimb } from '../../../../server/lib/musicVideo/previzFigure.js';
+import { FIGURE_HEIGHT, PREVIZ_LIMB_SIDES, previzPoseBody, solvePrevizLimb } from '../../../../server/lib/musicVideo/previzFigure.js';
 import { SKELETON_BONE_MAPPINGS } from '../../../../server/lib/rigging/skeletonMapping.js';
 
 const normalize = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
-const SIDES = ['left', 'right'];
 const rad = (degrees = 0) => degrees * Math.PI / 180;
 
 // GLTFLoader sanitizes punctuation in names. Resolve only the bones of a real skin and
@@ -47,7 +46,7 @@ export function createPrevizAvatarRig(scene, animations = []) {
   scene.traverse((node) => { if (node.isSkinnedMesh) node.frustumCulled = false; });
 
   const point = (bone) => space.worldToLocal(bone.getWorldPosition(new Vector3()));
-  const feet = Object.fromEntries(SIDES.map((side) => [side, point(bones[`${side}Foot`])]));
+  const feet = Object.fromEntries(PREVIZ_LIMB_SIDES.map((side) => [side, point(bones[`${side}Foot`])]));
   const hipHeight = point(bones.hips).y;
   const rest = Object.values(bones).map((bone) => [bone, bone.position.clone(), bone.quaternion.clone()]);
   const gaze = new Group();
@@ -126,7 +125,7 @@ export function createPrevizAvatarRig(scene, animations = []) {
       rotate(bones.spine, new Quaternion().setFromEuler(new Euler(lean, 0, Math.sin(time * 2) * 0.015)));
     }
 
-    for (const side of SIDES) {
+    for (const side of PREVIZ_LIMB_SIDES) {
       const sign = side === 'left' ? 1 : -1;
       const swing = sign * Math.sin(phase);
       const upperLeg = bones[`${side}UpperLeg`];

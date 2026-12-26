@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { reduceBoneMapping, SKELETON_BONE_MAPPINGS } from '../rigging/skeletonMapping.js';
 import { inspectVoiceRigGlb } from '../voice/riggedAvatar.js';
 import {
+  buildHumanoidAvatarGlb,
   listAvatarBackends,
   resolveAvatarBackendId,
 } from './avatarBackendRegistry.js';
 import { AVATAR_PRESETS, normalizeAvatarSpec } from './humanoidAvatarSpec.js';
 import { buildMhrHumanoidGlb } from './mhrHumanoidGlb.js';
 import { mapSpecToMhrControls } from './mhrEvaluator.js';
-import { buildHumanoidAvatarGlb } from './proceduralHumanoidGlb.js';
 
 function parseGlbJson(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

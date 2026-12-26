@@ -31,7 +31,7 @@ export const PREVIZ_POSE_BODY = Object.freeze({
   'lie-right': { body: FIGURE_HEIGHT, lift: TORSO_RADIUS, tilt: Math.PI / 2 },
 });
 
-const SIDES = ['left', 'right'];
+export const PREVIZ_LIMB_SIDES = Object.freeze(['left', 'right']);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
@@ -110,7 +110,7 @@ export function previzArm(pose, side, hand) {
 }
 
 /** Both arms of an actor frame's `hands` (`{ left?, right? }`), `[{ side, ...arm }]`; none when there are no hands to draw. */
-export const previzArms = (pose, hands) => (hands ? SIDES.filter((side) => hands[side]).map((side) => ({ side, ...previzArm(pose, side, hands[side]) })) : []);
+export const previzArms = (pose, hands) => (hands ? PREVIZ_LIMB_SIDES.filter((side) => hands[side]).map((side) => ({ side, ...previzArm(pose, side, hands[side]) })) : []);
 
 /**
  * The hands at fraction `f` between key hands `a` and `b` (`{ left?: [x,y,z], right?: [x,y,z] }`):
@@ -119,7 +119,7 @@ export const previzArms = (pose, hands) => (hands ? SIDES.filter((side) => hands
  */
 export function sampleHands(a, b, f) {
   const out = {};
-  for (const side of SIDES) {
+  for (const side of PREVIZ_LIMB_SIDES) {
     const from = a?.[side];
     const to = b ? b[side] : from;
     if (!from && !to) continue;
