@@ -16,6 +16,7 @@ import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { AGENTS_DIR, withStateLock } from './cosState.js';
 import { atomicWrite, ensureDir, safeJSONParse, tryReadFileStrict } from '../../lib/fileUtils.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { agentMatchesHistorySearch } from '../../lib/cos/cosAgentListProjection.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { repairCodexTaskSummary } from '../codexSummaryRepair.js';
@@ -581,6 +582,8 @@ export async function getAgentsByDate(date, { repairSummaries = true } = {}) {
   return agents.sort((a, b) => new Date(b.completedAt || 0) - new Date(a.completedAt || 0));
 }
 
+const DAY_SCAN_CONCURRENCY = 8;
+
 /**
  * Archived runs matching the supplied dates, task IDs and/or app, newest completion first,
  * answered from the completion-order projection without reading any metadata.json (#17309).
@@ -610,10 +613,15 @@ export async function selectArchivedCompletions({ dates, taskIds, app, includeIn
       }
     }
   }
-  for (const day of unprojectedDays) {
-    const learned = (await getAgentsByDate(day, { repairSummaries: false }))
-      .map(agent => [agent.id, projectArchivedAgent(agent)]);
-    await recordArchivedCompletions(learned);
+  if (unprojectedDays.length > 0) {
+    const learnedBatches = await mapWithConcurrency(
+      unprojectedDays,
+      DAY_SCAN_CONCURRENCY,
+      async (day) => (await getAgentsByDate(day, { repairSummaries: false }))
+        .map(agent => [agent.id, projectArchivedAgent(agent)]),
+    );
+    const learned = learnedBatches.flat();
+    if (learned.length > 0) await recordArchivedCompletions(learned);
   }
 
   const selected = [];
@@ -636,29 +644,54 @@ export async function selectArchivedCompletions({ dates, taskIds, app, includeIn
 const completionKey = (day, completedAt, id) => `${day}|${completedAt || ''}|${id}`;
 const newestFirst = (a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0);
 
-// Search visits every indexed day to count matches across the cursor. Keep
-// descriptions out of the durable ordering projection and retain only a page.
+// Scan descending day buckets in bounded concurrent windows, skipping days
+// strictly newer than the cursor and stopping once limit + 1 matches are found.
+// Keep descriptions out of the durable ordering projection and retain only a page.
 async function searchCompletedAgentPage(idx, liveById, query, limit, cursor) {
   const liveByDay = Map.groupBy(liveById.values(), agent =>
     idx.get(agent.id) || (agent.completedAt || agent.startedAt || '1970-01-01').slice(0, 10));
   const archiveDays = new Set(idx.getSortedDaysDesc());
-  const days = [...new Set([...archiveDays, ...liveByDay.keys()])].sort().reverse();
+  const allDays = [...new Set([...archiveDays, ...liveByDay.keys()])].sort(descOrder);
+  const cursorDay = cursor ? cursor.slice(0, 10) : null;
+  const days = cursorDay ? allDays.filter(day => day <= cursorDay) : allDays;
+  const skippedNewerDays = days.length < allDays.length;
   const selected = [];
   let total = 0;
-  for (const day of days) {
-    const archived = archiveDays.has(day) ? await getAgentsByDate(day, { repairSummaries: false }) : [];
-    const candidates = archived.filter(agent => idx.get(agent.id) === day && !liveById.has(agent.id));
-    const matches = [...candidates, ...(liveByDay.get(day) ?? [])]
-      .filter(agent => agent.status === 'completed' && agentMatchesHistorySearch(agent, query));
-    total += matches.length;
-    if (selected.length > limit) continue;
-    const pageEntries = matches.map(agent => ({ agent, key: completionKey(day, agent.completedAt, agent.id) }))
-      .filter(entry => !cursor || entry.key < cursor).sort(newestFirst);
-    selected.push(...pageEntries.slice(0, limit + 1 - selected.length));
+  let stoppedEarly = false;
+
+  for (let i = 0; i < days.length; i += DAY_SCAN_CONCURRENCY) {
+    const windowDays = days.slice(i, i + DAY_SCAN_CONCURRENCY);
+    const windowResults = await mapWithConcurrency(
+      windowDays,
+      DAY_SCAN_CONCURRENCY,
+      day => (archiveDays.has(day) ? getAgentsByDate(day, { repairSummaries: false }) : []),
+    );
+    const hasMoreWindows = i + DAY_SCAN_CONCURRENCY < days.length;
+
+    for (let j = 0; j < windowDays.length; j += 1) {
+      const day = windowDays[j];
+      const archived = windowResults[j];
+      const candidates = archived.filter(agent => idx.get(agent.id) === day && !liveById.has(agent.id));
+      const matches = [...candidates, ...(liveByDay.get(day) ?? [])]
+        .filter(agent => agent.status === 'completed' && agentMatchesHistorySearch(agent, query));
+      total += matches.length;
+      if (selected.length > limit) continue;
+      const pageEntries = matches
+        .map(agent => ({ agent, key: completionKey(day, agent.completedAt, agent.id) }))
+        .filter(entry => !cursor || entry.key < cursor)
+        .sort(newestFirst);
+      selected.push(...pageEntries.slice(0, limit + 1 - selected.length));
+      if (selected.length > limit && hasMoreWindows) {
+        stoppedEarly = true;
+        break;
+      }
+    }
+    if (stoppedEarly) break;
   }
+
   return {
     items: selected.slice(0, limit).map(entry => entry.agent),
-    total,
+    total: stoppedEarly || skippedNewerDays ? null : total,
     nextCursor: selected.length > limit ? selected[limit - 1].key : null,
   };
 }
