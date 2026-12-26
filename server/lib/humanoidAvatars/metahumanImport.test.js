@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { inspectVoiceRigGlb, RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
+import { parseGlb, serializeGlb } from './glbContainer.js';
 import { METAHUMAN_LICENSE_NOTICE } from './humanoidAvatarSpec.js';
 import {
   detectFaceMorphs,
   detectSkeleton,
   normalizeMetaHumanGlb,
-  parseGlb,
-  serializeGlb,
 } from './metahumanImport.js';
 
 function buildSyntheticMetaHumanGlb({
@@ -154,6 +153,124 @@ describe('metahumanImport', () => {
     const res = normalizeMetaHumanGlb(rawGlb);
     expect(res.voiceLipSyncReady).toBe(true);
     expect(inspectVoiceRigGlb(res.glb).morphCount).toBe(19 + RIG_MOUTH_TARGETS.length);
+  });
+
+  it('recognizes namespaced and mesh-prefixed face controls while retaining the source names', () => {
+    const morphNames = [
+      'Face|DHI:CTRL_expressions_jawOpen', 'head_lod0_mesh__CTRL_expressions_mouthPressL',
+      'blendShape1.mouthPressRight', 'face/mouthFunnel', 'countertongueUp',
+    ];
+    const res = normalizeMetaHumanGlb(buildSyntheticMetaHumanGlb({ morphNames }));
+    expect(res.voiceLipSyncReady).toBe(true);
+    expect(res.morphFormat).toBe('mixed');
+    expect(res.mappedMorphs).toMatchObject({
+      jaw_drop: morphNames[0], lip_pressor_l: morphNames[1], lip_pressor_r: morphNames[2], lip_funneler_lb: morphNames[3],
+    });
+    expect(res.unmappedOpenXrTargets).toContain('tongue_up');
+    const { doc } = parseGlb(res.glb);
+    const mesh = doc.meshes[0];
+    const jaw = mesh.extras.targetNames.indexOf('jaw_drop');
+    expect(mesh.primitives[0].targets[jaw]).toEqual(mesh.primitives[0].targets[0]);
+  });
+
+  it('maps the speaking face over a more heavily aliased accessory or unused scene', () => {
+    const { doc, bin } = parseGlb(buildSyntheticMetaHumanGlb({ bones: [] }));
+    const addMesh = (names) => {
+      const mesh = structuredClone(doc.meshes[0]);
+      mesh.extras.targetNames = names;
+      mesh.primitives[0].targets.length = names.length;
+      mesh.weights.length = names.length;
+      doc.nodes.push({ mesh: doc.meshes.push(mesh) - 1 });
+    };
+    addMesh(['jawOpen', 'mouthFunnel', 'mouthPucker']);
+    addMesh(['jawOpen', 'mouthPressLeft', 'mouthPressRight', 'tongueOut']);
+    doc.scenes[0].nodes = [1, 2];
+    const res = normalizeMetaHumanGlb(serializeGlb(doc, bin));
+    expect(res.voiceLipSyncReady).toBe(true);
+    const { meshes } = parseGlb(res.glb).doc;
+    expect(meshes[2].extras.targetNames).toContain('jaw_drop');
+    expect(meshes[1].extras.targetNames).not.toContain('jaw_drop');
+    expect(meshes[0].extras.targetNames).not.toContain('jaw_drop');
+  });
+
+  it('counts each speech source once even when one ARKit mouthFunnel drives four OpenXR controls', () => {
+    const res = normalizeMetaHumanGlb(buildSyntheticMetaHumanGlb({
+      morphNames: ['jawOpen', 'mouthFunnel', 'mouthPucker', 'eyeBlinkLeft', 'eyeBlinkRight'],
+    }));
+    expect(res.voiceLipSyncReady).toBe(false);
+    expect(res.lipSyncStatus).toBe('partial');
+    expect(res.warnings.join(' ')).toMatch(/3 distinct/i);
+    const reimport = normalizeMetaHumanGlb(res.glb);
+    expect(reimport.voiceLipSyncReady).toBe(false);
+    expect(reimport.warnings.join(' ')).toMatch(/3 distinct/i);
+  });
+
+  it.each(['Face_jawOpen', 'Face_jaw_drop'])('repairs a padded jaw from %s in place across repeated imports', (alias) => {
+    const old = normalizeMetaHumanGlb(buildSyntheticMetaHumanGlb({
+      morphNames: ['unrecognized', 'mouthPressLeft', 'mouthPressRight', 'tongueOut'],
+    }));
+    const { doc, bin } = parseGlb(old.glb);
+    const mesh = doc.meshes[0];
+    mesh.extras.targetNames[0] = alias;
+    const jaw = mesh.extras.targetNames.indexOf('jaw_drop');
+    const source = mesh.primitives[0].targets[0];
+    expect(mesh.primitives[0].targets[jaw]).not.toEqual(source);
+    const fixed = normalizeMetaHumanGlb(serializeGlb(doc, bin));
+    expect(fixed.mappedMorphs.jaw_drop).toBe(alias);
+    for (const result of [fixed, normalizeMetaHumanGlb(fixed.glb)]) {
+      expect(result.voiceLipSyncReady).toBe(true);
+      const face = parseGlb(result.glb).doc.meshes[0];
+      expect(face.extras.targetNames).toEqual(mesh.extras.targetNames);
+      expect(face.primitives[0].targets[jaw]).toEqual(source);
+    }
+  });
+
+  it('preserves an authored canonical jaw when an alias is present', () => {
+    const result = normalizeMetaHumanGlb(buildSyntheticMetaHumanGlb({ morphNames: ['Face_jawOpen', 'jaw_drop'] }));
+    expect(result.mappedMorphs.jaw_drop).toBe('jaw_drop');
+    expect(parseGlb(result.glb).doc.meshes[0].primitives[0].targets[1].POSITION).toBe(2);
+  });
+
+  it('keeps independent speech shapes when the first material is stationary', () => {
+    const first = normalizeMetaHumanGlb(buildSyntheticMetaHumanGlb({
+      morphNames: ['jawOpen', 'mouthPressLeft', 'mouthPressRight', 'tongueOut'],
+    }));
+    const { doc, bin } = parseGlb(first.glb);
+    const mesh = doc.meshes[0];
+    const stationary = structuredClone(mesh.primitives[0]);
+    stationary.targets.fill(stationary.targets[mesh.extras.targetNames.indexOf('tongue_up')]);
+    mesh.primitives.unshift(stationary);
+    expect(normalizeMetaHumanGlb(serializeGlb(doc, bin)).voiceLipSyncReady).toBe(true);
+  });
+
+  it('embeds a portrait framing the transformed head in the active scene, ignoring unused meshes', () => {
+    const { doc, bin } = parseGlb(buildSyntheticMetaHumanGlb({ bones: [] }));
+    doc.asset.extras = { revision: 1 };
+    doc.nodes[0].scale = [1.5, 2, 1];
+    doc.nodes[0].rotation = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+    doc.nodes.push({ children: [0], matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1] });
+    doc.meshes.push({ primitives: [{ attributes: { POSITION: 0 } }] });
+    doc.nodes.push({ mesh: 1, translation: [20, 40, 60] });
+    doc.scenes = [{ nodes: [2] }, { nodes: [1] }];
+    doc.scene = 1;
+    const res = normalizeMetaHumanGlb(serializeGlb(doc, bin));
+    const { height, target } = res.portraitCamera;
+    // Head is 0.4 units wide after the turn. Leave room without pulling back to a body shot.
+    expect(height).toBeGreaterThan(0.4);
+    expect(height).toBeLessThan(0.8);
+    expect(target).toEqual([expect.closeTo(-2.2), expect.closeTo(2), expect.closeTo(3)]);
+    expect(parseGlb(res.glb).doc.asset.extras).toEqual({ revision: 1, portraitCamera: res.portraitCamera });
+  });
+
+  it('keeps a full-body mesh framed on the head after a root translation', () => {
+    const { doc, bin } = parseGlb(buildSyntheticMetaHumanGlb());
+    doc.accessors[0].min[1] = 0;
+    new DataView(bin.buffer, bin.byteOffset).setFloat32(4, 0, true);
+    doc.nodes.at(-1).translation = [0, 1, 0];
+    const { target, height } = normalizeMetaHumanGlb(serializeGlb(doc, bin)).portraitCamera;
+    expect(height).toBeLessThan(0.6);
+    expect(target[1] + height / 2).toBeGreaterThan(2.7);
+    expect(target[1] - height / 2).toBeGreaterThan(2);
   });
 
   it('imports a static GLB without face morphs gracefully with a warning', () => {

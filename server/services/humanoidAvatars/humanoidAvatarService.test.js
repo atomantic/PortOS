@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { METAHUMAN_LICENSE_NOTICE } from '../../lib/humanoidAvatars/humanoidAvatarSpec.js';
-import { serializeGlb } from '../../lib/humanoidAvatars/metahumanImport.js';
+import { serializeGlb } from '../../lib/humanoidAvatars/glbContainer.js';
 import { inspectVoiceRigGlb } from '../../lib/voice/riggedAvatar.js';
 import {
   attachHumanoidAvatarToCast,
@@ -145,16 +145,18 @@ describe('humanoidAvatarService', () => {
     const updated = await updateHumanoidAvatar(
       created.avatar.id,
       { instructions: 'change to red hoodie and realistic style' },
-      { dataDir },
+      { dataDir, mhrAssetsDir: dataDir, allowDownload: false },
     );
     expect(updated.avatar.spec.style).toBe('realistic');
     expect(updated.avatar.spec.outfit.top).toBe('hoodie');
     expect(updated.avatar.spec.outfit.topColor).toBe('#9e2626');
     expect(updated.avatar.history).toHaveLength(2);
+    expect(updated.avatar.castMediaKey).toBeNull();
 
     const listed = await listHumanoidAvatars({ castIngredientId: 'cast-elena', dataDir });
     expect(listed).toHaveLength(1);
     expect(listed[0].id).toBe(created.avatar.id);
+    expect(listed[0].castMediaKey).toBeNull();
 
     const attached = await attachHumanoidAvatarToCast(created.avatar.id, { dataDir, attachMediaFn });
     expect(attached.media.mediaKey).toBe('cast-model-123.glb');
@@ -201,12 +203,21 @@ describe('humanoidAvatarService', () => {
     );
     expect(renamed.avatar.spec.name).toBe('Nova Hero v2');
     expect(renamed.avatar.build.backend).toBe('metahuman');
+    expect(renamed.avatar.castMediaKey).toBe('cast-mh-001.glb');
     expect(await readFile(glbPath)).toEqual(storedBytes);
+
+    const relinked = await updateHumanoidAvatar(imported.avatar.id, { spec: { castIngredientId: 'cast-alternate' } }, { dataDir });
+    expect(relinked.avatar.castMediaKey).toBeNull();
+    expect(relinked.avatar.modelUrl).toBe(renamed.avatar.modelUrl);
+    expect(attachMediaFn).toHaveBeenCalledTimes(1);
 
     // Procedural reshape instructions are rejected for MetaHumans
     await expect(
       updateHumanoidAvatar(imported.avatar.id, { instructions: 'make taller with red hoodie' }, { dataDir }),
     ).rejects.toMatchObject({ status: 400, code: 'METAHUMAN_READ_ONLY_GEOMETRY' });
+    await expect(updateHumanoidAvatar(imported.avatar.id, { rebuild: true }, { dataDir }))
+      .rejects.toMatchObject({ status: 400, code: 'AVATAR_REBUILD_UNSUPPORTED' });
+    expect(await readFile(glbPath)).toEqual(storedBytes);
   });
 
   it('imports a MetaHuman FBX via the Blender converter and gates sourcePath behind host control', async () => {
@@ -284,6 +295,66 @@ describe('humanoidAvatarService', () => {
     }
   });
 
+  it('refreshes an older procedural mesh only on request, preserving the saved auto fallback without a download', async () => {
+    const options = { dataDir, mhrAssetsDir: dataDir };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected download'));
+    try {
+      const { avatar } = await createHumanoidAvatar(
+        { spec: { style: 'realistic' }, backend: 'auto', allowDownload: false }, options,
+      );
+      const glbPath = await getHumanoidAvatarGlbPath(avatar.id, options);
+      await writeFile(glbPath, 'older mesh');
+      const saved = await updateHumanoidAvatar(avatar.id, { rebuild: false }, options);
+      expect(saved.avatar.modelUrl).toBe(avatar.modelUrl);
+      expect(await readFile(glbPath, 'utf8')).toBe('older mesh');
+
+      const { avatar: refreshed } = await updateHumanoidAvatar(avatar.id, { rebuild: true }, options);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(refreshed.modelUrl).not.toBe(avatar.modelUrl);
+      expect(refreshed.spec).toEqual(avatar.spec);
+      expect(refreshed.build).toMatchObject({
+        backend: 'procedural', requestedBackend: 'auto', fallbackFrom: 'mhr', fallbackReason: avatar.build.fallbackReason,
+      });
+      expect(inspectVoiceRigGlb(await readFile(glbPath)).morphCount).toBe(19);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('only marks a procedural avatar attached to the Cast entry holding its current build', async () => {
+    const attachMediaFn = vi.fn(async ({ ingredientId }) => ({ media_key: `${ingredientId}.glb` }));
+    const options = { dataDir, attachMediaFn };
+    const { avatar } = await createHumanoidAvatar({ backend: 'procedural', castIngredientId: 'guide', attachToCast: true }, options);
+    expect(avatar.castMediaKey).toBe('guide.glb');
+
+    const rebuilt = await updateHumanoidAvatar(avatar.id, { rebuild: true }, options);
+    expect(rebuilt.avatar.spec.castIngredientId).toBe('guide');
+    expect(rebuilt.avatar.castMediaKey).toBeNull();
+    expect(attachMediaFn).toHaveBeenCalledTimes(1);
+
+    const attached = await updateHumanoidAvatar(avatar.id, { castIngredientId: 'pilot', attachToCast: true }, options);
+    expect(attached.avatar.castMediaKey).toBe('pilot.glb');
+    const detached = await updateHumanoidAvatar(avatar.id, { castIngredientId: null }, options);
+    expect(detached.avatar.castMediaKey).toBeNull();
+    expect((await getHumanoidAvatar(avatar.id, options)).castMediaKey).toBeNull();
+    expect(attachMediaFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves the latest model and name across overlapping rebuild and Cast writes', async () => {
+    const { avatar } = await createHumanoidAvatar({ backend: 'procedural' }, { dataDir });
+    const attachMediaFn = vi.fn(async () => ({ mediaKey: 'cast-guide.glb' }));
+    const [rebuilt, renamed] = await Promise.all([
+      updateHumanoidAvatar(avatar.id, { spec: { body: { heightCm: 195 } } }, { dataDir }),
+      updateHumanoidAvatar(avatar.id, { spec: { name: 'Guide' }, castIngredientId: 'guide', attachToCast: true }, { dataDir, attachMediaFn }),
+    ]);
+    expect(renamed.avatar.modelUrl).toBe(rebuilt.avatar.modelUrl);
+    expect(renamed.avatar.spec).toMatchObject({ name: 'Guide', body: { heightCm: 195 } });
+    expect(renamed.avatar.castMediaKey).toBe('cast-guide.glb');
+    const bytes = await readFile(await getHumanoidAvatarGlbPath(avatar.id, { dataDir }));
+    expect(attachMediaFn.mock.calls[0][0].dataBase64).toBe(bytes.toString('base64'));
+    expect(await getHumanoidAvatar(avatar.id, { dataDir })).toEqual(renamed.avatar);
+  });
+
   it('threads mhrAssetsDir and allowDownload=false with zero network fetches and surfaces fallback reason', async () => {
     const emptyCache = await mkdtemp(join(tmpdir(), 'portos-mhr-nofetch-'));
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
@@ -296,6 +367,14 @@ describe('humanoidAvatarService', () => {
       expect(created.avatar.build.backend).toBe('procedural');
       expect(created.avatar.build.fallbackFrom).toBe('mhr');
       expect(created.avatar.build.fallbackReason).toContain('download is disabled');
+      expect(created.avatar.build.fallbackReason).not.toContain(emptyCache);
+
+      // Existing records may still contain the absolute cache path.
+      const recordPath = join(dataDir, created.avatar.id, 'record.json');
+      const prior = JSON.parse(await readFile(recordPath, 'utf8'));
+      prior.build.fallbackReason = `MHR assets not found in ${emptyCache} and download is disabled`;
+      await writeFile(recordPath, JSON.stringify(prior));
+      expect((await listHumanoidAvatars({ dataDir }))[0].build.fallbackReason).toBe(created.avatar.build.fallbackReason);
 
       // Explicit mhr regeneration when offline must fail without overwriting previous GLB
       const glbPath = await getHumanoidAvatarGlbPath(created.avatar.id, { dataDir });

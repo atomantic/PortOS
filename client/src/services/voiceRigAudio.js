@@ -5,6 +5,7 @@
  * normal and realtime transports register sinks, never microphone inputs.
  */
 import { NEUTRAL_RIG_POSE, weightsForViseme } from '../lib/voiceRigMotion.js';
+import { rmsLevel } from '../lib/callAudioBridge.js';
 
 const ROOT = '/voice-rig/head-audio';
 const records = new Set();
@@ -47,20 +48,60 @@ function emitPose() {
 
 function disconnect(record) {
   record.generation += 1;
+  record.pending = false;
   record.pose = null;
+  record.samples = null;
   if (record.node) {
-    record.node.port.onmessage = null;
+    if (record.node.port) {
+      record.node.port.onmessage = null;
+      record.node.onprocessorerror = null;
+    }
     try { record.source.disconnect(record.node); } catch { /* already disconnected */ }
     try { record.node.disconnect(); } catch { /* already disconnected */ }
     record.node = null;
   }
 }
 
+// Plain HTTP clients can play Web Audio without AudioWorklet. Keep the mouth
+// responsive there, and when the optional classifier fails, using a parallel
+// level tap. Only the visible portrait's frame loop samples it.
+function attachFallback(record, generation) {
+  if (generation !== record.generation) return;
+  const speaking = Boolean(record.pose);
+  disconnect(record);
+  try {
+    if (record.context.createAnalyser) {
+      const analyser = record.context.createAnalyser();
+      analyser.fftSize = 1024;
+      record.samples = new Float32Array(analyser.fftSize);
+      record.node = analyser;
+      record.source.connect(analyser);
+    }
+  } catch { disconnect(record); }
+  if (speaking) emitPose();
+}
+
+export function sampleVoiceRigFallback() {
+  let level = 0;
+  for (const record of records) {
+    if (!record.samples || record.context.state !== 'running') continue;
+    try {
+      record.node.getFloatTimeDomainData(record.samples);
+      level = Math.max(level, rmsLevel(record.samples));
+    } catch { disconnect(record); }
+  }
+  // Gate the noise floor and cap opening at the driver's widest vowel.
+  return level > .005 ? { jaw_drop: Math.min(.57, (level - .005) * 4) } : NEUTRAL_RIG_POSE;
+}
+
 async function attach(record) {
-  if (record.node || record.pending || !listeners.size || !record.context?.audioWorklet
-    || typeof AudioWorkletNode !== 'function') return;
-  record.pending = true;
+  if (record.node || record.pending || !listeners.size) return;
   const generation = record.generation;
+  if (!record.context.audioWorklet || typeof AudioWorkletNode !== 'function') {
+    attachFallback(record, generation);
+    return;
+  }
+  record.pending = true;
   try {
     let worklet = worklets.get(record.context);
     if (!worklet) {
@@ -71,11 +112,13 @@ async function attach(record) {
     }
     const [, model] = await Promise.all([worklet, loadModel()]);
     if (!records.has(record) || !listeners.size || generation !== record.generation) return;
+    record.pending = false;
     const node = new AudioWorkletNode(record.context, 'headworklet', {
       numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit',
       channelInterpretation: 'speakers', outputChannelCount: [],
     });
     record.node = node;
+    node.onprocessorerror = () => attachFallback(record, generation);
     node.port.postMessage({ event: 'model', model });
     node.port.postMessage({ event: 'start' });
     node.port.onmessage = ({ data }) => {
@@ -89,21 +132,13 @@ async function attach(record) {
     };
     record.source.connect(node);
   } catch {
-    // Unsupported browser or missing assets: audio is never connected through
-    // the observer. The avatar stays neutral; the call continues normally.
-    disconnect(record);
-  } finally {
-    record.pending = false;
-    if (generation !== record.generation && records.has(record) && listeners.size && !record.node) {
-      // A subscriber may have arrived while the old attach was pending.
-      if (record.retryAfterPending) { record.retryAfterPending = false; void attach(record); }
-    }
+    attachFallback(record, generation);
   }
 }
 
 export function registerVoiceRigOutput(context, source) {
   if (!context || !source) return noop;
-  const record = { context, source, node: null, pose: null, updated: 0, generation: 0, pending: false };
+  const record = { context, source, node: null, samples: null, pose: null, updated: 0, generation: 0, pending: false };
   records.add(record);
   void attach(record);
   return () => {
@@ -116,10 +151,7 @@ export function registerVoiceRigOutput(context, source) {
 export function subscribeVoiceRigSpeech(listener) {
   listeners.add(listener);
   listener(NEUTRAL_RIG_POSE);
-  for (const record of records) {
-    if (record.pending) record.retryAfterPending = true;
-    else void attach(record);
-  }
+  for (const record of records) void attach(record);
   return () => {
     listeners.delete(listener);
     if (!listeners.size) for (const record of records) disconnect(record);
@@ -131,8 +163,7 @@ export function resetVoiceRigOutput(source) {
   for (const record of records) {
     if (source && record.source !== source) continue;
     disconnect(record);
-    if (record.pending) record.retryAfterPending = true;
-    else void attach(record);
+    void attach(record);
   }
   emitPose();
 }

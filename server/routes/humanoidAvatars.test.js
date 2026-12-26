@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
@@ -82,6 +85,28 @@ describe('/api/humanoid-avatars routes', () => {
     expect(mockService.listHumanoidAvatars).toHaveBeenCalledWith({ castIngredientId: 'cast-1' });
   });
 
+  it('privately revalidates the same GLB between editor and call and serves a changed model', async () => {
+    const dir = await mkdtemp(join(tmpdir(), '.avatar-model-'));
+    const model = join(dir, 'avatar.glb');
+    const url = '/api/humanoid-avatars/avatar-demo/model.glb?v=2026-01-01T00%3A00%3A00.000Z';
+    try {
+      mockService.getHumanoidAvatarGlbPath.mockResolvedValue(model);
+      await writeFile(model, 'glTF');
+      const first = await request(app).get(url);
+      expect(first.status).toBe(200);
+      expect(first.headers['content-type']).toBe('model/gltf-binary');
+      expect(first.headers['cache-control']).toBe('private, no-cache');
+      expect(first.headers.etag).toBeTruthy();
+      const revalidate = () => request(app).get(url).set('If-None-Match', first.headers.etag).set('Cache-Control', 'max-age=0');
+      expect((await revalidate()).status).toBe(304);
+      await writeFile(model, 'glTF-new');
+      expect((await revalidate()).status).toBe(200);
+      expect((await request(app).get(url + '&v=duplicate')).status).toBe(400);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('imports a MetaHuman avatar and validates required source fields', async () => {
     const bad = await request(app).post('/api/humanoid-avatars/import-metahuman').send({});
     expect(bad.status).toBe(400);
@@ -115,6 +140,16 @@ describe('/api/humanoid-avatars routes', () => {
       .send({ filename: 'huge.glb', dataBase64: oversized });
     expect(res.status).toBe(413);
     expect(mockService.importMetaHumanAvatar).not.toHaveBeenCalled();
+  });
+
+  it('requests a procedural rebuild explicitly and separately from edits', async () => {
+    const url = '/api/humanoid-avatars/avatar-abc12345';
+    mockService.updateHumanoidAvatar.mockResolvedValue({ avatar: { id: 'avatar-abc12345' } });
+    expect((await request(app).patch(url).send({ rebuild: 'yes' })).status).toBe(400);
+    expect((await request(app).patch(url).send({ rebuild: true, backend: 'auto' })).status).toBe(400);
+    expect(mockService.updateHumanoidAvatar).not.toHaveBeenCalled();
+    expect((await request(app).patch(url).send({ rebuild: true })).status).toBe(200);
+    expect(mockService.updateHumanoidAvatar).toHaveBeenCalledWith('avatar-abc12345', { rebuild: true });
   });
 
   it('forwards natural-language instruct and attach-cast actions', async () => {

@@ -1,9 +1,18 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { lazyWithReload } from '../lib/lazyWithReload';
-import { AlertTriangle, Check, Link2, Plus, RefreshCw, Sparkles, Trash2, Upload, User, X } from '../components/icons';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from '../lib/router/index.js';
+import useMounted from '../hooks/useMounted';
+import { useSocketResource } from '../hooks/useSocketResource';
+import IngredientPicker from '../components/IngredientPicker';
+import useDraftExit from '../hooks/useDraftExit';
+import { AlertTriangle, Check, Link2, Plus, Sparkles, Trash2, Upload, User, X } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import UseInVoiceCall from '../components/voice/UseInVoiceCall.jsx';
+import TabPills, { TabPanel } from '../components/ui/TabPills';
+import InlineConfirmRow from '../components/ui/InlineConfirmRow';
+import ListLoadError from '../components/ui/ListLoadError';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
+import HumanoidPreview, { HumanoidStarter } from '../components/media/HumanoidPreview';
+import { useAvatarLibrary } from '../components/voice/useAvatarLibrary';
 import {
   attachHumanoidAvatarToCast,
   createHumanoidAvatar,
@@ -16,16 +25,67 @@ import {
   instructHumanoidAvatar,
   updateHumanoidAvatar,
 } from '../services/apiHumanoidAvatars.js';
-import { listCatalogIngredients } from '../services/apiCatalog.js';
+import { isHumanoidAvatarId } from '../../../server/lib/humanoidAvatars/humanoidAvatarSpec.js';
+import { listCatalogIngredients, listCatalogIngredientsByIds } from '../services/apiCatalog.js';
 
-const GlbViewer = lazyWithReload(() => import('../components/media/GlbViewer'));
+const CAST_EVENTS = ['catalog:primitive-changed'];
+const CAST_PAGE = 100;
+
+async function loadCast({ signal }) {
+  const res = await listCatalogIngredients({ type: 'character', limit: CAST_PAGE, signal, silent: true });
+  const items = res?.items ?? res?.ingredients;
+  if (!Array.isArray(items)) throw new Error('Invalid Cast list');
+  return items;
+}
+
+function CastSelector({ cast, value, onChange, onAttach }) {
+  const [browsing, setBrowsing] = useState(false);
+  const current = cast.data?.find(item => item.id === value);
+  // A character linked long ago can be outside the most recent page. Check
+  // only that ID before declaring the attachment missing.
+  const missingId = cast.data && value && !current ? value : null;
+  const older = useSocketResource(async ({ signal }) => {
+    const items = await listCatalogIngredientsByIds([missingId], { silent: true, signal });
+    return items.find(item => item.id === missingId && item.type === 'character') ?? null;
+  }, { resourceKey: missingId, enabled: Boolean(missingId), events: CAST_EVENTS });
+  const selected = current ?? (missingId && older.data);
+  const checking = cast.loading || (missingId && older.loading);
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <div className="flex gap-1.5">
+        <select aria-label={onAttach ? 'Cast catalog entry' : 'MetaHuman Cast link'} value={value || ''}
+          onChange={e => onChange(e.target.value)}
+          className="min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-port-text">
+          <option value="">Unlinked</option>
+          {value && !current && (
+            <option value={value} disabled={!selected}>
+              {selected ? selected.name || selected.title || value : checking ? 'Checking character…' : 'Character unavailable'}
+            </option>
+          )}
+          {cast.data?.map(item => <option key={item.id} value={item.id}>{item.name || item.title || item.id}</option>)}
+        </select>
+        {onAttach && (
+          <button type="button" disabled={!selected || Boolean(cast.error || older.error)} onClick={onAttach}
+            className="port-btn port-btn-secondary shrink-0 px-2.5 py-1.5 text-xs">Attach to Cast</button>
+        )}
+      </div>
+      {older.error && <ListLoadError what="linked character" error={older.error} onRetry={older.refetch} />}
+      {cast.data?.length >= CAST_PAGE && (
+        <button type="button" className="text-xs text-port-accent-text underline" onClick={() => setBrowsing(true)}>Search all Cast</button>
+      )}
+      {browsing && <IngredientPicker open type="character" onSelect={item => onChange(item.id)} onClose={() => setBrowsing(false)} />}
+    </div>
+  );
+}
+
+const backendOfAvatar = avatar => avatar?.build?.requestedBackend || avatar?.build?.backend || 'auto';
 
 const SKIN_SWATCHES = ['#f1d5c2', '#e6be9f', '#d8a98a', '#be8b62', '#9b6745', '#6b442d', '#4a2c1c'];
 const HAIR_SWATCHES = ['#1c1d21', '#3b2820', '#7a3320', '#d9b566', '#cfd4dc', '#2b6cb0', '#9e2626'];
 
 const SECTIONS = [
   { id: 'body', label: 'Body' },
-  { id: 'face', label: 'Face & Skin' },
+  { id: 'face', label: 'Face' },
   { id: 'hair', label: 'Hair' },
   { id: 'outfit', label: 'Outfit' },
 ];
@@ -58,6 +118,7 @@ function SliderField({ label, value, min = 0, max = 1, step = 0.02, unit = '', o
       </div>
       <input
         type="range"
+        aria-label={label}
         min={min}
         max={max}
         step={step}
@@ -84,7 +145,7 @@ function ColorRow({ label, value, swatches = [], onChange }) {
             aria-label={`${label} ${hex}`}
             onClick={() => onChange(hex)}
             style={{ backgroundColor: hex }}
-            className={`w-5 h-5 rounded-full border ${value?.toLowerCase() === hex ? 'border-white ring-2 ring-port-accent' : 'border-port-border'}`}
+            className={`size-6 pointer-coarse:size-11 rounded-full border ${value?.toLowerCase() === hex ? 'border-port-text ring-2 ring-port-accent' : 'border-port-border'}`}
           />
         ))}
         <input
@@ -102,80 +163,87 @@ function ColorRow({ label, value, swatches = [], onChange }) {
 export default function HumanoidAvatarEditor() {
   const [presetsData, setPresetsData] = useState(null);
   const [avatars, setAvatars] = useState([]);
-  const [castList, setCastList] = useState([]);
+  const cast = useSocketResource(loadCast, { events: CAST_EVENTS });
   const [selectedId, setSelectedId] = useState(null);
   const [draftSpec, setDraftSpec] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [backend, setBackend] = useState('auto');
   const [mpfb2Status, setMpfb2Status] = useState(null);
+  const [mpfb2Retry, setMpfb2Retry] = useState(0);
   const [installingMpfb2, setInstallingMpfb2] = useState(false);
-  const backendOfAvatar = (avatar) => avatar?.build?.requestedBackend || avatar?.build?.backend || 'auto';
+  const { avatarId: routeId } = useParams();
+  const navigate = useNavigate();
+  const mounted = useMounted();
+  const location = useLocation();
+  const { search } = location;
+  const latestLocation = useRef(location);
+  useLayoutEffect(() => { latestLocation.current = location; }, [location]);
+  const channel = Number(new URLSearchParams(search).get('channel'));
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [loadError, setLoadError] = useState(null);
+  const [reload, setReload] = useState(0);
+  const { data: library } = useAvatarLibrary(confirmDelete);
+  const sectionPrefix = useId();
   const [activeSection, setActiveSection] = useState('body');
   const [instructions, setInstructions] = useState('');
   const [lastFeedback, setLastFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showMetaHumanImport, setShowMetaHumanImport] = useState(false);
+  const upload = useRef(null);
   const [mhFile, setMhFile] = useState(null);
   const [mhSourcePath, setMhSourcePath] = useState('');
   const [mhName, setMhName] = useState('');
   const [mhCastId, setMhCastId] = useState('');
   const [mhError, setMhError] = useState('');
+  const draft = useDraftExit(dirty || Boolean(instructions.trim()));
+  const openAvatar = (id, replace = false) => {
+    if (mounted.current && latestLocation.current === location) {
+      navigate(`/3d/avatars${id ? `/${encodeURIComponent(id)}` : ''}${search}`, { replace });
+    }
+  };
 
   const selectedAvatar = avatars.find((a) => a.id === selectedId) || null;
   const isMetaHuman = selectedAvatar?.build?.backend === 'metahuman';
 
-  const loadInitial = useCallback(async () => {
+  useEffect(() => {
+    let active = true;
     setLoading(true);
-    try {
+    setLoadError(null);
+    const load = async () => {
       const [presetsRes, listRes] = await Promise.all([
         getHumanoidAvatarPresets({ silent: true }),
         listHumanoidAvatars({}, { silent: true }),
       ]);
-      const castRes = await listCatalogIngredients({ type: 'character', limit: 100, silent: true }).catch(() => null);
-      setPresetsData(presetsRes);
-      const loadedAvatars = listRes?.avatars || [];
-      setCastList(castRes?.items || castRes?.ingredients || []);
-      if (loadedAvatars.length > 0) {
-        setAvatars(loadedAvatars);
-        selectedIdRef.current = loadedAvatars[0].id;
-        setSelectedId(loadedAvatars[0].id);
-        replaceDraft(loadedAvatars[0].spec);
-        setBackend(backendOfAvatar(loadedAvatars[0]));
-      } else if (presetsRes?.presets?.length) {
-        // Seed a first avatar from the first preset so the user lands on a live 3D character.
-        const initialPreset = presetsRes.presets.find((p) => p.spec?.style === 'realistic') || presetsRes.presets[0];
-        const created = await createHumanoidAvatar({ spec: initialPreset.spec, backend: 'auto', allowDownload: false }, { silent: true });
-        setAvatars([created.avatar]);
-        selectedIdRef.current = created.avatar.id;
-        setSelectedId(created.avatar.id);
-        replaceDraft(created.avatar.spec);
-        setBackend(backendOfAvatar(created.avatar));
+      if (!active) return;
+      if (!Array.isArray(listRes?.avatars) || !Array.isArray(presetsRes?.presets) || !presetsRes.defaultSpec
+        || listRes.avatars.some(a => !isHumanoidAvatarId(a?.id) || !a?.build?.backend || !a?.spec?.name || !a?.modelUrl)
+        || presetsRes.presets.some(p => !p?.spec || !p.id || !p.label)) {
+        throw new Error('Invalid avatar library response');
       }
-    } catch (err) {
-      toast.error(err?.message || 'Failed to load humanoid avatars');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadInitial();
-  }, [loadInitial]);
+      setPresetsData(presetsRes);
+      setAvatars(listRes.avatars);
+    };
+    void load().catch(err => {
+      if (active) setLoadError(err);
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [reload]);
 
   useEffect(() => {
     if (backend !== 'mpfb2' && backend !== 'makehuman') return;
     let cancelled = false;
+    setMpfb2Status(undefined);
     getMpfb2Status({ silent: true })
-      .then((res) => { if (!cancelled) setMpfb2Status(res); })
+      .then((res) => { if (!cancelled) setMpfb2Status(typeof res?.ready === 'boolean' ? res : null); })
       .catch(() => { if (!cancelled) setMpfb2Status(null); });
     return () => { cancelled = true; };
-  }, [backend]);
+  }, [backend, mpfb2Retry]);
 
   const handleInstallMpfb2 = async () => {
     setInstallingMpfb2(true);
     try {
-      const res = await installMpfb2({ includeStarterPacks: true });
+      const res = await installMpfb2({ includeStarterPacks: true }, { silent: true });
       if (res?.status) setMpfb2Status(res.status);
       toast.success('MPFB2 and CC0 MakeHuman assets installed');
     } catch (err) {
@@ -190,27 +258,34 @@ export default function HumanoidAvatarEditor() {
   const draftRef = useRef(null);
   // Which avatar the draft belongs to, readable from a late response.
   const selectedIdRef = useRef(null);
-  const replaceDraft = (spec) => {
+  const replaceDraft = useCallback((spec) => {
     draftRef.current = spec;
     setDraftSpec(spec);
-  };
+  }, []);
 
-  const selectAvatar = (avatar) => {
-    selectedIdRef.current = avatar.id;
-    setSelectedId(avatar.id);
-    replaceDraft(avatar.spec);
+  const selectAvatar = useCallback((avatar) => {
+    selectedIdRef.current = avatar?.id ?? null;
+    setSelectedId(avatar?.id ?? null);
+    replaceDraft(avatar?.spec ?? null);
+    setInstructions('');
+    setConfirmDelete(false);
     setBackend(backendOfAvatar(avatar));
     setDirty(false);
     setLastFeedback('');
-  };
+  }, [replaceDraft]);
 
-  // `visual: false` for the Cast target: picking who to attach to does not
-  // change the model, so it must not mark the build dirty.
-  const patchDraft = (section, key, value, { visual = true } = {}) => {
+  const routeAvatar = routeId ? avatars.find(a => a.id === routeId) : avatars[0];
+  useLayoutEffect(() => {
+    // A saved response for this ID is settled against the latest draft below.
+    if ((routeAvatar?.id ?? null) !== selectedIdRef.current) selectAvatar(routeAvatar);
+  }, [routeAvatar, selectAvatar]);
+
+  // A new Cast target is committed by Attach. Clearing a link uses Save.
+  const patchDraft = (section, key, value, { needsSave = true } = {}) => {
     const prev = draftRef.current;
     if (!prev) return;
     replaceDraft(section ? { ...prev, [section]: { ...prev[section], [key]: value } } : { ...prev, [key]: value });
-    if (visual) setDirty(true);
+    if (needsSave) setDirty(true);
   };
 
   // Apply a server spec after a save, instruction or attach without throwing
@@ -229,17 +304,19 @@ export default function HumanoidAvatarEditor() {
     setDirty(false);
   };
 
-  const handleSaveBuild = async (overrideSpec = null) => {
+  const handleSaveBuild = async ({ downloadMhr = false, rebuild = false } = {}) => {
     if (!selectedId) return;
     const avatarId = selectedId;
-    const specToSave = overrideSpec || draftSpec;
+    const specToSave = draftSpec;
+    const options = downloadMhr ? { backend: 'mhr', allowDownload: true } : { backend };
+    const payload = rebuild ? { rebuild: true } : { spec: specToSave, ...options };
     setBusy(true);
     try {
-      const res = await updateHumanoidAvatar(avatarId, { spec: specToSave, backend }, { silent: true });
+      const res = await updateHumanoidAvatar(avatarId, payload, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
       settleDraft(avatarId, specToSave, res.avatar.spec);
-      setBackend(backendOfAvatar(res.avatar));
-      toast.success(isMetaHuman ? 'Saved avatar details' : 'Rebuilt rigged humanoid GLB');
+      if (selectedIdRef.current === avatarId) setBackend(backendOfAvatar(res.avatar));
+      toast.success(res.avatar.modelUrl === selectedAvatar.modelUrl ? 'Saved avatar details' : 'Rebuilt 3D model');
     } catch (err) {
       toast.error(err?.message || 'Failed to rebuild avatar');
     } finally {
@@ -247,12 +324,13 @@ export default function HumanoidAvatarEditor() {
     }
   };
 
-  const handleCreateNew = async (presetSpec = null) => {
+  const handleCreateNew = async (presetSpec = null, provider = isMetaHuman ? 'auto' : backend) => {
     setBusy(true);
     try {
-      const res = await createHumanoidAvatar({ spec: presetSpec || presetsData?.defaultSpec || {}, backend }, { silent: true });
+      const res = await createHumanoidAvatar({ spec: presetSpec || presetsData.defaultSpec, backend: provider }, { silent: true });
       setAvatars((prev) => [res.avatar, ...prev]);
-      selectAvatar(res.avatar);
+      openAvatar(res.avatar.id);
+      setShowMetaHumanImport(false);
       toast.success(`Created ${res.avatar.spec.name}`);
     } catch (err) {
       toast.error(err?.message || 'Failed to create avatar');
@@ -261,8 +339,7 @@ export default function HumanoidAvatarEditor() {
     }
   };
 
-  const handleImportMetaHuman = async (e) => {
-    e.preventDefault();
+  const handleImportMetaHuman = async () => {
     setMhError('');
     const trimmedPath = mhSourcePath.trim();
     if (!mhFile && !trimmedPath) {
@@ -290,7 +367,7 @@ export default function HumanoidAvatarEditor() {
       }
       const res = await importMetaHumanAvatar(payload, { silent: true });
       setAvatars((prev) => [res.avatar, ...prev]);
-      selectAvatar(res.avatar);
+      openAvatar(res.avatar.id);
       setShowMetaHumanImport(false);
       setMhFile(null);
       setMhSourcePath('');
@@ -306,12 +383,16 @@ export default function HumanoidAvatarEditor() {
     }
   };
 
-  const handleApplyPreset = async (preset) => {
-    if (!selectedId) return handleCreateNew(preset.spec);
-    const merged = { ...preset.spec, castIngredientId: draftSpec?.castIngredientId || null };
-    replaceDraft(merged);
-    await handleSaveBuild(merged);
-  };
+  const handleApplyPreset = (preset) => draft.leave(() => {
+    if (!selectedId || isMetaHuman) {
+      void handleCreateNew(preset.spec);
+      return;
+    }
+    replaceDraft({ ...preset.spec, castIngredientId: draftSpec?.castIngredientId || null });
+    setInstructions('');
+    setLastFeedback('');
+    setDirty(true);
+  });
 
   const handleInstruct = async (e) => {
     e.preventDefault();
@@ -326,8 +407,10 @@ export default function HumanoidAvatarEditor() {
       const res = await instructHumanoidAvatar(avatarId, { spec: submitted, instructions: prompt, backend }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
       settleDraft(avatarId, submitted, res.avatar.spec);
-      setLastFeedback(res.instructionResult?.summary || 'Updated avatar from instructions.');
-      setInstructions('');
+      if (selectedIdRef.current === avatarId) {
+        setLastFeedback(res.instructionResult?.summary || 'Updated avatar from instructions.');
+        setInstructions('');
+      }
     } catch (err) {
       toast.error(err?.message || 'Failed to apply instructions');
     } finally {
@@ -344,8 +427,9 @@ export default function HumanoidAvatarEditor() {
       // Attach uploads the saved GLB. Unsaved edits are saved and rebuilt first,
       // so the Cast entry gets what the preview shows and the draft is kept.
       if (dirty) {
-        const saved = await updateHumanoidAvatar(avatarId, { spec: submitted }, { silent: true });
+        const saved = await updateHumanoidAvatar(avatarId, { spec: submitted, backend }, { silent: true });
         setAvatars((prev) => prev.map((a) => (a.id === saved.avatar.id ? saved.avatar : a)));
+        settleDraft(avatarId, submitted, saved.avatar.spec);
       }
       const res = await attachHumanoidAvatarToCast(avatarId, { castIngredientId: submitted.castIngredientId }, { silent: true });
       setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
@@ -366,12 +450,10 @@ export default function HumanoidAvatarEditor() {
       await deleteHumanoidAvatar(avatarId, { silent: true });
       const remaining = avatars.filter((a) => a.id !== avatarId);
       setAvatars(remaining);
-      if (remaining.length > 0) {
-        selectAvatar(remaining[0]);
-      } else {
-        selectedIdRef.current = null;
-        setSelectedId(null);
-        replaceDraft(null);
+      setConfirmDelete(false);
+      if (selectedIdRef.current === avatarId) {
+        selectAvatar(null);
+        openAvatar(null, true);
       }
       toast.success('Deleted avatar');
     } catch (err) {
@@ -385,640 +467,518 @@ export default function HumanoidAvatarEditor() {
     return <PageSkeleton label="Loading humanoid avatars" />;
   }
 
-  const options = presetsData?.options || {};
+  if (loadError) {
+    return <ListLoadError className="m-4" what="humanoid avatars" error={loadError} onRetry={() => setReload(n => n + 1)} />;
+  }
+
+  const options = presetsData.options || {};
+  const showStarter = !selectedAvatar && !showMetaHumanImport && presetsData.presets.length > 0;
+  const linkedChannels = library?.channels.flatMap((entry, index) => entry.rig?.humanoidAvatarId === selectedId ? [`CH${index + 1}`] : []);
 
   return (
-    <div className="h-full flex flex-col lg:flex-row gap-4 p-4 overflow-hidden" data-testid="humanoid-avatar-editor">
-      {/* Left column: Controls */}
-      <aside className="w-full lg:w-[400px] shrink-0 flex flex-col gap-3 overflow-y-auto pr-1">
-        {/* Every draft control, including the avatar selector, is disabled while a
-            request is pending, so a late response cannot land on edits or on a
-            different avatar. */}
-        <fieldset disabled={busy} className="contents">
-        {/* Avatar picker & actions */}
-        <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-sm font-medium text-port-text">
-              <User size={15} className="text-port-accent" />
-              <span>Humanoid Avatars</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => { setShowMetaHumanImport((v) => !v); setMhError(''); }}
-                disabled={busy}
-                data-testid="toggle-metahuman-import"
-                className={`port-btn text-xs px-2 py-1 ${showMetaHumanImport ? 'port-btn-primary' : 'port-btn-secondary'}`}
-              >
-                <Upload size={13} /> Import MetaHuman
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCreateNew()}
-                disabled={busy}
-                className="port-btn port-btn-secondary text-xs px-2 py-1"
-              >
-                <Plus size={13} /> New
-              </button>
-              {selectedId && (
-                <button
-                  type="button"
-                  onClick={handleDelete}
-                  disabled={busy}
-                  aria-label="Delete avatar"
-                  className="port-btn port-btn-ghost pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 text-xs px-2 py-1 text-port-text-muted hover:text-port-error"
-                >
-                  <Trash2 size={13} />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {avatars.length > 0 && (
-            <select
-              aria-label="Select avatar"
-              value={selectedId || ''}
-              onChange={(e) => {
-                const found = avatars.find((a) => a.id === e.target.value);
-                if (found) selectAvatar(found);
-              }}
-              className="w-full bg-port-bg border border-port-border rounded px-2.5 py-1.5 text-xs text-port-text"
-            >
-              {avatars.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.spec.name} ({a.build?.backend === 'metahuman' ? 'MetaHuman' : a.spec.style})
-                </option>
-              ))}
-            </select>
-          )}
-
-          {/* Presets */}
-          {presetsData?.presets?.length > 0 && (
-            <div className="space-y-1">
-              <div className="text-[11px] text-port-text-muted">Starter presets</div>
-              <div className="flex flex-wrap gap-1.5">
-                {presetsData.presets.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleApplyPreset(preset)}
-                    title={preset.description}
-                    className="px-2 py-1 rounded text-[11px] bg-port-bg border border-port-border text-port-text hover:border-port-accent"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+    <div className="@container/editor flex h-full min-w-0 flex-col gap-3 overflow-hidden p-3" data-testid="humanoid-avatar-editor">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-port-text">
+          <User size={16} className="text-port-accent" /> Humanoid Avatars
+        </h2>
+        {avatars.length > 0 && (
+          <select aria-label="Select avatar" disabled={busy} value={selectedId || ''}
+            onChange={e => openAvatar(e.target.value)}
+            className="min-h-10 min-w-0 grow basis-52 rounded-lg border border-port-border bg-port-card px-3 text-sm text-port-text">
+            {!selectedId && <option value="">Choose an avatar</option>}
+            {avatars.map(a => (
+              <option key={a.id} value={a.id}>{a.spec.name} ({a.build?.backend === 'metahuman' ? 'MetaHuman' : a.spec.style})</option>
+            ))}
+          </select>
+        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" disabled={busy} onClick={() => draft.leave(() => { void handleCreateNew(); })}
+            className="port-btn port-btn-secondary text-xs"><Plus size={14} /> New</button>
+          <button type="button" disabled={busy} aria-expanded={showMetaHumanImport} data-testid="toggle-metahuman-import"
+            onClick={() => { setShowMetaHumanImport(v => !v); setMhError(''); setMhFile(null); }}
+            className="port-btn port-btn-secondary text-xs"><Upload size={14} /> Import MetaHuman</button>
+          {selectedId && (
+            <button type="button" onClick={() => setConfirmDelete(true)} disabled={busy} aria-label="Delete avatar"
+              className="port-btn port-btn-ghost min-h-11 min-w-11 text-port-text-muted hover:text-port-error"><Trash2 size={15} /></button>
           )}
         </div>
-
-        {/* MetaHuman Import panel */}
-        {showMetaHumanImport && (
-          <form
-            onSubmit={handleImportMetaHuman}
-            data-testid="metahuman-import-panel"
-            className="bg-port-card border border-port-accent/50 rounded-lg p-3 space-y-2.5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-port-text">
-                <Upload size={14} className="text-port-accent" />
-                <span>Import MetaHuman (.glb or .fbx)</span>
-              </div>
-              <button
-                type="button"
-                aria-label="Close MetaHuman import"
-                onClick={() => setShowMetaHumanImport(false)}
-                className="text-port-text-muted hover:text-port-text p-0.5 min-h-[44px] min-w-[44px] flex items-center justify-center"
-              >
-                <X size={13} />
-              </button>
-            </div>
-
-            <label className="block space-y-1">
-              <span className="text-[11px] text-port-text-muted">
-                Upload exported MetaHuman (.glb or .fbx, up to {Math.floor((presetsData?.limits?.maxBase64UploadBytes || DEFAULT_MAX_UPLOAD_BYTES) / (1024 * 1024))} MiB)
-              </span>
-              <input
-                type="file"
-                accept=".glb,.fbx"
-                aria-invalid={Boolean(mhError)}
-                aria-describedby={mhError ? 'metahuman-import-error' : undefined}
-                aria-label="Upload MetaHuman file"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] || null;
-                  setMhFile(f);
-                  if (f && !mhName.trim()) {
-                    setMhName(f.name.replace(/\.(glb|fbx)$/i, '').replace(/[_-]+/g, ' '));
-                  }
-                  if (f) setMhSourcePath('');
-                }}
-                className="w-full text-xs text-port-text file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:bg-port-bg file:text-port-text hover:file:bg-port-border"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-[11px] text-port-text-muted">Or local file path (for large exports on this machine)</span>
-              <input
-                type="text"
-                aria-label="MetaHuman local file path"
-                aria-invalid={Boolean(mhError)}
-                aria-describedby={mhError ? 'metahuman-import-error' : undefined}
-                value={mhSourcePath}
-                onChange={(e) => {
-                  setMhSourcePath(e.target.value);
-                  if (e.target.value.trim()) setMhFile(null);
-                }}
-                placeholder="/Users/you/MetaHumans/character.glb"
-                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text placeholder:text-port-text-muted"
-              />
-            </label>
-
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block space-y-1">
-                <span className="text-[11px] text-port-text-muted">Avatar name</span>
-                <input
-                  type="text"
-                  aria-label="MetaHuman avatar name"
-                  value={mhName}
-                  onChange={(e) => setMhName(e.target.value)}
-                  placeholder="Optional display name"
-                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text placeholder:text-port-text-muted"
-                />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-[11px] text-port-text-muted">Link to Cast</span>
-                <select
-                  aria-label="MetaHuman Cast link"
-                  value={mhCastId}
-                  onChange={(e) => setMhCastId(e.target.value)}
-                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
-                >
-                  <option value="">Unlinked</option>
-                  {castList.map((item) => (
-                    <option key={item.id} value={item.id}>{item.name || item.title || item.id}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            {mhError && (
-              <p id="metahuman-import-error" className="text-[11px] text-port-error" role="alert">{mhError}</p>
-            )}
-
-            <button
-              type="submit"
-              disabled={busy || (!mhFile && !mhSourcePath.trim())}
-              className="port-btn port-btn-primary w-full justify-center text-xs py-1.5"
-            >
-              <Upload size={13} />
-              {busy ? 'Importing MetaHuman…' : 'Import MetaHuman'}
-            </button>
-
-            <p className="text-[10px] text-port-text-muted leading-snug" data-testid="metahuman-license-note">
-              {presetsData?.metahumanLicenseNotice || METAHUMAN_LICENSE_NOTICE}
-            </p>
-          </form>
+      </div>
+      <UnsavedChangesConfirm guard={draft.exit} question="Discard your unsaved avatar edits?"
+        label="Discard avatar edits" onDiscard={() => { selectAvatar(selectedAvatar); draft.discard(); }} />
+      {confirmDelete && selectedAvatar && (
+        <InlineConfirmRow question={`Delete ${selectedAvatar.spec.name} and its 3D model?`}
+          description={linkedChannels?.length ? `${linkedChannels.join(', ')} will use the still portrait until you choose another model.` : undefined}
+          confirmDisabled={busy} onConfirm={handleDelete} onCancel={() => setConfirmDelete(false)} />
+      )}
+      {routeId && !routeAvatar && (
+        <p role="status" className="text-sm text-port-warning">
+          This avatar is no longer available. <Link to={`/3d/avatars${search}`} className="underline">Show the library</Link>
+        </p>
+      )}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto @min-[50rem]/editor:grid @min-[50rem]/editor:grid-cols-[minmax(21rem,24rem)_minmax(0,1fr)] @min-[50rem]/editor:grid-rows-[minmax(0,1fr)] @min-[50rem]/editor:overflow-hidden">
+        {showStarter && (
+          <HumanoidStarter presets={presetsData.presets} busy={busy} onCreate={spec => handleCreateNew(spec, 'procedural')} />
         )}
-
-        {/* Instruct Agent box (procedural avatars only) */}
-        {draftSpec && !isMetaHuman && (
-          <form onSubmit={handleInstruct} className="bg-port-card border border-port-border rounded-lg p-3 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-port-text">
-              <Sparkles size={14} className="text-port-accent" />
-              <span>Instruct agent to customize</span>
-            </div>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                aria-label="Instruct agent to customize avatar"
-                value={instructions}
-                onChange={(e) => setInstructions(e.target.value)}
-                placeholder="e.g. tall woman in her 40s, short silver hair, leather jacket, stylized"
-                className="flex-1 bg-port-bg border border-port-border rounded px-2.5 py-1.5 text-xs text-port-text placeholder:text-port-text-muted"
-              />
-              <button
-                type="submit"
-                disabled={busy || !instructions.trim()}
-                className="port-btn port-btn-primary text-xs px-3 py-1.5 shrink-0"
-              >
-                Apply
-              </button>
-            </div>
-            {lastFeedback && (
-              <p className="text-[11px] text-port-accent" data-testid="instruction-feedback">{lastFeedback}</p>
-            )}
-          </form>
+        {selectedAvatar?.modelUrl && (
+          <HumanoidPreview key={`${selectedId}:${channel}`} avatar={selectedAvatar} draftSpec={draftSpec}
+            busy={busy} dirty={dirty} backend={backend} initialChannel={channel}
+            onSave={() => handleSaveBuild()} onRevert={() => selectAvatar(selectedAvatar)} />
         )}
-
-        {/* Cast Catalog Link */}
-        {draftSpec && (
-          <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs font-medium text-port-text">
-              <span className="flex items-center gap-1.5">
-                <Link2 size={14} className="text-port-accent" />
-                Cast Catalog Link
-              </span>
-              {selectedAvatar?.castMediaKey && (
-                <span className="inline-flex items-center gap-1 text-[10px] text-port-success">
-                  <Check size={11} /> Attached
-                </span>
-              )}
-            </div>
-            <div className="flex gap-1.5">
-              <select
-                aria-label="Cast catalog entry"
-                value={draftSpec.castIngredientId || ''}
-                onChange={(e) => patchDraft(null, 'castIngredientId', e.target.value || null, { visual: false })}
-                className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-port-text"
-              >
-                <option value="">Unlinked</option>
-                {castList.map((item) => (
-                  <option key={item.id} value={item.id}>{item.name || item.title || item.id}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={busy || !draftSpec.castIngredientId}
-                onClick={handleAttachToCast}
-                className="port-btn port-btn-secondary text-xs px-2.5 py-1.5 shrink-0"
-              >
-                Attach to Cast
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* MetaHuman Import Details */}
-        {draftSpec && isMetaHuman && (
-          <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2.5" data-testid="metahuman-details-card">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-port-text">MetaHuman Character</span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] bg-port-accent/20 text-port-accent border border-port-accent/40">
-                MetaHuman
-              </span>
-            </div>
-
-            <div className="block space-y-1">
-              <label htmlFor="metahuman-avatar-name" className="block text-[11px] text-port-text-muted">Name</label>
-              <div className="flex gap-1.5">
-                <input
-                  id="metahuman-avatar-name"
-                  type="text"
-                  value={draftSpec.name}
-                  onChange={(e) => patchDraft(null, 'name', e.target.value)}
-                  className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
-                />
-                <button
-                  type="button"
-                  disabled={busy || !dirty}
-                  onClick={() => handleSaveBuild()}
-                  className="port-btn port-btn-secondary text-xs px-2.5 py-1 shrink-0"
-                >
-                  Save
-                </button>
-              </div>
-            </div>
-
-            <div className="text-[11px] text-port-text space-y-1 bg-port-bg/60 border border-port-border rounded p-2">
-              <div>
-                Skeleton: <strong className="text-port-text">{selectedAvatar.build.skeleton}</strong>
-                {' '}({selectedAvatar.build.mappedJointCount ?? 0}/17 joints mapped · {selectedAvatar.build.boneCount ?? 0} bones)
-              </div>
-              <div>
-                Face morphs: <strong className="text-port-text">{Object.keys(selectedAvatar.build.mappedMorphs || {}).length}/19</strong> OpenXR
-                {' '}({selectedAvatar.build.morphFormat || 'none'} · {selectedAvatar.build.sourceMorphCount ?? 0} source shapes)
-              </div>
-              <div className="flex items-center gap-1.5">
-                {selectedAvatar.build.voiceLipSyncReady ? (
-                  <span className="inline-flex items-center gap-1 text-port-success">
-                    <Check size={11} /> Voice lip sync & visemes wired
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-port-warning">
-                    <AlertTriangle size={11} />{' '}
-                    {selectedAvatar.build.lipSyncStatus === 'partial'
-                      ? 'Partial face morphs (lip sync incomplete)'
-                      : 'No face morphs detected for lip sync'}
-                  </span>
-                )}
-              </div>
-              {selectedAvatar.build.sourceFilename && (
-                <div className="text-port-text-muted">
-                  Source: {selectedAvatar.build.sourceFilename} ({String(selectedAvatar.build.sourceFormat || 'glb').toUpperCase()})
-                </div>
-              )}
-            </div>
-
-            {selectedAvatar.build.warnings?.length > 0 && (
-              <ul className="text-[11px] text-port-warning space-y-0.5 list-disc list-inside">
-                {selectedAvatar.build.warnings.map((w) => <li key={w}>{w}</li>)}
-              </ul>
-            )}
-
-            <p className="text-[10px] text-port-text-muted leading-snug" data-testid="metahuman-license-note">
-              {selectedAvatar.build.licenseNotice || METAHUMAN_LICENSE_NOTICE}
-            </p>
-          </div>
-        )}
-
-        {/* Parametric Sliders */}
-        {draftSpec && !isMetaHuman && (
-          <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-3">
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block space-y-1">
-                <span className="text-[11px] text-port-text-muted">Name</span>
-                <input
-                  type="text"
-                  value={draftSpec.name}
-                  onChange={(e) => patchDraft(null, 'name', e.target.value)}
-                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
-                />
-              </label>
-              <div className="space-y-1">
-                <div className="text-[11px] text-port-text-muted">Style</div>
-                <div className="grid grid-cols-2 gap-1">
-                  {(options.styles || ['realistic', 'stylized']).map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => patchDraft(null, 'style', st)}
-                      className={`px-2 py-1 rounded text-xs capitalize border ${draftSpec.style === st
-                        ? 'bg-port-accent/20 border-port-accent text-port-text'
-                        : 'bg-port-bg border-port-border text-port-text-muted'}`}
-                    >
-                      {st}
+        <aside hidden={showStarter} className={`min-w-0 shrink-0 @min-[50rem]/editor:overflow-y-auto @min-[50rem]/editor:pr-1 ${showMetaHumanImport ? 'order-first' : ''}`}>
+          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
+            {selectedId && presetsData.presets.length > 0 && !showMetaHumanImport && (
+              <details className="rounded-lg border border-port-border bg-port-card p-3">
+                <summary className="cursor-pointer text-sm font-medium text-port-text">
+                  {isMetaHuman ? 'Create from a starter preset' : 'Try a starter preset'}
+                </summary>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {presetsData.presets.map(preset => (
+                    <button key={preset.id} type="button" onClick={() => handleApplyPreset(preset)}
+                      title={preset.description} className="port-btn port-btn-secondary text-xs">
+                      {preset.label}
                     </button>
                   ))}
                 </div>
-              </div>
-            </div>
+              </details>
+            )}
 
-            <label className="block space-y-1">
-              <span className="text-[11px] text-port-text-muted">Body backend</span>
-              <select
-                aria-label="Body backend"
-                value={backend}
-                onChange={(e) => {
-                  setBackend(e.target.value);
-                  setDirty(true);
-                }}
-                className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
+            {cast.error && (
+              <ListLoadError what="Cast entries" error={cast.error} onRetry={cast.refetch} />
+            )}
+
+            {/* MetaHuman Import panel */}
+            {showMetaHumanImport && (
+              <form
+                onSubmit={event => { event.preventDefault(); draft.leave(() => { void handleImportMetaHuman(); }); }}
+                data-testid="metahuman-import-panel"
+                className="bg-port-card border border-port-accent/50 rounded-lg p-3 space-y-2.5"
               >
-                <option value="auto">Auto (MPFB2 / MHR realistic · Procedural stylized)</option>
-                <option value="mhr">Meta MHR v1.2.2 (Realistic)</option>
-                <option value="mpfb2">MakeHuman / MPFB2 (Blender CC0)</option>
-                <option value="procedural">Procedural (MIT)</option>
-              </select>
-            </label>
-
-            {(backend === 'mpfb2' || backend === 'makehuman') && mpfb2Status && (
-              <div className="text-[11px] bg-port-bg/60 border border-port-border rounded p-2 space-y-1.5" data-testid="mpfb2-status-banner">
-                {mpfb2Status.ready ? (
-                  <div className="flex items-center gap-1.5 text-port-success">
-                    <Check size={12} />
-                    <span>{mpfb2Status.detail}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-port-text">
+                    <Upload size={14} className="text-port-accent" />
+                    <span>Import MetaHuman (.glb or .fbx)</span>
                   </div>
-                ) : (
-                  <>
-                    <div className="flex items-start gap-1.5 text-port-warning">
-                      <AlertTriangle size={12} className="shrink-0 mt-0.5" />
-                      <span>{mpfb2Status.detail}</span>
+                  <button
+                    type="button"
+                    aria-label="Close MetaHuman import"
+                    onClick={() => { setShowMetaHumanImport(false); setMhFile(null); }}
+                    className="text-port-text-muted hover:text-port-text p-0.5 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-port-text-muted">
+                    Upload exported MetaHuman (.glb or .fbx, up to {Math.floor((presetsData?.limits?.maxBase64UploadBytes || DEFAULT_MAX_UPLOAD_BYTES) / (1024 * 1024))} MiB)
+                  </span>
+                  <input
+                    type="file" ref={upload}
+                    accept=".glb,.fbx"
+                    aria-invalid={Boolean(mhError)}
+                    aria-describedby={mhError ? 'metahuman-import-error' : undefined}
+                    aria-label="Upload MetaHuman file"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setMhFile(f);
+                      if (f && !mhName.trim()) {
+                        setMhName(f.name.replace(/\.(glb|fbx)$/i, '').replace(/[_-]+/g, ' '));
+                      }
+                      if (f) setMhSourcePath('');
+                    }}
+                    className="w-full text-xs text-port-text file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:bg-port-bg file:text-port-text hover:file:bg-port-border"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-port-text-muted">Or local file path (for large exports on this machine)</span>
+                  <input
+                    type="text"
+                    aria-label="MetaHuman local file path"
+                    aria-invalid={Boolean(mhError)}
+                    aria-describedby={mhError ? 'metahuman-import-error' : undefined}
+                    value={mhSourcePath}
+                    onChange={(e) => {
+                      setMhSourcePath(e.target.value);
+                      if (e.target.value.trim()) {
+                        setMhFile(null);
+                        if (upload.current) upload.current.value = '';
+                      }
+                    }}
+                    placeholder="/exports/MetaHumans/character.glb"
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text placeholder:text-port-text-muted"
+                  />
+                </label>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-port-text-muted">Avatar name</span>
+                    <input
+                      type="text"
+                      aria-label="MetaHuman avatar name" maxLength={120}
+                      value={mhName}
+                      onChange={(e) => setMhName(e.target.value)}
+                      placeholder="Optional display name"
+                      className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text placeholder:text-port-text-muted"
+                    />
+                  </label>
+                  <div className="min-w-0 space-y-1">
+                    <span className="text-[11px] text-port-text-muted">Link to Cast</span>
+                    <CastSelector cast={cast} value={mhCastId} onChange={setMhCastId} />
+                  </div>
+                </div>
+
+                {mhError && (
+                  <p id="metahuman-import-error" className="text-[11px] text-port-error" role="alert">{mhError}</p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={busy || (!mhFile && !mhSourcePath.trim())}
+                  className="port-btn port-btn-primary w-full justify-center text-xs py-1.5"
+                >
+                  <Upload size={13} />
+                  {busy ? 'Importing MetaHuman…' : 'Import MetaHuman'}
+                </button>
+
+                <p className="text-[10px] text-port-text-muted leading-snug" data-testid="metahuman-license-note">
+                  {presetsData?.metahumanLicenseNotice || METAHUMAN_LICENSE_NOTICE}
+                </p>
+              </form>
+            )}
+
+            {/* Instruct Agent box (procedural avatars only) */}
+            {draftSpec && selectedAvatar && !isMetaHuman && (
+              <form onSubmit={handleInstruct} className="bg-port-card border border-port-border rounded-lg p-3 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-port-text">
+                  <Sparkles size={14} className="text-port-accent" />
+                  <span>Describe changes</span>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    aria-label="Instruct agent to customize avatar"
+                    value={instructions}
+                    onChange={(e) => setInstructions(e.target.value)}
+                    maxLength={1000}
+                    placeholder="Tall woman in her 40s, silver hair"
+                    className="min-w-0 flex-1 bg-port-bg border border-port-border rounded px-2.5 py-1.5 text-xs text-port-text placeholder:text-port-text-muted"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !instructions.trim()}
+                    className="port-btn port-btn-secondary text-xs px-3 py-1.5 shrink-0"
+                  >
+                    Apply
+                  </button>
+                </div>
+                {lastFeedback && (
+                  <p className="text-[11px] text-port-accent" data-testid="instruction-feedback">{lastFeedback}</p>
+                )}
+              </form>
+            )}
+
+            {/* Cast Catalog Link */}
+            {draftSpec && (
+              <div className="order-last bg-port-card border border-port-border rounded-lg p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs font-medium text-port-text">
+                  <span className="flex items-center gap-1.5">
+                    <Link2 size={14} className="text-port-accent" />
+                    Cast Catalog Link
+                  </span>
+                  {selectedAvatar?.castMediaKey && selectedAvatar.spec.castIngredientId === draftSpec.castIngredientId && !dirty && (
+                    <span className="inline-flex items-center gap-1 text-[10px] text-port-success">
+                      <Check size={11} /> Attached
+                    </span>
+                  )}
+                </div>
+                <CastSelector cast={cast} value={draftSpec.castIngredientId} onAttach={handleAttachToCast}
+                  onChange={value => patchDraft(null, 'castIngredientId', value || null, { needsSave: !value })} />
+              </div>
+            )}
+
+            {/* MetaHuman Import Details */}
+            {draftSpec && isMetaHuman && (
+              <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-2.5" data-testid="metahuman-details-card">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-port-text">MetaHuman Character</span>
+                  <span className="px-1.5 py-0.5 rounded text-[10px] bg-port-accent/20 text-port-accent border border-port-accent/40">
+                    MetaHuman
+                  </span>
+                </div>
+
+                <div className="block space-y-1">
+                  <label htmlFor="metahuman-avatar-name" className="block text-[11px] text-port-text-muted">Name</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      id="metahuman-avatar-name"
+                      type="text"
+                      value={draftSpec.name} maxLength={120}
+                      onChange={(e) => patchDraft(null, 'name', e.target.value)}
+                      className="min-w-0 flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || !dirty}
+                      onClick={() => handleSaveBuild()}
+                      className="port-btn port-btn-secondary text-xs px-2.5 py-1 shrink-0"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+
+                <div className="text-[11px] text-port-text space-y-1 bg-port-bg/60 border border-port-border rounded p-2">
+                  <div>
+                    Skeleton: <strong className="text-port-text">{selectedAvatar.build.skeleton}</strong>
+                    {' '}({selectedAvatar.build.mappedJointCount ?? 0}/17 joints mapped · {selectedAvatar.build.boneCount ?? 0} bones)
+                  </div>
+                  <div>
+                    Face morphs: <strong className="text-port-text">{Object.keys(selectedAvatar.build.mappedMorphs || {}).length}/19</strong> OpenXR
+                    {' '}({selectedAvatar.build.morphFormat || 'none'} · {selectedAvatar.build.sourceMorphCount ?? 0} source shapes)
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {selectedAvatar.build.voiceLipSyncReady ? (
+                      <span className="inline-flex items-center gap-1 text-port-success">
+                        <Check size={11} /> Voice lip sync & visemes wired
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-port-warning">
+                        <AlertTriangle size={11} />{' '}
+                        {selectedAvatar.build.lipSyncStatus === 'partial'
+                          ? 'Partial face morphs (lip sync incomplete)'
+                          : 'No face morphs detected for lip sync'}
+                      </span>
+                    )}
+                  </div>
+                  {selectedAvatar.build.sourceFilename && (
+                    <div className="break-words text-port-text-muted">
+                      Source: {selectedAvatar.build.sourceFilename} ({String(selectedAvatar.build.sourceFormat || 'glb').toUpperCase()})
                     </div>
-                    {mpfb2Status.reason !== 'rigging-runtime-unavailable' && (
-                      <button
-                        type="button"
-                        disabled={installingMpfb2}
-                        onClick={handleInstallMpfb2}
-                        className="port-btn port-btn-secondary text-[11px] px-2 py-1"
-                      >
-                        {installingMpfb2 ? 'Installing MPFB2…' : 'Install MPFB2 + CC0 Assets'}
+                  )}
+                </div>
+
+                {selectedAvatar.build.warnings?.length > 0 && (
+                  <ul className="text-[11px] text-port-warning space-y-0.5 list-disc list-inside">
+                    {selectedAvatar.build.warnings.map((w) => <li key={w}>{w}</li>)}
+                  </ul>
+                )}
+
+                <p className="text-[10px] text-port-text-muted leading-snug" data-testid="metahuman-license-note">
+                  {selectedAvatar.build.licenseNotice || METAHUMAN_LICENSE_NOTICE}
+                </p>
+              </div>
+            )}
+
+            {/* Parametric Sliders */}
+            {draftSpec && selectedAvatar && !isMetaHuman && (
+              <div className="bg-port-card border border-port-border rounded-lg p-3 space-y-3">
+                <div className="grid gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-port-text-muted">Name</span>
+                    <input
+                      type="text"
+                      value={draftSpec.name} maxLength={120}
+                      onChange={(e) => patchDraft(null, 'name', e.target.value)}
+                      className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
+                    />
+                  </label>
+                  <div className="space-y-1">
+                    <div className="text-[11px] text-port-text-muted">Style</div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(options.styles || ['realistic', 'stylized']).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          aria-pressed={draftSpec.style === st}
+                          onClick={() => patchDraft(null, 'style', st)}
+                          className={`px-2 py-1 rounded text-xs capitalize border ${draftSpec.style === st
+                            ? 'bg-port-accent/20 border-port-accent text-port-text'
+                            : 'bg-port-bg border-port-border text-port-text-muted'}`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-port-text-muted">Body backend</span>
+                  <select
+                    aria-label="Body backend"
+                    value={backend === 'makehuman' ? 'mpfb2' : backend}
+                    onChange={(e) => {
+                      setBackend(e.target.value);
+                      setDirty(true);
+                    }}
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
+                  >
+                    <option value="auto">Auto (MHR realistic · Procedural stylized)</option>
+                    <option value="mhr">Meta MHR v1.2.2 (Realistic)</option>
+                    <option value="mpfb2">MakeHuman / MPFB2 (Blender CC0)</option>
+                    <option value="procedural">Procedural (MIT)</option>
+                  </select>
+                </label>
+
+                {(backend === 'mpfb2' || backend === 'makehuman') && mpfb2Status === null && (
+                  <ListLoadError what="MakeHuman status" onRetry={() => setMpfb2Retry(n => n + 1)} />
+                )}
+                {(backend === 'mpfb2' || backend === 'makehuman') && mpfb2Status && (
+                  <div className="text-[11px] bg-port-bg/60 border border-port-border rounded p-2 space-y-1.5" data-testid="mpfb2-status-banner">
+                    {mpfb2Status.ready ? (
+                      <div className="flex items-center gap-1.5 text-port-success">
+                        <Check size={12} />
+                        <span>{mpfb2Status.detail}</span>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-start gap-1.5 text-port-warning">
+                          <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+                          <span>{mpfb2Status.detail}</span>
+                        </div>
+                        {mpfb2Status.reason !== 'rigging-runtime-unavailable' && (
+                          <button
+                            type="button"
+                            disabled={installingMpfb2}
+                            onClick={handleInstallMpfb2}
+                            className="port-btn port-btn-secondary text-[11px] px-2 py-1"
+                          >
+                            {installingMpfb2 ? 'Installing MPFB2…' : 'Install MPFB2 + CC0 Assets'}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {selectedAvatar?.build?.fallbackFrom && (
+                  <div className="space-y-2 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs text-port-warning"
+                    data-testid="backend-fallback-notice">
+                    <p>Using {selectedAvatar.build.backend} fallback. {selectedAvatar.build.fallbackReason}</p>
+                    {selectedAvatar.build.fallbackFrom === 'mhr' && (backend === 'auto' || backend === 'mhr') && (
+                      <button type="button" disabled={busy} onClick={() => handleSaveBuild({ downloadMhr: true })} className="port-btn port-btn-secondary text-xs">
+                        Download Meta MHR &amp; rebuild
                       </button>
                     )}
-                  </>
+                  </div>
                 )}
+                {selectedAvatar.build.backend === 'procedural' && !dirty && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
+                    <button type="button" className="port-btn port-btn-secondary text-xs"
+                      onClick={() => handleSaveBuild({ rebuild: true })}>Rebuild saved face</button>
+                    <span className="min-w-0 flex-1 basis-36">Update an older model with moving lips and eyelids.</span>
+                  </div>
+                )}
+                <TabPills controlsIdPrefix={sectionPrefix} tabs={SECTIONS} activeTab={activeSection} onChange={setActiveSection} size="xs" stretch ariaLabel="Appearance" />
+
+                <TabPanel prefix={sectionPrefix} tabId={activeSection}>
+                  {activeSection === 'body' && (
+                    <div className="space-y-2.5">
+                      <label className="block space-y-1">
+                        <span className="text-xs text-port-text">Presentation</span>
+                        <select
+                          value={draftSpec.body.presentation}
+                          onChange={(e) => patchDraft('body', 'presentation', e.target.value)}
+                          className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
+                        >
+                          {(options.presentations || ['neutral', 'feminine', 'masculine']).map((p) => (
+                            <option key={p} value={p}>{p}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <SliderField label="Height" value={draftSpec.body.heightCm} min={135} max={215} step={1} unit=" cm" onChange={(v) => patchDraft('body', 'heightCm', v)} />
+                      <SliderField label="Age" value={draftSpec.body.age} min={18} max={85} step={1} unit=" yrs" onChange={(v) => patchDraft('body', 'age', v)} />
+                      <SliderField label="Build" value={draftSpec.body.build} onChange={(v) => patchDraft('body', 'build', v)} />
+                      <SliderField label="Shoulders" value={draftSpec.body.shoulders} onChange={(v) => patchDraft('body', 'shoulders', v)} />
+                      <SliderField label="Waist" value={draftSpec.body.waist} onChange={(v) => patchDraft('body', 'waist', v)} />
+                      <SliderField label="Hips" value={draftSpec.body.hips} onChange={(v) => patchDraft('body', 'hips', v)} />
+                      <SliderField label="Limb length" value={draftSpec.body.limbLength} onChange={(v) => patchDraft('body', 'limbLength', v)} />
+                    </div>
+                  )}
+
+                  {activeSection === 'face' && (
+                    <div className="space-y-2.5">
+                      <ColorRow label="Skin tone" value={draftSpec.skin.tone} swatches={SKIN_SWATCHES} onChange={(v) => patchDraft('skin', 'tone', v)} />
+                      <SliderField label="Skin roughness" value={draftSpec.skin.roughness} min={0.2} max={0.95} onChange={(v) => patchDraft('skin', 'roughness', v)} />
+                      <ColorRow label="Eye color" value={draftSpec.face.eyeColor} swatches={['#4b6b8a', '#2d6e47', '#5c4b3b', '#36c2cf', '#b57b28']} onChange={(v) => patchDraft('face', 'eyeColor', v)} />
+                      <SliderField label="Eye size" value={draftSpec.face.eyeSize} onChange={(v) => patchDraft('face', 'eyeSize', v)} />
+                      <SliderField label="Jaw width" value={draftSpec.face.jawWidth} onChange={(v) => patchDraft('face', 'jawWidth', v)} />
+                      <SliderField label="Cheekbones" value={draftSpec.face.cheekbones} onChange={(v) => patchDraft('face', 'cheekbones', v)} />
+                      <SliderField label="Brow depth" value={draftSpec.face.browDepth} onChange={(v) => patchDraft('face', 'browDepth', v)} />
+                      <SliderField label="Nose length" value={draftSpec.face.noseLength} onChange={(v) => patchDraft('face', 'noseLength', v)} />
+                    </div>
+                  )}
+
+                  {activeSection === 'hair' && (
+                    <div className="space-y-2.5">
+                      <label className="block space-y-1">
+                        <span className="text-xs text-port-text">Hair style</span>
+                        <select
+                          value={draftSpec.hair.style}
+                          onChange={(e) => patchDraft('hair', 'style', e.target.value)}
+                          className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
+                        >
+                          {(options.hairStyles || ['short', 'medium', 'long', 'bob', 'buzz', 'afro', 'ponytail', 'bald']).map((h) => (
+                            <option key={h} value={h}>{h}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <ColorRow label="Hair color" value={draftSpec.hair.color} swatches={HAIR_SWATCHES} onChange={(v) => patchDraft('hair', 'color', v)} />
+                      <SliderField label="Hair volume" value={draftSpec.hair.volume} onChange={(v) => patchDraft('hair', 'volume', v)} />
+                    </div>
+                  )}
+
+                  {activeSection === 'outfit' && (
+                    <div className="space-y-2.5">
+                      <label className="block space-y-1">
+                        <span className="text-xs text-port-text">Top</span>
+                        <select
+                          value={draftSpec.outfit.top}
+                          onChange={(e) => patchDraft('outfit', 'top', e.target.value)}
+                          className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
+                        >
+                          {(options.topOutfits || ['jacket', 'leather_jacket', 'tee', 'hoodie', 'suit', 'dress', 'jumpsuit']).map((o) => (
+                            <option key={o} value={o}>{formatLabel(o)}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <ColorRow label="Top color" value={draftSpec.outfit.topColor} onChange={(v) => patchDraft('outfit', 'topColor', v)} />
+                      <label className="block space-y-1">
+                        <span className="text-xs text-port-text">Bottom</span>
+                        <select
+                          value={draftSpec.outfit.bottom}
+                          onChange={(e) => patchDraft('outfit', 'bottom', e.target.value)}
+                          className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
+                        >
+                          {(options.bottomOutfits || ['jeans', 'trousers', 'skirt', 'shorts', 'none']).map((b) => (
+                            <option key={b} value={b}>{b}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <ColorRow label="Bottom color" value={draftSpec.outfit.bottomColor} onChange={(v) => patchDraft('outfit', 'bottomColor', v)} />
+                      <label className="block space-y-1">
+                        <span className="text-xs text-port-text">Footwear</span>
+                        <select
+                          value={draftSpec.outfit.footwear}
+                          onChange={(e) => patchDraft('outfit', 'footwear', e.target.value)}
+                          className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
+                        >
+                          {(options.footwear || ['boots', 'sneakers', 'shoes']).map((f) => (
+                            <option key={f} value={f}>{f}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <ColorRow label="Footwear color" value={draftSpec.outfit.footwearColor} onChange={(v) => patchDraft('outfit', 'footwearColor', v)} />
+                    </div>
+                  )}
+                </TabPanel>
+
               </div>
             )}
-
-            {selectedAvatar?.build?.fallbackFrom && (
-              <div className="text-[11px] text-port-warning bg-port-bg/60 border border-port-border rounded px-2 py-1.5">
-                Fell back from {selectedAvatar.build.fallbackFrom} to {selectedAvatar.build.backend}
-                {selectedAvatar.build.fallbackReason ? `: ${selectedAvatar.build.fallbackReason}` : ''}
-              </div>
-            )}
-
-            {/* Section tabs */}
-            <div className="flex gap-1 border-b border-port-border pb-2">
-              {SECTIONS.map((sec) => (
-                <button
-                  key={sec.id}
-                  type="button"
-                  onClick={() => setActiveSection(sec.id)}
-                  className={`px-2.5 py-1 rounded text-xs ${activeSection === sec.id
-                    ? 'bg-port-accent text-port-on-accent'
-                    : 'text-port-text-muted hover:text-port-text'}`}
-                >
-                  {sec.label}
-                </button>
-              ))}
-            </div>
-
-            {activeSection === 'body' && (
-              <div className="space-y-2.5">
-                <label className="block space-y-1">
-                  <span className="text-xs text-port-text">Presentation</span>
-                  <select
-                    value={draftSpec.body.presentation}
-                    onChange={(e) => patchDraft('body', 'presentation', e.target.value)}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
-                  >
-                    {(options.presentations || ['neutral', 'feminine', 'masculine']).map((p) => (
-                      <option key={p} value={p}>{p}</option>
-                    ))}
-                  </select>
-                </label>
-                <SliderField label="Height" value={draftSpec.body.heightCm} min={135} max={215} step={1} unit=" cm" onChange={(v) => patchDraft('body', 'heightCm', v)} />
-                <SliderField label="Age" value={draftSpec.body.age} min={18} max={85} step={1} unit=" yrs" onChange={(v) => patchDraft('body', 'age', v)} />
-                <SliderField label="Build" value={draftSpec.body.build} onChange={(v) => patchDraft('body', 'build', v)} />
-                <SliderField label="Shoulders" value={draftSpec.body.shoulders} onChange={(v) => patchDraft('body', 'shoulders', v)} />
-                <SliderField label="Waist" value={draftSpec.body.waist} onChange={(v) => patchDraft('body', 'waist', v)} />
-                <SliderField label="Hips" value={draftSpec.body.hips} onChange={(v) => patchDraft('body', 'hips', v)} />
-                <SliderField label="Limb length" value={draftSpec.body.limbLength} onChange={(v) => patchDraft('body', 'limbLength', v)} />
-              </div>
-            )}
-
-            {activeSection === 'face' && (
-              <div className="space-y-2.5">
-                <ColorRow label="Skin tone" value={draftSpec.skin.tone} swatches={SKIN_SWATCHES} onChange={(v) => patchDraft('skin', 'tone', v)} />
-                <SliderField label="Skin roughness" value={draftSpec.skin.roughness} min={0.2} max={0.95} onChange={(v) => patchDraft('skin', 'roughness', v)} />
-                <ColorRow label="Eye color" value={draftSpec.face.eyeColor} swatches={['#4b6b8a', '#2d6e47', '#5c4b3b', '#36c2cf', '#b57b28']} onChange={(v) => patchDraft('face', 'eyeColor', v)} />
-                <SliderField label="Eye size" value={draftSpec.face.eyeSize} onChange={(v) => patchDraft('face', 'eyeSize', v)} />
-                <SliderField label="Jaw width" value={draftSpec.face.jawWidth} onChange={(v) => patchDraft('face', 'jawWidth', v)} />
-                <SliderField label="Cheekbones" value={draftSpec.face.cheekbones} onChange={(v) => patchDraft('face', 'cheekbones', v)} />
-                <SliderField label="Brow depth" value={draftSpec.face.browDepth} onChange={(v) => patchDraft('face', 'browDepth', v)} />
-                <SliderField label="Nose length" value={draftSpec.face.noseLength} onChange={(v) => patchDraft('face', 'noseLength', v)} />
-              </div>
-            )}
-
-            {activeSection === 'hair' && (
-              <div className="space-y-2.5">
-                <label className="block space-y-1">
-                  <span className="text-xs text-port-text">Hair style</span>
-                  <select
-                    value={draftSpec.hair.style}
-                    onChange={(e) => patchDraft('hair', 'style', e.target.value)}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
-                  >
-                    {(options.hairStyles || ['short', 'medium', 'long', 'bob', 'buzz', 'afro', 'ponytail', 'bald']).map((h) => (
-                      <option key={h} value={h}>{h}</option>
-                    ))}
-                  </select>
-                </label>
-                <ColorRow label="Hair color" value={draftSpec.hair.color} swatches={HAIR_SWATCHES} onChange={(v) => patchDraft('hair', 'color', v)} />
-                <SliderField label="Hair volume" value={draftSpec.hair.volume} onChange={(v) => patchDraft('hair', 'volume', v)} />
-              </div>
-            )}
-
-            {activeSection === 'outfit' && (
-              <div className="space-y-2.5">
-                <label className="block space-y-1">
-                  <span className="text-xs text-port-text">Top</span>
-                  <select
-                    value={draftSpec.outfit.top}
-                    onChange={(e) => patchDraft('outfit', 'top', e.target.value)}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
-                  >
-                    {(options.topOutfits || ['jacket', 'leather_jacket', 'tee', 'hoodie', 'suit', 'dress', 'jumpsuit']).map((o) => (
-                      <option key={o} value={o}>{formatLabel(o)}</option>
-                    ))}
-                  </select>
-                </label>
-                <ColorRow label="Top color" value={draftSpec.outfit.topColor} onChange={(v) => patchDraft('outfit', 'topColor', v)} />
-                <label className="block space-y-1">
-                  <span className="text-xs text-port-text">Bottom</span>
-                  <select
-                    value={draftSpec.outfit.bottom}
-                    onChange={(e) => patchDraft('outfit', 'bottom', e.target.value)}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
-                  >
-                    {(options.bottomOutfits || ['jeans', 'trousers', 'skirt', 'shorts', 'none']).map((b) => (
-                      <option key={b} value={b}>{b}</option>
-                    ))}
-                  </select>
-                </label>
-                <ColorRow label="Bottom color" value={draftSpec.outfit.bottomColor} onChange={(v) => patchDraft('outfit', 'bottomColor', v)} />
-                <label className="block space-y-1">
-                  <span className="text-xs text-port-text">Footwear</span>
-                  <select
-                    value={draftSpec.outfit.footwear}
-                    onChange={(e) => patchDraft('outfit', 'footwear', e.target.value)}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text capitalize"
-                  >
-                    {(options.footwear || ['boots', 'sneakers', 'shoes']).map((f) => (
-                      <option key={f} value={f}>{f}</option>
-                    ))}
-                  </select>
-                </label>
-                <ColorRow label="Footwear color" value={draftSpec.outfit.footwearColor} onChange={(v) => patchDraft('outfit', 'footwearColor', v)} />
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={busy || !dirty}
-              onClick={() => handleSaveBuild()}
-              className="port-btn port-btn-primary w-full justify-center text-xs py-1.5"
-            >
-              <RefreshCw size={13} className={busy ? 'animate-spin' : ''} />
-              {dirty ? 'Rebuild 3D Model' : '3D Model Up to Date'}
-            </button>
-          </div>
-        )}
-        </fieldset>
-      </aside>
-
-      {/* Right column: Live 3D Preview + Studio Lighting */}
-      <section className="flex-1 min-h-[420px] flex flex-col gap-2 overflow-y-auto">
-        <div className="bg-port-card border border-port-border rounded-lg overflow-clip relative flex-1 min-h-0 flex flex-col">
-          {selectedAvatar?.modelUrl ? (
-            <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-port-text-muted">Loading 3D viewer…</div>}>
-              <GlbViewer
-                src={selectedAvatar.modelUrl}
-                filename={`${selectedAvatar.id}.glb`}
-                fill
-              />
-            </Suspense>
-          ) : (
-            <div className="h-full flex items-center justify-center text-sm text-port-text-muted">
-              Create or pick an avatar to preview it in 3D.
-            </div>
-          )}
-        </div>
-
-        {selectedAvatar?.modelUrl && (
-          selectedAvatar.build?.voiceLipSyncReady === false ? (
-            <p className="text-xs text-port-text-muted">This avatar needs compatible mouth, tongue, and blink controls for Voice Call.</p>
-          ) : (
-            <UseInVoiceCall source={{ humanoidAvatarId: selectedAvatar.id }}
-              camera={isMetaHuman ? selectedAvatar.build.portraitCamera : null} disabled={busy || dirty} />
-          )
-        )}
-        {selectedAvatar?.modelUrl && dirty && selectedAvatar.build?.voiceLipSyncReady !== false && (
-          <p className="text-xs text-port-text-muted">Rebuild the model to use your changes in Voice Call.</p>
-        )}
-
-        {selectedAvatar?.build?.fallbackFrom && (
-          <div
-            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-port-warning/15 border border-port-warning/40 text-port-warning text-xs"
-            data-testid="backend-fallback-notice"
-          >
-            <span>
-              Using <strong>{selectedAvatar.build.backend}</strong> fallback ({selectedAvatar.build.fallbackReason || 'MHR assets not cached locally'}).
-            </span>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                if (!selectedId || !draftSpec) return;
-                setBusy(true);
-                try {
-                  const res = await updateHumanoidAvatar(selectedId, { spec: draftSpec, backend: 'mhr', allowDownload: true }, { silent: true });
-                  setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
-                  setDraftSpec(res.avatar.spec);
-                  setBackend(backendOfAvatar(res.avatar));
-                  toast.success('Downloaded Meta MHR v1.2.2 and rebuilt avatar');
-                } catch (err) {
-                  toast.error(err?.message || 'Failed to download Meta MHR assets');
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className="px-2.5 py-1 rounded bg-port-warning/25 hover:bg-port-warning/40 text-port-warning font-medium"
-            >
-              Download Meta MHR &amp; rebuild
-            </button>
-          </div>
-        )}
-
-        {selectedAvatar?.build && (
-          <div className="space-y-1 px-1">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-port-text-muted">
-              <span>
-                Rig: <strong className="text-port-text">{selectedAvatar.build.skeleton} ({selectedAvatar.build.boneCount} bones)</strong>
-                {' · '}Voice morphs: <strong className="text-port-text">{selectedAvatar.build.morphCount} OpenXR</strong>
-                {' · '}Backend: <strong className="text-port-text">{selectedAvatar.build.backend} ({selectedAvatar.build.license})</strong>
-              </span>
-              <span>{(selectedAvatar.build.byteLength / 1024).toFixed(0)} KB GLB · Studio lighting ready</span>
-            </div>
-            {isMetaHuman && (
-              <p className="text-[11px] text-port-text-muted">
-                {selectedAvatar.build.licenseNotice || METAHUMAN_LICENSE_NOTICE}
-              </p>
-            )}
-          </div>
-        )}
-      </section>
+          </fieldset>
+        </aside>
+      </div>
     </div>
   );
 }

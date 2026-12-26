@@ -22,7 +22,7 @@ export default function ThreeDRoutes() {
           <Route index element={<Media3D />} />
           <Route path="threejs" element={<ThreejsModels />} />
           <Route path="threejs/:id" element={<ThreejsModelDetail />} />
-          <Route path="avatars" element={<HumanoidAvatarEditor />} />
+          <Route path="avatars/:avatarId?" element={<HumanoidAvatarEditor />} />
         </Route>
         <Route path="blender/:id/:tab?" element={<BlenderModelDetail />} />
       </Route>

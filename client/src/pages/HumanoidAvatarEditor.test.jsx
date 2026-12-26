@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 const mockApi = vi.hoisted(() => ({
   getHumanoidAvatarPresets: vi.fn(),
@@ -12,24 +13,37 @@ const mockApi = vi.hoisted(() => ({
   deleteHumanoidAvatar: vi.fn(),
   getMpfb2Status: vi.fn(),
   installMpfb2: vi.fn(),
+  listCatalogIngredientsByIds: vi.fn(),
+  listCatalogIngredients: vi.fn(async () => ({ items: [{ id: 'cast-elena', name: 'Elena' }] })),
 }));
 
+vi.mock('../lib/webglSupport.js', async original => ({ ...(await original()), isWebGLAvailable: () => false }));
 vi.mock('../services/apiHumanoidAvatars.js', () => mockApi);
 vi.mock('../services/apiCatalog.js', () => ({
-  listCatalogIngredients: vi.fn(async () => ({ items: [{ id: 'cast-elena', name: 'Elena' }] })),
+  listCatalogIngredientsByIds: mockApi.listCatalogIngredientsByIds,
+  listCatalogIngredients: mockApi.listCatalogIngredients,
 }));
 vi.mock('../components/media/GlbViewer', () => ({
   default: ({ src }) => <div data-testid="mock-glb-viewer">{src}</div>,
 }));
 
-import { fetchAvatarLibrary, patchAvatarChannel } from '../services/apiVoiceAvatar.js';
+import { fetchAvatarLibrary, patchAvatarChannel, saveAvatarChannels } from '../services/apiVoiceAvatar.js';
 
 vi.mock('../services/apiVoiceAvatar.js', () => ({
   fetchAvatarLibrary: vi.fn(),
   patchAvatarChannel: vi.fn(),
+  saveAvatarChannels: vi.fn(),
 }));
 
 import HumanoidAvatarEditor from './HumanoidAvatarEditor.jsx';
+
+function mountEditor(path = '/3d/avatars') {
+  return render(<MemoryRouter initialEntries={[path]}>
+    <Routes>
+      <Route path="/3d/avatars/:avatarId?" element={<HumanoidAvatarEditor />} />
+    </Routes>
+  </MemoryRouter>);
+}
 
 const LICENSE_NOTE = 'Created with MetaHuman (Epic). Use under the Unreal Engine EULA; not for AI training.';
 
@@ -94,6 +108,101 @@ beforeEach(() => {
 });
 
 describe('HumanoidAvatarEditor', () => {
+  it('previews a starter in an empty library and creates it locally only on request', async () => {
+    mockApi.listHumanoidAvatars.mockResolvedValueOnce({ avatars: [] });
+    mockApi.createHumanoidAvatar.mockResolvedValueOnce({ avatar: SAMPLE_AVATAR });
+    mountEditor();
+    await screen.findByRole('region', { name: 'Starter portraits' });
+    fireEvent.click(screen.getByRole('button', { name: 'Smile' }));
+    expect(mockApi.createHumanoidAvatar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Create avatar' }));
+    expect(mockApi.createHumanoidAvatar).toHaveBeenCalledWith({ spec: SAMPLE_AVATAR.spec, backend: 'procedural' }, { silent: true });
+    expect(await screen.findByLabelText('Select avatar')).toHaveValue(SAMPLE_AVATAR.id);
+  });
+
+  it('regenerates a saved procedural model on request without changing backend preferences', async () => {
+    const rebuilt = { ...SAMPLE_AVATAR, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=2' };
+    mockApi.updateHumanoidAvatar.mockResolvedValueOnce({ avatar: rebuilt });
+    mountEditor();
+    const button = await screen.findByRole('button', { name: 'Rebuild saved face' });
+    expect(mockApi.updateHumanoidAvatar).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(await screen.findByText(rebuilt.modelUrl)).toBeInTheDocument();
+    expect(mockApi.updateHumanoidAvatar).toHaveBeenCalledWith(SAMPLE_AVATAR.id, { rebuild: true }, { silent: true });
+    fireEvent.change(screen.getByLabelText('Age'), { target: { value: '51' } });
+    expect(screen.queryByRole('button', { name: 'Rebuild saved face' })).toBeNull();
+  });
+
+  it('loads a channel link, saves its crop without changing agent settings and makes activation explicit', async () => {
+    const camera = { height: .42, target: [0, 1.6, 0] };
+    const other = { ...SAMPLE_METAHUMAN, build: { ...SAMPLE_METAHUMAN.build, portraitCamera: camera } };
+    const library = { active: 0, channels: [
+      { avatar: null, label: 'Lead' },
+      { avatar: 'still.png', label: 'Scout', agent: { name: 'Ray', voiceId: 'piper:test' } },
+    ] };
+    mockApi.listHumanoidAvatars.mockResolvedValue({ avatars: [SAMPLE_AVATAR, other] });
+    fetchAvatarLibrary.mockResolvedValue(library);
+    patchAvatarChannel.mockImplementation(async (index, patch) => ({
+      ...library, channels: library.channels.map((item, i) => index === i ? { ...item, ...patch } : item),
+    }));
+    saveAvatarChannels.mockImplementation(async patch => ({ ...await patchAvatarChannel.mock.results[0].value, ...patch }));
+    mountEditor('/3d/avatars/avatar-mh1?channel=2');
+
+    expect(await screen.findByLabelText('Voice channel')).toHaveValue('1');
+    expect(screen.getByText('3D view unavailable')).toBeInTheDocument();
+    expect(screen.getByText(/Ray · test/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Tune agent' })).toHaveAttribute('href', '/voice/call?tune=2');
+    fireEvent.change(screen.getByLabelText('Portrait zoom'), { target: { value: '150' } });
+    fireEvent.change(screen.getByLabelText('Portrait vertical'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use in Voice Call' }));
+    expect(await screen.findByText('Assigned to CH2')).toBeInTheDocument();
+    expect(patchAvatarChannel).toHaveBeenCalledWith(1, {
+      renderer: 'rigged', rig: { humanoidAvatarId: other.id, sourceAvatar: 'still.png',
+        camera: { height: .28, target: [0, 1.6 + .042, 0] } },
+    }, { silent: true });
+    expect(saveAvatarChannels).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Put CH2 on air' }));
+    expect(await screen.findByRole('link', { name: 'Open Voice Call' })).toHaveAttribute('href', '/voice/call');
+    expect(saveAvatarChannels).toHaveBeenCalledWith({ active: 1 }, { silent: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset framing' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save framing' }));
+    await waitFor(() => expect(patchAvatarChannel).toHaveBeenLastCalledWith(1, {
+      renderer: 'rigged', rig: { humanoidAvatarId: other.id, sourceAvatar: 'still.png' },
+    }, { silent: true }));
+  });
+
+  it('can retry an invalid response without writing a seed model, and never assigns a partial import', async () => {
+    mockApi.listHumanoidAvatars.mockResolvedValueOnce({}).mockResolvedValueOnce({ avatars: [
+      { ...SAMPLE_METAHUMAN, build: { ...SAMPLE_METAHUMAN.build, voiceLipSyncReady: false, lipSyncStatus: 'partial' } },
+    ] });
+    mountEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/Voice Call needs an export/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use in Voice Call' })).toBeNull();
+    expect(mockApi.createHumanoidAvatar).not.toHaveBeenCalled();
+  });
+
+  it('guards unsaved edits, protects imported geometry and confirms deletion with affected channels', async () => {
+    mockApi.listHumanoidAvatars.mockResolvedValue({ avatars: [SAMPLE_AVATAR, SAMPLE_METAHUMAN] });
+    fetchAvatarLibrary.mockResolvedValue({ active: 0, channels: [{ rig: { humanoidAvatarId: SAMPLE_METAHUMAN.id } }] });
+    mockApi.deleteHumanoidAvatar.mockResolvedValue({ deleted: true });
+    mountEditor();
+    fireEvent.change(await screen.findByLabelText(/Height/), { target: { value: '192' } });
+    fireEvent.change(screen.getByLabelText('Select avatar'), { target: { value: SAMPLE_METAHUMAN.id } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText(/Height/)).toHaveValue('192');
+    fireEvent.change(screen.getByLabelText('Select avatar'), { target: { value: SAMPLE_METAHUMAN.id } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await screen.findByTestId('metahuman-details-card');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete avatar' }));
+    await screen.findByText(/CH1 will use the still portrait/);
+    expect(mockApi.deleteHumanoidAvatar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await screen.findByLabelText(/Height/);
+    expect(mockApi.deleteHumanoidAvatar).toHaveBeenCalledWith(SAMPLE_METAHUMAN.id, { silent: true });
+    expect(mockApi.updateHumanoidAvatar).not.toHaveBeenCalled();
+  });
+
   it('uses the saved rig on the selected voice channel without uploading a portrait', async () => {
     const library = {
       active: 0,
@@ -101,7 +210,7 @@ describe('HumanoidAvatarEditor', () => {
     };
     fetchAvatarLibrary.mockResolvedValue(library);
     patchAvatarChannel.mockResolvedValue(library);
-    render(<HumanoidAvatarEditor />);
+    mountEditor();
 
     const channel = await screen.findByRole('combobox', { name: 'Voice channel' });
     fireEvent.change(channel, { target: { value: '1' } });
@@ -119,7 +228,7 @@ describe('HumanoidAvatarEditor', () => {
       instructionResult: { summary: 'Applied 2 customizations: top: hoodie, top color: red.' },
     });
 
-    render(<HumanoidAvatarEditor />);
+    mountEditor();
     expect(await screen.findByTestId('mock-glb-viewer')).toHaveTextContent('avatar-test1/model.glb?v=1');
 
     const input = screen.getByPlaceholderText(/tall woman in her 40s/i);
@@ -143,7 +252,7 @@ describe('HumanoidAvatarEditor', () => {
       avatar: { ...edited, spec: { ...edited.spec, castIngredientId: 'cast-elena' }, castMediaKey: 'media-1' },
     });
 
-    render(<HumanoidAvatarEditor />);
+    mountEditor();
     await screen.findByTestId('mock-glb-viewer');
 
     // Choosing a Cast target alone leaves the build clean.
@@ -173,12 +282,63 @@ describe('HumanoidAvatarEditor', () => {
     return { promise, resolve };
   };
 
+  it('preserves a second crop made while the first channel update is in flight', async () => {
+    const avatar = { ...SAMPLE_AVATAR, build: { ...SAMPLE_AVATAR.build, portraitCamera: { height: .45, target: [0, 1.5, 0] } } };
+    mockApi.listHumanoidAvatars.mockResolvedValueOnce({ avatars: [avatar] });
+    const pending = deferred();
+    patchAvatarChannel.mockReturnValueOnce(pending.promise);
+    mountEditor('/3d/avatars/avatar-test1?channel=1');
+    const slider = await screen.findByLabelText('Portrait zoom');
+    fireEvent.change(slider, { target: { value: '125' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Use in Voice Call' }));
+    fireEvent.change(slider, { target: { value: '135' } });
+    pending.resolve({ active: 0, channels: [patchAvatarChannel.mock.calls[0][1]] });
+    expect(await screen.findByRole('button', { name: 'Save framing' })).toBeEnabled();
+    expect(slider).toHaveValue('135');
+  });
+
+  it('searches the full character library when the Cast list fills a page', async () => {
+    const entry = { id: 'guest', name: 'Studio guest', type: 'character', payload: {} };
+    const items = Array.from({ length: 100 }, (_, i) => ({ id: i ? `cast-${i}` : 'cast-elena', name: `Cast ${i}`, type: 'character' }));
+    mockApi.listCatalogIngredients.mockResolvedValueOnce({ items }).mockResolvedValueOnce({ items: [entry] });
+    mockApi.listCatalogIngredientsByIds.mockResolvedValueOnce([entry]);
+    mountEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Search all Cast' }));
+    fireEvent.click(await screen.findByText('Studio guest'));
+    expect(mockApi.listCatalogIngredients).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'character', limit: 50 }));
+    expect(await screen.findByRole('option', { name: 'Studio guest' })).toHaveValue('guest');
+    expect(screen.getByLabelText('Cast catalog entry')).toHaveValue('guest');
+    expect(screen.getByRole('button', { name: 'Attach to Cast' })).toBeEnabled();
+    expect(mockApi.attachHumanoidAvatarToCast).not.toHaveBeenCalled();
+  });
+
+  it('recovers a saved character outside the Cast page and refuses a missing link', async () => {
+    const older = { ...SAMPLE_AVATAR, spec: { ...SAMPLE_AVATAR.spec, castIngredientId: 'older' } };
+    const missing = { ...SAMPLE_AVATAR, id: 'missing-target', spec: { ...SAMPLE_AVATAR.spec, castIngredientId: 'gone' } };
+    mockApi.listHumanoidAvatars.mockResolvedValueOnce({ avatars: [older, missing] });
+    mockApi.listCatalogIngredientsByIds.mockResolvedValueOnce([{ id: 'older', name: 'Archive guest', type: 'character' }])
+      .mockResolvedValueOnce([]);
+    mockApi.attachHumanoidAvatarToCast.mockResolvedValueOnce({ avatar: { ...older, castMediaKey: 'current-model' } });
+    mountEditor();
+    expect(await screen.findByRole('option', { name: 'Archive guest' })).toHaveValue('older');
+    expect(mockApi.listCatalogIngredientsByIds).toHaveBeenCalledWith(['older'], expect.objectContaining({ silent: true }));
+    expect(screen.getByLabelText('Cast catalog entry')).toHaveValue('older');
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to Cast' }));
+    await screen.findByText('Attached');
+    expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalledWith(older.id, { castIngredientId: 'older' }, { silent: true });
+    fireEvent.change(screen.getByLabelText('Select avatar'), { target: { value: missing.id } });
+    await screen.findByRole('option', { name: 'Character unavailable' });
+    expect(screen.getByRole('button', { name: 'Attach to Cast' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Cast catalog entry'), { target: { value: '' } });
+    expect(screen.getByRole('button', { name: 'Save details' })).toBeEnabled();
+  });
+
   it('sends unsaved draft edits along with an agent instruction', async () => {
     mockApi.instructHumanoidAvatar.mockImplementation(async (_id, payload) => ({
       avatar: { ...SAMPLE_AVATAR, spec: payload.spec, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=3' },
       instructionResult: { summary: 'Applied 1 customization: top: hoodie.' },
     }));
-    render(<HumanoidAvatarEditor />);
+    mountEditor();
     await screen.findByTestId('mock-glb-viewer');
 
     fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '195' } });
@@ -198,7 +358,7 @@ describe('HumanoidAvatarEditor', () => {
     mockApi.listHumanoidAvatars.mockResolvedValue({ avatars: [SAMPLE_AVATAR, other] });
     const pending = deferred();
     mockApi.updateHumanoidAvatar.mockReturnValue(pending.promise);
-    render(<HumanoidAvatarEditor />);
+    mountEditor();
     await screen.findByTestId('mock-glb-viewer');
 
     fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '195' } });
@@ -211,6 +371,8 @@ describe('HumanoidAvatarEditor', () => {
 
     // Even if the selection changes underneath, the late response must not replace the other avatar's draft.
     fireEvent.change(selector, { target: { value: 'avatar-test2' } });
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('195');
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
     expect(screen.getByLabelText(/Height/i)).toHaveValue('170');
     pending.resolve({ avatar: { ...SAMPLE_AVATAR, spec: { ...SAMPLE_AVATAR.spec, body: { ...SAMPLE_AVATAR.spec.body, heightCm: 195 } } } });
 
@@ -222,7 +384,7 @@ describe('HumanoidAvatarEditor', () => {
   it('keeps edits made while Save & Build is waiting on the API', async () => {
     const pending = deferred();
     mockApi.updateHumanoidAvatar.mockReturnValue(pending.promise);
-    render(<HumanoidAvatarEditor />);
+    mountEditor();
     await screen.findByTestId('mock-glb-viewer');
 
     fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '195' } });
@@ -240,7 +402,7 @@ describe('HumanoidAvatarEditor', () => {
   it('keeps edits and a new Cast choice made while attach is waiting on the API', async () => {
     const pending = deferred();
     mockApi.attachHumanoidAvatarToCast.mockReturnValue(pending.promise);
-    render(<HumanoidAvatarEditor />);
+    mountEditor();
     await screen.findByTestId('mock-glb-viewer');
 
     fireEvent.change(screen.getByLabelText('Cast catalog entry'), { target: { value: 'cast-elena' } });
@@ -263,7 +425,7 @@ describe('HumanoidAvatarEditor', () => {
       importReport: { sourceFormat: 'glb', skeleton: 'metahuman', voiceLipSyncReady: true },
     });
 
-    render(<HumanoidAvatarEditor />);
+    mountEditor();
     expect(await screen.findByTestId('mock-glb-viewer')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('toggle-metahuman-import'));
@@ -271,7 +433,7 @@ describe('HumanoidAvatarEditor', () => {
     expect(panel).toHaveTextContent(LICENSE_NOTE);
 
     fireEvent.change(screen.getByLabelText('MetaHuman local file path'), {
-      target: { value: '/Users/adam/MetaHumans/nova.glb' },
+      target: { value: '/fixtures/exports/nova.glb' },
     });
     fireEvent.change(screen.getByLabelText('MetaHuman avatar name'), {
       target: { value: 'Nova MetaHuman' },
@@ -282,7 +444,7 @@ describe('HumanoidAvatarEditor', () => {
 
     await waitFor(() => {
       expect(mockApi.importMetaHumanAvatar).toHaveBeenCalledWith(
-        { name: 'Nova MetaHuman', sourcePath: '/Users/adam/MetaHumans/nova.glb' },
+        { name: 'Nova MetaHuman', sourcePath: '/fixtures/exports/nova.glb' },
         { silent: true },
       );
     });
@@ -324,7 +486,7 @@ describe('HumanoidAvatarEditor', () => {
       instructionResult: { summary: 'Applied hoodie' },
     });
 
-    render(<HumanoidAvatarEditor />);
+    mountEditor();
 
     const backendSelect = await screen.findByLabelText('Body backend');
     expect(backendSelect.value).toBe('procedural');
@@ -376,7 +538,7 @@ describe('HumanoidAvatarEditor', () => {
       modelUrl: '/api/humanoid-avatars/avatar-fb/model.glb?v=1',
     };
     mockApi.listHumanoidAvatars.mockResolvedValueOnce({ avatars: [fallbackAvatar] });
-    render(<HumanoidAvatarEditor />);
+    mountEditor();
     const notice = await screen.findByTestId('backend-fallback-notice');
     expect(notice.textContent).toContain('MHR assets not cached locally');
     expect(notice.textContent).toContain('procedural');
@@ -387,7 +549,7 @@ describe('HumanoidAvatarEditor', () => {
       installed: true,
       status: { ready: true, reason: null, detail: 'MPFB2 v2.0.18 ready with Blender 5.2.3.' },
     });
-    render(<HumanoidAvatarEditor />);
+    mountEditor();
     await screen.findByTestId('mock-glb-viewer');
 
     const backendSelect = screen.getByLabelText('Body backend');
@@ -398,7 +560,7 @@ describe('HumanoidAvatarEditor', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Install MPFB2/i }));
     await waitFor(() => {
-      expect(mockApi.installMpfb2).toHaveBeenCalledWith({ includeStarterPacks: true });
+      expect(mockApi.installMpfb2).toHaveBeenCalledWith({ includeStarterPacks: true }, { silent: true });
     });
     expect((await screen.findByTestId('mpfb2-status-banner')).textContent).toContain('ready with Blender 5.2.3');
   });

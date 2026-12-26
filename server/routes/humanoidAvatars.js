@@ -1,5 +1,4 @@
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { basename, dirname } from 'node:path';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
@@ -23,6 +22,7 @@ import {
 import {
   attachHumanoidAvatarCastBodySchema,
   createHumanoidAvatarBodySchema,
+  humanoidAvatarModelQuerySchema,
   importMetaHumanBodySchema,
   installMpfb2BodySchema,
   instructHumanoidAvatarBodySchema,
@@ -59,7 +59,7 @@ router.get('/presets', asyncHandler(async (_req, res) => {
       bottomOutfits: BOTTOM_OUTFITS,
       footwear: FOOTWEAR_STYLES,
       backends: AVATAR_BACKENDS,
-    backendRegistry: listAvatarBackends(),
+      backendRegistry: listAvatarBackends(),
     },
   });
 }));
@@ -137,12 +137,11 @@ router.post('/:id/attach-cast', asyncHandler(async (req, res) => {
 }));
 
 router.get('/:id/model.glb', asyncHandler(async (req, res) => {
+  validateRequest(humanoidAvatarModelQuerySchema, req.query);
   const glbPath = await getHumanoidAvatarGlbPath(req.params.id);
-  const info = await stat(glbPath);
-  res.setHeader('Content-Type', 'model/gltf-binary');
-  res.setHeader('Content-Length', String(info.size));
-  res.setHeader('Cache-Control', 'no-cache');
-  createReadStream(glbPath).pipe(res);
+  // Conditional requests reuse the editor download on a call. The shared
+  // stream handler also owns disconnects and errors during a concurrent delete.
+  res.sendFile(basename(glbPath), { root: dirname(glbPath), headers: { 'Cache-Control': 'private, no-cache' } });
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {

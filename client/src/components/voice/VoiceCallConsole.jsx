@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
+import { useSearchParams } from '../../lib/router/index.js';
+import { AVATAR_CHANNEL_COUNT } from '../../../../server/lib/voice/channels.js';
 import { AudioLines, Brain, ChevronDown, ChevronUp, Radio, ScanFace, Timer, Trash2, Video } from '../icons';
 import AvatarChannelsPanel from './AvatarChannelsPanel';
 import AvatarRuntimeSettings from './AvatarRuntimeSettings';
@@ -33,7 +35,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
     onSelectTab(value);
   };
   const channel = activeChannelOf(library);
-  const videoStatus = channel?.renderer === 'rigged' ? 'Rigged 3D' : channel?.renderer === 'still' ? 'Still portrait' : runningAvatar ? 'Live' : 'Still portrait';
+  const videoStatus = channel?.renderer === 'rigged' ? channel.rig?.unavailable ? '3D unavailable' : 'Rigged 3D' : channel?.renderer === 'still' ? 'Still portrait' : runningAvatar ? 'Live' : 'Still portrait';
   const avatarsStatus = channel ? `CH${channel.index + 1} on air` : 'Channels';
   const brain = channelLlm(channel, llmProvider, llmModel);
   const brainModel = formatChannelLlmLabel(brain.provider, brain.model);
@@ -119,11 +121,15 @@ export default function VoiceCallConsole({
   // `dock` stacks the handset over the log for a page that shows the call
   // beside other work; station settings stay on the Voice Call page.
   const dock = layout === 'dock';
+  const [params] = useSearchParams();
+  const tune = Number(params.get('tune'));
+  const openChannel = !dock && Number.isInteger(tune) && tune >= 1 && tune <= AVATAR_CHANNEL_COUNT;
   const [stationTab, setStationTab] = useState(() => {
+    if (openChannel) return 'avatars';
     const saved = safeReadStorage(TAB_KEY);
     return saved === 'none' ? null : TABS.includes(saved) ? saved : 'video';
   });
-  const [tuneRequest, setTuneRequest] = useState(null);
+  const [tuneRequest, setTuneRequest] = useState(() => openChannel ? { index: tune - 1, seq: 1 } : null);
   const { data: library } = useAvatarLibrary();
   const onAirChannel = activeChannelOf(library);
   const { data, error, updateData, refetch } = useAvatarRuntime(true, { autoStart: Boolean(library && (!onAirChannel?.renderer || onAirChannel.renderer === 'auto')) });

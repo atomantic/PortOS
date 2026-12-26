@@ -240,8 +240,36 @@ describe('humanoidGlbBuilder', () => {
     expect(docPrebuilt.asset.extras.backend).toBeUndefined();
   });
 
-  it('keeps humanoidGlbBuilder.js and proceduralHumanoidGlb.js free of node:* imports', async () => {
-    for (const file of ['humanoidGlbBuilder.js', 'proceduralHumanoidGlb.js']) {
+  it('packs accessory controls in canonical order and stores a shared stationary delta only once', () => {
+    const builder = new HumanoidMeshBuilder();
+    builder.addEllipsoid(0, 1.5, 0, .1, .1, .1, MIXAMO_JOINT_INDEX.head);
+    const stationary = new Float32Array(builder.positions.length);
+    const moving = stationary.slice();
+    moving[1] = -.01;
+    const head = Object.fromEntries(RIG_MOUTH_TARGETS.map(name => [name, stationary]));
+    head.jaw_drop = moving;
+    const glb = packHumanoidGlb({
+      spec: { version: 1, style: 'stylized' },
+      mixamoJoints: makeDummyJoints(),
+      headCenter: [0, 1.5, 0],
+      materials: [{ name: 'Skin' }],
+      parts: [
+        { name: 'Head', builder, materialIndex: 0, morphTargets: head },
+        { name: 'Lids', builder, materialIndex: 0, morphTargets: { eyes_closed_r: stationary, eyes_closed_l: moving } },
+      ],
+    });
+    expect(inspectVoiceRigGlb(glb).morphCount).toBe(19);
+    const [face, lids] = parseGlbJson(glb).meshes;
+    const offsets = face.primitives[0].targets.map(target => target.POSITION);
+    expect(new Set(offsets).size).toBe(2);
+    expect(offsets[0]).not.toBe(offsets[1]);
+    expect(lids.extras.targetNames).toEqual(['eyes_closed_l', 'eyes_closed_r']);
+    expect(lids.weights).toEqual([0, 0]);
+    expect(lids.primitives[0].targets).toHaveLength(2);
+  });
+
+  it('keeps the procedural avatar builder and face helpers free of node:* imports', async () => {
+    for (const file of ['humanoidGlbBuilder.js', 'proceduralHumanoidGlb.js', 'proceduralFace.js']) {
       const source = await readFile(join(import.meta.dirname, file), 'utf8');
       expect(source).not.toMatch(/from\s+['"]node:/);
     }

@@ -14,9 +14,10 @@ import { access, readFile } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { mergeChannelAgentPatch, VOICE_CHANNELS_SETTINGS_KEY, normalizeChannels as normalizeChannelRecord } from '../../lib/voice/channels.js';
+import { isRigCamera, sameRigCamera } from '../../lib/voice/riggedAvatar.js';
 import { getSettings, updateSettingsWith } from '../settings.js';
 import { emitToOperators } from '../socketIo.js';
-import { requireHumanoidVoiceRigAsset, requireVoiceRigAsset } from './riggedAvatarAsset.js';
+import { describeHumanoidVoiceRig, requireHumanoidVoiceRigAsset, requireVoiceRigAsset } from './riggedAvatarAsset.js';
 import { ERR_DUPLICATE, ERR_NOT_FOUND, itemKey } from '../mediaCollections/collectionStore.js';
 import { addItem, removeItem } from '../mediaCollections/collectionEdits.js';
 import { AVATAR_COLLECTION_ID, findOrCreateAvatarCollection } from '../mediaCollections/ownerAdapters.js';
@@ -36,6 +37,18 @@ const readChannels = async () => normalizeChannels((await getSettings())?.[SETTI
 
 const announce = () => emitToOperators('voice:avatar:library:changed');
 
+// Keep the chosen zoom and portrait-relative pan as a rebuilt head moves.
+// Reproject from the saved crop each time so repeated reads cannot accumulate drift.
+function reframeCrop(camera, base, current) {
+  if (!base || !current || sameRigCamera(base, current)) return camera;
+  const scale = current.height / base.height;
+  const projected = {
+    height: camera.height * scale,
+    target: current.target.map((v, i) => v + (camera.target[i] - base.target[i]) * scale),
+  };
+  return isRigCamera(projected) ? projected : camera;
+}
+
 /** The Avatars collection's images (newest first) plus this install's channel assignments. */
 export async function getAvatarLibrary() {
   const collection = await findOrCreateAvatarCollection();
@@ -43,7 +56,19 @@ export async function getAvatarLibrary() {
     .filter((item) => item.kind === 'image' && isSafeFilename(item.ref))
     .sort((a, b) => String(b.addedAt).localeCompare(String(a.addedAt)))
     .map((item) => ({ filename: item.ref, addedAt: item.addedAt }));
-  return { collectionId: collection.id, collectionName: collection.name, avatars, ...(await readChannels()) };
+  const { active, channels } = await readChannels();
+  const byId = new Map();
+  const resolved = await Promise.all(channels.map(async channel => {
+    const id = channel.rig?.humanoidAvatarId;
+    if (!id) return channel;
+    if (!byId.has(id)) byId.set(id, describeHumanoidVoiceRig(id));
+    const { backend, portraitCamera, ...metadata } = await byId.get(id);
+    const { cameraBase, ...rig } = channel.rig;
+    if (cameraBase) rig.camera = reframeCrop(rig.camera, cameraBase, portraitCamera);
+    if (portraitCamera && (backend === 'mpfb2' || backend === 'metahuman')) rig.portraitCamera = portraitCamera;
+    return { ...channel, rig: { ...rig, ...metadata } };
+  }));
+  return { collectionId: collection.id, collectionName: collection.name, avatars, active, channels: resolved };
 }
 
 /** Replace the channel assignments and/or the active channel. */
@@ -73,7 +98,17 @@ async function validatedRigChannel(channel, patch) {
   }
   if (patch.rig) {
     if (patch.rig.sourceAvatar !== next.avatar) throw new ServerError('The source portrait changed. Select the rig for the current portrait.', { status: 409, code: 'VOICE_RIG_SOURCE' });
-    await requireChannelRig(patch.rig);
+    const { portraitCamera, revision } = await requireChannelRig(patch.rig);
+    if (patch.rig.humanoidAvatarId && patch.rig.camera && isRigCamera(portraitCamera)) {
+      // A full library edit can echo a crop from an earlier build. Preserve
+      // the original framing through round-trips, even after multiple rebuilds.
+      const saved = channel.rig;
+      const echoed = patch.rig.revision && patch.rig.humanoidAvatarId === saved?.humanoidAvatarId
+        && (patch.rig.revision !== revision || sameRigCamera(patch.rig.camera, reframeCrop(saved.camera, saved.cameraBase, portraitCamera)));
+      next.rig = echoed
+        ? { ...patch.rig, camera: saved.camera, cameraBase: saved.cameraBase }
+        : { ...patch.rig, cameraBase: portraitCamera };
+    }
   }
   if (next.renderer === 'rigged' && !next.rig) {
     if (patch.rig === null && !Object.hasOwn(patch, 'renderer')) next.renderer = 'auto';

@@ -10,6 +10,7 @@ import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 import { TEST_TIMEOUT_MS } from '../test/timeouts.js';
 import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../server/lib/voice/modelCatalog.js';
 import { buildProceduralHumanoidGlb } from '../../../server/lib/humanoidAvatars/proceduralHumanoidGlb.js';
+import { DEFAULT_AVATAR_SPEC, AVATAR_PRESETS } from '../../../server/lib/humanoidAvatars/humanoidAvatarSpec.js';
 import { RIG_MOUTH_TARGETS } from '../../../server/lib/voice/riggedAvatar.js';
 
 const chrome = resolveTestChrome();
@@ -174,7 +175,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       viteConfig: temp => ({
         configFile: false, root, define: { __APP_VERSION__: JSON.stringify("0.0.0-test") }, cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: {
-          entries: ['src/pages/VoiceCall.jsx', 'src/components/voice/VoiceWidget.jsx'],
+          entries: ['src/pages/VoiceCall.jsx', 'src/components/voice/VoiceWidget.jsx', 'src/pages/HumanoidAvatarEditor.jsx', 'src/components/media/GlbViewer.jsx'],
           include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime'],
         },
         plugins: [react(), {
@@ -206,6 +207,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
               import React from 'react';
               import { createRoot } from 'react-dom/client';
               import { MemoryRouter, Route, Routes, useParams } from '/src/lib/router/index.js';
+              import ThreeDRoutes from '/src/routes/ThreeDRoutes.jsx';
               import VoiceCall from '/src/pages/VoiceCall.jsx';
               import Layout from '/src/components/Layout.jsx';
               import { ThemeProvider } from '/src/components/ThemeContext.jsx';
@@ -215,21 +217,23 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
                 SkinnedMesh.prototype.onBeforeRender = function(_renderer, _scene, camera) {
                   const indices = this.morphTargetDictionary;
                   const weights = this.morphTargetInfluences;
-                  if (indices?.jaw_drop === undefined || !weights) return;
+                  if (!indices || !weights) return;
                   metrics.height = camera.top - camera.bottom;
-                  metrics.blink = Math.max(metrics.blink, Math.min(weights[indices.eyes_closed_l], weights[indices.eyes_closed_r]));
-                  metrics.jaw = Math.max(metrics.jaw, weights[indices.jaw_drop]);
-                  metrics.tongue = Math.max(metrics.tongue, weights[indices.tongue_out], weights[indices.tongue_up]);
+                  if (this.name === 'EyeIris') metrics.blink = Math.max(metrics.blink, Math.min(weights[indices.eyes_closed_l], weights[indices.eyes_closed_r]));
+                  if (this.name === 'Lips') metrics.jaw = Math.max(metrics.jaw, weights[indices.jaw_drop]);
+                  if (this.name === 'Tongue') metrics.tongue = Math.max(metrics.tongue, weights[indices.tongue_out], weights[indices.tongue_up]);
                 };
               }
               const h = React.createElement;
               function Goal() { return h('h1', null, 'Opened goal ' + useParams().goalId); }
-              const start = new URLSearchParams(location.search).has('home') ? '/' : '/voice/call';
+              const params = new URLSearchParams(location.search);
+              const start = params.has('editor') ? '/3d/avatars/fixture-avatar?channel=2' : params.has('home') ? '/' : '/voice/call';
               createRoot(document.getElementById('root')).render(
                 h(MemoryRouter, { initialEntries: [start] },
                   h(ThemeProvider, null,
                     h(Routes, null, h(Route, { path: '/', element: h(Layout) },
                       h(Route, { index: true, element: h('main', null, 'Home') }),
+                      h(Route, { path: '3d/*', element: h(React.Suspense, null, h(ThreeDRoutes)) }),
                       h(Route, { path: 'voice/call', element: h(VoiceCall) }),
                       h(Route, { path: 'goals/list/:goalId', element: h(Goal) }))))));
 
@@ -729,6 +733,84 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     } finally { await page.close(); }
   }, TEST_TIMEOUT_MS);
 
+  async function openHumanoidEditor(page) {
+    const { glb, portraitCamera } = buildProceduralHumanoidGlb(DEFAULT_AVATAR_SPEC);
+    const avatar = {
+      id: 'fixture-avatar', modelUrl: '/api/humanoid-avatars/fixture-avatar/model.glb?v=1', spec: DEFAULT_AVATAR_SPEC,
+      build: { backend: 'procedural', portraitCamera, skeleton: 'mixamo', boneCount: 17, morphCount: 19, license: 'MIT', byteLength: glb.byteLength },
+    };
+    let downloads = 0;
+    const writes = [];
+    const channels = Array.from({ length: 6 }, () => ({ label: '', avatar: null, renderer: 'still' }));
+    await stubApi(page, true, { channels });
+    await page.route('**/api/humanoid-avatars/**', route => {
+      if (route.request().url().endsWith('/presets')) return route.fulfill({ json: { presets: AVATAR_PRESETS, defaultSpec: DEFAULT_AVATAR_SPEC } });
+      downloads++;
+      return route.fulfill({ body: Buffer.from(glb), contentType: 'model/gltf-binary' });
+    });
+    await page.route('**/api/humanoid-avatars', route => route.fulfill({ json: { avatars: [avatar] } }));
+    await page.route('**/api/catalog/ingredients**', route => route.fulfill({ json: { items: [] } }));
+    page.on('request', request => {
+      if (request.method() !== 'GET' && /api\/(voice\/avatar|humanoid-avatars)/.test(request.url())) writes.push([request.method(), new URL(request.url()).pathname]);
+    });
+    await page.goto(`${fixture.origin}voice-console-test?editor&measureRig`);
+    const preview = page.getByRole('region', { name: 'Avatar preview' });
+    return { preview, portraitCamera, downloads: () => downloads, writes };
+  }
+
+  it.skipIf(avatarTarget)('rehearses a saved face and adjusts framing without another download or call change', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1200, height: 820 } });
+    try {
+      const { preview, portraitCamera, downloads, writes } = await openHumanoidEditor(page);
+      await page.getByRole('button', { name: 'Ah', exact: true }).click();
+      await page.waitForFunction(() => window.fixtureRigMetrics.jaw > .45);
+      expect(await page.getByLabel('Voice channel', { exact: true }).inputValue()).toBe('1');
+      const canvas = await preview.locator('canvas').boundingBox();
+      expect(canvas.height).toBeGreaterThan(250);
+      expect(canvas.width).toBeCloseTo(canvas.height, 0);
+      await page.getByLabel('Portrait zoom').press('ArrowRight');
+      await page.waitForFunction(height => Math.abs(window.fixtureRigMetrics.height - height) < .0001, portraitCamera.height / 1.01);
+      await page.getByRole('button', { name: 'Blink', exact: true }).click();
+      await page.waitForFunction(() => window.fixtureRigMetrics.blink > .95);
+      await page.getByRole('tab', { name: '3D model', exact: true }).click();
+      await preview.locator('canvas').waitFor();
+      await page.getByRole('tab', { name: 'Call preview' }).click();
+      await preview.locator('canvas').waitFor();
+      expect(downloads()).toBe(1);
+      expect(writes).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, TEST_TIMEOUT_MS);
+
+  it.skipIf(avatarTarget)('previews local edits on a phone and reaches the intended agent without changing the call', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 375, height: 800 }, hasTouch: true });
+    try {
+      const { preview, portraitCamera, downloads, writes } = await openHumanoidEditor(page);
+      await page.waitForFunction(height => Math.abs(window.fixtureRigMetrics.height - height) < .0001, portraitCamera.height);
+      const mobile = await preview.evaluate(el => ({
+        gap: el.parentElement.querySelector('aside').getBoundingClientRect().top - el.getBoundingClientRect().bottom,
+        overflow: el.scrollWidth - el.clientWidth,
+      }));
+      expect(mobile.gap).toBeGreaterThanOrEqual(0);
+      expect(mobile.overflow).toBeLessThanOrEqual(0);
+      await page.getByRole('slider', { name: /Height/i }).press('ArrowRight');
+      await page.getByText(/Quick preview uses/).waitFor();
+      expect(await page.getByRole('button', { name: 'Use in Voice Call' }).isDisabled()).toBe(true);
+      const draft = buildProceduralHumanoidGlb({ body: { heightCm: DEFAULT_AVATAR_SPEC.body.heightCm + 1 } });
+      expect(draft.portraitCamera.height).not.toBe(portraitCamera.height);
+      await page.waitForFunction(height => Math.abs(window.fixtureRigMetrics.height - height) < .0001, draft.portraitCamera.height);
+      await page.getByRole('button', { name: 'Revert', exact: true }).click();
+      expect(writes).toEqual([]);
+      await page.getByRole('link', { name: 'Tune agent' }).click();
+      await page.getByRole('group', { name: 'Agent for channel 2' }).waitFor();
+      expect(downloads()).toBe(1);
+      expect(writes).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, TEST_TIMEOUT_MS);
+
   it.skipIf(avatarTarget)('frames a saved humanoid avatar and renders its idle blink morphs', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'no-preference' });
     const model = buildProceduralHumanoidGlb({});
@@ -745,10 +827,17 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
         : route.fulfill({ status: 404 }));
       await page.goto(`${fixture.origin}voice-console-test?measureRig`);
       await page.locator('[data-rig-ready="true"]').waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
+      // A rendered frame below the clipped square still runs all the morph callbacks.
+      const portrait = page.locator('[data-rig-ready="true"]');
+      const frame = await portrait.boundingBox();
+      const canvas = await portrait.locator('canvas').boundingBox();
+      expect(canvas.y).toBeCloseTo(frame.y, 0);
+      expect(canvas.height).toBeCloseTo(frame.width, 0);
       await page.waitForFunction(() => window.fixtureRigMetrics.blink > .1);
       expect(await page.evaluate(() => window.fixtureRigMetrics.height)).toBeCloseTo(model.portraitCamera.height);
       await speakLine(page);
       await page.getByText('Speaking', { exact: true }).waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
+      await page.waitForFunction(() => window.fixtureRigMetrics.jaw > .02);
       if (audioFixture) await page.waitForFunction(() => (
         window.fixtureRigMetrics.jaw > .02 && window.fixtureRigMetrics.tongue > .02
       ), undefined, { timeout: BROWSER_FIXTURE_PHASE_MS });

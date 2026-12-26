@@ -7,7 +7,7 @@
  *   and `HUMANOID_JOINT_PARENTS`), with valid inverseBindMatrices and
  *   per-vertex JOINTS_0 / WEIGHTS_0 skinning.
  * - All 19 OpenXR face morph targets (`RIG_MOUTH_TARGETS` from
- *   `server/lib/voice/riggedAvatar.js`) on the head mesh so generated avatars
+ *   `server/lib/voice/riggedAvatar.js`) across the face meshes so generated avatars
  *   pass `inspectVoiceRigGlb` out of the box for voice-call rendering.
  * - Parametric body proportions, face structure, hair styles, outfits, skin &
  *   eye materials, and realistic vs. stylized shading.
@@ -15,8 +15,8 @@
 
 import { RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
 import { normalizeAvatarSpec } from './humanoidAvatarSpec.js';
+import { buildProceduralFace } from './proceduralFace.js';
 import {
-  darkenHex,
   hexToLinearRgb,
   HumanoidMeshBuilder,
   MIXAMO_JOINT_INDEX,
@@ -74,100 +74,6 @@ function computeJointPositions(rawSpec) {
   };
 }
 
-/**
- * Compute all 19 OpenXR morph target position deltas for the head mesh so
- * voice-call HeadAudio speech & blinks animate the mouth, jaw, tongue, and lids.
- */
-function buildHeadMorphTargets(headPositions, headCenter, headRx, headRy, headRz) {
-  const vertexCount = headPositions.length / 3;
-  const targets = {};
-  for (const name of RIG_MOUTH_TARGETS) {
-    const deltas = new Float32Array(vertexCount * 3);
-    for (let i = 0; i < vertexCount; i++) {
-      const lx = (headPositions[i * 3] - headCenter[0]) / (headRx || 1);
-      const ly = (headPositions[i * 3 + 1] - headCenter[1]) / (headRy || 1);
-      const lz = (headPositions[i * 3 + 2] - headCenter[2]) / (headRz || 1);
-      if (lz < 0.15) continue; // front of face only
-
-      const inMouth = ly < -0.1 && ly > -0.78 && Math.abs(lx) < 0.55;
-      const inUpperLip = ly < -0.12 && ly > -0.45 && Math.abs(lx) < 0.48;
-      const inLowerLip = ly <= -0.35 && ly > -0.82 && Math.abs(lx) < 0.52;
-      const inLeftEye = ly > 0.05 && ly < 0.48 && lx > 0.06 && lx < 0.65;
-      const inRightEye = ly > 0.05 && ly < 0.48 && lx < -0.06 && lx > -0.65;
-      const leftWeight = lx >= 0 ? Math.min(1, lx * 2.2) : 0;
-      const rightWeight = lx <= 0 ? Math.min(1, -lx * 2.2) : 0;
-
-      let dx = 0; let dy = 0; let dz = 0;
-      switch (name) {
-        case 'jaw_drop':
-          if (ly < -0.22) { dy = -0.024 * Math.min(1, (-ly - 0.22) * 2); dz = -0.004; }
-          break;
-        case 'lip_pressor_l':
-          if (inMouth) dy = (ly < -0.36 ? 0.006 : -0.006) * leftWeight;
-          break;
-        case 'lip_pressor_r':
-          if (inMouth) dy = (ly < -0.36 ? 0.006 : -0.006) * rightWeight;
-          break;
-        case 'lip_pucker_l':
-          if (inMouth) { dx = -0.008 * leftWeight; dz = 0.012 * leftWeight; }
-          break;
-        case 'lip_pucker_r':
-          if (inMouth) { dx = 0.008 * rightWeight; dz = 0.012 * rightWeight; }
-          break;
-        case 'lip_stretcher_l':
-          if (inMouth) dx = 0.01 * leftWeight;
-          break;
-        case 'lip_stretcher_r':
-          if (inMouth) dx = -0.01 * rightWeight;
-          break;
-        case 'lip_funneler_lb':
-          if (inLowerLip) { dz = 0.01 * leftWeight; dy = -0.005 * leftWeight; }
-          break;
-        case 'lip_funneler_rb':
-          if (inLowerLip) { dz = 0.01 * rightWeight; dy = -0.005 * rightWeight; }
-          break;
-        case 'lip_funneler_lt':
-          if (inUpperLip) { dz = 0.01 * leftWeight; dy = 0.005 * leftWeight; }
-          break;
-        case 'lip_funneler_rt':
-          if (inUpperLip) { dz = 0.01 * rightWeight; dy = 0.005 * rightWeight; }
-          break;
-        case 'lip_corner_puller_l':
-          if (inMouth && lx > 0.12) { dy = 0.009 * leftWeight; dx = 0.006 * leftWeight; }
-          break;
-        case 'lip_corner_puller_r':
-          if (inMouth && lx < -0.12) { dy = 0.009 * rightWeight; dx = -0.006 * rightWeight; }
-          break;
-        case 'lip_suck_lb':
-          if (inLowerLip) { dz = -0.008 * leftWeight; dy = 0.004 * leftWeight; }
-          break;
-        case 'lip_suck_rb':
-          if (inLowerLip) { dz = -0.008 * rightWeight; dy = 0.004 * rightWeight; }
-          break;
-        case 'tongue_out':
-          if (inMouth && Math.abs(lx) < 0.25) dz = 0.012;
-          break;
-        case 'tongue_up':
-          if (inMouth && Math.abs(lx) < 0.25) dy = 0.008;
-          break;
-        case 'eyes_closed_l':
-          if (inLeftEye) dy = -0.012;
-          break;
-        case 'eyes_closed_r':
-          if (inRightEye) dy = -0.012;
-          break;
-        default:
-          break;
-      }
-      deltas[i * 3] = dx;
-      deltas[i * 3 + 1] = dy;
-      deltas[i * 3 + 2] = dz;
-    }
-    targets[name] = deltas;
-  }
-  return targets;
-}
-
 function buildAvatarGeometry(spec) {
   const joints = computeJointPositions(spec);
   const scale = spec.body.heightCm / 172;
@@ -179,96 +85,10 @@ function buildAvatarGeometry(spec) {
   const topMesh = new HumanoidMeshBuilder();
   const bottomMesh = new HumanoidMeshBuilder();
   const footwearMesh = new HumanoidMeshBuilder();
-  const hairMesh = new HumanoidMeshBuilder();
-  const eyeWhiteMesh = new HumanoidMeshBuilder();
-  const eyeIrisMesh = new HumanoidMeshBuilder();
-  const headMesh = new HumanoidMeshBuilder();
-
-  // --- Head (with facial proportions + OpenXR morph targets) ---
   const headCenter = [joints.head[0], joints.head[1] + 0.065 * headScale, joints.head[2] + 0.005 * headScale];
-  const headRx = (0.088 + (spec.face.jawWidth - 0.5) * 0.016) * headScale;
-  const headRy = 0.115 * headScale;
-  const headRz = 0.098 * headScale;
-
-  headMesh.addEllipsoid(headCenter[0], headCenter[1], headCenter[2], headRx, headRy, headRz, MIXAMO_JOINT_INDEX.head, {
-    segU: 20,
-    segV: 14,
-    deform: (lx, ly, lz, ux, uy, uz) => {
-      let x = lx; let y = ly; let z = lz;
-      // Jaw taper vs square jaw
-      if (uy < -0.25) {
-        const jawScale = 0.72 + spec.face.jawWidth * 0.34;
-        x *= 1 + (jawScale - 1) * Math.min(1, (-uy - 0.25) * 1.4);
-      }
-      // Cheekbone definition
-      if (uy > -0.2 && uy < 0.2 && uz > 0.25 && Math.abs(ux) > 0.35) {
-        const cheek = (spec.face.cheekbones - 0.5) * 0.014 * headScale;
-        x += Math.sign(ux) * cheek;
-        z += cheek * 0.6;
-      }
-      // Brow ridge
-      if (uy > 0.22 && uy < 0.42 && uz > 0.5) {
-        z += (spec.face.browDepth - 0.4) * 0.012 * headScale;
-      }
-      // Nose bridge protrusion
-      if (uz > 0.75 && Math.abs(ux) < 0.2 && uy > -0.24 && uy < 0.18) {
-        z += (0.014 + spec.face.noseLength * 0.014) * headScale;
-      }
-      return [x, y, z];
-    },
-  });
-
-  // Eyes (sclera + colored iris)
-  const eyeRadius = (0.013 + spec.face.eyeSize * 0.006 + (stylized ? 0.003 : 0)) * headScale;
-  const eyeY = headCenter[1] + 0.004 * headScale;
-  const eyeZ = headCenter[2] + headRz * 0.86;
-  const eyeXOff = headRx * 0.42;
-  for (const sign of [-1, 1]) {
-    eyeWhiteMesh.addEllipsoid(sign * eyeXOff, eyeY, eyeZ, eyeRadius, eyeRadius * 0.82, eyeRadius * 0.6, MIXAMO_JOINT_INDEX.head, { segU: 10, segV: 8 });
-    eyeIrisMesh.addEllipsoid(sign * eyeXOff, eyeY, eyeZ + eyeRadius * 0.42, eyeRadius * 0.52, eyeRadius * 0.52, eyeRadius * 0.3, MIXAMO_JOINT_INDEX.head, { segU: 10, segV: 8 });
-  }
-
-  // --- Hair ---
-  const vol = 0.85 + spec.hair.volume * 0.35;
-  if (spec.hair.style !== 'bald') {
-    const capRy = spec.hair.style === 'buzz' ? headRy * 0.88 : headRy * (0.94 * vol);
-    const capRx = spec.hair.style === 'buzz' ? headRx * 1.03 : headRx * (1.08 * vol);
-    const capRz = spec.hair.style === 'buzz' ? headRz * 1.03 : headRz * (1.08 * vol);
-    const capY = headCenter[1] + 0.025 * headScale;
-    const capZ = headCenter[2] - 0.014 * headScale;
-
-    if (spec.hair.style === 'afro') {
-      hairMesh.addEllipsoid(headCenter[0], headCenter[1] + 0.045 * headScale, headCenter[2] - 0.01 * headScale, headRx * 1.55 * vol, headRy * 1.32 * vol, headRz * 1.48 * vol, MIXAMO_JOINT_INDEX.head, { segU: 18, segV: 12 });
-    } else {
-      hairMesh.addEllipsoid(headCenter[0], capY, capZ, capRx, capRy, capRz, MIXAMO_JOINT_INDEX.head, { segU: 16, segV: 10 });
-      if (spec.hair.style === 'medium' || spec.hair.style === 'bob') {
-        const drop = spec.hair.style === 'bob' ? 0.14 : 0.2;
-        hairMesh.addTaperedSegment(
-          [headCenter[0], headCenter[1] + 0.02 * headScale, headCenter[2] - 0.02 * headScale],
-          [headCenter[0], headCenter[1] - drop * headScale, headCenter[2] - 0.03 * headScale],
-          headRx * 1.12 * vol, headRz * 0.92 * vol, headRx * 1.04 * vol, headRz * 0.82 * vol,
-          MIXAMO_JOINT_INDEX.head, MIXAMO_JOINT_INDEX.neck, { segU: 14, segV: 4 },
-        );
-      } else if (spec.hair.style === 'long') {
-        hairMesh.addTaperedSegment(
-          [headCenter[0], headCenter[1] + 0.01 * headScale, headCenter[2] - 0.025 * headScale],
-          [headCenter[0], headCenter[1] - 0.36 * headScale, headCenter[2] - 0.055 * headScale],
-          headRx * 1.15 * vol, headRz * 0.88 * vol, headRx * 1.22 * vol, headRz * 0.55 * vol,
-          MIXAMO_JOINT_INDEX.head, MIXAMO_JOINT_INDEX.chest, { segU: 14, segV: 6 },
-        );
-      } else if (spec.hair.style === 'ponytail') {
-        hairMesh.addTaperedSegment(
-          [headCenter[0], headCenter[1] + 0.01 * headScale, headCenter[2] - headRz * 0.95],
-          [headCenter[0], headCenter[1] - 0.26 * headScale, headCenter[2] - headRz * 1.45],
-          0.036 * headScale * vol, 0.036 * headScale * vol, 0.022 * headScale * vol, 0.022 * headScale * vol,
-          MIXAMO_JOINT_INDEX.head, MIXAMO_JOINT_INDEX.neck, { segU: 10, segV: 5 },
-        );
-      }
-    }
-  }
 
   // --- Neck & Hands (skin) ---
-  skinMesh.addTaperedSegment(joints.neck, joints.head, 0.052 * scale * buildFactor, 0.052 * scale * buildFactor, 0.048 * scale * buildFactor, 0.048 * scale * buildFactor, MIXAMO_JOINT_INDEX.neck, MIXAMO_JOINT_INDEX.head);
+  skinMesh.addTaperedSegment(joints.neck, joints.head, 0.046 * scale * buildFactor, 0.047 * scale * buildFactor, 0.041 * scale * buildFactor, 0.044 * scale * buildFactor, MIXAMO_JOINT_INDEX.neck, MIXAMO_JOINT_INDEX.head);
 
   // --- Torso / Top outfit ---
   const hipRx = (0.125 + spec.body.hips * 0.05) * scale * buildFactor;
@@ -284,15 +104,19 @@ function buildAvatarGeometry(spec) {
   // Waist pinch and chest swell, stronger on a feminine presentation.
   const feminine = spec.body.presentation === 'feminine' ? 1 : spec.body.presentation === 'masculine' ? 0 : 0.5;
   const waistPinch = 0.94 - feminine * 0.05;
-  topMesh.addTaperedSegment(joints.hips, joints.spine, hipRx * topPad, hipRz * topPad, waistRx * topPad * waistPinch, waistRz * topPad * waistPinch, MIXAMO_JOINT_INDEX.hips, MIXAMO_JOINT_INDEX.spine, { profile: (t) => 1 - 0.04 * Math.sin(Math.PI * t) });
-  topMesh.addTaperedSegment(joints.spine, joints.chest, waistRx * topPad * waistPinch, waistRz * topPad * waistPinch, chestRx * topPad, chestRz * topPad * (1.02 + feminine * 0.06), MIXAMO_JOINT_INDEX.spine, MIXAMO_JOINT_INDEX.chest, { segV: 8, profile: (t) => 1 + 0.05 * Math.sin(Math.PI * t) });
-  topMesh.addTaperedSegment(joints.chest, joints.neck, chestRx * topPad * 0.94, chestRz * topPad * 0.92, 0.072 * scale * topPad, 0.066 * scale * topPad, MIXAMO_JOINT_INDEX.chest, MIXAMO_JOINT_INDEX.neck, { profile: (t) => 1 - 0.06 * t * t });
-
-  // Collar / hoodie accent
-  if (spec.outfit.top === 'leather_jacket' || spec.outfit.top === 'suit') {
-    topMesh.addEllipsoid(joints.neck[0], joints.neck[1] - 0.01 * scale, joints.neck[2], 0.088 * scale * topPad, 0.036 * scale, 0.078 * scale * topPad, MIXAMO_JOINT_INDEX.neck, { segU: 12, segV: 6 });
-  } else if (spec.outfit.top === 'hoodie') {
-    topMesh.addEllipsoid(joints.neck[0], joints.neck[1] + 0.01 * scale, joints.neck[2] - 0.04 * scale, 0.1 * scale, 0.065 * scale, 0.09 * scale, MIXAMO_JOINT_INDEX.neck, { segU: 12, segV: 8 });
+  // For vertical segments the builder's first radius goes along Z.
+  topMesh.addTaperedSegment(joints.hips, joints.spine, hipRz * topPad, hipRx * topPad, waistRz * topPad * waistPinch, waistRx * topPad * waistPinch, MIXAMO_JOINT_INDEX.hips, MIXAMO_JOINT_INDEX.spine, { segU: 24, profile: (t) => 1 - 0.04 * Math.sin(Math.PI * t) });
+  topMesh.addTaperedSegment(joints.spine, joints.chest, waistRz * topPad * waistPinch, waistRx * topPad * waistPinch, chestRz * topPad * (1.02 + feminine * 0.06), chestRx * topPad, MIXAMO_JOINT_INDEX.spine, MIXAMO_JOINT_INDEX.chest, { segU: 24, segV: 8, profile: (t) => 1 + 0.05 * Math.sin(Math.PI * t) });
+  // Flare just below the collar so the shoulders meet the sleeves in a close crop.
+  const collar = [0, joints.neck[1] + .006 * scale, 0];
+  topMesh.addTaperedSegment(joints.chest, collar,
+    chestRz * topPad * (1.02 + feminine * .06), chestRx * topPad, .06 * scale, .065 * scale,
+    MIXAMO_JOINT_INDEX.chest, MIXAMO_JOINT_INDEX.neck, { segU: 24, segV: 18, profile: (t) => 1 + .63 * Math.sin(Math.PI * t ** 5) });
+  if (isOuterwear) {
+    const hood = spec.outfit.top === 'hoodie';
+    topMesh.addTaperedSegment(collar, [0, collar[1] + (hood ? .028 : .015) * scale, 0],
+      .064 * scale, .07 * scale, .062 * scale, .066 * scale,
+      MIXAMO_JOINT_INDEX.neck, MIXAMO_JOINT_INDEX.neck, { segU: 24, segV: 6, profile: (t) => 1 + (hood ? .35 : .04) * Math.sin(Math.PI * t) });
   }
 
   // Arms: short sleeves for tee/dress, full sleeves for jackets/hoodie/suit/jumpsuit
@@ -307,7 +131,7 @@ function buildAvatarGeometry(spec) {
     const pL = joints[`${side}LowerArm`];
     const pH = joints[`${side}Hand`];
     // Shoulder cap
-    topMesh.addEllipsoid(pU[0], pU[1], pU[2], armR * 1.22 * topPad, armR * 1.15 * topPad, armR * 1.15 * topPad, uJoint, { segU: 10, segV: 8 });
+    topMesh.addEllipsoid(pU[0] * .93, pU[1], pU[2], armR * 1.47 * topPad, armR * 1.03 * topPad, armR * 1.15 * topPad, uJoint, { segU: 16, segV: 10 });
     const upperTarget = shortSleeves ? skinMesh : topMesh;
     const lowerTarget = shortSleeves ? skinMesh : topMesh;
     const sleevePad = shortSleeves ? 1.0 : topPad;
@@ -336,7 +160,7 @@ function buildAvatarGeometry(spec) {
     skirtTarget.addTaperedSegment(
       joints.hips,
       [0, skirtBottomY, 0],
-      hipRx * 1.08, hipRz * 1.08, hipRx * 1.42, hipRz * 1.32,
+      hipRz * 1.08, hipRx * 1.08, hipRz * 1.32, hipRx * 1.42,
       MIXAMO_JOINT_INDEX.hips, MIXAMO_JOINT_INDEX.leftUpperLeg, { segU: 16, segV: 6 },
     );
   } else {
@@ -353,6 +177,7 @@ function buildAvatarGeometry(spec) {
     const pF = joints[`${side}Foot`];
 
     const upperLegTarget = (spec.outfit.top === 'dress' || spec.outfit.bottom === 'skirt') ? skinMesh : legOutfitTarget;
+    upperLegTarget.addEllipsoid(...pU, thighR * 1.03, thighR * .85, thighR * 1.07, uJoint, { segU: 16, segV: 10 });
     upperLegTarget.addTaperedSegment(pU, pL, thighR * 1.06, thighR * 1.02, kneeR, kneeR * 0.96, uJoint, lJoint, { segU: 12, segV: 6, profile: (t) => 1 + 0.05 * Math.sin(Math.PI * t) });
 
     const lowerLegTarget = bareLowerLegs ? skinMesh : legOutfitTarget;
@@ -364,20 +189,15 @@ function buildAvatarGeometry(spec) {
     footwearMesh.addEllipsoid(pF[0], pF[1] - 0.025 * scale, pF[2] + 0.045 * scale, 0.048 * scale, 0.036 * scale, 0.105 * scale, fJoint, { segU: 10, segV: 8 });
   }
 
-  const headMorphTargets = buildHeadMorphTargets(headMesh.positions, headCenter, headRx, headRy, headRz);
-
   return {
     joints,
-    headCenter,
+    portraitCamera: { height: .42 * scale, target: headCenter },
     parts: [
-      { name: 'Head', builder: headMesh, materialIndex: 0, morphTargets: headMorphTargets },
+      ...buildProceduralFace(spec, headCenter, headScale),
       { name: 'BodySkin', builder: skinMesh, materialIndex: 0 },
       { name: 'TopOutfit', builder: topMesh, materialIndex: 1 },
       { name: 'BottomOutfit', builder: bottomMesh, materialIndex: 2 },
       { name: 'Footwear', builder: footwearMesh, materialIndex: 3 },
-      { name: 'Hair', builder: hairMesh, materialIndex: 4 },
-      { name: 'EyeSclera', builder: eyeWhiteMesh, materialIndex: 5 },
-      { name: 'EyeIris', builder: eyeIrisMesh, materialIndex: 6 },
     ],
   };
 }
@@ -388,7 +208,7 @@ function buildAvatarGeometry(spec) {
  */
 export function buildProceduralHumanoidGlb(rawSpec) {
   const spec = normalizeAvatarSpec(rawSpec);
-  const { joints, headCenter, parts } = buildAvatarGeometry(spec);
+  const { joints, portraitCamera, parts } = buildAvatarGeometry(spec);
   const stylized = spec.style === 'stylized';
 
   // Materials
@@ -428,6 +248,7 @@ export function buildProceduralHumanoidGlb(rawSpec) {
     },
     {
       name: 'Hair',
+      doubleSided: true,
       pbrMetallicRoughness: {
         baseColorFactor: hexToLinearRgb(spec.hair.color),
         metallicFactor: 0.05,
@@ -450,20 +271,12 @@ export function buildProceduralHumanoidGlb(rawSpec) {
         roughnessFactor: 0.16,
       },
     },
-    {
-      name: 'Accent',
-      pbrMetallicRoughness: {
-        baseColorFactor: hexToLinearRgb(darkenHex(spec.outfit.topColor, 0.7)),
-        metallicFactor: 0.1,
-        roughnessFactor: 0.5,
-      },
-    },
   ];
 
   const glb = packHumanoidGlb({
     spec,
     mixamoJoints: joints,
-    headCenter,
+    portraitCamera,
     parts,
     materials,
     generator: 'PortOS Procedural Humanoid Avatar Builder (MIT)',
@@ -476,7 +289,7 @@ export function buildProceduralHumanoidGlb(rawSpec) {
     skeleton: 'mixamo',
     boneCount: MIXAMO_JOINT_ORDER.length,
     morphCount: RIG_MOUTH_TARGETS.length,
-    portraitCamera: { height: 0.42, target: headCenter },
+    portraitCamera,
     byteLength: glb.byteLength,
   };
 }

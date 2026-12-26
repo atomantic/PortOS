@@ -22,17 +22,39 @@ export const isRigCamera = (camera) => camera && Number.isFinite(camera.height)
   && camera.height > 0 && Array.isArray(camera.target) && camera.target.length === 3
   && camera.target.every(Number.isFinite);
 
+export const sameRigCamera = (a, b) => a === b || (!a && !b)
+  || Boolean(isRigCamera(a) && isRigCamera(b) && a.height === b.height && a.target.every((v, i) => v === b.target[i]));
+
+const copyCamera = ({ height, target }) => ({ height, target: [...target] });
+
+// Imported models can have all 19 target names padded with inert shapes.
+// Generated rigs predate the importer’s readiness flag and still undergo byte validation.
+export const isHumanoidVoiceReady = (build) => Boolean(build)
+  && build.lipSyncStatus !== 'partial' && build.lipSyncStatus !== 'none'
+  && (build.voiceLipSyncReady === true || (build.backend !== 'metahuman' && build.voiceLipSyncReady === undefined));
+
+// A rename or Cast link leaves the geometry (and any loaded model) intact.
+export const humanoidModelRevision = (record) => record.build?.builtAt || record.updatedAt || record.createdAt || '1';
+
 export function normalizeVoiceRig(value) {
   if (!value) return null;
   const { mediaKey, humanoidAvatarId } = value;
   if (mediaKey !== undefined ? (humanoidAvatarId !== undefined || !isRigMediaKey(mediaKey)) : !isHumanoidAvatarId(humanoidAvatarId)) return null;
-  return { ...(mediaKey !== undefined ? { mediaKey } : { humanoidAvatarId }), ...(Object.hasOwn(value, 'sourceAvatar') && { sourceAvatar: value.sourceAvatar }), ...(isRigCamera(value.camera) && {
-    camera: { height: value.camera.height, target: [...value.camera.target] },
-  }) };
+  const rig = mediaKey !== undefined ? { mediaKey } : { humanoidAvatarId };
+  if (Object.hasOwn(value, 'sourceAvatar')) rig.sourceAvatar = value.sourceAvatar;
+  if (isRigCamera(value.camera)) {
+    rig.camera = copyCamera(value.camera);
+    if (humanoidAvatarId && isRigCamera(value.cameraBase)) rig.cameraBase = copyCamera(value.cameraBase);
+  }
+  return rig;
 }
 
 export function getVoiceRigModelUrl(rig) {
-  if (isHumanoidAvatarId(rig?.humanoidAvatarId)) return `/api/humanoid-avatars/${encodeURIComponent(rig.humanoidAvatarId)}/model.glb`;
+  if (rig?.unavailable) return null;
+  if (isHumanoidAvatarId(rig?.humanoidAvatarId)) {
+    const version = rig.revision ? `?v=${encodeURIComponent(rig.revision)}` : '';
+    return `/api/humanoid-avatars/${encodeURIComponent(rig.humanoidAvatarId)}/model.glb${version}`;
+  }
   return isRigMediaKey(rig?.mediaKey) ? `/data/models/${encodeURIComponent(rig.mediaKey)}` : null;
 }
 

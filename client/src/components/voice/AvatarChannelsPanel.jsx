@@ -1,6 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isHumanoidAvatarId } from '../../../../server/lib/humanoidAvatars/humanoidAvatarSpec.js';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import { commitOnEnter } from '../../lib/a11yKeyboard';
 import { Link } from '../../lib/router/index.js';
 import { ImagePlus, Images, ScanFace, SlidersHorizontal, Trash2 } from '../icons';
+import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars';
 import { addAvatarToLibrary, patchAvatarChannel, removeAvatarFromLibrary, saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import AvatarPortrait from './AvatarPortrait';
@@ -11,16 +15,32 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import toast from '../ui/Toast';
 import AvatarCreator from './AvatarCreator.jsx';
 import ChannelAgentEditor from './ChannelAgentEditor';
+import ChannelHumanoidPicker from './ChannelHumanoidPicker';
 import RiggedAvatarAuthoring from './RiggedAvatarAuthoring.jsx';
 import { avatarImageSrc, countChannelAgentOverrides, useAvatarLibrary } from './useAvatarLibrary';
 
 const key = 'satphone-key inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 font-mono text-xs font-semibold uppercase tracking-wider disabled:opacity-45';
 const LABEL_MAX = 24;
 const EMPTY_AVATARS = [];
+const AVATAR_EVENTS = ['voice:avatar:library:changed'];
 const resolveAvatarPreview = async () => null;
 
-function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneRequestSeq = 0, onSelect, onLabel, onAvatar, onAgent, onRenderer, onSelectRig }) {
+async function loadHumanoids({ signal }) {
+  const result = await listHumanoidAvatars({}, { signal, silent: true });
+  if (!Array.isArray(result?.avatars) || result.avatars.some(item => !isHumanoidAvatarId(item?.id)
+    || typeof item.spec?.name !== 'string' || !item.spec.name.trim()
+    || typeof item.build?.backend !== 'string' || !item.build.backend.trim())) {
+    throw new Error('Invalid humanoid list');
+  }
+  return result.avatars;
+}
+
+function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneRequestSeq = 0, onSelect, onLabel, onAvatar, onAgent, onRenderer, onSelectRig, humanoids, onToggleHumanoids }) {
   const [picking, setPicking] = useState(false);
+  const row = useRef(null);
+  useEffect(() => {
+    if (tuneRequestSeq) row.current?.scrollIntoView?.({ block: 'start' });
+  }, [tuneRequestSeq]);
   const [tuning, setTuning] = useState(() => tuneRequestSeq > 0);
   const [lastTuneSeq, setLastTuneSeq] = useState(tuneRequestSeq);
   if (tuneRequestSeq !== lastTuneSeq) {
@@ -40,7 +60,7 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
   const pick = (filename) => { setPicking(false); onAvatar(filename); };
 
   return (
-    <li className="flex flex-col gap-2 rounded-xl border border-port-border bg-port-bg p-2">
+    <li ref={row} className="flex scroll-mt-2 flex-col gap-2 rounded-xl border border-port-border bg-port-bg p-2">
       <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
@@ -71,7 +91,7 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
           placeholder={`Channel ${number}`}
           onChange={(event) => setLabel(event.target.value)}
           onBlur={commitLabel}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitLabel(); } }}
+          onKeyDown={commitOnEnter}
           className="min-h-11 min-w-0 flex-1 rounded-lg border border-port-border bg-port-card px-2.5 font-mono text-xs text-port-text placeholder:text-port-text-muted focus:border-port-accent"
         />
         <button
@@ -86,29 +106,15 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
           {tunedCount > 0 && <span aria-hidden="true" className="font-mono text-[10px]">{tunedCount}</span>}
         </button>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="min-w-0 flex-1 text-xs text-port-text-muted">
-          Avatar renderer
-          <select aria-label={`Channel ${number} avatar renderer`} value={channel.renderer || 'auto'} onChange={event => onRenderer(event.target.value)}
-            className="mt-1 min-h-11 w-full rounded-lg border border-port-border bg-port-card px-2 text-xs text-port-text">
-            <option value="auto">Automatic (AvatarForcing)</option>
-            <option value="still">Still portrait</option>
-            <option value="rigged" disabled={!channel.rig}>3D avatar · experimental</option>
-          </select>
-        </label>
-        {channel.rig && (
-          <span
-            className="inline-flex max-w-full items-center rounded-md border border-port-border bg-port-card px-2 py-1 text-xs text-port-text-muted"
-            title={channel.rig.humanoidAvatarId || channel.rig.mediaKey}
-          >
-            {channel.rig.humanoidAvatarId ? 'Humanoid 3D avatar ready' : '3D avatar ready'}
-          </span>
-        )}
-      </div>
-      <RiggedAvatarAuthoring key={`${number}:${channel.avatar || 'default'}`} avatarFilename={channel.avatar} currentRig={channel.rig} onSelectRig={onSelectRig} />
+      <ChannelHumanoidPicker key={channel.avatar} number={number} channel={channel}
+        choices={humanoids} onRenderer={onRenderer} onSelectRig={onSelectRig} onToggle={onToggleHumanoids} />
+      {channel.avatar && (
+        <RiggedAvatarAuthoring avatarFilename={channel.avatar} currentRig={channel.rig} onSelectRig={onSelectRig} />
+      )}
       {tuning && <ChannelAgentEditor number={number} agent={channel.agent} defaults={agentDefaults} onSave={onAgent} />}
       {picking && (
         <div role="group" aria-label={`Avatars for channel ${number}`} className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
+          {channel.rig && <p className="col-span-full text-xs text-port-warning">Changing this portrait also detaches the channel’s 3D avatar.</p>}
           <button
             type="button"
             onClick={() => pick(null)}
@@ -144,7 +150,10 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
  * channel's agent tuning are this install's own.
  */
 export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null }) {
-  const { data: library, error, updateData } = useAvatarLibrary();
+  const { data: library, error, loading, refetch, updateData } = useAvatarLibrary();
+  // One list for all six channels, only while a picker is open.
+  const [pickerIndex, setPickerIndex] = useState(null);
+  const humanoids = useSocketResource(loadHumanoids, { events: AVATAR_EVENTS, enabled: pickerIndex !== null });
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(null);
   const [removing, setRemoving] = useState(false);
@@ -200,12 +209,19 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
         )}
       </div>
 
-      {error && !library && (
-        <p role="alert" className="text-sm text-port-error-text">Could not load avatars: {error.message || String(error)}</p>
+      {loading && !library && <p role="status" className="text-sm text-port-text-muted">Loading channels…</p>}
+      {error && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-port-error-text">{library ? 'Could not refresh channels.' : 'Could not load channels.'}</p>
+          <button type="button" className="port-btn port-btn-secondary text-xs" onClick={refetch}>Retry channels</button>
+        </div>
       )}
 
       {library && (
         <>
+          <p className="text-xs text-port-text-muted">
+            Use a saved humanoid or select a channel’s portrait to build a 3D avatar from a photo.
+          </p>
           <ol aria-label="Transceiver channels" className="flex flex-col gap-2">
             {library.channels.map((channel, index) => (
               <ChannelRow
@@ -221,7 +237,12 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
                 onAvatar={(avatar) => editChannel(index, { avatar })}
                 onAgent={(agent) => editChannel(index, { agent })}
                 onRenderer={(renderer) => editChannel(index, { renderer })}
-                onSelectRig={(rig) => patchAvatarChannel(index, { rig: { ...rig, sourceAvatar: channel.avatar ?? null } }, { silent: true }).then(updateData)}
+                humanoids={pickerIndex === index ? humanoids : null}
+                onToggleHumanoids={() => setPickerIndex(current => current === index ? null : index)}
+                onSelectRig={(rig) => patchAvatarChannel(index, {
+                  ...(rig.humanoidAvatarId && { renderer: 'rigged' }),
+                  rig: { ...rig, sourceAvatar: channel.avatar ?? null },
+                }, { silent: true }).then(updateData)}
               />
             ))}
           </ol>
@@ -238,7 +259,7 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
             </div>
             {avatars.length === 0 ? (
               <p className="text-xs text-port-text-muted">
-                No avatars yet. Generate one below or add a gallery image. Avatars sync to your other PortOS machines with the collection.
+                No portraits yet. Generate one below or add a gallery image. Portraits sync to your other PortOS machines with the collection.
               </p>
             ) : (
               <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-6">

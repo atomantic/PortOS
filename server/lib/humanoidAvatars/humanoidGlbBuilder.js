@@ -268,6 +268,7 @@ export function packHumanoidGlb({
   spec,
   mixamoJoints,
   headCenter,
+  portraitCamera = { height: 0.42, target: headCenter },
   parts,
   materials: prebuiltMaterials = null,
   generator = 'PortOS Humanoid Avatar Builder',
@@ -374,13 +375,19 @@ export function packHumanoidGlb({
 
     const meshDef = { name: part.name, primitives: [primitive] };
     if (part.morphTargets) {
-      primitive.targets = RIG_MOUTH_TARGETS.map((name) => {
+      // Accessory meshes (eyes, lips) only need their own controls. A complete
+      // head can share one inert delta buffer for controls on those accessories.
+      const names = RIG_MOUTH_TARGETS.filter(name => part.morphTargets[name]);
+      const accessorByDelta = new Map();
+      primitive.targets = names.map((name) => {
         const deltaArr = part.morphTargets[name];
-        const b = bounds3(deltaArr);
-        return { POSITION: pushAccessor(deltaArr, 5126, 'VEC3', vCount, { target: 34962, ...b }) };
+        if (!accessorByDelta.has(deltaArr)) {
+          accessorByDelta.set(deltaArr, pushAccessor(deltaArr, 5126, 'VEC3', vCount, { target: 34962, ...bounds3(deltaArr) }));
+        }
+        return { POSITION: accessorByDelta.get(deltaArr) };
       });
-      meshDef.weights = RIG_MOUTH_TARGETS.map(() => 0);
-      meshDef.extras = { targetNames: [...RIG_MOUTH_TARGETS] };
+      meshDef.weights = names.map(() => 0);
+      meshDef.extras = { targetNames: names };
     }
 
     const meshIdx = meshes.length;
@@ -405,10 +412,7 @@ export function packHumanoidGlb({
         avatarSpecVersion: spec.version,
         style: spec.style,
         ...assetExtras,
-        portraitCamera: {
-          height: 0.42,
-          target: headCenter,
-        },
+        portraitCamera,
       },
     },
     scene: 0,

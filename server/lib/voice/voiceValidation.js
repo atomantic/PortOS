@@ -46,6 +46,11 @@ export const voiceChannelAgentSchema = z.object({
   traits: z.array(z.string().trim().max(L.trait)).max(L.traits).optional(),
 }).strict();
 
+const rigCameraSchema = z.object({
+  height: z.number().positive().finite(),
+  target: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]),
+}).strict();
+
 /** Voice Call transceiver channels; each can wear one avatar and tune its own agent. */
 const voiceAvatarChannelSchema = z.object({
   label: z.string().trim().max(AVATAR_CHANNEL_LABEL_MAX),
@@ -56,7 +61,13 @@ const voiceAvatarChannelSchema = z.object({
     mediaKey: z.string().refine(isRigMediaKey, 'Select a local GLB model').optional(),
     humanoidAvatarId: z.string().refine(isHumanoidAvatarId, 'Select a saved humanoid avatar').optional(),
     sourceAvatar: mediaFilenameSchema.nullable(),
-    camera: z.object({ height: z.number().positive().finite(), target: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]) }).strict().optional(),
+    camera: rigCameraSchema.optional(),
+    // Round-trip GET /library through a full PUT. normalizeVoiceRig strips
+    // these derived fields before storage and the library resolves them anew.
+    revision: z.string().max(64).optional(),
+    humanoidName: z.string().max(120).optional(),
+    portraitCamera: rigCameraSchema.optional(),
+    unavailable: z.boolean().optional(),
   }).strict().refine((rig) => Boolean(rig.mediaKey) !== Boolean(rig.humanoidAvatarId), 'Select exactly one rig model').nullable().optional(),
 }).strict();
 

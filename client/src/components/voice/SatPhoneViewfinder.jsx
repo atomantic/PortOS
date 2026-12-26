@@ -141,19 +141,25 @@ export default function SatPhoneViewfinder({
       {channel?.renderer === 'rigged' && rigUrl ? (
         <ErrorBoundary resetKey={rigUrl} fallback={<VoiceCallGenerativePortrait running={false} avatarFilename={avatarFilename} fill />}>
           <Suspense fallback={<VoiceCallGenerativePortrait running={false} avatarFilename={avatarFilename} fill />}>
-            <RiggedVoicePortrait key={`${channel.index}:${rigUrl}`} rig={channel.rig} avatarFilename={avatarFilename} idleEnabled={!avatarIdlePaused} />
+            <RiggedVoicePortrait key={`${channel.index}:${rigUrl}`} rig={channel.rig} stage={shownStage} avatarFilename={avatarFilename} idleEnabled={!avatarIdlePaused} />
           </Suspense>
         </ErrorBoundary>
       ) : (
         <VoiceCallGenerativePortrait
           key={`${runningAvatar && channel?.renderer !== 'still' ? 'animated' : 'still'}:${avatarFilename || 'default'}`}
-          running={runningAvatar && channel?.renderer !== 'still'}
+          running={runningAvatar && (!channel?.renderer || channel.renderer === 'auto')}
           idleEnabled={!avatarIdlePaused}
           connecting={connecting}
           stage={stage}
           avatarFilename={avatarFilename}
           fill
         />
+      )}
+
+      {channel?.renderer === 'rigged' && !rigUrl && (
+        <p role="status" className="px-2 py-1 text-center text-xs text-port-text-muted">
+          3D avatar unavailable. Choose a replacement in Channels.
+        </p>
       )}
 
       {/* Top HUD chips (theme-safe .port-media-overlay-strong over media) */}

@@ -1,7 +1,7 @@
 /** Download and decode self-contained Catalog avatar GLBs without resolving asset URLs. */
 import { LoadingManager } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { parseGlb } from '../../../../server/lib/humanoidAvatars/metahumanImport.js';
+import { parseGlb } from '../../../../server/lib/humanoidAvatars/glbContainer.js';
 import { isRigMediaKey, MAX_VOICE_RIG_BYTES } from '../../../../server/lib/voice/riggedAvatar.js';
 
 export async function loadPrevizAvatar(mediaKey, signal) {
