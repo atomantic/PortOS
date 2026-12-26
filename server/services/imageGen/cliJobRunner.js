@@ -28,7 +28,7 @@ function formatCliProbeError(label, error) {
   const raw = error?.message || String(error);
   const code = error?.code || (/\bENOENT\b/i.test(raw) ? 'ENOENT' : /\bEACCES\b/i.test(raw) ? 'EACCES' : null);
   if (code === 'ENOENT') {
-    const harnessesBreadcrumb = getNavPageForPath(HARNESSES_PATH)?.breadcrumb || 'Models → Harnesses';
+    const harnessesBreadcrumb = getNavPageForPath(HARNESSES_PATH)?.breadcrumb || 'the harnesses page';
     return {
       reason: `${label} is not installed on this machine. Install it under ${harnessesBreadcrumb}, or choose another provider.`,
       technicalDetail: raw,
