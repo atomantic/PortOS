@@ -143,6 +143,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.media.sprites', path: '/sprites', label: 'Sprites', section: 'Create', parentPath: '/game', previousPaths: ['/media/sprites', '/media/sprites/:id'] },
   { id: 'nav.create.3d', path: '/3d', label: '3D', section: 'Create', navGroup: 'Media', tabGroup: '3d', tabId: 'meshes', tabLabel: 'Meshes & Blender', previousPaths: ['/media/3d', '/media/3d/:id'] },
   { id: 'nav.media.threejs', path: '/3d/threejs', parentPath: '/3d', label: 'Three.js Models', section: 'Create', tabGroup: '3d', tabId: 'threejs', tabLabel: 'Three.js', previousPaths: ['/media/threejs', '/media/threejs/:id'] },
+  { id: 'nav.create.3d.avatars', path: '/3d/avatars', parentPath: '/3d', label: 'Humanoid Avatars', section: 'Create', tabGroup: '3d', tabId: 'avatars', tabLabel: 'Avatars' },
   { id: 'nav.create.world-builder', path: '/world-builder', label: 'World Builder', section: 'Create', parentPath: '/3d' },
   // ⌘K / voice only, no sidebar rows: these tabs belong to one project, so each opens the list to choose it.
   { id: 'nav.create.world-builder.assets', path: '/world-builder/assets', label: 'World Builder Assets', section: 'Create', previousPaths: ['/world-builder/concepts'] },

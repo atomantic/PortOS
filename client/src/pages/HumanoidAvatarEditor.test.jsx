@@ -1,0 +1,196 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mockApi = vi.hoisted(() => ({
+  getHumanoidAvatarPresets: vi.fn(),
+  listHumanoidAvatars: vi.fn(),
+  createHumanoidAvatar: vi.fn(),
+  updateHumanoidAvatar: vi.fn(),
+  instructHumanoidAvatar: vi.fn(),
+  attachHumanoidAvatarToCast: vi.fn(),
+  deleteHumanoidAvatar: vi.fn(),
+}));
+
+vi.mock('../services/apiHumanoidAvatars.js', () => mockApi);
+vi.mock('../services/apiCatalog.js', () => ({
+  listCatalogIngredients: vi.fn(async () => ({ items: [{ id: 'cast-elena', name: 'Elena' }] })),
+}));
+vi.mock('../components/media/GlbViewer', () => ({
+  default: ({ src }) => <div data-testid="mock-glb-viewer">{src}</div>,
+}));
+
+import HumanoidAvatarEditor from './HumanoidAvatarEditor.jsx';
+
+const SAMPLE_AVATAR = {
+  id: 'avatar-test1',
+  modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=1',
+  castMediaKey: null,
+  build: { backend: 'procedural', license: 'MIT', skeleton: 'mixamo', boneCount: 17, morphCount: 19, byteLength: 64_000 },
+  spec: {
+    version: 1,
+    name: 'Elena',
+    style: 'stylized',
+    castIngredientId: 'cast-elena',
+    body: { heightCm: 180, build: 0.45, age: 44, shoulders: 0.48, waist: 0.42, hips: 0.56, limbLength: 0.58, presentation: 'feminine' },
+    face: { jawWidth: 0.42, browDepth: 0.45, noseLength: 0.48, cheekbones: 0.72, eyeSize: 0.62, eyeColor: '#5a8ba8' },
+    skin: { tone: '#d7a98c', roughness: 0.52 },
+    hair: { style: 'short', color: '#cfd4dc', volume: 0.55 },
+    outfit: { top: 'leather_jacket', topColor: '#1b1d22', bottom: 'jeans', bottomColor: '#1e2530', footwear: 'boots', footwearColor: '#141314' },
+  },
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockApi.getHumanoidAvatarPresets.mockResolvedValue({
+    defaultSpec: SAMPLE_AVATAR.spec,
+    presets: [{ id: 'p1', label: 'Silver Leather Lead', description: 'Stylized lead', spec: SAMPLE_AVATAR.spec }],
+    options: { styles: ['realistic', 'stylized'] },
+  });
+  mockApi.listHumanoidAvatars.mockResolvedValue({ avatars: [SAMPLE_AVATAR] });
+});
+
+describe('HumanoidAvatarEditor', () => {
+  it('loads avatars, renders GlbViewer, and applies natural-language agent instructions', async () => {
+    mockApi.instructHumanoidAvatar.mockResolvedValue({
+      avatar: { ...SAMPLE_AVATAR, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=2' },
+      instructionResult: { summary: 'Applied 2 customizations: top: hoodie, top color: red.' },
+    });
+
+    render(<HumanoidAvatarEditor />);
+    expect(await screen.findByTestId('mock-glb-viewer')).toHaveTextContent('avatar-test1/model.glb?v=1');
+
+    const input = screen.getByPlaceholderText(/tall woman in her 40s/i);
+    fireEvent.change(input, { target: { value: 'switch to a red hoodie' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => {
+      expect(mockApi.instructHumanoidAvatar).toHaveBeenCalledWith(
+        'avatar-test1',
+        { spec: SAMPLE_AVATAR.spec, instructions: 'switch to a red hoodie' },
+        { silent: true },
+      );
+    });
+    expect(await screen.findByTestId('instruction-feedback')).toHaveTextContent('top: hoodie');
+  });
+
+  it('saves unsaved edits before attaching to Cast, and picking a Cast target alone does not dirty the build', async () => {
+    const edited = { ...SAMPLE_AVATAR, spec: { ...SAMPLE_AVATAR.spec, body: { ...SAMPLE_AVATAR.spec.body, heightCm: 195 } } };
+    mockApi.updateHumanoidAvatar.mockResolvedValue({ avatar: { ...edited, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=2' } });
+    mockApi.attachHumanoidAvatarToCast.mockResolvedValue({
+      avatar: { ...edited, spec: { ...edited.spec, castIngredientId: 'cast-elena' }, castMediaKey: 'media-1' },
+    });
+
+    render(<HumanoidAvatarEditor />);
+    await screen.findByTestId('mock-glb-viewer');
+
+    // Choosing a Cast target alone leaves the build clean.
+    fireEvent.change(screen.getByLabelText('Cast catalog entry'), { target: { value: 'cast-elena' } });
+    expect(screen.getByRole('button', { name: '3D Model Up to Date' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Attach to Cast' })).toBeEnabled();
+
+    // Edit a proportion, then attach before saving.
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '195' } });
+    expect(screen.getByRole('button', { name: 'Rebuild 3D Model' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to Cast' }));
+
+    await waitFor(() => expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalled());
+    expect(mockApi.updateHumanoidAvatar).toHaveBeenCalledTimes(1);
+    const savedSpec = mockApi.updateHumanoidAvatar.mock.calls[0][1].spec;
+    expect(savedSpec.body.heightCm).toBe(195);
+    expect(mockApi.updateHumanoidAvatar.mock.invocationCallOrder[0])
+      .toBeLessThan(mockApi.attachHumanoidAvatarToCast.mock.invocationCallOrder[0]);
+    expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalledWith('avatar-test1', { castIngredientId: 'cast-elena' }, { silent: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: '3D Model Up to Date' })).toBeDisabled());
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('195');
+  });
+
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => { resolve = r; });
+    return { promise, resolve };
+  };
+
+  it('sends unsaved draft edits along with an agent instruction', async () => {
+    mockApi.instructHumanoidAvatar.mockImplementation(async (_id, payload) => ({
+      avatar: { ...SAMPLE_AVATAR, spec: payload.spec, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=3' },
+      instructionResult: { summary: 'Applied 1 customization: top: hoodie.' },
+    }));
+    render(<HumanoidAvatarEditor />);
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '195' } });
+    fireEvent.change(screen.getByPlaceholderText(/tall woman in her 40s/i), { target: { value: 'put on a hoodie' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    await screen.findByTestId('instruction-feedback');
+    const payload = mockApi.instructHumanoidAvatar.mock.calls[0][1];
+    expect(payload.instructions).toBe('put on a hoodie');
+    expect(payload.spec.body.heightCm).toBe(195);
+    expect(mockApi.updateHumanoidAvatar).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('195');
+  });
+
+  it('disables the avatar selector while a request is pending and ignores a late response for another avatar', async () => {
+    const other = { ...SAMPLE_AVATAR, id: 'avatar-test2', spec: { ...SAMPLE_AVATAR.spec, name: 'Marcus', body: { ...SAMPLE_AVATAR.spec.body, heightCm: 170 } } };
+    mockApi.listHumanoidAvatars.mockResolvedValue({ avatars: [SAMPLE_AVATAR, other] });
+    const pending = deferred();
+    mockApi.updateHumanoidAvatar.mockReturnValue(pending.promise);
+    render(<HumanoidAvatarEditor />);
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '195' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rebuild 3D Model' }));
+    await waitFor(() => expect(mockApi.updateHumanoidAvatar).toHaveBeenCalledTimes(1));
+
+    const selector = screen.getByLabelText('Select avatar');
+    expect(selector).toBeDisabled();
+    expect(screen.getByLabelText(/Height/i)).toBeDisabled();
+
+    // Even if the selection changes underneath, the late response must not replace the other avatar's draft.
+    fireEvent.change(selector, { target: { value: 'avatar-test2' } });
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('170');
+    pending.resolve({ avatar: { ...SAMPLE_AVATAR, spec: { ...SAMPLE_AVATAR.spec, body: { ...SAMPLE_AVATAR.spec.body, heightCm: 195 } } } });
+
+    await waitFor(() => expect(screen.getByLabelText('Select avatar')).toBeEnabled());
+    expect(screen.getByLabelText('Select avatar')).toHaveValue('avatar-test2');
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('170');
+  });
+
+  it('keeps edits made while Save & Build is waiting on the API', async () => {
+    const pending = deferred();
+    mockApi.updateHumanoidAvatar.mockReturnValue(pending.promise);
+    render(<HumanoidAvatarEditor />);
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '195' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rebuild 3D Model' }));
+    await waitFor(() => expect(mockApi.updateHumanoidAvatar).toHaveBeenCalledTimes(1));
+
+    // Newer edit while the save is in flight.
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '150' } });
+    pending.resolve({ avatar: { ...SAMPLE_AVATAR, spec: { ...SAMPLE_AVATAR.spec, body: { ...SAMPLE_AVATAR.spec.body, heightCm: 195 } } } });
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rebuild 3D Model' })).toBeEnabled());
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('150');
+  });
+
+  it('keeps edits and a new Cast choice made while attach is waiting on the API', async () => {
+    const pending = deferred();
+    mockApi.attachHumanoidAvatarToCast.mockReturnValue(pending.promise);
+    render(<HumanoidAvatarEditor />);
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText('Cast catalog entry'), { target: { value: 'cast-elena' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Attach to Cast' }));
+    await waitFor(() => expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '160' } });
+    pending.resolve({
+      avatar: { ...SAMPLE_AVATAR, spec: { ...SAMPLE_AVATAR.spec, castIngredientId: 'cast-elena' }, castMediaKey: 'media-1' },
+    });
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rebuild 3D Model' })).toBeEnabled());
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('160');
+    expect(screen.getByLabelText('Cast catalog entry')).toHaveValue('cast-elena');
+  });
+});

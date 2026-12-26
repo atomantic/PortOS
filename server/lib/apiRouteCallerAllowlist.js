@@ -194,6 +194,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/image-gen/models/:modelId/download',
   ]),
   'server-emitted-url': Object.freeze([
+    // Returned as avatar.modelUrl by humanoidAvatarService.js and loaded by GlbViewer in HumanoidAvatarEditor.jsx.
+    'GET /api/humanoid-avatars/:id/model.glb',
     // services/footageArchive/catalog.js emits a same-origin URL for native video controls and download.
     'GET /api/media/archive/:id/video',
     // services/footageArchive/catalog.js emits posterUrl for the local card image.

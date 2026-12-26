@@ -1,0 +1,101 @@
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { Router } from '../lib/http/index.js';
+import { asyncHandler } from '../lib/errorHandler.js';
+import { validateRequest } from '../lib/validateRequest.js';
+import {
+  AVATAR_BACKENDS,
+  AVATAR_PRESENTATIONS,
+  AVATAR_PRESETS,
+  AVATAR_STYLES,
+  BOTTOM_OUTFITS,
+  DEFAULT_AVATAR_SPEC,
+  FOOTWEAR_STYLES,
+  HAIR_STYLES,
+  TOP_OUTFITS,
+} from '../lib/humanoidAvatars/humanoidAvatarSpec.js';
+import {
+  attachHumanoidAvatarCastBodySchema,
+  createHumanoidAvatarBodySchema,
+  instructHumanoidAvatarBodySchema,
+  listHumanoidAvatarsQuerySchema,
+  updateHumanoidAvatarBodySchema,
+} from '../lib/humanoidAvatars/humanoidAvatarValidation.js';
+import {
+  attachHumanoidAvatarToCast,
+  createHumanoidAvatar,
+  deleteHumanoidAvatar,
+  getHumanoidAvatar,
+  getHumanoidAvatarGlbPath,
+  listHumanoidAvatars,
+  updateHumanoidAvatar,
+} from '../services/humanoidAvatars/humanoidAvatarService.js';
+
+const router = Router();
+
+router.get('/presets', asyncHandler(async (_req, res) => {
+  res.json({
+    defaultSpec: DEFAULT_AVATAR_SPEC,
+    presets: AVATAR_PRESETS,
+    options: {
+      styles: AVATAR_STYLES,
+      presentations: AVATAR_PRESENTATIONS,
+      hairStyles: HAIR_STYLES,
+      topOutfits: TOP_OUTFITS,
+      bottomOutfits: BOTTOM_OUTFITS,
+      footwear: FOOTWEAR_STYLES,
+      backends: AVATAR_BACKENDS,
+    },
+  });
+}));
+
+router.get('/', asyncHandler(async (req, res) => {
+  const { castIngredientId = null } = validateRequest(listHumanoidAvatarsQuerySchema, req.query || {});
+  const avatars = await listHumanoidAvatars({ castIngredientId });
+  res.json({ avatars });
+}));
+
+router.post('/', asyncHandler(async (req, res) => {
+  const body = validateRequest(createHumanoidAvatarBodySchema, req.body || {});
+  const result = await createHumanoidAvatar(body);
+  res.status(201).json(result);
+}));
+
+router.get('/:id', asyncHandler(async (req, res) => {
+  const avatar = await getHumanoidAvatar(req.params.id);
+  res.json({ avatar });
+}));
+
+router.patch('/:id', asyncHandler(async (req, res) => {
+  const body = validateRequest(updateHumanoidAvatarBodySchema, req.body || {});
+  const result = await updateHumanoidAvatar(req.params.id, body);
+  res.json(result);
+}));
+
+router.post('/:id/instruct', asyncHandler(async (req, res) => {
+  const body = validateRequest(instructHumanoidAvatarBodySchema, req.body || {});
+  const result = await updateHumanoidAvatar(req.params.id, body);
+  res.json(result);
+}));
+
+router.post('/:id/attach-cast', asyncHandler(async (req, res) => {
+  const body = validateRequest(attachHumanoidAvatarCastBodySchema, req.body || {});
+  const result = await attachHumanoidAvatarToCast(req.params.id, body);
+  res.json(result);
+}));
+
+router.get('/:id/model.glb', asyncHandler(async (req, res) => {
+  const glbPath = await getHumanoidAvatarGlbPath(req.params.id);
+  const info = await stat(glbPath);
+  res.setHeader('Content-Type', 'model/gltf-binary');
+  res.setHeader('Content-Length', String(info.size));
+  res.setHeader('Cache-Control', 'no-cache');
+  createReadStream(glbPath).pipe(res);
+}));
+
+router.delete('/:id', asyncHandler(async (req, res) => {
+  const result = await deleteHumanoidAvatar(req.params.id);
+  res.json(result);
+}));
+
+export default router;

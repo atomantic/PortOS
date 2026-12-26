@@ -82,6 +82,7 @@ export const CATEGORIES = {
   'audio': { label: 'Audio', description: 'Rendered voice-over lines referenced by pipeline issues', archivable: true, deletable: false },
   'autofixer': { label: 'Autofixer', description: 'Autofixer run data', archivable: true, deletable: true, purgeScope: 'category' },
   'avatar': { label: 'Avatar', description: 'Uploaded avatar images', archivable: true, deletable: false },
+  'humanoid-avatars': { label: 'Humanoid Avatars', description: 'Agent-customizable rigged 3D humanoid avatar specs and GLB models', archivable: true, deletable: false },
   // Machine-local ownership authority must survive every generic cleanup action.
   'backup-admission': { label: 'Backup Admission', description: 'Active publication and snapshot ownership — reconcile through backup recovery', archivable: false, deletable: false },
   'backup-restore': { label: 'File Restore', description: 'The file restore waiting for PortOS to start, and the result of the last one. Cancel or dismiss it under Backup', archivable: false, deletable: false },
