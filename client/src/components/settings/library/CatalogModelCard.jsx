@@ -145,7 +145,7 @@ export default function CatalogModelCard({
         )}
         {m.publisherReview && (
           <p className="text-[11px] text-gray-400 mt-1">
-            {m.publisherReview === 'reviewed-build' ? 'Publisher provenance checked' : m.publisherReview === 'established-publisher' ? 'Established publisher' : 'Publisher not reviewed — discovery result, not a recommendation'}
+            {m.publisherReview === 'metadata-reviewed' ? 'Public repository metadata checked; weights not inspected' : m.publisherReview === 'reviewed-build' ? 'Publisher provenance checked' : m.publisherReview === 'established-publisher' ? 'Established publisher' : 'Publisher not reviewed — discovery result, not a recommendation'}
             {' · Popularity is not a malware-free guarantee.'}
           </p>
         )}
@@ -153,7 +153,7 @@ export default function CatalogModelCard({
           <p className="text-[11px] text-gray-400 mt-1">
             Reviewed {m.provenance.checkedAt}: {formatCount(m.provenance.likes)} likes · {formatCount(m.provenance.downloads)} monthly downloads · {formatCount(m.provenance.followers)} publisher followers.{' '}
             <a className="text-port-accent hover:underline" href={`https://huggingface.co/${m.provenance.repository}/tree/${m.provenance.revision}`} target="_blank" rel="noopener noreferrer">Reviewed revision</a>
-            {' · Installer uses the publisher’s current release; this is a dated review, not an immutable install pin.'}
+            {m.installable === false ? ' · Research reference only; no install supported.' : ' · Installer uses the publisher’s current release; this is a dated review, not an immutable install pin.'}
           </p>
         )}
         {m.note && <div className="text-[11px] text-port-warning/90 mt-0.5">{m.note}</div>}
@@ -193,7 +193,7 @@ export default function CatalogModelCard({
           {ctxLabel && (
             <span title="Native context window (max tokens)">{ctxLabel}</span>
           )}
-          {ram && (
+          {m.installable !== false && ram && (
             <span title="Approx RAM/VRAM to run this model — weights + ~20% overhead">
               ~{ram} GB RAM
             </span>
@@ -209,7 +209,7 @@ export default function CatalogModelCard({
           {isHf && m.license && <span>{m.license}</span>}
           <CapabilityBadges capabilities={m.capabilities} />
         </div>
-        {!isAudio && (
+        {!isAudio && m.installable !== false && (
           <div className="mt-1 flex">
             <ModelScanBadge target={scanTargetFromModelId(selected, chosenId)} request={{ backend: selected, modelId: chosenId }} />
           </div>
@@ -235,8 +235,8 @@ export default function CatalogModelCard({
             )}
           </>
         ) : m.installable === false ? (
-          // Audio models with no PortOS runtime (or a fixed-checkpoint
-          // engine like ACE-Step) are discovery-only — "Visit" below.
+          // Reference-only models and fixed-checkpoint audio engines use
+          // their repository link rather than an unsupported install.
           null
         ) : (
           <button

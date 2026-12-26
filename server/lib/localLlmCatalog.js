@@ -132,7 +132,8 @@ function projectCatalogEntry(entry, backend, installedBuild, installedShared) {
     : [entry.category];
   return {
     ...localModelSafety(entry.repository || entry.lmstudio || entry[backend]),
-    id: entry[backend],
+    id: entry[backend] || entry.repository,
+    ...(entry.referenceOnly ? { installable: false } : {}),
     key: entry.key,
     name: entry.name,
     category: entry.category,
@@ -168,8 +169,8 @@ export function findCatalogEntryForInstalledModel(backend, model) {
 
 /**
  * Return the catalog projected onto a single backend: only entries that ship
- * a known build for `backend`, each with the backend-specific install id
- * surfaced as `id`. Pure — pass installed ids or records to overlay an `installed` flag.
+ * a known build for `backend`, plus explicit non-installable research references.
+ * Installable entries surface the backend-specific install id as `id`. Pure — pass installed ids or records to overlay an `installed` flag.
  *
  * @param {string} backend - 'ollama' | 'lmstudio'
  * @param {Array<string|{id: string, format?: string, family?: string}>} [installedModels] - installed models on that backend
@@ -183,7 +184,7 @@ export function getCatalog(backend, installedModels = [], { appleSilicon } = {})
     return [normalizeFor(backend, installed.id), installed];
   }));
   return LOCAL_LLM_CATALOG
-    .filter((entry) => entry[backend] && (!entry.appleSiliconOnly || appleSilicon !== false))
+    .filter((entry) => (entry[backend] || entry.referenceOnly) && (!entry.appleSiliconOnly || appleSilicon !== false))
     .map((entry) => {
       const installedBuild = entryIdsForBackend(entry, backend)
         .map((id) => installedById.get(normalizeFor(backend, id))).find(Boolean);

@@ -150,6 +150,22 @@
       "lmstudio": "https://huggingface.co/AtomicChat/Inkling-2-Mini-Uncensored-GGUF"
     },
     {
+      "key": "orcarouter-inkling-2-mini-abliterated",
+      "name": "OrcaRouter Inkling 2 Mini (research reference)",
+      "category": "security-uncensored",
+      "recommendedFor": ["security-uncensored"],
+      "params": "26.4B",
+      "size": "53.5 GB",
+      "family": "inkling",
+      "description": "OrcaRouter’s BF16 SafeTensors checkpoint of Inkling 2 Mini, intended for private AI-safety and red-team research. Apache-2.0; publisher-reported general capability scores are not independent coding or security results.",
+      "note": "Accept terms on Hugging Face. Weight contents and runtime are unverified. No verified PortOS install route for this checkpoint; use only in an isolated assessment environment.",
+      "repository": "orcarouter/Inkling-2-Mini-abliterated",
+      "gated": true,
+      "referenceOnly": true,
+      "capabilities": ["chat", "reasoning", "vision"],
+      "context": 1048576
+    },
+    {
       "key": "functiongemma-270m",
       "name": "FunctionGemma 270M",
       "category": "lightweight",

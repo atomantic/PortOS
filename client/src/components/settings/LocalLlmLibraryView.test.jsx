@@ -615,6 +615,25 @@ describe('LocalLlmLibraryView recommendations', () => {
     expect(termsLink).toHaveAttribute('target', '_blank');
   });
 
+  it('shows accept terms but no install for an unverified gated security reference', async () => {
+    const repo = 'orcarouter/Inkling-2-Mini-abliterated';
+    getLocalLlmCatalog.mockResolvedValue({
+      models: [{
+        id: repo, key: 'orcarouter-inkling-2-mini-abliterated',
+        name: 'OrcaRouter Inkling 2 Mini', category: 'security-uncensored',
+        recommendedFor: ['security-uncensored'], params: '26.4B', size: '53.5 GB',
+        description: 'Gated research reference.', repository: repo,
+        gated: true, installable: false, reducedSafeguards: true,
+        publisherReview: 'metadata-reviewed', capabilities: ['chat', 'reasoning'],
+      }],
+    });
+    await renderLibrary('recommended');
+    expect(await screen.findByRole('link', { name: 'Accept terms' })).toHaveAttribute('href', `https://huggingface.co/${repo}`);
+    expect(screen.getByText(/weights not inspected/)).toBeInTheDocument();
+    // The independent custom-model form retains its disabled Install button.
+    expect(screen.getAllByRole('button', { name: 'Install', exact: true }).every((button) => button.disabled)).toBe(true);
+  });
+
   it('highlights the flagship general model and surfaces it in its coding use-case filter', async () => {
     getLocalLlmCatalog.mockResolvedValue({
       models: [{

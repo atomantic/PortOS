@@ -33,6 +33,9 @@ import {
 // Safetensors import and a deliberate local model name. Curated Ollama imports
 // are declared in localLlmCatalog.js instead of making every search result look
 // one-click compatible.
+// The Hub sends false, true, or the auto/manual access-review modes.
+export const isGatedRepo = (model) => model?.gated === true || model?.gated === 'auto' || model?.gated === 'manual';
+
 const MLX_PUBLISHER = 'mlx-community'
 const SAFETENSORS_RE = /\.safetensors$/i
 
@@ -126,6 +129,7 @@ export function toMlxResult(model, requestedCategory, installedIds) {
     format: 'mlx',
     ...localModelSafety(repoId, tagsOf(model)),
     repository: repoId,
+    gated: isGatedRepo(model),
     publisher: publisherOf(repoId),
     downloads: Number(model?.downloads || 0),
     likes: Number(model?.likes || 0),
@@ -177,6 +181,7 @@ export function toResult(model, backend, requestedCategory, installedIds, instal
     format: isAudio ? null : 'gguf',
     ...localModelSafety(repoId, tagsOf(model)),
     repository: repoId,
+    gated: isGatedRepo(model),
     publisher: publisherOf(repoId),
     downloads: Number(model?.downloads || 0),
     likes: Number(model?.likes || 0),

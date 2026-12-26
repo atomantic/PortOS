@@ -374,7 +374,12 @@ describe('local LLM playground routes', () => {
 
     const res = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama&q=inkling');
     expect(res.status).toBe(200);
-    expect(res.body.models).toMatchObject([{ key: 'inkling-2-mini', installed: false }]);
+    // The gated reference remains discoverable on non-Apple hosts without
+    // being confused with a runnable MLX build.
+    expect(res.body.models).toMatchObject([
+      { key: 'orcarouter-inkling-2-mini-abliterated', installed: false, installable: false, gated: true },
+      { key: 'inkling-2-mini', installed: false },
+    ]);
   });
 
   it('GET /catalog serves the refreshed suggestions that fit the host memory tier', async () => {

@@ -268,6 +268,15 @@ describe('huggingFaceCatalog', () => {
 
   })
 
+  it.each(['auto', 'manual'])('shows the terms link for a %s gated GGUF result discovered through repo metadata', async (gated) => {
+    const repo = `example-org/Gated-${gated}-GGUF`
+    fetch
+      .mockResolvedValueOnce(response([{ modelId: repo, downloads: 100, tags: ['gguf'], siblings: [{ rfilename: 'Model-Q4_K_M.gguf' }] }]))
+      .mockResolvedValueOnce(response({ id: repo, gated, siblings: [{ rfilename: 'Model-Q4_K_M.gguf', size: 5_000_000_000 }] }))
+    const [result] = await searchHuggingFaceModels({ backend: 'ollama', query: 'gated' })
+    expect(result).toMatchObject({ repository: repo, gated: true })
+  })
+
   describe('quant variants + RAM-aware default', () => {
     // Each test uses a UNIQUE repo id: `fetchRepoModel` caches per repo at module
     // scope, so reusing an id would replay a prior test's blobs response.

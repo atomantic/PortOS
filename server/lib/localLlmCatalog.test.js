@@ -58,7 +58,7 @@ describe('localLlmCatalog', () => {
       const models = getCatalog('lmstudio');
       expect(models.every(m => m.publisherReview !== 'unreviewed')).toBe(true);
       const security = models.filter(m => m.reducedSafeguards);
-      expect(security).toHaveLength(3);
+      expect(security).toHaveLength(4);
       for (const model of security) {
         expect(model.recommendedFor).toEqual(['security-uncensored']);
         expect(model.provenance).toMatchObject({ checkedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), baseModel: expect.stringMatching(/^(Qwen\/Qwen3\.8-27B|thinkingmachines\/Inkling-2-Mini)$/) });
@@ -113,8 +113,20 @@ describe('localLlmCatalog', () => {
       expect(mapModelToBackend('lmstudio', lmstudio, 'ollama')).toEqual({ targetId: ollama, exact: true });
     });
 
-    it('only includes entries that ship a build for the backend', () => {
-      expect(getCatalog('ollama').length).toBe(LOCAL_LLM_CATALOG.filter((e) => e.ollama).length);
+    it('only includes entries that ship a build for the backend or are explicitly reference-only', () => {
+      expect(getCatalog('ollama').length).toBe(LOCAL_LLM_CATALOG.filter((e) => e.ollama || e.referenceOnly).length);
+    });
+
+    it.each(BACKENDS)('offers the gated OrcaRouter source as a research reference, not a %s installation', (backend) => {
+      const repo = 'orcarouter/Inkling-2-Mini-abliterated';
+      const model = searchCatalog(backend, repo).find((m) => m.repository === repo);
+      expect(model).toMatchObject({
+        id: repo, repository: repo, gated: true, installable: false, installed: false,
+        recommendedFor: ['security-uncensored'], reducedSafeguards: true,
+        publisherReview: 'metadata-reviewed',
+        provenance: { metadataOnly: true, baseModel: 'thinkingmachines/Inkling-2-Mini' },
+      });
+      expect(findCatalogEntryForInstalledModel(backend, repo)).toBeUndefined();
     });
 
     it('keeps every primary and secondary recommendation category known', () => {
