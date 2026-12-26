@@ -183,8 +183,7 @@ async function deletePushedEmptyBranch(sourceWorkspace, worktreePath, branch) {
 }
 
 async function completeOpenedPullRequest(context, prResult, { adopted = false, publishedPrHead = null } = {}) {
-  const { agentId, sourceWorkspace, worktreeBranch, worktreePath, warnings, prCompletion,
-    legacyRequestCopilotReview, reviewers, originalTask } = context;
+  const { agentId, sourceWorkspace, worktreeBranch, worktreePath, warnings, originalTask } = context;
   if (originalTask?.metadata?.prCompletion === PR_COMPLETIONS.DRAFT) {
     const { verifyPrClaim } = await import('./agentPrVerification.js');
     const verdict = await verifyPrClaim({ task: originalTask, workspacePath: worktreePath, success: true, prExpected: true })
@@ -202,25 +201,8 @@ async function completeOpenedPullRequest(context, prResult, { adopted = false, p
   const cliName = prResult.cli || 'gh';
   emitLog(adopted ? 'info' : 'success', `🌳 ${adopted ? 'Adopting existing PR' : 'Created PR:'} ${prResult.url} (${cliName}${prResult.account ? ` authed as ${prResult.account}` : ''})`, { agentId, branchName: worktreeBranch, cli: prResult.cli, account: prResult.account, owner: prResult.owner, host: prResult.host });
 
-  // Production completion paths pass a resolver-backed policy. Keep the
-  // former option as a narrow compatibility fallback for direct callers.
-  const resolvedPrCompletion = PR_COMPLETION_VALUES.includes(prCompletion)
-    ? prCompletion
-    : (legacyRequestCopilotReview ? PR_COMPLETIONS.REVIEW_THEN_MERGE : PR_COMPLETIONS.MERGE_ON_GREEN);
-  const runsReviewLoop = resolvedPrCompletion === PR_COMPLETIONS.REVIEW_THEN_MERGE;
-  // Keep the pre-reviewer-chain API contract for direct callers: the legacy
-  // flag explicitly requested Copilot, whereas an explicitly supplied empty
-  // list means the caller opted into no reviewers. Production callers pass
-  // the resolved list, so a fresh install remains reviewer-free by default.
-  const reviewerList = reviewers === undefined
-    ? (legacyRequestCopilotReview ? [DEFAULT_REVIEWER] : [...DEFAULT_REVIEWERS])
-    : normalizeReviewers({ reviewers });
-  await preRequestWorktreeReview(context, prResult, runsReviewLoop, reviewerList);
-
-  // JIRA remains a legacy human hand-off: configured reviewers can still
-  // run, but the follow-up must not merge. An explicit leave-open policy is
-  // different — opening the PR is the entire requested outcome.
-  const leaveOpen = leavesPrForHuman(originalTask);
+  const policy = worktreeDeliveryPolicy(context);
+  await preRequestWorktreeReview(context, prResult, policy.prCompletion === PR_COMPLETIONS.REVIEW_THEN_MERGE, policy.reviewerList);
 
   // Release the PR branch BEFORE anything is queued against it. A follow-up
   // spawned below attaches its OWN worktree to `worktreeBranch`, and the CoS
@@ -246,10 +228,31 @@ async function completeOpenedPullRequest(context, prResult, { adopted = false, p
   // preserved for uncommitted work (`removed:false` without it) is deliberately
   // not gated: the follow-up adopts that surviving holder rather than racing it
   // (agentWorkspacePrep's adoptWorktreeHoldingBranch), which is the data-safe path.
-  await completeReleasedPullRequest(context, prResult, resolvedPrCompletion, reviewerList, leaveOpen, {
+  await completeReleasedPullRequest(context, prResult, policy, {
     branchHeld: !!result?.cleanupIncomplete,
   });
   return warnings;
+}
+
+function worktreeDeliveryPolicy({ prCompletion, legacyRequestCopilotReview, reviewers }) {
+  // Production completion paths pass a resolver-backed policy. Keep the
+  // former option as a narrow compatibility fallback for direct callers.
+  const resolvedPrCompletion = PR_COMPLETION_VALUES.includes(prCompletion)
+    ? prCompletion
+    : (legacyRequestCopilotReview ? PR_COMPLETIONS.REVIEW_THEN_MERGE : PR_COMPLETIONS.MERGE_ON_GREEN);
+  // Keep the pre-reviewer-chain API contract for direct callers: the legacy
+  // flag explicitly requested Copilot, whereas an explicitly supplied empty
+  // list means the caller opted into no reviewers. Production callers pass
+  // the resolved list, so a fresh install remains reviewer-free by default.
+  const reviewerList = reviewers === undefined
+    ? (legacyRequestCopilotReview ? [DEFAULT_REVIEWER] : [...DEFAULT_REVIEWERS])
+    : normalizeReviewers({ reviewers });
+  return { prCompletion: resolvedPrCompletion, reviewerList };
+}
+
+export async function handoffPublishedPullRequest(context, cli) {
+  await completeReleasedPullRequest(context, { url: context.publishedPrUrl, cli: cli || 'gh' }, worktreeDeliveryPolicy(context));
+  return context.warnings;
 }
 
 async function preRequestWorktreeReview({ agentId, worktreePath, warnings }, prResult, runsReviewLoop, reviewerList) {
@@ -278,12 +281,12 @@ async function preRequestWorktreeReview({ agentId, worktreePath, warnings }, prR
   }
 }
 
-async function completeReleasedPullRequest(context, prResult, resolvedPrCompletion, reviewerList, leaveOpen, { branchHeld = false } = {}) {
-  const { agentId } = context;
+async function completeReleasedPullRequest(context, prResult, { prCompletion: resolvedPrCompletion, reviewerList }, { branchHeld = false } = {}) {
+  const { agentId, originalTask } = context;
   const runsReviewLoop = resolvedPrCompletion === PR_COMPLETIONS.REVIEW_THEN_MERGE;
   if (resolvedPrCompletion === PR_COMPLETIONS.LEAVE_OPEN) {
     emitLog('info', `🤝 Leaving ${prResult.url} open by task completion policy`, { agentId, prUrl: prResult.url });
-  } else if (leaveOpen && !runsReviewLoop) {
+  } else if (leavesPrForHuman(originalTask) && !runsReviewLoop) {
     emitLog('info', `🤝 Leaving ${prResult.url} open for a human — JIRA-tracked task, no reviewers configured`, { agentId, prUrl: prResult.url });
   } else if (!await queueWorktreeMerge(context, prResult, resolvedPrCompletion)) {
     if (branchHeld) deferFollowUpWhileBranchHeld(context, prResult.url);

@@ -18,7 +18,7 @@ import { findPullRequestForBranch } from '../github/github.js';
 import { lockfileDeliverable } from './agentResumePointers.js';
 import { cleanupClaimBranchWorktrees } from './agentClaimBranchCleanup.js';
 import { readCheckoutPathPresence } from '../repoCleanupObservation.js';
-import { deferFollowUpWhileBranchHeld, handoffFollowUpAfterRelease, openWorktreePullRequest } from './agentWorktreePrDelivery.js';
+import { deferFollowUpWhileBranchHeld, handoffFollowUpAfterRelease, handoffPublishedPullRequest, openWorktreePullRequest } from './agentWorktreePrDelivery.js';
 
 export { releaseRetryHold } from './agentRetryHoldRelease.js';
 export { lockfileDeliverable };
@@ -272,7 +272,14 @@ async function settlePublishedPullRequest(context) {
   if (context.handedOffPrUrl !== context.publishedPrUrl) {
     const { probePrForBranch } = await import('../prProbe.js');
     const pr = await probePrForBranch(context.sourceWorkspace, context.worktreeBranch).catch(() => null);
-    if (pr?.readable && pr.prState === 'OPEN') return openWorktreePullRequest(context, publicationHolds);
+    if (!pr?.readable || (context.checkoutGone && pr.prUrl !== context.publishedPrUrl)) {
+      context.warnings.push(`Pull request ${context.publishedPrUrl} could not be read to finish handoff; cleanup will retry.`);
+      return context.warnings;
+    }
+    if (pr.prState === 'OPEN' || pr.prState === 'OPENED') {
+      if (context.checkoutGone) return handoffPublishedPullRequest(context, pr.cli);
+      return openWorktreePullRequest(context, publicationHolds);
+    }
   }
   await mergeOrPreserveWorktree({ ...context, skipMerge: true }, { merge: false });
   return context.warnings;
