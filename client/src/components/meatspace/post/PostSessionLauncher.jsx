@@ -157,7 +157,7 @@ export default function PostSessionLauncher({
   if (startOne && !(config && drillSourcesSettled)) return STARTING_ONE;
   if (!config) {
     return (
-      <SkeletonRegion label="Loading POST configuration" className="space-y-4">
+      <SkeletonRegion label="Loading Brain Training configuration" className="space-y-4">
         <SkeletonCard titleWidthClass="w-1/3" lineWidths={['w-2/3', 'w-1/2']} />
         <SkeletonCard titleWidthClass="w-1/2" lineWidths={['w-3/4', 'w-2/5']} />
       </SkeletonRegion>
