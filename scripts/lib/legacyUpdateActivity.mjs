@@ -42,16 +42,25 @@ export async function observedLocalMediaProcesses(rows, jobs, data, { selfPid = 
     limitations: grok.some(row => !cwds.has(row.pid)) ? ['grok-cwd-unavailable'] : [] };
 }
 
-export async function snapshotLegacyProcesses(platform = process.platform) {
+export async function snapshotLegacyProcesses(platform = process.platform, execute = runFile) {
+  // An unsuccessful command can still return partial stdout. Never parse it or
+  // pass raw process listings to the progress log. Invalid output stays fatal.
+  const probe = async (...args) => {
+    try { return await execute(...args); }
+    catch (cause) {
+      if (!Number.isInteger(cause.code) && !cause.signal && !['EAGAIN', 'ETIMEDOUT', 'EMFILE', 'ENFILE'].includes(cause.code)) throw cause;
+      throw Object.assign(new Error('The process inventory command did not complete.', { cause }), { code: 'UPDATE_PROCESS_PROBE_FAILED' });
+    }
+  };
   if (platform === 'win32') {
-    const { stdout } = await runFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    const { stdout } = await probe('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{Name="StartedAt";Expression={if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString("o")}}} | ConvertTo-Json -Compress'],
     { timeout: 15000, maxBuffer: 32 * 1024 * 1024, windowsHide: true });
     const data = JSON.parse(stdout.replace(/^\uFEFF/, ''));
     return (Array.isArray(data) ? data : [data]).map(row => ({ pid: Number(row.ProcessId), ppid: Number(row.ParentProcessId),
       state: 'S', command: row.CommandLine ?? '', startedAt: row.StartedAt ? Date.parse(row.StartedAt) : null }));
   }
-  const { stdout } = await runFile('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'stat=', '-o', 'lstart=', '-o', 'command='],
+  const { stdout } = await probe('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'stat=', '-o', 'lstart=', '-o', 'command='],
     { timeout: 15000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } });
   return stdout.split('\n').filter(line => line.trim()).map(line => {
     const row = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\w{3} \w{3}\s+\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\s?(.*)$/.exec(line);
@@ -103,11 +112,15 @@ export async function legacyLauncherGroups(data, control) {
   return groups;
 }
 
+export function requireProcessTable(rows, selfPid = process.pid) {
+  if (!Array.isArray(rows) || !rows.some(row => row.pid === selfPid)) throw new Error('Incomplete process table');
+  return rows;
+}
+
 export async function observedLegacyUpdate({ root, priorPid = null, priorAt = null, groups = [], settledControl = null,
   platform = process.platform, selfPid = process.pid,
   snapshot = snapshotLegacyProcesses, probeCwds = legacyProcessCwds } = {}) {
-  const rows = await snapshot(platform);
-  if (!rows.some(row => row.pid === selfPid)) throw new Error('Incomplete process table');
+  const rows = requireProcessTable(await snapshot(platform), selfPid);
   const byPid = new Map(rows.map(row => [row.pid, row]));
   const ancestors = new Set();
   let pid = selfPid;

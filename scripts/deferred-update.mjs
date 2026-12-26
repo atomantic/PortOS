@@ -9,7 +9,7 @@ import { assertUpdateImageSafety } from '../server/lib/updateImageGuard.js';
 import { createMaintenanceJournal, maintenanceError, syncMaintenanceDirectory } from '../server/lib/maintenanceJournal.js';
 import { createDeferredUpdateAdmission, maintenanceRefusalMessage, processAbsent, reconcileReusedLaunch } from '../server/lib/maintenanceDeferredUpdate.js';
 import * as fs from 'node:fs';
-import { canonicalPath, legacyLauncherGroups, legacyProcessCwds, observedDatabaseRestoreProcess, observedLegacyUpdate, observedLocalMediaProcesses, snapshotLegacyProcesses } from './lib/legacyUpdateActivity.mjs';
+import { canonicalPath, legacyLauncherGroups, legacyProcessCwds, observedDatabaseRestoreProcess, observedLegacyUpdate, observedLocalMediaProcesses, requireProcessTable, snapshotLegacyProcesses } from './lib/legacyUpdateActivity.mjs';
 import { isCompletedLocalClaim, isEmptyLegacyMediaJob, isValidPersistedMediaJob, remoteMediaRecoveryPending } from '../server/lib/mediaRecoveryActivity.js';
 import { parseCommandArgs } from '../server/lib/commandSecurity.js';
 import { offerManualUpdateRecovery } from './lib/manualUpdateRecovery.mjs';
@@ -248,9 +248,18 @@ export async function runDeferredUpdate({ admission = maintenance, launch = spaw
       if (page) emit(`STEP:waiting:warning:Open ${page} in this PortOS instance to review and explicitly continue the update in your browser.`);
       throw Object.assign(new Error(`Running work needs interruption acknowledgment. ${page ? `Open ${page} to continue in your browser. ` : ''}Re-run update.sh/update.ps1 with --interrupt to continue, or --automatic to wait for idle.`), { code: 'UPDATE_INTERRUPTION_REQUIRED' });
     };
+    const heavyPath = join(admission.directory, '..', 'heavy-local-job.claim.json');
     for (;;) {
       signal?.throwIfAborted();
       let recoveryBlocked = false;
+      const deferCheck = error => {
+        signal?.throwIfAborted();
+        recoveryBlocked = true;
+        if (error.message !== recoveryMessage) {
+          recoveryMessage = error.message;
+          emit(`STEP:waiting:running:The update waits. ${error.message}`);
+        }
+      };
       if (policy === 'automatic' && (admission === maintenance || recoverReservations)) {
         try {
           if (recoverReservations) await recoverReservations();
@@ -259,16 +268,23 @@ export async function runDeferredUpdate({ admission = maintenance, launch = spaw
             const receipt = await recovery.run();
             if (receipt) emit(`STEP:waiting:running:Recovered ${receipt.request.operations.length} inactive work reservations`);
           }
-        } catch (error) {
-          signal?.throwIfAborted();
-          recoveryBlocked = true;
-          if (error.message !== recoveryMessage) {
-            recoveryMessage = error.message;
-            emit(`STEP:waiting:running:The update waits. ${error.message}`);
+        } catch (error) { deferCheck(error); }
+      }
+      const stopFirst = policy !== 'automatic';
+      let externalWork = null, processes = [];
+      if (!recoveryBlocked) {
+        try {
+          externalWork = await checkExclusiveWork(policy);
+          if (!stopFirst && !externalWork && fs.existsSync(heavyPath)) {
+            processes = requireProcessTable(await legacySnapshot(platform));
           }
+          recoveryMessage = null;
+        } catch (error) {
+          if (stopFirst || error.code !== 'UPDATE_PROCESS_PROBE_FAILED') throw error;
+          // A blocked acquire still checks for lost ownership or a superseding hold.
+          deferCheck(error);
         }
       }
-      const externalWork = recoveryBlocked ? null : await checkExclusiveWork(policy);
       const externalWorkPending = recoveryBlocked || Boolean(externalWork);
       if (policy === 'manual') {
         const blockers = [...await observedWork(), ...manualBlockers()];
@@ -278,9 +294,6 @@ export async function runDeferredUpdate({ admission = maintenance, launch = spaw
           continue;
         }
       }
-      const stopFirst = policy !== 'automatic';
-      const heavyPath = join(admission.directory, '..', 'heavy-local-job.claim.json');
-      const processes = !stopFirst && fs.existsSync(heavyPath) ? await legacySnapshot(platform) : [];
       const acquired = admission.deferredUpdate.acquire(operation.id, {
         externalWorkPending, interrupt: policy === 'interrupt', stopFirst,
         checkExternal: () => checkSavedWork(admission, { stopFirst, processes, absent, heavyObservation, emit }),

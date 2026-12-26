@@ -9,6 +9,7 @@ import { createMaintenanceJournal } from '../server/lib/maintenanceJournal.js';
 import { processAbsent, reconcileReusedLaunch } from '../server/lib/maintenanceDeferredUpdate.js';
 import { trackedRenderMap } from '../server/services/renderActivity.js';
 import { runDeferredUpdate, settleInterruptedUpdate } from './deferred-update.mjs';
+import { snapshotLegacyProcesses } from './lib/legacyUpdateActivity.mjs';
 import { installUpdateTestSupervisor } from './lib/updateTestSupervisor.js';
 import { installAdmittedUpdateFixture } from './lib/updateContractHarness.js';
 import { POSIX_DETACHED_LAUNCHER } from './lib/posixDetachedLauncher.mjs';
@@ -261,6 +262,77 @@ describe('deferred update admission', () => {
     expect(recoverReservations).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['initial', 'accelerator'])('keeps waiting after a failed %s process probe and checks all work again', async probe => {
+    const { root, admission } = fixture();
+    if (probe === 'accelerator') {
+      mkdirSync(join(root, 'data'), { recursive: true });
+      writeFileSync(join(root, 'data/heavy-local-job.claim.json'), JSON.stringify({ pid: workerPid }));
+    }
+    const launch = vi.fn(completedLaunch(admission));
+    const emit = vi.fn();
+    const self = `${process.pid} 1 1 S Mon Feb  2 12:00:00 2026 node supervisor\n`;
+    const restore = `${workerPid} 1 1 S Mon Feb  2 12:00:00 2026 psql -f /tmp/portos-restore-test/dump.sql\n`;
+    let pass = 0, scan = 0;
+    const inspect = async () => {
+      if (pass < 2 && ++scan === (probe === 'accelerator' ? 2 : 1)) {
+        throw Object.assign(new Error('probe failed with private diagnostics'), { code: 1, stdout: self });
+      }
+      return { stdout: pass === 2 ? self + restore : self };
+    };
+    const wait = vi.fn(async () => {
+      expect(launch).not.toHaveBeenCalled();
+      expect(admission.deferredUpdate.operation()).toMatchObject({ phase: 'waiting', holdId: null });
+      expect(++pass).toBeLessThanOrEqual(3);
+      scan = 0;
+    });
+    const recoverReservations = vi.fn();
+    await expect(runDeferredUpdate({ admission, launch, wait, cwd: root, platform: 'darwin',
+      legacySnapshot: platform => snapshotLegacyProcesses(platform, inspect), legacyCwds: async () => new Map(),
+      recoverReservations, emit, absent: () => true })).resolves.toBe(0);
+    expect(wait).toHaveBeenCalledTimes(3);
+    expect(recoverReservations).toHaveBeenCalledTimes(4);
+    expect(launch).toHaveBeenCalledOnce();
+    expect(emit.mock.calls.filter(([line]) => line.includes('process inventory'))).toHaveLength(1);
+    expect(emit.mock.calls.flat().join(' ')).not.toContain('private diagnostics');
+  });
+
+  it.each(['invalid row', ''])('refuses malformed or incomplete process inventory %j', async stdout => {
+    const { root, admission } = fixture();
+    const launch = vi.fn(), wait = vi.fn(async () => { throw new Error('unexpected wait'); });
+    await expect(runDeferredUpdate({ admission, cwd: root, launch, wait, emit: vi.fn(),
+      legacySnapshot: () => snapshotLegacyProcesses('darwin', async () => ({ stdout })) }))
+      .rejects.toThrow(stdout ? 'Unreadable process table' : 'Incomplete process table');
+    expect(wait).not.toHaveBeenCalled();
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it('refuses an incomplete accelerator scan even after an idle process scan', async () => {
+    const { root, admission } = fixture();
+    mkdirSync(join(root, 'data'), { recursive: true });
+    writeFileSync(join(root, 'data/heavy-local-job.claim.json'), JSON.stringify({ pid: workerPid }));
+    const launch = vi.fn(completedLaunch(admission));
+    const legacySnapshot = vi.fn().mockResolvedValueOnce([{ pid: process.pid }]).mockResolvedValueOnce([]);
+    await expect(runDeferredUpdate({ admission, cwd: root, launch, legacySnapshot, absent: () => true, emit: vi.fn() }))
+      .rejects.toThrow('Incomplete process table');
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it.each(['abort', 'supersede'])('still lets %s end a wait while the process probe keeps failing', async action => {
+    const { root, admission } = fixture();
+    const controller = new AbortController();
+    const launch = vi.fn();
+    const wait = vi.fn(async () => {
+      expect(wait).toHaveBeenCalledOnce();
+      if (action === 'abort') controller.abort(new Error('interrupted'));
+      else admission.begin({ reason: 'Other maintenance', owner: 'operator-example' });
+    });
+    await expect(runDeferredUpdate({ admission, cwd: root, launch, wait, emit: vi.fn(), signal: controller.signal,
+      legacySnapshot: () => snapshotLegacyProcesses('win32', async () => { throw Object.assign(new Error('timeout'), { signal: 'SIGTERM' }); }) }))
+      .rejects.toThrow(action === 'abort' ? 'interrupted' : 'superseded');
+    expect(launch).not.toHaveBeenCalled();
+    expect(admission.held()).toBe(action === 'supersede');
+  });
+
   it('hands a childless waiting owner to new scripts and preserves its interrupted history', () => {
     const { root, admission } = fixture();
     const previous = admission.deferredUpdate.request();
@@ -500,7 +572,7 @@ describe('deferred update admission', () => {
     const launch = vi.fn(completedLaunch(admission));
     const wait = vi.fn(async () => { expect(launch).not.toHaveBeenCalled(); rmSync(path); });
     await expect(runDeferredUpdate({ admission, launch, wait, legacyRunning: async () => false,
-      legacySnapshot: async () => [{ pid: workerPid, state: 'S', startedAt: Date.now() - 10000 }],
+      legacySnapshot: async () => [{ pid: process.pid }, { pid: workerPid, state: 'S', startedAt: Date.now() - 10000 }],
       absent: pid => pid !== workerPid, emit: vi.fn() })).resolves.toBe(0);
     expect(wait).toHaveBeenCalledOnce();
   });
