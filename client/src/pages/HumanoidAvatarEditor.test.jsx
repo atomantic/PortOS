@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Texture } from 'three';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RIG_MOUTH_TARGETS } from '../../../server/lib/voice/riggedAvatar.js';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
+import { useGLTF } from '../lib/three/gltf.js';
+import { isWebGLAvailable } from '../lib/webglSupport.js';
 
 const mockApi = vi.hoisted(() => ({
   getHumanoidAvatarPresets: vi.fn(),
@@ -17,7 +21,9 @@ const mockApi = vi.hoisted(() => ({
   listCatalogIngredients: vi.fn(async () => ({ items: [{ id: 'cast-elena', name: 'Elena' }] })),
 }));
 
-vi.mock('../lib/webglSupport.js', async original => ({ ...(await original()), isWebGLAvailable: () => false }));
+vi.mock('../lib/webglSupport.js', async original => ({ ...(await original()), isWebGLAvailable: vi.fn() }));
+vi.mock('../lib/three/gltf.js', () => ({ useGLTF: Object.assign(vi.fn(), { clear: vi.fn() }) }));
+vi.mock('../lib/three/canvas.jsx', () => ({ ThreeCanvas: () => null }));
 vi.mock('../services/apiHumanoidAvatars.js', () => mockApi);
 vi.mock('../services/apiCatalog.js', () => ({
   listCatalogIngredientsByIds: mockApi.listCatalogIngredientsByIds,
@@ -96,6 +102,7 @@ const SAMPLE_METAHUMAN = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  isWebGLAvailable.mockReturnValue(false);
   fetchAvatarLibrary.mockResolvedValue({ active: 0, channels: [{ avatar: null, label: '' }] });
   mockApi.getHumanoidAvatarPresets.mockResolvedValue({
     defaultSpec: SAMPLE_AVATAR.spec,
@@ -107,7 +114,91 @@ beforeEach(() => {
   mockApi.getMpfb2Status.mockResolvedValue({ ready: false, reason: 'mpfb2-not-installed', detail: 'MPFB2 v2.0.18 addon is not installed yet.' });
 });
 
+// Exercise the real GLB clone, rig binding and fit effects without a GPU.
+function fittedScene(studio = false) {
+  const scene = new Group();
+  const geometry = new BoxGeometry(.22, .22, .22);
+  geometry.morphAttributes.position = [...RIG_MOUTH_TARGETS, 'portos_neck_width', 'portos_hair_volume'].map(name => {
+    const shape = geometry.attributes.position.clone();
+    shape.name = name;
+    return shape;
+  });
+  const face = new Mesh(geometry, new MeshStandardMaterial());
+  scene.add(face);
+  const coat = new Mesh(new BoxGeometry(), new MeshStandardMaterial({ normalMap: new Texture() }));
+  coat.material.userData.portosFabric = true;
+  scene.add(coat);
+  if (studio) {
+    face.material.name = 'Head';
+    face.material.map = new Texture();
+    face.material.map.name = 'Head_Basecolor';
+    for (const side of [-1, 1]) {
+      const eye = new Mesh(new BoxGeometry(.028, .028, .028), new MeshStandardMaterial({ map: new Texture() }));
+      eye.material.name = side === -1 ? 'EyeLeft' : 'EyeRight';
+      eye.material.map.name = 'Eyes_Color';
+      eye.position.x = side * .032;
+      scene.add(eye);
+    }
+  }
+  isWebGLAvailable.mockReturnValue(true);
+  useGLTF.mockReturnValue({ scene });
+  return { face, clone: vi.spyOn(face, 'clone') };
+}
+
 describe('HumanoidAvatarEditor', () => {
+  it('rehearses only supported fit controls on the preview clone and saves them without requiring DCC materials', async () => {
+    const { face, clone } = fittedScene();
+    const avatar = { ...SAMPLE_METAHUMAN, build: { ...SAMPLE_METAHUMAN.build, portraitCamera: { height: .4, target: [0, 0, 0] } } };
+    mockApi.listHumanoidAvatars.mockResolvedValue({ avatars: [avatar] });
+    mockApi.updateHumanoidAvatar.mockImplementationOnce(async (_, { spec }) => ({ avatar: { ...avatar, spec } }));
+    mountEditor();
+    const neck = await screen.findByLabelText('Neck width');
+    expect(screen.queryByLabelText('Studio portrait')).toBeNull();
+    expect(screen.queryByLabelText('Lapel width')).toBeNull();
+    expect(screen.getByLabelText('Portrait zoom')).toHaveValue('100');
+    fireEvent.change(screen.getByLabelText('Inspect angle'), { target: { value: '20' } });
+    expect(screen.getByText('Calls use the front view')).toBeInTheDocument();
+    fireEvent.change(neck, { target: { value: '-0.35' } });
+    fireEvent.change(screen.getByLabelText('Hair volume'), { target: { value: '0.2' } });
+    fireEvent.change(screen.getByLabelText('Fabric weave'), { target: { value: '0.75' } });
+    const preview = clone.mock.results.at(-1).value;
+    const index = face.morphTargetDictionary.portos_neck_width;
+    expect(preview.morphTargetInfluences[index]).toBe(-.35);
+    expect(face.morphTargetInfluences[index]).toBe(0);
+    expect(screen.getByRole('button', { name: 'Use in Voice Call' })).toBeDisabled();
+    expect(mockApi.updateHumanoidAvatar).not.toHaveBeenCalled();
+    const save = screen.getByRole('button', { name: 'Save' });
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull());
+    expect(mockApi.updateHumanoidAvatar.mock.calls[0][1].spec.portraitLook.fit).toEqual({
+      neckWidth: -.35, hairVolume: .2, weave: .75,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset fit' }));
+    expect(preview.morphTargetInfluences[index]).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    expect(preview.morphTargetInfluences[index]).toBe(-.35);
+    expect(save).toBeDisabled();
+    expect(patchAvatarChannel).not.toHaveBeenCalled();
+  });
+
+  it('keeps studio and fit resets independent, including an explicit fit clear before editing the iris', async () => {
+    fittedScene(true);
+    const avatar = { ...SAMPLE_METAHUMAN, spec: {
+      ...SAMPLE_METAHUMAN.spec, portraitLook: { iris: 'green', fit: { neckWidth: .2 } },
+    } };
+    mockApi.listHumanoidAvatars.mockResolvedValue({ avatars: [avatar] });
+    mockApi.updateHumanoidAvatar.mockResolvedValueOnce({ avatar: SAMPLE_METAHUMAN });
+    mountEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset look' }));
+    expect(screen.getByLabelText('Neck width')).toHaveValue('0.2');
+    expect(screen.getByLabelText('Iris color')).toHaveValue('hazel');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset fit' }));
+    fireEvent.change(screen.getByLabelText('Iris color'), { target: { value: 'blue' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull());
+    expect(mockApi.updateHumanoidAvatar.mock.calls[0][1].spec.portraitLook).toMatchObject({ iris: 'blue', fit: {} });
+  });
+
   it('previews a starter in an empty library and creates it locally only on request', async () => {
     mockApi.listHumanoidAvatars.mockResolvedValueOnce({ avatars: [] });
     mockApi.createHumanoidAvatar.mockResolvedValueOnce({ avatar: SAMPLE_AVATAR });

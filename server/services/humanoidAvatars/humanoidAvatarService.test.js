@@ -198,7 +198,10 @@ describe('humanoidAvatarService', () => {
     // Saving the defaults on an older record leaves its Cast copy current.
     const defaults = await updateHumanoidAvatar(imported.avatar.id, { spec: { portraitLook: { studio: true } } }, { dataDir });
     expect(defaults.avatar.castMediaKey).toBe('cast-mh-001.glb');
-    const portraitLook = { studio: false, brows: 1, iris: 'original', finish: 0, light: 0.75 };
+    const portraitLook = {
+      studio: false, brows: 1, iris: 'original', finish: 0, light: 0.75,
+      fit: { neckWidth: -.35, hairLength: .2, weave: .75 },
+    };
     const edited = await updateHumanoidAvatar(imported.avatar.id, { spec: { portraitLook } }, { dataDir });
     expect(edited.avatar.modelUrl).toBe(imported.avatar.modelUrl);
     expect(edited.avatar.build).toEqual(imported.avatar.build);

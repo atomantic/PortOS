@@ -8,6 +8,7 @@ import { useSceneAttachment, useSceneObject } from '../../lib/three/sceneObject.
 import { interpolateVoiceRigPose, NEUTRAL_RIG_POSE, resetVoiceRigPose, weightsForViseme } from '../../lib/voiceRigMotion.js';
 import { sampleVoiceRigFallback, subscribeVoiceRigSpeech } from '../../services/voiceRigAudio.js';
 import { frameVoiceRig } from './voiceRigModel.js';
+import { mountPortraitFit } from './portraitFit.js';
 import { createPortraitMaterials } from './metaHumanPortrait.js';
 
 const PHRASE = [5, 0, 3, 4, 14, 2, 7, 1, 5, 14, 14];
@@ -127,6 +128,16 @@ export default function VoiceRigCanvas({ model, framing, onReady, idleEnabled, e
   const camera = useMemo(() => new OrthographicCamera(), []);
   const look = useMemo(() => normalizePortraitLook(portraitLook), [portraitLook]);
   const studio = model.portrait && look.studio;
+  const fit = useRef(null);
+  useLayoutEffect(() => {
+    if (!model.fitKeys?.length) return undefined;
+    const edits = mountPortraitFit(model.fit);
+    fit.current = edits;
+    return () => { edits.dispose(); fit.current = null; };
+  }, [model]);
+  useLayoutEffect(() => {
+    fit.current?.update(look.fit);
+  }, [model, look.fit]);
   return (
     <ThreeCanvas camera={camera} gl={{ toneMapping: NoToneMapping }} dpr={[1, 1.5]}
       style={studio ? { background: 'radial-gradient(ellipse at 48% 42%, #424d60, #171d27 78%)' } : undefined}

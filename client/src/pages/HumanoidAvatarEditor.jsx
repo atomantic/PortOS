@@ -26,7 +26,7 @@ import {
   updateHumanoidAvatar,
 } from '../services/apiHumanoidAvatars.js';
 import { isHumanoidAvatarId } from '../../../server/lib/humanoidAvatars/humanoidAvatarSpec.js';
-import { normalizePortraitLook, PORTRAIT_IRIS_OPTIONS } from '../../../server/lib/humanoidAvatars/portraitLook.js';
+import { normalizePortraitLook, PORTRAIT_FIT_KEYS, PORTRAIT_IRIS_OPTIONS } from '../../../server/lib/humanoidAvatars/portraitLook.js';
 import { isHumanoidVoiceReady } from '../../../server/lib/voice/riggedAvatar.js';
 import { listCatalogIngredients, listCatalogIngredientsByIds } from '../services/apiCatalog.js';
 
@@ -117,16 +117,19 @@ function readFileAsBase64(file) {
 }
 
 function SliderField({ label, value, min = 0, max = 1, step = 0.02, unit = '', onChange }) {
-  const display = unit ? `${value}${unit}` : `${Math.round(value * 100)}%`;
+  const id = useId();
+  const display = unit ? `${value}${unit}` : `${min < 0 && value > 0 ? '+' : ''}${Math.round(value * 100)}%`;
   return (
-    <label className="block space-y-1">
-      <div className="flex items-center justify-between text-xs text-port-text">
+    <label htmlFor={id} className="block min-w-0 space-y-1">
+      <div className="flex items-center justify-between gap-1 text-xs text-port-text">
         <span>{label}</span>
-        <span className="font-mono text-port-text-muted">{display}</span>
+        <span className="shrink-0 font-mono text-port-text-muted">{display}</span>
       </div>
       <input
+        id={id}
         type="range"
         aria-label={label}
+        aria-valuetext={display}
         min={min}
         max={max}
         step={step}
@@ -138,9 +141,35 @@ function SliderField({ label, value, min = 0, max = 1, step = 0.02, unit = '', o
   );
 }
 
+const FIT_LABELS = {
+  jawWidth: 'Jaw width', neckWidth: 'Neck width', hairVolume: 'Hair volume', hairLength: 'Hair length',
+  collarHeight: 'Collar height', lapelWidth: 'Lapel width', weave: 'Fabric weave',
+};
+
+function PortraitFit({ fitKeys, fit = {}, onChange }) {
+  const controls = PORTRAIT_FIT_KEYS.filter(key => fitKeys.includes(key));
+  return (
+    <section className="space-y-2 border-t border-port-border pt-2" aria-label="Portrait fit">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">Portrait fit</h3>
+        <button type="button" className="port-btn port-btn-ghost text-xs" disabled={!controls.some(key => fit[key])}
+          onClick={() => onChange({})}>Reset fit</button>
+      </div>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-x-4 gap-y-2">
+        {controls.map(key => (
+          <SliderField key={key} label={FIT_LABELS[key]} min={-1} step={0.01} value={fit[key] ?? 0}
+            onChange={amount => onChange({ ...fit, [key]: amount })} />
+        ))}
+      </div>
+      <p className="text-xs text-port-text-muted">Zero keeps the imported fit. Save to apply your changes to linked calls.</p>
+    </section>
+  );
+}
+
 function PortraitSettings({ value, onChange }) {
   const look = normalizePortraitLook(value);
-  const update = patch => onChange({ ...look, ...patch });
+  // Keep an explicit fit reset until Save. Normalization omits neutral controls.
+  const update = patch => onChange({ ...value, ...look, ...patch });
   return (
     <section className="space-y-2.5 border-y border-port-border py-3" aria-label="Portrait settings">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -150,7 +179,7 @@ function PortraitSettings({ value, onChange }) {
           Studio portrait
         </label>
         <button type="button" className="port-btn port-btn-ghost text-xs"
-          onClick={() => onChange(normalizePortraitLook())}>Reset look</button>
+          onClick={() => update(normalizePortraitLook())}>Reset look</button>
       </div>
       {look.studio && (
         <>
@@ -788,7 +817,12 @@ export default function HumanoidAvatarEditor() {
                   </div>
                 </div>
 
-                {studio?.src === selectedAvatar.modelUrl && (
+                {studio?.src === selectedAvatar.modelUrl && Boolean(studio.fitKeys?.length) && (
+                  <PortraitFit fitKeys={studio.fitKeys} fit={draftSpec.portraitLook?.fit}
+                    onChange={fit => patchDraft('portraitLook', 'fit', fit)} />
+                )}
+
+                {studio?.src === selectedAvatar.modelUrl && studio.camera && (
                   <PortraitSettings value={draftSpec.portraitLook} onChange={look => patchDraft(null, 'portraitLook', look)} />
                 )}
 

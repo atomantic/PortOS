@@ -273,12 +273,17 @@ it('refreshes a MetaHuman look in the call without storing it on the channel or 
   expect(assigned.body.channels[0].rig.portraitCamera).toEqual(model.portraitCamera);
 
   const edit = portraitLook => request(app).patch(`/api/humanoid-avatars/${avatar.id}`).send({ spec: { portraitLook } });
-  for (const invalid of [{ studio: 'false' }, { iris: 'red' }, { brows: -1 }, { finish: 1.1 }, { light: null }]) {
+  for (const invalid of [
+    { studio: 'false' }, { iris: 'red' }, { brows: -1 }, { finish: 1.1 }, { light: null },
+    { fit: null }, { fit: [] }, { fit: { neckWidth: -1.1 } }, { fit: { hairVolume: 1.1 } },
+    { fit: { jawWidth: '0' } }, { fit: { jaw_drop: .7 } },
+  ]) {
     expect((await edit(invalid)).status).toBe(400);
   }
   vi.clearAllMocks();
-  const saved = await edit({ iris: 'green', brows: 0, extra: 'ignored' });
-  const look = { studio: true, iris: 'green', brows: 0, finish: .5, light: .5 };
+  const fit = { jawWidth: -.1, neckWidth: .2, hairVolume: 1, hairLength: -.4, collarHeight: .25, lapelWidth: -.5, weave: -1 };
+  const saved = await edit({ iris: 'green', brows: 0, fit, extra: 'ignored' });
+  const look = { studio: true, iris: 'green', brows: 0, finish: .5, light: .5, fit };
   expect(saved.status).toBe(200);
   expect(saved.body.avatar.spec.portraitLook).toEqual(look);
   expect(emitToOperators).toHaveBeenCalledWith('voice:avatar:library:changed');
@@ -302,6 +307,17 @@ it('refreshes a MetaHuman look in the call without storing it on the channel or 
   expect(echoed.body.channels[1].rig).toEqual(snapshot);
   expect((await getSettings()).voiceAvatarChannels.channels[0].rig).toEqual(rig);
   expect((await getSettings()).voiceAvatarChannels.channels[1].rig).toEqual(snapshot);
+
+  // Fit edits are complete replacements. A reset on the linked portrait
+  // leaves the original Cast fit and the user's other look controls alone.
+  const refit = await edit({ fit: { jawWidth: 0, neckWidth: -.5 } });
+  expect(refit.body.avatar.spec.portraitLook.fit).toEqual({ neckWidth: -.5 });
+  expect((await edit({ fit: {} })).status).toBe(200);
+  const reset = (await request(app).get(base + '/library')).body.channels;
+  expect(reset[0].rig.portraitLook).toEqual({ studio: false, iris: 'green', brows: 0, finish: .5, light: 1 });
+  expect(reset[1].rig).toEqual(snapshot);
+  const invalidSnapshot = { ...snapshot, portraitLook: { ...look, fit: { weave: 2 } } };
+  expect((await request(app).patch(base + '/channels/1').send({ rig: invalidSnapshot })).status).toBe(400);
 });
 
 it('rejects padded partial MetaHuman controls and derives the portrait from the current MPFB2 build', async () => {

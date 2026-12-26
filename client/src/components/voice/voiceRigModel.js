@@ -1,6 +1,7 @@
 /** Bind all moving parts of a call portrait and frame them in the same square as the handset. */
 import { Box3, Euler, Quaternion, Vector3 } from 'three';
 import { isRigCamera, RIG_MOUTH_TARGETS } from '../../../../server/lib/voice/riggedAvatar.js';
+import { bindPortraitFit } from './portraitFit.js';
 import { detectMetaHumanPortrait } from './metaHumanPortrait.js';
 
 // MetaHuman imports can expose one ARKit shape (e.g. mouthFunnel) under
@@ -68,7 +69,8 @@ export function bindVoiceRig(scene, portraitCamera) {
       bone.quaternion.slerp(rotation, ease);
     }
   }
-  return { scene, parts, head, turnHead, portrait, framing, depth: size.z };
+  const fit = bindPortraitFit(scene, portrait);
+  return { scene, parts, head, turnHead, portrait, fit, fitKeys: fit.keys, framing, depth: size.z };
 }
 
 export function frameVoiceRig(camera, model, override, angle = 0, aspect = 1) {

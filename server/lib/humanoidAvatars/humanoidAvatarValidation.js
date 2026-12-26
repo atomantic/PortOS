@@ -1,16 +1,18 @@
 /** Zod request schemas for /api/humanoid-avatars query and JSON body validation. */
 import { z } from '../schema/index.js';
 import { AVATAR_BACKENDS } from './humanoidAvatarSpec.js';
-import { PORTRAIT_IRIS_OPTIONS } from './portraitLook.js';
+import { PORTRAIT_FIT_KEYS, PORTRAIT_IRIS_OPTIONS } from './portraitLook.js';
 
 const backendEnum = z.enum(AVATAR_BACKENDS);
 const level = z.number().finite().min(0).max(1);
+const fitAmount = z.number().finite().min(-1).max(1).optional();
 export const portraitLookSchema = z.object({
   studio: z.boolean(),
   brows: level,
   iris: z.enum(PORTRAIT_IRIS_OPTIONS),
   finish: level,
   light: level,
+  fit: z.object(Object.fromEntries(PORTRAIT_FIT_KEYS.map(key => [key, fitAmount]))).strict().optional(),
 });
 
 export const listHumanoidAvatarsQuerySchema = z.object({
