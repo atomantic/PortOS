@@ -34,6 +34,8 @@ import { BRAIN_ENTITY_TYPES, BRAIN_STORE_SCHEMA_VERSION, brainEvents } from '../
 import { v4 as uuidv4 } from '../../../lib/uuid.js';
 import { PATHS, readJSONFile } from '../../../lib/fileUtils.js';
 import { createCollectionStore } from '../../../lib/collectionStore.js';
+import { createConcurrencyGate } from '../../../lib/concurrencyGate.js';
+import { mapWithConcurrency } from '../../../lib/mapWithConcurrency.js';
 import { supersedingTimestamp } from '../../../lib/tombstones.js';
 import { getInstanceId } from '../../instanceIdentity.js';
 import * as brainSyncLog from '../brainSyncLog.js';
@@ -42,6 +44,25 @@ import { isLiveBrainRecord, isTombstone } from './liveRecord.js';
 const DATA_DIR = PATHS.brain;
 
 export { BRAIN_ENTITY_TYPES, BRAIN_STORE_SCHEMA_VERSION, brainEvents };
+
+// Shared bulk I/O cap across all 11 Brain entity stores (matches
+// BULK_READ_CONCURRENCY in collectionStore.js). Single-record interactive
+// lookups (`getById`, `getByIdStrict`) intentionally bypass this gate.
+export const BRAIN_IO_CONCURRENCY = 16;
+const brainBulkIoGate = createConcurrencyGate(BRAIN_IO_CONCURRENCY);
+
+/**
+ * Map bulk Brain record I/O items through one shared 16-slot gate across all
+ * entity types while preserving input order. Never nest one `mapBrainBulkIo`
+ * call inside another — nested acquisition can deadlock when all slots are busy.
+ */
+export function mapBrainBulkIo(items, fn) {
+  return mapWithConcurrency(
+    items,
+    BRAIN_IO_CONCURRENCY,
+    (item, index) => brainBulkIoGate.run(() => fn(item, index)),
+  );
+}
 
 // One collectionStore per entity type, rooted at data/brain/<type>/. No
 // `sanitizeRecord` — brain records (and their in-place tombstones) are stored
@@ -140,17 +161,18 @@ export function now() {
 
 /**
  * Assemble the raw `{ id: record }` map for a type from its per-record files,
- * INCLUDING tombstones. Read-through: one `loadOne` per id, in parallel. This
- * is the seam the reconcile/anti-entropy path and getAll/getRawRecords build on
- * — identical return shape to the old monolithic `loadJsonStore(type).records`.
+ * INCLUDING tombstones. Read-through: one `loadOne` per id, bounded by the
+ * shared Brain bulk I/O gate. This is the seam the reconcile/anti-entropy path
+ * and getAll/getRawRecords build on — identical return shape to the old
+ * monolithic `loadJsonStore(type).records`.
  */
 async function loadRawMap(type) {
   const store = storeFor(type);
   const ids = await store.listIds();
-  const entries = await Promise.all(ids.map(async (id) => {
+  const entries = await mapBrainBulkIo(ids, async (id) => {
     const record = await store.loadOne(id);
     return record ? [id, record] : null;
-  }));
+  });
   return Object.fromEntries(entries.filter(Boolean));
 }
 
@@ -248,7 +270,7 @@ export async function resolveRecordIndex(indexState, type, attempt) {
   }
 
   const unresolved = ids.filter((id) => !index.has(id));
-  const loaded = await Promise.all(unresolved.map((id) => store.loadOne(id)));
+  const loaded = await mapBrainBulkIo(unresolved, (id) => store.loadOne(id));
   const resolved = new Map(unresolved.map((id, i) => [id, indexState.project(loaded[i])]));
 
   // An invalidation landed while we were reading, so what we loaded may already
@@ -266,7 +288,7 @@ export async function resolveRecordIndex(indexState, type, attempt) {
     // before answering, or a record we merely stopped knowing about would be
     // reported as absent and undercount the result.
     const unknown = ids.filter((id) => !resolved.has(id) && !index.has(id));
-    const reloaded = await Promise.all(unknown.map((id) => store.loadOne(id)));
+    const reloaded = await mapBrainBulkIo(unknown, (id) => store.loadOne(id));
     unknown.forEach((id, i) => resolved.set(id, indexState.project(reloaded[i])));
   } else {
     for (const [id, value] of resolved) index.set(id, value);

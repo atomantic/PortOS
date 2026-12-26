@@ -3,10 +3,10 @@ import { mergeConversationVersions } from '../../../lib/brain/conversationCopies
 import { mergeDailyLogVersions } from '../../../lib/brain/dailyLogVersions.js';
 import { mergeIncomingLinkRecord } from '../../../lib/brainLinkLocalFields.js';
 import { parseTsMs, compareNewerWins } from '../../../lib/lwwTimestamp.js';
-import { mapWithConcurrency } from '../../../lib/mapWithConcurrency.js';
 import { getInstanceId } from '../../instanceIdentity.js';
 import {
-  BRAIN_ENTITY_TYPES, brainEvents, emitRecordChanged, isTombstone, makeTombstone, storeFor,
+  BRAIN_ENTITY_TYPES, brainEvents, emitRecordChanged, isTombstone, makeTombstone,
+  mapBrainBulkIo, storeFor,
 } from './recordStore.js';
 
 // GC grace period: how long a tombstone is retained before it can be hard-
@@ -135,7 +135,7 @@ export async function hasStoredRecord(type, id) {
 export async function listErasures(ids) {
   const store = storeFor('memories');
   const candidates = ids ?? await store.listIds();
-  const erasing = await mapWithConcurrency(candidates, 16, async (id) => !!(await store.loadOne(id))?.erasing);
+  const erasing = await mapBrainBulkIo(candidates, async (id) => !!(await store.loadOne(id))?.erasing);
   return candidates.filter((_, i) => erasing[i]);
 }
 
@@ -165,10 +165,10 @@ export async function finishErasure(id, removeFiles) {
 export async function pruneTombstones(type, cutoffMs) {
   const store = storeFor(type);
   const ids = await store.listIds();
-  // Different ids are independent files — prune them in parallel (each still
-  // serialized on its own per-id queue so the stale-read recheck holds). The
-  // count is order-independent.
-  const results = await Promise.all(ids.map((id) => store.queueRecordWrite(id, async () => {
+  // Different ids are independent files — prune them through the shared Brain
+  // bulk I/O gate (each still serialized on its own per-id queue so the
+  // stale-read recheck holds). The count is order-independent.
+  const results = await mapBrainBulkIo(ids, (id) => store.queueRecordWrite(id, async () => {
     const record = await store.loadOne(id);
     // A delete made long ago can arrive today: its tombstone still names files to remove.
     if (!isTombstone(record) || record.erasing) return false;
@@ -182,7 +182,7 @@ export async function pruneTombstones(type, cutoffMs) {
       return true;
     }
     return false;
-  })));
+  }));
   return results.filter(Boolean).length;
 }
 
@@ -192,24 +192,25 @@ export async function pruneTombstones(type, cutoffMs) {
 export async function backfillOriginInstanceId() {
   const instanceId = await getInstanceId();
 
-  // Every record across all types is an independent file — backfill them in
-  // parallel (per-id writes still serialize on their own queue). This runs at
-  // startup and gates sync start, so the parallelism directly shortens boot.
-  const perType = await Promise.all(BRAIN_ENTITY_TYPES.map(async (type) => {
+  // Every record across all types is an independent file — collect ids across
+  // all entity types, then backfill through the shared Brain bulk I/O gate
+  // (per-id writes still serialize on their own queue) without nesting gated calls.
+  const workItems = (await Promise.all(BRAIN_ENTITY_TYPES.map(async (type) => {
     const store = storeFor(type);
     const ids = await store.listIds();
-    const changes = await Promise.all(ids.map((id) => store.queueRecordWrite(id, async () => {
-      const record = await store.loadOne(id);
-      // Tombstones always carry originInstanceId; skip them and absent records.
-      if (!record || isTombstone(record) || record.originInstanceId) return false;
-      await store.saveOneNow(id, { ...record, originInstanceId: instanceId });
-      emitRecordChanged(type, id);
-      return true;
-    })));
-    return changes.filter(Boolean).length;
+    return ids.map((id) => ({ type, store, id }));
+  }))).flat();
+
+  const changes = await mapBrainBulkIo(workItems, ({ type, store, id }) => store.queueRecordWrite(id, async () => {
+    const record = await store.loadOne(id);
+    // Tombstones always carry originInstanceId; skip them and absent records.
+    if (!record || isTombstone(record) || record.originInstanceId) return false;
+    await store.saveOneNow(id, { ...record, originInstanceId: instanceId });
+    emitRecordChanged(type, id);
+    return true;
   }));
 
-  const totalBackfilled = perType.reduce((sum, n) => sum + n, 0);
+  const totalBackfilled = changes.filter(Boolean).length;
   if (totalBackfilled > 0) {
     console.log(`🧠 Backfilled originInstanceId on ${totalBackfilled} records`);
   }
