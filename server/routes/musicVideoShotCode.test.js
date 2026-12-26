@@ -58,7 +58,7 @@ async function upload(path, bytes, baseRevision) {
 
 describe('code files of a music video', () => {
   it('writes, lists, reads and edits a text file, and tells open pages each time', async () => {
-    expect((await request(app).get(base)).body).toEqual({ files: [], truncated: false });
+    expect((await request(app).get(base)).body).toEqual({ files: [], truncated: false, jobs: [], changed: {} });
     const created = await request(app).put(`${base}/file`).send({ path: 'scenes/s1/shot.py', content: 'print("één")\n', baseRevision: null });
     expect(created.status).toBe(200);
     expect(changed).toHaveBeenLastCalledWith({ projectId: project.id });
@@ -228,7 +228,7 @@ describe('the code of one shot', () => {
   it('lists what one shot names, with how to run it, and answers 404 for a shot that is gone', async () => {
     for (const path of ['scenes/s1/shot.py', 'scenes/s1/data.json', 'engine/ink.py']) await request(app).put(`${base}/file`).send({ path, content: 'x' });
     const of = (sceneId) => request(app).get(`${base}?sceneId=${sceneId}`);
-    expect((await of(first.sceneId)).body).toEqual({ code: null, files: [], truncated: false });
+    expect((await of(first.sceneId)).body).toEqual({ code: null, files: [], truncated: false, jobs: [], changed: {} });
     const code = { files: ['scenes/s1/shot.py', 'scenes/s1/', 'gone.py'], run: 'python shot.py', note: null };
     await patch(first.sceneId, { code });
     const { body } = await of(first.sceneId);

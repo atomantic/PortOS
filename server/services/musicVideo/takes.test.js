@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { captureImageFrameDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { musicVideoSceneCastIds } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
-import { setSceneLastFailure, appendSceneTakes, appendTakesAcrossScenes, attachTrimmedClipTake, moveSceneTake, rejectUnusedTakes, reviewSceneTake, selectSceneTake, swapSceneFrames } from './takes.js';
+import { forkShotCode, shotCodeClip, shotCodeVersionId } from '../../lib/musicVideo/musicVideoShotCode.js';
+import { setSceneLastFailure, absorbSceneTakes, appendSceneTakes, appendTakesAcrossScenes, attachTrimmedClipTake, markCodeClip, moveSceneTake, rejectUnusedTakes, reviewSceneTake, selectSceneTake, swapSceneFrames } from './takes.js';
 import { captureClipReferenceDependency, captureMusicVideoEvidence, captureTakeDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 
 it('records the failed job id, mode and model on a scene failure (#24582)', () => {
@@ -380,5 +381,57 @@ describe('a shot with the most takes it can hold', () => {
     expect(ids(target)).toContain('moved');
     expect(ids(target)).not.toContain('t1');
     expect(target.takes).toHaveLength(60);
+  });
+});
+
+describe('clips drawn from the code of a shot', () => {
+  const FORK = 'one-v2-aaaa';
+  const code = { files: ['scenes/s1/'], run: 'python s1.py {out}', note: null };
+  const forked = forkShotCode(code, { id: FORK, from: 'v1', files: [`shot-versions/${FORK}/`] });
+  const drawn = (assetId, version) => ({ kind: 'video', assetId, source: 'code', provider: 'portos', code: { version, files: 'f'.repeat(16), shared: 's'.repeat(16) } });
+  const shot = (scene) => ({ id: 'mv-1', scenes: [{ sceneId: 's1', ...scene }, { sceneId: 's2', code }] });
+  const after = ({ project }, index = 0) => project.scenes[index];
+
+  it('take the slot while their version is in use, over whatever clip is there', () => {
+    const scene = after(appendSceneTakes(shot({ code: forked, videoHistoryId: 'imported' }), 's1', [drawn('new', FORK)]));
+    expect(scene).toMatchObject({ videoHistoryId: 'new', codeClip: true });
+    expect(scene.takes.at(-1)).toMatchObject({ assetId: 'new', source: 'code', code: { version: FORK, files: 'f'.repeat(16), shared: 's'.repeat(16) } });
+    // Another version was put in use while this one was drawn.
+    const late = after(appendSceneTakes({ id: 'mv-1', scenes: [scene] }, 's1', [drawn('late', 'v1')]));
+    expect(late).toMatchObject({ videoHistoryId: 'new', codeClip: true });
+    expect(shotCodeClip(late, 'v1').assetId).toBe('late');
+  });
+
+  it('are refused once their version is gone', () => {
+    expect(() => appendSceneTakes(shot({ code }), 's1', [drawn('new', FORK)])).toThrow(expect.objectContaining({ status: 409 }));
+    expect(() => appendSceneTakes(shot({}), 's1', [drawn('new', 'v1')])).toThrow(expect.objectContaining({ status: 409 }));
+  });
+
+  it('bring their version into use when they are picked', () => {
+    let scene = after(appendSceneTakes(shot({ code: forked }), 's1', [drawn('second', FORK), drawn('first', 'v1')]));
+    expect(shotCodeVersionId(scene.code)).toBe(FORK);
+    scene = after(selectSceneTake({ id: 'mv-1', scenes: [scene] }, 's1', scene.takes.at(-1).takeId));
+    expect(scene).toMatchObject({ videoHistoryId: 'first', codeClip: true, code: { run: code.run, versions: [{ version: { id: FORK } }] } });
+    expect(shotCodeVersionId(scene.code)).toBe('v1');
+  });
+
+  it('say so again when they come back, also those from before clips named their version', () => {
+    const old = shot({ code, videoHistoryId: 'old', codeClip: true });
+    const other = after(appendSceneTakes(old, 's1', [{ kind: 'video', assetId: 'generated', source: 'generated' }]));
+    const away = after(selectSceneTake({ id: 'mv-1', scenes: [other] }, 's1', other.takes.at(-1).takeId));
+    expect(away).toMatchObject({ videoHistoryId: 'generated' });
+    expect(away).not.toHaveProperty('codeClip');
+    const back = after(selectSceneTake({ id: 'mv-1', scenes: [away] }, 's1', away.takes[0].takeId));
+    expect(back).toMatchObject({ videoHistoryId: 'old', codeClip: true });
+    expect(markCodeClip(old.scenes[0]).takes).toEqual([expect.objectContaining({ assetId: 'old', code: { version: 'v1' } })]);
+  });
+
+  it('are plain clips on another shot when Version 1 drew them, which every shot has for itself', () => {
+    const { takes } = after(appendSceneTakes(shot({ code: forked, videoHistoryId: 'other' }), 's1', [drawn('first', 'v1'), drawn('second', FORK)]));
+    const held = { id: 'mv-1', scenes: [{ sceneId: 's1', code: forked, videoHistoryId: 'other', takes }, { sceneId: 's2', code }] };
+    const [, first, second] = takes;
+    expect(moveSceneTake(held, 's1', first.takeId, { toSceneId: 's2' }).project.scenes[1].takes[0]).not.toHaveProperty('code');
+    expect(moveSceneTake(held, 's1', second.takeId, { toSceneId: 's2' }).project.scenes[1].takes[0].code.version).toBe(FORK);
+    expect(absorbSceneTakes({ sceneId: 's2', code }, held.scenes[0]).map((take) => take.code?.version)).toEqual([undefined, undefined, FORK]);
   });
 });

@@ -22,6 +22,7 @@
  * take the first time a take operation touches the scene (no record rewrite).
  */
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS, TAKE_SLOT } from '../../lib/musicVideo/musicVideoLayers.js';
+import { FIRST_SHOT_CODE_VERSION, keepCodeClipWithItsClip, markShotCodeClip, selectShotCodeVersion, shotCodeVersionId, shotCodeVersions } from '../../lib/musicVideo/musicVideoShotCode.js';
 import { currentPlateEvidence, plateFrameRole, plateRequirementBasis } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 
@@ -38,12 +39,11 @@ import { isNonBlankStr, trimTo } from '../../lib/textUtils.js';
 
 export { TAKE_SLOT };
 
-/** `codeClip` describes the clip it was set on: another clip in the slot is not code-rendered. */
-export function keepCodeClipWithItsClip(before, after) {
-  if (!after.codeClip || before?.videoHistoryId === after.videoHistoryId) return after;
-  const { codeClip: _stale, ...rest } = after;
-  return rest;
-}
+/** The shot with the clip it plays marked as drawn by the version of its code in use, before another one is used. */
+export const markCodeClip = (scene) => ({ ...scene, takes: markShotCodeClip(scene, ensureSceneTakes(scene)) });
+
+// Version 1 is every shot's own, so on another shot a clip that one drew is a plain clip.
+const onAnotherShot = ({ code, ...take }) => (code && code.version !== FIRST_SHOT_CODE_VERSION ? { ...take, code } : take);
 
 // Per-scene cap. Takes are small pointer records, but an unattended "regenerate
 // until it looks right" loop must not grow one project row without bound. When
@@ -60,7 +60,7 @@ const clip = (v, max) => (isNonBlankStr(v) ? trimTo(v, max) : null);
 // A basename only — an imported file's name is provenance, never a path.
 const takeOriginalName = (name) => (isNonBlankStr(name) ? clip(name.split(/[\\/]/).pop(), 200) : null);
 
-function buildTake({ kind, assetId, source, provider = null, jobId = null, prompt = null, sourceImageId = null, originalName = null, shotInstruction = null, use = 'final', dependencies = null, frameDependencies = null, inputAssets = null, castInputs = null, costUsd = null, spendKind = null, costModelId = null, sequence = null, extend = null, tier = null, greyboxMotion = null, deliveryShortfall = null, clipTravel = null, now }) {
+function buildTake({ kind, assetId, source, provider = null, jobId = null, prompt = null, sourceImageId = null, originalName = null, shotInstruction = null, use = 'final', dependencies = null, frameDependencies = null, inputAssets = null, castInputs = null, costUsd = null, spendKind = null, costModelId = null, sequence = null, extend = null, tier = null, greyboxMotion = null, deliveryShortfall = null, clipTravel = null, code = null, now }) {
   const sequenceRecord = kind === 'video' ? sequenceTakeRecord(sequence) : null;
   const extendRecord = kind === 'video' ? extendTakeRecord(extend) : null;
   // A clip records the character references it was sent too (#16473).
@@ -91,6 +91,8 @@ function buildTake({ kind, assetId, source, provider = null, jobId = null, promp
     ...(shortfall ? { deliveryShortfall: shortfall } : {}),
     // #25030: which way the clip travels across the frame, measured when it was filed.
     ...(travel ? { clipTravel: travel } : {}),
+    // A clip PortOS drew from the shot's code: which version, and which state of its files (shotCodeStamp.js).
+    ...(kind === 'video' && code ? { code: { version: code.version, files: code.files, shared: code.shared } } : {}),
     // #10157: the quoted generation cost, present only on a priced paid take.
     ...(Number.isFinite(costUsd) && costUsd >= 0 ? {
       costUsd, spendKind: spendKind === 'autoReview' ? 'autoReview' : 'manual',
@@ -145,13 +147,13 @@ function pruneTakes(takes, scene, arrived = null) {
   return next;
 }
 
-function findSceneIndex(project, sceneId) {
+export function findSceneIndex(project, sceneId) {
   const idx = (project.scenes || []).findIndex((s) => s.sceneId === sceneId);
   if (idx < 0) throw new ServerError('Scene not found', { status: 404, code: 'NOT_FOUND' });
   return idx;
 }
 
-function replaceScene(project, idx, scene) {
+export function replaceScene(project, idx, scene) {
   const scenes = project.scenes.slice();
   scenes[idx] = keepCodeClipWithItsClip(project.scenes[idx], scene);
   return retainMusicVideoDependencies(project, { ...project, scenes, updatedAt: new Date().toISOString() });
@@ -163,7 +165,8 @@ function replaceScene(project, idx, scene) {
  * or a re-import is a no-op for the list). A slot is filled only while it is
  * empty, by the first appended take of that kind. An existing selection is
  * replaced by an explicit frame replacement or by an upscale of the selected
- * source. A motion-reference take (#8980) requires explicit selection. A take already stale
+ * source, or by a clip drawn from the shot's code while the version that drew it is in use.
+ * A motion-reference take (#8980) requires explicit selection. A take already stale
  * against the whole PROJECT (its plate, timing, or for a supplied-audio take
  * the song master/lyrics) does not fill either; the check needs the real
  * project, since a song reference reads the project's song fields. Returns
@@ -175,6 +178,9 @@ function appendToScene(project, scene, inputs, now) {
   const next = { ...scene };
   const appended = [];
   for (const input of inputs) {
+    if (input.code && !shotCodeVersions(scene.code).some(({ id }) => id === input.code.version)) {
+      throw new ServerError('This version of the shot\'s code was deleted', { status: 409, code: 'MUSIC_VIDEO_CODE_VERSION' });
+    }
     const existing = takes.find((t) => t.kind === input.kind && t.assetId === input.assetId);
     const dependencies = input.dependencies || (input.kind === 'video' && input.sourceImageId ? captureTakeDependencies(scene, input.sourceImageId) : null);
     const frameSlot = input.kind === 'endImage' ? 'end' : 'start';
@@ -223,7 +229,8 @@ function appendToScene(project, scene, inputs, now) {
     const selectionUnchanged = input.expectedSelection !== undefined && (next[field] || null) === input.expectedSelection;
     const repairDone = input.kind === 'image' && input.stillRepairAt && next.stillFixes?.pending === true
       && next.stillFixes.at === input.stillRepairAt;
-    const select = replacingSource ? replacesSource
+    const select = input.code ? shotCodeVersionId(scene.code) === input.code.version
+      : replacingSource ? replacesSource
       : replaceFrame ? selectionUnchanged && (!input.stillRepairAt || repairDone)
         : !isNonBlankStr(next[field]);
     if (selectable && select) next[field] = take.assetId;
@@ -387,6 +394,8 @@ export function selectSceneTake(project, sceneId, takeId, options = {}) {
   const offset = sequenceTakeSelectionPatch({ ...scene, takes }, take);
   if (offset.offsetFrames === null) delete next.offsetFrames;
   else if (Number.isInteger(offset.offsetFrames)) next.offsetFrames = offset.offsetFrames;
+  // A clip drawn from the shot's code brings the version that drew it into use.
+  if (take.kind === 'video' && take.code && next.code) next.code = selectShotCodeVersion(next.code, take.code.version);
   if (next.selectedTakeMarkedBad) {
     const selectedVideo = nextTakes.find((entry) => entry.kind === 'video' && entry.assetId === next.videoHistoryId);
     const source = selectedVideo?.sourceImageId || selectedVideo?.dependencies?.references?.find((ref) => ref.role === 'plate')?.assetId;
@@ -426,7 +435,7 @@ export function moveSceneTake(project, sceneId, takeId, { toSceneId }) {
   // A clip with no recorded dependencies gets them from the shot it was made for, before it leaves that shot.
   const provenance = take.kind === 'video' && !take.dependencies && take.sourceImageId
     ? { dependencies: captureTakeDependencies(scene, take.sourceImageId) } : {};
-  const moved = existing || { ...take, ...provenance, movedFrom: { sceneId, at: now } };
+  const moved = existing || { ...onAnotherShot(take), ...provenance, movedFrom: { sceneId, at: now } };
   const target = { ...targetScene, takes: existing ? targetTakes : pruneTakes([...targetTakes, moved], targetScene, moved) };
   const scenes = project.scenes.slice();
   scenes[idx] = source;
@@ -471,7 +480,7 @@ export function absorbSceneTakes(kept, removed, now = new Date().toISOString()) 
     const plate = take.sourceImageId || (['legacy', 'manual'].includes(take.source) && removed.videoHistoryId === take.assetId ? removed.referenceImageId : null);
     const provenance = take.kind === 'video' && !take.dependencies && plate
       ? { dependencies: captureTakeDependencies(removed, plate) } : {};
-    absorbed.push({ ...take, ...provenance, movedFrom: { sceneId: removed.sceneId, at: now } });
+    absorbed.push({ ...onAnotherShot(take), ...provenance, movedFrom: { sceneId: removed.sceneId, at: now } });
   }
   return absorbed.length ? pruneTakes([...takes, ...absorbed], kept) : takes;
 }

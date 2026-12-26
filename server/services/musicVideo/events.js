@@ -6,8 +6,9 @@ import { EventEmitter } from 'node:events';
 // to `music-video:<name>` on Socket.IO; "server-only" ones never leave the process.
 //
 //   'scene-image' -> { projectId, sceneId, referenceImageId, endImageId, takes, takeId, lastFailure }
-//   'scene-video' -> { projectId, sceneId, videoHistoryId, takes, takeId, lastFailure, offsetFrames? }
-//     (offsetFrames only when the write moved the shot's clip offset, e.g. a trim to the shot)
+//   'scene-video' -> { projectId, sceneId, videoHistoryId, takes, takeId, lastFailure, offsetFrames?, codeClip? }
+//     (offsetFrames only when the write moved the shot's clip offset, e.g. a trim to the shot;
+//     codeClip only for a clip drawn from the shot's code)
 //     Emitted by `musicVideoSceneImageHook` / `musicVideoSceneVideoHook` once an
 //     async render is appended to the scene's takes. `referenceImageId` /
 //     `videoHistoryId` carry the CURRENT selection (a new take only fills an empty
@@ -45,7 +46,10 @@ import { EventEmitter } from 'node:events';
 //   'dev-artifact' -> { projectId, artifactId, project }
 //     A development artifact was added, versioned, noted, reviewed or deleted.
 //   'shot-code' -> { projectId }
-//     A file in the project's code folder was written, uploaded or deleted through PortOS (shotCodeStore.js).
+//     A file in the project's code folder was written, uploaded, copied or deleted through PortOS (shotCodeStore.js),
+//     or a shot was drawn from it.
+//   'shot-code-render' -> { projectId, job: { id, sceneId, version, status, progress?, line?, error?, … } }
+//     A shot being drawn from its code was queued, advanced (at most four times a second) or ended (shotCodeRender.js).
 //   'publish-draft' -> { projectId, draftId, target, state }
 //     A publish draft's tab was filled ('open'), closed ('closed') or discarded.
 //     'posted' adds `url` and `project`. 'queued' / 'filling' carry no draftId,

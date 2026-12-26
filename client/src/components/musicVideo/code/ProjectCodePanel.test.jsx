@@ -31,7 +31,7 @@ const addFolder = async (files) => {
   await act(async () => { fireEvent.change(screen.getByLabelText('Add folder'), { target: { files } }); });
 };
 const uploads = () => calls.uploadMusicVideoShotCodeFile.mock.calls.map(([, { path, baseRevision }]) => [path, baseRevision]);
-const open = () => render(<MemoryRouter initialEntries={['/music-video/mv-example/board?mvPanel=code']}><ProjectCodePanel project={project} /></MemoryRouter>);
+const open = (shown = project) => render(<MemoryRouter initialEntries={['/music-video/mv-example/board?mvPanel=code']}><ProjectCodePanel project={shown} /></MemoryRouter>);
 
 describe('the code of a project', () => {
   it('groups the files by folder and says which shots use them, in play order, or that all do', async () => {
@@ -70,6 +70,23 @@ describe('the code of a project', () => {
     expect(calls.deleteMusicVideoShotCode).toHaveBeenCalledWith('mv-example', 'scenes/fall/', { silent: true });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'scenes/fall/' })).toBeNull());
     expect(toast.info).toHaveBeenCalledWith('Hidden files or caches are still in data/music-video/mv-example/code/scenes/fall/');
+  });
+
+  it('lists what a version keeps as one entry under its name, which only its shot deletes, and what no shot has left', async () => {
+    const copies = ['shot-versions/fall-v2-1a2b/scenes/fall/shot.py', 'shot-versions/fall-v2-1a2b/engine/ink.py'];
+    api.files = [...api.files, ...[...copies, 'shot-versions/gone-v3-9f9f/scenes/fall/shot.py'].map((path) => ({ path, bytes: 4, revision: '1' }))];
+    const forked = { ...project, scenes: project.scenes.map((scene) => (scene.sceneId !== 'a' ? scene
+      : { ...scene, code: { ...scene.code, versions: [{ files: ['shot-versions/fall-v2-1a2b/'], run: null, note: null, version: { id: 'fall-v2-1a2b', number: 2, from: 'v1' } }] } })) };
+    open(forked);
+    const version = (await screen.findByRole('button', { name: /^Version 2 of Shot 1/ })).closest('div').parentElement;
+    // Under the paths of the project files they stand in for.
+    expect(within(version).getByRole('button', { name: /^scenes\/fall\/shot\.py/ })).toBeInTheDocument();
+    expect(within(version).getByRole('button', { name: /^engine\/ink\.py/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete the folder shot-versions/fall-v2-1a2b/' })).toBeNull();
+    // A copy is not shared by all shots, also when the shot it was made for is gone.
+    const left = screen.getByRole('button', { name: 'shot-versions/gone-v3-9f9f/' });
+    expect(within(left.closest('div').parentElement).getByRole('button', { name: /^scenes\/fall\/shot\.py.*no shot/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete the folder shot-versions/gone-v3-9f9f/' })).toBeInTheDocument();
   });
 
   it('asks before it replaces files the project has, and otherwise adds only the new ones', async () => {

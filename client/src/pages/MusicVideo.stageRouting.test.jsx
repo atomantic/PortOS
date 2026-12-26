@@ -344,14 +344,25 @@ describe('MusicVideo stage tabs (#9243)', () => {
       expect(build).toBeDisabled();
     });
 
-    it('keeps the build shortcut disabled while creative setup is being edited, then runs after Cancel', async () => {
+    // Catches an open but untouched setup form locking every step, and a real unsaved change leaving no way back to it.
+    it('locks the other steps only for a changed creative setup, and leads back to it', async () => {
       await openProject({ ...PROJECT_WITH_CLIP, audioAnalysis: PROJECT_ANALYZED.audioAnalysis, renderHistoryId: 'rh-9' }, 'story');
       await act(async () => {});
+      const setup = () => screen.getByRole('region', { name: 'Creative setup' });
+      expect(within(setup()).getByRole('button', { name: 'Save creative setup' })).toBeInTheDocument();
+      expect(buildThePublishingKitButton.get()).toBeEnabled();
+      fireEvent.change(within(setup()).getByLabelText('Name'), { target: { value: 'Example singer' } });
       const build = buildThePublishingKitButton.get();
       expect(build).toBeDisabled();
       expect(build).toHaveAttribute('title', 'Save or cancel the creative setup before building the publishing kit.');
       fireEvent.click(build);
       expect(buildMusicVideoPublishKit).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: 'Open the creative setup' })).toBeNull();
+      await openStage('produce', false);
+      fireEvent.click(screen.getByRole('button', { name: 'Open the creative setup' }));
+      await waitFor(() => expect(selectedTab()).toHaveTextContent(/^Story/));
+      await waitFor(() => expect(setup()).toHaveFocus());
+      expect(within(setup()).getByLabelText('Name')).toHaveValue('Example singer');
       cancelButton.click();
       buildThePublishingKitButton.click();
       await waitFor(() => expect(buildMusicVideoPublishKit).toHaveBeenCalledTimes(1));

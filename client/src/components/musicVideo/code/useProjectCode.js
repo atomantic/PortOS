@@ -1,27 +1,47 @@
-/** The code files kept with a Music Video: the list, current through `music-video:shot-code`, and adding files to it. */
+/** The code files kept with a Music Video and the renders made from them, current through their events, and changing the files. */
 
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useSocketEvent } from '../../../hooks/useSocketEvent.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
-import { listMusicVideoShotCode, uploadMusicVideoShotCodeFile } from '../../../services/apiMusicVideo.js';
-import { SHOT_CODE_LIMITS, isShotCodePath } from '../../../../../server/lib/musicVideo/musicVideoShotCode.js';
+import { deleteMusicVideoShotCode, listMusicVideoShotCode, uploadMusicVideoShotCodeFile } from '../../../services/apiMusicVideo.js';
+import { SHOT_CODE_LIMITS, isShotCodePath, shotCodeRefCovers } from '../../../../../server/lib/musicVideo/musicVideoShotCode.js';
 import { formatCount } from '../../../lib/formatters.js';
 import { pluralize } from '../../../lib/textUtils.js';
 import toast from '../../ui/Toast';
+import { setCodeDraft } from './codeDrafts.js';
 
 const EVENTS = ['music-video:shot-code'];
 
 /**
  * `files` is null until the list has been read; `truncated` says that the folder holds more than are listed.
+ * `jobs` are the shots drawn from their code since PortOS started, oldest first, and `hearJob(job)` adds what a reply
+ * said of one. `changed` names the versions whose code changed after their clip was drawn, by shot.
  * `add(picked, pathOf)` uploads in turn and resolves to the paths that were stored. When the project already
  * has some of them it first asks through `asking` (`{ paths, answer(replace) }`), and without a yes those stay
- * as they are. `openPath` is the one file open in this view.
+ * as they are. `remove(path)` deletes a file, or a folder ending in `/`, and resolves to whether it did.
+ * `openPath` is the one file open in this view.
  */
 export default function useProjectCode(projectId, { enabled = true } = {}) {
+  const active = enabled && !!projectId;
+  // What is heard of a render after the list was asked for is newer than the list.
+  const heard = useRef(0);
+  const [news, setNews] = useState(() => new Map()); // job id → { job, at }
+  const hearJob = useCallback((job) => {
+    heard.current += 1;
+    const at = heard.current;
+    setNews((known) => new Map(known).set(job.id, { job, at }));
+  }, []);
+  useSocketEvent('music-video:shot-code-render', (payload) => { if (payload?.projectId === projectId) hearJob(payload.job); }, { enabled: active });
   const { data, error, refetch } = useSocketResource(
-    ({ signal }) => listMusicVideoShotCode(projectId, { silent: true, signal }),
-    { events: EVENTS, resourceKey: projectId, matchesEvent: (payload) => payload?.projectId === projectId, enabled: enabled && !!projectId, coalesceMs: 250 },
+    async ({ signal }) => {
+      const asked = heard.current;
+      return { ...await listMusicVideoShotCode(projectId, { silent: true, signal }), asked };
+    },
+    { events: EVENTS, resourceKey: projectId, matchesEvent: (payload) => payload?.projectId === projectId, enabled: active, coalesceMs: 250 },
   );
   const files = data?.files || null;
+  const newer = [...news.values()].filter(({ at }) => at > (data?.asked ?? 0)).map(({ job }) => job);
+  const jobs = [...(data?.jobs || []).filter(({ id }) => !newer.some((job) => job.id === id)), ...newer].sort((a, b) => (a.queuedAt < b.queuedAt ? -1 : 1));
   const [adding, setAdding] = useState(null); // { done, total } while files upload
   const [asking, setAsking] = useState(null);
   const [openPath, setOpenPath] = useState(null);
@@ -65,5 +85,18 @@ export default function useProjectCode(projectId, { enabled = true } = {}) {
     return added;
   };
 
-  return { projectId, files, truncated: !!data?.truncated, error, refetch, adding, asking, add, openPath, setOpenPath };
+  const remove = async (path) => {
+    try {
+      const { keptUnlisted } = await deleteMusicVideoShotCode(projectId, path, { silent: true });
+      if (keptUnlisted) toast.info(`Hidden files or caches are still in data/music-video/${projectId}/code/${path}`);
+      for (const file of files) if (shotCodeRefCovers(path, file.path)) setCodeDraft(projectId, file.path, null);
+      await refetch();
+      return true;
+    } catch (err) {
+      toast.error(err?.message || `Could not delete ${path}`);
+      return false;
+    }
+  };
+
+  return { projectId, files, truncated: !!data?.truncated, jobs, changed: data?.changed || {}, hearJob, error, refetch, adding, asking, add, remove, openPath, setOpenPath };
 }

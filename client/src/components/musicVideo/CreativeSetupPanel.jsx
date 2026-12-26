@@ -1,4 +1,4 @@
-import { inputClass } from './controlClasses.js';
+import { inputClass, reviewAnchorStyle } from './controlClasses.js';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { activeMusicVideoSubjects } from '../../../../server/lib/musicVideo/musicVideoCastSelection.js';
 import { useEffect, useState } from 'react';
@@ -37,12 +37,32 @@ const catalogEntry = (ingredient) => {
   };
 };
 
-/** Project-owned snapshots: changing source canon never silently recasts a video. */
+// The setup as the project has it. `bases` holds each linked subject's description as it was read here, so the
+// server can tell a catalog record that changed since; `canon` holds the source entries picked in the form.
+const savedSetup = (concept) => {
+  const subjects = concept?.subjects || [];
+  return {
+    universeId: concept?.universeId || '',
+    characterStyleId: concept?.characterStyleId || '',
+    subjects,
+    bases: Object.fromEntries(subjects.filter((subject) => subject.ingredientId).map((subject) => [subject.id, subject.description || ''])),
+    canon: [],
+  };
+};
+const setupKey = ({ universeId, characterStyleId, subjects }) => JSON.stringify([universeId, characterStyleId, subjects]);
+
+/**
+ * Project-owned snapshots: changing source canon never silently recasts a video.
+ *
+ * The page locks its other controls while `onPendingChange(true)` holds, so only something to save counts:
+ * an open form nobody has changed is not unsaved work. Until then it shows what the project has, so a cast
+ * saved from another step is never overwritten by the copy this form opened with.
+ */
 export default function CreativeSetupPanel({ project, onSave, onPendingChange, onCastLinked }) {
-  // A project with nothing configured opens straight into the editor; there is nothing to "edit" yet.
-  const [unconfigured] = useState(() => !(project.concept?.subjects || []).length && !project.concept?.characterStyleId);
-  const [editing, setEditing] = useState(unconfigured);
-  const [draft, setDraft] = useState(() => (unconfigured ? { universeId: project.concept?.universeId || '', characterStyleId: '', subjects: [] } : null));
+  // Null until the director opens or closes the form.
+  const [opened, setOpened] = useState(null);
+  // Null until something in it differs from what is saved.
+  const [draft, setDraft] = useState(null);
   const [lists, setLists] = useState({ universes: [] });
   const [universe, setUniverse] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -52,14 +72,20 @@ export default function CreativeSetupPanel({ project, onSave, onPendingChange, o
   const [newKind, setNewKind] = useState('character');
   const [newName, setNewName] = useState('');
   const [newDescription, setNewDescription] = useState('');
-  const [selectedCanon, setSelectedCanon] = useState([]);
   const [pickFilter, setPickFilter] = useState({});
-  const [descriptionBases, setDescriptionBases] = useState({});
   const [catalogKind, setCatalogKind] = useState(null);
-  const universeId = draft?.universeId ?? project.concept?.universeId ?? '';
+  const saved = savedSetup(project.concept);
+  const { universeId, characterStyleId, subjects, bases, canon } = draft || saved;
+  const edit = (change) => setDraft((current) => {
+    const next = change(current || saved);
+    return setupKey(next) === setupKey(saved) ? null : next;
+  });
+  const changed = !!draft || !!newName.trim() || !!newDescription.trim();
+  // A project with nothing configured opens straight into the editor; there is nothing to "edit" yet.
+  const editing = opened ?? (changed || !(saved.subjects.length || saved.characterStyleId));
+  const pending = changed || saving;
   const universeReady = !universeId || (!loading && universe?.id === universeId);
   const refusal = universeReady && universe ? universeStyleRefusal(universe) : null;
-  const subjects = editing ? (draft?.subjects || []) : (project.concept?.subjects || []);
   const activeSubjects = activeMusicVideoSubjects({ subjects });
   const overlongSubjects = subjects.filter((subject) => (subject.description || '').length > SUBJECT_DESCRIPTION_MAX);
   const idFor = (name) => `mv-creative-${project.id}-${name}`;
@@ -68,9 +94,9 @@ export default function CreativeSetupPanel({ project, onSave, onPendingChange, o
   const conflict = musicVideoToolPolicyConflict(project);
 
   useEffect(() => {
-    onPendingChange(editing);
+    onPendingChange(pending);
     return () => onPendingChange(false);
-  }, [editing, onPendingChange]);
+  }, [pending, onPendingChange]);
 
   useEffect(() => {
     if (!editing) return undefined;
@@ -94,22 +120,26 @@ export default function CreativeSetupPanel({ project, onSave, onPendingChange, o
   }, [editing, universeId]);
 
   const begin = () => {
-    setDraft({ universeId: project.concept?.universeId || '', characterStyleId: project.concept?.characterStyleId || '', subjects: project.concept?.subjects || [] });
-    setDescriptionBases(Object.fromEntries((project.concept?.subjects || []).filter((subject) => subject.ingredientId)
-      .map((subject) => [subject.id, subject.description || ''])));
-    setSelectedCanon([]);
+    setError('');
+    setOpened(true);
+  };
+  const close = () => {
+    setDraft(null);
     setNewName('');
     setNewDescription('');
     setError('');
-    setEditing(true);
+    setOpened(false);
   };
-  const makeSubject = (existing, kind, name, description, canon) => ({ id: `mvc-${uuidv4()}`, kind, name: name.trim().slice(0, 120), description: description || '', ...(kind === 'character' ? { role: existing.some((s) => s.kind === 'character') ? 'supporting' : 'protagonist' } : {}), ...(canon?.id ? { canonId: canon.id } : {}), ...(canon?.ingredientId ? { ingredientId: canon.ingredientId } : {}) });
-  const add = (kind, name, description, canon) => {
+  const makeSubject = (existing, kind, name, description, source) => ({ id: `mvc-${uuidv4()}`, kind, name: name.trim().slice(0, 120), description: description || '', ...(kind === 'character' ? { role: existing.some((s) => s.kind === 'character') ? 'supporting' : 'protagonist' } : {}), ...(source?.id ? { canonId: source.id } : {}), ...(source?.ingredientId ? { ingredientId: source.ingredientId } : {}) });
+  const add = (kind, name, description, source) => {
     if (!name.trim() || subjects.length >= MUSIC_VIDEO_MAX_SUBJECTS) return;
-    const subject = makeSubject(subjects, kind, name, description, canon);
-    setDraft((d) => ({ ...d, subjects: [...d.subjects, subject] }));
-    if (subject.ingredientId) setDescriptionBases((bases) => ({ ...bases, [subject.id]: subject.description }));
-    if (canon) setSelectedCanon((items) => [...items, { subjectId: subject.id, kind, entry: canon }]);
+    const subject = makeSubject(subjects, kind, name, description, source);
+    edit((d) => ({
+      ...d,
+      subjects: [...d.subjects, subject],
+      bases: subject.ingredientId ? { ...d.bases, [subject.id]: subject.description } : d.bases,
+      canon: source ? [...d.canon, { subjectId: subject.id, kind, entry: source }] : d.canon,
+    }));
   };
   const replan = () => {
     setReplanning(true);
@@ -126,8 +156,8 @@ export default function CreativeSetupPanel({ project, onSave, onPendingChange, o
     const pendingName = newName.trim();
     const pendingDescription = newDescription.trim();
     if (!!pendingName !== !!pendingDescription) { setError('Fill in both the name and description of the new subject, or clear them, before saving.'); return; }
-    if (pendingName && draft.subjects.length >= MUSIC_VIDEO_MAX_SUBJECTS) { setError(`A video holds up to ${MUSIC_VIDEO_MAX_SUBJECTS} subjects; clear the new subject or remove one.`); return; }
-    const allSubjects = pendingName ? [...draft.subjects, makeSubject(draft.subjects, newKind, newName, newDescription)] : draft.subjects;
+    if (pendingName && subjects.length >= MUSIC_VIDEO_MAX_SUBJECTS) { setError(`A video holds up to ${MUSIC_VIDEO_MAX_SUBJECTS} subjects; clear the new subject or remove one.`); return; }
+    const allSubjects = pendingName ? [...subjects, makeSubject(subjects, newKind, newName, newDescription)] : subjects;
     setSaving(true);
     setError('');
     // Blank lines in a character's "always visible" list are editing leftovers, not details.
@@ -135,18 +165,18 @@ export default function CreativeSetupPanel({ project, onSave, onPendingChange, o
       const details = (requiredDetails || []).map((line) => line.trim()).filter(Boolean);
       return details.length ? { ...subject, requiredDetails: details } : subject;
     });
-    const concept = { subjects: savedSubjects, universeId: draft.universeId || null, characterStyleId: draft.characterStyleId || null };
-    const canon = { characters: [], places: [], objects: [] };
-    for (const item of selectedCanon) {
-      if (draft.subjects.some((s) => s.id === item.subjectId)) canon[fields[item.kind]].push(item.entry);
+    const concept = { subjects: savedSubjects, universeId: universeId || null, characterStyleId: characterStyleId || null };
+    const picked = { characters: [], places: [], objects: [] };
+    for (const item of canon) {
+      if (subjects.some((s) => s.id === item.subjectId)) picked[fields[item.kind]].push(item.entry);
     }
-    const pulled = pullUniverseCanonReferences(canon, project.visualSpec?.references || []);
-    const catalogDescriptionBases = draft.subjects.filter((subject) => subject.ingredientId && Object.hasOwn(descriptionBases, subject.id))
-      .map((subject) => ({ subjectId: subject.id, description: descriptionBases[subject.id] }));
-    return onSave({ concept, catalogDescriptionBases, ...(pulled.added ? { visualSpec: { references: pulled.next } } : {}) }).then(() => { setNewName(''); setNewDescription(''); setEditing(false); }).catch((err) => setError(err.message || 'Could not save creative setup')).finally(() => setSaving(false));
+    const pulled = pullUniverseCanonReferences(picked, project.visualSpec?.references || []);
+    const catalogDescriptionBases = subjects.filter((subject) => subject.ingredientId && Object.hasOwn(bases, subject.id))
+      .map((subject) => ({ subjectId: subject.id, description: bases[subject.id] }));
+    return onSave({ concept, catalogDescriptionBases, ...(pulled.added ? { visualSpec: { references: pulled.next } } : {}) }).then(close).catch((err) => setError(err.message || 'Could not save creative setup')).finally(() => setSaving(false));
   };
 
-  return <section className="bg-port-card border border-port-border rounded-lg p-3 space-y-3 min-w-0 break-words" aria-label="Creative setup">
+  return <section id="mv-creative-setup" tabIndex={-1} style={reviewAnchorStyle} className="bg-port-card border border-port-border rounded-lg p-3 space-y-3 min-w-0 break-words" aria-label="Creative setup">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-sm font-medium">Character style, universe, cast, places &amp; objects</h3>
       {!editing && <button type="button" onClick={begin} aria-label={subjects.length || project.concept?.characterStyleId ? 'Edit creative direction' : undefined} className="text-sm text-port-accent min-h-[44px] rounded border border-port-border px-3 py-2 hover:bg-port-accent/10">{subjects.length || project.concept?.characterStyleId ? 'Edit' : 'Set up creative direction'}</button>}
@@ -155,14 +185,14 @@ export default function CreativeSetupPanel({ project, onSave, onPendingChange, o
     {!editing ? <p className="text-xs text-port-text-muted">{subjects.length ? subjects.map((s) => `${s.name}${!activeSubjects.includes(s) ? ' (alternate)' : ''}${s.role === 'protagonist' ? ' (protagonist)' : s.role === 'band' ? ' (band)' : ''}`).join(' · ') : 'Create the band or protagonist, choose a universe, and select the places and objects that anchor the story.'}</p> : <fieldset disabled={saving} className="space-y-3 min-w-0">
       <p className="text-xs text-port-text-muted">Save this setup before planning or generating. Editing a linked description also updates its catalog record; other canon and style settings remain snapshots.</p>
       <div className="grid grid-cols-1 gap-3">
-        <CharacterStylePicker project={project} idFor={idFor} value={draft.characterStyleId} onChange={(characterStyleId) => setDraft((d) => ({ ...d, characterStyleId }))} />
+        <CharacterStylePicker project={project} idFor={idFor} value={characterStyleId} onChange={(id) => edit((d) => ({ ...d, characterStyleId: id }))} />
         <div><label htmlFor={idFor('universe')} className="text-xs">Universe</label>
           <select id={idFor('universe')} className={inputClass} value={universeId} onChange={(e) => {
             const nextId = e.target.value;
             if (nextId === universeId) return;
             setUniverse(null);
             setLoading(!!nextId);
-            setDraft((d) => ({ ...d, universeId: nextId }));
+            edit((d) => ({ ...d, universeId: nextId }));
             setError('');
           }}>
             <option value="">No universe</option>
@@ -211,24 +241,24 @@ export default function CreativeSetupPanel({ project, onSave, onPendingChange, o
       <p className="text-xs text-port-text-muted">Cast entries with the same name are alternates; choose one to use. Up to {MUSIC_VIDEO_MAX_SUBJECTS} subjects. Selected canon images are added as look references when space is available; enable “Condition frames” in Look references to use their pixels.</p>
       <ul className="space-y-2">{subjects.map((subject) => <li key={subject.id} className="border border-port-border rounded p-2 space-y-1">
         <div className="flex flex-wrap items-center gap-2"><span className="text-sm min-w-0 flex-1 break-words">{subject.name} · {subject.kind}</span>
-          {subject.kind === 'character' && <><label htmlFor={idFor(subject.id)} className="sr-only">Role for {subject.name}</label><select id={idFor(subject.id)} className="bg-port-bg border border-port-border rounded text-xs" value={subject.role || 'supporting'} onChange={(e) => setDraft((d) => ({ ...d, subjects: d.subjects.map((s) => s.id === subject.id ? { ...s, role: e.target.value } : s) }))}><option value="protagonist">Protagonist</option><option value="band">Band</option><option value="supporting">Supporting</option></select></>}
+          {subject.kind === 'character' && <><label htmlFor={idFor(subject.id)} className="sr-only">Role for {subject.name}</label><select id={idFor(subject.id)} className="bg-port-bg border border-port-border rounded text-xs" value={subject.role || 'supporting'} onChange={(e) => edit((d) => ({ ...d, subjects: d.subjects.map((s) => s.id === subject.id ? { ...s, role: e.target.value } : s) }))}><option value="protagonist">Protagonist</option><option value="band">Band</option><option value="supporting">Supporting</option></select></>}
           {subject.kind === 'character' && subjects.filter(s => s.kind === 'character' && s.name.trim() === subject.name.trim()).length > 1 && <div className="flex items-center gap-2 min-h-[44px]">
-            <input type="radio" id={idFor(`active-${subject.id}`)} name={idFor(`active-role-${subject.name}`)} checked={activeSubjects.includes(subject)} onChange={() => setDraft(d => ({ ...d, subjects: d.subjects.map(s => s.kind === 'character' && s.name.trim() === subject.name.trim() ? { ...s, active: s.id === subject.id } : s) }))} />
+            <input type="radio" id={idFor(`active-${subject.id}`)} name={idFor(`active-role-${subject.name}`)} checked={activeSubjects.includes(subject)} onChange={() => edit(d => ({ ...d, subjects: d.subjects.map(s => s.kind === 'character' && s.name.trim() === subject.name.trim() ? { ...s, active: s.id === subject.id } : s) }))} />
             <label htmlFor={idFor(`active-${subject.id}`)} className="text-xs">Use this alternate</label>
           </div>}
-          <button type="button" aria-label={`Remove ${subject.name}`} className="ml-auto text-xs text-port-error min-h-[44px]" onClick={() => setDraft((d) => ({ ...d, subjects: d.subjects.filter((s) => s.id !== subject.id) }))}>Remove</button>
+          <button type="button" aria-label={`Remove ${subject.name}`} className="ml-auto text-xs text-port-error min-h-[44px]" onClick={() => edit((d) => ({ ...d, subjects: d.subjects.filter((s) => s.id !== subject.id) }))}>Remove</button>
         </div>
         {subject.ingredientId
           ? <Link className="text-xs text-port-accent" target="_blank" to={ingredientPath({ id: subject.ingredientId, type: subject.kind })}>Open in catalog</Link>
-          : <div className="flex items-center gap-2 min-h-[32px]"><input id={idFor(`local-${subject.id}`)} type="checkbox" checked={!!subject.localOnly} onChange={(e) => setDraft((d) => ({ ...d, subjects: d.subjects.map((s) => (s.id === subject.id ? { ...s, localOnly: e.target.checked || undefined } : s)) }))} /><label htmlFor={idFor(`local-${subject.id}`)} className="text-xs text-port-text-muted">Don&apos;t save to {catalogPages[subject.kind]}</label></div>}
+          : <div className="flex items-center gap-2 min-h-[32px]"><input id={idFor(`local-${subject.id}`)} type="checkbox" checked={!!subject.localOnly} onChange={(e) => edit((d) => ({ ...d, subjects: d.subjects.map((s) => (s.id === subject.id ? { ...s, localOnly: e.target.checked || undefined } : s)) }))} /><label htmlFor={idFor(`local-${subject.id}`)} className="text-xs text-port-text-muted">Don&apos;t save to {catalogPages[subject.kind]}</label></div>}
         <label htmlFor={idFor(`description-${subject.id}`)} className="sr-only">Description for {subject.name}</label>
-        <textarea id={idFor(`description-${subject.id}`)} aria-describedby={idFor(`description-count-${subject.id}`)} rows={2} className={inputClass} value={subject.description || ''} onChange={(e) => setDraft((d) => ({ ...d, subjects: d.subjects.map((s) => s.id === subject.id ? { ...s, description: e.target.value } : s) }))} />
+        <textarea id={idFor(`description-${subject.id}`)} aria-describedby={idFor(`description-count-${subject.id}`)} rows={2} className={inputClass} value={subject.description || ''} onChange={(e) => edit((d) => ({ ...d, subjects: d.subjects.map((s) => s.id === subject.id ? { ...s, description: e.target.value } : s) }))} />
         <p id={idFor(`description-count-${subject.id}`)} className={`text-xs ${(subject.description || '').length > SUBJECT_DESCRIPTION_MAX ? 'text-port-error' : 'text-port-text-muted'}`}>
           {formatCount((subject.description || '').length)} / {formatCount(SUBJECT_DESCRIPTION_MAX)} characters{(subject.description || '').length > SUBJECT_DESCRIPTION_MAX ? ' — shorten before saving' : ''}
         </p>
         {subject.kind === 'character' && <>
           <label htmlFor={idFor(`details-${subject.id}`)} className="block text-xs">Always visible in frames, one per line</label>
-          <textarea id={idFor(`details-${subject.id}`)} aria-describedby={idFor(`details-hint-${subject.id}`)} rows={2} className={inputClass} placeholder="e.g. Silver watch on the left wrist" value={(subject.requiredDetails || []).join('\n')} onChange={(e) => setDraft((d) => ({ ...d, subjects: d.subjects.map((s) => (s.id === subject.id ? { ...s, requiredDetails: e.target.value.split('\n').slice(0, 8).map((line) => line.slice(0, 200)) } : s)) }))} />
+          <textarea id={idFor(`details-${subject.id}`)} aria-describedby={idFor(`details-hint-${subject.id}`)} rows={2} className={inputClass} placeholder="e.g. Silver watch on the left wrist" value={(subject.requiredDetails || []).join('\n')} onChange={(e) => edit((d) => ({ ...d, subjects: d.subjects.map((s) => (s.id === subject.id ? { ...s, requiredDetails: e.target.value.split('\n').slice(0, 8).map((line) => line.slice(0, 200)) } : s)) }))} />
           <p id={idFor(`details-hint-${subject.id}`)} className="text-xs text-port-text-muted">A frame Check fails a still that is missing one of these on {subject.name}. Up to 8 lines.</p>
         </>}
       </li>)}</ul>
@@ -241,7 +271,7 @@ export default function CreativeSetupPanel({ project, onSave, onPendingChange, o
         {formatCount(newDescription.length)} / {formatCount(SUBJECT_DESCRIPTION_MAX)} characters{newDescription.length > SUBJECT_DESCRIPTION_MAX ? ' — shorten before saving' : ''}
       </p>
       <button type="button" className="text-port-accent text-sm min-h-[44px] rounded border border-port-border px-3 py-2 hover:bg-port-accent/10 disabled:opacity-50" disabled={!newName.trim() || subjects.length >= MUSIC_VIDEO_MAX_SUBJECTS || newDescription.length > SUBJECT_DESCRIPTION_MAX} onClick={() => { add(newKind, newName, newDescription); setNewName(''); setNewDescription(''); }}>Add to production</button>
-      <div className="flex flex-wrap gap-3"><button type="button" onClick={save} disabled={!universeReady || !!refusal || newDescription.length > SUBJECT_DESCRIPTION_MAX || !!overlongSubjects.length} className="port-btn port-btn-primary">{saving ? 'Saving…' : 'Save creative setup'}</button><button type="button" onClick={() => setEditing(false)} className="text-sm">Cancel</button></div>
+      <div className="flex flex-wrap gap-3"><button type="button" onClick={save} disabled={!universeReady || !!refusal || newDescription.length > SUBJECT_DESCRIPTION_MAX || !!overlongSubjects.length} className="port-btn port-btn-primary">{saving ? 'Saving…' : 'Save creative setup'}</button><button type="button" onClick={close} className="text-sm">Cancel</button></div>
     </fieldset>}
     {!editing && subjects.length > 0 && <VideoCastLinksDisclosure
       summary={`Catalog links (${formatCount(subjects.filter((s) => s.ingredientId).length)} of ${formatCount(subjects.length)} linked)`}

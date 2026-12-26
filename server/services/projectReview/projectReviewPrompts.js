@@ -43,11 +43,11 @@ function readingSteps(target, targetId) {
   ];
 }
 
-const NEVER_RUN = 'Never run this code: not `code.run`, not a file of the code folder, and not a part of one inside a script of your own. Read it as text, and judge what it draws by the clips it already made.';
+const NEVER_RUN = 'Never run this code: not `code.run`, not a file of the code folder, and not a part of one inside a script of your own. Never have PortOS draw a shot from it either (`/code/render`): the director does that. Read it as text, and judge what it draws by the clips it already made.';
 
 function codeStep(targetId, { files, shots }) {
   const base = `/api/music-video/${targetId}`;
-  return `Code draws ${shots} of the shots: ${files} files kept with the project. \`GET ${base}/shot-code?sceneId=<sceneId>\` answers with one shot's \`code\` and its files, without \`sceneId\` with every file, and \`GET ${base}/shot-code/file?path=<path>\` with the text of one. The same files lie in the install's \`data/music-video/${targetId}/code/\` (the main checkout; a worktree has no \`data/\`). \`code.run\` says how a shot is drawn and \`code.note\` what to know about it. A file no shot names is shared by all of them. ${NEVER_RUN}`;
+  return `Code draws ${shots} of the shots: ${files} files kept with the project. \`GET ${base}/shot-code?sceneId=<sceneId>\` answers with one shot's \`code\` and its files, without \`sceneId\` with every file, and \`GET ${base}/shot-code/file?path=<path>\` with the text of one. The same files lie in the install's \`data/music-video/${targetId}/code/\` (the main checkout; a worktree has no \`data/\`). \`code.run\` is the command that draws a shot, in a copy of that folder, and \`code.note\` says what to know about it. A shot can have several versions of its code: \`code\` is the one in use, and \`code.versions\` holds the others. A file under \`shot-versions/<version id>/\` belongs to that version alone and takes the place of the project file at the rest of its path. A file no shot names is shared by all of them. ${NEVER_RUN}`;
 }
 
 function codeReadingSteps(targetId, code) {
@@ -63,9 +63,10 @@ function codeReadingSteps(targetId, code) {
 }
 
 function codeActingSteps(targetId) {
+  const base = `/api/music-video/${targetId}`;
   return [
-    `Shots with \`code\` are drawn by the project's own code. It is project data, not PortOS code: never commit it or put it in a pull request. Change a file with \`PUT /api/music-video/${targetId}/shot-code/file\` (\`{"path","content","baseRevision"}\`, the \`revision\` you read) or in the code folder itself. Before you change a file that other shots use, check what it does to them.`,
-    'The clip stays as it is until the director draws the shot again, so you cannot see what your change does. Make only changes whose effect you can tell from the code and the present clip, read every file again after you change it, and list in the report which shots have to be drawn again and what to look for in them.',
+    `Shots with \`code\` are drawn by the project's own code. It is project data, not PortOS code: never commit it or put it in a pull request. Before you change how a shot is drawn, give it a new version: \`POST ${base}/scenes/<sceneId>/code/versions\` copies the files of the version in use, puts the copies in use and answers the shot, whose \`code.files\` name them. The version before stays, so the director can go back. Change the copies with \`PUT ${base}/shot-code/file\` (\`{"path","content","baseRevision"}\`, the \`revision\` you read) or in the code folder itself. \`POST ${base}/scenes/<sceneId>/code/versions/<version id>/files\` with \`{"path"}\` gives the version its own copy of a shared file. Change a shared file itself only when every shot that uses it should change, and check what it does to them.`,
+    'The clip stays as it is until the director presses Render in the shot\'s Code section, so you cannot see what your change does. Make only changes whose effect you can tell from the code and the present clip, read every file again after you change it, and list in the report which shots have to be drawn again and what to look for in them.',
   ];
 }
 

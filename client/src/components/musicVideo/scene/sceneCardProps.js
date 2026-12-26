@@ -131,6 +131,7 @@ export function normalizeSceneCardProps({ position, composition, media, takes, a
     onStoryboardBoard: pick(actions, 'onStoryboardBoard', null),
     onApplyCameos: pick(actions, 'onApplyCameos', null),
     onVaryWipes: pick(actions, 'onVaryWipes', null),
+    shotCode: pick(actions, 'shotCode', null),
     onClose: pick(actions, 'onClose', null),
   };
 

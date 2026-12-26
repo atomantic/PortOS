@@ -1,23 +1,24 @@
-import { useId, useRef, useState } from 'react';
-import { Check, ClipboardCheck, Copy, Link2, Plus, X } from '../../icons';
+import { useRef, useState } from 'react';
+import { ClipboardCheck, Link2, Plus, Trash2, X } from '../../icons';
+import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
-import useCopied from '../../../hooks/useCopied.js';
-import { SHOT_CODE_LIMITS, isShotCodeRef, normalizeShotCode, resolveShotCode, shotCodeRefCovers, shotCodeUses } from '../../../../../server/lib/musicVideo/musicVideoShotCode.js';
+import { getMusicVideoShotCodeFile } from '../../../services/apiMusicVideo.js';
+import { FIRST_SHOT_CODE_VERSION, SHOT_CODE_LIMITS, normalizeShotCode, resolveShotCode, sharedShotCodeFiles, shotCodeFiles, shotCodeOriginalPath, shotCodeUses,
+  shotCodeVersionFolder, shotCodeVersions } from '../../../../../server/lib/musicVideo/musicVideoShotCode.js';
 import { formatCount } from '../../../lib/formatters.js';
 import { kebabCase, pluralize } from '../../../lib/textUtils.js';
 import AddCode from '../code/AddCode.jsx';
 import CodeFileRows, { CodeFolder } from '../code/CodeFileRows.jsx';
+import { codeDraft, setCodeDraft, useUnsavedCode } from '../code/codeDrafts.js';
 import PanelLink from '../code/PanelLink.jsx';
+import PickProjectCode from '../code/PickProjectCode.jsx';
+import ShotCodeRender from '../code/ShotCodeRender.jsx';
+import ShotCodeVersions from '../code/ShotCodeVersions.jsx';
 import useProjectCode from '../code/useProjectCode.js';
 import { buttonCls, inputCls, labelCls } from '../blender/blenderStyles.js';
 import ShotEditorGroup from '../shot/ShotEditorGroup.jsx';
-
-const SUGGESTIONS = 400;
-
-/** Every folder on the way to the files, each ending in `/`. */
-const foldersOf = (files) => [...new Set(files.flatMap(({ path }) => path.split('/').slice(0, -1).map((_, index, names) => `${names.slice(0, index + 1).join('/')}/`)))];
 
 function UnlinkButton({ name, onClick }) {
   return (
@@ -28,40 +29,10 @@ function UnlinkButton({ name, onClick }) {
   );
 }
 
-/** Give the shot a file or folder the project already has, by its path. */
-function LinkProjectCode({ files, held, onLink }) {
-  const inputId = useId(), listId = useId();
-  const [text, setText] = useState('');
-  const options = [...foldersOf(files), ...files.map((file) => file.path)].filter((path) => !held.some((ref) => shotCodeRefCovers(ref, path)));
-  const link = (event) => {
-    event.preventDefault();
-    const typed = text.trim();
-    // A folder may be typed without its closing slash.
-    const ref = [typed, `${typed}/`].find((entry) => isShotCodeRef(entry) && files.some((file) => shotCodeRefCovers(entry, file.path)));
-    if (!ref) { toast.error(`The project has no code file or folder called ${typed}`); return; }
-    setText('');
-    onLink(ref);
-  };
-  return (
-    <form onSubmit={link} className="flex min-w-0 items-end gap-1.5">
-      <span className="min-w-0 flex-1">
-        <label htmlFor={inputId} className={labelCls}>File or folder of this project</label>
-        <input id={inputId} list={listId} value={text} onChange={(event) => setText(event.target.value)} placeholder="engine/" spellCheck={false}
-          autoCapitalize="off" autoCorrect="off" className={`${inputCls} font-mono`} />
-        <datalist id={listId}>{options.slice(0, SUGGESTIONS).map((path) => <option key={path} value={path} />)}</datalist>
-      </span>
-      <button type="submit" className={buttonCls} disabled={!text.trim()}>Use it</button>
-    </form>
-  );
-}
-
-function CodeText({ id, label, value, mono = false, onCommit, children = null, ...field }) {
+function CodeText({ id, label, value, mono = false, onCommit, ...field }) {
   return (
     <div className="min-w-0">
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <label htmlFor={id} className={labelCls}>{label}</label>
-        {children}
-      </div>
+      <label htmlFor={id} className={labelCls}>{label}</label>
       <LimitedTextarea id={id} value={value || ''} rows={2} spellCheck={!mono} flushOnUnmount
         onCommit={(text) => { if (text.trim() !== (value || '')) onCommit(text.trim() || null); }}
         className={`${inputCls} resize-y text-xs ${mono ? 'font-mono' : ''}`} {...field} />
@@ -69,21 +40,38 @@ function CodeText({ id, label, value, mono = false, onCommit, children = null, .
   );
 }
 
+/** The folder that holds all of these files: '' or ending in `/`. */
+function commonFolder(paths) {
+  const [first = '', ...others] = paths.map((path) => path.slice(0, path.lastIndexOf('/') + 1));
+  let folder = first;
+  while (!others.every((other) => other.startsWith(folder))) folder = folder.slice(0, folder.lastIndexOf('/', folder.length - 2) + 1);
+  return folder;
+}
+
 /**
- * The code that draws this shot: its files (opened and edited in place), how to run them and a note
- * (lib/musicVideo/musicVideoShotCode.js). Files added here go into a folder of this shot's own.
- * PortOS keeps the code and never runs it. The files are listed only while the group is `shown`.
+ * The code that draws this shot (lib/musicVideo/musicVideoShotCode.js): its versions, the files of the one in use
+ * (opened and edited in place), the command that PortOS runs to draw the shot, and a note.
+ * Files added to Version 1 go into a folder of this shot's own, those added to a fork into the fork.
+ * `actions` is useProduceStageWiring's `shotCode`. The files are listed only while the group is `shown`.
  */
-export default function SceneCode({ project, scene, shotName, fieldId, onEditLocal, saveShot, shown = true }) {
+export default function SceneCode({ project, scene, shotName, fieldId, onEditLocal, saveShot, actions = null, onOpenPreview = null, shown = true }) {
   const held = scene.code?.files || [];
   const [started, setStarted] = useState(false);
-  const [linking, setLinking] = useState(false);
-  const [copied, copy] = useCopied();
-  const code = useProjectCode(project?.id, { enabled: shown && (started || held.length > 0) });
+  const [picking, setPicking] = useState(false);
+  const [pending, setPending] = useState(null); // the action on a version that is on its way
+  const [removing, setRemoving] = useState(null); // the path of a fork's file the question is about
+  const code = useProjectCode(project?.id, { enabled: shown && (started || !!scene.code) });
+  const unsaved = useUnsavedCode(project?.id);
   // Uploads finish later: add to the code the shot has then.
   const latest = useRef(scene);
   latest.current = scene;
   if (!project?.id) return null;
+
+  const files = code.files || [];
+  const versions = shotCodeVersions(scene.code);
+  const version = versions.find((entry) => entry.inUse);
+  const name = `Version ${version?.number}`;
+  const fork = version && version.id !== FIRST_SHOT_CODE_VERSION ? shotCodeVersionFolder(version.id) : null; // the folder of its own files
 
   const change = (patch) => {
     onEditLocal(scene.sceneId, { code: normalizeShotCode({ ...latest.current.code, ...patch }) });
@@ -94,37 +82,105 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
     if (!now.includes(ref)) change({ files: [...now, ref] });
   };
   const unlink = (ref) => change({ files: (latest.current.code?.files || []).filter((entry) => entry !== ref) });
-  /** The folder for files added here: the first one only this shot names, or a new one called after the shot. */
+  /** The folder for files added here. In Version 1 that is the first one only this shot names, or a new one called after the shot. */
   const ownFolder = () => {
+    if (fork) return fork + commonFolder(shotCodeFiles(version, files).map((file) => shotCodeOriginalPath(file.path) || ''));
     const others = project.scenes.filter((other) => other.sceneId !== scene.sceneId);
     const own = held.find((ref) => ref.endsWith('/') && !others.some((other) => other.code?.files?.includes(ref)));
     if (own) return own;
-    const name = `shots/${kebabCase(shotName || scene.label).slice(0, 60) || 'shot'}`;
-    let folder = `${name}/`;
-    for (let n = 2; code.files.some((file) => file.path.startsWith(folder)); n += 1) folder = `${name}-${n}/`;
+    const base = `shots/${kebabCase(shotName || scene.label).slice(0, 60) || 'shot'}`;
+    let folder = `${base}/`;
+    for (let n = 2; code.files.some((file) => file.path.startsWith(folder)); n += 1) folder = `${base}-${n}/`;
     return folder;
   };
 
-  const files = code.files || [];
+  const perform = async (label, action, failure) => {
+    setPending(label);
+    try {
+      await action();
+      // What it made or removed is listed before the page looks for it.
+      await code.refetch();
+    } catch (err) {
+      if (!err?.toasted) toast.error(err?.message || failure);
+    } finally {
+      setPending(null);
+    }
+  };
+  const forkVersion = () => perform('fork', async () => {
+    const { scene: saved } = await actions.fork(scene.sceneId);
+    const folder = shotCodeVersionFolder(saved.code.version.id);
+    for (const { path, revision } of shotCodeFiles(version, files)) {
+      const copy = folder + (shotCodeOriginalPath(path) || path), draft = codeDraft(project.id, path);
+      // Unsaved edits go to the new version: they are what it is for.
+      if (draft) {
+        const { revision: copied } = await getMusicVideoShotCodeFile(project.id, copy, { silent: true });
+        setCodeDraft(project.id, copy, { ...draft, baseRevision: draft.baseRevision === revision ? copied : draft.baseRevision });
+        setCodeDraft(project.id, path, null);
+      }
+      if (code.openPath === path) code.setOpenPath(copy);
+    }
+  }, 'Could not fork the code');
+  const switchTo = (id) => perform(`use:${id}`, () => actions.switchTo(scene.sceneId, id), 'Could not switch the version');
+  const deleteVersion = (id) => perform(`delete:${id}`, async () => {
+    await actions.remove(scene.sceneId, id);
+    // The other half of a shot that was cut in two may still have it.
+    if (project.scenes.some((other) => other.sceneId !== scene.sceneId && shotCodeVersions(other.code).some((entry) => entry.id === id))) return;
+    for (const path of unsaved) if (path.startsWith(shotCodeVersionFolder(id))) setCodeDraft(project.id, path, null);
+  }, 'Could not delete the version');
+  const pick = (ref) => {
+    setPicking(false);
+    if (!fork) { link(ref); return; }
+    void perform('copy', async () => {
+      const { copied } = await actions.copy(scene.sceneId, version.id, ref);
+      if (copied.length === 1) code.setOpenPath(copied[0]);
+      toast.success(copied.length ? `Copied ${pluralize(copied.length, 'file', undefined, formatCount)} into ${name}` : `${name} has its own copy already`);
+    }, 'Could not copy it');
+  };
+  /** Deletes a file of the fork. Where it stood in for one of the project's, the version names that one from now on. */
+  const removeOwn = async (path) => {
+    const original = shotCodeOriginalPath(path), last = shotCodeFiles({ files: [fork] }, files).length === 1;
+    setRemoving(null);
+    if (!await code.remove(path)) return;
+    const kept = (latest.current.code?.files || []).filter((ref) => !last || ref !== fork);
+    change({ files: files.some((file) => file.path === original) ? [...kept, original] : kept });
+  };
+  const ownFileActions = ({ path }) => {
+    const replaces = files.some((file) => file.path === shotCodeOriginalPath(path));
+    const fileName = path.split('/').at(-1);
+    return removing === path ? (
+      <InlineConfirmRow autoFocus onConfirm={() => removeOwn(path)} onCancel={() => setRemoving(null)}
+        question={replaces ? `Delete ${name}'s copy of ${fileName}?` : `Delete ${fileName}?`}
+        description={replaces ? 'The copy is gone for good, and this version uses the project\'s file again.' : 'The file is gone for good.'} />
+    ) : (
+      <button type="button" className={buttonCls} onClick={() => setRemoving(path)}><Trash2 size={14} aria-hidden="true" /> {replaces ? 'Use the project\'s file' : 'Delete'}</button>
+    );
+  };
+
   const found = resolveShotCode(scene.code, files);
   const single = found.filter(({ ref, files: [file] }) => file && !ref.endsWith('/'));
-  const missing = code.files && !code.truncated ? found.filter((entry) => !entry.files.length) : [];
-  const shared = files.length - shotCodeUses(project.scenes, files).size;
-  const summary = held.join(', ') || (scene.code ? 'how to run it' : 'none');
+  const missing = code.files && !code.truncated && !pending ? found.filter((entry) => !entry.files.length) : [];
+  const shared = sharedShotCodeFiles(files, shotCodeUses(project.scenes, files));
+  const read = version ? new Set([...shotCodeFiles(version, files), ...shared].map((file) => file.path)) : null;
+  const summary = versions.length > 1 ? name : held.join(', ') || (scene.code ? 'how to run it' : 'none');
 
   return (
     <ShotEditorGroup title="Code" summary={summary} defaultOpen={scene.code ? null : false} testId="shot-group-code">
       {!scene.code && !started ? (
         <div className="space-y-1.5 text-xs text-port-text-muted">
-          <p>Keep the code that draws this shot with it: its files, and how to run them.</p>
+          <p>Keep the code that draws this shot with it, and render the shot from here.</p>
           <button type="button" className={buttonCls} onClick={() => setStarted(true)}><Plus size={14} aria-hidden="true" /> Add code</button>
         </div>
       ) : (
         <div className="min-w-0 space-y-2">
+          {actions && version && (
+            <ShotCodeVersions scene={scene} versions={versions} jobs={code.jobs} changed={code.changed[scene.sceneId]} pending={pending}
+              onFork={forkVersion} onUse={switchTo} onDelete={deleteVersion} onOpenPreview={onOpenPreview} />
+          )}
           {code.error && !code.files && <ListLoadError what="the code files" error={code.error} onRetry={code.refetch} />}
           {!code.files && !code.error && <p role="status" className="text-xs text-port-text-muted">Loading the code files…</p>}
-          {found.filter(({ ref, files: inside }) => ref.endsWith('/') && inside.length).map(({ ref, files: inside }) => (
-            <CodeFolder key={ref} code={code} folder={ref} files={inside} headerActions={<UnlinkButton name={ref} onClick={() => unlink(ref)} />} />
+          {found.filter(({ ref, files: inside }) => ref.endsWith('/') && inside.length).map(({ ref, files: inside }) => (ref === fork
+            ? <CodeFolder key={ref} code={code} folder={ref} title={`Files of ${name}`} files={inside} actionsOf={ownFileActions} />
+            : <CodeFolder key={ref} code={code} folder={ref} files={inside} headerActions={<UnlinkButton name={ref} onClick={() => unlink(ref)} />} />
           ))}
           {single.length > 0 && (
             <CodeFileRows code={code} files={single.map((entry) => entry.files[0])} label="Files of this shot" asideOf={(file) => <UnlinkButton name={file.path} onClick={() => unlink(file.path)} />} />
@@ -135,27 +191,31 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
               <UnlinkButton name={ref} onClick={() => unlink(ref)} />
             </div>
           ))}
-          <AddCode code={code} target={ownFolder} onAdded={(_paths, folder) => link(folder)}>
+          <AddCode code={code} target={ownFolder} onAdded={(_paths, folder) => link(fork || folder)}>
             {files.length > 0 && (
-              <button type="button" className={buttonCls} aria-expanded={linking} onClick={() => setLinking(!linking)}><Link2 size={14} aria-hidden="true" /> From the project</button>
+              <button type="button" className={buttonCls} disabled={!!pending} aria-expanded={picking} onClick={() => setPicking(!picking)}><Link2 size={14} aria-hidden="true" /> From the project</button>
             )}
           </AddCode>
-          {linking && files.length > 0 && <LinkProjectCode files={files} held={held} onLink={(ref) => { link(ref); setLinking(false); }} />}
-          <CodeText id={fieldId('code-run')} label="How to run it, from the code folder" value={scene.code?.run} placeholder="python shots/verse-1/shot.py" mono
-            limit={SHOT_CODE_LIMITS.runChars} onCommit={(run) => change({ run })}>
-            {scene.code?.run && (
-              <button type="button" onClick={() => copy(scene.code.run)} className="flex min-h-[44px] items-center gap-1 text-xs text-port-accent hover:underline pointer-fine:sm:min-h-0">
-                {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />} {copied ? 'Copied' : 'Copy'}
-              </button>
-            )}
-          </CodeText>
+          {picking && files.length > 0 && (
+            <PickProjectCode files={files.filter((file) => !shotCodeOriginalPath(file.path))} onPick={pick} action={fork ? 'Copy it' : 'Use it'}
+              held={fork ? shotCodeFiles(version, files).map((file) => shotCodeOriginalPath(file.path)).filter(Boolean) : held} />
+          )}
+          <CodeText id={fieldId('code-run')} label="How to run it" value={scene.code?.run} placeholder="python shots/verse-1/shot.py {out}" mono
+            limit={SHOT_CODE_LIMITS.runChars} onCommit={(run) => change({ run })} aria-describedby={fieldId('code-run-help')} />
+          <p id={fieldId('code-run-help')} className="text-[11px] text-port-text-muted">
+            PortOS runs this from a copy of the project&apos;s code folder. <code>{'{out}'}</code> is the movie that goes onto this shot. <code>{'{start}'}</code> and <code>{'{end}'}</code> are the shot&apos;s seconds in the song.
+          </p>
+          {actions && version && (
+            <ShotCodeRender code={code} scene={scene} version={version} incomplete={missing.length > 0} unsaved={unsaved.filter((path) => read.has(path))}
+              onRender={(run) => actions.render(project.id, scene.sceneId, run)} />
+          )}
           <CodeText id={fieldId('code-note')} label="Note" value={scene.code?.note} placeholder="What to change, and where" limit={SHOT_CODE_LIMITS.noteChars} onCommit={(note) => change({ note })} />
           {found.some((entry) => entry.files.length) && (
             <PanelLink param="review" value={scene.sceneId} className={buttonCls}><ClipboardCheck size={14} aria-hidden="true" /> Review this code</PanelLink>
           )}
           {code.files && (
             <p className="text-[11px] text-port-text-muted">
-              {shared > 0 && `${pluralize(shared, 'file', undefined, formatCount)} ${shared === 1 ? 'is' : 'are'} shared by all shots. `}
+              {shared.length > 0 && `${pluralize(shared.length, 'file', undefined, formatCount)} ${shared.length === 1 ? 'is' : 'are'} shared by all shots. `}
               <PanelLink param="mvPanel" value="code" className="text-port-accent hover:underline">All code of this project</PanelLink>
             </p>
           )}

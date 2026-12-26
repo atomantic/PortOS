@@ -57,17 +57,17 @@ export default function CodeFileRows({ code, files, label, folder = '', noteOf =
   );
 }
 
-/** One folder of code files, closed until it is pressed or one of its files is open. Takes what CodeFileRows takes. */
-export function CodeFolder({ note = '', headerActions = null, startOpen = false, ...rows }) {
+/** One folder of code files, under its path or a `title`, closed until it is pressed or one of its files is open. Takes what CodeFileRows takes. */
+export function CodeFolder({ title = '', note = '', headerActions = null, startOpen = false, ...rows }) {
   const { code, files, folder } = rows;
   const [pressed, setPressed] = useState(startOpen);
   const holdsOpenFile = files.some((file) => file.path === code.openPath);
   const summary = [pluralize(files.length, 'file', undefined, formatCount), formatBytes(files.reduce((sum, file) => sum + file.bytes, 0)), note].filter(Boolean).join(' · ');
   return (
-    <CollapsibleSection size="bar" label={<span className="break-all font-mono">{folder || 'Top level'}</span>} summary={summary} headerActions={headerActions}
+    <CollapsibleSection size="bar" label={title || <span className="break-all font-mono">{folder || 'Top level'}</span>} summary={summary} headerActions={headerActions}
       open={pressed || holdsOpenFile} onOpenChange={(open) => { setPressed(open); if (!open && holdsOpenFile) code.setOpenPath(null); }}
       className="min-w-0 rounded border border-port-border" buttonClassName="px-2 sm:min-h-[32px]" bodyClassName="p-2 pt-0">
-      <CodeFileRows label={`Files in ${folder || 'the top level'}`} {...rows} />
+      <CodeFileRows label={`Files in ${title || folder || 'the top level'}`} {...rows} />
     </CollapsibleSection>
   );
 }

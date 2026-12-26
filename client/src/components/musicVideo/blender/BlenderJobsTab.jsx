@@ -1,72 +1,19 @@
-import { useEffect, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { RefreshCw, ScrollText, Square } from '../../icons';
+import { ScrollText, Square } from '../../icons';
 import Pill from '../../ui/Pill';
 import ProgressBar from '../../ui/ProgressBar';
-import { useTimeTick } from '../../../hooks/useTimeTick.js';
 import {
   BLENDER_JOB_PARAM, blenderJobPercent, blenderJobStatusLabel, blenderJobTitle, isBlenderJobActive, sortBlenderJobs,
 } from '../../../lib/musicVideoBlender.js';
 import { jobStatusTone } from '../../../lib/jobStatusTone.js';
 import { useFilmApi } from './FilmApiContext.jsx';
-import { formatCount, formatDurationMs } from '../../../lib/formatters.js';
+import { formatCount } from '../../../lib/formatters.js';
 import { buttonCls } from './blenderStyles.js';
+import JobElapsed from './JobElapsed.jsx';
+import JobLog from './JobLog.jsx';
 import FfmpegSettingsLink from '../../ui/FfmpegSettingsLink.jsx';
 
 export { BLENDER_JOB_PARAM };
-
-// A running job's clock ticks once a second; a finished one shows how long it took.
-function JobElapsed({ job }) {
-  const active = isBlenderJobActive(job) && job.status !== 'queued';
-  const now = useTimeTick(1000, { enabled: active });
-  const started = Date.parse(job.startedAt || '');
-  if (!Number.isFinite(started) || job.status === 'queued') return null;
-  const end = active ? now : Date.parse(job.finishedAt || '');
-  if (!Number.isFinite(end)) return null;
-  return <span>{formatDurationMs(Math.max(0, end - started))}</span>;
-}
-
-// The job's log file, read through the media route. Re-read when the job changes state and on Refresh; never on a timer.
-function JobLog({ projectId, job }) {
-  const { getMusicVideoBlenderLog } = useFilmApi();
-  const [log, setLog] = useState({ text: '', status: 'loading', error: null });
-  const [reload, setReload] = useState(0);
-  const { id, logFile, status } = job;
-  useEffect(() => {
-    if (!logFile) {
-      setLog({ text: '', status: 'none', error: null });
-      return undefined;
-    }
-    let active = true;
-    setLog((current) => ({ ...current, status: 'loading', error: null }));
-    getMusicVideoBlenderLog(projectId, logFile, { silent: true })
-      .then((text) => { if (active) setLog({ text: typeof text === 'string' ? text : '', status: 'ready', error: null }); })
-      .catch((err) => { if (active) setLog({ text: '', status: 'error', error: err?.message || 'Could not read the log' }); });
-    return () => { active = false; };
-  }, [projectId, id, logFile, status, reload]);
-
-  return (
-    <section aria-label={`Log of ${blenderJobTitle(job)}`} className="min-w-0 space-y-1.5">
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <h4 className="min-w-0 flex-1 break-words text-sm font-medium">Log · {blenderJobTitle(job)}</h4>
-        {logFile && (
-          <button type="button" className={buttonCls} disabled={log.status === 'loading'} onClick={() => setReload((count) => count + 1)}>
-            <RefreshCw size={14} aria-hidden="true" className={log.status === 'loading' ? 'animate-spin' : ''} /> Refresh log
-          </button>
-        )}
-      </div>
-      {log.status === 'none' && <p className="text-xs text-port-text-muted">This job has no log file yet.</p>}
-      {log.status === 'error' && <p role="alert" className="text-xs text-port-error">{log.error}</p>}
-      {log.status === 'loading' && !log.text && <p role="status" className="text-xs text-port-text-muted">Loading the log…</p>}
-      {log.text && (
-        <pre tabIndex={0} aria-label="Job log text" className="max-h-[50dvh] min-w-0 overflow-auto whitespace-pre-wrap break-words rounded border border-port-border bg-port-bg p-2 font-mono text-[11px] leading-4">
-          {log.text}
-        </pre>
-      )}
-      {log.status === 'ready' && !log.text && <p className="text-xs text-port-text-muted">The log is empty.</p>}
-    </section>
-  );
-}
 
 /**
  * Blender jobs for this film (or, through the model page's adapter, this model's builds; `emptyText`
@@ -78,6 +25,7 @@ function JobLog({ projectId, job }) {
  */
 export default function BlenderJobsTab({ blender, emptyText = null }) {
   const { state, pending, projectId } = blender;
+  const { getMusicVideoBlenderLog } = useFilmApi();
   const [searchParams, setSearchParams] = useSearchParams();
   const jobs = sortBlenderJobs(state.jobs);
   const requested = searchParams.get(BLENDER_JOB_PARAM);
@@ -146,7 +94,10 @@ export default function BlenderJobsTab({ blender, emptyText = null }) {
         })}
       </ul>
       {requested && !selected && <p role="status" className="text-xs text-port-warning">That job is no longer in the list. {emptyText ? '' : ' Its log may still be in the workspace under renders/logs.'}</p>}
-      {selected && <JobLog key={selected.id} projectId={projectId} job={selected} />}
+      {selected && (
+        <JobLog key={selected.id} title={blenderJobTitle(selected)} read={selected.logFile ? () => getMusicVideoBlenderLog(projectId, selected.logFile, { silent: true }) : null}
+          revision={`${selected.logFile} ${selected.status}`} />
+      )}
     </div>
   );
 }

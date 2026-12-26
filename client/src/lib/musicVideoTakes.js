@@ -10,6 +10,7 @@
 
 import { TAKE_SLOT, sceneUsesTake } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 import { sequenceTakeSelectionPatch } from '../../../server/lib/musicVideo/musicVideoSequenceTake.js';
+import { keepCodeClipWithItsClip, selectShotCodeVersion } from '../../../server/lib/musicVideo/musicVideoShotCode.js';
 import { imageThumbnailSrc } from './imageThumbnailSrc.js';
 
 export { TAKE_SLOT, sceneUsesTake };
@@ -71,6 +72,7 @@ export function sceneHasPendingDecision(scene, { kinds = Object.keys(TAKE_SLOT) 
 export function takeProvenance(take) {
   if (take.source === 'imported') return take.provider ? `imported · ${take.provider}` : 'imported';
   if (take.source === 'generated') return 'generated';
+  if (take.source === 'code') return 'drawn from code';
   return take.source || 'take';
 }
 
@@ -83,15 +85,19 @@ const restoredTake = (take) => ({ ...take, status: 'candidate', ...(take.reasons
 
 /**
  * Scene patch for Use: the take fills its slot, a rejected take comes back as a
- * candidate, and a sequence take brings its in-point (the server's own rule).
+ * candidate, a sequence take brings its in-point, and a clip drawn from the shot's
+ * code brings the version that drew it (the server's own rule).
  */
 export function selectTakePatch(scene, take) {
   const takes = Array.isArray(scene?.takes) ? scene.takes : [];
-  return {
+  const patch = {
     ...sequenceTakeSelectionPatch(scene, take),
     [TAKE_SLOT[take.kind]]: take.assetId,
     takes: takes.map((t) => (t.takeId === take.takeId && t.status === 'rejected' ? restoredTake(t) : t)),
   };
+  if (take.kind !== 'video') return patch;
+  const { codeClip, takes: marked } = keepCodeClipWithItsClip(scene, { ...scene, ...patch });
+  return { ...patch, codeClip, takes: marked, ...(scene?.code && take.code ? { code: selectShotCodeVersion(scene.code, take.code.version) } : {}) };
 }
 
 /** Scene patch for Reject/Restore, reasons and notes; rejecting the selected take clears its slot. */

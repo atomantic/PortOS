@@ -143,8 +143,30 @@ itself, so an agent may also write files there directly, and refuses symbolic
 links. It replaces a file only for a caller that names the revision it saw, and
 deletes only what it lists, so hidden files stay. The
 [routes](../../server/routes/musicVideoShotCode.js) announce each change as
-`music-video:shot-code`. Nothing runs the code, and a change to it never makes a
-render out of date: a shot changes when its clip does.
+`music-video:shot-code`.
+
+A shot's code can have versions. `files`, `run` and `note` are those of the one
+in use, `version` (`{ id, number, from }`) says which one that is, and
+`versions` holds the others. Version 1 has no `version` and names the project's
+own files. A fork keeps its files in `shot-versions/<version id>/`, each under
+the path of the project file it stands in for.
+[The version service](../../server/services/musicVideo/shotCodeVersions.js)
+forks, switches and deletes them; the scene PATCH only changes the one in use.
+
+[A render](../../server/services/musicVideo/shotCodeRender.js) runs the command
+in [a copy of the code folder](../../server/services/musicVideo/shotCodeStage.js)
+with the version's files laid over the project's, one job at a time on the whole
+machine. The copy of a version lies at the same path every time and its files
+keep their times, so a compiler's cache from an earlier run still fits. Jobs
+live in memory and announce themselves as `music-video:shot-code-render`. The
+mode, the project's trust, the version and its command are checked when a job is
+queued and again when its turn comes. The movie becomes
+[the version's one clip](../../server/services/musicVideo/shotCodeClips.js), a
+take with `code: { version, files, shared }`. The last two are hashes of what
+drew it, which [the listing](../../server/services/musicVideo/shotCodeStamp.js)
+compares with the files of now to say that the code `changed`. `codeClip` on the
+shot says that the clip it plays was drawn from code. A change to the code never
+makes a film render out of date: a shot changes when its clip does.
 
 The field syncs with the project; the files stay on this machine. A new version
 copies them, except a footage adaptation. A project bundle with code files is

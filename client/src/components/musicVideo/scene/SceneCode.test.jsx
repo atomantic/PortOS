@@ -3,13 +3,15 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { useState } from 'react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
-const api = vi.hoisted(() => ({ files: [] }));
+const api = vi.hoisted(() => ({ files: [], jobs: undefined, handlers: new Map() }));
+vi.mock('../../../services/socket', () => ({ default: { on: (event, handler) => api.handlers.set(event, handler), off: (event) => api.handlers.delete(event) } }));
 vi.mock('../../../services/apiMusicVideo.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  listMusicVideoShotCode: vi.fn(async () => ({ files: api.files })),
+  listMusicVideoShotCode: vi.fn(async () => ({ files: api.files, jobs: api.jobs })),
   getMusicVideoShotCodeFile: vi.fn(),
   saveMusicVideoShotCodeFile: vi.fn(),
   uploadMusicVideoShotCodeFile: vi.fn(async () => ({})),
+  deleteMusicVideoShotCode: vi.fn(async () => ({})),
 }));
 vi.mock('../../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 
@@ -21,22 +23,24 @@ const file = (path, revision = '1') => ({ path, bytes: 12, mtime: '2026-01-01T00
 const other = { sceneId: 's2', code: { files: ['engine/', 'scenes/s2/'], run: null, note: null } };
 const code = { files: ['scenes/s1/', 'engine/', 'gone.py'], run: 'python scenes/s1/shot.py', note: null };
 
-// The page keeps the edited shot; a save answers like the server, field by field.
-function Shot({ start, saveShot }) {
+// The page keeps the edited shot; a save answers like the server, field by field, and `actions(save)` puts its answer on the page.
+function Shot({ start, saveShot, actions }) {
   const [scene, setScene] = useState(start);
+  const [given] = useState(() => actions?.((patch) => { setScene((current) => ({ ...current, ...patch })); return { scene: { ...start, ...patch } }; }));
   return (
     <SceneCode project={{ id: 'mv-example', scenes: [scene, other] }} scene={scene} shotName="Verse 1" fieldId={(name) => `field-${name}`}
-      onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} saveShot={saveShot} />
+      onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} saveShot={saveShot} actions={given} />
   );
 }
-const open = (scene, saveShot = vi.fn(async () => true)) => {
+const open = (scene, saveShot = vi.fn(async () => true), actions = undefined) => {
   window.matchMedia = vi.fn(() => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
-  render(<MemoryRouter initialEntries={['/music-video/mv-example/board?shots=fix']}><Shot start={{ sceneId: 's1', ...scene }} saveShot={saveShot} /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/music-video/mv-example/board?shots=fix']}><Shot start={{ sceneId: 's1', ...scene }} saveShot={saveShot} actions={actions} /></MemoryRouter>);
   return saveShot;
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.jobs = undefined;
   api.files = ['engine/draw.py', 'notes.md', 'scenes/s1/data.npz', 'scenes/s1/shot.py', 'scenes/s2/shot.py'].map((path) => file(path));
 });
 
@@ -99,7 +103,7 @@ describe('the code of a shot', () => {
     const saveShot = open({ code });
     fireEvent.click(await screen.findByRole('button', { name: 'Remove gone.py from this shot' }));
     expect(saveShot).toHaveBeenLastCalledWith('s1', { code: { files: ['scenes/s1/', 'engine/'] } });
-    const run = screen.getByLabelText('How to run it, from the code folder');
+    const run = screen.getByLabelText('How to run it');
     fireEvent.change(run, { target: { value: ' python scenes/s1/shot.py --fast ' } });
     expect(saveShot).toHaveBeenCalledTimes(1);
     fireEvent.blur(run);
@@ -149,5 +153,96 @@ describe('the code of a shot', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create' })); });
     expect(calls.saveMusicVideoShotCodeFile).toHaveBeenCalledWith('mv-example', { path: 'scenes/s1/wide.py', content: '', baseRevision: null }, { silent: true });
     expect(within(screen.getByTestId('shot-group-code')).queryByLabelText('Name of the new file')).toBeNull();
+  });
+});
+
+describe('the versions of a shot\'s code', () => {
+  const first = { files: ['scenes/s1/'], run: 'python scenes/s1/shot.py {out}', note: null };
+  const fork = { ...first, files: ['shot-versions/a/'], version: { id: 'a', number: 2, from: 'v1' } };
+  const forked = { code: { ...fork, versions: [first] } };
+  const copy = 'shot-versions/a/scenes/s1/shot.py';
+
+  it('takes unsaved edits and the open file along into a fork', async () => {
+    calls.getMusicVideoShotCodeFile.mockImplementation(async (_id, path) => ({ ...file(path, path === copy ? 'c' : '1'), content: 'seed = 1\n', unreadable: null }));
+    calls.saveMusicVideoShotCodeFile.mockResolvedValue({ file: file(copy, 'd') });
+    open({ code: first }, undefined, (save) => ({ fork: vi.fn(async () => { api.files = [...api.files, file(copy, 'c')]; return save(forked); }) }));
+    fireEvent.click(await screen.findByRole('button', { name: /^scenes\/s1\/.*files/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^shot\.py/ }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'scenes/s1/shot.py' }), { target: { value: 'seed = 7\n' } });
+    expect(screen.getByText('Save or discard your changes in shot.py first.')).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Fork Version 1' })); });
+
+    expect(await screen.findByRole('textbox', { name: copy })).toHaveValue('seed = 7\n');
+    expect(screen.queryByText(/This file changed while you were editing it/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.saveMusicVideoShotCodeFile).toHaveBeenCalledWith('mv-example', { path: copy, content: 'seed = 7\n', baseRevision: 'c' }, { silent: true }));
+    // Nothing unsaved is left behind in the project's file.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Render' })).toBeEnabled());
+  });
+
+  it('keeps the page as it was when a fork is refused, and gives the reason once', async () => {
+    const fail = vi.fn().mockRejectedValueOnce(new Error('A shot can keep 40 versions of its code')).mockRejectedValueOnce(Object.assign(new Error('Shown already'), { toasted: true }));
+    open({ code: first }, undefined, () => ({ fork: fail }));
+    const button = await screen.findByRole('button', { name: 'Fork Version 1' });
+    await act(async () => { fireEvent.click(button); });
+    await act(async () => { fireEvent.click(button); });
+    expect(toast.error.mock.calls).toEqual([['A shot can keep 40 versions of its code']]);
+    expect(button).toBeEnabled();
+  });
+
+  it('adds new files and copies of the project\'s files to a fork, and shows its files under their own names', async () => {
+    api.files = [...api.files, file(copy)];
+    const copyInto = vi.fn(async () => ({ copied: ['shot-versions/a/engine/draw.py'] }));
+    const saveShot = open(forked, undefined, () => ({ copy: copyInto }));
+    calls.saveMusicVideoShotCodeFile.mockResolvedValue({ file: file('shot-versions/a/scenes/s1/wide.py') });
+    fireEvent.click(await screen.findByRole('button', { name: /^Files of Version 2.*1 file/ }));
+    expect(screen.getByRole('button', { name: /^scenes\/s1\/shot\.py/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Remove shot-versions/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'New file' }));
+    fireEvent.change(screen.getByLabelText('Name of the new file'), { target: { value: 'wide.py' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create' })); });
+    expect(calls.saveMusicVideoShotCodeFile).toHaveBeenCalledWith('mv-example', { path: 'shot-versions/a/scenes/s1/wide.py', content: '', baseRevision: null }, { silent: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'From the project' }));
+    fireEvent.change(screen.getByLabelText('File or folder of this project'), { target: { value: 'engine' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy it' })); });
+    expect(copyInto).toHaveBeenCalledWith('s1', 'a', 'engine/');
+    expect(toast.success).toHaveBeenLastCalledWith('Copied 1 file into Version 2');
+    expect(saveShot).not.toHaveBeenCalled();
+  });
+
+  it('goes back to the project\'s file by deleting the copy, after a question', async () => {
+    api.files = [...api.files, file(copy)];
+    calls.getMusicVideoShotCodeFile.mockResolvedValue({ ...file(copy), content: 'x', unreadable: null });
+    const saveShot = open(forked);
+    fireEvent.click(await screen.findByRole('button', { name: /^Files of Version 2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^scenes\/s1\/shot\.py/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use the project\'s file' }));
+    const question = within(screen.getByRole('group', { name: 'Delete Version 2\'s copy of shot.py?' }));
+    expect(calls.deleteMusicVideoShotCode).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(question.getByRole('button', { name: 'Delete' })); });
+    expect(calls.deleteMusicVideoShotCode).toHaveBeenCalledWith('mv-example', copy, { silent: true });
+    // It was the last one, so only the project's file is left to name.
+    expect(saveShot).toHaveBeenLastCalledWith('s1', { code: { files: ['scenes/s1/shot.py'] } });
+  });
+
+  it('follows a render from the press to its end, even when the list of files is older', async () => {
+    const run = vi.fn(async () => ({ job: { id: 'job-1', sceneId: 's1', version: 'v1', status: 'queued', queuedAt: '2026-01-01T00:00:00.000Z' } }));
+    open({ code: { ...first, files: ['scenes/s1/shot.py'] } }, undefined, () => ({ render: run }));
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Render' })); });
+    expect(run).toHaveBeenCalledWith('mv-example', 's1', first.run);
+    expect(screen.getByText('Waiting for its turn')).toBeInTheDocument();
+    const push = (projectId, change) => act(async () => api.handlers.get('music-video:shot-code-render')({
+      projectId, job: { id: 'job-1', sceneId: 's1', version: 'v1', queuedAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z', ...change },
+    }));
+    await push('mv-example', { status: 'running', progress: 0.5, line: '2/4' });
+    expect(screen.getByText('Drawing Version 1')).toBeInTheDocument();
+    expect(screen.getByText('50%')).toBeInTheDocument();
+    await push('mv-other', { status: 'error', error: 'of another project' });
+    expect(screen.queryByText('of another project')).toBeNull();
+    await push('mv-example', { status: 'done', progress: 1, finishedAt: '2026-01-01T00:00:05.000Z' });
+    expect(screen.getByText(/^Drawn in/)).toHaveTextContent('Drawn in 4s');
+    expect(screen.getByRole('button', { name: 'Render' })).toBeEnabled();
   });
 });

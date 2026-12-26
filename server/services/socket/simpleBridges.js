@@ -113,6 +113,8 @@ export const SIMPLE_BRIDGES = [
   { emitter: musicVideoEvents, event: 'dev-artifact', channel: 'music-video:dev-artifact', payload: openProjectFrame },
   // A code file behind the shots was written, uploaded or deleted.
   { emitter: musicVideoEvents, event: 'shot-code', channel: 'music-video:shot-code' },
+  // A shot being drawn from its code was queued, advanced or ended.
+  { emitter: musicVideoEvents, event: 'shot-code-render', channel: 'music-video:shot-code-render' },
   // A publish draft's tab was filled, closed by hand, or discarded.
   { emitter: musicVideoEvents, event: 'publish-draft', channel: 'music-video:publish-draft' },
   // A Making-Of X thread draft was queued, filled, closed, discarded, or posted.

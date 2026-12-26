@@ -1,7 +1,7 @@
 /**
  * An in-memory registry of Blender jobs (film syncs, shot renders and cuts;
- * model builds). A job is a disposable process; what it leaves in the
- * workspace is the durable result, and job identities are not persisted.
+ * model builds) and of the shots drawn from their own code. A job is a disposable
+ * process; what it leaves is the durable result, and job identities are not persisted.
  *
  * Each registry is keyed by `keyOf(owner)`. Owner events carry
  * `{ kind: 'job', job }` through `owner.emit`, at most four messages a second;
@@ -11,14 +11,14 @@ import { randomUUID } from 'node:crypto';
 
 const PUBLISH_GAP_MS = 250;
 const TERMINAL = new Set(['done', 'error', 'canceled']);
-const targetOf = ({ kind, shotId, quality }) => JSON.stringify([kind, shotId, quality]);
+const filmTarget = ({ kind, shotId, quality }) => JSON.stringify([kind, shotId, quality]);
 
 /**
  * `label` names the jobs in logs ("Blender film"); `keptPerOwner` finished jobs
  * are remembered per owner, oldest dropped first. A failed job also stays while
- * it is the newest for its kind, shot and quality.
+ * it is the newest for what it makes: `targetOf(job)`, or its kind, shot and quality.
  */
-export function createBlenderJobRegistry({ keyOf, label, keptPerOwner = 20 }) {
+export function createBlenderJobRegistry({ keyOf, label, keptPerOwner = 20, targetOf = filmTarget }) {
   // job id → { owner, job, abort, lastSent, timer }
   const entries = new Map();
 
@@ -28,7 +28,7 @@ export function createBlenderJobRegistry({ keyOf, label, keptPerOwner = 20 }) {
     try {
       entry.owner.emit({ kind: 'job', job: { ...entry.job } });
     } catch (error) {
-      console.error(`❌ Blender job: ${label} job ${entry.job.id} could not be announced: ${error.message}`);
+      console.error(`❌ Render job: ${label} job ${entry.job.id} could not be announced: ${error.message}`);
     }
   };
 

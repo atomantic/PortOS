@@ -79,9 +79,14 @@ describe('project clone film transaction', () => {
     await projects.updateScene(source.id, sceneId, { code });
     await mkdir(join(shotCodeDir(source.id), 'scenes/s1'), { recursive: true });
     await writeFile(join(shotCodeDir(source.id), 'scenes/s1/shot.py'), '# Example shot');
+    const { forkShotCodeVersion } = await import('../shotCodeVersions.js');
+    const { scene: forked } = await forkShotCodeVersion(source.id, sceneId);
     const clone = await filmActions.cloneProject(source.id);
     const copied = join(shotCodeDir(clone.id), 'scenes/s1/shot.py');
-    expect(clone.scenes[0].code).toEqual(code);
+    // Every version of it, with the files of the fork.
+    expect(clone.scenes[0].code).toEqual(forked.code);
+    expect(clone.scenes[0].code).toMatchObject({ version: { number: 2 }, versions: [code] });
+    expect(await readFile(join(shotCodeDir(clone.id), forked.code.files[0], 'scenes/s1/shot.py'), 'utf8')).toBe('# Example shot');
     expect(await readFile(copied, 'utf8')).toBe('# Example shot');
     await writeFile(copied, '# Changed in the new version');
     expect(await readFile(join(shotCodeDir(source.id), 'scenes/s1/shot.py'), 'utf8')).toBe('# Example shot');

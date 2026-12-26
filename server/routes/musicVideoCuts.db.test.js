@@ -1,7 +1,7 @@
 /** Music Video cuts on PostgreSQL: their rows, what deletes them, and the media-in-use check that reads them. Restore behavior is in musicVideoCuts.test.js. */
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -19,6 +19,7 @@ vi.mock('../lib/paths.js', async (original) => {
 });
 vi.mock('../services/instances.js', async (original) => mockNoPeers(await original()));
 vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
+vi.mock('../lib/trashFiles.js', async (original) => ({ ...(await original()), trashFiles: async (files) => { for (const file of files) if (file) await rm(file, { force: true }); } }));
 // Test runners pick the file backends; this suite is about the PostgreSQL rows.
 vi.mock('../lib/pgFileFacade.js', async (original) => {
   const actual = await original();
@@ -35,6 +36,7 @@ const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const { default: videoHistoryRoutes } = await import('./videoGenHistory.js');
 const store = await import('../services/musicVideo/projects/projects.js');
 const { saveCutOf } = await import('../services/musicVideo/cuts/cuts.js');
+const { fileShotCodeClip } = await import('../services/musicVideo/shotCodeClips.js');
 const { findFfmpeg } = await import('../lib/ffmpeg.js');
 const { saveHistory } = await import('../services/videoGen/history.js');
 
@@ -104,6 +106,31 @@ describe.skipIf(!ready)('Music Video cuts on PostgreSQL', () => {
 
     await request(app).delete(`/api/music-video/${id}/cuts/${cut.id}`);
     expect((await request(app).delete(`/api/video-gen/history/${clip}`)).status).toBe(200);
+  });
+
+  it('keeps the clip a version of the code drew before while another shot or a cut plays it', async () => {
+    const id = await seed([{ sceneId: 's1', order: 0, startSec: 0, endSec: 4, code: { files: ['shot.mjs'], run: 'node shot.mjs {out}' } }, { sceneId: 's2', order: 1, startSec: 4, endSec: 8 }]);
+    const movie = join(fixture.root, 'drawn.mp4');
+    const draw = async (shape) => {
+      await writeFile(movie, `0000ftypisom ${shape}`);
+      return (await fileShotCodeClip(id, 's1', { movie, title: shape, code: { version: 'v1', files: shape, shared: 'ink' } })).id;
+    };
+    const clips = async () => (await store.getProject(id)).scenes[0].takes.map(({ assetId }) => assetId);
+    const plays = (videoHistoryId) => request(app).patch(`/api/music-video/${id}/scenes/s2`).send({ videoHistoryId });
+
+    const circle = await draw('circle');
+    await plays(circle);
+    const star = await draw('star');
+    expect(await clips()).toEqual([circle, star]);
+    const cut = await save(id, 'Star and circle');
+    await plays(null);
+    const heart = await draw('heart');
+    expect(await clips()).toEqual([circle, star, heart]);
+
+    await request(app).delete(`/api/music-video/${id}/cuts/${cut.id}`);
+    const moon = await draw('moon');
+    expect(await clips()).toEqual([moon]);
+    expect((await store.getProject(id)).scenes[0].videoHistoryId).toBe(moon);
   });
 
   it('refuses to delete the clip of a shot removed with its part of the song, which only the saved cut uses', async () => {

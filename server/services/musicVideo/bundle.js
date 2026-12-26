@@ -409,6 +409,8 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
       }
       const notes = ['The packaged soundtrack is attached locally; any source track link and project lineage are retained as provenance.',
         'Source image metadata and video history are retained as provenance; verify reused Catalog references before rendering again.'];
+      // The code behind the shots asks for no trust: a bundle is the owner's own backup (docs/SECURITY_RISK_ASSESSMENT.md),
+      // and nothing runs it before someone here reads its command and presses Render in Trusted local.
       const requiresCodeTrust = ['code', 'document'].includes(mapped.composition?.mode) || !!mapped.composition?.codeVideo || !!mapped.composition?.document || !!mapped.composition?.documentDraft;
       const songFilename = audio ? published.get(keyOf('music', audio.filename)).filename : null;
       const result = { ...mapped, ...(audio ? rebindSong(mapped, audio.filename, songFilename) : {}), id, parentProjectId: null, rootProjectId: null, trackId: null,

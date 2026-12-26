@@ -1,9 +1,10 @@
 /**
  * The code behind a Music Video's shots, as a director review reads and changes it.
  *
- * PortOS never runs this code, and tells no agent to. A review agent reads the
- * files itself; an accepted `code-replace` changes one passage of one file, and
- * the shot's clip stays as it is until the shot is drawn again.
+ * No review runs this code, and no agent of one is told to. A review agent reads
+ * the files itself; an accepted `code-replace` changes one passage of one file, and
+ * the shot's clip stays as it is until the operator renders the shot again
+ * (services/musicVideo/shotCodeRender.js).
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import { shotCodeFiles } from '../../lib/musicVideo/musicVideoShotCode.js';

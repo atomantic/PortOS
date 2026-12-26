@@ -5,7 +5,7 @@
  * from the code folder down may be a symbolic link, so neither a request nor a link left in the folder can
  * aim a read, write or delete outside it. A program on this machine may also put files there itself: the
  * listing reads the folder. Links, hidden names and caches are not listed, and what is not listed is never
- * deleted. Nothing here runs the code.
+ * deleted. Nothing here runs the code (shotCodeRender.js does, in a copy).
  *
  * Storage: `asset-file-db-indexed` — machine-local files, covered by the rsync snapshot backup and
  * carried by a project bundle, never federated. The shots name them by relative path (`scene.code`),
@@ -19,12 +19,16 @@ import { dirname, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { atomicWrite, copyFileGuarded, ensureDir, renameGuarded, rmGuarded, syncDirectory, unlinkGuarded } from '../../lib/fileCore.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
-import { SHOT_CODE_LIMITS, isShotCodeName, isShotCodePath, isShotCodeRef } from '../../lib/musicVideo/musicVideoShotCode.js';
+import { SHOT_CODE_LIMITS, isShotCodeName, isShotCodePath, isShotCodeRef, resolveShotCode, shotCodeFiles, shotCodeOriginalPath,
+  shotCodeVersionFolder } from '../../lib/musicVideo/musicVideoShotCode.js';
 import { PATHS } from '../../lib/paths.js';
+import { kebabCase } from '../../lib/textUtils.js';
 
 const PROJECT_ID = /^[A-Za-z0-9_-]{1,120}$/;
 // One project's writes run in turn, so a revision checked before a write still holds when it lands.
 const queueWrite = createRecordWriteQueue();
+/** Do `work` while no file of the project's code changes through PortOS. */
+export const holdShotCode = queueWrite;
 
 const refusal = (message, code, status = 400, context = null) => new ServerError(message, { status, code, ...(context ? { context } : {}) });
 const missing = () => refusal('That code file is not on this machine', 'NOT_FOUND', 404);
@@ -90,6 +94,14 @@ export async function walkShotCode(projectId) {
   const { files, truncated } = await collect(projectId);
   if (truncated) throw refusal(`The code folder has more than ${SHOT_CODE_LIMITS.files} files. Delete what the shots do not need, such as rendered pictures.`, 'MUSIC_VIDEO_CODE_LIMIT', 413);
   return files;
+}
+
+/** The files that `code` names, as walkShotCode gives them. Refused while some are not on this machine. */
+export async function requireShotCodeFiles(projectId, code) {
+  const files = await walkShotCode(projectId);
+  const lacking = resolveShotCode(code, files).filter((entry) => !entry.files.length).map(({ ref }) => ref);
+  if (lacking.length) throw refusal(`Not on this machine: ${lacking.join(', ')}. Add ${lacking.length === 1 ? 'it' : 'them'} to the project's code first.`, 'MUSIC_VIDEO_CODE_MISSING', 409);
+  return shotCodeFiles(code, files);
 }
 
 /** The listing a client sees: `{ files: [{ path, bytes, mtime, revision }], truncated }`. */
@@ -196,6 +208,52 @@ export const deleteShotCode = (projectId, ref) => queueWrite(projectId, async ()
   while (above !== root && await removeIfEmpty(above)) above = dirname(above);
   return { keptUnlisted };
 });
+
+/**
+ * Copy `paths` into the folder of a version, each under the path of the project file it stands in for. What the
+ * folder has already stays as it is. All of them, or nothing.
+ */
+async function copyIntoVersion(projectId, id, paths) {
+  const folder = shotCodeVersionFolder(id), root = shotCodeDir(projectId);
+  // Of a project file and the fork's file that stands in for it, a shot is drawn with the fork's.
+  const sources = new Map([...paths].sort((a, b) => Boolean(shotCodeOriginalPath(a)) - Boolean(shotCodeOriginalPath(b)))
+    .map((path) => [`${folder}${shotCodeOriginalPath(path) || path}`, path]));
+  const { files, truncated } = await collect(projectId);
+  const known = new Map(files.map((file) => [file.path, file]));
+  const added = [...sources].filter(([target]) => !known.has(target));
+  const tooLong = added.find(([target]) => !isShotCodePath(target));
+  if (tooLong) throw refusal(`A version cannot keep a copy of ${tooLong[1]}: it lies too deep in the code folder, or its path is too long.`, 'MUSIC_VIDEO_CODE_PATH');
+  if (truncated || files.length + added.length > SHOT_CODE_LIMITS.files) {
+    throw refusal(`A project can keep ${SHOT_CODE_LIMITS.files} code files, and this needs ${added.length} more. Delete what the shots do not need first.`, 'MUSIC_VIDEO_CODE_LIMIT', 413);
+  }
+  const copied = [];
+  try {
+    for (const [target, source] of added) {
+      const { absolute } = await locate(projectId, source);
+      const copy = await resolveInside(projectId, target);
+      await ensureDir(dirname(copy));
+      copied.push(copy);
+      await copyFileGuarded(absolute, copy, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+    }
+  } catch (error) {
+    for (const copy of copied) await unlinkGuarded(copy).catch(() => {});
+    await removeEmptyFolders(join(root, ...folder.split('/').filter(Boolean))).catch(() => {});
+    throw error;
+  }
+  return added.map(([target]) => target);
+}
+
+/** Give a new version a folder of its own with copies of `paths`. Answers its id, called after `name` and `number`. */
+export const createShotCodeVersion = (projectId, { name, number, paths }) => queueWrite(projectId, async () => {
+  const called = `${kebabCase(name).slice(0, 40).replace(/-$/, '') || 'shot'}-v${number}`;
+  let id;
+  do id = `${called}-${randomUUID().slice(0, 4)}`; while (await statOrNull(await resolveInside(projectId, shotCodeVersionFolder(id))));
+  await copyIntoVersion(projectId, id, paths);
+  return id;
+});
+
+/** Give a version its own copies of `paths` too. Answers the paths of the copies that are new. */
+export const extendShotCodeVersion = (projectId, id, paths) => queueWrite(projectId, () => copyIntoVersion(projectId, id, paths));
 
 /** Copy a project's code to a new project that has none yet. All of it, or nothing. */
 export async function copyShotCode(sourceId, targetId) {

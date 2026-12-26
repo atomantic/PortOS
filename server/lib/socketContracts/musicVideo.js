@@ -35,8 +35,22 @@ export const MUSIC_VIDEO_SOCKET_CONTRACTS = {
     payloadSchema: { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string' } }, additionalProperties: false },
   },
   'music-video:shot-code': {
-    direction: 'server-to-client', summary: "A code file behind the project's shots was written, uploaded or deleted; read the list of code files again.",
+    direction: 'server-to-client', summary: "A code file behind the project's shots was written, uploaded, copied or deleted, or a shot was drawn from them; read the list of code files again.",
     payloadSchema: { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string' } }, additionalProperties: false },
+  },
+  'music-video:shot-code-render': {
+    direction: 'server-to-client',
+    summary: "A shot being drawn from its code was queued, advanced (at most four times a second) or ended; apply the job. The clip itself arrives as `music-video:scene-video`.",
+    payloadSchema: { type: 'object', required: ['projectId', 'job'], additionalProperties: false, properties: {
+      projectId: { type: 'string' },
+      job: { type: 'object', required: ['id', 'kind', 'sceneId', 'version', 'status'], properties: {
+        id: { type: 'string' }, kind: { type: 'string', enum: ['shot-code'] }, sceneId: { type: 'string' }, version: { type: 'string' },
+        status: { type: 'string', enum: ['queued', 'running', 'done', 'error', 'canceled'] },
+        progress: { type: 'number', minimum: 0, maximum: 1 }, line: { type: 'string' }, error: { type: 'string' },
+        videoHistoryId: { type: 'string' }, durationSec: { type: 'number' },
+        queuedAt: { type: 'string' }, startedAt: { type: 'string' }, finishedAt: { type: 'string' },
+      } },
+    } },
   },
   'music-video:render-spend': {
     direction: 'server-to-client', summary: "A paid render reached the project's spend ledger, or a spend adjustment changed; apply the project's new render spend summary.",
@@ -94,8 +108,8 @@ export const MUSIC_VIDEO_SOCKET_CONTRACTS = {
     { referenceImageId: { type: ['string', 'null'] }, endImageId: { type: ['string', 'null'] } },
   ),
   'music-video:scene-video': sceneTakeFrame(
-    'A scene clip was filed durably as a take (render, sequence split, upscale or trim); apply the scene\'s take list and selected clip.',
-    { videoHistoryId: { type: ['string', 'null'] }, offsetFrames: { type: ['integer', 'null'] } },
+    'A scene clip was filed durably as a take (render, sequence split, upscale, trim, or drawn from the shot\'s code); apply the scene\'s take list and selected clip.',
+    { videoHistoryId: { type: ['string', 'null'] }, offsetFrames: { type: ['integer', 'null'] }, codeClip: { type: 'boolean' } },
   ),
   'music-video:scene-failure': {
     direction: 'server-to-client',

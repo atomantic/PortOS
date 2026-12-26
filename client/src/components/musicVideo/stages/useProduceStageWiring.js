@@ -24,6 +24,7 @@ import useMusicVideoRevisions from './useMusicVideoRevisions.js';
 import useMusicVideoProduction from './useMusicVideoProduction.js';
 import { createClipTimingWrites, isClipTimingPatch } from './clipTimingWrites.js';
 import { createSceneFieldSaves } from './sceneFieldSaves.js';
+import { shotCodeActions } from './shotCodeActions.js';
 import { compositionDraft } from '../compositionDraft.js';
 import { isLtx2FamilyRuntime } from '../../../lib/runnerFamilies';
 import { mergeCameoScenes } from '../../../lib/musicVideoCameos.js';
@@ -311,6 +312,7 @@ export default function useProduceStageWiring({
           showBoardUndoToast(`Wipes on ${reply.scenes.length} cut${reply.scenes.length === 1 ? '' : 's'}`, handleUndoBoardEdit, canUndoReply(reply));
         })
         .catch((err) => toast.error(err?.message || 'Failed to vary the wipes')),
+      shotCode: shotCodeActions({ boardEdit, settled: (sceneId) => fieldSaves.current.settled(sceneId) }),
       boardUndo: selected.boardUndo || null,
       undoingBoard: undoing,
       onUndoBoardEdit: handleUndoBoardEdit,
