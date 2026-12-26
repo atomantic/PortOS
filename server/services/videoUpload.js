@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../lib/errorHandler.js';
 import { PATHS, ensureDir, atomicWrite, unlinkGuarded, copyFileGuarded } from '../lib/fileUtils.js';
+import { detectImageFormat } from '../lib/mimeTypes.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
 import { generateThumbnail, probeVideoDuration, probeMediaTags } from '../lib/ffmpeg.js';
 import { extractGenerationMetadataEntries } from '../lib/pngMetadata.js';
@@ -98,9 +99,13 @@ export async function saveUploadedGalleryVideoFile(tempPath, originalName = '', 
 }
 
 async function persistGalleryVideo(header, originalName, size, write, generationPrompt, archiveSource, generation) {
+  if (detectImageFormat(header)?.format === 'gif') {
+    const { withGifClip } = await import('./videoGen/gifImport.js');
+    return withGifClip(size, write, (path) => saveUploadedGalleryVideoFile(path, originalName, { generationPrompt, archiveSource, generation }));
+  }
   const ext = detectVideoContainer(header);
   if (!ext) {
-    throw new ServerError('Unsupported video format (expected MP4, MOV/M4V, or WebM)', { status: 400, code: 'UNSUPPORTED_VIDEO' });
+    throw new ServerError('Unsupported video format (expected MP4, MOV/M4V, WebM or animated GIF)', { status: 400, code: 'UNSUPPORTED_VIDEO' });
   }
   const id = `upload-${randomUUID().slice(0, 8)}`;
   const filename = `${id}.${ext}`;

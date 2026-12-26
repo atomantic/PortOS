@@ -115,6 +115,11 @@ See [HTML compositions](../HTML_COMPOSITIONS.md).
 
 A shot can hold several takes. Choosing one does not delete the others.
 
+For an animated GIF, choose **Import clip take → Upload**. PortOS saves one
+loop as a silent MP4 and keeps the frame delays, including the last hold.
+The GIF can be up to 128 MiB, 60 seconds, 1,800 frames and 4,096 pixels per
+side. Uploading through the image picker still adds a reference image.
+
 An agent can upload a clip or still made in another app and file it under a shot
 in one call; its skill has the command. Media History shows what the file was
 made from.
