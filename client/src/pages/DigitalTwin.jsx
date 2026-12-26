@@ -13,7 +13,7 @@ import { sameJsonShape } from '../lib/sameJsonShape';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures';
 import { buildPageNavGroups } from '../lib/pageNavTabs.js';
 
-import { TABS, getHealthColor, getHealthLabel } from '../components/digital-twin/constants';
+import { TABS, getHealthColor, getHealthLabel, isDigitalTwinEmpty } from '../components/digital-twin/constants';
 
 // Lazy-load tab bodies so opening any one tab doesn't pull in unused archival
 // or analysis bundles — a user typically views 1–2 sections per visit. The
@@ -139,19 +139,19 @@ export default function DigitalTwin() {
           iconColor="text-pink-500"
           title="Digital Twin"
           subtitle="Identity scaffold for AI interactions"
-          actions={status && (
+          actions={!isDigitalTwinEmpty(status) && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
               <div className="flex items-center gap-2">
-                <span className="text-gray-500">Health:</span>
+                <span className="text-port-text-muted">Health:</span>
                 <span className={`font-medium ${getHealthColor(status.healthScore)}`}>
                   {status.healthScore}% ({getHealthLabel(status.healthScore)})
                 </span>
               </div>
-              <span className="text-gray-500">
+              <span className="text-port-text-muted">
                 {status.enabledDocuments}/{status.documentCount} docs
               </span>
               {status.lastTestRun && (
-                <span className="text-gray-500">
+                <span className="text-port-text-muted">
                   Last test: {Math.round(status.lastTestRun.score * 100)}%
                 </span>
               )}

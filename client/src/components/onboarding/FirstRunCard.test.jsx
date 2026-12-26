@@ -430,4 +430,27 @@ describe('FirstRunCard essential setup checklist', () => {
     expect(await screen.findAllByText('Ready')).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/settings/security');
   });
+
+  it('classifies Tailscale HTTPS from setupRequired (Optional when false, Action needed when true)', async () => {
+    mock.getCapabilities.mockResolvedValue({
+      capabilities: [
+        { id: 'providers', status: 'unconfigured', setupRequired: true, setupComplete: false, settingsPath: '/ai' },
+        { id: 'network', status: 'unconfigured', setupRequired: false, setupComplete: false, settingsPath: '/instances' },
+      ],
+    });
+    await renderCard('/', { hostSecurityStatus: 'protected' });
+    expect(await screen.findByText('Optional')).toBeInTheDocument();
+    expect(screen.getByText('Not connected')).toBeInTheDocument();
+    cleanup();
+
+    mock.getCapabilities.mockResolvedValue({
+      capabilities: [
+        { id: 'providers', status: 'ok', setupRequired: true, setupComplete: true, settingsPath: '/ai' },
+        { id: 'network', status: 'unconfigured', setupRequired: true, setupComplete: false, settingsPath: '/instances' },
+      ],
+    });
+    await renderCard('/', { hostSecurityStatus: 'protected' });
+    expect(await screen.findByText('Action needed')).toBeInTheDocument();
+    expect(screen.queryByText('Optional')).not.toBeInTheDocument();
+  });
 });
