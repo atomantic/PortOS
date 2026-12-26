@@ -8,7 +8,7 @@ import { Environment } from '../../lib/three/environment.jsx';
 import { GltfPrimitive, useGLTF } from '../../lib/three/gltf.js';
 import { Light } from '../../lib/three/primitives.jsx';
 import { useThree } from '../../lib/three/sceneContext.jsx';
-import { AlertTriangle, Download, Lightbulb, RefreshCw, Rotate3d, SlidersHorizontal } from '../icons';
+import { AlertTriangle, Download, Lightbulb, Loader2, RefreshCw, Rotate3d, SlidersHorizontal } from '../icons';
 import ErrorBoundary from '../ErrorBoundary';
 import { glbErrorText, glbFailureHint } from '../../lib/glbFailure';
 import { createGlbPoser } from '../../lib/glbPose';
@@ -214,7 +214,7 @@ function NodeHighlight({ scene, nodeNames }) {
   return null;
 }
 
-function GlbModel({ src, forceOpaque, onSceneLoaded, isolateNode, pose, highlightNodes, onRig, poseDraft, poseOpen, onSelectJoint, onEditPose }) {
+function GlbModel({ src, forceOpaque, onSceneLoaded, onMeshReady, isolateNode, pose, highlightNodes, onRig, poseDraft, poseOpen, onSelectJoint, onEditPose }) {
   // `useGLTF` keys the loader cache on the URL, so a new generation (a new
   // `src`) parses fresh while revisiting the same mesh reuses the cache — no
   // manual cache-clear needed (clearing on unmount would force a full multi-MB
@@ -255,6 +255,10 @@ function GlbModel({ src, forceOpaque, onSceneLoaded, isolateNode, pose, highligh
   // actually looking at rather than a differently-materialed original. Cleared on
   // unmount/src change because the effect above disposes this clone's materials:
   // a retained handle would then serialize a scene whose textures are gone.
+  useEffect(() => {
+    onMeshReady?.(src, true);
+    return () => onMeshReady?.(src, false);
+  }, [onMeshReady, src]);
   useEffect(() => {
     onSceneLoaded?.(renderedScene);
     return () => onSceneLoaded?.(null);
@@ -363,8 +367,16 @@ export default function GlbViewer({
   const backgroundInputId = useId();
   const canvasHandle = useRef(null);
   const rootRef = useRef(null);
-  // Studio lighting lab: off by default, so the plain preview is unchanged.
-  const [studioOpen, setStudioOpen] = useState(false);
+  // Mutually exclusive lighting mode: `'none'`, `'preview'`, or `'studio'`.
+  // Preview display settings and Studio lighting never open together because
+  // Studio lighting replaces the preview rig, backdrop, and HDRI settings.
+  const [lightingMode, setLightingMode] = useState('none');
+  const controlsOpen = lightingMode === 'preview';
+  const studioOpen = lightingMode === 'studio';
+  const [loadedSrc, setLoadedSrc] = useState(null);
+  const onMeshReady = useCallback((source, ready) => {
+    setLoadedSrc((previous) => (ready ? source : (previous === source ? null : previous)));
+  }, []);
   const [loadedRig, setLoadedRig] = useState(null);
   const [poseSession, setPoseSession] = useState(null);
   const onRig = useCallback((source, rig) => setLoadedRig(rig ? { source, rig } : null), []);
@@ -395,7 +407,6 @@ export default function GlbViewer({
   // makes Ambient/Key/Fill visibly matter (dial it to 0 for lights-only).
   const [environmentIntensity, setEnvironmentIntensity] = useState(0.6);
   const [showEnvironmentBackground, setShowEnvironmentBackground] = useState(true);
-  const [controlsOpen, setControlsOpen] = useState(false);
   // A load failure is stored WITH the src it belongs to, so pointing the viewer
   // at a different mesh drops the panel without an effect — and one record's
   // failure never sticks to the next one.
@@ -434,10 +445,14 @@ export default function GlbViewer({
     monochrome: setup.monochrome,
   }), [background]);
 
+  const loadError = failure?.src === src ? failure.error : null;
+  const meshReady = loadedSrc === src && !loadError;
+
   const pinCompare = useCallback((setup, label) => {
+    if (!meshReady) return;
     const image = captureCurrent(setup);
     setCompare((previous) => ({ ...previous, active: true, setup: cloneSetup(setup), image, label, show: 'split' }));
-  }, [captureCurrent]);
+  }, [captureCurrent, meshReady]);
 
   const applyStudioSetup = (next) => {
     setStudioSetup(cloneSetup(next));
@@ -445,7 +460,27 @@ export default function GlbViewer({
     setSelectedLightId(null);
   };
 
+  const togglePreviewControls = () => {
+    if (studioOpen) {
+      setCompare((previous) => ({ ...previous, active: false }));
+      setSoloLightId(null);
+    }
+    setLightingMode(controlsOpen ? 'none' : 'preview');
+  };
+
+  const toggleStudioLighting = () => {
+    if (studioOpen) {
+      setCompare((previous) => ({ ...previous, active: false }));
+      setSoloLightId(null);
+      setLightingMode('none');
+    } else {
+      setSavedSetups(readSavedSetups());
+      setLightingMode('studio');
+    }
+  };
+
   const exportPng = () => {
+    if (!meshReady) return;
     const url = studioOpen ? captureCurrent(renderedSetup) : captureStudioPng(canvasHandle.current, { background });
     if (!url) {
       setExportError('The image could not be exported. Try again once the model has loaded.');
@@ -458,7 +493,6 @@ export default function GlbViewer({
   };
 
   if (!src) return null;
-  const loadError = failure?.src === src ? failure.error : null;
   const retryLoad = () => {
     // The asset loader (under useGLTF) caches the REJECTION against the URL
     // and re-throws it on every later render, so clearing the panel alone would
@@ -475,14 +509,46 @@ export default function GlbViewer({
   // With an explicit download endpoint the server's Content-Disposition wins, so
   // a bare `download` attribute is enough; otherwise infer a name from the URL.
   const download = downloadHref ? '' : (downloadName || filenameFromSrc(src));
+  const studioSplit = studioOpen && !loadError;
+  const outerClass = fill
+    ? 'h-full min-h-0 overflow-clip'
+    : studioSplit
+      ? 'overflow-clip'
+      : panelOpen
+        ? 'overflow-clip'
+        : 'overflow-hidden';
+  const layoutClass = fill
+    ? `flex h-full min-h-0 flex-col ${studioSplit ? '@2xl:grid @2xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)]' : ''}`
+    : studioSplit
+      ? 'flex max-h-[calc(100dvh-7rem)] flex-col @2xl:grid @2xl:max-h-none @2xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)] @2xl:items-start'
+      : panelOpen
+        ? 'flex max-h-[calc(100dvh-7rem)] flex-col'
+        : 'flex flex-col';
+  const viewportColumnClass = studioSplit
+    ? (fill
+      ? 'flex h-[62%] shrink-0 min-w-0 flex-col @2xl:h-full @2xl:min-h-0 @2xl:border-r @2xl:border-port-border'
+      : 'flex min-w-0 flex-col @2xl:sticky @2xl:top-0 @2xl:self-start @2xl:border-r @2xl:border-port-border')
+    : 'contents';
+  const surfaceClass = fill
+    ? (studioSplit
+      ? 'relative min-h-[200px] w-full flex-1 @2xl:min-h-[260px]'
+      : `relative min-h-[260px] w-full ${panelOpen ? 'h-[58%] shrink-0' : 'flex-1'}`)
+    : studioSplit
+      ? 'relative aspect-square max-h-[min(52dvh,520px)] w-full @2xl:max-h-none'
+      : panelOpen
+        ? 'relative aspect-square max-h-[min(52dvh,520px)] w-full'
+        : 'relative aspect-square w-full';
+
   return (
     <div
       ref={rootRef}
-      className={`${fill ? 'flex h-full min-h-0 flex-col overflow-clip' : panelOpen ? 'flex max-h-[calc(100dvh-7rem)] flex-col overflow-clip' : 'overflow-hidden'} rounded-xl border border-port-border bg-port-bg ${className}`}
+      className={`@container ${outerClass} rounded-xl border border-port-border bg-port-bg ${className}`}
     >
+      <div className={layoutClass}>
+      <div className={viewportColumnClass}>
       <div
         data-testid="glb-preview-surface"
-        className={fill ? `relative min-h-[260px] w-full ${panelOpen ? 'h-[58%] shrink-0' : 'flex-1'}` : panelOpen ? 'relative aspect-square max-h-[min(52dvh,520px)] w-full' : 'relative aspect-square w-full'}
+        className={surfaceClass}
         style={{ backgroundColor: studioOpen && renderedSetup.backdrop ? renderedSetup.background : background }}
       >
         {/* Settings live in a collapsed strip BELOW the canvas, not an overlay —
@@ -494,7 +560,7 @@ export default function GlbViewer({
         {!loadError && (
           <button
             type="button"
-            onClick={() => setControlsOpen((open) => !open)}
+            onClick={togglePreviewControls}
             aria-expanded={controlsOpen}
             aria-controls={controlsOpen ? controlsPanelId : undefined}
             aria-label="Preview display settings"
@@ -564,6 +630,7 @@ export default function GlbViewer({
                     src={src}
                     forceOpaque={forceOpaque}
                     onSceneLoaded={onSceneLoaded}
+                    onMeshReady={onMeshReady}
                     isolateNode={isolateNode}
                     pose={pose}
                     highlightNodes={highlightNodes}
@@ -578,6 +645,17 @@ export default function GlbViewer({
               <OrbitControls makeDefault enablePan enableZoom enableRotate />
             </ThreeCanvas>
           </ErrorBoundary>
+        )}
+        {!loadError && !meshReady && (
+          <div
+            data-testid="glb-loading-overlay"
+            role="status"
+            aria-live="polite"
+            className="port-media-overlay pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 p-4 text-center"
+          >
+            <Loader2 className="h-6 w-6 animate-spin text-port-accent" aria-hidden="true" />
+            <span className="text-xs font-medium text-port-text">Loading 3D model…</span>
+          </div>
         )}
         {studioOpen && !loadError && compare.active && compare.image && compare.show === 'split' && (
           <div className="pointer-events-none absolute inset-0" data-testid="studio-compare-overlay">
@@ -663,7 +741,7 @@ export default function GlbViewer({
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-port-border px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-port-border px-3 py-2">
         {/* Kept mounted while errored so `justify-between` still parks the
             download link on the right — the orbit hint is what drops out. */}
         <span className="inline-flex items-center gap-1.5 text-xs text-port-text-muted">
@@ -673,15 +751,7 @@ export default function GlbViewer({
         {!loadError && (
           <button
             type="button"
-            onClick={() => {
-              setStudioOpen((open) => !open);
-              if (studioOpen) {
-                setCompare((previous) => ({ ...previous, active: false }));
-                setSoloLightId(null);
-              } else {
-                setSavedSetups(readSavedSetups());
-              }
-            }}
+            onClick={toggleStudioLighting}
             aria-pressed={studioOpen}
             className={`port-btn port-btn-secondary gap-1.5 ${studioOpen ? 'ring-1 ring-port-accent' : ''}`}
           >
@@ -707,8 +777,12 @@ export default function GlbViewer({
         </a>
         </div>
       </div>
+      </div>
       {panelOpen && !loadError && (
-        <div className="min-h-0 overflow-y-auto" data-testid={studioOpen ? 'glb-studio-scroll' : undefined}>
+        <div
+          className={`min-h-0 flex-1 overflow-y-auto ${studioSplit ? (fill ? '@2xl:h-full' : '@2xl:max-h-[calc(100dvh-7rem)]') : ''}`}
+          data-testid={studioOpen ? 'glb-studio-scroll' : undefined}
+        >
           {poseOpen && (
             <>
               <GlbPosePanel
@@ -722,7 +796,7 @@ export default function GlbViewer({
               />
               {!studioOpen && (
                 <div className="border-t border-port-border bg-port-card px-3 py-2">
-                  <button type="button" className="port-btn port-btn-secondary" onClick={exportPng}>Export PNG</button>
+                  <button type="button" className="port-btn port-btn-secondary" disabled={!meshReady} onClick={exportPng}>Export PNG</button>
                   {exportError && <p role="alert" className="text-xs text-port-text">{exportError}</p>}
                 </div>
               )}
@@ -733,6 +807,7 @@ export default function GlbViewer({
               <StudioLightingPanel
                 setup={studioSetup}
                 modified={studioModified}
+                meshReady={meshReady}
                 onSetupChange={(next) => setStudioSetup(cloneSetup(next))}
                 onPreset={(id) => applyStudioSetup(presetSetup(id))}
                 selectedId={selectedLightId}
@@ -760,6 +835,7 @@ export default function GlbViewer({
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }

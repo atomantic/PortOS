@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -22,7 +22,7 @@ import { resolve } from 'node:path';
 // `gltf.error`: the whole point of the HDRI's own boundary is that the two
 // failures must not produce the same outcome.
 const { gltf, canvas, hdri, host } = vi.hoisted(() => ({
-  gltf: { error: null, rejections: new Map() },
+  gltf: { error: null, pending: null, rejections: new Map() },
   canvas: { error: null },
   hdri: { error: null, texture: {} },
   host: { canvases: null },
@@ -48,6 +48,7 @@ vi.mock('../../lib/three/assetLoader.js', async () => {
         hdri.url = url;
         return hdri.texture;
       }
+      if (gltf.pending) throw gltf.pending;
       if (gltf.error) gltf.rejections.set(url, gltf.error);
       const cached = gltf.rejections.get(url);
       if (cached) throw cached;
@@ -84,6 +85,7 @@ const openControls = () => fireEvent.click(screen.getByLabelText('Preview displa
 
 beforeEach(() => {
   gltf.error = null;
+  gltf.pending = null;
   gltf.rejections.clear();
   canvas.error = null;
   hdri.error = null;
@@ -229,6 +231,49 @@ describe('GlbViewer', () => {
       depthWrite: true,
     });
     expect(material).toMatchObject({ transparent: true, opacity: 0.2, depthWrite: false });
+  });
+
+  it('shows a loading overlay while the mesh suspends and resets readiness when src changes', async () => {
+    let resolveLoad;
+    gltf.pending = new Promise((resolve) => { resolveLoad = resolve; });
+    const { rerender } = render(<GlbViewer src="/data/models3d/large.glb" />);
+
+    expect(screen.getByTestId('glb-loading-overlay')).toBeInTheDocument();
+    expect(screen.getByTestId('glb-loading-overlay')).toHaveClass('port-media-overlay');
+    expect(screen.getByText('Loading 3D model…')).toBeInTheDocument();
+
+    await act(async () => {
+      gltf.pending = null;
+      resolveLoad();
+    });
+    expect(screen.queryByTestId('glb-loading-overlay')).not.toBeInTheDocument();
+
+    // Switching src resets readiness immediately while the new mesh suspends.
+    gltf.pending = new Promise(() => {});
+    rerender(<GlbViewer src="/data/models3d/next.glb" />);
+    expect(screen.getByTestId('glb-loading-overlay')).toBeInTheDocument();
+  });
+
+  it('keeps Preview display settings and Studio lighting mutually exclusive', async () => {
+    render(<GlbViewer src="/data/models3d/robot-a1b2.glb" />);
+
+    openControls();
+    expect(screen.getByLabelText('Preview display settings')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Mesh preview background')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Studio lighting' }));
+    await screen.findByTestId('studio-lighting-panel');
+    expect(screen.getByLabelText('Preview display settings')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText('Mesh preview background')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Studio lighting' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Opening Preview display settings closes Studio lighting and restores the simple rig.
+    openControls();
+    expect(screen.queryByTestId('studio-lighting-panel')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Studio lighting' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByLabelText('Preview display settings')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Mesh preview background')).toBeInTheDocument();
+    expect(scene().children.filter((child) => child.isDirectionalLight)).toHaveLength(2);
   });
 });
 
