@@ -7,7 +7,7 @@
  * and draggable bar-window regions. Clicking a track focuses its code section and Synth Studio.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { CLIP_LABEL } from '../designerStyles';
 import { fitCanvas } from '../studio/studioCanvas';
 import { studioColor } from '../studio/studioCode';
@@ -119,7 +119,7 @@ function SynthWindowRegions({ name, windows, bars, widthPx, color, onEdit }) {
   );
 }
 
-export default function DawSynthTrackRow({
+const DawSynthTrackRow = memo(function DawSynthTrackRow({
   lane, track, trackIndex, allTrackNames, score, peaks, width, pxPerSec, headerWidthRem,
   engine, playing, selected, onSelect, onEdit, onSeek,
 }) {
@@ -142,8 +142,11 @@ export default function DawSynthTrackRow({
     ...prev, levels: { ...prev.levels, [track.name]: next },
   })));
 
-  const canEditWindows = Array.isArray(track.windows) && track.windows.length > 0
-    && writeTrackWindows(lane.synthSource ?? '', track.name, track.windows, track.windows, bars) !== null;
+  const canEditWindows = useMemo(
+    () => Array.isArray(track.windows) && track.windows.length > 0
+      && writeTrackWindows(lane.synthSource ?? '', track.name, track.windows, track.windows, bars) !== null,
+    [lane.synthSource, track.name, track.windows, bars],
+  );
 
   const commitWindows = (nextWindows) => {
     const updated = writeTrackWindows(lane.synthSource ?? '', track.name, track.windows, nextWindows, bars);
@@ -231,4 +234,6 @@ export default function DawSynthTrackRow({
       </div>
     </div>
   );
-}
+});
+
+export default DawSynthTrackRow;

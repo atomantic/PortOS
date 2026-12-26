@@ -7,7 +7,7 @@
  * press that does not move selects the clip. A press on an empty spot seeks there.
  */
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CLIP_LABEL } from '../designerStyles';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { fitCanvas } from '../studio/studioCanvas';
@@ -33,7 +33,7 @@ function waveWidthCap(source) {
 }
 
 /** Min/max waveform of the part of the source a clip plays, repeated across a looped clip. */
-function ClipWave({ clip, source, pxPerSec, color }) {
+const ClipWave = memo(function ClipWave({ inSec, outSec, durationSec, playbackRate, loop, source, pxPerSec, color }) {
   const ref = useRef(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -42,24 +42,24 @@ function ClipWave({ clip, source, pxPerSec, color }) {
     const { width, height } = canvas;
     const scale = width / (canvas.clientWidth || width);
     const buckets = source.peaks.length / 2;
-    const playEnd = clipPlaySeconds(clip);
-    const pass = clip.outSec - clip.inSec;
+    const playEnd = clipPlaySeconds({ inSec, outSec, durationSec, playbackRate, loop });
+    const pass = outSec - inSec;
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = color;
     for (let x = 0; x < width; x += 1) {
       const time = x / scale / pxPerSec;
       if (time >= playEnd) break;
-      const played = time * clip.playbackRate;
-      const at = clip.inSec + (clip.loop ? played % pass : played);
+      const played = time * playbackRate;
+      const at = inSec + (loop ? played % pass : played);
       const bucket = Math.min(buckets - 1, Math.floor((at / source.seconds) * buckets)) * 2;
       const low = source.peaks[bucket];
       const high = source.peaks[bucket + 1];
       const top = ((1 - high) / 2) * height;
       ctx.fillRect(x, top, 1, Math.max(1, ((high - low) / 2) * height));
     }
-  }, [clip, source, pxPerSec, color]);
+  }, [inSec, outSec, durationSec, playbackRate, loop, source, pxPerSec, color]);
   return <canvas ref={ref} role="presentation" className="pointer-events-none absolute inset-0 h-full w-full opacity-80" />;
-}
+});
 
 function FadeShape({ clip, pxPerSec }) {
   const width = clip.durationSec * pxPerSec;
@@ -75,13 +75,18 @@ function FadeShape({ clip, pxPerSec }) {
   );
 }
 
-export default function DawClipTrack({ lane, color, session, sources, width, pxPerSec, snap, selectedClipId, onSelect, onEdit, onSeek }) {
+const DawClipTrack = memo(function DawClipTrack({ lane, color, session, sources, width, pxPerSec, snap, selectedClipId, onSelect, onEdit, onSeek }) {
   const statusId = useId();
   // An undo can remove the clip that has the keyboard: its lane takes over.
   const laneRef = useSwapFocus(lane.clips.length);
   const [drag, setDrag] = useState(null); // { clipId, mode, x, origin, preview, moved }
   const synthPreview = !lane.clips.length && lane.kind === 'synth' ? sources[synthBufferKey(lane.id)] : null;
-  const clips = lane.clips.length ? lane.clips : synthPreview?.status === 'ready' ? [synthClip(lane, synthPreview.seconds)] : [];
+  const synthStatus = synthPreview?.status;
+  const synthSeconds = synthPreview?.seconds;
+  const clips = useMemo(
+    () => (lane.clips.length ? lane.clips : lane.kind === 'synth' && synthStatus === 'ready' ? [synthClip({ id: lane.id, name: lane.name }, synthSeconds)] : []),
+    [lane.clips, lane.kind, lane.id, lane.name, synthStatus, synthSeconds],
+  );
 
   const begin = (clip, mode) => (event) => {
     if (event.button > 0) return;
@@ -151,7 +156,16 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
             className={`isolate absolute inset-y-1 overflow-hidden rounded border ${selected ? 'border-port-text' : 'border-port-border'} ${derived ? 'opacity-80' : ''}`}
             style={{ left: clip.startSec * pxPerSec, width: Math.max(2, clip.durationSec * pxPerSec), backgroundColor: `color-mix(in srgb, ${color} 25%, transparent)` }}
           >
-            <ClipWave clip={clip} source={source} pxPerSec={pxPerSec} color={color} />
+            <ClipWave
+              inSec={clip.inSec}
+              outSec={clip.outSec}
+              durationSec={clip.durationSec}
+              playbackRate={clip.playbackRate}
+              loop={clip.loop}
+              source={source}
+              pxPerSec={pxPerSec}
+              color={color}
+            />
             <FadeShape clip={clip} pxPerSec={pxPerSec} />
             {looped && Array.from({ length: Math.ceil(clip.durationSec / clipPassSeconds(clip)) - 1 }, (_, index) => (
               <span key={index} aria-hidden="true" className="pointer-events-none absolute inset-y-0 border-l border-dashed border-port-text/40"
@@ -200,4 +214,6 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
       })}
     </div>
   );
-}
+});
+
+export default DawClipTrack;
