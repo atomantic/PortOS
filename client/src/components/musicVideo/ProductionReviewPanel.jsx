@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { ART_DIRECTION_ANCHOR, openChangeRequests } from '../../lib/musicVideoStages.js';
+import { filmFinished, footageReady, unattendedRunSetUp } from '../../../../server/lib/musicVideo/musicVideoStageSelection.js';
+import { ART_DIRECTION_ANCHOR, FOOTAGE_OPTIONAL_MODES, openChangeRequests } from '../../lib/musicVideoStages.js';
 import ArtDirectionPlanningForm from './ArtDirectionPlanningForm.jsx';
 import ProductionApprovalCard from './ProductionApprovalCard.jsx';
 import ProductionFeedbackHistory from './ProductionFeedbackHistory.jsx';
@@ -23,6 +24,15 @@ function PlanningDisclosure({ stage, dirty, busy, onSave, children }) {
       <button type="button" className={buttonClass} disabled={!dirty || busy} onClick={onSave}>Save planning edits</button>
       {dirty && <p role="status" className="text-sm">Save edits before preparing, approving or rendering.</p>}
     </div>}
+  </details>;
+}
+
+function OptionalStoryboardReview({ children }) {
+  const [initialOpen] = useState(() => window.location.hash === '#mv-review-storyboard');
+  const { rendered, foldProps } = useRenderOnFirstOpen({ open: initialOpen });
+  return <details data-anchors="mv-review-storyboard" open={initialOpen || undefined} {...foldProps}>
+    <summary className="cursor-pointer min-h-[44px] py-2 text-sm">Storyboard approval for unattended runs</summary>
+    {rendered && children}
   </details>;
 }
 
@@ -61,11 +71,18 @@ export default function ProductionReviewPanel({ project, review, onOpenArtifact,
   const save = async () => { if (await review.save(draft)) setLocal(null); };
   const requestChanges = () => feedbackRef.current?.requestChanges();
 
+  // A finish edit can stale a final without changing any shot. Self-drawn modes
+  // skip the footage check entirely, so it cannot establish readiness for them.
+  const foldApproval = stage === 'storyboard' && !project.storyboardReopenedAt && !openRequests.length
+    && !unattendedRunSetUp(project) && (filmFinished(project)
+      || (project.renderHistoryId && !FOOTAGE_OPTIONAL_MODES.has(project.composition?.mode) && footageReady(project)));
+  const approval = <ProductionApprovalCard project={project} review={review} ready={ready} saved={saved} stage={stage} shots={shots}
+    dirty={dirty} blocked={blocked} openRequests={openRequests} fieldId={fieldId} onRequestChanges={requestChanges}
+    onOpenArtifact={onOpenArtifact} onNavigate={onNavigate} onSeek={onSeek} />;
+
   return <section id="mv-production-review" aria-label="Production review" className="space-y-3">
     {review.error && <p role="alert" className="text-port-error">{review.error}</p>}
-    <ProductionApprovalCard project={project} review={review} ready={ready} saved={saved} stage={stage} shots={shots}
-      dirty={dirty} blocked={blocked} openRequests={openRequests} fieldId={fieldId} onRequestChanges={requestChanges}
-      onOpenArtifact={onOpenArtifact} onNavigate={onNavigate} onSeek={onSeek} />
+    {foldApproval ? <OptionalStoryboardReview>{approval}</OptionalStoryboardReview> : approval}
     {dirty && <p role="status" className="text-sm">Save your planning edits before approving this revision.</p>}
     <ProductionFeedbackHistory ref={feedbackRef} project={project} review={review} ready={ready} stage={stage} fieldId={fieldId}
       blocked={blocked} openRequests={openRequests} />
