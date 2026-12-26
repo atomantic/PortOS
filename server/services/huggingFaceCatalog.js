@@ -13,6 +13,7 @@ import {
   hasDrafterTag,
   hasMlxSignal,
   isMlxDrafter,
+  isGatedRepo,
   toMlxResult,
   applyChosenVariant,
 } from '../lib/huggingFace/variants.js';
@@ -89,6 +90,7 @@ async function enrichWithSizes(results, { backend, usableBytes, installedIds = [
     if (!needsSize && !needsContext && !needsVariants) return
     const model = await fetchRepoModel(result.repository)
     if (!model) return
+    if (isGatedRepo(model)) result.gated = true
     if (isMlx) {
       applyMlxVariant(result, model, { backend, usableBytes, installedIds })
       return
@@ -337,6 +339,7 @@ export async function enrichCatalogWithVariants(catalog, { backend, systemMemory
   if (!isBackend(backend) || !Array.isArray(catalog)) return catalog
   const usableBytes = usableMemoryBytes(systemMemoryBytes)
   const work = Promise.allSettled(catalog.map(async (entry) => {
+    if (entry.installable === false) return
     const repo = catalogRepoForBackend(backend, entry.id)
     if (!repo) {
       // Bare Ollama registry name (no HF repo) — discover quants from the Ollama
@@ -349,6 +352,7 @@ export async function enrichCatalogWithVariants(catalog, { backend, systemMemory
     const model = await fetchRepoModel(repo)
     if (!model) return
     entry.repository = repo
+    if (isGatedRepo(model)) entry.gated = true
     if (entry.format === 'mlx') {
       applyMlxVariant(entry, model, { backend, usableBytes, installedIds })
       return
