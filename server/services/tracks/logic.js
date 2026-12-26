@@ -314,6 +314,112 @@ export function trackSearchRow(raw) {
 }
 
 /**
+ * DAW project-browser projection of a track: summary fields plus engine,
+ * updatedAt, renderCount, and newest valid code take language (no renders or source).
+ */
+export function dawTrackSummary(raw) {
+  const summary = summarizeTrack(raw);
+  if (!summary) return null;
+  const codeLanguage = isStr(raw.codeLanguage) && CODE_LANGUAGE_RE.test(raw.codeLanguage) ? raw.codeLanguage : '';
+  return {
+    ...summary,
+    engine: trimTo(raw.engine, ENGINE_MAX),
+    updatedAt: isStr(raw.updatedAt) && raw.updatedAt ? raw.updatedAt : summary.createdAt,
+    renderCount: Number.isInteger(raw.renderCount) && raw.renderCount >= 0 ? raw.renderCount : 0,
+    codeLanguage,
+  };
+}
+
+/**
+ * Code-song picker projection row: normalizes the seven scalar fields returned
+ * by `GET /api/tracks/code-songs` without reading `codeProvenance.source`.
+ */
+export function codeSongRow(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (!isStr(raw.trackId) || !raw.trackId) return null;
+  const language = isStr(raw.language) && CODE_LANGUAGE_RE.test(raw.language) ? raw.language : '';
+  if (!language) return null;
+  const audioFilename = trackAudioFilename(raw.audioFilename);
+  const renderId = isStr(raw.renderId) && RENDER_ID_RE.test(raw.renderId)
+    ? raw.renderId
+    : (audioFilename ? legacyRenderId(audioFilename) : '');
+  if (!renderId) return null;
+  const isSuperCollider = language === 'supercollider';
+  const tempoBpm = isSuperCollider && typeof raw.tempoBpm === 'number' && Number.isFinite(raw.tempoBpm) && raw.tempoBpm >= 40 && raw.tempoBpm <= 240
+    ? raw.tempoBpm : posInt(raw.tempoBpm, 1000);
+  const settingsDurationSec = posInt(raw.settingsDurationSec, language === 'synth' ? SYNTH_WAV_MAX_SECONDS : DURATION_MAX_SEC);
+  return {
+    trackId: raw.trackId,
+    renderId,
+    title: trimTo(raw.title, TITLE_MAX),
+    language,
+    tempoBpm: tempoBpm ?? null,
+    durationSec: sanitizeDuration(raw.durationSec, raw.engine) ?? settingsDurationSec ?? null,
+    savedAt: isStr(raw.savedAt) ? raw.savedAt : '',
+  };
+}
+
+/**
+ * Shared music library naming projection: only track-level audioFilename/title/artist/durationSec
+ * and render-level audioFilename/title/durationSec.
+ */
+export function trackLibraryNameRow(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = trimTo(raw.title, TITLE_MAX);
+  if (!title) return null;
+  const renders = Array.isArray(raw.renders)
+    ? raw.renders.flatMap((take) => {
+      if (!take || typeof take !== 'object') return [];
+      const audioFilename = trackAudioFilename(take.audioFilename);
+      if (!audioFilename) return [];
+      return [{
+        audioFilename,
+        title: trimTo(take.title, TITLE_MAX),
+        durationSec: sanitizeDuration(take.durationSec, take.engine),
+      }];
+    })
+    : [];
+  return {
+    title,
+    artist: trimTo(raw.artist, ARTIST_NAME_MAX),
+    audioFilename: trimTo(raw.audioFilename, AUDIO_FILENAME_MAX),
+    durationSec: sanitizeDuration(raw.durationSec, raw.engine),
+    renders,
+  };
+}
+
+/**
+ * Rated-takes projection row: normalizes the 14 fields returned by
+ * `GET /api/tracks?view=takes` without reading full track records or unrated takes.
+ */
+export function ratedTakeRow(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (!isStr(raw.trackId) || !raw.trackId) return null;
+  const trackTitle = trimTo(raw.trackTitle, TITLE_MAX);
+  if (!trackTitle) return null;
+  const audioFilename = trackAudioFilename(raw.audioFilename);
+  if (!audioFilename) return null;
+  if (!isStr(raw.rating) || !RENDER_RATINGS.includes(raw.rating)) return null;
+  const renderId = isStr(raw.renderId) && RENDER_ID_RE.test(raw.renderId) ? raw.renderId : legacyRenderId(audioFilename);
+  return {
+    trackId: raw.trackId,
+    renderId,
+    trackTitle,
+    artist: trimTo(raw.artist, ARTIST_NAME_MAX),
+    title: trimTo(raw.title, TITLE_MAX),
+    rating: raw.rating,
+    note: isStr(raw.note) ? raw.note.slice(0, RENDER_NOTE_MAX) : '',
+    style: trimTo(raw.style, PROMPT_MAX),
+    lyrics: isStr(raw.lyrics) ? raw.lyrics.slice(0, LYRICS_MAX) : '',
+    source: isStr(raw.source) && RENDER_SOURCE_RE.test(raw.source) ? raw.source : '',
+    engine: trimTo(raw.engine, ENGINE_MAX),
+    durationSec: sanitizeDuration(raw.durationSec, raw.engine),
+    audioFilename,
+    createdAt: isStr(raw.createdAt) ? raw.createdAt : '',
+  };
+}
+
+/**
  * The bare music-library filename for a track's audio (already a basename), or
  * null when no audio is attached. Tracks store the filename directly (not a
  * URL), so this is mostly an existence/trim guard for the asset pipeline.

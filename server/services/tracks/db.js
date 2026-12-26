@@ -1,8 +1,21 @@
 /** Track catalog records in the PostgreSQL backend. */
 import { createLwwRecordDbBackend } from '../../lib/lwwRecordStore.js';
 import { query } from '../../lib/db.js';
+import { MUSIC_CODE_MAX } from '../../lib/musicCodeLimits.js';
 import { toPgJson } from '../../lib/pgJson.js';
-import { applyTrackPatch, buildTrackRecord, mergeTrackRecord, sanitizeTrack, summarizeTrack, TRACK_SEARCH_LYRICS_MAX } from './logic.js';
+import { filterCodeSongs } from './codeSongs.js';
+import {
+  applyTrackPatch,
+  buildTrackRecord,
+  codeSongRow,
+  dawTrackSummary,
+  mergeTrackRecord,
+  ratedTakeRow,
+  sanitizeTrack,
+  summarizeTrack,
+  TRACK_SEARCH_LYRICS_MAX,
+  trackLibraryNameRow,
+} from './logic.js';
 
 /**
  * Insert an imported project's track under its installation-scoped id, without replacing an existing
@@ -74,4 +87,195 @@ export async function listTrackSearchRows() {
     [TRACK_SEARCH_LYRICS_MAX],
   );
   return rows.map(row => ({ ...row, artist: row.artist ?? '', lyrics: row.lyrics ?? '' }));
+}
+
+const GUARDED_RENDERS_SQL = `CASE WHEN jsonb_typeof(d.renders) = 'array' THEN d.renders ELSE '[]'::jsonb END`;
+const RENDER_CREATED_AT_SQL = `CASE WHEN jsonb_typeof(elem->'createdAt') = 'string' THEN elem->>'createdAt' ELSE '' END`;
+const CODE_TAKE_CANDIDATES_SQL = `SELECT elem,
+       ord,
+       (${RENDER_CREATED_AT_SQL}) COLLATE "C" AS saved_at
+  FROM jsonb_array_elements(${GUARDED_RENDERS_SQL}) WITH ORDINALITY AS r(elem, ord)
+ WHERE jsonb_typeof(elem) = 'object'
+   AND NULLIF(BTRIM(COALESCE(elem->>'audioFilename', '')), '') IS NOT NULL
+   AND jsonb_typeof(elem->'codeProvenance') = 'object'
+   AND jsonb_typeof(elem->'codeProvenance'->'source') = 'string'
+   AND jsonb_typeof(elem->'codeProvenance'->'language') = 'string'
+   AND (elem->'codeProvenance'->>'language') ~ '^[a-z0-9]{1,20}$'
+ ORDER BY saved_at DESC, ord DESC
+ OFFSET 0`;
+
+/**
+ * DAW project-browser projection read in SQL: selects the eight summary fields,
+ * `renderCount` via `jsonb_array_length`, and the newest valid code take language
+ * without returning `renders` or `codeProvenance.source`.
+ * Unpacks `t.data` once via `jsonb_to_record` to avoid repeated TOAST detoasts.
+ */
+export async function listDawTrackSummaries() {
+  const { rows } = await query(
+    `SELECT t.id,
+            t.title,
+            d.artist,
+            d.engine,
+            d."durationSec",
+            d."audioFilename",
+            COALESCE(d."createdAt", to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "createdAt",
+            COALESCE(d."updatedAt", to_char(t.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "updatedAt",
+            CASE
+              WHEN jsonb_typeof(d.renders) = 'array' AND jsonb_array_length(d.renders) > 0
+                THEN jsonb_array_length(d.renders)
+              WHEN NULLIF(BTRIM(COALESCE(d."audioFilename", '')), '') IS NOT NULL
+                THEN 1
+              ELSE 0
+            END AS "renderCount",
+            take.language AS "codeLanguage"
+       FROM tracks t
+       CROSS JOIN LATERAL jsonb_to_record(t.data) AS d(
+         artist text,
+         engine text,
+         "durationSec" jsonb,
+         "audioFilename" text,
+         "createdAt" text,
+         "updatedAt" text,
+         renders jsonb
+       )
+       LEFT JOIN LATERAL (
+         SELECT ordered.elem->'codeProvenance'->>'language' AS language
+           FROM (${CODE_TAKE_CANDIDATES_SQL}) AS ordered
+          WHERE BTRIM(ordered.elem->'codeProvenance'->>'source') <> ''
+            AND char_length(ordered.elem->'codeProvenance'->>'source') <= $1
+          LIMIT 1
+       ) AS take ON TRUE
+      WHERE t.deleted = FALSE
+      ORDER BY t.created_at ASC`,
+    [MUSIC_CODE_MAX],
+  );
+  return rows.map(dawTrackSummary).filter(Boolean);
+}
+
+/**
+ * Code-song picker projection read in SQL: identifies each live track's newest
+ * valid code take in PostgreSQL and returns only the 7 scalar fields without
+ * transferring `codeProvenance.source` or other takes.
+ */
+export async function listCodeSongRows({ q = '', language = '' } = {}) {
+  const langFilter = typeof language === 'string' ? language : '';
+  const { rows } = await query(
+    `SELECT t.id AS "trackId",
+            take."renderId",
+            t.title AS title,
+            take.language,
+            take."tempoBpm",
+            take."durationSec",
+            take."settingsDurationSec",
+            take.engine,
+            take."audioFilename",
+            take."savedAt"
+       FROM tracks t
+       CROSS JOIN LATERAL jsonb_to_record(t.data) AS d(renders jsonb)
+       JOIN LATERAL (
+         SELECT ordered.elem->>'id' AS "renderId",
+                ordered.elem->'codeProvenance'->>'language' AS language,
+                CASE WHEN jsonb_typeof(ordered.elem->'codeProvenance'->'settings') = 'object'
+                     THEN ordered.elem->'codeProvenance'->'settings'->'tempoBpm' ELSE NULL END AS "tempoBpm",
+                ordered.elem->'durationSec' AS "durationSec",
+                CASE WHEN jsonb_typeof(ordered.elem->'codeProvenance'->'settings') = 'object'
+                     THEN ordered.elem->'codeProvenance'->'settings'->'durationSec' ELSE NULL END AS "settingsDurationSec",
+                ordered.elem->>'engine' AS engine,
+                ordered.elem->>'audioFilename' AS "audioFilename",
+                ordered.saved_at AS "savedAt"
+           FROM (${CODE_TAKE_CANDIDATES_SQL}) AS ordered
+          WHERE BTRIM(ordered.elem->'codeProvenance'->>'source') <> ''
+            AND char_length(ordered.elem->'codeProvenance'->>'source') <= $1
+          LIMIT 1
+       ) AS take ON TRUE
+      WHERE t.deleted = FALSE
+        AND ($2::text = '' OR take.language = $2)
+      ORDER BY take."savedAt" COLLATE "C" DESC, t.created_at ASC`,
+    [MUSIC_CODE_MAX, langFilter],
+  );
+  return filterCodeSongs(rows.map(codeSongRow).filter(Boolean), { q, language: langFilter });
+}
+
+/**
+ * Shared music-library naming projection read in SQL: pulls only track-level
+ * `audioFilename`/`title`/`artist`/`durationSec` plus render-level
+ * `audioFilename`/`title`/`durationSec`, leaving source code, lyrics, and prompts in PostgreSQL.
+ */
+export async function listTrackLibraryNames() {
+  const { rows } = await query(
+    `SELECT t.title,
+            d.artist,
+            d.engine,
+            d."durationSec",
+            d."audioFilename",
+            COALESCE(
+              (
+                SELECT jsonb_agg(
+                  jsonb_build_object(
+                    'audioFilename', elem->>'audioFilename',
+                    'title', elem->>'title',
+                    'durationSec', elem->'durationSec',
+                    'engine', elem->>'engine'
+                  )
+                  ORDER BY ord
+                )
+                  FROM jsonb_array_elements(${GUARDED_RENDERS_SQL}) WITH ORDINALITY AS r(elem, ord)
+                 WHERE jsonb_typeof(elem) = 'object'
+                   AND NULLIF(BTRIM(COALESCE(elem->>'audioFilename', '')), '') IS NOT NULL
+              ),
+              '[]'::jsonb
+            ) AS renders
+       FROM tracks t
+       CROSS JOIN LATERAL jsonb_to_record(t.data) AS d(
+         artist text,
+         engine text,
+         "durationSec" jsonb,
+         "audioFilename" text,
+         renders jsonb
+       )
+      WHERE t.deleted = FALSE
+      ORDER BY t.created_at ASC`,
+  );
+  return rows.map(trackLibraryNameRow).filter(Boolean);
+}
+
+/**
+ * Rated-takes projection read in SQL: filters live tracks and rated renders in
+ * PostgreSQL (supporting optional `rating`) and projects only the 14 fields
+ * returned by `listRatedTakes()`.
+ */
+export async function listRatedTakeRows({ rating } = {}) {
+  const ratingFilter = typeof rating === 'string' ? rating : '';
+  const { rows } = await query(
+    `SELECT t.id AS "trackId",
+            elem->>'id' AS "renderId",
+            t.title AS "trackTitle",
+            d.artist,
+            elem->>'title' AS title,
+            elem->>'rating' AS rating,
+            elem->>'note' AS note,
+            COALESCE(
+              NULLIF(BTRIM(COALESCE(elem->>'authoredPrompt', '')), ''),
+              NULLIF(BTRIM(COALESCE(elem->>'prompt', '')), ''),
+              ''
+            ) AS style,
+            elem->>'lyrics' AS lyrics,
+            elem->>'source' AS source,
+            elem->>'engine' AS engine,
+            elem->'durationSec' AS "durationSec",
+            elem->>'audioFilename' AS "audioFilename",
+            ${RENDER_CREATED_AT_SQL} AS "createdAt"
+       FROM tracks t
+       CROSS JOIN LATERAL jsonb_to_record(t.data) AS d(artist text, renders jsonb)
+       CROSS JOIN LATERAL jsonb_array_elements(${GUARDED_RENDERS_SQL}) WITH ORDINALITY AS r(elem, ord)
+      WHERE t.deleted = FALSE
+        AND jsonb_typeof(elem) = 'object'
+        AND NULLIF(BTRIM(COALESCE(elem->>'audioFilename', '')), '') IS NOT NULL
+        AND jsonb_typeof(elem->'rating') = 'string'
+        AND elem->>'rating' IN ('up', 'down')
+        AND ($1::text = '' OR elem->>'rating' = $1)
+      ORDER BY (${RENDER_CREATED_AT_SQL}) COLLATE "C" DESC, t.created_at ASC, ord ASC`,
+    [ratingFilter],
+  );
+  return rows.map(ratedTakeRow).filter(Boolean);
 }

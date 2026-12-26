@@ -49,6 +49,9 @@ vi.mock('../services/tracks/index.js', () => ({
   RENDER_SOURCES: { UPLOAD: 'upload', SUNO: 'suno', YOUTUBE: 'youtube' },
   listTracks: vi.fn(async () => [{ id: 'track-1', title: 'Intro' }]),
   listTrackSummaries: vi.fn(async () => [{ id: 'track-1', title: 'Intro' }]),
+  listCodeSongRows: vi.fn(async () => []),
+  listTrackLibraryNames: vi.fn(async () => []),
+  listRatedTakeRows: vi.fn(async () => []),
   getTrack: vi.fn(),
   createTrack: vi.fn(async (input) => ({ id: 'track-new', ...input })),
   updateTrack: vi.fn(async (id, patch) => ({ id, ...patch })),
@@ -219,11 +222,11 @@ describe('tracks routes', () => {
     const unlinked = { filename: 'music-2.mp3', label: 'untitled', sizeBytes: 20 };
     const withoutArtist = { filename: 'music-3.mp3', label: 'song', durationSec: 44 };
     musicLibrary.listMusicLibrary.mockResolvedValueOnce([linked, unlinked, withoutArtist]);
-    tracks.listTracks.mockResolvedValueOnce([
-      { audioFilename: 'missing.mp3', title: 'Wrong file' },
-      { audioFilename: linked.filename, title: 'Morning Walk', artist: 'Studio Band', durationSec: 75 },
-      { audioFilename: linked.filename, title: 'Another record' },
-      { audioFilename: withoutArtist.filename, title: 'Coda', artist: '', durationSec: 45 },
+    tracks.listTrackLibraryNames.mockResolvedValueOnce([
+      { audioFilename: 'missing.mp3', title: 'Wrong file', renders: [] },
+      { audioFilename: linked.filename, title: 'Morning Walk', artist: 'Studio Band', durationSec: 75, renders: [] },
+      { audioFilename: linked.filename, title: 'Another record', renders: [] },
+      { audioFilename: withoutArtist.filename, title: 'Coda', artist: '', durationSec: 45, renders: [] },
     ]);
 
     const r = await request(app).get('/api/tracks/library');
@@ -234,6 +237,7 @@ describe('tracks routes', () => {
       { ...withoutArtist, title: 'Coda' },
     ]);
     expect(tracks.getTrack).not.toHaveBeenCalled();
+    expect(tracks.listTracks).not.toHaveBeenCalled();
   });
 
   it('GET /library names a file from the first source that knows it', async () => {
@@ -241,13 +245,13 @@ describe('tracks routes', () => {
     const files = ['played', 'take', 'film', 'film-take', 'layer', 'replaced', 'fallthrough', 'unnamed']
       .map((name) => ({ filename: `${name}.wav`, label: name }));
     musicLibrary.listMusicLibrary.mockResolvedValueOnce(files);
-    tracks.listTracks.mockResolvedValueOnce([
+    tracks.listTrackLibraryNames.mockResolvedValueOnce([
       // An earlier record holding the file as a take does not beat the track that plays it.
       { audioFilename: 'other.wav', title: 'Old Song', artist: 'Example Band', renders: [
         { audioFilename: 'played.wav', title: 'Demo' },
         { audioFilename: 'take.wav', title: 'Slow version', durationSec: 31 },
       ] },
-      { audioFilename: 'played.wav', title: 'Harbor' },
+      { audioFilename: 'played.wav', title: 'Harbor', renders: [] },
     ]);
     names.soundtracks.mockResolvedValueOnce([
       { filename: 'played.wav', label: 'Film copy', takes: [] },
@@ -288,7 +292,7 @@ describe('tracks routes', () => {
     const files = [...generated.map((_, index) => ({ filename: `file-${index}.wav` })),
       { filename: 'room tone.wav' }, { filename: 'door.wav' }, { filename: 'kept.wav' }];
     musicLibrary.listMusicLibrary.mockResolvedValueOnce(files);
-    tracks.listTracks.mockResolvedValueOnce([]);
+    tracks.listTrackLibraryNames.mockResolvedValueOnce([]);
     names.soundtracks.mockResolvedValueOnce([
       ...generated.map((label, index) => ({ filename: `file-${index}.wav`, label })),
       { filename: 'room tone.wav', label: 'room tone' },
@@ -312,22 +316,38 @@ describe('tracks routes', () => {
   });
 
   it('GET /code-songs lists and searches songs saved as code takes (not read as an id)', async () => {
-    const provenance = (language) => ({ language, source: 'code', settings: { tempoBpm: 100 } });
-    tracks.listTracks.mockResolvedValueOnce([
-      { id: 't1', title: 'Night Drive', renders: [{ id: 'r1', createdAt: '2026-01-02T00:00:00Z', durationSec: 12, codeProvenance: provenance('synth') }] },
-      { id: 't2', title: 'Plain upload', renders: [{ id: 'r2', createdAt: '2026-01-03T00:00:00Z' }] },
+    tracks.listCodeSongRows.mockResolvedValueOnce([
+      { trackId: 't1', renderId: 'r1', title: 'Night Drive', language: 'synth', tempoBpm: 100, durationSec: 12, savedAt: '2026-01-02T00:00:00Z' },
     ]);
     const all = await request(app).get('/api/tracks/code-songs');
     expect(all.status).toBe(200);
     expect(all.body).toMatchObject({ total: 1, items: [{ trackId: 't1', renderId: 'r1', title: 'Night Drive', language: 'synth', tempoBpm: 100, durationSec: 12 }] });
     expect(all.body.items[0].source).toBeUndefined();
+    expect(tracks.listTracks).not.toHaveBeenCalled();
 
-    tracks.listTracks.mockResolvedValueOnce([
-      { id: 't1', title: 'Night Drive', renders: [{ id: 'r1', createdAt: '2026-01-02T00:00:00Z', codeProvenance: provenance('synth') }] },
-    ]);
+    tracks.listCodeSongRows.mockResolvedValueOnce([]);
     const none = await request(app).get('/api/tracks/code-songs?q=rain');
     expect(none.body).toMatchObject({ total: 0, items: [] });
+    expect(tracks.listCodeSongRows).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'rain' }));
+    expect(tracks.listTracks).not.toHaveBeenCalled();
     expect((await request(app).get('/api/tracks/code-songs?language=NOT%20VALID')).status).toBe(400);
+  });
+
+  it('GET /?view=takes uses listRatedTakeRows and never calls listTracks()', async () => {
+    tracks.listRatedTakeRows.mockResolvedValueOnce([
+      {
+        trackId: 't1', renderId: 'r1', trackTitle: 'Night Drive', artist: 'Fictional Band',
+        title: 'Keeper', rating: 'up', note: 'crisp', style: 'synthwave', lyrics: 'la',
+        source: 'upload', engine: 'acestep', durationSec: 45, audioFilename: 'r1.wav',
+        createdAt: '2026-01-05T00:00:00.000Z',
+      },
+    ]);
+    const res = await request(app).get('/api/tracks?view=takes&rating=up&q=night');
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0]).toMatchObject({ trackId: 't1', renderId: 'r1', rating: 'up' });
+    expect(tracks.listRatedTakeRows).toHaveBeenCalledWith({ rating: 'up' });
+    expect(tracks.listTracks).not.toHaveBeenCalled();
   });
 
   it('GET /library paginates library files with the shared envelope', async () => {
@@ -718,9 +738,12 @@ describe('tracks routes', () => {
       expect(take.codeProvenance.sourceHash).toMatch(/^[0-9a-f]{64}$/);
       // The server names the version of a runtime it ships, not the browser.
       expect(take.codeProvenance.runtimeVersion).not.toBe('9.9.9');
-      tracks.listTracks.mockResolvedValueOnce([{ id: 'track-1', renders: [{ ...take, id: 'render-1' }] }]);
+      tracks.listCodeSongRows.mockResolvedValueOnce([
+        { trackId: 'track-1', renderId: 'render-1', title: '', language: 'synth', tempoBpm: 120, durationSec: 2, savedAt: '' },
+      ]);
       const library = await request(app).get('/api/tracks/code-songs?language=synth');
       expect(library.body.items).toMatchObject([{ trackId: 'track-1', renderId: 'render-1', tempoBpm: 120 }]);
+      expect(tracks.listTracks).not.toHaveBeenCalled();
     });
 
     it('publishes a five-minute Synth WAV beyond the normal upload limit with the original source', async () => {

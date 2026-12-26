@@ -2,14 +2,15 @@ import { createHash } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
-const { dbQuery, tracksList } = vi.hoisted(() => ({
+const { dbQuery, tracksList, dawTrackSummaries } = vi.hoisted(() => ({
   dbQuery: vi.fn(),
   tracksList: vi.fn(async () => []),
+  dawTrackSummaries: vi.fn(async () => []),
 }));
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-summaries-' });
 vi.mock('../../lib/fileUtils.js', async (original) => makeProxy(await original()));
 vi.mock('../../lib/db.js', () => ({ query: dbQuery, withTransaction: vi.fn() }));
-vi.mock('../tracks/index.js', () => ({ listTracks: tracksList }));
+vi.mock('../tracks/index.js', () => ({ listTracks: tracksList, listDawTrackSummaries: dawTrackSummaries }));
 
 const { sessionSummary } = await import('./logic.js');
 const fileStore = await import('./file.js');
@@ -23,6 +24,8 @@ beforeEach(() => {
   dbQuery.mockReset();
   tracksList.mockReset();
   tracksList.mockResolvedValue([]);
+  dawTrackSummaries.mockReset();
+  dawTrackSummaries.mockResolvedValue([]);
 });
 
 function stableProjectId(trackId) {
@@ -267,10 +270,10 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
     expect(summariesSpy).toHaveBeenCalledWith();
     expect(listSpy).not.toHaveBeenCalled();
 
-    // listDawProjects delegates to one listSummaries({ includeDeleted: true }) call, never list().
-    tracksList.mockResolvedValueOnce([
-      { id: deletedTrackId, title: 'Deleted Track', renders: [], createdAt: '2026-12-01T00:00:00.000Z' },
-      { id: liveTrackId, title: 'Uninitialized Track', renders: [], createdAt: '2026-12-02T00:00:00.000Z' },
+    // listDawProjects delegates to one listSummaries({ includeDeleted: true }) call and listDawTrackSummaries(), never list() or listTracks().
+    dawTrackSummaries.mockResolvedValueOnce([
+      { id: deletedTrackId, title: 'Deleted Track', renderCount: 0, codeLanguage: '', createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z' },
+      { id: liveTrackId, title: 'Uninitialized Track', renderCount: 0, codeLanguage: '', createdAt: '2026-12-02T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z' },
     ]);
     summariesSpy.mockClear();
     listSpy.mockClear();
@@ -279,6 +282,8 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
     expect(summariesSpy).toHaveBeenCalledTimes(1);
     expect(summariesSpy).toHaveBeenCalledWith({ includeDeleted: true });
     expect(listSpy).not.toHaveBeenCalled();
+    expect(dawTrackSummaries).toHaveBeenCalledTimes(1);
+    expect(tracksList).not.toHaveBeenCalled();
     expect(projects.sessions).toEqual(summaries);
     expect(projects.sessions.every((session) => !('deleted' in session))).toBe(true);
     expect(projects.library.map((item) => item.trackId)).toEqual([liveTrackId]);
@@ -295,15 +300,15 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
     await fileStore.createIfAbsent(makeProjectRecord(deletingSessionId, deletingTrackId, 'Soon deleted'));
 
     const tracks = [
-      { id: convertingTrackId, title: 'Converting Track', renders: [], createdAt: '2026-12-03T00:00:00.000Z' },
-      { id: deletingTrackId, title: 'Deleting Track', renders: [], createdAt: '2026-12-03T00:00:00.000Z' },
+      { id: convertingTrackId, title: 'Converting Track', renderCount: 0, codeLanguage: '', createdAt: '2026-12-03T00:00:00.000Z', updatedAt: '2026-12-03T00:00:00.000Z' },
+      { id: deletingTrackId, title: 'Deleting Track', renderCount: 0, codeLanguage: '', createdAt: '2026-12-03T00:00:00.000Z', updatedAt: '2026-12-03T00:00:00.000Z' },
     ];
 
-    // Hold listTracks() open while listSummaries({ includeDeleted: true }) captures the pre-mutation snapshot,
+    // Hold listDawTrackSummaries() open while listSummaries({ includeDeleted: true }) captures the pre-mutation snapshot,
     // then perform both a legacy track conversion and a session deletion before listDawProjects() finishes.
     let releaseTracks;
     const tracksGate = new Promise((resolve) => { releaseTracks = resolve; });
-    tracksList.mockImplementationOnce(async () => {
+    dawTrackSummaries.mockImplementationOnce(async () => {
       await tracksGate;
       return tracks;
     });
@@ -340,7 +345,7 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
 
     // Post-mutation snapshot: convertingTrackId moved atomically from library to sessions;
     // deletingSessionId disappeared from sessions while its tombstone still suppresses library.
-    tracksList.mockResolvedValueOnce(tracks);
+    dawTrackSummaries.mockResolvedValueOnce(tracks);
     const afterSnapshot = await listDawProjects();
     expect(afterSnapshot.sessions.some((s) => s.id === convertingSessionId)).toBe(true);
     expect(afterSnapshot.library.some((item) => item.trackId === convertingTrackId)).toBe(false);
@@ -355,9 +360,9 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
       const raceDeleteSessionId = stableProjectId(raceDeleteTrackId);
       await fileStore.createIfAbsent(makeProjectRecord(raceDeleteSessionId, raceDeleteTrackId, `Delete ${i}`));
 
-      tracksList.mockResolvedValueOnce([
-        { id: raceConvertTrackId, title: `Convert ${i}`, renders: [], createdAt: '2026-12-04T00:00:00.000Z' },
-        { id: raceDeleteTrackId, title: `Delete ${i}`, renders: [], createdAt: '2026-12-04T00:00:00.000Z' },
+      dawTrackSummaries.mockResolvedValueOnce([
+        { id: raceConvertTrackId, title: `Convert ${i}`, renderCount: 0, codeLanguage: '', createdAt: '2026-12-04T00:00:00.000Z', updatedAt: '2026-12-04T00:00:00.000Z' },
+        { id: raceDeleteTrackId, title: `Delete ${i}`, renderCount: 0, codeLanguage: '', createdAt: '2026-12-04T00:00:00.000Z', updatedAt: '2026-12-04T00:00:00.000Z' },
       ]);
 
       const [raced] = await Promise.all([
