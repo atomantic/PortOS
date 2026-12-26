@@ -6,27 +6,8 @@ file(body = $body) where {
   $body <: contains (
     JsCallExpression(
       callee = or { `fileURLToPath`, `$_.fileURLToPath` },
-      arguments = JsCallArguments(args = [$arg])
+      arguments = JsCallArguments(args = [or { `import.meta.url`, `new URL($_, import.meta.url)` }])
     ) as $call where {
-      or {
-        $arg <: or { `import.meta.url`, `new URL($_, import.meta.url)` },
-        and {
-          $arg <: JsIdentifierExpression(name = $id),
-          $body <: contains JsVariableDeclarator(
-            id = $id,
-            initializer = JsInitializerClause(expression = or { `import.meta.url`, `new URL($_, import.meta.url)` })
-          )
-        },
-        and {
-          $arg <: JsComputedMemberExpression(object = JsIdentifierExpression(name = $map)),
-          $body <: contains JsVariableDeclarator(
-            id = $map,
-            initializer = $init
-          ) where {
-            $init <: contains JsPropertyObjectMember(value = `new URL($_, import.meta.url)`)
-          }
-        }
-      },
       register_diagnostic(
         span = $call,
         message = "Use import.meta.dirname or import.meta.filename (with node:path join/resolve) instead of fileURLToPath(..., import.meta.url).",
