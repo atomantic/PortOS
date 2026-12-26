@@ -1,16 +1,18 @@
-// The real Anthropic `claude` CLI logs this warning once per unrecognized model string whenever its
-// SDK sees a `model` field it doesn't recognize as an Anthropic model.
-//
-// `isKnownCliStderrNoise(trimmedLine)` — drops the real Anthropic `claude` CLI's harmless
-// `[claude-code:unrecognized_model]` SDK telemetry line, which fires on every claude-ollama /
-// claude-ollama-tui run because those providers point the binary's `ANTHROPIC_BASE_URL` at a local
-// Ollama model the SDK doesn't recognize.
-//
-// PortOS's claude-ollama / claude-ollama-tui providers deliberately redirect that binary's
-// ANTHROPIC_BASE_URL at a local Ollama endpoint serving non-Anthropic models (e.g. "gemma3:27b"), so
-// this fires on every run — it's harmless SDK telemetry, not a misconfiguration or error.
+// Harmless Claude Code CLI startup/telemetry lines printed to stderr on every
+// non-Anthropic / API-key-backed run (e.g. claude-ollama, claude-splash,
+// claude-bedrock):
+// 1. `[claude-code:unrecognized_model]` SDK telemetry when ANTHROPIC_BASE_URL
+//    serves a non-Anthropic model name.
+// 2. `⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another
+//    auth source is set…` when ANTHROPIC_AUTH_TOKEN / ANTHROPIC_API_KEY overrides
+//    a claude.ai login.
+// Neither is a misconfiguration or failure; dropping them keeps agent streams
+// clean and prevents error extractors from reporting a startup notice as the
+// failure reason.
 const CLAUDE_SDK_UNRECOGNIZED_MODEL_RE = /^\[claude-code:unrecognized_model\]/;
+const CLAUDE_CONNECTORS_DISABLED_RE = /^⚠\s*claude\.ai connectors are disabled because\b/i;
 
 export function isKnownCliStderrNoise(trimmedLine) {
-  return CLAUDE_SDK_UNRECOGNIZED_MODEL_RE.test(trimmedLine);
+  return CLAUDE_SDK_UNRECOGNIZED_MODEL_RE.test(trimmedLine)
+    || CLAUDE_CONNECTORS_DISABLED_RE.test(trimmedLine);
 }

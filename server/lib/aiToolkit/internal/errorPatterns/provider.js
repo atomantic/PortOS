@@ -312,6 +312,8 @@ export const unknownArchitectureRule = {
   suggestedFix: 'This runtime\'s llama.cpp build predates the model\'s architecture. Update the runtime (Ollama, LM Studio\'s llama.cpp engine, or llama-server) to a release that supports it, then retry.'
 };
 
+export const CLAUDE_SELECTED_MODEL_ISSUE_RE = /^There's an issue with the selected model \([^)]+\)[^\n]*(?:may not exist|--model)[^\n]*$/im;
+
 export const unsupportedModelRule = {
   // "model identifier is invalid" is Bedrock's wording when the runner passes
   // a model id the backend doesn't recognize (e.g. a bare Anthropic id like
@@ -319,6 +321,11 @@ export const unsupportedModelRule = {
   // `global.anthropic.claude-opus-5`). Categorize it alongside the
   // not-found/invalid-model phrasings so the cooldown + fallback path treats
   // it as the config problem it is.
+  // Claude Code CLI's own startup rejection (`There's an issue with the
+  // selected model (<id>). It may not exist or you may not have access to it.
+  // Run --model to pick a different model.`) prints "may not exist" rather
+  // than "does not exist", so it also needs an explicit match here to stay in
+  // MODEL_NOT_FOUND (Tier 1) instead of falling through to UNKNOWN (Tier 4).
   // `"<model>" does not support chat` is Ollama's 400 when a request routes a
   // model at an endpoint it doesn't serve — the everyday case being an
   // embedding-only model (nomic-embed-text, bge-*, mxbai-embed-*) reached
@@ -331,7 +338,7 @@ export const unsupportedModelRule = {
   // operations Ollama names the same way (`insert`, `tools`, `thinking`) are
   // the same fault — a model asked for something it cannot do — and were
   // still landing in UNKNOWN.
-  pattern: /model.*(not found|does not exist|unavailable)|invalid model|model identifier is invalid|does not support (?:chat|generate|completions?|embeddings?|insert|tools|thinking)/i,
+  pattern: /model.*(not found|does not exist|unavailable)|invalid model|model identifier is invalid|does not support (?:chat|generate|completions?|embeddings?|insert|tools|thinking)|^There's an issue with the selected model \([^)]+\)[^\n]*(?:may not exist|--model)/im,
   category: ERROR_CATEGORIES.MODEL_NOT_FOUND,
   requiresFallback: true,
   actionable: true,

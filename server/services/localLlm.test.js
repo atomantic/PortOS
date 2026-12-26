@@ -1516,6 +1516,28 @@ describe('localLlm', () => {
       const disabled = await svc.listVisionDisabledProviderIds();
       expect(disabled).toEqual(['splash', 'claude-splash']);
     });
+
+    it('restricts local Splash CLI vision entries to the currently served model when live', async () => {
+      probeSplashEndpointMock.mockResolvedValueOnce({ state: 'external', model: 'inkling2-mini', vision: true });
+      mocks.providers.getAllProviders.mockResolvedValueOnce({
+        providers: [
+          {
+            id: 'claude-splash',
+            type: 'cli',
+            command: 'claude',
+            splashBacked: true,
+            envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' },
+            enabled: true,
+            models: ['inkling2-mini', 'qwen4-35b-a3b', 'muse-glimmer-1.5-30b'],
+          },
+        ],
+      });
+
+      const models = await svc.listVisionModels();
+      expect(models.filter((m) => m.providerId === 'claude-splash')).toEqual([
+        { providerId: 'claude-splash', backend: 'cli', id: 'inkling2-mini', name: 'claude-splash / inkling2-mini', vision: true },
+      ]);
+    });
   });
 
   describe('listToolUseModels', () => {

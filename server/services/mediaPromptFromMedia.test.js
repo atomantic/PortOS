@@ -431,6 +431,34 @@ describe('promptFromMedia', () => {
     })).rejects.toMatchObject({ code: 'PROVIDER_NOT_FOUND', status: 404 });
   });
 
+  it('fails fast with SPLASH_MODEL_MISMATCH when local Splash is serving a different model', async () => {
+    providers.getProviderById.mockResolvedValue({
+      id: 'claude-splash',
+      name: 'Claude Code · Splash (local)',
+      type: 'cli',
+      command: 'claude',
+      splashBacked: true,
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8001' },
+      enabled: true,
+      defaultModel: 'inkling2-mini',
+      models: ['inkling2-mini', 'qwen4-35b-a3b'],
+    });
+    splashProbe.probeSplashEndpoint.mockResolvedValueOnce({ state: 'external', model: 'inkling2-mini', vision: true });
+
+    await expect(promptFromMedia({
+      sourceKind: 'image',
+      filename: 'still.png',
+      targets: ['image'],
+      providerId: 'claude-splash',
+      model: 'qwen4-35b-a3b',
+    })).rejects.toMatchObject({
+      code: 'SPLASH_MODEL_MISMATCH',
+      status: 400,
+      message: expect.stringContaining('inkling2-mini'),
+    });
+    expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
+  });
+
   it('fails fast with actionable Splash remediation when local Splash is serving without vision', async () => {
     providers.getProviderById.mockResolvedValue({
       id: 'claude-splash',
