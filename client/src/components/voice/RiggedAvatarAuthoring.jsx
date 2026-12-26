@@ -113,8 +113,8 @@ function BuildStatusBanner({ status, error, onRetry, onCancel, disabled }) {
         ? 'Building 3D avatar…'
         : '3D avatar build complete — ready for compatibility check.';
   return (
-    <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-port-border bg-port-card p-2.5 text-xs text-port-text">
-      <span>{message}</span>
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-port-border bg-port-card p-2.5 text-xs text-port-text">
+      <span role="status">{message}</span>
       {status === 'preparing' && onCancel && (
         <button type="button" className={btn} disabled={disabled} onClick={onCancel}>Cancel</button>
       )}
