@@ -23,6 +23,15 @@ export const musicVideoShotCodeWriteSchema = z.object({
 }).strict();
 
 // A file, or a folder ending in `/` with every file a listing shows in it.
-export const musicVideoShotCodeDeleteQuerySchema = z.object({
-  path: z.string().refine(isShotCodeRef, 'must be a relative file path, or a folder path ending in /'),
-}).strict();
+const refSchema = z.string().refine(isShotCodeRef, 'must be a relative file path, or a folder path ending in /');
+
+export const musicVideoShotCodeDeleteQuerySchema = z.object({ path: refSchema }).strict();
+
+// A new version of a shot's code: a copy of version `from`, or of the one in use.
+export const musicVideoShotCodeForkSchema = z.object({ from: z.string().min(1).max(SHOT_CODE_LIMITS.nameChars).optional() }).strict();
+
+// The project's file or folder that a version gets its own copies of.
+export const musicVideoShotCodeCopySchema = z.object({ path: refSchema }).strict();
+
+// The command as the sender read it: one that changed meanwhile is not run.
+export const musicVideoShotCodeRenderSchema = z.object({ run: z.string().min(1).max(SHOT_CODE_LIMITS.runChars) }).strict();

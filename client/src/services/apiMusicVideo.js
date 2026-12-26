@@ -328,6 +328,13 @@ export {
   uploadMusicVideoShotCodeFile,
   deleteMusicVideoShotCode,
   musicVideoShotCodeDownloadUrl,
+  forkMusicVideoShotCode,
+  switchMusicVideoShotCode,
+  copyIntoMusicVideoShotCode,
+  deleteMusicVideoShotCodeVersion,
+  renderMusicVideoShotCode,
+  cancelMusicVideoShotCodeRender,
+  getMusicVideoShotCodeLog,
 } from './apiMusicVideoShotCode.js';
 export {
   getMusicVideoCodeDocument,

@@ -295,6 +295,8 @@ describe('director review routes', () => {
       const action = (await request(app).post(`${path}/apply`).send({ findingIds: ['f3'] })).body.review;
       expect(action).toMatchObject({ mode: 'action', scope: shot, sourceReviewId: review.id });
       expect(action.prompt).toContain('list in the report which shots have to be drawn again');
+      // What it changes goes into a new version, so the director can go back.
+      expect(action.prompt).toContain('POST /api/music-video/mv-1/scenes/<sceneId>/code/versions');
       expect(action.prompt).not.toContain('render new stills');
     });
 
@@ -313,6 +315,7 @@ describe('director review routes', () => {
             Object.assign(store.project, { importedCodeInert, directorReviews: [] });
             const { prompt } = await start({ mode, scope });
             expect(prompt).toContain('Never run this code: not `code.run`');
+            expect(prompt).toContain('Never have PortOS draw a shot from it either');
             // Named twice: what it is, and that it is never run.
             expect(prompt.match(/`code\.run`/g)).toHaveLength(2);
             expect(prompt).not.toMatch(/\b(you may|then) (run|draw)\b|own commands/i);

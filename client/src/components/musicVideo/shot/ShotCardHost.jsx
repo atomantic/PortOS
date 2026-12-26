@@ -150,6 +150,7 @@ export default function ShotCardHost({ board, sceneId, storyboard = null, onStor
         onStoryboardBoard: onStoryboard,
         onApplyCameos: board.applyCameos,
         onVaryWipes: board.varyWipes,
+        shotCode: board.shotCode,
         onClose,
       }}
     />

@@ -2,17 +2,14 @@ import { useId, useState } from 'react';
 import { Check, ClipboardCheck, Copy, Trash2 } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import ListLoadError from '../../ui/ListLoadError';
-import toast from '../../ui/Toast';
 import useCopied from '../../../hooks/useCopied.js';
-import { deleteMusicVideoShotCode } from '../../../services/apiMusicVideo.js';
-import { shotCodeRefCovers, shotCodeUses } from '../../../../../server/lib/musicVideo/musicVideoShotCode.js';
+import { shotCodeOriginalPath, shotCodeRefCovers, shotCodeUses, shotCodeVersionFolder, shotCodeVersions } from '../../../../../server/lib/musicVideo/musicVideoShotCode.js';
 import { formatBytes, formatCount } from '../../../lib/formatters.js';
 import { pluralize } from '../../../lib/textUtils.js';
 import { buttonCls, inputCls, labelCls } from '../blender/blenderStyles.js';
 import { shotNamer } from '../shot/shotCardHelpers.js';
 import AddCode from './AddCode.jsx';
 import { CodeFolder } from './CodeFileRows.jsx';
-import { setCodeDraft } from './codeDrafts.js';
 import PanelLink from './PanelLink.jsx';
 import useProjectCode from './useProjectCode.js';
 
@@ -20,8 +17,9 @@ import useProjectCode from './useProjectCode.js';
 const FEW_FILES = 20;
 const NAMED_SHOTS = 3;
 
-/** Files by the folder that holds them, in path order: `[folder, files]`, the top level as ''. */
-const byFolder = (files) => [...Map.groupBy(files, ({ path }) => path.slice(0, path.lastIndexOf('/') + 1))].sort(([a], [b]) => (a < b ? -1 : 1));
+/** Files by the folder that holds them, in path order: `[folder, files]`, the top level as ''. All that a version keeps is one folder. */
+const byFolder = (files) => [...Map.groupBy(files, ({ path }) => (shotCodeOriginalPath(path) ? shotCodeVersionFolder(path.split('/')[1]) : path.slice(0, path.lastIndexOf('/') + 1)))]
+  .sort(([a], [b]) => (a < b ? -1 : 1));
 
 /** Every code file of the project: which shots use each one, the ones all shots share, and adding, editing and deleting them. */
 export default function ProjectCodePanel({ project }) {
@@ -39,25 +37,15 @@ export default function ProjectCodePanel({ project }) {
   };
   const usedBy = (paths) => {
     const shots = shotsUsing(paths);
-    if (!shots.length) return 'all shots';
+    if (!shots.length) return paths.every(shotCodeOriginalPath) ? 'no shot' : 'all shots';
     return shots.length > NAMED_SHOTS ? pluralize(shots.length, 'shot', undefined, formatCount) : shots.join(', ');
   };
   const wanted = filter.trim().toLowerCase();
   const matching = wanted ? files.filter(({ path }) => path.toLowerCase().includes(wanted) || shotsUsing([path]).some((name) => name.toLowerCase().includes(wanted))) : files;
   const folderOnDisk = `data/music-video/${project.id}/code`;
+  // The versions the shots have, by the folder of their files. Such a folder is deleted in its shot, with the clip it drew.
+  const versions = new Map(project.scenes.flatMap((scene) => shotCodeVersions(scene.code).map(({ id, number }) => [shotCodeVersionFolder(id), `Version ${number} of ${shotName(scene)}`])));
 
-  const remove = async () => {
-    const path = deleting;
-    setDeleting(null);
-    try {
-      const { keptUnlisted } = await deleteMusicVideoShotCode(project.id, path, { silent: true });
-      if (keptUnlisted) toast.info(`Hidden files or caches are still in ${folderOnDisk}/${path}`);
-      for (const file of files) if (shotCodeRefCovers(path, file.path)) setCodeDraft(project.id, file.path, null);
-      await code.refetch();
-    } catch (err) {
-      toast.error(err?.message || `Could not delete ${path}`);
-    }
-  };
   const deleteButton = (path) => (
     <button type="button" className={buttonCls} disabled={deleting !== null} onClick={() => { setDeleting(path); void code.refetch(); }}>
       <Trash2 size={14} aria-hidden="true" /> {path.endsWith('/') ? <span className="sr-only">Delete the folder {path}</span> : 'Delete'}
@@ -67,7 +55,7 @@ export default function ProjectCodePanel({ project }) {
     const inside = files.filter((file) => shotCodeRefCovers(path, file.path));
     const shots = shotsUsing(inside.map((file) => file.path));
     return (
-      <InlineConfirmRow autoFocus aria-label={`Confirm deleting ${path}`} onConfirm={remove} onCancel={() => setDeleting(null)}
+      <InlineConfirmRow autoFocus aria-label={`Confirm deleting ${path}`} onConfirm={() => { setDeleting(null); void code.remove(path); }} onCancel={() => setDeleting(null)}
         question={`Delete ${path}${path.endsWith('/') ? ` with ${pluralize(inside.length, 'file', undefined, formatCount)}` : ''}?${shots.length ? ` Used by ${usedBy(inside.map((file) => file.path))}.` : ''}`} />
     );
   };
@@ -76,7 +64,7 @@ export default function ProjectCodePanel({ project }) {
     <div className="min-w-0 space-y-3">
       <p className="text-xs text-port-text-muted">
         The code that draws this project&apos;s shots. Open a shot, then Code, to say which files are its own; the others are shared by all shots.
-        PortOS keeps these files with the project and never runs them.
+        PortOS runs them only when you press Render on a shot.
       </p>
       <AddCode code={code} target={() => ''} keepFolderName>
         {files.length > 0 && <PanelLink param="review" value="code" className={buttonCls}><ClipboardCheck size={14} aria-hidden="true" /> Review all code</PanelLink>}
@@ -102,9 +90,9 @@ export default function ProjectCodePanel({ project }) {
       {wanted && matching.length === 0 && <p role="status" className="text-xs text-port-text-muted">No file or shot matches.</p>}
       {byFolder(matching).map(([folder, inside]) => (
         <div key={`${folder}${wanted ? ' found' : ''}`} className="min-w-0 space-y-1.5">
-          <CodeFolder code={code} folder={folder} files={inside} startOpen={!!wanted || files.length <= FEW_FILES} note={usedBy(inside.map((file) => file.path))}
+          <CodeFolder code={code} folder={folder} title={versions.get(folder)} files={inside} startOpen={!!wanted || files.length <= FEW_FILES} note={usedBy(inside.map((file) => file.path))}
             noteOf={(file) => usedBy([file.path])} actionsOf={(file) => (deleting === file.path ? confirm(file.path) : deleteButton(file.path))}
-            headerActions={folder && !wanted ? <span className="shrink-0 pr-1">{deleteButton(folder)}</span> : null} />
+            headerActions={folder && !wanted && !versions.has(folder) ? <span className="shrink-0 pr-1">{deleteButton(folder)}</span> : null} />
           {folder && deleting === folder && confirm(folder)}
         </div>
       ))}

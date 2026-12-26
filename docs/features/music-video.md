@@ -114,21 +114,34 @@ See [HTML compositions](../HTML_COMPOSITIONS.md).
 ## Code behind the shots
 
 A shot drawn by a program of your own can keep that program with it. Open the
-shot, then **Code**: add the files or a folder, write down how to run them, and
-read or edit a text file in place. **Project settings, Code** lists every code
-file of the project with the shots that use it. A file no shot names is shared
-by all shots.
+shot, then **Code**: add the files or a folder, say how to run them, and read or
+edit a text file in place. **Project settings, Code** lists every code file of
+the project with the shots that use it. A file no shot names is shared by all
+shots. PortOS backs the code up and copies it to a new version of the project.
 
-PortOS keeps this code, backs it up and copies it to a new version of the
-project. It never runs it: draw the shot with your own tools, then add the clip
-to the shot.
+**Render** draws the shot from its code and puts the movie on the shot. PortOS
+runs the command under **How to run it** in a copy of the project's code folder,
+and throws the copy away afterwards. Write `{out}` where the command names the
+movie it makes. `{start}` and `{end}` become the shot's seconds in the song.
+Lines such as `12/39` or `31%` in what the command prints show how far it is,
+and **Show log** has all of it. Shots are drawn one at a time. The command runs
+on this computer with your own rights, so it needs the **Trusted local** mode in
+Code Animation, Production.
+
+The code can have versions, like the shot's frames and clips. **Fork** makes a
+new version with its own copies of the files, so changing them leaves the
+version before and the other shots as they are. **From the project** copies a
+shared file into it too. **Use** puts a version in the shot, with the clip it
+drew. Each version keeps one clip: drawing it again takes the place of the clip
+before, which goes to the Trash.
 
 **Review this code** on a shot, or **Review all code** in Project settings, has
 an agent read the code, look at the finished clips and recommend changes. Pick
 the agent's model in the panel. Each finding names a file and line, and
 **Accept edit** writes the change into the file. **Act** lets the agent change
-the code itself. PortOS tells these agents never to run the code, so a clip
-stays as it is until you draw the shot again.
+the code itself, in a new version of each shot it changes. PortOS tells these
+agents never to run the code, so a clip stays as it is until you press
+**Render**.
 
 ## Working with takes
 

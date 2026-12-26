@@ -33,7 +33,7 @@ export async function openBlenderJobLogFile({ directory, name, label, kept = nul
   let full = false;
   // Logging is best effort: a full disk fails the job through its outputs, not here.
   stream.on('error', (error) => {
-    if (!failed) console.error(`❌ Blender job: ${label} log could not be written: ${error.message}`);
+    if (!failed) console.error(`❌ Render job: ${label} log could not be written: ${error.message}`);
     failed = true;
   });
   return {

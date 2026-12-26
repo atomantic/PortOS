@@ -142,6 +142,16 @@ describe('useMusicVideoSceneMedia in-flight restore and failure chip (#10154)', 
     act(() => handlers.get('music-video:scene-image')({ projectId: 'p1', sceneId: 's1', referenceImageId: 'f.png', takes: [], lastFailure: null }));
     expect(applyScenePatch).toHaveBeenLastCalledWith('p1', 's1', { referenceImageId: 'f.png', takes: [], lastFailure: null });
   });
+
+  it("marks a landed clip as drawn from the shot's code only when the event says so", () => {
+    getMusicVideoSceneJobs.mockResolvedValue({ jobs: [] });
+    const { applyScenePatch } = setup();
+    const landed = { projectId: 'p1', sceneId: 's1', videoHistoryId: 'clip-1', takes: [] };
+    act(() => handlers.get('music-video:scene-video')({ ...landed, codeClip: true }));
+    expect(applyScenePatch).toHaveBeenLastCalledWith('p1', 's1', { videoHistoryId: 'clip-1', takes: [], codeClip: true });
+    act(() => handlers.get('music-video:scene-video')(landed));
+    expect(applyScenePatch).toHaveBeenLastCalledWith('p1', 's1', { videoHistoryId: 'clip-1', takes: [] });
+  });
 });
 
 describe('useMusicVideoSceneMedia socket reconnect reconcile (#15166)', () => {

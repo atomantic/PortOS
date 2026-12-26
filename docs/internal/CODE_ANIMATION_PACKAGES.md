@@ -68,7 +68,8 @@ for the selected lane before running it.
 runs reviewed source with the operator's filesystem, network and process
 authority. A scrubbed environment and process supervision provide no OS
 containment. Imports, manifests and stage requests cannot grant Trusted local
-authority. Blender GPU execution on macOS uses Trusted local. Provider
+authority. Blender GPU execution on macOS uses Trusted local, and so does a
+Music Video shot that PortOS [draws from its code](../features/music-video.md#code-behind-the-shots). Provider
 credentials and research access stay with authoring, outside the render worker.
 
 ## Blender production adapter

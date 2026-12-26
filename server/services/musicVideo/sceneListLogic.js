@@ -4,9 +4,9 @@ import { assertMusicVideoMediaSelections } from '../../lib/musicVideo/musicVideo
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { musicVideoSceneCreateSchema, musicVideoSceneUpdateSchema } from '../../lib/musicVideo/musicVideoValidation.js';
-import { joinShotCode, normalizeShotCode } from '../../lib/musicVideo/musicVideoShotCode.js';
+import { joinShotCode, keepCodeClipWithItsClip, normalizeShotCode } from '../../lib/musicVideo/musicVideoShotCode.js';
 import { isPerformanceScene, planShotSplit, shotSplitLimit } from '../../lib/musicVideo/musicVideoShotTiming.js';
-import { absorbSceneTakes, adoptReturnedClip, ensureSceneTakes, keepCodeClipWithItsClip, TAKE_SLOT } from './takes.js';
+import { absorbSceneTakes, adoptReturnedClip, ensureSceneTakes, TAKE_SLOT } from './takes.js';
 import { normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { normalizeTemplateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';

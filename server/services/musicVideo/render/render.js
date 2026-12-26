@@ -375,6 +375,10 @@ export async function recoverStuckMusicVideoRenders() {
   await sweepFilmLookScratch().catch((err) => {
     console.warn(`⚠️ Music Video recovery: could not remove stale film-look scratch: ${err.message}`);
   });
+  // Nor the copy of a project's code a shot was being drawn in.
+  await import('../shotCodeRender.js').then(({ sweepShotCodeScratch }) => sweepShotCodeScratch()).catch((err) => {
+    console.warn(`⚠️ Music Video recovery: could not remove stale shot code scratch: ${err.message}`);
+  });
   // Nor a cinema package build that never reached publication.
   await import('../dcp.js').then(({ sweepAbandonedDcpBuilds }) => sweepAbandonedDcpBuilds()).catch((err) => {
     console.warn(`⚠️ Music Video recovery: could not remove abandoned cinema package builds: ${err.message}`);

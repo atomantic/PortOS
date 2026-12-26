@@ -364,6 +364,15 @@ async function takeDecisionWrite(id, transform) {
   return withEditResult(outcome, edit);
 }
 
+/**
+ * One shot's edit that another module decides: `transform(project)` as mutateProjectRecord takes it, answering the
+ * shot as `scene`. Answers its outcome with that shot as GET presents it, and `edit`.
+ */
+export async function editShot(id, sceneId, transform) {
+  const { edit, ...outcome } = await takeDecisionWrite(id, transform);
+  return { ...outcome, scene: presentedScene(edit, sceneId, outcome.scene), edit };
+}
+
 // Another reason can be the one that suggests a house rule.
 const reasonsSaved = ({ reasons }) => { if (reasons?.length) digitalTwinEvents.emit('production-rules:reasons'); };
 

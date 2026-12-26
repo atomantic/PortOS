@@ -368,8 +368,9 @@ export default function SceneSettingsGroups({
       </div>
       <div className={showDetails ? 'space-y-2' : 'hidden'}>
         <SceneDirectionGroup project={project} scene={scene} />
-        {/* The files that draw this shot and how to run them. */}
-        <SceneCode project={project} scene={scene} shotName={position.shotName} fieldId={fieldId} onEditLocal={actions.onEditLocal} saveShot={saveShot} shown={showDetails} />
+        {/* The code that draws this shot, in versions, and drawing it. */}
+        <SceneCode project={project} scene={scene} shotName={position.shotName} fieldId={fieldId} onEditLocal={actions.onEditLocal} saveShot={saveShot}
+          actions={actions.shotCode} onOpenPreview={actions.onOpenPreview} shown={showDetails} />
       </div>
     </div>
   );
