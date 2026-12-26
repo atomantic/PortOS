@@ -330,7 +330,7 @@ function buildMhrHair(evaluated, spec) {
 
   if (style === 'buzz') return cap;
 
-  const extra = new HumanoidMeshBuilder({ winding: 'cw' });
+  const extra = new HumanoidMeshBuilder({ winding: 'cw', ellipsoidNormals: 'inverse-radius' });
   const { cx, cz, rx, rz, crownY, eyeY } = skull;
   const topY = crownY - rx * 0.28;
 
@@ -411,7 +411,7 @@ function buildMhrHair(evaluated, spec) {
 function buildMhrEyes(evaluated, spec) {
   const { positions, specialJoints, scaleToMeters } = evaluated;
   const headJ = MIXAMO_JOINT_INDEX.head;
-  const irisBuilder = new HumanoidMeshBuilder({ winding: 'cw' });
+  const irisBuilder = new HumanoidMeshBuilder({ winding: 'cw', ellipsoidNormals: 'inverse-radius' });
   const eyeScale = (0.88 + spec.face.eyeSize * 0.24) * (scaleToMeters * 100);
 
   for (const eye of [specialJoints.leftEye, specialJoints.rightEye]) {

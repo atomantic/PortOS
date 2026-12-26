@@ -64,8 +64,9 @@ export function bounds3(arr) {
 }
 
 export class HumanoidMeshBuilder {
-  constructor({ winding = 'ccw' } = {}) {
+  constructor({ winding = 'ccw', ellipsoidNormals = 'unit-direction' } = {}) {
     this.winding = winding;
+    this.ellipsoidNormals = ellipsoidNormals;
     this.positions = [];
     this.normals = [];
     this.joints = [];
@@ -99,7 +100,16 @@ export class HumanoidMeshBuilder {
   }
 
   /** Add a skinned ellipsoid centered at (cx, cy, cz) with radii (rx, ry, rz). */
-  addEllipsoid(cx, cy, cz, rx, ry, rz, j0, { segU = 16, segV = 12, deform = null, winding = this.winding } = {}) {
+  addEllipsoid(
+    cx,
+    cy,
+    cz,
+    rx,
+    ry,
+    rz,
+    j0,
+    { segU = 16, segV = 12, deform = null, winding = this.winding, ellipsoidNormals = this.ellipsoidNormals } = {},
+  ) {
     const start = this.positions.length / 3;
     for (let iv = 0; iv <= segV; iv++) {
       const v = (iv / segV) * Math.PI;
@@ -119,9 +129,10 @@ export class HumanoidMeshBuilder {
           ly = out[1];
           lz = out[2];
         }
-        const nx = deform ? lx / (rx || 1) : ux / (rx || 1);
-        const ny = deform ? ly / (ry || 1) : uy / (ry || 1);
-        const nz = deform ? lz / (rz || 1) : uz / (rz || 1);
+        const useInverseRadius = !deform && ellipsoidNormals === 'inverse-radius';
+        const nx = useInverseRadius ? ux / (rx || 1) : lx / (rx || 1);
+        const ny = useInverseRadius ? uy / (ry || 1) : ly / (ry || 1);
+        const nz = useInverseRadius ? uz / (rz || 1) : lz / (rz || 1);
         this.addVertex(cx + lx, cy + ly, cz + lz, nx, ny, nz, j0, 1);
       }
     }

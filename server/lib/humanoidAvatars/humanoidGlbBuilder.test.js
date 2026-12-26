@@ -120,6 +120,56 @@ describe('humanoidGlbBuilder', () => {
     expect(capped.indices.length).toBe(openTube.indices.length + 6 * 6);
   });
 
+  it('preserves unit-direction and inverse-radius ellipsoid normal conventions on non-spherical ellipsoids', () => {
+    const rx = 0.048;
+    const ry = 0.036;
+    const rz = 0.105;
+    const segU = 8;
+    const segV = 4;
+
+    const unitDir = new HumanoidMeshBuilder();
+    unitDir.addEllipsoid(0, 0, 0, rx, ry, rz, MIXAMO_JOINT_INDEX.leftFoot, { segU, segV });
+
+    const invRadius = new HumanoidMeshBuilder({ winding: 'cw', ellipsoidNormals: 'inverse-radius' });
+    invRadius.addEllipsoid(0, 0, 0, rx, ry, rz, MIXAMO_JOINT_INDEX.leftFoot, { segU, segV });
+
+    // Pick an off-axis vertex (iv = 1, iu = 1) where ux, uy, uz are all non-zero
+    const vIdx = 1 * (segU + 1) + 1;
+    const v = (1 / segV) * Math.PI;
+    const u = (1 / segU) * Math.PI * 2;
+    const ux = Math.sin(v) * Math.cos(u);
+    const uy = Math.cos(v);
+    const uz = Math.sin(v) * Math.sin(u);
+
+    // Default unit-direction convention matches procedural backend: normalize(lx/rx, ly/ry, lz/rz) = (ux, uy, uz)
+    expect(unitDir.normals[vIdx * 3]).toBeCloseTo(ux, 5);
+    expect(unitDir.normals[vIdx * 3 + 1]).toBeCloseTo(uy, 5);
+    expect(unitDir.normals[vIdx * 3 + 2]).toBeCloseTo(uz, 5);
+
+    // Inverse-radius convention matches MHR extras: normalize(ux/rx, uy/ry, uz/rz)
+    const invLen = Math.hypot(ux / rx, uy / ry, uz / rz);
+    expect(invRadius.normals[vIdx * 3]).toBeCloseTo((ux / rx) / invLen, 5);
+    expect(invRadius.normals[vIdx * 3 + 1]).toBeCloseTo((uy / ry) / invLen, 5);
+    expect(invRadius.normals[vIdx * 3 + 2]).toBeCloseTo((uz / rz) / invLen, 5);
+
+    // The two conventions must produce materially distinct normals on non-spherical radii
+    const maxDiff = Math.max(
+      Math.abs(unitDir.normals[vIdx * 3] - invRadius.normals[vIdx * 3]),
+      Math.abs(unitDir.normals[vIdx * 3 + 1] - invRadius.normals[vIdx * 3 + 1]),
+      Math.abs(unitDir.normals[vIdx * 3 + 2] - invRadius.normals[vIdx * 3 + 2]),
+    );
+    expect(maxDiff).toBeGreaterThan(0.2);
+
+    // Per-call override switches normal convention without mutating builder default
+    const override = new HumanoidMeshBuilder();
+    override.addEllipsoid(0, 0, 0, rx, ry, rz, MIXAMO_JOINT_INDEX.leftFoot, {
+      segU,
+      segV,
+      ellipsoidNormals: 'inverse-radius',
+    });
+    expect(override.normals[vIdx * 3 + 2]).toBeCloseTo((uz / rz) / invLen, 5);
+  });
+
   it('packs valid binary GLB with 17 Mixamo bones, 19 morph targets, and both material modes', () => {
     const builder = new HumanoidMeshBuilder();
     builder.addEllipsoid(0, 1.5, 0, 0.1, 0.12, 0.1, MIXAMO_JOINT_INDEX.head, { segU: 6, segV: 4 });
