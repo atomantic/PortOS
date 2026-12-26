@@ -1,6 +1,6 @@
 /** Interactive SVG breakpoint automation overlay for DAW lanes, buses, and master. */
 
-import { useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import {
   AUTOMATION_META, automationCurveOf, automationRange, clampAutomationValue,
   deleteAutomationPoint, moveAutomationPoint, snapSeconds, toggleAutomationPointShape,
@@ -61,7 +61,7 @@ function buildCurvePath(points, width, pxPerSec, target, ownerKind) {
   return parts.join(' ');
 }
 
-export default function DawAutomationOverlay({
+const DawAutomationOverlay = memo(function DawAutomationOverlay({
   owner, ownerKind = 'lane', ownerName, target = 'gainDb', color = '#3b82f6',
   session, seconds, width, pxPerSec, snap, interactive = true, onCommit,
 }) {
@@ -253,4 +253,6 @@ export default function DawAutomationOverlay({
       )}
     </div>
   );
-}
+});
+
+export default DawAutomationOverlay;

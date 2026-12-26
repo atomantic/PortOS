@@ -7,7 +7,7 @@
  * on release, so each gesture is one undo step.
  */
 
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Code2, X } from '../../icons';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { studioColor } from '../studio/studioCode';
@@ -211,7 +211,7 @@ function Playhead({ engine, playing, pxPerSec, revision, follow = false, scrollR
   );
 }
 
-function SynthGroupHeader({
+const SynthGroupHeader = memo(function SynthGroupHeader({
   lane, score, session, width, headerWidthRem, selected, onSelect, onOpenCode, onEdit,
   canMoveUp = false, canMoveDown = false, onMoveUp = null, onMoveDown = null,
 }) {
@@ -281,7 +281,7 @@ function SynthGroupHeader({
       </div>
     </div>
   );
-}
+});
 
 function AutomationBusRow({
   owner, ownerKind, ownerName, color, target, onTargetChange,
@@ -350,18 +350,30 @@ function AutomationBusRow({
   );
 }
 
+function sameTimeRange(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.startSec === b.startSec
+    && a.endSec === b.endSec
+    && a.laneIds.length === b.laneIds.length
+    && a.laneIds.every((id, index) => id === b.laneIds[index]);
+}
+
 function timeRangeAt(event, drag, session, snap, seconds, pxPerSec) {
-  const lanes = [...event.currentTarget.querySelectorAll('[data-daw-lane-id]')];
-  const first = lanes.findIndex((node) => node.dataset.dawLaneId === drag.laneId);
-  const hit = lanes.findIndex((node) => event.clientY < node.getBoundingClientRect().bottom);
+  const { lanes } = drag;
+  const first = lanes.findIndex((item) => item.laneId === drag.laneId);
+  const scrollTopDelta = (event.currentTarget?.scrollTop ?? 0) - drag.startScrollTop;
+  const scrollLeftDelta = (event.currentTarget?.scrollLeft ?? 0) - drag.startScrollLeft;
+  const clientY = event.clientY + scrollTopDelta;
+  const hit = lanes.findIndex((item) => clientY < item.bottom);
   const last = hit < 0 ? lanes.length - 1 : hit;
-  const x = drag.track.getBoundingClientRect().left;
+  const x = drag.trackLeft - scrollLeftDelta;
   const at = (clientX) => Math.min(seconds, snapSeconds(Math.min(seconds, (clientX - x) / pxPerSec), session, event.altKey ? 'off' : snap));
   const a = at(x + drag.fromSec * pxPerSec);
   const b = at(event.clientX);
   if (first < 0 || a === b) return null;
   return {
-    laneIds: lanes.slice(Math.min(first, last), Math.max(first, last) + 1).map((node) => node.dataset.dawLaneId),
+    laneIds: lanes.slice(Math.min(first, last), Math.max(first, last) + 1).map((item) => item.laneId),
     startSec: Math.min(a, b),
     endSec: Math.max(a, b),
   };
@@ -392,9 +404,24 @@ export default function DawTimeline({
     const empty = track === event.target;
     const clipId = event.target.closest('[data-clip-id]')?.dataset.clipId;
     if (!laneId || (!empty && !(event.shiftKey && clipId))) return;
+    const trackLeft = track.getBoundingClientRect().left;
+    const lanes = [...event.currentTarget.querySelectorAll('[data-daw-lane-id]')].map((node) => ({
+      laneId: node.dataset.dawLaneId,
+      bottom: node.getBoundingClientRect().bottom,
+    }));
     rangeDrag.current = {
-      track, laneId, clipId, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
-      fromSec: (event.clientX - track.getBoundingClientRect().left) / pxPerSec,
+      track,
+      laneId,
+      clipId,
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      trackLeft,
+      lanes,
+      startScrollLeft: event.currentTarget.scrollLeft ?? 0,
+      startScrollTop: event.currentTarget.scrollTop ?? 0,
+      fromSec: (event.clientX - trackLeft) / pxPerSec,
+      lastPreview: null,
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
     event.stopPropagation();
@@ -403,7 +430,10 @@ export default function DawTimeline({
   const moveRange = (event) => {
     const drag = rangeDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    setRangePreview(rangeMoved(event, drag) ? timeRangeAt(event, drag, session, snap, seconds, pxPerSec) : null);
+    const next = rangeMoved(event, drag) ? timeRangeAt(event, drag, session, snap, seconds, pxPerSec) : null;
+    if (sameTimeRange(drag.lastPreview, next)) return;
+    drag.lastPreview = next;
+    setRangePreview(next);
   };
   const cancelRange = () => {
     rangeDrag.current = null;
@@ -424,8 +454,38 @@ export default function DawTimeline({
   };
   const [targetsByOwner, setTargetsByOwner] = useState({});
   const targetFor = (ownerKey) => targetsByOwner[ownerKey] ?? 'gainDb';
-  const setTargetFor = (ownerKey, nextTarget) => setTargetsByOwner((prev) => ({ ...prev, [ownerKey]: nextTarget }));
-  const commitLaneAutomation = (laneId, target, nextCurve) => onEdit((current) => mapLane(current, laneId, (item) => setOwnerAutomation(item, target, nextCurve)));
+  const setTargetFor = useCallback((ownerKey, nextTarget) => setTargetsByOwner((prev) => ({ ...prev, [ownerKey]: nextTarget })), []);
+  const commitLaneAutomation = useCallback((laneId, target, nextCurve) => onEdit((current) => mapLane(current, laneId, (item) => setOwnerAutomation(item, target, nextCurve))), [onEdit]);
+  const laneHandlers = useMemo(() => {
+    const map = new Map();
+    for (const lane of session.lanes) {
+      const ownerKey = `lane:${lane.id}`;
+      const laneTarget = targetsByOwner[ownerKey] ?? 'gainDb';
+      map.set(lane.id, {
+        moveUp: () => onEdit((current) => moveLane(current, lane.id, -1)),
+        moveDown: () => onEdit((current) => moveLane(current, lane.id, 1)),
+        selectLane: () => onSelect({ laneId: lane.id, clipId: null, synthTrack: null }),
+        openCode: onOpenCode ? () => onOpenCode(lane.id, null) : null,
+        selectClip: (clipId) => onSelect({ laneId: lane.id, clipId, synthTrack: null }),
+        setTarget: (next) => setTargetFor(ownerKey, next),
+        commitAutomation: (nextCurve) => commitLaneAutomation(lane.id, laneTarget, nextCurve),
+      });
+    }
+    return map;
+  }, [session.lanes, onSelect, onEdit, onOpenCode, targetsByOwner, setTargetFor, commitLaneAutomation]);
+  const synthLaneData = useMemo(() => {
+    const map = new Map();
+    for (const lane of session.lanes) {
+      const synthScore = lane.kind === 'synth' ? live?.[lane.id]?.validated?.engineScore : null;
+      if (!synthScore?.tracks?.length) continue;
+      const allTrackNames = synthScore.tracks.map((track) => track.name);
+      const selectTrack = new Map(
+        synthScore.tracks.map((track) => [track.name, () => onSelect({ laneId: lane.id, clipId: null, synthTrack: track.name })]),
+      );
+      map.set(lane.id, { allTrackNames, selectTrack });
+    }
+    return map;
+  }, [session.lanes, live, onSelect]);
   const commitGroupAutomation = (groupId, target, nextCurve) => onEdit((current) => ({
     ...current,
     groups: current.groups.map((group) => (group.id === groupId ? { ...group, ...setOwnerAutomation(group, target, nextCurve) } : group)),
@@ -521,12 +581,11 @@ export default function DawTimeline({
         ) : session.lanes.map((lane, index) => {
           const canMoveUp = index > 0;
           const canMoveDown = index < session.lanes.length - 1;
-          const moveUp = () => onEdit((current) => moveLane(current, lane.id, -1));
-          const moveDown = () => onEdit((current) => moveLane(current, lane.id, 1));
+          const handlers = laneHandlers.get(lane.id);
           const synthScore = lane.kind === 'synth' ? live?.[lane.id]?.validated?.engineScore : null;
           if (synthScore?.tracks?.length) {
             const synthSource = sources[synthBufferKey(lane.id)];
-            const allTrackNames = synthScore.tracks.map((track) => track.name);
+            const synthData = synthLaneData.get(lane.id);
             return (
               <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane data-daw-lane-id={lane.id} className={`relative ${INSET_RING}`}>
                 <SynthGroupHeader
@@ -536,21 +595,21 @@ export default function DawTimeline({
                   width={width}
                   headerWidthRem={HEADER_WIDTH_REM}
                   selected={selection?.laneId === lane.id && !selection?.synthTrack}
-                  onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })}
-                  onOpenCode={onOpenCode ? () => onOpenCode(lane.id, null) : null}
+                  onSelect={handlers.selectLane}
+                  onOpenCode={handlers.openCode}
                   onEdit={onEdit}
                   canMoveUp={canMoveUp}
                   canMoveDown={canMoveDown}
-                  onMoveUp={moveUp}
-                  onMoveDown={moveDown}
+                  onMoveUp={handlers.moveUp}
+                  onMoveDown={handlers.moveDown}
                 />
                 {automationMode && (
                   <AutomationBusRow
                     owner={lane} ownerKind="lane" ownerName={lane.name} color={lane.color || studioColor(index)}
-                    target={targetFor(`lane:${lane.id}`)} onTargetChange={(next) => setTargetFor(`lane:${lane.id}`, next)}
+                    target={targetFor(`lane:${lane.id}`)} onTargetChange={handlers.setTarget}
                     session={session} seconds={seconds} width={width} pxPerSec={pxPerSec} snap={snap}
                     headerWidthRem={HEADER_WIDTH_REM} interactive={automationMode}
-                    onCommitCurve={(nextCurve) => commitLaneAutomation(lane.id, targetFor(`lane:${lane.id}`), nextCurve)}
+                    onCommitCurve={handlers.commitAutomation}
                     onToggleEnabled={(enabled) => onEdit((current) => mapLane(current, lane.id, (item) => setAutomationEnabled(item, targetFor(`lane:${lane.id}`), enabled)))}
                   />
                 )}
@@ -561,7 +620,7 @@ export default function DawTimeline({
                     lane={lane}
                     track={track}
                     trackIndex={trackIndex}
-                    allTrackNames={allTrackNames}
+                    allTrackNames={synthData.allTrackNames}
                     score={synthScore}
                     peaks={synthSource?.trackPeaks?.[trackIndex] ?? null}
                     width={width}
@@ -570,7 +629,7 @@ export default function DawTimeline({
                     engine={engine}
                     playing={playing}
                     selected={selection?.laneId === lane.id && selection?.synthTrack === track.name}
-                    onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: track.name })}
+                    onSelect={synthData.selectTrack.get(track.name)}
                     onEdit={onEdit}
                     onSeek={onSeek}
                   />
@@ -585,10 +644,10 @@ export default function DawTimeline({
               <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card port-opaque-surface" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
                 <DawLaneHeader
                   lane={lane} color={laneColor} engine={engine} playing={playing} groups={session.groups} returns={session.returns}
-                  selected={selection?.laneId === lane.id} onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })} onEdit={onEdit}
-                  canMoveUp={canMoveUp} canMoveDown={canMoveDown} onMoveUp={moveUp} onMoveDown={moveDown}
+                  selected={selection?.laneId === lane.id} onSelect={handlers.selectLane} onEdit={onEdit}
+                  canMoveUp={canMoveUp} canMoveDown={canMoveDown} onMoveUp={handlers.moveUp} onMoveDown={handlers.moveDown}
                   automationMode={automationMode} automationTarget={laneTarget}
-                  onAutomationTargetChange={(next) => setTargetFor(`lane:${lane.id}`, next)}
+                  onAutomationTargetChange={handlers.setTarget}
                 />
               </div>
               <TimeRangeTint range={displayedRange} laneId={lane.id} pxPerSec={pxPerSec} />
@@ -596,12 +655,12 @@ export default function DawTimeline({
                 <DawClipTrack
                   lane={lane} color={laneColor} session={session} sources={sources} width={width}
                   pxPerSec={pxPerSec} snap={snap} selectedClipId={selection?.laneId === lane.id ? selection.clipId : null}
-                  onSelect={(clipId) => onSelect({ laneId: lane.id, clipId, synthTrack: null })} onEdit={onEdit} onSeek={onSeek}
+                  onSelect={handlers.selectClip} onEdit={onEdit} onSeek={onSeek}
                 />
                 <DawAutomationOverlay
                   owner={lane} ownerKind="lane" ownerName={lane.name} target={laneTarget} color={laneColor}
                   session={session} seconds={seconds} width={width} pxPerSec={pxPerSec} snap={snap}
-                  interactive={automationMode} onCommit={(nextCurve) => commitLaneAutomation(lane.id, laneTarget, nextCurve)}
+                  interactive={automationMode} onCommit={handlers.commitAutomation}
                 />
               </div>
             </div>
