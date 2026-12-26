@@ -211,12 +211,12 @@ describe('vite chunk groups', () => {
     expect(test.test('/app/server/lib/realtimeStats.js')).toBe(false);
   });
 
-  it('passes every CHUNK_GROUPS field and inlineCommonChunks config through to rolldown', () => {
+  it('passes every CHUNK_GROUPS field and inlineChunks config through to rolldown', () => {
     const { preserveEntrySignatures, output } = resolved.build.rolldownOptions;
-    const { groups, experimentalInlineCommonChunks } = output.codeSplitting;
+    const { groups, inlineChunks } = output.codeSplitting;
     expect(preserveEntrySignatures).toBe(false);
     expect(output.format).toBe('es');
-    expect(experimentalInlineCommonChunks).toEqual(INLINE_COMMON_CHUNKS);
+    expect(inlineChunks).toEqual(INLINE_COMMON_CHUNKS);
     expect(groups).toHaveLength(CHUNK_GROUPS.length);
     CHUNK_GROUPS.forEach(({ packages, ...expected }, i) => {
       expect(groups[i]).toEqual(expected);
@@ -261,7 +261,7 @@ describe('vite chunk groups', () => {
               entryFileNames: '[name].js',
               chunkFileNames: '[name].js',
               codeSplitting: {
-                experimentalInlineCommonChunks: INLINE_COMMON_CHUNKS,
+                inlineChunks: INLINE_COMMON_CHUNKS,
               },
             },
           },
