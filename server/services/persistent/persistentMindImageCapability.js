@@ -9,7 +9,7 @@ const imageReadingCli = (provider) => isVisionCapableCliProvider(provider) && ca
 import { listModels } from '../localLlm.js';
 import * as ollamaManager from '../ollamaManager.js';
 
-export const PERSISTENT_MIND_IMAGE_CAPABILITY = Object.freeze({
+const PERSISTENT_MIND_IMAGE_CAPABILITY = Object.freeze({
   SUPPORTED: 'supported',
   UNSUPPORTED: 'unsupported',
   UNKNOWN: 'unknown',

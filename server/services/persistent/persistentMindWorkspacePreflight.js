@@ -26,7 +26,7 @@ import * as codeReview from '../codeReview.js';
 
 const execFileAsync = promisify(execFile);
 
-export const PERSISTENT_MIND_WORKSPACE_PREFLIGHT_SCHEMA_VERSION = 1;
+const PERSISTENT_MIND_WORKSPACE_PREFLIGHT_SCHEMA_VERSION = 1;
 export const PERSISTENT_MIND_WORKSPACE_PREFLIGHT_TTL_MS = 30_000;
 export const PERSISTENT_MIND_WORKSPACE_PREFLIGHT_LIMITS = Object.freeze({
   maxApps: 25,

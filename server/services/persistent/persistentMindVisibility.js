@@ -17,8 +17,8 @@ import { getActiveApps } from '../apps.js';
 import { inspectPersistentMindRuntime } from './persistentMindRuntime.js';
 import { readPersistentMindWorkspacePreflights, PERSISTENT_MIND_WORKSPACE_PREFLIGHT_TTL_MS } from './persistentMindWorkspacePreflight.js';
 
-export const PERSISTENT_MIND_VISIBILITY_SCHEMA_VERSION = 1;
-export const PERSISTENT_MIND_VISIBILITY_LIMITS = Object.freeze({
+const PERSISTENT_MIND_VISIBILITY_SCHEMA_VERSION = 1;
+const PERSISTENT_MIND_VISIBILITY_LIMITS = Object.freeze({
   maxApps: 25,
   maxPromptChars: 20_000,
 });

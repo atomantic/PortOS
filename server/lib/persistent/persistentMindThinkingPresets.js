@@ -24,7 +24,7 @@ import { z } from '../schema/index.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { trimTo } from '../textUtils.js';
 
-export const PERSISTENT_MIND_THINKING_PRESETS_SCHEMA_VERSION = 1;
+const PERSISTENT_MIND_THINKING_PRESETS_SCHEMA_VERSION = 1;
 
 export const PERSISTENT_MIND_THINKING_PRESET_LIMITS = Object.freeze({
   MAX_PRESETS: 20,

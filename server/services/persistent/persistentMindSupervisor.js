@@ -44,7 +44,7 @@ export const PERSISTENT_MIND_WATCHDOG_INTERVAL_MS = 30_000;
 // process itself did not run in between (host sleep, VM suspend/snapshot, or a
 // frozen event loop). The turn's heartbeat timer was frozen for the same span,
 // so the heartbeat's age measures the pause rather than a dead turn.
-export const PERSISTENT_MIND_WATCHDOG_SUSPEND_GAP_MS = PERSISTENT_MIND_LIMITS.HEARTBEAT_STALE_WARNING_MS;
+const PERSISTENT_MIND_WATCHDOG_SUSPEND_GAP_MS = PERSISTENT_MIND_LIMITS.HEARTBEAT_STALE_WARNING_MS;
 
 const runtime = { adapter: null, controller: null, generation: 0, stopping: false };
 let activeRun = null;

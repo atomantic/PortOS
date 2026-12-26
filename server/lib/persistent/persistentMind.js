@@ -36,7 +36,7 @@ import { isLocalRuntimeWaitPauseReason, normalizeLocalRuntimeWait } from './pers
 export const PERSISTENT_MIND_SCHEMA_VERSION = 8;
 
 export const PERSISTENT_MIND_IMAGE_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
-export const PERSISTENT_MIND_IMAGE_MIME_TYPES = Object.freeze({
+const PERSISTENT_MIND_IMAGE_MIME_TYPES = Object.freeze({
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -44,7 +44,7 @@ export const PERSISTENT_MIND_IMAGE_MIME_TYPES = Object.freeze({
   webp: 'image/webp',
 });
 
-export const PERSISTENT_MIND_STATUSES = [
+const PERSISTENT_MIND_STATUSES = [
   'disabled',
   'idle',
   'thinking',

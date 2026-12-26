@@ -16,7 +16,7 @@ export const LOCAL_CATALOG_UNAVAILABLE = 'local-catalog-unavailable';
 const PAUSE_PREFIX = 'Waiting for the local model runtime:';
 
 /** Readiness re-checks list models only (`GET /v1/models`); they back off from 30 seconds to a 10-minute ceiling. */
-export const LOCAL_RUNTIME_PROBE_BASE_MS = 30_000;
+const LOCAL_RUNTIME_PROBE_BASE_MS = 30_000;
 export const LOCAL_RUNTIME_PROBE_MAX_MS = 10 * 60_000;
 
 /** The visible pause reason: what stopped and the one action that continues the wake. */

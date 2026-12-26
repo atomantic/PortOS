@@ -31,7 +31,7 @@ import { loadState, withStateLock } from '../cos/cosState.js';
 import { getProviderById, updateProvider } from '../provider/providers.js';
 import * as ollamaManager from '../ollamaManager.js';
 
-export const persistentMindLocalContextAdjustSchema = z.object({
+const persistentMindLocalContextAdjustSchema = z.object({
   numCtx: z.number().int().min(512).max(131072),
   reason: z.string().trim().min(1).max(MIND_LOCAL_CONTEXT_LIMITS.reasonChars),
 }).strict();

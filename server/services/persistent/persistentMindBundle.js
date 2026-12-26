@@ -70,7 +70,7 @@ import {
   readPersistentMindName,
 } from './persistentMindContext.js';
 
-export const MIND_BUNDLE_ENTRY_NAMES = Object.freeze({
+const MIND_BUNDLE_ENTRY_NAMES = Object.freeze({
   profile: 'profile.json',
   avatar: 'avatar.json',
   memories: 'memories.json',

@@ -30,7 +30,7 @@ export const PERSISTENT_MIND_CAPABILITIES_SCHEMA_VERSION = 16;
 // about; normalization always writes the current version forward.
 const ACCEPTED_CAPABILITIES_SCHEMA_VERSIONS = Object.freeze([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 
-export const PERSISTENT_MIND_TASK_MODEL_ALLOWLIST_LIMITS = Object.freeze({
+const PERSISTENT_MIND_TASK_MODEL_ALLOWLIST_LIMITS = Object.freeze({
   MAX_ENTRIES: 200,
   PROVIDER_ID_CHARS: 100,
   MODEL_CHARS: 200,
@@ -41,7 +41,7 @@ const persistentMindTaskModelAllowlistEntrySchema = z.object({
   model: z.string().trim().min(1).max(PERSISTENT_MIND_TASK_MODEL_ALLOWLIST_LIMITS.MODEL_CHARS),
 }).strict();
 
-export const PERSISTENT_MIND_CLEANUP_SCOPES = Object.freeze([
+const PERSISTENT_MIND_CLEANUP_SCOPES = Object.freeze([
   'context',
   'history',
   'memories',

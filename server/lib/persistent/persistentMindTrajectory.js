@@ -99,7 +99,7 @@ export const PERSISTENT_MIND_TRAJECTORY_LIMITS = Object.freeze({
   maxProjectedCallsPerTurn: 13,
 });
 
-export const persistentMindRollupSchema = z.object({
+const persistentMindRollupSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string().min(1).max(160),
   mindId: z.string().min(1).max(128),
@@ -883,11 +883,11 @@ export function assemblePersistentMindContext({
  */
 export const PERSISTENT_MIND_CALL_PURPOSES = Object.freeze(['summary', 'journal', 'turn', 'tool-round']);
 
-export const PERSISTENT_MIND_CALL_OUTCOMES = Object.freeze(['completed', 'failed', 'denied', 'interrupted']);
+const PERSISTENT_MIND_CALL_OUTCOMES = Object.freeze(['completed', 'failed', 'denied', 'interrupted']);
 
-export const PERSISTENT_MIND_CALL_USAGE_STATES = Object.freeze(['reported', 'unknown']);
+const PERSISTENT_MIND_CALL_USAGE_STATES = Object.freeze(['reported', 'unknown']);
 
-export const PERSISTENT_MIND_CALL_RECEIPT_LIMITS = Object.freeze({
+const PERSISTENT_MIND_CALL_RECEIPT_LIMITS = Object.freeze({
   idChars: 128,
   modelChars: 200,
   effortChars: 32,
@@ -931,7 +931,7 @@ const usageSchema = z.object({
   costUsd: z.number().nonnegative().nullable(),
 }).strict();
 
-export const persistentMindCallReceiptSchema = z.object({
+const persistentMindCallReceiptSchema = z.object({
   schemaVersion: z.literal(1),
   purpose: z.enum(PERSISTENT_MIND_CALL_PURPOSES),
   round: z.number().int().nonnegative().nullable(),

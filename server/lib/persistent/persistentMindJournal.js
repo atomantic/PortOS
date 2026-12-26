@@ -395,7 +395,7 @@ const UNTRUSTED_CONTRACT = [
  * so a stored newline, heading or directive cannot forge a prompt section — the
  * structural half of treating the journal as untrusted data.
  */
-export function renderPersistentMindJournalForPrompt(events, mindId) {
+function renderPersistentMindJournalForPrompt(events, mindId) {
   const selected = selectPersistentMindJournal(events, { mindId })
     .filter((event) => event.status === 'active')
     .slice(-PERSISTENT_MIND_JOURNAL_LIMITS.maxPromptEvents);

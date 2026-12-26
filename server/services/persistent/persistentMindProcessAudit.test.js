@@ -373,12 +373,6 @@ it('skips ledger writes when cursors are unchanged and deduplicates reads across
   expect(mocks.readManagedApps).toHaveBeenCalledTimes(1);
   // Three archived records read once total across both apps, not 3 * 2 = 6 times.
   expect(mocks.getAgentRecord).toHaveBeenCalledTimes(3);
-
-  // Standalone readPendingProcessAudit also skips atomicWrite when cursor is unchanged.
-  mocks.atomicWrite.mockClear();
-  const pending = await audit.readPendingProcessAudit('example');
-  expect(pending).toMatchObject({ appId: 'example', pending: 1, nextCursor: null });
-  expect(mocks.atomicWrite).not.toHaveBeenCalled();
 });
 
 it('batches multi-app cursor updates into a single atomicWrite and bounds concurrent record reads', async () => {

@@ -22,7 +22,7 @@ const PEER_ID_PATTERN = /^[a-zA-Z0-9_-]{1,80}$/;
 const VISIT_TOOLS = new Set(['eidoverse.visit', 'eidoverse_visit']);
 const LEAVE_TOOLS = new Set(['eidoverse.leave', 'eidoverse_leave']);
 
-export const PERSISTENT_MIND_VISIT_RECEIPT_LIMITS = Object.freeze({
+const PERSISTENT_MIND_VISIT_RECEIPT_LIMITS = Object.freeze({
   maxListed: 3,
   // A visit that ended unnoticed (timeout, restart) stays mentioned this long,
   // so the next wake is told it is gone instead of silently losing it.
