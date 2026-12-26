@@ -10,6 +10,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { findFfmpeg, runFfmpegProcess } from '../../../lib/ffmpeg.js';
 import { PATHS } from '../../../lib/fileUtils.js';
@@ -59,8 +60,15 @@ async function shotStill(shot, finishing, startSec, dir) {
   return result.ok ? out : null;
 }
 
+/** The shot's text with the words and window a request names, keeping its other settings and designs. Null without words. */
+const wordsFor = (textEffect, input) => normalizeShotText({
+  ...SHOT_TEXT_DEFAULTS, ...textEffect,
+  ...Object.fromEntries(['text', 'subtitle', 'startSec', 'endSec'].filter((key) => input[key] !== undefined).map((key) => [key, input[key]])),
+});
+
 /** Everything one request needs, read from the saved film; nothing is sent. */
-async function planDesign(workId, draftId, { shotId, text, subtitle, startSec, endSec, brief, note, providerId, model }) {
+async function planDesign(workId, draftId, input) {
+  const { shotId, brief, note, providerId, model } = input;
   const { manifest, body } = await getWorkWithBody(workId);
   const draft = manifest.drafts?.find((item) => item.id === draftId);
   if (!draft) throw notFound('Draft version');
@@ -68,7 +76,7 @@ async function planDesign(workId, draftId, { shotId, text, subtitle, startSec, e
   const shot = namedShot(body, shotId);
   if (!shot) throw refuse(`Shot ${shotId} is not a named [[SHOT]] in the saved script. Save the script and try again.`, 404, 'NOT_FOUND');
   const saved = draft.finishing?.shots?.[shotId];
-  const words = normalizeShotText({ ...SHOT_TEXT_DEFAULTS, ...saved?.textEffect, text, subtitle, startSec, endSec });
+  const words = wordsFor(saved?.textEffect, input);
   if (!words) throw refuse('Write the title text first.');
   const window = shotTextWindow(words, shot.startSec, shot.endSec);
   if (!window) throw refuse(`The title would start after shot ${shotId} ends. Start it earlier.`);
@@ -148,9 +156,10 @@ export async function startTitleDesign(workId, draftId, input) {
   let plan;
   try {
     plan = await planDesign(workId, draftId, input);
-    if (!plan.saved?.textEffect) {
-      await updateDraftShotFinishing(workId, draftId, input.shotId, (entry) => (entry?.textEffect ? undefined : { ...entry, textEffect: plan.words }));
-    }
+    await updateDraftShotFinishing(workId, draftId, input.shotId, (entry) => {
+      const textEffect = wordsFor(entry?.textEffect, input);
+      return isDeepStrictEqual(textEffect, entry?.textEffect) ? undefined : { ...entry, textEffect };
+    });
   } catch (error) {
     runs.delete(key);
     throw error;

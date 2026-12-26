@@ -67,6 +67,27 @@ describe('designing a film title', () => {
     expect(mocks.work.manifest.drafts[0].finishing.shots.pier).toMatchObject({ textEffect: { text: 'Harbor Nights', design: { versions: [{ code }] } } });
   });
 
+  it('puts the words it designs for on the shot, and keeps the text settings and designs already there', async () => {
+    const { shots } = mocks.work.manifest.drafts[0].finishing;
+    shots.pier = { textEffect: { text: 'Harbor Days: A summer', font: 'serif', position: 'center', size: 120, startSec: 1, design: { active: 'v1', versions: [{ id: 'v1', code }] } } };
+    mocks.run.mockResolvedValue(answer(`${code} // second`));
+    await startTitleDesign('w1', 'd1', { shotId: 'pier', text: 'Harbor Days', subtitle: 'A summer', brief: '', note: '' });
+    const { textEffect } = shots.pier;
+    expect(textEffect).toMatchObject({ text: 'Harbor Days', subtitle: 'A summer', font: 'serif', size: 120, startSec: 1, design: { versions: [{ id: 'v1' }] } });
+    await settled();
+    expect(shots.pier.textEffect).toMatchObject({ text: 'Harbor Days', design: { versions: [{ id: 'v1' }, { code: `${code} // second` }] } });
+
+    // The same words again write nothing until the design is ready.
+    mocks.store.mockClear();
+    let finish;
+    mocks.run.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await startTitleDesign('w1', 'd1', { shotId: 'pier', text: 'Harbor Days', brief: '', note: 'Slower' });
+    expect(await mocks.store.mock.results[0].value).toBe(false);
+    finish(answer(code));
+    await settled();
+    expect(shots.pier.textEffect).toMatchObject({ subtitle: 'A summer', design: { versions: [{}, {}, { note: 'Slower' }] } });
+  });
+
   it('files no design when the second answer fails too, and says why until it is dismissed', async () => {
     mocks.run.mockResolvedValue({ text: 'I cannot do that.', model: 'model-1' });
     await startTitleDesign('w1', 'd1', input);
@@ -84,6 +105,7 @@ describe('designing a film title', () => {
     await refused({ note: 'Slower' });
     await expect(startTitleDesign('w1', 'old', input)).rejects.toThrow();
     expect(mocks.run).not.toHaveBeenCalled();
+    expect(mocks.store).not.toHaveBeenCalled();
     expect(listTitleDesignRuns('w1')).toEqual([]);
   });
 });
