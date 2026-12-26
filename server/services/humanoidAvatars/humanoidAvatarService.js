@@ -111,8 +111,11 @@ async function buildAndPersist(
       portraitCamera: built.portraitCamera,
       byteLength: built.byteLength,
       builtAt: new Date().toISOString(),
+      ...(built.morphCoverage ? { morphCoverage: built.morphCoverage } : {}),
+      ...(built.warnings?.length ? { warnings: built.warnings } : {}),
+      ...(built.attachedAssets?.length ? { attachedAssets: built.attachedAssets } : {}),
       ...(built.fallbackFrom
-        ? { fallbackFrom: built.fallbackFrom, fallbackReason: built.fallbackReason || 'MHR assets unavailable' }
+        ? { fallbackFrom: built.fallbackFrom, fallbackReason: built.fallbackReason || `${built.fallbackFrom} backend unavailable` }
         : {}),
     },
   };

@@ -7,6 +7,7 @@ import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { MAX_VOICE_RIG_BYTES } from '../lib/voice/riggedAvatar.js';
 import { listAvatarBackends } from '../lib/humanoidAvatars/avatarBackendRegistry.js';
+import { installMpfb2Runtime, probeMpfb2Readiness } from '../lib/humanoidAvatars/mpfb2Runtime.js';
 import {
   AVATAR_BACKENDS,
   AVATAR_PRESENTATIONS,
@@ -23,6 +24,7 @@ import {
   attachHumanoidAvatarCastBodySchema,
   createHumanoidAvatarBodySchema,
   importMetaHumanBodySchema,
+  installMpfb2BodySchema,
   instructHumanoidAvatarBodySchema,
   listHumanoidAvatarsQuerySchema,
   updateHumanoidAvatarBodySchema,
@@ -60,6 +62,17 @@ router.get('/presets', asyncHandler(async (_req, res) => {
     backendRegistry: listAvatarBackends(),
     },
   });
+}));
+
+router.get('/mpfb2/status', asyncHandler(async (_req, res) => {
+  const status = await probeMpfb2Readiness();
+  res.json(status);
+}));
+
+router.post('/mpfb2/install', asyncHandler(async (req, res) => {
+  const { includeStarterPacks = true } = validateRequest(installMpfb2BodySchema, req.body || {});
+  const result = await installMpfb2Runtime({ includeStarterPacks });
+  res.json(result);
 }));
 
 router.get('/', asyncHandler(async (req, res) => {

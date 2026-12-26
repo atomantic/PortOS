@@ -54,3 +54,7 @@ export const importMetaHumanBodySchema = z.object({
   (v) => !v.dataBase64 || Boolean(v.filename),
   { message: 'filename is required when uploading a MetaHuman file via dataBase64.' },
 );
+
+export const installMpfb2BodySchema = z.object({
+  includeStarterPacks: z.boolean().optional(),
+});

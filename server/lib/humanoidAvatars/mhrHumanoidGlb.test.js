@@ -151,9 +151,9 @@ function createSyntheticMhrModel() {
 }
 
 describe('avatarBackendRegistry & mhrHumanoidGlb', () => {
-  it('registers procedural, mhr, metahuman, and makehuman backends', () => {
+  it('registers procedural, mhr, metahuman, and mpfb2 backends', () => {
     const ids = listAvatarBackends().map((b) => b.id);
-    expect(ids).toEqual(expect.arrayContaining(['procedural', 'mhr', 'metahuman', 'makehuman']));
+    expect(ids).toEqual(expect.arrayContaining(['procedural', 'mhr', 'metahuman', 'mpfb2']));
   });
 
   it('defaults realistic style to mhr and stylized style to procedural', () => {
@@ -239,11 +239,18 @@ describe('avatarBackendRegistry & mhrHumanoidGlb', () => {
     expect(maxInvRadiusError).toBeLessThan(1e-5);
   });
 
-  it('rejects unavailable metahuman and makehuman backends with 501', async () => {
+  it('rejects unavailable metahuman (501) and uninstalled makehuman/mpfb2 (503) backends', async () => {
     await expect(buildHumanoidAvatarGlb(AVATAR_PRESETS[0].spec, { backend: 'metahuman' }))
       .rejects.toMatchObject({ code: 'AVATAR_BACKEND_UNAVAILABLE', status: 501 });
-    await expect(buildHumanoidAvatarGlb(AVATAR_PRESETS[0].spec, { backend: 'makehuman' }))
-      .rejects.toMatchObject({ code: 'AVATAR_BACKEND_UNAVAILABLE', status: 501 });
+    await expect(buildHumanoidAvatarGlb(AVATAR_PRESETS[0].spec, {
+      backend: 'makehuman',
+      probeReadinessImpl: async () => ({
+        ready: false,
+        reason: 'rigging-runtime-unavailable',
+        detail: 'Blender runtime missing',
+        blender: { ready: false, python: null },
+      }),
+    })).rejects.toMatchObject({ code: 'AVATAR_BACKEND_UNAVAILABLE', status: 503 });
   });
 
   it('builds all realistic presets cleanly with real MHR v1.2.2 assets when cached', async () => {

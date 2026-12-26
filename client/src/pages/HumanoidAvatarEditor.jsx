@@ -9,6 +9,8 @@ import {
   createHumanoidAvatar,
   deleteHumanoidAvatar,
   getHumanoidAvatarPresets,
+  getMpfb2Status,
+  installMpfb2,
   importMetaHumanAvatar,
   listHumanoidAvatars,
   instructHumanoidAvatar,
@@ -105,6 +107,8 @@ export default function HumanoidAvatarEditor() {
   const [draftSpec, setDraftSpec] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [backend, setBackend] = useState('auto');
+  const [mpfb2Status, setMpfb2Status] = useState(null);
+  const [installingMpfb2, setInstallingMpfb2] = useState(false);
   const backendOfAvatar = (avatar) => avatar?.build?.requestedBackend || avatar?.build?.backend || 'auto';
   const [activeSection, setActiveSection] = useState('body');
   const [instructions, setInstructions] = useState('');
@@ -158,6 +162,28 @@ export default function HumanoidAvatarEditor() {
   useEffect(() => {
     loadInitial();
   }, [loadInitial]);
+
+  useEffect(() => {
+    if (backend !== 'mpfb2' && backend !== 'makehuman') return;
+    let cancelled = false;
+    getMpfb2Status({ silent: true })
+      .then((res) => { if (!cancelled) setMpfb2Status(res); })
+      .catch(() => { if (!cancelled) setMpfb2Status(null); });
+    return () => { cancelled = true; };
+  }, [backend]);
+
+  const handleInstallMpfb2 = async () => {
+    setInstallingMpfb2(true);
+    try {
+      const res = await installMpfb2({ includeStarterPacks: true });
+      if (res?.status) setMpfb2Status(res.status);
+      toast.success('MPFB2 and CC0 MakeHuman assets installed');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to install MPFB2');
+    } finally {
+      setInstallingMpfb2(false);
+    }
+  };
 
   // Mirrors draftSpec synchronously so a request that finishes later can see
   // edits made while it was in flight.
@@ -740,11 +766,47 @@ export default function HumanoidAvatarEditor() {
                 }}
                 className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
               >
-                <option value="auto">Auto (MHR realistic / Procedural stylized)</option>
+                <option value="auto">Auto (MPFB2 / MHR realistic · Procedural stylized)</option>
                 <option value="mhr">Meta MHR v1.2.2 (Realistic)</option>
+                <option value="mpfb2">MakeHuman / MPFB2 (Blender CC0)</option>
                 <option value="procedural">Procedural (MIT)</option>
               </select>
             </label>
+
+            {(backend === 'mpfb2' || backend === 'makehuman') && mpfb2Status && (
+              <div className="text-[11px] bg-port-bg/60 border border-port-border rounded p-2 space-y-1.5" data-testid="mpfb2-status-banner">
+                {mpfb2Status.ready ? (
+                  <div className="flex items-center gap-1.5 text-port-success">
+                    <Check size={12} />
+                    <span>{mpfb2Status.detail}</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-start gap-1.5 text-port-warning">
+                      <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+                      <span>{mpfb2Status.detail}</span>
+                    </div>
+                    {mpfb2Status.reason !== 'rigging-runtime-unavailable' && (
+                      <button
+                        type="button"
+                        disabled={installingMpfb2}
+                        onClick={handleInstallMpfb2}
+                        className="port-btn port-btn-secondary text-[11px] px-2 py-1"
+                      >
+                        {installingMpfb2 ? 'Installing MPFB2…' : 'Install MPFB2 + CC0 Assets'}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {selectedAvatar?.build?.fallbackFrom && (
+              <div className="text-[11px] text-port-warning bg-port-bg/60 border border-port-border rounded px-2 py-1.5">
+                Fell back from {selectedAvatar.build.fallbackFrom} to {selectedAvatar.build.backend}
+                {selectedAvatar.build.fallbackReason ? `: ${selectedAvatar.build.fallbackReason}` : ''}
+              </div>
+            )}
 
             {/* Section tabs */}
             <div className="flex gap-1 border-b border-port-border pb-2">

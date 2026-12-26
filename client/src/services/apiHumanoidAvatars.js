@@ -28,3 +28,9 @@ export const attachHumanoidAvatarToCast = (id, payload = {}, options) =>
 
 export const deleteHumanoidAvatar = (id, options) =>
   request(`/humanoid-avatars/${enc(id)}`, { method: 'DELETE', ...options });
+
+export const getMpfb2Status = (options) =>
+  request('/humanoid-avatars/mpfb2/status', options);
+
+export const installMpfb2 = (payload = {}, options) =>
+  request('/humanoid-avatars/mpfb2/install', { method: 'POST', body: JSON.stringify(payload), ...options });
