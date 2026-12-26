@@ -25,7 +25,7 @@ describe('localLlmCatalog', () => {
           ? ` ${id.toUpperCase()}${id.includes(':') ? '' : ':latest'} `
           : ` ${id.toUpperCase()} `;
         for (const model of [id, { id: normalizedVariant }]) {
-          const expected = getCatalog(backend, [model]).find((entry) => entry.installed);
+          const expected = getCatalog(backend, [model], { includeResearchCandidates: true }).find((entry) => entry.installed);
           expect(expected, id).toBeDefined();
           expect(findCatalogEntryForInstalledModel(backend, model), id).toStrictEqual(expected);
         }
@@ -56,12 +56,13 @@ describe('localLlmCatalog', () => {
   describe('getCatalog', () => {
     it('keeps reduced-safeguard candidates separate with dated provenance and no unreviewed publishers', () => {
       const models = getCatalog('lmstudio');
+      expect(getCatalog('ollama').filter(m => m.category === 'security-uncensored').map(m => m.key)).toEqual(['huihui-inkling-2-mini-abliterated-gguf', 'qwen38-27b-uncensored-gguf']);
       expect(models.every(m => m.publisherReview !== 'unreviewed')).toBe(true);
-      const security = models.filter(m => m.reducedSafeguards);
-      expect(security).toHaveLength(4);
+      const security = models.filter(m => m.category === 'security-uncensored');
+      expect(security.map(m => m.key)).toEqual(['huihui-inkling-2-mini-abliterated-gguf', 'atomicchat-qwen4-35b-a3b-uncensored']);
       for (const model of security) {
         expect(model.recommendedFor).toEqual(['security-uncensored']);
-        expect(model.provenance).toMatchObject({ checkedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), baseModel: expect.stringMatching(/^(Qwen\/Qwen3\.8-27B|thinkingmachines\/Inkling-2-Mini)$/) });
+        expect(model.provenance).toMatchObject({ checkedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), baseModel: expect.stringMatching(/^(Qwen\/Qwen3\.8-27B|Qwen\/Qwen4-35B-A3B|thinkingmachines\/Inkling-2-Mini)$/) });
         expect(model.warning).toContain('sandbox');
       }
     });
@@ -114,7 +115,7 @@ describe('localLlmCatalog', () => {
     });
 
     it('only includes entries that ship a build for the backend or are explicitly reference-only', () => {
-      expect(getCatalog('ollama').length).toBe(LOCAL_LLM_CATALOG.filter((e) => e.ollama || e.referenceOnly).length);
+      expect(getCatalog('ollama').length).toBe(LOCAL_LLM_CATALOG.filter((e) => (e.ollama || e.referenceOnly) && (!e.recommendationBackends || e.recommendationBackends.includes("ollama"))).length);
     });
 
     it.each(BACKENDS)('offers the gated OrcaRouter source as a research reference, not a %s installation', (backend) => {
@@ -168,24 +169,25 @@ describe('localLlmCatalog', () => {
       expect(getCatalog('lmstudio', [], { appleSilicon: true }).some((m) => m.key === mlxKey)).toBe(true);
       expect(getCatalog('lmstudio', [], { appleSilicon: false }).some((m) => m.key === mlxKey)).toBe(false);
       expect(getCatalog('ollama', [], { appleSilicon: false }).some((m) => m.key === mlxKey)).toBe(false);
-      expect(getCatalog('lmstudio', [], { appleSilicon: true }).find((m) => m.key === uncensoredKey)).toMatchObject({
+      expect(getCatalog('ollama').some(m => m.key === uncensoredKey)).toBe(false);
+      expect(getCatalog('lmstudio', [], { appleSilicon: true, includeResearchCandidates: true }).find((m) => m.key === uncensoredKey)).toMatchObject({
         format: 'mlx',
         id: 'https://huggingface.co/orcarouter/Qwen3.8-27B-Uncensored-MLX',
         note: expect.stringContaining('Sandbox required'),
         repository: 'orcarouter/Qwen3.8-27B-Uncensored-MLX',
         gated: false
       });
-      expect(getCatalog('lmstudio', ['orcarouter/Qwen3.8-27B-Uncensored-MLX'], { appleSilicon: true })
+      expect(getCatalog('lmstudio', ['orcarouter/Qwen3.8-27B-Uncensored-MLX'], { appleSilicon: true, includeResearchCandidates: true })
         .find((m) => m.key === uncensoredKey)?.installed).toBe(true);
-      expect(getCatalog('lmstudio', [], { appleSilicon: false }).some((m) => m.key === uncensoredKey)).toBe(false);
-      expect(getCatalog('ollama', [], { appleSilicon: true }).find((m) => m.key === uncensoredKey)).toMatchObject({
+      expect(getCatalog('lmstudio', [], { appleSilicon: false, includeResearchCandidates: true }).some((m) => m.key === uncensoredKey)).toBe(false);
+      expect(getCatalog('ollama', [], { appleSilicon: true, includeResearchCandidates: true }).find((m) => m.key === uncensoredKey)).toMatchObject({
         format: 'mlx',
         id: 'orcarouter/qwen3.8-27b-uncensored-mlx:4bit',
         size: '16.1 GB'
       });
-      expect(getCatalog('ollama', ['orcarouter/qwen3.8-27b-uncensored-mlx:4bit'], { appleSilicon: true })
+      expect(getCatalog('ollama', ['orcarouter/qwen3.8-27b-uncensored-mlx:4bit'], { appleSilicon: true, includeResearchCandidates: true })
         .find((m) => m.key === uncensoredKey)?.installed).toBe(true);
-      expect(getCatalog('ollama', [], { appleSilicon: false }).some((m) => m.key === uncensoredKey)).toBe(false);
+      expect(getCatalog('ollama', [], { appleSilicon: false, includeResearchCandidates: true }).some((m) => m.key === uncensoredKey)).toBe(false);
     });
 
     it('offers security specialists separately from reduced-safeguard models on both runtimes', () => {

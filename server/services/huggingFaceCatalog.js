@@ -19,6 +19,7 @@ import {
 } from '../lib/huggingFace/variants.js';
 import {
   pickGgufFile,
+  customGgufFileChoices,
   formatBytes,
   CATEGORY_IDS,
   usableMemoryBytes,
@@ -97,6 +98,8 @@ async function enrichWithSizes(results, { backend, usableBytes, installedIds = [
     }
     if (!isAudio) {
       applyGgufVariants(result, model, { backend, usableBytes, installedIds })
+      const customFiles = customGgufFileChoices(model)
+      if (customFiles.length) result.customGgufFiles = customFiles
     }
     if (needsSize && !Number.isFinite(result.sizeBytes)) {
       const bytes = isAudio
@@ -362,7 +365,11 @@ export async function enrichCatalogWithVariants(catalog, { backend, systemMemory
     // Keep the curated entry's stable id (rewriteInstallId: false) — the playground
     // matches installed models on it; the UI installs the recommended variant.
     const applied = applyGgufVariants(entry, model, { backend, usableBytes, installedIds, rewriteInstallId: false })
-    if (!applied) return // no parseable GGUF quant — leave the curated entry as-is
+    if (!applied) {
+      const customFiles = customGgufFileChoices(model)
+      if (customFiles.length) entry.customGgufFiles = customFiles
+      return
+    }
     entry.format = 'gguf'
     // Backfill the real size + native context window the curated list hard-codes.
     if (!Number.isFinite(entry.sizeBytes)) {

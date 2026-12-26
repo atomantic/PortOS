@@ -55,6 +55,7 @@ export function inferAudioEngine(haystack) {
 const QUANT_PRIORITY = [
   'UD-Q4_K_XL',
   'UD-Q4_K_M',
+  'AD-Q4_K_M',
   'Q4_K_M',
   'Q4_K_S',
   'Q4_K',
@@ -133,13 +134,13 @@ export function siblingsOf(model) {
   return Array.isArray(model?.siblings) ? model.siblings : []
 }
 
-// Multimodal projector / auxiliary GGUFs (llama.cpp's `mmproj-*`) are not
+// Projectors, adapter/LoRA and separately named drafter GGUFs are not
 // standalone model quants — they ship alongside a model and the runtime loads
 // them automatically. They must never be offered as an installable variant or
 // chosen as the RAM-aware default (a projector is small, so on a tight box the
 // "largest that fits" picker would otherwise land on it). Excluded here so both
 // the variant list and pickGgufFile's default skip them.
-const AUX_GGUF_RE = /mmproj/i
+const AUX_GGUF_RE = /(?:^|[/_.-])(?:mmproj|projector|lora|adapter)(?:[/_.-]|$)|(?:^|\/)(?:mtp|dspark|dflash\d*|draft)(?:[/_.-]|$)/i
 
 function ggufFilesOf(model) {
   return siblingsOf(model)
@@ -150,7 +151,16 @@ function ggufFilesOf(model) {
 export function hasGgufSignal(model) {
   const repoId = repoIdOf(model).toLowerCase()
   const tags = tagsOf(model)
-  return repoId.includes('gguf') || tags.includes('gguf') || ggufFilesOf(model).length > 0
+  const knownGguf = siblingsOf(model).some(s => /\.gguf$/i.test(normalizeText(s.rfilename || s.name)))
+  return knownGguf ? ggufFilesOf(model).length > 0 : repoId.includes('gguf') || tags.includes('gguf')
+}
+
+// Custom file names do not imply an Ollama/LM Studio quant tag. Expose those
+// names and sizes as file references instead of guessing unsupported install IDs.
+export function customGgufFileChoices(model) {
+  const files = ggufFilesOf(model)
+  if (!files.length || files.some(file => quantFromGgufFilename(file.name))) return []
+  return files.map(({ name, size }) => ({ name, sizeBytes: size, size: formatBytes(size) }))
 }
 
 export function pickGgufFile(model) {
@@ -351,7 +361,10 @@ export function buildVariants(model, backend, usableBytes) {
         if (size >= largestUnit) { largestUnit = size; chosenKey = key }
       }
       const sizeBytes = largestUnit > 0 ? largestUnit : null
-      const sharded = chosenKey ? isShardedKey(chosenKey) : false
+      // A quant tag can resolve to a sharded build even when an equally sized
+      // alternative standalone file exists in another folder. Do not promise an
+      // Ollama install for the ambiguous tag.
+      const sharded = chosenKey ? isShardedKey(chosenKey) || (backend === 'ollama' && [...units.keys()].some(isShardedKey)) : false
       const variant = {
         quant,
         format: 'gguf',

@@ -105,6 +105,86 @@
       "lmstudio": "fdtn-ai/Foundation-Sec-8B-Reasoning-Q8_0-GGUF@Q8_0"
     },
     {
+      "key": "huihui-inkling-2-mini-abliterated-gguf",
+      "name": "Huihui Inkling 2 Mini (GGUF)",
+      "category": "security-uncensored",
+      "recommendedFor": [
+        "security-uncensored"
+      ],
+      "featured": {
+        "label": "Practical Inkling candidate",
+        "description": "Single-file GGUF with verified Ollama registry manifest and upstream-matching vision projector. Quality comparison with alternatives remains unverified."
+      },
+      "params": "26.4B / 3.4B active",
+      "size": "16.4 GB",
+      "family": "inkling",
+      "context": 1048576,
+      "format": "gguf",
+      "repository": "huihui-ai/Huihui-Inkling-2-Mini-abliterated-GGUF",
+      "description": "Huihui’s Inkling 2 Mini variant, with multiple quantized GGUF builds and optional vision projector. The balanced UD-Q4_K_XL build is the starting point; UD-Q8_K_XL is a modest-size quality comparison. Apache-2.0.",
+      "note": "The exact UD-Q4_K_XL and UD-Q8_K_XL Ollama manifests were verified; weights and security benchmark quality are not certified. Use a private, tool-restricted assessment environment.",
+      "capabilities": [
+        "chat",
+        "code",
+        "reasoning",
+        "tools",
+        "vision"
+      ],
+      "ollama": "hf.co/huihui-ai/Huihui-Inkling-2-Mini-abliterated-GGUF:UD-Q4_K_XL",
+      "lmstudio": "huihui-ai/Huihui-Inkling-2-Mini-abliterated-GGUF@UD-Q4_K_XL"
+    },
+    {
+      "key": "atomicchat-qwen4-35b-a3b-uncensored",
+      "name": "Qwen4 35B A3B (AtomicChat GGUF)",
+      "category": "security-uncensored",
+      "recommendedFor": [
+        "security-uncensored"
+      ],
+      "recommendationBackends": [
+        "lmstudio"
+      ],
+      "params": "35B / 3B active",
+      "size": "35.9 GB",
+      "family": "qwen",
+      "format": "gguf",
+      "repository": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+      "description": "Qwen4 community variant with published matched general-capability comparisons and multiple GGUF quants. The primary Qwen4 candidate for isolated evaluation, not a verified code-audit benchmark winner.",
+      "note": "Root AD-Q4_K_M is sharded; Ollama registry rejects the Q4 tags. LM Studio supports sharded GGUF; this exact model has not been run in PortOS. Review data files only, never execute repository code.",
+      "capabilities": [
+        "chat",
+        "code",
+        "reasoning",
+        "vision",
+        "tools"
+      ],
+      "lmstudio": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF@AD-Q4_K_M",
+      "referenceOnly": true
+    },
+    {
+      "key": "orcarouter-inkling-2-mini-abliterated-gguf-reference",
+      "name": "OrcaRouter Inkling 2 Mini (mixed GGUF)",
+      "category": "security-uncensored",
+      "recommendedFor": [
+        "security-uncensored"
+      ],
+      "recommendationBackends": [],
+      "params": "26.4B",
+      "size": "10.8 GB",
+      "family": "inkling",
+      "format": "gguf",
+      "context": 1048576,
+      "repository": "orcarouter/Inkling-2-Mini-abliterated-GGUF",
+      "gated": true,
+      "description": "Alternative gated text-only GGUF evaluation build. Mix-12G and Mix-16G use custom mixed-precision file names, not standard GGUF quant tags.",
+      "note": "Verified bare Ollama registry manifest points to Mix-12G (11.6 GB decimal); both explicit Mix tags are unsupported. Mix-16G (15.7 GB decimal) requires a direct-file import. No vision projector is listed. Benchmark these before recommending.",
+      "capabilities": [
+        "chat",
+        "reasoning"
+      ],
+      "ollama": "hf.co/orcarouter/Inkling-2-Mini-abliterated-GGUF",
+      "referenceOnly": true
+    },
+    {
       "key": "qwen38-27b-uncensored-gguf",
       "name": "Qwen3.8 27B Uncensored (GGUF)",
       "category": "security-uncensored",
@@ -115,7 +195,7 @@
       "size": "16.8 GB",
       "family": "qwen",
       "description": "Portable sibling of the MLX security candidate. Prefer Q6_K or Q8_0 when memory permits. Security benchmark results for this exact build remain unverified.",
-      "note": "Sandbox required for assessment. A popular publisher and a GGUF file are not a malware-free guarantee.",
+      "note": "Ollama-compatible fallback while current Qwen4 candidate is sharded. Sandbox required for assessment. A popular publisher and a GGUF file are not a malware-free guarantee.",
       "capabilities": [
         "chat",
         "code",
@@ -124,7 +204,10 @@
       ],
       "context": 262144,
       "ollama": "hf.co/orcarouter/Qwen3.8-27B-Uncensored-GGUF:Q4_K_M",
-      "lmstudio": "orcarouter/Qwen3.8-27B-Uncensored-GGUF@Q4_K_M"
+      "lmstudio": "orcarouter/Qwen3.8-27B-Uncensored-GGUF@Q4_K_M",
+      "recommendationBackends": [
+        "ollama"
+      ]
     },
     {
       "key": "inkling-2-mini-uncensored-gguf",
@@ -137,7 +220,7 @@
       "size": "16.5 GB",
       "family": "inkling",
       "description": "AtomicChat’s refusal-direction edit of Inkling 2 Mini (rank-1 LoRA baked into Q4_K, IQ3_S and IQ2_M GGUFs; the Q4_K is 16.5 GB, 0.0115 KLD to BF16), with vision, tools and a 1M context. Apache-2.0. Prefer Q4_K; IQ2_M drifts noticeably from the original.",
-      "note": "Needs llama.cpp b12600 or newer with the merged Inkling 2 loop architecture. Sandbox required for assessment; security benchmark results for this exact build remain unverified, and the publisher’s own measurements are not independent.",
+      "note": "Alternative research build, not the primary recommendation. Needs llama.cpp b12600 or newer with the merged Inkling 2 loop architecture. Sandbox required for assessment; security benchmark results for this exact build remain unverified, and the publisher’s own measurements are not independent.",
       "repository": "AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
       "capabilities": [
         "chat",
@@ -147,23 +230,31 @@
         "vision"
       ],
       "context": 1048576,
-      "lmstudio": "https://huggingface.co/AtomicChat/Inkling-2-Mini-Uncensored-GGUF"
+      "lmstudio": "https://huggingface.co/AtomicChat/Inkling-2-Mini-Uncensored-GGUF",
+      "recommendationBackends": []
     },
     {
       "key": "orcarouter-inkling-2-mini-abliterated",
       "name": "OrcaRouter Inkling 2 Mini (research reference)",
       "category": "security-uncensored",
-      "recommendedFor": ["security-uncensored"],
+      "recommendedFor": [
+        "security-uncensored"
+      ],
       "params": "26.4B",
       "size": "53.5 GB",
       "family": "inkling",
       "description": "OrcaRouter’s BF16 SafeTensors checkpoint of Inkling 2 Mini, intended for private AI-safety and red-team research. Apache-2.0; publisher-reported general capability scores are not independent coding or security results.",
-      "note": "Accept terms on Hugging Face. Weight contents and runtime are unverified. No verified PortOS install route for this checkpoint; use only in an isolated assessment environment.",
+      "note": "Alternative research build, not the primary recommendation. Accept terms on Hugging Face. Weight contents and runtime are unverified. No verified PortOS install route for this checkpoint; use only in an isolated assessment environment.",
       "repository": "orcarouter/Inkling-2-Mini-abliterated",
       "gated": true,
       "referenceOnly": true,
-      "capabilities": ["chat", "reasoning", "vision"],
-      "context": 1048576
+      "capabilities": [
+        "chat",
+        "reasoning",
+        "vision"
+      ],
+      "context": 1048576,
+      "recommendationBackends": []
     },
     {
       "key": "functiongemma-270m",
@@ -786,7 +877,7 @@
       "size": "16.1 GB",
       "family": "qwen",
       "description": "OrcaRouter’s abliterated Qwen3.8 variant for red-team and unrestricted local evaluation, with 2-, 4-, 6-, and 8-bit MLX builds plus vision, tools, reasoning, and multilingual support.",
-      "note": "Ollama imports 4-bit; LM Studio loads the root 4-bit build. Prefer 4-bit or higher; 2-bit is unsuitable for assessment. Sandbox required; benchmark quality remains unverified.",
+      "note": "Alternative research build, not the primary recommendation. Ollama imports 4-bit; LM Studio loads the root 4-bit build. Prefer 4-bit or higher; 2-bit is unsuitable for assessment. Sandbox required; benchmark quality remains unverified.",
       "repository": "orcarouter/Qwen3.8-27B-Uncensored-MLX",
       "gated": false,
       "capabilities": [
@@ -809,7 +900,8 @@
       "lmstudio": "https://huggingface.co/orcarouter/Qwen3.8-27B-Uncensored-MLX",
       "lmstudioAliases": [
         "orcarouter/Qwen3.8-27B-Uncensored-MLX"
-      ]
+      ],
+      "recommendationBackends": []
     },
     {
       "key": "qwen3.8-27b",

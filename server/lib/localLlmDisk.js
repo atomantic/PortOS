@@ -195,13 +195,13 @@ export function buildModelfile(ggufPath) {
  * `hf.co/<repo>:Q2` pull is rejected by Ollama. An unparseable quant is better as
  * null: the install id then falls back to the bare repo. Multi-part shards
  * (`…-00001-of-00002`) resolve to the quant before the shard suffix. `UD-Q4_K_M`
- * and `Q4_K_M` are distinct, so callers must not suffix-match. `FP16` is
+ * and `Q4_K_M` are distinct, as are `AD-Q4_K_M` and `Q4_K_M`; never suffix-match. `FP16` is
  * deliberately NOT a token (only `F16`/`BF16`): Ollama rejects an `:FP16` tag.
  */
 export function quantFromGgufFilename(filename) {
   const stem = String(filename || '').trim().split('/').pop()
     .replace(/\.gguf$/i, '')
     .replace(/-\d{5}-of-\d{5}$/i, '')
-  const match = stem.match(/(?:^|[-_.])((?:UD-)?(?:IQ\d(?:_[A-Z0-9]+)*|Q\d(?:_[A-Z0-9]+)*|BF16|F16))$/i)
+  const match = stem.match(/(?:^|[-_.])((?:(?:UD|AD)-)?(?:IQ\d(?:_[A-Z0-9]+)*|Q\d(?:_[A-Z0-9]+)*|BF16|F16))$/i)
   return match?.[1] || null
 }

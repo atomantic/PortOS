@@ -133,7 +133,7 @@ function projectCatalogEntry(entry, backend, installedBuild, installedShared) {
   return {
     ...localModelSafety(entry.repository || entry.lmstudio || entry[backend]),
     id: entry[backend] || entry.repository,
-    ...(entry.referenceOnly ? { installable: false } : {}),
+    ...(entry.referenceOnly && !entry[backend] ? { installable: false } : {}),
     key: entry.key,
     name: entry.name,
     category: entry.category,
@@ -177,14 +177,15 @@ export function findCatalogEntryForInstalledModel(backend, model) {
  * @param {{ appleSilicon?: boolean }} [options] - host capabilities used for platform-gated entries
  * @returns {Array<{ id, key, name, category, recommendedFor, featured, params, size, family, description, note, repository, gated, capabilities, format, hardwareRequirements, contextLength, installed }>}
  */
-export function getCatalog(backend, installedModels = [], { appleSilicon } = {}) {
+export function getCatalog(backend, installedModels = [], { appleSilicon, includeResearchCandidates = false } = {}) {
   if (!isBackend(backend)) return [];
   const installedById = new Map(installedModels.map((model) => {
     const installed = typeof model === 'string' ? { id: model } : model;
     return [normalizeFor(backend, installed.id), installed];
   }));
   return LOCAL_LLM_CATALOG
-    .filter((entry) => (entry[backend] || entry.referenceOnly) && (!entry.appleSiliconOnly || appleSilicon !== false))
+    .filter((entry) => (entry[backend] || entry.referenceOnly) && (!entry.appleSiliconOnly || appleSilicon !== false)
+      && (includeResearchCandidates || !entry.recommendationBackends || entry.recommendationBackends.includes(backend)))
     .map((entry) => {
       const installedBuild = entryIdsForBackend(entry, backend)
         .map((id) => installedById.get(normalizeFor(backend, id))).find(Boolean);
@@ -197,11 +198,11 @@ export function getCatalog(backend, installedModels = [], { appleSilicon } = {})
 
 /**
  * Filter the per-backend catalog by a free-text query against name, id,
- * family, category, and description. Empty query returns the full catalog.
+ * family, category, and description. Empty query returns recommended entries; a query also finds retained research candidates.
  */
 export function searchCatalog(backend, query, installedIds = [], options = {}) {
-  const all = getCatalog(backend, installedIds, options);
   const q = String(query || '').trim().toLowerCase();
+  const all = getCatalog(backend, installedIds, { ...options, includeResearchCandidates: Boolean(q) });
   if (!q) return all;
   return all.filter((m) =>
     m.name.toLowerCase().includes(q) ||

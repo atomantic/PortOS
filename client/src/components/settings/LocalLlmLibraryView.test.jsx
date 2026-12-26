@@ -634,6 +634,23 @@ describe('LocalLlmLibraryView recommendations', () => {
     expect(screen.getAllByRole('button', { name: 'Install', exact: true }).every((button) => button.disabled)).toBe(true);
   });
 
+  it('shows exact custom GGUF file choices without fake quant install targets', async () => {
+    const repo = 'example/Mixed-GGUF';
+    getLocalLlmCatalog.mockResolvedValue({ models: [{
+      id: `hf.co/${repo}`, key: 'mixed', name: 'Mixed GGUF', repository: repo,
+      category: 'security-uncensored', recommendedFor: ['security-uncensored'],
+      customGgufFiles: [
+        { name: 'Model-Mix-12G.gguf', size: '10.8 GB' },
+        { name: 'Model-Mix-16G.gguf', size: '14.6 GB' },
+      ],
+    }] });
+    await renderLibrary('recommended');
+    const disclosure = await screen.findByText('Custom GGUF files (2)');
+    fireEvent.click(disclosure);
+    expect(screen.getByRole('link', { name: 'Model-Mix-16G.gguf' })).toHaveAttribute('href', `https://huggingface.co/${repo}/blob/main/Model-Mix-16G.gguf`);
+    expect(screen.queryByLabelText('Quant')).toBeNull();
+  });
+
   it('highlights the flagship general model and surfaces it in its coding use-case filter', async () => {
     getLocalLlmCatalog.mockResolvedValue({
       models: [{
