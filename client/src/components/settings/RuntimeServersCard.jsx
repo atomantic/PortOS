@@ -413,7 +413,7 @@ export default function RuntimeServersCard({
           </button>
         </div>
         <p role="status" className="text-xs text-port-text-muted">
-          {loading ? 'Refreshing runtime status…' : `${formatCount(running.length)} runtimes running · ${formatCount(rows.filter((row) => row.state === 'unknown').length)} status unavailable`}
+          {loading ? 'Refreshing runtime status…' : `${formatCount(running.length)} ${running.length === 1 ? 'runtime' : 'runtimes'} running · ${formatCount(rows.filter((row) => row.state === 'unknown').length)} status unavailable`}
         </p>
 
       </>}

@@ -358,7 +358,7 @@ describe('runtime selection workflow', () => {
     const installed = { supported: true, state: 'stopped', installed: true, recentLogs: ['engine startup failed'] };
     getManagedInklingRuntimeStatus.mockImplementation(async (runtime) => runtime === id ? installed : null);
     await renderRuntimes(id);
-    fireEvent.click(screen.getByRole('button', { name: 'View server logs (1 lines)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View server logs (1 line)' }));
     expect(screen.getByText('engine startup failed')).toBeVisible();
 
     const group = within(screen.getByRole('button', { name: `Check ${label} status` }).closest('[role="group"]'));
