@@ -24,7 +24,7 @@ describe.skipIf(!chrome)('Blender greybox in Chromium', () => {
         configFile: false, cacheDir: join(temp, 'vite-cache'),
         root: join(import.meta.dirname, '../../..'),
         resolve: { dedupe: ['three'] },
-        optimizeDeps: { entries: ['src/components/catalog/GreyboxViewer.jsx'], include: ['react', 'react-dom/client', 'three', 'three/examples/jsm/exporters/GLTFExporter.js'] },
+        optimizeDeps: { entries: ['src/components/catalog/GreyboxViewer.jsx'], include: ['react', 'react-dom/client', 'three', 'three/addons/exporters/GLTFExporter.js'] },
         plugins: [react(), {
           name: 'greybox-glb-fixture',
           resolveId(id) { if (id === '/greybox-glb-fixture.jsx') return '\0greybox-glb-fixture.jsx'; },
@@ -34,7 +34,7 @@ describe.skipIf(!chrome)('Blender greybox in Chromium', () => {
               import React, {useRef, useState} from 'react';
               import {createRoot} from 'react-dom/client';
               import {BoxGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene} from 'three';
-              import {GLTFExporter} from 'three/examples/jsm/exporters/GLTFExporter.js';
+              import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
               import GreyboxViewer from '/src/components/catalog/GreyboxViewer.jsx';
               import {blankGreybox} from '/src/lib/greybox.js';
               import '/src/index.css';

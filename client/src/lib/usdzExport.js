@@ -56,7 +56,7 @@ export function supportsArQuickLook() {
  */
 export async function exportSceneToUsdz(scene, { maxTextureSize = AR_MAX_TEXTURE_SIZE } = {}) {
   if (!scene) throw new Error('The 3D model is still loading — try again in a moment.');
-  const { USDZExporter } = await import('three/examples/jsm/exporters/USDZExporter.js');
+  const { USDZExporter } = await import('three/addons/exporters/USDZExporter.js');
   const exporter = new USDZExporter();
   return exporter.parseAsync(scene, {
     maxTextureSize,

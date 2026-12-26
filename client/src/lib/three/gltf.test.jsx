@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { AnimationClip, Bone, BoxGeometry, BufferGeometry, Group, Mesh, MeshBasicMaterial, NumberKeyframeTrack, Skeleton, SkinnedMesh } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sceneFixture } from '../../test/sceneHostFixture.jsx';
 import { clearAsset, preloadAsset, useLoadedAsset } from './assetLoader.js';
