@@ -275,6 +275,15 @@ function BrowserBody({
     matchesQuery(libraryAudioName(file), file.label, file.filename, file.title, file.artist)
   )), [filesState.files, query]);
 
+  const hasActiveFilter = Boolean(query.trim() || engineFilter || ratingFilter);
+  const isLibraryEmpty = !list.sessions.length && !list.library.length;
+  const showEmptyOnboarding = tab === 'projects' && list.status !== 'error' && isLibraryEmpty && !hasActiveFilter && !showNew;
+  const clearFilters = () => {
+    setQuery('');
+    setEngineFilter('');
+    setRatingFilter(null);
+  };
+
   // On the page the browser sits under the page title; in its dialog, under the dialog's.
   const SectionHeading = embedded ? 'h2' : 'h3';
 
@@ -292,9 +301,11 @@ function BrowserBody({
             className={`${FIELD_CLASS} pl-8`}
           />
         </div>
-        <button type="button" className={PRIMARY_BTN} aria-expanded={showNew} onClick={() => setShowNew((prev) => !prev)}>
-          <Plus className="h-4 w-4" aria-hidden="true" /> New project
-        </button>
+        {!showEmptyOnboarding && (
+          <button type="button" className={PRIMARY_BTN} aria-expanded={showNew} onClick={() => setShowNew((prev) => !prev)}>
+            <Plus className="h-4 w-4" aria-hidden="true" /> New project
+          </button>
+        )}
       </div>
 
       {showNew && (
@@ -499,11 +510,62 @@ function BrowserBody({
               )}
 
               {!filteredSessions.length && !filteredLibrary.length && (
-                <p className="rounded-lg border border-dashed border-port-border p-4 text-center text-xs text-port-text-muted">
-                  {ratingFilter
-                    ? `No ${ratingFilter === 'good' ? 'good' : 'bad'}-rated projects or tracks match.`
-                    : 'No matching projects or tracks. Create a new project above, or try one of the PortOS Synth demos.'}
-                </p>
+                hasActiveFilter ? (
+                  <div className="flex flex-col items-center gap-2.5 rounded-lg border border-dashed border-port-border p-6 text-center">
+                    <p className="text-xs text-port-text-muted">
+                      {ratingFilter
+                        ? `No ${ratingFilter === 'good' ? 'good' : 'bad'}-rated projects or tracks match.`
+                        : 'No matching projects or tracks'}
+                    </p>
+                    <button type="button" className={GHOST_BTN} onClick={clearFilters}>
+                      Clear filters
+                    </button>
+                  </div>
+                ) : (
+                  <section aria-label="Get started with Music DAW" className="flex flex-col items-center gap-4 rounded-lg border border-dashed border-port-border bg-port-card/40 p-6 text-center">
+                    <div className="space-y-1">
+                      <SectionHeading className="text-sm font-semibold text-port-text">
+                        Start your first DAW project
+                      </SectionHeading>
+                      <p className="max-w-md text-xs text-port-text-muted">
+                        Create a blank or code-driven track, or jump straight into a built-in PortOS Synth demo.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {!showNew && (
+                        <button type="button" className={PRIMARY_BTN} aria-expanded={showNew} onClick={() => setShowNew(true)}>
+                          <Plus className="h-4 w-4" aria-hidden="true" /> New project
+                        </button>
+                      )}
+                      <button type="button" className={GHOST_BTN} onClick={() => setTab('demos')}>
+                        <Sparkles className="h-3.5 w-3.5 text-port-accent" aria-hidden="true" /> Browse demos
+                      </button>
+                    </div>
+                    {LIBRARY_DEMOS.length > 0 && (
+                      <div className="w-full max-w-lg border-t border-port-border/60 pt-3">
+                        <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-port-text-muted">
+                          PortOS Synth demos
+                        </p>
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                          {LIBRARY_DEMOS.slice(0, 4).map((demo) => (
+                            <button
+                              key={demo.id}
+                              type="button"
+                              className="port-studio-btn text-xs"
+                              disabled={!!busyKey}
+                              onClick={() => handleOpenDemo(demo)}
+                            >
+                              {busyKey === `demo:${demo.id}`
+                                ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                                : <Sparkles className="h-3 w-3 text-port-accent" aria-hidden="true" />}
+                              <span>{demo.title}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                )
               )}
             </>
           )

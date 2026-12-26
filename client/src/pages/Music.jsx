@@ -43,19 +43,20 @@ export const TABS = buildPageNavTabs(getPageNavTabs('music'), TAB_PRESENTATION, 
 const VALID = new Set(TABS.map((t) => t.id));
 
 export default function Music({ daw = false, initialPanel = null }) {
-  const { tab } = useParams();
+  const { tab, id, trackId, language } = useParams();
   const navigate = useNavigate();
   const active = daw ? 'daw' : tab || 'daw';
-  // The DAW is a full-screen studio: no title bar, no padding around it.
+  // The DAW tab owns full-height layout; collapse the page header only once a session workspace opens.
   const studio = active === 'daw';
+  const dawSessionOpen = studio && Boolean(daw || id || trackId || language);
   // Unknown tab → redirect to the DAW rather than render an empty shell.
   if (!VALID.has(active)) return <Navigate to="/music/daw" replace />;
 
   return (
     <div className="flex h-full flex-col">
-      {!studio && <PageHeader icon={Mic} title="Music" />}
-      {/* The studios drop the visible title bar for height; keep a level-one heading for screen readers. */}
-      {studio && <h1 className="sr-only">Music DAW</h1>}
+      {!dawSessionOpen && <PageHeader icon={Mic} title="Music" />}
+      {/* The open DAW workspace drops the visible title bar for height; keep a level-one heading for screen readers. */}
+      {dawSessionOpen && <h1 className="sr-only">Music DAW</h1>}
 
       {/* Selection lives in the URL (`/music/:tab`) — TabPills drives onChange
           callbacks rather than links, so we navigate() to keep the route canonical
@@ -64,7 +65,7 @@ export default function Music({ daw = false, initialPanel = null }) {
         tabs={TABS}
         activeTab={active}
         onChange={(id) => navigate(`/music/${id}`)}
-        size={studio ? 'sm' : 'md'}
+        size={dawSessionOpen ? 'sm' : 'md'}
         ariaLabel="Music sections"
         controlsIdPrefix="music-panel"
       />
