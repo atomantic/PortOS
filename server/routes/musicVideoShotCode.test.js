@@ -4,7 +4,7 @@
  */
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
@@ -96,6 +96,16 @@ describe('code files of a music video', () => {
       expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     } finally { await closeLoopbackServer(server); }
     expect(readdirSync(join(folder, 'characters'))).toEqual(['fish.npz']);
+  });
+
+  // Windows has no executable mark.
+  it.skipIf(process.platform === 'win32')('keeps a script startable when a new version of it is uploaded or saved', async () => {
+    await upload('draw', '#!/bin/sh\n');
+    chmodSync(join(folder, 'draw'), 0o755);
+    await upload('draw', '#!/bin/sh\necho two\n');
+    expect(statSync(join(folder, 'draw')).mode & 0o777).toBe(0o755);
+    expect((await request(app).put(`${base}/file`).send({ path: 'draw', content: '#!/bin/sh\necho three\n' })).status).toBe(200);
+    expect(statSync(join(folder, 'draw')).mode & 0o777).toBe(0o755);
   });
 
   it('deletes a file or a folder, and the folders that leaves empty', async () => {

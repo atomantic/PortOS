@@ -18,7 +18,7 @@ const asset = z.strictObject({ area: z.enum(['images', 'imageRefs', 'videos', 'v
   size: z.number().int().min(0).max(50 * 1024 ** 3), sha256: z.string().regex(/^[a-f0-9]{64}$/), provenance: z.unknown().optional() });
 const soundTrack = z.strictObject({ trackId: z.string().min(1).max(128), title: z.string().max(200), filename: z.string() });
 const devFile = z.strictObject({ path: z.string().regex(DEV_FILE_PATH), size: z.number().int().min(0).max(50 * 1024 ** 3), sha256: z.string().regex(/^[a-f0-9]{64}$/) });
-const codeFile = z.strictObject({ path: z.string().refine(isShotCodePath), size: z.number().int().min(0).max(50 * 1024 ** 3), sha256: z.string().regex(/^[a-f0-9]{64}$/) });
+const codeFile = z.strictObject({ path: z.string().refine(isShotCodePath), size: z.number().int().min(0).max(50 * 1024 ** 3), sha256: z.string().regex(/^[a-f0-9]{64}$/), executable: z.literal(true).optional() });
 // Version 3 adds `omitted` and the carried files, version 4 the code behind the shots. The exporter writes the lowest version that holds the project, so older installs can import those.
 const schema = z.strictObject({ format: z.literal('portos.music-video.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]), documents: z.array(documentBundleSchema).max(256).optional(), project: z.unknown(), collection: z.unknown().nullable(),
   omitted: z.array(z.string().min(1).max(120)).max(32).optional(), soundTracks: z.array(soundTrack).max(64).optional(), devFiles: z.array(devFile).max(4095).optional(), codeFiles: z.array(codeFile).max(4095).optional(),

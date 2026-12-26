@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { isUtf8 } from 'node:buffer';
 import { constants } from 'node:fs';
-import { lstat, readFile, readdir, rmdir } from 'node:fs/promises';
+import { chmod, lstat, readFile, readdir, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { atomicWrite, copyFileGuarded, ensureDir, renameGuarded, rmGuarded, syncDirectory, unlinkGuarded } from '../../lib/fileCore.js';
@@ -60,7 +60,7 @@ async function locate(projectId, path) {
   return { absolute, info };
 }
 
-/** Every file in a project's code folder, sorted by path: `[{ path, absolute, bytes, mtime, revision }]`. */
+/** Every file in a project's code folder, sorted by path: `[{ path, absolute, executable, bytes, mtime, revision }]`. */
 export async function walkShotCode(projectId) {
   const root = shotCodeDir(projectId);
   const top = await statOrNull(root);
@@ -77,7 +77,7 @@ export async function walkShotCode(projectId) {
       if (found.length >= SHOT_CODE_LIMITS.files) {
         throw refusal(`The code folder has more than ${SHOT_CODE_LIMITS.files} files. Remove what the shots do not need, such as rendered pictures.`, 'MUSIC_VIDEO_CODE_LIMIT', 413);
       }
-      found.push({ ...present(path, info), absolute });
+      found.push({ ...present(path, info), absolute, executable: (info.mode & 0o111) !== 0 });
     }
   }
   await visit(root, '');
@@ -85,7 +85,7 @@ export async function walkShotCode(projectId) {
 }
 
 /** The listing a client sees: `[{ path, bytes, mtime, revision }]`. */
-export const listShotCode = async (projectId) => (await walkShotCode(projectId)).map(({ absolute: _absolute, ...file }) => file);
+export const listShotCode = async (projectId) => (await walkShotCode(projectId)).map(({ absolute: _absolute, executable: _executable, ...file }) => file);
 
 /**
  * One file with its text. `content` is null when it cannot be shown as text, and `unreadable`
@@ -125,13 +125,15 @@ export const writeShotCodeText = (projectId, path, content, { baseRevision } = {
 
 /** Place an uploaded file of any type, replacing the one at `path`. The caller removes `tempPath`. */
 export const placeShotCodeFile = (projectId, path, tempPath) => queueWrite(projectId, async () => {
-  const { absolute } = await writableTarget(projectId, path);
+  const { absolute, info } = await writableTarget(projectId, path);
   const folder = dirname(absolute);
   await ensureDir(folder);
   // A hidden name, so a listing never shows a half-copied file.
   const staged = join(folder, `.upload-${randomUUID()}`);
   try {
     await copyFileGuarded(tempPath, staged, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+    // A new version of a script can still be started like the one it replaces.
+    if (info) await chmod(staged, info.mode & 0o777);
     await renameGuarded(staged, absolute);
   } catch (error) {
     await unlinkGuarded(staged).catch(() => {});
