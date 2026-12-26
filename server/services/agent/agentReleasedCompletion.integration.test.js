@@ -30,6 +30,10 @@ vi.mock('../github/github.js', async original => ({ ...await original(), findPul
   ? { status: 'found', url: fixture.pull.prUrl, number: fixture.pull.prNumber, detail: fixture.pull.prState, headRefOid: fixture.pull.prHead,
       headBranch: 'claim/issue-42', baseBranch: 'main', sameRepository: true, isDraft: false } : { status: 'unavailable' } }));
 vi.mock('../../lib/gitRemote.js', async original => ({ ...await original(), readOriginRemoteUrl: async () => 'https://github.com/example/repo.git' }));
+vi.mock('../git/sync.js', async original => {
+  const sync = await original();
+  return { ...sync, push: vi.fn(sync.push) };
+});
 vi.mock('../git/prs.js', async original => ({ ...await original(), suggestPRTitle: async () => 'Title', generatePRDescription: async () => 'Body', createPR: vi.fn() }));
 vi.mock('../codexAppServer.js', () => ({ archivePortosCodexChat: async ({ binding }) => { fixture.archived.push(binding.token); return 'thread-example'; } }));
 
@@ -38,6 +42,7 @@ const { finishFollowUpSource, finishPendingCompletions, finishReleasedCompletion
 const { captureCompletedCheckouts } = await import('../completedCheckoutEvidence.js');
 const { PATHS } = await import('../../lib/paths.js');
 const { createPR } = await import('../git/prs.js');
+const { push } = await import('../git/sync.js');
 const { addTask } = await import('../cos/cosTaskStore.js');
 
 describe('a completed run after its process released the checkout', () => {
@@ -91,6 +96,7 @@ describe('a completed run after its process released the checkout', () => {
 
   beforeEach(async () => {
     addTask.mockReset().mockResolvedValue(undefined);
+    push.mockClear();
     createPR.mockReset().mockImplementation(async () => { fixture.pull = pullRequest('OPEN'); return { success: true, url: fixture.pull.prUrl, cli: 'gh' }; });
     Object.assign(fixture, { agents: {}, tasks: {}, pull: null, archived: [] });
     sandbox = await makeGitSandbox({ origin: true });
@@ -168,6 +174,33 @@ describe('a completed run after its process released the checkout', () => {
     expect(await git(['ls-remote', '--heads', 'origin', branch])).toBe('');
     expect(existsSync(checkout)).toBe(false);
     expect(run().metadata.completionCleanup.status).toBe('completed');
+  });
+
+  it.each(['open PR', 'unreadable forge'])('retries a failed handoff after checkout removal with %s', async forge => {
+    addTask.mockRejectedValueOnce(new Error('task store unavailable'));
+    await complete('worktree', { metadata: { prOpenedBy: 'portos' } });
+    const published = fixture.pull;
+    expect(existsSync(checkout)).toBe(false);
+    expect(run().metadata.publishedPrUrl).toBe(published.prUrl);
+    expect(run().metadata.handedOffPrUrl).toBeUndefined();
+    expect(run().metadata.completionCleanup.status).toBe('pending');
+    expect(addTask).toHaveBeenCalledTimes(1);
+
+    if (forge === 'unreadable forge') {
+      fixture.pull = { readable: false };
+      await finishReleasedCompletion(id);
+      expect(run().metadata.completionCleanup.status).toBe('pending');
+      expect(run().result.warnings).toEqual([expect.stringContaining('could not be read to finish handoff')]);
+      expect(addTask).toHaveBeenCalledTimes(1);
+      fixture.pull = published;
+    }
+
+    await replayEverything();
+    expect(run().metadata.handedOffPrUrl).toBe(published.prUrl);
+    expect(run().metadata.completionCleanup.status).toBe('completed');
+    expect(addTask).toHaveBeenCalledTimes(2);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(createPR).toHaveBeenCalledTimes(1);
   });
 
   it.each([['OPEN', 1], ['MERGED', 0], ['CLOSED', 0]])('hands the %s pull request of a failed run to %i follow-up', async (prState, followUps) => {
