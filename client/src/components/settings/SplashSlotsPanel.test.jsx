@@ -6,13 +6,17 @@ import SplashSlotsPanel from './SplashSlotsPanel.jsx';
 
 const mocks = vi.hoisted(() => ({
   getSplashSlots: vi.fn(), saveSplashSlot: vi.fn(), removeSplashSlot: vi.fn(),
-  controlSplashSlot: vi.fn(), createProvider: vi.fn(),
+  controlSplashSlot: vi.fn(), savePreset: vi.fn(),
 }));
 vi.mock('../../services/apiLocalLlm.js', () => ({
   getSplashSlots: mocks.getSplashSlots, saveSplashSlot: mocks.saveSplashSlot,
   removeSplashSlot: mocks.removeSplashSlot, controlSplashSlot: mocks.controlSplashSlot, cancelSplashSlot: vi.fn(),
 }));
-vi.mock('../../services/apiProviders.js', () => ({ createProvider: mocks.createProvider }));
+vi.mock('../../hooks/useProviderCatalog.js', () => ({ default: () => ({
+  harnesses: ['claude', 'opencode'].map(id => ({ id, label: id, modes: ['cli', 'tui'], enabled: true })),
+  methodsFor: () => ['cli', 'tui'], compatiblePairs: () => [], modelsFor: () => [],
+  effortLevelsFor: () => [], savePreset: mocks.savePreset,
+}) }));
 const slot = {
   name: 'Qwen', port: 8010, model: 'qwen4-35b-a3b', maxMemoryGib: 40,
   cacheDiskGib: 32, contextWindow: 131072, state: 'running',
@@ -21,7 +25,7 @@ const slot = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [slot] });
-  mocks.createProvider.mockResolvedValue({});
+  mocks.savePreset.mockResolvedValue({ id: 'writing', name: 'Writing' });
   mocks.saveSplashSlot.mockResolvedValue({});
 });
 const events = [];
@@ -32,17 +36,29 @@ function Slots() {
 const open = () => render(<MemoryRouter><Slots /></MemoryRouter>);
 it('creates a preset against the selected running instance rather than the default port', async () => {
   open();
-  fireEvent.click(await screen.findByRole('button', { name: 'Create Claude preset' }));
-  await waitFor(() => expect(mocks.createProvider).toHaveBeenCalledWith(expect.objectContaining({
-    endpoint: 'http://127.0.0.1:8010/v1',
-    defaultModel: 'qwen4-35b-a3b', splashBacked: true,
-    envVars: expect.objectContaining({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010' }),
+  fireEvent.click(await screen.findByRole('button', { name: 'Save as preset' }));
+  expect(await screen.findByLabelText('Harness')).toHaveValue('claude');
+  expect(await screen.findByLabelText('Model')).toHaveTextContent('Qwen4-35B-A3B');
+  expect(screen.getByLabelText('Service').selectedOptions[0].textContent).toContain('8010');
+  fireEvent.change(screen.getByLabelText('Preset name'), { target: { value: 'Writing' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+  await waitFor(() => expect(mocks.savePreset).toHaveBeenCalledWith(expect.objectContaining({
+    splashPort: 8010, method: 'cli', harnessId: 'claude', model: slot.model, name: 'Writing',
   })));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Create OpenCode preset' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Create OpenCode preset' }));
-  await waitFor(() => expect(mocks.createProvider).toHaveBeenCalledTimes(2));
-  const config = JSON.parse(mocks.createProvider.mock.calls[1][0].envVars.OPENCODE_CONFIG_CONTENT);
-  expect(config.provider.splash.options.baseURL).toBe('http://127.0.0.1:8010/v1');
+  expect(await screen.findByRole('link', { name: 'Writing' })).toHaveAttribute('href', '/ai/presets/writing');
+  fireEvent.click(screen.getByRole('button', { name: 'Save as preset' }));
+  fireEvent.change(await screen.findByLabelText('Harness'), { target: { value: 'opencode' } });
+  await screen.findByLabelText('Model');
+  fireEvent.change(screen.getByLabelText('Method'), { target: { value: 'tui' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+  await waitFor(() => expect(mocks.savePreset).toHaveBeenLastCalledWith(expect.objectContaining({
+    splashPort: 8010, method: 'tui', harnessId: 'opencode', model: slot.model,
+  })));
+});
+it('blocks a preset for an instance serving the wrong model', async () => {
+  mocks.getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [{ ...slot, servedModel: 'other' }] });
+  open();
+  expect(await screen.findByRole('button', { name: 'Save as preset' })).toBeDisabled();
 });
 it('adds another instance on a distinct port and does not launch it', async () => {
   open();

@@ -13,6 +13,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+const slots = vi.hoisted(() => vi.fn());
+vi.mock('../splashServerManager.js', () => ({ getSplashSlots: slots }));
 const graphState = vi.hoisted(() => ({ current: { connections: [], bindings: [], routes: [] }, enabled: true }));
 const settingsState = vi.hoisted(() => ({ current: {} }));
 const settingsMock = vi.hoisted(() => ({
@@ -75,6 +77,49 @@ afterEach(async () => {
 const providerService = () => toolkitState.toolkit.services.providers;
 
 describe('createPresetFromComposite', () => {
+  const model = `local-gguf-${'a'.repeat(64)}`;
+  const custom = { name: 'Writing', port: 8010, model, state: 'running', servedModel: model };
+  const input = { splashPort: 8010, harnessId: 'claude', method: 'cli', model };
+  it('persists both Claude modes against one configured GGUF with distinct argv and shared context', async () => {
+    slots.mockResolvedValue({ supported: true, installed: true, slots: [custom] });
+    const cli = await presets.createPresetFromComposite({ ...input, name: 'Drafting', bothModes: true });
+    const tui = await providerService().getProviderById(`${cli.id}-tui`);
+    expect(cli).toMatchObject({ name: 'Drafting', type: 'cli', args: ['--print'], command: 'claude',
+      endpoint: 'http://127.0.0.1:8010/v1', splashBacked: true, harnessContext: { followRuntime: true },
+      defaultModel: model, models: [model], envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010', ANTHROPIC_MODEL: model } });
+    expect(cli).not.toHaveProperty('serviceId');
+    expect(tui).toMatchObject({ type: 'tui', command: 'claude', envVars: cli.envVars, defaultModel: model, headlessArgs: [] });
+    expect(tui.args).not.toContain('--print');
+    expect(providerModeGroups([cli, tui])).toHaveLength(1);
+  });
+  it('saves the configured primary and independent Glimmer companion without requiring a service record', async () => {
+    slots.mockResolvedValue({ supported: true, installed: true, primaryModel: 'inkling2-mini', companionSupported: true, slots: [] });
+    const primary = await presets.createPresetFromComposite({ splashPort: 8001, harnessId: 'direct', method: 'api', model: 'inkling2-mini' });
+    expect(primary).toMatchObject({ type: 'api', endpoint: 'http://127.0.0.1:8001/v1', apiKey: '', defaultModel: 'inkling2-mini' });
+    const companion = await presets.createPresetFromComposite({ ...input, splashPort: 8004, model: 'muse-glimmer-1.5-30b' });
+    expect(companion.envVars.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:8004');
+    expect(companion.envVars.ANTHROPIC_MODEL).toBe('muse-glimmer-1.5-30b');
+  });
+  it('uses the actual OpenCode endpoint and refuses obsolete, incompatible, mismatched and disabled selections', async () => {
+    slots.mockResolvedValue({ supported: true, installed: true, slots: [custom] });
+    const code = await presets.createPresetFromComposite({ ...input, harnessId: 'opencode', method: 'tui' });
+    expect(JSON.parse(code.envVars.OPENCODE_CONFIG_CONTENT).provider.splash.options.baseURL).toBe('http://127.0.0.1:8010/v1');
+    await expect(presets.createPresetFromComposite({ ...input, model: 'inkling2-mini' })).rejects.toMatchObject({ status: 409 });
+    await expect(presets.createPresetFromComposite({ ...input, harnessId: 'pi' })).rejects.toMatchObject({ status: 400 });
+    settingsState.current = { harnesses: { claude: { enabled: false } } };
+    await expect(presets.createPresetFromComposite(input)).rejects.toMatchObject({ code: 'harness-disabled' });
+    slots.mockResolvedValue({ supported: true, installed: true, slots: [{ ...custom, servedModel: 'other' }] });
+    await expect(presets.createPresetFromComposite(input)).rejects.toMatchObject({ status: 409 });
+  });
+  it('creates a paired service preset without losing the provider argument or TUI method', async () => {
+    const cli = await presets.createPresetFromComposite({ compositeId: 'pi.cli@nvidia-nim-free', bothModes: true });
+    const tui = await providerService().getProviderById(`${cli.id}-tui`);
+    expect(tui).toMatchObject({ method: 'tui', type: 'tui', serviceId: 'nvidia-nim-free' });
+    expect(tui.args).toContain('--provider');
+    expect(providerModeGroups([cli, tui])).toHaveLength(1);
+    await expect(presets.createPresetFromComposite({ compositeId: 'direct.api@nvidia-nim-free', bothModes: true })).rejects.toMatchObject({ status: 400 });
+  });
+
   it('pi.tui@nvidia-nim-free → a stored, enabled preset that spawns with the composite\'s exact argv and env', async () => {
     const source = await providerService().getProviderById('pi.tui@nvidia-nim-free');
     const created = await presets.createPresetFromComposite({ compositeId: 'pi.tui@nvidia-nim-free', model: 'meta/example-llama', effort: 'high' });

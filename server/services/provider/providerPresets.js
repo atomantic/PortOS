@@ -1,3 +1,8 @@
+import { firstCompatibleBinding, harnessById } from '../../lib/provider/providerHarnesses.js';
+import { materializeRouteOutcome } from '../../lib/provider/providerRouteRecipes.js';
+import { resolveServiceInstance } from '../../lib/serviceDefinitions.js';
+import { splashPresetTargets } from '../../lib/splashRuntime.js';
+import { listHarnessEnablement } from '../harnessEnablement.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
 import { requireToolkit } from '../../lib/aiToolkitState.js';
@@ -96,6 +101,42 @@ export async function materializeStoredPreset(candidate, { updates = {}, previou
 const mintPresetId = (parts, taken) =>
   allocateServiceSlug([parts.harnessId, parts.method, parts.serviceSlug, parts.bootstrapSlug].filter(Boolean).join('-'), taken);
 
+// A configured runtime may have no service row yet. Build its standalone preset
+// with the same harness recipes as a service, using only the saved loopback port.
+async function splashPreset({ splashPort, harnessId, method, model }) {
+  const { getSplashSlots } = await import('../splashServerManager.js');
+  const [status, harnesses] = await Promise.all([getSplashSlots(), listHarnessEnablement()]);
+  const target = splashPresetTargets(status).find(item => item.port === splashPort);
+  if (!target || target.model !== model || target.unavailable || status.operation) {
+    throw new ServerError('Splash instance changed or unavailable. Check its configuration and try again.', { status: 409, code: 'SPLASH_PRESET_UNAVAILABLE' });
+  }
+  const harness = harnesses.find(item => item.id === harnessId);
+  if (!harness?.enabled) throw new ServerError('Enable this harness before saving a preset.', { status: 400, code: 'harness-disabled' });
+  const origin = `http://127.0.0.1:${target.port}`;
+  const serviceSlug = `splash-${target.port}`;
+  const binding = firstCompatibleBinding(harnessId, resolveServiceInstance('splash'));
+  const { record, error } = materializeRouteOutcome({
+    harness: harnessId, method, name: `${target.name} · ${harness.label}`,
+    serviceInstance: {
+      definitionId: 'splash', slug: serviceSlug,
+      transports: { openai: { baseUrl: `${origin}/v1` }, anthropic: { baseUrl: origin } },
+      credentials: binding?.credential?.required ? { apiKey: 'splash' } : {},
+    },
+    selection: { model }, overrides: { models: [model], timeout: 900000 },
+  });
+  if (error) throw new ServerError(error.message, { status: 400, code: error.code });
+  // There is no graph service to re-derive from on edit.
+  delete record.serviceId;
+  delete record.harnessId;
+  delete record.method;
+  if (harnessId === 'claude' || harnessId === 'opencode') record.harnessContext = { followRuntime: true };
+  if (harnessId === 'claude') Object.assign(record.envVars, {
+    ANTHROPIC_MODEL: model, ANTHROPIC_DEFAULT_OPUS_MODEL: model, ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: model, ANTHROPIC_SMALL_FAST_MODEL: model, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  });
+  return { eligible: true, record, parts: { harnessId, method, serviceSlug } };
+}
+
 /**
  * "Save as preset": store the record a composite id resolves to.
  *
@@ -106,16 +147,28 @@ const mintPresetId = (parts, taken) =>
  * effort as its defaults and the `+<bootstrap>` suffix as its
  * `credentialBootstrapId`; a later save re-derives it like any derived preset.
  *
- * @param {{compositeId: string, id?: string, name?: string, model?: string|null, effort?: string|null}} input
+ * @param {object} input - Validated composite or saved Splash target, optionally paired across CLI and TUI.
  * @returns {Promise<object>} the created record
  */
-export async function createPresetFromComposite({ compositeId, id, name, model, effort, executionOptions }) {
-  const verdict = await describeCompositeProvider(compositeId);
+export async function createPresetFromComposite(input) {
+  const { compositeId, id, name, model, effort, executionOptions, bothModes } = input;
+  const verdict = input.splashPort ? await splashPreset(input) : await describeCompositeProvider(compositeId);
   if (!verdict.eligible) throw new ServerError(verdict.reason, { status: 400, code: verdict.code });
   const { record, parts } = verdict;
   const { providers } = await providerService().getAllProviders();
   const taken = new Set(providers.map((provider) => provider.id));
   if (id && taken.has(id)) throw new ServerError(`Provider "${id}" already exists`, { status: 409, code: 'PRESET_ID_TAKEN' });
+  const harness = harnessById(parts.harnessId);
+  const recipe = harness?.recipe;
+  if (bothModes) {
+    if (parts.method !== 'cli' || !recipe?.modes.tui || !harness.modes.includes('tui')) {
+      throw new ServerError('Choose a harness with both CLI and TUI modes.', { status: 400, code: 'PRESET_PAIR_UNSUPPORTED' });
+    }
+    for (const provider of providers) if (provider.id.endsWith('-tui')) taken.add(provider.id.slice(0, -4));
+    if (id && (taken.has(id) || id.endsWith('-tui') || id.length > 76)) {
+      throw new ServerError('Choose a free preset ID with room for the TUI suffix.', { status: 409, code: 'PRESET_ID_TAKEN' });
+    }
+  }
   const defaultModel = model ?? record.defaultModel ?? null;
   if (model && record.models.length > 0 && !record.models.includes(model)) {
     throw new ServerError(`${parts.serviceSlug} lists no model "${model}"`, { status: 400, code: 'PRESET_MODEL_UNKNOWN' });
@@ -139,8 +192,15 @@ export async function createPresetFromComposite({ compositeId, id, name, model, 
     ...(parts.bootstrapSlug ? { credentialBootstrapId: parts.bootstrapSlug } : {}),
   };
   delete body.servicePlan;
+  if (bothModes) {
+    // Keep endpoint arguments (for example Pi's --provider) after the interactive argv.
+    const tui = recipe.modes.tui;
+    const args = [...tui.args, ...record.args.slice(recipe.modes.cli.args.length)];
+    const [primary] = await providerService().createProviderModes({ ...body, modes: { cli: {}, tui: { ...tui, args } } });
+    return primary;
+  }
   const created = await providerService().createProvider(body);
-  console.log(`🔗 Saved composite ${compositeId} as preset ${created.id}`);
+  console.log(`🔗 Saved ${compositeId || parts.serviceSlug} as preset ${created.id}`);
   return created;
 }
 

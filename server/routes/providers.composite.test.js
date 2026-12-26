@@ -188,6 +188,17 @@ describe('GET /api/providers — preset structure (#7565)', () => {
 });
 
 describe('POST /api/providers/presets', () => {
+  it('accepts a runtime identity and rejects arbitrary endpoint overrides', async () => {
+    const input = { splashPort: 8010, model: 'inkling2-mini', harnessId: 'claude', method: 'cli', bothModes: true };
+    presetService.createPresetFromComposite.mockResolvedValue({ ...DERIVED, apiKey: 'private' });
+    const response = await request(app()).post('/api/providers/presets').send(input);
+    expect(response.status).toBe(201);
+    expect(presetService.createPresetFromComposite).toHaveBeenCalledWith(input);
+    expect(response.body.apiKey).toBeUndefined();
+    expect((await request(app()).post('/api/providers/presets').send({ ...input, endpoint: 'https://example.com' })).status).toBe(400);
+    expect(presetService.createPresetFromComposite).toHaveBeenCalledTimes(1);
+  });
+
   it('validates the body, hands it to the service, and answers the created preset sanitized', async () => {
     presetService.createPresetFromComposite.mockResolvedValue({ ...DERIVED, apiKey: 'nim-key' });
     const res = await request(app()).post('/api/providers/presets').send({ compositeId: 'pi.tui@nvidia-nim-free', model: 'nvidia/example', effort: 'high' });

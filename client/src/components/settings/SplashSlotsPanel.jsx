@@ -4,38 +4,13 @@ import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 import { Link } from '../../lib/router/index.js';
 import { SPLASH_MODELS, SPLASH_CONTEXT_WINDOWS, SPLASH_CACHE_DISK_GIB_OPTIONS, isLocalSplashModelId, splashModelById } from '../../../../server/lib/splashRuntime.js';
 import { saveSplashSlot, removeSplashSlot, controlSplashSlot, cancelSplashSlot } from '../../services/apiLocalLlm.js';
-import { createProvider } from '../../services/apiProviders.js';
+import SplashPresetAction from './SplashPresetAction.jsx';
 import { formatBytes, formatContextTokens } from '../../lib/formatters.js';
 import { FormField } from '../ui/FormField.jsx';
 
 const initial = { name: '', port: 8010, model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
 const btn = 'port-btn port-btn-secondary min-h-9 pointer-coarse:min-h-11 px-3 text-xs';
 const input = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-2 text-sm pointer-coarse:text-base';
-const preset = (slot, kind) => {
-  const cli = kind === 'claude';
-  const opencode = kind === 'opencode';
-  const origin = `http://127.0.0.1:${slot.port}`;
-  return {
-    id: `splash-${slot.port}-${kind}`,
-    name: `${slot.name} · ${cli ? 'Claude Code' : opencode ? 'OpenCode' : 'Direct API'}`,
-    type: cli || opencode ? 'cli' : 'api', ...(cli ? { command: 'claude', args: ['--print'] } : opencode ? { command: 'opencode', args: ['run'] } : {}),
-    endpoint: `${origin}/v1`, splashBacked: true, enabled: true,
-    models: [slot.model], defaultModel: slot.model, timeout: 900000,
-    ...(cli ? {
-      envVars: {
-        ANTHROPIC_BASE_URL: origin, ANTHROPIC_AUTH_TOKEN: 'splash',
-        ANTHROPIC_MODEL: slot.model, ANTHROPIC_DEFAULT_OPUS_MODEL: slot.model,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: slot.model, ANTHROPIC_DEFAULT_HAIKU_MODEL: slot.model,
-        ANTHROPIC_SMALL_FAST_MODEL: slot.model, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      },
-      secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'], headlessArgs: ['--no-session-persistence', '--disable-slash-commands', '--tools', ''],
-      harnessContext: { followRuntime: true },
-    } : opencode ? {
-      envVars: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: 'allow', provider: { splash: { npm: '@ai-sdk/openai-compatible', name: slot.name, options: { baseURL: `${origin}/v1` } } } }) },
-      harnessContext: { followRuntime: true },
-    } : {}),
-  };
-};
 
 export function LocalSplashOptions({ models, selected }) {
   return <>
@@ -135,13 +110,9 @@ export default function SplashSlotsPanel({ resource, blocked }) {
               </>
             )}
             {slot.managed && slot.active && <button className={btn} disabled={locked} onClick={() => run('Stopping instance', () => controlSplashSlot(slot.port, 'stop'))}>Stop</button>}
-            {slot.state === 'running' && slot.servedModel === slot.model && (
-              <>
-                <button className={btn} disabled={!!busy} onClick={() => run('Creating API preset', () => createProvider(preset(slot, 'api')))}>Create API preset</button>
-                <button className={btn} disabled={!!busy} onClick={() => run('Creating Claude preset', () => createProvider(preset(slot, 'claude')))}>Create Claude preset</button>
-                <button className={btn} disabled={!!busy} onClick={() => run('Creating OpenCode preset', () => createProvider(preset(slot, 'opencode')))}>Create OpenCode preset</button>
-              </>
-            )}
+            <SplashPresetAction key={slot.model} port={slot.port} model={slot.model}
+              disabled={locked || editingPort === slot.port || slot.localModelAvailable === false ||
+                !(slot.state === 'stopped' || (slot.state === 'running' && slot.servedModel === slot.model))} />
             <Link to="/ai" className={btn}>Providers</Link>
           </>}
         >

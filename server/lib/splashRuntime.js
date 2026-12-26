@@ -82,3 +82,20 @@ export function recommendedSplashContext(totalMemoryGb) {
   if (totalMemoryGb >= 48) return 262_144;
   return SPLASH_CONTEXT;
 }
+
+/** The same saved targets drive the operator's picker and the save-time identity check. */
+export function splashPresetTargets(status) {
+  if (!status?.supported || !status.installed) return [];
+  const local = status.localModels?.find(item => item.id === status.primaryModel);
+  const targets = [
+    { port: PORTS.SPLASH, name: 'Splash (primary)', model: status.primaryModel, modelLabel: local?.label,
+      localModelAvailable: !isLocalSplashModelId(status.primaryModel) || Boolean(local) },
+    ...(status.companionSupported ? [{ port: PORTS.SPLASH_COMPANION, name: 'Splash Glimmer companion', model: SPLASH_COMPANION_MODEL }] : []),
+    ...status.slots,
+  ];
+  return targets.filter(target => isSplashSlotModelId(target.model))
+    .map(({ port, model, name, modelLabel, state, servedModel, localModelAvailable }) => ({
+      port, model, name, modelLabel: modelLabel || splashModelById(model)?.label || model,
+      unavailable: localModelAvailable === false || (state != null && !(state === 'stopped' || (state === 'running' && servedModel === model))),
+    }));
+}

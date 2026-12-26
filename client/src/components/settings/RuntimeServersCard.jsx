@@ -7,6 +7,8 @@ import ContextWindowSelect from '../ui/ContextWindowSelect.jsx';
 import { JobStage } from '../ui/JobProgress.jsx';
 import { LocalSplashInfo, LocalSplashOptions } from './SplashSlotsPanel.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
+import { PORTS } from '../../../../server/lib/ports.js';
+import SplashPresetAction from './SplashPresetAction.jsx';
 import RuntimeInstance, { RuntimeState } from './RuntimeInstance.jsx';
 import { formatContextTokens, formatCount } from '../../lib/formatters';
 import { SPLASH_CACHE_DISK_GIB_OPTIONS, SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MEMORY_GIB, SPLASH_COMPANION_MODEL, SPLASH_CONTEXT, SPLASH_CONTEXT_WINDOWS, SPLASH_MODEL, SPLASH_MODELS, isLocalSplashModelId, splashModelById } from '../../../../server/lib/splashRuntime.js';
@@ -640,6 +642,11 @@ export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInPro
           <button type="button" onClick={() => onAction(id, 'install')} disabled={busy} className={accentBtn}>
             <Download size={12} />Prepare {companion ? 'Muse Glimmer' : localSelection ? 'local GGUF' : splashModel.label}
           </button>
+        )}
+        {(primary || companion) && status?.installed && (companion || status.selectedModel) && (
+          <SplashPresetAction key={status.selectedModel ?? id} port={primary ? PORTS.SPLASH : PORTS.SPLASH_COMPANION}
+            model={primary ? status.selectedModel : SPLASH_COMPANION_MODEL}
+            disabled={busy || !!operation || unavailable || !['stopped', 'running'].includes(status.state)} />
         )}
         {cancellable && (
           <button type="button" onClick={() => onAction(id, 'cancel', operation.id)} disabled={busy || operation.cancelling} className={neutralBtn}>

@@ -42,6 +42,38 @@ async function composePiTui() {
 }
 
 describe('ProviderComposePopover', () => {
+  it('offers a configured Splash instance without an existing provider and saves a CLI + TUI preset', async () => {
+    const model = `local-gguf-${'b'.repeat(64)}`;
+    request.mockResolvedValue({ supported: true, installed: true, primaryModel: 'inkling2-mini', companionSupported: true,
+      slots: [{ name: 'Writing', model, modelLabel: 'Local BF16', port: 8010, state: 'running', servedModel: model }] });
+    CATALOG.savePreset.mockResolvedValue({ id: 'writing' });
+    render(<ProviderComposePopover open useOnce={false} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'claude' } });
+    fireEvent.change(screen.getByLabelText('Method'), { target: { value: 'both' } });
+    const choice = await screen.findByRole('option', { name: /Writing.*8010/ });
+    expect(screen.getByRole('option', { name: /Glimmer.*8004/ })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /primary.*8001/ })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Service'), { target: { value: choice.value } });
+    expect(screen.getByLabelText('Model')).toHaveTextContent('Local BF16');
+    expect(screen.queryByLabelText(/Credential bootstrap/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as preset…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm save' }));
+    await waitFor(() => expect(CATALOG.savePreset).toHaveBeenCalledWith({
+      harnessId: 'claude', method: 'cli', bothModes: true, splashPort: 8010, model, effort: null, name: undefined,
+    }));
+  });
+  it('keeps paired mode available on ordinary services and excludes local targets from incompatible harnesses', async () => {
+    request.mockResolvedValue({ supported: true, installed: true, slots: [{ name: 'Writing', port: 8010, model: 'inkling2-mini', state: 'stopped' }] });
+    mocked.useProviderCatalog.mockReturnValue({ ...CATALOG, methodsFor: () => ['cli', 'tui'] });
+    render(<ProviderComposePopover open useOnce={false} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'pi' } });
+    fireEvent.change(screen.getByLabelText('Method'), { target: { value: 'both' } });
+    fireEvent.change(screen.getByLabelText('Service'), { target: { value: 'nvidia-nim-free' } });
+    expect(screen.queryByRole('option', { name: /Writing/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as preset…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm save' }));
+    await waitFor(() => expect(CATALOG.savePreset).toHaveBeenCalledWith(expect.objectContaining({ compositeId: 'pi.cli@nvidia-nim-free', bothModes: true })));
+  });
   it('offers an inline retry instead of an empty harness picker after a catalog failure', () => {
     const retry = vi.fn();
     mocked.useProviderCatalog.mockReturnValue({ ...CATALOG, error: new Error('offline'), retry });

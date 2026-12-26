@@ -232,16 +232,27 @@ export const credentialBootstrapsBodySchema = z.union([
  * validated against the harness's ladder in the service, not against a flat
  * enum: which rungs exist is a per-harness (and per-model) fact.
  */
-export const providerPresetCreateSchema = z.object({
+const servicePresetSchema = z.object({
   compositeId: providerRefSchema.refine((value) => parseProviderRef(value)?.kind === 'composite', {
     message: 'compositeId must be a composite <harness>.<cli|tui|api>@<service-slug>[+<bootstrap-slug>]',
   }),
   id: presetProviderIdSchema.optional(),
+  bothModes: z.boolean().optional(),
   name: z.string().trim().min(1).max(100).optional(),
   model: z.string().trim().min(1).max(512).nullable().optional(),
   effort: z.string().trim().min(1).max(20).nullable().optional(),
   executionOptions: executionOptionsSchema.optional(),
 }).strict();
+
+export const providerPresetCreateSchema = z.union([servicePresetSchema, z.strictObject({
+  splashPort: z.number().int().min(1024).max(65535),
+  harnessId: z.enum(PROVIDER_HARNESS_IDS),
+  method: z.enum(['cli', 'tui', 'api']),
+  model: z.string().trim().min(1).max(512),
+  name: servicePresetSchema.shape.name,
+  bothModes: servicePresetSchema.shape.bothModes,
+  effort: servicePresetSchema.shape.effort,
+})]);
 
 /** `PUT /api/providers/harnesses/:id` — flip one harness's enablement. */
 export const harnessEnablementUpdateSchema = z.object({ enabled: z.boolean() }).strict();

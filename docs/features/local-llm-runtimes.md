@@ -263,6 +263,12 @@ The runtime card shows live model preparation progress. Choose **Cancel** to
 stop an install or update, or **View server logs** to see recent output from
 the PortOS-managed Splash process. Measure Splash on **Models → Performance**.
 
+### Save a Splash preset
+
+Choose **Save as preset** on the primary, Glimmer or a custom instance. PortOS fills in the instance and its configured model. Choose a compatible harness and method, give the preset a name, then choose **Save preset**. The link on the card opens the saved preset.
+
+You can also start from **Models → Providers → Add Preset**. Pick a harness and method, then look under **Splash instances** in **Service**. The port distinguishes instances with similar names. **CLI** runs background tasks, **TUI** opens an interactive terminal and **CLI + TUI** creates both modes with shared settings. **Direct API** uses HTTP. A saved preset can be configured while the instance is stopped. Start the instance before running it. Saving does not start a model.
+
 ### Keep Inkling and Glimmer loaded separately
 
 Open **Models → Runtimes → Splash → Configure** to see the primary instance, the built-in Glimmer companion and any custom instances together. Each has its own endpoint and controls. The companion uses the shared installation and a fixed configuration on port 8004. Existing companion links open this page.
