@@ -14,6 +14,12 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 const ROOT = () => lazyTempDataRoot('mv-shot-code-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+// A low limit, so that reaching it takes a handful of files.
+const FILE_LIMIT = vi.hoisted(() => 12);
+vi.mock('../lib/musicVideo/musicVideoShotCode.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, SHOT_CODE_LIMITS: { ...real.SHOT_CODE_LIMITS, files: FILE_LIMIT } };
+});
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects/projects.js');
@@ -38,9 +44,10 @@ beforeEach(async () => {
 
 const paths = async () => (await request(app).get(base)).body.files.map((file) => file.path);
 
-async function upload(path, bytes) {
+async function upload(path, bytes, baseRevision) {
   const form = new FormData();
   if (path !== undefined) form.append('path', path);
+  if (baseRevision) form.append('baseRevision', baseRevision);
   form.append('file', new Blob([bytes]), 'picked.bin');
   const server = await startLoopbackServer(app);
   try {
@@ -51,7 +58,7 @@ async function upload(path, bytes) {
 
 describe('code files of a music video', () => {
   it('writes, lists, reads and edits a text file, and tells open pages each time', async () => {
-    expect((await request(app).get(base)).body).toEqual({ files: [] });
+    expect((await request(app).get(base)).body).toEqual({ files: [], truncated: false });
     const created = await request(app).put(`${base}/file`).send({ path: 'scenes/s1/shot.py', content: 'print("één")\n', baseRevision: null });
     expect(created.status).toBe(200);
     expect(changed).toHaveBeenLastCalledWith({ projectId: project.id });
@@ -82,10 +89,11 @@ describe('code files of a music video', () => {
 
   it('takes an upload of any type, replaces it, and downloads the same bytes without running them', async () => {
     const bytes = Buffer.from([0, 255, 128, 7]);
-    expect((await upload('characters/fish.npz', bytes)).status).toBe(201);
+    const { status, body: { file } } = await upload('characters/fish.npz', bytes);
+    expect(status).toBe(201);
     expect(changed).toHaveBeenLastCalledWith({ projectId: project.id });
     expect((await request(app).get(`${base}/file?path=characters/fish.npz`)).body).toMatchObject({ content: null, unreadable: 'binary', bytes: 4 });
-    expect((await upload('characters/fish.npz', '<script>alert(1)</script>')).status).toBe(201);
+    expect((await upload('characters/fish.npz', '<script>alert(1)</script>', file.revision)).status).toBe(201);
 
     const server = await startLoopbackServer(app);
     try {
@@ -98,23 +106,63 @@ describe('code files of a music video', () => {
     expect(readdirSync(join(folder, 'characters'))).toEqual(['fish.npz']);
   });
 
+  it('replaces a file only for a writer that saw what is there', async () => {
+    const { body: { file } } = await upload('engine/ink.py', 'as imported');
+    writeFileSync(join(folder, 'engine/ink.py'), 'edited by hand since');
+    const again = await upload('engine/ink.py', 'as imported');
+    expect([again.status, again.body.code]).toEqual([409, 'MUSIC_VIDEO_CODE_CHANGED']);
+    expect((await upload('engine/ink.py', 'as imported', file.revision)).status).toBe(409);
+    expect((await request(app).put(`${base}/file`).send({ path: 'engine/ink.py', content: 'as imported' })).status).toBe(409);
+    expect(readFileSync(join(folder, 'engine/ink.py'), 'utf8')).toBe('edited by hand since');
+    const [now] = (await request(app).get(base)).body.files;
+    expect((await upload('engine/ink.py', 'on purpose', now.revision)).status).toBe(201);
+    expect(readFileSync(join(folder, 'engine/ink.py'), 'utf8')).toBe('on purpose');
+  });
+
+  it('takes no new file at the limit, and still lists and clears a folder that a program filled past it', async () => {
+    mkdirSync(join(folder, 'frames'), { recursive: true });
+    for (let n = 0; n < FILE_LIMIT; n += 1) writeFileSync(join(folder, `frames/${n}.txt`), '');
+    const list = async () => { const { body } = await request(app).get(base); return [body.files.length, body.truncated]; };
+    expect(await list()).toEqual([FILE_LIMIT, false]);
+    expect((await upload('shot.py', 'x')).body.code).toBe('MUSIC_VIDEO_CODE_LIMIT');
+    expect((await request(app).put(`${base}/file`).send({ path: 'shot.py', content: 'x' })).status).toBe(413);
+    const { body: { revision } } = await request(app).get(`${base}/file?path=frames/7.txt`);
+    expect((await request(app).put(`${base}/file`).send({ path: 'frames/7.txt', content: 'x', baseRevision: revision })).status).toBe(200);
+
+    writeFileSync(join(folder, 'one-more.txt'), '');
+    expect(await list()).toEqual([FILE_LIMIT, true]);
+    expect((await request(app).delete(`${base}?path=frames/`)).body).toEqual({ deleted: 'frames/', keptUnlisted: false });
+    expect(await list()).toEqual([1, false]);
+  });
+
   // Windows has no executable mark.
   it.skipIf(process.platform === 'win32')('keeps a script startable when a new version of it is uploaded or saved', async () => {
-    await upload('draw', '#!/bin/sh\n');
+    const { body: { file: first } } = await upload('draw', '#!/bin/sh\n');
     chmodSync(join(folder, 'draw'), 0o755);
-    await upload('draw', '#!/bin/sh\necho two\n');
+    const { status, body: { file: second } } = await upload('draw', '#!/bin/sh\necho two\n', first.revision);
+    expect(status).toBe(201);
     expect(statSync(join(folder, 'draw')).mode & 0o777).toBe(0o755);
-    expect((await request(app).put(`${base}/file`).send({ path: 'draw', content: '#!/bin/sh\necho three\n' })).status).toBe(200);
+    expect((await request(app).put(`${base}/file`).send({ path: 'draw', content: '#!/bin/sh\necho three\n', baseRevision: second.revision })).status).toBe(200);
     expect(statSync(join(folder, 'draw')).mode & 0o777).toBe(0o755);
   });
 
   it('deletes a file or a folder, and the folders that leaves empty', async () => {
     for (const path of ['scenes/s1/shot.py', 'scenes/s1/data/a.txt', 'scenes/s2/shot.py']) await request(app).put(`${base}/file`).send({ path, content: 'x' });
-    expect((await request(app).delete(`${base}?path=scenes/s1/`)).body).toEqual({ deleted: 'scenes/s1/' });
+    mkdirSync(join(folder, 'scenes/s1/empty/too'), { recursive: true });
+    expect((await request(app).delete(`${base}?path=scenes/s1/`)).body).toEqual({ deleted: 'scenes/s1/', keptUnlisted: false });
     expect(await paths()).toEqual(['scenes/s2/shot.py']);
     expect((await request(app).delete(`${base}?path=scenes/s2/shot.py`)).status).toBe(200);
     expect(existsSync(join(folder, 'scenes'))).toBe(false);
     expect((await request(app).delete(`${base}?path=scenes/s2/shot.py`)).status).toBe(404);
+  });
+
+  it('deletes with a folder only what a listing shows, and says when something stayed', async () => {
+    for (const name of ['engine/deep', 'engine/.git/refs']) mkdirSync(join(folder, name), { recursive: true });
+    for (const name of ['engine/ink.py', 'engine/deep/water.py', 'engine/.env']) writeFileSync(join(folder, name), 'x');
+    expect((await request(app).delete(`${base}?path=engine/`)).body).toEqual({ deleted: 'engine/', keptUnlisted: true });
+    expect(readdirSync(join(folder, 'engine')).sort()).toEqual(['.env', '.git']);
+    expect(readdirSync(join(folder, 'engine/.git'))).toEqual(['refs']);
+    expect(await paths()).toEqual([]);
   });
 
   it('lists what a program put in the folder, without caches, hidden files or links', async () => {
@@ -180,7 +228,7 @@ describe('the code of one shot', () => {
   it('lists what one shot names, with how to run it, and answers 404 for a shot that is gone', async () => {
     for (const path of ['scenes/s1/shot.py', 'scenes/s1/data.json', 'engine/ink.py']) await request(app).put(`${base}/file`).send({ path, content: 'x' });
     const of = (sceneId) => request(app).get(`${base}?sceneId=${sceneId}`);
-    expect((await of(first.sceneId)).body).toEqual({ code: null, files: [] });
+    expect((await of(first.sceneId)).body).toEqual({ code: null, files: [], truncated: false });
     const code = { files: ['scenes/s1/shot.py', 'scenes/s1/', 'gone.py'], run: 'python shot.py', note: null };
     await patch(first.sceneId, { code });
     const { body } = await of(first.sceneId);

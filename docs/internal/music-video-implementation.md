@@ -140,9 +140,11 @@ folder. [The shared rules](../../server/lib/musicVideo/musicVideoShotCode.js)
 say which paths are allowed and which shots use a file;
 [the store](../../server/services/musicVideo/shotCodeStore.js) reads the folder
 itself, so an agent may also write files there directly, and refuses symbolic
-links. The [routes](../../server/routes/musicVideoShotCode.js) announce each
-change as `music-video:shot-code`. Nothing runs the code, and a change to it
-never makes a render out of date: a shot changes when its clip does.
+links. It replaces a file only for a caller that names the revision it saw, and
+deletes only what it lists, so hidden files stay. The
+[routes](../../server/routes/musicVideoShotCode.js) announce each change as
+`music-video:shot-code`. Nothing runs the code, and a change to it never makes a
+render out of date: a shot changes when its clip does.
 
 The field syncs with the project; the files stay on this machine. A new version
 copies them, except a footage adaptation. A project bundle with code files is

@@ -50,7 +50,8 @@ export default function ProjectCodePanel({ project }) {
     const path = deleting;
     setDeleting(null);
     try {
-      await deleteMusicVideoShotCode(project.id, path, { silent: true });
+      const { keptUnlisted } = await deleteMusicVideoShotCode(project.id, path, { silent: true });
+      if (keptUnlisted) toast.info(`Hidden files or caches are still in ${folderOnDisk}/${path}`);
       for (const file of files) if (shotCodeRefCovers(path, file.path)) setCodeDraft(project.id, file.path, null);
       await code.refetch();
     } catch (err) {
@@ -58,7 +59,7 @@ export default function ProjectCodePanel({ project }) {
     }
   };
   const deleteButton = (path) => (
-    <button type="button" className={buttonCls} disabled={deleting !== null} onClick={() => setDeleting(path)}>
+    <button type="button" className={buttonCls} disabled={deleting !== null} onClick={() => { setDeleting(path); void code.refetch(); }}>
       <Trash2 size={14} aria-hidden="true" /> {path.endsWith('/') ? <span className="sr-only">Delete the folder {path}</span> : 'Delete'}
     </button>
   );

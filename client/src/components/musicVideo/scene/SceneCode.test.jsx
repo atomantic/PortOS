@@ -135,7 +135,7 @@ describe('the code of a shot', () => {
       return entry;
     });
     await act(async () => { fireEvent.change(screen.getByLabelText('Add folder'), { target: { files: picked } }); });
-    expect(calls.uploadMusicVideoShotCodeFile.mock.calls.map(([id, path]) => [id, path])).toEqual([['mv-example', 'shots/verse-1-2/shot.py'], ['mv-example', 'shots/verse-1-2/lib/ink.py']]);
+    expect(calls.uploadMusicVideoShotCodeFile.mock.calls.map(([id, { path }]) => [id, path])).toEqual([['mv-example', 'shots/verse-1-2/shot.py'], ['mv-example', 'shots/verse-1-2/lib/ink.py']]);
     expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/^Added 2 files\. 1 left out/));
     expect(saveShot).toHaveBeenLastCalledWith('s1', { code: { files: ['shots/verse-1-2/'] } });
   });

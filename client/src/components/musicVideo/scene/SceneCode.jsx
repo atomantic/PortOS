@@ -108,7 +108,7 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
   const files = code.files || [];
   const found = resolveShotCode(scene.code, files);
   const single = found.filter(({ ref, files: [file] }) => file && !ref.endsWith('/'));
-  const missing = code.files ? found.filter((entry) => !entry.files.length) : [];
+  const missing = code.files && !code.truncated ? found.filter((entry) => !entry.files.length) : [];
   const shared = files.length - shotCodeUses(project.scenes, files).size;
   const summary = held.join(', ') || (scene.code ? 'how to run it' : 'none');
 
@@ -150,7 +150,7 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
             )}
           </CodeText>
           <CodeText id={fieldId('code-note')} label="Note" value={scene.code?.note} placeholder="What to change, and where" limit={SHOT_CODE_LIMITS.noteChars} onCommit={(note) => change({ note })} />
-          {found.length > missing.length && (
+          {found.some((entry) => entry.files.length) && (
             <PanelLink param="review" value={scene.sceneId} className={buttonCls}><ClipboardCheck size={14} aria-hidden="true" /> Review this code</PanelLink>
           )}
           {code.files && (

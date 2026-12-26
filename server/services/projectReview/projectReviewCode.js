@@ -20,7 +20,7 @@ const brief = ({ sceneId, label, startSec, endSec, visualIntent, videoHistoryId,
  */
 export async function reviewedCode(projectId, scope = null) {
   const project = await requireProject(projectId);
-  const files = await listShotCode(projectId);
+  const { files } = await listShotCode(projectId);
   const scene = scope?.sceneId ? project.scenes?.find((entry) => entry.sceneId === scope.sceneId) : null;
   if (scope?.sceneId && !scene) throw new ServerError('Shot not found', { status: 404, code: 'NOT_FOUND' });
   if (scope && !(scene ? shotCodeFiles(scene.code, files) : files).length) {

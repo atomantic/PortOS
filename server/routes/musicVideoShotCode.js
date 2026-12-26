@@ -26,15 +26,15 @@ const upload = uploadSingle('file', { limits: { fileSize: SHOT_CODE_LIMITS.uploa
 const projectIdOf = async (req) => (await requireProject(req.params.id)).id;
 const announce = (projectId) => musicVideoEvents.emit('shot-code', { projectId });
 
-// Every file, or with `?sceneId=` one shot's `code` and the files it names.
+// Every file, or with `?sceneId=` one shot's `code` and the files it names. `truncated`: the folder holds more than the limit.
 router.get('/:id/shot-code', asyncHandler(async (req, res) => {
   const { sceneId } = validateRequest(musicVideoShotCodeListQuerySchema, req.query);
   const project = await requireProject(req.params.id);
-  const files = await listShotCode(project.id);
-  if (!sceneId) return res.json({ files });
+  const { files, truncated } = await listShotCode(project.id);
+  if (!sceneId) return res.json({ files, truncated });
   const scene = project.scenes.find((entry) => entry.sceneId === sceneId);
   if (!scene) throw new ServerError('Shot not found', { status: 404, code: 'NOT_FOUND' });
-  return res.json({ code: scene.code || null, files: shotCodeFiles(scene.code, files) });
+  return res.json({ code: scene.code || null, files: shotCodeFiles(scene.code, files), truncated });
 }));
 
 router.get('/:id/shot-code/file', asyncHandler(async (req, res) => {
@@ -67,9 +67,9 @@ router.post('/:id/shot-code/files', upload, asyncHandler(async (req, res) => {
   if (!req.file) throw new ServerError('No file uploaded (multipart field "file")', { status: 400, code: 'VALIDATION_ERROR' });
   try {
     validateRequest(emptyQuerySchema, req.query);
-    const { path } = validateRequest(musicVideoShotCodeUploadSchema, req.body ?? {});
+    const { path, baseRevision } = validateRequest(musicVideoShotCodeUploadSchema, req.body ?? {});
     const projectId = await projectIdOf(req);
-    const file = await placeShotCodeFile(projectId, path, req.file.path);
+    const file = await placeShotCodeFile(projectId, path, req.file.path, { baseRevision });
     announce(projectId);
     res.status(201).json({ file });
   } finally {
@@ -80,9 +80,9 @@ router.post('/:id/shot-code/files', upload, asyncHandler(async (req, res) => {
 router.delete('/:id/shot-code', asyncHandler(async (req, res) => {
   const { path } = validateRequest(musicVideoShotCodeDeleteQuerySchema, req.query);
   const projectId = await projectIdOf(req);
-  await deleteShotCode(projectId, path);
+  const { keptUnlisted } = await deleteShotCode(projectId, path);
   announce(projectId);
-  res.json({ deleted: path });
+  res.json({ deleted: path, keptUnlisted });
 }));
 
 export default router;

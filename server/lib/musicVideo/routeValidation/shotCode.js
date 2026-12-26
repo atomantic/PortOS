@@ -10,17 +10,19 @@ export const musicVideoShotCodeListQuerySchema = z.object({ sceneId: z.string().
 
 export const musicVideoShotCodeFileQuerySchema = z.object({ path: musicVideoShotCodePathSchema }).strict();
 
-// The text field beside the multipart `file` part.
-export const musicVideoShotCodeUploadSchema = z.object({ path: musicVideoShotCodePathSchema }).strict();
+// The revision of the file a write replaces, as last read. Left out, the file must not exist yet.
+const baseRevision = z.string().max(80).nullable().optional();
+
+// The text fields beside the multipart `file` part.
+export const musicVideoShotCodeUploadSchema = z.object({ path: musicVideoShotCodePathSchema, baseRevision }).strict();
 
 export const musicVideoShotCodeWriteSchema = z.object({
   path: musicVideoShotCodePathSchema,
   content: z.string().max(SHOT_CODE_LIMITS.textBytes, 'a text file can hold at most 2 MiB'),
-  // The revision the edit started from; null for a file that must not exist yet. Left out, the write replaces whatever is there.
-  baseRevision: z.string().max(80).nullable().optional(),
+  baseRevision,
 }).strict();
 
-// A file, or a folder ending in `/` with everything in it.
+// A file, or a folder ending in `/` with every file a listing shows in it.
 export const musicVideoShotCodeDeleteQuerySchema = z.object({
   path: z.string().refine(isShotCodeRef, 'must be a relative file path, or a folder path ending in /'),
 }).strict();
