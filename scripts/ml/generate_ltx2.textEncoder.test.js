@@ -306,6 +306,18 @@ describe.skipIf(!pyBin)('generate_ltx2.py', () => {
     ]);
   });
 
+  it('dispatches to the native adapter when the legacy loader seam is absent', () => {
+    const output = runPython(`${importRunner}\n${[
+      ...stubPromptEncoder('Gemma4LanguageModel'),
+      'del PromptEncoder._text_encoder_source',
+      'native = types.ModuleType("ltx25_native_text_encoder")',
+      'native.install = lambda path: print(str(path))',
+      'sys.modules["ltx25_native_text_encoder"] = native',
+      'runner.install_ltx25_encoder_override(Path("/shims/native"))',
+    ].join('\n')}`);
+    expect(output.trim()).toBe(join('/shims', 'native'));
+  });
+
   // Reaching this flag on an LTX-2.3 model dir would condition on a Gemma 3
   // tower loaded from a Gemma 4 shim — fail loudly instead.
   it('refuses to substitute into a pack whose own conditioner is not gemma4', () => {

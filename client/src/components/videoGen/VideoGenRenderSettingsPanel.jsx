@@ -2,6 +2,8 @@ import LtxVideoDecoderSelect from './LtxVideoDecoderSelect.jsx';
 import { supportsLtxDiffusionDecoder } from '../../../../server/lib/ltxVideoDecoder.js';
 import A2vLoraStageControls from './A2vLoraStageControls';
 import AdvancedParamsPanel from './AdvancedParamsPanel';
+import VideoTimingChainingFields from './VideoTimingChainingFields';
+import { useId } from 'react';
 import ModelDisclosure from './ModelDisclosure';
 import VideoGenHostedSettings from './VideoGenHostedSettings';
 import VideoGenLocalModelSettings from './VideoGenLocalModelSettings';
@@ -13,23 +15,22 @@ import { isDefaultA2vLoraStages } from '../../lib/videoLoraStages';
 
 /**
  * The "Render settings" column of the VideoGen form: render target, the hosted
- * lane's or local model's settings, provenance disclosure, the Advanced
- * sampler panel, music-video filing and the per-render display-sleep choice.
+ * lane's or local model's settings, provenance disclosure and basic timing.
  * `form` groups come in by name; `weights` is `useVideoGenWeightAssets()`.
  */
 export default function VideoGenRenderSettingsPanel({
-  lane, providers, model, sampler, promptFields, keyframesActive,
+  lane, providers, model, sampler, promptFields,
   weights, catalog, loraLibrary, remoteTarget, remoteUnsupportedInputs,
   rendersOffMachine, backendDisclosures, systemMemoryGb, runwayCatalog, reactorContinuableClips,
-  displaySleep, generating, onOpenSettings,
+  generating, onOpenSettings,
 }) {
   const { mode, hostedLane, backend } = lane;
   const { currentModel, selectedLoras, a2vLoraStageStrengths, setA2vLoraStageStrengths } = model;
-  const { modelDownload, speedProfileAssetId, speedProfileStatus } = weights;
-  const { canSleepDisplay, displaySleepEnabled, setDisplaySleepOverride } = displaySleep;
+  const timingId = useId();
 
   return (
-    <section aria-label="Render settings" className="min-w-0 space-y-3">
+    <section aria-label="Render settings" className="min-w-0 space-y-3 rounded-xl border border-port-border bg-port-bg/30 p-3 @3xl/video-form:col-start-2 @3xl/video-form:row-start-1 @3xl/video-form:row-span-2">
+      <h2 className="text-sm font-semibold text-port-text">Render settings</h2>
       {!rendersOffMachine && (
         <RemoteMediaTargetPicker
           target={remoteTarget}
@@ -67,6 +68,23 @@ export default function VideoGenRenderSettingsPanel({
         />
       )}
 
+      {!rendersOffMachine && (
+        <div className="grid min-w-0 gap-3 grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <VideoTimingChainingFields
+            section="basic" mode={mode} currentModel={currentModel}
+            fieldId={(id) => `${timingId}-${id}`}
+            inputCls="w-full min-w-0 bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent"
+            numFrames={sampler.numFrames} onNumFramesChange={sampler.setNumFrames}
+            shotHandoff={sampler.shotHandoff}
+            fps={sampler.fps} onFpsChange={sampler.setFps}
+          />
+        </div>
+      )}
+      {!rendersOffMachine && supportsLtxDiffusionDecoder(currentModel, mode, { chaining: sampler.chainingActive }) && (
+        <LtxVideoDecoderSelect id="media-video-decoder" value={model.ltxVideoDecoder}
+          onChange={model.setLtxVideoDecoder} disabled={generating} expanded />
+      )}
+
       {/* Provenance / licensing / policy scope for the selected backend +
           model (#3674). Licenses are informational links — they never
           block download or generate. */}
@@ -77,14 +95,22 @@ export default function VideoGenRenderSettingsPanel({
         systemMemoryGb={systemMemoryGb}
       />
 
-      {!rendersOffMachine && supportsLtxDiffusionDecoder(currentModel, mode, { chaining: sampler.chainingActive }) && (
-        <LtxVideoDecoderSelect id="media-video-decoder" value={model.ltxVideoDecoder}
-          onChange={model.setLtxVideoDecoder} disabled={generating} />
-      )}
+    </section>
+  );
+}
 
+export function VideoGenAdvancedRenderSettings({
+  lane, model, sampler, keyframesActive, weights, rendersOffMachine, generating, displaySleep,
+}) {
+  const { mode } = lane;
+  const { currentModel } = model;
+  const { modelDownload, speedProfileAssetId, speedProfileStatus } = weights;
+  const { canSleepDisplay, displaySleepEnabled, setDisplaySleepOverride } = displaySleep;
+  return (
+    <section aria-label="Advanced render settings" className="min-w-0 space-y-3">
       {!rendersOffMachine && (
         <AdvancedParamsPanel
-          mode={mode} currentModel={currentModel}
+          mode={mode} currentModel={currentModel} timingSection="advanced"
           timing={{
             numFrames: sampler.numFrames, onNumFramesChange: sampler.setNumFrames, shotHandoff: sampler.shotHandoff,
             chunks: sampler.chunks, onChunksChange: sampler.setChunks, keyframesActive,
@@ -125,7 +151,7 @@ export default function VideoGenRenderSettingsPanel({
       <FilmShotFilingChip disabled={generating} />
 
       {canSleepDisplay && (
-        <label htmlFor="video-gen-display-sleep" className="flex items-start gap-2 text-xs text-gray-400 cursor-pointer">
+        <label htmlFor="video-gen-display-sleep" className="flex items-start gap-2 text-xs text-port-text-muted cursor-pointer">
           <input
             id="video-gen-display-sleep"
             type="checkbox"
@@ -136,7 +162,7 @@ export default function VideoGenRenderSettingsPanel({
           />
           <span>
             Sleep display during this render
-            <span className="block text-[11px] text-gray-500">
+            <span className="block text-[11px] text-port-text-muted">
               Reduces WindowServer GPU contention on affected Apple silicon. Change the install-wide
               default in Media Gen Settings (gear icon or ⌘K "Media Gen Settings").
             </span>

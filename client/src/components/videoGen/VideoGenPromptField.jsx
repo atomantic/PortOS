@@ -12,18 +12,18 @@ export default function VideoGenPromptField({ promptFields, gates, modelInputPre
   const { prompt, setPrompt } = promptFields;
   const { promptCap, promptCapLabel, submittedPromptLength, promptOverLimit, showNegativePromptHint } = gates;
   return (
-    <FormField label="Prompt" labelClassName="block text-xs font-medium text-gray-400 mb-1">
+    <FormField label="Prompt" labelClassName="block text-xs font-medium text-port-text-muted mb-1">
       <AutoSizeTextarea
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
         rows={3}
-        className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50 min-h-[80px]"
+        className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent disabled:opacity-50 min-h-[80px] @3xl/video-form:min-h-[160px]"
         placeholder="Describe the video you want to generate..."
       />
       {/* The count is the SUBMITTED length, so a style preset that
           pushes a short-looking prompt past reactor's cap is visible
           here instead of surfacing as a 400 after Generate. */}
-      <p className={`mt-1 text-[11px] leading-snug ${promptOverLimit ? 'text-port-error' : 'text-gray-500'}`}>
+      <p className={`mt-1 text-[11px] leading-snug ${promptOverLimit ? 'text-port-error' : 'text-port-text-muted'}`}>
         {promptCap != null
           ? `${formatCount(submittedPromptLength)} / ${formatCount(promptCap)} characters`
           : `${formatCount(submittedPromptLength)} characters`}
@@ -40,7 +40,7 @@ export default function VideoGenPromptField({ promptFields, gates, modelInputPre
       </div>
       {/* negativePromptSupported is already true for Grok and Runway, so this only fires on local lanes. */}
       {showNegativePromptHint && (
-        <p className="mt-1 text-[11px] text-gray-500 leading-snug">
+        <p className="mt-1 text-[11px] text-port-text-muted leading-snug">
           This model does not use a negative prompt.
         </p>
       )}

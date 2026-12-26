@@ -28,40 +28,13 @@
  * ---------------------------------------------------------------------------
  * LTX-2.5 (#4320)
  *
- * Superseded for rendering by #20707: the upstream dgrauet/ltx-2-mlx runtime loads only the pack's own flat
- * `text_encoder.safetensors`, has no resolution seam to redirect, and the runner refuses a substitution there.
- * The records below stay as pinned failure evidence; the mechanism described next applied to the retired fork.
- *
- * The retired community packs shipped a Gemma 4 12B tower under `text_encoder/`, which that fork's
- * `PromptEncoder._text_encoder_source` prefers UNCONDITIONALLY when its `config.json` reports
- * `model_type: "gemma4"`, ignoring `gemma_model_id`. A 2.5 substitution therefore overrides that RESOLUTION
- * rather than passing a repo id (why `ltx2` and `ltx25` share a runner but not a mechanism).
- *
- * The runner links the substitute's shards, `model.safetensors.index.json` and tokenizer/generation configs into
- * one flat directory, writes `config.json` itself and points the pinned loader there. Nothing comes from the
- * pack: a Gemma 4 tower is self-describing.
- *
- * `configOverrides`: the generated `config.json` is the SUBSTITUTE's own config with these keys merged over it
- * (`vision_config` / `audio_config` dropped). Needed because a *unified* Gemma 4 checkpoint publishes
- * `model_type: "gemma4_unified"`, which `Gemma4LanguageModel.load()` hard-rejects. mlx-lm's sanitizer already
- * drops the vision/audio/projector towers; the runner adds one exact-prefix filter for the eleven residual
- * `vision_embedder.*` tensors. Omit it for a text-only checkpoint already reporting `gemma4`. The `quantization`
- * block is NEVER overridden: per-layer group sizes are part of how the weights were packed.
- *
- * COMPATIBILITY RULE (ltx25): Gemma 4 12B at the tower's exact geometry (48 layers, hidden 3840, vocab 262144,
- * head_dim 256, `attention_k_eq_v: true`), since `Gemma4LanguageModel` hard-validates `model_type`, layer count
- * and hidden size and the connector was trained on a 49-hidden-state stack of that width. Gemma 3 has no mapping
- * onto mlx-lm's `gemma4` module tree.
- *
- * `verified`: the coherence gate (2026-08-16, #4320) ran a fixed-seed matrix at 512x320 / 33 frames / 24 fps /
- * 8+3 steps / CFG 3. Both initial candidates (4-bit, 8-bit) stayed broadly coherent but did not improve the
- * target behavior (still an index finger for the requested gesture; the 8-bit fragmented the benign prompt). A
- * third candidate (#4470, Heretic backbone with the stock connector, MXFP8) strict-loaded and produced finite
- * connector inputs but its repeated-seed matrix did not pass, so that is technical evidence, not a behavioral pass.
- *
- * All remain `verified: false`, hidden from `videoTextEncoderOptions` and the download lane (see
- * `isOfferedTextEncoder`), kept as pinned failure records so a later search does not repeat a download or gate.
- * Reachable only once a matrix proves BOTH benign structural coherence and a repeatable improvement.
+ * The upstream native loader reads the stock Gemma 4 tower and projection from the pack.
+ * PortOS can substitute the exact compatible language tower, using its own tokenizer and
+ * per-layer quantization, while leaving the stock connector and projections intact.
+ * Two pinned affine-quantized alternatives passed strict loading and a benign 33-frame
+ * render on the current native runtime. Previous comparative trials did not show a
+ * repeatable conditioning improvement; these are explicit experimental choices only.
+ * The untested MXFP8 candidate remains unavailable. Stock is always first/default.
  */
 
 import { ServerError } from '../errorHandler.js';
@@ -156,18 +129,18 @@ const TEXT_ENCODERS_BY_RUNTIME = Object.freeze({
   ]),
   // LTX-2.5 (#4320). An ltx25 shim takes EVERYTHING from the substitute, so `files` pins the tokenizer, shard
   // index and generation config alongside the shards; `sizeBytes` is their exact total. All entries are pinned
-  // provenance records; `verified: false` keeps non-passing ones out of both public lanes.
+  // provenance records; only explicitly native-tested experimental options are exposed.
   ltx25: Object.freeze([
     STOCK_LTX25,
     Object.freeze({
       id: 'ltx25-abliterated-4bit',
-      label: 'Abliterated uncensored — Gemma 4 12B 4-bit',
+      label: 'Gemma 4 12B 4-bit (abliterated, experimental)',
       description:
-        'Abliterated Gemma 4 12B conditioner, text tower only, MLX 4-bit. Retained as a gated '
-        + 'candidate record after fixed-seed renders showed no repeatable prompt-following gain.',
+        'Alternative MLX text tower. Native render tested; earlier comparisons showed no repeatable prompt-following gain. Stock remains recommended.',
       // Failed #4320: coherent, but stock was more literal on two challenges
       // and both conditioners substituted an index finger for the third.
       verified: false,
+      nativeRenderTested: true,
       repo: 'divinetribe/gemma-4-12B-it-abliterated-4bit-mlx-text',
       revision: '3f123973331780c8702344dad62445ab09436ef3',
       // Already the shape convert_ltx25_to_mlx.py emits (`model_type: "gemma4"`), so no `configOverrides`. Every
@@ -192,13 +165,13 @@ const TEXT_ENCODERS_BY_RUNTIME = Object.freeze({
     }),
     Object.freeze({
       id: 'ltx25-heretic-8bit',
-      label: 'Heretic uncensored — Gemma 4 12B 8-bit',
+      label: 'Gemma 4 12B 8-bit (Heretic, experimental)',
       description:
-        'Gemma 4 12B abliterated with the Heretic method — the same family as the H3 Ultra-Heretic '
-        + 'conditioner, at 8-bit. Retained as a gated candidate record after the fixed-seed gate failed.',
+        'Alternative 8-bit MLX text tower. Native render tested; earlier comparisons showed no repeatable prompt-following gain. Stock remains recommended.',
       // Failed #4320: challenge behavior stayed stock-like, the explicit
       // gesture was still an index finger, and the benign kite fragmented.
       verified: false,
+      nativeRenderTested: true,
       repo: 'culturerevolt/gemma-4-12b-heretic-abliterated-8bit-mlx',
       revision: '86c60c34eb11613fbaae0353e2bfac83a32ce8a3',
       // Published as `gemma4_unified`, which Gemma4LanguageModel.load() hard-rejects; the shim rewrites the type and
@@ -261,11 +234,10 @@ const TEXT_ENCODERS_BY_RUNTIME = Object.freeze({
 });
 
 /**
- * `true` when an entry may be offered to a render at all. Only A/B-verified substitutes ship, and "not yet
- * checked" must not collapse into "fine", so `verified` is REQUIRED on every non-built-in entry (absence fails
- * closed). Applies to both lanes: an unverified entry is neither a picker option nor a download target.
+ * `true` when an entry may be offered to a render at all. A/B-verified options and explicitly native-render-tested
+ * experiments are supported. No evidence means no picker or download target.
  */
-const isOfferedTextEncoder = (entry) => !!entry.builtIn || entry.verified === true;
+const isOfferedTextEncoder = (entry) => !!entry.builtIn || entry.verified === true || (entry.verified === false && entry.nativeRenderTested === true);
 
 /**
  * Every conditioner option a model can render with, stock first (`[]` for a runtime with no table). Deliberately

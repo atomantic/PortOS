@@ -1251,16 +1251,9 @@ def install_ltx25_encoder_override(shim_dir: Path) -> None:
 
     original = getattr(PromptEncoder, "_text_encoder_source", None)
     if original is None:
-        # Upstream dgrauet/ltx-2-mlx (#20707) vendors its own Gemma 4 tower and
-        # loads it from the pack's flat `text_encoder.safetensors`; it has no
-        # resolution seam to redirect, and an mlx-lm-format substitute is not a
-        # checkpoint that tower can read. Refuse rather than render stock while
-        # the history record claims a substitution.
-        raise SystemExit(
-            "Substituted LTX-2.5 text encoders are not supported on the pinned upstream "
-            "ltx-2-mlx runtime, which loads only the model pack's own Gemma 4 tower. "
-            "Render with the stock text encoder."
-        )
+        from ltx25_native_text_encoder import install
+        install(shim_dir)
+        return
 
     def _text_encoder_source(self):
         _, encoder_class = original(self)
@@ -3071,7 +3064,9 @@ def main() -> NoReturn:
         # cannot ride along in the marker itself.
         print("STAGE:swap-text-encoder", file=sys.stderr, flush=True)
         emit_status(f"Conditioning with the {args.text_encoder_id} text encoder")
-        install_ltx25_unified_weight_filter()
+        from ltx_pipelines_mlx.utils.blocks import PromptEncoder
+        if hasattr(PromptEncoder, "_text_encoder_source"):
+            install_ltx25_unified_weight_filter()
         install_ltx25_encoder_override(build_ltx25_encoder_shim(
             Path(args.text_encoder_shim_root),
             args.text_encoder_id,

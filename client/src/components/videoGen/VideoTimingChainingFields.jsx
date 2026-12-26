@@ -8,7 +8,7 @@ import {
 } from '../../lib/videoGenParams.js';
 
 export default function VideoTimingChainingFields({
-  mode, currentModel, fieldId, inputCls,
+  mode, currentModel, fieldId, inputCls, section = "all",
   numFrames, onNumFramesChange, shotHandoff = null,
   chunks, onChunksChange, keyframesActive,
   chunkPrompts = [], onChunkPromptChange, chainingActive,
@@ -17,6 +17,8 @@ export default function VideoTimingChainingFields({
   seed, onSeedChange, onRandomSeed,
   batchSize = 1, onBatchSizeChange,
 }) {
+  const basic = section !== "advanced";
+  const advanced = section !== "basic";
   const showFrames = !(mode === 'a2v' && currentModel?.audioDurationDriven === true);
   // Chunk chaining seeds chunk N+1 from chunk N's last frame, so it needs i2v —
   // the same predicate the picker uses, not a second reading of supportedModes.
@@ -34,7 +36,7 @@ export default function VideoTimingChainingFields({
 
   return (
     <>
-      {showFrames && <FormField label="Frames" labelClassName="block text-xs font-medium text-gray-400 mb-1">
+      {basic && showFrames && <FormField label="Frames" labelClassName="block text-xs font-medium text-port-text-muted mb-1">
         <select
           value={frameSelection}
           onChange={(e) => onNumFramesChange(Number(e.target.value))}
@@ -48,7 +50,7 @@ export default function VideoTimingChainingFields({
           ))}
         </select>
         {shotHandoff && (
-          <p className="mt-1 text-[10px] text-gray-400" data-testid="shot-length-note">
+          <p className="mt-1 text-[10px] text-port-text-muted" data-testid="shot-length-note">
             {shotHandoff.id ? `Shot ${shotHandoff.id}` : 'This shot'} needs {Math.round(shotHandoff.sec * 10) / 10} s of video.
             {shotFit && !shotFit.covers && (
               <span className="text-port-warning"> This model&apos;s longest option is {frameDurationLabel(shotFit.frames, fps)}, shorter than the shot — the cut will refuse it. Pick another model or fps, or shorten the shot.</span>
@@ -59,20 +61,20 @@ export default function VideoTimingChainingFields({
           </p>
         )}
         {minFrames && (
-          <p className="mt-1 text-[10px] text-gray-500">
+          <p className="mt-1 text-[10px] text-port-text-muted">
             LTX reference sheets need at least {minFrames} frames. Switch to Image to video or Text to video for shorter clips.
           </p>
         )}
         {numFrames > 241 && isModelAllowedForMode(currentModel, 'extend') && (
-          <p className="text-[10px] text-gray-500 leading-snug mt-1">
+          <p className="text-[10px] text-port-text-muted leading-snug mt-1">
             Past 241 frames a single-pass render may swap or OOM at 48 GB. For reliable longer clips, render up to ~10s and then use <strong>Extend</strong> on the result — it conditions on the source&apos;s full latent rather than a single last frame.
           </p>
         )}
       </FormField>}
 
-      {showChunks && (
+      {advanced && showChunks && (
         <div>
-          <label htmlFor={fieldId('chunks-select')} className="block text-xs font-medium text-gray-400 mb-1" title="Chain N renders end-to-end. Each chunk's last frame seeds the next, then they're stitched into one clip. Wall time scales linearly with chunks.">
+          <label htmlFor={fieldId('chunks-select')} className="block text-xs font-medium text-port-text-muted mb-1" title="Chain N renders end-to-end. Each chunk's last frame seeds the next, then they're stitched into one clip. Wall time scales linearly with chunks.">
             Chunks
           </label>
           <select
@@ -92,9 +94,9 @@ export default function VideoTimingChainingFields({
         </div>
       )}
 
-      {chainingActive && (
+      {advanced && chainingActive && (
         <div className="min-w-0">
-          <label htmlFor={fieldId('context-frames-select')} className="block text-xs font-medium text-gray-400 mb-1">
+          <label htmlFor={fieldId('context-frames-select')} className="block text-xs font-medium text-port-text-muted mb-1">
             Continuity
           </label>
           <select
@@ -110,7 +112,7 @@ export default function VideoTimingChainingFields({
             ))}
             {!temporalAvailable && <option disabled value="unavailable">Temporal context unavailable</option>}
           </select>
-          <p className="text-[10px] text-gray-500 leading-snug mt-1 break-words">
+          <p className="text-[10px] text-port-text-muted leading-snug mt-1 break-words">
             {temporalAvailable
               ? 'A temporal window carries motion across joins; last frame only uses a still.'
               : `Temporal context unavailable: ${continuationCapability?.unavailableReason || 'This runtime has no verified temporal continuation contract.'}`}
@@ -126,15 +128,15 @@ export default function VideoTimingChainingFields({
           chunk. One row per LIVE chunk; the parent keeps text for chunks
           beyond the current count, so lowering then raising the count
           restores what was typed. */}
-      {chainingActive && (
+      {advanced && chainingActive && (
         <div className="col-span-2 sm:col-span-3">
-          <p className="block text-xs font-medium text-gray-400 mb-1">
-            Per-chunk beats <span className="font-normal text-gray-500">(optional — blank uses the main prompt)</span>
+          <p className="block text-xs font-medium text-port-text-muted mb-1">
+            Per-chunk beats <span className="font-normal text-port-text-muted">(optional — blank uses the main prompt)</span>
           </p>
           <div className="space-y-1.5">
             {Array.from({ length: chunks }, (_, i) => (
               <div key={i} className="flex items-center gap-2">
-                <label htmlFor={fieldId(`chunk-prompt-${i}`)} className="text-[11px] text-gray-500 w-12 shrink-0">
+                <label htmlFor={fieldId(`chunk-prompt-${i}`)} className="text-[11px] text-port-text-muted w-12 shrink-0">
                   Chunk {i + 1}
                 </label>
                 <input
@@ -148,13 +150,13 @@ export default function VideoTimingChainingFields({
               </div>
             ))}
           </div>
-          <p className="text-[10px] text-gray-500 leading-snug mt-1">
+          <p className="text-[10px] text-port-text-muted leading-snug mt-1">
             Each chunk still continues from the previous chunk&apos;s last frame — beats steer what happens next rather than starting a new shot.
           </p>
         </div>
       )}
 
-      <FormField label="FPS" labelClassName="block text-xs font-medium text-gray-400 mb-1">
+      {basic && <FormField label="FPS" labelClassName="block text-xs font-medium text-port-text-muted mb-1">
         <select
           value={fps}
           onChange={(e) => onFpsChange(Number(e.target.value))}
@@ -162,26 +164,26 @@ export default function VideoTimingChainingFields({
         >
           {fpsOptions.map((f) => <option key={f} value={f}>{f}</option>)}
         </select>
-      </FormField>
+      </FormField>}
 
-      {onBatchSizeChange && (
+      {advanced && onBatchSizeChange && (
         <div>
-          <label htmlFor={fieldId('video-batch-size')} className="block text-xs font-medium text-gray-400 mb-1">Renders in batch</label>
+          <label htmlFor={fieldId('video-batch-size')} className="block text-xs font-medium text-port-text-muted mb-1">Renders in batch</label>
           <select id={fieldId('video-batch-size')} className={inputCls}
             value={supportsWarmBatch && !chainingActive ? batchSize : 1}
             disabled={!supportsWarmBatch || chainingActive}
             onChange={(event) => onBatchSizeChange(Number(event.target.value))}>
             {Array.from({ length: 20 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}
           </select>
-          <p className="mt-1 text-xs text-gray-500">
+          <p className="mt-1 text-xs text-port-text-muted">
             {!supportsWarmBatch ? 'Warm batching is available for local MiniMax H3 MLX models.'
               : chainingActive ? 'Use one chunk to batch separate videos.'
                 : 'Sequential videos reuse the model and prompt. Blank seed: random each time. Number: increment per render.'}
           </p>
         </div>
       )}
-      <div>
-        <label htmlFor={fieldId('video-seed')} className="block text-xs font-medium text-gray-400 mb-1">Seed</label>
+      {advanced && <div>
+        <label htmlFor={fieldId('video-seed')} className="block text-xs font-medium text-port-text-muted mb-1">Seed</label>
         <div className="flex items-center gap-1">
           <input
             id={fieldId('video-seed')}
@@ -194,13 +196,13 @@ export default function VideoTimingChainingFields({
           <button
             type="button"
             onClick={onRandomSeed}
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-white border border-port-border rounded-lg hover:bg-port-border/50 disabled:opacity-50 min-h-[40px] min-w-[40px] flex items-center justify-center"
+            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-port-text-muted hover:text-port-text border border-port-border rounded-lg hover:bg-port-border/50 disabled:opacity-50 min-h-[40px] min-w-[40px] flex items-center justify-center"
             title="Use a random seed for each render" aria-label="Randomize seed"
           >
             <Dice5 className="w-4 h-4" />
           </button>
         </div>
-      </div>
+      </div>}
     </>
   );
 }

@@ -54,31 +54,31 @@ const ENQUEUE_ROWS = [
     scope: 'local',
     active: (c) => !!c.blockedAsset,
     reason: (c, verb) => `Download the ${c.blockedAsset.label} before ${verb}`,
-    optionsHint: (c) => `Open Options to download the ${c.blockedAsset.label}`,
+    optionsHint: (c) => `Download the ${c.blockedAsset.label}`,
   },
   {
     scope: 'local',
     active: (c) => c.extendModeBlocked,
     reason: (_c, verb) => `Pick a prior render and wait for the last frame to extract before ${verb}`,
-    optionsHint: () => 'Open Options to pick a prior render and wait for its last frame',
+    optionsHint: () => 'Pick a prior render and wait for its last frame',
   },
   {
     scope: 'local',
     active: (c) => c.a2vModeBlocked,
     reason: a2vBlockReason,
-    optionsHint: (c) => `Open Options: ${a2vBlockReason(c)}`,
+    optionsHint: (c) => `${a2vBlockReason(c)}`,
   },
   {
     scope: 'local',
     active: (c) => c.icLoraModeBlocked,
     reason: (_c, verb) => `Add the reference media required by this mode before ${verb}`,
-    optionsHint: () => 'Open Options to add the reference media required by this mode',
+    optionsHint: () => 'Add the reference media required by this mode',
   },
   {
     scope: 'local',
     active: (c) => c.keyframesBlocked,
     reason: (c) => c.keyframesError,
-    optionsHint: (c) => `Open Options: ${c.keyframesError}`,
+    optionsHint: (c) => `${c.keyframesError}`,
   },
 ];
 

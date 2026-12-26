@@ -48,13 +48,13 @@ export default function VideoGenLocalModelSettings({
   const localResolutionBounds = videoEdgeBoundsForModel(currentModel);
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+    <div className="grid min-w-0 grid-cols-2 gap-3">
       {/* The peer advertises its own models; the local list would name
           none of them, and a stale selection here must not read as the
           model that rendered the clip. Locally the field holds its place
           through the probe rather than popping into the form late. */}
       {modelFieldVisible && !isRemote && (
-        <FormField className="col-span-2 sm:col-span-3" label="Model" labelClassName="block text-xs font-medium text-gray-400 mb-1">
+        <FormField className="col-span-full min-w-0" label="Model" labelClassName="block text-xs font-medium text-port-text-muted mb-1">
           {(models.length > 0 || modelsLoading) && <ModelSelect
             models={visibleModels}
             optionGroups={[{ label: 'Other modes (select to switch)', models: otherModeModels }]}
@@ -94,7 +94,7 @@ export default function VideoGenLocalModelSettings({
             />
           )}
           {ltx25ReferenceStatus && !ltx25ReferenceStatus.cached && (
-            <div className="mt-2 rounded-lg border border-port-border px-3 py-2 text-[11px] text-gray-400">
+            <div className="mt-2 rounded-lg border border-port-border px-3 py-2 text-[11px] text-port-text-muted">
               <p>Optional: add reference images for characters, props and locations with the LTX 2.5 Ingredients adapter.</p>
               <p>Accept access on <a className="underline" href="https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Ingredients" target="_blank" rel="noreferrer">Hugging Face</a> and connect the same account before downloading.</p>
               <ModelDownloadBadge
@@ -111,7 +111,7 @@ export default function VideoGenLocalModelSettings({
             <div role="status" className="mt-2 rounded-lg border border-port-error/40 bg-port-error/10 px-3 py-2 text-[11px] text-port-error">
               <p>{activeWeightError.message}</p>
               <div className="mt-1 flex flex-wrap gap-2">
-                <button type="button" onClick={onOpenSettings} className="underline hover:text-white">
+                <button type="button" onClick={onOpenSettings} className="underline hover:text-port-text">
                   Open Hugging Face settings
                 </button>
                 {activeWeightError.repo && (
@@ -119,7 +119,7 @@ export default function VideoGenLocalModelSettings({
                     href={`https://huggingface.co/${activeWeightError.repo}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="underline hover:text-white"
+                    className="underline hover:text-port-text"
                   >
                     Open repository access page
                   </a>
@@ -131,7 +131,7 @@ export default function VideoGenLocalModelSettings({
           {modelDownload.statusError && (
             <div role="status" className="mt-2 rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-[11px] text-port-warning flex flex-wrap items-center justify-between gap-2">
               <span>{modelDownload.statusError}</span>
-              <button type="button" onClick={modelDownload.refresh} className="underline hover:text-white">
+              <button type="button" onClick={modelDownload.refresh} className="underline hover:text-port-text">
                 Retry cache check
               </button>
             </div>
@@ -153,7 +153,7 @@ export default function VideoGenLocalModelSettings({
           />
           {usesSharedTextEncoder && textEncoderStatus && (sharedEncoderAsset.missingWeights || textEncoderStatus.downloading) && (
             <div className="mt-1">
-              <p className="text-[10px] text-gray-500">Text encoder ({textEncoderStatus.repo}) is also required:</p>
+              <p className="text-[10px] text-port-text-muted">Text encoder ({textEncoderStatus.repo}) is also required:</p>
               <ModelDownloadBadge
                 status={textEncoderStatus}
                 onDownload={() => modelDownload.start(TEXT_ENCODER_DOWNLOAD_ID)}
@@ -169,17 +169,17 @@ export default function VideoGenLocalModelSettings({
           installed (videoLoras is the strict family subset; see hook). */}
       {loraFamily && loraLibrary.state === 'error' && (
         <ListLoadError
-          className="col-span-2 sm:col-span-3"
+          className="col-span-full min-w-0"
           what="the LoRA library"
           error={loraLibrary.error}
           onRetry={loraLibrary.retry}
         />
       )}
       {loraFamily && loraLibrary.state === 'ready' && videoLoras.length === 0 && (
-        <p className="col-span-2 sm:col-span-3 text-xs text-gray-500">No installed LoRAs match this model&apos;s video family.</p>
+        <p className="col-span-full min-w-0 text-xs text-port-text-muted">No installed LoRAs match this model&apos;s video family.</p>
       )}
       {loraFamily && videoLoras.length > 0 && (
-        <div className="col-span-2 sm:col-span-3">
+        <div className="col-span-full min-w-0">
           <LoraPicker
             availableLoras={videoLoras}
             selected={selectedLoras}
@@ -203,7 +203,7 @@ export default function VideoGenLocalModelSettings({
 
       {((mode === 'a2v' && currentModel?.a2vLoraStageCapable && selectedLoras.length > 0)
         || !isDefaultA2vLoraStages(a2vLoraStageStrengths)) && !isRemote && (
-        <div className="col-span-2 sm:col-span-3">
+        <div className="col-span-full min-w-0">
           <A2vLoraStageControls value={a2vLoraStageStrengths} onChange={setA2vLoraStageStrengths}
             supported={mode === 'a2v' && currentModel?.a2vLoraStageCapable && selectedLoras.length > 0}
             disabled={generating} loras={selectedLoras} />
@@ -214,7 +214,7 @@ export default function VideoGenLocalModelSettings({
           compatible LoRAs on disk: explain the absence instead of hiding
           silently, and point at the models that CAN run them. */}
       {loraUnavailableHint && (
-        <div className="col-span-2 sm:col-span-3 rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-xs text-port-warning leading-snug">
+        <div className="col-span-full min-w-0 rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-xs text-port-warning leading-snug">
           {loraUnavailableHint.kind === 'ltx' ? (
             <>You have {loraUnavailableHint.count} LTX video LoRA{loraUnavailableHint.count === 1 ? '' : 's'} installed, but <strong className="font-semibold">{currentModel?.name}</strong> can't fuse LoRAs (its quantized <code>mlx_video</code> runtime isn't supported yet). Switch to the <strong className="font-semibold">LTX-2.3 Unified Beta</strong> (bf16) or an <strong className="font-semibold">LTX-2.3 dgrauet (Q4/Q8)</strong> model to use them.</>
           ) : (
@@ -233,6 +233,7 @@ export default function VideoGenLocalModelSettings({
         onChange={handleResolutionChange}
         {...localResolutionBounds}
         snapOnBlur
+        presetFullWidth
         note={isMiniMaxH3Runtime(currentModel?.runtime)
           ? selectedH3SpeedProfile
             ? `The selected Speed profile supports ${selectedH3SpeedProfile.canvases.map(([w, h]) => `${w}×${h}`).join(', ')}. Set an exact size below; each edge snaps to 32px.`

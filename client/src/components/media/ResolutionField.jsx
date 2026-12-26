@@ -37,6 +37,7 @@ export default function ResolutionField({
   // video, whose per-tier budget is enforced elsewhere.
   maxPixels = null,
   disabled = false,
+  presetFullWidth = false,
   inputClassName = DEFAULT_INPUT_CLS,
   labelClassName = 'block text-xs font-medium text-gray-400 mb-1',
   // Override the (non-error) helper note; defaults to a bounds-derived string.
@@ -84,7 +85,7 @@ export default function ResolutionField({
 
   return (
     <>
-      <FormField label="Resolution" labelClassName={labelClassName}>
+      <FormField label="Resolution" labelClassName={labelClassName} className={presetFullWidth ? "col-span-full min-w-0" : undefined}>
         <select
           value={selectValue}
           onChange={handleResolution}

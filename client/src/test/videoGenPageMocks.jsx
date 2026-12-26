@@ -307,7 +307,6 @@ vi.mock('../components/videoGen/IcLoraPanel', () => ({ default: () => null }));
 vi.mock('../components/videoGen/AdvancedParamsPanel', () => ({
   default: (props) => { state.advancedParams = props; return null; },
 }));
-vi.mock('../components/videoGen/RuntimeFingerprint', () => ({ default: () => null }));
 vi.mock('../components/videoGen/VideoGenGallery', () => ({
   default: (props) => { state.galleryProps = props; return null; },
 }));

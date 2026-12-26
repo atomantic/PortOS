@@ -42,6 +42,8 @@ describe('VideoGen primary actions', () => {
 
     expect(options).not.toHaveAttribute('open');
     expect(options).not.toContainElement(prompt);
+    expect(options).not.toContainElement(screen.getByLabelText('Model'));
+    expect(options).not.toContainElement(screen.getByLabelText('Frames'));
     expect(options).toContainElement(screen.getByLabelText('Negative Prompt'));
     expect(options).toContainElement(screen.getByTestId('prompt-enhancer'));
     expect(primaryActions).toContainElement(generate);
@@ -87,13 +89,15 @@ describe('VideoGen primary actions', () => {
     }
   });
 
-  it('opens Options and shows the blocking remedy for a mode with required inputs', async () => {
+  it('shows the blocking remedy without opening Options for required inputs', async () => {
+    state.modelStatuses[MODEL.id] = { id: MODEL.id, cached: true, sizeBytes: 1 };
+    state.modelDownloadExtra = { textEncoder: { cached: true, sizeBytes: 1 } };
     await renderVideoGenPage();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Extend' }));
 
-    expect(screen.getByText('Options').closest('details')).toHaveAttribute('open');
-    expect(screen.getByRole('status')).toHaveTextContent('Open Options');
+    expect(screen.getByText('Options').closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByRole('status')).toHaveTextContent('Pick a prior render');
   });
 
   it('collapses Options by default at desktop width and persists manual toggles', async () => {

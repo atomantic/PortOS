@@ -30,8 +30,10 @@ export default function ModelSelect({
   ariaLabel,
   title,
   loading = false,
+  preserveOrder = false,
   optionGroups = [],
 }) {
+  const ordered = (items) => preserveOrder ? items : sortByLabel(items, getLabel);
   const active = models.filter((m) => !m.deprecated);
   const legacy = models.filter((m) => m.deprecated);
   return (
@@ -48,15 +50,15 @@ export default function ModelSelect({
       {loading ? <option value="">Loading models…</option> : (
         <>
           {emptyOption != null && <option value="">{emptyOption}</option>}
-          {sortByLabel(active, getLabel).map((m) => <option key={m.id} value={m.id}>{getLabel(m)}</option>)}
+          {ordered(active).map((m) => <option key={m.id} value={m.id}>{getLabel(m)}</option>)}
           {legacy.length > 0 && (
             <optgroup label="Legacy">
-              {sortByLabel(legacy, getLabel).map((m) => <option key={m.id} value={m.id}>{getLabel(m)}</option>)}
+              {ordered(legacy).map((m) => <option key={m.id} value={m.id}>{getLabel(m)}</option>)}
             </optgroup>
           )}
           {optionGroups.filter((group) => group.models.length > 0).map((group) => (
             <optgroup key={group.label} label={group.label}>
-              {sortByLabel(group.models, getLabel).map((m) => <option key={m.id} value={m.id}>{getLabel(m)}</option>)}
+              {ordered(group.models).map((m) => <option key={m.id} value={m.id}>{getLabel(m)}</option>)}
             </optgroup>
           ))}
         </>

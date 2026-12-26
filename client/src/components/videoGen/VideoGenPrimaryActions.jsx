@@ -24,14 +24,14 @@ export default function VideoGenPrimaryActions({
   return (
     <div
       ref={stickyBarRef}
-      className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-y border-port-border bg-port-card/95 px-4 py-2 backdrop-blur lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
+      className="sticky top-0 z-10 -mx-3 flex flex-wrap items-center gap-2 border-y border-port-border bg-port-card/95 px-3 py-2 backdrop-blur sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
       data-testid="video-primary-actions"
     >
       {generating ? (
         <button
           type="button"
           onClick={handleCancel}
-          className="flex min-h-[44px] items-center gap-2 rounded-lg bg-port-error px-4 py-2 text-sm font-medium text-white hover:bg-port-error/80"
+          className="flex min-h-[44px] items-center gap-2 rounded-lg bg-port-error px-4 py-2 text-sm font-medium text-port-on-error hover:bg-port-error/80"
         >
           <X className="w-4 h-4" /> Cancel
         </button>
@@ -49,7 +49,7 @@ export default function VideoGenPrimaryActions({
         type="button"
         onClick={onEnqueue}
         disabled={!canEnqueue || enqueueing}
-        className="flex min-h-[44px] items-center gap-2 rounded-lg border border-port-border px-4 py-2 text-sm font-medium text-gray-200 hover:bg-port-border/40 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+        className="flex min-h-[44px] items-center gap-2 rounded-lg border border-port-border px-4 py-2 text-sm font-medium text-port-text hover:bg-port-border/40 hover:text-port-text disabled:cursor-not-allowed disabled:opacity-50"
         title={queueTitle}
       >
         <ListPlus className="w-4 h-4" /> {effectiveBatchSize > 1 ? `Add ${effectiveBatchSize} videos to queue` : 'Add to queue'}
@@ -96,7 +96,7 @@ export default function VideoGenPrimaryActions({
       )}
       {progressPct != null && <span className="text-xs text-port-accent">{progressPct}%</span>}
       {(generating || error) && (
-        <span role="status" className={`text-xs truncate ${error ? 'text-port-error' : 'text-gray-400'}`}>
+        <span role="status" className={`text-xs truncate ${error ? 'text-port-error' : 'text-port-text-muted'}`}>
           {error || statusMsg || 'Working...'}
         </span>
       )}
