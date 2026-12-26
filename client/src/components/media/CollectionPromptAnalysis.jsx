@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScanEye, ChevronDown } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ProgressBar from '../ui/ProgressBar.jsx';
+import { JobStage } from '../ui/JobProgress.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import useProviderModels from '../../hooks/useProviderModels';
@@ -93,18 +94,18 @@ export default function CollectionPromptAnalysis({ collectionId, onProgress }) {
       </div>
       {error && <ListLoadError what="prompt analysis status" error={error} onRetry={refetch} />}
       {job && (
-        <div className="space-y-1 text-xs text-port-text-muted" role="status">
+        <div className="space-y-1 text-xs text-port-text-muted">
           {running && job.providerId && <p>{job.providerId}{job.model ? ` · ${job.model}` : ''}</p>}
-          {running && <p>{job.phase === 'queued' ? 'Waiting for another collection' : job.phase === 'preparing' ? 'Checking collection prompts' : `Analyzing ${formatCount(Math.min(done + 1, total))} of ${formatCount(total)}`}</p>}
+          {running && <JobStage label={job.phase === 'queued' ? 'Waiting for another collection' : job.phase === 'preparing' ? 'Checking collection prompts' : `Analyzing ${formatCount(Math.min(done + 1, total))} of ${formatCount(total)}`} />}
           {total > 0 && <ProgressBar percent={pct} label="Collection prompt analysis progress" />}
           <p>{formatCount(job.saved)} saved · {formatCount(job.existing)} already had prompts
             {job.skipped > 0 ? ` · ${formatCount(job.skipped)} skipped` : ''}
             {job.failures > 0 ? ` · ${formatCount(job.failures)} failed (retry missing prompts)` : ''}
             {job.unavailable > 0 ? ` · ${formatCount(job.unavailable)} unavailable (copy local or restore)` : ''}
           </p>
-          {job.status === 'cancelled' && <p>Stopped. Saved prompts are kept.</p>}
+          {job.status === 'cancelled' && <p role="status">Stopped. Saved prompts are kept.</p>}
           {job.status === 'failed' && <p role="alert" className="text-port-warning">{job.error} Saved prompts are kept.</p>}
-          {job.status === 'done' && !job.failures && !job.unavailable && !job.skipped && <p className="text-port-success">Analysis complete.</p>}
+          {job.status === 'done' && <p role="status" className={job.failures || job.unavailable || job.skipped ? 'text-port-warning' : 'text-port-success'}>{job.failures || job.unavailable || job.skipped ? 'Analysis ended. Review any remaining items.' : 'Analysis complete.'}</p>}
         </div>
       )}
       {open && (
