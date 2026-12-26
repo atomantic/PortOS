@@ -456,7 +456,7 @@ export default function HumanoidAvatarEditor() {
                 type="button"
                 aria-label="Close MetaHuman import"
                 onClick={() => setShowMetaHumanImport(false)}
-                className="text-gray-400 hover:text-white p-0.5"
+                className="text-gray-400 hover:text-white p-0.5 min-h-[44px] min-w-[44px] flex items-center justify-center"
               >
                 <X size={13} />
               </button>
@@ -469,6 +469,8 @@ export default function HumanoidAvatarEditor() {
               <input
                 type="file"
                 accept=".glb,.fbx"
+                aria-invalid={Boolean(mhError)}
+                aria-describedby={mhError ? 'metahuman-import-error' : undefined}
                 aria-label="Upload MetaHuman file"
                 onChange={(e) => {
                   const f = e.target.files?.[0] || null;
@@ -487,6 +489,8 @@ export default function HumanoidAvatarEditor() {
               <input
                 type="text"
                 aria-label="MetaHuman local file path"
+                aria-invalid={Boolean(mhError)}
+                aria-describedby={mhError ? 'metahuman-import-error' : undefined}
                 value={mhSourcePath}
                 onChange={(e) => {
                   setMhSourcePath(e.target.value);
@@ -526,7 +530,7 @@ export default function HumanoidAvatarEditor() {
             </div>
 
             {mhError && (
-              <p className="text-[11px] text-port-error" role="alert">{mhError}</p>
+              <p id="metahuman-import-error" className="text-[11px] text-port-error" role="alert">{mhError}</p>
             )}
 
             <button
@@ -622,10 +626,11 @@ export default function HumanoidAvatarEditor() {
               </span>
             </div>
 
-            <label className="block space-y-1">
-              <span className="text-[11px] text-gray-400">Name</span>
+            <div className="block space-y-1">
+              <label htmlFor="metahuman-avatar-name" className="block text-[11px] text-gray-400">Name</label>
               <div className="flex gap-1.5">
                 <input
+                  id="metahuman-avatar-name"
                   type="text"
                   value={draftSpec.name}
                   onChange={(e) => patchDraft(null, 'name', e.target.value)}
@@ -640,7 +645,7 @@ export default function HumanoidAvatarEditor() {
                   Save
                 </button>
               </div>
-            </label>
+            </div>
 
             <div className="text-[11px] text-gray-300 space-y-1 bg-port-bg/60 border border-port-border rounded p-2">
               <div>
