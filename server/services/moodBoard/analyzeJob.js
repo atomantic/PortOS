@@ -24,6 +24,7 @@ const jobs = new Map();
 const completions = new Map();
 const FATAL_PROVIDER_ERROR_CODES = new Set([
   'SPLASH_VISION_DISABLED',
+  'SPLASH_MODEL_MISMATCH',
   'NOT_VISION_CAPABLE',
   'PROVIDER_NOT_FOUND',
   'PROVIDER_DISABLED',

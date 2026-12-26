@@ -170,10 +170,17 @@ const RUNTIMES_PAGE_BREADCRUMB = getNavPageForPath('/models/llms-runtimes')?.bre
 const SPLASH_VISION_DISABLED_MESSAGE =
   `Splash is currently running without vision. Open ${RUNTIMES_PAGE_BREADCRUMB} → Splash, stop Splash, choose Prepare, then Start again to enable image analysis.`;
 
-async function assertSplashVisionReady(provider) {
+async function assertSplashVisionReady(provider, selectedModel) {
   if (!isLocalSplashProvider(provider)) return;
-  const probe = await probeSplashEndpoint().catch(() => null);
-  if (probe?.state === 'external' && probe.vision === false) {
+  const probe = await probeSplashEndpoint(selectedModel || undefined).catch(() => null);
+  if (probe?.state !== 'external') return;
+  if (selectedModel && probe.model && probe.model !== selectedModel) {
+    throw new ServerError(
+      `Splash is currently serving "${probe.model}", not "${selectedModel}". Select "${probe.model}" or switch Splash's model in ${RUNTIMES_PAGE_BREADCRUMB} → Splash.`,
+      { status: 400, code: 'SPLASH_MODEL_MISMATCH' },
+    );
+  }
+  if (probe.vision === false) {
     throw new ServerError(SPLASH_VISION_DISABLED_MESSAGE, {
       status: 400,
       code: 'SPLASH_VISION_DISABLED',
@@ -353,8 +360,8 @@ export async function promptFromMedia({
 
   const provider = await getProviderById(providerId);
   const kind = assertVisionProvider(provider);
-  await assertSplashVisionReady(provider);
   const selectedModel = resolveEffectiveModel(provider, model) || '';
+  await assertSplashVisionReady(provider, selectedModel);
   if (!selectedModel && provider.type === 'api') {
     throw new ServerError('Model is required', { status: 400, code: 'MODEL_REQUIRED' });
   }

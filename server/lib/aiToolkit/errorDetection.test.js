@@ -245,6 +245,34 @@ describe('Error Detection', () => {
       expect(result.requiresFallback).toBe(true);
     });
 
+    it('classifies Claude CLI selected-model rejection as model-not-found and skips startup noise', () => {
+      const output = [
+        '⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization\'s connectors',
+        '[claude-code:unrecognized_model] {"model":"qwen4-35b-a3b","query_source":"sdk"}',
+        "There's an issue with the selected model (qwen4-35b-a3b). It may not exist or you may not have access to it. Run --model to pick a different model.",
+      ].join('\n');
+      const result = analyzeError(output, 1);
+      expect(result).toMatchObject({
+        hasError: true,
+        category: ERROR_CATEGORIES.MODEL_NOT_FOUND,
+        requiresFallback: true,
+        actionable: true,
+      });
+      expect(result.message).toContain('qwen4-35b-a3b');
+      expect(result.message).not.toContain('connectors are disabled');
+    });
+
+    it('skips benign Claude CLI stderr notices when extracting an unknown failure message', () => {
+      const output = [
+        '⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization\'s connectors',
+        '[claude-code:unrecognized_model] {"model":"inkling2-mini","query_source":"sdk"}',
+        'Unexpected backend termination while streaming response',
+      ].join('\n');
+      const result = analyzeError(output, 1);
+      expect(result.category).toBe(ERROR_CATEGORIES.UNKNOWN);
+      expect(result.message).toBe('Unexpected backend termination while streaming response');
+    });
+
     it('classifies Ollama\'s "does not support chat" 400 as model-not-found', () => {
       // The everyday trigger is an embedding-only model reached through
       // /api/chat. It names no "model" token, so it used to fall through to

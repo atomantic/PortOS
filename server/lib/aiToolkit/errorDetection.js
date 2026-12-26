@@ -1,7 +1,9 @@
 /** Expose provider error categories, recovery classifiers and streaming detectors. */
 
+import { isKnownCliStderrNoise } from '../cliStderrNoise.js';
 import { ERROR_CATEGORIES } from './internal/errorPatterns/categories.js';
 import {
+  CLAUDE_SELECTED_MODEL_ISSUE_RE,
   contentRefusalRule,
   localOomRule,
   ollamaToolCallRule,
@@ -112,10 +114,13 @@ export function analyzeError(errorText, exitCode = null, { prompt } = {}) {
   for (const errorPattern of ERROR_PATTERNS) {
     if (errorPattern.pattern.test(text)) {
       // A preceding CLI notice can contain an unrelated duration (e.g. time
-      // until sign-in expires). Use the quota banner for both fields.
+      // until sign-in expires) or startup warning. Isolate the diagnostic line
+      // when a rule matches a specific CLI banner.
       const usageBanner = errorPattern === usageLimitRule
         && text.split('\n').find(line => USAGE_LIMIT_BANNER_SIGNATURE.test(line));
-      const diagnostic = usageBanner || text;
+      const selectedModelBanner = errorPattern === unsupportedModelRule
+        && text.match(CLAUDE_SELECTED_MODEL_ISSUE_RE)?.[0];
+      const diagnostic = usageBanner || selectedModelBanner || text;
       return {
         hasError: true,
         category: errorPattern.category,
@@ -182,8 +187,9 @@ function extractErrorMessage(text) {
     }
   }
 
-  const lines = text.split('\n').filter(line => line.trim());
-  return lines[0]?.substring(0, 200) || text.substring(0, 200);
+  const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
+  const meaningful = lines.find(line => !isKnownCliStderrNoise(line));
+  return (meaningful || lines[0])?.substring(0, 200) || text.substring(0, 200);
 }
 
 // Upstream messages when a model/runtime rejects image inputs because it was

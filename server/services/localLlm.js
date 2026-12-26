@@ -404,13 +404,14 @@ export async function listVisionModels() {
   const ollamaVisionEntries = tag('ollama', ollamaVision)
   const lmstudioVisionEntries = tag('lmstudio', lmstudio)
   const splashVisionDisabled = splashProbe?.state === 'external' && splashProbe.vision === false
+  const splashServedModel = splashProbe?.state === 'external' ? (splashProbe.model || null) : null
   return [
     ...ollamaVisionEntries,
     ...lmstudioVisionEntries,
     ...await listVisionCliModels({
       ollama: new Set(ollamaVisionEntries.map((m) => m.id)),
       lmstudio: new Set(lmstudioVisionEntries.map((m) => m.id)),
-    }, { splashVisionDisabled }),
+    }, { splashVisionDisabled, splashServedModel }),
   ]
 }
 
@@ -498,19 +499,24 @@ const isLoopbackBackendUrl = (url) => {
  * Each entry mirrors the local-backend shape with `backend: 'cli'`. Best-effort:
  * a load failure yields no CLI entries rather than breaking the whole picker.
  */
-async function listVisionCliModels(visionIdsByBackend = {}, { splashVisionDisabled = false } = {}) {
+async function listVisionCliModels(visionIdsByBackend = {}, { splashVisionDisabled = false, splashServedModel = null } = {}) {
   const { providers } = await getAllProviders().catch(() => ({ providers: [] }))
   const entries = []
   for (const p of providers || []) {
     if (p.enabled === false) continue
     if (!isVisionCapableCliProvider(p)) continue
-    if (splashVisionDisabled && isLocalSplashProvider(p)) continue
+    const localSplash = isLocalSplashProvider(p)
+    if (splashVisionDisabled && localSplash) continue
     const localBacked = hasLocalRuntimeMarker(p) || isOllamaBackedProvider(p)
     const backend = localBacked ? catalogBackendForProvider(p) : null
     const knownVision = backend && isLoopbackBackendUrl(providerDaemonUrl(backend, p))
       ? visionIdsByBackend[backend]
       : null
-    const models = Array.isArray(p.models) && p.models.length ? p.models : [p.defaultModel].filter(Boolean)
+    // Local Splash serves one resident model at a time; restrict the picker to
+    // the served model when live so unserved catalog entries aren't offered.
+    const models = localSplash && splashServedModel
+      ? [splashServedModel]
+      : (Array.isArray(p.models) && p.models.length ? p.models : [p.defaultModel].filter(Boolean))
     for (const id of models) {
       if (localBacked && !knownVision?.has(id) && !isVisionModel(id)) continue
       entries.push({ providerId: p.id, backend: 'cli', id, name: `${p.name || p.id} / ${id}`, vision: true })
