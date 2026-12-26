@@ -225,6 +225,8 @@ describe('HumanoidAvatarEditor', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Rebuild 3D Model' })).toBeEnabled());
     expect(screen.getByLabelText(/Height/i)).toHaveValue('160');
     expect(screen.getByLabelText('Cast catalog entry')).toHaveValue('cast-elena');
+  });
+
   it('opens the MetaHuman import panel with the Epic license note and imports a MetaHuman avatar', async () => {
     mockApi.importMetaHumanAvatar.mockResolvedValue({
       avatar: SAMPLE_METAHUMAN,
