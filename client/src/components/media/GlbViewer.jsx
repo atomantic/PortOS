@@ -780,7 +780,7 @@ export default function GlbViewer({
       </div>
       {panelOpen && !loadError && (
         <div
-          className={`min-h-0 flex-1 overflow-y-auto ${studioSplit ? (fill ? '@2xl:h-full' : '@2xl:max-h-[calc(100dvh-7rem)]') : ''}`}
+          className={`min-h-0 flex-1 overflow-y-auto ${studioOpen ? '[--port-sticky-top-offset:3.25rem]' : ''} ${studioSplit ? (fill ? '@2xl:h-full' : '@2xl:max-h-[calc(100dvh-7rem)]') : ''}`}
           data-testid={studioOpen ? 'glb-studio-scroll' : undefined}
         >
           {poseOpen && (

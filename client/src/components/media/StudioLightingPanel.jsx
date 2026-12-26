@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { ChevronDown, ChevronRight, Columns2, GraduationCap, ImageDown, Lightbulb, Plus, Save, Trash2 } from '../icons';
+import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import {
   LIGHT_LIMITS, LIGHT_ROLES, LIGHT_ROLE_INFO, MAX_STUDIO_LIGHTS, STUDIO_PRESETS, createStudioLight, getPreset,
@@ -211,6 +212,7 @@ export default function StudioLightingPanel({
   });
   const [confirmDeleteSavedId, setConfirmDeleteSavedId] = useState(null);
   const nameId = useId();
+  const stickyToolbarRef = useStickyTopOffset();
   const preset = getPreset(setup.presetId);
   const selected = setup.lights.find((light) => light.id === selectedId) ?? setup.lights[0] ?? null;
   const canAdd = setup.lights.length < MAX_STUDIO_LIGHTS;
@@ -228,7 +230,7 @@ export default function StudioLightingPanel({
 
   return (
     <div className="flex flex-col border-t border-port-border bg-port-card text-xs text-port-text @2xl:border-t-0" data-testid="studio-lighting-panel">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1.5 border-b border-port-border bg-port-card px-3 py-2.5">
+      <div ref={stickyToolbarRef} className="sticky top-0 z-10 flex flex-wrap items-center gap-1.5 border-b border-port-border bg-port-card px-3 py-2.5">
         <span className="mr-1 inline-flex items-center gap-1 font-medium"><Lightbulb className="h-3.5 w-3.5" /> Studio lighting</span>
         <button type="button" onClick={onToggleLearn} aria-pressed={learn} className={`${buttonClass} ${learn ? activeClass : ''}`}>
           <GraduationCap className="h-3.5 w-3.5" /> Learn
