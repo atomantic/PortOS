@@ -112,6 +112,17 @@ describe('planner CLI', () => {
     expect(pullRequest(base).server_files).toEqual(['server/routes/stating.test.js']);
   });
 
+  it('runs the browser tests of the page a pull request changes', () => {
+    const { write, commit, pullRequest } = createRepo();
+    write('client/src/components/Dial.jsx', 'export const Dial = 1;\n');
+    write('client/src/pages/Clock.jsx', "export { Dial } from '../components/Dial';\n");
+    for (const page of ['Clock', 'Other']) write(`client/src/pages/${page}.browser.test.js`, 'export {};\n');
+    const base = commit();
+    write('client/src/components/Dial.jsx', 'export const Dial = 2;\n');
+    commit();
+    expect(pullRequest(base).client_files).toEqual(['client/src/pages/Clock.browser.test.js']);
+  });
+
   it('runs the tests that still import a module the pull request deletes', () => {
     const { root, write, commit, pullRequest } = createRepo();
     write('server/lib/gone.js', 'export const value = 1;\n');
@@ -191,7 +202,7 @@ describe('pull request check', () => {
     ];
     const plan = buildCiTestPlan(changed, {
       trackedFiles: [...BROWSER_SUITES, ...own, ...nearest, ...clientGuards, page, chromium, source, ...changed.slice(3)],
-      // Real-Chromium suites wait for `main` or the complete matrix, however near they are. Only an edited client one runs here.
+      // The server's real-Chromium suites wait for the complete matrix, however near they are.
       nearestTests: [page, chromium, BROWSER_SUITES[0], ...nearest],
     });
 
@@ -202,7 +213,7 @@ describe('pull request check', () => {
       mode: 'files', files: [...own, ...nearest.slice(0, MAX_TARGETED_TEST_FILES - own.length)].sort(),
     });
     expect(plan.client.files).toEqual([
-      'client/src/components/settings/SettingsPanel.test.jsx', 'client/src/components/settings/ToolsTab.browser.test.js', page, ...clientGuards,
+      chromium, 'client/src/components/settings/SettingsPanel.test.jsx', 'client/src/components/settings/ToolsTab.browser.test.js', page, ...clientGuards,
     ]);
   });
 

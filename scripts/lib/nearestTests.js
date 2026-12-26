@@ -11,7 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { EXCLUSIVE_TESTS } from '../vitestCiPool.js';
 import { BROWSER_SUITES, isClientBrowserSuite } from './browserSuites.js';
-import { isGateToolingTest, TOOLING_OWNER_RE, TOOLING_TESTS } from './ciPlanRules.js';
+import { isGateToolingTest, runnerForTest, TOOLING_OWNER_RE, TOOLING_TESTS } from './ciPlanRules.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { moduleSpecifiers, resolveModuleCandidates } from './moduleGraph.js';
 import { testsStatingRemovedWording } from './removedWording.js';
@@ -33,19 +33,23 @@ export const PAGE_OWNER_CAP = 6;
 /** When the caps would leave this many suites or fewer unrun in total, run them all (#25555). */
 export const OVERFLOW_RUN_LIMIT = 30;
 
+/** Slow suites one run may add per runner because the change is next to them, and real-browser suites because a page changed. */
+export const SLOW_SUITE_CAP = 5;
+
 // A second dot marks a test or a fixture (`Film.test.jsx`, `Film.testFixtures.jsx`).
 const PAGE_MODULE = /^client\/src\/pages\/[^/.]+\.jsx$/;
 const isClientSource = path => path.startsWith('client/src/') && MODULE_FILE.test(path)
   && !/\.(?:test|fixture)\./.test(path) && !path.startsWith('client/src/test/');
 
-// Suites that cost five seconds to minutes each: the ones pinned to a shard for their measured time, and the
-// ones the Vitest pool runs one at a time (nested runners, real git). Only an edit, or a change to the module
-// they are named after, is worth that wait. A page includes the modules that only it uses, and a gate-tooling
-// suite also joins for a tool it imports.
-const HEAVY_SUITES = new Set([
-  ...Object.keys(SERVER_HEAVY_SHARD_OWNERS), ...Object.keys(CLIENT_HEAVY_SHARD_OWNERS),
-  ...TOOLING_TESTS, ...EXCLUSIVE_TESTS.map(path => toRepoPath('server', path)),
-]);
+// Suites that take five seconds or more, so they are pinned to a shard. An edit or a change to the module they are
+// named after always runs one (a page includes the modules that only it uses). Up to SLOW_SUITE_CAP also run for a
+// change next to them: to a module they load, or to one that their own module loads.
+const SLOW_SUITES = new Set([...Object.keys(SERVER_HEAVY_SHARD_OWNERS), ...Object.keys(CLIENT_HEAVY_SHARD_OWNERS)]);
+// The suites that the Vitest pool runs one at a time (nested runners, real git), and those that prove this gate. A
+// change next to one is not worth that wait, unless a gate-tooling suite imports the changed tool.
+const SERIAL_SUITES = new Set([...TOOLING_TESTS, ...EXCLUSIVE_TESTS.map(path => toRepoPath('server', path))]);
+const HEAVY_SUITES = new Set([...SLOW_SUITES, ...SERIAL_SUITES]);
+const isSlow = path => SLOW_SUITES.has(path) && !SERIAL_SUITES.has(path);
 
 const MODULE_FILE = /\.[cm]?[jt]sx?$/;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -77,6 +81,9 @@ async function importKeysOf(source, readText) {
 }
 
 const dirOf = path => path.slice(0, path.lastIndexOf('/'));
+
+/** What the suites named after a module start with: `x.test.js`, and the parts of a suite split as `x.<topic>.test.js`. */
+const suiteStem = path => `${path.replace(MODULE_FILE, '')}.`;
 
 /**
  * Order `tests` by how likely a change to `source` is to break them, keeping the incoming
@@ -208,6 +215,23 @@ async function textReaders(changed, files, readText, prefilter) {
   }));
 }
 
+/**
+ * The `suites` next to a change: those that name a changed source, or are named after a module that does. Those next to
+ * most of the changed sources go first, up to SLOW_SUITE_CAP per runner.
+ */
+function slowSuitesNextTo(referrersBySource, suites) {
+  const sources = new Map();
+  for (const referrers of referrersBySource.values()) {
+    // A suite starts with its own stem as well.
+    const stems = referrers.map(suiteStem);
+    for (const suite of suites) {
+      if (stems.some(stem => suite.startsWith(stem))) sources.set(suite, (sources.get(suite) ?? 0) + 1);
+    }
+  }
+  const ranked = [...sources.keys()].sort((a, b) => sources.get(b) - sources.get(a));
+  return Object.values(Object.groupBy(ranked, runnerForTest)).flatMap(list => list.slice(0, SLOW_SUITE_CAP));
+}
+
 /** For each of `sources`, the pages that import it, directly or through other client modules. */
 async function pagesReaching(sources, modules, readText) {
   const known = new Set(modules);
@@ -243,7 +267,8 @@ async function pagesReaching(sources, modules, readText) {
  * Caps keep the run short: each hop adds at most RELATED_SUITE_CAP
  * suites per changed source (the text selector per changed file, removed wording per run), and the second hop at most
  * SECOND_HOP_RUN_CAP per run, nearest hop first (hop one is never displaced) and never a HEAVY_SUITES
- * member. When a cap bites, suites most likely to break win (`rankByBreakage`): those that
+ * member. The slow ones next to the change join between the hops (`slowSuitesNextTo`).
+ * When a cap bites, suites most likely to break win (`rankByBreakage`): those that
  * factory-mock a module the changed source imports, then its directory neighbours. Whatever a cap leaves out is
  * counted in `relatedOverflow`, unless everything the caps left out is at most
  * OVERFLOW_RUN_LIMIT suites, which then all join. A client source reaching at most
@@ -288,9 +313,7 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
     if (/\.test\./.test(path)) continue;
     // A deleted source counts too: whatever still imports it no longer loads.
     changedSources.push(path);
-    // `x.test.js`, and the parts of a suite split as `x.<topic>.test.js`.
-    const stem = `${path.replace(MODULE_FILE, '')}.`;
-    pool.forEach(test => { if (test.startsWith(stem)) focused.add(test); });
+    pool.forEach(test => { if (test.startsWith(suiteStem(path))) focused.add(test); });
   }
   const relatedOverflow = [];
   const capDropped = new Set();
@@ -331,7 +354,7 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
   const reachedPages = pageSources.length
     ? await pagesReaching(pageSources, trackedFiles.filter(isClientSource), readText)
     : [];
-  const suiteOfAny = (pages, path) => pages.some(page => path.startsWith(`${page.replace(MODULE_FILE, '')}.`));
+  const suiteOfAny = (modules, path) => modules.some(module => path.startsWith(suiteStem(module)));
   const owningPages = reachedPages.filter(pages => pages.length <= PAGE_OWNER_CAP).flat();
   const onlyPages = reachedPages.filter(pages => pages.length === 1).flat();
   pool.forEach(test => { if (suiteOfAny(HEAVY_SUITES.has(test) ? onlyPages : owningPages, test)) focused.add(test); });
@@ -340,11 +363,12 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
     const changed = new Set(changedSources);
     const modules = trackedFiles.filter(path => MODULE_FILE.test(path) && !/\.test\./.test(path) && !changed.has(path));
     const tooling = [...pool].filter(path => isGateToolingTest(path) && !focused.has(path));
-    const firstHop = await referrersOf(changedSources, [...new Set([...candidateTests(), ...tooling, ...modules])], readWithTestMemo, prefilter);
+    const slow = [...pool].filter(path => isSlow(path) && !focused.has(path));
+    const firstHop = await referrersOf(changedSources, [...new Set([...candidateTests(), ...tooling, ...slow, ...modules])], readWithTestMemo, prefilter);
     const directTests = new Map();
     const importerSources = new Map();
     for (const [source, referrers] of firstHop) {
-      directTests.set(source, referrers.filter(file => pool.has(file)));
+      directTests.set(source, referrers.filter(file => pool.has(file) && !isSlow(file)));
       for (const file of referrers) if (!pool.has(file)) importerSources.set(file, [...(importerSources.get(file) ?? []), source]);
     }
 
@@ -369,6 +393,7 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
       addCapped(source, naming(source).filter(test => !tests.includes(test)), 'name');
       addCapped(source, await rankByBreakage(source, tests, importKeys.get(source), suiteOf), 1);
     }
+    slowSuitesNextTo(firstHop, slow).forEach(test => { focused.add(test); });
     const budgets = pools.map(() => SECOND_HOP_RUN_CAP);
     for (const [source, ranked] of secondHop) {
       const byPath = [...ranked.keys()].sort();
