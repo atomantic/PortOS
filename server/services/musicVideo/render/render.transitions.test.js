@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { findFfmpeg, findFfprobe } from '../../../lib/ffmpeg.js';
 import { FILTER_GRAPH_ARG_LIMIT, filterFileOptionFor, filterGraphViaFile } from '../../../lib/ffmpegFilterGraph.js';
 import {
-  MUSIC_VIDEO_TRANSITION_STYLES, glitchFrameParams, groupedEffectFrames, mergeGlitchFrames, musicVideoTransitionFilter, sceneTransitions, shotGlitchFrames, transitionFrameAt, transitionGlitchFrames,
+  MUSIC_VIDEO_TRANSITION_STYLES, glitchFrameParams, groupedEffectFrames, mergeGlitchFrames, musicVideoTransitionFilter, sceneTransitions, shotGlitchFrames, shotRewindWindows, transitionFrameAt, transitionGlitchFrames,
 } from '../../../lib/musicVideo/musicVideoTransitions.js';
 import { buildMusicVideoFfmpegArgs } from './render.js';
 import { applySceneUpdate, varySceneWipes } from '../projects/projectsLogic.js';
@@ -178,6 +178,56 @@ describe('shotGlitchFrames', () => {
     expect(half.blocks[0]).toMatchObject({ y: expect.closeTo(0.205), alpha: 1 });
     const shutter = glitchFrameParams({ style: 'shutter', index: 2, strength: 0.5 });
     expect(shutter.blocks.map((b) => [b.y, b.h])).toEqual([[0, 0.25], [0.75, 0.25]]);
+  });
+});
+
+describe('rewind footage and catch up', () => {
+  const effect = { atSec: 2 / FPS, style: 'vhs-rewind', rewindFootage: true };
+  const shot = { startSec: 1, endSec: 2, glitches: [effect] };
+
+  it('keeps overlapping repeats inside the shot and leaves legacy streaks, zero strength and lip sync alone', () => {
+    const windows = scene => shotRewindWindows(sceneTransitions(scene).shotGlitches, FPS, 12, 24);
+    expect(windows({ ...shot, glitches: [{ ...effect, count: 3, everySec: 0.5 }] })).toEqual([
+      { start: 14, mapping: [0, 2, 2, 0, 3, 5] },
+      { start: 20, mapping: [0, 2, 0, 3] },
+    ]);
+    expect(windows({ ...shot, shotMode: 'performance' })).toEqual([]);
+    expect(windows({ ...shot, glitches: [{ ...effect, strength: 0 }] })).toEqual([]);
+    expect(windows({ ...shot, glitches: [{ style: 'vhs-rewind', atSec: 0 }] })).toEqual([]);
+    expect(windows({ ...shot, glitches: [{ ...effect, atSec: 9 / FPS }] })).toEqual([]);
+  });
+
+  it.skipIf(!ffmpeg)('decodes backward movement and fast catch-up in the cut and shot preview with unchanged audio', () => {
+    // Every source frame is 16 luma units brighter than its predecessor. Read the frame
+    // numbers back through H.264 and the faint tracking bands, including the next cut.
+    const videoPath = join(dir, 'ramp.mp4');
+    const song = join(dir, 'clock.wav');
+    run(['-f', 'lavfi', '-i', `nullsrc=s=${W}x${H}:r=${FPS}:d=1,geq=lum=20+16*N:cb=128:cr=128`, '-y', videoPath]);
+    run(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-y', song]);
+    const render = (name, rewindFootage, segment) => {
+      const output = join(dir, `${name}.mp4`);
+      const clips = [0, 1, 2].map(i => ({
+        sceneId: `s${i}`, videoPath, width: W, height: H, fps: FPS, duration: 1, sourceSec: 1, loop: false, inSec: 0, outSec: 1,
+        ...(i === 1 ? sceneTransitions({ ...shot, glitches: [{ ...effect, strength: 0.02, rewindFootage }] }) : {}),
+      }));
+      const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 3, segment });
+      run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
+      const luma = run(['-i', output, '-vf', 'extractplanes=y', '-f', 'rawvideo', '-']);
+      const size = W * H;
+      const frames = Array.from({ length: luma.length / size }, (_, i) => {
+        const sum = luma.subarray(i * size, (i + 1) * size).reduce((a, b) => a + b, 0);
+        return Math.round((sum / size - 20) / 16);
+      });
+      return { frames, audio: segment ? null : run(['-i', output, '-vn', '-f', 's16le', '-']) };
+    };
+    const normal = Array.from({ length: FPS }, (_, i) => i);
+    const moved = [0, 1, 2, 4, 6, 4, 2, 4, 7, 9, 10, 11];
+    const dry = render('bands', false);
+    const cut = render('shuttle', true);
+    expect(dry.frames).toEqual([...normal, ...normal, ...normal]);
+    expect(cut.frames).toEqual([...normal, ...moved, ...normal]);
+    expect(cut.audio.equals(dry.audio)).toBe(true);
+    expect(render('preview', true, { index: 1 }).frames).toEqual(moved);
   });
 });
 

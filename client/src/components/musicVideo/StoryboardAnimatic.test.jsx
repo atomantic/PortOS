@@ -485,6 +485,32 @@ describe('StoryboardAnimatic clips', () => {
     expect(clipB.currentTime).toBeCloseTo(1.875, 2);
   });
 
+  it('rewinds only the opted-in clip picture at the render cadence and returns to the song clock', async () => {
+    const { getVideoHistoryItem } = await import('../../services/apiImageVideo.js');
+    getVideoHistoryItem.mockImplementation(async id => ({ id, filename: `${id}.mov`, fps: 12 }));
+    try {
+      const scenes = [
+        { sceneId: 'a', label: 'One', startSec: 0, endSec: 1, videoHistoryId: 'clip-a' },
+        { sceneId: 'b', label: 'Two', startSec: 1, endSec: 2, videoHistoryId: 'clip-b', offsetFrames: 12,
+          glitches: [{ atSec: 2 / 12, style: 'vhs-rewind', rewindFootage: true }] },
+      ];
+      render(<StoryboardAnimatic project={{ id: 'p', scenes }} audioUrl="/song.mp3" />);
+      const audio = screen.getByLabelText('Song for the storyboard animatic');
+      const clip = await screen.findByLabelText('Clip for Two');
+      await waitFor(() => expect(clip.getAttribute('src')).toBe('/data/videos/clip-b.mov'));
+      Object.defineProperty(clip, 'readyState', { value: 4, configurable: true });
+      const frames = Array.from({ length: 12 }, (_, n) => {
+        audio.currentTime = 1 + (n + 0.1) / 12;
+        fireEvent.timeUpdate(audio);
+        expect(audio.currentTime).toBeCloseTo(1 + (n + 0.1) / 12);
+        return Math.floor((clip.currentTime - 0.5) * 12);
+      });
+      expect(frames).toEqual([0, 1, 2, 4, 6, 4, 2, 4, 7, 9, 10, 11]);
+    } finally {
+      getVideoHistoryItem.mockImplementation(async id => ({ id, filename: `${id}.mov` }));
+    }
+  });
+
   // Uniquely catches a stepped project previewing smooth motion (or a performance shot being stepped) while the final holds frames.
   it('holds a stepped project\'s clip frames in pairs on the shots the final holds, and says so', async () => {
     const scenes = [

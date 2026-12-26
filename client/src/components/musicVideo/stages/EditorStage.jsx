@@ -103,8 +103,8 @@ export default function EditorStage({ board }) {
   // What the Shots board's effect badges read, so the timeline's effects track shows the same effects.
   const storyboardRows = project.productionReview?.draft?.storyboard;
   const layered = isLayeredComposition(project);
-  const effectOptions = useMemo(() => ({ layered, planned: plannedTransitions(storyboardRows), cameras: project.cameras }),
-    [layered, storyboardRows, project.cameras]);
+  const effectOptions = useMemo(() => ({ layered, planned: plannedTransitions(storyboardRows), cameras: project.cameras, renderMode: project.composition?.mode ?? 'concat' }),
+    [layered, storyboardRows, project.cameras, project.composition?.mode]);
   const [stageRef, stageWidth] = useContainerWidth();
   const wideStage = stageWidth >= WIDE_EDITOR_WIDTH;
   const dock = useDockLayout({

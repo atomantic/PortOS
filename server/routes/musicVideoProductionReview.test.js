@@ -538,7 +538,8 @@ describe('human-reviewed Music Video workflow', () => {
     const restoreBaseline = () => store.mutateProjectRecord(project.id, () => ({ project: structuredClone(baselineProject) }));
     const patchScene = (sceneId, body) => request(app).patch(`${base}/scenes/${sceneId}`).send(body);
 
-    for (const patch of [{ offsetFrames: 12 }, { speedFps: 6 }, { reverse: true }, { mirror: true }, { holdLastFrame: true }]) {
+    const rewind = { style: 'vhs-rewind', atSec: 0.5, rewindFootage: true };
+    for (const patch of [{ offsetFrames: 12 }, { speedFps: 6 }, { reverse: true }, { mirror: true }, { holdLastFrame: true }, { glitches: [rewind] }]) {
       await restoreBaseline();
       expect((await patchScene(moving.sceneId, patch)).status).toBe(200);
       const after = await readiness();
@@ -560,6 +561,8 @@ describe('human-reviewed Music Video workflow', () => {
       [moving.sceneId, { reverse: false }],
       [moving.sceneId, { mirror: false }],
       [moving.sceneId, { holdLastFrame: false }],
+      [moving.sceneId, { glitches: [{ ...rewind, strength: 0 }] }],
+      [still.sceneId, { glitches: [rewind] }],
       [still.sceneId, { offsetFrames: 12, speedFps: 6 }],
       [outro.sceneId, { offsetFrames: 12, speedFps: 6, reverse: true, mirror: true, holdLastFrame: true }],
     ]) {

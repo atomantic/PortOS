@@ -7,6 +7,7 @@ import {
   MUSIC_VIDEO_TINTED_GLITCH_DEFAULT_COLORS, MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_LABELS,
 } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { normalizePreMusic } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import { canRewindFootage } from '../../../../../server/lib/musicVideo/musicVideoLayers.js';
 import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
 
 // The time slider moves a frame at a time on the render's 24 fps grid.
@@ -19,7 +20,7 @@ const EDGE_LABELS = { left: 'Left edge', right: 'Right edge', top: 'Top edge', b
 export const NEW_GLITCH_STYLE = 'color-block';
 const DEFAULT_LEAK_COLOR = '#ff4f8a';
 /** One glitch: its style, when it hits (a slider over the shot), how long and strong it is, and how often it repeats. */
-function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRemove, disabled }) {
+function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRemove, disabled, canRewind }) {
   // The sliders and color keep their own value while dragging and save once let go.
   const at = useFieldDraft(glitch.atSec, (text) => { if (Number(text) !== glitch.atSec) onCommit({ atSec: round3(Number(text)) }); });
   const savedStrength = glitch.strength ?? 1;
@@ -109,6 +110,13 @@ function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRem
           </>
         )}
       </div>
+      {canRewind && glitch.style === 'vhs-rewind' && (
+        <label htmlFor={id('rewind')} className="flex min-h-[44px] items-center gap-2 pl-2 text-port-text pointer-fine:sm:min-h-0">
+          <input id={id('rewind')} type="checkbox" checked={glitch.rewindFootage === true} disabled={disabled}
+            onChange={e => onCommit({ rewindFootage: e.target.checked || undefined })} />
+          <span>Rewind footage and catch up <span className="text-port-text-muted">· 4 frames minimum · audio stays in sync</span></span>
+        </label>
+      )}
     </li>
   );
 }
@@ -136,7 +144,7 @@ function homeMovieGlitches(spanSec) {
  * no time and never changes a lock. Continuous weave and flicker live in the
  * film look; these are the moments on top of it.
  */
-export default function SceneGlitches({ fieldId, scene, onChange, onPreview = null, disabled = false }) {
+export default function SceneGlitches({ fieldId, scene, onChange, onPreview = null, disabled = false, renderMode = null }) {
   const glitches = Array.isArray(scene.glitches) ? scene.glitches : [];
   useEffect(() => () => onPreview?.(null), [onPreview]);
   // A shot before the song spans its own length, not its old place on the song.
@@ -171,7 +179,7 @@ export default function SceneGlitches({ fieldId, scene, onChange, onPreview = nu
       {glitches.length > 0 && (
         <ul className="space-y-2">
           {glitches.map((glitch, index) => (
-            <GlitchRow key={index} fieldId={fieldId} index={index} glitch={glitch} spanSec={spanSec} disabled={disabled}
+            <GlitchRow key={index} fieldId={fieldId} index={index} glitch={glitch} spanSec={spanSec} disabled={disabled} canRewind={canRewindFootage(scene, renderMode)}
               onCommit={(patch) => save(glitches.map((g, i) => (i === index ? withPatch(g, patch) : g)))}
               onPreview={onPreview ? (patch) => previewRow(index, patch) : null}
               onRemove={() => save(glitches.filter((_, i) => i !== index))} />

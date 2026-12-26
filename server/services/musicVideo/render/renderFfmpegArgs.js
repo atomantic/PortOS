@@ -10,7 +10,7 @@ import { cameraFrameWindow } from '../../../lib/musicVideo/musicVideoFilmLook.js
 import { musicVideoGradeFilter } from '../../../lib/musicVideo/musicVideoGrade.js';
 import { musicVideoImageEffectFilter, photoSequenceArrivals, scenePhotoSequence } from '../../../lib/musicVideo/musicVideoImageEffects.js';
 import { STILL_PAN_TRAVEL, STILL_PUSH_ZOOM } from '../../../lib/musicVideo/musicVideoLayers.js';
-import { imageEffectGlitchFrames, mergeGlitchFrames, musicVideoTransitionFilter, shotGlitchFrames, transitionGlitchFrames } from '../../../lib/musicVideo/musicVideoTransitions.js';
+import { imageEffectGlitchFrames, mergeGlitchFrames, musicVideoTransitionFilter, shotGlitchFrames, shotRewindWindows, transitionGlitchFrames } from '../../../lib/musicVideo/musicVideoTransitions.js';
 import { musicVideoWipeFilter, wipeCuts } from '../../../lib/musicVideo/musicVideoWipes.js';
 import { buildSongAudioMix, clipSoundVoices } from '../clipSoundMix.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
@@ -309,7 +309,12 @@ function buildSectionGraph(plan, layout, grade) {
     const preroll = prerolls.find((p) => p.index === i);
     const postroll = postrolls.find((p) => p.into === i);
     const { c, frames, startSec } = plan[i];
-    let head = `${sectionChain(c, input, { canonW, canonH, fps, frames, beats })}${fadeChain(i, frames)}`;
+    // Shuffle only complete, disjoint windows of the trimmed clip. The original frame timestamps,
+    // overlays, cut effects and all sound stay on the song clock.
+    const start = sectionFrame(startSec);
+    const rewind = c.layer || c.intercutOf ? '' : shotRewindWindows(c.shotGlitches, fps, start, start + frames)
+      .map(({ start: at, mapping }) => `,shuffleframes='${mapping.join(' ')}':enable='between(n,${at - start},${at - start + mapping.length - 1})'`).join('');
+    let head = `${sectionChain(c, input, { canonW, canonH, fps, frames, beats })}${rewind}${fadeChain(i, frames)}`;
     const wiped = [];
     if (postroll) {
       const from = plan[postroll.index];
@@ -330,7 +335,6 @@ function buildSectionGraph(plan, layout, grade) {
       }
     }
     if (!preroll) return [...wiped, `${head}[${out}]`];
-    const start = sectionFrame(startSec);
     const pad = Math.max(0, frames - preroll.windowFrames);
     const shown = preroll.incoming.map(([a, b]) => `between(n,${a - start},${b - start - 1})`).join('+');
     // A dissolve fades the incoming clip in across its window, fully in on the cut.

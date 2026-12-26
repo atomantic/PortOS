@@ -170,6 +170,31 @@ describe('VHS glitch transitions', () => {
 // Uniquely catches the in-shot glitch control saving the wrong shape, losing a
 // slider move, or leaving an empty list behind when the last glitch goes.
 describe('In-shot glitches', () => {
+  it('opts an in-shot rewind into picture movement on footage only and preserves the other settings', () => {
+    const onSave = vi.fn();
+    const glitch = { atSec: 1, style: 'vhs-rewind', lengthSec: 0.5, strength: 0.6 };
+    function Harness({ mode, layer, shotMode }) {
+      const [glitches, setGlitches] = useState([glitch]);
+      const scene = { sceneId: 's1', startSec: 0, endSec: 4, takes: [], visualLayer: layer, shotMode, glitches };
+      return <SceneCard scene={scene} project={{ id: 'p1', composition: { mode }, scenes: [scene] }} position={{ index: 0 }}
+        actions={{ onEditLocal: (_id, patch) => setGlitches(patch.glitches), onSave }} />;
+    }
+    const option = /Rewind footage and catch up/;
+    const { rerender } = render(<Harness mode="composed" layer="footage" />);
+    const control = screen.getByRole('checkbox', { name: option });
+    expect(control.checked).toBe(false);
+    fireEvent.click(control);
+    expect(onSave).toHaveBeenLastCalledWith('s1', { glitches: [{ ...glitch, rewindFootage: true }] });
+    fireEvent.click(control);
+    expect(onSave).toHaveBeenLastCalledWith('s1', { glitches: [glitch] });
+    rerender(<Harness mode="composed" layer="still" />);
+    expect(screen.queryByLabelText(option)).toBeNull();
+    rerender(<Harness mode="concat" shotMode="performance" />);
+    expect(screen.queryByLabelText(option)).toBeNull();
+    rerender(<Harness mode="document" layer="footage" />);
+    expect(screen.queryByLabelText(option)).toBeNull();
+  });
+
   it('adds a color block glitch halfway through, moves it on release and removes it', () => {
     const onSave = vi.fn();
     function Harness() {

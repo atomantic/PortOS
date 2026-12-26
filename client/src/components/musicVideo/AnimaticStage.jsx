@@ -45,10 +45,10 @@ function clipPreload(offset, touched) {
  * A shot's selected video clip, muted under the master song and kept in step
  * with it while its shot is `current`.
  */
-function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given = null, stepped = null }) {
+function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given = null, stepped = null, rewindAt = null }) {
   const videoRef = useRef(null);
   const held = !!stepped?.holds(scene.sceneId);
-  const stepping = held || clipReversed(scene);
+  const reversed = clipReversed(scene);
   const [ready, setReady] = useState(false);
   const [reload, setReload] = useState(0);
   // -Infinity: no seek or restart yet, so the first one is never held back.
@@ -61,10 +61,12 @@ function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given
     if (!video || !audio || video.readyState < 1) return;
     const duration = Number.isFinite(video.duration) ? video.duration : null;
     const songTime = current ? audio.currentTime || 0 : scene.startSec || 0;
-    const target = clipTimeAt(scene, held ? stepped.timeAt(songTime) : songTime, duration);
-    // A browser cannot play a clip backwards, and a held clip shows each frame twice, so both stay
-    // paused and are stepped to each frame.
-    const tolerance = current && (audio.paused || stepping) ? CLIP_PAUSED_DRIFT_SEC : CLIP_DRIFT_SEC;
+    const pictureTime = held ? stepped.timeAt(songTime) : songTime;
+    const rewind = rewindAt?.(pictureTime);
+    const target = clipTimeAt(scene, rewind ?? pictureTime, duration);
+    // Step through the shuttle, returning to native playback as soon as the event ends.
+    const stepping = held || reversed || rewind != null;
+    const tolerance = current && (audio.paused || stepping || (rewindAt && video.paused)) ? CLIP_PAUSED_DRIFT_SEC : CLIP_DRIFT_SEC;
     const fetching = current && !audio.paused && !stepping && video.readyState < 3
       && performance.now() - recovery.current.lastSeekAt < CLIP_RESEEK_WAIT_MS;
     const settling = video.seeking || fetching;
@@ -77,7 +79,7 @@ function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given
     const leading = (scene.startSec || 0) - clipOffsetSec(scene) - (selectedPerformanceInstruction(scene)?.edit?.inSec ?? 0) > (audio.currentTime || 0);
     if (!current || audio.paused || leading || stepping) video.pause?.();
     else if (video.paused) video.play?.()?.catch?.(() => {});
-  }, [scene, audioRef, current, stepped, held, stepping]);
+  }, [scene, audioRef, current, stepped, held, reversed, rewindAt]);
   const markReady = useCallback(() => {
     const video = videoRef.current;
     if (video && video.readyState >= 2 && !video.seeking) setReady(true);
@@ -103,13 +105,7 @@ function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given
     state.lastReloadAt = performance.now();
     video.load?.();
   };
-  useEffect(() => {
-    if (!current || !stepping) return undefined;
-    let handle = 0;
-    const tick = () => { sync(); handle = requestAnimationFrame(tick); };
-    handle = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(handle);
-  }, [current, stepping, sync]);
+  useSongFrames(audioRef, sync, current && (held || reversed || !!rewindAt));
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return undefined;
@@ -287,7 +283,7 @@ function AnimaticPictures({ project, playback }) {
   const {
     film, shot, filmGap, filmClip, picture, stillShot, clock, stillFps, beats, shotEffect,
     documentCamera, lyricLayer, label, clipShots, cold, nearToggles, nearFades, scenes, allScenes,
-    audioRef, time, layered, touched, stepped,
+    audioRef, time, layered, touched, stepped, rewindTimes,
   } = playback;
   const preloadFor = (offset) => clipPreload(offset, touched);
   const cardInFrame = !lyricLayer.overlay;
@@ -311,7 +307,7 @@ function AnimaticPictures({ project, playback }) {
                 preload={preloadFor(offset)} stepped={cold.active ? null : stepped} />
             </DocumentFootageMove>
           ) : (
-            <ShotClip scene={scene} audioRef={clock.ref} time={clock.time} current={scene.sceneId === shot?.sceneId}
+            <ShotClip scene={scene} audioRef={clock.ref} time={clock.time} current={scene.sceneId === shot?.sceneId} rewindAt={rewindTimes?.get(scene.sceneId)}
               preload={preloadFor(offset)} stepped={cold.active ? null : stepped} />
           )}
         </ShotColorMatchFrame>
@@ -353,8 +349,8 @@ function AnimaticCameraWindow({ windowState, children }) {
           {children}
         </div>
         {(osdRecord || osdDate) && (
-          <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1 text-[10px] text-red-500" data-testid="animatic-osd">
-            {osdRecord && <span className="inline-block h-2 w-2 bg-red-600" aria-hidden="true" />}
+          <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1 text-[10px] text-port-error" data-testid="animatic-osd">
+            {osdRecord && <span className="inline-block h-2 w-2 bg-port-error" aria-hidden="true" />}
             {osdRecord && <span>REC</span>}
             {osdDate && <span>{osdDate}</span>}
           </div>
