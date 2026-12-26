@@ -262,6 +262,7 @@ describe('HumanoidAvatarEditor', () => {
     expect(detailsCard).toHaveTextContent(/Voice lip sync & visemes wired/i);
     expect(screen.getByTestId('mock-glb-viewer')).toHaveTextContent('avatar-mh1/model.glb?v=1');
     expect(screen.getByRole('button', { name: 'Attach to Cast' })).toBeInTheDocument();
+  });
 
   it('syncs the backend selector when switching between two saved avatars and preserves per-avatar backend on edit', async () => {
     const avatarProc = {
@@ -312,11 +313,12 @@ describe('HumanoidAvatarEditor', () => {
     await waitFor(() => {
       expect(mockApi.instructHumanoidAvatar).toHaveBeenCalledWith(
         'avatar-proc',
-        { instructions: 'wear a hoodie', backend: 'procedural' },
+        { spec: avatarProc.spec, instructions: 'wear a hoodie', backend: 'procedural' },
         { silent: true },
       );
     });
   });
+
   it('displays the fallback reason notice when a cached-only auto seed uses procedural fallback', async () => {
     const fallbackAvatar = {
       id: 'avatar-fb',

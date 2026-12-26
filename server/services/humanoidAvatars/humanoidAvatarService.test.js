@@ -242,6 +242,8 @@ describe('humanoidAvatarService', () => {
       expect.stringMatching(/input\.fbx$/),
       expect.objectContaining({ allowExternalTextures: false }),
     );
+  });
+
   it('preserves explicit procedural backend across metadata-only edits and omitted-backend instructions', async () => {
     const emptyCache = await mkdtemp(join(tmpdir(), 'portos-mhr-empty-'));
     try {
