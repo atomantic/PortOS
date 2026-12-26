@@ -8,24 +8,26 @@ import { FILM_LAYOUT_PRESETS } from '../filmDockLayout.js';
 import FilmProjectMenu from './FilmProjectMenu.jsx';
 import FilmVersionChanges from '../versions/FilmVersionChanges.jsx';
 import {
-  Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Type, Users, Zap } from '../../icons';
+  Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, Frame, List, Music, SlidersHorizontal, Sparkles, Type, Users, Zap,
+} from '../../icons';
 
-const FILM_PANEL_META = [
+export const FILM_PANEL_META = [
   { id: 'shots', title: 'Shots', icon: List },
   { id: 'stage', title: 'Stage', icon: Clapperboard },
   { id: 'script', title: 'Script', icon: FileText },
   { id: 'timeline', title: 'Timeline', icon: FilmIcon },
+  { id: 'inspector', title: 'Shot Inspector', icon: SlidersHorizontal },
   { id: 'takes', title: 'Takes & Prompt', icon: Sparkles },
   { id: 'camera', title: 'Camera', icon: Camera },
   { id: 'blocking', title: 'Blocking', icon: Box },
   { id: 'effects', title: 'Effects', icon: Zap },
   { id: 'text', title: 'Text', icon: Type },
   { id: 'look', title: 'Film Look', icon: Aperture },
+  { id: 'coverage', title: 'Plan coverage', icon: Frame },
   { id: 'cast', title: 'Cast', icon: Users },
   { id: 'guide', title: 'Guide', icon: BookOpen },
   { id: 'soundtrack', title: 'Soundtrack', icon: Music },
   { id: 'development', title: 'Development', icon: FolderOpen },
-  { id: 'coverage', title: 'Plan coverage', icon: Camera },
 ];
 
 export default function FilmDraftActions({

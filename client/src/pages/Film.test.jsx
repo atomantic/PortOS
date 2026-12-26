@@ -126,13 +126,13 @@ describe('Film', () => {
         createDockPane('split-script', ['script'], 'script'),
         createDockSplit('split-side', 'col', [
           createDockPane('split-stage', ['stage'], 'stage'),
-          createDockPane('split-takes', ['takes'], 'takes'),
+          createDockPane('split-takes', ['inspector'], 'inspector'),
         ], [0.5, 0.5]),
       ], [0.5, 0.5]);
-      localStorage.setItem('portos.dock.film-studio.v1', JSON.stringify({ tree, presetId: null }));
+      localStorage.setItem('portos.dock.film-studio.v2', JSON.stringify({ tree, presetId: null }));
     });
     afterEach(() => {
-      localStorage.removeItem('portos.dock.film-studio.v1');
+      localStorage.removeItem('portos.dock.film-studio.v2');
       vi.unstubAllGlobals();
     });
 
@@ -930,5 +930,16 @@ describe('Film header (#25818)', () => {
     } finally {
       width.mockRestore();
     }
+  });
+
+  it('routes DockLayoutMenu shot-direction shortcuts to Shot Inspector with distinct Camera and Plan coverage icons', async () => {
+    await openFilm(savedWork());
+    fireEvent.click(workspaceLayoutButton());
+    const cameraItem = screen.getByRole('menuitem', { name: 'Camera' });
+    const coverageItem = screen.getByRole('menuitem', { name: 'Plan coverage' });
+    expect(cameraItem.querySelector('svg')?.innerHTML).not.toBe(coverageItem.querySelector('svg')?.innerHTML);
+    fireEvent.click(coverageItem);
+    expect(screen.getByRole('tab', { name: /Shot Inspector/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Plan coverage/ })).toHaveAttribute('aria-selected', 'true');
   });
 });

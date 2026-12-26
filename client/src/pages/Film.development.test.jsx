@@ -21,17 +21,40 @@ describe('Film Development library', () => {
         createDockPane('center-timeline', ['timeline'], 'timeline'),
       ], [0.62, 0.38]),
       createDockSplit('right-col', 'col', [
-        createDockPane('right-takes', ['takes', 'blocking', 'effects', 'look'], 'takes'),
+        createDockPane('right-takes', ['inspector'], 'inspector'),
         createDockPane('right-cast', ['cast', 'guide'], 'cast'),
       ], [0.6, 0.4]),
     ], [0.21, 0.54, 0.25]);
-    localStorage.setItem('portos.dock.film-studio.v1', JSON.stringify({ tree: saved, presetId: null }));
+    localStorage.setItem('portos.dock.film-studio.v2', JSON.stringify({ tree: saved, presetId: null }));
     try {
       await openFilm(draft, '/film/example/shot/pier');
       openPanel('development');
       expect(await screen.findByText('Maps, plans, references, comparisons and viewers')).toBeInTheDocument();
     } finally {
+      localStorage.removeItem('portos.dock.film-studio.v2');
+    }
+  });
+
+  it('migrates cleanly from a legacy v1 saved layout with retired shot-direction tabs', async () => {
+    const legacyV1 = createDockSplit('root', 'row', [
+      createDockPane('left-shots', ['shots', 'soundtrack'], 'shots'),
+      createDockSplit('center-col', 'col', [
+        createDockPane('center-stage', ['stage', 'script'], 'stage'),
+        createDockPane('center-timeline', ['timeline'], 'timeline'),
+      ], [0.62, 0.38]),
+      createDockSplit('right-col', 'col', [
+        createDockPane('right-takes', ['takes', 'camera', 'blocking', 'effects', 'look', 'coverage'], 'takes'),
+        createDockPane('right-cast', ['cast', 'guide', 'development'], 'cast'),
+      ], [0.6, 0.4]),
+    ], [0.21, 0.54, 0.25]);
+    localStorage.setItem('portos.dock.film-studio.v1', JSON.stringify({ tree: legacyV1, presetId: null }));
+    try {
+      await openFilm(draft, '/film/example/shot/pier');
+      expect(screen.getByRole('tab', { name: /Shot Inspector/ })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tablist', { name: 'Shot inspector sections' })).toBeInTheDocument();
+    } finally {
       localStorage.removeItem('portos.dock.film-studio.v1');
+      localStorage.removeItem('portos.dock.film-studio.v2');
     }
   });
 

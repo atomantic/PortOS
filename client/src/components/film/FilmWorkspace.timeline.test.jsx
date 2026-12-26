@@ -1,16 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import { filmScript } from '../../lib/filmScript.js';
 import { createDockPane, createDockSplit } from '../../lib/dockLayout.js';
 
 const timeline = vi.hoisted(() => ({ props: null }));
 const toastError = vi.hoisted(() => vi.fn());
 
+const playheadFrameSpy = vi.hoisted(() => vi.fn(() => null));
+const previzCatalogSpy = vi.hoisted(() => vi.fn(() => ({})));
+
 vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null }) }));
 vi.mock('../ui/Toast', () => ({ default: { error: toastError, success: vi.fn() } }));
 vi.mock('../musicVideo/shot/ShotTimeline', () => ({ default: (props) => { timeline.props = props; return null; } }));
 vi.mock('../ui/dock/DockWorkspace.jsx', () => ({
-  default: ({ panels }) => <div>{panels.find((panel) => panel.id === 'timeline').content}</div>,
+  default: ({ panels }) => (
+    <div>
+      {panels.find((panel) => panel.id === 'timeline').content}
+      {panels.find((panel) => panel.id === 'inspector')?.content}
+    </div>
+  ),
 }));
 vi.mock('./useFilmPlayback', () => ({
   default: (plan) => ({
@@ -18,10 +26,12 @@ vi.mock('./useFilmPlayback', () => ({
     trackErrors: {}, trackMedia: { current: new Map() }, voice: { current: null }, video: { current: null },
   }),
 }));
+vi.mock('./FilmLookStudioPanel.jsx', () => ({ default: () => null }));
+vi.mock('./FilmPrevizPanel.jsx', () => ({ default: () => null }));
 vi.mock('./useFilmTakeShortfalls.js', () => ({ default: () => new Map() }));
 vi.mock('./useFilmPromptCast.js', () => ({ default: () => ({}) }));
-vi.mock('./useFilmPrevizCatalog.js', () => ({ default: () => ({}) }));
-vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: () => null }));
+vi.mock('./useFilmPrevizCatalog.js', () => ({ default: previzCatalogSpy }));
+vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: playheadFrameSpy }));
 
 const { default: FilmWorkspace } = await import('./FilmWorkspace.jsx');
 
@@ -32,7 +42,7 @@ function mount(text, extra = {}) {
   const onReplaceBody = vi.fn();
   const onDockLayoutChange = vi.fn();
   const layout = createDockSplit('root', 'row', [
-    createDockPane('main', ['timeline']), createDockPane('side', ['effects', 'look'], 'look'),
+    createDockPane('main', ['timeline']), createDockPane('side', ['inspector', 'cast'], 'cast'),
   ]);
   render(
     <FilmWorkspace workId="w1" title="T" body={text} plan={filmScript(text)} shotId={null} reading={false}
@@ -44,7 +54,7 @@ function mount(text, extra = {}) {
 }
 
 describe('Film timeline editing (#24805)', () => {
-  beforeEach(() => { timeline.props = null; toastError.mockClear(); });
+  beforeEach(() => { timeline.props = null; toastError.mockClear(); playheadFrameSpy.mockClear(); previzCatalogSpy.mockClear(); });
 
   it('edits the cue relative to its shot while the shared timeline shows absolute time', () => {
     const track = { id: 'v', role: 'voiceover', filename: 'v.wav', label: 'One', anchorShotId: 'b', offsetSec: 0.5, gain: 1, muted: false };
@@ -142,16 +152,52 @@ describe('Film timeline editing (#24805)', () => {
     expect(timeline.props.cueTracks.some((track) => track.label === 'Camera')).toBe(false);
   });
 
-  it('focuses the docked Effects tab and withholds editing while disabled', () => {
+  it('focuses Shot Inspector on the Effects sub-section and withholds editing while disabled', () => {
     const { onDockLayoutChange, layout } = mount(body);
-    timeline.props.onOpenEffects();
-    expect(layout.children[1].activeTab).toBe('look');
+    expect(playheadFrameSpy).toHaveBeenLastCalledWith(expect.objectContaining({ active: false }));
+    expect(previzCatalogSpy).toHaveBeenLastCalledWith('w1', false, 0);
+    act(() => { timeline.props.onOpenEffects(); });
+    expect(layout.children[1].activeTab).toBe('cast');
     const apply = onDockLayoutChange.mock.calls.at(-1)[0];
-    expect(apply(layout).children[1].activeTab).toBe('effects');
+    expect(apply(layout).children[1].activeTab).toBe('inspector');
     mount(body, { disabled: true });
     expect(timeline.props.onMoveCut).toBeNull();
     expect(timeline.props.onSplitShot).toBeNull();
     expect(timeline.props.onReorder).toBeNull();
+  });
+
+  it('keeps playhead capture and 3D catalog inactive until their Shot Inspector sub-sections are visible', () => {
+    const activeLayout = createDockSplit('root', 'row', [
+      createDockPane('main', ['timeline']), createDockPane('side', ['inspector', 'cast'], 'inspector'),
+    ]);
+    const { rerender } = render(
+      <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId={null} reading={false}
+        onReplaceBody={vi.fn()} onChange={vi.fn()} onSave={vi.fn()} onView={vi.fn()} dockLayout={activeLayout}
+        onDockLayoutChange={vi.fn()} soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }}
+        takes={{}} setTakes={vi.fn()} />,
+    );
+    expect(playheadFrameSpy).toHaveBeenLastCalledWith(expect.objectContaining({ active: false }));
+    expect(previzCatalogSpy).toHaveBeenLastCalledWith('w1', false, 0);
+
+    rerender(
+      <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId={null} reading={false}
+        onReplaceBody={vi.fn()} onChange={vi.fn()} onSave={vi.fn()} onView={vi.fn()} dockLayout={activeLayout}
+        inspectorSectionRequest={{ sectionId: 'look', sequence: 1 }}
+        onDockLayoutChange={vi.fn()} soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }}
+        takes={{}} setTakes={vi.fn()} />,
+    );
+    expect(playheadFrameSpy).toHaveBeenLastCalledWith(expect.objectContaining({ active: true, captureWhilePlaying: true }));
+    expect(previzCatalogSpy).toHaveBeenLastCalledWith('w1', false, 0);
+
+    rerender(
+      <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId={null} reading={false}
+        onReplaceBody={vi.fn()} onChange={vi.fn()} onSave={vi.fn()} onView={vi.fn()} dockLayout={activeLayout}
+        inspectorSectionRequest={{ sectionId: 'blocking', sequence: 2 }}
+        onDockLayoutChange={vi.fn()} soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }}
+        takes={{}} setTakes={vi.fn()} />,
+    );
+    expect(playheadFrameSpy).toHaveBeenLastCalledWith(expect.objectContaining({ active: false }));
+    expect(previzCatalogSpy).toHaveBeenLastCalledWith('w1', true, 0);
   });
 
   it('navigates timeline shots without opening the shot studio drawer or altering dock sidebars', () => {

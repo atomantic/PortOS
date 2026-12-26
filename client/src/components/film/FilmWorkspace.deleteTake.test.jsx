@@ -38,7 +38,7 @@ function mount({ dirty = false } = {}) {
     page.body = body;
     return <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId="a" reading={false} dirty={dirty || body !== script}
       onReplaceBody={vi.fn()} onChange={setBody} onSave={() => page.onSave(page.body)} onView={vi.fn()}
-      dockLayout={createDockPane('main', ['takes'])} onDockLayoutChange={vi.fn()}
+      dockLayout={createDockPane('main', ['inspector'])} onDockLayoutChange={vi.fn()}
       soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }} takes={{}} setTakes={vi.fn()} />;
   }
   render(<MemoryRouter><Page /></MemoryRouter>);
