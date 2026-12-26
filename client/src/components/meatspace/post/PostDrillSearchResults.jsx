@@ -1,0 +1,166 @@
+import DrillCard from './PostDrillCard';
+import {
+  CARD_GRID,
+  COGNITIVE_DRILL_META,
+  COGNITIVE_TYPES,
+  DRILL_META,
+  LLM_DRILL_META,
+  LLM_TYPES,
+  MATH_TYPES,
+} from './PostDrillConfigMeta';
+import { DRILL_DESCRIPTIONS, DRILL_LABELS } from './constants';
+import { validateCognitivePair } from '../../../../../server/lib/post/postCognitiveConfig.js';
+
+function matchesDrillQuery(type, needle) {
+  const label = (DRILL_LABELS[type] || '').toLowerCase();
+  const description = (DRILL_DESCRIPTIONS[type] || '').toLowerCase();
+  return label.includes(needle) || description.includes(needle);
+}
+
+export default function PostDrillSearchResults({
+  query,
+  onClearSearch,
+  drillTypes,
+  adaptiveEnabled,
+  adaptivePreview,
+  multiplicationProgressive,
+  powersProgressive,
+  multiplicationProgress,
+  powersProgress,
+  onToggleMathDrill,
+  onToggleMathProgressive,
+  onUpdateMathField,
+  cognitiveEnabled,
+  cognitiveDrillTypes,
+  cognitiveProgress,
+  onToggleCognitiveDrill,
+  onToggleCognitiveProgressive,
+  onUpdateCognitiveField,
+  onPreviewHowItWorks,
+  llmEnabled,
+  llmDrillTypes,
+  onToggleLlmDrill,
+  onUpdateLlmField,
+}) {
+  const needle = query.trim().toLowerCase();
+  const mathMatches = MATH_TYPES.filter(type => matchesDrillQuery(type, needle));
+  const cognitiveMatches = COGNITIVE_TYPES.filter(type => matchesDrillQuery(type, needle));
+  const llmMatches = LLM_TYPES.filter(type => matchesDrillQuery(type, needle));
+  const totalMatches = mathMatches.length + cognitiveMatches.length + llmMatches.length;
+
+  if (totalMatches === 0) {
+    return (
+      <div className="bg-port-card border border-port-border rounded-lg p-6 text-center space-y-3">
+        <p className="text-sm text-port-text-muted">No drills match &ldquo;{query.trim()}&rdquo;.</p>
+        <button type="button" onClick={onClearSearch} className="port-btn port-btn-secondary">
+          Clear search
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {mathMatches.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">Mental Math</h3>
+          <div className={CARD_GRID}>
+            {mathMatches.map(type => {
+              const drillConfig = drillTypes[type] || {};
+              const isMultiplication = type === 'multiplication';
+              const isPowers = type === 'powers';
+              const isProgressive = isMultiplication || isPowers;
+              return (
+                <DrillCard
+                  key={type}
+                  type={type}
+                  meta={DRILL_META[type]}
+                  drillConfig={drillConfig}
+                  enabled={drillConfig.enabled !== false}
+                  accent="accent"
+                  onToggle={() => onToggleMathDrill(type)}
+                  onUpdateField={(key, value) => onUpdateMathField(type, key, value)}
+                  adaptiveInfo={adaptiveEnabled ? adaptivePreview?.[type] : null}
+                  progressive={isProgressive ? (isMultiplication ? multiplicationProgressive : powersProgressive) : undefined}
+                  onToggleProgressive={isProgressive ? () => onToggleMathProgressive(type) : undefined}
+                  progressInfo={isMultiplication ? multiplicationProgress : (isPowers ? powersProgress : null)}
+                  managedFieldKeys={isMultiplication ? ['maxDigits'] : (isPowers ? ['maxExponent'] : [])}
+                  speedGated={isProgressive}
+                  managedLabel={isMultiplication ? 'Max Digits' : 'Max Exponent'}
+                />
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {cognitiveMatches.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">Cognitive</h3>
+            {!cognitiveEnabled && (
+              <span className="text-xs text-port-warning">(Cognitive section is currently off)</span>
+            )}
+          </div>
+          <div className={CARD_GRID}>
+            {cognitiveMatches.map(type => {
+              const meta = COGNITIVE_DRILL_META[type];
+              const drillConfig = cognitiveDrillTypes[type] || {};
+              const supportsProgressive = meta.progressive === true;
+              const progressive = supportsProgressive ? drillConfig.progressive !== false : undefined;
+              return (
+                <DrillCard
+                  key={type}
+                  type={type}
+                  meta={meta}
+                  drillConfig={drillConfig}
+                  enabled={drillConfig.enabled !== false}
+                  accent="accent"
+                  onToggle={() => onToggleCognitiveDrill(type)}
+                  onUpdateField={(key, value) => onUpdateCognitiveField(type, key, value)}
+                  progressive={progressive}
+                  onToggleProgressive={supportsProgressive ? () => onToggleCognitiveProgressive(type) : undefined}
+                  progressInfo={supportsProgressive ? cognitiveProgress?.[type] : null}
+                  managedFieldKeys={supportsProgressive ? (meta.ladderFields || []) : []}
+                  speedGated={false}
+                  managedLabel="The difficulty knobs"
+                  onPreviewHowItWorks={() => onPreviewHowItWorks(type)}
+                  fieldErrors={validateCognitivePair(type, drillConfig)}
+                />
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {llmMatches.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">AI Drills</h3>
+            {!llmEnabled && (
+              <span className="text-xs text-port-warning">(AI Drills section is currently off)</span>
+            )}
+          </div>
+          <div className={CARD_GRID}>
+            {llmMatches.map(type => {
+              const meta = LLM_DRILL_META[type];
+              const drillConfig = llmDrillTypes[type] || {};
+              return (
+                <DrillCard
+                  key={type}
+                  type={type}
+                  meta={meta}
+                  drillConfig={drillConfig}
+                  enabled={drillConfig.enabled !== false}
+                  accent="accent-2"
+                  onToggle={() => onToggleLlmDrill(type)}
+                  onUpdateField={(key, value) => onUpdateLlmField(type, key, value)}
+                />
+              );
+            })}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
