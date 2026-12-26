@@ -25,6 +25,7 @@ const FOCUS_RING = 'peer-focus-visible:outline-none peer-focus-visible:ring-2 pe
  * @param {React.ReactNode} props.children - label content (icon + text)
  * @param {string} [props.accept] - `accept` attribute for the input
  * @param {boolean} [props.multiple] - allow multi-select
+ * @param {boolean} [props.directory] - pick a folder: every file in it, each with its `webkitRelativePath`
  * @param {boolean} [props.disabled] - disable the control
  * @param {string} [props.className] - classes for the visible label
  * @param {string} [props.ariaLabel] - accessible name. Omit it when the visible
@@ -43,6 +44,7 @@ function FilePickerButton({
   children,
   accept,
   multiple = false,
+  directory = false,
   disabled = false,
   className = '',
   ariaLabel,
@@ -77,6 +79,7 @@ function FilePickerButton({
         type="file"
         accept={accept}
         multiple={multiple}
+        webkitdirectory={directory ? '' : undefined}
         disabled={disabled}
         onChange={handleChange}
         aria-label={ariaLabel}

@@ -20,6 +20,7 @@ const { musicVideoFilmOwner } = await import('../blender/owner.js');
 const { emitRecordUpdated } = await import('../../sharing/recordEvents.js');
 const { loadProductionRules, setProjectHouseRules } = await import('../../productionRules/store.js');
 const { houseRulesOff } = await import('../../../lib/productionRules/houseRules.js');
+const { shotCodeDir } = await import('../shotCodeStore.js');
 afterAll(cleanupTempDataRoots);
 beforeEach(() => vi.clearAllMocks());
 
@@ -70,6 +71,34 @@ describe('project clone film transaction', () => {
     expect(await readFile(join(blenderSrcDir(musicVideoFilmOwner(source.id)), 'film.py'), 'utf8')).toBe('# Example film source');
     expect(JSON.parse(await readFile(blenderSongFile(musicVideoFilmOwner(source.id)), 'utf8'))).toEqual({ projectId: source.id });
     expect(emitRecordUpdated).not.toHaveBeenCalled();
+  });
+
+  it("takes the shots' code to a new version as its own copy, but not to a footage adaptation", async () => {
+    const source = await sourceProject({ film: false });
+    const [{ sceneId }] = source.scenes, code = { files: ['scenes/s1/shot.py'], run: 'python shot.py', note: null };
+    await projects.updateScene(source.id, sceneId, { code });
+    await mkdir(join(shotCodeDir(source.id), 'scenes/s1'), { recursive: true });
+    await writeFile(join(shotCodeDir(source.id), 'scenes/s1/shot.py'), '# Example shot');
+    const clone = await filmActions.cloneProject(source.id);
+    const copied = join(shotCodeDir(clone.id), 'scenes/s1/shot.py');
+    expect(clone.scenes[0].code).toEqual(code);
+    expect(await readFile(copied, 'utf8')).toBe('# Example shot');
+    await writeFile(copied, '# Changed in the new version');
+    expect(await readFile(join(shotCodeDir(source.id), 'scenes/s1/shot.py'), 'utf8')).toBe('# Example shot');
+
+    const footage = await filmActions.cloneProject(source.id, { variant: 'video-generation' });
+    expect(footage.scenes[0]).not.toHaveProperty('code');
+    expect(await stat(shotCodeDir(footage.id)).catch(error => error.code)).toBe('ENOENT');
+  });
+
+  it('leaves no copied code behind when the new version fails', async () => {
+    const source = await sourceProject();
+    await mkdir(shotCodeDir(source.id), { recursive: true });
+    await writeFile(join(shotCodeDir(source.id), 'shot.py'), '# Example shot');
+    writeBlenderSong.mockRejectedValueOnce(new Error('Synthetic song write failure'));
+    await expect(filmActions.cloneProject(source.id)).rejects.toThrow('Synthetic song write failure');
+    expect(await stat(shotCodeDir(writeBlenderSong.mock.calls[0][0].id)).catch(error => error.code)).toBe('ENOENT');
+    expect(await readFile(join(shotCodeDir(source.id), 'shot.py'), 'utf8')).toBe('# Example shot');
   });
 
   it('ignores caller-supplied clone ids and film-copy metadata when no film was copied', async () => {

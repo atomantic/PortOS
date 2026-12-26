@@ -391,7 +391,7 @@ export function cloneProjectRecord(source, {
     concept: clone.concept ? { ...clone.concept, subjects: [], moodBoardStyle: '', characterStyleId: null, characterStyle: '' } : null,
     styleReferences: [],
     ...(clone.automation ? { automation: { ...clone.automation, tools: [], moodBoardId: null } } : {}),
-    scenes: clone.scenes.map((scene) => ({ ...scene, visualLayer: 'footage',
+    scenes: clone.scenes.map(({ code: _code, ...scene }) => ({ ...scene, visualLayer: 'footage',
       ...(scene.direction ? { direction: footageDirection(scene.direction) } : {}),
     })),
     treatment: clone.treatment ? { ...clone.treatment, appliedRevision: null, basis: null,

@@ -11,6 +11,13 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a cold-open 
     "cardText": null,
     "clipLengthSec": 10,
     "clipModelId": "fal-ai/minimax/hailuo-02/standard/image-to-video",
+    "code": {
+      "files": [
+        "scenes/example/shot.py",
+      ],
+      "note": null,
+      "run": "python shot.py",
+    },
     "cutEffect": {
       "style": "dissolve",
     },
@@ -144,6 +151,13 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a fully set 
     "cardText": null,
     "clipLengthSec": 10,
     "clipModelId": "fal-ai/minimax/hailuo-02/standard/image-to-video",
+    "code": {
+      "files": [
+        "scenes/example/shot.py",
+      ],
+      "note": null,
+      "run": "python shot.py",
+    },
     "cutEffect": {
       "style": "dissolve",
     },
@@ -267,6 +281,13 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a fully set 
       "musicLevel": 0.5,
       "volume": 0.5,
     },
+    "code": {
+      "files": [
+        "scenes/example/shot.py",
+      ],
+      "note": null,
+      "run": "python shot.py",
+    },
     "cutEffect": {
       "style": "dissolve",
     },
@@ -388,6 +409,13 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a still with
     "cardText": null,
     "clipLengthSec": 10,
     "clipModelId": "fal-ai/minimax/hailuo-02/standard/image-to-video",
+    "code": {
+      "files": [
+        "scenes/example/shot.py",
+      ],
+      "note": null,
+      "run": "python shot.py",
+    },
     "cutEffect": {
       "style": "dissolve",
     },
@@ -518,6 +546,13 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
     "clipSound": {
       "musicLevel": 0.4,
       "volume": 1.2,
+    },
+    "code": {
+      "files": [
+        "scenes/example/shot.py",
+      ],
+      "note": null,
+      "run": "python shot.py",
     },
     "codeClip": true,
     "codeOverlay": true,
@@ -748,6 +783,13 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
     },
     "cardColor": "#112233",
     "cardText": "Card",
+    "code": {
+      "files": [
+        "scenes/example/shot.py",
+      ],
+      "note": null,
+      "run": "python shot.py",
+    },
     "coverage": "sequence",
     "cutEffect": {
       "style": "dissolve",
@@ -928,6 +970,13 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
     "clipSound": {
       "musicLevel": 0.4,
       "volume": 1.2,
+    },
+    "code": {
+      "files": [
+        "scenes/example/shot.py",
+      ],
+      "note": null,
+      "run": "python shot.py",
     },
     "codeClip": true,
     "codeOverlay": true,
@@ -1157,6 +1206,13 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
     },
     "cardColor": "#112233",
     "cardText": "Card",
+    "code": {
+      "files": [
+        "scenes/example/shot.py",
+      ],
+      "note": null,
+      "run": "python shot.py",
+    },
     "coverage": "sequence",
     "cutEffect": {
       "style": "dissolve",

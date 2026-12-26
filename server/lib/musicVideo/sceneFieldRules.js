@@ -112,6 +112,8 @@ export const SCENE_FIELD_RULES = {
   cardText: rule('fresh', 'copy', false),
   codeOverlay: rule('fresh', 'drop', false),
   codeClip: rule('fresh', 'drop', true),
+  // Both pieces of a cut shot are drawn by the same code.
+  code: rule('keep', 'copy', true),
   cardColor: rule('fresh', 'copy', false),
   preMusic: rule('fresh', 'drop', true),
   clipSound: rule('fresh', 'drop', true),

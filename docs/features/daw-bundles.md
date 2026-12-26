@@ -25,11 +25,11 @@ trust it.
 | Standalone production film | The whole workspace, soundtrack, reference and history videos, Catalog links | Dependencies the workspace does not declare. Export is refused while a job runs. |
 | Music Video | Footage, code-drawn and document projects with their song, media, takes and Catalog items | See below |
 
-Music Video export refuses a Blender film, an Eidoverse scene, a code-driven
-shot, and a project with a render or run still in progress. It carries audio
-layers, the sound bed, an uploaded vocal stem, development files and the Publish
-kit's text and cover. It leaves out what the other install can rebuild or what
-belongs to this one:
+Music Video export refuses a Blender film, an Eidoverse scene, a shot whose
+layer is code, and a project with a render or run still in progress. It carries
+audio layers, the sound bed, an uploaded vocal stem, development files, the code
+behind the shots and the Publish kit's text and cover. It leaves out what the
+other install can rebuild or what belongs to this one:
 
 - draft excerpts, DCP exports, and the Publish kit's posts and built files
 - a stem separated from the song, and the MIDI transcription

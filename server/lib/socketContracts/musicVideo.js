@@ -34,6 +34,10 @@ export const MUSIC_VIDEO_SOCKET_CONTRACTS = {
     direction: 'server-to-client', summary: "A cut of the project was saved, restored or deleted; read the project's list of cuts again.",
     payloadSchema: { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string' } }, additionalProperties: false },
   },
+  'music-video:shot-code': {
+    direction: 'server-to-client', summary: "A code file behind the project's shots was written, uploaded or deleted; read the list of code files again.",
+    payloadSchema: { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string' } }, additionalProperties: false },
+  },
   'music-video:render-spend': {
     direction: 'server-to-client', summary: "A paid render reached the project's spend ledger, or a spend adjustment changed; apply the project's new render spend summary.",
     payloadSchema: { type: 'object', required: ['projectId', 'renderSpend'], properties: { projectId: { type: 'string' }, renderSpend: { type: 'object' } }, additionalProperties: false },

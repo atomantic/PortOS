@@ -25,6 +25,11 @@ it('refuses unsupported modes, live jobs and ambiguous untyped asset references'
   expect(() => collectMusicVideoReferences({ ...sample(), other: { assetId: 'same.png' } }, null, [])).toThrow(/untyped/);
 });
 
+it('takes a clip rendered from code as footage, and refuses a shot the composition would have to draw', () => {
+  const withShot = (patch) => ({ ...sample(), scenes: [{ ...sample().scenes[0], ...patch }] });
+  expect([...collectMusicVideoReferences(withShot({ codeClip: true, visualLayer: 'footage' }), null, []).videos]).toEqual(['same.png']);
+  expect(() => collectMusicVideoReferences(withShot({ visualLayer: 'code' }), null, [])).toThrow(/code shots/);
+});
 
 it('accepts bounded code as data but rejects invalid source sections', () => {
   const project = { ...sample(), composition: { mode: 'code', codeVideo: { sections: [{ id: 's1', source: 'function render(ctx) { ctx.fillRect(0, 0, 1, 1); }' }] } } };

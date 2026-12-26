@@ -353,6 +353,50 @@ it.skipIf(!ready)('leaves rebuildable state out, lists it first, and carries the
   } finally { await closeLoopbackServer(server); }
 }, 120000);
 
+it.skipIf(!ready)('carries the code behind the shots, and stays readable for older installs without it', async () => {
+  const sourceRoot = createTempDataRoot('mv-bundle-code-source-'), targetRoot = createTempDataRoot('mv-bundle-code-target-');
+  roots.push(sourceRoot, targetRoot); fixture.root = sourceRoot; fixture.instance = 'fictional-mv-code';
+  await mkdir(PATHS.music, { recursive: true });
+  const bin = await findFfmpegWithLimiterLatency();
+  expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', 'pcm_s16le', join(PATHS.music, 'song.wav')] })).ok).toBe(true);
+  const project = await projects.createProject({ name: `Fictional code ${randomUUID()}`, uploadedAudioFilename: 'song.wav' }); projectIds.push(project.id);
+  const code = { files: ['scenes/s1/', 'engine/draw.py'], run: 'python scenes/s1/shot.py', note: null };
+  await projects.mutateProjectRecord(project.id, current => ({ project: { ...current,
+    scenes: [{ sceneId: 's1', order: 0, label: 'Opening', startSec: 0, endSec: 1, codeClip: true, code, takes: [] }] } }));
+  const app = express(); app.use(express.json()); app.use('/api/music-video', routes); app.use(errorMiddleware);
+  const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/music-video`;
+  const exportBundle = async () => {
+    const exported = await fetch(`${base}/${project.id}/bundle-stream`); expect(exported.status, await exported.clone().text()).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer()), path = join(sourceRoot, `${randomUUID()}.zip`);
+    await writeFile(path, zip);
+    return { zip, manifest: await withTemporaryStoredZip64(path, async archive => JSON.parse((await archive.readSmall('manifest.json', 4 * 1024 * 1024)).toString())) };
+  };
+  try {
+    const plain = (await exportBundle()).manifest;
+    expect(plain.version).toBe(1); expect(plain).not.toHaveProperty('codeFiles');
+
+    const files = { 'engine/draw.py': Buffer.from('# draws'), 'scenes/s1/shot.py': Buffer.from('# shot one'), 'scenes/s1/data/fish.npz': Buffer.from([0, 1, 2, 255]) };
+    const folder = id => join(PATHS.data, 'music-video', id, 'code');
+    for (const [path, bytes] of Object.entries(files)) {
+      await mkdir(join(folder(project.id), path, '..'), { recursive: true }); await writeFile(join(folder(project.id), path), bytes);
+    }
+    const songBytes = (await stat(join(PATHS.music, 'song.wav'))).size;
+    expect(await (await fetch(`${base}/${project.id}/bundle-check`)).json()).toMatchObject({ ok: true, sizeBytes: songBytes + Object.values(files).reduce((sum, bytes) => sum + bytes.length, 0) });
+    const { zip, manifest } = await exportBundle();
+    expect(manifest.version).toBe(4);
+    expect(manifest.codeFiles.map(file => file.path)).toEqual(Object.keys(files).sort());
+
+    fixture.root = targetRoot;
+    const form = new FormData(); form.append('file', new Blob([zip]), 'music-video.zip');
+    const response = await fetch(`${base}/import-bundle`, { method: 'POST', body: form }), { project: imported, ...rest } = await response.json();
+    expect(response.status, JSON.stringify(rest)).toBe(201); projectIds.push(imported.id);
+    expect(imported.scenes[0]).toMatchObject({ codeClip: true, code });
+    for (const [path, bytes] of Object.entries(files)) expect(await readFile(join(folder(imported.id), path))).toEqual(bytes);
+    const listed = await (await fetch(`${base}/${imported.id}/shot-code`)).json();
+    expect(listed.files.map(file => file.path)).toEqual(Object.keys(files).sort());
+  } finally { await closeLoopbackServer(server); }
+}, 120000);
+
 it.skipIf(!ready)('says the true size of a project with document versions, keeps no derived stem, and refuses a damaged copy', async () => {
   const sourceRoot = createTempDataRoot('mv-bundle-size-source-'), targetRoot = createTempDataRoot('mv-bundle-size-target-');
   roots.push(sourceRoot, targetRoot); fixture.root = sourceRoot; fixture.instance = 'fictional-mv-size';

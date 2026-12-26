@@ -111,6 +111,18 @@ refuses a clip shorter than its shot.
 
 See [HTML compositions](../HTML_COMPOSITIONS.md).
 
+## Code behind the shots
+
+A shot drawn by a program of your own can keep that program with it. Open the
+shot, then **Code**: add the files or a folder, write down how to run them, and
+read or edit a text file in place. **Project settings, Code** lists every code
+file of the project with the shots that use it. A file no shot names is shared
+by all shots.
+
+PortOS keeps this code, backs it up and copies it to a new version of the
+project. It never runs it: run the commands yourself or have an agent do it,
+then add the clip to the shot.
+
 ## Working with takes
 
 A shot can hold several takes. Choosing one does not delete the others.
@@ -242,7 +254,8 @@ These stay on the machine where you made them:
 - Cast & Sets checkpoints and development files
 - autonomous and production runs, shot test results and song revision history
 - festival variants
-- composition documents and Blender workspaces
+- composition documents, Blender workspaces and the code behind the shots (a
+  shot still names its files, and says which are missing)
 - the image and video renderers you chose
 
 A project bundle has its own limits. See [what a bundle carries and leaves

@@ -23,5 +23,5 @@
  * caller for; the file itself stays so every `lib/textUtils` import path in the
  * client is unchanged.
  */
-export { countWords, escapeRegExp, isNonBlankStr, pluralize } from '../../../server/lib/textUtils.js';
+export { countWords, escapeRegExp, isNonBlankStr, kebabCase, pluralize } from '../../../server/lib/textUtils.js';
 

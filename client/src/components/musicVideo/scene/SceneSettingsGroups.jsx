@@ -12,6 +12,7 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import PlateComparison from '../PlateComparison.jsx';
 import SceneCameraControls from './SceneCameraControls.jsx';
 import SceneClipSound from './SceneClipSound.jsx';
+import SceneCode from './SceneCode.jsx';
 import SceneCutEffect from './SceneCutEffect.jsx';
 import SceneGlitches from './SceneGlitches.jsx';
 import SceneImageTreatments from './SceneImageTreatments.jsx';
@@ -367,6 +368,8 @@ export default function SceneSettingsGroups({
       </div>
       <div className={showDetails ? 'space-y-2' : 'hidden'}>
         <SceneDirectionGroup project={project} scene={scene} />
+        {/* The files that draw this shot and how to run them. */}
+        <SceneCode project={project} scene={scene} shotName={position.shotName} fieldId={fieldId} onEditLocal={actions.onEditLocal} saveShot={saveShot} shown={showDetails} />
       </div>
     </div>
   );

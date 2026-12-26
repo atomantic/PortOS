@@ -1,8 +1,8 @@
 /**
- * Files a version 3 Music Video bundle carries beside takes and the song.
+ * Files a Music Video bundle carries beside takes and the song.
  *
- * Audio layers, an uploaded vocal stem, the sound-design and cold-open library tracks, the publish kit's cover and
- * development artifacts. The exporter, manifest validator and importer all read them through here.
+ * Audio layers, an uploaded vocal stem, the sound-design and cold-open library tracks, the publish kit's cover,
+ * development artifacts and the code behind the shots. The exporter, manifest validator and importer all read them through here.
  */
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -58,11 +58,13 @@ export function rehomeDevArtifacts(artifacts, projectId) {
 export function validateCarried(manifest) {
   const { project, version } = manifest;
   const layers = project.audioLayers ?? [], artifacts = project.devArtifacts ?? [];
-  const soundTracks = manifest.soundTracks ?? [], devFiles = manifest.devFiles ?? [];
+  const soundTracks = manifest.soundTracks ?? [], devFiles = manifest.devFiles ?? [], codeFiles = manifest.codeFiles ?? [];
+  // Two names that differ only in case are one file on most machines.
+  if ((version === 4) !== codeFiles.length > 0 || new Set(codeFiles.map(file => file.path.normalize('NFC').toLowerCase())).size !== codeFiles.length) throw bad('Invalid Music Video code files');
   if (version < 3) {
     const carries = value => value != null && !(Array.isArray(value) && !value.length);
     if (manifest.omitted || manifest.soundTracks || manifest.devFiles || [project.audioLayers, project.vocalStemFilename, project.excerpts, project.devArtifacts, project.soundBed, project.publishKit?.coverArt].some(carries)) throw bad('Music Video bundle version is invalid');
-    return { media: [], devFiles };
+    return { media: [], devFiles, codeFiles };
   }
   if (!Array.isArray(layers) || !isDeepStrictEqual(layers, normalizeAudioLayers(layers))) throw bad('Invalid Music Video audio layers');
   if (project.soundBed != null && !isDeepStrictEqual(project.soundBed, normalizeSoundBed(project.soundBed))) throw bad('Invalid Music Video sound bed');
@@ -81,7 +83,7 @@ export function validateCarried(manifest) {
     if (!artifact.versions.some(entry => entry.file === artifact.file && entry.mimeType === artifact.mimeType)) throw bad('Invalid Music Video development artifacts');
   }
   if (paths.size !== devFiles.length || used.size !== paths.size) throw bad('Music Video bundle contains unreferenced development files');
-  return { media: [...carriedMediaRefs(project), ...soundTracks.map(track => ({ area: 'music', filename: track.filename }))], devFiles };
+  return { media: [...carriedMediaRefs(project), ...soundTracks.map(track => ({ area: 'music', filename: track.filename }))], devFiles, codeFiles };
 }
 
 /**

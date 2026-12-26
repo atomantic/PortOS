@@ -12,14 +12,16 @@ import { filmBundleMediaAreas } from '../writersRoom/filmBundleReferences.js';
 import { collectMusicVideoReferences, remapMusicVideoReferences } from './bundleReferences.js';
 import { documentBundleSchema, validateDocuments } from './bundles/documents.js';
 import { DEV_FILE_PATH, validateCarried } from './bundleCarried.js';
+import { isShotCodePath } from '../../lib/musicVideo/musicVideoShotCode.js';
 
 const asset = z.strictObject({ area: z.enum(['images', 'imageRefs', 'videos', 'videoThumbnails', 'music', 'audio', 'models']), filename: z.string(),
   size: z.number().int().min(0).max(50 * 1024 ** 3), sha256: z.string().regex(/^[a-f0-9]{64}$/), provenance: z.unknown().optional() });
 const soundTrack = z.strictObject({ trackId: z.string().min(1).max(128), title: z.string().max(200), filename: z.string() });
 const devFile = z.strictObject({ path: z.string().regex(DEV_FILE_PATH), size: z.number().int().min(0).max(50 * 1024 ** 3), sha256: z.string().regex(/^[a-f0-9]{64}$/) });
-// Version 3 adds `omitted` and the carried files. The exporter still writes 1 or 2 when it needs neither, so older installs can import those.
-const schema = z.strictObject({ format: z.literal('portos.music-video.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3)]), documents: z.array(documentBundleSchema).max(256).optional(), project: z.unknown(), collection: z.unknown().nullable(),
-  omitted: z.array(z.string().min(1).max(120)).max(32).optional(), soundTracks: z.array(soundTrack).max(64).optional(), devFiles: z.array(devFile).max(4095).optional(),
+const codeFile = z.strictObject({ path: z.string().refine(isShotCodePath), size: z.number().int().min(0).max(50 * 1024 ** 3), sha256: z.string().regex(/^[a-f0-9]{64}$/) });
+// Version 3 adds `omitted` and the carried files, version 4 the code behind the shots. The exporter writes the lowest version that holds the project, so older installs can import those.
+const schema = z.strictObject({ format: z.literal('portos.music-video.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]), documents: z.array(documentBundleSchema).max(256).optional(), project: z.unknown(), collection: z.unknown().nullable(),
+  omitted: z.array(z.string().min(1).max(120)).max(32).optional(), soundTracks: z.array(soundTrack).max(64).optional(), devFiles: z.array(devFile).max(4095).optional(), codeFiles: z.array(codeFile).max(4095).optional(),
   catalog: z.unknown(), history: z.array(z.unknown()).max(1000), audio: z.unknown().nullable(), assets: z.array(asset).max(4095) });
 const bad = message => new ServerError(message, { status: 400, code: 'MUSIC_VIDEO_BUNDLE_INVALID' });
 const keyOf = (area, filename) => `${area}\u0000${filename}`;
@@ -47,7 +49,7 @@ export function validateMusicVideoBundle(raw, { structureOnly = false } = {}) {
     if (!sanitized || !isDeepStrictEqual(sanitized, collection) || collection.deleted || collection.id !== musicVideoCollectionId(project?.id)) throw bad('Invalid Music Video collection');
   }
   const hasDocument = project?.composition?.mode === 'document' || project?.composition?.document || project?.composition?.documentDraft;
-  const needsDocuments = manifest.version === 2 || (manifest.version === 3 && !!hasDocument);
+  const needsDocuments = manifest.version === 2 || (manifest.version >= 3 && !!hasDocument);
   if (!structureOnly) {
     if ((!needsDocuments && (hasDocument || manifest.documents !== undefined)) || (needsDocuments && !Array.isArray(manifest.documents))) throw bad('Music Video document bundle version is invalid');
     if (needsDocuments) validateDocuments(project, manifest.documents);
@@ -113,7 +115,7 @@ export function validateMusicVideoBundle(raw, { structureOnly = false } = {}) {
   remapMusicVideoReferences(project, { images: new Map([...refs.images].map(id => [id, id])), videos: new Map([...refs.videos].map(id => [id, id])),
     catalog: new Map(items.map(item => [item.id, item.id])) });
   const digests = new Map(); let total = 0;
-  for (const item of [...manifest.assets, ...(manifest.documents || []).flatMap(document => document.files), ...carried.devFiles]) {
+  for (const item of [...manifest.assets, ...(manifest.documents || []).flatMap(document => document.files), ...carried.devFiles, ...carried.codeFiles]) {
     const previous = digests.get(item.sha256);
     if (previous !== undefined && previous !== item.size) throw bad('Conflicting Music Video media sizes');
     if (previous === undefined) { digests.set(item.sha256, item.size); total += item.size; }

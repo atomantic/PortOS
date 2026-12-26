@@ -79,18 +79,27 @@ async function forkBlenderFilm(sourceId) {
   return { id, discard: () => removeBlenderFilmCopy(id) };
 }
 
-/** A new version of a project; a Blender film comes with it unless the clone is a footage adaptation. */
+/** A new version of a project; a Blender film and the shots' code come with it unless the clone is a footage adaptation. */
 export async function cloneProject(id, options = {}) {
   const cloneOptions = { ...options };
   delete cloneOptions.id;
   delete cloneOptions.blenderFilm;
-  // A footage adaptation leaves the film behind: its shots become footage.
-  const film = cloneOptions.variant === 'video-generation' ? null : await forkBlenderFilm(id);
+  // A footage adaptation leaves the film and the code behind: its shots become footage.
+  const adaptation = cloneOptions.variant === 'video-generation';
+  const film = adaptation ? null : await forkBlenderFilm(id);
+  const cloneId = film?.id ?? `mv-${randomUUID()}`;
+  const { copyShotCode, discardShotCode } = await import('../shotCodeStore.js');
+  if (!adaptation) {
+    await copyShotCode(id, cloneId).catch(async (error) => {
+      await film?.discard();
+      throw error;
+    });
+  }
   const writeSong = film ? (await import('../blender/owner.js')).writeBlenderSong : null;
-  const clone = await cloneProjectWith(id, { ...cloneOptions, id: film?.id ?? `mv-${randomUUID()}`, blenderFilm: Boolean(film) }, {
+  const clone = await cloneProjectWith(id, { ...cloneOptions, id: cloneId, blenderFilm: Boolean(film) }, {
     // The copied song.json names the source project; publish the fork only after its own is written.
     finish: writeSong ? (project) => writeSong(project, normalizeBlenderRecord(project.blender).settings) : null,
-    rollback: () => film?.discard(),
+    rollback: () => Promise.all([film?.discard(), discardShotCode(cloneId)]),
   });
   // The switch is kept beside the rules, not in the project record.
   const { loadProductionRules, setProjectHouseRules } = await import('../../productionRules/store.js');

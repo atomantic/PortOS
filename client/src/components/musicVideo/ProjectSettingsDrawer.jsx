@@ -12,6 +12,7 @@ import OtioExportPanel from './OtioExportPanel.jsx';
 import HandoffControls from './HandoffControls.jsx';
 import MakingOfExportPanel from './MakingOfExportPanel.jsx';
 import ProjectSpendPanel from './ProjectSpendPanel.jsx';
+import ProjectCodePanel from './code/ProjectCodePanel.jsx';
 
 /**
  * Everything that configures the project rather than moving it forward — kept
@@ -19,7 +20,7 @@ import ProjectSpendPanel from './ProjectSpendPanel.jsx';
  * media and services (Project), song forks, stems, MIDI and timing revisions
  * (Audio), the automation brief, production runs and the autonomous run log
  * (Autopilot), what its paid renders cost by lane with manual true-ups (Spend), and every development file, the external handoff and the
- * making-of export (Files). `tab` is the open tab, held in the page URL.
+ * making-of export (Files), and the code that draws its shots (Code). `tab` is the open tab, held in the page URL.
  * `manageActions` (cuts, fork and delete) leads the Project tab.
  */
 export default function ProjectSettingsDrawer({ open, tab, onTabChange, onClose, board, manageActions = null }) {
@@ -113,6 +114,7 @@ export default function ProjectSettingsDrawer({ open, tab, onTabChange, onClose,
           </section>
         </div>
       )}
+      {tab === 'code' && <ProjectCodePanel key={`code-${project.id}`} project={project} />}
     </Drawer>
   );
 }

@@ -320,6 +320,15 @@ export {
   addMusicVideoSpendAdjustment,
   deleteMusicVideoSpendAdjustment,
 } from './apiMusicVideoPlanning.js';
+
+export {
+  listMusicVideoShotCode,
+  getMusicVideoShotCodeFile,
+  saveMusicVideoShotCodeFile,
+  uploadMusicVideoShotCodeFile,
+  deleteMusicVideoShotCode,
+  musicVideoShotCodeDownloadUrl,
+} from './apiMusicVideoShotCode.js';
 export {
   getMusicVideoCodeDocument,
   generateMusicVideoCode,
