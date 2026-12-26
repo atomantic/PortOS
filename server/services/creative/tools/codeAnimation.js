@@ -1,7 +1,7 @@
 /**
  * Agent tools that start a Code Animation benchmark and call its creative tools.
  *
- * The registry gate still applies. Provider policy and the music-only benchmark lock
+ * The registry gate still applies. Provider policy and benchmark asset modes
  * are enforced inside the code-animation services, not only here. Those services
  * load when a tool runs, so listing the registry does not pull the story catalog.
  */
@@ -32,7 +32,7 @@ const creativeDispatchSchema = z.object({
 export const CODE_ANIMATION_AGENT_TOOLS = [
   {
     name: 'code_animation_list_tasks',
-    description: 'List Code Animation tasks, including The Last Resort fixed benchmark and variations, the tools each task may call, and how providers are classified.',
+    description: 'List Code Animation tasks, including the beat-aware music video and The Last Resort, each task’s lengths and permitted tools, and how providers are classified.',
     costClass: COST_FREE,
     schema: z.object({}).strict(),
     parameters: { type: 'object', properties: {} },
@@ -40,15 +40,15 @@ export const CODE_ANIMATION_AGENT_TOOLS = [
   },
   {
     name: 'code_animation_start_task',
-    description: 'Queue The Last Resort benchmark (fixed brief or variations, at 30, 60, 90 or 150 s) for one or more models. The fixed task takes no seed. Those tasks may use music tools only; picture stays procedural. providerPolicy overrides the install default for this run only.',
+    description: 'Queue a Code Animation benchmark for one or more models. The beat-aware music video uses pure code for both sound and picture. The Last Resort allows music tools. Fixed tasks take no seed. providerPolicy overrides the install default for this run only.',
     costClass: COST_LLM,
     longRunning: true,
     schema: codeAnimationTaskStartSchema,
     parameters: {
       type: 'object',
       properties: {
-        taskId: { type: 'string', description: 'story-baseline-v5 (fixed) or story-last-resort-variations-v4.' },
-        durationSec: { type: 'integer', enum: [30, 60, 90, 150], description: 'Film length. Defaults to 30.' },
+        taskId: { type: 'string', description: 'Use an id from code_animation_list_tasks, including story-beat-video-v1, story-baseline-v5 or story-last-resort-variations-v4.' },
+        durationSec: { type: 'integer', enum: [30, 60, 90, 150], description: 'The music video runs for 150 seconds. The Last Resort defaults to 30.' },
         models: { type: 'array', description: 'Local runtime targets: { backend, modelId }.' },
         routes: { type: 'array', description: 'Provider routes: { providerId, model, effort }.' },
         seed: { type: 'string', description: 'Optional variation seed. Refused for the fixed benchmark.' },
@@ -69,7 +69,7 @@ export const CODE_ANIMATION_AGENT_TOOLS = [
       properties: {
         name: { type: 'string', description: 'music_create, music_analyze, music_import_suno, catalog_search, catalog_create, catalog_load, catalog_sheet, image_generate, or video_generate.' },
         args: { type: 'object' },
-        assetMode: { type: 'string', enum: ['music', 'creative', 'pure-code'], description: 'music for The Last Resort benchmark, creative for the full toolset, pure-code to refuse tools.' },
+        assetMode: { type: 'string', enum: ['music', 'creative', 'pure-code'], description: 'music for The Last Resort, creative for the full toolset, pure-code for the beat-aware video (no creative tools).' },
         providerPolicy: { type: 'string', enum: ['local-free', 'allow-paid'] },
       },
       required: ['name'],

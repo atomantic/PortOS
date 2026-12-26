@@ -296,7 +296,7 @@ const TASK_INTERVAL_DEFAULTS = {
   'music-video-autopilot': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, displayName: 'Autonomous run', providerId: null, model: null, prompt: null, taskMetadata: { musicVideoAutopilot: normalizeAutopilotParams({}) } },
   // Queues The Last Resort fixed benchmark once a provider is chosen on the card.
   // Variations and extra models live in taskMetadata.codeAnimationBenchmark.
-  'code-animation-benchmark': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, displayName: 'Last Resort benchmark', providerId: null, model: null, prompt: null, taskMetadata: { codeAnimationBenchmark: { taskId: 'story-baseline-v5' } } },
+  'code-animation-benchmark': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, displayName: 'Code Animation benchmark', providerId: null, model: null, prompt: null, taskMetadata: { codeAnimationBenchmark: { taskId: 'story-baseline-v5' } } },
   'universe-bible-describe': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { universeId: 'all', scope: 'all', depth: 'full', maxEntries: 10 } },
   'universe-bible-images':   { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { universeId: 'all', scope: 'all', maxEntries: 10, requireDescribed: false } }
 };
@@ -461,7 +461,7 @@ export const TASK_TYPE_DESCRIPTIONS = {
   'error-log-triage': 'Triage new stderr lines from PortOS processes — fingerprint and dedupe against issues, then queue one investigation agent per new fault',
   'music-video-autopilot': 'Turn the next unused Brain idea into a fully autonomous music video — lyrics, Suno song, mood board and video. No agent',
   'quality-audit-batch': 'Run selected quality checks sequentially using current repository evidence and saved audit settings',
-  'code-animation-benchmark': 'Queue The Last Resort fixed benchmark, or its variations, for the provider and model on this card. No agent and no retyped brief',
+  'code-animation-benchmark': 'Queue The Last Resort, a beat-aware music video or a saved brief for the provider and model on this card',
   'universe-bible-describe': 'Fill in blank universe bible sheets — one expand prompt per entry, emptiest first. No agent',
   'universe-bible-images': 'Render images for universe bible entries that have none yet. No agent — PortOS enqueues the renders itself'
 };
@@ -499,7 +499,7 @@ export const TASK_TYPE_PROMPT_INFO = Object.freeze({
   }),
   'code-animation-benchmark': Object.freeze({
     mode: 'programmatic',
-    description: 'PortOS queues the Last Resort benchmark itself — no agent and no prompt template. Choose the provider, the model, the brief and the film length on this card.'
+    description: 'PortOS queues the Code Animation benchmark directly. Choose the provider, model, brief and film length on this card.'
   }),
   'universe-bible-describe': Object.freeze({
     mode: 'programmatic',

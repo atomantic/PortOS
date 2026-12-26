@@ -1,5 +1,5 @@
 /**
- * Scheduled handler `code-animation-benchmark` — queue The Last Resort benchmark with no one retyping the brief.
+ * Scheduled handler `code-animation-benchmark` — queue a selected animation benchmark.
  *
  * PROGRAMMATIC: no agent is spawned. The task's provider and model on the schedule card
  * are one route. `taskMetadata.codeAnimationBenchmark` can name the fixed brief or the

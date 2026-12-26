@@ -1,20 +1,22 @@
 /**
  * Schedule and request bounds for a Code Animation benchmark task, with no story text or provider catalog.
  *
- * Cos task metadata and the schedule card import this leaf. The story briefs and provider
- * classification stay on the modules that actually run a task.
+ * The story briefs and provider classification stay on the modules that actually run a task.
  */
 
 import { z } from '../schema/index.js';
+import {
+  CODE_ANIMATION_BEAT_VIDEO,
+  CODE_ANIMATION_BENCHMARK_DURATIONS,
+  CODE_ANIMATION_FIXED_BENCHMARK_ID,
+  CODE_ANIMATION_VARIATIONS_ID,
+} from './benchmarkCatalog.js';
 
 export const CODE_ANIMATION_BENCHMARK_TASK_IDS = Object.freeze([
-  'story-baseline-v5',
-  'story-last-resort-variations-v4',
+  CODE_ANIMATION_FIXED_BENCHMARK_ID,
+  CODE_ANIMATION_VARIATIONS_ID,
+  CODE_ANIMATION_BEAT_VIDEO.id,
 ]);
-export const CODE_ANIMATION_FIXED_BENCHMARK_ID = 'story-baseline-v5';
-export const CODE_ANIMATION_VARIATIONS_ID = 'story-last-resort-variations-v4';
-// Film lengths each task is written for. Mirrors HTML_STORY_LAST_RESORT_DURATIONS (tests keep them equal).
-export const CODE_ANIMATION_BENCHMARK_DURATIONS = Object.freeze([30, 60, 90, 150]);
 
 // Schedules saved with an older task id keep running on the current story: the 150 s v3 ids at 150 s,
 // the v4 ids at their saved length.
@@ -64,8 +66,11 @@ export const codeAnimationBenchmarkParamsSchema = z.preprocess(upgradeSuperseded
   models: z.array(benchmarkModelSchema).max(8).optional(),
   routes: z.array(benchmarkRouteSchema).max(8).optional(),
 }).strict().superRefine((body, ctx) => {
-  if (!isCustomTask(body.taskId) && body.durationSec != null && !CODE_ANIMATION_BENCHMARK_DURATIONS.includes(body.durationSec)) {
-    ctx.addIssue({ code: 'custom', message: 'choose 30, 60, 90 or 150 seconds', path: ['durationSec'] });
+  const video = body.taskId === CODE_ANIMATION_BEAT_VIDEO.id;
+  const durations = video ? [CODE_ANIMATION_BEAT_VIDEO.durationSec] : CODE_ANIMATION_BENCHMARK_DURATIONS;
+  if (!isCustomTask(body.taskId) && body.durationSec != null && !durations.includes(body.durationSec)) {
+    const message = video ? `The music video runs for ${CODE_ANIMATION_BEAT_VIDEO.durationSec} seconds` : 'choose 30, 60, 90 or 150 seconds';
+    ctx.addIssue({ code: 'custom', message, path: ['durationSec'] });
   }
   if (body.seed && !ACCEPTS_SEED.has(body.taskId) && !isCustomTask(body.taskId)) {
     ctx.addIssue({ code: 'custom', message: 'The fixed benchmark does not take a seed', path: ['seed'] });

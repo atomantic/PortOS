@@ -1,6 +1,5 @@
 /**
- * Starts a named Code Animation task. The Last Resort benchmark queues the HTML Pages story run at the chosen length so the locked brief is not retyped.
- * A custom benchmark task the person saved runs the same way, at its own length.
+ * Starts a built-in or saved Code Animation task through the HTML Pages story runner.
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
@@ -26,7 +25,7 @@ export async function describeCodeAnimationTasks() {
   const policy = await resolveCodeAnimationProviderPolicy();
   return {
     tasks: [
-      ...CODE_ANIMATION_TASKS.map(presentCodeAnimationTask),
+      ...CODE_ANIMATION_TASKS.map((task) => presentCodeAnimationTask(task)),
       ...(await listCustomChallenges().catch((err) => {
         console.log(`🎞️ Code animation: custom benchmark tasks not listed (${err.message})`);
         return [];
@@ -43,7 +42,7 @@ export async function describeCodeAnimationTasks() {
 
 /**
  * Queue the benchmark for the selected local models and provider routes.
- * Provider policy is checked before any model is called. The benchmark may use music tools; picture stays in the document.
+ * Provider policy is checked before any model is called. The task's asset mode determines which creative tools it permits.
  */
 export async function startCodeAnimationTask({ taskId, durationSec, models = [], routes = [], seed, providerPolicy }, deps = {}) {
   const custom = codeAnimationTask(taskId) ? null : await getCustomChallenge(taskId);

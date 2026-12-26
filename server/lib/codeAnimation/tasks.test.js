@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HTML_STORY_BASELINE, HTML_STORY_LAST_RESORT_DURATIONS, HTML_STORY_LAST_RESORT_VARIATIONS, htmlStoryRequests } from '../htmlStoryBench.js';
+import { CODE_ANIMATION_BENCHMARK_DURATIONS } from './benchmarkCatalog.js';
 import {
-  CODE_ANIMATION_BENCHMARK_DURATIONS,
   CODE_ANIMATION_BENCHMARK_TASK_IDS,
   codeAnimationBenchmarkParamsSchema,
   codeAnimationTaskStartSchema,
@@ -39,6 +39,17 @@ describe('code animation tasks', () => {
     expect(htmlStoryRequests(HTML_STORY_LAST_RESORT_VARIATIONS, variations && 'seed').plan).toContain('director');
   });
 
+  it('offers only the full music video and rejects seeds and shorter cuts in schedules and starts', () => {
+    const taskId = 'story-beat-video-v1';
+    const routes = [{ providerId: 'example' }];
+    expect(normalizeCodeAnimationBenchmarkParams({ taskId })).toEqual({ taskId });
+    expect(codeAnimationTaskStartSchema.parse({ taskId, routes, durationSec: 150 })).toEqual({ taskId, routes, durationSec: 150 });
+    for (const invalid of [{ seed: 'Pick this genre' }, { durationSec: 30 }, { durationSec: 90 }]) {
+      expect(normalizeCodeAnimationBenchmarkParams({ taskId, ...invalid })).toBeNull();
+      expect(codeAnimationTaskStartSchema.safeParse({ taskId, routes, ...invalid }).success).toBe(false);
+    }
+  });
+
   it('keeps a fixed benchmark from storing a seed and requires a model to start', () => {
     expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v5' })).toEqual({ taskId: 'story-baseline-v5' });
     expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v5', seed: 'rewrite it' })).toBeNull();
@@ -52,7 +63,7 @@ describe('code animation tasks', () => {
       .toEqual({ taskId: 'story-last-resort-variations-v4', durationSec: 150, seed: 'A quieter factory.' });
     expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'story-baseline-v2' })).toBeNull();
     expect(normalizeCodeAnimationBenchmarkParams({ taskId: 'nope' })).toBeNull();
-    expect(CODE_ANIMATION_BENCHMARK_TASK_IDS).toEqual(['story-baseline-v5', 'story-last-resort-variations-v4']);
+    expect(CODE_ANIMATION_BENCHMARK_TASK_IDS).toEqual(['story-baseline-v5', 'story-last-resort-variations-v4', 'story-beat-video-v1']);
     expect(codeAnimationBenchmarkParamsSchema.safeParse({ taskId: 'story-last-resort-variations-v4', seed: 'A quieter factory.' }).success).toBe(true);
     expect(codeAnimationBenchmarkParamsSchema.safeParse({ taskId: 'story-last-resort-variations', seed: 'A quieter factory.' }).success).toBe(false);
     const started = codeAnimationTaskStartSchema.safeParse({

@@ -120,6 +120,34 @@ describe('BenchmarkTaskPanel', () => {
     expect(api.getHtmlPageRunSummary).toHaveBeenCalledTimes(2);
   });
 
+  it('selects the pure-code music video from the library and queues only its full cut without a seed', async () => {
+    const id = 'story-beat-video-v1';
+    const task = { id, label: 'Beat-aware music video', assetMode: 'pure-code', acceptsSeed: false, durations: [150], defaultDurationSec: 150 };
+    api.listCodeAnimationTasks.mockResolvedValueOnce({ ...catalog, tasks: [...catalog.tasks, task] });
+    api.listHtmlStoryTasks.mockResolvedValueOnce({
+      builtIn: [{ id, mode: 'fixed', durationSec: 150, label: 'Beat-aware music video (150 s)', brief: 'Write music and picture in code.' }],
+      tasks: [],
+    });
+    api.listHtmlPageRuns.mockResolvedValueOnce([]);
+    api.startCodeAnimationTask.mockResolvedValueOnce({ runs: [], task });
+    const user = userEvent.setup();
+    renderPanel({ providerId: 'example' });
+    await screen.findByRole('option', { name: task.label });
+    await user.selectOptions(screen.getByLabelText('Task'), 'story-last-resort-variations-v4');
+    await user.type(screen.getByLabelText(/Variation seed/), 'Keep private');
+    await user.click(screen.getByText('Task library'));
+    const builtIn = screen.getByRole('region', { name: 'Built-in tasks' });
+    await user.click(within(builtIn).getByRole('button', { name: 'Use' }));
+    expect(screen.getByLabelText('Task')).toHaveValue(id);
+    expect(screen.getByLabelText('Length')).toHaveValue('150');
+    expect(within(screen.getByLabelText('Length')).getAllByRole('option')).toHaveLength(1);
+    expect(screen.queryByLabelText(/Variation seed/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Run benchmark' }));
+    expect(api.startCodeAnimationTask).toHaveBeenLastCalledWith({
+      taskId: id, durationSec: 150, routes: [{ providerId: 'example' }],
+    }, { silent: true });
+  });
+
   it('runs a task saved from the library at its own length, and lists the built-in briefs it can run', async () => {
     const id = 'custom-0f8a1c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
     const saved = { id, custom: true, mode: 'fixed', durationSec: 45, label: 'Paper Boats (45 s)', runLabel: 'Paper Boats', brief: 'Boats cross a flooded street.' };

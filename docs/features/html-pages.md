@@ -11,6 +11,8 @@ same locked *The Last Resort* prompt to each selected model, with no planning re
 **The Last Resort: variations** asks each model to write a production brief from the
 same editable Last Resort seed, then sends that brief in a fresh request to the same
 model. **Animated story: model directs** does the same from a free-form seed.
+**Beat-aware music video (150 s)** gives each model the same locked assignment
+to compose an original score and animate it entirely in code.
 
 A failed Director request is recorded without substituting a render. Open
 **Prompt and plan** on a result to inspect or copy the exact messages. Runs saved under the previous
@@ -39,21 +41,47 @@ interoperability and authoring details.
 
 ## Code Animation benchmark task
 
-**Code Animation → Benchmark task** starts the Last Resort tasks without retyping the
-brief. **Length** picks 30 (default), 60, 90 or 150 seconds. Each length has its own
-timed brief, so every model in a comparison gets the same task.
+**Code Animation → Benchmark task** starts a built-in or saved task without
+retyping the brief. Each model in a comparison receives the same assignment.
 
-`GET /api/code-animation/tasks` lists them. `POST /api/code-animation/tasks` with
-`taskId` `story-baseline-v5` or `story-last-resort-variations-v4`, optional
-`durationSec` (30, 60, 90 or 150; default 30), plus `models` and/or `routes`, queues the
-HTML Pages story run. Agents call `code_animation_list_tasks` and
+`GET /api/code-animation/tasks` lists the choices. `POST /api/code-animation/tasks`
+with `taskId`, optional `durationSec`, and one or more targets in `models` or
+`routes` queues the HTML Pages run. Agents call `code_animation_list_tasks` and
 `code_animation_start_task`.
 
-The schedule card **Last Resort benchmark** (`code-animation-benchmark`) queues the
+| Task | `taskId` | Length in seconds | Seed | Creative tools |
+| --- | --- | --- | --- | --- |
+| Beat-aware music video | `story-beat-video-v1` | 150 only | None | None |
+| The Last Resort, fixed | `story-baseline-v5` | 30 (default), 60, 90, 150 | None | Music |
+| The Last Resort, variations | `story-last-resort-variations-v4` | 30 (default), 60, 90, 150 | Optional | Music |
+
+The schedule card **Code Animation benchmark** (`code-animation-benchmark`) queues the
 brief and film length chosen on that card for its provider and model. Schedules saved
 with the 150-second ids (`story-baseline-v3`, `story-last-resort-variations-v2`) run the
 150-second cut of the current story, and schedules saved with the v4 ids (`story-baseline-v4`, `story-last-resort-variations-v3`)
 run the current story at their saved length.
+
+### Beat-aware music video
+
+The model chooses the subject, look, musical style and tempo. The `pure-code`
+brief requires an original Web Audio score and procedural visuals in one
+offline HTML document. A common event timeline drives synthesis and animation.
+Check the source for the six named cues, `window.__MUSIC_CHOICE__ = ['web-audio']`
+and the absence of imported or embedded media. The player uses the 48 kHz
+stereo WAV from `renderAudio()` as the clock for `renderAt(t)`.
+
+Compare performances at matched listening levels. The automated HTML checks
+cover structure. Use these passes to judge the work itself.
+
+| Pass | What to look for |
+| --- | --- |
+| First watch | A thumbnail that reads at phone size, a sound and gesture you remember within two seconds, and a specific moment you want to replay. |
+| Listen alone | A hook that develops, distinct instrumental voices, a change of intensity, clean attacks and a satisfying resolution. |
+| Watch muted | A pulse you can tap, legible motion and a clear change of pace. The return of the opening gesture should reveal something new. |
+| Check sync | Compare six cues across the beginning, middle and end. Seek in a different order and check intended contacts within one frame at 30 fps. Look for an offbeat hit, a missing beat and a phrase passing between voices. |
+| Replay together | Trace at least three voices to different visible actions. Ask which cuts or gestures would stop making sense with a different track at the same tempo. |
+
+### The Last Resort
 
 The model chooses the music (`web-audio`, `supercollider`, or `portos-music`) and
 declares it in `window.__MUSIC_CHOICE__`. Older documents that declare Walzer show it

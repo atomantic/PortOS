@@ -1,4 +1,10 @@
 import { htmlStoryLastResortId } from '../../../../server/lib/htmlStoryBench.js';
+import {
+  CODE_ANIMATION_BEAT_VIDEO,
+  CODE_ANIMATION_BENCHMARK_DURATIONS,
+  CODE_ANIMATION_FIXED_BENCHMARK_ID,
+  CODE_ANIMATION_VARIATIONS_ID,
+} from '../../../../server/lib/codeAnimation/benchmarkCatalog.js';
 import { useEffect, useRef, useState } from 'react';
 import { Clapperboard } from '../icons';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -13,7 +19,6 @@ import BenchmarkRunStatus from './BenchmarkRunStatus';
 import { buttonPrimary, buttonSecondary, inputClass, labelClass } from './codeAnimationFields';
 
 const RUN_EVENTS = ['html-page-run:changed'];
-const FALLBACK_DURATIONS = [30, 60, 90, 150];
 
 // The row needs no generated HTML, plans or prompts.
 const summarizeRun = ({ id, status, modelId, route, storyChallenge, storyTask, pageCount, progress, detail, error, createdAt, startedAt, finishedAt }) => (
@@ -38,14 +43,13 @@ const readBenchmarkRuns = (queuedIds, shown) => async ({ reconcile, events, sign
   return shown.current.map((run) => byId.get(run.id) || run).filter((run) => !run.removed);
 };
 
-// The library lists story challenges; the panel runs Code Animation tasks. A built-in Last Resort challenge is its task at
-// one length, and a custom task is its own Code Animation task. Other built-in challenges are HTML Pages only.
+// Last Resort has a challenge per length. Single-length tasks use their own id in both catalogs.
 const LIBRARY_TASKS = [
-  { taskId: 'story-baseline-v5', kind: 'fixed' },
-  { taskId: 'story-last-resort-variations-v4', kind: 'variations' },
+  { taskId: CODE_ANIMATION_FIXED_BENCHMARK_ID, kind: 'fixed' },
+  { taskId: CODE_ANIMATION_VARIATIONS_ID, kind: 'variations' },
 ];
 const fromLibrary = (challenge) => {
-  if (challenge.custom) return { taskId: challenge.id, durationSec: challenge.durationSec };
+  if (challenge.custom || challenge.id === CODE_ANIMATION_BEAT_VIDEO.id) return { taskId: challenge.id, durationSec: challenge.durationSec };
   const { durationSec } = challenge;
   const built = LIBRARY_TASKS.find(({ kind }) => htmlStoryLastResortId(kind, durationSec) === challenge.id);
   return built ? { taskId: built.taskId, durationSec } : null;
@@ -55,13 +59,10 @@ const toLibraryId = (taskId, durationSec) => {
   return built ? htmlStoryLastResortId(built.kind, durationSec) : taskId;
 };
 
-/**
- * Starts The Last Resort benchmark without retyping the brief, and sets the
- * install-wide creative provider policy. The benchmark may use music tools. Picture stays procedural.
- */
+/** Start a benchmark without retyping its brief and set the install-wide creative provider policy. */
 export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   const [catalog, setCatalog] = useState(null);
-  const [taskId, setTaskId] = useState('story-baseline-v5');
+  const [taskId, setTaskId] = useState(CODE_ANIMATION_FIXED_BENCHMARK_ID);
   const [durationSec, setDurationSec] = useState(30);
   const [runPolicy, setRunPolicy] = useState('');
   // Seed edits are kept per task, so switching tasks never sends one task's seed under another.
@@ -109,16 +110,16 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
   };
   const taskRemoved = (id) => {
     setLibrary((prev) => prev.filter((c) => c.id !== id));
-    if (taskId === id) setTaskId('story-baseline-v5');
+    if (taskId === id) setTaskId(CODE_ANIMATION_FIXED_BENCHMARK_ID);
     refreshTasks();
   };
 
   const task = catalog?.tasks?.find((item) => item.id === taskId) || catalog?.tasks?.[0];
   const storedPolicy = catalog?.providerPolicy || 'local-free';
-  const durations = task?.durations || FALLBACK_DURATIONS;
+  const durations = task?.durations || CODE_ANIMATION_BENCHMARK_DURATIONS;
   const seed = (task && seeds[task.id]) || '';
   const setSeed = (value) => setSeeds((prev) => ({ ...prev, [task.id]: value }));
-  // A custom task runs at its own length; switching to one, or back, keeps the length offered.
+  // Switching to a single-length task or back keeps the selection in the offered lengths.
   useEffect(() => {
     if (task?.durations && !task.durations.includes(durationSec)) setDurationSec(task.defaultDurationSec);
   }, [task, durationSec]);
@@ -162,17 +163,17 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
 
   return (
     <section className="space-y-3 rounded-xl border border-port-border bg-port-card p-4" aria-labelledby="ca-benchmark-heading">
-      <h2 id="ca-benchmark-heading" className="flex items-center gap-2 text-sm font-semibold text-white">
+      <h2 id="ca-benchmark-heading" className="flex items-center gap-2 text-sm font-semibold text-port-text">
         <Clapperboard className="h-4 w-4 text-port-accent" /> Benchmark task
       </h2>
-      <p className="text-xs text-gray-400">
-        The Last Resort benchmark is written for 30, 60, 90 or 150 seconds. Every model in a comparison gets the same length. The model chooses the music. Picture stays drawn in the document. Music tools follow the provider policy. Catalog, image, and video tools stay off for this benchmark.
+      <p className="text-xs text-port-text-muted">
+        Every model gets the same brief and length. The Last Resort offers 30, 60, 90 or 150 seconds. The beat-aware music video runs for 150 seconds in pure code.
       </p>
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
           <label htmlFor="ca-benchmark-task" className={labelClass}>Task</label>
           <select id="ca-benchmark-task" className={inputClass} value={task?.id || taskId} onChange={(event) => setTaskId(event.target.value)}>
-            {(catalog?.tasks || [{ id: 'story-baseline-v5', label: 'The Last Resort: fixed benchmark' }]).map((item) => (
+            {(catalog?.tasks || [{ id: CODE_ANIMATION_FIXED_BENCHMARK_ID, label: 'The Last Resort: fixed benchmark' }]).map((item) => (
               <option key={item.id} value={item.id}>{item.label}</option>
             ))}
           </select>
@@ -192,7 +193,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
           </select>
         </div>
       </div>
-      {task?.summary && <p className="text-xs text-gray-300">{task.summary}</p>}
+      {task?.summary && <p className="text-xs text-port-text">{task.summary}</p>}
       <BenchmarkTaskLibrary
         challenges={library}
         selectedId={task ? toLibraryId(task.id, durationSec) : null}
@@ -203,7 +204,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
       />
       {task?.acceptsSeed && (
         <div>
-          <label htmlFor="ca-benchmark-seed" className={labelClass}>{task.custom ? 'Seed' : 'Variation seed'} <span className="text-gray-600">(optional — blank uses {task.custom ? 'the saved seed' : 'the shipped Last Resort seed'})</span></label>
+          <label htmlFor="ca-benchmark-seed" className={labelClass}>{task.custom ? 'Seed' : 'Variation seed'} <span className="text-port-text-muted">(optional — blank uses {task.custom ? 'the saved seed' : 'the shipped Last Resort seed'})</span></label>
           <textarea id="ca-benchmark-seed" rows={3} value={seed} onChange={(event) => setSeed(event.target.value)} className={`${inputClass} resize-y`} />
         </div>
       )}
@@ -219,7 +220,7 @@ export default function BenchmarkTaskPanel({ providerId, model, effort }) {
         </button>
       </div>
       <BenchmarkRunStatus runs={benchmarkRuns || []} />
-      {!providerId && <p className="text-xs text-gray-500">Choose a model in the default model widget. That model is the benchmark route.</p>}
+      {!providerId && <p className="text-xs text-port-text-muted">Choose a model in the default model widget. That model is the benchmark route.</p>}
     </section>
   );
 }
