@@ -83,6 +83,29 @@ describe('Music Video cast references at video submission', () => {
     expect(params.referenceImagePaths).toBeUndefined();
   });
 
+  it.each(['gemini', 'grok'])('renders plain image-to-video on %s when the shot sets frameRoute to image', async (backend) => {
+    m.hostedReferences.mockResolvedValue([{ path: '/mock/images/cast.png', label: 'Cast' }]);
+    await submitVideoGenJob(body({ backend, musicVideo: { ...tag, frameRoute: 'image' } }), {});
+    expect(m.hostedReferences).not.toHaveBeenCalled();
+    const params = m.enqueue.mock.calls[0][0].params;
+    expect(params.sourceImagePath).toBe('/mock/images/still.png');
+    expect(params.castReferences).toBeUndefined();
+  });
+
+  it('renders plain image-to-video on fal reference models when the shot sets frameRoute to image', async () => {
+    m.hostedReferences.mockResolvedValue([{ path: '/mock/images/rider.png', label: 'Rider' }]);
+    await submitVideoGenJob(body({
+      backend: 'fal',
+      falModelId: 'minimax/h3-max/reference-to-video',
+      falDuration: 5,
+      musicVideo: { ...tag, frameRoute: 'image' },
+    }), {});
+    expect(m.hostedReferences).not.toHaveBeenCalled();
+    const params = m.enqueue.mock.calls[0][0].params;
+    expect(params.sourceImagePath).toBe('/mock/images/still.png');
+    expect(params.referenceImagePaths).toBeUndefined();
+  });
+
   it('keeps an unreferenced Higgsfield shot anchored to its frame', async () => {
     m.settings.videoGen.higgsfield = { apiKey: 'test-key' };
     await submitVideoGenJob(body({ backend: 'higgsfield', higgsfieldModelId: 'kling-video/v3.0/pro' }), {});
