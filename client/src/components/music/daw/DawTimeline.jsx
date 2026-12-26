@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Code2, X } from '../../icons';
+import { ChevronDown, ChevronUp, Code2, Copy, Repeat, X } from '../../icons';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { studioColor } from '../studio/studioCode';
 import {
@@ -18,7 +18,7 @@ import {
   synthTrackMixOf, updateSynthTrackMix,
 } from './dawArrangement.js';
 import { synthBufferKey } from './dawAudioEngine.js';
-import DawAutomationOverlay from './DawAutomationOverlay';
+import DawAutomationOverlay, { AutomationGestureBar } from './DawAutomationOverlay';
 import DawClipTrack from './DawClipTrack';
 import DawLaneHeader, { RemoveLane } from './DawLaneHeader';
 import DawSynthTrackRow from './DawSynthTrackRow';
@@ -51,8 +51,93 @@ const LOOP_BARS = 4;
 const INSET_RING = 'focus-visible:-outline-offset-2!';
 const barCount = (seconds, bar) => Math.max(1, Math.ceil(seconds / bar - BAR_SLOP));
 
+function formatBarSpan(range, session) {
+  const bar = barSeconds(session);
+  const first = barNumberAt(range.startSec, session);
+  const last = Math.max(first, Math.ceil(range.endSec / bar - BAR_SLOP));
+  return first === last ? `Bar ${first}` : `Bars ${first}–${last}`;
+}
+
+/** Contextual action bar revealed directly above the ruler when a time range or selection loop is active. */
+function ContextualRangeBar({
+  session, timeSelection, auditionLoop, onDuplicateSelection, onToggleAudition, onCommitAuditionLoop, onClearRange,
+}) {
+  const activeRange = timeSelection ?? auditionLoop;
+  if (!activeRange) return null;
+  const span = formatBarSpan(activeRange, session);
+  const hasArrangementLoop = Boolean(session.loopRange);
+  return (
+    <div
+      role="region"
+      aria-label="Range actions"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border bg-port-bg/95 px-2.5 py-1 text-xs"
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-medium text-port-text tabular-nums">
+          {timeSelection ? `${span} selected` : `Looping ${span.toLowerCase()}`}
+        </span>
+        <span className="h-3.5 w-px bg-port-border" aria-hidden="true" />
+        {timeSelection && onDuplicateSelection && (
+          <button
+            type="button"
+            className="port-studio-btn h-6 px-2 text-[11px]"
+            onClick={onDuplicateSelection}
+            title="Duplicate time range (⌘/Ctrl+D)"
+          >
+            <Copy className="h-3 w-3" aria-hidden="true" /> Duplicate range
+          </button>
+        )}
+        {onToggleAudition && (
+          <button
+            type="button"
+            className="port-studio-btn h-6 px-2 text-[11px] aria-pressed:border-port-accent aria-pressed:bg-port-accent/20 aria-pressed:text-port-accent"
+            aria-pressed={Boolean(auditionLoop)}
+            onClick={onToggleAudition}
+            title="Toggle selection loop (⌘/Ctrl+L)"
+          >
+            <Repeat className="h-3 w-3" aria-hidden="true" /> Loop selection
+          </button>
+        )}
+        {onCommitAuditionLoop && (
+          <button
+            type="button"
+            className="port-studio-btn h-6 px-2 text-[11px]"
+            onClick={onCommitAuditionLoop}
+            title="Apply this selection as the persistent arrangement loop"
+          >
+            Set as arrangement loop
+          </button>
+        )}
+        {onClearRange && (
+          <button
+            type="button"
+            className="rounded px-1.5 py-0.5 text-[11px] text-port-text-muted hover:bg-port-border/40 hover:text-port-text"
+            onClick={onClearRange}
+            title="Clear selection and audition loop (Esc)"
+          >
+            Clear (Esc)
+          </button>
+        )}
+      </div>
+      {auditionLoop ? (
+        <span
+          role="status"
+          className="inline-flex items-center gap-1.5 rounded-full border border-port-accent/40 bg-port-accent/15 px-2 py-0.5 text-[11px] font-medium text-port-accent"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-port-accent" aria-hidden="true" />
+          {hasArrangementLoop ? 'Auditioning selection (overrides arrangement loop)' : 'Auditioning selection'}
+        </span>
+      ) : hasArrangementLoop ? (
+        <span className="text-[11px] text-port-text-muted tabular-nums">
+          Arrangement loop: {formatBarSpan(session.loopRange, session)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 /** The loop range by bar number, for anyone who does not drag the ruler. Changing one end leaves the other where it is. */
-function LoopControls({ session, seconds, engine, onEdit }) {
+function LoopControls({ session, seconds, engine, onEdit, auditionOverriding = false }) {
   const range = session.loopRange;
   const bar = barSeconds(session);
   const bars = barCount(seconds, bar);
@@ -67,7 +152,7 @@ function LoopControls({ session, seconds, engine, onEdit }) {
   const setFirst = (value) => setLoop({ startSec: barLine(value - 1), endSec: value > last ? barLine(value) : range.endSec });
   const setLast = (value) => setLoop({ startSec: value < first ? barLine(value - 1) : range.startSec, endSec: barLine(value) });
   const barSelect = (label, value, onChange) => (
-    <select aria-label={label} title={`${label} of the loop`} value={value} onChange={(event) => onChange(Number(event.target.value))}
+    <select aria-label={label} title={auditionOverriding ? `${label} of the arrangement loop (overridden by selection loop)` : `${label} of the loop`} value={value} onChange={(event) => onChange(Number(event.target.value))}
       className="min-h-6 min-w-0 rounded border border-port-border bg-port-bg px-0.5 text-[10px] text-port-text hover:border-port-accent pointer-coarse:min-h-11">
       {Array.from({ length: Math.max(bars, last) }, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
     </select>
@@ -75,12 +160,14 @@ function LoopControls({ session, seconds, engine, onEdit }) {
   return (
     <>
       {range && (
-        <span className="mr-auto flex min-w-0 items-center gap-0.5 text-[10px] text-port-text-muted">
+        <span className={`mr-auto flex min-w-0 items-center gap-0.5 text-[10px] text-port-text-muted ${auditionOverriding ? 'opacity-50' : ''}`}>
           {barSelect('First bar', first, setFirst)}<span aria-hidden="true">–</span>{barSelect('Last bar', last, setLast)}
         </span>
       )}
-      <button type="button" className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-port-border px-1.5 text-[10px] text-port-text-muted hover:border-port-accent pointer-coarse:min-h-11"
-        aria-label={range ? 'Clear loop' : undefined} title={range ? undefined : `Loop ${LOOP_BARS} bars from the playhead`}
+      <button type="button" className={`inline-flex min-h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[10px] hover:border-port-accent pointer-coarse:min-h-11 ${
+        range && !auditionOverriding ? 'border-port-accent/60 bg-port-accent/15 text-port-accent' : 'border-port-border text-port-text-muted'
+      }`}
+        aria-label={range ? 'Clear loop' : undefined} title={range ? (auditionOverriding ? 'Arrangement loop is overridden by active selection loop' : 'Clear arrangement loop') : `Loop ${LOOP_BARS} bars from the playhead`}
         onClick={range ? () => setLoop(null) : loopFromPlayhead}>
         {range && <X className="h-3 w-3" />} Loop
       </button>
@@ -141,12 +228,25 @@ function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop, audit
       }}
     >
       {loop && (
-        <span aria-hidden="true" data-loop className="absolute inset-y-0 bg-port-accent/30"
-          style={{ left: loop.startSec * pxPerSec, width: (loop.endSec - loop.startSec) * pxPerSec }} />
+        <span
+          aria-hidden="true"
+          data-loop
+          data-overridden={auditionLoop && !drag?.moved ? 'true' : undefined}
+          className={`pointer-events-none absolute inset-y-0 ${
+            auditionLoop && !drag?.moved
+              ? 'border-b border-dashed border-port-text-muted/60 bg-port-text-muted/15 opacity-50'
+              : 'border-x border-t-2 border-port-accent bg-port-accent/25'
+          }`}
+          style={{ left: loop.startSec * pxPerSec, width: (loop.endSec - loop.startSec) * pxPerSec }}
+        />
       )}
       {auditionLoop && (
-        <span aria-hidden="true" data-audition-loop className="pointer-events-none absolute bottom-0 h-1.5 border-t border-dashed border-port-accent bg-port-accent/15"
-          style={{ left: auditionLoop.startSec * pxPerSec, width: (auditionLoop.endSec - auditionLoop.startSec) * pxPerSec }} />
+        <span
+          aria-hidden="true"
+          data-audition-loop
+          className="pointer-events-none absolute inset-y-0 border-x border-t-2 border-port-accent bg-port-accent/25"
+          style={{ left: auditionLoop.startSec * pxPerSec, width: (auditionLoop.endSec - auditionLoop.startSec) * pxPerSec }}
+        />
       )}
       {Array.from({ length: Math.ceil(bars / labelEvery) }, (_, index) => index * labelEvery).map((at) => (
         <span key={at} aria-hidden="true" className="absolute top-0 h-full border-l border-port-border pl-1 font-mono text-[10px] leading-4 text-port-text"
@@ -380,6 +480,7 @@ export default function DawTimeline({
   selection, onSelect, onOpenCode = null, onEdit, onSeek, footer = null, flush = false,
   follow = false, onFollowChange = null, onPxPerSecChange = null, scrollContainerRef = null,
   automationMode = false, timeSelection = null, onTimeSelection = null, auditionLoop = null,
+  onDuplicateSelection = null, onToggleAudition = null, onCommitAuditionLoop = null, onClearRange = null,
 }) {
   const width = seconds * pxPerSec;
   const rangeDrag = useRef(null);
@@ -480,42 +581,53 @@ export default function DawTimeline({
   }, [pxPerSec, onPxPerSecChange, onFollowChange, lanesRef]);
 
   return (
-    <div
-      ref={(node) => {
-        lanesRef.current = node;
-        if (scrollContainerRef) scrollContainerRef.current = node;
-      }}
-      role="group"
-      aria-label="Timeline"
-      className={flush ? 'min-w-0 min-h-full overflow-x-auto bg-transparent' : 'min-w-0 overflow-x-auto rounded-lg border border-port-border bg-port-card'}
-      data-daw-timeline
-      onPointerDownCapture={beginRange}
-      onPointerMoveCapture={moveRange}
-      onPointerUpCapture={endRange}
-      onPointerCancel={cancelRange}
-      onLostPointerCapture={cancelRange}
-      // The lane headers cover the left edge and the ruler covers the top: without this, focus on a clip or lyric line under them scrolls nothing.
-      style={{ scrollPaddingLeft: `${HEADER_WIDTH_REM}rem`, scrollPaddingTop: '3rem' }}
-      onScroll={(event) => {
-        if (!follow || !onFollowChange) return;
-        const left = event.currentTarget.scrollLeft;
-        if (lastProgrammaticScrollRef.current !== null && Math.abs(left - lastProgrammaticScrollRef.current) <= 1) {
-          lastProgrammaticScrollRef.current = null;
-          return;
-        }
-        onFollowChange(false);
-      }}
-    >
-      <div className="relative" style={{ width: `calc(${HEADER_WIDTH_REM}rem + ${width}px)` }}>
-        <div className="sticky top-0 z-30 flex">
-          <div data-daw-corner className="sticky left-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-r border-port-border bg-port-card port-opaque-surface px-2"
-            style={{ width: `${HEADER_WIDTH_REM}rem` }}>
-            <span className="text-[10px] uppercase tracking-wider text-port-text-muted">Bars</span>
-            <LoopControls session={session} seconds={seconds} engine={engine} onEdit={onEdit} />
+    <div className={flush ? 'flex min-h-full min-w-0 flex-col bg-transparent' : 'flex min-w-0 flex-col overflow-hidden rounded-lg border border-port-border bg-port-card'}>
+      <ContextualRangeBar
+        session={session}
+        timeSelection={timeSelection}
+        auditionLoop={auditionLoop}
+        onDuplicateSelection={onDuplicateSelection}
+        onToggleAudition={onToggleAudition}
+        onCommitAuditionLoop={onCommitAuditionLoop}
+        onClearRange={onClearRange}
+      />
+      {automationMode && <AutomationGestureBar snap={snap} />}
+      <div
+        ref={(node) => {
+          lanesRef.current = node;
+          if (scrollContainerRef) scrollContainerRef.current = node;
+        }}
+        role="group"
+        aria-label="Timeline"
+        className={flush ? 'min-w-0 flex-1 overflow-x-auto bg-transparent' : 'min-w-0 overflow-x-auto'}
+        data-daw-timeline
+        onPointerDownCapture={beginRange}
+        onPointerMoveCapture={moveRange}
+        onPointerUpCapture={endRange}
+        onPointerCancel={cancelRange}
+        onLostPointerCapture={cancelRange}
+        // The lane headers cover the left edge and the ruler covers the top: without this, focus on a clip or lyric line under them scrolls nothing.
+        style={{ scrollPaddingLeft: `${HEADER_WIDTH_REM}rem`, scrollPaddingTop: '3rem' }}
+        onScroll={(event) => {
+          if (!follow || !onFollowChange) return;
+          const left = event.currentTarget.scrollLeft;
+          if (lastProgrammaticScrollRef.current !== null && Math.abs(left - lastProgrammaticScrollRef.current) <= 1) {
+            lastProgrammaticScrollRef.current = null;
+            return;
+          }
+          onFollowChange(false);
+        }}
+      >
+        <div className="relative" style={{ width: `calc(${HEADER_WIDTH_REM}rem + ${width}px)` }}>
+          <div className="sticky top-0 z-30 flex">
+            <div data-daw-corner className="sticky left-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-r border-port-border bg-port-card port-opaque-surface px-2"
+              style={{ width: `${HEADER_WIDTH_REM}rem` }}>
+              <span className="text-[10px] uppercase tracking-wider text-port-text-muted">Bars</span>
+              <LoopControls session={session} seconds={seconds} engine={engine} onEdit={onEdit} auditionOverriding={Boolean(auditionLoop)} />
+            </div>
+            <Ruler session={session} seconds={seconds} pxPerSec={pxPerSec} snap={snap} engine={engine} onSeek={onSeek} auditionLoop={auditionLoop}
+              onLoop={(loopRange) => onEdit((current) => ({ ...current, loopRange }))} />
           </div>
-          <Ruler session={session} seconds={seconds} pxPerSec={pxPerSec} snap={snap} engine={engine} onSeek={onSeek} auditionLoop={auditionLoop}
-            onLoop={(loopRange) => onEdit((current) => ({ ...current, loopRange }))} />
-        </div>
         {session.lanes.length === 0 ? (
           <p className="p-4 text-xs text-port-text-muted">No lanes yet. Add a track take, a PortOS Synth part, Tone.js, SuperCollider, or AI part to start arranging.</p>
         ) : session.lanes.map((lane, index) => {
@@ -637,6 +749,7 @@ export default function DawTimeline({
             follow={follow} scrollRef={lanesRef} lastProgrammaticScrollRef={lastProgrammaticScrollRef}
           />
         </div>
+      </div>
       </div>
     </div>
   );

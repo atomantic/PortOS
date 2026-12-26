@@ -614,7 +614,7 @@ describe('<DawStudio>', () => {
     act(() => screen.getByRole('slider', { name: 'Timeline ruler' }).focus());
     press('ArrowRight');
     expect(engine.current.seek.mock.calls).toEqual([[4]]);
-    act(() => screen.getByRole('button', { name: 'Bounce' }).focus());
+    act(() => screen.getByRole('button', { name: 'Tools and layout' }).focus());
     press('ArrowRight');
     expect(engine.current.seek).toHaveBeenCalledTimes(2);
   });
@@ -954,7 +954,8 @@ describe('<DawStudio>', () => {
     useSseProgress.mockImplementation((url) => (url
       ? { latest: { type: 'complete', result: { audioFilename: 'mix.wav', durationSec: 8 } }, closed: true }
       : { latest: null, closed: false }));
-    fireEvent.click(screen.getByRole('button', { name: 'Bounce' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tools and layout' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Bounce' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Bounce' }));
     await waitFor(() => expect(bounceDawSession).toHaveBeenCalledWith(SESSION_ID, expect.objectContaining({
@@ -969,7 +970,8 @@ describe('<DawStudio>', () => {
     const alert = await within(codePanel).findByRole('alert', {}, { timeout: 2000 });
     expect(alert).toHaveTextContent('The last version keeps playing.');
     expect(compiler.compile).toHaveBeenLastCalledWith('export default 1;');
-    fireEvent.click(screen.getByRole('button', { name: 'Bounce' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tools and layout' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Bounce' }));
     const held = await screen.findByRole('dialog');
     expect(within(held).getByText(/Synth lane “Synth” does not compile/)).toBeInTheDocument();
     expect(within(held).getByRole('button', { name: 'Bounce' })).toBeDisabled();
@@ -998,7 +1000,8 @@ describe('<DawStudio>', () => {
     let frame = { latest: null, closed: false };
     useSseProgress.mockImplementation((url) => (url ? frame : { latest: null, closed: false }));
     renderAt(`/music/daw/${SESSION_ID}`);
-    fireEvent.click(await screen.findByRole('button', { name: 'Bounce' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tools and layout' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Bounce' }));
     const dialog = within(await screen.findByRole('dialog'));
     dialog.getByRole('button', { name: 'Bounce' }).focus();
     await user.keyboard('{Enter}');
@@ -1017,7 +1020,8 @@ describe('<DawStudio>', () => {
       closed: true,
     } : { latest: null, closed: false }));
     renderAt(`/music/daw/${SESSION_ID}`);
-    fireEvent.click(await screen.findByRole('button', { name: 'Bounce' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tools and layout' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Bounce' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByLabelText(/Mix and every lane/));
     fireEvent.click(within(dialog).getByLabelText(/Loop range/));
@@ -1585,14 +1589,14 @@ describe('<DawStudio>', () => {
       widthSpy?.mockRestore();
       widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(px);
     };
-    // One panel mounts at a time here, so the Play button is not on screen: wait for the layout menu instead.
+    // One panel mounts at a time here, so the Play button is not on screen: wait for the Tools & layout menu instead.
     const openNarrowSession = async () => {
       getDawSession.mockResolvedValue(session());
       renderAt(`/music/daw/${SESSION_ID}`);
-      await screen.findByRole('button', { name: 'DAW workspace layout' });
+      await screen.findByRole('button', { name: 'Tools and layout' });
     };
     const choose = async (name) => {
-      fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Tools and layout' }));
       // Presets are radio items; panels and reset are plain menu items.
       await screen.findByRole('menu');
       const item = screen.queryByRole('menuitemradio', { name }) ?? screen.getByRole('menuitem', { name });
@@ -1636,7 +1640,7 @@ describe('<DawStudio>', () => {
         await openNarrowSession();
         await choose('Mix console');
         await waitFor(() => expect(JSON.parse(window.localStorage.getItem(DOCK_KEY)).presetId).toBe('mix'));
-        fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Tools and layout' }));
         expect(await screen.findByRole('menuitemradio', { name: 'Mix console' })).toHaveAttribute('aria-checked', 'true');
         expect(screen.getByRole('menuitemradio', { name: 'Arrange (3-column)' })).toHaveAttribute('aria-checked', 'false');
       });
@@ -1651,7 +1655,7 @@ describe('<DawStudio>', () => {
         await waitFor(() => expect(JSON.parse(window.localStorage.getItem(DOCK_KEY)).presetId).toBe(
           { 'Arrange (3-column)': 'arrange', 'Mix console': 'mix', 'Synth & code': 'synth' }[label],
         ));
-        fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Tools and layout' }));
         expect(await screen.findByRole('menuitemradio', { name: label })).toHaveAttribute('aria-checked', 'true');
       });
 
@@ -1664,11 +1668,92 @@ describe('<DawStudio>', () => {
         cleanup();
         setWidth(1440);
         await openSession();
-        fireEvent.click(screen.getByRole('button', { name: 'DAW workspace layout' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Tools and layout' }));
         expect(await screen.findByRole('menuitemradio', { name: 'Mix console' })).toHaveAttribute('aria-checked', 'true');
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'Synth & code' }));
         await waitFor(() => expect(JSON.parse(window.localStorage.getItem(DOCK_KEY)).presetId).toBe('synth'));
       });
+    });
+  });
+
+  describe('contextual studio bar, shortcuts popover, and empty-library onboarding', () => {
+    it('omits idle disabled range buttons, reveals contextual range actions with loop override, and commits selection as arrangement loop', async () => {
+      await openSession({ ...session(), loopRange: { startSec: 0, endSec: 4 } });
+
+      // No permanently disabled range buttons when idle.
+      expect(screen.queryByRole('button', { name: 'Duplicate range' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Loop selection' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Range actions' })).not.toBeInTheDocument();
+
+      // Drag a range across bars 2–4 (2s to 8s at 120 BPM 4/4).
+      const timeline = screen.getByRole('group', { name: 'Timeline' });
+      const firstLane = timeline.querySelector('[data-daw-lane-id]');
+      const track = firstLane.querySelector('[data-daw-range-track]');
+      const pxPerSec = Number.parseFloat(track.style.width) / 16;
+      vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({ left: 224 });
+      vi.spyOn(firstLane, 'getBoundingClientRect').mockReturnValue({ bottom: 100 });
+      fireEvent.pointerDown(track, { button: 0, pointerId: 1, clientX: 224 + 2 * pxPerSec, clientY: 60 });
+      fireEvent.pointerMove(timeline, { pointerId: 1, clientX: 224 + 8 * pxPerSec, clientY: 60 });
+      fireEvent.pointerUp(timeline, { pointerId: 1, clientX: 224 + 8 * pxPerSec, clientY: 60 });
+
+      const rangeBar = screen.getByRole('region', { name: 'Range actions' });
+      expect(within(rangeBar).getByText('Bars 2–4 selected')).toBeInTheDocument();
+      expect(within(rangeBar).getByRole('button', { name: 'Duplicate range' })).toBeEnabled();
+      expect(within(rangeBar).getByRole('button', { name: 'Loop selection' })).toHaveAttribute('aria-pressed', 'false');
+
+      // Activate selection loop and verify explicit override cue.
+      fireEvent.click(within(rangeBar).getByRole('button', { name: 'Loop selection' }));
+      expect(within(rangeBar).getByRole('button', { name: 'Loop selection' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(rangeBar).getByText('Auditioning selection (overrides arrangement loop)')).toBeInTheDocument();
+      expect(timeline.querySelector('[data-loop]')).toHaveAttribute('data-overridden', 'true');
+      expect(timeline.querySelector('[data-audition-loop]')).toBeInTheDocument();
+
+      // Commit selection as the persistent arrangement loop in one click.
+      fireEvent.click(within(rangeBar).getByRole('button', { name: 'Set as arrangement loop' }));
+      expect(engine.current.setAuditionLoop).toHaveBeenLastCalledWith(null);
+      await waitFor(() => expect(patchDawSession).toHaveBeenCalledWith(SESSION_ID, expect.objectContaining({
+        loopRange: { startSec: 2, endSec: 8 },
+      }), { silent: true }), { timeout: 2000 });
+
+      // Clear (Esc) button clears selection.
+      fireEvent.click(within(rangeBar).getByRole('button', { name: 'Clear (Esc)' }));
+      expect(screen.queryByRole('region', { name: 'Range actions' })).not.toBeInTheDocument();
+    });
+
+    it('opens the Shortcuts popover with accurate timeline, automation, and keyboard gesture cues', async () => {
+      await openSession();
+      fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts and gestures' }));
+      const dialog = await screen.findByRole('dialog', { name: 'DAW shortcuts and gestures' });
+      expect(within(dialog).getByText('Drag empty space')).toBeInTheDocument();
+      expect(within(dialog).getByText('Shift + Drag clips')).toBeInTheDocument();
+      expect(within(dialog).getByText('Alt / Ctrl + Wheel')).toBeInTheDocument();
+      expect(within(dialog).getByText('⌘/Ctrl + D')).toBeInTheDocument();
+      expect(within(dialog).getByText('⌘/Ctrl + L')).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close shortcuts' }));
+      expect(screen.queryByRole('dialog', { name: 'DAW shortcuts and gestures' })).not.toBeInTheDocument();
+    });
+
+    it('shows onboarding empty state on an empty library and filter-mismatch state with Clear filters when filtered', async () => {
+      listDawSessions.mockResolvedValue([]);
+      createDawSession.mockResolvedValue({ ...session(), id: 'daw-demo-open' });
+      getDawSession.mockResolvedValue({ ...session(), id: 'daw-demo-open' });
+      renderAt('/music/daw');
+
+      const onboarding = await screen.findByRole('region', { name: 'Get started with Music DAW' });
+      expect(within(onboarding).getByRole('button', { name: 'New project' })).toBeInTheDocument();
+      expect(within(onboarding).getByRole('button', { name: 'Browse demos' })).toBeInTheDocument();
+
+      // Applying a search filter switches to filter-mismatch copy with Clear filters.
+      const search = screen.getByLabelText('Search DAW projects and tracks');
+      fireEvent.change(search, { target: { value: 'nonexistent-song' } });
+      expect(screen.getByText('No matching projects or tracks')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+      expect(search).toHaveValue('');
+      expect(screen.getByRole('region', { name: 'Get started with Music DAW' })).toBeInTheDocument();
+
+      // Clicking Browse demos opens the Demos tab.
+      fireEvent.click(screen.getByRole('button', { name: 'Browse demos' }));
+      expect(screen.getByRole('tab', { name: 'Demos' })).toHaveAttribute('aria-selected', 'true');
     });
   });
 });
