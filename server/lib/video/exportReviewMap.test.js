@@ -37,6 +37,25 @@ describe('videoTimelineEditMap rounding', () => {
 });
 
 describe('musicVideoEditMap', () => {
+  it('reports only a real hold when frame boundaries and source times round separately', () => {
+    const take = { videoPath: '/v/a.mp4', inSec: 0, sourceSec: 2, loop: false };
+    const map = musicVideoEditMap([
+      section(take, 2 / 24, 31 / 24),
+      section({ ...take, sourceSec: 29 / 24 }, 31 / 24, 61 / 24),
+    ]);
+    expect(editHolds(map)).toEqual([{ segmentIndex: 1, startSec: 2.5, endSec: 2.542 }]);
+  });
+
+  it('does not magnify source rounding into a hold at quarter speed', () => {
+    const map = musicVideoEditMap([section({ inSec: 0, sourceSec: 1, rate: 0.25, loop: false }, 0, 13 / 24)]);
+    expect(editHolds(map)).toEqual([]);
+  });
+
+  it('applies the millisecond tolerance consistently to older maps without hold durations', () => {
+    const segment = { index: 0, kind: 'clip', rate: 1, outStartSec: 0.083, outEndSec: 1.292, sourceInSec: 0, sourceOutSec: 1.208 };
+    expect(editHolds({ segments: [segment] })).toEqual([]);
+  });
+
   it('maps a retimed, trimmed clip after a cold open and in a changed order', () => {
     const map = musicVideoEditMap([
       // Shot b plays first: 2x speed from source 2 s, so its 4 s of song cover source 2–10 s.

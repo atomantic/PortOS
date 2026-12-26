@@ -74,7 +74,8 @@ export function musicVideoEditMap(sections, { leadSec = 0, sceneTakes = new Map(
     return {
       ...base, kind: 'clip', takeFile: fileOf(c.videoPath), takeHistoryId: sceneTakes.get(c.sceneId) || null, rate,
       sourceInSec: round3((c.inSec - pad) * rate), sourceOutSec: round3((c.inSec + Math.min(span, playable) - pad) * rate),
-      ...(c.loop !== false && span > playable + EPS ? { loop: true } : {}),
+      // Compute the hold before source rounding, which a slow rate amplifies on the output clock.
+      ...(c.loop !== false && span > playable + EPS ? { loop: true } : { holdSec: round3(Math.max(0, span - playable)) }),
       ...(c.reverse ? { reverse: true } : {}),
     };
   });
@@ -127,7 +128,7 @@ export function editJoins(editMap) {
 export function editHolds(editMap) {
   return (editMap?.segments || []).filter((s) => s.kind === 'clip' && !s.loop).flatMap((s) => {
     const startSec = round3(playedEndSec(s));
-    return s.outEndSec - startSec > EPS ? [{ segmentIndex: s.index, startSec, endSec: s.outEndSec }] : [];
+    return round3(s.outEndSec - startSec) > EPS ? [{ segmentIndex: s.index, startSec, endSec: s.outEndSec }] : [];
   });
 }
 
