@@ -348,9 +348,10 @@ function AnimaticCameraWindow({ windowState, children }) {
         <div className="relative h-full w-full" style={pictureZoom > 1 ? { transform: `scale(${pictureZoom})` } : undefined}>
           {children}
         </div>
+        {/* The camera display is in the picture. Match the render's white lettering and red recording light in every theme. */}
         {(osdRecord || osdDate) && (
-          <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1 text-[10px] text-port-error" data-testid="animatic-osd">
-            {osdRecord && <span className="inline-block h-2 w-2 bg-port-error" aria-hidden="true" />}
+          <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1 text-[10px]" style={{ color: 'white' }} data-testid="animatic-osd">
+            {osdRecord && <span className="inline-block h-2 w-2" style={{ background: 'rgb(255 0 0 / 95%)' }} aria-hidden="true" />}
             {osdRecord && <span>REC</span>}
             {osdDate && <span>{osdDate}</span>}
           </div>

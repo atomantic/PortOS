@@ -216,7 +216,8 @@ describe('rewind footage and catch up', () => {
       const size = W * H;
       const frames = Array.from({ length: luma.length / size }, (_, i) => {
         const sum = luma.subarray(i * size, (i + 1) * size).reduce((a, b) => a + b, 0);
-        return Math.round((sum / size - 20) / 16);
+        // Some encoders undershoot the first luma value. Round to the nearest frame without producing -0.
+        return Math.floor((sum / size - 20) / 16 + 0.5);
       });
       return { frames, audio: segment ? null : run(['-i', output, '-vn', '-f', 's16le', '-']) };
     };
