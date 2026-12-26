@@ -32,7 +32,7 @@ export const AVATAR_TOOLS = [
         spec: { type: 'object', description: 'Optional partial HumanoidAvatarSpec JSON patch (body, face, skin, hair, outfit, style, name).' },
         castIngredientId: { type: 'string', description: 'Optional Cast catalog ingredient id to link this avatar to.' },
         attachToCast: { type: 'boolean', description: 'When true and castIngredientId is set, attach the rigged GLB directly to the Cast catalog entry.' },
-        backend: { type: 'string', enum: ['auto', 'mhr', 'procedural', 'metahuman', 'makehuman'], description: 'Body backend to build with. Default "auto" uses Meta MHR for realistic style and procedural for stylized.' },
+        backend: { type: 'string', enum: ['auto', 'mhr', 'mpfb2', 'procedural', 'metahuman', 'makehuman'], description: 'Body backend to build with. Default "auto" uses MPFB2 (when Blender+MPFB2 are installed) or Meta MHR for realistic style, and procedural for stylized.' },
       },
     },
     execute: async ({ avatarId, instructions, spec, castIngredientId, attachToCast, backend }) => {

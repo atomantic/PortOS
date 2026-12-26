@@ -7,6 +7,7 @@ import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { MAX_VOICE_RIG_BYTES } from '../lib/voice/riggedAvatar.js';
 import { listAvatarBackends } from '../lib/humanoidAvatars/avatarBackendRegistry.js';
+import { installMpfb2Runtime, probeMpfb2Readiness } from '../services/humanoidAvatars/mpfb2Runtime.js';
 import {
   AVATAR_BACKENDS,
   AVATAR_PRESENTATIONS,
@@ -23,6 +24,7 @@ import {
   attachHumanoidAvatarCastBodySchema,
   createHumanoidAvatarBodySchema,
   importMetaHumanBodySchema,
+  installMpfb2BodySchema,
   instructHumanoidAvatarBodySchema,
   listHumanoidAvatarsQuerySchema,
   updateHumanoidAvatarBodySchema,
@@ -60,6 +62,34 @@ router.get('/presets', asyncHandler(async (_req, res) => {
     backendRegistry: listAvatarBackends(),
     },
   });
+}));
+
+function sanitizeMpfb2Status(status, includePaths) {
+  if (includePaths || !status || typeof status !== 'object') return status;
+  const { addon, assets, blender, ...rest } = status;
+  return {
+    ...rest,
+    ...(blender ? { blender: { ready: blender.ready, reason: blender.reason, version: blender.version, detail: blender.detail } } : {}),
+    ...(addon ? { addon: { installed: addon.installed, version: addon.version, commitSha: addon.commitSha } } : {}),
+    ...(assets ? { assets: { installed: assets.installed, packs: assets.packs, availablePacks: assets.availablePacks } } : {}),
+  };
+}
+
+router.get('/mpfb2/status', asyncHandler(async (req, res) => {
+  const status = await probeMpfb2Readiness();
+  res.json(sanitizeMpfb2Status(status, requestHasHostControl(req)));
+}));
+
+router.post('/mpfb2/install', asyncHandler(async (req, res) => {
+  const { includeStarterPacks = true } = validateRequest(installMpfb2BodySchema, req.body || {});
+  const includePaths = requestHasHostControl(req);
+  const result = await installMpfb2Runtime({ includeStarterPacks });
+  if (includePaths) {
+    res.json(result);
+    return;
+  }
+  const { mpfb2Dir: _dir, ...safeResult } = result;
+  res.json({ ...safeResult, status: sanitizeMpfb2Status(result.status, false) });
 }));
 
 router.get('/', asyncHandler(async (req, res) => {

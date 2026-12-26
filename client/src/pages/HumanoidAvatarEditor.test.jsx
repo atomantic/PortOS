@@ -10,6 +10,8 @@ const mockApi = vi.hoisted(() => ({
   instructHumanoidAvatar: vi.fn(),
   attachHumanoidAvatarToCast: vi.fn(),
   deleteHumanoidAvatar: vi.fn(),
+  getMpfb2Status: vi.fn(),
+  installMpfb2: vi.fn(),
 }));
 
 vi.mock('../services/apiHumanoidAvatars.js', () => mockApi);
@@ -88,6 +90,7 @@ beforeEach(() => {
     options: { styles: ['realistic', 'stylized'], backends: ['auto', 'procedural', 'mpfb2', 'metahuman'] },
   });
   mockApi.listHumanoidAvatars.mockResolvedValue({ avatars: [SAMPLE_AVATAR] });
+  mockApi.getMpfb2Status.mockResolvedValue({ ready: false, reason: 'mpfb2-not-installed', detail: 'MPFB2 v2.0.18 addon is not installed yet.' });
 });
 
 describe('HumanoidAvatarEditor', () => {
@@ -377,5 +380,26 @@ describe('HumanoidAvatarEditor', () => {
     const notice = await screen.findByTestId('backend-fallback-notice');
     expect(notice.textContent).toContain('MHR assets not cached locally');
     expect(notice.textContent).toContain('procedural');
+  });
+
+  it('exposes the MPFB2 backend option and triggers on-demand install from the status banner', async () => {
+    mockApi.installMpfb2.mockResolvedValue({
+      installed: true,
+      status: { ready: true, reason: null, detail: 'MPFB2 v2.0.18 ready with Blender 5.2.3.' },
+    });
+    render(<HumanoidAvatarEditor />);
+    await screen.findByTestId('mock-glb-viewer');
+
+    const backendSelect = screen.getByLabelText('Body backend');
+    fireEvent.change(backendSelect, { target: { value: 'mpfb2' } });
+
+    const banner = await screen.findByTestId('mpfb2-status-banner');
+    expect(banner.textContent).toContain('MPFB2 v2.0.18 addon is not installed yet');
+
+    fireEvent.click(screen.getByRole('button', { name: /Install MPFB2/i }));
+    await waitFor(() => {
+      expect(mockApi.installMpfb2).toHaveBeenCalledWith({ includeStarterPacks: true });
+    });
+    expect((await screen.findByTestId('mpfb2-status-banner')).textContent).toContain('ready with Blender 5.2.3');
   });
 });

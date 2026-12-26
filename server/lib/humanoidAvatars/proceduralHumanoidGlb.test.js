@@ -128,8 +128,15 @@ describe('proceduralHumanoidGlb', () => {
     }
   });
 
-  it('rejects mpfb2 backend cleanly until Phase 2 is installed', async () => {
-    await expect(buildHumanoidAvatarGlb(AVATAR_PRESETS[0].spec, { backend: 'mpfb2' }))
-      .rejects.toMatchObject({ code: 'AVATAR_BACKEND_UNAVAILABLE', status: 501 });
+  it('rejects mpfb2 backend cleanly when Blender/MPFB2 is not installed', async () => {
+    await expect(buildHumanoidAvatarGlb(AVATAR_PRESETS[0].spec, {
+      backend: 'mpfb2',
+      probeReadinessImpl: async () => ({
+        ready: false,
+        reason: 'rigging-runtime-unavailable',
+        detail: 'Blender runtime missing',
+        blender: { ready: false, python: null },
+      }),
+    })).rejects.toMatchObject({ code: 'AVATAR_BACKEND_UNAVAILABLE', status: 503 });
   });
 });

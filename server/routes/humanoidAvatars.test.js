@@ -17,6 +17,20 @@ const mockService = {
 
 vi.mock('../services/humanoidAvatars/humanoidAvatarService.js', () => mockService);
 
+const mockMpfb2 = vi.hoisted(() => ({
+  probeMpfb2Readiness: vi.fn(),
+  installMpfb2Runtime: vi.fn(),
+}));
+
+vi.mock('../services/humanoidAvatars/mpfb2Runtime.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    probeMpfb2Readiness: mockMpfb2.probeMpfb2Readiness,
+    installMpfb2Runtime: mockMpfb2.installMpfb2Runtime,
+  };
+});
+
 const { default: humanoidAvatarsRouter } = await import('./humanoidAvatars.js');
 
 const buildApp = () => {
@@ -119,5 +133,27 @@ describe('/api/humanoid-avatars routes', () => {
       .send({ castIngredientId: 'cast-1' });
     expect(att.status).toBe(200);
     expect(att.body.media.mediaKey).toBe('m.glb');
+  });
+
+  it('reports MPFB2 readiness status and triggers on-demand install', async () => {
+    mockMpfb2.probeMpfb2Readiness.mockResolvedValue({
+      ready: false,
+      reason: 'mpfb2-not-installed',
+      detail: 'MPFB2 addon not installed',
+    });
+    const st = await request(app).get('/api/humanoid-avatars/mpfb2/status');
+    expect(st.status).toBe(200);
+    expect(st.body.reason).toBe('mpfb2-not-installed');
+
+    mockMpfb2.installMpfb2Runtime.mockResolvedValue({
+      installed: true,
+      status: { ready: true, reason: null, detail: 'MPFB2 ready' },
+    });
+    const inst = await request(app)
+      .post('/api/humanoid-avatars/mpfb2/install')
+      .send({ includeStarterPacks: true });
+    expect(inst.status).toBe(200);
+    expect(mockMpfb2.installMpfb2Runtime).toHaveBeenCalledWith({ includeStarterPacks: true });
+    expect(inst.body.installed).toBe(true);
   });
 });
