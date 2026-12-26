@@ -319,7 +319,7 @@ export default defineConfig(({ command, mode }) => {
       outDir: BUILD_OUT_DIR,
       rolldownOptions: {
         // SPA entry (`index.html`) exports nothing to external consumers; required
-        // alongside `output.format: 'es'` by `experimentalInlineCommonChunks`.
+        // alongside `output.format: 'es'` by `inlineChunks`.
         preserveEntrySignatures: false,
         output: {
           format: 'es',
@@ -344,7 +344,7 @@ export default defineConfig(({ command, mode }) => {
             // to derive `test` and by its installed-package test), not a
             // rolldown option, so it's the one field left out here.
             groups: CHUNK_GROUPS.map(({ packages, ...group }) => group),
-            experimentalInlineCommonChunks: INLINE_COMMON_CHUNKS,
+            inlineChunks: INLINE_COMMON_CHUNKS,
           },
           // Application groups disable recursive capture. Preserve initialization order across their chunks.
           strictExecutionOrder: true,
