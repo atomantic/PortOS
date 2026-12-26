@@ -1,3 +1,4 @@
+import CollectionPromptAnalysis from '../components/media/CollectionPromptAnalysis.jsx';
 import CollectionPrimaryControl from '../components/media/CollectionPrimaryControl';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -468,6 +469,8 @@ function MediaCollectionDetailContent() {
         page.setItems(previous => [item, ...previous.filter(row => !(row.kind === item.kind && row.data.filename === item.data.filename))]);
         page.refresh();
       }} />
+
+      {!isUnsorted && <CollectionPromptAnalysis collectionId={id} onProgress={page.refresh} />}
 
       <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty practiceOffer />
       <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty practiceOffer />

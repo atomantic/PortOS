@@ -8,7 +8,7 @@
 import { sidecarPathForImage } from '../../lib/assetHash.js';
 import { join } from 'node:path';
 import { stat } from 'node:fs/promises';
-import { atomicWrite, PATHS, safeJSONParse, tryReadFile } from '../../lib/fileUtils.js';
+import { atomicWrite, PATHS, safeJSONParse, tryReadFile, tryReadFileStrict } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
@@ -17,16 +17,27 @@ import { projectImageInputProvenance } from '../../lib/image/imageInputProvenanc
 // Returns `{ path, metadata }`. `path` is the resolved sidecar location, or
 // the preferred Portos location on miss — callers writing back land at the
 // canonical path automatically.
-export async function readImageSidecar(filename) {
+export async function readImageSidecar(filename, { strict = false } = {}) {
   const portosSidecar = sidecarPathForImage(filename);
   const altSidecar = join(PATHS.images, `${filename}.metadata.json`);
   for (const path of [portosSidecar, altSidecar]) {
-    const raw = await tryReadFile(path);
+    let raw;
+    if (strict) {
+      const read = await tryReadFileStrict(path);
+      if (!read.ok) throw new ServerError('Image metadata could not be read.', { status: 409, code: 'IMAGE_METADATA_UNAVAILABLE' });
+      raw = read.value;
+    } else raw = await tryReadFile(path);
     if (raw != null) {
       // Older CLI sidecars named the driver's inputs as provider inputs,
       // although they did not record the separate image-tool call.
       // Correct the read projection without rewriting an existing sidecar.
-      return { path, metadata: projectImageInputProvenance(safeJSONParse(raw, {})) };
+      // Bulk background writers must not treat unreadable metadata as an
+      // empty record and overwrite it. Explicit edits retain legacy behavior.
+      const parsed = safeJSONParse(raw, strict ? null : {});
+      if (strict && (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) {
+        throw new ServerError('Image metadata is invalid; repair it before automatic prompt analysis.', { status: 409, code: 'IMAGE_METADATA_INVALID' });
+      }
+      return { path, metadata: projectImageInputProvenance(parsed) };
     }
   }
   return { path: portosSidecar, metadata: {} };
@@ -46,11 +57,11 @@ export const sidecarEditQueue = createKeyCachedQueue();
 
 // `mutate` edits the metadata in place; returning null leaves the file as it was.
 // `reindex: false` skips the index refresh for non-searchable fields (the hash cache).
-export function editImageSidecar(filename, mutate, { reindex = true } = {}) {
+export function editImageSidecar(filename, mutate, { reindex = true, strict = false } = {}) {
   // Admit before joining the queue so a cut drains every already-requested
   // edit, including one waiting for an earlier edit's index refresh.
   return withBackupAssetPublication(() => sidecarEditQueue(filename, async () => {
-    const { path: sidecarPath, metadata } = await readImageSidecar(filename);
+    const { path: sidecarPath, metadata } = await readImageSidecar(filename, { strict });
     const result = mutate(metadata);
     if (result === null) return null;
     // A stale edit queued after deletion must not recreate its sidecar/index.

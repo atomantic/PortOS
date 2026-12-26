@@ -111,6 +111,23 @@ describe('gallery sidecar edits', () => {
     expect(indexed.at(-1)).toEqual({ prompt: 'after', hidden: true });
   });
 
+  it('fills a missing prompt but does not replace a manual prompt inside the writer queue', async () => {
+    seed('only-if-missing.png');
+    await updateImagePrompt('only-if-missing.png', '(no prompt)');
+    await expect(updateImagePrompt('only-if-missing.png', 'analysis', { onlyIfMissing: true })).resolves.toMatchObject({ prompt: 'analysis' });
+    await updateImagePrompt('only-if-missing.png', 'manual');
+    await expect(updateImagePrompt('only-if-missing.png', 'late analysis', { onlyIfMissing: true })).resolves.toBeNull();
+    expect(read('only-if-missing.png').prompt).toBe('manual');
+  });
+
+  it('refuses to replace malformed metadata during missing-only analysis', async () => {
+    const path = sidecar('corrupt.png');
+    writeFileSync(path, '{"prompt":');
+    await expect(updateImagePrompt('corrupt.png', 'analysis', { onlyIfMissing: true })).rejects.toMatchObject({ code: 'IMAGE_METADATA_INVALID' });
+    expect(readFileSync(path, 'utf8')).toBe('{"prompt":');
+    expect(indexed).toHaveLength(0);
+  });
+
   it('lets a later edit succeed after a write failed', async () => {
     seed('b.png');
     failNextWrite = true;

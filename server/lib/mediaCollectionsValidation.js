@@ -49,3 +49,10 @@ export const listQuerySchema = paginationQuerySchema.extend({
   ...listViewQuerySchema.shape,
   member: z.string().refine(isValidKey, 'member must be a valid `<kind>:<ref>` media key').optional(),
 }).refine((q) => q.member === undefined || q.view === 'summary', { message: 'member requires view=summary', path: ['member'] });
+
+// A user-triggered analysis uses exactly the chosen provider/model.
+export const collectionPromptAnalysisSchema = z.strictObject({
+  providerId: z.string().trim().min(1).max(200),
+  model: z.string().trim().max(256).optional(),
+  effort: z.string().trim().max(64).optional(),
+});
