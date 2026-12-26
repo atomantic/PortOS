@@ -67,6 +67,7 @@ vi.mock('three', async importOriginal => ({
 vi.mock('../../lib/three/controls.jsx', () => ({ OrbitControls: () => null }));
 
 import { clearAsset } from '../../lib/three/assetLoader.js';
+import { __resetWebGLAvailableCache } from '../../lib/webglSupport.js';
 import GlbViewer, { cloneGlbSceneWithOpaqueMaterials, highlightGlbNodes, isolateGlbNode } from './GlbViewer';
 
 // The scene the mounted viewer draws.
@@ -252,6 +253,23 @@ describe('GlbViewer', () => {
     gltf.pending = new Promise(() => {});
     rerender(<GlbViewer src="/data/models3d/next.glb" />);
     expect(screen.getByTestId('glb-loading-overlay')).toBeInTheDocument();
+  });
+
+  it('shows the WebGL unavailable hint without a loading overlay when WebGL is unsupported', () => {
+    __resetWebGLAvailableCache();
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    try {
+      render(<GlbViewer src="/data/models3d/robot-a1b2.glb" />);
+
+      expect(screen.getByTestId('webgl-unavailable-fallback')).toHaveAttribute('role', 'status');
+      expect(screen.getByText(/3D view unavailable/i)).toBeInTheDocument();
+      expect(screen.queryByTestId('glb-loading-overlay')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Loading 3D model/i)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('glb-canvas')).not.toBeInTheDocument();
+    } finally {
+      getContextSpy.mockRestore();
+      __resetWebGLAvailableCache();
+    }
   });
 
   it('keeps Preview display settings and Studio lighting mutually exclusive', async () => {

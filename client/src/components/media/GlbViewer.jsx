@@ -645,18 +645,18 @@ export default function GlbViewer({
               </Suspense>
               <OrbitControls makeDefault enablePan enableZoom enableRotate />
             </ThreeCanvas>
+            {!meshReady && (
+              <div
+                data-testid="glb-loading-overlay"
+                role="status"
+                aria-live="polite"
+                className="port-media-overlay pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 p-4 text-center"
+              >
+                <Loader2 className="h-6 w-6 animate-spin text-port-accent" aria-hidden="true" />
+                <span className="text-xs font-medium text-port-text">Loading 3D model…</span>
+              </div>
+            )}
           </WebGLCanvasGuard>
-        )}
-        {!loadError && !meshReady && (
-          <div
-            data-testid="glb-loading-overlay"
-            role="status"
-            aria-live="polite"
-            className="port-media-overlay pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 p-4 text-center"
-          >
-            <Loader2 className="h-6 w-6 animate-spin text-port-accent" aria-hidden="true" />
-            <span className="text-xs font-medium text-port-text">Loading 3D model…</span>
-          </div>
         )}
         {studioOpen && !loadError && compare.active && compare.image && compare.show === 'split' && (
           <div className="pointer-events-none absolute inset-0" data-testid="studio-compare-overlay">
