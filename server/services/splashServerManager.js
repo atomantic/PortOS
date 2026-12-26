@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { splashSlotSchema } from '../lib/schema/splashSlot.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
-import { isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN, splashModelById,
+import { isLocalSplashModelId, isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN, splashModelById,
   SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MEMORY_GIB, SPLASH_COMPANION_MIN_HOST_GIB, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN } from '../lib/splashRuntime.js';
 import { MANAGED_RUNTIME_APPS, SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { createBundleDaemon } from '../lib/managedDaemon.js';
@@ -14,8 +14,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isPortInUse } from '../lib/platform.js';
 import { clearJlistCache, execPm2, getAppStatusStrict } from './pm2.js';
 import { emitToOperators } from './socketIo.js';
+import { isPreparedSplashLocalModel, listSplashLocalModels, presentSplashLocalModel, requireSplashLocalModel } from './splashLocalModels.js';
 import {
-  installPinnedSplash, probeSplashEndpoint, readInstalledSplashVersion, readPreparedSplashModels, removeSplashRelease, requireSplashModel,
+  installPinnedSplash, prepareLocalSplashModel, probeSplashEndpoint, readInstalledSplashVersion, readPreparedSplashModels, removeSplashRelease, requireSplashModel,
   splashLaunchArgs, splashLaunchPrefix, splashRoot, SPLASH_UNSUPPORTED_REASON, SPLASH_VERSION, supportsManagedSplash,
 } from './splashManagedRuntime.js';
 
@@ -130,19 +131,24 @@ export async function getSplashSlots() {
   const version = await readInstalledSplashVersion();
   const slots = await configuredSplashSlots();
   const prepared = version ? await readPreparedSplashModels(version) : [];
+  const local = version ? await listSplashLocalModels().catch(() => null) : [];
   return {
+    localModels: local?.map(presentSplashLocalModel) ?? null,
     supported, installed: version === SPLASH_VERSION, prepared, operation: daemon.operation(),
     slots: await Promise.all(slots.map(async slot => {
       const target = slotDaemon(slot.port);
       const [status, endpoint, listening] = await Promise.all([
         target.read(version), probeSplashEndpoint(slot.model, { port: slot.port }), target.hasListener(),
       ]);
+      const localModel = local?.find(model => model.id === slot.model);
+      const localSelected = isLocalSplashModelId(slot.model);
       return {
-        ...slot, endpoint: `http://127.0.0.1:${slot.port}/v1`,
+        ...slot, ...(localSelected ? { localModelAvailable: Boolean(localModel), modelLabel: localModel?.label || slot.name } : {}),
+        endpoint: `http://127.0.0.1:${slot.port}/v1`,
         managed: status.owned, active: Boolean(status.active),
         state: endpoint.state === 'external' ? (status.owned ? 'running' : 'external')
           : status.active ? 'starting' : status.app === null ? 'unknown' : listening ? 'port-in-use' : 'stopped',
-        servedModel: endpoint.model || null, prepared: prepared.includes(slot.model),
+        servedModel: endpoint.model || null, prepared: localSelected ? await isPreparedSplashLocalModel(splashRoot(), version, localModel) : prepared.includes(slot.model),
       };
     })),
   };
@@ -151,6 +157,7 @@ export async function getSplashSlots() {
 export function saveSplashSlot(input) {
   const slot = splashSlotSchema.parse(input);
   return withSplashOperation('slot-save', async () => {
+    if (isLocalSplashModelId(slot.model)) await requireSplashLocalModel(slot.model);
     if (slot.maxMemoryGib > Math.floor(os.totalmem() / 2 ** 30)) throw fail('A slot memory budget cannot exceed host memory.', 400);
     const version = await readInstalledSplashVersion();
     const target = slotDaemon(slot.port);
@@ -187,7 +194,11 @@ export function prepareSplashSlot(port, { onProgress = () => {}, signal } = {}) 
     if (version !== SPLASH_VERSION) throw fail('Install or update primary Splash before preparing an instance.', 400);
     const target = slotDaemon(port);
     await target.assertPortFree();
-    await installPinnedSplash({ previousVersion: version, modelId: slot.model, emit: guardedProgress(onProgress), signal });
+    if (isLocalSplashModelId(slot.model)) {
+      await prepareLocalSplashModel(version, await requireSplashLocalModel(slot.model), { emit: guardedProgress(onProgress), signal });
+    } else {
+      await installPinnedSplash({ previousVersion: version, modelId: slot.model, emit: guardedProgress(onProgress), signal });
+    }
     return { prepared: true };
   });
 }
@@ -198,7 +209,9 @@ export function startSplashSlot(port) {
     const version = await readInstalledSplashVersion();
     if (version !== SPLASH_VERSION) throw fail('Install or update primary Splash before starting an instance.', 400);
     const target = slotDaemon(port);
-    if (!(await readPreparedSplashModels(version)).includes(slot.model)) throw fail('Prepare this instance model first.', 400, 'SPLASH_MODEL_NOT_PREPARED');
+    const local = isLocalSplashModelId(slot.model) ? await requireSplashLocalModel(slot.model) : null;
+    const prepared = local ? await isPreparedSplashLocalModel(splashRoot(), version, local) : (await readPreparedSplashModels(version)).includes(slot.model);
+    if (!prepared) throw fail('Prepare this instance model first.', 400, 'SPLASH_MODEL_NOT_PREPARED');
     const status = await target.requireStatus(version);
     target.assertNameAvailable(status);
     if (status.active) throw fail('This Splash instance is already running.');
@@ -207,7 +220,7 @@ export function startSplashSlot(port) {
     const cache = join(splashRoot(), 'slot-cache', String(port), slot.model);
     await mkdir(cache, { recursive: true, mode: 0o700 });
     await target.launch([
-      ...splashLaunchArgs(version, slot.model, slot.contextWindow, port, slot.cacheDiskGib),
+      ...splashLaunchArgs(version, slot.model, slot.contextWindow, port, slot.cacheDiskGib, local),
       '--max-memory', `${slot.maxMemoryGib}G`, '--cache-dir', cache, '--disable-ane',
     ], { killTimeoutMs: 10_000, force: true });
     try {

@@ -120,3 +120,11 @@ it('reads the context from the selected additional Splash instance port', async 
   expect(await resolveSplashHarnessContext(custom, QWEN, read)).toMatchObject({ harnessContext: { tokens: 262144 } });
   expect(read).toHaveBeenCalledExactlyOnceWith(QWEN, 'http://127.0.0.1:8010');
 });
+
+it('follows an imported GGUF id on its additional instance without inheriting the primary context', async () => {
+  const model = `local-gguf-${'a'.repeat(64)}`;
+  const read = vi.fn(async () => 131072);
+  const provider = { ...claude, defaultModel: model, envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010' }, harnessContext: { followRuntime: true } };
+  expect(await resolveSplashHarnessContext(provider, model, read)).toMatchObject({ harnessContext: { tokens: 131072 } });
+  expect(read).toHaveBeenCalledExactlyOnceWith(model, 'http://127.0.0.1:8010');
+});

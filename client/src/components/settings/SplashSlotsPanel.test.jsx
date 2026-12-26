@@ -49,3 +49,17 @@ it('adds another instance on a distinct port and does not launch it', async () =
   })));
   expect(mocks.controlSplashSlot).not.toHaveBeenCalled();
 });
+
+it('offers locally installed GGUFs as candidates and saves only their content-addressed id', async () => {
+  const model = { id: `local-gguf-${'a'.repeat(64)}`, label: 'hf.co/example/model:BF16', vision: true, size: 52e9 };
+  mocks.getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [], localModels: [model] });
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Add instance' }));
+  expect(screen.getByRole('option', { name: model.label })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Local vision' } });
+  fireEvent.change(screen.getByLabelText('Model'), { target: { value: model.id } });
+  expect(screen.getByText(/compatibility is not a security review/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Save instance' }));
+  await waitFor(() => expect(mocks.saveSplashSlot).toHaveBeenCalledWith(expect.objectContaining({ model: model.id })));
+  expect(mocks.controlSplashSlot).not.toHaveBeenCalled();
+});

@@ -17,6 +17,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { assessDownloadPreflight, assertDownloadFits, createDownloadSlot, streamResumableDownload } from '../lib/downloadPreflight.js';
 import { isSplashCacheDiskGib, SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../lib/splashRuntime.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
+import { localSplashArgs, stageSplashLocalModel, recordSplashLocalPrepared } from './splashLocalModels.js';
 export { probeSplashEndpoint } from '../lib/splashProbe.js';
 
 export const SPLASH_VERSION = '1.9.0';
@@ -111,21 +112,21 @@ export function splashLaunchPrefix(version) {
   return ['-i', ...assignments, python(directory), splashLauncher(version), 'serve'];
 }
 
-export function splashLaunchArgs(version, modelId, context, port, cacheDiskGib = 'auto') {
+export function splashLaunchArgs(version, modelId, context, port, cacheDiskGib = 'auto', localModel = null) {
   if (!isSplashCacheDiskGib(cacheDiskGib)) throw new ServerError('Choose a supported Splash SSD cache quota.', { status: 400, code: 'SPLASH_INVALID_CACHE_DISK' });
-  const model = requireSplashModel(modelId);
+  const args = localModel?.id === modelId ? localSplashArgs(splashRoot(), localModel) : modelArgs(requireSplashModel(modelId));
   return [
-    ...splashLaunchPrefix(version), ...modelArgs(model),
-    '--host', '127.0.0.1', '--port', String(port), '--served-model-name', model.id,
+    ...splashLaunchPrefix(version), ...args,
+    '--host', '127.0.0.1', '--port', String(port), '--served-model-name', modelId,
     '--announce-served-name', '--max-context', String(context), '--offline', '--persistent-cache',
     ...(cacheDiskGib === 'auto' ? [] : ['--max-cache-disk', `${cacheDiskGib}G`]),
   ];
 }
 
-async function runInstallStep(command, args, { cwd, timeoutMs, onLine, label, signal, network = false }) {
+async function runInstallStep(command, args, { cwd, timeoutMs, onLine, label, signal, network = false, offline = false }) {
   // Only model preparation needs network settings. Keeping them in env, not
   // argv, also keeps any proxy credentials out of process arguments.
-  const env = withSpawnCwdEnv({ ...cleanEnvironment(), ...(network ? artifactDownloadEnv() : {}) }, cwd);
+  const env = withSpawnCwdEnv({ ...cleanEnvironment(), ...(network ? artifactDownloadEnv() : {}), ...(offline ? { HF_HUB_OFFLINE: '1' } : {}) }, cwd);
   const result = await runStreamingCommand(command, args, onLine, {
     cwd, timeoutMs, processGroup: true, signal,
     spawnImpl: (file, argv, options) => spawn(file, argv, { ...options, env }),
@@ -210,6 +211,21 @@ export async function installPinnedSplash({ previousVersion, modelId = SPLASH_MO
   } finally {
     await rm(staging, { recursive: true, force: true }).catch(() => null);
   }
+}
+
+/** Verify and prepare existing GGUFs offline with Splash's native local importer. */
+export async function prepareLocalSplashModel(version, model, { emit, signal }) {
+  const directory = releaseDirectory(version);
+  emit('Verifying local GGUF digests. No model download is needed.');
+  const args = await stageSplashLocalModel(splashRoot(), version, model, { signal });
+  // The vendor's local preparation takes a positional target rather than --model-dir.
+  const [, target, ...projectorArgs] = args;
+  emit('Checking model and projector compatibility with the cached family drafter.');
+  await runInstallStep(python(directory), ['-E', 'install/local.py', ...projectorArgs, '--', target], {
+    cwd: directory, timeoutMs: 4 * 60 * 60_000, signal, offline: true,
+    label: 'Splash could not prepare these local GGUF files. Prepare the reviewed model of the same family first to cache its drafter; if that is already done, this model may be incompatible.',
+  });
+  await recordSplashLocalPrepared(splashRoot(), version, model);
 }
 
 async function stageRelease(staging, emit, signal) {

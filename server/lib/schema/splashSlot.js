@@ -1,7 +1,7 @@
 /** User-configured extra Splash instances. Models and settings are data, never argv fragments. */
 import { z } from './index.js';
 import { PORTS } from '../ports.js';
-import { isSplashCacheDiskGib, isSplashContextWindow, splashModelById } from '../splashRuntime.js';
+import { isSplashCacheDiskGib, isSplashContextWindow, isSplashSlotModelId } from '../splashRuntime.js';
 
 const reserved = new Set(Object.values(PORTS).filter(Number.isInteger));
 export const splashSlotPortSchema = z.number().int().min(1024).max(65535)
@@ -9,7 +9,7 @@ export const splashSlotPortSchema = z.number().int().min(1024).max(65535)
 export const splashSlotSchema = z.strictObject({
   port: splashSlotPortSchema,
   name: z.string().trim().min(1).max(80),
-  model: z.string().refine(id => splashModelById(id) !== null),
+  model: z.string().refine(isSplashSlotModelId),
   contextWindow: z.number().refine(isSplashContextWindow),
   maxMemoryGib: z.number().int().min(8),
   cacheDiskGib: z.union([z.literal('auto'), z.number()]).refine(isSplashCacheDiskGib),

@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   probe: vi.fn(),
   settings: {},
   saveSettings: vi.fn(),
+  storedModels: [],
   readProvider: vi.fn(),
   updateProvider: vi.fn(),
 }));
@@ -32,6 +34,7 @@ vi.mock('../lib/downloadPreflight.js', async (original) => ({
   streamResumableDownload: mocks.download,
 }));
 vi.mock('../lib/streamingSpawn.js', () => ({ runStreamingCommand: mocks.command }));
+vi.mock('./ollamaDiskImport.js', () => ({ listStoredModels: async () => mocks.storedModels }));
 vi.mock('./pm2.js', () => ({
   clearJlistCache: vi.fn(),
   execPm2: mocks.pm2Command,
@@ -73,6 +76,8 @@ beforeEach(async () => {
   mocks.data = await mkdtemp(join(tmpdir(), 'splash-manager-'));
   mocks.pm2 = mockedApp();
   mocks.slots.clear();
+  mocks.storedModels = [];
+  vi.stubEnv('OLLAMA_MODELS', join(mocks.data, 'ollama'));
   mocks.companion = mockedApp({ name: SPLASH_COMPANION_APP });
   mocks.settings = { localLlm: { backend: 'ollama' }, theme: 'dark' };
   mocks.saveSettings.mockImplementation(async (mutate) => { mocks.settings = mutate(mocks.settings); });
@@ -634,4 +639,37 @@ it('manages two independent additional Splash instances without disturbing prima
   expect(mocks.pm2.status).toBe('not_found');
   mocks.portUsed.mockImplementation(async port => port === 8012);
   await expect(saveSplashSlot({ ...slot, port: 8012 })).rejects.toThrow('free its port');
+});
+
+it('prepares and serves an installed GGUF slot through only local file arguments', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await installSplashRuntime();
+  const store = join(mocks.data, 'ollama');
+  const manifestDir = join(store, 'manifests', 'registry.ollama.ai', 'library', 'candidate');
+  await mkdir(manifestDir, { recursive: true });
+  await mkdir(join(store, 'blobs'), { recursive: true });
+  const contents = 'GGUFfixture';
+  const digest = createHash('sha256').update(contents).digest('hex');
+  await writeFile(join(store, 'blobs', `sha256-${digest}`), contents);
+  await writeFile(join(manifestDir, 'latest'), JSON.stringify({ layers: [{
+    mediaType: 'application/vnd.ollama.image.model', digest: `sha256:${digest}`, size: contents.length,
+  }] }));
+  mocks.storedModels = [{ id: 'candidate:latest' }];
+  const choices = await getSplashSlots();
+  expect(choices.localModels).toEqual([expect.objectContaining({ label: 'candidate:latest', vision: false })]);
+  const model = choices.localModels[0].id;
+  const slot = { port: 8010, name: 'Local candidate', model, contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  await expect(saveSplashSlot({ ...slot, model: `local-gguf-${'0'.repeat(64)}` })).rejects.toThrow('no longer installed');
+  await saveSplashSlot(slot);
+  await expect(startSplashSlot(8010)).rejects.toThrow('Prepare this instance model first');
+  await prepareSplashSlot(8010);
+  expect(mocks.command).toHaveBeenLastCalledWith(expect.any(String), expect.arrayContaining(['install/local.py', '--', join(splashRoot(), 'local-gguf', model, 'model.gguf')]), undefined, expect.any(Object));
+  mocks.probe.mockImplementation(async (id, options) => ({ state: mocks.slots.has(`portos-splash-slot-${options?.port}`) ? 'external' : 'missing', model: id }));
+  await startSplashSlot(8010);
+  expect(mocks.slots.get('portos-splash-slot-8010').args).toEqual(expect.arrayContaining([
+    '--model-dir', join(splashRoot(), 'local-gguf', model, 'model.gguf'), '--served-model-name', model, '--offline',
+  ]));
+  await stopSplashSlot(8010);
+  await rm(join(store, 'blobs', `sha256-${digest}`));
+  await expect(startSplashSlot(8010)).rejects.toThrow('no longer installed');
 });

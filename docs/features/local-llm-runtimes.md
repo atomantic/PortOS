@@ -248,7 +248,7 @@ Manage upgrades in **Settings → Software → Local AI** or **Models → Runtim
 
 Splash is a separate Apple Silicon inference server, not an Ollama or MTPLX option. PortOS manages a private, verified [Splash 1.9.0](https://github.com/incoai/splash/releases/tag/1.9.0) install on macOS 26.4+ with Apple M3 or newer.
 
-1. On the Mac running PortOS, open **Models → Runtimes → Splash → Configure**. Pick a **Splash model**: the default Inkling 2 Mini (about 17 GB, Apache-2.0), Qwen4-35B-A3B UD-Q4_K_M (about 36 GB, Apache-2.0), or Muse Glimmer 1.5 30B INT4 (about 23 GB for the weights, vision projector and DFlash2 assistant; Apache-2.0). Each is a pinned Hugging Face revision from the reviewed table in `server/lib/splashRuntime.js`; PortOS refuses any other model. Choose **Install**. PortOS downloads the pinned runtime, the chosen GGUF and the DFlash drafter Splash pairs with it. Allow additional disk space for the prepared cache. No Homebrew or terminal command is needed.
+1. On the Mac running PortOS, open **Models → Runtimes → Splash → Configure**. Pick a **Splash model**: the default Inkling 2 Mini (about 17 GB, Apache-2.0), Qwen4-35B-A3B UD-Q4_K_M (about 36 GB, Apache-2.0), or Muse Glimmer 1.5 30B INT4 (about 23 GB for the weights, vision projector and DFlash2 assistant; Apache-2.0). Each is a pinned Hugging Face revision from the reviewed table in `server/lib/splashRuntime.js`; The primary runtime uses only this reviewed table. Choose **Install**. PortOS downloads the pinned runtime, the chosen GGUF and the DFlash drafter Splash pairs with it. Allow additional disk space for the prepared cache. No Homebrew or terminal command is needed.
 2. Choose **Start** to load the chosen, already prepared model (with vision enabled). The server binds only to loopback on port 8001 and announces `inkling2-mini`, `qwen4-35b-a3b` or `muse-glimmer-1.5-30b` for the chosen model. To try another model, stop Splash, pick it and choose **Prepare**. Preparing a second model keeps the first one's cache, so you can switch between them without another full download. **Models → Performance** and coding trials can compare runs made before and after a switch. To keep Inkling running in Splash while testing Glimmer, use the optional companion below or use Glimmer through Ollama. The status verifies readiness and model identity without making a generation request. Port 8000 remains available to other runtimes.
 3. In **Models → Providers**, enable and select **OpenCode · Splash (local)** or **Claude Code · Splash (local)**. Both reach the same server. OpenCode uses the OpenAI-compatible `/v1` root and declares a local auxiliary model; Claude Code uses the Anthropic-compatible server root. All three presets ship disabled. On the first successful managed start, PortOS automatically enables the built-in **Splash (local)** Direct API preset if it still points to the local Splash endpoint and offers Inkling 2 Mini. You can disable it again in Providers. The OpenCode and Claude Code presets require manual enablement. Persistent Mind keeps its existing configuration.
 4. Choose **Stop** to free memory. After stopping, **Update** installs the release pinned by the current version of PortOS when a different pinned version is available. Updates preserve cached weights and do not restart the server; a new release re-prepares only the chosen model, so prepare any other model again after updating (its cached weights are reused). If another application is already listening on port 8001, PortOS will not replace or stop it. A compatible manually started Splash server at that port remains usable.
@@ -268,6 +268,20 @@ the PortOS-managed Splash process. Measure Splash on **Models → Performance**.
 On supported Macs with at least 96 GiB of unified memory, use **Models → Runtimes → Splash Glimmer companion** after installing the current managed Splash release. Prepare Glimmer, start the companion, and enable **OpenCode · Splash Glimmer companion** under Providers. It runs Glimmer on a second loopback port at 128K context with a 44 GiB Metal memory cap and Neural Engine off so it does not contend for the primary's Neural Engine split. It does not start at boot, modify the primary preset, or take over an occupied port. Stop the companion before updating or uninstalling the shared Splash bundle.
 
 The two processes still share memory and GPU bandwidth. Try one writer and a bounded second-pass reviewer before running two coding jobs at once. The companion's cap is not a host-wide memory reservation.
+
+### Reuse a local Ollama GGUF
+
+Under **Splash → Additional Splash instances → Add instance**, the model selector also lists
+locally installed single-file GGUF candidates (including a separate GGUF vision projector
+when present). Choose the model and a memory budget, then **Save instance → Prepare model**.
+It verifies the content-addressed blobs and runs Splash's offline local-model preparation.
+The reviewed model from the same family must already have a compatible drafter cached;
+not every GGUF is supported. No Ollama templates, adapters, or model code are imported.
+PortOS links the original weights instead of downloading a second copy. If the source is
+removed or replaced, reselect and prepare the model before restarting.
+A successful compatibility check is not a malware or model-behavior certification. Only
+use independently trusted weights and isolate community-modified models from credentials
+and privileged tools. The existing primary model and other instances are not restarted.
 
 ### Removing the runtime
 
