@@ -27,6 +27,7 @@ import { resolvePickedProvider } from '../provider/pickedProvider.js';
 import { recordRun, updateProject } from './local.js';
 import { DELIVERABLE_KINDS, deliverableMark } from './deliverableGate.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
+import { isStructuredVisualCommission } from '../../lib/creative/creativeCommissionSpec.js';
 
 // Treatment and production planning are CoS tasks, so unlike scene evaluation
 // they need a CLI/TUI provider with an agent harness. Resolution order:
@@ -79,7 +80,8 @@ export async function getStageAssignment(kind, project) {
   // `resolveStagePin` resolves (commission → project override → global
   // assignment); `commissionStagePin` returns null unless the commission names
   // a provider, so it only ever wins by naming one.
-  const assignment = pickLlmRoutePinLayer(commissionPin, resolveStagePin(kind, project, settings));
+  const assignment = pickLlmRoutePinLayer(commissionPin, resolveStagePin(kind, project,
+    kind === 'plan' && isStructuredVisualCommission(project) ? {} : settings));
   if (!assignment.providerId && !assignment.model) return {};
   return {
     ...(assignment.providerId ? { provider: assignment.providerId, providerId: assignment.providerId } : {}),
@@ -93,7 +95,12 @@ export async function getStageAssignment(kind, project) {
  * would only block in CoS and leave its project in `planning` with nothing to settle the run.
  */
 export async function stageProviderProblem(kind, project, assignment) {
-  const { providerId } = assignment || await getStageAssignment(kind, project);
+  const pin = assignment || await getStageAssignment(kind, project);
+  if (kind === 'plan' && isStructuredVisualCommission(project)) {
+    const { resolveVisualCommissionWriter } = await import('./structuredVisualPlanner.js');
+    try { await resolveVisualCommissionWriter(pin); return null; } catch (error) { return error.message; }
+  }
+  const { providerId } = pin;
   if (!providerId || await resolvePickedProvider(providerId, isProcessProvider)) return null;
   const inCommission = project.commissionId ? 'the commission or ' : '';
   const where = llmRoutePinNamesProvider(project.modelOverrides?.[kind]) ? 'Models on the project' : `${inCommission}AI Assignments`;
@@ -269,7 +276,7 @@ async function persistAndEmitTask({ id, runId, record }, project, kind, sceneId,
 // The backend this project's clips render on, so the writer is told what it cannot take
 // (the enqueue boundary refuses those inputs either way). A started Video production
 // already carries its frozen, resolved choice (effectiveVideoProject).
-async function plannedVideoPin(project) {
+export async function plannedVideoPin(project) {
   if (project.workspace === 'video') return project.renderBackend?.video ?? {};
   const { resolveVideoBackendPin } = await import('../videoGen/backendPin.js');
   return resolveVideoBackendPin(project, await getSettings());

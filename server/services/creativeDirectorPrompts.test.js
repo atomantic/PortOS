@@ -36,7 +36,7 @@ vi.mock('./promptService.js', () => ({
   }),
 }));
 
-const { buildTreatmentPrompt, buildEvaluatePrompt, buildPlanPrompt } = await import('./creativeDirectorPrompts.js');
+const { buildTreatmentPrompt, buildEvaluatePrompt, buildPlanPrompt, buildVisualCommissionPlanPrompt } = await import('./creativeDirectorPrompts.js');
 
 const baseProject = {
   id: 'cd-1',
@@ -386,5 +386,17 @@ describe('standalone Video treatment planning', () => {
     const inherited = await buildTreatmentPrompt(project);
     expect(inherited).toContain('"backendCompatibility":"unresolved"');
     expect(inherited).toContain('source record IDs are not image filenames');
+  });
+});
+
+describe('visual commission data-only prompts', () => {
+  it('includes the locked model constraints and creative brief without HTTP, credentials, or agent instructions', async () => {
+    const project = { ...baseProject, directive: { goal: 'A changing garden', constraints: { targetAbility: 'video', generation: { durationMode: 'manual' } } } };
+    const { prompt, supportsNegativePrompt } = await buildVisualCommissionPlanPrompt(project, { toolName: 'media_enqueueVideoJob', remaining: 1, prior: [], videoBackend: 'gemini', videoModelId: null });
+    expect(prompt).toContain('A changing garden');
+    expect(prompt).toContain('media_enqueueVideoJob');
+    expect(prompt).toContain('Do not include negativePrompt');
+    expect(supportsNegativePrompt).toBe(false);
+    expect(prompt).not.toMatch(/PORTOS_API_TOKEN|PATCH \/api|Authorization: Bearer/);
   });
 });

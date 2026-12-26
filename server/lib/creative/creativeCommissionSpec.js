@@ -99,6 +99,11 @@ export const ABILITY_GENERATION_SPEC = Object.freeze(
 );
 
 export const CREATIVE_COMMISSION_ABILITIES = Object.freeze(['video', 'image', 'music', 'music-video', 'series']);
+
+export const isVisualCommissionAbility = (ability) => ability === 'image' || ability === 'video';
+
+export const isStructuredVisualCommission = (project) => Boolean(project?.commissionId) && project.workspace !== 'video'
+  && isVisualCommissionAbility(project.directive?.constraints?.targetAbility);
 export const CREATIVE_COMMISSION_SCHEDULE_KINDS = Object.freeze(['DAILY', 'WEEKLY', 'CUSTOM', 'RECURRENCE']);
 export const COMMISSION_MUSIC_TASTE_ANCHOR_MAX = 5;
 export const COMMISSION_MUSIC_TASTE_PERCENT_MAX = 100;

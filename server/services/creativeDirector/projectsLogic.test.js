@@ -530,6 +530,18 @@ describe('buildProjectRecord — directive/plan (CDO Phase 2)', () => {
 });
 
 describe('applyPlan', () => {
+  it('accepts a data-only planner response only on the still-running exact project revision', () => {
+    const project = { id: 'cd-1', status: 'planning', updatedAt: 'revision-a', runs: [{ kind: 'plan', runId: 'run-a', status: 'running' }] };
+    const guard = { expectedPlanningRunId: 'run-a', expectedUpdatedAt: 'revision-a' };
+    expect(applyPlan(project, VALID_PLAN, guard).status).toBe('rendering');
+    for (const stale of [
+      { ...project, status: 'paused' },
+      { ...project, updatedAt: 'revision-b' },
+      { ...project, runs: [{ kind: 'plan', runId: 'run-a', status: 'failed' }] },
+      { ...project, runs: [...project.runs, { kind: 'plan', runId: 'run-b', status: 'running' }] },
+    ]) expect(() => applyPlan(stale, VALID_PLAN, guard)).toThrow(/changed while the model was working/);
+  });
+
   it('normalizes steps (status→pending, retryCount→0, result→null, dependsOn→[]) and flips planning→rendering', () => {
     const next = applyPlan({ id: 'cd-1', status: 'planning' }, VALID_PLAN);
     expect(next.status).toBe('rendering');

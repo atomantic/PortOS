@@ -673,7 +673,12 @@ function normalizePlanStep(step, prior, { isVideo, isInvalidated }) {
   };
 }
 
-export function applyPlan(project, planInput) {
+export function applyPlan(project, planInput, { expectedPlanningRunId, expectedUpdatedAt } = {}) {
+  if (expectedPlanningRunId && (project.status !== 'planning' || project.updatedAt !== expectedUpdatedAt
+      || project.runs?.findLast(run => run.kind === 'plan')?.runId !== expectedPlanningRunId
+      || project.runs.find(run => run.runId === expectedPlanningRunId)?.status !== 'running')) {
+    throw new ServerError('The creative plan changed while the model was working.', { status: 409, code: 'COMMISSION_PLAN_STALE' });
+  }
   assertPlannedSourceRevision(project, planInput);
   const parsed = creativeDirectorPlanSchema.safeParse(planInput);
   if (!parsed.success) {

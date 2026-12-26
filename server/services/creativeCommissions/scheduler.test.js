@@ -356,7 +356,7 @@ describe('runScheduledCommission gates', () => {
     recordRunMock.mockResolvedValueOnce({ id: 'run-1' });
     providerProblemMock.mockResolvedValueOnce('The plan provider "retired" is missing.');
     await runScheduledCommission('commission-1');
-    expect(providerProblemMock).toHaveBeenCalledWith('plan', { commissionId: 'commission-1' });
+    expect(providerProblemMock).toHaveBeenCalledWith('plan', { commissionId: 'commission-1', directive: { constraints: { targetAbility: 'video' } } });
     expect(createProjectMock).not.toHaveBeenCalled();
     expect(recordRunMock).toHaveBeenCalledWith('commission-1', expect.objectContaining({ status: 'skipped', reason: 'The plan provider "retired" is missing.' }));
     expect(surfaceMock).toHaveBeenCalledTimes(1);

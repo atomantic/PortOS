@@ -47,9 +47,9 @@ export async function setTreatment(id, treatmentInput) {
   return all[idx];
 }
 
-export async function setPlan(id, planInput) {
+export async function setPlan(id, planInput, options) {
   const { all, idx } = await loadAllAndIndex(id);
-  all[idx] = logic.applyPlan(all[idx], planInput);
+  all[idx] = logic.applyPlan(all[idx], planInput, options);
   await saveAll(all);
   return all[idx];
 }

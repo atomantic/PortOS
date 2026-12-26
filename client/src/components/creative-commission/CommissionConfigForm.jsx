@@ -20,13 +20,13 @@ import toast from '../ui/Toast';
 import { Plus, X } from '../icons';
 import { getCatalogIngredientCards } from '../../services/apiCatalog.js';
 import { isProcessProvider } from '../../lib/providers/providerTypes';
-import { supportsToolFreeOneShot } from '../../lib/providers/providerSelection.js';
+import { supportsStrictToolFreeOneShot, supportsToolFreeOneShot } from '../../lib/providers/providerSelection.js';
 import { getCommissionMusicMood, getSketchWriter } from '../../services/apiCreativeCommission.js';
 import { isCompositeProviderId } from '../../lib/providers/providerRef';
 import { getProviders } from '../../services/apiProviders.js';
 import { Link } from '../../lib/router/index.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
-import { HOSTED_CHOSEN_SECONDS_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
+import { HOSTED_CHOSEN_SECONDS_MAX, isVisualCommissionAbility } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import { videoFormatIssue } from '../../../../server/lib/video/videoFormats.js';
 import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseMoodBoardPicker';
 import CronSchedulePicker from '../CronSchedulePicker';
@@ -81,21 +81,25 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
     </section>
   );
   // Who processes this commission.
+  const visualPlanner = !form.sketchSet && isVisualCommissionAbility(form.targetAbility);
   const writer = (
     <section className="space-y-2 border-t border-port-border pt-4">
       <h3 className="text-sm font-semibold text-gray-200">AI provider &amp; model</h3>
       <p className="text-xs text-gray-500">
         {form.sketchSet
           ? 'Which AI writes the ideas. It gets the text of the starting points, your taste and your reactions, and answers once without tools, so only providers that can do that are listed. By default a local model writes them, so none of that leaves this machine.'
-          : 'Which AI writes the treatment and production plan each time this commission runs. Leave on the default to use your install’s configured Creative Director assignment.'}
+          : visualPlanner
+            ? 'Which AI writes the render prompts and settings. PortOS runs the render queue from the validated response, without giving the model any tools. Default uses a local model.'
+            : 'Which AI writes the treatment and production plan each time this commission runs. Leave on the default to use your install’s configured Creative Director assignment.'}
       </p>
       <AssignmentPicker
-        toolFree={!!form.sketchSet}
+        toolFree={!!form.sketchSet || visualPlanner}
+        strictToolFree={visualPlanner}
         assignment={form.assignment}
         onChange={(next) => patchForm(['assignment'], next)}
         onEffortChange={(effort) => patchForm(['assignment', 'effort'], effort)}
       />
-      {form.sketchSet && !form.assignment.providerId && <LocalWriterNote />}
+      {(form.sketchSet || visualPlanner) && !form.assignment.providerId && <LocalWriterNote />}
     </section>
   );
 
@@ -696,9 +700,9 @@ function LocalWriterNote() {
 // so naming the registry's active provider here would misreport the processor on
 // installs that assign the CD stages separately. Label it neutrally; the section
 // helper text points the user at their Creative Director assignment.
-function AssignmentPicker({ assignment, onChange, onEffortChange, toolFree = false }) {
+function AssignmentPicker({ assignment, onChange, onEffortChange, toolFree = false, strictToolFree = false }) {
   const [allProviders, setAllProviders] = useState([]);
-  const providers = useMemo(() => allProviders.filter(toolFree ? supportsToolFreeOneShot : isProcessProvider), [allProviders, toolFree]);
+  const providers = useMemo(() => allProviders.filter(strictToolFree ? supportsStrictToolFreeOneShot : toolFree ? supportsToolFreeOneShot : isProcessProvider), [allProviders, toolFree, strictToolFree]);
 
   useEffect(() => {
     getProviders({ silent: true })
@@ -711,7 +715,10 @@ function AssignmentPicker({ assignment, onChange, onEffortChange, toolFree = fal
     return p?.models || [];
   }, [providers, assignment.providerId]);
 
-  return (
+  return (<>
+    {strictToolFree && assignment.providerId && allProviders.length > 0 && !providers.some(provider => provider.id === assignment.providerId) && (
+      <p className="text-xs text-amber-400">The saved provider cannot run this commission without tools. Choose a compatible provider or the local default.</p>
+    )}
     <ProviderModelSelector
       providers={providers}
       composeMethods={toolFree ? ['api'] : ['cli', 'tui']}
@@ -729,5 +736,5 @@ function AssignmentPicker({ assignment, onChange, onEffortChange, toolFree = fal
       emptyProviderOption={toolFree ? 'Default (a local model)' : 'Install default (Creative Director assignment)'}
       emptyModelOption="Default model"
     />
-  );
+  </>);
 }

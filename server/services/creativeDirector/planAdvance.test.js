@@ -190,6 +190,7 @@ const mockUpdatePlanStep = vi.fn();
 const mockRecordRun = vi.fn();
 const mockUpdateRun = vi.fn();
 const mockEnqueuePlanTask = vi.fn();
+const mockStructuredVisualPlanner = vi.fn();
 const mockDispatch = vi.fn();
 const mockListJobs = vi.fn();
 
@@ -217,7 +218,10 @@ vi.mock('./local.js', () => ({
 }));
 vi.mock('./agentBridge.js', () => ({
   enqueuePlanTask: (...a) => mockEnqueuePlanTask(...a),
+  getStageAssignment: async () => ({ providerId: 'fixture' }),
+  plannedVideoPin: async () => ({ mode: 'local', modelId: 'fixture-video' }),
 }));
+vi.mock('./structuredVisualPlanner.js', () => ({ runStructuredVisualPlanner: (...a) => mockStructuredVisualPlanner(...a) }));
 vi.mock('../creative/toolRegistry.js', () => ({
   dispatchCreativeTool: (...a) => mockDispatch(...a),
 }));
@@ -351,6 +355,30 @@ describe('advanceAfterPlanStepSettled — executor', () => {
     await advanceAfterPlanStepSettled('cd-1');
     expect(mockUpdateProject).toHaveBeenCalledWith('cd-1', { status: 'planning' });
     expect(mockEnqueuePlanTask).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['image', 'video'])('runs a %s commission data-only and then dispatches the server plan, not a CoS task', async ability => {
+    const toolName = ability === 'image' ? 'media_enqueueImageJob' : 'media_enqueueVideoJob';
+    const read = makeStore({ id: 'cd-1', commissionId: 'commission-test', status: 'draft',
+      directive: { goal: 'g', constraints: { targetAbility: ability, generation: { imageCount: 1 } } }, plan: null, runs: [] });
+    let settle;
+    mockStructuredVisualPlanner.mockImplementationOnce(async () => {
+      await new Promise(resolve => { settle = resolve; });
+      await mockUpdateProject('cd-1', { status: 'rendering', plan: { steps: [step('render', { toolName, args: { params: { prompt: 'original test idea' } } })] } });
+      return true;
+    });
+    mockDispatch.mockResolvedValue({ ok: true, mode: 'execute', result: { jobId: 'fixture-job' } });
+    await advanceAfterPlanStepSettled('cd-1');
+    await vi.waitFor(() => expect(mockStructuredVisualPlanner).toHaveBeenCalledTimes(1));
+    await advanceAfterPlanStepSettled('cd-1');
+    expect(mockStructuredVisualPlanner).toHaveBeenCalledTimes(1);
+    expect(mockEnqueuePlanTask).not.toHaveBeenCalled();
+    expect(mockDispatch).not.toHaveBeenCalled();
+    expect(read().status).toBe('planning');
+    settle();
+    await vi.waitFor(() => expect(mockDispatch).toHaveBeenCalledOnce());
+    expect(mockDispatch).toHaveBeenCalledWith(toolName, { params: { prompt: 'original test idea' } }, { projectId: 'cd-1', targetAbility: ability });
+    await vi.waitFor(() => expect(read().status).toBe('complete'));
   });
 
   it('dispatches a synchronous step, marks it done, and advances to the next', async () => {

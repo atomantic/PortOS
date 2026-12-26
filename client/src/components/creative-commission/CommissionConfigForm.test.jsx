@@ -468,6 +468,24 @@ describe('CommissionConfigForm shape that a backend does not render', () => {
   });
 });
 
+describe('CommissionConfigForm visual planning', () => {
+  it.each(['image', 'video'])('offers only tool-free provider choices for %s commissions', async targetAbility => {
+    api.getProviders.mockResolvedValue({ providers: [
+      { id: 'fixture-api', name: 'Example API', type: 'api', models: ['test'] },
+      { id: 'safe-cli', name: 'Tool-free CLI', type: 'cli', toolFreeOneShot: true, models: ['test'] },
+      { id: 'readonly-cli', name: 'Read-only CLI', type: 'cli', authoringOneShot: true, models: ['test'] },
+      { id: 'old-tui', name: 'Existing TUI', type: 'tui', models: ['test'] },
+    ] });
+    render(<Harness targetAbility={targetAbility} assignment={{ providerId: 'old-tui' }} />);
+    expect(await screen.findByText(/saved provider cannot run this commission without tools/i)).toBeInTheDocument();
+    const provider = screen.getByLabelText('Provider');
+    expect(Array.from(provider.options).map(option => option.value)).toEqual(expect.arrayContaining(['fixture-api', 'safe-cli']));
+    expect(Array.from(provider.options).find(option => option.value === 'readonly-cli')).toBeUndefined();
+    fireEvent.change(provider, { target: { value: 'fixture-api' } });
+    await waitFor(() => expect(screen.queryByText(/saved provider cannot run/)).not.toBeInTheDocument());
+  });
+});
+
 describe('CommissionConfigForm sketch set', () => {
   const renderSet = (assignment) => render(<CommissionConfigForm form={toForm({ sketchSet: {}, assignment })} patchForm={() => {}} saving={false} onSave={() => {}} />);
 
