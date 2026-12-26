@@ -48,10 +48,12 @@ Released: 2026-12-26
 - Optional POST practice keeps return destinations and Learn handoffs, resumes interrupted runs within 24 hours, and saves partial progress during the first drill.
 - POST makes untimed Training and Learn Cards easier to find, visualizes music theory cards, and groups drill settings into searchable tabs.
 - Voice Studio lets you rename voices and saved output clips inline and offers expanded modulation controls.
+- GitHub account settings accept human and bot logins under Trusted authors and route their pull requests and issues through trusted review.
 
 ## Fixed
 
-- Keep the next Video Gen draft editable while an earlier job runs and honor image-only frame routing on supported Gemini, Grok, fal, and Runway clips.
+- Keep the next Video Gen draft editable while an earlier job runs.
+- Music Video shots set to generate from the start frame alone now omit automatic reference sheets on supported Gemini, Grok, fal, and Runway models.
 - In Gemini media generation, distinguish newly generated video players from earlier players on sends and retries.
 - Avoid extra held frames in Music Video reviews, preserve uploaded clip titles, and show the probed clip duration in history.
 - Keep Music Video's review panel above other panels after reload and preserve unseen shot code when replacing or removing versions.
@@ -59,7 +61,7 @@ Released: 2026-12-26
 - Recover 3D views after WebGL context loss and show a capability message when WebGL is unavailable.
 - Clarify Apps status and retry controls, reset DevTools filters, and make API Explorer tools searchable.
 - Avoid showing an empty embeddings-model warning while models load, and report available macOS storage in line with Finder.
-- Clear GitHub alerts for merged or closed threads and support trusted authors when filtering alerts.
+- Clear GitHub alerts for merged pull requests and closed issues or pull requests.
 
 ## Full Changelog
 
