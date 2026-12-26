@@ -759,29 +759,52 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
   }
 
   it.skipIf(avatarTarget)('rehearses a saved face and adjusts framing without another download or call change', async () => {
-    const page = await fixture.browser.newPage({ viewport: { width: 1200, height: 820 } });
+    const page = await fixture.browser.newPage({
+      viewport: { width: 1200, height: 820 }, reducedMotion: 'reduce',
+    });
     try {
-      const { preview, portraitCamera, downloads, writes } = await openHumanoidEditor(page);
-      await page.getByRole('button', { name: 'Ah', exact: true }).click();
-      await page.waitForFunction(() => window.fixtureRigMetrics.jaw > .45);
-      expect(await page.getByLabel('Voice channel', { exact: true }).inputValue()).toBe('1');
-      const canvas = await preview.locator('canvas').boundingBox();
+      const { preview, portraitCamera, downloads, writes } = await voiceCallPhase(
+        'the saved avatar editor to render its first portrait frame', BROWSER_FIXTURE_PHASE_MS.warmup, async () => {
+          const editor = await openHumanoidEditor(page);
+          await page.waitForFunction(height => Math.abs(window.fixtureRigMetrics?.height - height) < .0001, editor.portraitCamera.height);
+          return editor;
+        },
+      );
+      // Cold Vite and WebGL setup have their own budget. Reserve time to close the page on a failed interaction.
+      const deadline = performance.now() + TEST_TIMEOUT_MS - 2500;
+      const step = (name, run) => voiceCallPhase(name, deadline - performance.now(), run);
+      const portrait = preview.getByLabel('3D call portrait', { exact: true });
+
+      await step('Ah to render an open jaw', async () => {
+        await preview.getByRole('button', { name: 'Ah', exact: true }).click();
+        await page.waitForFunction(() => window.fixtureRigMetrics.jaw > .45);
+      });
+      expect(await step('the voice channel selection', () => preview.getByLabel('Voice channel', { exact: true }).inputValue())).toBe('1');
+      const canvas = await step('the portrait canvas dimensions', () => portrait.boundingBox());
       expect(canvas.height).toBeGreaterThan(250);
       expect(canvas.width).toBeCloseTo(canvas.height, 0);
-      await page.getByLabel('Portrait zoom').press('ArrowRight');
-      await page.waitForFunction(height => Math.abs(window.fixtureRigMetrics.height - height) < .0001, portraitCamera.height / 1.01);
-      await page.getByRole('button', { name: 'Blink', exact: true }).click();
-      await page.waitForFunction(() => window.fixtureRigMetrics.blink > .95);
-      await page.getByRole('tab', { name: '3D model', exact: true }).click();
-      await preview.locator('canvas').waitFor();
-      await page.getByRole('tab', { name: 'Call preview' }).click();
-      await preview.locator('canvas').waitFor();
+      await step('portrait zoom to update the rendered camera', async () => {
+        await preview.getByLabel('Portrait zoom').press('ArrowRight');
+        await page.waitForFunction(height => Math.abs(window.fixtureRigMetrics.height - height) < .0001, portraitCamera.height / 1.01);
+      });
+      await step('Blink to render both eyes closed', async () => {
+        await preview.getByRole('button', { name: 'Blink', exact: true }).click();
+        await page.waitForFunction(() => window.fixtureRigMetrics.blink > .95);
+      });
+      await step('the 3D model canvas to appear', async () => {
+        await preview.getByRole('tab', { name: '3D model', exact: true }).click();
+        await preview.getByLabel('3D model viewer', { exact: true }).waitFor();
+      });
+      await step('the call portrait canvas to return', async () => {
+        await preview.getByRole('tab', { name: 'Call preview' }).click();
+        await portrait.waitFor();
+      });
       expect(downloads()).toBe(1);
       expect(writes).toEqual([]);
     } finally {
       await page.close();
     }
-  }, TEST_TIMEOUT_MS);
+  }, BROWSER_FIXTURE_PHASE_MS.warmup + TEST_TIMEOUT_MS);
 
   it.skipIf(avatarTarget)('previews local edits on a phone and reaches the intended agent without changing the call', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 375, height: 800 }, hasTouch: true });
