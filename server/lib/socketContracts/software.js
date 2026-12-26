@@ -31,6 +31,11 @@ const runtimeUpdateProperties = {
 const runtimeJobProgress = softwareProgress('Node.js and pm2 job output.', runtimeUpdateProperties, ['step', 'status', 'timestamp']);
 
 export const SOFTWARE_SOCKET_CONTRACTS = {
+  'splash:slots:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate independently configured Splash instance status after an operation changes.',
+    payloadSchema: { type: 'null' },
+  },
   'software:blender': softwareProgress('Managed Blender installation output.', {
     ...softwareStepProperties, version: { type: 'string' },
   }, ['step', 'status', 'version']),

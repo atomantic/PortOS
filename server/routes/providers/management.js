@@ -22,6 +22,7 @@ import { isDerivedPreset } from '../../lib/provider/providerGraphRecords.js';
 import { isCompositeProviderId, PRESET_ONLY_MESSAGE } from '../../lib/provider/providerRef.js';
 import { detectSystemCapabilities } from '../../lib/systemCapabilities.js';
 import { presentProvider } from './presenter.js';
+import { scopeSplashServingModels } from '../../lib/splashServingModels.js';
 import { isUntrustedContentProvider } from '../../lib/untrustedContentSelection.js';
 import { untrustedContentWindowsFor } from '../../lib/untrustedContentWindow.js';
 
@@ -142,7 +143,7 @@ export function createProviderManagementRoutes(providerService, readProviders) {
 
   router.get('/active', asyncHandler(async (req, res) => {
     const provider = await providerService.getActiveProvider();
-    res.json(presentProvider(provider, await detectSystemCapabilities()));
+    res.json(presentProvider(await scopeSplashServingModels(provider), await detectSystemCapabilities()));
   }));
 
   // PUT /active must be defined before PUT /:id to avoid the wildcard
@@ -166,7 +167,7 @@ export function createProviderManagementRoutes(providerService, readProviders) {
   router.get('/:id', asyncHandler(async (req, res) => {
     const provider = await providerService.getProviderById(req.params.id);
     if (!provider) throw new ServerError('Provider not found', { status: 404 });
-    res.json(presentProvider(provider, await detectSystemCapabilities()));
+    res.json(presentProvider(await scopeSplashServingModels(provider), await detectSystemCapabilities()));
   }));
 
   // PUT /:id — intercept to (a) validate the body via a partial provider

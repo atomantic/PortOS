@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   data: '',
   pm2: null,
-  companion: null,
+  companion: null, slots: new Map(),
   download: vi.fn(),
   preflight: vi.fn(),
   command: vi.fn(),
@@ -51,7 +51,7 @@ vi.mock('./splashManagedRuntime.js', async (original) => ({
   probeSplashEndpoint: mocks.probe,
 }));
 
-import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, getSplashManagedState, installSplashRuntime, upgradeSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
+import { getSplashSlots, saveSplashSlot, prepareSplashSlot, startSplashSlot, stopSplashSlot, removeSplashSlot, getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, getSplashManagedState, installSplashRuntime, upgradeSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
 import { SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { SPLASH_VERSION, splashRoot } from './splashManagedRuntime.js';
 import { getSplashRuntimeStatus } from './splashRuntimeStatus.js';
@@ -72,20 +72,27 @@ beforeEach(async () => {
   vi.resetAllMocks();
   mocks.data = await mkdtemp(join(tmpdir(), 'splash-manager-'));
   mocks.pm2 = mockedApp();
+  mocks.slots.clear();
   mocks.companion = mockedApp({ name: SPLASH_COMPANION_APP });
   mocks.settings = { localLlm: { backend: 'ollama' }, theme: 'dark' };
   mocks.saveSettings.mockImplementation(async (mutate) => { mocks.settings = mutate(mocks.settings); });
   mocks.portUsed.mockResolvedValue(false);
   mocks.readProvider.mockResolvedValue(null);
   mocks.probe.mockResolvedValue({ state: 'external', model: 'inkling2-mini' });
-  mocks.pm2Status.mockImplementation(async (name) => name === SPLASH_COMPANION_APP ? mocks.companion : mocks.pm2);
+  mocks.pm2Status.mockImplementation(async (name) => name.startsWith('portos-splash-slot-') ? (mocks.slots.get(name) || mockedApp({ name })) : name === SPLASH_COMPANION_APP ? mocks.companion : mocks.pm2);
   mocks.pm2Command.mockImplementation(async (args) => {
     if (args[0] === 'start') {
       const name = args[args.indexOf('--name') + 1];
       const companion = name === SPLASH_COMPANION_APP;
+      if (name.startsWith('portos-splash-slot-')) {
+        mocks.slots.set(name, mockedApp({ name, status: 'online', pm_id: Number(name.split('-').at(-1)), args: args.slice(args.indexOf('--') + 1) }));
+        return;
+      }
       mocks[companion ? 'companion' : 'pm2'] = mockedApp({ name, status: 'online', pm_id: companion ? 43 : 42, args: args.slice(args.indexOf('--') + 1) });
     }
     if (args[0] === 'delete') {
+      const slotName = `portos-splash-slot-${args[1]}`;
+      if (mocks.slots.has(slotName)) { mocks.slots.delete(slotName); return; }
       if (args[1] === '43') mocks.companion = mockedApp({ name: SPLASH_COMPANION_APP });
       else mocks.pm2 = mockedApp();
     }
@@ -593,4 +600,38 @@ it('refuses to stop an unowned PM2 app or external companion during Splash upgra
   mocks.portUsed.mockImplementation(async (port) => port === 8004);
   await expect(upgradeSplashRuntime()).rejects.toThrow('Stop the Splash Glimmer companion');
   expect(mocks.pm2Command).not.toHaveBeenCalled();
+});
+
+it('manages two independent additional Splash instances without disturbing primary', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await installSplashRuntime();
+  await startSplashServer();
+  const primary = mocks.pm2;
+  const slot = { port: 8010, name: 'Qwen', model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  await saveSplashSlot(slot);
+  await saveSplashSlot({ ...slot, port: 8011, name: 'Inkling', model: 'inkling2-mini' });
+  await prepareSplashSlot(8010);
+  mocks.probe.mockImplementation(async (model, options) => options?.port
+    ? { state: mocks.slots.has(`portos-splash-slot-${options.port}`) ? 'external' : 'missing', model }
+    : { state: 'external', model: 'inkling2-mini' });
+  await startSplashSlot(8010);
+  await startSplashSlot(8011);
+  expect(mocks.pm2).toBe(primary);
+  expect(mocks.slots.get('portos-splash-slot-8010').args).toEqual(expect.arrayContaining([
+    '--port', '8010', '--max-memory', '40G', '--cache-dir', join(splashRoot(), 'slot-cache', '8010', slot.model),
+  ]));
+  expect((await getSplashSlots()).slots).toEqual([
+    expect.objectContaining({ port: 8010, state: 'running', servedModel: slot.model }),
+    expect.objectContaining({ port: 8011, state: 'running', servedModel: 'inkling2-mini' }),
+  ]);
+  await expect(removeSplashSlot(8010)).rejects.toThrow('Stop this instance');
+  await stopSplashServer();
+  mocks.probe.mockImplementation(async (model, options) => ({ state: mocks.slots.has(`portos-splash-slot-${options?.port}`) ? 'external' : 'missing', model }));
+  await expect(uninstallSplashRuntime()).rejects.toThrow('Stop Splash instance');
+  await stopSplashSlot(8010);
+  await removeSplashSlot(8010);
+  expect(mocks.slots.has('portos-splash-slot-8011')).toBe(true);
+  expect(mocks.pm2.status).toBe('not_found');
+  mocks.portUsed.mockImplementation(async port => port === 8012);
+  await expect(saveSplashSlot({ ...slot, port: 8012 })).rejects.toThrow('free its port');
 });

@@ -55,7 +55,7 @@ async function probeSplashEndpointOnce(expectedModel, origin) {
   return { state: 'missing' };
 }
 
-export function probeSplashEndpoint(expectedModel = SPLASH_MODEL, { companion = false } = {}) {
-  const origin = companion ? SPLASH_COMPANION_ORIGIN : SPLASH_ORIGIN;
+export function probeSplashEndpoint(expectedModel = SPLASH_MODEL, { companion = false, port } = {}) {
+  const origin = Number.isInteger(port) ? `http://127.0.0.1:${port}` : companion ? SPLASH_COMPANION_ORIGIN : SPLASH_ORIGIN;
   return splashProbeFlight.run(`${origin}/${expectedModel}`, () => probeSplashEndpointOnce(expectedModel, origin));
 }

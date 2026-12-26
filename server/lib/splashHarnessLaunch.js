@@ -25,7 +25,7 @@ export async function resolveSplashHarnessContext(provider, model, readWindow = 
   if (!followsSplashContext(provider, target)) return provider;
   const tokens = target.companion
     ? await readWindow(target.model, SPLASH_COMPANION_ORIGIN) ?? SPLASH_COMPANION_CONTEXT
-    : await readWindow(target.model) ?? SPLASH_CONTEXT;
+    : await (target.origin ? readWindow(target.model, target.origin) : readWindow(target.model)) ?? SPLASH_CONTEXT;
   // This is a launch-only overlay. Never turn a runtime observation into a
   // saved pin, or a later Splash restart would leave the provider behind.
   return { ...provider, harnessContext: { tokens, ...(target.kind === 'opencode' ? { model: target.model } : {}) } };

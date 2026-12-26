@@ -67,6 +67,7 @@ vi.mock('../services/slotstreamModelManager.js', () => ({
 }));
 vi.mock('../services/splashRuntimeStatus.js', () => ({ getSplashRuntimeStatus: vi.fn() }));
 vi.mock('../services/splashServerManager.js', () => ({
+  getSplashSlots: vi.fn(), saveSplashSlot: vi.fn(), removeSplashSlot: vi.fn(), prepareSplashSlot: vi.fn(), startSplashSlot: vi.fn(), stopSplashSlot: vi.fn(),
   getSplashCompanionStatus: vi.fn(),
   prepareSplashCompanion: vi.fn(),
   startSplashCompanion: vi.fn(),
@@ -948,4 +949,20 @@ it('save-startup excludes every on-demand runtime from the boot dump', async () 
   expect(response.status).toBe(200);
   expect(response.body).toEqual(result);
   expect(saveProcessList).toHaveBeenCalledExactlyOnceWith(null, { exclude: onDemandRuntimeAppNames() });
+});
+
+it('validates slot config and action routes and requires host control', async () => {
+  const slot = { port: 8010, name: 'Qwen', model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  splash.saveSplashSlot.mockResolvedValue({ slot });
+  expect((await makeApp(peer).put('splash/slots', slot)).status).toBe(403);
+  expect((await makeApp().put('splash/slots', { ...slot, port: 8001 })).status).toBe(400);
+  expect((await makeApp().put('splash/slots', { ...slot, model: '--arbitrary' })).status).toBe(400);
+  expect((await makeApp().put('splash/slots', { ...slot, extra: 'argv' })).status).toBe(400);
+  expect(splash.saveSplashSlot).not.toHaveBeenCalled();
+  expect((await makeApp().put('splash/slots', slot)).status).toBe(200);
+  expect(splash.saveSplashSlot).toHaveBeenCalledExactlyOnceWith(slot);
+  splash.startSplashSlot.mockResolvedValue({ success: true });
+  expect((await makeApp(peer).post('splash/slots/8010/action', { action: 'start' })).status).toBe(403);
+  expect((await makeApp().post('splash/slots/8010/action', { action: 'start' })).status).toBe(202);
+  expect(splash.startSplashSlot).toHaveBeenCalledExactlyOnceWith(8010, expect.objectContaining({ onProgress: expect.any(Function) }));
 });

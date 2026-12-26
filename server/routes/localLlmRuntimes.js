@@ -21,7 +21,7 @@ import { setLlamaServerAutoStart } from '../services/llamaServerAutoStart.js'
 import { onDemandRuntimeAppNames } from '../lib/managedRuntimeApps.js'
 import { getMtplxServerStatus, startMtplxServer, stopMtplxServer, installMtplx, uninstallMtplx, waitForMtplxReady } from '../services/mtplxServerManager.js'
 import { getSplashRuntimeStatus } from '../services/splashRuntimeStatus.js'
-import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, installSplashRuntime, upgradeSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
+import { getSplashSlots, saveSplashSlot, removeSplashSlot, prepareSplashSlot, startSplashSlot, stopSplashSlot, getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, installSplashRuntime, upgradeSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
 import { getMkserveRuntimeStatus, installMkserve, startMkserveServer, stopMkserveServer, uninstallMkserve } from '../services/mkserveRuntimeManager.js'
 import { getSlotstreamServerStatus, startSlotstreamServer, stopSlotstreamServer, installSlotstream, uninstallSlotstream, waitForSlotstreamReady } from '../services/slotstreamServerManager.js'
 import { cancelSlotstreamModelDownload, downloadSlotstreamModel, removeSlotstreamModel } from '../services/slotstreamModelManager.js'
@@ -33,7 +33,8 @@ import { resetProviderReadinessCache } from '../services/provider/providerReadin
 import { syncRuntimeProviderModels } from '../services/localRuntimeProviderSync.js'
 import { emitToOperatorsOn } from '../services/socketIo.js'
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js'
-import { requestHasHostControl } from '../services/authGate.js'
+import { assertHostControl, requestHasHostControl } from '../services/authGate.js'
+import { splashSlotSchema, splashSlotParamsSchema, splashSlotActionSchema } from '../lib/schema/splashSlot.js'
 import { localLlmProgress as emitter } from './localLlmProgress.js'
 
 const router = Router()
@@ -315,6 +316,71 @@ router.post('/splash/cancel', bundleCancelRoute('splash'))
 router.post('/splash/start', bundleActionRoute('splash', 'start'))
 router.post('/splash/stop', bundleActionRoute('splash', 'stop'))
 router.post('/splash/uninstall', bundleActionRoute('splash', 'uninstall'))
+
+// Extra instances are explicitly configured and operated; no auto-start.
+// Preparation can take hours, so report an acknowledged background operation
+// instead of depending on an HTTP connection for the download's lifetime.
+let slotOperation = null
+let slotError = null
+const assertSlotIdle = () => {
+  if (slotOperation) throw new ServerError('A Splash instance operation is in progress.', { status: 409 })
+}
+router.get('/splash/slots', asyncHandler(async (req, res) => {
+  assertHostControl(req)
+  const status = await getSplashSlots()
+  res.json({ ...status, operation: slotOperation?.operation ?? status.operation, lastError: slotError })
+}))
+router.put('/splash/slots', asyncHandler(async (req, res) => {
+  assertHostControl(req)
+  assertSlotIdle()
+  res.json(await saveSplashSlot(validateRequest(splashSlotSchema, req.body)))
+}))
+router.delete('/splash/slots/:port', asyncHandler(async (req, res) => {
+  assertHostControl(req)
+  const { port } = validateRequest(splashSlotParamsSchema, req.params)
+  assertSlotIdle()
+  res.json(await removeSplashSlot(port))
+}))
+router.post('/splash/slots/:port/action', asyncHandler(async (req, res) => {
+  assertHostControl(req)
+  const { port } = validateRequest(splashSlotParamsSchema, req.params)
+  const { action } = validateRequest(splashSlotActionSchema, req.body)
+  const run = { prepare: prepareSplashSlot, start: startSplashSlot, stop: stopSplashSlot }[action]
+  assertSlotIdle()
+  const controller = action === 'prepare' ? new AbortController() : null
+  const operation = { id: randomUUID(), port, action, message: action === 'prepare' ? 'Preparing model' : action === 'start' ? 'Starting instance' : 'Stopping instance' }
+  slotOperation = { operation, controller }
+  slotError = null
+  emitToOperatorsOn(req.app.get('io'), 'splash:slots:changed')
+  res.status(202).json({ operation })
+  void Promise.resolve().then(() => run(port, { signal: controller?.signal, onProgress: progress => {
+    const message = typeof progress === 'string' ? progress : progress?.message
+    if (message && !controller?.signal.aborted) {
+      operation.message = message
+      emitToOperatorsOn(req.app.get('io'), 'splash:slots:changed')
+    }
+  } })).catch(err => {
+    if (!controller?.signal.aborted) {
+      slotError = err instanceof ServerError ? (err.responseMessage || err.message) : 'Instance operation failed. See PortOS server logs.'
+      if (!(err instanceof ServerError)) console.error('Splash instance operation failed:', err?.message)
+    }
+  }).finally(() => {
+    slotOperation = null
+    emitToOperatorsOn(req.app.get('io'), 'splash:slots:changed')
+    resetProviderReadinessCache()
+    emitToOperatorsOn(req.app.get('io'), 'providers:changed')
+  })
+}))
+
+router.post('/splash/slots/cancel', asyncHandler(async (req, res) => {
+  assertHostControl(req)
+  const { operationId } = validateRequest(managedInklingCancelSchema, req.body ?? {})
+  if (!slotOperation?.controller || slotOperation.operation.id !== operationId) return res.json({ cancelled: false })
+  slotOperation.controller.abort()
+  slotOperation.operation.message = 'Cancelling preparation…'
+  emitToOperatorsOn(req.app.get('io'), 'splash:slots:changed')
+  res.json({ cancelled: true })
+}))
 
 router.get('/splash-companion/status', statusRoute('splash-companion'))
 router.post('/splash-companion/install', bundleActionRoute('splash-companion', 'install'))

@@ -121,6 +121,10 @@ export default function useProviderModels({ filter, allowDefault = false, presel
       filterSelectableModels(sourceModels(provider, withEffort)),
       provider,
     );
+    if (provider?.splashServing) {
+      const eligible = modelFilter ? models.filter((m) => modelFilter(m, provider)) : models;
+      return eligible.includes(provider.defaultModel) ? provider.defaultModel : eligible[0] || '';
+    }
     if (!modelFilter) {
       // Configured-default sentinels are intentionally removed from the option
       // list, but remain a valid selected value when the provider/model gate
@@ -237,7 +241,7 @@ export default function useProviderModels({ filter, allowDefault = false, presel
       );
       const filtered = modelFilter ? models.filter((m) => modelFilter(m, currentProvider)) : models;
       const defaultModel = currentProvider.defaultModel;
-      if (modelFilter && defaultModel && !filtered.includes(defaultModel)
+      if (!currentProvider.splashServing && modelFilter && defaultModel && !filtered.includes(defaultModel)
         && filterSelectableModels([defaultModel]).length
         && isProviderModelHardwareCompatible(currentProvider, defaultModel)
         && modelFilter(defaultModel, currentProvider)) filtered.push(defaultModel);

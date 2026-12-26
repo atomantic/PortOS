@@ -6,6 +6,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import ContextWindowSelect from '../ui/ContextWindowSelect.jsx';
 import { JobStage } from '../ui/JobProgress.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
+import SplashSlotsPanel from './SplashSlotsPanel.jsx';
 import { formatContextTokens, formatCount } from '../../lib/formatters';
 import { SPLASH_CACHE_DISK_GIB_OPTIONS, SPLASH_CONTEXT, SPLASH_CONTEXT_WINDOWS, SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../../../../server/lib/splashRuntime.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
@@ -638,6 +639,7 @@ export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInPro
         <button type="button" onClick={onRefresh} className={neutralBtn}><RefreshCw size={12} />Check {label} status</button>
       </ServerRow>
       <RuntimeLogDisclosure logs={status?.recentLogs} />
+      {id === 'splash' && status?.supported && <SplashSlotsPanel />}
     </section>
   );
 }

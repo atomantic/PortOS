@@ -158,6 +158,7 @@ export const codexCatalogModelIds = (provider) => {
  * @returns {unknown[]}
  */
 export const providerModelList = (provider) => {
+  if (provider?.splashServing) return provider.models || [];
   const catalog = codexCatalogModelIds(provider);
   if (catalog) return catalog;
   return provider?.models?.length ? provider.models : [provider?.defaultModel];
@@ -173,6 +174,7 @@ export const providerModelList = (provider) => {
 export const providerModelOptions = (provider) => {
   if (provider?.type !== 'api' && hasModelFlag(provider?.args)) return [null];
   const models = filterSelectableModels(providerModelList(provider)).filter(isGenerationModel);
+  if (provider?.splashServing) return models;
   return models.length && !isConfiguredDefaultModel(provider?.defaultModel) ? models : [null, ...models];
 };
 
@@ -226,6 +228,11 @@ export const MODEL_SOURCE = Object.freeze({
  * @returns {{models: unknown[], source: string, unlistedSelection: boolean}}
  */
 export const resolveProviderModelOptions = (provider, selectedModel) => {
+  if (provider?.splashServing) {
+    const models = filterSelectableModels(provider.models || []);
+    const unlistedSelection = !!selectedModel && !models.includes(selectedModel);
+    return { models: unlistedSelection ? [...models, selectedModel] : models, source: MODEL_SOURCE.shipped, unlistedSelection };
+  }
   const shipped = withStaleAntigravityPin(
     provider,
     filterSelectableModels(selectableModelsForProvider(provider, provider?.models)),
