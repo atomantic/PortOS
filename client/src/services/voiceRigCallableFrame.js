@@ -30,6 +30,7 @@
       port.close();
     }
     try {
+      if (self.origin !== 'null') throw new Error('Callable Tiny frame is not opaque');
       workerUrl = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
       // A classic blob worker can start under an opaque origin. Chromium rejects
       // a module worker's initial blob fetch in this context. Its own dynamic

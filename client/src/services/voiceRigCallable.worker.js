@@ -7,6 +7,7 @@ self.onmessage = async ({ data }) => {
   if (data?.event === 'init' && !started) {
     started = true;
     try {
+      if (self.location.origin !== 'null') throw new Error('Callable Tiny worker is not opaque');
       const url = source => URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
       const { sources, assets } = data;
       const resample = url(sources.resampler);

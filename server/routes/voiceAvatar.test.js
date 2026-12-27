@@ -149,10 +149,15 @@ it('keeps optional Callable status, install and immutable asset reads operator-o
   expect((await request(app).get(base + '/callable/assets/private/credentials.json')).status).toBe(404);
 });
 
-it('fails closed until the actual pinned opaque browser runtime is verified', async () => {
-  expect((await request(app).get(base + '/callable/status')).body).toMatchObject({ available: false, installed: false });
-  expect((await request(app).post(base + '/callable/install').send({})).status).toBe(503);
-  expect((await request(app).get(base + '/callable/assets/js/index.js')).status).toBe(503);
+it('exposes verified availability without an install and performs setup only for an explicit operator request', async () => {
+  const status = vi.spyOn(callableRuntime, 'callableRuntimeStatus').mockResolvedValue({ available: true, installed: false });
+  const install = vi.spyOn(callableRuntime, 'installCallableRuntime').mockResolvedValue({ available: true, installed: true });
+  try {
+    expect((await request(app).get(base + '/callable/status')).body).toMatchObject({ available: true, installed: false });
+    expect(install).not.toHaveBeenCalled();
+    expect((await request(app).post(base + '/callable/install').send({})).body).toMatchObject({ available: true, installed: true });
+    expect(install).toHaveBeenCalledOnce();
+  } finally { status.mockRestore(); install.mockRestore(); }
 });
 
 

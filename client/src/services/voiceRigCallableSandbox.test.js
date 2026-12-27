@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { webcrypto } from 'node:crypto';
 import { createCallableSandboxWorker, fetchVerifiedCallableAsset } from './voiceRigCallableSandbox.js';
-import { callableFrameDocument, CALLABLE_SANDBOX_POLICY } from './voiceRigCallablePolicy.js';
+import { callableFrameDocument, CALLABLE_SANDBOX_POLICY, supportsCallableBrowser } from './voiceRigCallablePolicy.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -28,5 +28,18 @@ it('refuses an integrity failure before inserting an executable iframe', async (
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/voice/avatar/callable/assets/'), expect.objectContaining({
     method: 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
   }));
-  expect(() => createCallableSandboxWorker()).toThrow('verification is pending');
+  expect(() => createCallableSandboxWorker()).toThrow('compatible secure Chromium browser');
+});
+
+
+it('limits experimental activation to secure Chromium 156+ without treating the browser brand as authority', () => {
+  const capabilities = { isSecureContext: true, crypto: webcrypto, WebAssembly, Worker: function Worker() {}, MessageChannel };
+  const chromium = version => ({ ...capabilities, navigator: { userAgentData: { brands: [{ brand: 'Chromium', version }] } } });
+  expect(supportsCallableBrowser(chromium('156'))).toBe(true);
+  expect(supportsCallableBrowser(chromium('159'))).toBe(true);
+  expect(supportsCallableBrowser(chromium('155'))).toBe(false);
+  expect(supportsCallableBrowser({ ...chromium('156'), isSecureContext: false })).toBe(false);
+  expect(supportsCallableBrowser({ ...chromium('156'), Worker: undefined })).toBe(false);
+  expect(supportsCallableBrowser({ ...capabilities, navigator: { userAgent: 'CriOS Safari' } })).toBe(false);
+  expect(supportsCallableBrowser({ ...capabilities, navigator: { userAgentData: { brands: [{ brand: 'Safari', version: '156' }] } } })).toBe(false);
 });

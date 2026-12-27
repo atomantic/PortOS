@@ -6,7 +6,7 @@ import runtime from './voiceRigCallableRuntime.js?raw';
 import processor from '../lib/voiceRigCallableProcessor.js?raw';
 import resampler from '../lib/voiceRigResampler.js?raw';
 import pose from '../lib/voiceRigCallablePose.js?raw';
-import { callableFrameDocument } from './voiceRigCallablePolicy.js';
+import { callableFrameDocument, supportsCallableBrowser } from './voiceRigCallablePolicy.js';
 
 export const fetchVerifiedCallableAsset = async (name, signal) => {
   if (!Object.hasOwn(CALLABLE_ASSETS, name)) throw new Error('Unknown Callable Tiny asset');
@@ -40,7 +40,7 @@ export const fetchVerifiedCallableAsset = async (name, signal) => {
 // holds the private port and validates all traffic before forwarding it.
 export function createCallableSandboxWorker() {
   if (!CALLABLE_BROWSER_VERIFIED) throw new Error('Callable Tiny browser isolation verification is pending');
-  if (!globalThis.crypto?.subtle || !globalThis.MessageChannel) throw new Error('Callable Tiny requires a secure browser context');
+  if (!supportsCallableBrowser()) throw new Error('Callable Tiny requires a compatible secure Chromium browser');
   const controller = new AbortController();
   const nonce = [...crypto.getRandomValues(new Uint8Array(24))].map(n => n.toString(16).padStart(2, '0')).join('');
   const frame = document.createElement('iframe');
@@ -77,7 +77,12 @@ export function createCallableSandboxWorker() {
     frame.addEventListener('load', () => {
       if (closed) return;
       try {
-        frame.contentWindow.postMessage({
+        const target = frame.contentWindow;
+        if (!target) throw new Error('Callable Tiny sandbox frame unavailable');
+        let opaque = false;
+        try { void target.document; } catch (error) { opaque = error?.name === 'SecurityError'; }
+        if (!opaque) throw new Error('Callable Tiny frame is not opaque');
+        target.postMessage({
           event: 'setup', assets, workerSource, sources: { runtime, processor, resampler, pose },
         }, '*', [port2, ...Object.values(assets)]);
       } catch (error) { proxy.onerror?.(error); }
