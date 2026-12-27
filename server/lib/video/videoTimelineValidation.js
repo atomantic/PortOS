@@ -20,6 +20,8 @@ import { shotCutEffectSchema, shotGlitchSchema, shotTextSchema } from '../film/s
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../musicVideo/musicVideoTransitions.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
 
+export const releaseSongSchema = z.object({ trackId: z.string().trim().min(1).max(160).nullable() }).strict();
+
 // Lane schemas mirror server/services/videoTimeline/segments.js. Zod is the
 // coarse shape/bounds gate at the edge; the service validators re-check the
 // cross-field rules (fades fitting inside their own duration, asset

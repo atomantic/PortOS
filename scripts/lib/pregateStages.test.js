@@ -475,8 +475,17 @@ describe('workflow lint (actionlint) stage', () => {
   const available = { actionlint: { ok: true, bin: 'actionlint', version: '1.7.12' } };
   const missing = { actionlint: { ok: false, bin: 'actionlint', reason: 'no actionlint at PATH (need 1.7.12)' } };
 
-  it('selects the stage only when the plan lints a workflow file', () => {
+  it('selects the stage only when the plan lints a workflow file or actionlint tooling', () => {
     expect(workflowLintSelected(workflowPlan)).toBe(true);
+    for (const file of ['scripts/lib/actionlint.js', 'scripts/install-actionlint.js', 'scripts/run-actionlint.js']) {
+      const toolingPlan = planWith({ lint: { mode: 'files', files: [file] } });
+      expect(workflowLintSelected(toolingPlan), file).toBe(true);
+      expect(shellLintSelected(toolingPlan), file).toBe(false);
+      expect(pythonLintSelected(toolingPlan), file).toBe(false);
+      expect(uncoveredSuites(toolingPlan, { prerequisites: missing }), file).toEqual([{
+        suite: 'actionlint', reason: 'prerequisite missing: no actionlint at PATH (need 1.7.12)', remedy: UNCOVERED_SUITES.actionlint,
+      }]);
+    }
     expect(workflowLintSelected(planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }))).toBe(false);
     expect(workflowLintSelected(planWith({ lint: { mode: 'full', files: [] } }))).toBe(true);
   });
@@ -512,8 +521,17 @@ describe('shell lint (shellcheck) stage', () => {
   const available = { shellcheck: { ok: true, bin: 'shellcheck', version: '0.9.0' } };
   const missing = { shellcheck: { ok: false, bin: 'shellcheck', reason: 'no shellcheck at PATH' } };
 
-  it('selects the stage only when the plan lints an eligible shell script', () => {
+  it('selects the stage only when the plan lints an eligible shell script or shellcheck tooling', () => {
     expect(shellLintSelected(shellPlan)).toBe(true);
+    for (const file of ['scripts/lib/shellcheck.js', 'scripts/lib/compositeActions.js', 'scripts/run-shellcheck.js']) {
+      const toolingPlan = planWith({ lint: { mode: 'files', files: [file] } });
+      expect(shellLintSelected(toolingPlan), file).toBe(true);
+      expect(workflowLintSelected(toolingPlan), file).toBe(false);
+      expect(pythonLintSelected(toolingPlan), file).toBe(false);
+      expect(uncoveredSuites(toolingPlan, { prerequisites: missing }), file).toEqual([{
+        suite: 'shellcheck', reason: 'prerequisite missing: no shellcheck at PATH', remedy: UNCOVERED_SUITES.shellcheck,
+      }]);
+    }
     expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['scripts/my-tool'] }, shellLint: true }))).toBe(true);
     expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['scripts/my-notes'] }, shellLint: false }))).toBe(false);
     expect(shellLintSelected(planWith({ lint: { mode: 'files', files: ['shell/ghostty.sh'] } }))).toBe(false);
@@ -569,9 +587,18 @@ describe('python lint (ruff) stage', () => {
   const available = { ruff: { ok: true, bin: '/opt/pipx/bin/ruff', version: '0.17.6' } };
   const missing = { ruff: { ok: false, bin: 'ruff', reason: 'no ruff at PATH (need 0.17.6)' } };
 
-  it('selects the stage only when the plan lints an eligible Python file or ruff.toml', () => {
+  it('selects the stage only when the plan lints an eligible Python file, ruff.toml, or ruff tooling', () => {
     expect(pythonLintSelected(pythonPlan)).toBe(true);
     expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['ruff.toml'] } }))).toBe(true);
+    for (const file of ['scripts/lib/ruff.js', 'scripts/install-ruff.js', 'scripts/run-ruff.js']) {
+      const toolingPlan = planWith({ lint: { mode: 'files', files: [file] } });
+      expect(pythonLintSelected(toolingPlan), file).toBe(true);
+      expect(workflowLintSelected(toolingPlan), file).toBe(false);
+      expect(shellLintSelected(toolingPlan), file).toBe(false);
+      expect(uncoveredSuites(toolingPlan, { prerequisites: missing }), file).toEqual([{
+        suite: 'ruff', reason: 'prerequisite missing: no ruff at PATH (need 0.17.6)', remedy: UNCOVERED_SUITES.ruff,
+      }]);
+    }
     expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['scripts/fixtures/ruff/undefined-name.py'] } }))).toBe(false);
     expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }))).toBe(false);
     expect(pythonLintSelected(planWith({ lint: { mode: 'full', files: [] } }))).toBe(true);

@@ -4,7 +4,7 @@ import { RemoveTrack } from '../videoEditor/VideoEditorWorkspace.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatCount, formatDurationSec, plural } from '../../lib/formatters.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
-import { shotEffects } from '../../lib/musicVideoShotEffects.js';
+import { shotEffectCount } from '../../lib/musicVideoShotEffects.js';
 import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
 import HouseRulesLine from '../media/HouseRulesLine.jsx';
@@ -21,7 +21,6 @@ import { filmChecklist } from '../../lib/filmChecklist.js';
 import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../lib/filmScript.js';
 
 const time = formatDurationSec;
-const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
 const NO_SHOTS = Object.freeze(new Set());
 const NO_FAILED_STILLS = Object.freeze(new Map());
 const NO_FAILED_CLIPS = Object.freeze(new Map());
@@ -49,7 +48,7 @@ function RenderShotsFold({ rendering, failed, unreadable, children }) {
   );
 }
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, textEffect = null, onText = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, textEffect = null, onText = null, onOpenEditor, onOpenEffects = null, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   const renderScenes = useMemo(() => scenes.filter(item => !item.creditsCard), [scenes]);
@@ -156,7 +155,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         {matches.map((item) => {
           const active = item.sceneId === shot.sceneId;
           const status = statuses.get(item.sceneId);
-          const fxCount = shotEffects(item, FILM_EFFECT_OPTIONS).length;
+          const fxCount = shotEffectCount(item);
           const hasOwnLook = item.filmLook != null;
           return (
             <li key={item.sceneId} className="flex min-w-0 items-center">
@@ -198,11 +197,6 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
                       {plural(item.notes.length, 'note')}
                     </span>
                   )}
-                  {fxCount > 0 && (
-                    <span className="inline-flex items-center gap-0.5 rounded bg-port-accent/15 px-1 text-[10px] text-port-accent" title={`${plural(fxCount, 'effect')}`}>
-                      <Zap size={9} aria-hidden="true" />{fxCount}
-                    </span>
-                  )}
                   {hasOwnLook && (
                     <Aperture size={10} className="text-port-accent" title="Custom shot film look" aria-hidden="true" />
                   )}
@@ -214,6 +208,14 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
                   </span>
                 </span>
               </button>
+              {onOpenEffects && (
+                <button type="button" className="port-studio-btn mr-1 shrink-0 @max-[26rem]:gap-1 @max-[26rem]:px-1.5" onClick={() => onOpenEffects(item)}
+                  title={`Edit shot effects · ${plural(fxCount, 'effect')}`} aria-label={`Edit effects for shot ${item.number}`}>
+                  <Zap size={13} aria-hidden="true" className={fxCount ? 'text-port-accent' : undefined} />
+                  <span className="hidden @[20rem]:inline">Effects</span>
+                  {fxCount > 0 && <span className="tabular-nums">{formatCount(fxCount)}</span>}
+                </button>
+              )}
               <button type="button" className="port-studio-btn mr-1 shrink-0 @max-[26rem]:gap-1 @max-[26rem]:px-1.5" onClick={() => onOpenEditor(item)}
                 title={`Open shot editor · ${plural(item.takes.length, 'take')}`} aria-label={`Review takes for shot ${item.number}`}>
                 <FilmIcon size={13} aria-hidden="true" />

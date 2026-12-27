@@ -27,7 +27,7 @@ import { loadMhrModel, MHR_LICENSE_LABEL } from './mhrAssets.js';
 import {
   computeSmoothNormals,
   evaluateMhrBody,
-  MHR_SPECIAL_JOINTS,
+  getMhrStaticTables,
 } from './mhrEvaluator.js';
 
 /**
@@ -154,21 +154,7 @@ function buildSkirtShell(evaluated, lengthFactor = 1.0) {
 function buildMhrFaceMorphTargets(model, evaluated) {
   const { positions, specialJoints, scaleToMeters } = evaluated;
   const vCount = positions.length / 3;
-  const jawIdx = MHR_SPECIAL_JOINTS.jaw;
-
-  // Extract per-vertex MHR jaw weight (joint 114)
-  const jawWeights = new Float32Array(vCount);
-  for (let v = 0; v < vCount; v++) {
-    const base8 = v * 8;
-    for (let k = 0; k < 8; k++) {
-      const w = model.weights[base8 + k];
-      if (w <= 1e-6) break;
-      if (model.jointIds[base8 + k] === jawIdx) {
-        jawWeights[v] = w;
-        break;
-      }
-    }
-  }
+  const { jawWeights } = getMhrStaticTables(model);
 
   const leftEye = specialJoints.leftEye;
   const rightEye = specialJoints.rightEye;
@@ -179,95 +165,127 @@ function buildMhrFaceMorphTargets(model, evaluated) {
   const mouthHalfW = eyeSpan * 0.45;
   const deltaScale = scaleToMeters * 100; // ~1.0 at 172 cm
 
+  const headMinY = head[1] - 0.1;
+  const headFrontZ = head[2] + 0.02;
+  const mouthScaleX = mouthHalfW * 1.4;
+  const sideScaleX = mouthHalfW * 0.6;
+  const leftEyeX = leftEye[0];
+  const leftEyeY = leftEye[1] + 0.006;
+  const leftEyeMinZ = leftEye[2] - 0.015;
+  const rightEyeX = rightEye[0];
+  const rightEyeY = rightEye[1] + 0.006;
+  const rightEyeMinZ = rightEye[2] - 0.015;
+
   const targets = Object.create(null);
   for (const name of RIG_MOUTH_TARGETS) {
-    const delta = new Float32Array(vCount * 3);
-    for (let v = 0; v < vCount; v++) {
-      const i = v * 3;
-      const x = positions[i];
-      const y = positions[i + 1];
-      const z = positions[i + 2];
+    targets[name] = new Float32Array(vCount * 3);
+  }
 
-      // Only touch head/face region
-      if (y < head[1] - 0.1) continue;
+  const jawDrop = targets.jaw_drop;
+  const lipPressorL = targets.lip_pressor_l;
+  const lipPressorR = targets.lip_pressor_r;
+  const lipPuckerL = targets.lip_pucker_l;
+  const lipPuckerR = targets.lip_pucker_r;
+  const lipStretcherL = targets.lip_stretcher_l;
+  const lipStretcherR = targets.lip_stretcher_r;
+  const lipFunnelerLb = targets.lip_funneler_lb;
+  const lipFunnelerRb = targets.lip_funneler_rb;
+  const lipFunnelerLt = targets.lip_funneler_lt;
+  const lipFunnelerRt = targets.lip_funneler_rt;
+  const lipCornerPullerL = targets.lip_corner_puller_l;
+  const lipCornerPullerR = targets.lip_corner_puller_r;
+  const lipSuckLb = targets.lip_suck_lb;
+  const lipSuckRb = targets.lip_suck_rb;
+  const tongueOut = targets.tongue_out;
+  const tongueUp = targets.tongue_up;
+  const eyesClosedL = targets.eyes_closed_l;
+  const eyesClosedR = targets.eyes_closed_r;
 
-      const jw = jawWeights[v];
-      const frontMask = z > head[2] + 0.02 ? 1 : 0;
-      const mouthDist = Math.hypot((x / (mouthHalfW * 1.4)), (y - mouthY) / 0.032);
-      const lipMask = frontMask * Math.max(0, 1 - mouthDist);
-      const upperLip = lipMask * (y >= mouthY ? 1 : 0);
-      const lowerLip = lipMask * (y < mouthY ? 1 : 0);
-      const leftMask = x > 0 ? Math.min(1, x / (mouthHalfW * 0.6)) : 0;
-      const rightMask = x < 0 ? Math.min(1, -x / (mouthHalfW * 0.6)) : 0;
+  for (let v = 0; v < vCount; v++) {
+    const i = v * 3;
+    const y = positions[i + 1];
 
-      let dx = 0;
-      let dy = 0;
-      let dz = 0;
+    // Only touch head/face region
+    if (y < headMinY) continue;
 
-      if (name === 'jaw_drop') {
-        const w = Math.max(jw, lowerLip * 0.85);
-        dy = -0.022 * w * deltaScale;
-        dz = -0.005 * w * deltaScale;
-      } else if (name === 'lip_pressor_l') {
-        dy = (y >= mouthY ? -0.004 : 0.004) * lipMask * leftMask * deltaScale;
-      } else if (name === 'lip_pressor_r') {
-        dy = (y >= mouthY ? -0.004 : 0.004) * lipMask * rightMask * deltaScale;
-      } else if (name === 'lip_pucker_l') {
-        dx = -0.008 * lipMask * leftMask * deltaScale;
-        dz = 0.011 * lipMask * leftMask * deltaScale;
-      } else if (name === 'lip_pucker_r') {
-        dx = 0.008 * lipMask * rightMask * deltaScale;
-        dz = 0.011 * lipMask * rightMask * deltaScale;
-      } else if (name === 'lip_stretcher_l') {
-        dx = 0.01 * lipMask * leftMask * deltaScale;
-      } else if (name === 'lip_stretcher_r') {
-        dx = -0.01 * lipMask * rightMask * deltaScale;
-      } else if (name === 'lip_funneler_lb') {
-        dz = 0.01 * lowerLip * leftMask * deltaScale;
-        dy = -0.005 * lowerLip * leftMask * deltaScale;
-      } else if (name === 'lip_funneler_rb') {
-        dz = 0.01 * lowerLip * rightMask * deltaScale;
-        dy = -0.005 * lowerLip * rightMask * deltaScale;
-      } else if (name === 'lip_funneler_lt') {
-        dz = 0.01 * upperLip * leftMask * deltaScale;
-        dy = 0.005 * upperLip * leftMask * deltaScale;
-      } else if (name === 'lip_funneler_rt') {
-        dz = 0.01 * upperLip * rightMask * deltaScale;
-        dy = 0.005 * upperLip * rightMask * deltaScale;
-      } else if (name === 'lip_corner_puller_l') {
-        dx = 0.008 * lipMask * leftMask * deltaScale;
-        dy = 0.009 * lipMask * leftMask * deltaScale;
-      } else if (name === 'lip_corner_puller_r') {
-        dx = -0.008 * lipMask * rightMask * deltaScale;
-        dy = 0.009 * lipMask * rightMask * deltaScale;
-      } else if (name === 'lip_suck_lb') {
-        dz = -0.008 * lowerLip * leftMask * deltaScale;
-        dy = 0.004 * lowerLip * leftMask * deltaScale;
-      } else if (name === 'lip_suck_rb') {
-        dz = -0.008 * lowerLip * rightMask * deltaScale;
-        dy = 0.004 * lowerLip * rightMask * deltaScale;
-      } else if (name === 'tongue_out') {
-        const inner = frontMask * Math.max(0, 1 - Math.hypot(x / 0.02, (y - mouthY) / 0.015));
-        dz = 0.012 * inner * deltaScale;
-      } else if (name === 'tongue_up') {
-        const inner = frontMask * Math.max(0, 1 - Math.hypot(x / 0.02, (y - mouthY) / 0.015));
-        dy = 0.007 * inner * deltaScale;
-      } else if (name === 'eyes_closed_l' || name === 'eyes_closed_r') {
-        const eye = name === 'eyes_closed_l' ? leftEye : rightEye;
-        const d = Math.hypot((x - eye[0]) / 0.022, (y - (eye[1] + 0.006)) / 0.014);
-        if (d < 1 && z > eye[2] - 0.015) {
-          dy = -0.011 * (1 - d) * deltaScale;
+    const x = positions[i];
+    const z = positions[i + 2];
+    const frontMask = z > headFrontZ ? 1 : 0;
+    let lowerLip = 0;
+
+    if (frontMask) {
+      const mouthDist = Math.hypot(x / mouthScaleX, (y - mouthY) / 0.032);
+      const lipMask = Math.max(0, 1 - mouthDist);
+      if (lipMask > 0) {
+        const isUpper = y >= mouthY;
+        const upperLip = isUpper ? lipMask : 0;
+        lowerLip = isUpper ? 0 : lipMask;
+        const leftMask = x > 0 ? Math.min(1, x / sideScaleX) : 0;
+        const rightMask = x < 0 ? Math.min(1, -x / sideScaleX) : 0;
+        const pressorSign = isUpper ? -0.004 : 0.004;
+
+        if (leftMask > 0) {
+          lipPressorL[i + 1] = pressorSign * lipMask * leftMask * deltaScale;
+          lipPuckerL[i] = -0.008 * lipMask * leftMask * deltaScale;
+          lipPuckerL[i + 2] = 0.011 * lipMask * leftMask * deltaScale;
+          lipStretcherL[i] = 0.01 * lipMask * leftMask * deltaScale;
+          lipCornerPullerL[i] = 0.008 * lipMask * leftMask * deltaScale;
+          lipCornerPullerL[i + 1] = 0.009 * lipMask * leftMask * deltaScale;
+          if (lowerLip > 0) {
+            lipFunnelerLb[i + 1] = -0.005 * lowerLip * leftMask * deltaScale;
+            lipFunnelerLb[i + 2] = 0.01 * lowerLip * leftMask * deltaScale;
+            lipSuckLb[i + 1] = 0.004 * lowerLip * leftMask * deltaScale;
+            lipSuckLb[i + 2] = -0.008 * lowerLip * leftMask * deltaScale;
+          } else {
+            lipFunnelerLt[i + 1] = 0.005 * upperLip * leftMask * deltaScale;
+            lipFunnelerLt[i + 2] = 0.01 * upperLip * leftMask * deltaScale;
+          }
+        } else if (rightMask > 0) {
+          lipPressorR[i + 1] = pressorSign * lipMask * rightMask * deltaScale;
+          lipPuckerR[i] = 0.008 * lipMask * rightMask * deltaScale;
+          lipPuckerR[i + 2] = 0.011 * lipMask * rightMask * deltaScale;
+          lipStretcherR[i] = -0.01 * lipMask * rightMask * deltaScale;
+          lipCornerPullerR[i] = -0.008 * lipMask * rightMask * deltaScale;
+          lipCornerPullerR[i + 1] = 0.009 * lipMask * rightMask * deltaScale;
+          if (lowerLip > 0) {
+            lipFunnelerRb[i + 1] = -0.005 * lowerLip * rightMask * deltaScale;
+            lipFunnelerRb[i + 2] = 0.01 * lowerLip * rightMask * deltaScale;
+            lipSuckRb[i + 1] = 0.004 * lowerLip * rightMask * deltaScale;
+            lipSuckRb[i + 2] = -0.008 * lowerLip * rightMask * deltaScale;
+          } else {
+            lipFunnelerRt[i + 1] = 0.005 * upperLip * rightMask * deltaScale;
+            lipFunnelerRt[i + 2] = 0.01 * upperLip * rightMask * deltaScale;
+          }
         }
       }
 
-      if (dx || dy || dz) {
-        delta[i] = dx;
-        delta[i + 1] = dy;
-        delta[i + 2] = dz;
+      const inner = Math.max(0, 1 - Math.hypot(x / 0.02, (y - mouthY) / 0.015));
+      if (inner > 0) {
+        tongueOut[i + 2] = 0.012 * inner * deltaScale;
+        tongueUp[i + 1] = 0.007 * inner * deltaScale;
       }
     }
-    targets[name] = delta;
+
+    const jawW = Math.max(jawWeights[v], lowerLip * 0.85);
+    if (jawW > 0) {
+      jawDrop[i + 1] = -0.022 * jawW * deltaScale;
+      jawDrop[i + 2] = -0.005 * jawW * deltaScale;
+    }
+
+    if (z > leftEyeMinZ) {
+      const dL = Math.hypot((x - leftEyeX) / 0.022, (y - leftEyeY) / 0.014);
+      if (dL < 1) {
+        eyesClosedL[i + 1] = -0.011 * (1 - dL) * deltaScale;
+      }
+    }
+    if (z > rightEyeMinZ) {
+      const dR = Math.hypot((x - rightEyeX) / 0.022, (y - rightEyeY) / 0.014);
+      if (dR < 1) {
+        eyesClosedR[i + 1] = -0.011 * (1 - dR) * deltaScale;
+      }
+    }
   }
+
   return targets;
 }
 

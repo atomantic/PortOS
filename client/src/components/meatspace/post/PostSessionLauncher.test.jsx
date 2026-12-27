@@ -1375,10 +1375,10 @@ describe('PostSessionLauncher — POST section discoverability', () => {
     },
   };
 
-  it('shows the executive-control opt-in card with a /post/config link when all three pack drills are disabled', async () => {
+  it('shows the executive-control opt-in card with a /post/config?tab=cognitive link when all three pack drills are disabled', async () => {
     const { container } = renderIt({ config: executiveControlDisabledConfig });
     await waitFor(() => expect(screen.getByRole('button', { name: /Enable executive-control drills/ })).toBeInTheDocument());
-    expect(container.querySelector('a[href="/post/config"]')).toBeTruthy();
+    expect(container.querySelector('a[href="/post/config?tab=cognitive"]')).toBeTruthy();
   });
 
   it('hides the executive-control opt-in card when Cognitive is disabled, excluded, or any pack drill is enabled', async () => {

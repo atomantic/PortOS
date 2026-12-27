@@ -28,6 +28,7 @@ import { PATHS, resolveGalleryImage } from '../lib/fileUtils.js';
 import { extractEvaluationFrames, safeUnder } from '../lib/ffmpeg.js';
 import { canShowImagesToolFree } from '../lib/image/imageReviewProviders.js';
 import { splashServingOrigin } from '../lib/splashServingModels.js';
+import { usesLocalCliProgressTimeout } from '../lib/provider/localCliTimeout.js';
 import { isLocalSplashProvider, probeSplashEndpoint } from '../lib/splashProbe.js';
 import { isClaudeProvider } from '../lib/provider/providerModels.js';
 import {
@@ -327,7 +328,9 @@ async function runVision({ provider, model, effort, prompt, screenshots }) {
     model,
     effort: effort || defaultEffort,
     screenshots,
-    timeout,
+    // Leave local headless callers on the provider's progress-based clock.
+    // Forwarding the inherited setting as an explicit override reinstates a wall limit.
+    ...(usesLocalCliProgressTimeout(provider) ? {} : { timeout }),
     toolFree: true,
     allowFallback: false,
   }).catch((err) => {

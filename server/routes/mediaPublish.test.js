@@ -1,0 +1,128 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import express from '../lib/http/index.js';
+import { request } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { timelineCutHash } from '../lib/video/timelineRenders.js';
+
+vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('media-publish-') }));
+const state = vi.hoisted(() => ({ records: new Map(), history: [], timelines: [], emit: vi.fn() }));
+vi.mock('../lib/db.js', async original => {
+  const query = async (sql, [id, json] = []) => {
+    if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+    if (sql.startsWith('INSERT INTO media_releases')) {
+      state.records.set(id, JSON.parse(json));
+      return { rows: [] };
+    }
+    if (sql.startsWith('SELECT data FROM media_releases')) return { rows: state.records.has(id) ? [{ data: state.records.get(id) }] : [] };
+    if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name })) };
+    throw new Error('Unexpected database operation');
+  };
+  return { ...await original(), query, withTransaction: fn => fn({ query }) };
+});
+vi.mock('../services/videoGen/history.js', async original => ({
+  ...await original(), readHistorySnapshot: async () => state.history,
+  getHistoryItem: async id => state.history.find(item => item.id === id),
+}));
+vi.mock('../services/videoTimeline/local.js', async original => ({
+  ...await original(), listProjects: async () => state.timelines, getProject: async id => state.timelines.find(t => t.id === id),
+}));
+vi.mock('../services/socketIo.js', async original => ({ ...await original(), emitToOperators: state.emit }));
+vi.mock('../services/tracks/index.js', async original => ({
+  ...await original(), getTrack: async id => id === 'score' ? { id, title: 'Soundtrack', audioFilename: 'score.wav' } : null,
+}));
+
+const { mkdir, writeFile } = await import('node:fs/promises');
+const { join } = await import('node:path');
+const { PATHS } = await import('../lib/paths.js');
+const { default: timeline } = await import('./videoTimeline.js');
+const { default: publishing } = await import('./musicVideoPublish.js');
+const { buildPublishPayload } = await import('../services/musicVideo/publish/payloads.js');
+const app = express();
+app.use(express.json());
+app.use('/api/video-timeline', timeline);
+app.use('/api/music-video', publishing);
+app.use(errorMiddleware);
+const releases = '/api/video-timeline/releases';
+const copy = '/api/music-video/mp-original/publish-kit/copy';
+const cut = { id: 'cut', name: 'Full cut', source: { kind: 'film', workId: 'film' }, segments: [], overlays: [], audio: { tracks: [], clipVolume: 1 } };
+const master = { id: 'original', timelineProjectId: 'cut', filename: 'full.mp4', createdAt: '2026-01-01T00:00:00Z',
+  timelineCutHash: timelineCutHash(cut), width: 1280, height: 720, numFrames: 2400, fps: 24 };
+beforeEach(async () => {
+  state.records.clear();
+  state.history = [{ ...master }];
+  state.timelines = [{ ...cut }];
+  state.emit.mockClear();
+  await mkdir(PATHS.videos, { recursive: true });
+  await writeFile(join(PATHS.videos, 'full.mp4'), 'full cut');
+});
+afterAll(cleanupTempDataRoots);
+
+describe('publishing a Film or Timeline render', () => {
+  it('previews without creating a project, then persists only release choices through the shared API', async () => {
+    const detail = await request(app).get(`${releases}/mp-original`);
+    expect(detail.status).toBe(200);
+    expect(detail.body).toMatchObject({ name: 'Full cut', renderHistoryId: 'original', audioAnalysis: { durationSec: 100 },
+      source: { kind: 'film', workId: 'film', timelineId: 'cut', filename: 'full.mp4' },
+      publishKit: { skippedTargets: ['suno', 'sunoHook', 'distrokid'] } });
+    expect(state.records.size).toBe(0);
+    const patch = { youtube: { title: 'Episode one' }, facebook: { post: 'Remember this?' }, skippedTargets: ['x', 'suno'] };
+    const saved = await request(app).patch(copy).send(patch);
+    expect(saved.status).toBe(200);
+    expect(state.emit).toHaveBeenCalledWith('media-publish:changed', { id: 'mp-original' });
+    const reopened = await request(app).get(`${releases}/mp-original`);
+    expect(reopened.body.publishKit).toMatchObject({ copy: { youtube: patch.youtube, facebook: patch.facebook }, skippedTargets: patch.skippedTargets });
+    expect((await request(app).patch(copy).send({ skippedTargets: [] })).body.project.publishKit.skippedTargets).toBeUndefined();
+    expect((await request(app).get(`${releases}/mp-original`)).body.publishKit.skippedTargets).toBeUndefined();
+  });
+
+  it('uses the full master and social encode for drafts and refuses a skipped platform', async () => {
+    const { project } = (await request(app).patch(copy).send({
+      youtube: { title: 'The complete opening' }, linkedin: { post: 'Take a look' },
+    })).body;
+    const owner = state.records.get(project.id);
+    owner.publishKit.master = { renderHistoryId: 'original', filename: 'full.mp4' };
+    owner.publishKit.exports = [{ kind: 'teaser', filename: 'preview.mp4' }, { kind: 'x-1080p', filename: 'social.mp4' }];
+    const reopened = (await request(app).get('/api/video-timeline/releases/mp-original')).body;
+    expect(buildPublishPayload('youtube', reopened).video.name).toBe('full.mp4');
+    expect(buildPublishPayload('linkedin', reopened, { socialFormat: 'native' }).video.name).toBe('social.mp4');
+    const blocked = await request(app).post('/api/music-video/mp-original/publish/suno/preview').send({});
+    expect(blocked.body).toMatchObject({ ready: false, problem: expect.stringMatching(/skipped/) });
+  });
+
+  it('keeps a saved earlier version distinct when a new render becomes available', async () => {
+    state.timelines = [{ ...cut, source: null }];
+    await request(app).patch(copy).send({ x: { hook: 'First draft' } });
+    state.history.push({ ...master, id: 'later', filename: 'next.mp4', createdAt: '2026-01-02T00:00:00Z' });
+    await writeFile(join(PATHS.videos, 'next.mp4'), 'new cut');
+    const index = await request(app).get(`${releases}?limit=2`);
+    expect(index.body.items).toMatchObject([
+      { id: 'mp-later', source: { kind: 'timeline' }, started: false, older: false },
+      { id: 'mp-original', started: true, older: true },
+    ]);
+    expect((await request(app).get(`${releases}/mp-later`)).body.publishKit.copy).toBeUndefined();
+    expect((await request(app).get(`${releases}/mp-original`)).body.publishKit.copy.x.hook).toBe('First draft');
+    state.timelines[0].audio = { tracks: [], clipVolume: 0 };
+    expect((await request(app).get(releases)).body.items).toMatchObject([{ id: 'mp-original', older: true }]);
+    state.history[0].filename = 'next.mp4';
+    expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
+  });
+
+  it('rejects forged render pointers, unrelated history and missing files', async () => {
+    expect((await request(app).patch(copy).send({ renderHistoryId: 'other' })).status).toBe(400);
+    expect((await request(app).get(`${releases}/mv-original`)).status).toBe(404);
+    for (const patch of [{ timelineProjectId: null }, { timelineProjectId: 'unknown' }, { filename: 'missing.mp4' }]) {
+      state.history = [{ ...master, ...patch }];
+      expect((await request(app).patch(copy).send({ notes: 'should not save' })).status).toBe(404);
+    }
+    expect(state.records.size).toBe(0);
+  });
+
+  it('can attach or remove a separate library song without replacing the video', async () => {
+    const path = `${releases}/mp-original/song`;
+    expect((await request(app).patch(path).send({ trackId: 'missing' })).status).toBe(422);
+    const selected = await request(app).patch(path).send({ trackId: 'score' });
+    expect(selected.body).toMatchObject({ trackId: 'score', songTitle: 'Soundtrack', name: 'Full cut', renderHistoryId: 'original' });
+    expect((await request(app).patch(path).send({ trackId: null })).body.trackId).toBeNull();
+  });
+});

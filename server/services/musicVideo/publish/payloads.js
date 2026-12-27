@@ -350,7 +350,8 @@ const BUILDERS = {
   // The song as a single for Spotify and the other stores. The service adds the
   // project's source audio; the cover is the kit's cover art, else its thumbnail cut square.
   distrokid: (project, kit, options = {}) => {
-    const title = text(project?.name);
+    const title = text(project?.source?.timelineId ? project.songTitle : project?.name);
+    if (project?.source?.timelineId && !title) throw missing('Choose the soundtrack to distribute under Release destinations first');
     if (!title) throw missing('Name the project first: it is the song title in the stores');
     const artist = text(options.artistName);
     if (!artist) throw missing('Give the artist name the song is released under (or set it as the DistroKid account under Where you post)');

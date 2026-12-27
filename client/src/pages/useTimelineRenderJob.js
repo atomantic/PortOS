@@ -14,7 +14,7 @@ export function useTimelineRenderJob({ projectId, project, hasSegments, flushFor
   useEffect(() => {
     if (activeRenderJobId) setRenderJob({ id: activeRenderJobId, projectId });
   }, [activeRenderJobId, projectId]);
-  useEffect(() => { setLastRender(project?.lastRender ?? null); }, [project?.lastRender?.historyId]);
+  useEffect(() => { setLastRender(project?.lastRender ?? null); }, [project?.lastRender]);
   // Set while the server has refused to render an unchanged cut a second time; an edit answers the question.
   const [unchanged, setUnchanged] = useState(false);
   useEffect(() => { setUnchanged(false); }, [project?.updatedAt]);
@@ -61,7 +61,8 @@ export function useTimelineRenderJob({ projectId, project, hasSegments, flushFor
           return null;
         }
         if (err.code === 'RENDER_UNCHANGED') {
-          setLastRender(err.context.lastRender);
+          // The server matched the current cut, even after edits were undone.
+          setLastRender({ ...err.context.lastRender, sourceUpdatedAt: project.updatedAt });
           setUnchanged(true);
           return null;
         }
@@ -120,7 +121,8 @@ export function useTimelineRenderJob({ projectId, project, hasSegments, flushFor
       toast.success('Timeline rendered');
       // Effects the render played as a plain cut (a dissolve with no footage to spare).
       if (renderFrame.result.notes?.length) toast(renderFrame.result.notes.join('\n'), { duration: 10000 });
-      setLastRender({ historyId: renderFrame.result.id, at: new Date().toISOString() });
+      const { id, filename, sourceUpdatedAt } = renderFrame.result;
+      setLastRender({ historyId: id, filename, sourceUpdatedAt, at: new Date().toISOString() });
       setRenderJob(null);
     } else if (renderFrame.type === 'error') {
       toast.error(renderFrame.error || 'Render failed');

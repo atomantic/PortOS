@@ -97,10 +97,10 @@ export const attachSseClient = (jobId, res) => attachSse(jobs, jobId, res);
  * What the editor shows about a project's renders: the running job, known only to this process, and the newest
  * finished one. The job is read first, so a render that ends meanwhile is in one of the two.
  */
-export async function projectRenderState(projectId) {
+export async function projectRenderState(projectId, project) {
   const activeRenderJobId = projectRenders.get(projectId);
   const last = latestTimelineRenders(await loadHistory()).get(projectId);
-  return { ...(activeRenderJobId ? { activeRenderJobId } : {}), ...lastRenderOf(last) };
+  return { ...(activeRenderJobId ? { activeRenderJobId } : {}), ...lastRenderOf(last, project) };
 }
 
 /**
@@ -897,7 +897,7 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
         });
         job.status = 'complete';
         console.log(`✅ Timeline rendered [${jobId.slice(0, 8)}]: ${filename}`);
-        broadcastSse(job, { type: 'complete', result: { id: jobId, filename, thumbnail: thumb, path: `/data/videos/${filename}`, notes } });
+        broadcastSse(job, { type: 'complete', result: { id: jobId, filename, thumbnail: thumb, path: `/data/videos/${filename}`, notes, sourceUpdatedAt: project.updatedAt } });
       } catch (err) {
         permit.markUnsettled();
         const reason = `Post-render failed: ${err.message}`;
