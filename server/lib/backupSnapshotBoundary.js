@@ -51,7 +51,7 @@ const busyError = message => Object.assign(new Error(message), { status: 503, co
 export const isBackupSnapshotOperation = op => op.kind === 'backup' && !/^restore(?:-db|-recovery)?:/.test(op.resource);
 
 export async function recoverDeadBackupCut() {
-  const owner = backupSharedAdmission.deadCut('backup');
+  const owner = await backupSharedAdmission.deadCutAsync('backup');
   if (!owner) return false;
   const { recoverDeadBackupReservations } = await import('./backup/interruptedRun.js');
   await recoverDeadBackupReservations();
@@ -69,7 +69,7 @@ export function retireDeadRestoreCut() {
 
 export async function assertBackupSnapshotCutAvailable() {
   if (cutRequested || cutActive) throw busyError('Backup snapshot cut already owned');
-  if (backupSharedAdmission.cutPending()) await recoverDeadBackupCut();
+  if (await backupSharedAdmission.cutPendingAsync()) await recoverDeadBackupCut();
   backupSharedAdmission.assertCutAvailable();
 }
 
@@ -270,25 +270,37 @@ function blockedCutMessage(blockers) {
   return `Timed out draining asset publications for backup. Blocking publication ownership: ${named}. Plain leases dating from before boot or whose process has exited are retired automatically (see ${RECOVERY_DOC}).`;
 }
 
-/** Wait for already admitted workflows to settle, or reject when they do not. */
-async function awaitDrain(timeoutMs) {
+/** Start waiting for already admitted workflows to settle, returning a cancellable handle. */
+function startDrainWait(timeoutMs) {
   let timer;
   let onDrained;
-  try {
-    await Promise.race([
-      new Promise(resolve => {
-        onDrained = resolve;
-        drainWaiters.push(resolve);
-      }),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(busyError('Timed out draining asset publications for backup')), timeoutMs);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
+  let cancelWait;
+  const promise = Promise.race([
+    new Promise(resolve => {
+      onDrained = resolve;
+      drainWaiters.push(resolve);
+    }),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(busyError('Timed out draining asset publications for backup')), timeoutMs);
+      timer.unref?.();
+    }),
+    new Promise(resolve => { cancelWait = resolve; }),
+  ]);
+  const cleanup = () => {
     clearTimeout(timer);
     drainWaiters = drainWaiters.filter(resolve => resolve !== onDrained);
-  }
+    cancelWait();
+  };
+  // Prevent unhandled rejection if the timeout fires before the caller awaits `promise`.
+  promise.catch(() => {});
+  return { promise, cleanup };
+}
+
+/** Wait for already admitted workflows to settle, or reject when they do not. */
+async function awaitDrain(timeoutMs) {
+  const drain = startDrainWait(timeoutMs);
+  try { await drain.promise; }
+  finally { drain.cleanup(); }
 }
 
 /**
@@ -316,14 +328,19 @@ export async function acquireBackupSnapshotCut({ timeoutMs = DEFAULT_DRAIN_TIMEO
   if (publicationScope.getStore()?.active) throw new Error('Backup snapshot cut cannot be acquired inside an asset publication');
   if (cutRequested || cutActive) throw busyError('Backup snapshot cut already owned');
   assertDatabaseAdmission();
-  if (backupSharedAdmission.cutPending()) await recoverDeadBackupCut();
-  const sharedCut = backupSharedAdmission.reserveCut(purpose);
+  // Claim cutRequested and register any in-process drain waiter synchronously
+  // before yielding on async filesystem checks so competing cuts or new
+  // publications cannot slip ahead of this cut.
   cutRequested = true;
-  localDrainingCutId = sharedCut.owner.id;
-  localCutOwner = { ...sharedCut.owner, path: sharedCut.path };
   const deadline = Date.now() + timeoutMs;
+  const drain = admitted > 0 ? startDrainWait(timeoutMs) : null;
+  let sharedCut = null;
   let reclaimed = [];
   try {
+    if (await backupSharedAdmission.cutPendingAsync()) await recoverDeadBackupCut();
+    sharedCut = backupSharedAdmission.reserveCut(purpose);
+    localDrainingCutId = sharedCut.owner.id;
+    localCutOwner = { ...sharedCut.owner, path: sharedCut.path };
     // Backup publishes its run reservation before checking the cut. Check in
     // reverse order here so a restore or maintenance cannot race that check,
     // including while the backup is copying or dumping with writers admitted.
@@ -334,21 +351,27 @@ export async function acquireBackupSnapshotCut({ timeoutMs = DEFAULT_DRAIN_TIMEO
       await recoverDeadBackupReservations();
       if (maintenance.operations().some(otherBackup)) throw busyError('A backup is running. Wait for it to finish before retrying.');
     }
-    if (admitted > 0) await awaitDrain(timeoutMs);
+    if (drain) {
+      if (admitted > 0) await drain.promise;
+      drain.cleanup();
+    } else if (admitted > 0) {
+      await awaitDrain(Math.max(1, deadline - Date.now()));
+    }
     // Reclaim plain leases left by an exited process or a previous boot before draining.
-    reclaimed = backupSharedAdmission.reclaimDeadPublications();
+    reclaimed = await backupSharedAdmission.reclaimDeadPublicationsAsync();
     if (reclaimed.length) {
       const pids = reclaimed.map(lease => lease.pid ?? 'unknown').join(', ');
       console.log(`⏭️ Backup cut reclaimed ${reclaimed.length} publication lease(s) left by exited processes or a previous boot (pids ${pids})`);
     }
     let blockers;
-    while ((blockers = backupSharedAdmission.publications()).length > 0) {
+    while ((blockers = await backupSharedAdmission.publicationsAsync()).length > 0) {
       if (Date.now() >= deadline) throw Object.assign(busyError(blockedCutMessage(blockers)), { blockers });
       await new Promise(resolve => setTimeout(resolve, Math.min(25, Math.max(1, deadline - Date.now()))));
     }
     assertDatabaseAdmission();
   } catch (error) {
-    sharedCut.release();
+    drain?.cleanup();
+    sharedCut?.release();
     cutRequested = false;
     localDrainingCutId = null;
     localCutOwner = null;

@@ -11,13 +11,35 @@ import { type as hostOsType, uptime } from 'node:os';
 import { PATHS } from './paths.js';
 import { assertNotRealDataWrite } from './testDataIsolation.js';
 import { isProbeablePid } from './processLiveness.js';
-import { processLiveness, processStartedAt } from './processIdentity.js';
+import { processLiveness, processStartedAt, processStartedAtAsync } from './processIdentity.js';
 
 const busy = (message, details = {}) => Object.assign(new Error(message), {
   status: 503, code: 'BACKUP_SNAPSHOT_BUSY', ...details,
 });
 const BOOT_MARGIN_MS = 60_000;
 const CUT_REMAINS_MS = 60 * 60_000;
+const PROBE_CONCURRENCY = 4;
+
+const nextTickYield = () => new Promise(resolve => setImmediate(resolve));
+
+async function probePidsBounded(pids, probe, concurrency = PROBE_CONCURRENCY) {
+  const results = new Map();
+  if (!pids.length) return results;
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(concurrency, pids.length) }, async (_, workerIndex) => {
+    // Stagger worker startup across turns so multiple posix_spawn/CreateProcess calls
+    // do not stack in a single event-loop tick.
+    for (let i = 0; i < workerIndex; i++) await nextTickYield();
+    while (nextIndex < pids.length) {
+      const pid = pids[nextIndex];
+      nextIndex += 1;
+      try { results.set(pid, await probe(pid)); }
+      catch { results.set(pid, null); }
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
 
 /**
  * Atomic directory creation is available on Windows as well as POSIX. Readers
@@ -32,7 +54,7 @@ const CUT_REMAINS_MS = 60 * 60_000;
  * when its directory predates this boot or its recorded process is provably gone.
  * Uncertain publications and cut owners survive a reboot for manual recovery.
  */
-export function createBackupSharedAdmission(directory, { io = fs, ioPromises = io.promises ?? fsPromises, makeId = randomUUID, assertWrite = assertNotRealDataWrite, syncDirectories = hostOsType() !== 'Windows_NT', liveness = processLiveness, startedAt = processStartedAt } = {}) {
+export function createBackupSharedAdmission(directory, { io = fs, ioPromises = io.promises ?? fsPromises, makeId = randomUUID, assertWrite = assertNotRealDataWrite, syncDirectories = hostOsType() !== 'Windows_NT', liveness = processLiveness, startedAt = processStartedAt, startedAtAsync = startedAt === processStartedAt ? processStartedAtAsync : async pid => startedAt(pid) } = {}) {
   const readers = join(directory, 'publications');
   const cutPath = join(directory, 'cut');
   const cutGate = join(cutPath, 'owner.json');
@@ -41,10 +63,11 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
     try { io.lstatSync(path); return true; }
     catch (error) { if (error.code === 'ENOENT') return false; throw error; }
   };
-  const existsAsync = async path => {
-    try { await ioPromises.lstat(path); return true; }
-    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  const lstatOrNullAsync = async path => {
+    try { return await ioPromises.lstat(path); }
+    catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   };
+  const existsAsync = async path => Boolean(await lstatOrNullAsync(path));
   const syncDir = path => {
     // This capability belongs to the backing filesystem, not a caller's
     // emulated process.platform (e.g. a macOS render fixture on Windows).
@@ -260,6 +283,12 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
     try { return io.readdirSync(readers).map(name => describe(join(readers, name))); }
     catch (error) { if (error.code === 'ENOENT') return []; throw error; }
   };
+  const isDeadCutCandidate = (owner, purpose) => (
+    owner.kind === 'snapshot' && owner.purpose === purpose && !owner.uncertain && isProbeablePid(owner.pid)
+    && Boolean(owner.generation) && Number.isFinite(Date.parse(owner.startedAt))
+    && !(owner.pid === process.pid && owner.generation === generation)
+    && /^[a-z0-9-]{1,100}$/i.test(owner.id)
+  );
   // Provably gone: the PID is absent, or it was recycled for a process that started at a
   // different time. An unprobeable start never counts as evidence of death.
   const ownerGone = lease => {
@@ -268,12 +297,24 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
     const current = startedAt(lease.pid);
     return Number.isFinite(current) && current !== lease.processStartedAt;
   };
+  const ownerGoneAsync = async lease => {
+    if (liveness(lease.pid) === 'dead') return true;
+    if (!Number.isFinite(lease.processStartedAt)) return false;
+    let current;
+    try { current = await startedAtAsync(lease.pid); }
+    catch { return false; }
+    return Number.isFinite(current) && current !== lease.processStartedAt;
+  };
   const deadCut = purpose => {
     if (!io.lstatSync(cutPath, { throwIfNoEntry: false })?.isDirectory()) return null;
     const owner = describe(cutPath);
-    if (owner.kind !== 'snapshot' || owner.purpose !== purpose || owner.uncertain || !isProbeablePid(owner.pid)
-      || !owner.generation || !Number.isFinite(Date.parse(owner.startedAt)) || (owner.pid === process.pid && owner.generation === generation)
-      || !/^[a-z0-9-]{1,100}$/i.test(owner.id) || !ownerGone(owner)) return null;
+    if (!isDeadCutCandidate(owner, purpose) || !ownerGone(owner)) return null;
+    return owner;
+  };
+  const deadCutAsync = async purpose => {
+    if (!(await lstatOrNullAsync(cutPath))?.isDirectory()) return null;
+    const owner = await describeAsync(cutPath);
+    if (!isDeadCutCandidate(owner, purpose) || !(await ownerGoneAsync(owner))) return null;
     return owner;
   };
   const retireDeadCut = owner => {
@@ -294,6 +335,10 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
   const createdBefore = (path, cutoff) => {
     const stats = io.lstatSync(path, { throwIfNoEntry: false });
     return stats?.isDirectory() && (stats.birthtimeMs > 0 ? stats.birthtimeMs : stats.mtimeMs) < cutoff;
+  };
+  const createdBeforeAsync = async (path, cutoff) => {
+    const stats = await lstatOrNullAsync(path);
+    return Boolean(stats?.isDirectory()) && (stats.birthtimeMs > 0 ? stats.birthtimeMs : stats.mtimeMs) < cutoff;
   };
   const reclaimDeadPublications = () => {
     const cutoff = Date.now() - uptime() * 1000 - BOOT_MARGIN_MS;
@@ -323,9 +368,55 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
       return await Promise.all(names.map(name => describeAsync(join(readers, name))));
     } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
   };
+  const reclaimDeadPublicationsAsync = async () => {
+    const cutoff = Date.now() - uptime() * 1000 - BOOT_MARGIN_MS;
+    const leases = await publicationsAsync();
+    const candidates = [];
+    const pidsToProbe = new Set();
+    for (const lease of leases) {
+      if (lease.uncertain || (!lease.unreadable && lease.kind !== 'publication')) continue;
+      try {
+        const preBoot = await createdBeforeAsync(lease.path, cutoff);
+        if (!preBoot && lease.unreadable) continue;
+        let dead = false;
+        if (!preBoot) {
+          dead = liveness(lease.pid) === 'dead';
+          if (!dead) {
+            if (!Number.isFinite(lease.processStartedAt)) continue;
+            pidsToProbe.add(lease.pid);
+          }
+        }
+        candidates.push({ lease, preBoot, dead });
+      } catch (error) {
+        // The lease stays a blocker; the cut reports it when it cannot drain.
+        console.warn(`⚠️ Could not reclaim dead publication lease at ${lease.path}: ${error.message}`);
+      }
+    }
+    const probedStarts = await probePidsBounded([...pidsToProbe], startedAtAsync);
+    const reclaimed = [];
+    for (const { lease, preBoot, dead } of candidates) {
+      try {
+        if (!preBoot && !dead) {
+          const currentStart = probedStarts.get(lease.pid);
+          if (!(Number.isFinite(currentStart) && currentStart !== lease.processStartedAt)) continue;
+        }
+        // Recheck the nonce and, for an unreadable owner, the directory's age
+        // before removing anything. A durable marker can outlive owner.json.
+        const current = await describeAsync(lease.path);
+        if (current.id !== lease.id || (lease.unreadable && !(await createdBeforeAsync(lease.path, cutoff))) || await existsAsync(join(lease.path, 'uncertain'))) continue;
+        await ioPromises.rm(join(lease.path, 'owner.json'), { force: true });
+        await ioPromises.rmdir(lease.path);
+        reclaimed.push({ id: lease.id, pid: lease.pid, startedAt: lease.startedAt });
+      } catch (error) {
+        // The lease stays a blocker; the cut reports it when it cannot drain.
+        console.warn(`⚠️ Could not reclaim dead publication lease at ${lease.path}: ${error.message}`);
+      }
+    }
+    return reclaimed;
+  };
   return {
-    deadCut, retireDeadCut, tryPublication, tryPublicationAsync, reserveCut, assertCutAvailable,
-    publications, publicationsAsync, reclaimDeadPublications,
+    deadCut, deadCutAsync, retireDeadCut, tryPublication, tryPublicationAsync, reserveCut, assertCutAvailable,
+    publications, publicationsAsync, reclaimDeadPublications, reclaimDeadPublicationsAsync,
     cutPending: () => exists(cutGate),
     cutPendingAsync: () => existsAsync(cutGate),
     status: () => ({ cut: exists(cutGate) ? describe(cutPath) : null, publications: publications() }),

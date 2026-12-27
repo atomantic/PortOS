@@ -563,4 +563,142 @@ describe('shared snapshot admission between real server and runner processes', (
     expect(lease2.active).toBe(true);
     await lease2.releaseAsync();
   });
+
+  it('reclaimDeadPublicationsAsync deduplicates repeated PIDs, bounds concurrency, preserves uncertain/live leases, and avoids sync syscalls', async () => {
+    const path = await root();
+    const directory = join(path, 'data/backup-admission');
+    const fsPromises = await import('node:fs/promises');
+    const boot = Date.now() - uptime() * 1000;
+    const old = boot - 120_000;
+    const recent = Date.now();
+
+    // 4 leases sharing PID 1001 (reused: recorded 1000, probed 2000 -> reclaimed, probed ONCE)
+    for (let i = 0; i < 4; i++) {
+      await seedLease(path, { name: `shared-reused-${i}`, owner: { pid: 1001, processStartedAt: 1000 } });
+    }
+    // 10 leases with distinct live PIDs 2001..2010 (all live with matching start -> kept, probed concurrently with bound)
+    for (let i = 1; i <= 10; i++) {
+      await seedLease(path, { name: `distinct-live-${i}`, owner: { pid: 2000 + i, processStartedAt: 5000 } });
+    }
+    // 1 uncertain lease with dead PID -> must be preserved
+    const uncertainDead = await seedLease(path, { name: 'uncertain-dead', owner: { pid: 9001, processStartedAt: 1000 }, uncertain: true });
+    // 1 lease whose probe fails/returns null -> fail-closed, preserved
+    await seedLease(path, { name: 'probe-null', owner: { pid: 3001, processStartedAt: 1000 } });
+    // 1 lease whose probe rejects -> fail-closed, preserved
+    await seedLease(path, { name: 'probe-reject', owner: { pid: 3002, processStartedAt: 1000 } });
+    // 1 dead-PID lease -> reclaimed without calling startedAtAsync
+    await seedLease(path, { name: 'dead-pid', owner: { pid: 9002, processStartedAt: 1000 } });
+    // 1 pre-boot unreadable lease -> reclaimed without probing
+    const preBootBroken = await seedLease(path, { name: 'preboot-broken' });
+    await writeFile(join(preBootBroken, 'owner.json'), '{broken');
+    // 1 recent unreadable lease -> preserved
+    const recentBroken = await seedLease(path, { name: 'recent-broken' });
+    await writeFile(join(recentBroken, 'owner.json'), '{broken');
+
+    const timestamps = new Map([
+      [preBootBroken, { birthtimeMs: old, mtimeMs: recent }],
+      [recentBroken, { birthtimeMs: recent, mtimeMs: recent }],
+    ]);
+    const ioPromises = {
+      ...fsPromises,
+      async lstat(target, ...args) {
+        const stats = await fsPromises.lstat(target, ...args);
+        return Object.assign(stats, timestamps.get(target));
+      },
+    };
+    const syncSpy = vi.fn(() => { throw new Error('unexpected sync syscall'); });
+    const io = {
+      ...syncFs,
+      promises: ioPromises,
+      lstatSync: syncSpy,
+      readdirSync: syncSpy,
+      readFileSync: syncSpy,
+      rmSync: syncSpy,
+      rmdirSync: syncSpy,
+    };
+    const syncStartedAt = vi.fn(() => { throw new Error('unexpected sync startedAt'); });
+    let activeProbes = 0;
+    let maxActiveProbes = 0;
+    const probeCounts = new Map();
+    const startedAtAsync = vi.fn(async pid => {
+      probeCounts.set(pid, (probeCounts.get(pid) ?? 0) + 1);
+      activeProbes += 1;
+      maxActiveProbes = Math.max(maxActiveProbes, activeProbes);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      activeProbes -= 1;
+      if (pid === 1001) return 2000;
+      if (pid === 3001) return null;
+      if (pid === 3002) throw new Error('probe timeout');
+      return 5000;
+    });
+    const liveness = vi.fn(pid => (pid === 9001 || pid === 9002 ? 'dead' : 'alive'));
+
+    const admission = createBackupSharedAdmission(directory, { io, ioPromises, liveness, startedAt: syncStartedAt, startedAtAsync });
+    const reclaimed = await admission.reclaimDeadPublicationsAsync();
+
+    // 4 shared-reused + 1 dead-pid + 1 preboot-broken = 6 reclaimed
+    expect(reclaimed).toHaveLength(6);
+    // Repeated PID 1001 probed exactly once; dead PID 9002 and uncertain PID 9001 not probed at all
+    expect(probeCounts.get(1001)).toBe(1);
+    expect(probeCounts.has(9001)).toBe(false);
+    expect(probeCounts.has(9002)).toBe(false);
+    // Bounded concurrency across 13 distinct live PIDs: concurrent (> 1) and bounded (<= 8)
+    expect(maxActiveProbes).toBeGreaterThan(1);
+    expect(maxActiveProbes).toBeLessThanOrEqual(8);
+    // Uncertain, live, fail-closed, and recent unreadable leases remain
+    const remaining = readdirSync(leasesDir(path)).sort();
+    expect(remaining).toContain('uncertain-dead');
+    expect(remaining).toContain('probe-null');
+    expect(remaining).toContain('probe-reject');
+    expect(remaining).toContain('recent-broken');
+    expect(remaining).toContain('distinct-live-1');
+    expect(await readFile(join(uncertainDead, 'uncertain'), 'utf8')).toBe('x');
+    expect(syncSpy).not.toHaveBeenCalled();
+    expect(syncStartedAt).not.toHaveBeenCalled();
+  });
+
+  it('deadCutAsync probes asynchronously without sync syscalls and fails closed on probe errors', async () => {
+    const path = await root();
+    const directory = join(path, 'data/backup-admission');
+    const fsPromises = await import('node:fs/promises');
+    const seeder = createBackupSharedAdmission(directory, { startedAt: () => 1000 });
+    const cut = seeder.reserveCut('backup');
+
+    const syncSpy = vi.fn(() => { throw new Error('unexpected sync syscall'); });
+    const syncStartedAt = vi.fn(() => { throw new Error('unexpected sync startedAt'); });
+    const io = {
+      ...syncFs,
+      promises: fsPromises,
+      lstatSync: syncSpy,
+      readFileSync: syncSpy,
+    };
+
+    // Live matching start -> null
+    const liveAdmission = createBackupSharedAdmission(directory, {
+      io, ioPromises: fsPromises, liveness: () => 'alive', startedAt: syncStartedAt, startedAtAsync: async () => 1000,
+    });
+    expect(await liveAdmission.deadCutAsync('backup')).toBeNull();
+
+    // Probe returns null or rejects -> fail-closed (null)
+    const nullAdmission = createBackupSharedAdmission(directory, {
+      io, ioPromises: fsPromises, liveness: () => 'alive', startedAt: syncStartedAt, startedAtAsync: async () => null,
+    });
+    expect(await nullAdmission.deadCutAsync('backup')).toBeNull();
+
+    const errorAdmission = createBackupSharedAdmission(directory, {
+      io, ioPromises: fsPromises, liveness: () => 'alive', startedAt: syncStartedAt, startedAtAsync: async () => { throw new Error('timeout'); },
+    });
+    expect(await errorAdmission.deadCutAsync('backup')).toBeNull();
+
+    // Recycled PID (start changed) -> dead owner returned for matching purpose, null for wrong purpose
+    const recycledAdmission = createBackupSharedAdmission(directory, {
+      io, ioPromises: fsPromises, liveness: () => 'alive', startedAt: syncStartedAt, startedAtAsync: async () => 2000,
+    });
+    expect(await recycledAdmission.deadCutAsync('restore')).toBeNull();
+    expect(await recycledAdmission.deadCutAsync('backup')).toMatchObject({ id: cut.owner.id, purpose: 'backup' });
+
+    expect(syncSpy).not.toHaveBeenCalled();
+    expect(syncStartedAt).not.toHaveBeenCalled();
+    cut.release();
+  });
 });
