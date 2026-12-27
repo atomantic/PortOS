@@ -12,10 +12,10 @@ const { LEDGER_DIR, RUNS_DIR, hooks } = await vi.hoisted(async () => {
   return {
     LEDGER_DIR: mk(j(tmp(), 'portos-reconcile-ledger-')),
     RUNS_DIR: mk(j(tmp(), 'portos-reconcile-runs-')),
-    // Seams for the two tests that need to interleave a write between the
-    // service's two reads of the same record, or make the ledger append fail.
-    // Nothing else installs a hook.
-    hooks: { afterRecordRead: null, failAppend: false }
+    // Seams for the tests that need to interleave a write between the
+    // service's two reads of the same record, observe in-flight reads, or make
+    // the ledger append fail. Nothing else installs a hook.
+    hooks: { afterRecordRead: null, wrapRecordRead: null, failAppend: false }
   };
 });
 
@@ -25,9 +25,12 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
     ...actual,
     PATHS: { ...actual.PATHS, cos: LEDGER_DIR, runs: RUNS_DIR },
     readJSONFile: async (path, fallback) => {
-      const value = await actual.readJSONFile(path, fallback);
-      if (hooks.afterRecordRead) await hooks.afterRecordRead(path);
-      return value;
+      const read = async () => {
+        const value = await actual.readJSONFile(path, fallback);
+        if (hooks.afterRecordRead) await hooks.afterRecordRead(path);
+        return value;
+      };
+      return hooks.wrapRecordRead ? hooks.wrapRecordRead(path, read) : read();
     },
     appendJSONLine: async (path, line) => {
       if (hooks.failAppend) throw new Error('ledger disk full');
@@ -74,6 +77,7 @@ beforeEach(() => {
 
 afterEach(() => {
   hooks.afterRecordRead = null;
+  hooks.wrapRecordRead = null;
   hooks.failAppend = false;
   vi.useRealTimers();
 });
@@ -139,6 +143,44 @@ describe('getRunReconciliation', () => {
 
     const report = await getRunReconciliation();
     expect(report.findings[0]).toMatchObject({ runId: 'gone', finding: 'record-missing', repairable: false });
+  });
+
+  it('bounds concurrent metadata reads while loading all records accurately', async () => {
+    const totalRuns = 80;
+    const expectedOpen = new Set();
+
+    for (let i = 0; i < totalRuns; i += 1) {
+      const runId = `r-${String(i).padStart(3, '0')}`;
+      const isOpen = i % 10 === 0;
+      if (isOpen) expectedOpen.add(runId);
+      writeRecord(runId, isOpen ? { endTime: null, success: null } : { endTime: LATER, success: true });
+      await spawn(runId);
+      await finalize(runId, !isOpen);
+    }
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let totalReads = 0;
+    hooks.wrapRecordRead = async (path, read) => {
+      if (!path.endsWith('metadata.json')) return read();
+      totalReads += 1;
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return await read();
+      } finally {
+        inFlight -= 1;
+      }
+    };
+
+    const report = await getRunReconciliation({ limit: totalRuns });
+    expect(totalReads).toBe(totalRuns);
+    expect(peakInFlight).toBeGreaterThan(1);
+    expect(peakInFlight).toBeLessThanOrEqual(32);
+    expect(report.summary).toMatchObject({ checked: totalRuns, repairable: expectedOpen.size });
+    expect(new Set(report.findings.map((f) => f.runId))).toEqual(expectedOpen);
+    expect(report.findings.every((f) => f.finding === 'record-open' && f.repairable)).toBe(true);
   });
 });
 

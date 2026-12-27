@@ -14,9 +14,12 @@
 
 import { join } from 'node:path';
 import { PATHS, readJSONFile, atomicWrite, sha256Text } from '../../lib/fileUtils.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { RUN_EVENT_READ_LIMITS } from '../../lib/agent/agentRunEvents.js';
 import { reconcileRunRecords, planRunRecordRepair, isAgentFallbackKey } from '../../lib/agent/agentRunReconcile.js';
 import { getRunProjections, appendRunEvent } from './agentRunEventLog.js';
+
+const METADATA_READ_CONCURRENCY = 32;
 
 /**
  * A run id becomes a filesystem path but arrives from a file on disk. The
@@ -50,7 +53,7 @@ const readRecord = async (runId) => {
  */
 async function loadRecordsFor(projections) {
   const runIds = projections.map((p) => p.id).filter((id) => id && !isAgentFallbackKey(id));
-  const records = await Promise.all(runIds.map(readRecord));
+  const records = await mapWithConcurrency(runIds, METADATA_READ_CONCURRENCY, readRecord);
   return new Map(runIds.map((id, index) => [id, records[index]]));
 }
 
