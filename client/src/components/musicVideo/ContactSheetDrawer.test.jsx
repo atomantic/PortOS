@@ -22,7 +22,7 @@ it('regenerates a scene frame and moves focus with the arrow keys', () => {
   render(<ContactSheetDrawer {...props} onRegenerateFrame={onRegenerateFrame} />);
   fireEvent.click(screen.getAllByRole('button', { name: /Regenerate frame/ })[1]);
   expect(onRegenerateFrame).toHaveBeenCalledWith(scenes[1]);
-  const thumbs = screen.getAllByRole('button', { name: /View frame take full size/ });
+  const thumbs = screen.getAllByRole('button', { name: /view frame full size$/ });
   act(() => thumbs[1].focus());
   fireEvent.keyDown(thumbs[1], { key: 'ArrowRight' });
   expect(document.activeElement).toBe(thumbs[2]);
@@ -37,7 +37,7 @@ it('renders end-frame take strips and forwards asset marks to the take menu', ()
   render(<ContactSheetDrawer {...props} project={project} pendingOnly onMarkTake={onMarkTake} />);
   expect(screen.getByText(/End frame takes/)).toBeInTheDocument();
   expect(screen.queryByText('No takes yet.')).not.toBeInTheDocument();
-  const menus = screen.getAllByRole('button', { name: 'More take actions' });
+  const menus = screen.getAllByRole('button', { name: /^More actions for take/ });
   fireEvent.click(menus[1]);
   const toggle = screen.getByRole('menuitemcheckbox', { name: 'Bad' });
   expect(toggle.getAttribute('aria-checked')).toBe('true');
