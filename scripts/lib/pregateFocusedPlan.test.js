@@ -423,6 +423,36 @@ describe('focused local policy: referencing suites within two import hops', () =
     expect(edited.client.files).toEqual([]);
   });
 
+  it('selects cross-page client browser suites mounting a changed page or page-owned component via /src/ imports', async () => {
+    const sharedPages = Array.from({ length: PAGE_OWNER_CAP + 1 }, (_, i) => `client/src/pages/Shared${i}.jsx`);
+    const files = {
+      'client/src/components/film/shell/FilmDraftActions.jsx': '',
+      'client/src/pages/Film.jsx': "import FilmDraftActions from '../components/film/shell/FilmDraftActions';",
+      'client/src/pages/Settings.jsx': '',
+      'client/src/lib/router/index.js': '',
+      ...Object.fromEntries(sharedPages.map((page) => [page, "import { Link } from '../lib/router';"])),
+      'client/src/components/ui/dock/DockWorkspace.browser.test.js': [
+        "import { MemoryRouter } from '/src/lib/router/index.js';",
+        "import Film from '/src/pages/Film.jsx';",
+      ].join('\n'),
+      'client/src/lib/router/navigation.browser.test.js': [
+        "import { createBrowserRouter } from '/src/lib/router/index.js';",
+        "await import('/src/pages/Settings.jsx');",
+      ].join('\n'),
+    };
+    const { tracked, read } = plant(files);
+
+    const filmComponent = await focusedLocalPlan(plan(), tracked, ['client/src/components/film/shell/FilmDraftActions.jsx'], read);
+    expect(filmComponent.clientBrowser).toEqual({ edited: [], related: ['client/src/components/ui/dock/DockWorkspace.browser.test.js'] });
+    expect(uncoveredSuites(filmComponent)).toContainEqual(expect.objectContaining({ suite: 'client browser suites' }));
+
+    const settingsPage = await focusedLocalPlan(plan(), tracked, ['client/src/pages/Settings.jsx'], read);
+    expect(settingsPage.clientBrowser).toEqual({ edited: [], related: ['client/src/lib/router/navigation.browser.test.js'] });
+
+    const sharedRouter = await focusedLocalPlan(plan(), tracked, ['client/src/lib/router/index.js'], read);
+    expect(sharedRouter.clientBrowser).toEqual({ edited: [], related: [] });
+  });
+
   it('caps the second hop per source, ranks the importer\'s own suite first and reports the overflow', async () => {
     const files = {
       'server/lib/a.js': '',

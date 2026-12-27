@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EXCLUSIVE_TESTS } from '../vitestCiPool.js';
-import { nearestTests, RELATED_SUITE_CAP, SLOW_SUITE_CAP } from './nearestTests.js';
+import { nearestTests, PAGE_OWNER_CAP, RELATED_SUITE_CAP, SLOW_SUITE_CAP } from './nearestTests.js';
 import { CLIENT_HEAVY_SHARD_OWNERS, SERVER_HEAVY_SHARD_OWNERS } from './testMemoSharding.js';
 import { toRepoPath } from './workspaceTests.js';
 
@@ -145,5 +145,87 @@ describe('nearestTests', () => {
     expect([count(unit, false), count(unit, true)]).toEqual([RELATED_SUITE_CAP, 0]);
     const both = await select(files, ['server/lib/store.js'], { database: true });
     expect([count(both, false), count(both, true)]).toEqual([RELATED_SUITE_CAP, RELATED_SUITE_CAP]);
+  });
+
+  describe('client browser suites mounting /src/ specifiers', () => {
+    const browserRelated = async (files, changed) => (
+      await nearestTests(Object.keys(files), changed, (path) => files[path] ?? null)
+    ).clientBrowser.related;
+
+    it('matches static, dynamic, extensionless and index /src/ mounts and ignores virtual plugin stubs', async () => {
+      const files = {
+        'client/src/pages/SystemHealthPage.jsx': "import FreeUpSpacePanel from '../components/system-resources/FreeUpSpacePanel';",
+        'client/src/components/system-resources/FreeUpSpacePanel.jsx': 'export default function FreeUpSpacePanel() {}',
+        'client/src/pages/Settings.jsx': 'export default function Settings() {}',
+        'client/src/components/widget/index.js': 'export const Widget = () => null;',
+        'client/src/services/socket.js': 'export default {};',
+        'client/src/pages/PageLayout.browser.test.js': [
+          "if (id.endsWith('/src/services/socket.js')) return 'export default {};';",
+          "import SystemHealthPage from '/src/pages/SystemHealthPage.jsx';",
+        ].join('\n'),
+        'client/src/lib/router/navigation.browser.test.js': "const { default: Settings } = await import('/src/pages/Settings');",
+        'client/src/components/widget/WidgetHarness.browser.test.js': "import { Widget } from '/src/components/widget';",
+        'client/src/pages/Unrelated.browser.test.js': "import Other from '/src/pages/Other.jsx';",
+      };
+
+      expect(await browserRelated(files, ['client/src/pages/SystemHealthPage.jsx']))
+        .toEqual(['client/src/pages/PageLayout.browser.test.js']);
+      expect(await browserRelated(files, ['client/src/components/system-resources/FreeUpSpacePanel.jsx']))
+        .toEqual(['client/src/pages/PageLayout.browser.test.js']);
+      expect(await browserRelated(files, ['client/src/pages/Settings.jsx']))
+        .toEqual(['client/src/lib/router/navigation.browser.test.js']);
+      expect(await browserRelated(files, ['client/src/components/widget/index.js']))
+        .toEqual(['client/src/components/widget/WidgetHarness.browser.test.js']);
+      // Virtual plugin stub matchers must not claim ownership of a browser suite.
+      expect(await browserRelated(files, ['client/src/services/socket.js'])).toEqual([]);
+    });
+
+    it('excludes stylesheets and shared modules exceeding PAGE_OWNER_CAP from /src/ mount matching', async () => {
+      const pages = Array.from({ length: PAGE_OWNER_CAP + 1 }, (_, i) => `client/src/pages/Page${i}.jsx`);
+      const files = {
+        'client/src/index.css': 'body {}',
+        'client/src/lib/router/index.js': 'export const MemoryRouter = () => null;',
+        ...Object.fromEntries(pages.map((page) => [page, "import { MemoryRouter } from '../lib/router';"])),
+        'client/src/pages/PageLayout.browser.test.js': [
+          "import { MemoryRouter } from '/src/lib/router/index.js';",
+          "import Page0 from '/src/pages/Page0.jsx';",
+          "import '/src/index.css';",
+        ].join('\n'),
+      };
+
+      expect(await browserRelated(files, ['client/src/index.css'])).toEqual([]);
+      expect(await browserRelated(files, ['client/src/lib/router/index.js'])).toEqual([]);
+      expect(await browserRelated(files, ['client/src/pages/Page0.jsx']))
+        .toEqual(['client/src/pages/PageLayout.browser.test.js']);
+    });
+
+    it('ranks same-stem suites first, then suites matching the most targets, then path order before SLOW_SUITE_CAP', async () => {
+      const singleSuites = Array.from({ length: SLOW_SUITE_CAP }, (_, i) => [
+        `client/src/pages/aaSingle${i}.browser.test.js`,
+        "import Alpha from '/src/pages/Alpha.jsx';",
+      ]);
+      const files = {
+        'client/src/pages/Alpha.jsx': '',
+        'client/src/pages/Beta.jsx': '',
+        'client/src/pages/Gamma.jsx': '',
+        ...Object.fromEntries(singleSuites),
+        'client/src/pages/yyPair.browser.test.js': "import Alpha from '/src/pages/Alpha.jsx';\nimport Beta from '/src/pages/Beta.jsx';",
+        'client/src/pages/zzMulti.browser.test.js': "import Alpha from '/src/pages/Alpha.jsx';\nimport Beta from '/src/pages/Beta.jsx';\nawait import('/src/pages/Gamma.jsx');",
+        'client/src/pages/Alpha.browser.test.js': "import Alpha from '/src/pages/Alpha.jsx';",
+      };
+
+      const related = await browserRelated(files, [
+        'client/src/pages/Alpha.jsx',
+        'client/src/pages/Beta.jsx',
+        'client/src/pages/Gamma.jsx',
+      ]);
+      expect(related.slice(0, SLOW_SUITE_CAP)).toEqual([
+        'client/src/pages/Alpha.browser.test.js',
+        'client/src/pages/zzMulti.browser.test.js',
+        'client/src/pages/yyPair.browser.test.js',
+        'client/src/pages/aaSingle0.browser.test.js',
+        'client/src/pages/aaSingle1.browser.test.js',
+      ]);
+    });
   });
 });
