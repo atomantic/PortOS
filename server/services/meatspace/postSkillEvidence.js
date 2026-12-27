@@ -1,6 +1,7 @@
 /** Derives a common skill evidence shape from scored POST sessions and training attempts. */
 
 import { nBackBalancedAccuracy } from '../../lib/post/postScoring.js';
+import { filterPostEvidenceRecords, isLapsedPostRecord } from '../../lib/post/postStreak.js';
 import { expandMemoryQuestionResults } from './meatspacePostMemory.js';
 
 /**
@@ -92,13 +93,12 @@ export function trainingEntryTask(entry) {
   };
 }
 
-export const isLapsedPostRecord = (record) => record?.status === 'lapsed';
+export { isLapsedPostRecord };
 
 export function skillEvidenceSessions(sessions, training) {
   return [
-    ...sessions.filter((session) => !isLapsedPostRecord(session)),
-    ...training
-      .filter((entry) => !isLapsedPostRecord(entry))
+    ...filterPostEvidenceRecords(sessions),
+    ...filterPostEvidenceRecords(training)
       .map((entry) => ({
         id: entry.runId || entry.id,
         date: entry.date,
@@ -126,12 +126,10 @@ export function summarizeSkillEvidence(sessions, training) {
     const completion = deriveTaskCompletion(task);
     if (completion != null) (completionLists[key] ||= []).push(completion);
   };
-  for (const session of sessions) {
-    if (isLapsedPostRecord(session)) continue;
+  for (const session of filterPostEvidenceRecords(sessions)) {
     for (const task of session.tasks || []) add(task);
   }
-  for (const entry of training) {
-    if (isLapsedPostRecord(entry)) continue;
+  for (const entry of filterPostEvidenceRecords(training)) {
     add(trainingEntryTask(entry));
   }
   const meanMap = (lists) => Object.fromEntries(

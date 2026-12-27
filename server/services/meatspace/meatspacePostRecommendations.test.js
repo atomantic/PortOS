@@ -1789,4 +1789,135 @@ describe('benchmark cadence recommendations', () => {
     });
     expect(recommendations[0].detail).toMatch(/14 days/);
   });
+
+  it('excludes lapsed sessions (including lapsed zero manual saves) and lapsed training from practicedToday and recentPractice', () => {
+    const today = '2026-12-23';
+    const lapsedPartialSession = {
+      id: 'lapsed-partial',
+      date: today,
+      startedAt: `${today}T09:00:00.000Z`,
+      status: 'lapsed',
+      tasks: [
+        { module: 'mental-math', type: 'multiplication', score: 50, config: { reviewSkillId: 'mental-math:multiplication' } },
+        { module: 'memory', type: 'memory-fill-blank', memoryItemId: 'raven', score: 30 },
+      ],
+    };
+    const lapsedZeroManualSave = {
+      id: 'lapsed-zero-manual',
+      date: today,
+      startedAt: `${today}T10:00:00.000Z`,
+      status: 'lapsed',
+      score: 0,
+      tasks: [{ module: 'cognitive', type: 'n-back', score: 0, answeredCount: 0, questions: [] }],
+    };
+    const lapsedTraining = {
+      id: 'lapsed-training',
+      date: today,
+      timestamp: `${today}T11:00:00.000Z`,
+      status: 'lapsed',
+      module: 'memory',
+      drillType: 'memory-fill-blank',
+      memoryItemId: 'raven',
+    };
+
+    const practiced = practicedTodayFromActivity(
+      [lapsedPartialSession, lapsedZeroManualSave],
+      [lapsedTraining],
+      today,
+      'UTC',
+    );
+    expect(practiced.completedSession).toBe(false);
+    expect([...practiced.drillTypes]).toEqual([]);
+    expect([...practiced.memoryItemIds]).toEqual([]);
+    expect([...practiced.reviewedSkillIds]).toEqual([]);
+
+    const recent = recentPracticeFromActivity(
+      [lapsedPartialSession, lapsedZeroManualSave],
+      [lapsedTraining],
+      today,
+      'UTC',
+    );
+    expect([...recent.drillTypes]).toEqual([]);
+    expect([...recent.memoryItemIds]).toEqual([]);
+  });
+
+  it('does not let lapsed partial attempts or lapsed zero manual saves suppress or demote due recommendations', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T12:00:00.000Z'));
+    state.learnDecks = [{ id: 'deck-1', title: 'Deck 1', dueCount: 0 }];
+    state.memoryItems = [{
+      id: 'raven', title: 'The Raven', type: 'poem', content: { chunks: [] },
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-12-22T00:00:00.000Z' },
+      mastery: { overallPct: 40, chunks: {} },
+    }];
+    state.reviewSchedule = {
+      skills: {
+        'mental-math:multiplication': {
+          skillId: 'mental-math:multiplication',
+          kind: 'skill',
+          drillType: 'multiplication',
+          label: 'Multiplication',
+          status: 'due',
+          nextReviewAt: '2026-12-22T00:00:00.000Z',
+          lastReviewedAt: '2026-12-10T00:00:00.000Z',
+          reviewHistory: [],
+        },
+      },
+    };
+    state.sessions = [
+      {
+        id: 'lapsed-partial-today',
+        date: '2026-12-23',
+        startedAt: '2026-12-23T09:00:00.000Z',
+        status: 'lapsed',
+        score: 45,
+        tasks: [
+          {
+            module: 'mental-math',
+            type: 'multiplication',
+            score: 45,
+            config: { level: 1, reviewSkillId: 'mental-math:multiplication' },
+            questions: [{ prompt: '2 × 3', answered: 6, correct: true, responseMs: 900 }],
+          },
+          { module: 'memory', type: 'memory-fill-blank', memoryItemId: 'raven', score: 20, questions: [] },
+        ],
+      },
+      {
+        id: 'lapsed-zero-manual-save',
+        date: '2026-12-23',
+        startedAt: '2026-12-23T10:00:00.000Z',
+        status: 'lapsed',
+        score: 0,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 0, answeredCount: 0, questions: [] }],
+      },
+    ];
+    state.training = [
+      {
+        id: 'lapsed-training-today',
+        runId: 'lapsed-training-run',
+        date: '2026-12-23',
+        timestamp: '2026-12-23T11:00:00.000Z',
+        status: 'lapsed',
+        module: 'memory',
+        drillType: 'memory-fill-blank',
+        memoryItemId: 'raven',
+        correctCount: 1,
+        questionCount: 4,
+        totalMs: 1200,
+      },
+    ];
+
+    const result = await getPostRecommendations({ limit: 10 });
+    const dueMemory = result.recommendations.find((rec) => rec.id === 'memory-due:raven');
+    const dueReview = result.recommendations.find((rec) => rec.id === 'skill-review:mental-math:multiplication');
+    const dailyMemory = result.dailyRecommendations.find((rec) => rec.id === 'memory-due:raven');
+    const dailyReview = result.dailyRecommendations.find((rec) => rec.id === 'skill-review:mental-math:multiplication');
+
+    expect(dueMemory).toMatchObject({ kind: 'memory-due', practicedToday: false });
+    expect(dueReview).toMatchObject({ kind: 'skill-review', practicedToday: false });
+    expect(dailyMemory).toMatchObject({ kind: 'memory-due', practicedToday: false });
+    expect(dailyReview).toMatchObject({ kind: 'skill-review', practicedToday: false });
+    expect(result.recentPractice.drillTypes).toEqual([]);
+    expect(result.recentPractice.memoryItemIds).toEqual([]);
+  });
 });

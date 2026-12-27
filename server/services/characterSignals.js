@@ -11,6 +11,7 @@ import { countWorks } from './writersRoom/local.js';
 import { getCatalogStats } from './catalog/catalogDB.js';
 import { getPostSessions } from './meatspace/postSessionHistory.js';
 import { getAllTrainingEntries } from './meatspace/meatspacePostTraining.js';
+import { filterPostEvidenceRecords } from '../lib/post/postStreak.js';
 import { getLoggingStats } from './meatspace/meatspaceLoggingStats.js';
 import { getGoals } from './identity/goals.js';
 import { countMemories } from './memory/memoryBackend.js';
@@ -27,8 +28,8 @@ export const SIGNAL_READERS = {
   universeCount: () => countUniverses(),
   workCount: () => countWorks(),
   catalogStats: () => getCatalogStats(),
-  postSessions: () => getPostSessions(undefined, undefined, { strict: true }),
-  postTraining: () => getAllTrainingEntries({ strict: true }),
+  postSessions: async () => filterPostEvidenceRecords(await getPostSessions(undefined, undefined, { strict: true })),
+  postTraining: async () => filterPostEvidenceRecords(await getAllTrainingEntries({ strict: true })),
   postEnabled: () => isInstanceFeatureEnabled('post'),
   // Today's `YYYY-MM-DD` in the USER's configured timezone, the same boundary postSessionHistory.js anchors streaks to.
   postToday: () => userLocalToday(),

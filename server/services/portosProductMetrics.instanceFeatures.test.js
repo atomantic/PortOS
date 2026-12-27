@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mock = vi.hoisted(() => ({
   getPostSessions: vi.fn(),
   getAllTrainingEntries: vi.fn(),
+  readPostFunnel: vi.fn(),
   listCommissions: vi.fn(),
   getProjectsByIds: vi.fn(),
   getInstanceFeatureStatus: vi.fn(),
@@ -11,6 +12,7 @@ const mock = vi.hoisted(() => ({
 }));
 
 vi.mock('./meatspace/postSessionHistory.js', () => ({ getPostSessions: mock.getPostSessions }));
+vi.mock('./meatspace/meatspacePostFunnel.js', () => ({ readPostFunnel: mock.readPostFunnel }));
 vi.mock('./postTrainingLogStore.js', () => ({ getAllTrainingEntries: mock.getAllTrainingEntries }));
 vi.mock('./creativeCommissions/store.js', () => ({ listCommissions: mock.listCommissions }));
 vi.mock('./creativeDirector/local.js', () => ({ getProjectsByIds: mock.getProjectsByIds }));
@@ -34,6 +36,7 @@ describe('getProductEngagement — instance feature participation', () => {
     mock.getProjectsByIds.mockResolvedValue([]);
     mock.getPostSessions.mockResolvedValue([]);
     mock.getAllTrainingEntries.mockResolvedValue([]);
+    mock.readPostFunnel.mockResolvedValue({ status: 'ok', last7Days: { shown: 0, started: 0, completed: 0 } });
   });
 
   it('skips POST reads and actions when POST is disabled on this instance', async () => {
@@ -100,5 +103,47 @@ describe('getProductEngagement — instance feature participation', () => {
     const result = await getProductEngagement({ now: new Date('2026-08-24T12:00:00.000Z') });
 
     expect(result.post).toEqual({ status: 'disabled', reason: 'instance-feature-disabled' });
+  });
+
+  it('excludes lapsed sessions and training from engagement and funnel activeDates while preserving raw postHistory', async () => {
+    mock.getInstanceFeatureStatus.mockResolvedValue('enabled');
+    mock.todayInTimezone.mockImplementation((_tz, date) => (date instanceof Date ? date.toISOString().slice(0, 10) : '2026-08-24'));
+    const sessions = [
+      { id: 'done-yesterday', date: '2026-08-23', startedAt: '2026-08-23T12:00:00.000Z', score: 88 },
+      { id: 'lapsed-partial', date: '2026-08-24', startedAt: '2026-08-24T08:00:00.000Z', status: 'lapsed', score: 35 },
+      {
+        id: 'lapsed-zero-manual',
+        date: '2026-08-24',
+        startedAt: '2026-08-24T09:00:00.000Z',
+        status: 'lapsed',
+        score: 0,
+        tasks: [{ module: 'mental-math', type: 'multiplication', score: 0, answeredCount: 0, questions: [] }],
+      },
+    ];
+    const training = [
+      { id: 'lapsed-training', date: '2026-08-24', timestamp: '2026-08-24T10:00:00.000Z', status: 'lapsed' },
+    ];
+    mock.getPostSessions.mockResolvedValue(sessions);
+    mock.getAllTrainingEntries.mockResolvedValue(training);
+
+    const result = await getProductEngagement({
+      now: new Date('2026-08-24T12:00:00.000Z'),
+      includePostHistory: true,
+    });
+
+    expect(mock.readPostFunnel).toHaveBeenCalledWith('2026-08-24', { activeDates: ['2026-08-23'] });
+    expect(result.post).toMatchObject({
+      status: 'ok',
+      completedToday: false,
+      lastActiveDate: '2026-08-23',
+      currentStreak: 1,
+      activeDaysLast7: 1,
+      scoredSessionsLast7: 1,
+      trainingEntriesLast7: 0,
+    });
+    expect(result.actions.map((action) => action.id)).toContain('daily-post');
+    // Raw history stays intact for inspection callers.
+    expect(result.postHistory.sessions).toHaveLength(3);
+    expect(result.postHistory.training).toHaveLength(1);
   });
 });

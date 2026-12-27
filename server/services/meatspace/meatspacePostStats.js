@@ -7,21 +7,28 @@ import { getPostSessions } from './postSessionHistory.js';
 import {
   deriveTaskAccuracy,
   deriveTaskCompletion,
-  isLapsedPostRecord,
   summarizeSkillEvidence,
 } from './postSkillEvidence.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
-import { computePostStreaks, computeUnifiedStreak, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
+import {
+  computePostStreaks,
+  computeUnifiedStreak,
+  filterPostEvidenceHistory,
+  recordDayKey,
+  ymdShift,
+} from '../../lib/post/postStreak.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 
 export async function getPostStats(days = 30, history) {
   const atDate = new Date();
-  const sessions = (history?.sessions ?? await getPostSessions()).filter((session) => !isLapsedPostRecord(session));
+  const { sessions, training } = filterPostEvidenceHistory({
+    sessions: history?.sessions ?? await getPostSessions(),
+    training: history?.training ?? await getAllTrainingEntries(),
+  });
   const timezone = await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const sessionStreaks = computePostStreaks(sessions, todayStr, timezone);
-  const training = (history?.training ?? await getAllTrainingEntries()).filter((entry) => !isLapsedPostRecord(entry));
   const unified = computeUnifiedStreak(sessions, training, todayStr, timezone);
   const streaks = {
     ...sessionStreaks,

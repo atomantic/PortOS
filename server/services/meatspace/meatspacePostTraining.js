@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
-import { recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
+import { filterPostEvidenceRecords, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import { saveStoredTrainingRun } from '../postRunStore.js';
@@ -16,7 +16,6 @@ import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCogni
 import { applySessionToLearnCards, scoreLearnTasks } from './meatspacePostLearn.js';
 import { applySessionToMemoryItems } from './meatspacePostMemory.js';
 import { syncReviewScheduleForSession } from './postProgress.js';
-import { isLapsedPostRecord } from './postSkillEvidence.js';
 
 export { getAllTrainingEntries };
 
@@ -194,8 +193,7 @@ export async function submitTrainingEntry(entry) {
  */
 export async function getTrainingStats(days = 30, history) {
   const atDate = new Date();
-  const allEntries = (history?.training ?? await getAllTrainingEntries())
-    .filter((entry) => !isLapsedPostRecord(entry));
+  const allEntries = filterPostEvidenceRecords(history?.training ?? await getAllTrainingEntries());
   const timezone = await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
 

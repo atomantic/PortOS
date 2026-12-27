@@ -61,6 +61,48 @@ describe('summarizePostEngagement', () => {
       expect(handled).toBe(expected);
     }
   });
+
+  it('excludes lapsed scored sessions (including zero-evidence manual saves) and lapsed training entries', () => {
+    const sessions = [
+      { id: 'completed-yesterday', startedAt: '2026-08-23T12:00:00.000Z', date: '2026-08-23', score: 85 },
+      { id: 'lapsed-partial-today', startedAt: '2026-08-24T09:00:00.000Z', date: '2026-08-24', status: 'lapsed', score: 40 },
+      {
+        id: 'lapsed-zero-manual-save',
+        startedAt: '2026-08-24T10:00:00.000Z',
+        date: '2026-08-24',
+        status: 'lapsed',
+        score: 0,
+        tasks: [{ module: 'mental-math', type: 'multiplication', score: 0, answeredCount: 0, questions: [] }],
+      },
+    ];
+    const trainingEntries = [
+      { id: 'lapsed-training-today', timestamp: '2026-08-24T11:00:00.000Z', date: '2026-08-24', status: 'lapsed' },
+    ];
+
+    const engagement = summarizePostEngagement({ timezone, today, sessions, trainingEntries });
+    expect(engagement).toMatchObject({
+      status: 'ok',
+      completedToday: false,
+      firstActiveDate: '2026-08-23',
+      lastActiveDate: '2026-08-23',
+      daysSinceActivity: 1,
+      currentStreak: 1,
+      longestStreak: 1,
+      activeDaysLast7: 1,
+      activeDaysLast30: 1,
+      scoredSessionsLast7: 1,
+      scoredSessionsLast30: 1,
+      trainingEntriesLast7: 0,
+      trainingEntriesLast30: 0,
+    });
+    expect(computeUnifiedStreak(sessions, trainingEntries, today, timezone)).toMatchObject({
+      completedToday: false,
+      current: 1,
+      longest: 1,
+      lastActiveDate: '2026-08-23',
+    });
+    expect(hasPostActivityOnDay(sessions, trainingEntries, today, timezone)).toBe(false);
+  });
 });
 
 describe('summarizeCreativeFeedback', () => {

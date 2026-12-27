@@ -28,6 +28,7 @@ import { getMorseDifficultySummary } from './meatspacePostMorse.js';
 import { applySessionToReviewSchedule, getRetentionReport } from './meatspacePostReview.js';
 import {
   computeUnifiedStreak,
+  filterPostEvidenceHistory,
   recordDayKey,
   ymdShift,
 } from '../../lib/post/postStreak.js';
@@ -60,8 +61,10 @@ function sessionTimestampMs(session) {
 function buildPreparedHistoryIndex(history, timezone) {
   const rawSessions = Array.isArray(history?.sessions) ? history.sessions : [];
   const rawTraining = Array.isArray(history?.training) ? history.training : [];
-  const scoredSessions = rawSessions.filter((session) => !isLapsedPostRecord(session));
-  const training = rawTraining.filter((entry) => !isLapsedPostRecord(entry));
+  const { sessions: scoredSessions, training } = filterPostEvidenceHistory({
+    sessions: rawSessions,
+    training: rawTraining,
+  });
   const evidenceSessions = skillEvidenceSessions(scoredSessions, training);
 
   const annotated = new Array(evidenceSessions.length);

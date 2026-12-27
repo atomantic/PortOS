@@ -39,11 +39,12 @@ import { getMorseProgress, MAX_KOCH_LEVEL } from './meatspacePostMorse.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { normalizeYmd, recordDayKey, ymdToUTC } from '../../lib/post/postStreak.js';
 import { getUserTimezone } from '../userTimezone.js';
-import { loadPostHistory } from './postSessionHistory.js';
+import { filterPostEvidenceHistory, loadPostHistory } from './postSessionHistory.js';
 import { benchmarkCompatibility } from './postBenchmark.js';
 
 export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, history } = {}) {
   const postHistory = history ?? await loadPostHistory();
+  const evidenceHistory = filterPostEvidenceHistory(postHistory);
   const atDate = new Date();
   const [
     dueMemoryItems,
@@ -72,9 +73,9 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     getAppliedNumeracyProgress(postHistory),
     getCognitiveProgress(postHistory),
     getMorseProgress(MASTERY_DEFAULTS.windowDays),
-    postHistory.sessions,
+    evidenceHistory.sessions,
     getPostConfig(),
-    postHistory.training,
+    evidenceHistory.training,
     getUserTimezone(),
     // Unreadable Learn cards cost only the Learn suggestion. Keep `null`
     // distinct from `[]` so a read failure is never mistaken for zero decks.

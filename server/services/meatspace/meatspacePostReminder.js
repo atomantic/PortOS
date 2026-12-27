@@ -14,7 +14,7 @@
  */
 
 import { createDailyReminderScheduler } from '../dailyReminderScheduler.js';
-import { hasPostActivityOnDay } from '../../lib/post/postStreak.js';
+import { filterPostEvidenceHistory, hasPostActivityOnDay } from '../../lib/post/postStreak.js';
 import { getPostConfig, postConfigEvents } from './postConfig.js';
 import { getPostSessions } from './postSessionHistory.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
@@ -41,7 +41,8 @@ const scheduler = createDailyReminderScheduler({
       getPostSessions(),
       getAllTrainingEntries(),
     ]);
-    return hasPostActivityOnDay(sessions, trainingEntries, todayStr, timezone);
+    const evidence = filterPostEvidenceHistory({ sessions, training: trainingEntries });
+    return hasPostActivityOnDay(evidence.sessions, evidence.training, todayStr, timezone);
   },
   notify: async ({ todayStr }) => {
     const delivery = await claimQueueDelivery('product:daily-post', 'scheduled', todayStr);

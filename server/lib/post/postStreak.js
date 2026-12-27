@@ -72,6 +72,19 @@ export function ymdShift(s, deltaDays) {
   return new Date(ymdToUTC(s) + deltaDays * 86400000).toISOString().split('T')[0];
 }
 
+export const isLapsedPostRecord = (record) => record?.status === 'lapsed';
+
+export function filterPostEvidenceRecords(records) {
+  return Array.isArray(records) ? records.filter((record) => !isLapsedPostRecord(record)) : [];
+}
+
+export function filterPostEvidenceHistory(history) {
+  return {
+    sessions: filterPostEvidenceRecords(history?.sessions),
+    training: filterPostEvidenceRecords(history?.training),
+  };
+}
+
 /**
  * Compute POST practice streaks from records. Pure (takes `todayStr`, so testable without faking the clock); each record needs a `date` (`YYYY-MM-DD` or full ISO) and, for `todayScore`, an optional numeric `score`.
  * `completedToday`: a record dated today; `currentStreak`: consecutive days counting back from today, where a not-yet-done today does NOT break it while yesterday has one (grace window, as `usage.js` `calculateStreak`);
@@ -82,12 +95,13 @@ export function ymdShift(s, deltaDays) {
  * @param {string} [timezone] - user timezone for legacy ISO dates
  */
 export function computePostStreaks(records, todayStr, timezone) {
-  const dateSet = new Set((records || []).map(s => recordDayKey(s, timezone)).filter(Boolean));
+  const activeRecords = filterPostEvidenceRecords(records);
+  const dateSet = new Set(activeRecords.map(s => recordDayKey(s, timezone)).filter(Boolean));
   const dates = Array.from(dateSet).sort();
   const completedToday = dateSet.has(todayStr);
   const lastDate = dates.length ? dates[dates.length - 1] : null;
 
-  const todayScores = (records || [])
+  const todayScores = activeRecords
     .filter(s => recordDayKey(s, timezone) === todayStr && typeof s?.score === 'number')
     .map(s => s.score);
   const todayScore = todayScores.length ? Math.max(...todayScores) : null;
@@ -124,7 +138,8 @@ export function computePostStreaks(records, todayStr, timezone) {
 export function hasPostActivityOnDay(sessions, trainingEntries, todayStr, timezone) {
   if (!todayStr) return false;
   const matchesDay = (record) => recordDayKey(record, timezone) === todayStr;
-  return (sessions || []).some(matchesDay) || (trainingEntries || []).some(matchesDay);
+  return filterPostEvidenceRecords(sessions).some(matchesDay)
+    || filterPostEvidenceRecords(trainingEntries).some(matchesDay);
 }
 
 /**
@@ -139,8 +154,8 @@ export function computeUnifiedStreak(sessions, trainingEntries, todayStr, timezo
   // Project the day key AND the instants it is re-derived from (#4168); a bare `{ date }` would strip the timestamps and fall the unified streak back onto stale stored keys.
   const toActivity = r => ({ date: r?.date, startedAt: r?.startedAt, completedAt: r?.completedAt, timestamp: r?.timestamp });
   const activity = [
-    ...(sessions || []).map(toActivity),
-    ...(trainingEntries || []).map(toActivity),
+    ...filterPostEvidenceRecords(sessions).map(toActivity),
+    ...filterPostEvidenceRecords(trainingEntries).map(toActivity),
   ];
   const { completedToday, currentStreak, longestStreak, lastDate } = computePostStreaks(activity, todayStr, timezone);
   return { current: currentStreak, longest: longestStreak, lastActiveDate: lastDate, completedToday };
