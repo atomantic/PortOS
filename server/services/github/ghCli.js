@@ -202,6 +202,7 @@ function isGhRateLimitProbe(args) {
 }
 
 const isGhListRead = ([kind, action]) => ['issue', 'pr'].includes(kind) && action === 'list';
+const isGhViewRead = ([kind, action]) => ['issue', 'pr'].includes(kind) && action === 'view';
 
 /** Shares the health probe's quota observation; this never spawns another gh call. */
 export function observeGhQuota(key, resources) {
@@ -335,15 +336,28 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
     return Promise.reject(ghHttpError(`gh command backing off for ${backoffKey} after repeated failures`, { status: 503, code: 'GH_BACKOFF_ACTIVE' }));
   }
   const caller = ghCallerLabel();
-  const run = () => spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context, caller });
-  if ((!coalesceRead && !isGhListRead(args)) || input != null || signal || backoffKey !== null) return run();
+  const run = () => {
+    // Re-check backoff at admission time in case an earlier queued read for
+    // the same key failed while this call waited in ghReadBudget.
+    if (backoffKey !== null && ghBackoffActive(backoffKey)) {
+      return Promise.reject(ghHttpError(`gh command backing off for ${backoffKey} after repeated failures`, { status: 503, code: 'GH_BACKOFF_ACTIVE' }));
+    }
+    return spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context, caller });
+  };
+  const isGraphqlRead = isGhListRead(args) || isGhViewRead(args);
+  if ((!coalesceRead && !isGraphqlRead) || input != null || signal) return run();
+  const admit = () => ghReadBudget.run({
+    ...context, interactive, budgetResource: isGraphqlRead ? 'graphql' : context.resource,
+  }, run);
+  // Keep single-flight coalescing off for backoffKey callers and uncoalesced
+  // view reads (e.g. post-write verification), while still gating them through
+  // shared read admission so secondary quota penalties bound their concurrency.
+  if (backoffKey !== null || (!coalesceRead && !isGhListRead(args))) return admit();
   // Identical lists share only a pending process, never a completed claim or UI snapshot.
   return ghSharedReads.run(JSON.stringify([
     context.key, baseEnv.GH_CONFIG_DIR, baseEnv.HOME, baseEnv.XDG_CONFIG_HOME, baseEnv.GH_REPO, baseEnv.PATH,
     cwd, args, timeoutMs, result, interactive,
-  ]), () => ghReadBudget.run({
-    ...context, interactive, budgetResource: isGhListRead(args) ? 'graphql' : context.resource,
-  }, run));
+  ]), admit);
 }
 
 function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context, caller }) {

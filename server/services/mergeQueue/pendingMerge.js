@@ -26,11 +26,10 @@ import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 export const PENDING_MERGE_SWEEP_INTERVAL_MS = 30 * 60 * 1000;
 const RECOVERED_CLEANUP_RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const MAX_PENDING_MERGE_TICKS = 12;
-// Bound concurrent app sweeps and per-app PR status polls so multi-app workspaces
-// drain promptly without flooding `gh` subprocesses or hitting forge rate limits
-// (mirrors ACCOUNT_SYNC_CONCURRENCY in githubNotifications.js).
+// Bound concurrent app sweeps so multi-app workspaces drain promptly without
+// flooding `gh` subprocesses or hitting forge rate limits (mirrors
+// ACCOUNT_SYNC_CONCURRENCY in githubNotifications.js).
 const PENDING_MERGE_APP_CONCURRENCY = 3;
-const PENDING_MERGE_PR_READ_CONCURRENCY = 3;
 // Withheld-assessment causes that repeat identically until the head or the
 // untrusted-content configuration changes. Transport and readiness failures
 // are deliberately absent: they heal without either changing.
@@ -552,22 +551,16 @@ function retireLegacyMergeGuardState(entry) {
   return rest;
 }
 
-async function prefetchPendingMergeEntry(stored, ctx) {
-  if (Date.now() < (stored.cleanup?.retryAt || 0)) return { stored, skipped: true };
+async function processPendingMergeEntry(stored, ctx) {
+  if (Date.now() < (stored.cleanup?.retryAt || 0)) return { outcome: stored, tally: {} };
   const entry = retireLegacyMergeGuardState(stored);
   const binding = await validateHandoffBinding(entry, ctx.origin);
-  if (binding === INVALID_HANDOFF) return { stored, entry, binding };
-  const prView = await readPendingPullRequest(ctx.repoSpec, entry.prNumber, ctx.forgeExec);
-  return { stored, entry, binding, prView };
-}
-
-async function processPendingMergeEntry({ stored, skipped, entry, binding, prView }, ctx) {
-  if (skipped) return { outcome: stored, tally: {} };
   if (binding === INVALID_HANDOFF) {
     if (!entry.recoveryBlocked) await notifyPendingMergeTimeout(ctx.app, entry, null,
       'PortOS will not merge this handed-off PR: its recorded head/policy binding is unreadable or names another repository. Verify the PR and merge or re-dispatch it.');
     return { outcome: { ...entry, recoveryBlocked: 'handoff-binding-unreadable' }, tally: { invalidated: 1 } };
   }
+  const prView = await readPendingPullRequest(ctx.repoSpec, entry.prNumber, ctx.forgeExec);
   if (!prView) return settleUnreadablePr(entry, binding, ctx);
   const step = await processReadablePr(entry, binding, prView, ctx);
   return { outcome: step.outcome, tally: { checked: 1, ...step.tally } };
@@ -611,18 +604,12 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
   const timedOut = new Set();
   const result = { ok: true, checked: 0, merged: 0, escalated: 0, invalidated: 0, timedOut: 0, errors: 0 };
 
-  // Pre-fetch read-only PR views with bounded concurrency, then apply merges,
-  // escalations, and checkout retirements sequentially in original queue order
-  // so mutating operations on the same repository never race.
-  const prefetched = await mapWithConcurrency(pending, PENDING_MERGE_PR_READ_CONCURRENCY,
-    (stored) => prefetchPendingMergeEntry(stored, ctx));
-
-  for (const prepared of prefetched) {
-    const key = pendingMergeKey(prepared.stored);
+  for (const entry of pending) {
+    const key = pendingMergeKey(entry);
     withheldGenerations.set(key, assessmentHoldGeneration);
-    const { outcome, tally } = await processPendingMergeEntry(prepared, ctx);
+    const { outcome, tally } = await processPendingMergeEntry(entry, ctx);
     outcomes.set(key, outcome);
-    if (tally.timedOut) timedOut.add(prepared.stored.prNumber);
+    if (tally.timedOut) timedOut.add(entry.prNumber);
     addTally(result, tally);
   }
 
