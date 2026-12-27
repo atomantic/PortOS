@@ -24,7 +24,7 @@ function fallbackDetail(slot) {
     return `An unmanaged Splash server is running on port ${slot.port}. PortOS does not control it. Edit this instance to choose another port, remove the saved configuration, or refresh after stopping the external server.`;
   }
   if (slot.state === 'unknown') {
-    return 'PortOS could not read PM2 status for this instance. Refresh to retry once PM2 is available.';
+    return 'PortOS could not read background process status for this instance. Refresh to retry once the process manager is available.';
   }
   return null;
 }
@@ -44,7 +44,7 @@ function presetDisabledReasonFor(slot, { editingPort, installed, locked }) {
   if (slot.state === 'running' && slot.servedModel !== slot.model) return 'This instance is currently serving a different model than configured.';
   if (slot.state === 'port-in-use') return 'Free or reassign the conflicting port before saving a preset.';
   if (slot.state === 'external') return 'PortOS does not manage the external server on this port.';
-  if (slot.state === 'unknown') return 'Refresh once PM2 status is available before saving a preset.';
+  if (slot.state === 'unknown') return 'Refresh once background process status is available before saving a preset.';
   if (slot.state === 'starting') return 'Wait for this instance to finish starting before saving a preset.';
   if (!installed) return 'Install or update primary Splash before saving a preset.';
   if (locked) return 'Wait for the current Splash operation to finish.';

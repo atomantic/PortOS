@@ -188,7 +188,7 @@ it('shows recovery guidance and Refresh for external and unknown states, and exp
   open();
 
   expect(await screen.findByText(/PortOS does not control it/)).toBeInTheDocument();
-  expect(screen.getByText(/could not read PM2 status/)).toBeInTheDocument();
+  expect(screen.getByText(/could not read background process status/)).toBeInTheDocument();
   const startBtn = screen.getByRole('button', { name: 'Start' });
   expect(startBtn).toBeDisabled();
   expect(startBtn).toHaveAccessibleDescription(/Prepare this instance model first/);
