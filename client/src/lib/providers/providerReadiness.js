@@ -182,7 +182,7 @@ export const runnerCommandRepairPlan = (command, allowedCommands, { serverAllowe
  * `server/lib/provider/providerPrerequisites.js`.
  * @param {{type?:string,command?:string,envVars?:Record<string,string>}} provider
  */
-export const resolvesOutsidePortosPath = (provider) => {
+const resolvesOutsidePortosPath = (provider) => {
   if (!isProcessProvider(provider)) return false;
   if (/[\\/]/.test(String(provider?.command || '').trim())) return true;
   return Object.keys(provider?.envVars || {}).some((key) => key.toUpperCase() === 'PATH');

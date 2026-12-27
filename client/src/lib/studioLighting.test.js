@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   BACKDROP_DISTANCE, MAX_STUDIO_LIGHTS, STUDIO_PRESETS, getPreset, kelvinToHex, kelvinToRgb, lightPosition, lightTarget,
-  normalizeSetup, parseSetup, presetSetup, sameLighting, serializeSetup, shadowSoftnessRadius, spotIntensity, spotShape,
+  normalizeSetup, presetSetup, sameLighting, shadowSoftnessRadius, spotIntensity, spotShape,
 } from './studioLighting.js';
 import {
   STUDIO_SETUPS_STORAGE_KEY, deleteSavedSetup, modelKeyForSrc, readSavedSetups, saveStudioSetup, savedSetupsForModel,
@@ -133,16 +133,8 @@ describe('presets', () => {
   });
 });
 
-describe('serialization', () => {
-  it('round-trips a setup', () => {
-    const setup = presetSetup('neon');
-    expect(parseSetup(serializeSetup(setup))).toEqual(setup);
-  });
-
-  it('rejects junk and clamps out-of-range values', () => {
-    expect(parseSetup('not json')).toBeNull();
-    expect(parseSetup('[]')).toBeNull();
-    expect(parseSetup({ nope: true })).toBeNull();
+describe('normalization', () => {
+  it('clamps out-of-range values', () => {
     const setup = normalizeSetup({
       exposure: 99,
       background: 'red',

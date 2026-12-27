@@ -124,7 +124,7 @@ const NATIVE_RUNNER_KEYS = new Set([
   MINIMAX_H3_IMAGE,
 ]);
 
-export const compatibilityKey = (mode, runner) => {
+const compatibilityKey = (mode, runner) => {
   if (mode === IMAGE_GEN_MODE.CODEX) return 'codex';
   // Grok's image tools are prompt/aspect-ratio driven like codex — width and
   // height are hints mapped to the nearest supported ratio, so it shares the

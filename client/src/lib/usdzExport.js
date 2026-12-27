@@ -17,7 +17,7 @@ export const AR_TRIANGLE_BUDGET = 500_000;
  * Texture edge the exporter downsamples to. USDZ has no Draco/meshopt equivalent (every vertex and texel is stored raw), so textures make an export unopenable on a phone;
  * 1024 is three's default and keeps a typical export in single-digit MB.
  */
-export const AR_MAX_TEXTURE_SIZE = 1024;
+const AR_MAX_TEXTURE_SIZE = 1024;
 
 /** Count the triangles a three.js object graph would render, reading the geometry (`index` vs position attribute) rather than assuming a `Mesh`-only tree. */
 export function countSceneTriangles(object3d) {

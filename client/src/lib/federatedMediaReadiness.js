@@ -20,7 +20,7 @@ export const FEDERATED_MEDIA_KINDS = Object.freeze([
   { kind: 'video', label: 'video', field: 'videoModels', Icon: Film },
 ]);
 
-export const FEDERATED_MEDIA_STATE_META = Object.freeze({
+const FEDERATED_MEDIA_STATE_META = Object.freeze({
   ready: { label: 'ready', tone: 'success' },
   reserved: { label: 'GPU reserved', tone: 'warning' },
   busy: { label: 'busy', tone: 'warning' },

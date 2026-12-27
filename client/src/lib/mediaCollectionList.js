@@ -9,7 +9,7 @@ import { tokenizeQuery, matchHaystack } from './mediaSearch.js';
 // prefix). Drives PRESENTATION plus the provenance fallback for records an older peer sent without `source`; classification itself comes from `collection.source` (#3311).
 // Keep in sync with the server-side creators: `universeCollectionNameFor` / `seriesCollectionNameFor` in `server/services/mediaCollections.js`,
 // `findOrCreateMusicVideoCollection`, `findOrCreateFilmCollection`, `server/services/creativeDirector/projects{DB,File}.js` and `server/services/writersRoom/local.js`.
-export const AUTO_NAME_PREFIXES = [
+const AUTO_NAME_PREFIXES = [
   'Creative Director: ',
   'Writers Room: ',
   'Universe: ',

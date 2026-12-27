@@ -215,7 +215,7 @@ const RESUME_AUTONOMOUS_IDS = new Set(['resume-autonomous', 'retry-autonomous'])
 const AUTONOMOUS_PARKED = new Set(['awaiting-approval', 'needs-human', 'stopped', 'failed']);
 
 /** The newest board-driven auto-review run, when it is parked on the director. Older stopped runs are superseded. */
-export function parkedAutoReview(project) {
+function parkedAutoReview(project) {
   const run = asList(project?.autoReviews).filter((r) => !r.productionRunId).at(-1);
   return run && AUTO_REVIEW_PARKED.has(run.status) ? run : null;
 }

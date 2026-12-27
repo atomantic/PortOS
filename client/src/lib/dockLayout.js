@@ -9,9 +9,9 @@
 export const DOCK_GAP_PX = 6;
 export const DOCK_HEADER_PX = 34;
 export const DOCK_RAIL_PX = 32;
-export const DOCK_MIN_PANE_W = 160;
-export const DOCK_MIN_PANE_H = 96;
-export const DOCK_EDGE_DROP_PX = 16;
+const DOCK_MIN_PANE_W = 160;
+const DOCK_MIN_PANE_H = 96;
+const DOCK_EDGE_DROP_PX = 16;
 
 let nextGeneratedId = 1;
 const makeId = (prefix) => `${prefix}-${Date.now().toString(36)}-${nextGeneratedId++}`;
@@ -95,7 +95,7 @@ function normalizeSizes(sizes, count) {
  * Prune empty panes, unwrap single-child splits, flatten same-direction nested
  * splits, normalize split ratios, and ensure at least one sibling stays open.
  */
-export function normalizeDockTree(node) {
+function normalizeDockTree(node) {
   if (!node || typeof node !== 'object') return null;
   if (node.type === 'pane') {
     const tabs = Array.isArray(node.tabs) ? [...new Set(node.tabs.filter((t) => typeof t === 'string' && t))] : [];

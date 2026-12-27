@@ -16,7 +16,7 @@ import { round3 } from '../../../server/lib/primitives/roundNumber.js';
 
 const FPS = 24;
 /** The longest an in-shot effect may run: the server's own bound on `lengthSec`. */
-export const EFFECT_MAX_LENGTH_SEC = 4;
+const EFFECT_MAX_LENGTH_SEC = 4;
 const FRAME_SEC = 1 / FPS;
 
 /** How long a style plays when no length is set: its own frames, once, at the render's 24 fps. */

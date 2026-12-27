@@ -23,7 +23,7 @@ const DASH_PREFIX_RE = /^(.+?)\s[—–-]\s/;
 // `Brain Classifier`). Matched as a leading WORD run so `Model Personality`
 // wins over a hypothetical `Model` — longest-first ordering is what makes that
 // deterministic, so keep multi-word entries above their prefixes.
-export const STAGE_WORD_PREFIXES = [
+const STAGE_WORD_PREFIXES = [
   'Model Personality',
   'App Detection',
   WORKSPACES.chiefOfStaff.label,
@@ -83,7 +83,7 @@ export function stageGroupLabelFor(key, config) {
  * user's stage in whichever one they didn't open. The first spelling seen wins
  * as the *display* label; this key is what open/closed state is stored under.
  */
-export function stageGroupKey(label) {
+function stageGroupKey(label) {
   return String(label || '').toLowerCase();
 }
 

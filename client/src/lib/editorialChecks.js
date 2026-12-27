@@ -7,7 +7,7 @@ import { escapeRegExp } from './textUtils.js';
 // Scope display order + labels (mirrors server CHECK_SCOPES). A check whose
 // scope isn't one of these still renders, bucketed under its raw scope last.
 export const CHECK_SCOPE_ORDER = Object.freeze(['noun', 'scene', 'issue', 'series']);
-export const CHECK_SCOPE_LABELS = Object.freeze({
+const CHECK_SCOPE_LABELS = Object.freeze({
   noun: 'Noun',
   scene: 'Scene',
   issue: 'Issue',
@@ -22,7 +22,7 @@ export const scopeLabel = (scope) =>
 // Consulted by groupFindingsByCheck's label fallback so the triage section shows
 // a human header instead of the raw slug. The reader panel (#2170) seeds
 // ≥3-persona consensus concerns with `reader-panel.consensus`.
-export const VIRTUAL_CHECK_META = Object.freeze({
+const VIRTUAL_CHECK_META = Object.freeze({
   'reader-panel.consensus': {
     label: 'Reader Panel — consensus concern',
     description: '3+ reader-panel personas independently flagged the same issue (#2170). Seeded from the Reader Panel, not a runnable editorial check.',
@@ -207,7 +207,7 @@ export const CHECK_MATURITY_MIN_SAMPLE = 5;
 // user dismisses most of the time is low-signal whether or not they bothered to
 // tag each one a broken-check false positive. Since false positives are a subset
 // of dismissals, this strictly subsumes a high false-positive rate.
-export const CHECK_NOISY_DISMISSAL_RATE = 0.4;
+const CHECK_NOISY_DISMISSAL_RATE = 0.4;
 
 /**
  * Per-check maturity / quality signal (#1629) — the trust descriptor surfaced in

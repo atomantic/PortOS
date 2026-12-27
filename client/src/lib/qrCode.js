@@ -9,7 +9,7 @@
  */
 
 /** Error correction level → the 2-bit value written in the format bits. */
-export const QR_ERROR_LEVEL = Object.freeze({
+const QR_ERROR_LEVEL = Object.freeze({
   L: 1, // 7% recovery
   M: 0, // 15% recovery
   Q: 3, // 25% recovery

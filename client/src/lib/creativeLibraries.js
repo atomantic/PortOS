@@ -28,7 +28,7 @@ const SHEETS = tab('sheets', 'Sheets');
 // Views, surface maps and size for 3D work (#25639).
 const THREE_D = tab('3d', '3D');
 
-export const CREATIVE_LIBRARIES = Object.freeze([
+const CREATIVE_LIBRARIES = Object.freeze([
   Object.freeze({
     id: 'casting', type: 'character', path: '/casting', label: 'Casting', singular: 'cast member', empty: 'No cast yet.',
     detailTabs: Object.freeze([PROFILE, tab('design', 'Design'), SHEETS, tab('looks', 'Looks'), THREE_D, tab('references', 'References')]),
@@ -74,18 +74,18 @@ export function detailTabPath(library, id, tabId) {
 // live on the Photoreal tab.
 export const SHEET_ROLE_PREFIX = 'sheet:';
 export const LOOK_ROLE_PREFIX = 'look:';
-export const PLATE_ROLE = 'plate';
+const PLATE_ROLE = 'plate';
 const roleOf = (m) => (typeof m?.role === 'string' ? m.role : '');
 export const isSheetMedia = (m) => roleOf(m).startsWith(SHEET_ROLE_PREFIX);
 export const isPlateMedia = (m) => roleOf(m) === PLATE_ROLE;
 // Casting > Design takes (`design:<roundId>:<n>`) live on the Design tab;
 // an anchored one (a render guide) also shows on References.
 export const isDesignMedia = (m) => isDesignRole(roleOf(m));
-export const isGreyboxShotMedia = (m) => roleOf(m).startsWith(GREYBOX_SHOT_ROLE_PREFIX);
+const isGreyboxShotMedia = (m) => roleOf(m).startsWith(GREYBOX_SHOT_ROLE_PREFIX);
 export const PHOTOREAL_ROLE_PREFIX = 'photoreal:';
-export const isPhotorealMedia = (m) => roleOf(m).startsWith(PHOTOREAL_ROLE_PREFIX);
+const isPhotorealMedia = (m) => roleOf(m).startsWith(PHOTOREAL_ROLE_PREFIX);
 // Depth maps, normal maps and cutout masks (`map:<type>`) live on the 3D tab.
-export const isSurfaceMapMedia = (m) => isMapRole(roleOf(m));
+const isSurfaceMapMedia = (m) => isMapRole(roleOf(m));
 const greyboxShotIdOf = (m) => roleOf(m).slice(GREYBOX_SHOT_ROLE_PREFIX.length);
 // The wardrobe id a `look:<id>` media row belongs to, or null.
 export const lookIdOf = (m) => (roleOf(m).startsWith(LOOK_ROLE_PREFIX) ? roleOf(m).slice(LOOK_ROLE_PREFIX.length) : null);

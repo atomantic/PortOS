@@ -1,6 +1,6 @@
 // Whether a TTS engine can change speech speed, from the `capabilities.rate` flag of /api/voice/engines.
 
-export const TTS_RATE_UNSUPPORTED_REASON = 'This voice engine cannot change speech speed.';
+const TTS_RATE_UNSUPPORTED_REASON = 'This voice engine cannot change speech speed.';
 
 // Returns the one-line reason when the configured engine cannot change rate, else null.
 // An unlisted engine (registry not loaded yet) leaves the control enabled.

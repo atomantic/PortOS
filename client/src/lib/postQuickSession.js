@@ -8,7 +8,7 @@
 import { orderByRecencyRotation } from './postRotation.js';
 
 export const QUICK_DURATION_MINUTES = [3, 5, 10, 15];
-export const DEFAULT_QUICK_DURATION_MINUTES = 5;
+const DEFAULT_QUICK_DURATION_MINUTES = 5;
 export const QUICK_DURATION_TOLERANCE_SEC = 30;
 
 const DEFAULT_ESTIMATE_SEC = {

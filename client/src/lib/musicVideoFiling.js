@@ -49,7 +49,7 @@ export function musicVideoFilingFields(searchParams, { kind = 'video', houseRule
 }
 
 /** The music video a gallery item or history record was made for, if any. */
-export function musicVideoOf(item) {
+function musicVideoOf(item) {
   const projectId = (item?.raw || item)?.musicVideo?.projectId;
   return typeof projectId === 'string' && projectId ? projectId : null;
 }

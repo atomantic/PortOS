@@ -5,7 +5,7 @@
 // `library.variant.formId`.
 import { uuidv4 } from './uuid';
 
-export const FORM_ROLE_SEPARATOR = '@';
+const FORM_ROLE_SEPARATOR = '@';
 
 // Short ids: the sheet role must fit the 64-char media role cap.
 export const newFormId = () => `form-${uuidv4().slice(0, 8)}`;

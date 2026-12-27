@@ -33,7 +33,7 @@ export const GRAPH_KIND_ORDER = Object.freeze(Object.keys(GRAPH_KINDS));
 
 // Edge types keyed by the `type` the server emits. The seven relationship
 // values mirror `RELATIONSHIP_LINK_TYPES`; the rest are the derived groups.
-export const GRAPH_EDGE_TYPES = Object.freeze({
+const GRAPH_EDGE_TYPES = Object.freeze({
   ally: { label: 'Ally', color: '#22c55e', group: 'relationship' },
   antagonist: { label: 'Antagonist', color: '#ef4444', group: 'relationship' },
   rival: { label: 'Rival', color: '#f97316', group: 'relationship' },

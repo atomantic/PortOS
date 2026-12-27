@@ -47,7 +47,7 @@ export function catalogSummary(catalog) {
  * reason (`reason`, a predicate that follows the service's name). A value this
  * build does not know reads as itself rather than as "no definition".
  */
-export const SERVICE_READINESS_COPY = Object.freeze({
+const SERVICE_READINESS_COPY = Object.freeze({
   ready: { tone: 'success', label: 'Ready', reason: 'ready to run' },
   'needs-credential': { tone: 'warning', label: 'Needs a credential', reason: 'needs a credential' },
   'needs-endpoint': { tone: 'warning', label: 'Needs an endpoint', reason: 'needs an endpoint' },

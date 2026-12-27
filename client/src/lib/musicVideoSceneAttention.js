@@ -39,9 +39,9 @@ export const SCENE_ATTENTION_LABELS = Object.freeze({
 const SONG_REVIEW_CODES = Object.freeze({ changed: 'song-changed', new: 'song-new', removed: 'song-cut' });
 
 /** Codes that mean the shot still lacks material a render needs (the `missing` filter). */
-export const SCENE_MISSING_CODES = Object.freeze(['missing-frame', 'missing-clip', 'no-span']);
+const SCENE_MISSING_CODES = Object.freeze(['missing-frame', 'missing-clip', 'no-span']);
 
-export const SCENE_FILTERS = Object.freeze(['all', 'attention', 'missing', 'stale-frame', 'older-character', 'bad-take']);
+const SCENE_FILTERS = Object.freeze(['all', 'attention', 'missing', 'stale-frame', 'older-character', 'bad-take']);
 
 const slotDependencyState = (scene, kind, assetId) => (
   assetId ? (scene?.takes || []).find((take) => take?.kind === kind && take.assetId === assetId)?.dependencyState || null : null
