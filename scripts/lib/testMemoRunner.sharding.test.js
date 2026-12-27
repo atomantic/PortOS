@@ -76,13 +76,72 @@ describe('test inventory and sharding', () => {
       expect([...serverShardSlice(reversed, shardOptions(index))].sort())
         .toEqual([...slices[index - 1]].sort());
     }
-    // Other widths ignore the full-width pins and balance browser suites round-robin.
+    // Non-divisor widths ignore the full-width pins and balance browser suites round-robin without dropping files.
     const sortedBrowser = [...browser].sort();
-    [1, 2].forEach((index) => {
-      const slice = serverShardSlice(files, { ...shardOptions(index), count: 2 });
-      expect(slice.filter(isClientBrowserSuite)).toEqual(sortedBrowser.filter((_, pos) => pos % 2 === index - 1));
+    const nonDivisorCount = 4;
+    const nonDivisorSlices = shardIndexes(nonDivisorCount).map((index) =>
+      serverShardSlice(files, { ...shardOptions(index), count: nonDivisorCount }));
+    expect(nonDivisorSlices.flat().sort()).toEqual([...files].sort());
+    expect(new Set(nonDivisorSlices.flat()).size).toBe(files.length);
+    nonDivisorSlices.forEach((slice, i) => {
+      expect(slice.filter(isClientBrowserSuite)).toEqual(sortedBrowser.filter((_, pos) => pos % nonDivisorCount === i));
     });
     expect(serverShardSlice(plain, { ...shardOptions(1), owners: {} })).toEqual(vitestShardSlice(plain, shardOptions(1)));
+  });
+
+  it('folds heavy client shard owners onto 3-shard and 2-shard widths with full partitioning and determinism', () => {
+    const files = listWorkspaceTests('client', { repoRoot: repoRootDir }).map((file) => toRepoPath('client', file));
+    const browser = files.filter(isClientBrowserSuite);
+    const plain = files.filter((file) => !isClientBrowserSuite(file));
+    const pinned = (file) => Number.isInteger(CLIENT_HEAVY_SHARD_OWNERS[file]);
+    const owners = Object.entries(CLIENT_HEAVY_SHARD_OWNERS);
+    const unpinnedBrowser = browser.filter((file) => !pinned(file)).sort();
+
+    for (const count of [3, 2]) {
+      const shardOptions = (index) => ({ repoRoot: '/repo', scope: 'client', index, count });
+      const slices = shardIndexes(count).map((index) => serverShardSlice(files, shardOptions(index)));
+      expect(slices.flat().sort()).toEqual([...files].sort());
+      expect(new Set(slices.flat()).size).toBe(files.length);
+
+      for (const [file, fullShard] of owners) {
+        const foldedShard = ((fullShard - 1) % count) + 1;
+        expect(slices[foldedShard - 1], `${file} -> shard ${foldedShard}/${count}`).toContain(file);
+      }
+
+      slices.forEach((slice, i) => {
+        expect(slice.filter((file) => isClientBrowserSuite(file) && !pinned(file)))
+          .toEqual(unpinnedBrowser.filter((_, pos) => pos % count === i));
+        const hashed = vitestShardSlice(files, shardOptions(i + 1)).filter((file) => !isClientBrowserSuite(file) && !pinned(file));
+        expect(slice.filter((file) => !isClientBrowserSuite(file) && !pinned(file))).toEqual(hashed);
+      });
+
+      const reversed = [...files].reverse();
+      for (let index = 1; index <= count; index++) {
+        expect([...serverShardSlice(reversed, shardOptions(index))].sort())
+          .toEqual([...slices[index - 1]].sort());
+      }
+    }
+
+    // Happy-dom-only 3-shard runs ignore excluded browser suites while folding non-browser heavy pins.
+    const plainSlices = shardIndexes(3).map((index) => serverShardSlice(plain, { repoRoot: '/repo', scope: 'client', index, count: 3 }));
+    expect(plainSlices.flat().sort()).toEqual([...plain].sort());
+    expect(new Set(plainSlices.flat()).size).toBe(plain.length);
+    for (const [file, fullShard] of owners) {
+      if (isClientBrowserSuite(file)) continue;
+      const foldedShard = ((fullShard - 1) % 3) + 1;
+      expect(plainSlices[foldedShard - 1], file).toContain(file);
+    }
+
+    // Explicit options.owners overrides default folding without extra modulo mapping.
+    const [sampleHeavy] = owners[0];
+    expect(serverShardSlice(plain, { repoRoot: '/repo', scope: 'client', index: 1, count: 3, owners: {} }))
+      .toEqual(vitestShardSlice(plain, { repoRoot: '/repo', scope: 'client', index: 1, count: 3 }));
+    const sentinelSlices = shardIndexes(3).map((index) =>
+      serverShardSlice(files, { repoRoot: '/repo', scope: 'client', index, count: 3, owners: { [sampleHeavy]: -1 } }));
+    expect(sentinelSlices.flat()).not.toContain(sampleHeavy);
+    const outOfRangeOverride = shardIndexes(3).map((index) =>
+      serverShardSlice(files, { repoRoot: '/repo', scope: 'client', index, count: 3, owners: { [sampleHeavy]: 4 } }));
+    expect(outOfRangeOverride.flat()).not.toContain(sampleHeavy);
   });
 
   it('pins heavy server suites on the full-width matrix and leaves all other files on their hash slices', () => {
