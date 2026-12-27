@@ -14,10 +14,20 @@ import { parseShellcheckVersion } from './shellcheck.js';
 export const ACTIONLINT_VERSION = '1.7.12';
 export const ACTIONLINT_SHA256_LINUX_AMD64 = '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8';
 export const WORKFLOW_FILE_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+export const ACTIONLINT_TOOLING_FILES = Object.freeze([
+  'scripts/lib/actionlint.js',
+  'scripts/install-actionlint.js',
+  'scripts/run-actionlint.js',
+]);
 
 /** Repo-relative workflow files among a changed-file list. */
 export function selectWorkflowFiles(repoFiles) {
   return repoFiles.filter((path) => WORKFLOW_FILE_RE.test(path));
+}
+
+/** True when a changed-file list touches actionlint's own pin, installer, or runner scripts. */
+export function touchesActionlintTooling(repoFiles) {
+  return repoFiles.some((path) => ACTIONLINT_TOOLING_FILES.includes(path));
 }
 
 /** The version from `actionlint -version`, whose first line is the bare number. */
