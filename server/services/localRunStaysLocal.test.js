@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { SPLASH_ORIGIN } from '../lib/splashRuntime.js';
 
 const tempRoot = createTempDataRoot('portos-local-run-');
 
@@ -49,12 +50,28 @@ const { captureThought, retryClassification } = await import('./brain/brain.js')
 const { brainEvents, getInboxLogById } = await import('./brain/brainStorage.js');
 const { generateVerbalFluency } = await import('./meatspace/meatspacePostLlm.js');
 const { mergeFieldsWithAI } = await import('./recordMergeAI.js');
+const { materializeComposite } = await import('./compositeProviders.js');
+const { isLocalOnlyModel } = await import('../lib/provider/localOnlyModel.js');
 const { triageSystemResources } = await import('./systemResources.js');
 
 // The daemon lists a model it runs on a hosted service first: it must not replace a local one either.
 const local = apiProvider({ id: 'local-api', name: 'Local', endpoint: 'http://localhost:9999/v1', enabled: true, defaultModel: 'old-model', models: ['example:120b-cloud', 'example-model'] });
 const hosted = apiProvider({ id: 'hosted-api', name: 'Hosted', endpoint: 'https://hosted.example.com/v1', enabled: true, defaultModel: 'hosted-model', models: ['hosted-model'] });
 const other = apiProvider({ id: 'other-api', name: 'Other', endpoint: 'https://other.example.com/v1', enabled: true, defaultModel: 'other-model', models: ['other-model'] });
+
+/** A "Custom combination" (`direct.api@<slug>`) as the server composes it, its key non-enumerable. */
+const combination = ({ slug, definitionId = slug, apiKey, baseUrl, models = ['old-model', 'example-model'] }) => {
+  const connection = { slug, definitionId, enabled: true, credentials: apiKey ? { apiKey } : {},
+    transports: { openai: { baseUrl } }, catalog: { state: 'known', models } };
+  return materializeComposite(`direct.api@${slug}`, { graph: { connections: [connection] }, settings: {}, bootstraps: {}, env: {} }).record;
+};
+const LM_STUDIO = { slug: 'lmstudio', apiKey: 'lm-studio', baseUrl: 'http://localhost:1234/v1' };
+const SGLANG = { slug: 'sglang', apiKey: 'sglang', baseUrl: 'http://127.0.0.1:18021/v1' };
+const OLLAMA = { slug: 'ollama', apiKey: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1' };
+const SPLASH = { slug: 'splash', apiKey: 'splash', baseUrl: `${SPLASH_ORIGIN}/v1` };
+const managedSplash = (port) => ({ slug: `splash-${port}`, definitionId: 'splash', apiKey: 'local-only', baseUrl: `http://127.0.0.1:${port}/v1` });
+const ELSEWHERE = 'https://hosted.example.com/v1';
+const REMOTE_LM_STUDIO = { ...LM_STUDIO, slug: 'remote-lmstudio', definitionId: 'lmstudio', baseUrl: ELSEWHERE };
 
 /** Capture a thought and wait for its background classification to settle. */
 const settled = async (start) => {
@@ -95,7 +112,7 @@ beforeEach(() => {
     weekStart: '2026-07-06', goals: [], trend: [],
     totals: { alignedSeconds: 3600, unalignedSeconds: 0, totalSeconds: 3600, alignedHours: 1, unalignedHours: 0, alignedShare: 1, eventCount: 1 },
   }));
-  const all = [local, hosted, other];
+  const all = [local, hosted, other, combination(LM_STUDIO), combination(REMOTE_LM_STUDIO)];
   providers.getProviderById.mockImplementation(async (id) => all.find((provider) => provider.id === id) ?? null);
   providers.getAllProviders.mockResolvedValue({ activeProvider: local.id, providers: all });
   toolkitState.getAIToolkitInstance.mockReturnValue({ services: { providerStatus: {
@@ -114,6 +131,13 @@ describe.each(EACH)('%s', (_name, { run, reply }) => {
     expect(calls()).toEqual(['local-api:old-model']);
   });
 
+  it('sends a hosted provider nothing when an LM Studio combination fails', async () => {
+    const chosen = combination(LM_STUDIO);
+    transport((provider) => (provider.id === chosen.id ? unreachable : reply));
+    await run(chosen).catch(() => {});
+    expect(calls()).toEqual(['direct.api@lmstudio:old-model']);
+  });
+
   it('uses another local model of the same provider when the saved one is gone', async () => {
     transport((_provider, model) => (model === 'old-model'
       ? { error: "model 'old-model' not found", category: ERROR_CATEGORIES.MODEL_NOT_FOUND } : reply));
@@ -126,6 +150,37 @@ describe.each(EACH)('%s', (_name, { run, reply }) => {
     await run(hosted);
     expect(calls()).toEqual(['hosted-api:hosted-model', 'other-api:other-model']);
   });
+});
+
+it('still falls back when a hosted combination was chosen', async () => {
+  const chosen = combination(REMOTE_LM_STUDIO);
+  transport((provider) => (provider.id === chosen.id ? unreachable : FEATURES['Brain capture'].reply));
+  await capture(chosen);
+  expect(calls()).toEqual(['direct.api@remote-lmstudio:old-model', 'other-api:other-model']);
+});
+
+it.each([
+  ['LM Studio', LM_STUDIO], ['SGLang', SGLANG], ['Ollama', OLLAMA], ['Splash', SPLASH],
+  ['a managed Splash instance', managedSplash(8001)], ['a second managed Splash instance', managedSplash(8004)],
+])('counts a combination on %s with its shipped key as local', (_name, service) => {
+  expect(isLocalOnlyModel(combination(service), 'example-model')).toBe(true);
+});
+
+it.each([
+  ...[LM_STUDIO, SGLANG, OLLAMA, SPLASH].flatMap((service) => [
+    [`another key on ${service.slug}`, combination({ ...service, apiKey: 'example-key' })],
+    [`${service.slug} at another address`, combination({ ...service, baseUrl: ELSEWHERE })],
+  ]),
+  ['another local service with a borrowed key', combination({ ...SGLANG, apiKey: 'lm-studio' })],
+  ['Splash on another port', combination({ ...SPLASH, baseUrl: 'http://127.0.0.1:9999/v1' })],
+  ['a managed Splash key on another port', combination({ ...managedSplash(8004), baseUrl: 'http://127.0.0.1:9999/v1' })],
+  ...[[LM_STUDIO, 'lmstudioBacked'], [SPLASH, 'splashBacked']].map(([service, marker]) => [
+    `a saved preset marked ${marker} under another id`,
+    apiProvider({ id: 'example-preset', endpoint: service.baseUrl, apiKey: service.apiKey, [marker]: true }),
+  ]),
+])('does not count %s as local', (_name, provider) => {
+  expect(provider).toBeTruthy();
+  expect(isLocalOnlyModel(provider, 'example-model')).toBe(false);
 });
 
 it('keeps a capture whose local model failed in the inbox, to be sent again', async () => {

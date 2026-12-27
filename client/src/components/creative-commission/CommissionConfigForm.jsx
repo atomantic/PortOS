@@ -22,7 +22,7 @@ import { getCatalogIngredientCards } from '../../services/apiCatalog.js';
 import { isProcessProvider } from '../../lib/providers/providerTypes';
 import { supportsStrictToolFreeOneShot, supportsToolFreeOneShot } from '../../lib/providers/providerSelection.js';
 import { getCommissionMusicMood, getSketchWriter } from '../../services/apiCreativeCommission.js';
-import { isCompositeProviderId } from '../../lib/providers/providerRef';
+import { isCompositeProviderId, parseProviderRef } from '../../lib/providers/providerRef';
 import { getProviders } from '../../services/apiProviders.js';
 import { Link } from '../../lib/router/index.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
@@ -726,8 +726,15 @@ function AssignmentPicker({ assignment, onChange, onEffortChange, toolFree = fal
     return p?.models || [];
   }, [providers, assignment.providerId]);
 
+  // A combination is judged by its own method: the server accepts an API one, refuses a TUI one,
+  // and checks a CLI one by name when the commission runs. Only a saved provider is looked up in the list.
+  const ref = parseProviderRef(assignment.providerId);
+  const cannotRunWithoutTools = strictToolFree && !!assignment.providerId && (ref?.kind === 'composite'
+    ? ref.method === 'tui'
+    : allProviders.length > 0 && !providers.some(provider => provider.id === assignment.providerId));
+
   return (<>
-    {strictToolFree && assignment.providerId && allProviders.length > 0 && !providers.some(provider => provider.id === assignment.providerId) && (
+    {cannotRunWithoutTools && (
       <p className="text-xs text-amber-400">The saved provider cannot run this commission without tools. Choose a compatible provider or the local default.</p>
     )}
     <ProviderModelSelector

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerError } from '../../lib/errorHandler.js';
 
 const f = vi.hoisted(() => ({
-  settings: {}, provider: null, providers: [], active: null, reply: null, earlier: [], sketches: [], candidates: {}, fits: vi.fn(async () => {}),
+  settings: {}, provider: null, providers: [], combos: {}, active: null, reply: null, earlier: [], sketches: [], candidates: {}, fits: vi.fn(async () => {}),
   run: vi.fn(), enqueue: vi.fn(), video: vi.fn(), createProject: vi.fn(), usage: vi.fn(async () => {}), config: {},
   code: vi.fn(), wav: vi.fn(), stopped: vi.fn(), jobs: [], saveTake: vi.fn(async () => ({})), deleteTrack: vi.fn(async () => {}),
 }));
@@ -25,7 +25,11 @@ vi.mock('../promptRunner.js', () => ({
   resolveEffectiveModel: (provider, model) => model || provider.defaultModel || null,
   runPromptThroughProvider: f.run,
 }));
-vi.mock('../provider/providers.js', () => ({ getActiveProvider: async () => f.active, listProviders: async () => f.providers }));
+// As the toolkit: saved providers and "Custom combination" ids (never in the saved list) both resolve by id.
+vi.mock('../provider/providers.js', () => ({
+  getActiveProvider: async () => f.active, listProviders: async () => f.providers,
+  getProviderById: async (id) => f.combos[id] ?? f.providers.find(provider => provider.id === id) ?? null,
+}));
 vi.mock('../cos/cosState.js', () => ({ loadState: async () => ({ config: {} }), getConfig: async () => f.config }));
 vi.mock('../../lib/domainAutonomy.js', () => ({ getCreativeAutonomyMode: () => 'execute' }));
 vi.mock('../domainUsage.js', () => ({ getDomainBudgetStatus: async () => ({ withinBudget: true }), recordDomainUsage: f.usage }));
@@ -99,7 +103,7 @@ const runSet = async (counts, patch) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(f, { settings: { imageGen: { mode: 'grok', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, config: {}, jobs: [] });
+  Object.assign(f, { settings: { imageGen: { mode: 'grok', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, combos: {}, config: {}, jobs: [] });
   f.run.mockImplementation(async () => ({ text: f.reply }));
   let jobs = 0;
   f.enqueue.mockReset().mockImplementation(async () => ({ jobId: `job-${++jobs}` }));
@@ -521,6 +525,24 @@ describe('a commission without an AI model of its own', () => {
       provider: LOCAL, model, prompt: expect.stringContaining('A slow bell.'), toolFree: true, allowFallback: false, timeout: 900_000,
     }));
     await vi.waitFor(() => expect(f.code).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'local', model, localOnly: true })));
+  });
+
+  it('uses the Mind\'s local combination, which is not in the saved list', async () => {
+    const COMBO = { ...LOCAL, id: 'direct.api@local-box' };
+    Object.assign(f, { combos: { [COMBO.id]: COMBO }, providers: [CLOUD], active: CLOUD, config: mindOn(COMBO.id, 'mind-model'), reply: items('synth') });
+    await runScheduledCommission(storeConverted());
+    expect(f.run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider: COMBO, model: 'mind-model', toolFree: true, allowFallback: false }));
+  });
+
+  it.each([
+    ['switched off', { ...LOCAL, id: 'direct.api@local-box', enabled: false }],
+    ['hosted', { ...CLOUD, id: 'direct.api@hosted-box' }],
+    ['missing', null],
+  ])('skips the Mind\'s combination when it is %s and tries the next one', async (_name, combo) => {
+    const id = combo?.id ?? 'direct.api@gone';
+    Object.assign(f, { combos: combo ? { [id]: combo } : {}, providers: [CLOUD, LOCAL], active: CLOUD, config: mindOn(id, 'mind-model'), reply: items('synth') });
+    await runScheduledCommission(storeConverted());
+    expect(f.run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider: LOCAL, model: 'small' }));
   });
 
   it('uses the hosted model once the user picks it', async () => {

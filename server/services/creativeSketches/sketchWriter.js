@@ -14,13 +14,15 @@ export const NO_LOCAL_WRITER = 'SKETCH_NO_LOCAL_MODEL';
  * it is local, else the active provider's, else the first local provider that has a model.
  */
 async function resolveLocalWriter({ resolveEffectiveModel }) {
-  const [{ getActiveProvider, listProviders }, { getConfig }] = await Promise.all([
+  const [{ getActiveProvider, getProviderById, listProviders }, { getConfig }] = await Promise.all([
     import('../provider/providers.js'), import('../cos/cosState.js'),
   ]);
   const [providers, active, config] = await Promise.all([listProviders(), getActiveProvider(), getConfig()]);
   const mind = normalizePersistentMindProfile(config?.persistentMindProfile);
+  // By id, not the saved list: a "Custom combination" the Mind picked is not saved there. A failed lookup is no candidate.
+  const mindProvider = mind.enabled ? await getProviderById(mind.providerId).catch(() => null) : null;
   const candidates = [
-    ...(mind.enabled ? [{ provider: providers.find(({ id }) => id === mind.providerId), model: mind.model, effort: mind.effort }] : []),
+    ...(mind.enabled ? [{ provider: mindProvider, model: mind.model, effort: mind.effort }] : []),
     ...[active, ...providers].map(provider => ({ provider })),
   ];
   for (const { provider, model, effort } of candidates) {

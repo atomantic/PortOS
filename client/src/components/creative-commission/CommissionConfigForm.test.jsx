@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   listMusicEngines: vi.fn(), getProviders: vi.fn(), getSketchWriter: vi.fn(), getSettings: vi.fn(),
   listImageModels: vi.fn(), listVideoModels: vi.fn(), getVideoGenModelContext: vi.fn(),
   listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(), getCommissionMusicMood: vi.fn(),
+  getProviderCatalog: vi.fn(),
   getCatalogIngredientCards: vi.fn(), listCatalogIngredients: vi.fn(),
 }));
 vi.mock('../ui/Toast');
@@ -22,7 +23,7 @@ vi.mock('../../services/apiMusic.js', () => ({ listMusicEngines: api.listMusicEn
 vi.mock('../../services/apiCreativeCommission.js', () => ({
   getSketchWriter: api.getSketchWriter, getCommissionMusicMood: api.getCommissionMusicMood,
 }));
-vi.mock('../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
+vi.mock('../../services/apiProviders.js', () => ({ getProviders: api.getProviders, getProviderCatalog: api.getProviderCatalog }));
 vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings }));
 vi.mock('../../services/apiImageVideo.js', () => ({
   listImageModels: api.listImageModels,
@@ -64,6 +65,7 @@ function Harness({ assignment, musicTaste, targetAbility = 'music', generation =
 
 beforeEach(() => {
   api.getProviders.mockResolvedValue({ providers: [] });
+  api.getProviderCatalog.mockResolvedValue({ harnesses: [], compatibility: {} });
   api.getSketchWriter.mockResolvedValue({ provider: 'Example Local', model: 'small' });
   api.getSettings.mockResolvedValue({});
   api.listImageModels.mockResolvedValue([]);
@@ -483,6 +485,23 @@ describe('CommissionConfigForm visual planning', () => {
     expect(Array.from(provider.options).find(option => option.value === 'readonly-cli')).toBeUndefined();
     fireEvent.change(provider, { target: { value: 'fixture-api' } });
     await waitFor(() => expect(screen.queryByText(/saved provider cannot run/)).not.toBeInTheDocument());
+  });
+
+  it.each(['image', 'video'])('does not warn about a composed API combination for %s commissions', async targetAbility => {
+    api.getProviders.mockResolvedValue({ providers: [
+      { id: 'fixture-api', name: 'Example API', type: 'api', models: ['test'] },
+    ] });
+    render(<Harness targetAbility={targetAbility} assignment={{ providerId: 'direct.api@example-service' }} />);
+    await waitFor(() => expect(Array.from(screen.getByLabelText('Provider').options).map(option => option.value)).toContain('fixture-api'));
+    expect(screen.queryByText(/cannot run this commission without tools/i)).not.toBeInTheDocument();
+  });
+
+  it.each(['image', 'video'])('still warns about a composed TUI combination for %s commissions', async targetAbility => {
+    api.getProviders.mockResolvedValue({ providers: [
+      { id: 'fixture-api', name: 'Example API', type: 'api', models: ['test'] },
+    ] });
+    render(<Harness targetAbility={targetAbility} assignment={{ providerId: 'direct.tui@example-service' }} />);
+    expect(await screen.findByText(/saved provider cannot run this commission without tools/i)).toBeInTheDocument();
   });
 });
 
