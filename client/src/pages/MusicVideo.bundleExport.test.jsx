@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import {
   PROJECT_NO_CLIP, installMusicVideoPageHooks, alertBox, downloadBundleLink, exportProjectBundleItem, openProjectMenu, renderMV,
 } from '../test/musicVideoPageMocks.jsx';
@@ -27,6 +27,8 @@ describe('Music Video bundle export', () => {
     await open();
     fireEvent.click(exportButton());
     expect(exportButton()).toBeDisabled();
+    // This test awaits nothing else, so the panels' own loads would otherwise finish after it.
+    await act(async () => {});
   });
 
   it('shows the refusal and starts no download', async () => {
