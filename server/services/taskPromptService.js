@@ -21,10 +21,6 @@
  * getTaskInterval. Moving the data to the leaf removes taskSchedule's need to
  * import this module, so this module can import getTaskInterval statically and
  * the lazy hack is gone.
- *
- * This module re-exports the data constants (DEFAULT_TASK_PROMPTS,
- * PROMPT_VERSIONS, REFERENCE_WATCH_AUDITED_VERSION)
- * so existing importers of taskPromptService are unaffected by the leaf split.
  */
 
 import { auditDomainFor } from '../lib/auditDomains.js';
@@ -33,19 +29,9 @@ import { loadSlashdoFile, loadSlashdoLib } from '../lib/slashdoLoader.js';
 import { getTaskInterval } from './taskSchedule.js';
 import {
   DEFAULT_TASK_PROMPTS,
-  PROMPT_VERSIONS,
-  REFERENCE_WATCH_AUDITED_VERSION,
   promptMatchesShippedDefault
 } from './taskPromptDefaults.js';
 import { composeClaimIssuePrompt, getDefaultTaskPrompt } from './taskPromptDefaults/prompts.js';
-
-// Re-export the prompt data/compat constants so existing importers of this
-// module keep working unchanged after the leaf split.
-export {
-  DEFAULT_TASK_PROMPTS,
-  PROMPT_VERSIONS,
-  REFERENCE_WATCH_AUDITED_VERSION
-};
 
 // ============================================================
 // Prompt getters

@@ -5,7 +5,7 @@
  * `previewItems` across variations, composite sheets, style probes, and canon/character-sheet refs
  * (namespaced-key dedupe), and wires `usePreviewRoute` + `useMediaPreviewActions` +
  * `useMediaAnnotations`. Returns `{ previewItems, preview, setPreview, previewActions,
- * openPreviewByFilename, openVariationPreview, annotations, updateAnnotation, bumpGalleryRefresh }`.
+ * openPreviewByFilename, annotations, updateAnnotation, bumpGalleryRefresh }`.
  * Use when: Universe Builder image lightbox — don't re-roll the gallery-sidecar/previewItems
  * derivation.
  */
@@ -35,7 +35,7 @@ import { useMediaAnnotations } from '../../hooks/useMediaAnnotations';
 //
 // Returns the full preview/gallery bundle the page wires into UI:
 //   previewItems, preview, setPreview, previewActions,
-//   openPreviewByFilename, openVariationPreview, annotations, updateAnnotation,
+//   openPreviewByFilename, annotations, updateAnnotation,
 //   bumpGalleryRefresh.
 export default function useUniverseGallery({ draft, runsLength }) {
   // Filename → full image-metadata-sidecar record (prompt, negativePrompt,
@@ -170,9 +170,6 @@ export default function useUniverseGallery({ draft, runsLength }) {
     const match = sheetMatch || previewItems.find((i) => i.filename === filename);
     if (match) setPreview(match);
   }, [previewItems, setPreview]);
-  // Legacy name retained for the variation/composite call sites that pass a
-  // single filename — same implementation, different label.
-  const openVariationPreview = openPreviewByFilename;
 
   return {
     previewItems,
@@ -180,7 +177,6 @@ export default function useUniverseGallery({ draft, runsLength }) {
     setPreview,
     previewActions,
     openPreviewByFilename,
-    openVariationPreview,
     annotations,
     updateAnnotation,
     bumpGalleryRefresh,

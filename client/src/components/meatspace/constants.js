@@ -100,10 +100,6 @@ export const STATUS_COLORS = {
   unknown: 'text-gray-500'
 };
 
-// Compatibility name for date-oriented MeatSpace consumers. The implementation
-// is canonical in lib/formatters so other client areas no longer duplicate it.
-export { localDateKey as localDateStr } from '../../lib/formatters';
-
 // Shared day-of-week helpers (used by AlcoholTab, NicotineTab, etc.)
 export const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 

@@ -7,8 +7,8 @@ import {
   decodeAudioToPcm,
   getBeatGrid,
   __clearBeatGridCache,
-  BEAT_GRID_SAMPLE_RATE,
 } from './beatGrid.js';
+import { ANALYSIS_SAMPLE_RATE } from './audioBeatDsp.js';
 import { findFfmpeg } from './ffmpeg.js';
 
 /**
@@ -18,7 +18,7 @@ import { findFfmpeg } from './ffmpeg.js';
  * of pipeline — a known tempo with sharp onsets the envelope/autocorrelation
  * path must recover.
  */
-function clickTrack({ bpm, durationSec, sampleRate = BEAT_GRID_SAMPLE_RATE, offsetSec = 0 }) {
+function clickTrack({ bpm, durationSec, sampleRate = ANALYSIS_SAMPLE_RATE, offsetSec = 0 }) {
   const n = Math.round(durationSec * sampleRate);
   const out = new Float32Array(n);
   let seed = 12345;
@@ -41,7 +41,7 @@ function clickTrack({ bpm, durationSec, sampleRate = BEAT_GRID_SAMPLE_RATE, offs
 // autocorrelation peak falls below the significance floor, so only the
 // windowed tempo fallback shared with the Music Video analyzer (#9424) can
 // measure it.
-function lateClickTrack({ bpm, introSec, rhythmicSec, sampleRate = BEAT_GRID_SAMPLE_RATE }) {
+function lateClickTrack({ bpm, introSec, rhythmicSec, sampleRate = ANALYSIS_SAMPLE_RATE }) {
   const out = new Float32Array(Math.round((introSec + rhythmicSec) * sampleRate));
   let seed = 7;
   for (let i = 0; i < introSec * sampleRate; i++) {
@@ -95,7 +95,7 @@ const BPM_TOLERANCE = 2.5;
 describe('__analyzeBeatGridPcm', () => {
   it('recovers a 120 BPM click track within tolerance', () => {
     const samples = clickTrack({ bpm: 120, durationSec: 16 });
-    const result = __analyzeBeatGridPcm(samples, BEAT_GRID_SAMPLE_RATE);
+    const result = __analyzeBeatGridPcm(samples, ANALYSIS_SAMPLE_RATE);
     expect(result.bpm).toBeGreaterThan(120 - BPM_TOLERANCE);
     expect(result.bpm).toBeLessThan(120 + BPM_TOLERANCE);
     // Beats are monotonically increasing, spaced ~0.5s apart (60/120), and
@@ -119,7 +119,7 @@ describe('__analyzeBeatGridPcm', () => {
     const bpm = 166;
     const durationSec = 160;
     const offsetSec = 0.2;
-    const result = __analyzeBeatGridPcm(clickTrack({ bpm, durationSec, offsetSec }), BEAT_GRID_SAMPLE_RATE);
+    const result = __analyzeBeatGridPcm(clickTrack({ bpm, durationSec, offsetSec }), ANALYSIS_SAMPLE_RATE);
     expect(Math.abs(result.bpm - bpm)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(result.beats.length - Math.ceil((durationSec - offsetSec) * bpm / 60))).toBeLessThanOrEqual(2);
     for (let t = offsetSec + 3 * 60 / bpm; t < durationSec - 1; t += 60 / bpm) {
@@ -133,14 +133,14 @@ describe('__analyzeBeatGridPcm', () => {
     // 180 BPM (exactly double) is the documented common failure mode for
     // autocorrelation-based tempo estimation without preference weighting.
     const samples = clickTrack({ bpm: 90, durationSec: 20 });
-    const result = __analyzeBeatGridPcm(samples, BEAT_GRID_SAMPLE_RATE);
+    const result = __analyzeBeatGridPcm(samples, ANALYSIS_SAMPLE_RATE);
     expect(result.bpm).toBeGreaterThan(90 - BPM_TOLERANCE);
     expect(result.bpm).toBeLessThan(90 + BPM_TOLERANCE);
   });
 
   it('recovers onset hits close to each click', () => {
     const samples = clickTrack({ bpm: 120, durationSec: 8 });
-    const result = __analyzeBeatGridPcm(samples, BEAT_GRID_SAMPLE_RATE);
+    const result = __analyzeBeatGridPcm(samples, ANALYSIS_SAMPLE_RATE);
     expect(result.hits.length).toBeGreaterThan(10);
     // Every true click (60/120 = 0.5s apart) has a detected hit within one
     // onset-envelope frame (~23ms at this hop/sample-rate).
@@ -152,7 +152,7 @@ describe('__analyzeBeatGridPcm', () => {
 
   it('measures a tempo after a long beatless intro via the windowed fallback', () => {
     const samples = lateClickTrack({ bpm: 108, introSec: 45, rhythmicSec: 30 });
-    const result = __analyzeBeatGridPcm(samples, BEAT_GRID_SAMPLE_RATE);
+    const result = __analyzeBeatGridPcm(samples, ANALYSIS_SAMPLE_RATE);
     expect(result.bpm).toBeGreaterThan(105);
     expect(result.bpm).toBeLessThan(111);
     expect(result.beats.length).toBeGreaterThan(100);
@@ -160,8 +160,8 @@ describe('__analyzeBeatGridPcm', () => {
   });
 
   it('reports no tempo for silence/noise rather than a bogus BPM', () => {
-    const samples = new Float32Array(BEAT_GRID_SAMPLE_RATE * 4);
-    const result = __analyzeBeatGridPcm(samples, BEAT_GRID_SAMPLE_RATE);
+    const samples = new Float32Array(ANALYSIS_SAMPLE_RATE * 4);
+    const result = __analyzeBeatGridPcm(samples, ANALYSIS_SAMPLE_RATE);
     expect(result.bpm).toBeNull();
     expect(result.beats).toEqual([]);
     expect(result.downbeats).toEqual([]);
@@ -170,7 +170,7 @@ describe('__analyzeBeatGridPcm', () => {
   it('returns a null-shaped result for audio too short to analyze', () => {
     // 1000 samples clears the rounding floor (durationSec > 0) but stays
     // under the hop*4 minimum the DSP core requires to form a single frame.
-    const result = __analyzeBeatGridPcm(new Float32Array(1000), BEAT_GRID_SAMPLE_RATE);
+    const result = __analyzeBeatGridPcm(new Float32Array(1000), ANALYSIS_SAMPLE_RATE);
     expect(result.bpm).toBeNull();
     expect(result.beats).toEqual([]);
     expect(result.hits).toEqual([]);
@@ -178,8 +178,8 @@ describe('__analyzeBeatGridPcm', () => {
   });
 
   it('tolerates an empty/undefined sample buffer', () => {
-    expect(__analyzeBeatGridPcm(null, BEAT_GRID_SAMPLE_RATE).bpm).toBeNull();
-    expect(__analyzeBeatGridPcm(new Float32Array(0), BEAT_GRID_SAMPLE_RATE).durationSec).toBe(0);
+    expect(__analyzeBeatGridPcm(null, ANALYSIS_SAMPLE_RATE).bpm).toBeNull();
+    expect(__analyzeBeatGridPcm(new Float32Array(0), ANALYSIS_SAMPLE_RATE).durationSec).toBe(0);
   });
 });
 
@@ -213,7 +213,7 @@ describe('decodeAudioToPcm (ffmpeg round-trip)', () => {
     expect(await decodeAudioToPcm(wavPath, { timeoutMs: 1 })).toBeNull();
   });
 
-  it('decodes a synthesized WAV to PCM at BEAT_GRID_SAMPLE_RATE (skipped without ffmpeg)', async () => {
+  it('decodes a synthesized WAV to PCM at ANALYSIS_SAMPLE_RATE (skipped without ffmpeg)', async () => {
     if (!ffmpeg) { console.log('⏭️  ffmpeg not found — skipping beat-grid decode round-trip'); return; }
     const wavSampleRate = 44100;
     const samples = clickTrack({ bpm: 120, durationSec: 10, sampleRate: wavSampleRate });
@@ -221,7 +221,7 @@ describe('decodeAudioToPcm (ffmpeg round-trip)', () => {
     await writeFile(wavPath, encodeWav(samples, wavSampleRate));
     const decoded = await decodeAudioToPcm(wavPath);
     expect(decoded).not.toBeNull();
-    expect(decoded.sampleRate).toBe(BEAT_GRID_SAMPLE_RATE);
+    expect(decoded.sampleRate).toBe(ANALYSIS_SAMPLE_RATE);
     expect(decoded.samples.length).toBeGreaterThan(0);
     const result = __analyzeBeatGridPcm(decoded.samples, decoded.sampleRate);
     expect(result.bpm).toBeGreaterThan(120 - BPM_TOLERANCE);
@@ -241,10 +241,10 @@ describe('decodeAudioToPcm (ffmpeg round-trip)', () => {
     await writeFile(wavPath, encodeWav(samples, wavSampleRate));
     const decoded = await decodeAudioToPcm(wavPath, { maxDurationSec: 2 });
     expect(decoded).not.toBeNull();
-    expect(decoded.sampleRate).toBe(BEAT_GRID_SAMPLE_RATE);
+    expect(decoded.sampleRate).toBe(ANALYSIS_SAMPLE_RATE);
     // Truncated to ~2s, not the full ~10s the source contains.
-    expect(decoded.samples.length).toBeGreaterThan(BEAT_GRID_SAMPLE_RATE * 1.5);
-    expect(decoded.samples.length).toBeLessThan(BEAT_GRID_SAMPLE_RATE * 3);
+    expect(decoded.samples.length).toBeGreaterThan(ANALYSIS_SAMPLE_RATE * 1.5);
+    expect(decoded.samples.length).toBeLessThan(ANALYSIS_SAMPLE_RATE * 3);
   });
 });
 

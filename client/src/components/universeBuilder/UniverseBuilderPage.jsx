@@ -432,7 +432,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
   // completion (`bumpGalleryRefresh`) both drive the metadata refetch.
   const {
     previewItems, preview, setPreview, previewActions,
-    openPreviewByFilename, openVariationPreview,
+    openPreviewByFilename,
     annotations, updateAnnotation, bumpGalleryRefresh,
   } = useUniverseGallery({ draft, runsLength: runs.length });
 
@@ -709,7 +709,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
                 onPromoteVariation={(bucket, v) => handlePromoteVariation(bucket, v)}
                 onBulkRenderBucket={(bucket) => runRender({ promptMode: 'variations', selection: { [bucket]: 'all' } })}
                 onRenderVariation={(bucket, v) => runRender({ promptMode: 'variations', selection: { [bucket]: [v.label] } })}
-                onPreviewVariation={openVariationPreview}
+                onPreviewVariation={openPreviewByFilename}
                 onCanonPreview={openPreviewByFilename}
                 pendingByEntryId={pendingHeadByEntryId}
                 externalPendingByEntryId={pendingHeadByEntryId}
@@ -750,7 +750,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
               onPromoteVariation={(bucket, v, opts) => handlePromoteVariation(bucket, v, opts)}
               onBulkRenderBucket={(bucket) => runRender({ promptMode: 'variations', selection: { [bucket]: 'all' } })}
               onRenderVariation={(bucket, v) => runRender({ promptMode: 'variations', selection: { [bucket]: [v.label] } })}
-              onPreviewVariation={openVariationPreview}
+              onPreviewVariation={openPreviewByFilename}
               onAssignBucketKind={assignBucketKind}
               onAutoSort={handleAutoSort}
               autoSorting={autoSorting}

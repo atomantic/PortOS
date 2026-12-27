@@ -13,7 +13,7 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import BrailleSpinner from '../components/BrailleSpinner';
 import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/PageHeader';
-import { localDateStr } from '../components/meatspace/constants';
+import { localDateKey } from '../lib/formatters';
 import toast from '../components/ui/Toast';
 import ListLoadError from '../components/ui/ListLoadError';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
@@ -341,7 +341,7 @@ export default function Tribe() {
 
   const logTouch = useSingleFlight(async (id) => {
     const now = new Date();
-    const date = localDateStr(now);
+    const date = localDateKey(now);
     const result = await createTribeTouchpoint(id, {
       happenedAt: now.toISOString(), localDate: date,
       channel: contacts.find((contact) => contact.id === id)?.channel || '',
