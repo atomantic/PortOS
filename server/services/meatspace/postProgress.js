@@ -203,36 +203,64 @@ export async function getAppliedNumeracyProgress(history, { now, timezone: provi
   const { tasksByType } = getPreparedHistoryIndex(postHistory, timezone);
 
   const byLevel = {};
-  const allTimeByLevel = {};
+  const rollingByLevel = {};
   const everMastered = APPLIED_NUMERACY_DIFFICULTIES.map(() => false);
   let runOrder = 0;
-  let allTimeOrder = 0;
+  let rollingOrder = 0;
+  let pendingRollingDate = null;
+
+  const evaluateRollingDay = (evalDate) => {
+    if (!evalDate) return;
+    const windowStart = APPLIED_NUMERACY_MASTERY.windowDays > 0
+      ? ymdShift(evalDate, -APPLIED_NUMERACY_MASTERY.windowDays)
+      : null;
+    for (let i = 0; i < APPLIED_NUMERACY_DIFFICULTIES.length; i += 1) {
+      if (everMastered[i]) continue;
+      const rollingBucket = rollingByLevel[i];
+      if (!rollingBucket?.runs.length) continue;
+      if (windowStart) {
+        while (rollingBucket.runs.length && rollingBucket.runs[0].date < windowStart) {
+          rollingBucket.runs.shift();
+        }
+      }
+      const samples = rollingBucket.runs.length;
+      if (samples < APPLIED_NUMERACY_MASTERY.minSamples) continue;
+      const accSum = rollingBucket.runs.reduce((sum, run) => sum + run.accuracy, 0);
+      if (appliedNumeracyProgression.isLevelMastered({
+        samples,
+        accuracy: accSum / samples,
+        runs: rollingBucket.runs,
+      }, i)) {
+        everMastered[i] = true;
+      }
+    }
+  };
 
   for (const { task, dayKey: date } of tasksByType.get(APPLIED_NUMERACY_DRILL_TYPE) || []) {
+    // Exclude undated and future-dated tasks relative to `now` before both
+    // historical rolling mastery and current-window aggregation.
+    if (!date || date > todayStr) continue;
+    if (pendingRollingDate && date !== pendingRollingDate) {
+      evaluateRollingDay(pendingRollingDate);
+    }
+    pendingRollingDate = date;
+
     const difficulty = APPLIED_NUMERACY_DIFFICULTIES.includes(task.config?.difficulty) ? task.config.difficulty : 1;
     const rungIdx = APPLIED_NUMERACY_DIFFICULTIES.indexOf(difficulty);
     const accuracy = deriveTaskAccuracy(task);
     const derivedComp = deriveTaskCompletion(task);
     const completion = derivedComp == null ? 1 : derivedComp;
 
-    // Track all-time qualifying runs so earned floorLevel only advances from
-    // genuinely mastered rungs (never from an unmastered attempt) and survives
-    // older evidence aging out of the 30-day rolling window.
-    if (accuracy != null && completion >= APPLIED_NUMERACY_MASTERY.minCompletion) {
-      const allBucket = allTimeByLevel[rungIdx] || (allTimeByLevel[rungIdx] = { samples: 0, accSum: 0, runs: [] });
-      allBucket.samples += 1;
-      allBucket.accSum += accuracy;
-      allBucket.runs.push({ order: allTimeOrder++, samples: 1, accuracy });
-      if (!everMastered[rungIdx] && appliedNumeracyProgression.isLevelMastered({
-        samples: allBucket.samples,
-        accuracy: allBucket.accSum / allBucket.samples,
-        runs: allBucket.runs,
-      }, rungIdx)) {
-        everMastered[rungIdx] = true;
-      }
+    // Accumulate qualifying runs chronologically; historical mastery is
+    // evaluated as of each task day using that day's 30-day rolling window so
+    // earned floorLevel only advances from genuinely demonstrated mastery and
+    // survives older evidence aging out of the current window.
+    if (!everMastered[rungIdx] && accuracy != null && completion >= APPLIED_NUMERACY_MASTERY.minCompletion) {
+      const rollingBucket = rollingByLevel[rungIdx] || (rollingByLevel[rungIdx] = { runs: [] });
+      rollingBucket.runs.push({ date, order: rollingOrder++, samples: 1, accuracy });
     }
 
-    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    if (cutoffStr && date < cutoffStr) continue;
     const bucket = byLevel[rungIdx] || (byLevel[rungIdx] = {
       attempts: 0,
       samples: 0,
@@ -251,6 +279,7 @@ export async function getAppliedNumeracyProgress(history, { now, timezone: provi
     bucket.accSum += accuracy;
     bucket.runs.push({ order: runOrder++, samples: 1, accuracy });
   }
+  evaluateRollingDay(pendingRollingDate);
 
   const stats = {};
   for (const [levelKey, b] of Object.entries(byLevel)) {

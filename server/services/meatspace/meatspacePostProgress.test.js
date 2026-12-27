@@ -358,24 +358,76 @@ describe('getPostProgress bucketing', () => {
     const unmastered = await getPostProgress({ days: 90 });
     expect(unmastered.mastery.appliedNumeracy).toMatchObject({ level: 0, floorLevel: 0, difficulty: 1 });
 
-    // Mastering difficulty 1 and difficulty 2 locks floorLevel at 1 even after the 30-day window ages out.
+    // Mastering difficulty 1 and difficulty 2 within a genuine 30-day window locks
+    // floorLevel at 1 even after the window ages out.
     state.sessions = [
       {
-        date: daysAgo(45),
-        durationMs: 120000,
+        date: daysAgo(60),
+        durationMs: 60000,
         score: 90,
-        tasks: [
-          numeracyTask(1, 0.9, 1),
-          numeracyTask(1, 0.9, 1),
-          numeracyTask(1, 0.9, 1),
-          numeracyTask(2, 0.9, 1),
-          numeracyTask(2, 0.9, 1),
-          numeracyTask(2, 0.9, 1),
-        ],
+        tasks: [numeracyTask(1, 0.9, 1), numeracyTask(2, 0.9, 1)],
+      },
+      {
+        date: daysAgo(50),
+        durationMs: 60000,
+        score: 90,
+        tasks: [numeracyTask(1, 0.9, 1), numeracyTask(2, 0.9, 1)],
+      },
+      {
+        date: daysAgo(40),
+        durationMs: 60000,
+        score: 90,
+        tasks: [numeracyTask(1, 0.9, 1), numeracyTask(2, 0.9, 1)],
       },
     ];
     const agedFloor = await getPostProgress({ days: 90 });
     expect(agedFloor.mastery.appliedNumeracy).toMatchObject({ level: 1, floorLevel: 1, difficulty: 2 });
+  });
+
+  it('does not earn Applied Numeracy floorLevel from widely spaced passing runs or future-dated evidence', async () => {
+    const numeracyTask = (difficulty, accuracy, completion = 1) => ({
+      module: 'mental-math',
+      type: 'applied-numeracy',
+      config: { difficulty },
+      score: Math.round(accuracy * 100),
+      accuracy,
+      completion,
+    });
+    const asOf = new Date('2026-08-30T12:00:00.000Z');
+
+    // Three 80% runs spaced a year apart on difficulty 1 and difficulty 2 never
+    // demonstrate 30-day mastery, so floorLevel must remain 0.
+    state.sessions = [
+      { date: '2024-08-01', durationMs: 60000, score: 80, tasks: [numeracyTask(1, 0.8), numeracyTask(2, 0.8)] },
+      { date: '2025-08-01', durationMs: 60000, score: 80, tasks: [numeracyTask(1, 0.8), numeracyTask(2, 0.8)] },
+      { date: '2026-08-01', durationMs: 60000, score: 80, tasks: [numeracyTask(1, 0.8), numeracyTask(2, 0.8)] },
+    ];
+    const widelySpaced = await getPostProgress({ days: 90, now: asOf });
+    expect(widelySpaced.mastery.appliedNumeracy).toMatchObject({ level: 0, floorLevel: 0, difficulty: 1 });
+    expect(widelySpaced.mastery.appliedNumeracy.levels[0].mastered).toBe(false);
+    expect(widelySpaced.mastery.appliedNumeracy.levels[1].mastered).toBe(false);
+
+    // Future-dated tasks relative to `now` must not contribute to historical
+    // floorLevel or current windowed stats.
+    state.sessions = [
+      {
+        date: '2026-08-31',
+        durationMs: 120000,
+        score: 95,
+        tasks: [
+          numeracyTask(1, 0.95),
+          numeracyTask(1, 0.95),
+          numeracyTask(1, 0.95),
+          numeracyTask(2, 0.95),
+          numeracyTask(2, 0.95),
+          numeracyTask(2, 0.95),
+        ],
+      },
+    ];
+    const futureOnly = await getPostProgress({ days: 90, now: asOf });
+    expect(futureOnly.mastery.appliedNumeracy).toMatchObject({ level: 0, floorLevel: 0, difficulty: 1 });
+    expect(futureOnly.mastery.appliedNumeracy.levels[0].samples).toBe(0);
+    expect(futureOnly.mastery.appliedNumeracy.levels[1].samples).toBe(0);
   });
 
   it('exposes mathLadders in mastery for doubling-chain, serial-subtraction, and estimation', async () => {
