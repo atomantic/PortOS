@@ -15,7 +15,7 @@ export default memo(function CatalogBrowser({
   const state = useLocalLlmCatalog(selected, catalogSource, reloadCatalogRef);
   const {
     catalog, catalogLoading, catalogError,
-    selectedVariants, setSelectedVariants, activeCategory, query, visibleCatalogGroups,
+    selectedVariants, setSelectedVariants, activeCategory, query, visibleCatalogGroups, visibleReferenceModels,
   } = state;
   const onVariantChange = (key, variant) => setSelectedVariants((prev) => ({ ...prev, [key]: variant }));
   const [manualId, setManualId] = useState('');
@@ -52,6 +52,7 @@ export default memo(function CatalogBrowser({
           placeholder={`Search the ${labelFor(selected)} catalog…`}
           loadingLabel="Loading recommendations"
           manualInstall={manualInstall}
+          showReferencesToggle
         />
       )}
 
@@ -79,11 +80,31 @@ export default memo(function CatalogBrowser({
             </div>
           </div>
         ))}
-        {!catalogLoading && !catalogError && catalog.length === 0 && (
-          <p className="text-xs text-gray-500">No catalog matches{query ? ` for "${query}"` : ''}.</p>
+        {visibleReferenceModels.length > 0 && (
+          <section aria-label="Research references" className="space-y-2 pt-2 border-t border-port-border">
+            <h3 className="text-xs font-medium text-port-text-muted">Research references (not directly installable)</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {visibleReferenceModels.map((model) => (
+                <CatalogModelCard
+                  key={model.key || model.id}
+                  model={model}
+                  selected={selected}
+                  variantId={selectedVariants[model.key]}
+                  onVariantChange={onVariantChange}
+                  busy={busy}
+                  actionInProgress={actionInProgress}
+                  install={install}
+                  installAudio={installAudio}
+                />
+              ))}
+            </div>
+          </section>
         )}
-        {!catalogLoading && !catalogError && catalog.length > 0 && visibleCatalogGroups.length === 0 && (
-          <p className="text-xs text-gray-500">No {categoryLabel(activeCategory)} matches{query ? ` for "${query}"` : ''}.</p>
+        {!catalogLoading && !catalogError && catalog.length === 0 && (
+          <p className="text-xs text-port-text-muted">No catalog matches{query ? ` for "${query}"` : ''}.</p>
+        )}
+        {!catalogLoading && !catalogError && catalog.length > 0 && visibleCatalogGroups.length === 0 && visibleReferenceModels.length === 0 && (
+          <p className="text-xs text-port-text-muted">No {categoryLabel(activeCategory)} matches{query ? ` for "${query}"` : ''}.</p>
         )}
       </div>
     </>
