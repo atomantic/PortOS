@@ -87,9 +87,9 @@ describe('asset references on shot takes', () => {
     render(<SceneTakeStrip scene={scene} kind="video" onOpenPreview={onOpenPreview} onSelect={onSelect} />);
     const card = within(screen.getByRole('listitem'));
 
-    clickMenuAction(card, 'More take actions', 'Copy ID');
+    clickMenuAction(card, 'More actions for take 1', 'Copy ID');
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('history-id'));
-    clickMenuAction(card, 'More take actions', 'Copy URL');
+    clickMenuAction(card, 'More actions for take 1', 'Copy URL');
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(absolute('/data/videos/timeline%20elsewhere.mp4')));
     expect(getVideoHistoryItem).toHaveBeenCalledWith('history-id', { silent: true });
     expect(onOpenPreview).not.toHaveBeenCalled();
@@ -103,7 +103,7 @@ describe('asset references on shot takes', () => {
     const scene = { sceneId: 'scene-1', order: 0, videoHistoryId: 'history-id' };
     render(<SceneTakeStrip scene={scene} kind="video" />);
 
-    clickMenuAction(screen, 'More take actions', 'Copy URL');
+    clickMenuAction(screen, 'More actions for take 1', 'Copy URL');
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('URL unavailable for this asset'));
     expect(writeText).not.toHaveBeenCalled();
   });
@@ -114,10 +114,10 @@ describe('asset references on shot takes', () => {
     vi.mocked(getVideoHistoryItem).mockRejectedValue(new Error('offline'));
     const scene = { sceneId: 'scene-1', order: 0, referenceImageId: 'legacy.png', videoHistoryId: 'missing-video' };
     const { rerender } = render(<SceneTakeStrip scene={scene} kind="image" />);
-    clickMenuAction(screen, 'More take actions', 'Copy URL');
+    clickMenuAction(screen, 'More actions for take 1', 'Copy URL');
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(absolute('/data/images/legacy.png')));
     rerender(<SceneTakeStrip scene={scene} kind="video" />);
-    clickMenuAction(screen, 'More take actions', 'Copy URL');
+    clickMenuAction(screen, 'More actions for take 1', 'Copy URL');
     expect(await screen.findByRole('status')).toHaveTextContent('Could not get URL');
     expect(writeText).toHaveBeenCalledTimes(1);
   });

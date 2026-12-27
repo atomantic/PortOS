@@ -335,7 +335,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
               <li key={item.assetId}>
                 <button type="button" onClick={() => { setPicked(item); setAnnouncePick(true); setConfirmDelete((asking) => (asking === 'picked' ? null : asking)); }} aria-pressed={selected}
                   tabIndex={item.assetId === tabStop ? 0 : -1} onFocus={() => setCursor(item.assetId)}
-                  aria-label={`${item.ownFrame ? capitalize(tileName(item)) : tileName(item)}${used ? `, ${used.toLowerCase()}` : ''}${item.prompt ? `: ${item.prompt.slice(0, 80)}` : ''}`}
+                  aria-label={`${item.ownFrame ? capitalize(tileName(item)) : tileName(item)}${used ? `, ${used.toLowerCase()}` : ''}${item.mark ? `, ${item.mark}` : ''}${item.pendingDelete ? ', delete pending' : ''}${item.prompt ? `: ${item.prompt.slice(0, 80)}` : ''}`}
                   className={`relative block w-full overflow-hidden rounded border ${selected ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'} ${item.mark === 'bad' ? 'opacity-50' : ''}`}>
                   <TakeMediaImage take={item} alt="" loading="lazy" className="block aspect-video w-full bg-black object-cover" />
                   {(item.ownFrame || number) && <span className="port-media-overlay-strong absolute left-1 top-1 rounded px-1 text-[10px] leading-tight">{item.ownFrame || `#${number}`}</span>}

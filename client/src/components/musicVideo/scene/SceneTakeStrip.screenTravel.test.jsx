@@ -32,15 +32,15 @@ describe('screen travel badges', () => {
     render(<SceneTakeStrip scene={scene} kind="video" travel={{ onMirror, onTrim }} />);
 
     expect(cardOf(0).getByText('Moves right to left')).toBeInTheDocument();
-    fireEvent.click(cardOf(0).getByRole('button', { name: 'Mirror' }));
+    fireEvent.click(cardOf(0).getByRole('button', { name: 'Mirror for take 1' }));
     expect(onMirror).toHaveBeenCalledTimes(1);
 
     // Only the take filed without a measure is asked for.
     expect(getClipTravel).toHaveBeenCalledWith(['clip-b'], { silent: true });
     await waitFor(() => expect(cardOf(1).getByText('Moves right to left from 2.4 s')).toBeInTheDocument());
     // Mirror flips the whole shot, so a take not in use offers only its trim.
-    expect(cardOf(1).queryByRole('button', { name: 'Mirror' })).toBeNull();
-    fireEvent.click(cardOf(1).getByRole('button', { name: 'Trim at 2.4 s' }));
+    expect(cardOf(1).queryByRole('button', { name: /^Mirror/ })).toBeNull();
+    fireEvent.click(cardOf(1).getByRole('button', { name: 'Trim at 2.4 s for take 2' }));
     expect(onTrim).toHaveBeenCalledWith(scene.takes[1], { endSec: 2.4 });
   });
 

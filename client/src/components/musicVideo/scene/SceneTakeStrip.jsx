@@ -56,6 +56,8 @@ export default function SceneTakeStrip({
 
   const noted = noteFor ? takes.find((take) => take.takeId === noteFor) : null;
   const doomed = deleteFor ? takes.find((take) => take.takeId === deleteFor) : null;
+  // Card, note row and delete question all call a take by this one name.
+  const takeName = (take) => `Take ${takes.indexOf(take) + 1}`;
   const judged = noted?.status === 'rejected' || (noted && marks?.[takePreviewKey(noted)] === 'bad');
   const thumbClass = grid ? 'min-w-0' : `${large ? 'w-40' : 'w-24'} shrink-0`;
   const moveTargets = onMove ? (project?.scenes || []).filter((entry) => entry.sceneId !== scene.sceneId)
@@ -68,7 +70,7 @@ export default function SceneTakeStrip({
       </div>
       <ul ref={listRef} className={grid ? 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(6rem,1fr))]' : 'flex gap-2 overflow-x-auto p-1'} aria-label={`${KIND_LABEL[kind]} for ${scene.label || `scene ${scene.order + 1}`}`}>
         {takes.map((take) => (
-          <SceneTakeCard key={take.takeId || `legacy-${take.assetId}`} take={take} scene={scene} project={project} greyboxPlaces={greyboxPlaces}
+          <SceneTakeCard key={take.takeId || `legacy-${take.assetId}`} take={take} name={takeName(take)} scene={scene} project={project} greyboxPlaces={greyboxPlaces}
             kind={kind} thumbClass={thumbClass} isSelected={take.assetId === selected} busy={busy} saving={saving}
             playback={{ playingId, setPlayingId, copyPointer }} verdict={{ openVerdict, setOpenVerdict }}
             notes={{ noteFor, openNote: (opened) => setNoteFor(opened.takeId) }}
@@ -89,10 +91,10 @@ export default function SceneTakeStrip({
           );
         })}
       </ul>
-      {noted && <SceneTakeNote key={noted.takeId} take={noted} name={`Take ${takes.indexOf(noted) + 1}`} onClose={() => setNoteFor(null)}
+      {noted && <SceneTakeNote key={noted.takeId} take={noted} name={takeName(noted)} onClose={() => setNoteFor(null)}
         onEnter={() => listRef.current.children[takes.indexOf(noted)].querySelector('button').focus()}
         onSave={(patch) => onReview?.(noted, patch)} onReasons={judged && onReview ? (reasons) => onReview(noted, { reasons }) : null} />}
-      {doomed && <TakeDeleteConfirm key={doomed.takeId} kind={kind === 'video' ? 'video' : 'image'} assetId={doomed.assetId} name={`Take ${takes.indexOf(doomed) + 1}`}
+      {doomed && <TakeDeleteConfirm key={doomed.takeId} kind={kind === 'video' ? 'video' : 'image'} assetId={doomed.assetId} name={takeName(doomed)}
         inUse={sceneUsesTake(scene, doomed)}
         isOwnUse={(usage) => usage.source === 'music-video' && usage.id === project?.id && usage.href?.endsWith(`/scene/${encodeURIComponent(scene.sceneId)}`)}
         onDelete={(options) => onDelete(doomed, options)} onCancel={() => setDeleteFor(null)} />}
