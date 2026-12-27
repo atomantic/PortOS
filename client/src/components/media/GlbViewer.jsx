@@ -9,8 +9,9 @@ import { Environment } from '../../lib/three/environment.jsx';
 import { GltfPrimitive, useGLTF } from '../../lib/three/gltf.js';
 import { Light } from '../../lib/three/primitives.jsx';
 import { useThree } from '../../lib/three/sceneContext.jsx';
-import { AlertTriangle, Download, Lightbulb, Loader2, RefreshCw, Rotate3d, SlidersHorizontal } from '../icons';
+import { AlertTriangle, Download, Lightbulb, Loader2, PersonStanding, RefreshCw, Rotate3d, SlidersHorizontal } from '../icons';
 import ErrorBoundary from '../ErrorBoundary';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import { glbErrorText, glbFailureHint } from '../../lib/glbFailure';
 import { createGlbPoser } from '../../lib/glbPose';
 import { findGlbHumanoidRig, mergeGlbPoseRotations } from './glbHumanoidPose.js';
@@ -80,6 +81,33 @@ function downloadDataUrl(url, filename) {
 const DEFAULT_BACKGROUND = '#050505';
 const ENVIRONMENT_HDRI = '/hdri/studio-small-08-1k.hdr';
 const ENVIRONMENT_BACKGROUND_BLUR = 0.2;
+const MAX_POSE_UNDO = 25;
+const REST_QUATERNION = [0, 0, 0, 1];
+const INSPECTOR_TABS = [
+  { id: 'pose', label: 'Pose', icon: PersonStanding },
+  { id: 'studio', label: 'Lighting', icon: Lightbulb },
+];
+
+const sameQuaternion = (left = REST_QUATERNION, right = REST_QUATERNION) => (
+  left.length === 4 && right.length === 4
+  && left[0] === right[0] && left[1] === right[1] && left[2] === right[2] && left[3] === right[3]
+);
+
+function rotationsEqual(left, right) {
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const key of keys) {
+    if (!sameQuaternion(left[key], right[key])) return false;
+  }
+  return true;
+}
+
+function pushPoseHistory(previous, nextRotations, recordHistory = true) {
+  if (!previous || rotationsEqual(previous.rotations, nextRotations)) return previous;
+  const undoStack = recordHistory
+    ? [...(previous.undoStack ?? []), previous.rotations].slice(-MAX_POSE_UNDO)
+    : (previous.undoStack ?? []);
+  return { ...previous, rotations: nextRotations, undoStack };
+}
 
 // Reusable viewer for a generated `.glb` mesh: `useGLTF` loads the model,
 // `Bounds fit` frames it regardless of the source's scale, `OrbitControls` lets
@@ -343,6 +371,10 @@ function LightingControl({ label, max, value, onChange }) {
 // `src` with a filename inferred from the URL.
 export default function GlbViewer({
   src,
+  // Optional stable storage/session key (defaults to `modelKeyForSrc(src)`).
+  // Callers that swap `src` to transient `blob:` draft URLs pass the saved
+  // model's URL so pose state and saved presets survive draft rebuilds.
+  modelKey: modelKeyProp,
   downloadHref,
   downloadName,
   className = '',
@@ -378,18 +410,31 @@ export default function GlbViewer({
   const onMeshReady = useCallback((source, ready) => {
     setLoadedSrc((previous) => (ready ? source : (previous === source ? null : previous)));
   }, []);
+  const modelKey = modelKeyForSrc(modelKeyProp || src);
   const [loadedRig, setLoadedRig] = useState(null);
   const [poseSession, setPoseSession] = useState(null);
+  const [activeInspectorTab, setActiveInspectorTab] = useState('studio');
+  const inspectorTabPrefix = useId();
   const onRig = useCallback((source, rig) => setLoadedRig(rig ? { source, rig } : null), []);
   const supportedRig = loadedRig && loadedRig.source === src ? loadedRig.rig : null;
-  const poseDraft = supportedRig && poseSession?.source === src ? poseSession : null;
+  const poseDraft = supportedRig && poseSession?.modelKey === modelKey ? poseSession : null;
   const poseOpen = Boolean(poseDraft?.open);
   const panelOpen = studioOpen || poseOpen;
-  const selectJoint = (joint) => setPoseSession((previous) => ({ ...previous, joint }));
-  const editPose = (changes) => setPoseSession((previous) => ({
-    ...previous,
-    rotations: mergeGlbPoseRotations(previous.rotations, changes, previous.mirror ? supportedRig : null),
-  }));
+  const bothPanelsOpen = poseOpen && studioOpen;
+  const visibleInspectorTab = bothPanelsOpen ? activeInspectorTab : (poseOpen ? 'pose' : 'studio');
+  const selectJoint = (joint) => setPoseSession((previous) => (previous ? { ...previous, joint } : previous));
+  const editPose = (changes, { recordHistory = true } = {}) => setPoseSession((previous) => {
+    if (!previous) return previous;
+    const nextRotations = mergeGlbPoseRotations(previous.rotations, changes, previous.mirror ? supportedRig : null);
+    return pushPoseHistory(previous, nextRotations, recordHistory);
+  });
+  const replacePose = (rotations) => setPoseSession((previous) => pushPoseHistory(previous, rotations));
+  const undoPose = () => setPoseSession((previous) => {
+    if (!previous?.undoStack?.length) return previous;
+    const undoStack = previous.undoStack.slice(0, -1);
+    const rotations = previous.undoStack[previous.undoStack.length - 1];
+    return { ...previous, rotations, undoStack };
+  });
   const [studioSetup, setStudioSetup] = useState(() => presetSetup('studio'));
   const [selectedLightId, setSelectedLightId] = useState(null);
   const [soloLightId, setSoloLightId] = useState(null);
@@ -418,7 +463,6 @@ export default function GlbViewer({
   const [environmentFailed, setEnvironmentFailed] = useState(false);
   // While comparing and showing A, the pinned setup is rendered instead of the live one.
   const renderedSetup = studioOpen && compare.active && compare.show === 'a' && compare.setup ? compare.setup : studioSetup;
-  const modelKey = modelKeyForSrc(src);
   const savedForModel = useMemo(() => savedSetupsForModel(savedSetups, modelKey), [savedSetups, modelKey]);
   const studioModified = !!getPreset(studioSetup.presetId) && !sameLighting(studioSetup, getPreset(studioSetup.presetId).setup);
   // Opening the editor adds a panel under the canvas. On a scrolling page the
@@ -477,6 +521,7 @@ export default function GlbViewer({
     } else {
       setSavedSetups(readSavedSetups());
       setLightingMode('studio');
+      setActiveInspectorTab('studio');
     }
   };
 
@@ -510,35 +555,29 @@ export default function GlbViewer({
   // With an explicit download endpoint the server's Content-Disposition wins, so
   // a bare `download` attribute is enough; otherwise infer a name from the URL.
   const download = downloadHref ? '' : (downloadName || filenameFromSrc(src));
-  const studioSplit = studioOpen && !loadError;
+  const inspectorSplit = panelOpen && !loadError;
   const outerClass = fill
     ? 'h-full min-h-0 overflow-clip'
-    : studioSplit
+    : inspectorSplit
       ? 'overflow-clip'
-      : panelOpen
-        ? 'overflow-clip'
-        : 'overflow-hidden';
+      : 'overflow-hidden';
   const layoutClass = fill
-    ? `flex h-full min-h-0 flex-col ${studioSplit ? '@2xl:grid @2xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)]' : ''}`
-    : studioSplit
+    ? `flex h-full min-h-0 flex-col ${inspectorSplit ? '@2xl:grid @2xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)]' : ''}`
+    : inspectorSplit
       ? 'flex max-h-[calc(100dvh-7rem)] flex-col @2xl:grid @2xl:max-h-none @2xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)] @2xl:items-start'
-      : panelOpen
-        ? 'flex max-h-[calc(100dvh-7rem)] flex-col'
-        : 'flex flex-col';
-  const viewportColumnClass = studioSplit
+      : 'flex flex-col';
+  const viewportColumnClass = inspectorSplit
     ? (fill
       ? 'flex h-[62%] shrink-0 min-w-0 flex-col @2xl:h-full @2xl:min-h-0 @2xl:border-r @2xl:border-port-border'
       : 'flex min-w-0 flex-col @2xl:sticky @2xl:top-0 @2xl:self-start @2xl:border-r @2xl:border-port-border')
     : 'contents';
   const surfaceClass = fill
-    ? (studioSplit
+    ? (inspectorSplit
       ? 'relative min-h-[200px] w-full flex-1 @2xl:min-h-[260px]'
-      : `relative min-h-[260px] w-full ${panelOpen ? 'h-[58%] shrink-0' : 'flex-1'}`)
-    : studioSplit
+      : 'relative min-h-[260px] w-full flex-1')
+    : inspectorSplit
       ? 'relative aspect-square max-h-[min(52dvh,520px)] w-full @2xl:max-h-none'
-      : panelOpen
-        ? 'relative aspect-square max-h-[min(52dvh,520px)] w-full'
-        : 'relative aspect-square w-full';
+      : 'relative aspect-square w-full';
 
   return (
     <div
@@ -762,9 +801,12 @@ export default function GlbViewer({
         {!loadError && supportedRig && (
           <button
             type="button"
-            onClick={() => setPoseSession(poseDraft
-              ? { ...poseDraft, open: !poseOpen }
-              : { source: src, open: true, joint: 'hips', rotations: {}, mirror: false })}
+            onClick={() => {
+              if (!poseOpen) setActiveInspectorTab('pose');
+              setPoseSession(poseDraft
+                ? { ...poseDraft, open: !poseOpen }
+                : { modelKey, open: true, joint: 'hips', rotations: {}, mirror: false, undoStack: [] });
+            }}
             aria-pressed={poseOpen}
             className={`port-btn port-btn-secondary ${poseOpen ? 'ring-1 ring-port-accent' : ''}`}
           >Pose mode</button>
@@ -781,59 +823,85 @@ export default function GlbViewer({
       </div>
       {panelOpen && !loadError && (
         <div
-          className={`min-h-0 flex-1 overflow-y-auto ${studioOpen ? '[--port-sticky-top-offset:3.25rem]' : ''} ${studioSplit ? (fill ? '@2xl:h-full' : '@2xl:max-h-[calc(100dvh-7rem)]') : ''}`}
-          data-testid={studioOpen ? 'glb-studio-scroll' : undefined}
+          className={`flex min-h-0 flex-1 flex-col ${inspectorSplit ? (fill ? '@2xl:h-full' : '@2xl:max-h-[calc(100dvh-7rem)]') : ''}`}
         >
-          {poseOpen && (
-            <>
-              <GlbPosePanel
-                key={modelKey}
-                modelKey={modelKey}
-                draft={poseDraft}
-                onSelect={selectJoint}
-                onEdit={editPose}
-                onMirror={(mirror) => setPoseSession((previous) => ({ ...previous, mirror }))}
-                onReplace={(rotations) => setPoseSession((previous) => ({ ...previous, rotations }))}
+          {bothPanelsOpen && (
+            <div className="shrink-0 border-t border-port-border bg-port-card px-2 py-1.5 @2xl:border-t-0 @2xl:border-b">
+              <TabPills
+                variant="pills"
+                size="xs"
+                stretch
+                tabs={INSPECTOR_TABS}
+                activeTab={visibleInspectorTab}
+                onChange={setActiveInspectorTab}
+                controlsIdPrefix={inspectorTabPrefix}
+                ariaLabel="Inspector panel"
               />
-              {!studioOpen && (
-                <div className="border-t border-port-border bg-port-card px-3 py-2">
-                  <button type="button" className="port-btn port-btn-secondary" disabled={!meshReady} onClick={exportPng}>Export PNG</button>
-                  {exportError && <p role="alert" className="text-xs text-port-text">{exportError}</p>}
-                </div>
+            </div>
+          )}
+          <div
+            className={`min-h-0 flex-1 overflow-y-auto ${studioOpen ? '[--port-sticky-top-offset:3.25rem]' : ''}`}
+            data-testid={studioOpen ? 'glb-studio-scroll' : undefined}
+          >
+            <TabPanel
+              prefix={inspectorTabPrefix}
+              tabId={bothPanelsOpen ? visibleInspectorTab : null}
+              isolate={false}
+            >
+              {visibleInspectorTab === 'pose' && poseOpen && (
+                <>
+                  <GlbPosePanel
+                    key={modelKey}
+                    modelKey={modelKey}
+                    draft={poseDraft}
+                    onSelect={selectJoint}
+                    onEdit={editPose}
+                    onMirror={(mirror) => setPoseSession((previous) => (previous ? { ...previous, mirror } : previous))}
+                    onReplace={replacePose}
+                    canUndo={Boolean(poseDraft?.undoStack?.length)}
+                    onUndo={undoPose}
+                  />
+                  {!studioOpen && (
+                    <div className="border-t border-port-border bg-port-card px-3 py-2">
+                      <button type="button" className="port-btn port-btn-secondary" disabled={!meshReady} onClick={exportPng}>Export PNG</button>
+                      {exportError && <p role="alert" className="text-xs text-port-error">{exportError}</p>}
+                    </div>
+                  )}
+                </>
               )}
-            </>
-          )}
-          {studioOpen && (
-            <Suspense fallback={null}>
-              <StudioLightingPanel
-                setup={studioSetup}
-                modified={studioModified}
-                meshReady={meshReady}
-                onSetupChange={(next) => setStudioSetup(cloneSetup(next))}
-                onPreset={(id) => applyStudioSetup(presetSetup(id))}
-                selectedId={selectedLightId}
-                onSelect={setSelectedLightId}
-                solo={soloLightId}
-                onSolo={setSoloLightId}
-                learn={learnOpen}
-                onToggleLearn={() => setLearnOpen((open) => !open)}
-                compare={compare}
-                onToggleCompare={() => {
-                  if (compare.active) setCompare((previous) => ({ ...previous, active: false, show: 'split' }));
-                  else pinCompare(studioSetup, getPreset(studioSetup.presetId)?.name ?? 'Pinned view');
-                }}
-                onPinCompare={() => pinCompare(studioSetup, 'Pinned view')}
-                showGizmos={showGizmos}
-                onToggleGizmos={() => setShowGizmos((shown) => !shown)}
-                onExport={exportPng}
-                exportError={exportError}
-                saved={savedForModel}
-                onSave={(name, scope) => setSavedSetups(saveStudioSetup({ name, setup: studioSetup, modelSrc: scope === 'model' ? modelKey : null }))}
-                onLoadSaved={(entry) => applyStudioSetup({ ...entry.setup, presetId: entry.setup.presetId })}
-                onDeleteSaved={(id) => setSavedSetups(deleteSavedSetup(id))}
-              />
-            </Suspense>
-          )}
+              {visibleInspectorTab === 'studio' && studioOpen && (
+                <Suspense fallback={null}>
+                  <StudioLightingPanel
+                    setup={studioSetup}
+                    modified={studioModified}
+                    meshReady={meshReady}
+                    onSetupChange={(next) => setStudioSetup(cloneSetup(next))}
+                    onPreset={(id) => applyStudioSetup(presetSetup(id))}
+                    selectedId={selectedLightId}
+                    onSelect={setSelectedLightId}
+                    solo={soloLightId}
+                    onSolo={setSoloLightId}
+                    learn={learnOpen}
+                    onToggleLearn={() => setLearnOpen((open) => !open)}
+                    compare={compare}
+                    onToggleCompare={() => {
+                      if (compare.active) setCompare((previous) => ({ ...previous, active: false, show: 'split' }));
+                      else pinCompare(studioSetup, getPreset(studioSetup.presetId)?.name ?? 'Pinned view');
+                    }}
+                    onPinCompare={() => pinCompare(studioSetup, 'Pinned view')}
+                    showGizmos={showGizmos}
+                    onToggleGizmos={() => setShowGizmos((shown) => !shown)}
+                    onExport={exportPng}
+                    exportError={exportError}
+                    saved={savedForModel}
+                    onSave={(name, scope) => setSavedSetups(saveStudioSetup({ name, setup: studioSetup, modelSrc: scope === 'model' ? modelKey : null }))}
+                    onLoadSaved={(entry) => applyStudioSetup({ ...entry.setup, presetId: entry.setup.presetId })}
+                    onDeleteSaved={(id) => setSavedSetups(deleteSavedSetup(id))}
+                  />
+                </Suspense>
+              )}
+            </TabPanel>
+          </div>
         </div>
       )}
       </div>
