@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import migration from './538-explicit-claim-exclude-labels.js';
+import { sanitizeTaskMetadata } from '../../server/lib/cos/cosTaskMetadata.js';
 
 const DEFAULTS = ['triage', 'blocked', 'needs-input', 'future', 'wontfix', 'question', 'discussion', 'help wanted'];
 let rootDir;
@@ -38,5 +39,23 @@ describe('538 explicit claim exclude labels', () => {
     const before = read('data/cos/task-schedule.json');
     expect(await migration.up({ rootDir })).toEqual({ scheduleChanged: 0, overridesChanged: 0 });
     expect(read('data/cos/task-schedule.json')).toEqual(before);
+  });
+
+  it('keeps a full 20-label list intact through sanitization after seeding', async () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => 'reserved-' + (i + 1));
+    write('data/cos/task-schedule.json', { version: 2, tasks: {
+      'claim-issue': { taskMetadata: { issueExcludeLabels: twenty } },
+    } });
+    write('data/apps.json', { apps: {
+      a: { taskTypeOverrides: { 'claim-work': { taskMetadata: { issueExcludeLabels: twenty } } } },
+    } });
+    await migration.up({ rootDir });
+    const global = read('data/cos/task-schedule.json').tasks['claim-issue'].taskMetadata;
+    const app = read('data/apps.json').apps.a.taskTypeOverrides['claim-work'].taskMetadata;
+    for (const meta of [global, app]) {
+      const clean = sanitizeTaskMetadata(meta).issueExcludeLabels;
+      expect(clean).toHaveLength(28);
+      for (const label of twenty) expect(clean).toContain(label);
+    }
   });
 });

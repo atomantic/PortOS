@@ -538,3 +538,41 @@ describe('AutomationTab read failures', () => {
     expect(screen.getByText('Scheduled automation is globally paused')).toBeInTheDocument();
   });
 });
+
+describe('AutomationTab per-app claim exclude labels', () => {
+  const schedule = { tasks: { 'claim-issue': { type: 'on-demand', taskMetadata: { issueExcludeLabels: ['blocked', 'help wanted'] } } } };
+  const open = async (overrides) => {
+    await renderTab(overrides, '/?show=all', {}, schedule);
+    const row = rowFor('claim-issue');
+    fireEvent.click(within(row).getByRole('button', { name: /show provider and model options/i }));
+    return row;
+  };
+
+  it('shows inherit vs custom and saves a custom list', async () => {
+    const row = await open({});
+    expect(within(row).getByText('Inherit from default')).toBeInTheDocument();
+    const input = within(row).getByLabelText(/Labels to skip when claiming/);
+    fireEvent.change(input, { target: { value: 'blocked, hold' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(api.updateAppTaskTypeOverride).toHaveBeenCalledWith(
+      'app-1', 'claim-issue', { taskMetadata: { issueExcludeLabels: ['blocked', 'hold'] } }, { silent: true }
+    ));
+  });
+
+  it('returns to inheritance with taskMetadata null when the list was the only override', async () => {
+    const row = await open({ 'claim-issue': { taskMetadata: { issueExcludeLabels: ['hold'] } } });
+    expect(within(row).getByText('Custom')).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: 'Inherit from default' }));
+    await waitFor(() => expect(api.updateAppTaskTypeOverride).toHaveBeenCalledWith(
+      'app-1', 'claim-issue', { taskMetadata: null }, { silent: true }
+    ));
+  });
+
+  it('keeps other override metadata when returning to inheritance', async () => {
+    const row = await open({ 'claim-issue': { taskMetadata: { issueExcludeLabels: ['hold'], simplify: true } } });
+    fireEvent.click(within(row).getByRole('button', { name: 'Inherit from default' }));
+    await waitFor(() => expect(api.updateAppTaskTypeOverride).toHaveBeenCalledWith(
+      'app-1', 'claim-issue', { taskMetadata: { simplify: true } }, { silent: true }
+    ));
+  });
+});
