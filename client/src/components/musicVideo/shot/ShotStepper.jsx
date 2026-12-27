@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef } from 'react';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import { ChevronFirst, Pencil, SkipBack, SkipForward } from '../../icons';
 import { FocusTrapParent } from '../../../hooks/useFocusTrap.js';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
@@ -36,6 +36,27 @@ const shotsIn = (scenes, range) => (scenes || [])
     && (!range || (scene.startSec >= range.startSec - ON_START_SEC && (range.endSec == null || scene.startSec < range.endSec))))
   .sort((a, b) => a.startSec - b.startSec);
 
+function shotStepsFromSorted(shots, t) {
+  const cutoff = t + ON_START_SEC;
+  let lo = 0;
+  let hi = shots.length - 1;
+  let current = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (shots[mid].startSec <= cutoff) {
+      current = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const back = current < 0
+    ? null
+    : shotStartFrameSec(t - shots[current].startSec > RESTART_SEC || current === 0 ? shots[current].startSec : shots[current - 1].startSec);
+  const next = current + 1 < shots.length ? shotStartFrameSec(shots[current + 1].startSec) : null;
+  return { back, next, index: current + 1, count: shots.length, scene: current < 0 ? null : shots[current] };
+}
+
 /**
  * Where Back and Next go from song time `t`: Back to the current shot's start
  * when more than a second into it, else to the shot before; Next to the next
@@ -43,15 +64,7 @@ const shotsIn = (scenes, range) => (scenes || [])
  * excerpt. `index`/`count` name the shot on screen (1-based; 0 before the first).
  */
 export function shotSteps(scenes, t, range = null) {
-  const shots = shotsIn(scenes, range);
-  const starts = shots.map((scene) => scene.startSec);
-  let current = -1;
-  starts.forEach((start, i) => { if (start <= t + ON_START_SEC) current = i; });
-  const back = current < 0
-    ? null
-    : shotStartFrameSec(t - starts[current] > RESTART_SEC || current === 0 ? starts[current] : starts[current - 1]);
-  const next = current + 1 < starts.length ? shotStartFrameSec(starts[current + 1]) : null;
-  return { back, next, index: current + 1, count: starts.length, scene: current < 0 ? null : shots[current] };
+  return shotStepsFromSorted(shotsIn(scenes, range), t);
 }
 
 /**
@@ -59,17 +72,8 @@ export function shotSteps(scenes, t, range = null) {
  * order. A shot with no start time, or one before the song, has no number.
  */
 export function shotNumbers(scenes) {
-  const timed = (scenes || []).filter(onSongClock);
-  return new Map([...timed].sort((a, b) => a.startSec - b.startSec).map((scene, i) => [scene.sceneId, i + 1]));
-}
-
-/** The shot playing at song time `t`: the last one that has started. */
-function shotOnScreen(scenes, t) {
-  let current = null;
-  for (const scene of scenes || []) {
-    if (onSongClock(scene) && scene.startSec <= t + ON_START_SEC && (!current || scene.startSec >= current.startSec)) current = scene;
-  }
-  return current;
+  const timed = (scenes || []).filter(onSongClock).sort((a, b) => a.startSec - b.startSec);
+  return new Map(timed.map((scene, i) => [scene.sceneId, i + 1]));
 }
 
 const buttonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-port-border bg-port-bg text-port-text disabled:opacity-40 pointer-fine:sm:min-h-[28px] pointer-fine:sm:min-w-[28px]';
@@ -82,8 +86,14 @@ const buttonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-
  * With `onEditShot(sceneId)`, an Edit shot button opens the shot on screen.
  */
 export default function ShotStepper({ scenes, time, onSeek, onEditShot = null, range = null, disabled = false, keys = false, className = '' }) {
-  const { back, next, index, count } = shotSteps(scenes, time, range);
-  const onScreen = shotOnScreen(scenes, time);
+  const hasRange = range != null;
+  const rangeStart = range?.startSec;
+  const rangeEnd = range?.endSec;
+  const shots = useMemo(
+    () => shotsIn(scenes, hasRange ? { startSec: rangeStart, endSec: rangeEnd } : null),
+    [scenes, hasRange, rangeStart, rangeEnd],
+  );
+  const { back, next, index, count, scene: onScreen } = shotStepsFromSorted(shots, time);
   const start = range?.startSec ?? 0;
   const dialogRef = useContext(FocusTrapParent);
   const latest = useRef({ back, next, onSeek, disabled });
