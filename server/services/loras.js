@@ -31,6 +31,7 @@ import {
 } from '../lib/downloadPreflight.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { atomicWrite, assertSafeFilename, ensureDir, listDirectoryByExtension, sha256File, PATHS, rmGuarded, unlinkGuarded } from '../lib/fileUtils.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { verifySafetensorsStructure } from '../lib/hfCache.js';
 import { isPlainObject } from '../lib/objects.js';
 import { readCachedLoraEffectReport } from '../lib/loraEffect.js';
@@ -74,6 +75,7 @@ import { getHfToken } from './hfToken.js';
 import { getSettings } from './settings.js';
 
 const SIDECAR_SUFFIX = '.metadata.json';
+const SIDECAR_READ_CONCURRENCY = 32;
 
 // listLoras() is called from several picker/setup paths. Cache the fully
 // normalized public entry by the weight file's path plus weight/sidecar mtimes
@@ -133,7 +135,7 @@ export const readTriggerWordsByFilename = async (filenames) => {
       .map((f) => basename(f)),
   )];
   if (!names.length) return {};
-  const sidecars = await Promise.all(names.map((n) => readSidecar(n)));
+  const sidecars = await mapWithConcurrency(names, SIDECAR_READ_CONCURRENCY, (n) => readSidecar(n));
   return Object.fromEntries(
     names.map((n, i) => [n, sidecars[i]?.triggerWords]).filter(([, words]) => Array.isArray(words)),
   );
@@ -149,7 +151,7 @@ export const readLoraLicensesByFilename = async (filenames) => {
       .map((f) => basename(f)),
   )];
   if (!names.length) return {};
-  const sidecars = await Promise.all(names.map((n) => readSidecar(n)));
+  const sidecars = await mapWithConcurrency(names, SIDECAR_READ_CONCURRENCY, (n) => readSidecar(n));
   return Object.fromEntries(names.map((n, i) => {
     const sc = sidecars[i] || {};
     const sourceUrl = sc.civitai?.url || sc.huggingface?.url || null;

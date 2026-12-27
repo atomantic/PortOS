@@ -1444,4 +1444,32 @@ describe('readTriggerWordsByFilename (#4665)', () => {
     expect(await lorasService.readTriggerWordsByFilename(null)).toEqual({});
     expect(await lorasService.readTriggerWordsByFilename([null, '', 42])).toEqual({});
   });
+
+  it('reads trigger words and licenses across batches larger than the concurrency cap', async () => {
+    const names = Array.from({ length: 40 }, (_, i) => `lora-${String(i).padStart(2, '0')}.safetensors`);
+    await Promise.all(names.map((name, i) => writeSidecar(name, {
+      name: `LoRA ${i}`,
+      triggerWords: [`tok_${i}`],
+      license: 'MIT',
+      civitai: { url: `https://civitai.com/models/${i + 1}` },
+    })));
+
+    const triggers = await lorasService.readTriggerWordsByFilename(names);
+    const licenses = await lorasService.readLoraLicensesByFilename(names);
+
+    expect(Object.keys(triggers)).toEqual(names);
+    expect(triggers['lora-00.safetensors']).toEqual(['tok_0']);
+    expect(triggers['lora-39.safetensors']).toEqual(['tok_39']);
+    expect(Object.keys(licenses)).toEqual(names);
+    expect(licenses['lora-00.safetensors']).toEqual({
+      license: 'MIT',
+      sourceUrl: 'https://civitai.com/models/1',
+      name: 'LoRA 0',
+    });
+    expect(licenses['lora-39.safetensors']).toEqual({
+      license: 'MIT',
+      sourceUrl: 'https://civitai.com/models/40',
+      name: 'LoRA 39',
+    });
+  });
 });
