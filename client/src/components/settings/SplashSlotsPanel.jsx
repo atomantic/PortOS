@@ -18,10 +18,10 @@ const input = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-2 
 
 function fallbackDetail(slot) {
   if (slot.state === 'port-in-use') {
-    return `Another process is using port ${slot.port}. PortOS will not stop it. Edit this instance to choose a free port, or remove the saved configuration.`;
+    return `Another process is using port ${slot.port}. PortOS will not stop it. Edit this instance to choose a free port (existing provider presets pointing to port ${slot.port} will need to be updated), or remove the saved configuration.`;
   }
   if (slot.state === 'external') {
-    return `An unmanaged Splash server is running on port ${slot.port}. PortOS does not control it. Edit this instance to choose another port, remove the saved configuration, or refresh after stopping the external server.`;
+    return `An unmanaged Splash server is running on port ${slot.port}. PortOS does not control it and keeps this configuration while it runs to protect served model files. Stop the external Splash server, then refresh to edit, move, or remove this instance.`;
   }
   if (slot.state === 'unknown') {
     return 'PortOS could not read background process status for this instance. Refresh to retry once the process manager is available.';
@@ -95,7 +95,11 @@ export default function SplashSlotsPanel({ resource, blocked }) {
       : <div className="py-2"><BrailleSpinner text="Loading custom Splash instances…" /></div>;
   }
   if (!data.supported) return null;
-  const locked = blocked || !!busy || !data.installed || !!data.operation;
+  const operations = data.operations ?? (data.operation?.port ? { [data.operation.port]: data.operation } : {});
+  const errors = data.errors ?? (data.lastErrorPort && data.lastError ? { [data.lastErrorPort]: data.lastError } : {});
+  const bundleOperation = data.bundleOperation ?? (data.operation && !data.operation.port ? data.operation : null);
+  const bundleLocked = Boolean(blocked || !data.installed || bundleOperation);
+  const formLocked = bundleLocked || !!busy || (editingPort !== null && Boolean(operations[editingPort])) || Boolean(operations[draft.port]);
   const localModels = data.localModels ?? [];
   const localSelected = isLocalSplashModelId(draft.model);
   const selectedLocal = localModels.find(model => model.id === draft.model);
@@ -111,14 +115,13 @@ export default function SplashSlotsPanel({ resource, blocked }) {
         <h3 className="text-base font-semibold">Custom instances</h3>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btn} disabled={!!busy} onClick={refresh}>Refresh</button>
-          <button type="button" className="port-btn port-btn-primary min-h-10 px-3 text-sm" disabled={locked || editing} onClick={() => { cancelDelete(); setDraft({ ...initial, port: Math.max(8010, ...data.slots.map(slot => slot.port + 1)) }); setEditingPort(null); setEditing(true); }}>Add instance</button>
+          <button type="button" className="port-btn port-btn-primary min-h-10 px-3 text-sm" disabled={bundleLocked || !!busy || editing} onClick={() => { cancelDelete(); setDraft({ ...initial, port: Math.max(8010, ...data.slots.map(slot => slot.port + 1)) }); setEditingPort(null); setEditing(true); }}>Add instance</button>
         </div>
       </div>
       <p className="text-xs text-port-text-muted">Choose a separate loopback port and cache for each model. Leave enough memory for the host and other instances.</p>
       {data.localModels === null && <p className="text-xs text-port-warning">Could not read the local Ollama model store. Refresh to retry.</p>}
       {!data.installed && <p className="text-xs text-port-warning">Install or update primary Splash before configuring instances.</p>}
-      {(busy || data.operation?.message) && <p role="status" className="text-sm text-port-text-muted">{busy || data.operation?.message || 'Splash operation in progress'}…</p>}
-      {data.operation?.action === 'prepare' && <button type="button" className={btn} disabled={!!busy} onClick={() => run('Cancelling preparation', () => cancelSplashSlot(data.operation.id))}>Cancel preparation</button>}
+      {(busy || bundleOperation) && <p role="status" className="text-sm text-port-text-muted">{busy || bundleOperation?.message || 'Splash operation in progress'}…</p>}
       {data.lastError && !data.lastErrorPort && <p role="alert" className="text-xs text-port-error">{data.lastError}</p>}
       {(error || loadError) && <p role="alert" className="text-xs text-port-error">{error || loadError.message}</p>}
       {editing && (
@@ -138,11 +141,14 @@ export default function SplashSlotsPanel({ resource, blocked }) {
             <FormField label="Metal memory budget (GiB)"><input className={input} required type="number" min={8} value={draft.maxMemoryGib} onChange={event => change('maxMemoryGib', Number(event.target.value))} /></FormField>
             <FormField label="SSD cache quota"><select className={input} value={draft.cacheDiskGib} onChange={event => change('cacheDiskGib', event.target.value === 'auto' ? 'auto' : Number(event.target.value))}>{SPLASH_CACHE_DISK_GIB_OPTIONS.map(size => <option key={size} value={size}>{size === 'auto' ? 'Automatic (runtime default)' : `${size} GiB`}</option>)}</select></FormField>
           </div>
-          {editingSlot && (editingSlot.state === 'port-in-use' || editingSlot.state === 'external') && (
-            <p className="text-xs text-port-warning">Port {editingSlot.port} is currently occupied by another process. Enter a free port to move this configuration without affecting the external process.</p>
+          {editingSlot?.state === 'port-in-use' && (
+            <p className="text-xs text-port-warning">Port {editingSlot.port} is currently occupied by another process. Enter a free port to move this configuration without affecting the external process. Existing provider presets bound to port {editingSlot.port} will need to be updated after moving.</p>
+          )}
+          {editingPort !== null && draft.port !== editingPort && (
+            <p className="text-xs text-port-warning">Moving this instance from port {editingPort} to port {draft.port} does not update existing provider presets bound to port {editingPort}. Update those presets in Providers after saving.</p>
           )}
           {localSelected && <LocalSplashInfo model={selectedLocal} />}
-          <div className="flex gap-2"><button className={btn} type="submit" disabled={locked || (localSelected && !selectedLocal)}>Save instance</button><button className={btn} type="button" onClick={closeForm}>Cancel</button></div>
+          <div className="flex gap-2"><button className={btn} type="submit" disabled={formLocked || (localSelected && !selectedLocal)}>Save instance</button><button className={btn} type="button" onClick={closeForm}>Cancel</button></div>
         </form>
       )}
       {!editing && data.slots.length === 0 && (
@@ -154,20 +160,23 @@ export default function SplashSlotsPanel({ resource, blocked }) {
         </div>
       )}
       {data.slots.map(slot => {
+        const slotOp = operations[slot.port] ?? null;
+        const slotError = errors[slot.port] ?? null;
+        const slotLocked = bundleLocked || !!busy || Boolean(slotOp);
         const managedActive = Boolean(slot.managed && slot.active);
-        const canEdit = slot.canEdit ?? (!managedActive && ['stopped', 'port-in-use', 'external'].includes(slot.state));
-        const canRemove = slot.canRemove ?? (!managedActive && ['stopped', 'port-in-use', 'external'].includes(slot.state));
+        const canEdit = slot.canEdit ?? (!managedActive && ['stopped', 'port-in-use'].includes(slot.state));
+        const canRemove = slot.canRemove ?? (!managedActive && ['stopped', 'port-in-use'].includes(slot.state));
         const showRefresh = ['port-in-use', 'external', 'unknown'].includes(slot.state);
         const detail = slot.detail || fallbackDetail(slot);
         const showStoppedControls = !slot.active && slot.state === 'stopped';
-        const startDisabled = locked || !slot.prepared || slot.localModelAvailable === false || editingPort === slot.port;
+        const startDisabled = slotLocked || !slot.prepared || slot.localModelAvailable === false || editingPort === slot.port;
         const startReason = showStoppedControls && startDisabled
-          ? startDisabledReasonFor(slot, { editingPort, installed: data.installed, locked })
+          ? startDisabledReasonFor(slot, { editingPort, installed: data.installed, locked: slotLocked })
           : null;
-        const presetDisabled = locked || editingPort === slot.port || slot.localModelAvailable === false ||
+        const presetDisabled = slotLocked || editingPort === slot.port || slot.localModelAvailable === false ||
           !(slot.state === 'stopped' || (slot.state === 'running' && slot.servedModel === slot.model));
         const presetReason = presetDisabled
-          ? presetDisabledReasonFor(slot, { editingPort, installed: data.installed, locked })
+          ? presetDisabledReasonFor(slot, { editingPort, installed: data.installed, locked: slotLocked })
           : null;
         const startReasonId = startReason ? `splash-slot-start-reason-${slot.port}` : undefined;
         const presetReasonId = presetReason ? `splash-slot-preset-reason-${slot.port}` : undefined;
@@ -185,7 +194,7 @@ export default function SplashSlotsPanel({ resource, blocked }) {
                 <button
                   type="button"
                   className={btn}
-                  disabled={locked || editing}
+                  disabled={slotLocked || editing}
                   onClick={() => {
                     cancelDelete();
                     const { name, port, model, contextWindow, maxMemoryGib, cacheDiskGib } = slot;
@@ -198,7 +207,7 @@ export default function SplashSlotsPanel({ resource, blocked }) {
                 </button>
               )}
               {showStoppedControls && !slot.prepared && (
-                <button type="button" className={btn} disabled={locked || slot.localModelAvailable === false} onClick={() => run('Preparing model', () => controlSplashSlot(slot.port, 'prepare'))}>Prepare model</button>
+                <button type="button" className={btn} disabled={slotLocked || slot.localModelAvailable === false} onClick={() => run('Preparing model', () => controlSplashSlot(slot.port, 'prepare'))}>Prepare model</button>
               )}
               {showStoppedControls && (
                 <button
@@ -224,7 +233,7 @@ export default function SplashSlotsPanel({ resource, blocked }) {
                 <button
                   type="button"
                   className="port-btn port-btn-danger min-h-9 pointer-coarse:min-h-11 px-3 text-xs"
-                  disabled={locked || editing}
+                  disabled={slotLocked || editing}
                   onClick={() => requestDelete(slot.port)}
                 >
                   Remove configuration
@@ -234,7 +243,7 @@ export default function SplashSlotsPanel({ resource, blocked }) {
                 <button type="button" className={btn} disabled={!!busy} onClick={refresh}>Refresh</button>
               )}
               {managedActive && (
-                <button type="button" className={btn} disabled={locked} onClick={() => run('Stopping instance', () => controlSplashSlot(slot.port, 'stop'))}>Stop</button>
+                <button type="button" className={btn} disabled={slotLocked} onClick={() => run('Stopping instance', () => controlSplashSlot(slot.port, 'stop'))}>Stop</button>
               )}
               <SplashPresetAction
                 key={slot.model}
@@ -247,6 +256,8 @@ export default function SplashSlotsPanel({ resource, blocked }) {
               <Link to="/ai" className={btn}>Providers</Link>
             </>}
           >
+            {slotOp?.message && <p role="status" className="text-sm text-port-text-muted">{slotOp.message}…</p>}
+            {slotOp?.action === 'prepare' && <button type="button" className={btn} disabled={!!busy} onClick={() => run('Cancelling preparation', () => cancelSplashSlot(slotOp.id))}>Cancel preparation</button>}
             {detail && (
               <p
                 role="note"
@@ -261,7 +272,7 @@ export default function SplashSlotsPanel({ resource, blocked }) {
             {presetReason && (
               <p id={presetReasonId} className="text-xs text-port-text-muted">Save as preset unavailable: {presetReason}</p>
             )}
-            {data.lastErrorPort === slot.port && data.lastError && <p role="alert" className="text-sm text-port-error">{data.lastError}</p>}
+            {slotError && <p role="alert" className="text-sm text-port-error">{slotError}</p>}
             <RuntimeLogDisclosure logs={slot.recentLogs} />
             {slot.localModelAvailable === false && <p className="text-xs text-port-warning">The original local GGUF is missing or has changed. Edit to select the installed replacement.</p>}
           </RuntimeInstance>

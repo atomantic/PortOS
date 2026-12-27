@@ -7,7 +7,7 @@ import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js'
 import { SPLASH_MODEL, SPLASH_ORIGIN } from '../lib/splashRuntime.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import {
-  installPinnedSplash, probeSplashEndpoint, readPreparedSplashModels, splashLaunchArgs, readInstalledSplashVersion, splashRoot, SPLASH_VERSION, supportsManagedSplash,
+  installPinnedSplash, probeSplashEndpoint, readPreparedSplashModels, recordPreparedModel, splashLaunchArgs, readInstalledSplashVersion, splashRoot, SPLASH_VERSION, supportsManagedSplash,
 } from './splashManagedRuntime.js';
 
 let dataRoot;
@@ -130,6 +130,46 @@ describe('Splash installation', () => {
       'Downloading Inkling 2 Mini model: 100%',
       'Downloading Inkling 2 Mini drafter: 10%',
     ]);
+  });
+
+  it('serializes concurrent recordPreparedModel calls so both model IDs are retained', async () => {
+    const dir = join(splashRoot(), `runtime-${SPLASH_VERSION}`);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'portos-prepared-models.json'), '{"models":[],"vision":true}\n');
+    await Promise.all([
+      recordPreparedModel(SPLASH_VERSION, 'inkling2-mini'),
+      recordPreparedModel(SPLASH_VERSION, 'qwen4-35b-a3b'),
+    ]);
+    await expect(readPreparedSplashModels(SPLASH_VERSION)).resolves.toEqual(['inkling2-mini', 'qwen4-35b-a3b']);
+  });
+
+  it('allows concurrent preparations of different models while rejecting same-model preparation with HTTP 409 SPLASH_CONFLICT', async () => {
+    await writeRelease(join(splashRoot(), `runtime-${SPLASH_VERSION}`));
+    await writeFile(marker(), `${SPLASH_VERSION}\n`);
+    const qwenGate = Promise.withResolvers();
+    runStreamingCommand.mockImplementation(async (_command, args) => {
+      if (args.includes('prepare') && args.includes('unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M')) {
+        await qwenGate.promise;
+      }
+      return { success: true };
+    });
+
+    const preparingQwen = installPinnedSplash({ previousVersion: SPLASH_VERSION, modelId: 'qwen4-35b-a3b', emit: vi.fn() });
+    try {
+      await vi.waitFor(() => {
+        expect(runStreamingCommand).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining(['prepare', 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M']), expect.any(Function), expect.any(Object));
+      });
+      // Same model ID rejects with 409 SPLASH_CONFLICT.
+      await expect(installPinnedSplash({ previousVersion: SPLASH_VERSION, modelId: 'qwen4-35b-a3b', emit: vi.fn() }))
+        .rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+      // Distinct model ID completes concurrently.
+      await expect(installPinnedSplash({ previousVersion: SPLASH_VERSION, modelId: 'inkling2-mini', emit: vi.fn() }))
+        .resolves.toBeUndefined();
+    } finally {
+      qwenGate.resolve();
+      await preparingQwen;
+    }
+    await expect(readPreparedSplashModels(SPLASH_VERSION)).resolves.toEqual(['inkling2-mini', 'qwen4-35b-a3b']);
   });
 });
 

@@ -21,7 +21,7 @@ import { setLlamaServerAutoStart } from '../services/llamaServerAutoStart.js'
 import { onDemandRuntimeAppNames } from '../lib/managedRuntimeApps.js'
 import { getMtplxServerStatus, startMtplxServer, stopMtplxServer, installMtplx, uninstallMtplx, waitForMtplxReady } from '../services/mtplxServerManager.js'
 import { getSplashRuntimeStatus } from '../services/splashRuntimeStatus.js'
-import { getSplashSlots, saveSplashSlot, removeSplashSlot, prepareSplashSlot, startSplashSlot, stopSplashSlot, getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, installSplashRuntime, upgradeSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
+import { getSplashBundleOperation, getSplashSlots, saveSplashSlot, removeSplashSlot, prepareSplashSlot, startSplashSlot, stopSplashSlot, getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, installSplashRuntime, upgradeSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
 import { getMkserveRuntimeStatus, installMkserve, startMkserveServer, stopMkserveServer, uninstallMkserve } from '../services/mkserveRuntimeManager.js'
 import { getSlotstreamServerStatus, startSlotstreamServer, stopSlotstreamServer, installSlotstream, uninstallSlotstream, waitForSlotstreamReady } from '../services/slotstreamServerManager.js'
 import { cancelSlotstreamModelDownload, downloadSlotstreamModel, removeSlotstreamModel } from '../services/slotstreamModelManager.js'
@@ -320,45 +320,101 @@ router.post('/splash/uninstall', bundleActionRoute('splash', 'uninstall'))
 // Extra instances are explicitly configured and operated; no auto-start.
 // Preparation can take hours, so report an acknowledged background operation
 // instead of depending on an HTTP connection for the download's lifetime.
-let slotOperation = null
-let slotError = null
-const assertSlotIdle = () => {
-  if (slotOperation) throw new ServerError('A Splash instance operation is in progress.', { status: 409 })
+const slotOperations = new Map()
+const slotErrors = new Map()
+const isSplashBundleMutationActive = () => {
+  const routeAction = bundleOperations.get('splash')?.operation?.action
+  if (routeAction === 'upgrade' || routeAction === 'uninstall') return true
+  return Boolean(getSplashBundleOperation?.())
+}
+const assertSlotIdle = (...ports) => {
+  if (isSplashBundleMutationActive()) {
+    throw new ServerError('A Splash bundle operation is in progress.', { status: 409, code: 'SPLASH_CONFLICT' })
+  }
+  for (const port of ports) {
+    if (port !== undefined && slotOperations.has(port)) {
+      throw new ServerError('A Splash instance operation is in progress.', { status: 409, code: 'SPLASH_CONFLICT' })
+    }
+  }
 }
 router.get('/splash/slots', asyncHandler(async (req, res) => {
   assertHostControl(req)
   const status = await getSplashSlots()
-  const failed = slotError && status.slots.find(slot => slot.port === slotError.port)
-  const recovered = failed && slotError.action === 'start' && failed.state === 'running' && failed.servedModel === failed.model
-  const error = failed && !recovered ? slotError : null
-  res.json({ ...status, operation: slotOperation?.operation ?? status.operation, lastError: error?.message ?? null, lastErrorPort: error?.port ?? null })
+  const slots = status.slots || []
+  const operations = {}
+  for (const [port, active] of slotOperations) {
+    operations[port] = active.operation
+  }
+  for (const slot of slots) {
+    if (!operations[slot.port] && slot.operation) {
+      operations[slot.port] = normalizeOperation(slot.operation)
+    }
+  }
+  const errors = {}
+  let latestError = null
+  for (const [port, entry] of slotErrors) {
+    const slot = slots.find(item => item.port === port)
+    const recovered = slot && entry.action === 'start' && slot.state === 'running' && slot.servedModel === slot.model
+    if (slot && !recovered) {
+      errors[port] = entry.message
+      latestError = entry
+    }
+  }
+  const bundleOperation = status.operation ?? (isSplashBundleMutationActive() ? bundleOperations.get('splash')?.operation ?? null : null)
+  const firstSlotOperation = slotOperations.values().next().value?.operation ?? null
+  res.json({
+    ...status,
+    bundleOperation,
+    operations,
+    errors,
+    operation: firstSlotOperation ?? bundleOperation ?? null,
+    lastError: latestError?.message ?? null,
+    lastErrorPort: latestError?.port ?? null,
+  })
 }))
 router.put('/splash/slots', asyncHandler(async (req, res) => {
   assertHostControl(req)
-  assertSlotIdle()
   const slot = validateRequest(splashSlotSaveSchema, req.body)
-  const result = await saveSplashSlot(slot)
-  if (slotError?.port === slot.port || (slot.previousPort !== undefined && slotError?.port === slot.previousPort)) slotError = null
-  res.json(result)
+  const lockedPorts = slot.previousPort !== undefined && slot.previousPort !== slot.port
+    ? [slot.previousPort, slot.port]
+    : [slot.port]
+  assertSlotIdle(...lockedPorts)
+  const operation = { id: randomUUID(), port: slot.port, action: 'save', message: 'Saving instance' }
+  for (const port of lockedPorts) slotOperations.set(port, { operation, controller: null })
+  try {
+    const result = await saveSplashSlot(slot)
+    for (const port of lockedPorts) slotErrors.delete(port)
+    res.json(result)
+  } finally {
+    for (const port of lockedPorts) {
+      if (slotOperations.get(port)?.operation === operation) slotOperations.delete(port)
+    }
+  }
 }))
 router.delete('/splash/slots/:port', asyncHandler(async (req, res) => {
   assertHostControl(req)
   const { port } = validateRequest(splashSlotParamsSchema, req.params)
-  assertSlotIdle()
-  const result = await removeSplashSlot(port)
-  if (slotError?.port === port) slotError = null
-  res.json(result)
+  assertSlotIdle(port)
+  const operation = { id: randomUUID(), port, action: 'remove', message: 'Removing instance' }
+  slotOperations.set(port, { operation, controller: null })
+  try {
+    const result = await removeSplashSlot(port)
+    slotErrors.delete(port)
+    res.json(result)
+  } finally {
+    if (slotOperations.get(port)?.operation === operation) slotOperations.delete(port)
+  }
 }))
 router.post('/splash/slots/:port/action', asyncHandler(async (req, res) => {
   assertHostControl(req)
   const { port } = validateRequest(splashSlotParamsSchema, req.params)
   const { action } = validateRequest(splashSlotActionSchema, req.body)
   const run = { prepare: prepareSplashSlot, start: startSplashSlot, stop: stopSplashSlot }[action]
-  assertSlotIdle()
+  assertSlotIdle(port)
   const controller = action === 'prepare' ? new AbortController() : null
   const operation = { id: randomUUID(), port, action, message: action === 'prepare' ? 'Preparing model' : action === 'start' ? 'Starting instance' : 'Stopping instance' }
-  slotOperation = { operation, controller }
-  slotError = null
+  slotOperations.set(port, { operation, controller })
+  slotErrors.delete(port)
   emitToOperatorsOn(req.app.get('io'), 'splash:slots:changed')
   res.status(202).json({ operation })
   void Promise.resolve().then(() => run(port, { signal: controller?.signal, onProgress: progress => {
@@ -370,11 +426,12 @@ router.post('/splash/slots/:port/action', asyncHandler(async (req, res) => {
   } })).catch(err => {
     if (!controller?.signal.aborted) {
       const message = err instanceof ServerError ? (err.responseMessage || err.message) : 'Instance operation failed. See PortOS server logs.'
-      slotError = { port, action, message }
+      slotErrors.delete(port)
+      slotErrors.set(port, { port, action, message })
       if (!(err instanceof ServerError)) console.error(`❌ Splash instance operation failed: ${err?.message ?? 'Unknown error'}`)
     }
   }).finally(() => {
-    slotOperation = null
+    if (slotOperations.get(port)?.operation === operation) slotOperations.delete(port)
     emitToOperatorsOn(req.app.get('io'), 'splash:slots:changed')
     resetProviderReadinessCache()
     emitToOperatorsOn(req.app.get('io'), 'providers:changed')
@@ -384,9 +441,12 @@ router.post('/splash/slots/:port/action', asyncHandler(async (req, res) => {
 router.post('/splash/slots/cancel', asyncHandler(async (req, res) => {
   assertHostControl(req)
   const { operationId } = validateRequest(managedInklingCancelSchema, req.body ?? {})
-  if (!slotOperation?.controller || slotOperation.operation.id !== operationId) return res.json({ cancelled: false })
-  slotOperation.controller.abort()
-  slotOperation.operation.message = 'Cancelling preparation…'
+  const active = [...slotOperations.values()].find(
+    (entry) => entry.controller && entry.operation.id === operationId,
+  )
+  if (!active) return res.json({ cancelled: false })
+  active.controller.abort()
+  active.operation.message = 'Cancelling preparation…'
   emitToOperatorsOn(req.app.get('io'), 'splash:slots:changed')
   res.json({ cancelled: true })
 }))
