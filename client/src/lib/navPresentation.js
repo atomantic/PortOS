@@ -92,6 +92,7 @@ const RefreshCw = lazyNavIcon('RefreshCw');
 const Rocket = lazyNavIcon('Rocket');
 const Rss = lazyNavIcon('Rss');
 const Scale = lazyNavIcon('Scale');
+const ScanEye = lazyNavIcon('ScanEye');
 const ScrollText = lazyNavIcon('ScrollText');
 const Server = lazyNavIcon('Server');
 const Share2 = lazyNavIcon('Share2');
@@ -210,6 +211,7 @@ export const NAV_PRESENTATION = {
   '/media/video': { icon: Video },
   '/media/avatar-studio': { icon: UserRound },
   '/media/gif': { icon: Film },
+  '/media/prompt': { icon: ScanEye },
   '/media/annotate': { icon: PenLine },
   '/media/timeline': { icon: ChartGantt },
   '/media/history': { icon: History },
