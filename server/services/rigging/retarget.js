@@ -41,19 +41,17 @@
 
 import { randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { rm, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils.js';
+import { atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import {
-  publishRigArtifacts,
   readRiggedArtifact,
   rigRunPaths,
   RIG_REPORT_NAME,
   RIG_STAGING_DIR_NAME,
 } from './autoSkin.js';
 import { resolveClipSource } from './clipLibrary.js';
-import { acquireRigLane, releaseRigLane, throwIfCancelled } from './inFlight.js';
+import { throwIfCancelled } from './inFlight.js';
 import { requireRiggingInterpreter } from './readiness.js';
 import { DEFAULT_RETARGET_MODE } from '../../lib/rigging/riggingValidation.js';
 import {
@@ -64,10 +62,9 @@ import {
   summarizeRetarget,
   thresholdsForRetargetWorker,
 } from './retargetReport.js';
+import { executeStagedWorkerRun, runModelRiggingLane } from './riggingPipeline.js';
 import { reduceBoneMapping, SKELETON_BONE_MAPPINGS } from '../../lib/rigging/skeletonMapping.js';
 import { runRiggingWorker } from './workerProcess.js';
-import { getModel, mutateModel } from '../imageTo3d/db.js';
-import { failedAttemptPatch, isPublishedOnDisk } from '../imageTo3d/lastGoodResult.js';
 
 /** Per-record directory holding every retarget run's published pair. */
 export const RETARGET_DIR_NAME = 'retarget';
@@ -240,84 +237,44 @@ export async function runRetarget({
 
   const thresholds = resolveRetargetThresholds(overrides);
   const paths = retargetRunPaths({ recordDir, retargetId });
-  await ensureDir(paths.stageDir);
-  try {
-    const { mapping, clip } = await probeAndMap({
-      interpreter, paths, clipPath, rigGlb: source.glbPath, skeletonHint, clipName, spawnImpl, timeoutMs, signal,
-    });
-
-    await atomicWrite(paths.jobFile, JSON.stringify({
-      pass: 'apply',
-      clip_glb: clipPath,
-      rig_glb: source.glbPath,
-      output_glb: paths.stagedGlb,
-      report_path: paths.workerReport,
-      clip_name: clip.name,
-      mode,
-      skeleton_hint: mapping.skeletonHint,
-      head_zone_bones: headZoneBones(mapping.skeletonHint),
-      bone_mapping: mapping.mappings.map(({ sourceBone, targetBone }) => ({ source: sourceBone, target: targetBone })),
-      thresholds: thresholdsForRetargetWorker(thresholds),
-    }, null, 2));
-
-    const { code, tail } = await runRiggingWorker({
-      python: interpreter, script: WORKER_SCRIPT, jobFile: paths.jobFile, spawnImpl, timeoutMs, signal,
-    });
-    throwIfCancelled(signal);
-    const report = await readJSONFile(paths.workerReport, null, { logError: false });
-
-    // A non-zero exit with a readable report is the EXPECTED gate failure: the worker
-    // measured, refused, and said why. Prefer that measured answer over the exit code.
-    const gate = report ? reduceRetargetGate(report, { thresholds, mode }) : null;
-    if (gate && !gate.ok) {
-      throw retargetError(describeRetargetFailure(gate.reason, gate.metrics), 'RIGGING_RETARGET_GATE_FAILED', {
-        context: { reason: gate.reason, metrics: gate.metrics },
+  const { gate, published, report } = await executeStagedWorkerRun({
+    paths, interpreter, script: WORKER_SCRIPT, spawnImpl, timeoutMs, signal, verify,
+    buildJob: async () => {
+      const { mapping, clip } = await probeAndMap({
+        interpreter, paths, clipPath, rigGlb: source.glbPath, skeletonHint, clipName, spawnImpl, timeoutMs, signal,
       });
-    }
-    if (code !== 0 || !report) {
-      throw retargetError(
-        `The retarget worker exited ${code} without a usable report.${tail ? ` Last output: ${tail.slice(-400)}` : ''}`,
-        'RIGGING_WORKER_FAILED',
-      );
-    }
-    const staged = await stat(paths.stagedGlb).then((info) => info.isFile(), () => false);
-    if (!staged) throw retargetError('The retarget worker reported success but exported no file.', 'RIGGING_NO_OUTPUT');
-
-    const published = await publishRigArtifacts({
-      paths,
-      report: { ...report, kind: RETARGET_REPORT_KIND, source_rig_id: rigId, source_clip: basename(clipPath) },
-    });
-    if (signal?.aborted) {
-      await rm(paths.publishDir, { recursive: true, force: true }).catch(() => {});
-      throwIfCancelled(signal);
-    }
-    // Read the pair back through the same reader every consumer uses, before recording
-    // the retarget as ready. A publish that does not verify is exactly the interrupted
-    // state this contract exists to make detectable.
-    const verified = await verify({ publishDir: paths.publishDir });
-    if (!verified.ok) {
-      throw retargetError(`The animation published but did not verify (${verified.reason}).`, 'RIGGING_PUBLISH_UNVERIFIED');
-    }
-    const summary = summarizeRetarget(gate.metrics);
-    console.log(`🎞️ Retargeted ${modelId} as ${retargetId}: clip ${summary.clip}, ${summary.mappedBones} bones mapped, `
-      + `${summary.changedCleanupVertices}/${summary.cleanupCapVertices} cleanup vertices in ${mode} mode`);
-    return {
-      retargetId,
-      rigId,
-      clip: summary.clip,
-      mode,
-      assetPath: retargetedAssetUrl(modelId, retargetId),
-      reportPath: published.reportPath,
-      sha256: published.sha256,
-      bytes: published.bytes,
-      summary,
-      report,
-    };
-  } finally {
-    // Scratch only — the published pair lives in a sibling directory, so a failed run
-    // leaves nothing behind and a successful one leaves only what it published.
-    await rm(paths.stageDir, { recursive: true, force: true }).catch(() => {});
-  }
+      return {
+        pass: 'apply',
+        clip_glb: clipPath,
+        rig_glb: source.glbPath,
+        output_glb: paths.stagedGlb,
+        report_path: paths.workerReport,
+        clip_name: clip.name,
+        mode,
+        skeleton_hint: mapping.skeletonHint,
+        head_zone_bones: headZoneBones(mapping.skeletonHint),
+        bone_mapping: mapping.mappings.map(({ sourceBone, targetBone }) => ({ source: sourceBone, target: targetBone })),
+        thresholds: thresholdsForRetargetWorker(thresholds),
+      };
+    },
+    reduceGate: (workerReport) => reduceRetargetGate(workerReport, { thresholds, mode }),
+    describeGateFailure: describeRetargetFailure,
+    gateErrorCode: 'RIGGING_RETARGET_GATE_FAILED',
+    workerLabel: 'retarget',
+    noOutputMessage: 'The retarget worker reported success but exported no file.',
+    unverifiedMessage: (reason) => `The animation published but did not verify (${reason}).`,
+    formatReport: (workerReport) => ({
+      ...workerReport, kind: RETARGET_REPORT_KIND, source_rig_id: rigId, source_clip: basename(clipPath),
+    }),
+  });
+  const summary = summarizeRetarget(gate.metrics);
+  console.log(`🎞️ Retargeted ${modelId} as ${retargetId}: clip ${summary.clip}, ${summary.mappedBones} bones mapped, `
+    + `${summary.changedCleanupVertices}/${summary.cleanupCapVertices} cleanup vertices in ${mode} mode`);
+  return {
+    retargetId, rigId, clip: summary.clip, mode,
+    assetPath: retargetedAssetUrl(modelId, retargetId),
+    reportPath: published.reportPath, sha256: published.sha256, bytes: published.bytes, summary, report,
+  };
 }
 
 /**
@@ -336,80 +293,29 @@ export async function retargetImageTo3dModel(modelId, options = {}, {
   now = () => new Date().toISOString(),
   resolveClip = resolveClipSource,
 } = {}) {
-  const model = await getModel(modelId);
-  if (!model) throw new ServerError('Image-to-3D model not found', { status: 404, code: 'NOT_FOUND' });
-  if (model.rig?.status !== 'ready' || !model.rig?.rigId) {
-    throw retargetError('Rig this model before animating it.', 'RIGGING_NO_SOURCE_RIG');
-  }
-  const clipPath = resolveClip(options.clip);
-  if (!clipPath) {
-    throw retargetError('That animation clip is not in the clip library.', 'RIGGING_CLIP_NOT_FOUND');
-  }
-
-  const mode = options.mode || DEFAULT_RETARGET_MODE;
-  const signal = acquireRigLane(modelId, 'retarget');
-  const startedAt = now();
-  // False until the `retargeting` transition commits (see autoSkin.js).
-  let entered = false;
-  try {
-    await mutateModel(modelId, (current) => ({
-      ...current,
-      retarget: { ...(current.retarget || {}), status: 'retargeting', startedAt, error: null, reason: null },
-    }));
-    entered = true;
-    const result = await run({
-      modelId,
-      recordDir: join(PATHS.imageTo3d, modelId),
-      rigId: model.rig.rigId,
-      clipPath,
-      clipName: options.clipName || null,
-      skeletonHint: model.rig.skeletonHint || 'mixamo',
-      mode,
-      overrides: options,
-      signal,
-    });
-    // The verified pair already sits in its own `retarget/<retargetId>/` directory
-    // and is never replaced, so the row that first names it takes a backup lease
-    // (#9982), exactly like the rig row.
-    return await withBackupAssetPublication(() => mutateModel(modelId, (current) => ({
-      ...current,
-      retarget: {
-        status: 'ready',
-        retargetId: result.retargetId,
-        rigId: result.rigId,
-        clipFile: basename(clipPath),
-        clip: result.clip,
-        mode,
-        assetPath: result.assetPath,
-        sha256: result.sha256,
-        bytes: result.bytes,
-        summary: result.summary,
-        error: null,
-        reason: null,
-        startedAt,
-        completedAt: now(),
-      },
-    })));
-  } catch (error) {
-    if (!entered) throw error;
-    // A failed re-animation keeps the earlier clip (#23656): `clipFile` and `mode`
-    // describe the published artifact, so only a first attempt records them.
-    const published = Boolean(model.retarget?.retargetId) && await isPublishedOnDisk(model.retarget?.assetPath);
-    await mutateModel(modelId, (current) => ({
-      ...current,
-      retarget: {
-        ...(current.retarget || {}),
-        ...failedAttemptPatch(published, {
-          error: String(error?.message || error).slice(0, 2_000),
-          reason: error?.context?.reason || error?.code || null,
-          metrics: error?.context?.metrics || null,
-          startedAt,
-          completedAt: now(),
-        }, { clipFile: basename(clipPath), mode }),
-      },
-    })).catch(() => {});
-    throw error;
-  } finally {
-    releaseRigLane(modelId, 'retarget');
-  }
+  return runModelRiggingLane({
+    modelId, lane: 'retarget', inProgressStatus: 'retargeting', publishedIdKey: 'retargetId', now,
+    validate: (model) => {
+      if (model.rig?.status !== 'ready' || !model.rig?.rigId) {
+        throw retargetError('Rig this model before animating it.', 'RIGGING_NO_SOURCE_RIG');
+      }
+      const clipPath = resolveClip(options.clip);
+      if (!clipPath) {
+        throw retargetError('That animation clip is not in the clip library.', 'RIGGING_CLIP_NOT_FOUND');
+      }
+      return { clipPath, mode: options.mode || DEFAULT_RETARGET_MODE };
+    },
+    execute: ({ model, recordDir, signal, validated: { clipPath, mode } }) => run({
+      modelId, recordDir, rigId: model.rig.rigId, clipPath,
+      clipName: options.clipName || null, skeletonHint: model.rig.skeletonHint || 'mixamo',
+      mode, overrides: options, signal,
+    }),
+    buildReadyPatch: ({ result, validated: { clipPath, mode } }) => ({
+      retargetId: result.retargetId, rigId: result.rigId, clipFile: basename(clipPath),
+      clip: result.clip, mode, assetPath: result.assetPath,
+      sha256: result.sha256, bytes: result.bytes, summary: result.summary,
+    }),
+    // `clipFile` and `mode` describe the published artifact, so only a first attempt records them (#23656).
+    firstAttemptFailureMeta: ({ clipPath, mode }) => ({ clipFile: basename(clipPath), mode }),
+  });
 }
