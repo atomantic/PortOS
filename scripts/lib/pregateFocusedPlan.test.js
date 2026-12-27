@@ -48,6 +48,29 @@ describe('downgradeFullPlan', () => {
     expect(downgraded.server.files).toContain('server/lib/socketEventInventory.test.js');
   });
 
+  it('selects server/services/bootstrap.test.js for bootstrap phase edits when tracked', async () => {
+    const tracked = [
+      'server/services/bootstrap.test.js',
+      'server/services/bootstrap/schedulersPhase.js',
+      'server/services/auth.js',
+    ];
+    const downgraded = downgradeFullPlan(planWith({ full: false }), tracked, ['server/services/bootstrap/schedulersPhase.js']);
+    expect(downgraded.server.files).toContain('server/services/bootstrap.test.js');
+
+    const local = await focusedLocalPlan(planWith({ full: false }), tracked, ['server/services/bootstrap/schedulersPhase.js'], () => null);
+    expect(local.server.files).toContain('server/services/bootstrap.test.js');
+
+    const missingTest = downgradeFullPlan(
+      planWith({ full: false }),
+      ['server/services/bootstrap/schedulersPhase.js'],
+      ['server/services/bootstrap/schedulersPhase.js'],
+    );
+    expect(missingTest.server.files).not.toContain('server/services/bootstrap.test.js');
+
+    const unrelated = downgradeFullPlan(planWith({ full: false }), tracked, ['server/services/auth.js']);
+    expect(unrelated.server.files).not.toContain('server/services/bootstrap.test.js');
+  });
+
   it('retains FIXTURE_OWNERS suites for runtime manifests and Python lockfiles when tracked', () => {
     const runtimeOwners = ['scripts/trusted-rebuilds.test.js', 'server/services/messageBridges/bridgeSdk.test.js'];
     const lockOwners = [

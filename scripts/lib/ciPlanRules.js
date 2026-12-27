@@ -358,6 +358,13 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   if (changedFiles.some((path) => /^(?:server\/sockets\/|server\/services\/socket(?:\/|\.js$)|server\/cos-runner\/runnerSockets\.js$)/.test(path))) {
     add('server/sockets/asyncHandlerGuard.test.js');
   }
+  // Bootstrap phase modules (server/services/bootstrap/*) can sit three import
+  // hops from bootstrap.test.js (bootstrap.js -> backgroundPhase.js -> schedulersPhase.js),
+  // beyond nearestTests' two-hop import limit. Select bootstrap.test.js directly
+  // whenever any non-test module under server/services/bootstrap/ changes.
+  if (changedFiles.some((path) => path.startsWith('server/services/bootstrap/') && !isTestFile(path))) {
+    add('server/services/bootstrap.test.js');
+  }
   // The chunk-budget test builds the client and measures every route's closure,
   // but imports only the Vite config, so no import edge reaches it from the
   // sources it measures. Any shipped client source can move bytes between

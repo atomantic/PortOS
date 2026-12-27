@@ -121,6 +121,7 @@ describe('changes that run whole suites', () => {
 // path with an unrelated one: a rule must fire for one file, not only when all of them match.
 describe('guards selected by the changed path', () => {
   const HANDLER_GUARD = 'server/sockets/asyncHandlerGuard.test.js';
+  const BOOTSTRAP_TEST = 'server/services/bootstrap.test.js';
   const DDL_PARITY = 'server/lib/db.ddlParity.test.js';
   const STAGE_CALLS = 'scripts/generate-prompt-stage-call-sites.test.js';
   const SOCKET_INVENTORY = 'server/lib/socketEventInventory.test.js';
@@ -131,12 +132,16 @@ describe('guards selected by the changed path', () => {
   const CHUNK_BUDGET = 'client/src/test/viteChunkGroups.test.js';
   const CLIENT_GUARDS = ['client/src/test/guards/a11y.guard.test.js', 'client/src/test/guards/ui.guard.test.js'];
   const ALL = [
-    HANDLER_GUARD, DDL_PARITY, STAGE_CALLS, SOCKET_INVENTORY, NAV_MANIFEST, ENSURE_DEPS, SERVER_CACHES, ...CLIENT_CACHES, CHUNK_BUDGET, ...CLIENT_GUARDS,
+    HANDLER_GUARD, BOOTSTRAP_TEST, DDL_PARITY, STAGE_CALLS, SOCKET_INVENTORY, NAV_MANIFEST, ENSURE_DEPS, SERVER_CACHES, ...CLIENT_CACHES, CHUNK_BUDGET, ...CLIENT_GUARDS,
     ...SLASHDO_CONTRACT_TEST_FILES,
   ];
 
   it.each([
     ['server/services/auth.js', [STAGE_CALLS, SOCKET_INVENTORY]],
+    ['server/services/bootstrap/schedulersPhase.js', [BOOTSTRAP_TEST, STAGE_CALLS, SOCKET_INVENTORY]],
+    ['server/services/bootstrap/socketOptions.js', [BOOTSTRAP_TEST, STAGE_CALLS, SOCKET_INVENTORY]],
+    ['server/services/bootstrap/nested/customPhase.js', [BOOTSTRAP_TEST, STAGE_CALLS, SOCKET_INVENTORY]],
+    ['server/services/bootstrap/schedulersPhase.test.js', [STAGE_CALLS, SOCKET_INVENTORY]],
     ['server/lib/promptStageCallSites.generated.json', [STAGE_CALLS]],
     ['server/sockets/voice/turnHandlers.js', [HANDLER_GUARD, STAGE_CALLS, SOCKET_INVENTORY]],
     ['server/services/socket.js', [HANDLER_GUARD, STAGE_CALLS, SOCKET_INVENTORY]],
