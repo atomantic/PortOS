@@ -9,7 +9,8 @@ import InlineConfirmRow from '../../ui/InlineConfirmRow.jsx';
 import TakeReasonChips from '../../media/TakeReasonChips.jsx';
 import { deleteMusicVideoPoolAssets, getMusicVideoMediaPool, markMusicVideoPoolAssets, searchMusicVideoMediaPool } from '../../../services/apiMusicVideo.js';
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
-import { formatCount } from '../../../lib/formatters.js';
+import { capitalize, formatCount } from '../../../lib/formatters.js';
+import { onRovingGridKeyDown } from '../../../lib/a11yKeyboard.js';
 import { mediaDeleteOutcome } from '../../../lib/mediaDeleteOutcome.js';
 import toast from '../../ui/Toast';
 
@@ -119,7 +120,14 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
   // The server's refusal of a delete (other records use the media), until the user chooses Delete anyway.
   const [refusal, setRefusal] = useState(null);
   const [working, setWorking] = useState(false);
-  const [matches, setMatches] = useState(null);
+  // The server's prompt-search answer, with the query it answers: `{ query, keys }`.
+  const [found, setFound] = useState(null);
+  // The tile the keyboard is on, while it is in the grid.
+  const [cursor, setCursor] = useState(null);
+  // The pick is the latest thing to announce, until the search text changes.
+  const [announcePick, setAnnouncePick] = useState(false);
+  // Set after the first paint, so the loading text arrives in a live region that is already there.
+  const [loading, setLoading] = useState(false);
 
   // The shot's frame in the other slot always sits on This shot, so the picker opens there when it has one.
   const hasOwnFrame = !!otherFrameItem(scene, kind);
@@ -127,6 +135,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
     if (!open) return undefined;
     let active = true;
     setPool(null); setError(null); setPicked(null); setQuery(''); setShown(PAGE); setMarkFilter('all'); setConfirmDelete(null);
+    setCursor(null); setAnnouncePick(false); setLoading(true);
     getMusicVideoMediaPool(projectId, { silent: true })
       .then((res) => {
         if (!active) return;
@@ -137,24 +146,26 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
         setGroup(hasOwnFrame ? 'shot' : ['shot', 'others', 'floor'].find((g) => groups.has(g)) || 'shot');
       })
       .catch((err) => { if (active) setError(err?.message || 'Could not load the takes'); });
-    return () => { active = false; };
+    return () => { active = false; setLoading(false); };
   }, [open, projectId, scene.sceneId, kind, hasOwnFrame]);
 
   // Typing searches the prompts each still and clip was made from, after a short pause.
   useEffect(() => {
     const q = query.trim();
-    setMatches(null);
+    setFound(null);
     if (!open || !q) return undefined;
     let active = true;
     const timer = setTimeout(() => {
       searchMusicVideoMediaPool(projectId, q, { silent: true })
-        .then((res) => { if (active) setMatches(new Set((res.items || []).map(poolKey))); })
+        .then((res) => { if (active) setFound({ query: q, keys: new Set((res.items || []).map(poolKey)) }); })
         // A failed search leaves the matches on the prompts already shown here.
-        .catch(() => { if (active) setMatches(new Set()); });
+        .catch(() => { if (active) setFound({ query: q, keys: new Set() }); });
     }, 300);
     return () => { active = false; clearTimeout(timer); };
   }, [open, projectId, query]);
 
+  // An answer to earlier text is no answer, also in the render before the effect above drops it.
+  const matches = found?.query === query.trim() ? found.keys : null;
   const own = pool ? otherFrameItem(scene, kind) : null;
   // What already fills this slot isn't offered back; a frame other shots use is, marked with where it's used.
   const current = scene[SLOT_FIELD[kind]];
@@ -171,6 +182,21 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
   const noun = SLOT_NOUN[kind];
   const itemNoun = SLOT_NOUN[POOL_KIND[kind]];
   const shotName = shotNumbers.get(scene.sceneId) ? `Shot ${shotNumbers.get(scene.sceneId)}` : 'this shot';
+  const visible = items.slice(0, shown);
+  // The grid's one Tab stop: the tile the keyboard is on, else the picked one, else the first.
+  const tabStop = [cursor, picked?.assetId].find((id) => visible.some((item) => item.assetId === id)) ?? visible[0]?.assetId;
+  const tileName = (item) => {
+    if (item.ownFrame) return `this shot's ${item.ownFrame.toLowerCase()}`;
+    const number = item.sceneId ? shotNumbers.get(item.sceneId) : null;
+    return `${itemNoun}${number ? ` from shot ${number}` : ''}`;
+  };
+  let status = '';
+  if (!pool) status = loading && !error ? `Gathering every ${itemNoun} made for this video…` : '';
+  else if (picked && announcePick) status = `Selected ${tileName(picked)}. Use it with the buttons before the list.`;
+  else if (matches) {
+    status = items.length === 0 ? `No ${itemNoun}s match`
+      : `${formatCount(items.length)} ${items.length === 1 ? `${itemNoun} matches` : `${itemNoun}s match`}`;
+  }
   const partner = picked && (kind === 'image' ? picked.clipIds?.[0] : kind === 'video' ? picked.sourceImageId : null) || null;
   // Stays open when the shot refuses the pick (onPlace resolves false), so another can be tried.
   const place = (withAssetId) => Promise.resolve(onPlace?.({ kind, assetId: picked.assetId, ...(withAssetId ? { withAssetId } : {}) }))
@@ -224,12 +250,14 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
           <X size={16} />
         </button>
       </div>
+      {/* The key replaces the text node, so a second pick with the same wording is announced too. */}
+      <p role="status" className="sr-only"><span key={announcePick && picked ? poolKey(picked) : 'list'}>{status}</span></p>
       <TabPills ariaLabel="Take groups" controlsIdPrefix={tabPrefix} activeTab={activeGroup} onChange={(id) => { setGroup(id); setShown(PAGE); setPicked(null); setConfirmDelete(null); }}
         tabs={[{ id: 'shot', label: 'This shot', count: counts.shot }, { id: 'others', label: 'Other shots', count: counts.others }, { id: 'floor', label: 'Floor', count: counts.floor }]} />
       <label htmlFor={`mv-pool-search-${scene.sceneId}`} className="flex items-center gap-2 rounded border border-port-border bg-port-bg px-2">
         <Search size={14} aria-hidden="true" className="shrink-0 text-port-text-muted" />
         <span className="sr-only">Search prompts or shot number</span>
-        <input id={`mv-pool-search-${scene.sceneId}`} type="search" value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE); }}
+        <input id={`mv-pool-search-${scene.sceneId}`} type="search" value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE); setAnnouncePick(false); }}
           placeholder="Search prompts or shot #" className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm outline-none pointer-fine:sm:min-h-[32px]" />
       </label>
       <div className="flex flex-wrap gap-1" role="group" aria-label="Show by mark">
@@ -249,6 +277,28 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
               : <img src={takeImageUrl(picked)} alt="" className="w-full aspect-video rounded bg-black object-contain" />}
             {!picked.ownFrame && usedLabel(picked, shotNumbers) && <p className="text-[11px] text-port-text-muted">{usedLabel(picked, shotNumbers)}</p>}
             {picked.prompt && <p className="line-clamp-2 text-[11px] text-port-text-muted">{picked.prompt}</p>}
+            {!picked.ownFrame && (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={working} onClick={() => toggleMark('ingredient')} aria-pressed={picked.mark === 'ingredient'}
+                  title="Good, not placed yet: keep it as an ingredient" className={`${ACTION} ${picked.mark === 'ingredient' ? 'border-port-warning text-port-warning' : ''}`}>
+                  <Star size={14} aria-hidden="true" />Ingredient
+                </button>
+                <button type="button" disabled={working} onClick={() => toggleMark('bad')} aria-pressed={picked.mark === 'bad'}
+                  title="Failed or unusable: clean it up later" className={`${ACTION} ${picked.mark === 'bad' ? 'border-port-error text-port-error' : ''}`}>
+                  <Ban size={14} aria-hidden="true" />Bad
+                </button>
+                {!picked.inUseBy?.length && (
+                  <button ref={pickedDeleteRef} type="button" disabled={working} onClick={() => setConfirmDelete('picked')} className={ACTION}>
+                    <Trash2 size={14} aria-hidden="true" />Delete
+                  </button>
+                )}
+              </div>
+            )}
+            {!picked.ownFrame && picked.mark === 'bad' && picked.takeStatus && <TakeReasonChips reasons={picked.reasons} onChange={setReasons} disabled={working} />}
+            {confirmDelete === 'picked' && (
+              <DeleteConfirm count={1} noun={itemNoun} working={working} inUse={poolInUseFor(refusal, [picked])} returnFocusRef={pickedDeleteRef} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
+            )}
+            {/* Last in the preview: Shift+Tab from the grid reaches these first, however many controls sit above. */}
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy} onClick={() => place(null)}
                 className="port-studio-btn port-studio-btn-primary min-h-[44px] gap-1 pointer-fine:sm:min-h-[32px]">
@@ -259,26 +309,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
                   Use {noun} + its {kind === 'image' ? 'clip' : 'still'}
                 </button>
               )}
-              {!picked.ownFrame && (<>
-              <button type="button" disabled={working} onClick={() => toggleMark('ingredient')} aria-pressed={picked.mark === 'ingredient'}
-                title="Good, not placed yet: keep it as an ingredient" className={`${ACTION} ${picked.mark === 'ingredient' ? 'border-port-warning text-port-warning' : ''}`}>
-                <Star size={14} aria-hidden="true" />Ingredient
-              </button>
-              <button type="button" disabled={working} onClick={() => toggleMark('bad')} aria-pressed={picked.mark === 'bad'}
-                title="Failed or unusable: clean it up later" className={`${ACTION} ${picked.mark === 'bad' ? 'border-port-error text-port-error' : ''}`}>
-                <Ban size={14} aria-hidden="true" />Bad
-              </button>
-              {!picked.inUseBy?.length && (
-              <button ref={pickedDeleteRef} type="button" disabled={working} onClick={() => setConfirmDelete('picked')} className={ACTION}>
-                <Trash2 size={14} aria-hidden="true" />Delete
-              </button>
-              )}
-              </>)}
             </div>
-            {!picked.ownFrame && picked.mark === 'bad' && picked.takeStatus && <TakeReasonChips reasons={picked.reasons} onChange={setReasons} disabled={working} />}
-            {confirmDelete === 'picked' && (
-              <DeleteConfirm count={1} noun={itemNoun} working={working} inUse={poolInUseFor(refusal, [picked])} returnFocusRef={pickedDeleteRef} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
-            )}
           </div>
         )}
         {badHere.length > 0 && (confirmDelete === 'bad'
@@ -294,14 +325,17 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
         {pool && items.length === 0 && (
           <p className="text-xs text-port-text-muted">{query ? (matches ? `No ${itemNoun}s match.` : 'Searching prompts…') : `No ${itemNoun}s here.`}</p>
         )}
-        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8" aria-label={`${itemNoun[0].toUpperCase()}${itemNoun.slice(1)}s`}>
-          {items.slice(0, shown).map((item) => {
+        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8" aria-label={`${capitalize(itemNoun)}s: the arrow keys move between them`}
+          onKeyDown={onRovingGridKeyDown} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setCursor(null); }}>
+          {visible.map((item) => {
             const number = item.sceneId ? shotNumbers.get(item.sceneId) : null;
             const selected = picked?.assetId === item.assetId;
+            const used = !item.ownFrame && usedLabel(item, shotNumbers);
             return (
               <li key={item.assetId}>
-                <button type="button" onClick={() => setPicked(item)} aria-pressed={selected}
-                  aria-label={`${item.ownFrame ? `This shot's ${item.ownFrame.toLowerCase()}` : `${itemNoun}${number ? ` from shot ${number}` : ''}${usedLabel(item, shotNumbers) ? `, ${usedLabel(item, shotNumbers).toLowerCase()}` : ''}`}${item.prompt ? `: ${item.prompt.slice(0, 80)}` : ''}`}
+                <button type="button" onClick={() => { setPicked(item); setAnnouncePick(true); setConfirmDelete((asking) => (asking === 'picked' ? null : asking)); }} aria-pressed={selected}
+                  tabIndex={item.assetId === tabStop ? 0 : -1} onFocus={() => setCursor(item.assetId)}
+                  aria-label={`${item.ownFrame ? capitalize(tileName(item)) : tileName(item)}${used ? `, ${used.toLowerCase()}` : ''}${item.prompt ? `: ${item.prompt.slice(0, 80)}` : ''}`}
                   className={`relative block w-full overflow-hidden rounded border ${selected ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'} ${item.mark === 'bad' ? 'opacity-50' : ''}`}>
                   <TakeMediaImage take={item} alt="" loading="lazy" className="block aspect-video w-full bg-black object-cover" />
                   {(item.ownFrame || number) && <span className="port-media-overlay-strong absolute left-1 top-1 rounded px-1 text-[10px] leading-tight">{item.ownFrame || `#${number}`}</span>}
@@ -324,9 +358,9 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
             );
           })}
         </ul>
-        {items.length > shown && (
-          <InfiniteScrollFooter hasMore loading={false} error={null} onLoadMore={showMore}
-            label={`Show more (${formatCount(items.length - shown)} left)`} />
+        {items.length > PAGE && (
+          <InfiniteScrollFooter hasMore={items.length > shown} loading={false} error={null} onLoadMore={showMore}
+            label={`Show more (${formatCount(items.length - shown)} left)`} endLabel={`All ${formatCount(items.length)} shown`} />
         )}
       </TabPanel>
     </Modal>

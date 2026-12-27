@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import TakeReasonChips from '../../media/TakeReasonChips.jsx';
+import { isRepeatedOrComposingKey } from '../../../lib/a11yKeyboard.js';
 import TakeMediaImage from '../TakeMediaImage.jsx';
 
 /**
@@ -36,6 +37,19 @@ export default function SceneTakeNote({ take, name, onSave, onReasons = null, on
     if (note !== (take.note || '')) onSave({ note: note || null });
     if (!pressing.current) onClose();
   };
+  // Enter in the note hands focus back to the take, so the press must not also reach the take's viewer button.
+  const commit = (event) => {
+    if (event.key !== 'Enter' || isRepeatedOrComposingKey(event)) return;
+    event.preventDefault();
+    onEnter();
+  };
+  // Escape in the row (note or reason chips) leaves like any other exit: focus returns to the take and `leave` saves.
+  // Drawer's Escape listener skips a defaultPrevented key, so the shot stays open until a second Escape.
+  const onEscapeKey = (event) => {
+    if (event.key !== 'Escape' || isRepeatedOrComposingKey(event)) return;
+    event.preventDefault();
+    onEnter();
+  };
   const input = (
     <input
       ref={inputRef}
@@ -43,13 +57,13 @@ export default function SceneTakeNote({ take, name, onSave, onReasons = null, on
       value={draft}
       maxLength={1000}
       onChange={(event) => setDraft(event.target.value)}
-      onKeyDown={(event) => { if (event.key === 'Enter') onEnter(); }}
+      onKeyDown={commit}
       placeholder="What to change next time"
       className="min-h-[44px] min-w-0 flex-1 basis-full rounded border border-port-border bg-port-bg px-2 py-0.5 text-base pointer-fine:sm:min-h-0 pointer-fine:sm:text-[11px]"
     />
   );
   return (
-    <div ref={rowRef} onBlur={leave} className="flex items-start gap-2 rounded border border-port-warning p-2">
+    <div ref={rowRef} onBlur={leave} onKeyDown={onEscapeKey} className="flex items-start gap-2 rounded border border-port-warning p-2">
       <TakeMediaImage take={take} alt="" className="hidden aspect-video h-9 shrink-0 rounded bg-black object-cover sm:block" />
       {onReasons ? <TakeReasonChips reasons={take.reasons} onChange={onReasons} label={`${name}: why not?`} className="min-w-0 flex-1">{input}</TakeReasonChips>
         : <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1"><span className="text-[11px] text-port-text-muted">{name}</span>{input}</div>}

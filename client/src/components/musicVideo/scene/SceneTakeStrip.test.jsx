@@ -1,7 +1,8 @@
 import { plateReviewEvidence, plateRequirements } from '../../../../../server/lib/musicVideo/musicVideoPlateEvidence.js';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import Drawer from '../../Drawer.jsx';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
 
 const lookup = vi.hoisted(() => vi.fn());
@@ -331,4 +332,142 @@ it('asks before deleting a take, and forces only while every use was shown', asy
   // Another shot picks the file while the question is open.
   uses(1); uses(1, 2);
   expect(await removeUsed()).toEqual({ force: false });
+});
+
+// Keys in the take note, pressed for real (userEvent). Enter and Escape must not open the viewer, and Escape must not close the shot.
+describe('keys in the take note', () => {
+  const openNote = async (user, { onReview = vi.fn(), onOpenPreview = vi.fn(), wrap = (node) => node } = {}) => {
+    render(wrap(<SceneTakeStrip scene={scene} kind="image" onReview={onReview} onOpenPreview={onOpenPreview} />));
+    await user.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(screen.getByRole('textbox', { name: 'Take note' })).toHaveFocus();
+    return { onReview, onOpenPreview };
+  };
+  const thumb = () => screen.getAllByRole('button', { name: 'View frame take full size' })[0];
+
+  it('Enter saves the note, closes the row and focuses the take without opening the viewer', async () => {
+    const user = userEvent.setup();
+    const { onReview, onOpenPreview } = await openNote(user);
+    await user.type(screen.getByRole('textbox', { name: 'Take note' }), 'Too dark{Enter}');
+    expect(onReview).toHaveBeenLastCalledWith(scene.takes[0], { note: 'Too dark' });
+    expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
+    expect(thumb()).toHaveFocus();
+    expect(onOpenPreview).not.toHaveBeenCalled();
+  });
+
+  it('Enter that confirms an input-method composition leaves the note open', async () => {
+    const user = userEvent.setup();
+    const { onReview, onOpenPreview } = await openNote(user);
+    onReview.mockClear();
+    const input = screen.getByRole('textbox', { name: 'Take note' });
+    await user.type(input, 'Caf');
+    // userEvent cannot express a composition, so the composing keydown is dispatched directly.
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(screen.getByRole('textbox', { name: 'Take note' })).toHaveFocus();
+    expect(onReview).not.toHaveBeenCalled();
+    expect(onOpenPreview).not.toHaveBeenCalled();
+  });
+
+  it('Escape in the note saves it and leaves the shot open; a second Escape closes the shot', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const { onReview, onOpenPreview } = await openNote(user, {
+      wrap: (node) => <Drawer open title="Shot" onClose={onClose}>{node}</Drawer>,
+    });
+    await user.type(screen.getByRole('textbox', { name: 'Take note' }), 'Keep the lamp{Escape}');
+    expect(onReview).toHaveBeenLastCalledWith(scene.takes[0], { note: 'Keep the lamp' });
+    expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
+    expect(thumb()).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onOpenPreview).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape on a reason button saves the note and leaves the shot open', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onReview = vi.fn();
+    const onOpenPreview = vi.fn();
+    const shot = (takes) => ({ ...scene, takes });
+    const view = (extra = {}) => (
+      <Drawer open title="Shot" onClose={onClose}>
+        <SceneTakeStrip scene={shot([{ ...scene.takes[0], ...extra }])} kind="image" onReview={onReview} onOpenPreview={onOpenPreview} />
+      </Drawer>
+    );
+    const { rerender } = render(view());
+    await user.click(screen.getByRole('button', { name: 'Reject' }));
+    rerender(view({ status: 'rejected' }));
+    await user.type(screen.getByRole('textbox', { name: 'Take note' }), 'Too wide');
+    await user.tab({ shift: true });
+    expect(screen.getByRole('group', { name: 'Take 1: why not?' }).contains(document.activeElement)).toBe(true);
+    expect(document.activeElement.tagName).toBe('BUTTON');
+    await user.keyboard('{Escape}');
+    expect(onReview).toHaveBeenLastCalledWith(expect.objectContaining({ takeId: 't1' }), { note: 'Too wide' });
+    expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onOpenPreview).not.toHaveBeenCalled();
+  });
+
+  it('Tab out of the note still saves it and closes the row', async () => {
+    const user = userEvent.setup();
+    const { onReview, onOpenPreview } = await openNote(user);
+    await user.type(screen.getByRole('textbox', { name: 'Take note' }), 'Softer light');
+    await user.tab();
+    expect(onReview).toHaveBeenLastCalledWith(scene.takes[0], { note: 'Softer light' });
+    expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
+    expect(onOpenPreview).not.toHaveBeenCalled();
+  });
+});
+
+describe('clip take preview under prefers-reduced-motion', () => {
+  const clip = { takeId: 'v1', kind: 'video', assetId: 'clip', status: 'candidate', source: 'generated' };
+  const clipCard = () => screen.getByRole('button', { name: 'View clip take full size' });
+  let reduce;
+  let listeners;
+  let originalMatchMedia;
+  const setReduceMotion = (matches) => {
+    reduce = matches;
+    act(() => { for (const fn of listeners) fn({ matches }); });
+  };
+
+  beforeEach(() => {
+    reduce = false;
+    listeners = new Set();
+    originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn(() => ({
+      get matches() { return reduce; },
+      addEventListener: (_, fn) => listeners.add(fn),
+      removeEventListener: (_, fn) => listeners.delete(fn),
+    }));
+  });
+  afterEach(() => { window.matchMedia = originalMatchMedia; });
+
+  it('plays the hover and focus preview when reduced motion is off', () => {
+    const { container } = render(<SceneTakeStrip scene={{ ...scene, takes: [clip] }} kind="video" />);
+    fireEvent.focus(clipCard());
+    expect(container.querySelector('video')).not.toBeNull();
+  });
+
+  it('renders no video on focus or hover with reduced motion, and pressing the take still opens the viewer', () => {
+    const onOpenPreview = vi.fn();
+    setReduceMotion(true);
+    const { container } = render(<SceneTakeStrip scene={{ ...scene, takes: [clip] }} kind="video" onOpenPreview={onOpenPreview} />);
+    fireEvent.focus(clipCard());
+    expect(container.querySelector('video')).toBeNull();
+    fireEvent.mouseEnter(clipCard());
+    expect(container.querySelector('video')).toBeNull();
+    fireEvent.click(clipCard());
+    expect(onOpenPreview).toHaveBeenCalledWith(expect.any(String));
+  });
+
+  it('removes a playing preview when reduced motion turns on, and restores it when it turns off', () => {
+    const { container } = render(<SceneTakeStrip scene={{ ...scene, takes: [clip] }} kind="video" />);
+    fireEvent.focus(clipCard());
+    expect(container.querySelector('video')).not.toBeNull();
+    setReduceMotion(true);
+    expect(container.querySelector('video')).toBeNull();
+    setReduceMotion(false);
+    expect(container.querySelector('video')).not.toBeNull();
+  });
 });

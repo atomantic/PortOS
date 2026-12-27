@@ -75,6 +75,17 @@ describe('Swap from unused', () => {
     expect(await screen.findByRole('button', { name: '✕ Bad 0' })).toBeTruthy();
   });
 
+  // Uniquely catches an open delete question moving to the next tile picked, so Yes deletes the wrong one.
+  it('drops the delete question when another still is picked', async () => {
+    render(<SceneTakePicker open projectId="mv-1" scene={{ sceneId: 's8' }} kind="image" onPlace={vi.fn()} shotNumbers={new Map([['s8', 8]])} />);
+    fireEvent.click(await screen.findByRole('tab', { name: /Floor/ }));
+    fireEvent.click(screen.getByRole('button', { name: /still: Reel on the floor/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('button', { name: 'Yes, delete' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /still: Out of focus/ }));
+    expect(screen.queryByRole('button', { name: 'Yes, delete' })).toBeNull();
+  });
+
   // Uniquely catches a peer-owned asset vanishing from the pool before its owner has deleted it.
   it('keeps an asset whose delete is pending on its owner, marked as pending', async () => {
     api.deleteMusicVideoPoolAssets.mockResolvedValueOnce({ deleted: 0, items: [{ kind: 'image', assetId: 'blurry.png', status: 'pending', pendingDelete: { peerId: 'p1' }, peerName: 'Example Peer' }] });
@@ -143,5 +154,80 @@ describe("the shot's own other frame", () => {
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Use still' }));
     expect(onPlace).toHaveBeenCalledWith({ kind: 'image', assetId: 'end.png' });
+  });
+});
+
+describe('keyboard and screen reader', () => {
+  const stills = Array.from({ length: 70 }, (_, i) => ({ kind: 'image', assetId: `k${i}.png`, sceneId: 's12', prompt: `Frame ${i}`, clipIds: ['c'], takeStatus: 'rejected', mark: 'bad' }));
+  const tiles = () => screen.getAllByRole('listitem').map((li) => li.querySelector('button'));
+  const tabStops = () => tiles().filter((tile) => tile.tabIndex === 0);
+  const press = (key) => fireEvent.keyDown(document.activeElement, { key });
+  const open = () => render(<SceneTakePicker open projectId="mv-1" scene={{ sceneId: 's8' }} kind="image" onPlace={vi.fn()}
+    shotNumbers={new Map([['s8', 8], ['s12', 12]])} />);
+
+  // Uniquely catches the grid returning to one Tab stop per tile, arrows that pick, or Use ending up far behind the grid.
+  it('is one Tab stop that the arrow keys move through, with Use close behind it', async () => {
+    api.getMusicVideoMediaPool.mockImplementationOnce(async () => ({ items: stills }));
+    open();
+    await waitFor(() => expect(tiles()).toHaveLength(60));
+    expect(screen.getByRole('list', { name: /arrow keys/ })).toBeTruthy();
+    // jsdom lays nothing out: give the tiles rows of six.
+    tiles().forEach((tile, i) => Object.defineProperty(tile, 'offsetTop', { value: Math.floor(i / 6) * 100 }));
+    expect(tabStops()).toEqual([tiles()[0]]);
+
+    act(() => tiles()[0].focus());
+    for (const [key, index] of [['ArrowRight', 1], ['ArrowDown', 7], ['ArrowLeft', 6], ['ArrowUp', 0], ['ArrowUp', 0], ['ArrowLeft', 0], ['End', 59], ['ArrowUp', 53], ['ArrowDown', 59], ['Home', 0], ['ArrowDown', 6]]) {
+      press(key);
+      expect(document.activeElement).toBe(tiles()[index]);
+      expect(tabStops()).toEqual([tiles()[index]]);
+    }
+    expect(screen.queryByRole('button', { name: 'Use still' })).toBeNull();
+
+    // Picked, then focus leaves the grid: the picked tile keeps the Tab stop.
+    act(() => tiles()[29].focus());
+    fireEvent.click(tiles()[29]);
+    act(() => tiles()[29].blur());
+    expect(tabStops()).toEqual([tiles()[29]]);
+    // The most controls a preview holds: marks, delete, six reasons, and the bad filter's delete button.
+    fireEvent.click(screen.getByRole('button', { name: /✕ Bad \d/ }));
+    const buttons = [...screen.getByRole('dialog').querySelectorAll('button:not([disabled]):not([tabindex="-1"])')];
+    const back = buttons.indexOf(tiles()[29]) - buttons.indexOf(screen.getByRole('button', { name: 'Use still' }));
+    expect(back).toBeGreaterThan(0);
+    expect(back).toBeLessThanOrEqual(7);
+
+    // A new page leaves focus and the single Tab stop where they are.
+    act(() => tiles()[29].focus());
+    fireEvent.click(screen.getByRole('button', { name: /Show more/ }));
+    expect(tiles()).toHaveLength(70);
+    expect(document.activeElement).toBe(tiles()[29]);
+    expect(tabStops()).toEqual([tiles()[29]]);
+
+    // A search that drops the picked tile still leaves one.
+    fireEvent.change(screen.getByLabelText('Search prompts or shot number'), { target: { value: 'Frame 6' } });
+    expect(tabStops()).toEqual([tiles()[0]]);
+  });
+
+  // Uniquely catches loading, a pick or a search outcome going unsaid, or a count said before the search has answered.
+  it('says when it is loading, what was picked, and what a settled search found', async () => {
+    open();
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Gathering every still made for this video…');
+    await waitFor(() => expect(status).toHaveTextContent(/^$/));
+    fireEvent.click(screen.getByRole('tab', { name: /Floor/ }));
+    fireEvent.click(screen.getByRole('button', { name: /still: Reel on the floor/ }));
+    expect(status).toHaveTextContent('Selected still. Use it with the buttons before the list.');
+    const said = status.firstChild;
+    // The same words for another tile are still a new announcement.
+    fireEvent.click(screen.getByRole('button', { name: /still: Out of focus/ }));
+    expect(status.firstChild).not.toBe(said);
+
+    const search = screen.getByLabelText('Search prompts or shot number');
+    fireEvent.change(search, { target: { value: 'reel' } });
+    expect(status).toHaveTextContent(/^$/);
+    await waitFor(() => expect(status).toHaveTextContent('1 still matches'));
+    fireEvent.change(search, { target: { value: 'reels' } });
+    expect(status).toHaveTextContent(/^$/);
+    await waitFor(() => expect(status).toHaveTextContent('No stills match'));
+    expect(screen.getByRole('status')).toBe(status);
   });
 });

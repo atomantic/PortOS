@@ -13,6 +13,7 @@ import SceneTakeWarnings, { plateVerdict, SceneTakeVerdict, SceneTakeVerdictIssu
 import TakeExtend, { useTakeExtendModel } from './TakeExtend.jsx';
 import ClipTravelBadge from '../../media/ClipTravelBadge.jsx';
 import { takeReasonsText } from '../../media/TakeReasonChips.jsx';
+import usePrefersReducedMotion from '../../../hooks/usePrefersReducedMotion.js';
 
 async function videoTakeUrl(take) {
   const record = await getVideoHistoryItem(take.assetId, { silent: true });
@@ -24,7 +25,9 @@ async function videoTakeUrl(take) {
 function TakeThumbnail({ take, kind, isSelected, rejected, playback, onOpenPreview }) {
   const { playingId, setPlayingId } = playback;
   const playKey = take.takeId || take.assetId;
-  const playing = kind === 'video' && playingId === playKey;
+  // Under reduced motion the hover/focus preview is off: the still stays and pressing it opens the viewer.
+  const reduceMotion = usePrefersReducedMotion();
+  const playing = kind === 'video' && !reduceMotion && playingId === playKey;
   return (
     <button
       type="button"
