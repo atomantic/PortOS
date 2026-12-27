@@ -144,7 +144,7 @@ export function createAudioImportJobRunner({
         broadcastSse(job, { type: 'complete', ...completePayload });
       } catch (err) {
         // yt-dlp's failure output often echoes the source URL.
-        console.error(`❌ ${logName} ${shortId(jobId)} failed: ${scrubUrlsForLog(err?.message || err)}`);
+        console.error(`❌ Audio import: ${logName} ${shortId(jobId)} failed: ${scrubUrlsForLog(err?.message || err)}`);
         broadcastSse(job, { type: 'error', error: err?.message || String(err) });
         // The core cleans temp on canceled/failed; this catch covers a throw from
         // the post-complete landing, whose produced outPath the core handed off
