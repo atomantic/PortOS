@@ -285,20 +285,23 @@ export default function GitHubReposTab() {
   }, [repos, search, filter, sort]);
 
   const secretEntries = Object.entries(secrets);
-  const authStatusUnavailable = ['unavailable', 'unreachable', 'error'].includes(authStatus?.status);
+  const authStatusRateLimited = authStatus?.status === 'rate-limited';
+  const authStatusUnavailable = authStatusRateLimited || ['unavailable', 'unreachable', 'error'].includes(authStatus?.status);
   const authStatusNotInstalled = authStatus?.status === 'not-installed';
   const environmentCredential = authStatus?.credentialSource === 'env';
   const cachedAccountMatches = authStatus?.authenticated === true
     && typeof authStatus.login === 'string'
     && typeof authStatus.githubUser === 'string'
     && authStatus.login.toLowerCase() === authStatus.githubUser.toLowerCase();
-  const authHeading = authStatusUnavailable
-    ? 'GitHub status unavailable'
-    : authStatusNotInstalled
-      ? 'GitHub CLI required'
-      : environmentCredential
-        ? 'GitHub environment credential rejected'
-        : 'GitHub sign-in required';
+  const authHeading = authStatusRateLimited
+    ? 'GitHub quota waiting'
+    : authStatusUnavailable
+      ? 'GitHub status unavailable'
+      : authStatusNotInstalled
+        ? 'GitHub CLI required'
+        : environmentCredential
+          ? 'GitHub environment credential rejected'
+          : 'GitHub sign-in required';
 
   if (loading) {
     return <PageSkeleton label="Loading GitHub repos" titleWidthClass="w-44" showAction={false} cards={3} />;
@@ -334,12 +337,17 @@ export default function GitHubReposTab() {
                   Sign in through PortOS Shell, complete GitHub's browser prompt, then return here and reload.
                 </p>
               )}
+              {authStatusRateLimited && formatTimeOfDay(authStatus.retryAt) && (
+                <p className="mt-1 text-sm text-port-text-muted">Retry after {formatTimeOfDay(authStatus.retryAt)}.</p>
+              )}
               {authStatus?.remedy && (
                 <p className="mt-1 text-xs text-gray-500">{authStatus.remedy}</p>
               )}
               {authStatus?.githubUser && !cachedAccountMatches && (
                 <p className="mt-2 text-xs text-port-warning">
-                  The repositories below are cached from @{authStatus.githubUser}. Sign in and sync to replace them; repository actions stay disabled.
+                  The repositories below are cached from @{authStatus.githubUser}. {authStatusRateLimited
+                    ? 'Wait for quota recovery; repository actions stay disabled.'
+                    : 'Sign in and sync to replace them; repository actions stay disabled.'}
                 </p>
               )}
             </div>

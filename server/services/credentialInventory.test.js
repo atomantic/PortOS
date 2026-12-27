@@ -179,10 +179,10 @@ describe('credentialInventory', () => {
     expect(mock.getGitHubAuthStatus).toHaveBeenCalledWith({ env });
   });
 
-  it('preserves known credential presence when GitHub verification is unavailable', async () => {
+  it.each(['unreachable', 'rate-limited'])('preserves known credential presence when GitHub verification is %s', async (status) => {
     mock.githubAuth = {
       authenticated: false,
-      status: 'unreachable',
+      status,
       credentialSource: 'env',
     };
     const { credentials } = await getCredentialInventory({
@@ -198,10 +198,10 @@ describe('credentialInventory', () => {
     });
   });
 
-  it('reports an unknown state instead of not configured when CLI verification fails', async () => {
+  it.each(['error', 'rate-limited'])('reports an unknown state instead of not configured when CLI verification is %s', async (status) => {
     mock.githubAuth = {
       authenticated: false,
-      status: 'error',
+      status,
       credentialSource: 'cli',
     };
     const { credentials } = await getCredentialInventory({

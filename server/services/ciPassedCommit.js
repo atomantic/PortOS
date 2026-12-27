@@ -59,6 +59,9 @@ async function readGithub(path, repoSpec) {
     return { text };
   } catch (error) {
     if (isForgeNoAccessError(error)) return { notFound: true, problem: forgeNoAccessRemedy(repoSpec) };
+    // A known GitHub quota pause applies to this operation. An anonymous retry
+    // would add traffic during the hold (including secondary/IP limits).
+    if (error.code === 'GITHUB_QUOTA_WAIT') return { problem: describeGhFailure(error) };
     if (error.code !== 'GH_BACKOFF_ACTIVE') ghProblem = describeGhFailure(error);
     const answer = await readAnonymously(path);
     return answer.text === undefined ? { ...answer, problem: `${answer.problem}. ${ghProblem ?? ghRemedy('error')}` } : answer;

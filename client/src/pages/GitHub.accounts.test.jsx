@@ -261,6 +261,20 @@ describe('GitHub account setup', () => {
     expect(screen.getByRole('button', { name: 'Sync Repos' })).toBeDisabled();
   });
 
+  it.each(['cli', 'env'])('shows a quota wait rather than a rejected %s credential', async (credentialSource) => {
+    mock.getGitHubStatus.mockResolvedValue({
+      authenticated: false, status: 'rate-limited', login: null, credentialSource,
+      retryAt: Date.now() + 60_000, remedy: 'Wait for the GitHub quota to reset. Signing in again won’t reset the quota.',
+      githubUser: 'legacy-owner', lastRepoSync: null,
+    });
+    renderTab('repos');
+    expect(await screen.findByText('GitHub quota waiting')).toBeInTheDocument();
+    expect(screen.getByText(/Retry after/)).toBeInTheDocument();
+    expect(screen.getByText(/cached from @legacy-owner/i)).not.toHaveTextContent('Sign in and sync');
+    expect(screen.queryByRole('button', { name: 'Sign in with GitHub' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sync Repos' })).toBeDisabled();
+  });
+
   it('distinguishes an unavailable status check from signed out and disables sync', async () => {
     mock.getGitHubStatus.mockRejectedValue(new Error('status unavailable'));
 

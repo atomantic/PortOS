@@ -5,7 +5,7 @@ import { PATHS, safeJSONParse, createCachedStore } from '../../lib/fileUtils.js'
 import { ServerError } from '../../lib/errorHandler.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
-import { execGh, DEFAULT_EXEC_GH_TIMEOUT_MS, ghReadQueueStatus } from './ghCli.js';
+import { execGh, DEFAULT_EXEC_GH_TIMEOUT_MS, ghReadQueueStatus, ghQuotaError } from './ghCli.js';
 import { getGitHubAuthStatus, getPinnedGitHubAuth } from './ghHealth.js';
 
 const REPOS_FILE = join(PATHS.data, 'github-repos.json');
@@ -114,18 +114,21 @@ async function runWithConcurrency(tasks, limit) {
   return results;
 }
 
+function requireAuthenticated(auth, fallback) {
+  if (auth.authenticated && auth.login) return;
+  // The fresh credential probe could not run; this does not mean GitHub
+  // rejected the credential. Both sync and cached writes remain fail-closed.
+  if (auth.status === 'rate-limited' && Number.isFinite(auth.retryAt)) throw ghQuotaError(auth.retryAt);
+  throw new ServerError(auth.remedy || fallback, { status: 401, code: 'GITHUB_NOT_AUTHENTICATED' });
+}
+
 /**
  * Sync repos from GitHub using gh CLI
  */
 export async function syncRepos() {
   const syncSeq = ++repoSyncSeq;
   const auth = await getPinnedGitHubAuth();
-  if (!auth.authenticated || !auth.login) {
-    throw new ServerError(auth.remedy || 'Sign in to GitHub before syncing repositories.', {
-      status: 401,
-      code: 'GITHUB_NOT_AUTHENTICATED'
-    });
-  }
+  requireAuthenticated(auth, 'Sign in to GitHub before syncing repositories.');
   const owner = auth.login;
   return repoSyncFlight.run(`${owner.toLowerCase()}:${lastPublishedSyncSeq}`, async () => {
     if (syncSeq < lastPublishedSyncSeq) {
@@ -252,12 +255,7 @@ export async function syncRepos() {
 
 async function requireActiveCachedAccount(data) {
   const auth = await getPinnedGitHubAuth();
-  if (!auth.authenticated || !auth.login) {
-    throw new ServerError(auth.remedy || 'Sign in to GitHub before changing repositories.', {
-      status: 401,
-      code: 'GITHUB_NOT_AUTHENTICATED'
-    });
-  }
+  requireAuthenticated(auth, 'Sign in to GitHub before changing repositories.');
   if (!data.githubUser || data.githubUser.toLowerCase() !== auth.login.toLowerCase()) {
     throw new ServerError('The cached repositories belong to a different GitHub account. Sync repositories before making changes.', {
       status: 409,
