@@ -1,4 +1,5 @@
 import { DIGEST_MARKERS } from '../../lib/brain/activityDigestSection.js';
+import { GOOGLE_WORKSPACE_MODEL_NOTICE } from '../../lib/googleWorkspaceAccess.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 const { listMusicVideoProjectNames } = vi.hoisted(() => ({ listMusicVideoProjectNames: vi.fn() }));
@@ -1096,6 +1097,25 @@ describe('ui_read', () => {
     expect(r.ok).toBe(true);
     expect(r.summarize).toBe(true);
     expect(r.content).toBe(text);
+  });
+
+  it('says why when Gmail or Calendar content was left out of the page', async () => {
+    const ui = { path: '/messages/inbox', textOnDemand: true };
+    const requestUiText = async () => { ui.privateOmitted = true; return ''; };
+    const r = await dispatchTool('ui_read', {}, { state: { ui }, requestUiText });
+    expect(r).toMatchObject({ ok: true, content: '', notice: GOOGLE_WORKSPACE_MODEL_NOTICE });
+    expect(r.summary).toContain(GOOGLE_WORKSPACE_MODEL_NOTICE);
+  });
+
+  it('takes no description of a screen the client refused to capture', async () => {
+    let described = 0;
+    const r = await dispatchTool('ui_describe_visually', {}, {
+      captureScreenshot: async () => ({ privateOmitted: true }),
+      describeImage: async () => { described += 1; return 'x'; },
+    });
+    expect(described).toBe(0);
+    expect(r.ok).toBe(false);
+    expect(r.summary).toContain(GOOGLE_WORKSPACE_MODEL_NOTICE);
   });
 
   it('is gated on UI intent (read this page → ui_read present)', async () => {

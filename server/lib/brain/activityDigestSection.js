@@ -12,11 +12,12 @@ import { buildMarkers, readMarkedSection, replaceMarkedSection } from '../marked
 // Stable marker pair: a re-run replaces only this region of the journal entry.
 export const DIGEST_MARKERS = buildMarkers('activity-digest');
 const MODEL_TEXT_MARKERS = buildMarkers('activity-digest-for-ai');
+const GOOGLE_HEADING = '_From Google Calendar and Gmail, kept out of AI features:_';
 
 /** The digest text for the Daily Log: the part a model may read, then the Google events. Either can be null. */
 export const joinDigestParts = ({ forModels, google }) => [
   forModels && replaceMarkedSection('', forModels, MODEL_TEXT_MARKERS),
-  google && `_From Google Calendar and Gmail, kept out of AI features:_\n\n${google}`,
+  google && `${GOOGLE_HEADING}\n\n${google}`,
 ].filter(Boolean).join('\n\n');
 
 /** The text of a Daily Log entry, or of a copy of it, without the whole digest. */
@@ -27,4 +28,11 @@ export const dailyLogTextForModels = (content) => {
   const digest = readMarkedSection(content, DIGEST_MARKERS);
   return digest === null ? content
     : replaceMarkedSection(content, readMarkedSection(digest, MODEL_TEXT_MARKERS), DIGEST_MARKERS);
+};
+
+/** Whether the entry shows digest lines no model may read. A digest without the model region counts as Google. */
+export const dailyLogHasGoogleText = (content) => {
+  const digest = readMarkedSection(content, DIGEST_MARKERS);
+  return digest !== null
+    && (digest.includes(GOOGLE_HEADING) || readMarkedSection(digest, MODEL_TEXT_MARKERS) === null);
 };

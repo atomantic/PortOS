@@ -14,6 +14,7 @@ import {
   resolveThemeSelection,
 } from '../../../lib/voice/uiCommands.js';
 import { UI_KINDS, findUiElement } from './shared.js';
+import { GOOGLE_WORKSPACE_MODEL_NOTICE } from '../../../lib/googleWorkspaceAccess.js';
 
 // Loose on purpose — false positives are cheap (one extra tool), false
 // negatives are expensive (LLM guesses wrong or can't act).
@@ -216,7 +217,8 @@ export const UI_TOOLS = [
         const fetched = await ctx.requestUiText();
         if (typeof fetched === 'string' && fetched.trim()) text = fetched;
       }
-      if (!text) {
+      const privateOmitted = ui?.privateOmitted === true;
+      if (!text && !privateOmitted) {
         return {
           ok: false,
           error: 'No page text available',
@@ -227,12 +229,14 @@ export const UI_TOOLS = [
         ok: true,
         path: ui?.path,
         title: ui?.title,
-        content: text,
-        chars: text.length,
+        content: text || '',
+        chars: text?.length || 0,
         summarize: !!summarize,
+        // Gmail or Google Calendar content was left out of `content`; say why.
+        ...(privateOmitted && { notice: GOOGLE_WORKSPACE_MODEL_NOTICE }),
         // Keep `summary` short so the LLM message history isn't doubled — the
         // full body lives in `content`.
-        summary: `Read page "${ui?.title || ui?.path || 'current page'}" (${text.length} chars).`,
+        summary: `Read page "${ui?.title || ui?.path || 'current page'}" (${text?.length || 0} chars).${privateOmitted ? ` Some content was left out: ${GOOGLE_WORKSPACE_MODEL_NOTICE}` : ''}`,
       };
     },
   },

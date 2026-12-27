@@ -14,6 +14,7 @@ import EmptyState from '../EmptyState';
 import { useThemeContext } from '../ThemeContext';
 import useUrlParams from '../../hooks/useUrlParams';
 import { useTimeTick } from '../../hooks/useTimeTick';
+import { isGoogleEvent } from '../../lib/aiPrivate';
 
 export default function DayView({ accounts }) {
   const [searchParams, updateParams] = useUrlParams();
@@ -105,6 +106,7 @@ export default function DayView({ accounts }) {
                 const adColor = colorMap.get(event.subcalendarId) || null;
                 return (
                   <button
+                    data-ai-private={isGoogleEvent(event) || undefined}
                     key={`${event.accountId}-${event.id}`}
                     onClick={() => openEvent(event)}
                     className="w-full text-left px-3 py-2 rounded text-sm transition-colors hover:brightness-125"
@@ -152,6 +154,7 @@ export default function DayView({ accounts }) {
                 const eventColor = colorMap.get(event.subcalendarId) || null;
                 return (
                   <button
+                    data-ai-private={isGoogleEvent(event) || undefined}
                     key={key}
                     onClick={() => openEvent(event)}
                     className={`absolute px-1.5 py-0.5 border-l-2 rounded text-left overflow-hidden transition-colors ${eventColor ? 'hover:brightness-125' : 'hover:bg-port-accent/30'}`}

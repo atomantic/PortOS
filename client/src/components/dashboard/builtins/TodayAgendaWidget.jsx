@@ -2,6 +2,7 @@ import { Link } from '../../../lib/router/index.js';
 import { CalendarDays, ArrowRight } from '../../icons';
 import { useTimeTick } from '../../../hooks/useTimeTick';
 import { formatCount, formatTimeOfDay } from '../../../lib/formatters';
+import { isGoogleEvent } from '../../../lib/aiPrivate';
 
 // Glanceable "what's left today" agenda. Reads the shared `calendarAgenda`
 // slice of dashboardState (populated from GET /api/calendar/agenda — the
@@ -57,6 +58,7 @@ export default function TodayAgendaWidget({ dashboardState }) {
             {rows.map(({ event, past }) => (
               <li
                 key={`${event.accountId}:${event.id}`}
+                data-ai-private={isGoogleEvent(event) || undefined}
                 className="flex items-center gap-2 text-xs"
               >
                 <span

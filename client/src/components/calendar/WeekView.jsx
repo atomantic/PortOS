@@ -14,6 +14,7 @@ import { useThemeContext } from '../ThemeContext';
 import { formatMonthDay, formatWeekdayShort, formatDateShort, formatHourOfDay, formatDateFull, localDateKey } from '../../lib/formatters';
 import useUrlParams from '../../hooks/useUrlParams';
 import { useTimeTick } from '../../hooks/useTimeTick';
+import { isGoogleEvent } from '../../lib/aiPrivate';
 
 function getWeekStart(date) {
   const d = new Date(date);
@@ -153,6 +154,7 @@ export default function WeekView({ accounts }) {
                     const adColor = colorMap.get(event.subcalendarId) || null;
                     return (
                       <button
+                        data-ai-private={isGoogleEvent(event) || undefined}
                         key={eventKey(event)}
                           onClick={() => openEvent(event)}
                         className="w-full text-left px-1 py-0.5 rounded text-[10px] pointer-coarse:min-h-11 truncate transition-colors hover:brightness-125"
@@ -210,6 +212,7 @@ export default function WeekView({ accounts }) {
                       const evColor = colorMap.get(event.subcalendarId) || null;
                       return (
                         <button
+                          data-ai-private={isGoogleEvent(event) || undefined}
                           key={key}
                           onClick={() => openEvent(event)}
                           className={`absolute px-0.5 py-0.5 border-l-2 rounded text-left overflow-hidden transition-colors ${evColor ? 'hover:brightness-125' : 'hover:bg-port-accent/30'}`}

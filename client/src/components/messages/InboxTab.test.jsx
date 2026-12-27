@@ -35,6 +35,7 @@ vi.mock('../ui/Toast', () => ({ default: toast }));
 vi.mock('../../services/socket', () => ({ default: socket }));
 
 const InboxTab = (await import('./InboxTab')).default;
+const { buildIndex } = await import('../../services/domIndex.js');
 const { latestSyncAttempt, fetchFullToastMessage } = await import('./InboxTab');
 
 const HOUR_AGO = new Date(Date.now() - 60 * 60 * 1000).toISOString();
@@ -772,4 +773,34 @@ describe('InboxTab URL-backed filters (#24351)', () => {
       expect.objectContaining({ silent: true }),
     ));
   });
+});
+
+it('gives the voice index Outlook rows and page buttons, and nothing from Gmail rows (#27283)', async () => {
+  const accounts = [
+    syncedAccount,
+    { ...syncedAccount, id: '22222222-2222-2222-2222-222222222222', name: 'Work', type: 'outlook', email: 'bob@example.com' },
+  ];
+  const message = (id, account, subject) => ({
+    id, accountId: account.id, source: account.type, subject, preview: `${subject} preview`,
+    from: { name: `${subject} sender`, email: `${id}@example.com` }, date: HOUR_AGO,
+  });
+  api.getMessageInbox.mockResolvedValue({
+    messages: [message('g1', accounts[0], 'Gmail placeholder'), message('o1', accounts[1], 'Outlook placeholder')],
+    total: 2,
+  });
+  // jsdom does no layout; give the index something that reads as visible.
+  Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get() { return this.parentNode; } });
+  const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 100, height: 20 });
+
+  renderInbox(accounts);
+  await screen.findByText('Outlook placeholder');
+  const index = buildIndex({ includeText: true });
+
+  const sent = JSON.stringify(index);
+  expect(sent).toContain('Outlook placeholder');
+  expect(sent).not.toContain('Gmail placeholder');
+  expect(index.elements.some((element) => /sync/i.test(element.label))).toBe(true);
+  expect(index.privateOmitted).toBe(true);
+  delete HTMLElement.prototype.offsetParent;
+  rect.mockRestore();
 });

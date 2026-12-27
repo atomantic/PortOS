@@ -71,6 +71,7 @@ export default function Drawer({
   closeLabel = 'Close settings',
   headerActions = null,  // buttons beside Close (e.g. previous / next record)
   showHeader = true,     // false: the child draws its own header, Close included (the shot editor)
+  aiPrivate = false,     // the whole drawer is content AI prompts must not see (lib/aiPrivate)
 }) {
   useScrollLock(open);
   const tabPrefix = useId();
@@ -134,6 +135,7 @@ export default function Drawer({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        data-ai-private={aiPrivate || undefined}
         onClick={(e) => e.stopPropagation()}
         // Keydown is deliberately NOT stopped: a React stopPropagation in a body
         // portal also halts native window listeners, which would kill page-level

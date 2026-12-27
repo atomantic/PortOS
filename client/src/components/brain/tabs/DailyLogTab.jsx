@@ -35,6 +35,7 @@ import { formatDateFull, localDateKey, shiftISODate } from '../../../lib/formatt
 import { pluralize } from '../../../lib/textUtils';
 import { uniteText } from '../../../../../server/lib/brain/uniteText.js';
 import DailyLogSettingsPanel from './DailyLogSettingsPanel';
+import { dailyLogHasGoogleText } from '../../../../../server/lib/brain/activityDigestSection.js';
 
 // Autosave cadence. The debounce keeps us from PUTting on every keystroke;
 // the max-wait ceiling exists because a pure debounce never fires at all
@@ -990,6 +991,7 @@ export default function DailyLogTab() {
           <>
             <textarea
               aria-label="Log entry"
+              data-ai-private={(loadedDateRef.current === date && dailyLogHasGoogleText(content)) || undefined}
               ref={editorRef}
               value={loadedDateRef.current === date ? content : ''}
               readOnly={!readReady}

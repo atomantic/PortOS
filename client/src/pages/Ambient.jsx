@@ -12,6 +12,7 @@ import { formatClockTime, formatCount, formatDateFull, formatTimeOfDay } from '.
 import DeathClockCountdown from '../components/DeathClockCountdown';
 import { shouldIgnoreGlobalKey } from '../lib/a11yKeyboard';
 import { allDayCalendarDate } from '../components/calendar/calendarUtils';
+import { isGoogleEvent } from '../lib/aiPrivate';
 
 const CALENDAR_EVENTS = ['calendar:sync:completed', 'calendar:changed'];
 const DEATH_CLOCK_EVENTS = ['meatspace:death-clock:changed'];
@@ -212,7 +213,7 @@ export default function Ambient() {
             ) : (
               <div className="space-y-2">
                 {upcomingEvents.map((event, i) => (
-                  <div key={event.id || i} className="flex items-start gap-3">
+                  <div key={event.id || i} data-ai-private={isGoogleEvent(event) || undefined} className="flex items-start gap-3">
                     <div
                       className="w-1 h-6 rounded-full shrink-0 mt-0.5"
                       style={{ backgroundColor: event.color || 'rgb(var(--port-accent))' }}

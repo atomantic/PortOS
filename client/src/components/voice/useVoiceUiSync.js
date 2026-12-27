@@ -30,7 +30,7 @@ import { useEffect, useRef } from 'react';
 import { useLocation } from '../../lib/router/index.js';
 import socket from '../../services/socket.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
-import { buildIndex, clearRefs, extractVisibleText } from '../../services/domIndex.js';
+import { buildIndex, clearRefs, extractVisibleText, hasAiPrivateContent } from '../../services/domIndex.js';
 
 const DEBOUNCE_MS = 500;
 const INITIAL_DELAY_MS = 250;
@@ -43,7 +43,7 @@ let activePush = null;
 
 // Cheap change-detection. Path/title/length rejects most non-mutations; the
 // full per-element body runs only when the quick check matches.
-const quickSig = (idx) => `${idx.path || ''}|${idx.title || ''}|${idx.elements.length}`;
+const quickSig = (idx) => `${idx.path || ''}|${idx.title || ''}|${idx.elements.length}|${!!idx.privateOmitted}`;
 const fullSig = (idx) => idx.elements
   .map((e) => `${e.ref}:${e.kind}:${e.label}:${e.active ?? ''}`)
   .join('|');
@@ -100,7 +100,9 @@ export const useVoiceUiSync = (enabled) => {
     const onReadRequest = (payload) => {
       const requestId = payload && typeof payload === 'object' ? payload.requestId : undefined;
       const text = extractVisibleText();
-      socket.emit('voice:ui:read-response', { requestId, text });
+      socket.emit('voice:ui:read-response', {
+        requestId, text, ...(hasAiPrivateContent() && { privateOmitted: true }),
+      });
     };
     const stopReadRequest = subscribeSocketEvent('voice:ui:read-request', onReadRequest);
 

@@ -3,6 +3,8 @@
 // ui_read can't capture — charts, 3D/WebGL views, images, diagrams. Capture
 // runs client-side over the live voice widget.
 
+import { GOOGLE_WORKSPACE_MODEL_NOTICE } from '../../../lib/googleWorkspaceAccess.js';
+
 // Visual description — needs a vision model on a screenshot. "what's on this
 // chart/graph", "describe this", "what am I looking at", "what does this
 // look like". Kept distinct from `ui` (text read) so the LLM can choose
@@ -38,6 +40,9 @@ export const VISION_TOOLS = [
       // Ask the client to capture the active tab. Returns a data URL (base64
       // PNG/JPEG) or null if the user denied / capture failed.
       const dataUrl = await ctx.captureScreenshot().catch(() => null);
+      if (dataUrl?.privateOmitted) {
+        return { ok: false, error: GOOGLE_WORKSPACE_MODEL_NOTICE, summary: `I did not take a screenshot. ${GOOGLE_WORKSPACE_MODEL_NOTICE}` };
+      }
       if (!dataUrl || typeof dataUrl !== 'string') {
         return {
           ok: false,

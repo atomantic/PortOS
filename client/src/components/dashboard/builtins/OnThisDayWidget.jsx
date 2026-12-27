@@ -33,7 +33,7 @@ export default function OnThisDayWidget({ dashboardState }) {
           const meta = ROW_META[item.type] || ROW_META.memory;
           const Icon = meta.icon;
           return (
-            <li key={`${item.type}:${item.id}`}>
+            <li key={`${item.type}:${item.id}`} data-ai-private={item.aiPrivate || undefined}>
               <Link to={meta.link(item)} className="group flex items-start gap-2 text-xs">
                 <Icon size={14} className="shrink-0 mt-0.5 text-gray-500" />
                 <span className="min-w-0">

@@ -114,7 +114,7 @@ const waitForUiRefresh = (state, timeoutMs, signal) => new Promise((resolve) => 
 // Resolves with the client's { dataUrl, signature, name } frame, or null on
 // timeout/abort/denied-capture.
 let screenshotRequestSeq = 0;
-const requestScreenshot = (emit, state, timeoutMs, signal) => new Promise((resolve) => {
+const requestScreenshot = (emit, state, timeoutMs, signal, { refusePrivate = false } = {}) => new Promise((resolve) => {
   if (!state) { resolve(null); return; }
   if (!(state.screenshotWaiters instanceof Map)) state.screenshotWaiters = new Map();
   const requestId = `shot_${++screenshotRequestSeq}`;
@@ -133,7 +133,7 @@ const requestScreenshot = (emit, state, timeoutMs, signal) => new Promise((resol
   const timer = setTimeout(() => finish(null), timeoutMs);
   signal?.addEventListener?.('abort', onAbort, { once: true });
   state.screenshotWaiters.set(requestId, finish);
-  emit('voice:screenshot:request', { requestId });
+  emit('voice:screenshot:request', { requestId, ...(refusePrivate && { refusePrivate }) });
 });
 
 // Send a captured image (base64 data URL) to a vision model and return
@@ -181,7 +181,7 @@ const requestUiText = (state, emit, signal, timeoutMs = UI_TEXT_READ_TIMEOUT_MS)
   // ui_read would otherwise read the wrong page's text).
   const snapshotAtRequest = state.ui;
   let done = false;
-  const finish = (value) => {
+  const finish = (value, privateOmitted) => {
     if (done) return;
     done = true;
     clearTimeout(timer);
@@ -197,7 +197,11 @@ const requestUiText = (state, emit, signal, timeoutMs = UI_TEXT_READ_TIMEOUT_MS)
     // text for a same-turn re-read (only when there's a snapshot object to hold it).
     const stillCurrent = state.ui === snapshotAtRequest;
     if (!stillCurrent) { resolve(null); return; }
-    if (value !== null && state.ui) state.ui.text = value;
+    if (value !== null && state.ui) {
+      state.ui.text = value;
+      // ui_read reports the omission from the snapshot, on a re-read too.
+      state.ui.privateOmitted = privateOmitted === true;
+    }
     resolve(value);
   };
   const onAbort = () => finish(null);
@@ -455,7 +459,8 @@ const executeTurnToolCall = async ({ tc, cfg, emit, turnId, state, signal, hasHo
     // ui_describe_visually: capture the active tab (client round-trip) and
     // describe it via the voice provider's vision endpoint. Provided here
     // so tools.js stays free of socket/vision coupling.
-    captureScreenshot: () => requestScreenshot(emit, state, 15000, signal).then((frame) => frame?.dataUrl || null),
+    captureScreenshot: () => requestScreenshot(emit, state, 15000, signal, { refusePrivate: true })
+      .then((frame) => (frame?.privateOmitted ? frame : frame?.dataUrl || null)),
     describeImage: async (dataUrl, prompt) => (await describeVoiceImage(dataUrl, prompt, cfg, hasHostControl)).text,
     requestUiText: () => requestUiText(state, emit, signal),
   };

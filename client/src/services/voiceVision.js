@@ -200,12 +200,13 @@ export const removeVoiceImage = (id) => socket.emit('voice:image:remove', { id }
 // or null) so the server-side waiter resolves instead of timing out. Echo the
 // requestId so the server resolves the matching waiter and a late reply can't
 // satisfy a newer capture.
-export const sendScreenshotResult = (requestId, frame) => {
+export const sendScreenshotResult = (requestId, frame, { privateOmitted = false } = {}) => {
   const dataUrl = typeof frame === 'string' ? frame : frame?.dataUrl;
   const ok = typeof dataUrl === 'string' && dataUrl.length <= MAX_VOICE_AUDIO_BYTES;
   socket.emit('voice:screenshot:result', {
     requestId,
     dataUrl: ok ? dataUrl : null,
     ...(ok && Array.isArray(frame?.signature) ? { signature: frame.signature } : {}),
+    ...(privateOmitted ? { privateOmitted: true } : {}),
   });
 };

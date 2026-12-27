@@ -3,6 +3,7 @@ import Drawer from '../Drawer';
 import CalendarWindowStatus from './CalendarWindowStatus';
 import { eventChipStyle, eventOccursOnDay } from './calendarUtils';
 import { formatCount, formatDateFull, formatTimeOfDay } from '../../lib/formatters';
+import { isGoogleEvent } from '../../lib/aiPrivate';
 
 // One selection path for sparse month cells and tightly packed time grids.
 // Details replace this drawer while the URL retains the day and view context.
@@ -33,6 +34,7 @@ export default function CalendarDayEvents({
         {complete && dayEvents.length === 0 && <p className="text-sm text-gray-400">No events available for this date.</p>}
         {dayEvents.map(event => (
           <button
+            data-ai-private={isGoogleEvent(event) || undefined}
             key={`${event.accountId}:${event.id}`}
             type="button"
             onClick={() => onEvent(event)}

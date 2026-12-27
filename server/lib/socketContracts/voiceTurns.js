@@ -106,7 +106,7 @@ export const VOICE_TURN_SOCKET_CONTRACTS = {
   'voice:ui:select': output('Voice tool asked the client to choose an option.', shape({ ...uiTarget, option: str }, ['target'])),
   'voice:ui:check': output('Voice tool asked the client to set a checkbox.', shape({ ...uiTarget, checked: { type: 'boolean' } }, ['target'])),
   'voice:ui:read-request': output('Ask the client for the visible page text.', shape({ requestId: str }, ['requestId'])),
-  'voice:screenshot:request': output('Ask the client for a screenshot of the shared tab.', shape({ requestId: str }, ['requestId'])),
+  'voice:screenshot:request': output('Ask the client for a screenshot of the shared tab.', shape({ requestId: str, refusePrivate: { type: 'boolean' } }, ['requestId'])),
   'voice:output:primary': output('This tab is the recipient of proactive voice output.', shape({ primary: { type: 'boolean' } }, ['primary'])),
   'voice:output:detached': output('Another tab claimed proactive voice output.', shape({ reason: str }, ['reason'])),
   'voice:call:state': output('Call host state broadcast (or the reason an attach was refused).', hostState({
