@@ -33,7 +33,6 @@ import useUrlParams from '../hooks/useUrlParams';
 import useCancelableDebounce from '../hooks/useCancelableDebounce';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useSwapFocus from '../hooks/useSwapFocus.js';
-import useKeepFocusPlace from '../hooks/useKeepFocusPlace.js';
 import { useStickyTopOffset } from '../hooks/useStickyTopOffset';
 
 // Cap for the card title AFTER the auto-creator prefix moves to its badge.
@@ -82,10 +81,9 @@ function CardTarget({ collection, selecting, className, children, 'aria-label': 
   return <label htmlFor={selectId(collection.id)} className={`${className} cursor-pointer`} title={title}>{children}</label>;
 }
 
-// Show takes the whole line away with it.
 function HiddenEmptyLine({ count, onShow }) {
   return (
-    <div ref={useKeepFocusPlace()} className="text-xs text-port-text-muted">
+    <div className="text-xs text-port-text-muted">
       {count} empty {count === 1 ? 'collection' : 'collections'} hidden.{' '}
       <button type="button" onClick={onShow} className="pointer-coarse:min-h-11 pointer-coarse:px-2 text-port-accent hover:underline">
         Show

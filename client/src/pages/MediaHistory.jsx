@@ -47,7 +47,6 @@ import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import { subscribeSocketEvent, subscribeSocketReconcile, useSocketEvent } from '../hooks/useSocketEvent';
-import useKeepFocusPlace from '../hooks/useKeepFocusPlace';
 import useMounted from '../hooks/useMounted';
 import useRangePick from '../hooks/useRangePick';
 import useUnusedMedia from '../hooks/useUnusedMedia';
@@ -106,12 +105,9 @@ function announceCleanup({ deleted, elsewhere, skipped, failed, stopped }) {
   if (notes.length) (failed ? toast.error : toast)(`${notes.join('; ')}.`);
 }
 
-// Leaves the bar when it is turned off with nothing hidden, so the keyboard has to keep its place there.
 function HiddenFilterChip({ active, total, onToggle }) {
-  const ref = useKeepFocusPlace();
   return (
     <button
-      ref={ref}
       type="button"
       aria-pressed={active}
       title="Show only what Hide took out of this page"
@@ -127,9 +123,8 @@ function HiddenFilterChip({ active, total, onToggle }) {
   );
 }
 
-// Clear filters and Show hidden take the empty list away with them.
 function EmptyList({ children }) {
-  return <div ref={useKeepFocusPlace()} className="bg-port-card border border-port-border rounded-xl p-8 text-center text-port-text-muted text-sm">{children}</div>;
+  return <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-port-text-muted text-sm">{children}</div>;
 }
 
 export default function MediaHistory() {

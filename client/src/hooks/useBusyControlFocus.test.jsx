@@ -6,6 +6,7 @@ import { passPointerFocusProps } from '../lib/a11yKeyboard.js';
 import useBusyControlFocus from './useBusyControlFocus.js';
 import useKeyCapture from './useKeyCapture.js';
 import useSwapFocus from './useSwapFocus.js';
+import { dropFocus } from '../test/pressControl.js';
 
 let finish;
 
@@ -29,18 +30,6 @@ function Swap({ running }) {
   return running ? <p>Running</p> : <button ref={ref} type="button">Start</button>;
 }
 
-// A browser drops focus to <body> when the focused control becomes disabled, and says so with a focusout from it. The test DOM keeps it there.
-const dropFocus = () => {
-  const control = document.activeElement;
-  if (control === document.body) return;
-  const sink = document.body.appendChild(document.createElement('input'));
-  const swallow = (event) => event.stopImmediatePropagation();
-  for (const type of ['focusin', 'focusout']) window.addEventListener(type, swallow, true);
-  sink.focus();
-  sink.remove();
-  for (const type of ['focusin', 'focusout']) window.removeEventListener(type, swallow, true);
-  fireEvent.focusOut(control);
-};
 const analyze = () => screen.getByRole('button', { name: 'Analyze' });
 const press = async (user) => {
   analyze().focus();
