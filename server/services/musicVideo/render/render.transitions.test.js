@@ -757,29 +757,79 @@ describe('new optical light styles', () => {
     expect(transitionFrameAt(list, 41)).toBeNull();
   });
 
-  it('keeps indexed transitionFrameAt lookups O(1) across large timelines', () => {
+  it('resolves indexed transitionFrameAt lookups in O(1) without scanning other frames, re-reading cached entries, or touching the source array', () => {
+    let frameReads = 0;
+    let styleReads = 0;
+    const makeEntry = (frame, style, extra) => {
+      const entry = { index: frame % 6, ...extra };
+      Object.defineProperty(entry, 'frame', {
+        enumerable: true,
+        get() {
+          frameReads++;
+          return frame;
+        },
+      });
+      Object.defineProperty(entry, 'style', {
+        enumerable: true,
+        get() {
+          styleReads++;
+          return style;
+        },
+      });
+      return entry;
+    };
+
+    const totalFrames = 5000;
     const large = [];
-    for (let frame = 0; frame < 60000; frame++) {
-      large.push({ frame, style: 'corner-flare', index: frame % 6, color: 'f9c57b', edge: 'left' });
-      if (frame % 3 === 0) large.push({ frame, style: 'edge-fog', index: frame % 6, color: 'e83814', edge: 'right' });
+    for (let frame = 0; frame < totalFrames; frame++) {
+      large.push(makeEntry(frame, 'corner-flare', { color: 'f9c57b', edge: 'left' }));
+      if (frame % 3 === 0) large.push(makeEntry(frame, 'edge-fog', { color: 'e83814', edge: 'right' }));
     }
+
     const indexed = indexTransitionFrames(large);
-    // Warm up a few frames and verify parity before timing.
-    for (const sample of [0, 123, 30000, 59999]) {
-      expect(transitionFrameAt(indexed, sample)).toEqual(transitionFrameAt(large, sample));
+
+    // Parity against the array path, and verify the instrumentation detects O(N) array scans.
+    for (const sample of [0, 123, 124, 2500, totalFrames - 1]) {
+      const indexedHit = transitionFrameAt(indexed, sample);
+      frameReads = 0;
+      const arrayHit = transitionFrameAt(large, sample);
+      expect(frameReads).toBeGreaterThanOrEqual(large.length);
+      expect(indexedHit).toEqual(arrayHit);
     }
 
-    const t0 = performance.now();
-    let hits = 0;
-    for (let i = 0; i < 600; i++) {
-      const hit = transitionFrameAt(indexed, (i * 97) % 60000);
-      if (hit) hits++;
-    }
-    const indexedMs = performance.now() - t0;
+    // Missing frames perform zero entry property reads.
+    frameReads = 0;
+    styleReads = 0;
+    expect(transitionFrameAt(indexed, totalFrames + 100)).toBeNull();
+    expect(frameReads).toBe(0);
+    expect(styleReads).toBe(0);
 
-    expect(hits).toBe(600);
-    // 600 O(1) Map lookups should stay well under 50ms even on contended CI runners (vs hundreds of ms for linear scans).
-    expect(indexedMs).toBeLessThan(50);
+    // 600 distinct cold lookups read only their own frame entry (1 spread read per frame), never scanning the full timeline.
+    const coldFrames = Array.from({ length: 600 }, (_, i) => ((i + 1) * 7) % totalFrames).filter((f) => ![0, 123, 124, 2500, totalFrames - 1].includes(f));
+    frameReads = 0;
+    styleReads = 0;
+    const resolved = coldFrames.map((f) => transitionFrameAt(indexed, f));
+    expect(resolved.every(Boolean)).toBe(true);
+    expect(frameReads).toBe(coldFrames.length);
+    expect(styleReads).toBeLessThanOrEqual(coldFrames.length * 4);
+
+    // Repeat lookups hit the per-frame cache with zero property reads and identical object references.
+    frameReads = 0;
+    styleReads = 0;
+    for (let i = 0; i < coldFrames.length; i++) {
+      expect(transitionFrameAt(indexed, coldFrames[i])).toBe(resolved[i]);
+    }
+    expect(frameReads).toBe(0);
+    expect(styleReads).toBe(0);
+
+    // Indexed lookups never access the original array after indexing (even for previously uncached frames).
+    const uncachedFrame = 4998;
+    expect(coldFrames).not.toContain(uncachedFrame);
+    large.length = 0;
+    const afterClear = transitionFrameAt(indexed, uncachedFrame);
+    expect(afterClear).not.toBeNull();
+    expect(afterClear.frame).toBe(uncachedFrame);
+    expect(afterClear.params.layers).toHaveLength(2);
   });
 });
 
