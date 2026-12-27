@@ -23,7 +23,6 @@
 
 import { stat } from 'node:fs/promises';
 import {
-  ANALYSIS_SAMPLE_RATE,
   ONSET_HOP,
   decodeAudioToPcm,
   onsetEnvelope,
@@ -33,8 +32,6 @@ import {
   pickDownbeats,
 } from './audioBeatDsp.js';
 
-// Kept for existing importers; the shared pipeline owns the value.
-export const BEAT_GRID_SAMPLE_RATE = ANALYSIS_SAMPLE_RATE;
 export { decodeAudioToPcm };
 
 // Onset "hit" peak-picking: a local maximum must exceed the envelope's mean

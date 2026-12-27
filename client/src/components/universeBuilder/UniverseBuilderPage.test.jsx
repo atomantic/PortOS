@@ -144,7 +144,7 @@ beforeEach(() => {
     previewItems: [], preview: null, setPreview: fn(), previewActions: {
       handleClean: fn(), handleContinue: fn(), handleRemix: fn(),
       handleRemoveWatermark: fn(), handleSendToImage: fn(), handleSendToVideo: fn(),
-    }, openPreviewByFilename: fn(), openVariationPreview: fn(), annotations: {},
+    }, openPreviewByFilename: fn(), annotations: {},
     updateAnnotation: fn(), bumpGalleryRefresh: fn(),
   });
   hookMocks.useUniverseRender.mockReturnValue({
