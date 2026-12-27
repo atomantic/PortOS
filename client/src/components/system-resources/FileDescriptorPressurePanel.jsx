@@ -50,6 +50,7 @@ export default function FileDescriptorPressurePanel({ sample }) {
                   <p className="text-xs text-port-text-muted">Peak in retained 24-hour history: {peak ? `${fileDescriptorRatio(peak)} at ${formatDateTime(peak.observedAt)}` : 'No measured samples'}.</p>
                   {recent.length > 0 && <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
+                      <caption className="sr-only">Recent host file table pressure observations</caption>
                       <thead><tr className="text-port-text-muted"><th scope="col" className="pr-3">Observed</th><th scope="col" className="pr-3">Pressure</th><th scope="col">File handles / limit</th></tr></thead>
                       <tbody>{recent.map(item => <tr key={item.observedAt} className="border-t border-port-border">
                         <td className="py-1 pr-3">{formatDateTime(item.observedAt)}</td><td className={`pr-3 ${textTone(item.severity)}`}>{fileDescriptorRatio(item)}</td><td>{fileDescriptorCountLabel(item)}</td>
@@ -62,6 +63,7 @@ export default function FileDescriptorPressurePanel({ sample }) {
                     <p className="text-xs text-port-text-muted">{formatDateTime(census.observedAt)} · {formatCount(census.scanned)} inspected · {formatCount(census.skipped)} skipped{census.partial ? ' · partial coverage' : ''}</p>
                     {census.rows.length ? <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
+                        <caption className="sr-only">Last process descriptor census</caption>
                         <thead><tr className="text-port-text-muted"><th scope="col">Process</th><th scope="col" className="px-2">PID</th><th scope="col" className="text-right">Descriptors</th></tr></thead>
                         <tbody>{census.rows.map(row => <tr key={row.pid} className="border-t border-port-border">
                           <td className="py-1 break-all">{row.name}</td><td className="px-2">{row.pid}</td><td className="text-right tabular-nums">{formatCount(row.count)}</td>

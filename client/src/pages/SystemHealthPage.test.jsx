@@ -507,7 +507,11 @@ it('shows measured descriptor pressure and opens local historical counts only on
     fireEvent(details, new Event('toggle'));
     await new Promise(resolve => setTimeout(resolve, 0));
   });
-  expect(await screen.findByText('worker')).toBeInTheDocument();
+  const observations = await screen.findByRole('table', { name: 'Recent host file table pressure observations' });
+  expect(within(observations).getByText('80,000 / 100,000')).toBeInTheDocument();
+  const census = screen.getByRole('table', { name: 'Last process descriptor census' });
+  expect(within(census).getByText('worker')).toBeInTheDocument();
+  expect(within(census).getByText('1,500')).toBeInTheDocument();
   await act(async () => {});
   expect(getFileDescriptorPressureDetails).toHaveBeenCalled();
 });
