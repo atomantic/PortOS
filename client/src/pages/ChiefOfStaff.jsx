@@ -1,5 +1,6 @@
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import { useEffect, useRef, Suspense } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { useLocation, useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
@@ -150,6 +151,7 @@ export default function ChiefOfStaff() {
   );
 
   const statusKnown = typeof status?.running === 'boolean';
+  const hasActiveAgentRun = Array.isArray(agents) && agents.some((agent) => agent?.status === 'running');
   const railCols = desktopPanelCollapsed
     ? 'cos-wide:grid-cols-[0px_1fr]'
     : 'cos-wide:grid-cols-[320px_1fr]';
@@ -160,7 +162,7 @@ export default function ChiefOfStaff() {
   return (
     <CosLiveStoreProvider store={liveStore}>
     <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
-      header={<PageHeader icon={Crown} title={WORKSPACES.chiefOfStaff.label} />}
+      header={<PageHeader icon={Crown} title={WORKSPACES.chiefOfStaff.label} actions={hasActiveAgentRun ? <RenderPracticeOffer /> : null} />}
       navigation={navigation}
       isolateBody={false}
     >

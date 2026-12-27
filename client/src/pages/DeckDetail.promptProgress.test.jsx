@@ -38,6 +38,7 @@ vi.mock('../components/decks/DeckRenderControls', () => ({
 vi.mock('../components/decks/DeckCardGrid', () => ({ default: () => null }));
 vi.mock('../components/decks/DeckCardDrawer', () => ({ default: () => null }));
 vi.mock('../components/decks/DeckStylePanel', () => ({ default: () => null }));
+vi.mock('../components/meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
 vi.mock('../hooks/useDeckRenderTarget', () => ({ default: () => ({ summary: '', blocked: false }) }));
 
 const deck = {

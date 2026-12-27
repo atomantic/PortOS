@@ -3,6 +3,12 @@
  */
 
 import { request, singleFlightRead, invalidateReads } from './apiCore.js';
+import { markPostCompletedToday } from '../lib/postCompletionCache.js';
+
+const afterPostCompletion = (write) => Promise.resolve(write).then((result) => {
+  markPostCompletedToday();
+  return result;
+});
 
 // MeatSpace - Genome
 export const getGenomeSummary = (options = {}) => request('/meatspace/genome', options);
@@ -201,11 +207,11 @@ export const getPostSessions = (from, to, options = {}) => {
   return request(`/meatspace/post/sessions?${params}`, options);
 };
 export const getPostSession = (id, options = {}) => request(`/meatspace/post/sessions/${encodeURIComponent(id)}`, options);
-export const submitPostSession = (data, options = {}) => request('/meatspace/post/sessions', {
+export const submitPostSession = (data, options = {}) => afterPostCompletion(request('/meatspace/post/sessions', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
-});
+}));
 export const getPostStats = (days, options = {}) => request(`/meatspace/post/stats${days != null ? `?${new URLSearchParams({ days })}` : ''}`, options);
 export const getPostProgress = (days, options = {}) => request(
   `/meatspace/post/progress${days != null ? `?${new URLSearchParams({ days })}` : ''}`,
@@ -281,10 +287,10 @@ export const updateMemoryItem = (id, data, options = {}) => request(`/meatspace/
 export const deleteMemoryItem = (id) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}`, {
   method: 'DELETE'
 });
-export const submitMemoryPractice = (id, data) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}/practice`, {
+export const submitMemoryPractice = (id, data) => afterPostCompletion(request(`/meatspace/post/memory-items/${encodeURIComponent(id)}/practice`, {
   method: 'POST',
   body: JSON.stringify(data)
-});
+}));
 export const attestMemoryMastery = (id, options = {}) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}/attest-mastery`, {
   method: 'POST',
   body: JSON.stringify({ acknowledged: true }),
@@ -316,16 +322,16 @@ export const deleteLearnCard = (id, cardId, options = {}) => request(`${learnDec
 export const deleteLearnDeck = (id, options = {}) => request(learnDeckPath(id), { method: 'DELETE', ...options });
 
 // MeatSpace - POST Training Log
-export const submitTrainingEntry = (data, options = {}) => request('/meatspace/post/training', {
+export const submitTrainingEntry = (data, options = {}) => afterPostCompletion(request('/meatspace/post/training', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
-});
-export const submitTrainingRun = (data, options = {}) => request('/meatspace/post/training/runs', {
+}));
+export const submitTrainingRun = (data, options = {}) => afterPostCompletion(request('/meatspace/post/training/runs', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
-});
+}));
 export const getTrainingStats = (days, options) => request(`/meatspace/post/training/stats${days != null ? `?${new URLSearchParams({ days })}` : ''}`, options);
 
 // MeatSpace - POST Morse Trainer progress (server-side Koch level, round history,

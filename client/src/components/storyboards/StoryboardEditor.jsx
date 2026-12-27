@@ -64,6 +64,7 @@ import SongBriefDrawer from './SongBriefDrawer';
 import StoryboardPlayer from './StoryboardPlayer';
 import PanelDrawer from './PanelDrawer';
 import VideoDraftDrawer from '../creative-director/VideoDraftDrawer';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 import { beatSeconds, findPanel } from './storyboardArt';
 import useRecordTitle from '../../hooks/useRecordTitle.js';
 
@@ -111,6 +112,7 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
   const [loadError, setLoadError] = useState(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pending, setPending] = useState(null);
+  const [batchActive, setBatchActive] = useState(false);
   const [sketchingPanels, setSketchingPanels] = useState([]);
   const moodBoardList = useListResource(readMoodBoardNames);
   const moodBoards = moodBoardList.items;
@@ -344,6 +346,11 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
   }
 
   const runtime = board.beats.reduce((sum, beat) => sum + beatSeconds(beat), 0);
+  const hasActivePanels = board.beats.some((beat) =>
+    (beat.panels || []).some((panel) =>
+      Object.values(panel.make?.nodes || {}).some((state) => state?.status === 'running' || state?.status === 'queued')
+    )
+  );
   // Missing only once the list has loaded; after a failed read the link is unverified, not gone.
   const listedMoodBoard = moodBoards.some((m) => m.id === board.moodBoardId);
   const missingMoodBoard = board.moodBoardId && moodBoardList.state === 'ready' && !listedMoodBoard;
@@ -436,7 +443,8 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
               <Clapperboard size={16} aria-hidden="true" /> Make video
             </button>
           )}
-          {board.beats.some((beat) => beat.panels.length) && <MakeEmptyPanels boardId={id} />}
+          {board.beats.some((beat) => beat.panels.length) && <MakeEmptyPanels boardId={id} onBatchActive={setBatchActive} />}
+          {(batchActive || hasActivePanels) && <RenderPracticeOffer />}
           {board.source?.kind === 'fableloom' && (
             <Link to={`/fableloom/${encodeURIComponent(board.source.loomId)}/${encodeURIComponent(board.source.episodeId)}/board`} className={headerButton}>
               <BookOpen size={16} aria-hidden="true" /> FableLoom episode

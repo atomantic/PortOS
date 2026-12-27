@@ -6,6 +6,8 @@ import StoryboardEditor from '../components/storyboards/StoryboardEditor';
 import toast from '../components/ui/Toast';
 import { updateStoryboardBeat } from '../services/apiStoryboards.js';
 
+vi.mock('../components/meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
+
 const api = vi.hoisted(() => ({
   getStoryboard: vi.fn(),
   listMoodBoardNames: vi.fn(),

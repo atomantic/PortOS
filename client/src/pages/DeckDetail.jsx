@@ -35,6 +35,7 @@ import DeckCardDrawer from '../components/decks/DeckCardDrawer';
 import DeckStylePanel from '../components/decks/DeckStylePanel';
 import DeckRenderControls from '../components/decks/DeckRenderControls';
 import DeckPrintPanel from '../components/decks/DeckPrintPanel';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import useDeckRenderTarget from '../hooks/useDeckRenderTarget';
 import useMounted from '../hooks/useMounted';
 import useUrlParams from '../hooks/useUrlParams';
@@ -446,8 +447,11 @@ function DeckEditor({ id }) {
                 beside "0/79 rendered" looks like a different denominator. */}
             <span>{completion.rendered}/{completion.total} rendered · {completion.approved}/{completion.total} approved · {completion.prompted}/{completion.total} prompted{completion.inFlight ? ` · ${completion.inFlight} rendering` : ''}{completion.failed ? ` · ${completion.failed} failed` : ''}</span>
           </div>
-          <div className="max-w-md">
-            <ProgressBar percent={completion.percent} label="Deck render progress" tone={completion.percent === 100 ? 'success' : 'accent'} />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex-1 min-w-[200px] max-w-md">
+              <ProgressBar percent={completion.percent} label="Deck render progress" tone={completion.percent === 100 ? 'success' : 'accent'} />
+            </div>
+            {(completion.inFlight > 0 || rendering || generating) && <RenderPracticeOffer />}
           </div>
         </div>
         <button
