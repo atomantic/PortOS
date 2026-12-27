@@ -333,7 +333,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
             const used = !item.ownFrame && usedLabel(item, shotNumbers);
             return (
               <li key={item.assetId}>
-                <button type="button" onClick={() => { setPicked(item); setAnnouncePick(true); }} aria-pressed={selected}
+                <button type="button" onClick={() => { setPicked(item); setAnnouncePick(true); setConfirmDelete((asking) => (asking === 'picked' ? null : asking)); }} aria-pressed={selected}
                   tabIndex={item.assetId === tabStop ? 0 : -1} onFocus={() => setCursor(item.assetId)}
                   aria-label={`${item.ownFrame ? capitalize(tileName(item)) : tileName(item)}${used ? `, ${used.toLowerCase()}` : ''}${item.prompt ? `: ${item.prompt.slice(0, 80)}` : ''}`}
                   className={`relative block w-full overflow-hidden rounded border ${selected ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'} ${item.mark === 'bad' ? 'opacity-50' : ''}`}>

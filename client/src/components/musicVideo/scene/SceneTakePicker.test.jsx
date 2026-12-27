@@ -75,6 +75,17 @@ describe('Swap from unused', () => {
     expect(await screen.findByRole('button', { name: '✕ Bad 0' })).toBeTruthy();
   });
 
+  // Uniquely catches an open delete question moving to the next tile picked, so Yes deletes the wrong one.
+  it('drops the delete question when another still is picked', async () => {
+    render(<SceneTakePicker open projectId="mv-1" scene={{ sceneId: 's8' }} kind="image" onPlace={vi.fn()} shotNumbers={new Map([['s8', 8]])} />);
+    fireEvent.click(await screen.findByRole('tab', { name: /Floor/ }));
+    fireEvent.click(screen.getByRole('button', { name: /still: Reel on the floor/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('button', { name: 'Yes, delete' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /still: Out of focus/ }));
+    expect(screen.queryByRole('button', { name: 'Yes, delete' })).toBeNull();
+  });
+
   // Uniquely catches a peer-owned asset vanishing from the pool before its owner has deleted it.
   it('keeps an asset whose delete is pending on its owner, marked as pending', async () => {
     api.deleteMusicVideoPoolAssets.mockResolvedValueOnce({ deleted: 0, items: [{ kind: 'image', assetId: 'blurry.png', status: 'pending', pendingDelete: { peerId: 'p1' }, peerName: 'Example Peer' }] });
