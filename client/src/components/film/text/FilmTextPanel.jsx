@@ -9,6 +9,7 @@ import { useSocketResource } from '../../../hooks/useSocketResource';
 import { cancelFilmTitleDesign, listFilmTitleDesigns } from '../../../services/apiFilm.js';
 import { Trash2 } from '../../icons';
 import DraftNumber from '../../ui/DraftNumber.jsx';
+import FormAlert from '../../ui/FormAlert.jsx';
 import FormField from '../../ui/FormField.jsx';
 import InlineConfirmRow from '../../ui/InlineConfirmRow.jsx';
 import FilmSaveError from '../FilmSaveError.jsx';
@@ -29,6 +30,8 @@ export default function FilmTextPanel({ workId, draftId, shot, picture, finishin
   const [second, setSecond] = useState(null);
   const [wanted, setWanted] = useState(effect ? 'simple' : 'design');
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState(null);
   const removeBtnRef = useRef(null);
   const { data: designRuns, updateData: updateDesignRuns } = useSocketResource(
     ({ signal }) => listFilmTitleDesigns(workId, { signal, silent: true }),
@@ -61,17 +64,32 @@ export default function FilmTextPanel({ workId, draftId, shot, picture, finishin
     running ? 'Cancels the active title design run.' : null,
   ].filter(Boolean).join(' ') || undefined;
 
-  const confirmRemoveText = () => {
+  const confirmRemoveText = async () => {
+    if (removing) return;
+    setRemoveError(null);
+    if (running) {
+      setRemoving(true);
+      try {
+        const next = await cancelFilmTitleDesign(workId, draftId, shot.sceneId, { silent: true });
+        if (!mounted.current) return;
+        updateDesignRuns(next);
+        const stillRunning = next?.runs?.some((item) => item.draftId === draftId && item.shotId === shot.sceneId && item.status === 'running');
+        if (stillRunning) {
+          setRemoveError('The title design is already saving. Try removing the text again in a moment.');
+          return;
+        }
+      } catch (failure) {
+        if (mounted.current) setRemoveError(failure?.message || 'Could not cancel the active title design run.');
+        return;
+      } finally {
+        if (mounted.current) setRemoving(false);
+      }
+    }
     setConfirmRemove(false);
     setTitle(null);
     setWanted('design');
     finishing.settleShot();
     finishing.patchShot(shot.sceneId, { textEffect: undefined });
-    if (running) {
-      cancelFilmTitleDesign(workId, draftId, shot.sceneId, { silent: true })
-        .then((next) => { if (mounted.current) updateDesignRuns(next); })
-        .catch(() => {});
-    }
   };
 
   if (!finishing.available) return <p className="text-xs text-port-text-muted">Save this draft in Writers Room to add text to its shots.</p>;
@@ -109,18 +127,23 @@ export default function FilmTextPanel({ workId, draftId, shot, picture, finishin
           onUse={(active) => save({ design: { ...effect.design, active } })} />
       ) : text.trim() ? <SimpleTextStyle value={base} onChange={preview} onCommit={save} /> : <p className="text-xs text-port-text-muted">Type the title first.</p>}
       {effect && (confirmRemove ? (
-        <InlineConfirmRow
-          question={`Remove title from shot ${shot.sceneId}?`}
-          description={removeDetails}
-          confirmText="Remove text"
-          tone="error"
-          dismissOnEscape
-          returnFocusRef={removeBtnRef}
-          onConfirm={confirmRemoveText}
-          onCancel={() => setConfirmRemove(false)}
-        />
+        <div className="space-y-2">
+          <InlineConfirmRow
+            question={`Remove title from shot ${shot.sceneId}?`}
+            description={removeDetails}
+            confirmText={removing ? 'Removing…' : 'Remove text'}
+            confirmDisabled={removing}
+            cancelDisabled={removing}
+            tone="error"
+            dismissOnEscape
+            returnFocusRef={removeBtnRef}
+            onConfirm={confirmRemoveText}
+            onCancel={() => { setConfirmRemove(false); setRemoveError(null); }}
+          />
+          <FormAlert className="text-xs text-port-error">{removeError}</FormAlert>
+        </div>
       ) : (
-        <button ref={removeBtnRef} type="button" className="port-studio-btn" onClick={() => setConfirmRemove(true)}>
+        <button ref={removeBtnRef} type="button" className="port-studio-btn" onClick={() => { setRemoveError(null); setConfirmRemove(true); }}>
           <Trash2 size={13} aria-hidden="true" />Remove text
         </button>
       ))}

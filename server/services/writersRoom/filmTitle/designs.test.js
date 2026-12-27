@@ -165,6 +165,92 @@ describe('designing a film title', () => {
     expect(listTitleDesignRuns('w1')).toEqual([]);
     expect(mocks.work.manifest.drafts[0].finishing.shots.pier.textEffect.design).toBeUndefined();
   });
+
+  it('does not write initial words if cancelled while the store callback is queued', async () => {
+    let runWordsCallback;
+    mocks.store.mockImplementationOnce((_work, _draft, _shot, change) => new Promise((resolve) => {
+      runWordsCallback = () => {
+        const { shots } = mocks.work.manifest.drafts[0].finishing;
+        const changed = change(shots.pier, mocks.work.body);
+        if (changed) shots.pier = changed;
+        resolve(Boolean(changed));
+      };
+    }));
+
+    const startPromise = startTitleDesign('w1', 'd1', input);
+    await vi.waitFor(() => expect(runWordsCallback).toBeDefined());
+
+    expect(cancelTitleDesign('w1', 'd1', 'pier')).toEqual([]);
+    runWordsCallback();
+    expect(await startPromise).toEqual([]);
+    expect(mocks.run).not.toHaveBeenCalled();
+    expect(mocks.work.manifest.drafts[0].finishing.shots.pier.textEffect).toBeUndefined();
+    expect(listTitleDesignRuns('w1')).toEqual([]);
+  });
+
+  it('does not save a cancelled design if the final store callback is deferred past cancel and immediate restart', async () => {
+    const applyStore = (change) => {
+      const { shots } = mocks.work.manifest.drafts[0].finishing;
+      const changed = change(shots.pier, mocks.work.body);
+      if (changed) shots.pier = changed;
+      return Boolean(changed);
+    };
+    let runFirstFinalCallback;
+    mocks.store
+      .mockImplementationOnce(async (_work, _draft, _shot, change) => applyStore(change))
+      .mockImplementationOnce((_work, _draft, _shot, change) => new Promise((resolve) => {
+        runFirstFinalCallback = () => resolve(applyStore(change));
+      }));
+    mocks.run.mockResolvedValueOnce(answer(`${code} // cancelled`));
+
+    await startTitleDesign('w1', 'd1', input);
+    await vi.waitFor(() => expect(runFirstFinalCallback).toBeDefined());
+
+    // Cancel while the final write is still queued before its change callback executes.
+    expect(cancelTitleDesign('w1', 'd1', 'pier')).toEqual([]);
+
+    // Immediately restart a new design run.
+    mocks.run.mockResolvedValueOnce(answer(`${code} // restarted`));
+    const restarted = await startTitleDesign('w1', 'd1', input);
+    expect(restarted).toMatchObject([{ shotId: 'pier', status: 'running' }]);
+
+    // Now the cancelled run's deferred store callback executes; it must not mutate the shot or fail.
+    runFirstFinalCallback();
+    await settled();
+    expect(listTitleDesignRuns('w1')).toEqual([]);
+    expect(mocks.work.manifest.drafts[0].finishing.shots.pier.textEffect.design.versions).toMatchObject([{ code: `${code} // restarted` }]);
+  });
+
+  it('does not claim cancellation once the final store callback has already committed its write', async () => {
+    const applyStore = (change) => {
+      const { shots } = mocks.work.manifest.drafts[0].finishing;
+      const changed = change(shots.pier, mocks.work.body);
+      if (changed) shots.pier = changed;
+      return Boolean(changed);
+    };
+    let finishFlush;
+    mocks.store
+      .mockImplementationOnce(async (_work, _draft, _shot, change) => applyStore(change))
+      .mockImplementationOnce((_work, _draft, _shot, change) => {
+        const saved = applyStore(change);
+        return new Promise((resolve) => { finishFlush = () => resolve(saved); });
+      });
+    mocks.run.mockResolvedValueOnce(answer(`${code} // committed`));
+
+    await startTitleDesign('w1', 'd1', input);
+    await vi.waitFor(() => expect(finishFlush).toBeDefined());
+
+    // Cancel arrives after change() committed, while storeFinishing is still flushing to disk.
+    const duringFlush = cancelTitleDesign('w1', 'd1', 'pier');
+    expect(duringFlush).toMatchObject([{ shotId: 'pier', draftId: 'd1', status: 'running' }]);
+    expect(duringFlush[0]).not.toHaveProperty('committed');
+    expect(duringFlush[0]).not.toHaveProperty('controller');
+
+    finishFlush();
+    await settled();
+    expect(listTitleDesignRuns('w1')).toEqual([]);
+    expect(mocks.work.manifest.drafts[0].finishing.shots.pier.textEffect.design.versions).toMatchObject([{ code: `${code} // committed` }]);
+  });
 });
 
 it('takes the code from an answer with prose or several blocks around it', () => {

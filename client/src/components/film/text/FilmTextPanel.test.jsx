@@ -126,10 +126,14 @@ it('shows elapsed time and Cancel during an active run, and re-enables inputs af
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-it('warns about an active run and cancels it when confirming Remove text', async () => {
+it('warns about an active run, cancels it before removing text, and surfaces cancellation failures', async () => {
   const startedAt = new Date().toISOString();
   api.list.mockResolvedValue({ runs: [{ shotId: 'pier', draftId: 'd1', status: 'running', stage: 'checking', startedAt }] });
-  api.cancel.mockResolvedValue({ runs: [] });
+  let resolveCancel;
+  api.cancel
+    .mockRejectedValueOnce(new Error('Cancel endpoint unavailable'))
+    .mockResolvedValueOnce({ runs: [{ shotId: 'pier', draftId: 'd1', status: 'running', stage: 'checking', startedAt }] })
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveCancel = resolve; }));
   render(<Panel textEffect={designed} />);
   expect(await screen.findByText(/Checking that every frame draws/)).toBeInTheDocument();
 
@@ -138,11 +142,28 @@ it('warns about an active run and cancels it when confirming Remove text', async
   expect(confirmGroup).toHaveTextContent('Deletes 2 saved design versions.');
   expect(confirmGroup).toHaveTextContent('Cancels the active title design run.');
 
+  // First attempt fails: error is surfaced and textEffect is NOT removed.
   await act(async () => {
     fireEvent.click(within(confirmGroup).getByRole('button', { name: 'Remove text' }));
   });
+  expect(screen.getByRole('alert')).toHaveTextContent('Cancel endpoint unavailable');
+  expect(current).toEqual(designed);
+
+  // Second attempt returns the run still active (e.g. already committing): error is surfaced and textEffect stays.
+  await act(async () => {
+    fireEvent.click(within(confirmGroup).getByRole('button', { name: 'Remove text' }));
+  });
+  expect(screen.getByRole('alert')).toHaveTextContent(/already saving/);
+  expect(current).toEqual(designed);
+
+  // Third attempt sequences cancellation before removing textEffect.
+  fireEvent.click(within(confirmGroup).getByRole('button', { name: 'Remove text' }));
+  expect(within(confirmGroup).getByRole('button', { name: 'Removing…' })).toBeDisabled();
+  expect(current).toEqual(designed);
+
+  await act(async () => { resolveCancel({ runs: [] }); });
   expect(current).toBeUndefined();
-  expect(api.cancel.mock.calls[0].slice(0, 3)).toEqual(['w1', 'd1', 'pier']);
+  expect(api.cancel.mock.calls[2].slice(0, 3)).toEqual(['w1', 'd1', 'pier']);
 });
 
 it('shows why a design failed until it is dismissed, and waits for a saved script', async () => {

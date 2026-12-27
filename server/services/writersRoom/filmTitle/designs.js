@@ -33,16 +33,17 @@ import { buildTitleDesignPrompt, extractTitleCode, titleRepairPrompt } from './p
 const refuse = (message, status = 422, code = 'FILM_TITLE') => new ServerError(message, { status, code });
 const runs = new Map();
 const keyOf = (workId, draftId, shotId) => `${workId}:${draftId}:${shotId}`;
+const isCurrentRun = (run) => !run.controller.signal.aborted && runs.get(keyOf(run.workId, run.draftId, run.shotId)) === run;
 
 const namedShot = (script, shotId) => filmScript(script).scenes.find((scene) => scene.sceneId === shotId && !scene.estimated);
 
 /** This work's designs in progress and last failures: `[{ shotId, draftId, status, stage, startedAt, message? }]`. */
-export const listTitleDesignRuns = (workId) => [...runs.values()].filter((run) => run.workId === workId).map(({ workId: _workId, controller: _controller, ...run }) => run);
+export const listTitleDesignRuns = (workId) => [...runs.values()].filter((run) => run.workId === workId).map(({ workId: _workId, controller: _controller, committed: _committed, ...run }) => run);
 
 const announce = (workId) => writersRoomEvents.emit('film-title', { workId, runs: listTitleDesignRuns(workId) });
 
 function setRun(run, patch) {
-  if (runs.get(keyOf(run.workId, run.draftId, run.shotId)) !== run) return;
+  if (!isCurrentRun(run)) return;
   Object.assign(run, patch);
   announce(run.workId);
 }
@@ -143,12 +144,17 @@ async function design(run, plan, { brief, note, effort }) {
     if (problem) throw refuse(`The design did not pass its check: ${problem}`);
     const version = { id: randomUUID(), code: answer.code, model: answer.model, createdAt: new Date().toISOString(), ...(note ? { note } : {}) };
     const filed = await updateDraftShotFinishing(run.workId, run.draftId, run.shotId, (entry, script) => {
+      if (!isCurrentRun(run)) return undefined;
       const effect = entry?.textEffect;
       if (!effect || (script !== null && !namedShot(script, run.shotId))) return undefined;
+      run.committed = true;
       // Words and timing edited while the agent worked are kept.
       return { ...entry, textEffect: { ...effect, design: addTitleVersion(effect.design, version, brief || undefined) } };
     });
-    if (!filed) throw refuse('The title was removed while it was being designed, so the design was not added.', 409, 'FILM_TITLE_REMOVED');
+    if (!filed) {
+      if (!isCurrentRun(run)) return;
+      throw refuse('The title was removed while it was being designed, so the design was not added.', 409, 'FILM_TITLE_REMOVED');
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -159,14 +165,15 @@ export async function startTitleDesign(workId, draftId, input) {
   const key = keyOf(workId, draftId, input.shotId);
   if (runs.get(key)?.status === 'running') throw refuse('A title for this shot is already being designed.', 409, 'FILM_TITLE_RUNNING');
   const controller = new AbortController();
-  const run = { workId, draftId, shotId: input.shotId, status: 'running', stage: 'designing', startedAt: new Date().toISOString(), controller };
+  const run = { workId, draftId, shotId: input.shotId, status: 'running', stage: 'designing', startedAt: new Date().toISOString(), controller, committed: false };
   // Held before the first await, so a double tap starts one run.
   runs.set(key, run);
   let plan;
   try {
     plan = await planDesign(workId, draftId, input);
-    if (controller.signal.aborted || runs.get(key) !== run) return listTitleDesignRuns(workId);
+    if (!isCurrentRun(run)) return listTitleDesignRuns(workId);
     await updateDraftShotFinishing(workId, draftId, input.shotId, (entry) => {
+      if (!isCurrentRun(run)) return undefined;
       const textEffect = wordsFor(entry?.textEffect, input);
       return isDeepStrictEqual(textEffect, entry?.textEffect) ? undefined : { ...entry, textEffect };
     });
@@ -174,27 +181,27 @@ export async function startTitleDesign(workId, draftId, input) {
     if (runs.get(key) === run) runs.delete(key);
     throw error;
   }
-  if (controller.signal.aborted || runs.get(key) !== run) return listTitleDesignRuns(workId);
+  if (!isCurrentRun(run)) return listTitleDesignRuns(workId);
   announce(workId);
   console.log(`🎬 Designing a film title on ${plan.provider.id}${input.note ? ' (revision)' : ''}`);
   design(run, plan, input).then(() => {
-    if (runs.get(key) !== run) return;
+    if (!isCurrentRun(run)) return;
     runs.delete(key);
     announce(workId);
     console.log('✅ Film title design saved');
   }, (error) => {
-    if (controller.signal.aborted || runs.get(key) !== run) return;
+    if (!isCurrentRun(run)) return;
     console.warn(`⚠️ Film title design failed: ${error.message}`);
     setRun(run, { status: 'failed', stage: null, message: String(error.message).slice(0, 800) });
   }).catch((error) => console.error(`❌ Film title design could not be reported: ${error.message}`));
   return listTitleDesignRuns(workId);
 }
 
-/** Cancel an active title design run for a shot. Idempotent no-op if no run is active. */
+/** Cancel an active title design run for a shot. Idempotent no-op if no run is active or its final write already committed. */
 export function cancelTitleDesign(workId, draftId, shotId) {
   const key = keyOf(workId, draftId, shotId);
   const run = runs.get(key);
-  if (run?.status === 'running') {
+  if (run?.status === 'running' && !run.committed) {
     runs.delete(key);
     run.controller?.abort();
     announce(workId);
