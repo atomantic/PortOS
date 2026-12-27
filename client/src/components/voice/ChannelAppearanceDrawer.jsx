@@ -1,11 +1,16 @@
 /** Shared Channel Appearance drawer: Renderer, 3D avatar (Saved humanoid / Build from portrait), and Fallback portrait. */
 import { useId, useState } from 'react';
 import Drawer from '../Drawer';
-import { TabPanel } from '../ui/TabPills';
+import TabPills, { TabPanel } from '../ui/TabPills';
 import AvatarPortrait from './AvatarPortrait';
 import ChannelHumanoidPicker from './ChannelHumanoidPicker';
 import ChannelRendererSelector from './ChannelRendererSelector';
 import RiggedAvatarAuthoring from './RiggedAvatarAuthoring.jsx';
+
+const SOURCE_TABS = [
+  { id: 'humanoid', label: 'Saved humanoid' },
+  { id: 'portrait', label: 'Build from portrait' },
+];
 
 function rigStatusLabel(rig) {
   if (!rig) return null;
@@ -99,38 +104,16 @@ function DrawerContent({
           </p>
         )}
 
-        <div role="tablist" aria-label={`3D avatar source for channel ${number}`} className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            role="tab"
-            id={`${tabPrefix}-tab-humanoid`}
-            aria-controls={`${tabPrefix}-panel-humanoid`}
-            aria-selected={sourceTab === 'humanoid'}
-            onClick={() => setSourceTab('humanoid')}
-            className={`min-h-10 rounded-lg border px-2.5 py-1.5 text-xs transition-colors pointer-coarse:min-h-11 ${
-              sourceTab === 'humanoid'
-                ? 'border-port-accent bg-port-accent/15 font-medium text-port-accent-text'
-                : 'border-port-border bg-port-bg text-port-text-muted hover:text-port-text'
-            }`}
-          >
-            Saved humanoid
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id={`${tabPrefix}-tab-portrait`}
-            aria-controls={`${tabPrefix}-panel-portrait`}
-            aria-selected={sourceTab === 'portrait'}
-            onClick={() => setSourceTab('portrait')}
-            className={`min-h-10 rounded-lg border px-2.5 py-1.5 text-xs transition-colors pointer-coarse:min-h-11 ${
-              sourceTab === 'portrait'
-                ? 'border-port-accent bg-port-accent/15 font-medium text-port-accent-text'
-                : 'border-port-border bg-port-bg text-port-text-muted hover:text-port-text'
-            }`}
-          >
-            Build from portrait
-          </button>
-        </div>
+        <TabPills
+          tabs={SOURCE_TABS}
+          activeTab={sourceTab}
+          onChange={setSourceTab}
+          variant="pills"
+          size="sm"
+          stretch
+          ariaLabel={`3D avatar source for channel ${number}`}
+          controlsIdPrefix={tabPrefix}
+        />
 
         <TabPanel prefix={tabPrefix} tabId={sourceTab} resetKey={sourceTab}>
           {sourceTab === 'humanoid' ? (

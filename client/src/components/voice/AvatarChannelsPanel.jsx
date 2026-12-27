@@ -70,7 +70,7 @@ function ChannelRow({ index, channel, active, appearanceOpen, agentDefaults, tun
         active ? 'border-port-accent/50 bg-port-accent/5' : 'border-port-border bg-port-bg'
       }`}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={onSelect}
