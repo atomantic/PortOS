@@ -56,6 +56,7 @@ const { asyncNoop, noop, steps, providerCalls, collectionStore } = vi.hoisted(()
       fillConversationText: vi.fn(),
       initGoalDateAlerts: vi.fn(async () => {}),
       startHostedSessions: vi.fn(),
+      startFileDescriptorMonitor: vi.fn(asyncNoop),
       stopHostedSessions: vi.fn(),
       stopHarnessRecovery: vi.fn(),
       stopUpdateRecovery: vi.fn(),
@@ -173,6 +174,7 @@ vi.mock('./eidoverse/eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime: a
 vi.mock('./dockerContainment.js', () => ({ reconcileDockerContainment: asyncNoop }));
 vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: async () => false }));
 vi.mock('./codeAnimation/execution.js', () => ({ rearmCodeAnimationExecution: asyncNoop }));
+vi.mock('./fileDescriptorPressure.js', () => ({ startFileDescriptorPressureMonitor: steps.startFileDescriptorMonitor }));
 vi.mock('./eventScheduler.js', () => ({ quiesce: steps.quiesceScheduled, drain: steps.drainScheduled }));
 vi.mock('./settings.js', () => ({
   getSettings: async () => ({}),
@@ -524,6 +526,7 @@ describe('boot wiring', () => {
     }
 
     expect(aiToolkit.services.providers.getAllProviders).toHaveBeenCalledOnce();
+    expect(steps.startFileDescriptorMonitor).toHaveBeenCalledOnce();
     for (const call of [...Object.values(providerCalls), steps.openCredentialSession]) expect(call).not.toHaveBeenCalled();
     expect(console.error).not.toHaveBeenCalled();
   });
