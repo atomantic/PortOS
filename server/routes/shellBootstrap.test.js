@@ -36,7 +36,7 @@ vi.mock('../services/voice/config.js', () => ({
     enabled: true,
     hotkey: 'Space',
     stt: { engine: 'whisper', modelPath: '/private/file' },
-    llm: { provider: 'ollama', model: 'example-model:7b', systemPrompt: 'private prompt' },
+    llm: { provider: 'ollama', model: 'example-model:7b', systemPrompt: 'private prompt', personality: { name: 'Example', speechStyle: 'brief', customPrompt: 'private note' } },
     tts: { engine: 'qwen3-tts', rate: 1, qwen3: { voice: 'example-voice', modelId: 'private/model' } },
   }),
 }));
@@ -103,7 +103,10 @@ it('gates the private snapshot and projects only the fields needed to boot the s
       hotkey: 'Space',
       vad: {},
       stt: { engine: 'whisper' },
-      llm: { provider: 'ollama', model: 'example-model:7b', fastPath: null, personality: null },
+      llm: {
+        provider: 'ollama', model: 'example-model:7b', fastPath: null,
+        personality: { name: 'Example', speechStyle: 'brief', customPrompt: 'private note' },
+      },
       tts: { engine: 'qwen3-tts', voice: 'example-voice', rate: 1 },
     },
     maintenance: { state: 'normal', blockerCount: 0 },
@@ -178,4 +181,10 @@ describe('features slice setup needs host control (#24422)', () => {
     expect((await getFrom('192.0.2.10').set('Authorization', 'Bearer example-session')).status).toBe(200);
     expect(reads.features).toHaveBeenLastCalledWith({ includeSetup: true });
   });
+});
+
+it('keeps the voice custom prompt from a password-free caller without host control', async () => {
+  reads.authEnabled.mockReturnValue(false);
+  expect((await getFrom('192.0.2.10')).body.voiceConfig.llm.personality).toEqual({ name: 'Example', speechStyle: 'brief' });
+  expect((await getFrom('127.0.0.1')).body.voiceConfig.llm.personality.customPrompt).toBe('private note');
 });

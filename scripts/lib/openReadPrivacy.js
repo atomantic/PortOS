@@ -70,7 +70,7 @@ const shapedSettings = (blender) => ({
   portosMetricsStitch: { workspaceId: `${SEED}portosMetricsStitch.workspace`, contextId: `${SEED}portosMetricsStitch.context` },
   privacy: { recheck: { enabled: false, cronExpression: '0 3 * * 1' }, note: `${SEED}privacy` },
   'skills.externalDirs': [`${SEED}skills.externalDirs`],
-  voice: { stt: { modelPath: `${SEED}voice.stt` }, llm: { systemPrompt: `${SEED}voice.llm` }, facetime: { targetHandle: `${SEED}voice.facetime` } },
+  voice: { stt: { modelPath: `${SEED}voice.stt` }, llm: { systemPrompt: `${SEED}voice.llm`, personality: { customPrompt: `${SEED}voice.personality` } }, facetime: { targetHandle: `${SEED}voice.facetime` } },
 });
 
 const appText = (field) => `${SEED}app.${field}`;
@@ -124,6 +124,8 @@ export function seedPrivateFiles(root) {
     write(file, JSON.stringify(deepMerge(current, patch), null, 2));
   };
   extend('settings.json', privateSettings(blender));
+  // No row in SETTINGS_READ_ACCESS, but the open avatar library reads the channels.
+  extend('settings.json', { voiceAvatarChannels: { channels: [{ label: 'Example', agent: { customPrompt: `${SEED}channel.customPrompt` } }] } });
   // Stored text from a failed run or an older version can quote a host path.
   const bucket = { completed: 1, succeeded: 0, failed: 1, totalDurationMs: 1000 };
   extend('cos/learning.json', {
@@ -191,6 +193,7 @@ export async function checkOpenReads(port, root) {
   const readable = {
     'GET /api/settings': privateValues(JSON.stringify(privateSettings(`${SEED}blender`))),
     'GET /api/tools': [`${SEED}tool.config`],
+    'GET /api/voice/avatar/library': [`${SEED}channel.customPrompt`],
     'GET /api/cos/tasks': [`${SEED}task`],
     'GET /api/cos/jobs': [`${SEED}job`],
     [`GET /api/cos/schedule/task/${TASK_TYPE}/prompt`]: [`${SEED}schedule`],

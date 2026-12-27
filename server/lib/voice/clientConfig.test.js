@@ -27,8 +27,14 @@ describe('voice client config projection', () => {
     expect(projected.llm.personality).toBeNull();
   });
 
-  it('the change event matches the client projection without legacy fields', () => {
-    const projected = projectVoiceClientConfig(CONFIG);
+  it('gives the custom prompt to operators only', () => {
+    const config = { ...CONFIG, llm: { ...CONFIG.llm, personality: { name: 'Example', customPrompt: 'Synthetic note' } } };
+    expect(projectVoiceClientConfig(config).llm.personality).toEqual({ name: 'Example' });
+    expect(voiceConfigChangedPayload(config).llm.personality.customPrompt).toBe('Synthetic note');
+  });
+
+  it('the change event matches the operator projection without legacy fields', () => {
+    const projected = projectVoiceClientConfig(CONFIG, { hostControl: true });
     const event = voiceConfigChangedPayload(CONFIG);
     expect(event).toEqual(projected);
     expect(event).not.toHaveProperty('sttEngine');

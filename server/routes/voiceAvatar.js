@@ -2,6 +2,7 @@
 // avatar library (the shared Avatars collection plus this install's channel assignments).
 import express, { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { getAvatarStatus, manageAvatar, renderAvatar, renderAvatarIdle } from '../services/voice/avatarRuntime.js';
 import { MAX_AVATAR_WAV_BYTES } from '../lib/uploadLimits.js';
@@ -47,6 +48,11 @@ function streamFrames(res, run) {
   });
 }
 
+const withoutCustomPrompt = (channel) => {
+  const { customPrompt: _private, ...agent } = channel.agent ?? {};
+  return { ...channel, agent };
+};
+
 const router = Router();
 router.get('/status', asyncHandler(async (_req, res) => { res.json(await getAvatarStatus()); }));
 router.post('/runtime', asyncHandler(async (req, res) => {
@@ -55,7 +61,10 @@ router.post('/runtime', asyncHandler(async (req, res) => {
 }));
 router.get('/library', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
-  res.json(await getAvatarLibrary());
+  const library = await getAvatarLibrary();
+  // Open pages use the portraits and channel names; the persona's free text stays with operators.
+  res.set('Cache-Control', 'private, no-store')
+    .json(requestHasHostControl(req) ? library : { ...library, channels: library.channels.map(withoutCustomPrompt) });
 }));
 router.post('/library', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);

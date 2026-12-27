@@ -21,7 +21,6 @@ const reads = {
     return { theme, themeMode, themeEffects, timezone, instanceAppIcon };
   },
   selfInstance: async () => ({ name: (await getSelf())?.name }),
-  voiceConfig: async () => projectVoiceClientConfig(await getVoiceConfig()),
   maintenance: readinessProjection,
   passwordRisk: getPasswordRiskStatus,
   updateStatus: getShellUpdateStatus,
@@ -50,6 +49,7 @@ router.get('/bootstrap', asyncHandler(async (req, res) => {
   // The features slice's `setup` (Eidoverse host probe, repo URL, the operator's GitHub owner) follows the same rule (#24422).
   const slices = {
     ...reads,
+    voiceConfig: async () => projectVoiceClientConfig(await getVoiceConfig(), { hostControl }),
     features: () => getInstanceFeatures({ includeSetup: hostControl }),
     ...(hostControl ? operatorReads : {}),
   };
