@@ -74,7 +74,12 @@ export function resolveAvatarBackendId(requestedBackend, rawSpec, options = {}) 
  * - When `requestedBackend === 'mpfb2'` and `options.allowFallback === true`,
  *   falls back cleanly to `procedural` if Blender/MPFB2 is unavailable.
  */
+function isAbortError(err, signal) {
+  return Boolean(signal?.aborted || err?.name === 'AbortError' || err?.code === 'ABORT_ERR' || err?.code === 'REQUEST_ABORTED');
+}
+
 export async function buildHumanoidAvatarGlb(rawSpec, options = {}) {
+  options.signal?.throwIfAborted();
   const spec = normalizeAvatarSpec(rawSpec);
   const requested = normalizeBackendId(options.backend || 'auto');
   const resolvedId = resolveAvatarBackendId(requested, spec, options);
@@ -109,6 +114,7 @@ export async function buildHumanoidAvatarGlb(rawSpec, options = {}) {
     try {
       return await entry.build(spec, options);
     } catch (err) {
+      if (isAbortError(err, options.signal)) throw err;
       const fallback = registry.get('procedural');
       if (!fallback?.build) throw err;
       const result = await fallback.build(spec, options);
@@ -124,7 +130,7 @@ export async function buildHumanoidAvatarGlb(rawSpec, options = {}) {
     try {
       return await entry.build(spec, options);
     } catch (err) {
-      if (err?.code !== 'AVATAR_BACKEND_UNAVAILABLE') throw err;
+      if (isAbortError(err, options.signal) || err?.code !== 'AVATAR_BACKEND_UNAVAILABLE') throw err;
       const fallback = registry.get('procedural');
       if (!fallback?.build) throw err;
       const result = await fallback.build(spec, options);
@@ -144,7 +150,10 @@ registerAvatarBackend('procedural', {
   license: 'MIT',
   available: true,
   description: 'Fast built-in MIT parametric humanoid generator (default for stylized avatars).',
-  build: async (spec) => buildProceduralHumanoidGlb(spec),
+  build: async (spec, options) => {
+    options?.signal?.throwIfAborted();
+    return buildProceduralHumanoidGlb(spec);
+  },
 });
 
 registerAvatarBackend('mhr', {

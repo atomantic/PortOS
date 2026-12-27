@@ -9,7 +9,7 @@ import { formatBytes } from '../../lib/formatters.js';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { useGLTF } from '../../lib/three/gltf.js';
 import { WebGLCanvasGuard } from '../../lib/three/WebGLCanvasGuard.jsx';
-import { Box, Check, RotateCcw, ScanFace } from '../icons';
+import { Box, Check, ChevronRight, Loader2, RotateCcw, ScanFace } from '../icons';
 import TabPills, { TabPanel } from '../ui/TabPills';
 import UseInVoiceCall from '../voice/UseInVoiceCall.jsx';
 import { useAvatarLibrary } from '../voice/useAvatarLibrary';
@@ -142,7 +142,52 @@ function CameraControls({ base, framing, onChange }) {
   );
 }
 
-export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backend, initialChannel, onSave, onRevert, studio, onStudioChange }) {
+export function HumanoidBuildStatusBanner({ operation, onCancel, onDismiss }) {
+  if (!operation) return null;
+  if (operation.status === 'failed') {
+    return (
+      <div role="alert" data-testid="build-status-banner"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-port-error bg-port-card px-3 py-2 text-xs">
+        <p className="min-w-0 flex-1 font-medium text-port-error-text">
+          {operation.error || 'The avatar update could not be completed.'}
+        </p>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {operation.retry && (
+            <button type="button" className="port-btn port-btn-secondary text-xs" onClick={operation.retry}>
+              Retry
+            </button>
+          )}
+          {onDismiss && (
+            <button type="button" className="port-btn port-btn-ghost text-xs" onClick={onDismiss}>
+              Dismiss
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+  if (operation.status !== 'running') return null;
+  return (
+    <div data-testid="build-status-banner"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-port-accent/50 bg-port-card px-3 py-2 text-xs text-port-text">
+      <div role="status" className="flex min-w-0 flex-1 items-center gap-2">
+        <Loader2 size={14} aria-hidden="true" className="shrink-0 animate-spin text-port-accent" />
+        <span className="min-w-0 truncate">{operation.stage || 'Building 3D model…'}</span>
+      </div>
+      {onCancel && (
+        <button type="button" className="port-btn port-btn-secondary shrink-0 text-xs" onClick={onCancel}>
+          Cancel
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function HumanoidPreview({
+  avatar, draftSpec, busy, operation, onCancelOperation, onDismissOperation,
+  dirty, backend, initialChannel, onSave, onRevert, studio, onStudioChange,
+}) {
+  const isBusy = Boolean(busy || operation?.status === 'running');
   const { build, id, spec, modelUrl } = avatar;
   const ready = isHumanoidVoiceReady(build);
   // Keep one heavy model across both views. A rebuild or a new selection
@@ -198,18 +243,19 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
               onClick={() => setShowFraming(open => !open)}>Framing</button>
           )}
           {dirty && (
-            <button type="button" disabled={busy} onClick={onRevert} className="port-btn port-btn-secondary text-xs">
+            <button type="button" disabled={isBusy} onClick={onRevert} className="port-btn port-btn-secondary text-xs">
               <RotateCcw size={13} /> Revert
             </button>
           )}
           {!metahuman && (
-            <button type="button" disabled={busy || !dirty} onClick={onSave}
+            <button type="button" disabled={isBusy || !dirty} onClick={onSave}
               className={`port-btn ${dirty ? 'port-btn-primary' : 'port-btn-secondary'} text-xs`}>
               {dirty ? (reshaping ? 'Rebuild 3D Model' : 'Save details') : <><Check size={14} /> 3D Model Up to Date</>}
             </button>
           )}
         </div>
       </div>
+      <HumanoidBuildStatusBanner operation={operation} onCancel={onCancelOperation} onDismiss={onDismissOperation} />
       <TabPanel prefix={prefix} tabId={activeView} className="relative flex h-[clamp(16rem,41dvh,30rem)] min-h-[16rem] min-w-0 flex-col @min-[50rem]/editor:flex-1">
         <Suspense fallback={load}>
           {portrait ? (
@@ -218,7 +264,6 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
           ) : <GlbViewer src={src} modelKey={modelUrl} downloadName={`${id}${draft?.src ? '-draft' : ''}.glb`} fill />}
         </Suspense>
       </TabPanel>
-      {busy && <p role="status" className="text-xs text-port-accent-text">Updating avatar…</p>}
       {dirty && <p role="status" className="text-xs text-port-warning">
         {draft?.error || (reshaping ? 'Quick preview uses the procedural model. Rebuild to apply your changes.' : 'Save your changes before assigning this avatar.')}
       </p>}
@@ -235,15 +280,23 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
       )}
       <div className="space-y-2 rounded-xl border border-port-border bg-port-card p-3">
         {ready ? (
-          <UseInVoiceCall source={{ humanoidAvatarId: id }} camera={camera} disabled={busy || dirty} index={index}
+          <UseInVoiceCall source={{ humanoidAvatarId: id }} camera={camera} disabled={isBusy || dirty} index={index}
             onAssigned={() => setCrop(current => current === crop ? null : current)} onSelectChannel={value => { setChannelIndex(value); setCrop(null); }} />
         ) : (
           <p className="text-sm text-port-warning">Voice Call needs an export with jaw movement and at least three more distinct speech shapes. You can still use this model in Cast.</p>
         )}
-        {!studioCamera && <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-port-text-muted">
-          <span>{build.skeleton} · {build.boneCount} bones · {mapped}/19 face controls</span>
-          <span>{build.backend} · {build.license} · {formatBytes(build.byteLength)}</span>
-        </div>}
+        {!studioCamera && (
+          <details className="group border-t border-port-border pt-2 text-xs text-port-text-muted" data-testid="preview-technical-details">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-port-text-muted hover:text-port-text">
+              <span>Technical details</span>
+              <ChevronRight size={14} aria-hidden="true" className="transition-transform group-open:rotate-90" />
+            </summary>
+            <div className="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1 font-mono text-[11px] text-port-text-muted">
+              <span>{build.skeleton} · {build.boneCount} bones · {mapped}/19 face controls</span>
+              <span>{build.backend} · {build.license} · {formatBytes(build.byteLength)}</span>
+            </div>
+          </details>
+        )}
       </div>
     </section>
   );

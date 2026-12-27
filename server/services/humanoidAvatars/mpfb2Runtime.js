@@ -172,13 +172,19 @@ export async function probeMpfb2Import({
   addonDir,
   execFileImpl = execFile,
   timeoutMs = 30000,
+  signal,
 } = {}) {
+  signal?.throwIfAborted();
   if (!python || !addonDir) return { ok: false, error: 'Missing Python interpreter or MPFB2 addon path' };
   const stdout = await new Promise((resolvePromise) => {
-    execFileImpl(python, ['-c', MPFB2_IMPORT_PROBE_SOURCE, addonDir], { timeout: timeoutMs }, (err, out) =>
-      resolvePromise(err ? null : String(out ?? '')),
+    execFileImpl(
+      python,
+      ['-c', MPFB2_IMPORT_PROBE_SOURCE, addonDir],
+      { timeout: timeoutMs, ...(signal ? { signal } : {}) },
+      (err, out) => resolvePromise(err ? null : String(out ?? '')),
     );
   }).catch(() => null);
+  signal?.throwIfAborted();
   if (stdout === null) return { ok: false, error: 'MPFB2 import probe did not complete' };
   try {
     const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -202,7 +208,9 @@ export async function probeMpfb2Readiness({
   existsSyncImpl = existsSync,
   probeImportImpl = probeMpfb2Import,
   skipImportProbe = false,
+  signal,
 } = {}) {
+  signal?.throwIfAborted();
   const paths = mpfb2Paths(mpfb2Dir);
   const addonInstalled = Boolean(existsSyncImpl(paths.addonInit));
   const manifest = await readManifestSafe(paths.manifestPath);
@@ -272,10 +280,13 @@ export async function probeMpfb2Readiness({
   }
 
   if (!skipImportProbe) {
+    signal?.throwIfAborted();
     const importProbe = await probeImportImpl({
       python: blender.python,
       addonDir: paths.addonDir,
+      signal,
     });
+    signal?.throwIfAborted();
     if (!importProbe.ok) {
       return {
         ...base,
@@ -317,12 +328,15 @@ export function safeZipTargetPath(destDir, entryName) {
  * If `stripPrefix` is provided, only entries starting with `stripPrefix` are extracted
  * with that prefix stripped.
  */
-export async function extractZipArchive(zipPath, destDir, { stripPrefix = '' } = {}) {
+export async function extractZipArchive(zipPath, destDir, { stripPrefix = '', signal } = {}) {
+  signal?.throwIfAborted();
   const entries = await listZipEntries(zipPath);
+  signal?.throwIfAborted();
   await ensureDir(destDir);
   let extracted = 0;
 
   for (const [name] of entries) {
+    signal?.throwIfAborted();
     if (name.endsWith('/')) continue;
     let relPath = name;
     if (stripPrefix) {
@@ -333,18 +347,24 @@ export async function extractZipArchive(zipPath, destDir, { stripPrefix = '' } =
     if (!targetPath) continue;
     await mkdir(dirname(targetPath), { recursive: true });
     const data = await readZipEntry(zipPath, name, entries);
-    await writeFile(targetPath, data);
+    signal?.throwIfAborted();
+    await writeFile(targetPath, data, signal ? { signal } : undefined);
     extracted += 1;
   }
 
   return extracted;
 }
 
+function isAbortError(err, signal) {
+  return Boolean(signal?.aborted || err?.name === 'AbortError' || err?.code === 'ABORT_ERR' || err?.code === 'REQUEST_ABORTED');
+}
+
 /**
  * Download an archive from candidate URLs and verify its SHA-256 digest BEFORE
  * writing to `destPath`. Rejects on missing or mismatched digest.
  */
-export async function downloadAndVerifyArchive(urls, destPath, expectedSha256, fetchImpl = fetch) {
+export async function downloadAndVerifyArchive(urls, destPath, expectedSha256, fetchImpl = fetch, signal) {
+  signal?.throwIfAborted();
   if (!expectedSha256 || typeof expectedSha256 !== 'string') {
     throw new Error(`Pinned SHA-256 digest is required before downloading ${Array.isArray(urls) ? urls[0] : urls}`);
   }
@@ -353,16 +373,19 @@ export async function downloadAndVerifyArchive(urls, destPath, expectedSha256, f
   let lastError = null;
 
   for (const url of candidates) {
+    signal?.throwIfAborted();
     try {
       const res = await fetchImpl(url, {
         headers: { 'User-Agent': 'PortOS-HumanoidAvatars/1.0' },
         redirect: 'follow',
+        ...(signal ? { signal } : {}),
       });
       if (!res.ok) {
         lastError = new Error(`HTTP ${res.status} downloading ${url}`);
         continue;
       }
       const buf = Buffer.from(await res.arrayBuffer());
+      signal?.throwIfAborted();
       const actualSha256 = createHash('sha256').update(buf).digest('hex');
       if (actualSha256 !== normalizedExpected) {
         const err = new Error(
@@ -371,16 +394,49 @@ export async function downloadAndVerifyArchive(urls, destPath, expectedSha256, f
         err.code = 'MPFB2_DIGEST_MISMATCH';
         throw err;
       }
+      signal?.throwIfAborted();
       const tmpPath = `${destPath}.${process.pid}.${Date.now()}.tmp`;
       await writeFile(tmpPath, buf);
       await rename(tmpPath, destPath);
       return { url, bytes: buf.byteLength, sha256: actualSha256 };
     } catch (err) {
-      if (err?.code === 'MPFB2_DIGEST_MISMATCH') throw err;
+      if (isAbortError(err, signal) || err?.code === 'MPFB2_DIGEST_MISMATCH') throw err;
       lastError = err;
     }
   }
   throw lastError || new Error(`Failed to download ${candidates[0] || 'asset'}`);
+}
+
+function awaitSharedInstall(entry, signal) {
+  signal?.throwIfAborted();
+  entry.waiters += 1;
+  return new Promise((resolvePromise, rejectPromise) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      entry.waiters = Math.max(0, entry.waiters - 1);
+      if (entry.waiters === 0) entry.controller.abort();
+      rejectPromise(signal.reason);
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    entry.job.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        resolvePromise(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        rejectPromise(err);
+      },
+    );
+  });
 }
 
 async function moveIfExists(fromPath, toPath, renameImpl = rename) {
@@ -412,13 +468,25 @@ export async function installMpfb2Runtime({
   addonArchive = MPFB2_ADDON_ARCHIVE,
   assetPacks = MPFB2_CC0_ASSET_PACKS,
   renameImpl = rename,
+  signal,
 } = {}) {
+  signal?.throwIfAborted();
   const resolvedDir = resolve(mpfb2Dir);
-  if (installLocks.has(resolvedDir)) {
-    return installLocks.get(resolvedDir);
+  while (installLocks.has(resolvedDir)) {
+    const existing = installLocks.get(resolvedDir);
+    if (!existing.controller.signal.aborted) {
+      return awaitSharedInstall(existing, signal);
+    }
+    await existing.job.catch(() => {});
+    signal?.throwIfAborted();
   }
 
-  const job = (async () => {
+  const controller = new AbortController();
+  const installSignal = controller.signal;
+  const entry = { controller, waiters: 0, job: null };
+
+  entry.job = (async () => {
+    installSignal.throwIfAborted();
     const paths = mpfb2Paths(resolvedDir);
     await ensureDir(resolvedDir);
 
@@ -444,10 +512,14 @@ export async function installMpfb2Runtime({
         addonZip,
         addonArchive.sha256,
         fetchImpl,
+        installSignal,
       );
+      installSignal.throwIfAborted();
       const addonFiles = await extractZipImpl(addonZip, stagedAddonDest, {
         stripPrefix: addonArchive.prefix,
+        signal: installSignal,
       });
+      installSignal.throwIfAborted();
       if (addonFiles === 0) {
         throw new Error(`MPFB2 archive did not contain expected prefix "${addonArchive.prefix}"`);
       }
@@ -457,6 +529,7 @@ export async function installMpfb2Runtime({
       const packResults = [];
 
       for (const pack of packsToInstall) {
+        installSignal.throwIfAborted();
         const packZip = join(downloadsDir, `${pack.id}.zip`);
         try {
           const dl = await downloadAndVerifyArchive(
@@ -464,8 +537,11 @@ export async function installMpfb2Runtime({
             packZip,
             pack.sha256,
             fetchImpl,
+            installSignal,
           );
-          const fileCount = await extractZipImpl(packZip, stagedAssetsDataDir);
+          installSignal.throwIfAborted();
+          const fileCount = await extractZipImpl(packZip, stagedAssetsDataDir, { signal: installSignal });
+          installSignal.throwIfAborted();
           packResults.push({
             id: pack.id,
             label: pack.label,
@@ -478,6 +554,7 @@ export async function installMpfb2Runtime({
             sourceUrl: dl.url,
           });
         } catch (err) {
+          if (isAbortError(err, installSignal)) throw err;
           if (pack.required || err?.code === 'MPFB2_DIGEST_MISMATCH') {
             throw new Error(`Failed to install CC0 pack "${pack.id}": ${err?.message || err}`);
           }
@@ -493,12 +570,16 @@ export async function installMpfb2Runtime({
       }
 
       // 3. If Blender is ready, verify staged addon imports cleanly BEFORE publishing
+      installSignal.throwIfAborted();
       const rigging = await getRiggingReadinessImpl();
+      installSignal.throwIfAborted();
       if (rigging?.ready && rigging.python && !skipImportProbe) {
         const probe = await probeImportImpl({
           python: rigging.python,
           addonDir: stagedAddonDir,
+          signal: installSignal,
         });
+        installSignal.throwIfAborted();
         if (!probe.ok) {
           throw new Error(`Staged MPFB2 addon failed import probe: ${probe.error || 'unknown error'}`);
         }
@@ -514,6 +595,9 @@ export async function installMpfb2Runtime({
         packs: packResults,
       };
       await writeFile(stagedManifestPath, JSON.stringify(manifest, null, 2));
+
+      // Commit boundary: aborting up to this point leaves live installation untouched.
+      installSignal.throwIfAborted();
 
       // 4. Transactionally swap staged install into live paths.
       // Every backup move and promotion move is recorded individually so any failure
@@ -585,9 +669,11 @@ export async function installMpfb2Runtime({
       throw err;
     }
   })().finally(() => {
-    installLocks.delete(resolvedDir);
+    if (installLocks.get(resolvedDir) === entry) {
+      installLocks.delete(resolvedDir);
+    }
   });
 
-  installLocks.set(resolvedDir, job);
-  return job;
+  installLocks.set(resolvedDir, entry);
+  return awaitSharedInstall(entry, signal);
 }

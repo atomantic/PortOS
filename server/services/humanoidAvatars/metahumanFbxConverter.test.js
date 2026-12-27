@@ -140,4 +140,28 @@ path = _Path()
       await rm(sandbox, { recursive: true, force: true });
     }
   });
+
+  it('forwards AbortSignal to the Blender worker and rejects with AbortError on cancel', async () => {
+    const tempRoot = await mkdtemp(join(tmpdir(), 'portos-mh-conv-cancel-'));
+    const abortController = new AbortController();
+    let capturedSignal = null;
+    try {
+      const runWorker = vi.fn(async ({ signal }) => {
+        capturedSignal = signal;
+        abortController.abort();
+        return { code: -1, tail: 'Rigging worker was cancelled and terminated.' };
+      });
+      await expect(
+        convertMetaHumanFbxToGlb('/tmp/test.fbx', {
+          resolvePython: () => '/opt/blender/python',
+          runWorker,
+          tempRoot,
+          signal: abortController.signal,
+        }),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      expect(capturedSignal).toBe(abortController.signal);
+    } finally {
+      await rm(tempRoot, { recursive: true, force: true });
+    }
+  });
 });

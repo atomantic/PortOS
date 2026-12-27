@@ -628,12 +628,15 @@ function buildMhrOutfits(evaluated, spec) {
  * MHR v1.2.2 from `assetsDir`.
  */
 export async function buildMhrHumanoidGlb(rawSpec, options = {}) {
+  options.signal?.throwIfAborted();
   const spec = normalizeAvatarSpec(rawSpec);
   const model = options.model || (await loadMhrModel({
     assetsDir: options.mhrAssetsDir || options.assetsDir,
     allowDownload: options.allowDownload,
     fetchFn: options.fetchFn,
+    signal: options.signal,
   }));
+  options.signal?.throwIfAborted();
 
   const evaluated = evaluateMhrBody(model, spec);
   const morphTargets = buildMhrFaceMorphTargets(model, evaluated);
