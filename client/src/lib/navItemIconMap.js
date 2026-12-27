@@ -87,6 +87,7 @@ export {
   Scale,
   ScanEye,
   ScrollText,
+  Send,
   Server,
   Share2,
   Shield,
