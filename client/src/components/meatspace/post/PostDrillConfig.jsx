@@ -24,6 +24,7 @@ import {
   COGNITIVE_STRING_FIELDS,
   COGNITIVE_TYPES,
   DRILL_META,
+  isValidProgressInfo,
   LLM_TYPES,
   MATH_STRING_FIELDS,
   MATH_TYPES,
@@ -151,6 +152,9 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
       .then(p => {
         if (!p || typeof p !== 'object' || Array.isArray(p)) {
           throw new Error('Unexpected math progress response');
+        }
+        if (!MATH_TYPES.some(type => isValidProgressInfo(p[type]))) {
+          throw new Error('Math ladder progress response was empty');
         }
         if (!cancelled) setMathProgressState({ status: 'ready', data: p, error: null });
       })

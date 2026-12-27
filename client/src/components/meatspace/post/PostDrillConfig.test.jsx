@@ -628,6 +628,139 @@ describe('PostDrillConfig', () => {
     }
   });
 
+  it('treats an empty {} math-progress response as an error rather than silent ready state', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    getPostMathProgress.mockResolvedValueOnce({});
+
+    try {
+      await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Mental Math/);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('Could not load math ladder progress');
+      expect(alert.textContent).toContain('empty');
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('handles actual HTTP 404 fallback by recovering adaptive-preview ladders, normalizing applied-numeracy rungs, and marking unavailable active non-legacy ladders', async () => {
+    const actualApi = await vi.importActual('../../../services/apiMeatspace.js');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const target = String(url);
+      const jsonResponse = (body, status = 200) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: () => 'application/json' },
+        json: async () => body,
+      });
+      if (target.endsWith('/meatspace/post/math-progress')) {
+        return jsonResponse({ error: 'Not found' }, 404);
+      }
+      if (target.endsWith('/meatspace/post/multiplication-progress')) {
+        return jsonResponse({
+          level: 0,
+          label: '1×1-digit',
+          atHardest: false,
+          currentMastered: false,
+          levels: [{ level: 0, label: '1×1-digit', samples: 5, accuracy: 0.8, mastered: false }],
+          thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+        });
+      }
+      if (target.endsWith('/meatspace/post/powers-progress')) {
+        return jsonResponse({
+          level: 0,
+          label: 'Powers of 2 — recall table',
+          atHardest: false,
+          currentMastered: false,
+          levels: [{ level: 0, label: 'Powers of 2 — recall table', samples: 4, accuracy: 0.75, mastered: false }],
+          thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+        });
+      }
+      if (target.endsWith('/meatspace/post/adaptive-preview')) {
+        return jsonResponse({
+          enabled: false,
+          drills: {
+            'doubling-chain': {
+              ladder: true,
+              type: 'doubling-chain',
+              level: 1,
+              label: '6 steps',
+              atHardest: false,
+              currentMastered: false,
+              levels: [
+                { level: 0, label: '4 steps', mastered: true },
+                { level: 1, label: '6 steps', samples: 2, accuracy: 0.9, completion: 1, mastered: false },
+              ],
+              thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+            },
+            'applied-numeracy': {
+              ladder: true,
+              type: 'applied-numeracy',
+              level: 1,
+              difficulty: 2,
+              label: 'Level 2',
+              atHardest: false,
+              currentMastered: false,
+              // Legacy 1-based rung IDs from getAppliedNumeracyProgress
+              levels: [
+                { level: 1, samples: 3, accuracy: 0.9, completion: 1, mastered: true },
+                { level: 2, samples: 2, accuracy: 0.85, completion: 1, mastered: false },
+                { level: 3, samples: 0, accuracy: 0, completion: 0, mastered: false },
+              ],
+              thresholds: { minSamples: 3, targetAccuracy: 0.8, minCompletion: 0.75 },
+            },
+            // Non-ladder adaptive entry (e.g. legacy server had progressive off or lacked ladder)
+            estimation: {
+              applied: false,
+              field: 'tolerancePct',
+              from: 20,
+              to: 20,
+              reason: 'insufficient-samples',
+            },
+          },
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${target}`);
+    });
+    getPostMathProgress.mockImplementation((opts) => actualApi.getPostMathProgress(opts));
+
+    try {
+      await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Mental Math/);
+
+      // Legacy multiplication + powers ladders render with answered questions.
+      expect(await screen.findByText(/Level 1 of 1 · 1×1-digit/)).toBeTruthy();
+      expect(screen.getByText(/5\/12 answered questions/)).toBeTruthy();
+      expect(screen.getByText(/4\/12 answered questions/)).toBeTruthy();
+
+      // Non-legacy ladders recovered from /post/adaptive-preview render with qualifying runs
+      // and normalized 0-based applied-numeracy rung stats.
+      expect(screen.getByText(/Level 2 of 2 · 6 steps/)).toBeTruthy();
+      expect(screen.getByText(/Level 2 of 3 · Level 2/)).toBeTruthy();
+      expect(screen.getByText(/2\/3 qualifying runs · 85%\/80% accuracy/)).toBeTruthy();
+
+      // Active non-legacy ladders missing from the fallback (estimation, serial-subtraction)
+      // display explicit unavailable notices instead of silently hiding managed knobs.
+      expect(screen.getByText(/Some math ladder progress is unavailable from this server/)).toBeTruthy();
+      expect(screen.getByText(/Ladder progress unavailable from this server\. Tolerance % is managed automatically/)).toBeTruthy();
+      expect(screen.queryByLabelText('Tolerance %')).toBeNull();
+
+      // Search results show the same explicit unavailable notice for the missing active ladder.
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search drills' }), { target: { value: 'Estimation' } });
+      expect(screen.getByText(/Some math ladder progress is unavailable from this server/)).toBeTruthy();
+      expect(screen.getByText(/Ladder progress unavailable from this server\. Tolerance % is managed automatically/)).toBeTruthy();
+
+      // Turning Progressive off reveals the manual field and clears the unavailable notice for Estimation.
+      fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Estimation' }));
+      expect(screen.getByLabelText('Tolerance %')).toBeTruthy();
+      expect(screen.queryByText(/Ladder progress unavailable from this server\. Tolerance %/)).toBeNull();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('cognitive drills default to Progressive on — n-back hides its knobs and shows its rung', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
     openTab(/Cognitive/);

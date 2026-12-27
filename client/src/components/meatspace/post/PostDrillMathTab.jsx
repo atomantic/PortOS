@@ -2,7 +2,7 @@ import ToggleSwitch from '../../ToggleSwitch';
 import InlineStatus from '../../ui/InlineStatus';
 import ListLoadError from '../../ui/ListLoadError';
 import DrillCard, { GroupBulkToggle } from './PostDrillCard';
-import { CARD_GRID, DRILL_META } from './PostDrillConfigMeta';
+import { CARD_GRID, DRILL_META, isValidProgressInfo } from './PostDrillConfigMeta';
 
 export default function PostDrillMathTab({
   drillTypes,
@@ -17,6 +17,14 @@ export default function PostDrillMathTab({
   onSetAllEnabled,
 }) {
   const mathProgress = mathProgressState?.status === 'ready' ? mathProgressState.data : null;
+  const missingProgressiveMath = mathProgressState?.status === 'ready'
+    && Object.entries(DRILL_META).some(([type, meta]) => {
+      const drillConfig = drillTypes[type] || {};
+      return meta.progressive === true
+        && drillConfig.enabled !== false
+        && drillConfig.progressive !== false
+        && !isValidProgressInfo(mathProgress?.[type]);
+    });
 
   return (
     <div className="space-y-3">
@@ -52,11 +60,19 @@ export default function PostDrillMathTab({
           retrying={mathProgressState.status === 'loading'}
         />
       )}
+      {missingProgressiveMath && (
+        <p className="rounded-lg border border-port-warning/30 bg-port-warning/5 px-3 py-2 text-xs text-port-warning">
+          Some math ladder progress is unavailable from this server. Turn Progressive off on an affected drill to edit its manual difficulty setting.
+        </p>
+      )}
       <div className={CARD_GRID}>
         {Object.entries(DRILL_META).map(([type, meta]) => {
           const drillConfig = drillTypes[type] || {};
           const supportsProgressive = meta.progressive === true;
           const progressive = supportsProgressive ? drillConfig.progressive !== false : undefined;
+          const validProgress = supportsProgressive && isValidProgressInfo(mathProgress?.[type])
+            ? mathProgress[type]
+            : null;
           return (
             <DrillCard
               key={type}
@@ -70,7 +86,8 @@ export default function PostDrillMathTab({
               adaptiveInfo={adaptiveEnabled ? adaptivePreview?.[type] : null}
               progressive={progressive}
               onToggleProgressive={supportsProgressive ? () => onToggleProgressive(type) : undefined}
-              progressInfo={supportsProgressive ? mathProgress?.[type] ?? null : null}
+              progressInfo={validProgress}
+              progressUnavailable={supportsProgressive && mathProgressState?.status === 'ready' && !validProgress}
               managedFieldKeys={supportsProgressive ? (meta.managedFieldKeys || []) : []}
               speedGated={meta.speedGated === true}
               managedLabel={meta.managedLabel}

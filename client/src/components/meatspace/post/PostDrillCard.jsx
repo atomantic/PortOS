@@ -106,6 +106,7 @@ export default function DrillCard({
   progressive,
   onToggleProgressive,
   progressInfo,
+  progressUnavailable = false,
   managedFieldKeys = [],
   speedGated = false,
   managedLabel = 'Manual knobs',
@@ -182,7 +183,15 @@ export default function DrillCard({
         <p key={e.field} role="alert" className="text-xs text-port-error mt-2">{e.message}</p>
       ))}
 
-      {enabled && supportsProgressive && progressive && <ProgressiveBadge info={progressInfo} speedGated={speedGated} managedLabel={managedLabel} />}
+      {enabled && supportsProgressive && progressive && (
+        progressInfo
+          ? <ProgressiveBadge info={progressInfo} speedGated={speedGated} managedLabel={managedLabel} />
+          : progressUnavailable && (
+            <p className="mt-3 text-xs text-port-warning">
+              Ladder progress unavailable from this server. {managedLabel} {managedLabel.endsWith('s') ? 'are' : 'is'} managed automatically while progressive is on — turn Progressive off to edit manually.
+            </p>
+          )
+      )}
       {enabled && !(supportsProgressive && progressive) && <AdaptiveBadge info={adaptiveInfo} />}
     </div>
   );

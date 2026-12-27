@@ -6,6 +6,7 @@ import {
   COGNITIVE_DRILL_META,
   COGNITIVE_TYPES,
   DRILL_META,
+  isValidProgressInfo,
   LLM_DRILL_META,
   LLM_TYPES,
   MATH_TYPES,
@@ -51,6 +52,14 @@ export default function PostDrillSearchResults({
   const anyMatchedMathProgressive = mathMatches.some(
     type => DRILL_META[type].progressive && drillTypes[type]?.progressive !== false
   );
+  const missingMatchedProgressiveMath = mathProgressState?.status === 'ready'
+    && mathMatches.some(type => {
+      const drillConfig = drillTypes[type] || {};
+      return DRILL_META[type].progressive === true
+        && drillConfig.enabled !== false
+        && drillConfig.progressive !== false
+        && !isValidProgressInfo(mathProgress?.[type]);
+    });
 
   if (totalMatches === 0) {
     return (
@@ -81,12 +90,20 @@ export default function PostDrillSearchResults({
               retrying={mathProgressState.status === 'loading'}
             />
           )}
+          {missingMatchedProgressiveMath && (
+            <p className="rounded-lg border border-port-warning/30 bg-port-warning/5 px-3 py-2 text-xs text-port-warning">
+              Some math ladder progress is unavailable from this server. Turn Progressive off on an affected drill to edit its manual difficulty setting.
+            </p>
+          )}
           <div className={CARD_GRID}>
             {mathMatches.map(type => {
               const meta = DRILL_META[type];
               const drillConfig = drillTypes[type] || {};
               const supportsProgressive = meta.progressive === true;
               const progressive = supportsProgressive ? drillConfig.progressive !== false : undefined;
+              const validProgress = supportsProgressive && isValidProgressInfo(mathProgress?.[type])
+                ? mathProgress[type]
+                : null;
               return (
                 <DrillCard
                   key={type}
@@ -100,7 +117,8 @@ export default function PostDrillSearchResults({
                   adaptiveInfo={adaptiveEnabled ? adaptivePreview?.[type] : null}
                   progressive={progressive}
                   onToggleProgressive={supportsProgressive ? () => onToggleMathProgressive(type) : undefined}
-                  progressInfo={supportsProgressive ? mathProgress?.[type] ?? null : null}
+                  progressInfo={validProgress}
+                  progressUnavailable={supportsProgressive && mathProgressState?.status === 'ready' && !validProgress}
                   managedFieldKeys={supportsProgressive ? (meta.managedFieldKeys || []) : []}
                   speedGated={meta.speedGated === true}
                   managedLabel={meta.managedLabel}

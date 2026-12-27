@@ -43,6 +43,16 @@ export function describeAdaptive(info) {
   return { text: `Adaptive: holding ${field} ${info.from}${pct}`, tone: 'hold' };
 }
 
+export function isValidProgressInfo(info) {
+  return Boolean(
+    info
+    && typeof info === 'object'
+    && !Array.isArray(info)
+    && Number.isInteger(info.level)
+    && Array.isArray(info.levels)
+  );
+}
+
 export const DRILL_META = {
   'doubling-chain': {
     progressive: true,

@@ -111,22 +111,114 @@ describe('getPostMathProgress', () => {
     expect(request).toHaveBeenCalledWith('/meatspace/post/math-progress', { silent: true });
   });
 
-  it('falls back to legacy multiplication and powers routes on 404 and tags sampleUnit', async () => {
+  it('falls back to legacy multiplication, powers, and adaptive-preview routes on 404 and normalizes rung IDs and sampleUnit', async () => {
     const { getPostMathProgress } = await import('./apiMeatspace.js');
     const notFound = Object.assign(new Error('HTTP 404'), { status: 404 });
     request
       .mockRejectedValueOnce(notFound)
-      .mockResolvedValueOnce({ level: 1, label: '1×2-digit', levels: [] })
-      .mockResolvedValueOnce({ level: 0, label: 'Powers of 2', levels: [] });
+      .mockResolvedValueOnce({ level: 1, label: '1×2-digit', levels: [{ level: 0, label: '1×1-digit' }, { level: 1, label: '1×2-digit' }] })
+      .mockResolvedValueOnce({ level: 0, label: 'Powers of 2', levels: [{ level: 0, label: 'Powers of 2' }] })
+      .mockResolvedValueOnce({
+        enabled: false,
+        drills: {
+          'doubling-chain': {
+            ladder: true,
+            type: 'doubling-chain',
+            level: 1,
+            label: '6 steps',
+            levels: [{ level: 0, label: '4 steps', mastered: true }, { level: 1, label: '6 steps', samples: 2, accuracy: 0.9, mastered: false }],
+          },
+          'serial-subtraction': {
+            ladder: true,
+            type: 'serial-subtraction',
+            level: 0,
+            label: '5 steps',
+            levels: [{ level: 0, label: '5 steps', samples: 1, accuracy: 0.85, mastered: false }],
+          },
+          estimation: {
+            applied: false,
+            field: 'tolerancePct',
+            from: 20,
+            to: 20,
+            reason: 'insufficient-samples',
+          },
+          'applied-numeracy': {
+            ladder: true,
+            type: 'applied-numeracy',
+            level: 1,
+            difficulty: 2,
+            label: 'Level 2',
+            levels: [
+              { level: 1, samples: 3, accuracy: 0.9, completion: 1, mastered: true },
+              { level: 2, samples: 2, accuracy: 0.85, completion: 1, mastered: false },
+              { level: 3, samples: 0, accuracy: 0, completion: 0, mastered: false },
+            ],
+          },
+        },
+      });
 
     const result = await getPostMathProgress({ silent: true });
     expect(result).toEqual({
-      multiplication: { level: 1, label: '1×2-digit', levels: [], sampleUnit: 'questions' },
-      powers: { level: 0, label: 'Powers of 2', levels: [], sampleUnit: 'questions' },
+      multiplication: {
+        level: 1,
+        label: '1×2-digit',
+        levels: [{ level: 0, label: '1×1-digit' }, { level: 1, label: '1×2-digit' }],
+        sampleUnit: 'questions',
+      },
+      powers: {
+        level: 0,
+        label: 'Powers of 2',
+        levels: [{ level: 0, label: 'Powers of 2' }],
+        sampleUnit: 'questions',
+      },
+      'doubling-chain': {
+        type: 'doubling-chain',
+        level: 1,
+        label: '6 steps',
+        levels: [{ level: 0, label: '4 steps', mastered: true }, { level: 1, label: '6 steps', samples: 2, accuracy: 0.9, mastered: false }],
+        sampleUnit: 'runs',
+      },
+      'serial-subtraction': {
+        type: 'serial-subtraction',
+        level: 0,
+        label: '5 steps',
+        levels: [{ level: 0, label: '5 steps', samples: 1, accuracy: 0.85, mastered: false }],
+        sampleUnit: 'runs',
+      },
+      'applied-numeracy': {
+        type: 'applied-numeracy',
+        level: 1,
+        difficulty: 2,
+        label: 'Level 2',
+        levels: [
+          { level: 0, difficulty: 1, label: 'Level 1', samples: 3, accuracy: 0.9, completion: 1, mastered: true },
+          { level: 1, difficulty: 2, label: 'Level 2', samples: 2, accuracy: 0.85, completion: 1, mastered: false },
+          { level: 2, difficulty: 3, label: 'Level 3', samples: 0, accuracy: 0, completion: 0, mastered: false },
+        ],
+        sampleUnit: 'runs',
+      },
     });
+    expect(result.estimation).toBeUndefined();
     expect(request).toHaveBeenNthCalledWith(1, '/meatspace/post/math-progress', { silent: true });
     expect(request).toHaveBeenNthCalledWith(2, '/meatspace/post/multiplication-progress', { silent: true });
     expect(request).toHaveBeenNthCalledWith(3, '/meatspace/post/powers-progress', { silent: true });
+    expect(request).toHaveBeenNthCalledWith(4, '/meatspace/post/adaptive-preview', { silent: true });
+  });
+
+  it('degrades to partial multiplication and powers progress when adaptive-preview fails during 404 fallback', async () => {
+    const { getPostMathProgress } = await import('./apiMeatspace.js');
+    const notFound = Object.assign(new Error('HTTP 404'), { status: 404 });
+    request
+      .mockRejectedValueOnce(notFound)
+      .mockResolvedValueOnce({ level: 0, label: '1×1-digit', levels: [{ level: 0, label: '1×1-digit' }] })
+      .mockResolvedValueOnce({ level: 0, label: 'Powers of 2', levels: [{ level: 0, label: 'Powers of 2' }] })
+      .mockRejectedValueOnce(new Error('Adaptive preview unavailable'));
+
+    const result = await getPostMathProgress({ silent: true });
+    expect(result).toEqual({
+      multiplication: { level: 0, label: '1×1-digit', levels: [{ level: 0, label: '1×1-digit' }], sampleUnit: 'questions' },
+      powers: { level: 0, label: 'Powers of 2', levels: [{ level: 0, label: 'Powers of 2' }], sampleUnit: 'questions' },
+    });
   });
 
   it('rethrows non-404 errors without calling legacy routes', async () => {
@@ -144,10 +236,11 @@ describe('getPostMathProgress', () => {
     request
       .mockRejectedValueOnce(notFound)
       .mockRejectedValueOnce(new Error('Legacy multiplication failed'))
-      .mockResolvedValueOnce({ level: 0, levels: [] });
+      .mockResolvedValueOnce({ level: 0, levels: [] })
+      .mockResolvedValueOnce({ drills: {} });
 
     await expect(getPostMathProgress({ silent: true })).rejects.toThrow('Legacy multiplication failed');
-    expect(request).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledTimes(4);
   });
 });
 
