@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 import { expect, it, vi } from 'vitest';
 import { liveMusic } from './mrt3.js';
@@ -32,4 +33,14 @@ it('keeps the model exclusive, orders frames and refuses unrelated stop requests
   } finally {
     vi.restoreAllMocks();
   }
+});
+
+it('keeps the unused cloud and CLI dependencies out of the hashed lock', () => {
+  const lock = readFileSync(new URL('../../../scripts/ml/mrt3.lock', import.meta.url), 'utf8');
+  const entries = lock.split('\n').filter(line => line && !line.startsWith('#'));
+  const names = entries.map(line => line.split('==')[0]);
+  for (const name of ['google-cloud-storage', 'simple-term-menu', 'gcsfs', 'grpcio', 'cryptography', 'aiohttp']) {
+    expect(names).not.toContain(name);
+  }
+  expect(entries.filter(line => !/ --hash=sha256:[0-9a-f]{64}/.test(line))).toEqual([]);
 });
