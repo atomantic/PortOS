@@ -6,11 +6,11 @@
 import { BLENDER_MODEL_FIXED_VIEWS as FIXED_VIEW_ANGLES } from '../../../server/lib/blenderModelCameras.js';
 import { formatCount } from './formatters.js';
 
-export const BLENDER_MODEL_SKILL_NAME = 'portos-blender-model';
+const BLENDER_MODEL_SKILL_NAME = 'portos-blender-model';
 export const BLENDER_MODEL_TABS = ['model', 'references', 'compare', 'files', 'builds', 'settings'];
 export const BLENDER_EXECUTION_PATH = '/code-animation/production#blender-execution';
 
-export const BLENDER_MODEL_STATUS = Object.freeze({
+const BLENDER_MODEL_STATUS = Object.freeze({
   draft: { label: 'Draft', className: 'text-gray-400' },
   building: { label: 'Building…', className: 'text-port-accent' },
   published: { label: 'Published', className: 'text-port-success' },

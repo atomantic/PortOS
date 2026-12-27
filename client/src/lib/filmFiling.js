@@ -29,7 +29,7 @@ export function filmShotParamsOf(item) {
 }
 
 /** A copy of the URL params with the Film shot dropped. */
-export function withoutFilmShot(searchParams) {
+function withoutFilmShot(searchParams) {
   const next = new URLSearchParams(searchParams);
   for (const param of Object.values(FILM_FILING_PARAMS)) next.delete(param);
   return next;

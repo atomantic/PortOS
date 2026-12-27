@@ -23,7 +23,7 @@ export const TARGET_SAMPLE_RATE = 16000;
 // Pick a MediaRecorder mime the browser supports; Safari lands on mp4, others
 // on webm/opus. We re-decode to WAV regardless, so the intermediate codec
 // only needs to be recordable + decodable by Web Audio.
-export function pickRecordingMimeType() {
+function pickRecordingMimeType() {
   const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
   for (const m of candidates) {
     if (window.MediaRecorder && window.MediaRecorder.isTypeSupported?.(m)) return m;

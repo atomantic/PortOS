@@ -260,7 +260,7 @@ export function isEditableTarget(el) {
  * @param {EventTarget | null} el
  * @returns {boolean}
  */
-export function isApplicationTarget(el) {
+function isApplicationTarget(el) {
   return typeof el?.closest === 'function' && el.closest('[role="application"]') != null;
 }
 

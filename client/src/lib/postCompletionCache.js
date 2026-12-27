@@ -15,7 +15,7 @@ import {
   safeWriteStorage,
 } from './safeStorage.js';
 
-export const HIDDEN_DAY_KEY = 'portos.post.renderOfferHidden';
+const HIDDEN_DAY_KEY = 'portos.post.renderOfferHidden';
 export const STATUS_CACHE_KEY = 'portos.post.renderOfferStatus';
 
 const today = () => new Date().toDateString();

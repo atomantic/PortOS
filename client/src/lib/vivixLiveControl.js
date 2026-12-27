@@ -6,8 +6,8 @@
  * avatar's chat memory. Chat sends a user message and asks the avatar to answer it.
  */
 
-export const VIVIX_LIVE_CREDITS_PER_SECOND = 2.5;
-export const DEFAULT_MOTION_MS = 5000;
+const VIVIX_LIVE_CREDITS_PER_SECOND = 2.5;
+const DEFAULT_MOTION_MS = 5000;
 
 const motion = (prompt, durationMs) => (prompt?.trim()
   ? { visual: { prompt: prompt.trim(), duration_ms: durationMs || DEFAULT_MOTION_MS } }

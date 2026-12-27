@@ -5,7 +5,7 @@ import { safeReadJsonSession, safeReadJsonStorage, safeRemoveSession, safeWriteJ
 export const TASKS_KEY = 'portos-runway-creative-tasks';
 // Pre-list builds kept one task in session storage; it is folded into the list on first read.
 const LEGACY_SESSION_KEY = 'portos-runway-creative-task';
-export const MAX_TASKS = 20;
+const MAX_TASKS = 20;
 
 const isTask = (value) => !!value && typeof value === 'object' && typeof value.id === 'string' && !!value.id;
 

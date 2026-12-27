@@ -227,7 +227,7 @@ export const DEFAULT_DRUM_TEMPO = 90;
 // Grid-resolution band. 1 = one cell per beat; 12 keeps a 4/4 bar under 50
 // cells so the renderer stays legible and a typo like `subdivision: 400` can't
 // build a 1600-cell bar.
-export const SUBDIVISION_MIN = 1;
+const SUBDIVISION_MIN = 1;
 export const SUBDIVISION_MAX = 12;
 
 // Header `kit:` value → an ordered piece-id list, or null when nothing in it

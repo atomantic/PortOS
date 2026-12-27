@@ -6,7 +6,7 @@
 // for the active Koch pool; `canAdvanceMorseLevel` guards level advancement on sample count, accuracy,
 // and effective speed.
 
-export const MORSE_SAMPLER_VERSION = 'adaptive-v1';
+const MORSE_SAMPLER_VERSION = 'adaptive-v1';
 export const MORSE_MATERIAL_MODES = ['groups', 'words', 'callsigns', 'qso'];
 
 const EXPLORATION_WEIGHT = 1;

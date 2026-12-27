@@ -151,7 +151,7 @@ const sameFades = (entry, fades) => (entry.fadeInSec || 0) === fades.fadeInSec &
  * refit; a still's fades refit against its hold. Returns the SAME object when
  * nothing had to move, so memoized blocks keep their identity.
  */
-export const resolvePlaybackSegment = (segment, sourceDurationSec) => {
+const resolvePlaybackSegment = (segment, sourceDurationSec) => {
   if (!segment) return segment;
   if (segment.type === 'still') {
     const fades = resolveStillFades(segment);
@@ -163,7 +163,7 @@ export const resolvePlaybackSegment = (segment, sourceDurationSec) => {
 };
 
 /** An audio bed as the export will play it, given its file's real length (null when unknown). */
-export const resolvePlaybackTrack = (track, fileDurationSec) => {
+const resolvePlaybackTrack = (track, fileDurationSec) => {
   const span = resolveAudioSpan(track, fileDurationSec);
   const same = span.offsetSec === (track.offsetSec || 0)
     && span.durationSec === (track.durationSec || 0)
@@ -270,7 +270,7 @@ export const canvasAspectRatio = (segments, dimsFor, canvas = null) => {
 };
 
 /** Mirrors DEFAULT_CANVAS in server/services/videoTimeline/local.js. */
-export const DEFAULT_CANVAS_ASPECT = 1280 / 720;
+const DEFAULT_CANVAS_ASPECT = 1280 / 720;
 
 /** The limits of an overlay's X and Y, in canvas fractions. */
 export const OVERLAY_PLACE = { min: -1, max: 2 };

@@ -25,7 +25,7 @@
 
 import { lcsPairs, trimCommonEnds } from '../../../server/lib/primitives/lcs.js';
 
-export const LINE_DIFF_CELL_CAP = 4_000_000;
+const LINE_DIFF_CELL_CAP = 4_000_000;
 
 export function diffLineBlocks(oldText, newText) {
   const a = (oldText || '').split('\n');

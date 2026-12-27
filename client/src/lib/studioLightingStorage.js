@@ -4,7 +4,7 @@ import { safeReadJsonStorage, safeWriteJsonStorage } from './safeStorage.js';
 import { normalizeSetup } from './studioLighting.js';
 
 export const STUDIO_SETUPS_STORAGE_KEY = 'portos.studioLighting.savedSetups.v1';
-export const MAX_SAVED_SETUPS = 100;
+const MAX_SAVED_SETUPS = 100;
 
 /** The model key a per-model setup is stored under: the asset path, without cache-busting queries. */
 export const modelKeyForSrc = (src) => String(src || '').split('?')[0].split('#')[0];

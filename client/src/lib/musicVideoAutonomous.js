@@ -41,7 +41,7 @@ export const AUTONOMOUS_CHECKPOINT_LABELS = Object.freeze({
 export const AUTONOMOUS_AUTO_APPROVE_LABELS = Object.freeze({ art: 'Art', storyboard: 'Storyboard', proof: 'Proof' });
 
 // How the orchestrator's decisions read on the run panel.
-export const ORCHESTRATOR_VERDICT_LABELS = Object.freeze({ approve: 'Approved', revise: 'Sent back', retake: 'Retake', noted: 'Notes' });
+const ORCHESTRATOR_VERDICT_LABELS = Object.freeze({ approve: 'Approved', revise: 'Sent back', retake: 'Retake', noted: 'Notes' });
 
 export const emptyAutonomousDraft = () => ({
   prompt: '',
