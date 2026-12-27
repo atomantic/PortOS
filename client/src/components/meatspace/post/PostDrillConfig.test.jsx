@@ -5,8 +5,7 @@ import { createMemoryRouter, RouterProvider } from '../../../lib/router/index.js
 vi.mock('../../../services/apiMeatspace.js', () => ({
   updatePostConfig: vi.fn(),
   getPostAdaptivePreview: vi.fn(),
-  getPostMultiplicationProgress: vi.fn(),
-  getPostPowersProgress: vi.fn(),
+  getPostMathProgress: vi.fn(),
   getPostCognitiveProgress: vi.fn(),
   getMemoryItems: vi.fn(),
 }));
@@ -16,11 +15,11 @@ vi.mock('../../../services/apiProviders.js', () => ({
 vi.mock('../../ui/Toast');
 
 import PostDrillConfig from './PostDrillConfig';
+import { DRILL_META, MATH_TYPES } from './PostDrillConfigMeta';
 import {
   updatePostConfig,
   getPostAdaptivePreview,
-  getPostMultiplicationProgress,
-  getPostPowersProgress,
+  getPostMathProgress,
   getPostCognitiveProgress,
   getMemoryItems,
 } from '../../../services/apiMeatspace.js';
@@ -57,29 +56,91 @@ beforeEach(() => {
   getProviders.mockResolvedValue({ providers: [] });
   updatePostConfig.mockResolvedValue(config);
   getPostAdaptivePreview.mockResolvedValue({ enabled: false, drills: {} });
-  getPostMultiplicationProgress.mockResolvedValue({
-    level: 0,
-    label: '1×1-digit',
-    atHardest: false,
-    currentMastered: false,
-    levels: [
-      { level: 0, label: '1×1-digit', mastered: false },
-      { level: 1, label: '1×2-digit', mastered: false },
-    ],
-    thresholds: { minSamples: 12, targetAccuracy: 0.9 },
-    windowDays: 30,
-  });
-  getPostPowersProgress.mockResolvedValue({
-    level: 0,
-    label: 'Powers of 2 — recall table',
-    atHardest: false,
-    currentMastered: false,
-    levels: [
-      { level: 0, label: 'Powers of 2 — recall table', mastered: false },
-      { level: 1, label: 'Small squares & cubes', mastered: false },
-    ],
-    thresholds: { minSamples: 12, targetAccuracy: 0.9 },
-    windowDays: 30,
+  getPostMathProgress.mockResolvedValue({
+    multiplication: {
+      level: 0,
+      label: '1×1-digit',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'questions',
+      levels: [
+        { level: 0, label: '1×1-digit', samples: 5, accuracy: 0.8, mastered: false },
+        { level: 1, label: '1×2-digit', mastered: false },
+      ],
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      windowDays: 30,
+    },
+    powers: {
+      level: 0,
+      label: 'Powers of 2 — recall table',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'questions',
+      levels: [
+        { level: 0, label: 'Powers of 2 — recall table', samples: 4, accuracy: 0.75, mastered: false },
+        { level: 1, label: 'Small squares & cubes', mastered: false },
+      ],
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      windowDays: 30,
+    },
+    'doubling-chain': {
+      type: 'doubling-chain',
+      level: 2,
+      label: '8 steps',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'runs',
+      levels: [
+        { level: 0, label: '4 steps', mastered: true },
+        { level: 1, label: '6 steps', mastered: true },
+        { level: 2, label: '8 steps', samples: 1, accuracy: 0.9, completion: 1, mastered: false },
+      ],
+      thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+      windowDays: 30,
+    },
+    'serial-subtraction': {
+      type: 'serial-subtraction',
+      level: 0,
+      label: '5 steps',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'runs',
+      levels: [
+        { level: 0, label: '5 steps', samples: 1, accuracy: 0.85, completion: 1, mastered: false },
+        { level: 1, label: '7 steps', mastered: false },
+      ],
+      thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+      windowDays: 30,
+    },
+    estimation: {
+      type: 'estimation',
+      level: 0,
+      label: '±20% tolerance',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'runs',
+      levels: [
+        { level: 0, label: '±20% tolerance', samples: 2, accuracy: 0.8, completion: 0.95, mastered: false },
+        { level: 1, label: '±17% tolerance', mastered: false },
+      ],
+      thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+      windowDays: 30,
+    },
+    'applied-numeracy': {
+      type: 'applied-numeracy',
+      level: 0,
+      difficulty: 1,
+      label: 'Level 1',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'runs',
+      levels: [
+        { level: 0, difficulty: 1, label: 'Level 1', samples: 1, accuracy: 0.8, completion: 1, mastered: false },
+        { level: 1, difficulty: 2, label: 'Level 2', mastered: false },
+        { level: 2, difficulty: 3, label: 'Level 3', mastered: false },
+      ],
+      thresholds: { minSamples: 3, targetAccuracy: 0.8, minCompletion: 0.75 },
+    },
   });
   getPostCognitiveProgress.mockResolvedValue({
     'n-back': {
@@ -179,6 +240,7 @@ describe('PostDrillConfig', () => {
 
     // Make an edit on Mental Math, switch to General, and save.
     openTab(/Mental Math/);
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Applied Numeracy' }));
     fireEvent.change(screen.getByLabelText('Complexity Level'), { target: { value: '3' } });
     openTab(/^General$/);
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
@@ -189,12 +251,14 @@ describe('PostDrillConfig', () => {
   it('persists Applied Numeracy complexity and scenario family settings', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
     openTab(/Mental Math/);
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Applied Numeracy' }));
     fireEvent.change(screen.getByLabelText('Complexity Level'), { target: { value: '3' } });
     fireEvent.change(screen.getByLabelText('Scenario Family'), { target: { value: 'unit' } });
 
     await saveConfig();
 
     expect(updatePostConfig.mock.calls[0][0].mentalMath.drillTypes['applied-numeracy']).toMatchObject({
+      progressive: false,
       difficulty: 3,
       family: 'unit',
     });
@@ -362,7 +426,7 @@ describe('PostDrillConfig', () => {
     });
     const withAdaptive = {
       ...config,
-      mentalMath: { drillTypes: { ...config.mentalMath.drillTypes, estimation: { enabled: true, tolerancePct: 3 } } },
+      mentalMath: { drillTypes: { ...config.mentalMath.drillTypes, estimation: { enabled: true, tolerancePct: 3, progressive: false } } },
       adaptive: { enabled: true },
     };
     await renderConfig(<PostDrillConfig config={withAdaptive} onSaved={vi.fn()} onBack={vi.fn()} />);
@@ -372,14 +436,15 @@ describe('PostDrillConfig', () => {
     expect(screen.queryByText(/at max tolerance/)).toBeNull();
   });
 
-  it('multiplication defaults to Progressive difficulty on, hiding Max Digits and showing the ladder', async () => {
+  it('multiplication defaults to Progressive difficulty on, hiding Max Digits and showing answered questions', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
     openTab(/Mental Math/);
     const toggle = screen.getByRole('switch', { name: 'Progressive difficulty — Multiplication' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByText('Max Digits')).toBeNull();
-    await waitFor(() => expect(getPostMultiplicationProgress).toHaveBeenCalled());
+    await waitFor(() => expect(getPostMathProgress).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByText(/Level 1 of 2 · 1×1-digit/)).toBeTruthy());
+    expect(screen.getByText(/5\/12 answered questions/)).toBeTruthy();
   });
 
   it('toggling Progressive off reveals Max Digits and persists progressive=false', async () => {
@@ -392,20 +457,92 @@ describe('PostDrillConfig', () => {
     expect(updatePostConfig.mock.calls[0][0].mentalMath.drillTypes.multiplication.progressive).toBe(false);
   });
 
-  it('powers defaults to its technique ladder and can switch back to manual max exponent', async () => {
+  it('powers defaults to its technique ladder with answered questions and can switch back to manual max exponent', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
     openTab(/Mental Math/);
     const toggle = screen.getByRole('switch', { name: 'Progressive difficulty — Powers' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByText('Max Exponent')).toBeNull();
-    await waitFor(() => expect(getPostPowersProgress).toHaveBeenCalled());
+    await waitFor(() => expect(getPostMathProgress).toHaveBeenCalledTimes(1));
     expect(screen.getByText(/Powers of 2 — recall table/)).toBeTruthy();
+    expect(screen.getByText(/4\/12 answered questions/)).toBeTruthy();
 
     fireEvent.click(toggle);
     expect(screen.getByText('Max Exponent')).toBeTruthy();
     await saveConfig();
     expect(updatePostConfig).toHaveBeenCalled();
     expect(updatePostConfig.mock.calls[0][0].mentalMath.drillTypes.powers.progressive).toBe(false);
+  });
+
+  it('exposes Progressive toggles, rung badges with qualifying runs, and hidden managed knobs for all six math drills', async () => {
+    for (const type of MATH_TYPES) {
+      expect(DRILL_META[type].progressive).toBe(true);
+      expect(Array.isArray(DRILL_META[type].managedFieldKeys)).toBe(true);
+      expect(DRILL_META[type].managedFieldKeys.length).toBeGreaterThan(0);
+      expect(typeof DRILL_META[type].managedLabel).toBe('string');
+      expect(typeof DRILL_META[type].speedGated).toBe('boolean');
+    }
+
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
+    await waitFor(() => expect(getPostMathProgress).toHaveBeenCalledTimes(1));
+
+    for (const type of MATH_TYPES) {
+      const toggle = screen.getByRole('switch', { name: `Progressive difficulty — ${DRILL_LABELS[type]}` });
+      expect(toggle.getAttribute('aria-checked')).toBe('true');
+    }
+
+    // All ladder-managed knobs are hidden while progressive is on.
+    expect(screen.queryByLabelText('Steps')).toBeNull();
+    expect(screen.queryByLabelText('Max Digits')).toBeNull();
+    expect(screen.queryByLabelText('Max Exponent')).toBeNull();
+    expect(screen.queryByLabelText('Tolerance %')).toBeNull();
+    expect(screen.queryByLabelText('Complexity Level')).toBeNull();
+
+    // Run-counted ladders render qualifying runs and their current rungs.
+    expect(screen.getByText(/Level 3 of 3 · 8 steps/)).toBeTruthy();
+    expect(screen.getByText(/Level 1 of 2 · 5 steps/)).toBeTruthy();
+    expect(screen.getByText(/Level 1 of 2 · ±20% tolerance/)).toBeTruthy();
+    expect(screen.getByText(/Level 1 of 3 · Level 1/)).toBeTruthy();
+    expect(screen.getByText(/2\/3 qualifying runs/)).toBeTruthy();
+  });
+
+  it('toggling Progressive off on doubling-chain, serial-subtraction, estimation, and applied-numeracy reveals manual knobs and persists progressive=false', async () => {
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Doubling Chain' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Serial Subtraction' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Estimation' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Applied Numeracy' }));
+
+    expect(screen.getAllByLabelText('Steps')).toHaveLength(2);
+    expect(screen.getByLabelText('Tolerance %')).toBeTruthy();
+    expect(screen.getByLabelText('Complexity Level')).toBeTruthy();
+
+    await saveConfig();
+    const saved = updatePostConfig.mock.calls[0][0].mentalMath.drillTypes;
+    expect(saved['doubling-chain'].progressive).toBe(false);
+    expect(saved['serial-subtraction'].progressive).toBe(false);
+    expect(saved.estimation.progressive).toBe(false);
+    expect(saved['applied-numeracy'].progressive).toBe(false);
+  });
+
+  it('renders identical progressive toggle, badge, and hidden-knob behavior for math drills in search results', async () => {
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    await waitFor(() => expect(getPostMathProgress).toHaveBeenCalledTimes(1));
+
+    const searchInput = screen.getByRole('searchbox', { name: 'Search drills' });
+    fireEvent.change(searchInput, { target: { value: 'Doubling Chain' } });
+
+    const toggle = screen.getByRole('switch', { name: 'Progressive difficulty — Doubling Chain' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByLabelText('Steps')).toBeNull();
+    expect(screen.getByText(/Level 3 of 3 · 8 steps/)).toBeTruthy();
+    expect(screen.getByText(/1\/3 qualifying runs/)).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(screen.getByLabelText('Steps')).toBeTruthy();
   });
 
   it('cognitive drills default to Progressive on — n-back hides its knobs and shows its rung', async () => {

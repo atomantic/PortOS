@@ -28,8 +28,9 @@ export function ProgressiveBadge({ info, speedGated = false, managedLabel = 'Man
   const pct = Math.round((info.thresholds?.targetAccuracy ?? 0.9) * 100);
   const current = info.levels.find(level => level.level === info.level) || {};
   const minSamples = info.thresholds?.minSamples ?? 0;
+  const sampleUnitLabel = info.sampleUnit === 'questions' ? 'answered questions' : 'qualifying runs';
   const gateParts = [
-    `${current.samples || 0}/${minSamples} qualifying runs`,
+    `${current.samples || 0}/${minSamples} ${sampleUnitLabel}`,
     `${Math.round((current.accuracy || 0) * 100)}%/${pct}% accuracy`,
   ];
   if (info.thresholds?.minCompletion != null) {

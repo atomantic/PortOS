@@ -3,8 +3,7 @@ import { ArrowLeft, Save, Settings, Calculator, Brain, Sparkles, Search, X } fro
 import {
   updatePostConfig,
   getPostAdaptivePreview,
-  getPostMultiplicationProgress,
-  getPostPowersProgress,
+  getPostMathProgress,
   getPostCognitiveProgress,
   getMemoryItems,
 } from '../../../services/apiMeatspace.js';
@@ -24,6 +23,7 @@ import {
   COGNITIVE_DRILL_META,
   COGNITIVE_STRING_FIELDS,
   COGNITIVE_TYPES,
+  DRILL_META,
   LLM_TYPES,
   MATH_STRING_FIELDS,
   MATH_TYPES,
@@ -66,8 +66,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
     () => config?.adaptive?.enabled === true
   );
   const [adaptivePreview, setAdaptivePreview] = useState(null);
-  const [multiplicationProgress, setMultiplicationProgress] = useState(null);
-  const [powersProgress, setPowersProgress] = useState(null);
+  const [mathProgress, setMathProgress] = useState(null);
   const [cognitiveProgress, setCognitiveProgress] = useState(null);
   // Drill type whose how-to card is open in the preview modal (issue #4732), or
   // null. Held as the type alone — the drill payload is rebuilt from the CURRENT
@@ -133,25 +132,20 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
     return () => { cancelled = true; };
   }, [adaptiveEnabled]);
 
-  const multiplicationProgressive = drillTypes.multiplication?.progressive !== false;
-  const powersProgressive = drillTypes.powers?.progressive !== false;
+  const anyMathProgressive = MATH_TYPES.some(
+    type => DRILL_META[type].progressive && drillTypes[type]?.progressive !== false
+  );
   useEffect(() => {
-    if (!multiplicationProgressive) { setMultiplicationProgress(null); return; }
+    if (!anyMathProgressive) { setMathProgress(null); return; }
     let cancelled = false;
-    getPostMultiplicationProgress({ silent: true })
-      .then(p => { if (!cancelled) setMultiplicationProgress(p); })
-      .catch(err => console.warn('⚠️ Failed to load multiplication progress: ' + err.message));
+    getPostMathProgress({ silent: true })
+      .then(p => { if (!cancelled) setMathProgress(p || {}); })
+      .catch(err => {
+        console.warn('⚠️ Failed to load math progress: ' + err.message);
+        if (!cancelled) setMathProgress({});
+      });
     return () => { cancelled = true; };
-  }, [multiplicationProgressive]);
-
-  useEffect(() => {
-    if (!powersProgressive) { setPowersProgress(null); return; }
-    let cancelled = false;
-    getPostPowersProgress({ silent: true })
-      .then(p => { if (!cancelled) setPowersProgress(p); })
-      .catch(err => console.warn('⚠️ Failed to load powers progress: ' + err.message));
-    return () => { cancelled = true; };
-  }, [powersProgressive]);
+  }, [anyMathProgressive]);
 
   const anyCognitiveProgressive = cognitiveEnabled && COGNITIVE_TYPES.some(
     type => COGNITIVE_DRILL_META[type].progressive && cognitiveDrillTypes[type]?.progressive !== false
@@ -450,10 +444,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
             drillTypes={drillTypes}
             adaptiveEnabled={adaptiveEnabled}
             adaptivePreview={adaptivePreview}
-            multiplicationProgressive={multiplicationProgressive}
-            powersProgressive={powersProgressive}
-            multiplicationProgress={multiplicationProgress}
-            powersProgress={powersProgress}
+            mathProgress={mathProgress}
             onToggleMathDrill={toggleDrill}
             onToggleMathProgressive={toggleProgressive}
             onUpdateMathField={updateField}
@@ -489,10 +480,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
             adaptiveEnabled={adaptiveEnabled}
             onToggleAdaptive={() => setAdaptiveEnabled(v => !v)}
             adaptivePreview={adaptivePreview}
-            multiplicationProgressive={multiplicationProgressive}
-            powersProgressive={powersProgressive}
-            multiplicationProgress={multiplicationProgress}
-            powersProgress={powersProgress}
+            mathProgress={mathProgress}
             onToggleDrill={toggleDrill}
             onToggleProgressive={toggleProgressive}
             onUpdateField={updateField}

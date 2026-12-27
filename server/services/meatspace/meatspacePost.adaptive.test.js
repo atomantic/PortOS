@@ -440,6 +440,33 @@ describe('resolveDrillConfig — progressive doubling-chain, serial-subtraction,
     expect(atTop.progression.currentMastered).toBe(true);
   });
 
+  it('honors manual steps and tolerancePct when progressive is turned off for numeric math ladders', async () => {
+    mockState({
+      sessions: [],
+      configOverride: {
+        mentalMath: {
+          drillTypes: {
+            'doubling-chain': { progressive: false, steps: 12 },
+            'serial-subtraction': { progressive: false, steps: 15 },
+            'estimation': { progressive: false, tolerancePct: 7 },
+          },
+        },
+      },
+    });
+
+    const doubling = await resolveDrillConfig('doubling-chain', { steps: 12 });
+    expect(doubling.progression == null).toBe(true);
+    expect(doubling.config.steps).toBe(12);
+
+    const subtraction = await resolveDrillConfig('serial-subtraction', { steps: 15 });
+    expect(subtraction.progression == null).toBe(true);
+    expect(subtraction.config.steps).toBe(15);
+
+    const estimation = await resolveDrillConfig('estimation', { count: 5, tolerancePct: 7 });
+    expect(estimation.progression == null).toBe(true);
+    expect(estimation.config.tolerancePct).toBe(7);
+  });
+
   it('getAdaptivePreview and getAdaptiveSignal return identical accuracy, sample count, and completion when training entries exist', async () => {
     mockState({
       sessions: [{

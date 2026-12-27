@@ -7,10 +7,7 @@ export default function PostDrillMathTab({
   adaptiveEnabled,
   onToggleAdaptive,
   adaptivePreview,
-  multiplicationProgressive,
-  powersProgressive,
-  multiplicationProgress,
-  powersProgress,
+  mathProgress,
   onToggleDrill,
   onToggleProgressive,
   onUpdateField,
@@ -40,9 +37,8 @@ export default function PostDrillMathTab({
       <div className={CARD_GRID}>
         {Object.entries(DRILL_META).map(([type, meta]) => {
           const drillConfig = drillTypes[type] || {};
-          const isMultiplication = type === 'multiplication';
-          const isPowers = type === 'powers';
-          const isProgressive = isMultiplication || isPowers;
+          const supportsProgressive = meta.progressive === true;
+          const progressive = supportsProgressive ? drillConfig.progressive !== false : undefined;
           return (
             <DrillCard
               key={type}
@@ -54,12 +50,12 @@ export default function PostDrillMathTab({
               onToggle={() => onToggleDrill(type)}
               onUpdateField={(key, value) => onUpdateField(type, key, value)}
               adaptiveInfo={adaptiveEnabled ? adaptivePreview?.[type] : null}
-              progressive={isProgressive ? (isMultiplication ? multiplicationProgressive : powersProgressive) : undefined}
-              onToggleProgressive={isProgressive ? () => onToggleProgressive(type) : undefined}
-              progressInfo={isMultiplication ? multiplicationProgress : (isPowers ? powersProgress : null)}
-              managedFieldKeys={isMultiplication ? ['maxDigits'] : (isPowers ? ['maxExponent'] : [])}
-              speedGated={isProgressive}
-              managedLabel={isMultiplication ? 'Max Digits' : 'Max Exponent'}
+              progressive={progressive}
+              onToggleProgressive={supportsProgressive ? () => onToggleProgressive(type) : undefined}
+              progressInfo={supportsProgressive ? mathProgress?.[type] : null}
+              managedFieldKeys={supportsProgressive ? (meta.managedFieldKeys || []) : []}
+              speedGated={meta.speedGated === true}
+              managedLabel={meta.managedLabel}
             />
           );
         })}

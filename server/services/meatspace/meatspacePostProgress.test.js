@@ -54,6 +54,7 @@ import {
   getPostProgress,
   getMasteredSkills,
   getMathLaddersProgress,
+  getMathProgress,
   getMultiplicationLevelStats,
   getPowersLevelStats,
   getMathLadderLevelStats,
@@ -418,6 +419,48 @@ describe('getPostProgress bucketing', () => {
     const ladders = await getMathLaddersProgress();
     expect(ladders['doubling-chain'].floorLevel).toBe(1);
     expect(ladders['doubling-chain'].level).toBe(1);
+  });
+
+  it('getMathProgress returns all six progressive math drills with explicit sampleUnit and normalized applied-numeracy levels', async () => {
+    state.sessions = [{
+      date: todayStr(),
+      durationMs: 60000,
+      score: 90,
+      tasks: [
+        {
+          module: 'mental-math',
+          type: 'applied-numeracy',
+          config: { difficulty: 1 },
+          score: 90,
+          accuracy: 0.9,
+          completion: 1,
+          totalCount: 5,
+        },
+      ],
+    }];
+
+    const progress = await getMathProgress();
+    expect(Object.keys(progress).sort()).toEqual([
+      'applied-numeracy',
+      'doubling-chain',
+      'estimation',
+      'multiplication',
+      'powers',
+      'serial-subtraction',
+    ]);
+    expect(progress.multiplication.sampleUnit).toBe('questions');
+    expect(progress.powers.sampleUnit).toBe('questions');
+    expect(progress['doubling-chain'].sampleUnit).toBe('runs');
+    expect(progress['serial-subtraction'].sampleUnit).toBe('runs');
+    expect(progress.estimation.sampleUnit).toBe('runs');
+    expect(progress['applied-numeracy'].sampleUnit).toBe('runs');
+
+    // Applied numeracy levels are normalized to 0-based indices with labels so ProgressiveBadge matches info.level directly.
+    expect(progress['applied-numeracy'].level).toBe(0);
+    expect(progress['applied-numeracy'].levels.map(r => r.level)).toEqual([0, 1, 2]);
+    expect(progress['applied-numeracy'].levels.map(r => r.difficulty)).toEqual([1, 2, 3]);
+    expect(progress['applied-numeracy'].levels.map(r => r.label)).toEqual(['Level 1', 'Level 2', 'Level 3']);
+    expect(progress['applied-numeracy'].levels[0].samples).toBe(1);
   });
 
   it('attributes unstamped legacy math ladder runs to nearest rungs without raising floorLevel, while stamped runs raise floorLevel', async () => {

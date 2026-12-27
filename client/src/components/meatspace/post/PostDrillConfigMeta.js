@@ -45,12 +45,20 @@ export function describeAdaptive(info) {
 
 export const DRILL_META = {
   'doubling-chain': {
+    progressive: true,
+    managedFieldKeys: ['steps'],
+    managedLabel: 'Steps',
+    speedGated: false,
     fields: [
       { key: 'steps', label: 'Steps', type: 'number', min: 3, max: 20 },
       { key: 'timeLimitSec', label: 'Time Limit (sec)', type: 'number', min: 10, max: 300 },
     ],
   },
   'serial-subtraction': {
+    progressive: true,
+    managedFieldKeys: ['steps'],
+    managedLabel: 'Steps',
+    speedGated: false,
     fields: [
       { key: 'steps', label: 'Steps', type: 'number', min: 3, max: 30 },
       { key: 'subtrahend', label: 'Subtract By', type: 'number', min: 1, max: 100 },
@@ -58,6 +66,10 @@ export const DRILL_META = {
     ],
   },
   'multiplication': {
+    progressive: true,
+    managedFieldKeys: ['maxDigits'],
+    managedLabel: 'Max Digits',
+    speedGated: true,
     fields: [
       { key: 'count', label: 'Questions', type: 'number', min: 3, max: 30 },
       { key: 'maxDigits', label: 'Max Digits', type: 'number', min: 1, max: 4 },
@@ -65,6 +77,10 @@ export const DRILL_META = {
     ],
   },
   'powers': {
+    progressive: true,
+    managedFieldKeys: ['maxExponent'],
+    managedLabel: 'Max Exponent',
+    speedGated: true,
     fields: [
       { key: 'count', label: 'Questions', type: 'number', min: 3, max: 20 },
       { key: 'maxExponent', label: 'Max Exponent', type: 'number', min: 2, max: 20 },
@@ -72,6 +88,10 @@ export const DRILL_META = {
     ],
   },
   'estimation': {
+    progressive: true,
+    managedFieldKeys: ['tolerancePct'],
+    managedLabel: 'Tolerance %',
+    speedGated: false,
     fields: [
       { key: 'count', label: 'Questions', type: 'number', min: 3, max: 20 },
       { key: 'tolerancePct', label: 'Tolerance %', type: 'number', min: 1, max: 50 },
@@ -79,6 +99,10 @@ export const DRILL_META = {
     ],
   },
   'applied-numeracy': {
+    progressive: true,
+    managedFieldKeys: ['difficulty'],
+    managedLabel: 'Complexity Level',
+    speedGated: false,
     fields: [
       { key: 'count', label: 'Questions', type: 'number', min: 1, max: 20 },
       { key: 'difficulty', label: 'Complexity Level', type: 'number', min: 1, max: 3 },

@@ -23,10 +23,7 @@ export default function PostDrillSearchResults({
   drillTypes,
   adaptiveEnabled,
   adaptivePreview,
-  multiplicationProgressive,
-  powersProgressive,
-  multiplicationProgress,
-  powersProgress,
+  mathProgress,
   onToggleMathDrill,
   onToggleMathProgressive,
   onUpdateMathField,
@@ -66,27 +63,27 @@ export default function PostDrillSearchResults({
           <h3 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">Mental Math</h3>
           <div className={CARD_GRID}>
             {mathMatches.map(type => {
+              const meta = DRILL_META[type];
               const drillConfig = drillTypes[type] || {};
-              const isMultiplication = type === 'multiplication';
-              const isPowers = type === 'powers';
-              const isProgressive = isMultiplication || isPowers;
+              const supportsProgressive = meta.progressive === true;
+              const progressive = supportsProgressive ? drillConfig.progressive !== false : undefined;
               return (
                 <DrillCard
                   key={type}
                   type={type}
-                  meta={DRILL_META[type]}
+                  meta={meta}
                   drillConfig={drillConfig}
                   enabled={drillConfig.enabled !== false}
                   accent="accent"
                   onToggle={() => onToggleMathDrill(type)}
                   onUpdateField={(key, value) => onUpdateMathField(type, key, value)}
                   adaptiveInfo={adaptiveEnabled ? adaptivePreview?.[type] : null}
-                  progressive={isProgressive ? (isMultiplication ? multiplicationProgressive : powersProgressive) : undefined}
-                  onToggleProgressive={isProgressive ? () => onToggleMathProgressive(type) : undefined}
-                  progressInfo={isMultiplication ? multiplicationProgress : (isPowers ? powersProgress : null)}
-                  managedFieldKeys={isMultiplication ? ['maxDigits'] : (isPowers ? ['maxExponent'] : [])}
-                  speedGated={isProgressive}
-                  managedLabel={isMultiplication ? 'Max Digits' : 'Max Exponent'}
+                  progressive={progressive}
+                  onToggleProgressive={supportsProgressive ? () => onToggleMathProgressive(type) : undefined}
+                  progressInfo={supportsProgressive ? mathProgress?.[type] : null}
+                  managedFieldKeys={supportsProgressive ? (meta.managedFieldKeys || []) : []}
+                  speedGated={meta.speedGated === true}
+                  managedLabel={meta.managedLabel}
                 />
               );
             })}
