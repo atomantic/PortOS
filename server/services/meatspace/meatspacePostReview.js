@@ -174,6 +174,8 @@ export function applyReviewResult(entry, passed, now = new Date(), plan = SKILL_
   const nowIso = now.toISOString();
   const priorStage = Number.isInteger(entry.reviewStage) ? entry.reviewStage : 0;
   const isRefresh = entry.status === 'needs-refresh';
+  // A Learn retry already covers its full first interval and earns verification credit.
+  const shortRefresh = isRefresh && plan.refreshDays < plan.intervalsDays[0];
   const historyEntry = {
     date: nowIso,
     passed: !!passed,
@@ -197,11 +199,11 @@ export function applyReviewResult(entry, passed, now = new Date(), plan = SKILL_
     lastPracticedAt: nowIso,
     reviewsTaken: (entry.reviewsTaken || 0) + 1,
     reviewsPassed: (entry.reviewsPassed || 0) + (passed ? 1 : 0),
-    verificationPasses: passed && !isRefresh ? (entry.verificationPasses || 0) + 1 : 0,
+    verificationPasses: passed && !shortRefresh ? (entry.verificationPasses || 0) + 1 : 0,
     reviewHistory: history,
   };
   if (passed) {
-    if (isRefresh) {
+    if (shortRefresh) {
       // Passing a short refresh retry restores fresh status and returns the
       // skill to stage 0 (7-day verification) without counting as a full-horizon pass.
       next.reviewStage = 0;
