@@ -25,7 +25,9 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     return `, ${column} AS "${field}"`;
   }).join('');
   let summaryData = 'data';
-  if (logic.summaryReadOmissions) {
+  if (logic.summaryProjectionSql) {
+    summaryData = `(${logic.summaryProjectionSql}) AS data`;
+  } else if (logic.summaryReadOmissions) {
     const { field, keys } = logic.summaryReadOmissions;
     if (![field, ...keys].every(key => JSON_FIELD.test(key))) throw new Error('Invalid project summary field');
     // Replace the nested object once, and preserve older rows with a missing or non-object value.
@@ -126,6 +128,12 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     return result.rows.map(rowToProject);
   }
 
+  async function listProjectSummaries({ includeDeleted = false } = {}) {
+    const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
+    const result = await query(`SELECT id, ${summaryData} FROM ${table}${where} ORDER BY created_at ASC, id ASC`);
+    return result.rows.map(rowToProject);
+  }
+
   async function listProjectHeaders({ includeDeleted = false, extra = false, withRevision = false } = {}) {
     const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
     // Keep same-millisecond writes (including hydration between two writes) distinct.
@@ -135,11 +143,14 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     return rows;
   }
 
-  async function readProjectPage({ includeDeleted, limit, offset, compare, filter, filterNeedsExtraHeaders }) {
+  async function readProjectPage({ includeDeleted, limit, offset, compare, filter, filterNeedsExtraHeaders, sort }) {
     if (!compare && !filter) {
       const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
+      const order = sort === 'updated'
+        ? 'updated_at DESC, created_at DESC, id DESC'
+        : 'created_at ASC, id ASC';
       const { rows: [{ ids, total }] } = await query(`
-        SELECT ARRAY(SELECT id FROM ${table}${where} ORDER BY created_at ASC, id ASC LIMIT $1 OFFSET $2) AS ids,
+        SELECT ARRAY(SELECT id FROM ${table}${where} ORDER BY ${order} LIMIT $1 OFFSET $2) AS ids,
                (SELECT COUNT(*)::int FROM ${table}${where}) AS total`, [limit, offset]);
       return { ids, total };
     }
@@ -151,8 +162,8 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     return { ids: headers.slice(offset, offset + limit).map(({ id }) => id), total: headers.length };
   }
 
-  async function listProjectPage({ includeDeleted = false, limit = 50, offset = 0, compare, filter, filterNeedsExtraHeaders = true, summary = false } = {}) {
-    const { ids, total } = await readProjectPage({ includeDeleted, limit, offset, compare, filter, filterNeedsExtraHeaders });
+  async function listProjectPage({ includeDeleted = false, limit = 50, offset = 0, compare, filter, filterNeedsExtraHeaders = true, sort, summary = false } = {}) {
+    const { ids, total } = await readProjectPage({ includeDeleted, limit, offset, compare, filter, filterNeedsExtraHeaders, sort });
     const projects = new Map((await readProjectsByIds(ids, { includeDeleted }, summary ? summaryData : 'data')).map(project => [project.id, project]));
     return { items: ids.map(id => projects.get(id)).filter(Boolean), total, limit, offset };
   }
@@ -331,6 +342,7 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     rowToProject,
     persist,
     listProjects,
+    listProjectSummaries,
     listProjectPage,
     listProjectHeaders,
     getProject,

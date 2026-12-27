@@ -231,4 +231,26 @@ describe('CreativeInProgressWidget', () => {
     expect(within(strip).getByRole('link', { name: 'Boat' })).toHaveAttribute('href', '/creative-commission?sketch=a');
     expect(api.listSketches).toHaveBeenCalledWith({ unrated: true, limit: 12 }, { silent: true });
   });
+
+  it('fetches Creative Director summaries bounded by limit and sort=updated, expanding on Show all or missed visit', async () => {
+    const reels = Array.from({ length: 20 }, (_, i) => ({
+      id: `cd-${i}`, name: `Reel ${i}`, status: 'rendering', updatedAt: ago(100 + i),
+      renderPreview: { kind: 'video', jobId: `job-${i}` },
+    }));
+    api.listCreativeDirectorProjects.mockImplementation(async ({ limit }) => page(reels.slice(0, limit)));
+    renderWidget();
+    await hero();
+    expect(api.listCreativeDirectorProjects).toHaveBeenCalledWith({ limit: 10, sort: 'updated', silent: true });
+    expect(api.listCreativeDirectorProjects).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    await waitFor(() => expect(tile('Reel 19')).toBeTruthy());
+    expect(api.listCreativeDirectorProjects).toHaveBeenLastCalledWith({ limit: 100, sort: 'updated', silent: true });
+    cleanup();
+
+    visited('/creative-director/cd-15/overview');
+    renderWidget();
+    expect(within(await hero()).getByRole('heading', { name: 'Reel 15' })).toBeInTheDocument();
+    expect(api.listCreativeDirectorProjects).toHaveBeenLastCalledWith({ limit: 100, sort: 'updated', silent: true });
+  });
 });

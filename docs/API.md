@@ -80,7 +80,9 @@ default. Three reads keep an older name and also accept `view`:
   `view=summary` or `summary=1|true` returns the cursor-paged cards.
 
 `GET /api/creative-director?ids=` names its records, so it returns them in full
-unless `view=summary` is sent.
+unless `view=summary` is sent. `GET /api/creative-director` also accepts
+`sort=updated` (with optional `limit`/`offset`) to return the most recently
+updated allow-listed project card summaries first.
 
 `GET /api/image-gen/gallery` and `GET /api/brain/memories` have no card row, so
 they are always paged: without `limit` they return the first 50.

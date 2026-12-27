@@ -259,3 +259,37 @@ describe('projectDbStore.getProjectStatusesByIds', () => {
     ]);
   });
 });
+
+describe('projectDbStore SQL summary projection and sort=updated', () => {
+  beforeEach(() => {
+    testState.rows.clear();
+    testState.queries.length = 0;
+  });
+
+  it('listProjectSummaries and getProjectSummariesByIds project summaries in SQL instead of selecting raw data', async () => {
+    await store.listProjectSummaries();
+    expect(testState.queries).toHaveLength(1);
+    const listSql = testState.queries[0].sql;
+    expect(listSql).not.toMatch(/SELECT id,\s*data\s+FROM/);
+    expect(listSql).toContain('FROM jsonb_to_record(data)');
+    expect(listSql).toContain('jsonb_build_object(');
+    expect(listSql).toContain('WHERE deleted = FALSE ORDER BY created_at ASC, id ASC');
+
+    testState.queries.length = 0;
+    await store.getProjectSummariesByIds(['cd-1']);
+    expect(testState.queries).toHaveLength(1);
+    const batchSql = testState.queries[0].sql;
+    expect(batchSql).not.toMatch(/SELECT id,\s*data\s+FROM/);
+    expect(batchSql).toContain('FROM jsonb_to_record(data)');
+    expect(batchSql).toContain('WHERE id = ANY($1) AND deleted = FALSE');
+  });
+
+  it('listProjectPage({ summary: true, sort: "updated" }) orders by updated_at DESC and uses SQL summary projection', async () => {
+    testState.rows.set('cd-1', makeProject('cd-1', { updatedAt: '2026-06-01T00:00:00.000Z' }));
+    testState.rows.set('cd-2', makeProject('cd-2', { updatedAt: '2026-06-02T00:00:00.000Z' }));
+
+    await store.listProjectPage({ limit: 10, offset: 0, summary: true, sort: 'updated' }).catch(() => {});
+    expect(testState.queries.length).toBeGreaterThanOrEqual(1);
+    expect(testState.queries[0].sql).toContain('ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT $1 OFFSET $2');
+  });
+});

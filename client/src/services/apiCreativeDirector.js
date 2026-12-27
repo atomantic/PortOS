@@ -5,7 +5,15 @@
 import { request } from './apiCore.js';
 import { fetchByIds } from './apiBatch.js';
 
-export const listCreativeDirectorProjects = (options = {}) => request('/creative-director', options);
+export const listCreativeDirectorProjects = ({ limit, offset, sort, view, ...options } = {}) => {
+  const params = new URLSearchParams();
+  if (limit != null) params.set('limit', String(limit));
+  if (offset != null) params.set('offset', String(offset));
+  if (sort) params.set('sort', sort);
+  if (view) params.set('view', view);
+  const query = params.toString();
+  return request(`/creative-director${query ? `?${query}` : ''}`, options);
+};
 export const getCreativeDirectorSources = (id, options = {}) => request(`/creative-director/${encodeURIComponent(id)}/sources`, options);
 // Pass `{ slim: true }` to receive only the fields a polling consumer needs
 // (status / per-scene status / finalVideoId / failureReason / updatedAt) —

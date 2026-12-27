@@ -62,7 +62,7 @@ const newest = (suite, list) => async (limit, visits) => {
 
 const fetchMusicVideo = newest('music-video', (limit) => listMusicVideoProjectSummaries({ limit, statusFilter: 'in-progress', sort: 'updated' }, { silent: true }));
 const fetchFilm = async () => itemsOf(await listWritersRoomWorks({ kind: 'screenplay', status: 'active', sort: 'recent', limit: FULL_LIMIT }, { silent: true }));
-const fetchCreativeDirector = async () => itemsOf(await listCreativeDirectorProjects({ silent: true }));
+const fetchCreativeDirector = newest('creative-director', (limit) => listCreativeDirectorProjects({ limit, sort: 'updated', silent: true }));
 const fetchPipelineIssues = newest('pipeline-issue', (limit) => listRecentPipelineIssues({ limit, status: 'draft,running,needs-review' }, { silent: true }));
 const fetchCodeAnimation = newest('code-animation', (limit) => listCodeAnimationProjects({ limit, kind: 'film', sort: 'updated' }));
 const fetchStories = newest('story-builder', (limit) => listStorySessionsPage({ limit, status: 'in-progress' }, { silent: true }));
@@ -240,7 +240,7 @@ export default function CreativeInProgressWidget() {
   const sources = [
     { suite: 'music-video', ...useSocketResource(() => fetchMusicVideo(limit.current, visits), { events: MV_EVENTS }) },
     { suite: 'film', ...useSocketResource(fetchFilm, { events: FILM_EVENTS, coalesceMs: 2000 }) },
-    { suite: 'creative-director', ...useSocketResource(fetchCreativeDirector, { events: CD_EVENTS }) },
+    { suite: 'creative-director', ...useSocketResource(() => fetchCreativeDirector(limit.current, visits), { events: CD_EVENTS }) },
     { suite: 'pipeline-issue', ...useSocketResource(() => fetchPipelineIssues(limit.current, visits), { events: ISSUE_EVENTS, coalesceMs: 2000 }) },
     { suite: 'code-animation', ...useSocketResource(() => fetchCodeAnimation(limit.current, visits), { namespace: 'code-animation', events: CODE_ANIMATION_EVENTS, coalesceMs: 2000 }) },
     { suite: 'story-builder', ...useSocketResource(() => fetchStories(limit.current, visits), { events: STORY_EVENTS, coalesceMs: 2000 }) },
