@@ -4,6 +4,7 @@ import express, { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { getAvatarStatus, manageAvatar, renderAvatar, renderAvatarIdle } from '../services/voice/avatarRuntime.js';
+import { describeCallableRuntime, installCallableRuntime, readCallableAsset } from '../services/voice/callableRuntime.js';
 import { MAX_AVATAR_WAV_BYTES } from '../lib/uploadLimits.js';
 import {
   voiceAvatarAddSchema, voiceAvatarChannelParamsSchema, voiceAvatarChannelPatchSchema, voiceAvatarChannelsSchema, voiceAvatarCommandSchema, voiceAvatarFilenameParamsSchema,
@@ -48,6 +49,26 @@ function streamFrames(res, run) {
 }
 
 const router = Router();
+router.get('/callable/status', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await describeCallableRuntime());
+}));
+router.post('/callable/install', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(emptyQuerySchema, req.body ?? {});
+  res.json(await installCallableRuntime());
+}));
+async function callableAsset(req, res) {
+  validateRequest(emptyQuerySchema, req.query);
+  const name = [req.params.dir, req.params.subdir, req.params.name].filter(Boolean).join('/');
+  const data = await readCallableAsset(name);
+  const type = /\.m?js$/.test(name) ? 'application/javascript' : name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream';
+  res.set({ 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.send(data);
+}
+router.get('/callable/assets/:name', asyncHandler(callableAsset));
+router.get('/callable/assets/:dir/:name', asyncHandler(callableAsset));
+router.get('/callable/assets/:dir/:subdir/:name', asyncHandler(callableAsset));
 router.get('/status', asyncHandler(async (_req, res) => { res.json(await getAvatarStatus()); }));
 router.post('/runtime', asyncHandler(async (req, res) => {
   const { action } = validateRequest(voiceAvatarCommandSchema, req.body);

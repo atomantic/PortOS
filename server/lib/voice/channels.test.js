@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { voiceAvatarChannelPatchSchema } from './voiceValidation.js';
 import {
   applyChannelAgent,
   channelAgentSpeechOpts,
@@ -70,6 +71,17 @@ describe('channel agent overrides', () => {
     expect(channels).toHaveLength(6);
     expect(channels[0]).toEqual({ label: 'A', avatar: 'a.png', agent: { name: 'Scout' } });
     expect(channels[1]).toEqual({ label: '', avatar: null, agent: {} });
+  });
+
+  it('persists only the opt-in learned driver and validates channel patches', () => {
+    const { channels } = normalizeChannels({ channels: [
+      { lipSyncDriver: 'callable-tiny' }, { lipSyncDriver: 'baseline' }, { lipSyncDriver: 'external-model' }, {},
+    ] });
+    expect(channels[0].lipSyncDriver).toBe('callable-tiny');
+    expect(channels.slice(1).every(channel => !Object.hasOwn(channel, 'lipSyncDriver'))).toBe(true);
+    expect(voiceAvatarChannelPatchSchema.safeParse({ lipSyncDriver: 'callable-tiny' }).success).toBe(true);
+    expect(voiceAvatarChannelPatchSchema.safeParse({ lipSyncDriver: 'baseline' }).success).toBe(true);
+    expect(voiceAvatarChannelPatchSchema.safeParse({ lipSyncDriver: 'https://example.invalid/model' }).success).toBe(false);
   });
 
   it('preserves attached humanoid and photo-derived 3D rigs when the fallback portrait changes', () => {

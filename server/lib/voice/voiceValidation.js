@@ -9,7 +9,7 @@ import { mediaFilenameSchema, nonEmptyString } from '../sharedSchemas.js';
 import { MAX_AVATAR_WAV_BYTES } from '../uploadLimits.js';
 import { HHMM_RE } from '../timezone.js';
 import { TTS_ENGINE_IDS } from './engines.js';
-import { isRigMediaKey, VOICE_AVATAR_RENDERERS } from './riggedAvatar.js';
+import { isRigMediaKey, VOICE_AVATAR_RENDERERS, VOICE_RIG_LIP_SYNC_DRIVERS } from './riggedAvatar.js';
 import { isHumanoidAvatarId } from '../humanoidAvatars/humanoidAvatarSpec.js';
 import { portraitLookSchema } from '../humanoidAvatars/humanoidAvatarValidation.js';
 import { VOICE_TEXT_MAX_CHARS } from '../apiContractSchemas.js';
@@ -58,6 +58,7 @@ const voiceAvatarChannelSchema = z.object({
   avatar: mediaFilenameSchema.nullable(),
   agent: voiceChannelAgentSchema.optional(),
   renderer: z.enum(VOICE_AVATAR_RENDERERS).optional(),
+  lipSyncDriver: z.enum(VOICE_RIG_LIP_SYNC_DRIVERS).optional(),
   rig: z.object({
     mediaKey: z.string().refine(isRigMediaKey, 'Select a local GLB model').optional(),
     humanoidAvatarId: z.string().refine(isHumanoidAvatarId, 'Select a saved humanoid avatar').optional(),

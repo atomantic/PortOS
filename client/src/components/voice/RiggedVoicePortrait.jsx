@@ -66,7 +66,7 @@ async function loadVoiceRig(url, signal) {
   }
 }
 
-export default function RiggedVoicePortrait({ avatarFilename, rig, idleEnabled = true, stage }) {
+export default function RiggedVoicePortrait({ avatarFilename, rig, idleEnabled = true, stage, lipSyncDriver }) {
   const reduced = usePrefersReducedMotion();
   const url = getVoiceRigModelUrl(rig);
   const supported = isWebGLAvailable();
@@ -104,7 +104,7 @@ export default function RiggedVoicePortrait({ avatarFilename, rig, idleEnabled =
           <div className={`absolute inset-0 bg-radial from-port-border to-port-bg ${painted ? '' : 'invisible'}`}>
             <WebGLCanvasGuard errorFallback={null} onError={error => { setFailure(error.message); setPainted(false); }}>
               <VoiceRigCanvas model={model} framing={rig.camera ?? model.portrait?.camera ?? rig.portraitCamera} portraitLook={rig.portraitLook}
-                onReady={() => setPainted(true)} idleEnabled={idleEnabled} stage={stage} />
+                onReady={() => setPainted(true)} idleEnabled={idleEnabled} stage={stage} lipSyncDriver={lipSyncDriver} />
             </WebGLCanvasGuard>
           </div>
         )}

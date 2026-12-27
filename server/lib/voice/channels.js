@@ -103,6 +103,7 @@ export function normalizeChannels(raw, { isSafeFilename = () => true } = {}) {
       avatar,
       agent: normalizeChannelAgent(entry.agent),
       ...(renderer !== 'auto' && { renderer }),
+      ...(entry.lipSyncDriver === 'callable-tiny' && { lipSyncDriver: entry.lipSyncDriver }),
       ...(rig && { rig }),
     };
   });

@@ -8,10 +8,12 @@ import { NEUTRAL_RIG_POSE, weightsForViseme } from '../lib/voiceRigMotion.js';
 import { createVoiceRigSpectrum } from '../lib/voiceRigSpectrum.js';
 import { deviceTimeMs } from './voicePlaybackReference.js';
 import { rmsLevel } from '../lib/callAudioBridge.js';
+import { createVoiceRigCallable } from './voiceRigCallable.js';
 
 const ROOT = '/voice-rig/head-audio';
 const records = new Set();
 const listeners = new Set();
+const callableListeners = new Set();
 const worklets = new WeakMap();
 let modelPromise;
 
@@ -49,6 +51,7 @@ function emitPose() {
 }
 
 function disconnect(record) {
+  record.callable?.reset();
   record.generation += 1;
   record.pending = false;
   record.pose = null;
@@ -98,7 +101,7 @@ function sampleLevel(record) {
 
 // The transports own the sources and release each one on completion. Keep
 // their schedule, never a second copy of an utterance or an audio timer.
-export function trackVoiceRigBuffer(output, source, at) {
+export function trackVoiceRigBuffer(output, source, at, reply = source) {
   const buffer = source.buffer;
   if (!buffer?.copyFromChannel || !Number.isFinite(at)) return noop;
   for (const record of records) {
@@ -110,11 +113,13 @@ export function trackVoiceRigBuffer(output, source, at) {
       record.spectrum = null;
     }
     record.clips ??= new Map();
-    record.clips.set(source, { at, buffer });
+    record.clips.set(source, { at, buffer, reply });
     if (source.element) {
       record.element = source.element;
       record.frames.length = 0;
+      record.callable?.reset();
     }
+    if (!record.element && record.source.gain?.value !== 0) record.callable?.pump(record.clips.values(), record.context);
     return () => {
       if (record.clips.delete(source) && source.element) record.element = null;
     };
@@ -177,6 +182,22 @@ export function sampleVoiceRigSpeech() {
   return level > .005 ? { jaw_drop: Math.min(.57, (level - .005) * 4) } : NEUTRAL_RIG_POSE;
 }
 
+// Null means use the existing driver. An actual all-zero learned mouth pose is
+// a valid closure, not an absent result. HTML media fallback remains baseline.
+export function sampleVoiceRigCallableSpeech() {
+  if (!callableListeners.size) return null;
+  for (const record of records) {
+    if (!record.callable) continue;
+    if (record.element || record.context.state !== 'running' || record.source.gain?.value === 0) {
+      record.callable.reset();
+      continue;
+    }
+    const pose = record.callable.sample(record.clips?.values() ?? [], record.context);
+    if (pose !== null) return pose;
+  }
+  return null;
+}
+
 async function attach(record) {
   if (record.node || record.pending || !listeners.size) return;
   const generation = record.generation;
@@ -225,21 +246,32 @@ export function registerVoiceRigOutput(context, source) {
   if (!context || !source) return noop;
   const record = { context, source, frames: [], node: null, samples: null, pose: null, updated: 0, generation: 0, pending: false };
   records.add(record);
+  if (callableListeners.size) record.callable = createVoiceRigCallable();
   void attach(record);
   return () => {
     records.delete(record);
+    record.callable?.close();
     record.clips?.clear();
     disconnect(record);
     emitPose();
   };
 }
 
-export function subscribeVoiceRigSpeech(listener) {
+export function subscribeVoiceRigSpeech(listener, { driver } = {}) {
   listeners.add(listener);
+  if (driver === 'callable-tiny') {
+    callableListeners.add(listener);
+    for (const record of records) record.callable ??= createVoiceRigCallable();
+  }
   listener(NEUTRAL_RIG_POSE);
   for (const record of records) void attach(record);
   return () => {
     listeners.delete(listener);
+    callableListeners.delete(listener);
+    if (!callableListeners.size) for (const record of records) {
+      record.callable?.close();
+      record.callable = null;
+    }
     if (!listeners.size) for (const record of records) disconnect(record);
   };
 }
@@ -258,4 +290,13 @@ export function resetVoiceRigOutput(source, stoppedSources) {
     void attach(record);
   }
   emitPose();
+}
+
+// A successful optional setup can be used immediately without restarting audio.
+export function reloadVoiceRigCallable() {
+  if (!callableListeners.size) return;
+  for (const record of records) {
+    record.callable?.close();
+    record.callable = createVoiceRigCallable();
+  }
 }

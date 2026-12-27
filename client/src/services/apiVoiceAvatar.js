@@ -40,3 +40,7 @@ export const saveAvatarChannels = (patch, options = {}) => request('/voice/avata
 export const patchAvatarChannel = (index, patch, options = {}) => request(`/voice/avatar/channels/${encodeURIComponent(index)}`, {
   method: 'PATCH', body: JSON.stringify(patch), ...options,
 });
+
+// Explicit installation of the local, optional mouth-motion runtime.
+export const fetchCallableRuntime = options => request('/voice/avatar/callable/status', { signal: options?.signal, silent: true, hostControlOptional: true });
+export const installCallableRuntime = () => request('/voice/avatar/callable/install', { method: 'POST', silent: true });

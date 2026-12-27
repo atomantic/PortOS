@@ -6,6 +6,7 @@ import AvatarPortrait from './AvatarPortrait';
 import ChannelHumanoidPicker from './ChannelHumanoidPicker';
 import ChannelRendererSelector from './ChannelRendererSelector';
 import RiggedAvatarAuthoring from './RiggedAvatarAuthoring.jsx';
+import VoiceLipSyncDriverSelector from './VoiceLipSyncDriverSelector.jsx';
 
 const SOURCE_TABS = [
   { id: 'humanoid', label: 'Saved humanoid' },
@@ -27,6 +28,7 @@ function DrawerContent({
   initialNeedsRigPrompt,
   promptSeq,
   onRenderer,
+  onLipSyncDriver,
   onAvatar,
   onSelectRig,
   onDetachRig,
@@ -70,6 +72,8 @@ function DrawerContent({
           onChange={handleRendererChange}
         />
       </section>
+
+      {hasAvailableRig && channel.renderer === 'rigged' && <VoiceLipSyncDriverSelector value={channel.lipSyncDriver} onChange={onLipSyncDriver} />}
 
       <section className="space-y-3 border-t border-port-border pt-4" aria-labelledby={`channel-3d-heading-${number}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -186,6 +190,7 @@ export default function ChannelAppearanceDrawer({
   initialNeedsRigPrompt = false,
   promptSeq = 0,
   onRenderer,
+  onLipSyncDriver,
   onAvatar,
   onSelectRig,
   onDetachRig,
@@ -212,6 +217,7 @@ export default function ChannelAppearanceDrawer({
           initialNeedsRigPrompt={initialNeedsRigPrompt}
           promptSeq={promptSeq}
           onRenderer={onRenderer}
+          onLipSyncDriver={onLipSyncDriver}
           onAvatar={onAvatar}
           onSelectRig={onSelectRig}
           onDetachRig={onDetachRig}

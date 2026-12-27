@@ -138,3 +138,12 @@ it('propagates pre-header stream errors as JSON and closes cleanly on mid-stream
   expect(midStream.status).toBe(200);
   expect(midStream.text).toBe(JSON.stringify(frame) + '\n');
 });
+
+it('keeps optional Callable status, install and immutable asset reads operator-only', async () => {
+  expect(isHostControlRoute('GET', base + '/callable/status')).toBe(true);
+  expect(isHostControlRoute('POST', base + '/callable/install')).toBe(true);
+  expect(isHostControlRoute('GET', base + '/callable/assets/models/tiny/fe.onnx')).toBe(true);
+  expect(isHostControlRoute('HEAD', base + '/callable/assets/js/index.js')).toBe(true);
+  expect((await request(app).post(base + '/callable/install').send({ url: 'https://example.com/' })).status).toBe(400);
+  expect((await request(app).get(base + '/callable/assets/private/credentials.json')).status).toBe(404);
+});

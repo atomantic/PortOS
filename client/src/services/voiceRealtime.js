@@ -259,7 +259,7 @@ export const startRealtimeCall = async (handlers = {}) => {
     nextAt = at + buffer.duration;
     rec.clips.push({ at, duration: buffer.duration });
     rec.sources.add(src);
-    const releaseRig = trackVoiceRigBuffer(outGain, src, at);
+    const releaseRig = trackVoiceRigBuffer(outGain, src, at, rec);
     src.onended = () => { releaseRig(); rec.sources.delete(src); };
     return { at, duration: buffer.duration };
   };
