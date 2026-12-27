@@ -21,6 +21,8 @@ vi.mock('./cosHeldScheduleSlots.js', () => ({ holdBlockedSlots: vi.fn(async () =
 vi.mock('./cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () => []) }));
 
 import { queueEligibleImprovementTasks } from './cosImprovementTasks.js';
+import { acquireCosGlobalSlot } from './cosAdmissionReservations.js';
+import { scheduledClaimBatchTaskId } from '../../lib/cos/scheduledClaimBatches.js';
 import { claimIssueBatchCron, getDueTasks, getTaskInterval, recordExecution } from '../taskSchedule.js';
 import { loadAppActivity } from '../appActivity.js';
 import { getActiveApps, getAppTaskTypeOverrides } from '../apps.js';
@@ -211,6 +213,41 @@ describe('scheduled managed-app queue admission', () => {
       expect(claimIssueBatchCron).toHaveBeenCalledOnce();
       expect(detectActionableWork).not.toHaveBeenCalled();
       expect(persistTask).not.toHaveBeenCalled();
+    });
+
+    it.each(['pending', 'in_progress'])('counts a launching scheduled batch in another app only once (%s row)', async status => {
+      const tick = '2026-12-01T12:15:00.000Z';
+      const batch = swarmBatchTask(tick, status);
+      const launching = { ...batch, id: scheduledClaimBatchTaskId('another-app', Date.parse(tick)),
+        metadata: { ...batch.metadata, app: 'another-app' } };
+      const config = { improvementEnabled: true, maxConcurrentAgents: 3, maxConcurrentAgentsPerProject: 2 };
+      const agents = { old: { status: 'running', taskId: runningSwarm.id, metadata: { taskApp: 'example-app' } } };
+      getTaskView.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [runningSwarm, launching] } });
+      loadState.mockResolvedValue({ config, agents });
+      detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }] });
+      const reservation = acquireCosGlobalSlot({ agents, limit: config.maxConcurrentAgents, reservationId: launching.id });
+      expect(reservation.ok).toBe(true);
+      try {
+        await run([runningSwarm, launching]);
+        expect(persistTask).toHaveBeenCalledOnce();
+      } finally {
+        reservation.release();
+      }
+    });
+
+    it('still counts a reservation not represented by an outstanding batch row', async () => {
+      const config = { improvementEnabled: true, maxConcurrentAgents: 2, maxConcurrentAgentsPerProject: 2 };
+      const agents = { old: { status: 'running', taskId: runningSwarm.id, metadata: { taskApp: 'example-app' } } };
+      loadState.mockResolvedValue({ config, agents });
+      const reservation = acquireCosGlobalSlot({ agents, limit: config.maxConcurrentAgents, reservationId: 'persistent-mind:turn' });
+      expect(reservation.ok).toBe(true);
+      try {
+        await run([runningSwarm]);
+        expect(detectActionableWork).not.toHaveBeenCalled();
+        expect(persistTask).not.toHaveBeenCalled();
+      } finally {
+        reservation.release();
+      }
     });
 
     it('skips when the only eligible issue is already owned by an active pinned claim', async () => {

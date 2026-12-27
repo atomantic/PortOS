@@ -234,7 +234,7 @@ async function readClaimBatchCapacity(appId) {
   const tasks = [...view.user.tasks, ...view.cos.tasks];
   return {
     latest, tasks,
-    slots: scheduledClaimBatchCapacity(latest, tasks, appId, pendingCosGlobalReservations(latest.agents)),
+    slots: scheduledClaimBatchCapacity(latest, tasks, appId, ids => pendingCosGlobalReservations(latest.agents, ids)),
   };
 }
 
