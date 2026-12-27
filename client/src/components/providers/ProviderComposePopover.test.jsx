@@ -367,4 +367,83 @@ describe('ProviderComposePopover', () => {
     expect(screen.getByLabelText('Harness')).toHaveValue('');
     expect(screen.queryByLabelText('Method')).toBeNull();
   });
+
+  it('defaults from Splash to the first enabled Splash-compatible harness and valid method without a disabled placeholder', async () => {
+    request.mockResolvedValue({
+      supported: true,
+      installed: true,
+      slots: [{ name: 'Writing', port: 8010, model: 'qwen4-35b-a3b', state: 'running', servedModel: 'qwen4-35b-a3b' }],
+    });
+    mocked.useProviderCatalog.mockReturnValue({
+      ...CATALOG,
+      harnesses: [
+        { id: 'pi', label: 'Pi', modes: ['tui'], enabled: true, detected: true },
+        { id: 'claude', label: 'Claude Code', modes: ['cli', 'tui'], enabled: false, detected: true },
+        { id: 'opencode', label: 'OpenCode', modes: ['tui', 'cli'], enabled: true, detected: true },
+      ],
+      methodsFor: (id) => (id === 'opencode' ? ['tui', 'cli'] : ['cli', 'tui']),
+    });
+    render(
+      <ProviderComposePopover
+        open
+        useOnce={false}
+        initial={{ splashPort: 8010, model: 'qwen4-35b-a3b' }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText('Harness')).toHaveValue('opencode');
+    expect(screen.getByLabelText('Method')).toHaveValue('tui');
+    expect(screen.queryByRole('option', { name: 'Choose an enabled harness…' })).toBeNull();
+    expect(await screen.findByLabelText('Model')).toHaveTextContent('Qwen4-35B-A3B');
+  });
+
+  it('exposes compatible Splash instances in useOnce mode and emits splash-<port> compositeId', async () => {
+    request.mockResolvedValue({
+      supported: true,
+      installed: true,
+      slots: [{ name: 'Writing', port: 8010, model: 'qwen4-35b-a3b', state: 'running', servedModel: 'qwen4-35b-a3b' }],
+    });
+    const onCompose = vi.fn();
+    render(<ProviderComposePopover open onClose={vi.fn()} onCompose={onCompose} />);
+    fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'claude' } });
+    fireEvent.change(await screen.findByLabelText('Method'), { target: { value: 'cli' } });
+    const option = await screen.findByRole('option', { name: /Writing.*8010/ });
+    fireEvent.change(screen.getByLabelText('Service'), { target: { value: option.value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use once' }));
+    expect(onCompose).toHaveBeenCalledWith('claude.cli@splash-8010', expect.objectContaining({ model: 'qwen4-35b-a3b' }));
+  });
+
+  it('shows exact Splash blocker reasons for active operations and mismatched models', async () => {
+    request.mockResolvedValue({
+      supported: true,
+      installed: true,
+      operation: { action: 'prepare', message: 'downloading weights' },
+      slots: [{ name: 'Writing', port: 8010, model: 'qwen4-35b-a3b', state: 'running', servedModel: 'qwen4-35b-a3b' }],
+    });
+    const { rerender } = render(
+      <ProviderComposePopover
+        open
+        useOnce={false}
+        initial={{ splashPort: 8010, model: 'qwen4-35b-a3b' }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText(/Splash prepare operation is in progress/i)).toBeTruthy();
+
+    request.mockResolvedValue({
+      supported: true,
+      installed: true,
+      slots: [{ name: 'Writing', port: 8010, model: 'qwen4-35b-a3b', state: 'running', servedModel: 'other-model' }],
+    });
+    rerender(<ProviderComposePopover open={false} useOnce={false} onClose={vi.fn()} />);
+    rerender(
+      <ProviderComposePopover
+        open
+        useOnce={false}
+        initial={{ splashPort: 8010, model: 'qwen4-35b-a3b' }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText(/currently serving other-model/i)).toBeTruthy();
+  });
 });

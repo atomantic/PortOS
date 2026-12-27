@@ -15,6 +15,7 @@ import {
 export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabel, logic }) {
   const sync = makeSyncKind(kind);
   const summaryOmissions = logic.summaryReadOmissions;
+  const summarizeProject = typeof logic.summarizeProject === 'function' ? logic.summarizeProject : null;
 
   function omitSummaryFields(project) {
     if (!summaryOmissions) return project;
@@ -25,6 +26,13 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     return { ...project, [field]: kept };
   }
 
+  function compareProjectsByUpdatedDesc(a, b) {
+    const aTime = Date.parse(a?.updatedAt || a?.createdAt || '') || 0;
+    const bTime = Date.parse(b?.updatedAt || b?.createdAt || '') || 0;
+    if (aTime !== bTime) return bTime - aTime;
+    return String(b?.id || '').localeCompare(String(a?.id || ''));
+  }
+
   async function loadStoredProjects() {
     const raw = await readJSONFile(file, [], { strict: true });
     return Array.isArray(raw) ? raw : [];
@@ -32,6 +40,10 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
 
   async function readProjects(summary = false) {
     const raw = await loadStoredProjects();
+    if (summary && summarizeProject) {
+      const loaded = logic.afterLoad ? raw.map((project) => logic.afterLoad(project)) : raw;
+      return loaded.map(summarizeProject);
+    }
     const projects = summary ? raw.map(omitSummaryFields) : raw;
     return logic.afterLoad ? projects.map((project) => logic.afterLoad(project)) : projects;
   }
@@ -55,18 +67,36 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     return { all, idx };
   }
 
-  async function readLiveProjects({ includeDeleted = false } = {}, summary = false) {
-    const all = await readProjects(summary);
-    return includeDeleted ? all : all.filter((project) => !project.deleted);
+  function resolveExcludedStatuses(excludeStatuses, statusFilter) {
+    if (excludeStatuses?.length) return excludeStatuses;
+    if (statusFilter && typeof logic.excludedStatusesForFilter === 'function') {
+      return logic.excludedStatusesForFilter(statusFilter);
+    }
+    return null;
+  }
+
+  async function readLiveProjects({ includeDeleted = false, statusFilter, excludeStatuses } = {}, summary = false) {
+    const excluded = resolveExcludedStatuses(excludeStatuses, statusFilter);
+    const excludedSet = excluded?.length ? new Set(excluded) : null;
+    const raw = await loadStoredProjects();
+    const live = includeDeleted ? raw : raw.filter((project) => !project.deleted);
+    const eligible = excludedSet ? live.filter((project) => !excludedSet.has(project.status)) : live;
+    if (summary && summarizeProject) {
+      const loaded = logic.afterLoad ? eligible.map((project) => logic.afterLoad(project)) : eligible;
+      return loaded.map(summarizeProject);
+    }
+    const projects = summary ? eligible.map(omitSummaryFields) : eligible;
+    return logic.afterLoad ? projects.map((project) => logic.afterLoad(project)) : projects;
   }
 
   const listProjects = (options) => readLiveProjects(options);
   const listProjectSummaries = (options) => readLiveProjects(options, true);
 
-  async function listProjectPage({ includeDeleted = false, limit = 50, offset = 0, compare, filter, summary = false } = {}) {
-    const all = await readLiveProjects({ includeDeleted }, summary);
+  async function listProjectPage({ includeDeleted = false, limit = 50, offset = 0, compare, filter, sort, statusFilter, excludeStatuses, summary = false } = {}) {
+    const all = await readLiveProjects({ includeDeleted, statusFilter, excludeStatuses }, summary);
     const projects = filter ? all.filter(filter) : all;
-    if (compare) projects.sort(compare);
+    const comparator = compare || (sort === 'updated' ? compareProjectsByUpdatedDesc : null);
+    if (comparator) projects.sort(comparator);
     return { items: projects.slice(offset, offset + limit), total: projects.length, limit, offset };
   }
 
@@ -74,7 +104,15 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     const all = await loadAll();
     const found = all.find((project) => project.id === id);
     if (!found) return null;
-    return includeDeleted || !found.deleted ? (summary ? omitSummaryFields(found) : found) : null;
+    if (!includeDeleted && found.deleted) return null;
+    if (!summary) return found;
+    return summarizeProject ? summarizeProject(found) : omitSummaryFields(found);
+  }
+
+  async function projectExists(id, { includeDeleted = false } = {}) {
+    const all = await loadStoredProjects();
+    const found = all.find((project) => project.id === id);
+    return Boolean(found && (includeDeleted || !found.deleted));
   }
 
   async function readProjectsByIds(ids, options, summary = false) {
@@ -82,6 +120,9 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     if (wanted.size === 0) return [];
     const selected = (await loadStoredProjects()).filter((project) => wanted.has(project.id) && (options?.includeDeleted || !project.deleted));
     return selected.map(project => {
+      if (summary && summarizeProject) {
+        return summarizeProject(logic.afterLoad ? logic.afterLoad(project) : project);
+      }
       const record = summary ? omitSummaryFields(project) : project;
       return logic.afterLoad ? logic.afterLoad(record) : record;
     });
@@ -178,6 +219,7 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     listProjectSummaries,
     listProjectPage,
     getProject,
+    projectExists,
     getProjectsByIds,
     getProjectSummariesByIds,
     getProjectStatusesByIds,

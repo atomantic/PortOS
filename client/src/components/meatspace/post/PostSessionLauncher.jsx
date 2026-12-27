@@ -122,7 +122,7 @@ export default function PostSessionLauncher({
   const [dismissedStartBenchmark, setDismissedStartBenchmark] = useState(false);
   const {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
-    recommendations, recommendationsLoaded, loadRecommendations, recentPractice, morseWpm, todayMinutesTotal,
+    recommendations, recommendationsLoaded, loadRecommendations, benchmarkStatus, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDecksState, cognitiveProgress, drillSourcesSettled,
   } = usePostLauncherData(config, timezone);
 
@@ -405,6 +405,13 @@ export default function PostSessionLauncher({
   function recAction(rec) {
     if (!rec) return null;
     if (rec.kind === 'benchmark-due') return { onClick: handleBenchmarkSession };
+    // Launch due Learn cards directly into practice instead of the deck list;
+    // fall back to /post/learn only when no due cards are runnable right now.
+    if (rec.kind === 'learn-due') {
+      const learnRunnable = allEnabledDrills.some(d => d.type === 'learn-cards');
+      if (learnRunnable) return { onClick: () => startDrillByType('learn-cards') };
+      return { to: '/post/learn' };
+    }
     if (rec.deepLink && rec.deepLink !== '/post/launcher') return { to: rec.deepLink };
     // Launch the actual review rep (with its markers), not plain practice.
     if (rec.kind === 'skill-review') return { onClick: () => startReviewRep(rec) };
@@ -425,6 +432,8 @@ export default function PostSessionLauncher({
   // one screen read as a duplicate rather than as "this is the recommended one."
   const topRec = recommendations[0] || null;
   const topRecAction = recAction(topRec);
+  const benchmarkRec = recommendations.find(rec => rec?.kind === 'benchmark-due' && !rec.practicedToday) || null;
+  const benchmarkDue = Boolean(benchmarkRec || (benchmarkStatus?.due && !benchmarkStatus?.ranToday));
   const primaryAction = topRecAction
     // Once everything in the rotation has been practiced today the top rec is
     // one of those (they're demoted, not dropped) — say so on the CTA, matching
@@ -451,7 +460,7 @@ export default function PostSessionLauncher({
   // item pool is known before deciding whether its session is runnable.
   // Optional benchmark recommendations are deliberate opt-ins and never auto-start
   // via routine continuation (`?continue=`).
-  if (autoStartRecommendationId && !activeRun && recommendationsLoaded && memoryItemsState.status !== 'loading') {
+  if (autoStartRecommendationId && !activeRun && recommendationsLoaded && memoryItemsState.status !== 'loading' && learnDecksState.status !== 'loading') {
     const recommendation = recommendations.find(rec => rec.id === autoStartRecommendationId);
     const autoAction = recommendation?.kind === 'benchmark-due' ? null : recAction(recommendation);
     return (
@@ -596,6 +605,8 @@ export default function PostSessionLauncher({
             handleStart={handleStart}
             mode={mode}
             setMode={setMode}
+            benchmarkDue={benchmarkDue}
+            benchmarkRecommendation={benchmarkRec}
             benchmarkState={benchmarkState}
             benchmarkError={benchmarkError}
             handleBenchmarkSession={handleBenchmarkSession}

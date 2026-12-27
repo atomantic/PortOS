@@ -47,6 +47,7 @@ export default function usePostLauncherData(config, timezone) {
   // recommendation also biases the Quick session's drill picks.
   const [recommendations, setRecommendations] = useState([]);
   const [recommendationsLoaded, setRecommendationsLoaded] = useState(false);
+  const [benchmarkStatus, setBenchmarkStatus] = useState(null);
   // Compact multi-day practice window from the same endpoint (issue #5319), so
   // the Quick session rotates its per-domain picks off exactly the signal the
   // server used to order the recommendations. null = not loaded / load failed,
@@ -86,11 +87,13 @@ export default function usePostLauncherData(config, timezone) {
       .then(r => {
         if (!mountedRef.current || requestId !== recommendationsRequestRef.current) return;
         setRecommendations(r?.recommendations || []);
+        setBenchmarkStatus(r?.benchmark || null);
         setRecentPractice(r?.recentPractice || null);
       })
       .catch(() => {
         if (!mountedRef.current || requestId !== recommendationsRequestRef.current) return;
         setRecommendations([]);
+        setBenchmarkStatus(null);
         setRecentPractice(null);
       })
       .finally(() => {
@@ -182,7 +185,7 @@ export default function usePostLauncherData(config, timezone) {
 
   return {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
-    recommendations, recommendationsLoaded, loadRecommendations, recentPractice, morseWpm, todayMinutesTotal,
+    recommendations, recommendationsLoaded, loadRecommendations, benchmarkStatus, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDecksState, learnDueCount: learnDecksState.dueCount, cognitiveProgress,
     // Everything a one-tap start chooses from has answered, even if with an error.
     drillSourcesSettled: reviewRepsLoaded && recommendationsLoaded && learnDecksState.status !== 'loading' && memoryItemsState.status !== 'loading',

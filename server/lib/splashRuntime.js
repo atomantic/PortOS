@@ -96,6 +96,26 @@ export function recommendedSplashContext(totalMemoryGb) {
   return SPLASH_CONTEXT;
 }
 
+/** Deterministic provider-graph service slug for a Splash instance on `port`. */
+export const splashServiceSlug = (port) => `splash-${port}`;
+
+function splashTargetBlockerReason({ model, modelLabel, state, servedModel, localModelAvailable }) {
+  if (localModelAvailable === false) {
+    return 'The selected local GGUF model is missing or unreadable. Re-select or refresh the model in Runtimes.';
+  }
+  if (state == null || state === 'stopped') return null;
+  if (state === 'running') {
+    if (servedModel === model) return null;
+    const servedLabel = servedModel ? (splashModelById(servedModel)?.label || servedModel) : 'another model';
+    return `This Splash instance is currently serving ${servedLabel} instead of ${modelLabel}. Restart it with the configured model first.`;
+  }
+  if (state === 'starting') return 'This Splash instance is still starting. Wait until it is ready or stop it first.';
+  if (state === 'port-in-use') return 'This Splash instance port is already in use by another process.';
+  if (state === 'external') return 'An external server is using this port instead of the PortOS-managed Splash instance.';
+  if (state === 'unknown') return 'Could not verify this Splash instance status. Refresh Runtimes and try again.';
+  return `This Splash instance is currently ${state} and unavailable.`;
+}
+
 /** The same saved targets drive the operator's picker and the save-time identity check. */
 export function splashPresetTargets(status) {
   if (!status?.supported || !status.installed) return [];
@@ -107,8 +127,17 @@ export function splashPresetTargets(status) {
     ...status.slots,
   ];
   return targets.filter(target => isSplashSlotModelId(target.model))
-    .map(({ port, model, name, modelLabel, state, servedModel, localModelAvailable }) => ({
-      port, model, name, modelLabel: modelLabel || splashModelById(model)?.label || model,
-      unavailable: localModelAvailable === false || (state != null && !(state === 'stopped' || (state === 'running' && servedModel === model))),
-    }));
+    .map(({ port, model, name, modelLabel, state, servedModel, localModelAvailable }) => {
+      const resolvedLabel = modelLabel || splashModelById(model)?.label || model;
+      const unavailableReason = splashTargetBlockerReason({ model, modelLabel: resolvedLabel, state, servedModel, localModelAvailable });
+      return {
+        port,
+        slug: splashServiceSlug(port),
+        model,
+        name,
+        modelLabel: resolvedLabel,
+        unavailable: unavailableReason !== null,
+        unavailableReason,
+      };
+    });
 }

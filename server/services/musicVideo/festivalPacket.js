@@ -3,7 +3,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { sep } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { safeUnder, probeVideoGeometry } from '../../lib/ffmpeg.js';
-import { requireProject } from './requireProject.js';
+import { requireProject } from '../mediaPublish/owners.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import {
   FESTIVAL_FIELDS, FESTIVAL_NOTE_FIELDS, FESTIVAL_RIGHTS_LABELS,

@@ -1,8 +1,9 @@
-import { getGpuQuietHours } from './MediaJobsQueue.testFixtures.jsx';
+import { getGpuQuietHours, getInstanceFeatures } from './MediaJobsQueue.testFixtures.jsx';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../meatspace/post/RenderPracticeOffer.jsx';
 
 const listQueueMediaJobs = vi.fn();
 const listMediaHolds = vi.fn();
@@ -21,13 +22,8 @@ vi.mock('../../services/apiMediaJobs.js', () => ({
 }));
 
 const postMock = vi.hoisted(() => ({
-  getInstanceFeatures: vi.fn(),
   getPostStats: vi.fn(),
   reportPostFunnelStep: vi.fn(),
-}));
-vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getInstanceFeatures: (...a) => postMock.getInstanceFeatures(...a),
 }));
 vi.mock('../../services/apiMeatspace.js', () => ({
   getPostStats: (...a) => postMock.getPostStats(...a),
@@ -77,6 +73,7 @@ describe('MediaJobsQueue — RenderPracticeOffer', () => {
     vi.clearAllMocks();
     localStorage.clear();
     __resetInstanceFeatureCache();
+    __resetRenderPracticeOfferCache();
     vi.stubGlobal('IntersectionObserver', class {
       constructor(callback) { this.callback = callback; }
       observe() { this.callback([{ isIntersecting: true }]); }
@@ -85,7 +82,7 @@ describe('MediaJobsQueue — RenderPracticeOffer', () => {
     getGpuQuietHours.mockReset().mockResolvedValue({ reservation: { reserved: false } });
     listMediaHolds.mockReset().mockResolvedValue([]);
     listQueueMediaJobs.mockReset().mockResolvedValue([]);
-    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    getInstanceFeatures.mockReset().mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
     postMock.getPostStats.mockResolvedValue({ completedToday: false });
   });
 
@@ -94,50 +91,52 @@ describe('MediaJobsQueue — RenderPracticeOffer', () => {
     vi.useRealTimers();
   });
 
-  it('omits RenderPracticeOffer by default even when running jobs exist', async () => {
+  it('shows RenderPracticeOffer by default when a running job exists and opens in a new tab', async () => {
     listQueueMediaJobs.mockResolvedValue([runningJob('image')]);
     render(<MemoryRouter initialEntries={['/media/image']}><MediaJobsQueue kind="image" /></MemoryRouter>);
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    const url = new URL(link.getAttribute('href'), 'http://localhost');
+    expect(url.pathname).toBe('/post/launcher');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/media/image' });
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+  });
+
+  it('shows RenderPracticeOffer by default when only queued jobs exist', async () => {
+    listQueueMediaJobs.mockResolvedValue([queuedJob('image')]);
+    render(<MemoryRouter initialEntries={['/media/image']}><MediaJobsQueue kind="image" /></MemoryRouter>);
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+  });
+
+  it('omits RenderPracticeOffer when practiceOffer is explicitly disabled', async () => {
+    listQueueMediaJobs.mockResolvedValue([runningJob('image')]);
+    render(<MemoryRouter initialEntries={['/media/image']}><MediaJobsQueue kind="image" practiceOffer={false} /></MemoryRouter>);
     await screen.findByText(/Example render/);
     await flush();
     expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
     expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 
-  it('shows RenderPracticeOffer when practiceOffer is enabled and a running job exists', async () => {
-    listQueueMediaJobs.mockResolvedValue([runningJob('image')]);
-    render(<MemoryRouter initialEntries={['/media/image']}><MediaJobsQueue kind="image" practiceOffer /></MemoryRouter>);
-    const link = await screen.findByRole('link', { name: 'One-minute drill' });
-    const url = new URL(link.getAttribute('href'), 'http://localhost');
-    expect(url.pathname).toBe('/post/launcher');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/media/image' });
-    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
-  });
-
-  it('hides RenderPracticeOffer when practiceOffer is enabled but only queued jobs exist', async () => {
-    listQueueMediaJobs.mockResolvedValue([queuedJob('image')]);
-    render(<MemoryRouter initialEntries={['/media/image']}><MediaJobsQueue kind="image" practiceOffer /></MemoryRouter>);
-    await screen.findByText(/Queued render/);
-    await flush();
-    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
-    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
-  });
-
-  it('hides RenderPracticeOffer when practiceOffer is enabled but no running jobs exist', async () => {
+  it('hides RenderPracticeOffer when no running or queued jobs exist', async () => {
     listQueueMediaJobs.mockResolvedValue([failedJob('image')]);
-    render(<MemoryRouter initialEntries={['/media/image']}><MediaJobsQueue kind="image" practiceOffer /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/media/image']}><MediaJobsQueue kind="image" /></MemoryRouter>);
     await screen.findByText(/1 failed/);
     await flush();
     expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
     expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 
-  it('renders at most one RenderPracticeOffer across sibling queues when only the primary queue opts in', async () => {
+  it('renders at most one RenderPracticeOffer across sibling queues when secondary queues opt out', async () => {
     listQueueMediaJobs.mockImplementation(async ({ kind } = {}) => [runningJob(kind, `job-${kind}`)]);
     render(
       <MemoryRouter initialEntries={['/media/video']}>
-        <MediaJobsQueue kind="video" hideWhenEmpty practiceOffer />
-        <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty />
-        <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty />
+        <MediaJobsQueue kind="video" hideWhenEmpty />
+        <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty practiceOffer={false} />
+        <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty practiceOffer={false} />
       </MemoryRouter>,
     );
     await screen.findByRole('link', { name: 'One-minute drill' });

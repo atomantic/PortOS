@@ -85,7 +85,9 @@ export function openAvatarWorker(python, onClose, launch = spawn) {
             || typeof event.jpeg !== 'string' || event.jpeg.length > 256_000) throw new Error('Invalid avatar frame');
           active.next += 1;
           if (active.kind === 'idle') armTimer(active, idleStallTimeoutMs);
-          active.onFrame({ index: event.index, timeMs: event.timeMs, jpeg: event.jpeg });
+          active.onFrame({ index: event.index, timeMs: event.timeMs, jpeg: event.jpeg,
+            ...(active.kind === 'idle' && Number.isSafeInteger(event.idleEpoch) && event.idleEpoch >= 0 ? { idleEpoch: event.idleEpoch, ...(event.idleAnchorTransition === true ? { idleAnchorTransition: true } : {}) } : {}),
+          });
         } else if (event.type === 'done' || event.type === 'cancelled') {
           if (active.kind === 'portrait' && event.type === 'done') portraitKey = active.portraitKey;
           cleanupRender();

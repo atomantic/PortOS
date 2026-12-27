@@ -71,7 +71,11 @@ export function describeCreativeDirectorStatus(project, { activeAgents = 0, acti
   if (!project) return null;
   const isVideo = project.workspace === 'video';
   const cut = project.videoFinalCut || project.videoRoughCut;
-  const cutAwaitingReview = isVideo && !!cut?.filename && !['draft', 'failed', 'complete'].includes(project.status);
+  const hasCut = Boolean(cut?.filename || project.hasVideoCut);
+  const cutAwaitingReview = isVideo && hasCut && !['draft', 'failed', 'complete'].includes(project.status);
+  const hasComposition = Boolean(project.videoDraft?.composition || project.hasVideoComposition);
+  const compositionAccepted = Boolean(project.videoComposition?.accepted || project.videoCompositionAccepted);
+  const compositionRunning = Boolean(project.videoComposition?.running || project.videoCompositionRunning);
   const progress = sceneProgress(project);
 
   let headline;
@@ -81,8 +85,8 @@ export function describeCreativeDirectorStatus(project, { activeAgents = 0, acti
     case 'planning': headline = 'Planning · the director is writing the treatment and plan'; break;
     case 'rendering': headline = progress ? `Rendering · ${progress}` : 'Rendering · the director is generating scenes'; break;
     case 'stitching':
-      headline = project.videoDraft?.composition && !project.videoComposition?.accepted
-        ? (project.videoComposition?.running ? 'Composition · preparing preview' : 'Composition · ready for finishing')
+      headline = hasComposition && !compositionAccepted
+        ? (compositionRunning ? 'Composition · preparing preview' : 'Composition · ready for finishing')
         : 'Stitching · assembling the final video';
       break;
     case 'paused': {

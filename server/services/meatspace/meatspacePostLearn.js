@@ -19,6 +19,8 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
+import { unreadableStoreError } from '../../lib/jsonIo.js';
+import { isPlainObject } from '../../lib/objects.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { LEARN_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
 import { LEARN_LIMITS, isLearnAnswerCorrect, learnCardKey } from '../../lib/post/postLearnCards.js';
@@ -46,7 +48,10 @@ const queueDeckWrite = createFileWriteQueue();
 
 async function loadDecks() {
   const data = await readJSONFile(DECKS_FILE, { decks: [] }, { allowArray: false, strict: true });
-  return Array.isArray(data?.decks) ? data.decks : [];
+  if (!isPlainObject(data) || !Array.isArray(data.decks)) {
+    throw unreadableStoreError(DECKS_FILE);
+  }
+  return data.decks;
 }
 
 async function saveDecks(decks) {

@@ -31,6 +31,13 @@ const listImageModels = vi.fn();
 
 const getGpuQuietHours = vi.fn();
 
+const getInstanceFeatures = vi.fn(async () => ({ features: [] }));
+
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => getInstanceFeatures(...args),
+}));
+
 vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getSettings: vi.fn(async () => ({})),
@@ -65,6 +72,7 @@ export {
   listLorasFull,
   listImageModels,
   getGpuQuietHours,
+  getInstanceFeatures,
   socketHandlers,
   socketEmit,
   emitSocket,

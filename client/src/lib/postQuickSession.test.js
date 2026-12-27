@@ -69,6 +69,35 @@ describe('postQuickSession', () => {
     expect(plan.withinBudget).toBe(true);
   });
 
+  it('admits due spaced-repetition learn-cards ahead of non-due domains in 3-minute and 5-minute Quick sessions', () => {
+    const domainEntries = [
+      { domain: 'math', drills: [{ type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } }] },
+      { domain: 'verbal', drills: [{ type: 'wit-comeback', source: 'llm', cfg: { count: 3 } }] },
+      { domain: 'wordplay', drills: [{ type: 'pun-chain', source: 'llm', cfg: { count: 3 } }] },
+      { domain: 'cognitive', drills: [{ type: 'n-back', source: 'cognitive', cfg: { length: 20 } }] },
+      { domain: 'memory', drills: [{ type: 'memory-sequence', source: 'memory', cfg: { count: 3 }, memoryItemId: 'example-memory' }] },
+      { domain: 'learn', drills: [{ type: 'learn-cards', source: 'learn', cfg: { count: 5 } }] },
+    ];
+
+    const quick3 = composeQuickSession({
+      durationMinutes: 3,
+      domainEntries,
+      recommendation: { kind: 'memory-due', drillType: 'memory-sequence', memoryItemId: 'example-memory' },
+    });
+    expect(quick3.selected.some(candidate => candidate.type === 'learn-cards')).toBe(true);
+    expect(quick3.selected[0].type).toBe('memory-sequence');
+    expect(quick3.selected[1].type).toBe('learn-cards');
+    expect(quick3.withinBudget).toBe(true);
+
+    const quick5 = composeQuickSession({
+      durationMinutes: 5,
+      domainEntries,
+      recommendation: { kind: 'weak-skill', drillType: 'multiplication' },
+    });
+    expect(quick5.selected.some(candidate => candidate.type === 'learn-cards')).toBe(true);
+    expect(quick5.withinBudget).toBe(true);
+  });
+
   it('builds the same short config shapes as the launcher', () => {
     expect(buildQuickDrillConfig({
       type: 'memory-sequence', source: 'memory', cfg: { count: 8 }, memoryItemId: 'example-memory',

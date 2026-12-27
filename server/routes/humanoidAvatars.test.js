@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,7 +77,7 @@ describe('/api/humanoid-avatars routes', () => {
     expect(mockService.createHumanoidAvatar).toHaveBeenCalledWith(expect.objectContaining({
       instructions: 'stylized woman with silver hair',
       castIngredientId: 'cast-1',
-    }));
+    }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
 
     mockService.listHumanoidAvatars.mockResolvedValue([created.body.avatar]);
     const list = await request(app).get('/api/humanoid-avatars?castIngredientId=cast-1');
@@ -129,7 +130,7 @@ describe('/api/humanoid-avatars routes', () => {
       filename: 'nova.glb',
       dataBase64: 'Z2xURg==',
       name: 'Nova',
-    }));
+    }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   it('rejects oversized base64 uploads at the production JSON_BODY_LIMIT boundary with 413', async () => {
@@ -149,7 +150,11 @@ describe('/api/humanoid-avatars routes', () => {
     expect((await request(app).patch(url).send({ rebuild: true, backend: 'auto' })).status).toBe(400);
     expect(mockService.updateHumanoidAvatar).not.toHaveBeenCalled();
     expect((await request(app).patch(url).send({ rebuild: true })).status).toBe(200);
-    expect(mockService.updateHumanoidAvatar).toHaveBeenCalledWith('avatar-abc12345', { rebuild: true });
+    expect(mockService.updateHumanoidAvatar).toHaveBeenCalledWith(
+      'avatar-abc12345',
+      { rebuild: true },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it('forwards natural-language instruct and attach-cast actions', async () => {
@@ -158,9 +163,13 @@ describe('/api/humanoid-avatars routes', () => {
       .post('/api/humanoid-avatars/avatar-abc12345/instruct')
       .send({ instructions: 'add a leather jacket' });
     expect(inst.status).toBe(200);
-    expect(mockService.updateHumanoidAvatar).toHaveBeenCalledWith('avatar-abc12345', expect.objectContaining({
-      instructions: 'add a leather jacket',
-    }));
+    expect(mockService.updateHumanoidAvatar).toHaveBeenCalledWith(
+      'avatar-abc12345',
+      expect.objectContaining({
+        instructions: 'add a leather jacket',
+      }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
 
     mockService.attachHumanoidAvatarToCast.mockResolvedValue({ avatar: { id: 'avatar-abc12345' }, media: { mediaKey: 'm.glb' } });
     const att = await request(app)
@@ -188,7 +197,57 @@ describe('/api/humanoid-avatars routes', () => {
       .post('/api/humanoid-avatars/mpfb2/install')
       .send({ includeStarterPacks: true });
     expect(inst.status).toBe(200);
-    expect(mockMpfb2.installMpfb2Runtime).toHaveBeenCalledWith({ includeStarterPacks: true });
+    expect(mockMpfb2.installMpfb2Runtime).toHaveBeenCalledWith(expect.objectContaining({
+      includeStarterPacks: true,
+      signal: expect.any(AbortSignal),
+    }));
     expect(inst.body.installed).toBe(true);
+  });
+
+  it('aborts the server-side operation signal when the client disconnects mid-request', async () => {
+    let importSignal = null;
+    let importStarted;
+    const startedPromise = new Promise((resolve) => { importStarted = resolve; });
+    let importAborted;
+    const abortedPromise = new Promise((resolve) => { importAborted = resolve; });
+
+    mockService.importMetaHumanAvatar.mockImplementation((_body, { signal }) => {
+      importSignal = signal;
+      importStarted();
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          importAborted();
+          reject(signal.reason);
+        }, { once: true });
+      });
+    });
+
+    const server = createServer(app);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    const client = new AbortController();
+
+    try {
+      const fetchPromise = fetch(`http://127.0.0.1:${port}/api/humanoid-avatars/import-metahuman`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: 'nova.glb', dataBase64: 'Z2xURg==', name: 'Nova' }),
+        signal: client.signal,
+      }).catch((err) => err);
+
+      await startedPromise;
+      expect(importSignal).toBeInstanceOf(AbortSignal);
+      expect(importSignal.aborted).toBe(false);
+
+      client.abort();
+      await abortedPromise;
+      expect(importSignal.aborted).toBe(true);
+
+      const clientResult = await fetchPromise;
+      expect(clientResult?.name).toBe('AbortError');
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });

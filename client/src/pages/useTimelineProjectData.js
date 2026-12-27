@@ -338,7 +338,7 @@ export function useTimelineProjectData(projectId) {
     });
     setSavePending(false);
     if (!updated) return false;
-    setProject((p) => ({ ...p, updatedAt: updated.updatedAt }));
+    setProject((p) => ({ ...p, updatedAt: updated.updatedAt, cutEditedAt: updated.updatedAt }));
     return true;
   }).then((saved) => {
     if (saved && pendingLanesRef.current === next) {
@@ -610,7 +610,7 @@ export function useTimelineProjectData(projectId) {
       return null;
     });
     if (!updated) return false;
-    setProject((p) => ({ ...p, finishing: updated.finishing ?? null, updatedAt: updated.updatedAt }));
+    setProject((p) => ({ ...p, finishing: updated.finishing ?? null, updatedAt: updated.updatedAt, cutEditedAt: updated.updatedAt }));
     return true;
   });
   const removeFinishing = async () => {
@@ -665,7 +665,7 @@ export function useTimelineProjectData(projectId) {
       addClip, addStill, addOverlay, addBed,
     },
     save: {
-      saveError, hasConflict: conflict !== null, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender,
+      saveError, hasConflict: conflict !== null, unsaved: pendingLanes !== null, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender,
     },
   };
 }

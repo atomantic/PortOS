@@ -3,7 +3,7 @@ import { Database, Brain, Timer, Target, Sword, Fingerprint, HeartPulse, Sparkle
 // Sync category metadata for UI display
 export const SYNC_CATEGORY_META = [
   { key: 'brain', label: 'Brain', icon: Brain, description: 'People, projects, ideas, admin, memories, links' },
-  { key: 'memory', label: 'Memory', icon: Database, description: 'CoS agent memories (PostgreSQL)' },
+  { key: 'memory', label: 'Memory', icon: Database, description: 'Chief of Staff agent memories (PostgreSQL)' },
   { key: 'goals', label: 'Goals', icon: Target, description: 'Life goals, milestones, progress tracking' },
   { key: 'character', label: 'Character', icon: Sword, description: 'XP, HP, level, events, character sheet' },
   { key: 'digitalTwin', label: 'Digital Twin', icon: Fingerprint, description: 'Identity, taste, documents, autobiography, social accounts, personality traits, chronotype, longevity, feedback' },

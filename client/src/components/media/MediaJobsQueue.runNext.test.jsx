@@ -17,6 +17,7 @@ vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
 }));
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
 vi.mock('../ui/Toast', () => ({ default: toast }));
+vi.mock('../meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
 
 const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../../services/socket', () => ({

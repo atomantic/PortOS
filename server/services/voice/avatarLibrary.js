@@ -91,13 +91,7 @@ const requireChannelRig = (rig) => rig.humanoidAvatarId
 
 async function validatedRigChannel(channel, patch) {
   const next = { ...channel, ...patch };
-  // Replacing the source portrait must not silently leave a previous face on air.
-  if (Object.hasOwn(patch, 'avatar') && patch.avatar !== channel.avatar && !Object.hasOwn(patch, 'rig')) {
-    next.rig = null;
-    if (next.renderer === 'rigged') next.renderer = 'auto';
-  }
   if (patch.rig) {
-    if (patch.rig.sourceAvatar !== next.avatar) throw new ServerError('The source portrait changed. Select the rig for the current portrait.', { status: 409, code: 'VOICE_RIG_SOURCE' });
     const { portraitCamera, revision } = await requireChannelRig(patch.rig);
     if (patch.rig.humanoidAvatarId && patch.rig.camera && isRigCamera(portraitCamera)) {
       // A full library edit can echo a crop from an earlier build. Preserve
@@ -161,8 +155,7 @@ export async function removeAvatar(filename) {
     const current = normalizeChannels(settings[SETTINGS_KEY]);
     if (!current.channels.some((channel) => channel.avatar === filename)) return settings;
     const channels = current.channels.map((channel) => (channel.avatar === filename ? {
-      ...channel, avatar: null, rig: null,
-      ...(channel.renderer === 'rigged' && { renderer: 'auto' }),
+      ...channel, avatar: null,
     } : channel));
     return { ...settings, [SETTINGS_KEY]: { ...current, channels } };
   });

@@ -71,6 +71,27 @@ describe('PostStartCard CTA hierarchy', () => {
     expect(screen.queryByRole('button', { name: 'Fixed Benchmark' })).not.toBeInTheDocument();
   });
 
+  it('shows the optional Fixed Benchmark action in train mode when a benchmark is due', () => {
+    const handleBenchmarkSession = vi.fn();
+    renderCard({
+      mode: 'train',
+      benchmarkDue: true,
+      benchmarkRecommendation: {
+        id: 'benchmark:foundation',
+        kind: 'benchmark-due',
+        title: 'Run baseline benchmark',
+        detail: 'Optional two-drill fixed battery to set your baseline score',
+      },
+      handleBenchmarkSession,
+    });
+
+    const benchmarkBtn = screen.getByRole('button', { name: 'Fixed Benchmark' });
+    expect(benchmarkBtn).toBeInTheDocument();
+    expect(screen.getByText(/Optional two-drill fixed battery.*Runs as a scored benchmark\./)).toBeInTheDocument();
+    fireEvent.click(benchmarkBtn);
+    expect(handleBenchmarkSession).toHaveBeenCalledTimes(1);
+  });
+
   it('renders Test and Train as a quiet segmented control without solid accent fills', () => {
     const setMode = vi.fn();
     renderCard({ mode: 'test', setMode });

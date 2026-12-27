@@ -388,6 +388,10 @@ export function fullTriggerFor(changed) {
   return null;
 }
 
+export const isRootLibPath = (path) => path.startsWith('lib/')
+  && path !== SLASHDO_GITLINK_PATH
+  && !path.startsWith(`${SLASHDO_GITLINK_PATH}/`);
+
 export function isSharedClientDependency(path) {
-  return path.startsWith('server/lib/') || path.startsWith('scripts/lib/');
+  return path.startsWith('server/lib/') || path.startsWith('scripts/lib/') || isRootLibPath(path);
 }

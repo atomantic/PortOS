@@ -85,22 +85,41 @@ function presentProject(req, project) {
 // Ids that don't resolve are simply absent, so the response is never padded with
 // placeholders the client would have to filter. Mirrors the catalog's
 // `GET /catalog/ingredients?ids=` batch filter.
+function sortProjectsByUpdatedDesc(projects) {
+  return [...projects].sort((a, b) => {
+    const aTime = Date.parse(a?.updatedAt || a?.createdAt || '') || 0;
+    const bTime = Date.parse(b?.updatedAt || b?.createdAt || '') || 0;
+    if (aTime !== bTime) return bTime - aTime;
+    return String(b?.id || '').localeCompare(String(a?.id || ''));
+  });
+}
+
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(creativeDirectorProjectQuerySchema, req.query);
-  const { ids, view } = query;
+  const { ids, view, sort, statusFilter } = query;
   // A caller naming ids gets those records in full unless it asks for cards.
   const summary = view ? view === 'summary' : !ids;
   const paginated = isPaginationRequested(query);
   const present = (project) => presentProject(req, project);
   if (paginated && !ids) {
     // No id filter: slice in storage so only this page's projects are hydrated.
-    const page = await listProjectPage({ ...parsePagination(query, { defaultLimit: 50, maxLimit: 500 }), summary });
+    const page = await listProjectPage({
+      ...parsePagination(query, { defaultLimit: 50, maxLimit: 500 }),
+      summary,
+      ...(sort ? { sort } : {}),
+      ...(statusFilter ? { statusFilter } : {}),
+    });
     return res.json({ ...page, items: page.items.map(present) });
   }
+  const listOptions = statusFilter ? { statusFilter } : undefined;
   const found = summary
-    ? await listProjectSummaries(ids)
-    : await (ids ? getProjectsByIds(ids) : listProjects());
-  const projects = found.map(present);
+    ? (listOptions ? await listProjectSummaries(ids, listOptions) : await listProjectSummaries(ids))
+    : await (ids ? getProjectsByIds(ids) : (listOptions ? listProjects(listOptions) : listProjects()));
+  const filtered = ids && statusFilter === 'in-progress'
+    ? found.filter((project) => project?.status !== 'complete' && project?.status !== 'archived')
+    : found;
+  const ordered = sort === 'updated' ? sortProjectsByUpdatedDesc(filtered) : filtered;
+  const projects = ordered.map(present);
   res.json(paginated ? paginateArray(projects, query, { defaultLimit: 50, maxLimit: 500 }) : projects);
 }));
 

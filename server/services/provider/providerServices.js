@@ -14,7 +14,7 @@
  * calls"): listing and creating are local I/O only.
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
 import { localEndpointPort } from '../../lib/localEndpoint.js';
@@ -39,12 +39,14 @@ import { resolveServiceInstance, serviceDefinitionById } from '../../lib/service
 import {
   connectionFanout,
   findConnectionByRef,
+  providerGraphEnabled,
   rematerializeDerivedPresets,
   requireProviderGraph,
   serializeProviderGraph,
   updateConnectionSettings,
 } from './providerGraph.js';
 import { readGraph, saveConnectionSettings, writeGraph } from './providerGraphStore.js';
+import { splashServiceSlug } from '../../lib/splashRuntime.js';
 
 /** Hosted APIs answer `/models` slower than a loopback daemon; the probe default is tuned for the latter. */
 const CATALOG_PROBE_TIMEOUT_MS = 10_000;
@@ -262,7 +264,194 @@ export function createService({
  */
 export async function updateService(ref, input) {
   await updateConnectionSettings({ connectionId: ref, ...input });
+  await import('../compositeProviders.js')
+    .then(({ invalidateCompositeCache }) => invalidateCompositeCache())
+    .catch(() => {});
   return getService(ref);
+}
+
+const SPLASH_MANAGED_CREDENTIALS = Object.freeze({ apiKey: 'local-only', ANTHROPIC_AUTH_TOKEN: 'splash' });
+const MANAGED_SPLASH_NAMESPACE = 'portos:managed-splash-service:v1:';
+const SPLASH_SLUG_RE = /^splash-(\d+)$/;
+
+/** Deterministic RFC 4122 v5-style UUID identifying a PortOS-managed Splash service on `port`. */
+export function managedSplashConnectionId(port) {
+  const digest = createHash('sha256').update(`${MANAGED_SPLASH_NAMESPACE}${Number(port)}`).digest();
+  digest[6] = (digest[6] & 0x0f) | 0x50;
+  digest[8] = (digest[8] & 0x3f) | 0x80;
+  const hex = digest.subarray(0, 16).toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+function splashManagedTransports(port) {
+  const origin = `http://127.0.0.1:${Number(port)}`;
+  return { openai: { baseUrl: `${origin}/v1` }, anthropic: { baseUrl: origin } };
+}
+
+/**
+ * Whether `connection` is a PortOS-managed Splash service row for `port`.
+ *
+ * Slug alone is NOT ownership: a user-created or non-Splash connection may
+ * share `splash-<port>` and must never be overwritten, disabled, or have its
+ * credentials copied onto a loopback process.
+ */
+export function isManagedSplashConnection(connection, port) {
+  const portNumber = Number(port);
+  if (!connection || !Number.isInteger(portNumber) || portNumber <= 0) return false;
+  return connection.id === managedSplashConnectionId(portNumber)
+    && connection.slug === splashServiceSlug(portNumber)
+    && connection.definitionId === 'splash'
+    && connection.kind === 'splash'
+    && connection.plan === 'local'
+    && (connection.credentialVia ?? 'stored') === 'stored'
+    && isDeepStrictEqual(connection.transports, splashManagedTransports(portNumber))
+    && isDeepStrictEqual(connection.credentials, SPLASH_MANAGED_CREDENTIALS);
+}
+
+function managedSplashPortFor(connection) {
+  const match = typeof connection?.slug === 'string' ? SPLASH_SLUG_RE.exec(connection.slug) : null;
+  if (!match) return null;
+  const port = Number(match[1]);
+  return isManagedSplashConnection(connection, port) ? port : null;
+}
+
+/**
+ * Register, update, or disable PortOS-managed Splash instances (Primary,
+ * Companion, Custom) as derived services in the provider graph (`ai_connections`).
+ *
+ * Ownership is verified via {@link isManagedSplashConnection}: pre-existing
+ * user-created or non-Splash connections sharing a `splash-<port>` slug are
+ * never modified and their credentials are never copied.
+ *
+ * When a configured slot is removed (via `disablePorts` or absent from a full
+ * `reconcileAbsent` snapshot), its managed Splash service row is disabled
+ * (`enabled: false`) with an empty unknown catalog so composites stop resolving
+ * while user presets remain preserved. When the port is reused later, the row
+ * is re-enabled and linked derived presets re-materialize automatically.
+ *
+ * @param {Array<{port: number, name: string, model: string}>} targets
+ * @param {{reconcileAbsent?: boolean, disablePorts?: number[], shouldApply?: () => boolean}} [options]
+ * @returns {Promise<string[]>} slugs created, updated, or disabled
+ */
+export function syncSplashServiceInstances(targets, { reconcileAbsent = false, disablePorts = [], shouldApply = null } = {}) {
+  const list = Array.isArray(targets) ? targets : [];
+  const explicitDisablePorts = Array.isArray(disablePorts) ? disablePorts.map(Number).filter((p) => Number.isInteger(p) && p > 0) : [];
+  if (!providerGraphEnabled() || (list.length === 0 && !reconcileAbsent && explicitDisablePorts.length === 0)) {
+    return Promise.resolve([]);
+  }
+  if (shouldApply && !shouldApply()) return Promise.resolve([]);
+  return serializeProviderGraph(async () => {
+    if (!providerGraphEnabled() || (shouldApply && !shouldApply())) return [];
+    const graph = await readGraph();
+    const changedSlugs = [];
+    const activePorts = new Set();
+
+    for (const target of list) {
+      if (!target?.port || !target?.model) continue;
+      const port = Number(target.port);
+      if (!Number.isInteger(port) || port <= 0) continue;
+      activePorts.add(port);
+      const id = managedSplashConnectionId(port);
+      const slug = splashServiceSlug(port);
+      const transports = splashManagedTransports(port);
+      const catalog = { state: 'known', models: [target.model] };
+      const label = target.name || `Splash · port ${port}`;
+      const existingBySlug = findConnectionByRef(graph, slug);
+      if (!existingBySlug) {
+        if (graph.connections.some((row) => row.id === id)) {
+          console.warn(`⚠️ Skipped Splash service sync for ${slug}: managed id ${id} was reassigned to another slug`);
+          continue;
+        }
+        const connection = {
+          id,
+          revision: 1,
+          kind: 'splash',
+          label,
+          transports,
+          credentials: { ...SPLASH_MANAGED_CREDENTIALS },
+          catalog,
+          slug,
+          definitionId: 'splash',
+          plan: 'local',
+          enabled: true,
+          credentialVia: 'stored',
+        };
+        await writeGraph({ connections: [connection], bindings: [], routes: [] });
+        graph.connections.push(connection);
+        changedSlugs.push(slug);
+        console.log(`🔗 Registered Splash service instance ${slug} (${target.model})`);
+        continue;
+      }
+      if (!isManagedSplashConnection(existingBySlug, port)) {
+        console.warn(`⚠️ Skipped Splash service sync for ${slug}: slug belongs to a non-managed connection (${existingBySlug.id})`);
+        continue;
+      }
+      const needsUpdate = existingBySlug.label !== label
+        || existingBySlug.enabled !== true
+        || existingBySlug.catalog?.state !== 'known'
+        || !isDeepStrictEqual(existingBySlug.catalog?.models, catalog.models);
+      if (!needsUpdate) continue;
+      const next = {
+        ...existingBySlug,
+        label,
+        transports,
+        credentials: { ...SPLASH_MANAGED_CREDENTIALS },
+        catalog,
+        enabled: true,
+      };
+      const revision = await saveConnectionSettings(next);
+      const updated = { ...next, revision: revision ?? existingBySlug.revision };
+      const idx = graph.connections.findIndex((row) => row.id === updated.id);
+      if (idx >= 0) graph.connections[idx] = updated;
+      await import('../compositeProviders.js')
+        .then(({ invalidateCompositeCache }) => invalidateCompositeCache())
+        .catch(() => {});
+      await rematerializeDerivedPresets(updated);
+      changedSlugs.push(slug);
+      console.log(`🔗 Synced Splash service instance ${slug} (${target.model})`);
+    }
+
+    const disableRow = async (connection) => {
+      if (connection.enabled === false && connection.catalog?.state === 'unknown'
+        && Array.isArray(connection.catalog?.models) && connection.catalog.models.length === 0) {
+        return;
+      }
+      const next = {
+        ...connection,
+        enabled: false,
+        catalog: { state: 'unknown', models: [] },
+      };
+      const revision = await saveConnectionSettings(next);
+      const updated = { ...next, revision: revision ?? connection.revision };
+      const idx = graph.connections.findIndex((row) => row.id === updated.id);
+      if (idx >= 0) graph.connections[idx] = updated;
+      changedSlugs.push(connection.slug);
+      console.log(`🔗 Disabled absent Splash service instance ${connection.slug}`);
+    };
+
+    for (const port of explicitDisablePorts) {
+      if (activePorts.has(port)) continue;
+      const slug = splashServiceSlug(port);
+      const existing = findConnectionByRef(graph, slug);
+      if (!existing || !isManagedSplashConnection(existing, port)) continue;
+      await disableRow(existing);
+    }
+
+    if (reconcileAbsent) {
+      for (const connection of graph.connections) {
+        const port = managedSplashPortFor(connection);
+        if (port === null || activePorts.has(port)) continue;
+        await disableRow(connection);
+      }
+    }
+
+    if (changedSlugs.length > 0) {
+      await import('../compositeProviders.js')
+        .then(({ invalidateCompositeCache }) => invalidateCompositeCache())
+        .catch(() => {});
+    }
+    return changedSlugs;
+  });
 }
 
 // Keep the manager imports lazy so other service operations don't load the

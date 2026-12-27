@@ -13,7 +13,7 @@ import { BROWSER_SUITES, FULL_BROWSER_SHARD_COUNT } from './lib/browserSuites.js
 import { guardRunnerFor } from './lib/guardScanners.js';
 import {
   DB_RISK_RULES, DB_SCHEMA_TEST_RE, SLASHDO_CONTRACT_TEST_FILES, WINDOWS_CONTRACT_TESTS, fixtureOwnerFor, fullTriggerFor,
-  getAlwaysRunTests, isDocumentationOnly, isExecutable, isGeneratedData, isKnownByName, isLintSurface, isServerRunnerFile,
+  getAlwaysRunTests, isDocumentationOnly, isExecutable, isGeneratedData, isKnownByName, isLintSurface, isRootLibPath, isServerRunnerFile,
   isServerSeed, isSharedClientDependency, isTestFile, runnerForTest, serverSeedTestsFor, structuralTestsFor, uniqueSorted,
 } from './lib/ciPlanRules.js';
 import {
@@ -82,7 +82,7 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
   if (trigger) {
     const reason = `${trigger.reason}: ${trigger.path}`;
     // A change to one workspace's manifests or test, build or lint configuration proves that workspace alone.
-    // The client imports server/lib too, so such a file belongs to neither.
+    // The client imports server/lib and root lib too, so such a file belongs to neither.
     const workspace = relevant.length > 0 && !relevant.some(isSharedClientDependency)
       && ['client', 'server'].find((name) => relevant.every((path) => path.startsWith(`${name}/`)));
     // `main` runs the real-Chromium client suites after the merge; here they would add minutes.
@@ -136,8 +136,8 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
     dbFiles: select('db', PR_DB_TEST_FILES),
     lint: { mode: lintFiles.length > 0 ? 'files' : 'skip', files: lintFiles },
     shellLint: lintFiles.some((path) => (shellSet ? shellSet.has(path) : selectShellFiles([path]).length > 0)),
-    // The browser bundle imports server/lib modules too.
-    build: sources.some((path) => path.startsWith('client/') || path.startsWith('server/lib/')),
+    // The browser bundle imports server/lib and root lib modules too.
+    build: sources.some((path) => path.startsWith('client/') || path.startsWith('server/lib/') || isRootLibPath(path)),
     smoke: sources.some((path) => isServerSeed(path) || (isServerRunnerFile(path) && !isKnownByName(path))),
   };
 }

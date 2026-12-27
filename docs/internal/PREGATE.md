@@ -36,7 +36,7 @@ repository bare: run `git config --file <repo>/.git/config core.bare false`, the
 
 | Command | Runs |
 | --- | --- |
-| `npm run pregate` | Hidden-content scan, relative import case check and lint (Biome, actionlint, shellcheck, ruff) of the committed, staged, unstaged and untracked diff |
+| `npm run pregate` | Hidden-content scan, relative import case check and lint (Biome, UI copy check on `client/src/**/*.{js,jsx}`, actionlint, shellcheck, ruff) of the committed, staged, unstaged and untracked diff |
 | `npm run pregate -- --tests` | The same, plus repository hygiene, structural guards and focused unit tests |
 | `node scripts/pregate.js --guards-only` | Early structural checks |
 | `node scripts/pregate.js --plan-only` | Show the plan without validating dependencies or executing checks; add `--tests` or `--full` to see theirs |

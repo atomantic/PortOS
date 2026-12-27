@@ -85,7 +85,16 @@ export function createHarnessAndPresetRoutes(providerService, readProviders) {
     const input = validateRequest(providerPresetCreateSchema, req.body ?? {});
     const { createPresetFromComposite } = await import('../../services/provider/providerPresets.js');
     const created = await createPresetFromComposite(input);
-    res.status(201).json(presentProvider(created, await detectSystemCapabilities()));
+    const capabilities = await detectSystemCapabilities();
+    if (created?.companion) {
+      const { companion, ...primary } = created;
+      res.status(201).json({
+        ...presentProvider(primary, capabilities),
+        companion: presentProvider(companion, capabilities),
+      });
+      return;
+    }
+    res.status(201).json(presentProvider(created, capabilities));
   }));
 
   /**

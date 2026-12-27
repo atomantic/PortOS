@@ -30,6 +30,7 @@ export const MPFB2_BUILD_TIMEOUT_MS = 5 * 60 * 1000;
  * Build a CC0 rigged humanoid avatar GLB using MakeHuman / MPFB2 in headless Blender.
  */
 export async function buildMpfb2HumanoidGlb(rawSpec, options = {}) {
+  options.signal?.throwIfAborted();
   const spec = normalizeAvatarSpec(rawSpec);
   const mpfb2Dir = options.mpfb2Dir || defaultMpfb2Dir();
   const probeReadinessImpl = options.probeReadinessImpl || probeMpfb2Readiness;
@@ -39,7 +40,9 @@ export async function buildMpfb2HumanoidGlb(rawSpec, options = {}) {
   const readiness = await probeReadinessImpl({
     mpfb2Dir,
     skipImportProbe: Boolean(options.skipImportProbe),
+    signal: options.signal,
   });
+  options.signal?.throwIfAborted();
 
   if (!readiness.ready || !readiness.blender?.python) {
     const err = new Error(readiness.detail || 'MPFB2 headless Blender backend is not available.');
@@ -56,13 +59,14 @@ export async function buildMpfb2HumanoidGlb(rawSpec, options = {}) {
   const outputGlbPath = join(workDir, 'avatar.glb');
 
   try {
+    options.signal?.throwIfAborted();
     const job = buildMpfb2JobSpec(spec, {
       addonDir: paths.addonDir,
       userDataDir: paths.userDataDir,
       outputGlbPath,
       reportPath,
     });
-    await writeFile(jobFile, JSON.stringify(job, null, 2));
+    await writeFile(jobFile, JSON.stringify(job, null, 2), options.signal ? { signal: options.signal } : undefined);
 
     const { code, tail } = await runWorkerImpl({
       python: readiness.blender.python,
@@ -71,6 +75,7 @@ export async function buildMpfb2HumanoidGlb(rawSpec, options = {}) {
       timeoutMs: options.timeoutMs || MPFB2_BUILD_TIMEOUT_MS,
       signal: options.signal,
     });
+    options.signal?.throwIfAborted();
 
     let report = null;
     try {
@@ -89,7 +94,7 @@ export async function buildMpfb2HumanoidGlb(rawSpec, options = {}) {
       throw err;
     }
 
-    const glb = await readFile(outputGlbPath);
+    const glb = await readFile(outputGlbPath, options.signal ? { signal: options.signal } : undefined);
     if (glb.byteLength < 12 || glb.subarray(0, 4).toString('ascii') !== 'glTF') {
       const err = new Error('MPFB2 worker did not produce a valid binary glTF (.glb) file.');
       err.code = 'MPFB2_INVALID_GLB';

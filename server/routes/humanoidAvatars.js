@@ -75,6 +75,26 @@ function sanitizeMpfb2Status(status, includePaths) {
   };
 }
 
+function isRequestAbortError(err, signal) {
+  return Boolean(signal?.aborted && (err?.name === 'AbortError' || err?.code === 'ABORT_ERR' || err?.code === 'REQUEST_ABORTED'));
+}
+
+async function withRequestSignal(res, fn) {
+  const controller = new AbortController();
+  const onClose = () => {
+    if (!res.writableEnded) controller.abort();
+  };
+  res.on('close', onClose);
+  try {
+    return await fn(controller.signal);
+  } catch (err) {
+    if (isRequestAbortError(err, controller.signal)) return undefined;
+    throw err;
+  } finally {
+    res.off('close', onClose);
+  }
+}
+
 router.get('/mpfb2/status', asyncHandler(async (req, res) => {
   const status = await probeMpfb2Readiness();
   res.json(sanitizeMpfb2Status(status, requestHasHostControl(req)));
@@ -83,7 +103,8 @@ router.get('/mpfb2/status', asyncHandler(async (req, res) => {
 router.post('/mpfb2/install', asyncHandler(async (req, res) => {
   const { includeStarterPacks = true } = validateRequest(installMpfb2BodySchema, req.body || {});
   const includePaths = requestHasHostControl(req);
-  const result = await installMpfb2Runtime({ includeStarterPacks });
+  const result = await withRequestSignal(res, (signal) => installMpfb2Runtime({ includeStarterPacks, signal }));
+  if (!result || res.writableEnded || res.destroyed) return;
   if (includePaths) {
     res.json(result);
     return;
@@ -100,16 +121,18 @@ router.get('/', asyncHandler(async (req, res) => {
 
 router.post('/', asyncHandler(async (req, res) => {
   const body = validateRequest(createHumanoidAvatarBodySchema, req.body || {});
-  const result = await createHumanoidAvatar(body);
+  const result = await withRequestSignal(res, (signal) => createHumanoidAvatar(body, { signal }));
+  if (!result || res.writableEnded || res.destroyed) return;
   res.status(201).json(result);
 }));
 
 router.post('/import-metahuman', asyncHandler(async (req, res) => {
   const body = validateRequest(importMetaHumanBodySchema, req.body || {});
-  const result = await importMetaHumanAvatar({
+  const result = await withRequestSignal(res, (signal) => importMetaHumanAvatar({
     ...body,
     allowLocalPath: requestHasHostControl(req),
-  });
+  }, { signal }));
+  if (!result || res.writableEnded || res.destroyed) return;
   res.status(201).json(result);
 }));
 
@@ -120,19 +143,22 @@ router.get('/:id', asyncHandler(async (req, res) => {
 
 router.patch('/:id', asyncHandler(async (req, res) => {
   const body = validateRequest(updateHumanoidAvatarBodySchema, req.body || {});
-  const result = await updateHumanoidAvatar(req.params.id, body);
+  const result = await withRequestSignal(res, (signal) => updateHumanoidAvatar(req.params.id, body, { signal }));
+  if (!result || res.writableEnded || res.destroyed) return;
   res.json(result);
 }));
 
 router.post('/:id/instruct', asyncHandler(async (req, res) => {
   const body = validateRequest(instructHumanoidAvatarBodySchema, req.body || {});
-  const result = await updateHumanoidAvatar(req.params.id, body);
+  const result = await withRequestSignal(res, (signal) => updateHumanoidAvatar(req.params.id, body, { signal }));
+  if (!result || res.writableEnded || res.destroyed) return;
   res.json(result);
 }));
 
 router.post('/:id/attach-cast', asyncHandler(async (req, res) => {
   const body = validateRequest(attachHumanoidAvatarCastBodySchema, req.body || {});
-  const result = await attachHumanoidAvatarToCast(req.params.id, body);
+  const result = await withRequestSignal(res, (signal) => attachHumanoidAvatarToCast(req.params.id, { ...body, signal }));
+  if (!result || res.writableEnded || res.destroyed) return;
   res.json(result);
 }));
 
@@ -145,7 +171,8 @@ router.get('/:id/model.glb', asyncHandler(async (req, res) => {
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  const result = await deleteHumanoidAvatar(req.params.id);
+  const result = await withRequestSignal(res, (signal) => deleteHumanoidAvatar(req.params.id, { signal }));
+  if (!result || res.writableEnded || res.destroyed) return;
   res.json(result);
 }));
 

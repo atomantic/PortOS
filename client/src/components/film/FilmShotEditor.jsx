@@ -1,11 +1,14 @@
 // Slide-over Film Shot Studio drawer unifying visual take picking, live cut-window offset scrubbing, timing/speed/reverse, and comparison.
 
 import { useRef, useState } from 'react';
-import { formatDurationSec, formatTimecode } from '../../lib/formatters.js';
+import { formatCount, formatDurationSec, formatTimecode } from '../../lib/formatters.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import Drawer from '../Drawer.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
+import { ShotEffectFields } from '../musicVideo/shot/ShotTimelineEffects.jsx';
+import { shotEffectCount } from '../../lib/musicVideoShotEffects.js';
+import { ChevronDown, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
@@ -219,9 +222,30 @@ function continuityBlock({ stable }, dirty) {
   return dirty ? 'Save the draft to bind continuity: bindings follow the saved script.' : '';
 }
 
+function ShotEffects({ shot, isLast, onChange, initialOpen }) {
+  const [open, setOpen] = useState(initialOpen);
+  const count = shotEffectCount(shot);
+  return (
+    <section className="space-y-2 rounded border border-port-border p-2">
+      <button type="button" className="flex min-h-7 w-full items-center gap-2 text-sm font-medium pointer-coarse:min-h-11"
+        onClick={() => setOpen(value => !value)} aria-expanded={open}>
+        <Zap size={14} aria-hidden="true" className="text-port-accent" /> Shot effects
+        <span className="text-xs text-port-text-muted">{count ? formatCount(count) : 'In · Mid · Out'}</span>
+        <ChevronDown size={14} aria-hidden="true" className={`ml-auto ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <>
+          <p className="text-xs text-port-text-muted">Applies to all takes of this shot. Preview on Stage. Wipes and beat toggles are preview only.</p>
+          <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} />
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function FilmShotEditor({
   workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, busy, frameAspect,
-  continuity = null, shotLength = null,
+  continuity = null, shotLength = null, initialEffectsOpen = false,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
   onTrimTake = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
@@ -360,6 +384,11 @@ export default function FilmShotEditor({
                 onBackToActive: () => { setGroup('all'); setCandidate(keyOf(current)); },
               } : null}
             />
+
+            {onPatchFinishing && (
+              <ShotEffects shot={shot} isLast={scenes.at(-1)?.sceneId === shot.sceneId} initialOpen={initialEffectsOpen}
+                onChange={busy ? null : patch => onPatchFinishing(shot.sceneId, patch)} />
+            )}
 
             {preview?.video && onPatchFinishing && (
               <ShotClipTimingBar

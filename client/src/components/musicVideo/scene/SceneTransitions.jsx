@@ -1,6 +1,8 @@
 import { selectXsShrinkClass as FIELD } from '../controlClasses.js';
 import { useState } from 'react';
-import { MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_LABELS } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
+import {
+  MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_GROUPS, MUSIC_VIDEO_TRANSITION_GROUP_LABELS, MUSIC_VIDEO_TRANSITION_LABELS,
+} from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import {
   MUSIC_VIDEO_EDGED_WIPES, MUSIC_VIDEO_WIPE_GROUP_LABELS, MUSIC_VIDEO_WIPE_GROUPS, MUSIC_VIDEO_WIPE_LABELS, MUSIC_VIDEO_WIPE_LENGTHS,
   MUSIC_VIDEO_WIPE_SEC, MUSIC_VIDEO_WIPES,
@@ -56,9 +58,11 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
               {inherited && <span className="text-port-text-muted">from camera</span>}
               <select id={fieldId(`glitch-${side}`)} value={value} disabled={disabled} title={title} onChange={(e) => pick(e.target.value)} className={FIELD}>
                 <option value="">Off</option>
-                <optgroup label="Glitches">
-                  {MUSIC_VIDEO_TRANSITIONS.map((style) => <option key={style} value={style}>{MUSIC_VIDEO_TRANSITION_LABELS[style]}</option>)}
-                </optgroup>
+                {Object.entries(MUSIC_VIDEO_TRANSITION_GROUPS).map(([group, styles]) => (
+                  <optgroup key={group} label={MUSIC_VIDEO_TRANSITION_GROUP_LABELS[group]}>
+                    {styles.map((style) => <option key={style} value={style}>{MUSIC_VIDEO_TRANSITION_LABELS[style]}</option>)}
+                  </optgroup>
+                ))}
                 {Object.entries(MUSIC_VIDEO_WIPE_GROUPS).map(([group, styles]) => (
                   <optgroup key={group} label={MUSIC_VIDEO_WIPE_GROUP_LABELS[group]}>
                     {styles.map((style) => <option key={style} value={style}>{MUSIC_VIDEO_WIPE_LABELS[style]}</option>)}

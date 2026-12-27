@@ -24,7 +24,6 @@
  * that imported it from here historically.
  */
 
-import { summarizeCreativeDirectorProject } from '../../lib/creative/creativeDirectorProjectSummary.js';
 import { createRecordStoreBackendSelector } from '../../lib/pgFileFacade.js';
 import { emitRecordUpdated, emitRecordDeleted, emitRecordInvalidated, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import { resolveIngredientsByIds, linkIngredientsToCreativeDirector } from '../catalog/catalogDB.js';
@@ -81,19 +80,26 @@ export async function listProjectNames(options) {
   return (await selectBackend()).listProjectNames(options);
 }
 
-export async function listProjectSummaries(ids) {
-  const projects = ids ? await getProjectsByIds(ids) : await listProjects();
-  return projects.map(summarizeCreativeDirectorProject);
+export async function listProjectSummaries(ids, options) {
+  const backend = await selectBackend();
+  return ids ? backend.getProjectSummariesByIds(ids, options) : backend.listProjectSummaries(options);
 }
 
 /**
- * One page of live projects (oldest first, same order as `listProjects`), sliced
- * in storage so only the returned rows are hydrated. `summary` projects each row
- * through `summarizeCreativeDirectorProject`; `total` counts every live project.
+ * One page of live projects (oldest first by default, or newest updated first
+ * when `sort: 'updated'`), sliced in storage so only the returned rows are
+ * hydrated. `summary: true` projects card fields in storage without loading full
+ * project blobs; `statusFilter` filters in storage before ordering/pagination;
+ * `total` counts matching live projects.
  */
-export async function listProjectPage({ limit, offset = 0, summary = false } = {}) {
-  const page = await (await selectBackend()).listProjectPage({ limit, offset });
-  return summary ? { ...page, items: page.items.map(summarizeCreativeDirectorProject) } : page;
+export async function listProjectPage({ limit, offset = 0, summary = false, sort, statusFilter } = {}) {
+  return (await selectBackend()).listProjectPage({
+    limit,
+    offset,
+    summary,
+    sort,
+    ...(statusFilter ? { statusFilter } : {}),
+  });
 }
 
 export async function getProject(id, options = {}) {

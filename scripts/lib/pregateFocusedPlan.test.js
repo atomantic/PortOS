@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { getAlwaysRunTests } from './ciPlanRules.js';
+import { getAlwaysRunTests, SERVER_SEED_OWNERS } from './ciPlanRules.js';
 import { resolvePlanStages, uncoveredSuites, workflowLintSelected } from './pregateStages.js';
 import { OVERFLOW_RUN_LIMIT, PAGE_OWNER_CAP, RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './nearestTests.js';
 import { downgradeFullPlan, focusedLocalPlan } from './pregateFocusedPlan.js';
@@ -46,6 +46,57 @@ describe('downgradeFullPlan', () => {
     const downgraded = downgradeFullPlan(planWith({ full: true }), tracked, changedFiles);
 
     expect(downgraded.server.files).toContain('server/lib/socketEventInventory.test.js');
+  });
+
+  it('retains FIXTURE_OWNERS suites for runtime manifests and Python lockfiles when tracked', () => {
+    const runtimeOwners = ['scripts/trusted-rebuilds.test.js', 'server/services/messageBridges/bridgeSdk.test.js'];
+    const lockOwners = [
+      'server/lib/pythonLockProfiles.test.js',
+      'server/lib/pythonSetup.install.test.js',
+      'server/services/voice/aukRuntime.test.js',
+    ];
+    const runtimePlan = downgradeFullPlan(
+      planWith({ full: false }),
+      ['server/runtimes/vivix-live/package.json', ...runtimeOwners],
+      ['server/runtimes/vivix-live/package.json'],
+    );
+    expect(runtimePlan.server.files).toEqual(expect.arrayContaining(runtimeOwners));
+
+    // Missing or deleted owner paths must not be passed to Vitest.
+    const partialRuntime = downgradeFullPlan(
+      planWith({ full: false }),
+      ['server/runtimes/vivix-live/package.json', runtimeOwners[0]],
+      ['server/runtimes/vivix-live/package.json'],
+    );
+    expect(partialRuntime.server.files).toContain(runtimeOwners[0]);
+    expect(partialRuntime.server.files).not.toContain(runtimeOwners[1]);
+
+    const lockPlan = downgradeFullPlan(
+      planWith({ full: false }),
+      ['scripts/ml/requirements/requirements-auk-mlx.lock.txt', ...lockOwners],
+      ['scripts/ml/requirements/requirements-auk-mlx.lock.txt'],
+    );
+    expect(lockPlan.server.files).toEqual(expect.arrayContaining(lockOwners));
+  });
+
+  it('retains all SERVER_SEED_OWNERS suites for providers.json and prompt seeds when tracked', () => {
+    const providerOwners = SERVER_SEED_OWNERS.find(({ re }) => re.test('data.reference/providers.json')).tests;
+    const promptOwners = SERVER_SEED_OWNERS.find(({ re }) => re.test('data.reference/prompts/sample.json')).tests;
+
+    const providersPlan = downgradeFullPlan(
+      planWith({ full: false }),
+      ['data.reference/providers.json', ...providerOwners],
+      ['data.reference/providers.json'],
+    );
+    expect(providersPlan.server.files).toEqual(expect.arrayContaining(providerOwners));
+    expect(providersPlan.server.files).toHaveLength(providerOwners.length);
+
+    const promptPlan = downgradeFullPlan(
+      planWith({ full: false }),
+      ['data.reference/prompts/sample.json', ...promptOwners],
+      ['data.reference/prompts/sample.json'],
+    );
+    expect(promptPlan.server.files).toEqual(expect.arrayContaining(promptOwners));
   });
 });
 
@@ -760,16 +811,17 @@ describe('focused CLI selection', () => {
     const fullReader = 'server/lib/readsFull.test.js';
     const baseReader = 'server/lib/readsBase.test.js';
     const dirtyReader = 'server/lib/dirtyReader.test.js';
-    write('docs/settings.json', '{"v":1}\n');
-    write(fullReader, "readFileSync('docs/settings.json');\n");
-    write(baseReader, "readFileSync('settings.json');\n");
+    // Non-executable data file so selection exercises nearestTests' textReaders path rather than collectPathContractTests.
+    write('docs/settings.txt', 'v=1\n');
+    write(fullReader, "readFileSync('docs/settings.txt');\n");
+    write(baseReader, "readFileSync('settings.txt');\n");
     write(dirtyReader, 'export {};\n');
     write('server/lib/unrelated.test.js', 'export {};\n');
     git('add', '--all');
     git('commit', '-qm', 'text reader grep fixture');
     fixture.base = git('rev-parse', 'HEAD');
-    write('docs/settings.json', '{"v":2}\n');
-    write(dirtyReader, "readFileSync('settings.json');\n");
+    write('docs/settings.txt', 'v=2\n');
+    write(dirtyReader, "readFileSync('settings.txt');\n");
     const preload = `
       import childProcess from 'node:child_process';
       import fsPromises from 'node:fs/promises';

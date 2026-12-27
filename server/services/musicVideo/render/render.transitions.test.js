@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { findFfmpeg, findFfprobe } from '../../../lib/ffmpeg.js';
 import { FILTER_GRAPH_ARG_LIMIT, filterFileOptionFor, filterGraphViaFile } from '../../../lib/ffmpegFilterGraph.js';
 import {
-  MUSIC_VIDEO_TRANSITION_STYLES, glitchFrameParams, groupedEffectFrames, mergeGlitchFrames, musicVideoTransitionFilter, sceneTransitions, shotGlitchFrames, shotRewindWindows, transitionFrameAt, transitionGlitchFrames,
+  MUSIC_VIDEO_TRANSITION_STYLES, glitchFrameParams, groupedEffectFrames, indexTransitionFrames, mergeGlitchFrames, musicVideoTransitionFilter, sceneTransitions, shotGlitchFrames, shotRewindWindows, transitionFrameAt, transitionGlitchFrames,
 } from '../../../lib/musicVideo/musicVideoTransitions.js';
 import { buildMusicVideoFfmpegArgs } from './render.js';
 import { applySceneUpdate, varySceneWipes } from '../projects/projectsLogic.js';
@@ -715,6 +715,121 @@ describe('new optical light styles', () => {
     const grouped = groupedEffectFrames(merged);
     const frame24 = grouped.find((e) => e.frame === 24);
     expect(frame24.params.layers).toHaveLength(2);
+  });
+
+  it('indexes glitch frames in a Map with identical single, stacked, null, and invalid-style lookups without mutating entries', () => {
+    expect(indexTransitionFrames(null).size).toBe(0);
+    expect(indexTransitionFrames(undefined).size).toBe(0);
+    expect(indexTransitionFrames([]).size).toBe(0);
+    expect(transitionFrameAt(indexTransitionFrames([]), 0)).toBeNull();
+
+    const single = Object.freeze({ frame: 5, style: 'film-burn', index: 0 });
+    const firstLayer = Object.freeze({ frame: 24, style: 'corner-flare', index: 5, color: 'f9c57b', edge: 'left' });
+    const secondLayer = Object.freeze({ frame: 24, style: 'edge-fog', index: 5, color: 'e83814', edge: 'right' });
+    const invalidSingle = Object.freeze({ frame: 40, style: 'not-a-style', index: 0 });
+    const invalidStackA = Object.freeze({ frame: 41, style: 'not-a-style', index: 0 });
+    const invalidStackB = Object.freeze({ frame: 41, style: 'also-invalid', index: 0 });
+    const list = [single, firstLayer, secondLayer, invalidSingle, invalidStackA, invalidStackB];
+    const indexed = indexTransitionFrames(list);
+
+    expect(indexed).toBeInstanceOf(Map);
+    expect(indexed.size).toBe(4);
+
+    // Single effect matches array lookup and caches resolved object on repeat access.
+    const singleHit = transitionFrameAt(indexed, 5);
+    expect(singleHit).toEqual(transitionFrameAt(list, 5));
+    expect(singleHit.params).toBe(MUSIC_VIDEO_TRANSITION_STYLES['film-burn'].frames[0]);
+    expect(transitionFrameAt(indexed, 5)).toBe(singleHit);
+
+    // Stacked effects preserve layer order and match array lookup.
+    const stackedHit = transitionFrameAt(indexed, 24);
+    expect(stackedHit).toEqual(transitionFrameAt(list, 24));
+    expect(stackedHit.params.layers).toHaveLength(2);
+    expect(stackedHit.params.layers[0].glows[0]).toMatchObject({ shape: 'radial', color: 'f9c57b' });
+    expect(stackedHit.params.layers[1].glows[0]).toMatchObject({ side: 'right', color: 'e83814' });
+    expect(transitionFrameAt(indexed, 24)).toBe(stackedHit);
+
+    // Missing frames and frames where all entries have invalid styles resolve to null.
+    expect(transitionFrameAt(indexed, 999)).toBeNull();
+    expect(transitionFrameAt(indexed, 40)).toBeNull();
+    expect(transitionFrameAt(indexed, 41)).toBeNull();
+    expect(transitionFrameAt(list, 40)).toBeNull();
+    expect(transitionFrameAt(list, 41)).toBeNull();
+  });
+
+  it('resolves indexed transitionFrameAt lookups in O(1) without scanning other frames, re-reading cached entries, or touching the source array', () => {
+    let frameReads = 0;
+    let styleReads = 0;
+    const makeEntry = (frame, style, extra) => {
+      const entry = { index: frame % 6, ...extra };
+      Object.defineProperty(entry, 'frame', {
+        enumerable: true,
+        get() {
+          frameReads++;
+          return frame;
+        },
+      });
+      Object.defineProperty(entry, 'style', {
+        enumerable: true,
+        get() {
+          styleReads++;
+          return style;
+        },
+      });
+      return entry;
+    };
+
+    const totalFrames = 5000;
+    const large = [];
+    for (let frame = 0; frame < totalFrames; frame++) {
+      large.push(makeEntry(frame, 'corner-flare', { color: 'f9c57b', edge: 'left' }));
+      if (frame % 3 === 0) large.push(makeEntry(frame, 'edge-fog', { color: 'e83814', edge: 'right' }));
+    }
+
+    const indexed = indexTransitionFrames(large);
+
+    // Parity against the array path, and verify the instrumentation detects O(N) array scans.
+    for (const sample of [0, 123, 124, 2500, totalFrames - 1]) {
+      const indexedHit = transitionFrameAt(indexed, sample);
+      frameReads = 0;
+      const arrayHit = transitionFrameAt(large, sample);
+      expect(frameReads).toBeGreaterThanOrEqual(large.length);
+      expect(indexedHit).toEqual(arrayHit);
+    }
+
+    // Missing frames perform zero entry property reads.
+    frameReads = 0;
+    styleReads = 0;
+    expect(transitionFrameAt(indexed, totalFrames + 100)).toBeNull();
+    expect(frameReads).toBe(0);
+    expect(styleReads).toBe(0);
+
+    // 600 distinct cold lookups read only their own frame entry (1 spread read per frame), never scanning the full timeline.
+    const coldFrames = Array.from({ length: 600 }, (_, i) => ((i + 1) * 7) % totalFrames).filter((f) => ![0, 123, 124, 2500, totalFrames - 1].includes(f));
+    frameReads = 0;
+    styleReads = 0;
+    const resolved = coldFrames.map((f) => transitionFrameAt(indexed, f));
+    expect(resolved.every(Boolean)).toBe(true);
+    expect(frameReads).toBe(coldFrames.length);
+    expect(styleReads).toBeLessThanOrEqual(coldFrames.length * 4);
+
+    // Repeat lookups hit the per-frame cache with zero property reads and identical object references.
+    frameReads = 0;
+    styleReads = 0;
+    for (let i = 0; i < coldFrames.length; i++) {
+      expect(transitionFrameAt(indexed, coldFrames[i])).toBe(resolved[i]);
+    }
+    expect(frameReads).toBe(0);
+    expect(styleReads).toBe(0);
+
+    // Indexed lookups never access the original array after indexing (even for previously uncached frames).
+    const uncachedFrame = 4998;
+    expect(coldFrames).not.toContain(uncachedFrame);
+    large.length = 0;
+    const afterClear = transitionFrameAt(indexed, uncachedFrame);
+    expect(afterClear).not.toBeNull();
+    expect(afterClear.frame).toBe(uncachedFrame);
+    expect(afterClear.params.layers).toHaveLength(2);
   });
 });
 

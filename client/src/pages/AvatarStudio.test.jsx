@@ -1,15 +1,36 @@
+import { useEffect, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import { FAKE_LIVE_SESSION, installFakeVivixLive, removeFakeVivixLive } from '../test/fakeVivixLive.js';
 
 const api = vi.hoisted(() => ({ start: vi.fn(), close: vi.fn(), save: vi.fn(), listVoices: vi.fn() }));
+const catalogStore = vi.hoisted(() => {
+  const listeners = new Set();
+  return {
+    value: { keyConfigured: true },
+    set(next) {
+      this.value = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+});
 vi.mock('../services/apiVivixLive.js', () => ({
   VIVIX_LIVE_PLAYER_URL: '/api/video-gen/vivix-live/player.js', prepareVivixLivePlayer: vi.fn(), uploadVivixLiveAudio: vi.fn(),
   listVivixLiveVoices: api.listVoices,
   startVivixLiveSession: api.start, closeVivixLiveSession: api.close, saveVivixLiveRecording: api.save,
 }));
-vi.mock('../hooks/useVivixCatalog.js', () => ({ useVivixCatalog: () => ({ catalog: null }) }));
+vi.mock('../hooks/useVivixCatalog.js', () => ({
+  useVivixCatalog: () => {
+    const [catalog, setCatalog] = useState(() => catalogStore.value);
+    useEffect(() => catalogStore.subscribe(() => setCatalog(catalogStore.value)), []);
+    return { catalog };
+  },
+}));
 vi.mock('../components/videoGen/VivixCatalogStatus.jsx', () => ({ default: () => null }));
 vi.mock('../components/imageGen/GalleryImagePicker.jsx', () => ({
   default: ({ open, onSelect }) => open && <button type="button" onClick={() => onSelect({ filename: 'portrait.png' })}>Pick portrait.png</button>,
@@ -36,6 +57,7 @@ async function openLiveSession() {
 
 beforeEach(() => {
   fake = installFakeVivixLive();
+  catalogStore.value = { keyConfigured: true };
   api.listVoices.mockReset().mockResolvedValue({ voices: [{ id: 'voice-1', name: 'Example voice' }] });
   api.start.mockReset().mockResolvedValue(FAKE_LIVE_SESSION);
   api.close.mockReset().mockResolvedValue({ status: 'closed' });
@@ -108,6 +130,62 @@ describe('AvatarStudio unsaved take', () => {
     expect(screen.getByText('portrait.png')).toBeInTheDocument();
     expect(screen.getByLabelText('Persona')).toHaveValue('A calm narrator.');
     expect(screen.getByRole('button', { name: 'Start live session' })).toBeEnabled();
+    expect(api.listVoices).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips fetching voices while catalog is null or keyConfigured is false and loads them once keyConfigured becomes true', async () => {
+    catalogStore.value = null;
+    router = createMemoryRouter([{ path: '/studio', element: <AvatarStudio /> }], { initialEntries: ['/studio'] });
+    render(<RouterProvider router={router} />);
+
+    expect(api.listVoices).not.toHaveBeenCalled();
+    expect(screen.getByRole('option', { name: 'Loading voices…' })).toBeInTheDocument();
+
+    act(() => catalogStore.set({ keyConfigured: false, error: 'no Vivix API key is configured (Settings → Credentials)' }));
+
+    expect(api.listVoices).not.toHaveBeenCalled();
+    expect(screen.getByRole('option', { name: 'Add a Vivix API key first' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await act(async () => catalogStore.set({ keyConfigured: true }));
+
+    expect(await screen.findByRole('option', { name: 'Example voice' })).toBeInTheDocument();
+    expect(api.listVoices).toHaveBeenCalledTimes(1);
+  });
+
+  it('still fetches voices and preserves Retry when catalog fails with a network error (keyConfigured undefined)', async () => {
+    catalogStore.value = { available: null, balances: [], unsupported: [], stale: true, error: 'Failed to fetch' };
+    api.listVoices
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValueOnce({ voices: [{ id: 'voice-1', name: 'Example voice' }] });
+
+    router = createMemoryRouter([{ path: '/studio', element: <AvatarStudio /> }], { initialEntries: ['/studio'] });
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load voices — Network down');
+    await click('Retry');
+    expect(await screen.findByRole('option', { name: 'Example voice' })).toBeInTheDocument();
+    expect(api.listVoices).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears a stale voicesError when catalog refreshes to keyConfigured false and reloads when a key is added', async () => {
+    api.listVoices
+      .mockRejectedValueOnce(new Error('Add a Vivix API key in Settings → Credentials first'))
+      .mockResolvedValueOnce({ voices: [{ id: 'voice-1', name: 'Example voice' }] });
+
+    router = createMemoryRouter([{ path: '/studio', element: <AvatarStudio /> }], { initialEntries: ['/studio'] });
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load voices');
+
+    act(() => catalogStore.set({ keyConfigured: false }));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Add a Vivix API key first' })).toBeInTheDocument();
+
+    await act(async () => catalogStore.set({ keyConfigured: true }));
+
+    expect(await screen.findByRole('option', { name: 'Example voice' })).toBeInTheDocument();
     expect(api.listVoices).toHaveBeenCalledTimes(2);
   });
 });

@@ -20,6 +20,7 @@ import { PR_REVIEW_MODES, DEFAULT_PR_REVIEW_MODE, DEFAULT_PR_COMPLETION, claimRe
 import { buildPageNavTabs } from '../../lib/pageNavTabs.js';
 import { isFalsyMeta, isTruthyMeta } from '../../../../server/lib/metadataFlags.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
+import { WORKSPACES } from '../../../../server/lib/ui/copyGlossary.js';
 
 // Icon per tab id. The manifest (`tabGroup: 'cos'`) owns id/label/order — this
 // file owns only how each tab looks. Throws at import time on drift.
@@ -38,7 +39,7 @@ const TAB_PRESENTATION = {
   config: { icon: Settings },
 };
 
-export const TABS = buildPageNavTabs(getPageNavTabs('cos'), TAB_PRESENTATION, 'CoS');
+export const TABS = buildPageNavTabs(getPageNavTabs('cos'), TAB_PRESENTATION, WORKSPACES.chiefOfStaff.label);
 
 // Intentional category-color enum (#1909/#1924 caution), NOT off-token theme
 // inconsistency: 9 files (CoSCharacter, CyberCoSAvatar, EsotericCoSAvatar,

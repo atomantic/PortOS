@@ -61,7 +61,7 @@ const voiceAvatarChannelSchema = z.object({
   rig: z.object({
     mediaKey: z.string().refine(isRigMediaKey, 'Select a local GLB model').optional(),
     humanoidAvatarId: z.string().refine(isHumanoidAvatarId, 'Select a saved humanoid avatar').optional(),
-    sourceAvatar: mediaFilenameSchema.nullable(),
+    sourceAvatar: mediaFilenameSchema.nullable().optional(),
     camera: rigCameraSchema.optional(),
     // Full PUTs echo the library. Linked avatars resolve portrait settings
     // anew, while a Cast mediaKey retains the attached portrait snapshot.

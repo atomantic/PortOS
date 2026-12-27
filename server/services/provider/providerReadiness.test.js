@@ -674,6 +674,31 @@ it('offers one Splash choice for a mismatch while a saved alias still passes rea
 
 });
 
+it.each(['api', 'cli', 'tui'])('checks the single live Splash slot model for a derived %s preset, not the saved service union', async (type) => {
+  const model = `local-gguf-${'a'.repeat(64)}`;
+  const provider = {
+    id: 'splash-8010-fixture', type, splashBacked: true,
+    endpoint: 'http://127.0.0.1:8010/v1',
+    ...(type === 'api' ? {} : { command: 'claude', envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010' } }),
+    serviceId: 'splash-4', defaultModel: model,
+    models: [model, 'inkling2-mini', 'muse-glimmer-1.5-30b'],
+  };
+  const deps = { probe: async () => ({ reachable: true, models: [model], error: null }), readInstallation: async () => ({}) };
+  const result = await getProviderReadiness(provider, deps);
+  expect(result.ready).toBe(true);
+  expect(checkById(result, 'model').ok).toBe(true);
+  expect(result.checks.find(check => check.id === 'catalog')).toBeUndefined();
+  // A genuinely wrong pin is still a failed requirement.
+  const mismatch = await getProviderReadiness({ ...provider, defaultModel: 'inkling2-mini' }, deps);
+  expect(mismatch.ready).toBe(false);
+  expect(checkById(mismatch, 'model').ok).toBe(false);
+  const empty = await getProviderReadiness(provider, {
+    ...deps, probe: async () => ({ reachable: true, models: [], error: null }),
+  });
+  expect(empty.ready).toBe(false);
+  expect(checkById(empty, 'model').ok).toBe(false);
+});
+
 it('names the configured Splash download and blocks Start until the selected model is prepared', async () => {
   const provider = { id: 'splash', type: 'api', splashBacked: true, endpoint: 'http://127.0.0.1:8001/v1' };
   const deps = { probe: unreachable() };

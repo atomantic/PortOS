@@ -18,6 +18,7 @@ import { recordEvents } from '../sharing/recordEvents.js';
 import { emitToOperators } from '../socketIo.js';
 
 const isClientRefusal = (error) => error.status >= 400 && error.status < 500 && error.severity !== 'critical';
+const isSilentNotification = (error, meta) => Boolean(meta?.silent) && error.severity !== 'critical';
 
 const DIGITAL_TWIN_INVALIDATION_EVENTS = [
   'meta:changed',
@@ -76,17 +77,21 @@ const FABLELOOM_RUN_CHANNELS = [
   ['production', 'fableloom:production:run'],
 ];
 
-function setupErrorBridge(subscribers) {
+export function setupErrorBridge(subscribers) {
   // Forward error events to error subscribers. Use `safeContext` (second arg
   // from emitErrorEvent) — `error.context` may contain sensitive fields like
   // apiKey/token that must not be broadcast to clients. When the caller emits
   // directly (bypassing `emitErrorEvent`), `safeContext` is undefined; in that
   // case sanitize the raw context defensively rather than passing it through.
-  errorEvents.on('error', (error, safeContext) => {
+  const onError = (error, safeContext, meta) => {
     // A 4xx refusal is answered to its own caller: the browser's request()
     // already toasts its failures, and most refusals come from agents and
     // scripts calling the API, which would otherwise red-toast every open tab.
     if (isClientRefusal(error)) return;
+    // Silent HTTP requests (carrying X-PortOS-Silent) suppress global UI toast
+    // broadcasts for non-critical errors while keeping internal errorEvents
+    // listeners (e.g. autoFixer) active.
+    if (isSilentNotification(error, meta)) return;
     const context = safeContext !== undefined ? safeContext : sanitizeContext(error.context);
     subscribers.broadcast('errors', 'error:notified', {
       ...socketErrorFields(error, context),
@@ -94,7 +99,9 @@ function setupErrorBridge(subscribers) {
       timestamp: error.timestamp,
       canAutoFix: error.canAutoFix,
     });
-  });
+  };
+  errorEvents.on('error', onError);
+  return () => errorEvents.off('error', onError);
 }
 
 function setupBrainBridge() {

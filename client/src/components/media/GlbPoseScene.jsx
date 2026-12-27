@@ -95,7 +95,7 @@ function PoseJointOverlay({ rig, rotations, selected, onSelect, onEdit, showHand
     if (!hit) return;
     const { pointerId, target } = event;
     target.setPointerCapture(pointerId);
-    drag.current = { joint, pointerId, target, controls, wasEnabled: controls?.enabled, plane, offset: point.clone().sub(hit), rotations, hasIkHandle };
+    drag.current = { joint, pointerId, target, controls, wasEnabled: controls?.enabled, plane, offset: point.clone().sub(hit), rotations, hasIkHandle, recorded: false };
     if (controls) controls.enabled = false;
   };
   const move = (event) => {
@@ -106,7 +106,10 @@ function PoseJointOverlay({ rig, rotations, selected, onSelect, onEdit, showHand
     const hit = event.ray.intersectPlane(current.plane, new Vector3());
     if (!hit) return;
     const updates = solveGlbLimb(rig, current.joint, hit.add(current.offset), current.rotations);
-    if (updates) onEdit(updates);
+    if (updates) {
+      onEdit(updates, { recordHistory: !current.recorded });
+      current.recorded = true;
+    }
   };
   const end = (event) => {
     if (event.pointerId !== drag.current.pointerId) return;

@@ -4,14 +4,15 @@ import useMounted from '../hooks/useMounted';
 import { useSocketResource } from '../hooks/useSocketResource';
 import IngredientPicker from '../components/IngredientPicker';
 import useDraftExit from '../hooks/useDraftExit';
-import { AlertTriangle, Check, Link2, Plus, Sparkles, Trash2, Upload, User, X } from '../components/icons';
+import { AlertTriangle, Check, ChevronRight, Link2, Plus, Sparkles, Trash2, Upload, User, X } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import ListLoadError from '../components/ui/ListLoadError';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
-import HumanoidPreview, { HumanoidStarter } from '../components/media/HumanoidPreview';
+import HumanoidPreview, { HumanoidBuildStatusBanner, HumanoidStarter } from '../components/media/HumanoidPreview';
+import { formatBytes } from '../lib/formatters.js';
 import { useAvatarLibrary } from '../components/voice/useAvatarLibrary';
 import {
   attachHumanoidAvatarToCast,
@@ -82,10 +83,69 @@ function CastSelector({ cast, value, onChange, onAttach }) {
 
 const backendOfAvatar = avatar => avatar?.build?.requestedBackend || avatar?.build?.backend || 'auto';
 
+const STYLE_LABELS = { realistic: 'Realistic', stylized: 'Stylized' };
+
 function avatarKind({ build, spec }) {
   if (build.backend === 'metahuman') return isHumanoidVoiceReady(build) ? 'MetaHuman · Voice ready' : 'MetaHuman · Cast only';
-  if (build.backend === 'procedural') return 'Stylized · Procedural';
-  return spec.style;
+  const styleLabel = STYLE_LABELS[spec?.style] || 'Stylized';
+  if (build.backend === 'procedural' && spec?.style === 'realistic') {
+    return build.fallbackFrom ? 'Realistic · Stylized fallback' : 'Realistic · Stylized';
+  }
+  return styleLabel;
+}
+
+function describeMpfb2Guidance(status) {
+  if (!status) return null;
+  if (status.ready) {
+    return {
+      summary: 'MakeHuman realistic body support is ready.',
+      canInstall: false,
+      installLabel: null,
+    };
+  }
+  switch (status.reason) {
+    case 'rigging-runtime-unavailable':
+      return {
+        summary: 'Enable the 3D rigging runtime in Settings > Features to use MakeHuman realistic bodies.',
+        canInstall: false,
+        installLabel: null,
+      };
+    case 'mpfb2-not-installed':
+      return {
+        summary: 'MakeHuman realistic body assets are not installed yet. Install them to build realistic avatars locally.',
+        canInstall: true,
+        installLabel: 'Install MakeHuman assets',
+      };
+    case 'mpfb2-assets-missing':
+      return {
+        summary: 'MakeHuman base character assets are missing. Reinstall the asset pack to finish setup.',
+        canInstall: true,
+        installLabel: 'Install MakeHuman assets',
+      };
+    case 'mpfb2-import-failed':
+      return {
+        summary: 'MakeHuman failed to start in the 3D runtime. Reinstall the assets or inspect technical details below.',
+        canInstall: true,
+        installLabel: 'Reinstall MakeHuman assets',
+      };
+    default:
+      return {
+        summary: 'MakeHuman realistic body support needs setup before use.',
+        canInstall: true,
+        installLabel: 'Install MakeHuman assets',
+      };
+  }
+}
+
+function describeFallbackNotice(build) {
+  if (!build?.fallbackFrom) return null;
+  if (build.fallbackFrom === 'mhr') {
+    return 'Realistic body assets are not downloaded yet, so this avatar is using the stylized model.';
+  }
+  if (build.fallbackFrom === 'mpfb2' || build.fallbackFrom === 'makehuman') {
+    return 'MakeHuman realistic body assets are not ready yet, so this avatar is using the stylized model.';
+  }
+  return 'Using the stylized model because the realistic engine is unavailable.';
 }
 
 const SKIN_SWATCHES = ['#f1d5c2', '#e6be9f', '#d8a98a', '#be8b62', '#9b6745', '#6b442d', '#4a2c1c'];
@@ -245,7 +305,6 @@ export default function HumanoidAvatarEditor() {
   const [backend, setBackend] = useState('auto');
   const [mpfb2Status, setMpfb2Status] = useState(null);
   const [mpfb2Retry, setMpfb2Retry] = useState(0);
-  const [installingMpfb2, setInstallingMpfb2] = useState(false);
   const { avatarId: routeId } = useParams();
   const navigate = useNavigate();
   const mounted = useMounted();
@@ -262,7 +321,10 @@ export default function HumanoidAvatarEditor() {
   const [activeSection, setActiveSection] = useState('body');
   const [instructions, setInstructions] = useState('');
   const [lastFeedback, setLastFeedback] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState(null);
+  const opAbortRef = useRef(null);
+  const opRunIdRef = useRef(0);
+  const isMutating = operation?.status === 'running';
   const [loading, setLoading] = useState(true);
   const [showMetaHumanImport, setShowMetaHumanImport] = useState(false);
   const upload = useRef(null);
@@ -316,18 +378,76 @@ export default function HumanoidAvatarEditor() {
     return () => { cancelled = true; };
   }, [backend, mpfb2Retry]);
 
-  const handleInstallMpfb2 = async () => {
-    setInstallingMpfb2(true);
+  useEffect(() => () => {
+    opAbortRef.current?.controller.abort();
+    opAbortRef.current = null;
+  }, []);
+
+  const handleCancelOperation = useCallback(() => {
+    const active = opAbortRef.current;
+    if (!active) return;
+    opAbortRef.current = null;
+    opRunIdRef.current += 1;
+    active.controller.abort();
+    setOperation(null);
+    if (active.type === 'install-mpfb2') {
+      setMpfb2Retry((n) => n + 1);
+    }
+  }, []);
+
+  const handleDismissOperation = useCallback(() => {
+    setOperation((prev) => (prev?.status === 'failed' ? null : prev));
+  }, []);
+
+  const runOperation = async ({ type, stage, execute, fallbackError, onError, retry }) => {
+    if (opAbortRef.current) return false;
+    const controller = new AbortController();
+    const runId = ++opRunIdRef.current;
+    opAbortRef.current = { controller, type };
+    setOperation({ type, status: 'running', stage, controller });
     try {
-      const res = await installMpfb2({ includeStarterPacks: true }, { silent: true });
-      if (res?.status) setMpfb2Status(res.status);
-      toast.success('MPFB2 and CC0 MakeHuman assets installed');
+      const result = await execute({
+        signal: controller.signal,
+        setStage: (nextStage) => {
+          if (runId !== opRunIdRef.current || controller.signal.aborted) return;
+          setOperation((prev) => (prev?.status === 'running' ? { ...prev, stage: nextStage } : prev));
+        },
+        isCurrent: () => runId === opRunIdRef.current && !controller.signal.aborted,
+      });
+      if (runId === opRunIdRef.current && !controller.signal.aborted) {
+        opAbortRef.current = null;
+        setOperation(null);
+      }
+      return result;
     } catch (err) {
-      toast.error(err?.message || 'Failed to install MPFB2');
-    } finally {
-      setInstallingMpfb2(false);
+      const aborted = controller.signal.aborted || err?.name === 'AbortError';
+      if (runId === opRunIdRef.current) {
+        opAbortRef.current = null;
+        if (aborted) {
+          setOperation(null);
+          return false;
+        }
+        const message = err?.message || fallbackError || 'Operation failed';
+        setOperation({ type, status: 'failed', stage, error: message, retry });
+        if (onError) onError(message, err);
+        toast.error(message);
+      }
+      return false;
     }
   };
+
+  const handleInstallMpfb2 = () => runOperation({
+    type: 'install-mpfb2',
+    stage: 'Installing MakeHuman assets…',
+    fallbackError: 'Failed to install MakeHuman assets',
+    retry: () => { void handleInstallMpfb2(); },
+    execute: async ({ signal, isCurrent }) => {
+      const res = await installMpfb2({ includeStarterPacks: true }, { silent: true, signal });
+      if (!isCurrent()) return;
+      if (res?.status) setMpfb2Status(res.status);
+      toast.success('MakeHuman assets installed');
+    },
+  });
 
   // Mirrors draftSpec synchronously so a request that finishes later can see
   // edits made while it was in flight.
@@ -348,6 +468,7 @@ export default function HumanoidAvatarEditor() {
     setBackend(backendOfAvatar(avatar));
     setDirty(false);
     setLastFeedback('');
+    setOperation((prev) => (prev?.status === 'failed' ? null : prev));
   }, [replaceDraft]);
 
   // Keep the library's recency order. A direct link always wins, including stale links.
@@ -386,36 +507,48 @@ export default function HumanoidAvatarEditor() {
   const handleSaveBuild = async ({ downloadMhr = false, rebuild = false } = {}) => {
     if (!selectedId) return;
     const avatarId = selectedId;
-    const specToSave = draftSpec;
+    const specToSave = draftRef.current;
+    const previousModelUrl = selectedAvatar?.modelUrl;
     const options = downloadMhr ? { backend: 'mhr', allowDownload: true } : { backend };
     const payload = rebuild ? { rebuild: true } : { spec: specToSave, ...options };
-    setBusy(true);
-    try {
-      const res = await updateHumanoidAvatar(avatarId, payload, { silent: true });
-      setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
-      settleDraft(avatarId, specToSave, res.avatar.spec);
-      if (selectedIdRef.current === avatarId) setBackend(backendOfAvatar(res.avatar));
-      toast.success(res.avatar.modelUrl === selectedAvatar.modelUrl ? 'Saved avatar details' : 'Rebuilt 3D model');
-    } catch (err) {
-      toast.error(err?.message || 'Failed to rebuild avatar');
-    } finally {
-      setBusy(false);
-    }
+    const stage = downloadMhr
+      ? 'Downloading realistic body assets and rebuilding 3D model…'
+      : rebuild
+        ? 'Rebuilding 3D model: updating face controls…'
+        : isMetaHuman
+          ? 'Saving avatar details…'
+          : 'Building 3D model: applying appearance updates';
+    await runOperation({
+      type: downloadMhr ? 'download-mhr' : rebuild ? 'rebuild' : 'save',
+      stage,
+      fallbackError: 'Failed to rebuild avatar',
+      retry: () => { void handleSaveBuild({ downloadMhr, rebuild }); },
+      execute: async ({ signal, isCurrent }) => {
+        const res = await updateHumanoidAvatar(avatarId, payload, { silent: true, signal });
+        if (!isCurrent()) return;
+        setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
+        settleDraft(avatarId, specToSave, res.avatar.spec);
+        if (selectedIdRef.current === avatarId) setBackend(backendOfAvatar(res.avatar));
+        toast.success(res.avatar.modelUrl === previousModelUrl ? 'Saved avatar details' : 'Rebuilt 3D model');
+      },
+    });
   };
 
   const handleCreateNew = async (presetSpec = null, provider = isMetaHuman ? 'auto' : backend) => {
-    setBusy(true);
-    try {
-      const res = await createHumanoidAvatar({ spec: presetSpec || presetsData.defaultSpec, backend: provider }, { silent: true });
-      setAvatars((prev) => [res.avatar, ...prev]);
-      openAvatar(res.avatar.id);
-      setShowMetaHumanImport(false);
-      toast.success(`Created ${res.avatar.spec.name}`);
-    } catch (err) {
-      toast.error(err?.message || 'Failed to create avatar');
-    } finally {
-      setBusy(false);
-    }
+    await runOperation({
+      type: 'create',
+      stage: 'Building 3D model: generating new avatar…',
+      fallbackError: 'Failed to create avatar',
+      retry: () => { void handleCreateNew(presetSpec, provider); },
+      execute: async ({ signal, isCurrent }) => {
+        const res = await createHumanoidAvatar({ spec: presetSpec || presetsData.defaultSpec, backend: provider }, { silent: true, signal });
+        if (!isCurrent()) return;
+        setAvatars((prev) => [res.avatar, ...prev]);
+        openAvatar(res.avatar.id);
+        setShowMetaHumanImport(false);
+        toast.success(`Created ${res.avatar.spec.name}`);
+      },
+    });
   };
 
   const handleImportMetaHuman = async () => {
@@ -425,41 +558,44 @@ export default function HumanoidAvatarEditor() {
       setMhError('Select a .glb or .fbx file, or enter a local file path.');
       return;
     }
-    setBusy(true);
-    try {
-      const payload = {
-        ...(mhName.trim() ? { name: mhName.trim() } : {}),
-        ...(mhCastId ? { castIngredientId: mhCastId } : {}),
-      };
-      if (mhFile) {
-        const maxUploadBytes = presetsData?.limits?.maxBase64UploadBytes || DEFAULT_MAX_UPLOAD_BYTES;
-        if (mhFile.size > maxUploadBytes) {
-          const maxMiB = Math.floor(maxUploadBytes / (1024 * 1024));
-          setMhError(`File exceeds the ${maxMiB} MiB browser upload limit. Use the local file path option below for larger exports.`);
-          setBusy(false);
-          return;
-        }
-        payload.filename = mhFile.name;
-        payload.dataBase64 = await readFileAsBase64(mhFile);
-      } else {
-        payload.sourcePath = trimmedPath;
+    if (mhFile) {
+      const maxUploadBytes = presetsData?.limits?.maxBase64UploadBytes || DEFAULT_MAX_UPLOAD_BYTES;
+      if (mhFile.size > maxUploadBytes) {
+        const maxMiB = Math.floor(maxUploadBytes / (1024 * 1024));
+        setMhError(`File exceeds the ${maxMiB} MiB browser upload limit. Use the local file path option below for larger exports.`);
+        return;
       }
-      const res = await importMetaHumanAvatar(payload, { silent: true });
-      setAvatars((prev) => [res.avatar, ...prev]);
-      openAvatar(res.avatar.id);
-      setShowMetaHumanImport(false);
-      setMhFile(null);
-      setMhSourcePath('');
-      setMhName('');
-      setMhCastId('');
-      toast.success(`Imported MetaHuman "${res.avatar.spec.name}"`);
-    } catch (err) {
-      const msg = err?.message || 'Failed to import MetaHuman';
-      setMhError(msg);
-      toast.error(msg);
-    } finally {
-      setBusy(false);
     }
+    await runOperation({
+      type: 'import',
+      stage: 'Importing MetaHuman model…',
+      fallbackError: 'Failed to import MetaHuman',
+      onError: (msg) => setMhError(msg),
+      retry: () => { void handleImportMetaHuman(); },
+      execute: async ({ signal, isCurrent }) => {
+        const payload = {
+          ...(mhName.trim() ? { name: mhName.trim() } : {}),
+          ...(mhCastId ? { castIngredientId: mhCastId } : {}),
+        };
+        if (mhFile) {
+          payload.filename = mhFile.name;
+          payload.dataBase64 = await readFileAsBase64(mhFile);
+          if (!isCurrent()) return;
+        } else {
+          payload.sourcePath = trimmedPath;
+        }
+        const res = await importMetaHumanAvatar(payload, { silent: true, signal });
+        if (!isCurrent()) return;
+        setAvatars((prev) => [res.avatar, ...prev]);
+        openAvatar(res.avatar.id);
+        setShowMetaHumanImport(false);
+        setMhFile(null);
+        setMhSourcePath('');
+        setMhName('');
+        setMhCastId('');
+        toast.success(`Imported MetaHuman "${res.avatar.spec.name}"`);
+      },
+    });
   };
 
   const handleApplyPreset = (preset) => draft.leave(() => {
@@ -473,73 +609,87 @@ export default function HumanoidAvatarEditor() {
     setDirty(true);
   });
 
+  const runInstruct = async (prompt) => {
+    if (!prompt || !selectedId) return;
+    const avatarId = selectedId;
+    const submitted = draftRef.current;
+    await runOperation({
+      type: 'instruct',
+      stage: 'Building 3D model: applying described changes…',
+      fallbackError: 'Failed to apply instructions',
+      retry: () => { void runInstruct(prompt); },
+      execute: async ({ signal, isCurrent }) => {
+        // Send the current draft with the instruction so unsaved slider or color
+        // edits are kept and the instruction is applied on top of them.
+        const res = await instructHumanoidAvatar(avatarId, { spec: submitted, instructions: prompt, backend }, { silent: true, signal });
+        if (!isCurrent()) return;
+        setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
+        settleDraft(avatarId, submitted, res.avatar.spec);
+        if (selectedIdRef.current === avatarId) {
+          setLastFeedback(res.instructionResult?.summary || 'Updated avatar from instructions.');
+          setInstructions('');
+        }
+      },
+    });
+  };
+
   const handleInstruct = async (e) => {
     e.preventDefault();
     const prompt = instructions.trim();
     if (!prompt || !selectedId) return;
-    const avatarId = selectedId;
-    const submitted = draftRef.current;
-    setBusy(true);
-    try {
-      // Send the current draft with the instruction so unsaved slider or color
-      // edits are kept and the instruction is applied on top of them.
-      const res = await instructHumanoidAvatar(avatarId, { spec: submitted, instructions: prompt, backend }, { silent: true });
-      setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
-      settleDraft(avatarId, submitted, res.avatar.spec);
-      if (selectedIdRef.current === avatarId) {
-        setLastFeedback(res.instructionResult?.summary || 'Updated avatar from instructions.');
-        setInstructions('');
-      }
-    } catch (err) {
-      toast.error(err?.message || 'Failed to apply instructions');
-    } finally {
-      setBusy(false);
-    }
+    await runInstruct(prompt);
   };
 
   const handleAttachToCast = async () => {
     if (!selectedId || !draftSpec?.castIngredientId) return;
     const avatarId = selectedId;
-    const submitted = draftSpec;
-    setBusy(true);
-    try {
-      // Attach uploads the saved GLB. Unsaved edits are saved and rebuilt first,
-      // so the Cast entry gets what the preview shows and the draft is kept.
-      if (dirty) {
-        const saved = await updateHumanoidAvatar(avatarId, { spec: submitted, backend }, { silent: true });
-        setAvatars((prev) => prev.map((a) => (a.id === saved.avatar.id ? saved.avatar : a)));
-        settleDraft(avatarId, submitted, saved.avatar.spec);
-      }
-      const res = await attachHumanoidAvatarToCast(avatarId, { castIngredientId: submitted.castIngredientId }, { silent: true });
-      setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
-      settleDraft(avatarId, submitted, res.avatar.spec);
-      toast.success('Attached rigged avatar GLB to Cast catalog entry');
-    } catch (err) {
-      toast.error(err?.message || 'Failed to attach avatar to Cast');
-    } finally {
-      setBusy(false);
-    }
+    const submitted = draftRef.current;
+    const needsSave = dirty;
+    await runOperation({
+      type: 'attach',
+      stage: needsSave ? 'Building 3D model before attaching to Cast…' : 'Attaching 3D model to Cast…',
+      fallbackError: 'Failed to attach avatar to Cast',
+      retry: () => { void handleAttachToCast(); },
+      execute: async ({ signal, setStage, isCurrent }) => {
+        // Attach uploads the saved GLB. Unsaved edits are saved and rebuilt first,
+        // so the Cast entry gets what the preview shows and the draft is kept.
+        if (needsSave) {
+          const saved = await updateHumanoidAvatar(avatarId, { spec: submitted, backend }, { silent: true, signal });
+          if (!isCurrent()) return;
+          setAvatars((prev) => prev.map((a) => (a.id === saved.avatar.id ? saved.avatar : a)));
+          settleDraft(avatarId, submitted, saved.avatar.spec);
+          setStage('Attaching 3D model to Cast…');
+        }
+        const res = await attachHumanoidAvatarToCast(avatarId, { castIngredientId: submitted.castIngredientId }, { silent: true, signal });
+        if (!isCurrent()) return;
+        setAvatars((prev) => prev.map((a) => (a.id === res.avatar.id ? res.avatar : a)));
+        settleDraft(avatarId, submitted, res.avatar.spec);
+        toast.success('Attached rigged avatar GLB to Cast catalog entry');
+      },
+    });
   };
 
   const handleDelete = async () => {
     if (!selectedId) return;
     const avatarId = selectedId;
-    setBusy(true);
-    try {
-      await deleteHumanoidAvatar(avatarId, { silent: true });
-      const remaining = avatars.filter((a) => a.id !== avatarId);
-      setAvatars(remaining);
-      setConfirmDelete(false);
-      if (selectedIdRef.current === avatarId) {
-        selectAvatar(null);
-        openAvatar(null, true);
-      }
-      toast.success('Deleted avatar');
-    } catch (err) {
-      toast.error(err?.message || 'Failed to delete avatar');
-    } finally {
-      setBusy(false);
-    }
+    await runOperation({
+      type: 'delete',
+      stage: 'Deleting avatar…',
+      fallbackError: 'Failed to delete avatar',
+      retry: () => { void handleDelete(); },
+      execute: async ({ signal, isCurrent }) => {
+        await deleteHumanoidAvatar(avatarId, { silent: true, signal });
+        if (!isCurrent()) return;
+        const remaining = avatars.filter((a) => a.id !== avatarId);
+        setAvatars(remaining);
+        setConfirmDelete(false);
+        if (selectedIdRef.current === avatarId) {
+          selectAvatar(null);
+          openAvatar(null, true);
+        }
+        toast.success('Deleted avatar');
+      },
+    });
   };
 
   if (loading) {
@@ -553,6 +703,11 @@ export default function HumanoidAvatarEditor() {
   const options = presetsData.options || {};
   const showStarter = !avatars.length && !showMetaHumanImport && presetsData.presets.length > 0;
   const linkedChannels = library?.channels.flatMap((entry, index) => entry.rig?.humanoidAvatarId === selectedId ? [`CH${index + 1}`] : []);
+  const mpfb2Guidance = describeMpfb2Guidance(mpfb2Status);
+  const fallbackNotice = describeFallbackNotice(selectedAvatar?.build);
+  const selectedMappedMorphs = selectedAvatar?.build?.mappedMorphs
+    ? Object.keys(selectedAvatar.build.mappedMorphs).length
+    : selectedAvatar?.build?.morphCount;
 
   return (
     <div className="@container/editor flex h-full min-w-0 flex-col gap-3 overflow-hidden p-3" data-testid="humanoid-avatar-editor">
@@ -561,7 +716,7 @@ export default function HumanoidAvatarEditor() {
           <User size={16} className="text-port-accent" /> Humanoid Avatars
         </h2>
         {avatars.length > 0 && (
-          <select aria-label="Select avatar" disabled={busy} value={selectedId || ''}
+          <select aria-label="Select avatar" disabled={isMutating} value={selectedId || ''}
             onChange={e => openAvatar(e.target.value)}
             className="min-h-10 min-w-0 grow basis-52 rounded-lg border border-port-border bg-port-card px-3 text-sm text-port-text">
             {!selectedId && <option value="">Choose an avatar</option>}
@@ -571,17 +726,17 @@ export default function HumanoidAvatarEditor() {
           </select>
         )}
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" disabled={busy} aria-expanded={showMetaHumanImport} data-testid="toggle-metahuman-import"
+          <button type="button" disabled={isMutating} aria-expanded={showMetaHumanImport} data-testid="toggle-metahuman-import"
             onClick={() => { setShowMetaHumanImport(v => !v); setMhError(''); setMhFile(null); }}
             className="port-btn port-btn-secondary text-xs"><Upload size={14} /> Import MetaHuman</button>
-          <button type="button" disabled={busy} aria-label="Generate avatar" title="Generate avatar"
+          <button type="button" disabled={isMutating} aria-label="Generate avatar" title="Generate avatar"
             onClick={() => draft.leave(() => { void handleCreateNew(); })}
             className="port-btn port-btn-secondary min-w-11 text-xs @max-[22rem]/editor:min-h-11">
             <Plus size={14} />
             <span className="hidden @min-[22rem]/editor:inline">Generate<span className="hidden @min-[30rem]/editor:inline"> avatar</span></span>
           </button>
           {selectedId && (
-            <button type="button" onClick={() => setConfirmDelete(true)} disabled={busy} aria-label="Delete avatar"
+            <button type="button" onClick={() => setConfirmDelete(true)} disabled={isMutating} aria-label="Delete avatar"
               className="port-btn port-btn-ghost min-h-11 min-w-11 text-port-text-muted hover:text-port-error"><Trash2 size={15} /></button>
           )}
         </div>
@@ -591,12 +746,15 @@ export default function HumanoidAvatarEditor() {
           For a realistic call portrait, import a MetaHuman GLB or FBX with facial expressions into this library.
         </p>
       )}
+      {!selectedAvatar?.modelUrl && (
+        <HumanoidBuildStatusBanner operation={operation} onCancel={handleCancelOperation} onDismiss={handleDismissOperation} />
+      )}
       <UnsavedChangesConfirm guard={draft.exit} question="Discard your unsaved avatar edits?"
         label="Discard avatar edits" onDiscard={() => { selectAvatar(selectedAvatar); draft.discard(); }} />
       {confirmDelete && selectedAvatar && (
         <InlineConfirmRow question={`Delete ${selectedAvatar.spec.name} and its 3D model?`}
           description={linkedChannels?.length ? `${linkedChannels.join(', ')} will use the still portrait until you choose another model.` : undefined}
-          confirmDisabled={busy} onConfirm={handleDelete} onCancel={() => setConfirmDelete(false)} />
+          confirmDisabled={isMutating} onConfirm={handleDelete} onCancel={() => setConfirmDelete(false)} />
       )}
       {routeId && !routeAvatar && (
         <p role="status" className="text-sm text-port-warning">
@@ -605,16 +763,18 @@ export default function HumanoidAvatarEditor() {
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto @min-[50rem]/editor:grid @min-[50rem]/editor:grid-cols-[minmax(21rem,24rem)_minmax(0,1fr)] @min-[50rem]/editor:grid-rows-[minmax(0,1fr)] @min-[50rem]/editor:overflow-hidden">
         {showStarter && (
-          <HumanoidStarter presets={presetsData.presets} busy={busy} onCreate={spec => handleCreateNew(spec, 'procedural')} />
+          <HumanoidStarter presets={presetsData.presets} busy={isMutating} onCreate={spec => handleCreateNew(spec, 'procedural')} />
         )}
         {selectedAvatar?.modelUrl && (
           <HumanoidPreview key={`${selectedId}:${channel}`} avatar={selectedAvatar} draftSpec={draftSpec}
-            busy={busy} dirty={dirty} backend={backend} initialChannel={channel}
+            busy={isMutating} operation={operation}
+            onCancelOperation={handleCancelOperation} onDismissOperation={handleDismissOperation}
+            dirty={dirty} backend={backend} initialChannel={channel}
             studio={studio} onStudioChange={setStudio}
             onSave={() => handleSaveBuild()} onRevert={() => selectAvatar(selectedAvatar)} />
         )}
         <aside hidden={showStarter} className={`min-w-0 shrink-0 @min-[50rem]/editor:overflow-y-auto @min-[50rem]/editor:pr-1 ${showMetaHumanImport ? 'order-first' : ''}`}>
-          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
+          <fieldset disabled={isMutating} className="flex min-w-0 flex-col gap-3">
             {selectedId && presetsData.presets.length > 0 && !showMetaHumanImport && (
               <details className="rounded-lg border border-port-border bg-port-card p-3">
                 <summary className="cursor-pointer text-sm font-medium text-port-text">
@@ -723,11 +883,11 @@ export default function HumanoidAvatarEditor() {
 
                 <button
                   type="submit"
-                  disabled={busy || (!mhFile && !mhSourcePath.trim())}
+                  disabled={isMutating || (!mhFile && !mhSourcePath.trim())}
                   className="port-btn port-btn-primary w-full justify-center text-xs py-1.5"
                 >
                   <Upload size={13} />
-                  {busy ? 'Importing MetaHuman…' : 'Import MetaHuman'}
+                  {operation?.status === 'running' && operation.type === 'import' ? 'Importing MetaHuman…' : 'Import MetaHuman'}
                 </button>
 
                 <p className="text-[10px] text-port-text-muted leading-snug" data-testid="metahuman-license-note">
@@ -755,7 +915,7 @@ export default function HumanoidAvatarEditor() {
                   />
                   <button
                     type="submit"
-                    disabled={busy || !instructions.trim()}
+                    disabled={isMutating || !instructions.trim()}
                     className="port-btn port-btn-secondary text-xs px-3 py-1.5 shrink-0"
                   >
                     Apply
@@ -808,7 +968,7 @@ export default function HumanoidAvatarEditor() {
                     />
                     <button
                       type="button"
-                      disabled={busy || !dirty}
+                      disabled={isMutating || !dirty}
                       onClick={() => handleSaveBuild()}
                       className="port-btn port-btn-secondary text-xs px-2.5 py-1 shrink-0"
                     >
@@ -826,45 +986,53 @@ export default function HumanoidAvatarEditor() {
                   <PortraitSettings value={draftSpec.portraitLook} onChange={look => patchDraft(null, 'portraitLook', look)} />
                 )}
 
-                <div className="text-[11px] text-port-text space-y-1 bg-port-bg/60 border border-port-border rounded p-2">
-                  <div>
-                    Skeleton: <strong className="text-port-text">{selectedAvatar.build.skeleton}</strong>
-                    {' '}({selectedAvatar.build.mappedJointCount ?? 0}/17 joints mapped · {selectedAvatar.build.boneCount ?? 0} bones)
-                  </div>
-                  <div>
-                    Face morphs: <strong className="text-port-text">{Object.keys(selectedAvatar.build.mappedMorphs || {}).length}/19</strong> OpenXR
-                    {' '}({selectedAvatar.build.morphFormat || 'none'} · {selectedAvatar.build.sourceMorphCount ?? 0} source shapes)
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {isHumanoidVoiceReady(selectedAvatar.build) ? (
-                      <span className="inline-flex items-center gap-1 text-port-success">
-                        <Check size={11} /> Voice lip sync & visemes wired
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-port-warning">
-                        <AlertTriangle size={11} />{' '}
-                        {selectedAvatar.build.lipSyncStatus === 'partial'
-                          ? 'Partial face morphs (lip sync incomplete)'
-                          : 'No face morphs detected for lip sync'}
-                      </span>
-                    )}
-                  </div>
-                  {selectedAvatar.build.sourceFilename && (
-                    <div className="break-words text-port-text-muted">
-                      Source: {selectedAvatar.build.sourceFilename} ({String(selectedAvatar.build.sourceFormat || 'glb').toUpperCase()})
-                    </div>
-                  )}
-                </div>
-
                 {selectedAvatar.build.warnings?.length > 0 && (
                   <ul className="text-[11px] text-port-warning space-y-0.5 list-disc list-inside">
                     {selectedAvatar.build.warnings.map((w) => <li key={w}>{w}</li>)}
                   </ul>
                 )}
 
-                <p className="text-[10px] text-port-text-muted leading-snug" data-testid="metahuman-license-note">
-                  {selectedAvatar.build.licenseNotice || METAHUMAN_LICENSE_NOTICE}
-                </p>
+                <details className="group border-t border-port-border pt-2.5" data-testid="metahuman-engine-diagnostics">
+                  <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-port-text-muted hover:text-port-text">
+                    <span>Engine &amp; diagnostics</span>
+                    <ChevronRight size={14} aria-hidden="true" className="transition-transform group-open:rotate-90" />
+                  </summary>
+                  <div className="mt-2.5 space-y-2">
+                    <div className="text-[11px] text-port-text space-y-1 bg-port-bg/60 border border-port-border rounded p-2">
+                      <div>
+                        Skeleton: <strong className="text-port-text">{selectedAvatar.build.skeleton}</strong>
+                        {' '}({selectedAvatar.build.mappedJointCount ?? 0}/17 joints mapped · {selectedAvatar.build.boneCount ?? 0} bones)
+                      </div>
+                      <div>
+                        Face morphs: <strong className="text-port-text">{Object.keys(selectedAvatar.build.mappedMorphs || {}).length}/19</strong> OpenXR
+                        {' '}({selectedAvatar.build.morphFormat || 'none'} · {selectedAvatar.build.sourceMorphCount ?? 0} source shapes)
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {isHumanoidVoiceReady(selectedAvatar.build) ? (
+                          <span className="inline-flex items-center gap-1 text-port-success">
+                            <Check size={11} /> Voice lip sync &amp; visemes wired
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-port-warning">
+                            <AlertTriangle size={11} />{' '}
+                            {selectedAvatar.build.lipSyncStatus === 'partial'
+                              ? 'Partial face morphs (lip sync incomplete)'
+                              : 'No face morphs detected for lip sync'}
+                          </span>
+                        )}
+                      </div>
+                      {selectedAvatar.build.sourceFilename && (
+                        <div className="break-words text-port-text-muted">
+                          Source: {selectedAvatar.build.sourceFilename} ({String(selectedAvatar.build.sourceFormat || 'glb').toUpperCase()})
+                        </div>
+                      )}
+                    </div>
+
+                    <p className="text-[10px] text-port-text-muted leading-snug" data-testid="metahuman-license-note">
+                      {selectedAvatar.build.licenseNotice || METAHUMAN_LICENSE_NOTICE}
+                    </p>
+                  </div>
+                </details>
               </div>
             )}
 
@@ -901,73 +1069,26 @@ export default function HumanoidAvatarEditor() {
                   </div>
                 </div>
 
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-port-text-muted">Body backend</span>
-                  <select
-                    aria-label="Body backend"
-                    value={backend === 'makehuman' ? 'mpfb2' : backend}
-                    onChange={(e) => {
-                      setBackend(e.target.value);
-                      setDirty(true);
-                    }}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
-                  >
-                    <option value="auto">Auto (MHR realistic · Procedural stylized)</option>
-                    <option value="mhr">Meta MHR v1.2.2 (Realistic)</option>
-                    <option value="mpfb2">MakeHuman / MPFB2 (Blender CC0)</option>
-                    <option value="procedural">Procedural (stylized · MIT)</option>
-                  </select>
-                </label>
-
-                {(backend === 'mpfb2' || backend === 'makehuman') && mpfb2Status === null && (
-                  <ListLoadError what="MakeHuman status" onRetry={() => setMpfb2Retry(n => n + 1)} />
-                )}
-                {(backend === 'mpfb2' || backend === 'makehuman') && mpfb2Status && (
-                  <div className="text-[11px] bg-port-bg/60 border border-port-border rounded p-2 space-y-1.5" data-testid="mpfb2-status-banner">
-                    {mpfb2Status.ready ? (
-                      <div className="flex items-center gap-1.5 text-port-success">
-                        <Check size={12} />
-                        <span>{mpfb2Status.detail}</span>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="flex items-start gap-1.5 text-port-warning">
-                          <AlertTriangle size={12} className="shrink-0 mt-0.5" />
-                          <span>{mpfb2Status.detail}</span>
-                        </div>
-                        {mpfb2Status.reason !== 'rigging-runtime-unavailable' && (
-                          <button
-                            type="button"
-                            disabled={installingMpfb2}
-                            onClick={handleInstallMpfb2}
-                            className="port-btn port-btn-secondary text-[11px] px-2 py-1"
-                          >
-                            {installingMpfb2 ? 'Installing MPFB2…' : 'Install MPFB2 + CC0 Assets'}
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {selectedAvatar?.build?.fallbackFrom && (
+                {fallbackNotice && (
                   <div className="space-y-2 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs text-port-warning"
                     data-testid="backend-fallback-notice">
-                    <p>Using {selectedAvatar.build.backend} fallback. {selectedAvatar.build.fallbackReason}</p>
+                    <p>{fallbackNotice}</p>
                     {selectedAvatar.build.fallbackFrom === 'mhr' && (backend === 'auto' || backend === 'mhr') && (
-                      <button type="button" disabled={busy} onClick={() => handleSaveBuild({ downloadMhr: true })} className="port-btn port-btn-secondary text-xs">
-                        Download Meta MHR &amp; rebuild
+                      <button type="button" disabled={isMutating} onClick={() => handleSaveBuild({ downloadMhr: true })} className="port-btn port-btn-secondary text-xs">
+                        Download realistic assets &amp; rebuild
                       </button>
                     )}
                   </div>
                 )}
-                {selectedAvatar.build.backend === 'procedural' && !dirty && (
+
+                {selectedAvatar.build.backend === 'procedural' && !dirty && !isHumanoidVoiceReady(selectedAvatar.build) && (
                   <div className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
                     <button type="button" className="port-btn port-btn-secondary text-xs"
                       onClick={() => handleSaveBuild({ rebuild: true })}>Rebuild saved face</button>
                     <span className="min-w-0 flex-1 basis-36">Update an older model with moving lips and eyelids.</span>
                   </div>
                 )}
+
                 <TabPills controlsIdPrefix={sectionPrefix} tabs={SECTIONS} activeTab={activeSection} onChange={setActiveSection} size="xs" stretch ariaLabel="Appearance" />
 
                 <TabPanel prefix={sectionPrefix} tabId={activeSection}>
@@ -1071,6 +1192,85 @@ export default function HumanoidAvatarEditor() {
                     </div>
                   )}
                 </TabPanel>
+
+                <details className="group border-t border-port-border pt-2.5" data-testid="engine-diagnostics-disclosure">
+                  <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-port-text-muted hover:text-port-text">
+                    <span>Engine &amp; diagnostics</span>
+                    <ChevronRight size={14} aria-hidden="true" className="transition-transform group-open:rotate-90" />
+                  </summary>
+                  <div className="mt-2.5 space-y-2.5">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-port-text-muted">Body backend</span>
+                      <select
+                        aria-label="Body backend"
+                        value={backend === 'makehuman' ? 'mpfb2' : backend}
+                        onChange={(e) => {
+                          setBackend(e.target.value);
+                          setDirty(true);
+                        }}
+                        className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
+                      >
+                        <option value="auto">Auto (MHR realistic · Procedural stylized)</option>
+                        <option value="mhr">Meta MHR v1.2.2 (Realistic)</option>
+                        <option value="mpfb2">MakeHuman / MPFB2 (Blender CC0)</option>
+                        <option value="procedural">Procedural (stylized · MIT)</option>
+                      </select>
+                    </label>
+
+                    {(backend === 'mpfb2' || backend === 'makehuman') && mpfb2Status === null && (
+                      <ListLoadError what="MakeHuman status" onRetry={() => setMpfb2Retry(n => n + 1)} />
+                    )}
+                    {(backend === 'mpfb2' || backend === 'makehuman') && mpfb2Status && mpfb2Guidance && (
+                      <div className="text-[11px] bg-port-bg/60 border border-port-border rounded p-2 space-y-1.5" data-testid="mpfb2-status-banner">
+                        {mpfb2Status.ready ? (
+                          <div className="flex items-center gap-1.5 text-port-success">
+                            <Check size={12} />
+                            <span>{mpfb2Guidance.summary}</span>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex items-start gap-1.5 text-port-warning">
+                              <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+                              <span>{mpfb2Guidance.summary}</span>
+                            </div>
+                            {mpfb2Guidance.canInstall && (
+                              <button
+                                type="button"
+                                disabled={isMutating}
+                                onClick={handleInstallMpfb2}
+                                className="port-btn port-btn-secondary text-[11px] px-2 py-1"
+                              >
+                                {operation?.status === 'running' && operation.type === 'install-mpfb2'
+                                  ? 'Installing MakeHuman assets…'
+                                  : mpfb2Guidance.installLabel}
+                              </button>
+                            )}
+                          </>
+                        )}
+                        {mpfb2Status.detail && (
+                          <details className="border-t border-port-border/60 pt-1.5" data-testid="mpfb2-technical-details">
+                            <summary className="cursor-pointer text-[11px] text-port-text-muted hover:text-port-text">
+                              Technical details
+                            </summary>
+                            <p className="mt-1 break-words font-mono text-[10px] text-port-text-muted">{mpfb2Status.detail}</p>
+                          </details>
+                        )}
+                      </div>
+                    )}
+
+                    {selectedAvatar.build.fallbackFrom && (
+                      <p className="font-mono text-[10px] text-port-text-muted" data-testid="fallback-technical-details">
+                        Fallback: {selectedAvatar.build.fallbackFrom} → {selectedAvatar.build.backend}
+                        {selectedAvatar.build.fallbackReason ? ` (${selectedAvatar.build.fallbackReason})` : ''}
+                      </p>
+                    )}
+
+                    <div className="space-y-1 rounded border border-port-border bg-port-bg/60 p-2 font-mono text-[11px] text-port-text-muted" data-testid="procedural-rig-telemetry">
+                      <div>{selectedAvatar.build.skeleton} · {selectedAvatar.build.boneCount} bones · {selectedMappedMorphs}/19 face controls</div>
+                      <div>{selectedAvatar.build.backend} · {selectedAvatar.build.license} · {formatBytes(selectedAvatar.build.byteLength)}</div>
+                    </div>
+                  </div>
+                </details>
 
               </div>
             )}

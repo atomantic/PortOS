@@ -61,6 +61,7 @@ export function createProviderService(config = {}) {
     sampleFile,
     cachedModelIds,
     resolveCompositeProvider,
+    resolveProviderAvailability,
   } = createProviderServiceState(config);
   const crud = createProviderCrudService({
     loadProviders,
@@ -71,6 +72,7 @@ export function createProviderService(config = {}) {
     withGatewayModelAccess,
     readProvider,
     resolveCompositeProvider,
+    resolveProviderAvailability,
     expandModePair,
     modeSiblingPayload,
     providerModeGroups,

@@ -9,7 +9,14 @@ import { emptyToUndefined } from './zodCompat.js';
 // `force` is read as a raw string; `limit`/`offset` keep parsePagination's lenient fallback.
 export const forceQuerySchema = z.object({ force: z.string().optional() });
 
-export const suggestionsQuerySchema = paginationQuerySchema.merge(forceQuerySchema);
+// `nsfw=true` is the Discover "Show mature" toggle: ask Civitai for mature
+// LoRAs too (civitai.com and civitai.red share one API/database). Absent or
+// `false` keeps the SFW default.
+export const nsfwQuerySchema = z.object({
+  nsfw: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
+});
+
+export const suggestionsQuerySchema = paginationQuerySchema.merge(forceQuerySchema).merge(nsfwQuerySchema);
 
 // Live keyword search + cursor pagination within one runner family. Backs the
 // per-category search box and "Load more" button on /models/loras. Uncached —
@@ -22,7 +29,7 @@ export const searchQuerySchema = z.object({
   query: z.preprocess(emptyToUndefined, z.string().max(120).optional()),
   cursor: z.preprocess(emptyToUndefined, z.string().max(512).optional()),
   limit: z.coerce.number().int().min(1).max(50).optional(),
-});
+}).merge(nsfwQuerySchema);
 
 // Live keyword/author/repository search across all of HuggingFace for video
 // LoRAs (LTX-Video / MiniMax H3) — backs the video search box + family filter

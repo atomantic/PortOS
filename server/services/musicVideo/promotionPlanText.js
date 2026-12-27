@@ -69,7 +69,7 @@ export function buildPromotionPlanPrompt(project, { goal = '', audience = '', da
   const links = postedLinks(project);
   const copy = project?.publishKit?.copy && typeof project.publishKit.copy === 'object' ? project.publishKit.copy : {};
   const facts = [
-    project?.name ? `Song title: ${project.name}` : null,
+    project?.name ? `${project.source?.timelineId ? 'Video' : 'Song'} title: ${project.name}` : null,
     `Artist's timezone: ${timezone}`,
     Object.keys(links).length ? `Already posted:\n${Object.entries(links).map(([p, url]) => `- ${p}: ${url}`).join('\n')}` : 'Nothing has been posted yet.',
     ].filter(Boolean).join('\n\n');
@@ -85,7 +85,7 @@ export function buildPromotionPlanPrompt(project, { goal = '', audience = '', da
   const lyricsText = timedLyrics(project, lead);
   const lyricsBlock = fenceBlockReport('Timed lyrics (pick hook lines for clips from these)', lyricsText, LYRICS_MAX);
   const prompt = [
-    `Plan the next ${days} days of promotion for a music video the artist made, as a short list of dated steps ONLY THE ARTIST can do by hand (nobody posts for them). The aim is more of the right people seeing it, without looking like spam or getting the account downranked.`,
+    `Plan the next ${days} days of promotion for a ${project?.source?.timelineId ? 'video' : 'music video'} the artist made, as a short list of dated steps ONLY THE ARTIST can do by hand (nobody posts for them). The aim is more of the right people seeing it, without looking like spam or getting the account downranked.`,
     'How the platforms reward attention (use this):',
     [
       '- Conversation counts most: replies, and the artist answering them quickly. Plan short sessions answering replies.',

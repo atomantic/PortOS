@@ -8,7 +8,7 @@ import { JobStage } from '../ui/JobProgress.jsx';
 import { LocalSplashInfo, LocalSplashOptions } from './SplashSlotsPanel.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 import { PORTS } from '../../../../server/lib/ports.js';
-import SplashPresetAction from './SplashPresetAction.jsx';
+import SplashPresetAction, { SplashLinkedPresets } from './SplashPresetAction.jsx';
 import RuntimeInstance, { RuntimeState } from './RuntimeInstance.jsx';
 import { formatContextTokens, formatCount } from '../../lib/formatters';
 import { SPLASH_CACHE_DISK_GIB_OPTIONS, SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MEMORY_GIB, SPLASH_COMPANION_MODEL, SPLASH_CONTEXT, SPLASH_CONTEXT_WINDOWS, SPLASH_MODEL, SPLASH_MODELS, isLocalSplashModelId, splashModelById } from '../../../../server/lib/splashRuntime.js';
@@ -213,9 +213,15 @@ function ServerRow({ row, busy, actionInProgress, selected, children }) {
           </span>
         )}
         {row.slotsError && <span role="status" className="text-xs text-port-warning">Custom instance status unavailable</span>}
-        {row.slots?.length > 0 && (
-          <span className="text-xs text-port-text-muted">{formatCount(row.slots.filter(isRunning).length)} of {formatCount(row.slots.length)} custom {row.slots.length === 1 ? 'instance' : 'instances'} running</span>
-        )}
+        {row.slots?.map(slot => (
+          <div key={slot.port} role="group" aria-label={slot.name} className="flex basis-full flex-wrap items-center gap-1.5 min-w-0 text-xs text-port-text-muted">
+            <span className="break-words font-medium text-port-text">{slot.name}</span>
+            <RuntimeState state={slot.state} />
+            {slot.endpoint && <code className="break-all max-w-full">{slot.endpoint}</code>}
+            <span className="break-all">Model: {slot.modelLabel || splashModelById(slot.model)?.label || slot.model}</span>
+            {slot.localModelAvailable === false && <span className="text-port-warning">Source model missing</span>}
+          </div>
+        ))}
         {row.detail && <span className="text-xs text-port-text-muted">{row.detail}</span>}
         {row.progress && <JobStage icon={null} className="text-xs text-port-accent" label={row.progress} />}
         {row.error && <span role="alert" className="text-xs text-port-error break-words">{row.error}</span>}
@@ -601,7 +607,7 @@ function SplashModelPicker({ status, busy, onSave, localModels }) {
           : 'Stop the primary instance to switch models.'}
       </p> : (
         <div id="splash-model-help" className="space-y-1">
-          {local ? <LocalSplashInfo model={local} /> : <p className="text-xs text-port-warning">The selected GGUF could not be verified. Refresh custom instances or choose an installed model.</p>}
+          {local ? <LocalSplashInfo model={local} /> : <p className="text-xs text-port-warning">The selected GGUF could not be verified. Refresh Custom Splash instances or choose an installed model.</p>}
         </div>
       )}
     </div>
@@ -660,6 +666,9 @@ export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInPro
       {row.error && <p role="alert" className="text-sm text-port-error">{row.error}</p>}
       {row.detail && <p className="text-sm text-port-text-muted">{row.detail}</p>}
       {canPrepareCompanion && <p className="text-sm text-port-text-muted">{download}</p>}
+      {(primary || companion) && status?.installed && (
+        <SplashLinkedPresets port={primary ? PORTS.SPLASH : PORTS.SPLASH_COMPANION} />
+      )}
       {primary && status?.supported && (
         <div className="grid gap-4 border-t border-port-border pt-4 @min-[46rem]:grid-cols-[1.4fr_1fr_1fr]">
           {status.selectedModel != null && <SplashModelPicker status={status} busy={busy} onSave={onSaveModel} localModels={localModels} />}
@@ -669,7 +678,7 @@ export function ManagedBundleRuntimeCard({ descriptor, status, busy, actionInPro
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <details className="min-w-0 text-xs text-port-text-muted">
-          <summary className="cursor-pointer content-center min-h-8 pointer-coarse:min-h-11">{companion ? 'Companion preset' : 'Requirements and provider setup'}</summary>
+          <summary className="cursor-pointer content-center min-h-8 pointer-coarse:min-h-11">{companion ? 'Companion Splash instance setup' : 'Requirements and provider setup'}</summary>
           <p className="max-w-prose">{requirement} {!companion && !localSelection && download}</p>
           <p className="mt-1 max-w-prose">{provider} <Link className="text-port-accent hover:underline" to="/ai">Open {PROVIDERS_PAGE_BREADCRUMB}</Link>.</p>
         </details>

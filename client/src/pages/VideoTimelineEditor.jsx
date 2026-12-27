@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { BackLink, Link, useParams, useSearchParams } from '../lib/router/index.js';
-import { ArrowLeft, Loader2, Save, Settings as SettingsIcon, Undo2 } from '../components/icons';
+import { ArrowLeft, Clapperboard, Loader2, Save, Settings as SettingsIcon, Undo2 } from '../components/icons';
+import RenderDownloads from '../components/media/RenderDownloads.jsx';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -16,6 +17,7 @@ import { commitOnEnterToGroup, focusGroup, passPointerFocusProps } from '../lib/
 import { canvasAspectRatio, bedAssetId, historySourceDuration, renderOnlyEffects, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import { useTimelineProjectData } from './useTimelineProjectData';
 import { useTimelineRenderJob } from './useTimelineRenderJob';
 import useRecordTitle from '../hooks/useRecordTitle.js';
@@ -51,7 +53,8 @@ function TimelineProjectEditor({ projectId }) {
       .then(work => setFilmTitle(work?.title || ''), () => {});
     return () => controller.abort();
   }, [filmWorkId]);
-  const { saveError, hasConflict, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender } = save;
+  const { saveError, hasConflict, unsaved, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender } = save;
+  const nameChanged = nameDraft !== project?.name;
   const { segments, overlays, audio } = lanes;
   const { handleRender, handleCancel, starting, renderJobId, renderProgress, canceling, lastRender, unchanged, dismissUnchanged } = useTimelineRenderJob({
     projectId, project, hasSegments: segments.length > 0, flushForRender,
@@ -210,7 +213,7 @@ function TimelineProjectEditor({ projectId }) {
               <div className="flex flex-wrap items-center gap-2 flex-1 basis-full sm:basis-96 min-w-[120px]">
                 <BackLink
                   to="/media/timeline"
-                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-port-text-muted hover:text-port-text"
                   title="Back to projects" aria-label="Back to projects"
                 >
                   <ArrowLeft className="w-4 h-4" />
@@ -223,10 +226,10 @@ function TimelineProjectEditor({ projectId }) {
                     onChange={(e) => setNameDraft(e.target.value)}
                     onBlur={(e) => renameProject(e.target.value)}
                     onKeyDown={commitOnEnterToGroup}
-                    className="w-full bg-transparent text-white font-medium text-lg focus:outline-none focus:bg-port-card focus:px-2 rounded transition-all"
+                    className="w-full bg-transparent text-port-text font-medium text-lg focus:outline-none focus:bg-port-card focus:px-2 rounded transition-all"
                   />
                 </div>
-                <span className="text-xs text-gray-500 hidden sm:inline truncate">
+                <span className="text-xs text-port-text-muted hidden sm:inline truncate">
                   {plural(segments.length, 'clip')} · {plural(overlays.length, 'overlay')} · {plural(audio.tracks.length, 'audio track')} · {formatTimecode(total)}
                 </span>
                 {(project.source?.kind === 'film' || project.finishing) && (
@@ -238,7 +241,7 @@ function TimelineProjectEditor({ projectId }) {
                     )}
                     {project.finishing && (
                       <span
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-port-border px-2 py-0.5 text-xs text-gray-300"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-port-border px-2 py-0.5 text-xs text-port-text-muted"
                         title="The render grades this cut with the film's look and its shots' own looks, timed to the prepared cut."
                       >
                         Film Look from Film
@@ -247,7 +250,7 @@ function TimelineProjectEditor({ projectId }) {
                           onClick={removeFinishing}
                           aria-label="Remove Film Look from this timeline"
                           disabled={!!renderJobId || starting}
-                          className="px-1 text-gray-400 hover:text-white disabled:opacity-40"
+                          className="px-1 text-port-text-muted hover:text-port-text disabled:opacity-40"
                         >
                           Remove
                         </button>
@@ -260,7 +263,7 @@ function TimelineProjectEditor({ projectId }) {
                 <button
                   type="button"
                   onClick={openSettings}
-                  className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-gray-300 hover:text-white border border-port-border rounded-md hover:bg-port-border/50 pointer-coarse:min-h-11"
+                  className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-port-text-muted hover:text-port-text border border-port-border rounded-md hover:bg-port-border/50 pointer-coarse:min-h-11"
                   title="Media settings"
                 >
                   <SettingsIcon className="w-3.5 h-3.5" aria-hidden="true" /> Settings
@@ -270,7 +273,7 @@ function TimelineProjectEditor({ projectId }) {
                   onClick={toggleLibrary}
                   aria-expanded={showLibrary}
                   aria-controls="timeline-library"
-                  className="px-2 py-1.5 text-xs text-gray-400 hover:text-white border border-port-border rounded-md pointer-coarse:min-h-11"
+                  className="px-2 py-1.5 text-xs text-port-text-muted hover:text-port-text border border-port-border rounded-md pointer-coarse:min-h-11"
                 >
                   {showLibrary ? 'Hide library' : 'Show library'}
                 </button>
@@ -280,18 +283,27 @@ function TimelineProjectEditor({ projectId }) {
                   aria-disabled={undoList.count === 0 || undefined}
                   title={undoList.label ? `Undo ${undoList.label} (${modKey}+Z)` : 'Nothing to undo'}
                   aria-label={undoList.label ? `Undo ${undoList.label}` : 'Undo'}
-                  className="flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs text-gray-300 hover:text-white border border-port-border rounded-md hover:bg-port-border/50 aria-disabled:opacity-40 aria-disabled:cursor-not-allowed pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                  className="flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs text-port-text-muted hover:text-port-text border border-port-border rounded-md hover:bg-port-border/50 aria-disabled:opacity-40 aria-disabled:cursor-not-allowed pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 >
                   <Undo2 className="w-3.5 h-3.5" aria-hidden="true" /> <span className="hidden sm:inline">Undo</span>
                 </button>
+                {!saveError && (
+                  <button type="button" className="port-studio-btn text-xs" disabled={(!unsaved && !nameChanged) || savePending}
+                    onClick={() => { if (nameChanged) renameProject(nameDraft); if (unsaved) retrySave(); }}
+                    title="Timeline edits save automatically. Save pending edits now.">
+                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                    {savePending ? 'Saving…' : unsaved || nameChanged ? 'Save now' : 'Saved'}
+                  </button>
+                )}
                 <button
                   ref={renderJobId ? undefined : renderButtonRef}
                   type="button"
+                  title="Render timeline to MP4"
                   onClick={() => handleRender()}
                   disabled={segments.length === 0 || !!renderJobId || starting}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-port-success hover:bg-port-success/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm rounded-md pointer-coarse:min-h-11"
+                  className="port-btn port-btn-primary"
                 >
-                  {renderJobId || starting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  {renderJobId || starting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Clapperboard className="w-4 h-4" />}
                   {renderJobId ? `Rendering ${formatPercent(renderProgress * 100, { decimals: 0 })}` : starting ? 'Starting…' : 'Render'}
                 </button>
                 {renderJobId && (
@@ -300,20 +312,27 @@ function TimelineProjectEditor({ projectId }) {
                     type="button"
                     onClick={handleCancel}
                     disabled={canceling}
-                    className="px-3 py-1.5 border border-port-border rounded-md text-sm text-gray-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed pointer-coarse:min-h-11"
+                    className="px-3 py-1.5 border border-port-border rounded-md text-sm text-port-text-muted hover:text-port-text disabled:opacity-40 disabled:cursor-not-allowed pointer-coarse:min-h-11"
                   >
                     {canceling ? 'Canceling…' : 'Cancel render'}
                   </button>
                 )}
-                {lastRender && !renderJobId && (
+                {(renderJobId || starting) && <RenderPracticeOffer />}
+              </div>
+              {!renderJobId && !starting && (lastRender ? (
+                <div className="flex min-w-0 flex-wrap items-center gap-2" role="group" aria-label="Last rendered MP4">
                   <Link
                     to={`/media/history?preview=${encodeURIComponent(`video:${lastRender.historyId}`)}`}
                     className="inline-flex items-center text-xs text-port-accent hover:underline pointer-coarse:min-h-11"
                   >
                     Open last render ({timeAgo(lastRender.at)})
                   </Link>
-                )}
-              </div>
+                  <RenderDownloads name={project.name} lastRender={lastRender}
+                    stale={unsaved || savePending || project.cutEditedAt > (lastRender.sourceUpdatedAt ?? lastRender.at)} />
+                </div>
+              ) : segments.length > 0 && (
+                <p className="text-xs text-port-text-muted">Render to create a downloadable MP4.</p>
+              ))}
             </div>
             {clipsStatus.error && (
               <ListLoadError what="the clips of this timeline" error={clipsStatus.error} onRetry={retryClips} retrying={clipsStatus.retrying} />

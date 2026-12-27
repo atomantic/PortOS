@@ -6,6 +6,8 @@
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../../lib/fileUtils.js';
+import { unreadableStoreError } from '../../../lib/jsonIo.js';
+import { isPlainObject } from '../../../lib/objects.js';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { defaultSchedule } from '../../../lib/spacedRepetition.js';
 import { alignSheetToCues } from '../../../lib/lyricMarkers.js';
@@ -32,7 +34,10 @@ export const queueMemoryWrite = createFileWriteQueue();
 
 export async function loadMemoryItems() {
   const data = await readJSONFile(MEMORY_ITEMS_FILE, { items: [] }, { allowArray: false, strict: true });
-  const items = data?.items && Array.isArray(data.items) ? data.items : [];
+  if (!isPlainObject(data) || !Array.isArray(data.items)) {
+    throw unreadableStoreError(MEMORY_ITEMS_FILE);
+  }
+  const items = data.items;
 
   // Ensure built-in Elements Song is always present and content stays current
   const existingIdx = items.findIndex(i => i.id === 'elements-song');

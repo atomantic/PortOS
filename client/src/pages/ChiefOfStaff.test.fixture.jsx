@@ -1,6 +1,9 @@
 import { expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from '../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../components/meatspace/post/RenderPracticeOffer.jsx';
+import { safeRemoveStorage } from '../lib/safeStorage.js';
 
 // Regression coverage for #2519 — the page-level Force Evaluate handler must
 // only toast success after the request resolves, and must toast the error
@@ -45,6 +48,8 @@ const api = vi.hoisted(() => ({
   getRunEventStats: vi.fn(),
   getRunEventProjections: vi.fn(),
   getRunReconciliation: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
 }));
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -114,6 +119,14 @@ vi.mock('../services/apiRigging.js', () => ({ getRiggedAvatars: api.getRiggedAva
 vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getInstanceFeatures: api.getInstanceFeatures,
+}));
+
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: api.getPostStats,
+}));
+
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: api.reportPostFunnelStep,
 }));
 
 vi.mock('../services/apiLocalLlm', () => localLlm);
@@ -241,9 +254,13 @@ const renderSettledConfigTab = async () => {
 function installChiefOfStaffHooks() {
   beforeEach(() => {
     vi.clearAllMocks();
+    safeRemoveStorage('portos.post.renderOfferHidden');
+    __resetInstanceFeatureCache();
+    __resetRenderPracticeOfferCache();
     socketStub.resetListeners();
     api.getCosStatus.mockResolvedValue({ running: false, config, stats: {} });
     api.getInstanceFeatures.mockResolvedValue({ features: [] });
+    api.getPostStats.mockResolvedValue({ completedToday: false });
     api.getCosTasks.mockResolvedValue({ user: null, cos: null });
     api.getCosAgents.mockResolvedValue([]);
     api.getCosHealth.mockResolvedValue({ issues: [] });

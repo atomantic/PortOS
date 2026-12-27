@@ -193,6 +193,14 @@ export function createProgression(def) {
     return speedTargetForLevel(clamp(level), { ...masteryDefaults, ...opts });
   };
 
+  const hasRecentPassingStreak = (runs, options) => {
+    if (!options.recentRunRecovery || !Array.isArray(runs) || runs.length < options.minSamples) {
+      return false;
+    }
+    const recent = runs.slice(-options.minSamples);
+    return recent.every(run => Number.isFinite(run?.accuracy) && run.accuracy >= options.targetAccuracy);
+  };
+
   const isLevelMastered = (stat, level, opts = masteryDefaults) => {
     const options = { ...masteryDefaults, ...opts };
     const samples = Number.isFinite(stat?.samples) ? stat.samples : 0;
@@ -200,7 +208,7 @@ export function createProgression(def) {
     const avgResponseMs = Number.isFinite(stat?.avgResponseMs) ? stat.avgResponseMs : 0;
     const timedSamples = Number.isFinite(stat?.timedSamples) ? stat.timedSamples : avgResponseMs > 0 ? samples : 0;
     if (samples < options.minSamples) return false;
-    if (accuracy < options.targetAccuracy) return false;
+    if (accuracy < options.targetAccuracy && !hasRecentPassingStreak(stat?.runs, options)) return false;
     const target = speedTargetForLevel ? speedTargetForLevel(clamp(level), options) : null;
     if (target != null && Number.isFinite(target) && target > 0) {
       // avgResponseMs of 0 means no timed samples — never "instant mastery".
@@ -242,7 +250,7 @@ export function createProgression(def) {
         avgResponseMs,
         timedSamples,
         targetMs,
-        mastered: isLevelMastered({ samples, accuracy, avgResponseMs, timedSamples }, level, options),
+        mastered: isLevelMastered({ samples, accuracy, avgResponseMs, timedSamples, runs: stat.runs }, level, options),
       };
     });
 

@@ -140,6 +140,8 @@ describe('GlbViewer humanoid pose mode', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Studio lighting' }));
     await screen.findByTestId('studio-lighting-panel');
+    expect(screen.getByRole('tablist', { name: 'Inspector panel' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pose controls' })).toBeNull();
     await waitFor(() => expect(viewer().state().scene.children.filter((object) => object.isSpotLight)).toHaveLength(3));
     const renderer = viewer().state().gl;
     const renderSpy = vi.spyOn(renderer, 'render').mockImplementation(() => {
@@ -158,9 +160,166 @@ describe('GlbViewer humanoid pose mode', () => {
     expect(download).toHaveBeenCalledOnce();
     expect(handles().visible).toBe(true);
 
+    // Switch back to Pose tab while Studio Lighting stays active on the canvas, then confirm Delete.
+    fireEvent.click(screen.getByRole('tab', { name: 'Pose' }));
+    expect(screen.queryByTestId('studio-lighting-panel')).toBeNull();
+    expect(viewer().state().scene.children.filter((object) => object.isSpotLight)).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: 'Delete pose Portrait' }));
-    view.rerender(<GlbViewer src="/avatar.glb?v=3" onSceneLoaded={onSceneLoaded} />);
+    expect(screen.getByText('Delete saved pose "Portrait"?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    view.unmount();
+
+    render(<GlbViewer src="/avatar.glb?v=3" onSceneLoaded={onSceneLoaded} />);
     fireEvent.click(poseButton());
     expect(screen.queryByRole('button', { name: 'Load pose Portrait' })).toBeNull();
+  });
+
+  it('requires inline confirmation before deleting or overwriting a saved pose preset and dismisses on Escape', () => {
+    host.asset = humanoidFixture('mixamo');
+    render(<GlbViewer src="/avatar.glb" />);
+    fireEvent.click(poseButton());
+
+    fireEvent.change(screen.getByLabelText('Rotate X'), { target: { value: '25' } });
+    fireEvent.change(screen.getByLabelText('Pose name'), { target: { value: 'Hero' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save pose' }));
+    expect(screen.getByRole('button', { name: 'Load pose Hero' })).toBeInTheDocument();
+
+    // Overwrite guard: saving same trimmed name opens InlineConfirmRow.
+    fireEvent.change(screen.getByLabelText('Rotate X'), { target: { value: '60' } });
+    fireEvent.change(screen.getByLabelText('Pose name'), { target: { value: '  Hero  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save pose' }));
+    const overwriteGroup = screen.getByRole('group', { name: 'Overwrite saved pose "Hero"?' });
+    expect(overwriteGroup).toBeInTheDocument();
+
+    // Escape dismisses without overwriting.
+    fireEvent.keyDown(overwriteGroup, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Overwrite saved pose "Hero"?' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Load pose Hero' }));
+    expect(screen.getByLabelText('Rotate X')).toHaveValue('25');
+
+    // Confirm overwrite updates the saved preset.
+    fireEvent.change(screen.getByLabelText('Rotate X'), { target: { value: '60' } });
+    fireEvent.change(screen.getByLabelText('Pose name'), { target: { value: 'Hero' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save pose' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Overwrite' }));
+    expect(screen.queryByRole('group', { name: 'Overwrite saved pose "Hero"?' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset pose' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load pose Hero' }));
+    expect(screen.getByLabelText('Rotate X')).toHaveValue('60');
+
+    // Delete guard: Cancel and Escape keep the preset; confirming Delete removes it.
+    fireEvent.click(screen.getByRole('button', { name: 'Delete pose Hero' }));
+    expect(screen.getByRole('group', { name: 'Delete saved pose "Hero"?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Load pose Hero' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete pose Hero' }));
+    fireEvent.keyDown(screen.getByRole('group', { name: 'Delete saved pose "Hero"?' }), { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Load pose Hero' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete pose Hero' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.queryByRole('button', { name: 'Load pose Hero' })).toBeNull();
+  });
+
+  it('undoes manual edits, Reset joint, Reset pose, and Load with a bounded history stack', () => {
+    host.asset = humanoidFixture('mixamo');
+    render(<GlbViewer src="/avatar.glb" />);
+    fireEvent.click(poseButton());
+
+    const undoButton = () => screen.getByRole('button', { name: 'Undo' });
+    const rotateX = () => screen.getByLabelText('Rotate X');
+    expect(undoButton()).toBeDisabled();
+
+    // Manual edit -> Undo restores 0°.
+    fireEvent.change(rotateX(), { target: { value: '30' } });
+    expect(undoButton()).toBeEnabled();
+    fireEvent.click(undoButton());
+    expect(rotateX()).toHaveValue('0');
+    expect(undoButton()).toBeDisabled();
+
+    // Save a preset at 40°, then edit to 15°, Load preset, and Undo Load -> restores 15°.
+    fireEvent.change(rotateX(), { target: { value: '40' } });
+    fireEvent.change(screen.getByLabelText('Pose name'), { target: { value: 'Tilt' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save pose' }));
+    fireEvent.change(rotateX(), { target: { value: '15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load pose Tilt' }));
+    expect(rotateX()).toHaveValue('40');
+    fireEvent.click(undoButton());
+    expect(rotateX()).toHaveValue('15');
+
+    // Reset joint -> Undo restores 15°.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset joint' }));
+    expect(rotateX()).toHaveValue('0');
+    fireEvent.click(undoButton());
+    expect(rotateX()).toHaveValue('15');
+
+    // Reset pose -> Undo restores 15°.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset pose' }));
+    expect(rotateX()).toHaveValue('0');
+    fireEvent.click(undoButton());
+    expect(rotateX()).toHaveValue('15');
+
+    // Bounded depth: 30 edits cap undo history at 25 steps.
+    for (let deg = 1; deg <= 30; deg += 1) {
+      fireEvent.change(rotateX(), { target: { value: String(deg) } });
+    }
+    let steps = 0;
+    while (!undoButton().disabled && steps < 40) {
+      fireEvent.click(undoButton());
+      steps += 1;
+    }
+    expect(steps).toBe(25);
+    expect(rotateX()).toHaveValue('5');
+  });
+
+  it('styles storage and export errors with text-port-error and role="alert"', () => {
+    host.asset = humanoidFixture('mixamo');
+    render(<GlbViewer src="/avatar.glb" />);
+    fireEvent.click(poseButton());
+
+    vi.spyOn(globalThis.localStorage, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError'); });
+    fireEvent.change(screen.getByLabelText('Pose name'), { target: { value: 'Blocked' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save pose' }));
+    const storageAlert = screen.getByText('This browser could not save your pose presets.');
+    expect(storageAlert).toHaveAttribute('role', 'alert');
+    expect(storageAlert).toHaveClass('text-port-error');
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Export PNG' }));
+    const exportAlert = screen.getByText('The image could not be exported. Try again once the model has loaded.');
+    expect(exportAlert).toHaveAttribute('role', 'alert');
+    expect(exportAlert).toHaveClass('text-port-error');
+  });
+
+  it('side-docks Pose Mode at @2xl in fill layout without capping the canvas at h-[58%]', () => {
+    host.asset = humanoidFixture('mixamo');
+    const { container } = render(<GlbViewer src="/avatar.glb" fill />);
+    fireEvent.click(poseButton());
+
+    const layoutGrid = container.firstChild.firstChild;
+    expect(layoutGrid.className).toContain('@2xl:grid');
+    expect(layoutGrid.className).toContain('@2xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,1fr)]');
+    expect(screen.getByTestId('glb-preview-surface').className).not.toContain('h-[58%]');
+  });
+
+  it('preserves active pose state and saved presets across draft blob URL swaps when modelKey is provided', () => {
+    host.asset = humanoidFixture('mixamo');
+    const view = render(<GlbViewer src="blob:http://localhost/draft-1" modelKey="/api/humanoid-avatars/a1/model.glb?v=1" />);
+    fireEvent.click(poseButton());
+
+    fireEvent.change(screen.getByLabelText('Rotate X'), { target: { value: '35' } });
+    fireEvent.change(screen.getByLabelText('Pose name'), { target: { value: 'DraftPose' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save pose' }));
+    expect(screen.getByRole('button', { name: 'Load pose DraftPose' })).toBeInTheDocument();
+
+    // Swap src to a new draft blob URL, then to the rebuilt saved URL with the same stable modelKey.
+    view.rerender(<GlbViewer src="blob:http://localhost/draft-2" modelKey="/api/humanoid-avatars/a1/model.glb?v=1" />);
+    expect(screen.getByLabelText('Rotate X')).toHaveValue('35');
+    expect(screen.getByRole('button', { name: 'Load pose DraftPose' })).toBeInTheDocument();
+
+    view.rerender(<GlbViewer src="/api/humanoid-avatars/a1/model.glb?v=2" modelKey="/api/humanoid-avatars/a1/model.glb?v=2" />);
+    expect(screen.getByLabelText('Rotate X')).toHaveValue('35');
+    expect(screen.getByRole('button', { name: 'Load pose DraftPose' })).toBeInTheDocument();
   });
 });

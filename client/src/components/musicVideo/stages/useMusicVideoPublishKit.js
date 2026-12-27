@@ -47,7 +47,7 @@ const readPercent = (frame) => (Number.isFinite(frame.progress) ? frame.progress
  * each return the whole project and apply it with `replaceProject`. A cover
  * image made by a backend lands later, over `music-video:cover-art`.
  */
-export default function useMusicVideoPublishKit({ project, replaceProject } = {}) {
+export default function useMusicVideoPublishKit({ project, replaceProject, reloadProject = getMusicVideoProject } = {}) {
   const projectId = project?.id || null;
   const renderHistoryId = project?.renderHistoryId;
   const canCrop = !!renderHistoryId && musicVideoAspect(project) === '16:9';
@@ -56,7 +56,7 @@ export default function useMusicVideoPublishKit({ project, replaceProject } = {}
   const [verticalState, setVerticalState] = useState(null);
   const activeVertical = verticalState?.projectId === projectId ? verticalState : null;
   const verticalMode = activeVertical?.mode || (crop ? 'crop' : 'auto');
-  const verticalSpan = activeVertical?.span || (verticalMode === 'framed' ? 'full' : 'hook');
+  const verticalSpan = activeVertical?.span || (verticalMode === 'framed' || project?.source?.timelineId ? 'full' : 'hook');
   const verticalFrame = activeVertical?.frame || defaultVerticalFrameOptions(project);
   let cropBlockedReason = null;
   if (crop) {
@@ -78,7 +78,7 @@ export default function useMusicVideoPublishKit({ project, replaceProject } = {}
 
   const reload = (id) => {
     if (!id) return;
-    getMusicVideoProject(id, { silent: true }).then(replaceProject).catch(() => {});
+    reloadProject(id, { silent: true }).then(replaceProject).catch(() => {});
   };
 
   const attachedJobs = useRef(new Set());

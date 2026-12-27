@@ -1,0 +1,74 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
+import MediaPublish from './MediaPublish.jsx';
+
+const api = vi.hoisted(() => ({
+  getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(),
+  getMusicVideoPublishDrafts: vi.fn(async () => ({ drafts: [] })),
+  getMusicVideoPublishPlatforms: vi.fn(async () => ({
+    platforms: { youtube: { enabled: true }, suno: { enabled: true }, facebook: { enabled: true }, x: { enabled: false } },
+  })),
+  updateMusicVideoPublishCopy: vi.fn(), updateMusicVideoPublishPlatforms: vi.fn(),
+}));
+vi.mock('../services/apiImageVideo.js', async original => ({ ...await original(), ...api }));
+vi.mock('../services/apiMusicVideo.js', async original => ({ ...await original(), ...api }));
+vi.mock('../services/apiTracks.js', async original => ({
+  ...await original(), listTrackSummaries: async () => [{ id: 'song', title: 'Example track', audioFilename: 'song.wav' }],
+}));
+vi.mock('../components/musicVideo/FlyerPanel.jsx', () => ({ default: () => null }));
+vi.mock('../components/musicVideo/publish/PublishKitPanel.jsx', () => ({
+  default: ({ publishKit }) => <span>Vertical length {publishKit.verticalSpan}</span>,
+}));
+vi.mock('../components/musicVideo/publish/PublishCrossLinksPanel.jsx', () => ({ default: () => null }));
+vi.mock('../components/musicVideo/publish/PublishPostingPanel.jsx', async original => ({ ...await original(), default: () => null }));
+
+const project = {
+  id: 'mp-final', name: 'Episode one', renderHistoryId: 'final', source: { timelineId: 'cut', kind: 'film', workId: 'work', filename: 'finished edit.mp4' },
+  audioAnalysis: { durationSec: 90 }, publishKit: { skippedTargets: ['suno'] },
+};
+function open(path) {
+  const router = createMemoryRouter([
+    { path: '/media/publish', element: <MediaPublish /> },
+    { path: '/media/publish/:releaseId', element: <MediaPublish /> },
+  ], { initialEntries: [path] });
+  render(<RouterProvider router={router} />);
+}
+
+describe('Media Publish', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getMediaRelease.mockResolvedValue(project);
+    api.listMediaReleases.mockResolvedValue({ items: [{ ...project, started: true }], limit: 25, total: 1 });
+    api.updateMusicVideoPublishCopy.mockImplementation(async (id, patch) => ({ project: { ...project, id, publishKit: patch } }));
+  });
+
+  it('opens the exact master from the index, shows the originating editors and scopes choices to this release', async () => {
+    open('/media/publish');
+    fireEvent.click(await screen.findByRole('link', { name: /Episode one/ }));
+    expect(await screen.findByLabelText('Release master')).toHaveAttribute('src', '/data/videos/finished%20edit.mp4');
+    expect(screen.getByRole('link', { name: 'Open film' })).toHaveAttribute('href', '/film/work');
+    expect(screen.getByRole('link', { name: 'Open timeline' })).toHaveAttribute('href', '/media/timeline/cut');
+    expect(screen.getByText('Vertical length full')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Export editable cut/ })).toBeNull();
+    expect(await screen.findByRole('checkbox', { name: 'Include YouTube' })).toBeChecked();
+    expect(screen.queryByLabelText('Include X thread')).toBeNull();
+    expect(screen.getByLabelText('Include Suno')).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText('Include Facebook'));
+    await waitFor(() => expect(screen.getByLabelText('Include Facebook')).not.toBeChecked());
+    expect(api.updateMusicVideoPublishCopy).toHaveBeenCalledWith('mp-final', { skippedTargets: ['suno', 'facebook'] });
+    expect(api.updateMusicVideoPublishPlatforms).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Include Suno'));
+    expect(await screen.findByRole('option', { name: /Example track/ })).toBeInTheDocument();
+    expect(api.getMusicVideoPublishDrafts).toHaveBeenCalled();
+  });
+
+  it('recovers from a failed read without offering actions for the wrong file', async () => {
+    api.getMediaRelease.mockRejectedValueOnce(new Error('Unavailable'));
+    open('/media/publish/mp-final');
+    const retry = await screen.findByRole('button', { name: /Retry/i });
+    expect(screen.queryByLabelText('Release master')).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByLabelText('Release master')).toBeInTheDocument();
+  });
+});

@@ -56,4 +56,30 @@ describe('PostDrillsSidebar', () => {
     const configLink = screen.getByRole('link', { name: 'Config → Session Composition' });
     expect(configLink).toHaveAttribute('href', '/post/config');
   });
+
+  it('links the Executive-control pack Configure action to /post/config?tab=cognitive', () => {
+    render(
+      <MemoryRouter>
+        <PostDrillsSidebar
+          drillCatalog={{
+            enabledMathDrills: [],
+            enabledLlmDrills: [],
+            enabledCognitiveDrills: [['n-back', { enabled: true, n: 2 }]],
+            llmProviderId: null,
+            moduleAllowed: () => true,
+            hasAnyDrills: true,
+            showLearnSetup: false,
+            showExecutiveControlOptIn: true,
+          }}
+          providers={[]}
+          recentSessions={[]}
+          setHowItWorksType={vi.fn()}
+          onEnableExecutiveControlPack={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const configureLink = screen.getByRole('link', { name: /Configure/ });
+    expect(configureLink).toHaveAttribute('href', '/post/config?tab=cognitive');
+  });
 });

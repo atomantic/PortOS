@@ -84,8 +84,9 @@ router.get('/tool-use-models', asyncHandler(async (_req, res) => {
 // Scalars only: a repeated key (`?backend=a&backend=b`) is a 400, while `backend` itself keeps its own check below.
 
 router.get('/catalog', asyncHandler(async (req, res) => {
-  const { backend, q, variants } = validateRequest(localLlmCatalogQuerySchema, req.query)
+  const { backend, q, variants, includeReferences } = validateRequest(localLlmCatalogQuerySchema, req.query)
   const wantsVariants = variants === '1' || variants === 'true'
+  const wantsReferences = includeReferences === '1' || includeReferences === 'true'
   if (wantsVariants) assertHostControl(req)
   const installedModels = await listModels(backend)
   // The offline overlay uses raw ids and the daemon's format for reused tags.
@@ -106,7 +107,7 @@ router.get('/catalog', asyncHandler(async (req, res) => {
   // Native MLX entries are meaningful only on Apple Silicon. Keep this gate at
   // the route boundary so the pure catalog remains useful to tests and other
   // callers while the user-facing picker never offers an un-runnable format.
-  const catalogOptions = { appleSilicon: capabilities.appleSilicon }
+  const catalogOptions = { appleSilicon: capabilities.appleSilicon, includeReferences: wantsReferences }
   const catalog = q
     ? searchCatalog(backend, q, installedModels, catalogOptions)
     : getCatalog(backend, installedModels, catalogOptions)

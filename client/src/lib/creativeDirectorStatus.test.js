@@ -48,4 +48,22 @@ describe('describeCreativeDirectorStatus', () => {
       .toMatchObject({ tone: 'ok', next: { id: 'open-final' } });
     expect(describeCreativeDirectorStatus(project({ status: 'complete' })).next).toBeNull();
   });
+
+  it('preserves video-workspace cut-ready and composition headlines from minimal summary flags', () => {
+    expect(describeCreativeDirectorStatus(project({
+      workspace: 'video', status: 'stitching', hasVideoCut: true,
+    }))).toMatchObject({ tone: 'warn', headline: 'Cut ready · waiting for your review' });
+
+    expect(describeCreativeDirectorStatus(project({
+      workspace: 'video', status: 'stitching', hasVideoComposition: true, videoCompositionAccepted: false, videoCompositionRunning: false,
+    }))).toMatchObject({ headline: 'Composition · ready for finishing' });
+
+    expect(describeCreativeDirectorStatus(project({
+      workspace: 'video', status: 'stitching', hasVideoComposition: true, videoCompositionAccepted: false, videoCompositionRunning: true,
+    }))).toMatchObject({ headline: 'Composition · preparing preview' });
+
+    expect(describeCreativeDirectorStatus(project({
+      workspace: 'video', status: 'stitching', hasVideoComposition: true, videoCompositionAccepted: true, videoCompositionRunning: false,
+    }))).toMatchObject({ headline: 'Stitching · assembling the final video' });
+  });
 });

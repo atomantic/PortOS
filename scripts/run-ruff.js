@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import { join, relative, resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { probeRuff, RUFF_VERSION, selectPythonFiles, touchesRuffConfig } from './lib/ruff.js';
+import { probeRuff, RUFF_VERSION, selectPythonFiles, touchesRuffConfig, touchesRuffTooling } from './lib/ruff.js';
 import { trackedFiles } from './lib/trackedFiles.js';
 
 const repoRoot = join(import.meta.dirname, '..');
@@ -25,7 +25,9 @@ export function resolveTargets({ argv = [], env = process.env, cwd = process.cwd
   if (mode === 'full') return allPythonFiles({ root });
   const repoFiles = JSON.parse(env.CI_LINT_FILES || '[]');
   const selected = selectPythonFiles(repoFiles);
-  if (touchesRuffConfig(repoFiles)) return [...new Set([...allPythonFiles({ root }), ...selected])].sort();
+  if (touchesRuffConfig(repoFiles) || touchesRuffTooling(repoFiles)) {
+    return [...new Set([...allPythonFiles({ root }), ...selected])].sort();
+  }
   return selected;
 }
 

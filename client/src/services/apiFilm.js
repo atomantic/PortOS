@@ -143,4 +143,5 @@ const titleDesignPath = (id, draftId) => `/writers-room/works/${enc(id)}/version
 export const listFilmTitleDesigns = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/title-designs`, options);
 export const previewFilmTitleDesign = (id, draftId, input, options = {}) => request(`${titleDesignPath(id, draftId)}/preview`, { method: 'POST', body: JSON.stringify(input), ...options });
 export const startFilmTitleDesign = (id, draftId, input, options = {}) => request(titleDesignPath(id, draftId), { method: 'POST', body: JSON.stringify(input), ...options });
+export const cancelFilmTitleDesign = (id, draftId, shotId, options = {}) => request(`${titleDesignPath(id, draftId)}/cancel`, { method: 'POST', body: JSON.stringify({ shotId }), ...options });
 export const dismissFilmTitleDesign = (id, draftId, shotId, options = {}) => request(`${titleDesignPath(id, draftId)}/dismiss`, { method: 'POST', body: JSON.stringify({ shotId }), ...options });
