@@ -101,13 +101,13 @@ beforeEach(() => {
     'serial-subtraction': {
       type: 'serial-subtraction',
       level: 0,
-      label: '5 steps',
+      label: '5 steps (-3)',
       atHardest: false,
       currentMastered: false,
       sampleUnit: 'runs',
       levels: [
-        { level: 0, label: '5 steps', samples: 1, accuracy: 0.85, completion: 1, mastered: false },
-        { level: 1, label: '7 steps', mastered: false },
+        { level: 0, label: '5 steps (-3)', samples: 1, accuracy: 0.85, completion: 1, mastered: false },
+        { level: 1, label: '7 steps (-4)', mastered: false },
       ],
       thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
       windowDays: 30,
@@ -493,7 +493,10 @@ describe('PostDrillConfig', () => {
     }
 
     // All ladder-managed knobs are hidden while progressive is on.
+    expect(DRILL_META['serial-subtraction'].managedFieldKeys).toEqual(['steps', 'subtrahend']);
+    expect(DRILL_META['serial-subtraction'].managedLabel).toBe('Steps and Subtract By');
     expect(screen.queryByLabelText('Steps')).toBeNull();
+    expect(screen.queryByLabelText('Subtract By')).toBeNull();
     expect(screen.queryByLabelText('Max Digits')).toBeNull();
     expect(screen.queryByLabelText('Max Exponent')).toBeNull();
     expect(screen.queryByLabelText('Tolerance %')).toBeNull();
@@ -501,7 +504,8 @@ describe('PostDrillConfig', () => {
 
     // Run-counted ladders render qualifying runs and their current rungs.
     expect(screen.getByText(/Level 3 of 3 · 8 steps/)).toBeTruthy();
-    expect(screen.getByText(/Level 1 of 2 · 5 steps/)).toBeTruthy();
+    expect(screen.getByText(/Level 1 of 2 · 5 steps \(-3\)/)).toBeTruthy();
+    expect(screen.getByText(/Steps and Subtract By are ignored while progressive is on\./)).toBeTruthy();
     expect(screen.getByText(/Level 1 of 2 · ±20% tolerance/)).toBeTruthy();
     expect(screen.getByText(/Level 1 of 3 · Level 1/)).toBeTruthy();
     expect(screen.getByText(/2\/3 qualifying runs/)).toBeTruthy();
@@ -517,6 +521,7 @@ describe('PostDrillConfig', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Applied Numeracy' }));
 
     expect(screen.getAllByLabelText('Steps')).toHaveLength(2);
+    expect(screen.getByLabelText('Subtract By')).toBeTruthy();
     expect(screen.getByLabelText('Tolerance %')).toBeTruthy();
     expect(screen.getByLabelText('Complexity Level')).toBeTruthy();
 
@@ -526,6 +531,55 @@ describe('PostDrillConfig', () => {
     expect(saved['serial-subtraction'].progressive).toBe(false);
     expect(saved.estimation.progressive).toBe(false);
     expect(saved['applied-numeracy'].progressive).toBe(false);
+  });
+
+  it('hides serial-subtraction Steps and Subtract By while progressive is on and restores saved manual values when toggled off', async () => {
+    const withSerialSubtraction = {
+      ...config,
+      mentalMath: {
+        drillTypes: {
+          ...config.mentalMath.drillTypes,
+          'serial-subtraction': {
+            enabled: true,
+            progressive: true,
+            steps: 12,
+            subtrahend: 7,
+            timeLimitSec: 90,
+          },
+        },
+      },
+    };
+    await renderConfig(<PostDrillConfig config={withSerialSubtraction} onSaved={vi.fn()} onBack={vi.fn()} />);
+    await waitFor(() => expect(getPostMathProgress).toHaveBeenCalledTimes(1));
+
+    const searchInput = screen.getByRole('searchbox', { name: 'Search drills' });
+    fireEvent.change(searchInput, { target: { value: 'Serial Subtraction' } });
+
+    const toggle = screen.getByRole('switch', { name: 'Progressive difficulty — Serial Subtraction' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByLabelText('Steps')).toBeNull();
+    expect(screen.queryByLabelText('Subtract By')).toBeNull();
+    expect(screen.getByLabelText('Time Limit (sec)').value).toBe('90');
+    expect(screen.getByText(/Steps and Subtract By are ignored while progressive is on\./)).toBeTruthy();
+
+    // Toggling Progressive off restores both saved manual fields for editing.
+    fireEvent.click(toggle);
+    const stepsInput = screen.getByLabelText('Steps');
+    const subtrahendInput = screen.getByLabelText('Subtract By');
+    expect(stepsInput.value).toBe('12');
+    expect(subtrahendInput.value).toBe('7');
+
+    fireEvent.change(stepsInput, { target: { value: '14' } });
+    fireEvent.change(subtrahendInput, { target: { value: '9' } });
+    await saveConfig();
+
+    expect(updatePostConfig.mock.calls[0][0].mentalMath.drillTypes['serial-subtraction']).toMatchObject({
+      enabled: true,
+      progressive: false,
+      steps: 14,
+      subtrahend: 9,
+      timeLimitSec: 90,
+    });
   });
 
   it('renders identical progressive toggle, badge, and hidden-knob behavior for math drills in search results', async () => {
@@ -745,7 +799,9 @@ describe('PostDrillConfig', () => {
       // display explicit unavailable notices instead of silently hiding managed knobs.
       expect(screen.getByText(/Some math ladder progress is unavailable from this server/)).toBeTruthy();
       expect(screen.getByText(/Ladder progress unavailable from this server\. Tolerance % is managed automatically/)).toBeTruthy();
+      expect(screen.getByText(/Ladder progress unavailable from this server\. Steps and Subtract By are managed automatically/)).toBeTruthy();
       expect(screen.queryByLabelText('Tolerance %')).toBeNull();
+      expect(screen.queryByLabelText('Subtract By')).toBeNull();
 
       // Search results show the same explicit unavailable notice for the missing active ladder.
       fireEvent.change(screen.getByRole('searchbox', { name: 'Search drills' }), { target: { value: 'Estimation' } });

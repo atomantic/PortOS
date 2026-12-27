@@ -66,8 +66,8 @@ export const DRILL_META = {
   },
   'serial-subtraction': {
     progressive: true,
-    managedFieldKeys: ['steps'],
-    managedLabel: 'Steps',
+    managedFieldKeys: ['steps', 'subtrahend'],
+    managedLabel: 'Steps and Subtract By',
     speedGated: false,
     fields: [
       { key: 'steps', label: 'Steps', type: 'number', min: 3, max: 30 },

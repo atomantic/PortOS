@@ -19,6 +19,10 @@ export function AdaptiveBadge({ info }) {
   );
 }
 
+function managedVerb(managedLabel) {
+  return managedLabel.endsWith('s') || /\b(?:and|&)\b/i.test(managedLabel) ? 'are' : 'is';
+}
+
 // Compact ladder status for a progressive drill: current rung, mastery dots for
 // every rung, and the accuracy (+ optional speed) gate that unlocks the next
 // one. Shared by multiplication (speed-gated) and the cognitive ladders
@@ -62,7 +66,7 @@ export function ProgressiveBadge({ info, speedGated = false, managedLabel = 'Man
         ))}
       </div>
       <p className="text-xs text-port-text-muted">
-        {gateParts.join(' · ')}. Advances after {hasSpeedGate ? `≥${pct}% accuracy and the speed target` : `sustained ≥${pct}% accuracy`} at this exact rung. {managedLabel} {managedLabel.endsWith('s') ? 'are' : 'is'} ignored while progressive is on.
+        {gateParts.join(' · ')}. Advances after {hasSpeedGate ? `≥${pct}% accuracy and the speed target` : `sustained ≥${pct}% accuracy`} at this exact rung. {managedLabel} {managedVerb(managedLabel)} ignored while progressive is on.
       </p>
     </div>
   );
@@ -188,7 +192,7 @@ export default function DrillCard({
           ? <ProgressiveBadge info={progressInfo} speedGated={speedGated} managedLabel={managedLabel} />
           : progressUnavailable && (
             <p className="mt-3 text-xs text-port-warning">
-              Ladder progress unavailable from this server. {managedLabel} {managedLabel.endsWith('s') ? 'are' : 'is'} managed automatically while progressive is on — turn Progressive off to edit manually.
+              Ladder progress unavailable from this server. {managedLabel} {managedVerb(managedLabel)} managed automatically while progressive is on — turn Progressive off to edit manually.
             </p>
           )
       )}
