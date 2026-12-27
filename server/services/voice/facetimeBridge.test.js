@@ -107,11 +107,32 @@ guard matcher.matches(["Incoming call from Example Caller"]) else { exit(1) }
 guard matcher.matches(["Incoming call from +1 (555) 123-4567"]) else { exit(2) }
 guard !matcher.matches(["Incoming call from Example Callers"]) else { exit(3) }
 guard !matcher.matches(["Incoming call from +44 1555 123 4567"]) else { exit(4) }
+
+let email = IdentityMatcher(handle: "alex@example.com", identity: "Alex Doe")
+let first = IdentityMatcher(handle: "alex@example.com", identity: "Alex")
+let phone = IdentityMatcher(handle: "+15550100123", identity: "Alex Doe")
+let accepted: [(IdentityMatcher, String)] = [
+  (email, "alex@example.com"), (email, "Incoming call from ALEX@example.com."),
+  (email, "Alex D <alex@example.com>"), (email, "Alex Doe"),
+  (email, "\\u{2068}Alex Doe\\u{2069}"), (email, "FaceTime Audio\\nAlex Doe"),
+  (phone, "+15550100123"), (phone, "+1 (555) 010-0123"), (phone, "1.555.010.0123"),
+  (phone, "\\u{202A}+1\\u{00A0}555\\u{2011}010\\u{2011}0123\\u{202C}"),
+]
+let refused: [(IdentityMatcher, String)] = [
+  (email, "x.alex@example.com"), (email, "alex@example.com.attacker.test"),
+  (email, "alex@example.com@attacker.test"), (email, "álex@example.com"),
+  (email, "Maybe: Alex Doe"), (email, "Maybe: alex@example.com"),
+  (email, "Alex Doe-Smith"), (first, "Alex Smith"), (email, "sam@example.com"),
+  (phone, "15550100123@attacker.test"), (phone, "a.15550100123"),
+  (phone, "Maybe: +15550100123"), (phone, "+1 555 010 01234"),
+]
+for (matcher, text) in accepted where !matcher.matches([text]) { print("refused: \\(text)"); exit(5) }
+for (matcher, text) in refused where matcher.matches([text]) { print("accepted: \\(text)"); exit(6) }
 `);
       const compiled = spawnSync('swiftc', ['-warnings-as-errors', join(sourceDir, 'identityMatcher.swift'), runner, '-o', binary], { encoding: 'utf8' });
       expect(compiled.status, compiled.stderr).toBe(0);
       const result = spawnSync(binary, [], { encoding: 'utf8' });
-      expect(result.status, result.stderr).toBe(0);
+      expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
@@ -165,18 +186,22 @@ completeAction(command: CommandLine.arguments[1], confirmedState: state, action:
 // These local symbols shadow AppKit/AX entrypoints so no live AX reads occur.
 struct NSRunningApplication {
   let processIdentifier: pid_t
-  let bundleIdentifier: String? = "com.apple.FaceTime"
+  var bundleIdentifier: String? = "com.apple.FaceTime"
   let localizedName: String? = nil
-  let executableURL: URL? = nil
+  var executableURL: URL? = nil
   static func runningApplications(withBundleIdentifier bundle: String) -> [NSRunningApplication] {
-    bundle == "com.apple.FaceTime" ? [NSRunningApplication(processIdentifier: 100)] : []
+    !incoming && bundle == "com.apple.FaceTime" ? [NSRunningApplication(processIdentifier: 100)] : []
   }
 }
 struct NSWorkspace {
   static let shared = NSWorkspace()
-  let runningApplications: [NSRunningApplication] = []
+  var runningApplications: [NSRunningApplication] {
+    incoming ? [NSRunningApplication(processIdentifier: 100, bundleIdentifier: "com.apple.notificationcenterui")] : []
+  }
 }
 let scenario = CommandLine.arguments[1]
+// "incoming <caller line> [<group title>]" presents a Notification Center banner.
+var incoming: Bool { CommandLine.arguments[1] == "incoming" }
 func AXUIElementCopyAttributeNames(_ element: AXUIElement, _ names: UnsafeMutablePointer<CFArray?>) -> AXError {
   names.pointee = [] as CFArray
   return .success
@@ -208,16 +233,29 @@ func AXUIElementCopyAttributeValue(_ element: AXUIElement, _ attr: CFString, _ o
     output.pointee = roles[pid]! as CFString
     return .success
   }
-  if name == kAXTitleAttribute as String && pid == 102 { output.pointee = "Example Caller" as CFString; return .success }
-  if name == kAXTitleAttribute as String && pid == 103 { output.pointee = "Hang up" as CFString; return .success }
+  if name == kAXTitleAttribute as String && pid == 101 && CommandLine.arguments.count > 3 { output.pointee = CommandLine.arguments[3] as CFString; return .success }
+  if name == kAXTitleAttribute as String && pid == 102 { output.pointee = (incoming ? CommandLine.arguments[2] : "Example Caller") as CFString; return .success }
+  if name == kAXTitleAttribute as String && pid == 103 { output.pointee = (incoming ? "Answer" : "Hang up") as CFString; return .success }
   return .noValue
 }
-let matcher = IdentityMatcher(handle: "+15551234567", identity: "Example Caller")
+let matcher = IdentityMatcher(handle: incoming ? "alex@example.com" : "+15551234567", identity: "Example Caller")
 let observed = probe(matcher: matcher)
 emit(Result(ok: true, command: "probe", state: observed, authorized: true, action: "probe", message: "synthetic", errorCode: nil))
 `);
       const compiled = spawnSync('swiftc', ['-warnings-as-errors', join(sourceDir, 'identityMatcher.swift'), runner, '-o', binary], { encoding: 'utf8' });
       expect(compiled.status, compiled.stderr).toBe(0);
+      for (const [args, state] of [
+        [['alex@example.com'], 'dialing'],
+        [['Example Caller'], 'dialing'],
+        [['x.alex@example.com'], 'idle'],
+        [['alex@example.com.attacker.test'], 'idle'],
+        [['Example Caller-Smith'], 'idle'],
+        [['Example Caller', 'Maybe: Example Caller'], 'idle'],
+      ]) {
+        const result = spawnSync(binary, ['incoming', ...args], { encoding: 'utf8' });
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout), args.join(' | ')).toMatchObject({ ok: true, state });
+      }
       for (const [scenario, state] of [
         ['connected', 'connected'], ['leaf-no-value', 'connected'],
         ['children-error', 'unknown'], ['children-malformed', 'unknown'],
@@ -377,7 +415,7 @@ emit(Result(ok: true, command: "probe", state: observed, authorized: true, actio
       action: 'probe', message: 'ready', errorCode: null,
     };
 
-    async function withReadyHelper(helperResult, body, helperName = 'facetime-ax-v2') {
+    async function withReadyHelper(helperResult, body, helperName = 'facetime-ax-v3') {
       const tempDir = mkdtempSync(join(process.env.PORTOS_TEST_TMPDIR || tmpdir(), 'portos-facetime-run-'));
       const helperPath = join(tempDir, helperName);
       writeFileSync(helperPath, '');
@@ -416,14 +454,14 @@ emit(Result(ok: true, command: "probe", state: observed, authorized: true, actio
       );
     });
 
-    it('reports the helper as missing when only the argv-based version is installed', async () => {
+    it.each(['facetime-ax', 'facetime-ax-v2'])('reports the helper as missing when only %s is installed', async (superseded) => {
       await withReadyHelper(null, async (spawn) => {
         await expect(checkLocalSetup(readyConfig)).resolves.toMatchObject({
           helper: { ok: 'missing', message: expect.stringContaining('Install helper') },
         });
         await expect(run('probe', readyConfig)).rejects.toMatchObject({ status: 409, code: 'helper' });
         expect(spawn.mock.calls.map(([cmd]) => cmd)).toEqual(['system_profiler']);
-      }, 'facetime-ax');
+      }, superseded);
     });
 
     it('reports non-JSON helper stdout as invalid-helper-result instead of a syntax failure', async () => {
