@@ -754,6 +754,28 @@ describe('ThreejsModelPreview clips', () => {
     expect(frames).toHaveLength(0);
   });
 
+  it('does not re-serialize part geometries across clip playback frames while spec is unchanged', () => {
+    const spec = clipSpec();
+    const partGeometries = new Set([
+      spec.parts[0].geometry,
+      spec.parts[0].children[0].geometry,
+      spec.parts[1].geometry,
+    ]);
+    renderPreview(<ThreejsModelPreview spec={spec} />);
+
+    const stringifySpy = vi.spyOn(JSON, 'stringify');
+    fireEvent.click(screen.getByLabelText('Play clip'));
+    advance(250);
+    advance(250);
+    advance(750);
+    advance(250);
+
+    expect(positionOf('Blade')).toEqual([-1, 4, 0]);
+    expect(opacityOf('Handle')).toBe(0.5);
+    const geometryCalls = stringifySpy.mock.calls.filter(([value]) => partGeometries.has(value));
+    expect(geometryCalls).toHaveLength(0);
+  });
+
   it('applies the speed multiplier to the playhead', () => {
     renderPreview(<ThreejsModelPreview spec={clipSpec()} />);
 
