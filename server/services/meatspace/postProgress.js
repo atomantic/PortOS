@@ -1110,6 +1110,44 @@ export async function getMathLaddersProgress(history, options) {
 }
 
 /**
+ * Resolve the current progressive difficulty for all six laddered mental math
+ * drills (`multiplication`, `powers`, `doubling-chain`, `serial-subtraction`,
+ * `estimation`, `applied-numeracy`), keyed by drill type with an explicit
+ * `sampleUnit` (`questions` for question-counted ladders, `runs` for
+ * run-counted ladders) so the config UI can render every drill's current rung
+ * and accurate gate units in a single fetch.
+ */
+export async function getMathProgress(history, options = {}) {
+  const postHistory = history ?? await loadPostHistory();
+  const timezone = options.timezone || await getUserTimezone();
+  const clockOptions = { ...options, timezone };
+  const [multiplication, powers, mathLadders, appliedNumeracy] = await Promise.all([
+    getMultiplicationProgress(postHistory, clockOptions),
+    getPowersProgress(postHistory, clockOptions),
+    getMathLaddersProgress(postHistory, clockOptions),
+    getAppliedNumeracyProgress(postHistory, clockOptions),
+  ]);
+  const normalizedAppliedNumeracy = {
+    ...appliedNumeracy,
+    sampleUnit: 'runs',
+    levels: (appliedNumeracy.levels || []).map((rung, idx) => ({
+      ...rung,
+      level: idx,
+      difficulty: rung.level,
+      label: rung.label || `Level ${rung.level}`,
+    })),
+  };
+  return {
+    multiplication: { ...multiplication, sampleUnit: 'questions' },
+    powers: { ...powers, sampleUnit: 'questions' },
+    ...Object.fromEntries(
+      Object.entries(mathLadders).map(([type, prog]) => [type, { ...prog, sampleUnit: 'runs' }])
+    ),
+    [APPLIED_NUMERACY_DRILL_TYPE]: normalizedAppliedNumeracy,
+  };
+}
+
+/**
  * Aggregate a laddered cognitive drill's performance per level from scored
  * history so its ladder can decide whether each rung is mastered. A "sample"
  * is one completion-qualified drill (not one answered question), bucketed by

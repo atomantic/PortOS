@@ -5,8 +5,7 @@ import { createMemoryRouter, RouterProvider } from '../../../lib/router/index.js
 vi.mock('../../../services/apiMeatspace.js', () => ({
   updatePostConfig: vi.fn(),
   getPostAdaptivePreview: vi.fn(),
-  getPostMultiplicationProgress: vi.fn(),
-  getPostPowersProgress: vi.fn(),
+  getPostMathProgress: vi.fn(),
   getPostCognitiveProgress: vi.fn(),
   getMemoryItems: vi.fn(),
 }));
@@ -16,11 +15,11 @@ vi.mock('../../../services/apiProviders.js', () => ({
 vi.mock('../../ui/Toast');
 
 import PostDrillConfig from './PostDrillConfig';
+import { DRILL_META, MATH_TYPES } from './PostDrillConfigMeta';
 import {
   updatePostConfig,
   getPostAdaptivePreview,
-  getPostMultiplicationProgress,
-  getPostPowersProgress,
+  getPostMathProgress,
   getPostCognitiveProgress,
   getMemoryItems,
 } from '../../../services/apiMeatspace.js';
@@ -57,29 +56,91 @@ beforeEach(() => {
   getProviders.mockResolvedValue({ providers: [] });
   updatePostConfig.mockResolvedValue(config);
   getPostAdaptivePreview.mockResolvedValue({ enabled: false, drills: {} });
-  getPostMultiplicationProgress.mockResolvedValue({
-    level: 0,
-    label: '1×1-digit',
-    atHardest: false,
-    currentMastered: false,
-    levels: [
-      { level: 0, label: '1×1-digit', mastered: false },
-      { level: 1, label: '1×2-digit', mastered: false },
-    ],
-    thresholds: { minSamples: 12, targetAccuracy: 0.9 },
-    windowDays: 30,
-  });
-  getPostPowersProgress.mockResolvedValue({
-    level: 0,
-    label: 'Powers of 2 — recall table',
-    atHardest: false,
-    currentMastered: false,
-    levels: [
-      { level: 0, label: 'Powers of 2 — recall table', mastered: false },
-      { level: 1, label: 'Small squares & cubes', mastered: false },
-    ],
-    thresholds: { minSamples: 12, targetAccuracy: 0.9 },
-    windowDays: 30,
+  getPostMathProgress.mockResolvedValue({
+    multiplication: {
+      level: 0,
+      label: '1×1-digit',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'questions',
+      levels: [
+        { level: 0, label: '1×1-digit', samples: 5, accuracy: 0.8, mastered: false },
+        { level: 1, label: '1×2-digit', mastered: false },
+      ],
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      windowDays: 30,
+    },
+    powers: {
+      level: 0,
+      label: 'Powers of 2 — recall table',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'questions',
+      levels: [
+        { level: 0, label: 'Powers of 2 — recall table', samples: 4, accuracy: 0.75, mastered: false },
+        { level: 1, label: 'Small squares & cubes', mastered: false },
+      ],
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      windowDays: 30,
+    },
+    'doubling-chain': {
+      type: 'doubling-chain',
+      level: 2,
+      label: '8 steps',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'runs',
+      levels: [
+        { level: 0, label: '4 steps', mastered: true },
+        { level: 1, label: '6 steps', mastered: true },
+        { level: 2, label: '8 steps', samples: 1, accuracy: 0.9, completion: 1, mastered: false },
+      ],
+      thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+      windowDays: 30,
+    },
+    'serial-subtraction': {
+      type: 'serial-subtraction',
+      level: 0,
+      label: '5 steps (-3)',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'runs',
+      levels: [
+        { level: 0, label: '5 steps (-3)', samples: 1, accuracy: 0.85, completion: 1, mastered: false },
+        { level: 1, label: '7 steps (-4)', mastered: false },
+      ],
+      thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+      windowDays: 30,
+    },
+    estimation: {
+      type: 'estimation',
+      level: 0,
+      label: '±20% tolerance',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'runs',
+      levels: [
+        { level: 0, label: '±20% tolerance', samples: 2, accuracy: 0.8, completion: 0.95, mastered: false },
+        { level: 1, label: '±17% tolerance', mastered: false },
+      ],
+      thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+      windowDays: 30,
+    },
+    'applied-numeracy': {
+      type: 'applied-numeracy',
+      level: 0,
+      difficulty: 1,
+      label: 'Level 1',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'runs',
+      levels: [
+        { level: 0, difficulty: 1, label: 'Level 1', samples: 1, accuracy: 0.8, completion: 1, mastered: false },
+        { level: 1, difficulty: 2, label: 'Level 2', mastered: false },
+        { level: 2, difficulty: 3, label: 'Level 3', mastered: false },
+      ],
+      thresholds: { minSamples: 3, targetAccuracy: 0.8, minCompletion: 0.75 },
+    },
   });
   getPostCognitiveProgress.mockResolvedValue({
     'n-back': {
@@ -179,6 +240,7 @@ describe('PostDrillConfig', () => {
 
     // Make an edit on Mental Math, switch to General, and save.
     openTab(/Mental Math/);
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Applied Numeracy' }));
     fireEvent.change(screen.getByLabelText('Complexity Level'), { target: { value: '3' } });
     openTab(/^General$/);
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
@@ -189,12 +251,14 @@ describe('PostDrillConfig', () => {
   it('persists Applied Numeracy complexity and scenario family settings', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
     openTab(/Mental Math/);
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Applied Numeracy' }));
     fireEvent.change(screen.getByLabelText('Complexity Level'), { target: { value: '3' } });
     fireEvent.change(screen.getByLabelText('Scenario Family'), { target: { value: 'unit' } });
 
     await saveConfig();
 
     expect(updatePostConfig.mock.calls[0][0].mentalMath.drillTypes['applied-numeracy']).toMatchObject({
+      progressive: false,
       difficulty: 3,
       family: 'unit',
     });
@@ -362,7 +426,7 @@ describe('PostDrillConfig', () => {
     });
     const withAdaptive = {
       ...config,
-      mentalMath: { drillTypes: { ...config.mentalMath.drillTypes, estimation: { enabled: true, tolerancePct: 3 } } },
+      mentalMath: { drillTypes: { ...config.mentalMath.drillTypes, estimation: { enabled: true, tolerancePct: 3, progressive: false } } },
       adaptive: { enabled: true },
     };
     await renderConfig(<PostDrillConfig config={withAdaptive} onSaved={vi.fn()} onBack={vi.fn()} />);
@@ -372,14 +436,15 @@ describe('PostDrillConfig', () => {
     expect(screen.queryByText(/at max tolerance/)).toBeNull();
   });
 
-  it('multiplication defaults to Progressive difficulty on, hiding Max Digits and showing the ladder', async () => {
+  it('multiplication defaults to Progressive difficulty on, hiding Max Digits and showing answered questions', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
     openTab(/Mental Math/);
     const toggle = screen.getByRole('switch', { name: 'Progressive difficulty — Multiplication' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByText('Max Digits')).toBeNull();
-    await waitFor(() => expect(getPostMultiplicationProgress).toHaveBeenCalled());
+    await waitFor(() => expect(getPostMathProgress).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByText(/Level 1 of 2 · 1×1-digit/)).toBeTruthy());
+    expect(screen.getByText(/5\/12 answered questions/)).toBeTruthy();
   });
 
   it('toggling Progressive off reveals Max Digits and persists progressive=false', async () => {
@@ -392,20 +457,364 @@ describe('PostDrillConfig', () => {
     expect(updatePostConfig.mock.calls[0][0].mentalMath.drillTypes.multiplication.progressive).toBe(false);
   });
 
-  it('powers defaults to its technique ladder and can switch back to manual max exponent', async () => {
+  it('powers defaults to its technique ladder with answered questions and can switch back to manual max exponent', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
     openTab(/Mental Math/);
     const toggle = screen.getByRole('switch', { name: 'Progressive difficulty — Powers' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByText('Max Exponent')).toBeNull();
-    await waitFor(() => expect(getPostPowersProgress).toHaveBeenCalled());
+    await waitFor(() => expect(getPostMathProgress).toHaveBeenCalledTimes(1));
     expect(screen.getByText(/Powers of 2 — recall table/)).toBeTruthy();
+    expect(screen.getByText(/4\/12 answered questions/)).toBeTruthy();
 
     fireEvent.click(toggle);
     expect(screen.getByText('Max Exponent')).toBeTruthy();
     await saveConfig();
     expect(updatePostConfig).toHaveBeenCalled();
     expect(updatePostConfig.mock.calls[0][0].mentalMath.drillTypes.powers.progressive).toBe(false);
+  });
+
+  it('exposes Progressive toggles, rung badges with qualifying runs, and hidden managed knobs for all six math drills', async () => {
+    for (const type of MATH_TYPES) {
+      expect(DRILL_META[type].progressive).toBe(true);
+      expect(Array.isArray(DRILL_META[type].managedFieldKeys)).toBe(true);
+      expect(DRILL_META[type].managedFieldKeys.length).toBeGreaterThan(0);
+      expect(typeof DRILL_META[type].managedLabel).toBe('string');
+      expect(typeof DRILL_META[type].speedGated).toBe('boolean');
+    }
+
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
+    await waitFor(() => expect(getPostMathProgress).toHaveBeenCalledTimes(1));
+
+    for (const type of MATH_TYPES) {
+      const toggle = screen.getByRole('switch', { name: `Progressive difficulty — ${DRILL_LABELS[type]}` });
+      expect(toggle.getAttribute('aria-checked')).toBe('true');
+    }
+
+    // All ladder-managed knobs are hidden while progressive is on.
+    expect(DRILL_META['serial-subtraction'].managedFieldKeys).toEqual(['steps', 'subtrahend']);
+    expect(DRILL_META['serial-subtraction'].managedLabel).toBe('Steps and Subtract By');
+    expect(screen.queryByLabelText('Steps')).toBeNull();
+    expect(screen.queryByLabelText('Subtract By')).toBeNull();
+    expect(screen.queryByLabelText('Max Digits')).toBeNull();
+    expect(screen.queryByLabelText('Max Exponent')).toBeNull();
+    expect(screen.queryByLabelText('Tolerance %')).toBeNull();
+    expect(screen.queryByLabelText('Complexity Level')).toBeNull();
+
+    // Run-counted ladders render qualifying runs and their current rungs.
+    expect(screen.getByText(/Level 3 of 3 · 8 steps/)).toBeTruthy();
+    expect(screen.getByText(/Level 1 of 2 · 5 steps \(-3\)/)).toBeTruthy();
+    expect(screen.getByText(/Steps and Subtract By are ignored while progressive is on\./)).toBeTruthy();
+    expect(screen.getByText(/Level 1 of 2 · ±20% tolerance/)).toBeTruthy();
+    expect(screen.getByText(/Level 1 of 3 · Level 1/)).toBeTruthy();
+    expect(screen.getByText(/2\/3 qualifying runs/)).toBeTruthy();
+  });
+
+  it('toggling Progressive off on doubling-chain, serial-subtraction, estimation, and applied-numeracy reveals manual knobs and persists progressive=false', async () => {
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Doubling Chain' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Serial Subtraction' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Estimation' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Applied Numeracy' }));
+
+    expect(screen.getAllByLabelText('Steps')).toHaveLength(2);
+    expect(screen.getByLabelText('Subtract By')).toBeTruthy();
+    expect(screen.getByLabelText('Tolerance %')).toBeTruthy();
+    expect(screen.getByLabelText('Complexity Level')).toBeTruthy();
+
+    await saveConfig();
+    const saved = updatePostConfig.mock.calls[0][0].mentalMath.drillTypes;
+    expect(saved['doubling-chain'].progressive).toBe(false);
+    expect(saved['serial-subtraction'].progressive).toBe(false);
+    expect(saved.estimation.progressive).toBe(false);
+    expect(saved['applied-numeracy'].progressive).toBe(false);
+  });
+
+  it('hides serial-subtraction Steps and Subtract By while progressive is on and restores saved manual values when toggled off', async () => {
+    const withSerialSubtraction = {
+      ...config,
+      mentalMath: {
+        drillTypes: {
+          ...config.mentalMath.drillTypes,
+          'serial-subtraction': {
+            enabled: true,
+            progressive: true,
+            steps: 12,
+            subtrahend: 7,
+            timeLimitSec: 90,
+          },
+        },
+      },
+    };
+    await renderConfig(<PostDrillConfig config={withSerialSubtraction} onSaved={vi.fn()} onBack={vi.fn()} />);
+    await waitFor(() => expect(getPostMathProgress).toHaveBeenCalledTimes(1));
+
+    const searchInput = screen.getByRole('searchbox', { name: 'Search drills' });
+    fireEvent.change(searchInput, { target: { value: 'Serial Subtraction' } });
+
+    const toggle = screen.getByRole('switch', { name: 'Progressive difficulty — Serial Subtraction' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByLabelText('Steps')).toBeNull();
+    expect(screen.queryByLabelText('Subtract By')).toBeNull();
+    expect(screen.getByLabelText('Time Limit (sec)').value).toBe('90');
+    expect(screen.getByText(/Steps and Subtract By are ignored while progressive is on\./)).toBeTruthy();
+
+    // Toggling Progressive off restores both saved manual fields for editing.
+    fireEvent.click(toggle);
+    const stepsInput = screen.getByLabelText('Steps');
+    const subtrahendInput = screen.getByLabelText('Subtract By');
+    expect(stepsInput.value).toBe('12');
+    expect(subtrahendInput.value).toBe('7');
+
+    fireEvent.change(stepsInput, { target: { value: '14' } });
+    fireEvent.change(subtrahendInput, { target: { value: '9' } });
+    await saveConfig();
+
+    expect(updatePostConfig.mock.calls[0][0].mentalMath.drillTypes['serial-subtraction']).toMatchObject({
+      enabled: true,
+      progressive: false,
+      steps: 14,
+      subtrahend: 9,
+      timeLimitSec: 90,
+    });
+  });
+
+  it('renders identical progressive toggle, badge, and hidden-knob behavior for math drills in search results', async () => {
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    await waitFor(() => expect(getPostMathProgress).toHaveBeenCalledTimes(1));
+
+    const searchInput = screen.getByRole('searchbox', { name: 'Search drills' });
+    fireEvent.change(searchInput, { target: { value: 'Doubling Chain' } });
+
+    const toggle = screen.getByRole('switch', { name: 'Progressive difficulty — Doubling Chain' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByLabelText('Steps')).toBeNull();
+    expect(screen.getByText(/Level 3 of 3 · 8 steps/)).toBeTruthy();
+    expect(screen.getByText(/1\/3 qualifying runs/)).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(screen.getByLabelText('Steps')).toBeTruthy();
+  });
+
+  it('shows a distinct loading status while math ladder progress is pending and clears it on success', async () => {
+    let resolveProgress;
+    getPostMathProgress.mockReturnValueOnce(new Promise(resolve => { resolveProgress = resolve; }));
+
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
+
+    expect(screen.getByRole('status').textContent).toContain('Loading math ladder progress');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await act(async () => {
+      resolveProgress({
+        multiplication: {
+          level: 0,
+          label: '1×1-digit',
+          atHardest: false,
+          currentMastered: false,
+          sampleUnit: 'questions',
+          levels: [{ level: 0, label: '1×1-digit', samples: 3, accuracy: 0.9, mastered: false }],
+          thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+        },
+      });
+    });
+
+    expect(screen.queryByText(/Loading math ladder progress/)).toBeNull();
+    expect(screen.getByText(/Level 1 of 1 · 1×1-digit/)).toBeTruthy();
+  });
+
+  it('renders a retryable error near Mental Math controls on math-progress failure instead of empty-equivalent data', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const resolvedPayload = await getPostMathProgress();
+    getPostMathProgress.mockReset();
+    getPostMathProgress
+      .mockRejectedValueOnce(new Error('Database unavailable'))
+      .mockResolvedValueOnce(resolvedPayload);
+
+    try {
+      await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Mental Math/);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('Could not load math ladder progress');
+      expect(alert.textContent).toContain('Database unavailable');
+      expect(screen.queryByText(/Level 1 of 2 · 1×1-digit/)).toBeNull();
+
+      const retryButton = screen.getByRole('button', { name: 'Retry' });
+      await act(async () => { fireEvent.click(retryButton); });
+
+      expect(getPostMathProgress).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(screen.getByText(/Level 1 of 2 · 1×1-digit/)).toBeTruthy();
+      expect(screen.getByText(/Level 3 of 3 · 8 steps/)).toBeTruthy();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('renders the retryable math ladder error in search results and recovers on retry', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const resolvedPayload = await getPostMathProgress();
+    getPostMathProgress.mockReset();
+    getPostMathProgress
+      .mockRejectedValueOnce(new Error('Peer offline'))
+      .mockResolvedValueOnce(resolvedPayload);
+
+    try {
+      await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search drills' }), { target: { value: 'Doubling Chain' } });
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('Could not load math ladder progress');
+      expect(alert.textContent).toContain('Peer offline');
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+
+      expect(getPostMathProgress).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(screen.getByText(/Level 3 of 3 · 8 steps/)).toBeTruthy();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('treats an empty {} math-progress response as an error rather than silent ready state', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    getPostMathProgress.mockResolvedValueOnce({});
+
+    try {
+      await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Mental Math/);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('Could not load math ladder progress');
+      expect(alert.textContent).toContain('empty');
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('handles actual HTTP 404 fallback by recovering adaptive-preview ladders, normalizing applied-numeracy rungs, and marking unavailable active non-legacy ladders', async () => {
+    const actualApi = await vi.importActual('../../../services/apiMeatspace.js');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const target = String(url);
+      const jsonResponse = (body, status = 200) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: () => 'application/json' },
+        json: async () => body,
+      });
+      if (target.endsWith('/meatspace/post/math-progress')) {
+        return jsonResponse({ error: 'Not found' }, 404);
+      }
+      if (target.endsWith('/meatspace/post/multiplication-progress')) {
+        return jsonResponse({
+          level: 0,
+          label: '1×1-digit',
+          atHardest: false,
+          currentMastered: false,
+          levels: [{ level: 0, label: '1×1-digit', samples: 5, accuracy: 0.8, mastered: false }],
+          thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+        });
+      }
+      if (target.endsWith('/meatspace/post/powers-progress')) {
+        return jsonResponse({
+          level: 0,
+          label: 'Powers of 2 — recall table',
+          atHardest: false,
+          currentMastered: false,
+          levels: [{ level: 0, label: 'Powers of 2 — recall table', samples: 4, accuracy: 0.75, mastered: false }],
+          thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+        });
+      }
+      if (target.endsWith('/meatspace/post/adaptive-preview')) {
+        return jsonResponse({
+          enabled: false,
+          drills: {
+            'doubling-chain': {
+              ladder: true,
+              type: 'doubling-chain',
+              level: 1,
+              label: '6 steps',
+              atHardest: false,
+              currentMastered: false,
+              levels: [
+                { level: 0, label: '4 steps', mastered: true },
+                { level: 1, label: '6 steps', samples: 2, accuracy: 0.9, completion: 1, mastered: false },
+              ],
+              thresholds: { minSamples: 3, targetAccuracy: 0.9, minCompletion: 0.75 },
+            },
+            'applied-numeracy': {
+              ladder: true,
+              type: 'applied-numeracy',
+              level: 1,
+              difficulty: 2,
+              label: 'Level 2',
+              atHardest: false,
+              currentMastered: false,
+              // Legacy 1-based rung IDs from getAppliedNumeracyProgress
+              levels: [
+                { level: 1, samples: 3, accuracy: 0.9, completion: 1, mastered: true },
+                { level: 2, samples: 2, accuracy: 0.85, completion: 1, mastered: false },
+                { level: 3, samples: 0, accuracy: 0, completion: 0, mastered: false },
+              ],
+              thresholds: { minSamples: 3, targetAccuracy: 0.8, minCompletion: 0.75 },
+            },
+            // Non-ladder adaptive entry (e.g. legacy server had progressive off or lacked ladder)
+            estimation: {
+              applied: false,
+              field: 'tolerancePct',
+              from: 20,
+              to: 20,
+              reason: 'insufficient-samples',
+            },
+          },
+        });
+      }
+      throw new Error(`Unexpected fetch URL: ${target}`);
+    });
+    getPostMathProgress.mockImplementation((opts) => actualApi.getPostMathProgress(opts));
+
+    try {
+      await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Mental Math/);
+
+      // Legacy multiplication + powers ladders render with answered questions.
+      expect(await screen.findByText(/Level 1 of 1 · 1×1-digit/)).toBeTruthy();
+      expect(screen.getByText(/5\/12 answered questions/)).toBeTruthy();
+      expect(screen.getByText(/4\/12 answered questions/)).toBeTruthy();
+
+      // Non-legacy ladders recovered from /post/adaptive-preview render with qualifying runs
+      // and normalized 0-based applied-numeracy rung stats.
+      expect(screen.getByText(/Level 2 of 2 · 6 steps/)).toBeTruthy();
+      expect(screen.getByText(/Level 2 of 3 · Level 2/)).toBeTruthy();
+      expect(screen.getByText(/2\/3 qualifying runs · 85%\/80% accuracy/)).toBeTruthy();
+
+      // Active non-legacy ladders missing from the fallback (estimation, serial-subtraction)
+      // display explicit unavailable notices instead of silently hiding managed knobs.
+      expect(screen.getByText(/Some math ladder progress is unavailable from this server/)).toBeTruthy();
+      expect(screen.getByText(/Ladder progress unavailable from this server\. Tolerance % is managed automatically/)).toBeTruthy();
+      expect(screen.getByText(/Ladder progress unavailable from this server\. Steps and Subtract By are managed automatically/)).toBeTruthy();
+      expect(screen.queryByLabelText('Tolerance %')).toBeNull();
+      expect(screen.queryByLabelText('Subtract By')).toBeNull();
+
+      // Search results show the same explicit unavailable notice for the missing active ladder.
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search drills' }), { target: { value: 'Estimation' } });
+      expect(screen.getByText(/Some math ladder progress is unavailable from this server/)).toBeTruthy();
+      expect(screen.getByText(/Ladder progress unavailable from this server\. Tolerance % is managed automatically/)).toBeTruthy();
+
+      // Turning Progressive off reveals the manual field and clears the unavailable notice for Estimation.
+      fireEvent.click(screen.getByRole('switch', { name: 'Progressive difficulty — Estimation' }));
+      expect(screen.getByLabelText('Tolerance %')).toBeTruthy();
+      expect(screen.queryByText(/Ladder progress unavailable from this server\. Tolerance %/)).toBeNull();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it('cognitive drills default to Progressive on — n-back hides its knobs and shows its rung', async () => {

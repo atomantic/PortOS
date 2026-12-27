@@ -1,9 +1,12 @@
+import InlineStatus from '../../ui/InlineStatus';
+import ListLoadError from '../../ui/ListLoadError';
 import DrillCard from './PostDrillCard';
 import {
   CARD_GRID,
   COGNITIVE_DRILL_META,
   COGNITIVE_TYPES,
   DRILL_META,
+  isValidProgressInfo,
   LLM_DRILL_META,
   LLM_TYPES,
   MATH_TYPES,
@@ -23,10 +26,8 @@ export default function PostDrillSearchResults({
   drillTypes,
   adaptiveEnabled,
   adaptivePreview,
-  multiplicationProgressive,
-  powersProgressive,
-  multiplicationProgress,
-  powersProgress,
+  mathProgressState,
+  onRetryMathProgress,
   onToggleMathDrill,
   onToggleMathProgressive,
   onUpdateMathField,
@@ -47,6 +48,18 @@ export default function PostDrillSearchResults({
   const cognitiveMatches = COGNITIVE_TYPES.filter(type => matchesDrillQuery(type, needle));
   const llmMatches = LLM_TYPES.filter(type => matchesDrillQuery(type, needle));
   const totalMatches = mathMatches.length + cognitiveMatches.length + llmMatches.length;
+  const mathProgress = mathProgressState?.status === 'ready' ? mathProgressState.data : null;
+  const anyMatchedMathProgressive = mathMatches.some(
+    type => DRILL_META[type].progressive && drillTypes[type]?.progressive !== false
+  );
+  const missingMatchedProgressiveMath = mathProgressState?.status === 'ready'
+    && mathMatches.some(type => {
+      const drillConfig = drillTypes[type] || {};
+      return DRILL_META[type].progressive === true
+        && drillConfig.enabled !== false
+        && drillConfig.progressive !== false
+        && !isValidProgressInfo(mathProgress?.[type]);
+    });
 
   if (totalMatches === 0) {
     return (
@@ -64,29 +77,51 @@ export default function PostDrillSearchResults({
       {mathMatches.length > 0 && (
         <section className="space-y-3">
           <h3 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">Mental Math</h3>
+          {anyMatchedMathProgressive && mathProgressState?.status === 'loading' && !mathProgressState.error && (
+            <InlineStatus className="text-xs text-port-text-muted">
+              Loading math ladder progress…
+            </InlineStatus>
+          )}
+          {anyMatchedMathProgressive && mathProgressState?.error && (
+            <ListLoadError
+              what="math ladder progress"
+              error={mathProgressState.error}
+              onRetry={onRetryMathProgress}
+              retrying={mathProgressState.status === 'loading'}
+            />
+          )}
+          {missingMatchedProgressiveMath && (
+            <p className="rounded-lg border border-port-warning/30 bg-port-warning/5 px-3 py-2 text-xs text-port-warning">
+              Some math ladder progress is unavailable from this server. Turn Progressive off on an affected drill to edit its manual difficulty setting.
+            </p>
+          )}
           <div className={CARD_GRID}>
             {mathMatches.map(type => {
+              const meta = DRILL_META[type];
               const drillConfig = drillTypes[type] || {};
-              const isMultiplication = type === 'multiplication';
-              const isPowers = type === 'powers';
-              const isProgressive = isMultiplication || isPowers;
+              const supportsProgressive = meta.progressive === true;
+              const progressive = supportsProgressive ? drillConfig.progressive !== false : undefined;
+              const validProgress = supportsProgressive && isValidProgressInfo(mathProgress?.[type])
+                ? mathProgress[type]
+                : null;
               return (
                 <DrillCard
                   key={type}
                   type={type}
-                  meta={DRILL_META[type]}
+                  meta={meta}
                   drillConfig={drillConfig}
                   enabled={drillConfig.enabled !== false}
                   accent="accent"
                   onToggle={() => onToggleMathDrill(type)}
                   onUpdateField={(key, value) => onUpdateMathField(type, key, value)}
                   adaptiveInfo={adaptiveEnabled ? adaptivePreview?.[type] : null}
-                  progressive={isProgressive ? (isMultiplication ? multiplicationProgressive : powersProgressive) : undefined}
-                  onToggleProgressive={isProgressive ? () => onToggleMathProgressive(type) : undefined}
-                  progressInfo={isMultiplication ? multiplicationProgress : (isPowers ? powersProgress : null)}
-                  managedFieldKeys={isMultiplication ? ['maxDigits'] : (isPowers ? ['maxExponent'] : [])}
-                  speedGated={isProgressive}
-                  managedLabel={isMultiplication ? 'Max Digits' : 'Max Exponent'}
+                  progressive={progressive}
+                  onToggleProgressive={supportsProgressive ? () => onToggleMathProgressive(type) : undefined}
+                  progressInfo={validProgress}
+                  progressUnavailable={supportsProgressive && mathProgressState?.status === 'ready' && !validProgress}
+                  managedFieldKeys={supportsProgressive ? (meta.managedFieldKeys || []) : []}
+                  speedGated={meta.speedGated === true}
+                  managedLabel={meta.managedLabel}
                 />
               );
             })}

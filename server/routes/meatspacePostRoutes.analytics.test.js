@@ -20,6 +20,7 @@ vi.mock('../services/meatspace/meatspacePost.js', () => ({
   getPostReviewReps: vi.fn(),
   getPostProgress: vi.fn(),
   getMultiplicationProgress: vi.fn(),
+  getMathProgress: vi.fn(),
   getCognitiveProgress: vi.fn(),
 }));
 vi.mock('../services/meatspace/meatspacePostTraining.js', () => ({ getTrainingStats: vi.fn() }));
@@ -123,6 +124,7 @@ describe('POST history route query budget', () => {
     historyState.training = [];
     postService.getPostProgress.mockResolvedValue({ ready: true });
     postService.getMultiplicationProgress.mockResolvedValue({ ready: true });
+    postService.getMathProgress.mockResolvedValue({ ready: true });
     postService.getCognitiveProgress.mockResolvedValue({ ready: true });
     trainingService.getTrainingStats.mockResolvedValue({ ready: true });
     getPostRecommendations.mockResolvedValue({ recommendations: [] });
@@ -137,6 +139,7 @@ describe('POST history route query budget', () => {
   it.each([
     ['/progress', () => postService.getPostProgress],
     ['/multiplication-progress', () => postService.getMultiplicationProgress],
+    ['/math-progress', () => postService.getMathProgress],
     ['/cognitive-progress', () => postService.getCognitiveProgress],
     ['/training/stats', () => trainingService.getTrainingStats],
     ['/recommendations', () => getPostRecommendations],

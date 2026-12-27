@@ -308,6 +308,18 @@ router.get('/post/powers-progress', asyncHandler(async (req, res) => {
 }));
 
 /**
+ * GET /api/meatspace/post/math-progress
+ * Per-drill progressive-ladder level + per-rung mastery for all six laddered
+ * mental math drills (multiplication / powers / doubling-chain /
+ * serial-subtraction / estimation / applied-numeracy), keyed by drill type
+ * with explicit `sampleUnit` (`questions` or `runs`).
+ */
+router.get('/post/math-progress', asyncHandler(async (req, res) => {
+  const progress = await postService.getMathProgress(await loadPostHistory());
+  res.json(progress);
+}));
+
+/**
  * GET /api/meatspace/post/cognitive-progress
  * Per-drill progressive-ladder level + per-rung mastery for the laddered
  * cognitive drills (n-back / digit-span / schulte / mental-rotation / stroop),

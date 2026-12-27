@@ -231,8 +231,77 @@ export const getPostRecommendations = (limit, options = {}) => request(
   `/meatspace/post/recommendations${limit != null ? `?${new URLSearchParams({ limit })}` : ''}`,
   { silent: true, ...options }
 );
-export const getPostMultiplicationProgress = (options) => request('/meatspace/post/multiplication-progress', options);
-export const getPostPowersProgress = (options) => request('/meatspace/post/powers-progress', options);
+
+const LEGACY_RUN_LADDER_TYPES = ['doubling-chain', 'serial-subtraction', 'estimation'];
+
+function isLadderProgressObject(value) {
+  return Boolean(
+    value
+    && typeof value === 'object'
+    && !Array.isArray(value)
+    && Number.isInteger(value.level)
+    && Array.isArray(value.levels)
+  );
+}
+
+function normalizeLegacyLadderProgress(entry, sampleUnit, { normalizeZeroBased = false } = {}) {
+  if (!isLadderProgressObject(entry)) return null;
+  const { ladder: _ladder, ...rest } = entry;
+  const levels = normalizeZeroBased
+    ? rest.levels.map((rung, idx) => {
+      const difficulty = rung.difficulty ?? (rung.level === idx ? idx + 1 : rung.level);
+      return {
+        ...rung,
+        level: idx,
+        difficulty,
+        label: rung.label || `Level ${difficulty}`,
+      };
+    })
+    : rest.levels.map((rung, idx) => ({
+      ...rung,
+      level: Number.isInteger(rung.level) ? rung.level : idx,
+    }));
+  return {
+    ...rest,
+    sampleUnit: rest.sampleUnit ?? sampleUnit,
+    levels,
+  };
+}
+
+export const getPostMathProgress = async (options) => {
+  try {
+    return await request('/meatspace/post/math-progress', options);
+  } catch (err) {
+    if (err?.status !== 404) throw err;
+    const [multiplication, powers, adaptivePreview] = await Promise.all([
+      request('/meatspace/post/multiplication-progress', options),
+      request('/meatspace/post/powers-progress', options),
+      request('/meatspace/post/adaptive-preview', options).catch(() => null),
+    ]);
+    const out = {};
+    const mulNorm = normalizeLegacyLadderProgress(multiplication, 'questions');
+    if (mulNorm) out.multiplication = mulNorm;
+    const powNorm = normalizeLegacyLadderProgress(powers, 'questions');
+    if (powNorm) out.powers = powNorm;
+
+    const previewDrills = adaptivePreview?.drills;
+    if (previewDrills && typeof previewDrills === 'object') {
+      for (const type of LEGACY_RUN_LADDER_TYPES) {
+        const entry = previewDrills[type];
+        if (entry?.ladder) {
+          const norm = normalizeLegacyLadderProgress(entry, 'runs');
+          if (norm) out[type] = norm;
+        }
+      }
+      const numeracyEntry = previewDrills['applied-numeracy'];
+      if (numeracyEntry?.ladder) {
+        const norm = normalizeLegacyLadderProgress(numeracyEntry, 'runs', { normalizeZeroBased: true });
+        if (norm) out['applied-numeracy'] = norm;
+      }
+    }
+    return out;
+  }
+};
 // `options` so a caller with its own catch can pass `{ silent: true }` and not
 // double-report — both current callers fetch this in the background.
 export const getPostCognitiveProgress = (options) => request('/meatspace/post/cognitive-progress', options);

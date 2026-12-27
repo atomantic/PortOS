@@ -4,8 +4,7 @@ import { ArrowLeft, Save, Settings, Calculator, Brain, Sparkles, Search, X } fro
 import {
   updatePostConfig,
   getPostAdaptivePreview,
-  getPostMultiplicationProgress,
-  getPostPowersProgress,
+  getPostMathProgress,
   getPostCognitiveProgress,
   getMemoryItems,
 } from '../../../services/apiMeatspace.js';
@@ -25,6 +24,8 @@ import {
   COGNITIVE_DRILL_META,
   COGNITIVE_STRING_FIELDS,
   COGNITIVE_TYPES,
+  DRILL_META,
+  isValidProgressInfo,
   LLM_TYPES,
   MATH_STRING_FIELDS,
   MATH_TYPES,
@@ -82,8 +83,12 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
     () => config?.adaptive?.enabled === true
   );
   const [adaptivePreview, setAdaptivePreview] = useState(null);
-  const [multiplicationProgress, setMultiplicationProgress] = useState(null);
-  const [powersProgress, setPowersProgress] = useState(null);
+  const [mathProgressState, setMathProgressState] = useState({
+    status: 'idle',
+    data: null,
+    error: null,
+  });
+  const [mathProgressAttempt, setMathProgressAttempt] = useState(0);
   const [cognitiveProgress, setCognitiveProgress] = useState(null);
   // Drill type whose how-to card is open in the preview modal (issue #4732), or
   // null. Held as the type alone — the drill payload is rebuilt from the CURRENT
@@ -149,25 +154,35 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
     return () => { cancelled = true; };
   }, [adaptiveEnabled]);
 
-  const multiplicationProgressive = drillTypes.multiplication?.progressive !== false;
-  const powersProgressive = drillTypes.powers?.progressive !== false;
+  const anyMathProgressive = MATH_TYPES.some(
+    type => DRILL_META[type].progressive && drillTypes[type]?.progressive !== false
+  );
   useEffect(() => {
-    if (!multiplicationProgressive) { setMultiplicationProgress(null); return; }
+    if (!anyMathProgressive || mathProgressAttempt < 0) {
+      setMathProgressState({ status: 'idle', data: null, error: null });
+      return;
+    }
     let cancelled = false;
-    getPostMultiplicationProgress({ silent: true })
-      .then(p => { if (!cancelled) setMultiplicationProgress(p); })
-      .catch(err => console.warn('⚠️ Failed to load multiplication progress: ' + err.message));
+    setMathProgressState(prev => ({ status: 'loading', data: null, error: prev.error }));
+    getPostMathProgress({ silent: true })
+      .then(p => {
+        if (!p || typeof p !== 'object' || Array.isArray(p)) {
+          throw new Error('Unexpected math progress response');
+        }
+        if (!MATH_TYPES.some(type => isValidProgressInfo(p[type]))) {
+          throw new Error('Math ladder progress response was empty');
+        }
+        if (!cancelled) setMathProgressState({ status: 'ready', data: p, error: null });
+      })
+      .catch(err => {
+        const error = err instanceof Error ? err : new Error(String(err || 'Request failed'));
+        console.warn('⚠️ Failed to load math progress: ' + error.message);
+        if (!cancelled) setMathProgressState({ status: 'error', data: null, error });
+      });
     return () => { cancelled = true; };
-  }, [multiplicationProgressive]);
+  }, [anyMathProgressive, mathProgressAttempt]);
 
-  useEffect(() => {
-    if (!powersProgressive) { setPowersProgress(null); return; }
-    let cancelled = false;
-    getPostPowersProgress({ silent: true })
-      .then(p => { if (!cancelled) setPowersProgress(p); })
-      .catch(err => console.warn('⚠️ Failed to load powers progress: ' + err.message));
-    return () => { cancelled = true; };
-  }, [powersProgressive]);
+  const retryMathProgress = () => setMathProgressAttempt(n => n + 1);
 
   const anyCognitiveProgressive = cognitiveEnabled && COGNITIVE_TYPES.some(
     type => COGNITIVE_DRILL_META[type].progressive && cognitiveDrillTypes[type]?.progressive !== false
@@ -466,10 +481,8 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
             drillTypes={drillTypes}
             adaptiveEnabled={adaptiveEnabled}
             adaptivePreview={adaptivePreview}
-            multiplicationProgressive={multiplicationProgressive}
-            powersProgressive={powersProgressive}
-            multiplicationProgress={multiplicationProgress}
-            powersProgress={powersProgress}
+            mathProgressState={mathProgressState}
+            onRetryMathProgress={retryMathProgress}
             onToggleMathDrill={toggleDrill}
             onToggleMathProgressive={toggleProgressive}
             onUpdateMathField={updateField}
@@ -505,10 +518,8 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
             adaptiveEnabled={adaptiveEnabled}
             onToggleAdaptive={() => setAdaptiveEnabled(v => !v)}
             adaptivePreview={adaptivePreview}
-            multiplicationProgressive={multiplicationProgressive}
-            powersProgressive={powersProgressive}
-            multiplicationProgress={multiplicationProgress}
-            powersProgress={powersProgress}
+            mathProgressState={mathProgressState}
+            onRetryMathProgress={retryMathProgress}
             onToggleDrill={toggleDrill}
             onToggleProgressive={toggleProgressive}
             onUpdateField={updateField}
