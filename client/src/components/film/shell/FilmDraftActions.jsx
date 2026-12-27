@@ -1,4 +1,4 @@
-// The Film header's action cluster: status, Save while there are unsaved changes, the script button, the Project menu and the layout menu.
+// The Film header's actions, including a shortcut to the cut controls in Project.
 import { useCallback, useRef } from 'react';
 import { formatCount } from '../../../lib/formatters.js';
 import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
@@ -37,6 +37,15 @@ export default function FilmDraftActions({
 }) {
   const { title } = work;
   const projectRef = useRef(null);
+  const chaptersRef = useRef(null);
+  // Keep one cut list, including its in-flight exports and short-shot recovery.
+  const showExports = () => {
+    projectRef.current.parentElement.open = true;
+    const summary = chaptersRef.current;
+    summary.parentElement.open = true;
+    summary.focus({ preventScroll: true });
+    summary.scrollIntoView?.({ block: 'start' });
+  };
   // Save leaves the header once nothing is unsaved; a keyboard user on it moves to Project instead of the page body.
   const saveRef = useCallback((node) => () => {
     if (node.ownerDocument.activeElement === node) projectRef.current?.focus();
@@ -92,6 +101,7 @@ export default function FilmDraftActions({
           Read &amp; edit script
         </button>
       )}
+      <button type="button" className="port-studio-btn" onClick={showExports}>Render &amp; export</button>
       <FilmProjectMenu work={work} draft={draft} renaming={rename} setRenaming={setRename} busy={busy} slotsBusy={slotsBusy}
         revision={revision} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount}
         summaryRef={projectRef} onSwitchVersion={onSwitchVersion}
@@ -99,7 +109,7 @@ export default function FilmDraftActions({
           onPlay={(shotIds) => requestChange({ type: 'play', shotIds })}
           onCompare={(change) => requestChange({ type: 'compare', shotId: change.shotId, before: change.before, after: change.after })} />}
         chapters={(
-          <FilmChapters key={revision?.id} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
+          <FilmChapters key={revision?.id} summaryRef={chaptersRef} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
             revision={revision} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
             onChange={onReplaceBody} onJump={(id) => onView(id, script)} onHoldShots={finishing.available ? finishing.holdShots : null} />
         )} />

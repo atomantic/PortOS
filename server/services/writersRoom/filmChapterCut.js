@@ -290,7 +290,12 @@ export async function listFilmCuts(workId) {
     : new Map();
   const lastRender = (project) => {
     const entry = renders.get(project.id);
-    return entry ? { lastRender: { historyId: entry.id, at: entry.createdAt, ...(renderShowsOlderCut(entry, project) ? { olderCut: true } : {}) } } : {};
+    if (!entry) return {};
+    // Timeline MP4s have a storage name unrelated to their history id.
+    return { lastRender: {
+      historyId: entry.id, at: entry.createdAt, filename: entry.filename,
+      ...(renderShowsOlderCut(entry, project) ? { olderCut: true } : {}),
+    } };
   };
   return cuts.map(project => ({
     projectId: project.id, name: project.name, chapterId: project.source.chapterId ?? null,
