@@ -343,6 +343,7 @@ export const postSessionSubmitSchema = z.object({
   tags: postTagsSchema.optional().default({}),
   conditions: postConditionsSchema.optional(),
   startedAt: z.string().datetime().optional(),
+  status: z.enum(['completed', 'lapsed']).optional(),
   plan: postQuickSessionPlanSchema.optional(),
   benchmark: postBenchmarkSchema.optional(),
 });
@@ -903,6 +904,7 @@ export const trainingRunSubmitSchema = z.object({
   mode: z.literal('training').optional().default('training'),
   startedAt: z.string().datetime().optional(),
   completedAt: z.string().datetime().optional(),
+  status: z.enum(['completed', 'lapsed']).optional(),
   planned: z.object({
     modules: z.array(z.string().min(1).max(100)).max(20).optional(),
     drillTypes: z.array(z.enum([...DRILL_TYPES, ...MORSE_DRILL_TYPES])).max(100).optional(),

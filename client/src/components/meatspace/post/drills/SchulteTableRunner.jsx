@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { buildCognitiveResult, scoreSchulteClick } from '../cognitiveScoring';
 import DrillHeader from './DrillHeader';
 
-export default function SchulteTableRunner({ drill, drillIndex, drillCount, onComplete, isTraining }) {
+export default function SchulteTableRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
   const cells = drill.cells || [];
   const size = drill.config?.size || 5;
   const total = cells.length;
@@ -19,10 +19,14 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
   // the same stale `target` and both advance — the second call sees the bumped
   // ref and is treated as a miss instead of a duplicate correct answer.
   const targetRef = useRef(target);
+  const finishedRef = useRef(false);
 
   useEffect(() => () => clearTimeout(flashTimeoutRef.current), []);
 
   const finish = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    clearTimeout(flashTimeoutRef.current);
     onComplete(buildCognitiveResult({
       type: 'schulte-table',
       drill,
@@ -30,6 +34,18 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
       totalMs: Date.now() - startedAtRef.current,
     }));
   }, [drill, onComplete]);
+
+  const finishEarly = useCallback(() => {
+    if (finishedRef.current || !onFinishEarly || benchmark) return;
+    finishedRef.current = true;
+    clearTimeout(flashTimeoutRef.current);
+    onFinishEarly(buildCognitiveResult({
+      type: 'schulte-table',
+      drill,
+      questions: questionsRef.current,
+      totalMs: Date.now() - startedAtRef.current,
+    }));
+  }, [benchmark, drill, onFinishEarly]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -58,10 +74,17 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
 
   const found = Math.min(target - 1, total);
   const progressPct = total > 0 ? (found / total) * 100 : 0;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && found > 0;
 
   return (
     <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader type="schulte-table" isTraining={isTraining} drillIndex={drillIndex} drillCount={drillCount} />
+      <DrillHeader
+        type="schulte-table"
+        isTraining={isTraining}
+        drillIndex={drillIndex}
+        drillCount={drillCount}
+        onFinishEarly={canFinishEarly ? finishEarly : null}
+      />
 
       <p className="text-center text-sm text-gray-400">
         Tap the numbers in order — <span className="text-rose-400 font-semibold">1, 2, 3...</span> — as fast as you can.

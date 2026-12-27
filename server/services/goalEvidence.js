@@ -37,8 +37,12 @@ async function readTracks() {
 }
 
 async function readPostSessions() {
-  const { getPostSessions } = await import('./meatspace/postSessionHistory.js');
-  return (await getPostSessions(undefined, undefined, { strict: true })).map(({ startedAt, date }) => ({ at: startedAt ?? date }));
+  const [{ getPostSessions }, { filterPostEvidenceRecords }] = await Promise.all([
+    import('./meatspace/postSessionHistory.js'),
+    import('../lib/post/postStreak.js'),
+  ]);
+  return filterPostEvidenceRecords(await getPostSessions(undefined, undefined, { strict: true }))
+    .map(({ startedAt, date }) => ({ at: startedAt ?? date }));
 }
 
 async function readHealthLogDays(timezone) {

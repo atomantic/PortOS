@@ -145,6 +145,7 @@ export async function submitPostSession(sessionData) {
     ? Math.max(0, nowDate.getTime() - startedAtMs)
     : 0;
 
+  const status = sessionData.status === 'lapsed' ? 'lapsed' : 'completed';
   let session = {
     id: sessionId,
     // Preserve the ORIGINAL day/start on an idempotent re-submit — a retry that
@@ -157,6 +158,7 @@ export async function submitPostSession(sessionData) {
     durationMs: rescoredTasks.reduce((sum, t) => sum + (t.totalMs || 0), 0),
     actualDurationMs,
     cadence: sessionData.cadence || 'daily',
+    ...(status === 'lapsed' ? { status } : {}),
     modules: sessionData.modules,
     tasks: rescoredTasks,
     // Benchmark scoring is fixed by the protocol, never by the user's live
@@ -193,7 +195,7 @@ export async function submitPostSession(sessionData) {
   //     AFTER the durable write, so a memory-file failure here is post-response
   //     bookkeeping — log it single-line and still return 200. (Sanctioned
   //     try/catch: the session is already saved; there is nothing to roll back.)
-  if (isNewSession) {
+  if (isNewSession && status !== 'lapsed') {
     // Pre-filter to POST-supported memory tasks with a memoryItemId — the exact
     // gate the prior per-task loop used, so a future generation-only memory
     // drill is never scheduled even if it somehow carries an id.

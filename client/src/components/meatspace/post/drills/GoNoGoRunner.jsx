@@ -6,7 +6,7 @@ import { isPressKey } from '../../../../lib/a11yKeyboard.js';
 import { buildCognitiveResult, scoreGoNoGoTrial } from '../cognitiveScoring';
 import DrillHeader from './DrillHeader';
 
-export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete, isTraining }) {
+export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
   const stimulusMs = drill.config?.stimulusMs || 600;
   const deadlineMs = drill.config?.responseDeadlineMs || 1400;
@@ -31,6 +31,16 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
   }, [drill, onComplete]);
   const finishRef = useRef(finish);
   finishRef.current = finish;
+
+  const finishEarly = useCallback(() => {
+    if (finishedRef.current || !onFinishEarly || benchmark) return;
+    finishedRef.current = true;
+    acceptingRef.current = false;
+    clearTimeout(hideTimerRef.current);
+    clearTimeout(deadlineTimerRef.current);
+    clearTimeout(advanceTimerRef.current);
+    onFinishEarly(buildCognitiveResult({ type: 'go-no-go', drill, questions: questionsRef.current, totalMs: Date.now() - startedAtRef.current }));
+  }, [benchmark, drill, onFinishEarly]);
 
   const record = useCallback((pressed) => {
     if (!acceptingRef.current) return;
@@ -89,9 +99,16 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
   const symbolLabel = { '●': 'filled circle', '◉': 'ringed circle', '■': 'filled square' }[trial?.symbol] || 'signal';
   const toneClass = trial?.tone === 'red' ? 'text-port-error' : trial?.tone === 'amber' ? 'text-port-warning' : 'text-port-success';
   const progressPct = trials.length ? (trialIdx / trials.length) * 100 : 0;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (trialIdx + (feedback ? 1 : 0)) > 0;
   return (
     <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader type="go-no-go" isTraining={isTraining} drillIndex={drillIndex} drillCount={drillCount} />
+      <DrillHeader
+        type="go-no-go"
+        isTraining={isTraining}
+        drillIndex={drillIndex}
+        drillCount={drillCount}
+        onFinishEarly={canFinishEarly ? finishEarly : null}
+      />
       <p className="text-center text-sm text-gray-400">Press for <span className="text-port-success font-medium">green go</span>. Withhold for red or amber no-go lures.</p>
       <button
         type="button"

@@ -6,7 +6,7 @@ import { mathLadderLevelConfig } from '../../lib/post/postMathLadder.js';
 import { cognitiveLevelConfig } from '../../lib/post/postProgression.js';
 import { getDueReviews } from './meatspacePostReview.js';
 import { dayRotationIndex } from '../../lib/post/postRotation.js';
-import { normalizeYmd, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
+import { filterPostEvidenceHistory, normalizeYmd, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { getPostConfig } from './postConfig.js';
 
 function resolveAppliedNumeracyReviewDifficulty(entry) {
@@ -316,6 +316,7 @@ export function memoryItemIdFromReview(review) {
  * @returns {{ drillTypes: Set<string>, memoryItemIds: Set<string>, reviewedSkillIds: Set<string>, completedSession: boolean }}
  */
 function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
+  const evidence = filterPostEvidenceHistory({ sessions, training: trainingEntries });
   const drillTypes = new Set();
   const memoryItemIds = new Set();
   const reviewedSkillIds = new Set();
@@ -325,7 +326,7 @@ function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
   // record's own instant in the CURRENT timezone (#4168) — matching against
   // the stored `date` would read a record written under a previous timezone (or
   // a memory-practice entry carrying a full ISO timestamp) as not-practiced.
-  for (const session of sessions || []) {
+  for (const session of evidence.sessions) {
     if (!dayKeys.has(recordDayKey(session, timezone))) continue;
     completedSession = true;
     for (const task of session.tasks || []) {
@@ -334,7 +335,7 @@ function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
       if (task?.config?.reviewSkillId) reviewedSkillIds.add(task.config.reviewSkillId);
     }
   }
-  for (const entry of trainingEntries || []) {
+  for (const entry of evidence.training) {
     if (!dayKeys.has(recordDayKey(entry, timezone))) continue;
     // Training entries are two shapes sharing one log: drill practice carries
     // `drillType`, memory practice carries `memoryItemId` + `mode`.

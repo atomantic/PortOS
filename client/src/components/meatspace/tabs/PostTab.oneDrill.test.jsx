@@ -240,14 +240,73 @@ describe('PostTab one-tap drill', () => {
     expect(request()).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves saving to the user when the time ran out while the page was closed', async () => {
+  it('preserves manual opt-in when time ran out with zero recorded answers while the page was closed', async () => {
     const { unmount } = await open();
     unmount();
     const run = JSON.parse(localStorage.getItem('post.activeRun'));
     localStorage.setItem('post.activeRun', JSON.stringify({ ...run, drillStartedAt: Date.now() - 3600000 }));
     await open('/post/session/run?start=one');
-    expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
     expect(api.submitPostSession).not.toHaveBeenCalled();
+    expect(screen.getByText(/no recorded answers — not auto-saved/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
+  });
+
+  it('auto-saves with explicit lapsed status when partial answers were recorded before time ran out', async () => {
+    api.generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 2 },
+      questions: [
+        { prompt: '7 × 8', expected: 56 },
+        { prompt: '6 × 9', expected: 54 },
+      ],
+      trials: [],
+    });
+    const { unmount } = await open();
+    await answer('56');
+    unmount();
+    const run = JSON.parse(localStorage.getItem('post.activeRun'));
+    localStorage.setItem('post.activeRun', JSON.stringify({ ...run, drillStartedAt: Date.now() - 3600000 }));
+    await open('/post/session/run?start=one');
+    expect(api.submitPostSession).toHaveBeenCalledTimes(1);
+    expect(api.submitPostSession.mock.calls[0][0]).toMatchObject({ status: 'lapsed' });
+    expect(api.submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
+    expect(loc()).toBe('/post/session/saved-run?completed=1');
+  });
+
+  it('does not auto-submit a lapsed timed benchmark restored after time ran out', async () => {
+    api.getPostBenchmarkProtocol.mockResolvedValueOnce({
+      protocolId: 'post-foundation-battery',
+      protocolVersion: 1,
+      scorerVersion: 'post-deterministic-v2',
+      nextFormId: 'b',
+      forms: [
+        {
+          formId: 'b',
+          tasks: [
+            { type: 'doubling-chain', domain: 'mental-math', config: { startValue: 7, steps: 2 }, timeLimitSec: 60 },
+          ],
+        },
+      ],
+    });
+    api.generatePostDrill.mockResolvedValueOnce({
+      type: 'doubling-chain',
+      config: { startValue: 7, steps: 2 },
+      questions: [
+        { prompt: '7 × 2', expected: 14 },
+        { prompt: '14 × 2', expected: 28 },
+      ],
+      trials: [],
+    });
+    const { unmount } = await open('/post/launcher?start=benchmark');
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    await answer('14');
+    unmount();
+    const run = JSON.parse(localStorage.getItem('post.activeRun'));
+    localStorage.setItem('post.activeRun', JSON.stringify({ ...run, drillStartedAt: Date.now() - 3600000 }));
+    await open('/post/session/run');
+    expect(api.submitPostSession).not.toHaveBeenCalled();
+    expect(screen.getByText(/Benchmark paused past the time limit — not auto-saved/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
   });
 
   it('opens the launcher when no drill can run', async () => {

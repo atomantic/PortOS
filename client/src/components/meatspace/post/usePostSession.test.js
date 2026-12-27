@@ -15,10 +15,12 @@ import {
   scorePostLlmDrill,
   submitTrainingRun,
 } from '../../../services/apiMeatspace.js';
-import { usePostSession } from './usePostSession';
+import { usePostSession, hasRecordedEvidence } from './usePostSession';
+import { __resetRenderPracticeOfferCache, readCachedPostStatus } from '../../../lib/postCompletionCache.js';
 
 beforeEach(() => {
   localStorage.clear();
+  __resetRenderPracticeOfferCache();
 });
 
 describe('usePostSession — Applied Numeracy', () => {
@@ -2271,5 +2273,354 @@ describe('usePostSession — self-paced Element Flash and memory scoring', () =>
     expect(result.current.state).toBe('complete');
     // Non-memory timed drills retain the speed bonus term.
     expect(result.current.drillResults[0].score).toBeGreaterThan(0);
+  });
+});
+
+describe('usePostSession — mid-drill finishEarly for cognitive and LLM runners', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('accepts a partial cognitive drill result mid-drill and transitions directly to complete', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'stroop',
+      config: { count: 3 },
+      trials: [
+        { word: 'RED', inkColor: 'blue', inkHex: '#3b82f6' },
+        { word: 'BLUE', inkColor: 'red', inkHex: '#ef4444' },
+        { word: 'GREEN', inkColor: 'yellow', inkHex: '#eab308' },
+      ],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [
+          { type: 'stroop', config: { count: 3 }, timeLimitSec: 60 },
+          { type: 'multiplication', config: { count: 5 }, timeLimitSec: 60 },
+        ],
+      });
+    });
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.answers).toHaveLength(0);
+
+    let finished;
+    act(() => {
+      finished = result.current.finishEarly({
+        module: 'cognitive',
+        type: 'stroop',
+        config: { count: 3 },
+        drillData: result.current.currentDrill,
+        questions: [
+          { prompt: 'RED', index: 0, expected: 'blue', answered: 'blue', correct: true, responseMs: 420 },
+          { prompt: 'BLUE', index: 1, expected: 'red', answered: null, correct: false, responseMs: 0 },
+          { prompt: 'GREEN', index: 2, expected: 'yellow', answered: null, correct: false, responseMs: 0 },
+        ],
+        score: 33,
+        totalMs: 420,
+      });
+    });
+
+    expect(finished).toBe(true);
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults).toHaveLength(1);
+    expect(result.current.drillResults[0]).toMatchObject({
+      module: 'cognitive',
+      type: 'stroop',
+      score: 33,
+    });
+    expect(result.current.drillResults[0].id).toBeTruthy();
+    expect(result.current.sessionScore).toBe(33);
+  });
+
+  it('scores a partial LLM drill result through completeLlmDrill and transitions directly to complete', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'word-association',
+      config: { count: 2 },
+      questions: [{ prompt: 'ocean' }, { prompt: 'forest' }],
+    });
+    scorePostLlmDrill.mockResolvedValueOnce({
+      score: 45,
+      questions: [
+        { questionIndex: 0, response: 'wave, salt', llmScore: 90 },
+        { questionIndex: 1, response: '', llmScore: 0 },
+      ],
+      evaluation: { overallScore: 45, scores: [{ score: 90 }, { score: 0 }] },
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [
+          { type: 'word-association', config: { count: 2 }, timeLimitSec: 120 },
+          { type: 'multiplication', config: { count: 5 }, timeLimitSec: 60 },
+        ],
+      });
+    });
+
+    let scored;
+    await act(async () => {
+      scored = await result.current.finishEarly({
+        module: 'llm-drills',
+        type: 'word-association',
+        config: { count: 2 },
+        drillData: result.current.currentDrill,
+        responses: [
+          { questionIndex: 0, prompt: 'ocean', response: 'wave, salt', responseMs: 600 },
+          { questionIndex: 1, prompt: 'forest', response: '', responseMs: 0 },
+        ],
+        totalMs: 600,
+      });
+    });
+
+    expect(scorePostLlmDrill).toHaveBeenCalledTimes(1);
+    expect(scored).toMatchObject({ type: 'word-association', score: 45 });
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults).toHaveLength(1);
+    expect(result.current.sessionScore).toBe(45);
+  });
+
+  it('rejects mid-drill finishEarly with a partial result during benchmark sessions', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'stroop',
+      config: { count: 2 },
+      trials: [{ word: 'RED', inkColor: 'blue', inkHex: '#3b82f6' }],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [{ type: 'stroop', config: { count: 2 }, timeLimitSec: 60 }],
+        benchmark: {
+          protocolId: 'post-foundation-battery',
+          protocolVersion: 1,
+          scorerVersion: 'post-deterministic-v2',
+          formId: 'a',
+        },
+      });
+    });
+
+    let finished;
+    act(() => {
+      finished = result.current.finishEarly({
+        module: 'cognitive',
+        type: 'stroop',
+        config: { count: 2 },
+        drillData: result.current.currentDrill,
+        questions: [],
+        score: 50,
+        totalMs: 500,
+      });
+    });
+
+    expect(finished).toBe(false);
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.drillResults).toHaveLength(0);
+  });
+
+  it('ignores non-drill event objects passed to finishEarly while drilling with zero hook answers', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'stroop',
+      config: { count: 2 },
+      trials: [{ word: 'RED', inkColor: 'blue', inkHex: '#3b82f6' }],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [{ type: 'stroop', config: { count: 2 }, timeLimitSec: 60 }],
+      });
+    });
+
+    let finished;
+    act(() => {
+      finished = result.current.finishEarly({ type: 'click' });
+    });
+
+    expect(finished).toBe(false);
+    expect(result.current.state).toBe('drilling');
+  });
+});
+
+describe('usePostSession — lapsed status persistence and evidence detection', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it('detects whether drillResults contain recorded user evidence', () => {
+    expect(hasRecordedEvidence([])).toBe(false);
+    expect(hasRecordedEvidence([{
+      type: 'multiplication',
+      questions: [{ prompt: '6 × 7', expected: 42, answered: null, correct: false, responseMs: 0 }],
+    }])).toBe(false);
+    expect(hasRecordedEvidence([{
+      type: 'word-association',
+      responses: [{ questionIndex: 0, prompt: 'ocean', response: '', responseMs: 0 }],
+    }])).toBe(false);
+    expect(hasRecordedEvidence([{
+      type: 'multiplication',
+      questions: [
+        { prompt: '6 × 7', expected: 42, answered: 42, correct: true, responseMs: 900 },
+        { prompt: '3 × 4', expected: 12, answered: null, correct: false, responseMs: 0 },
+      ],
+    }])).toBe(true);
+    expect(hasRecordedEvidence([{
+      type: 'word-association',
+      responses: [{ questionIndex: 0, prompt: 'ocean', response: 'wave', responseMs: 1200 }],
+    }])).toBe(true);
+    expect(hasRecordedEvidence([{
+      type: 'schulte-table',
+      answeredCount: 1,
+      questions: [],
+    }])).toBe(true);
+  });
+
+  it('persists status: lapsed on submitPostSession when a scored session lapses', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 2 },
+      questions: [
+        { prompt: '6 × 7', expected: 42 },
+        { prompt: '3 × 4', expected: 12 },
+      ],
+    });
+    submitPostSession.mockResolvedValueOnce({ id: 'lapsed-scored', score: 40, status: 'lapsed', tasks: [] });
+
+    const { result, unmount } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 2 }, timeLimitSec: 60 }],
+      });
+    });
+    act(() => { result.current.submitAnswer('42'); });
+    unmount();
+
+    const snap = JSON.parse(localStorage.getItem('post.activeRun'));
+    localStorage.setItem('post.activeRun', JSON.stringify({ ...snap, drillStartedAt: Date.now() - 3600000 }));
+
+    const restored = renderHook(() => usePostSession());
+    act(() => { restored.result.current.timeExpired(); });
+    expect(restored.result.current.lapsed).toBe(true);
+
+    await act(async () => { await restored.result.current.saveSession({}); });
+    expect(submitPostSession).toHaveBeenCalledTimes(1);
+    expect(submitPostSession.mock.calls[0][0]).toMatchObject({ status: 'lapsed' });
+    expect(readCachedPostStatus()).toBeNull();
+  });
+
+  it('persists status: lapsed on submitTrainingRun when a training session lapses', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 2 },
+      questions: [
+        { prompt: '6 × 7', expected: 42 },
+        { prompt: '3 × 4', expected: 12 },
+      ],
+    });
+    submitTrainingRun.mockResolvedValueOnce({ id: 'lapsed-train', status: 'lapsed', attempts: [] });
+
+    const { result, unmount } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 2 }, timeLimitSec: 60 }],
+        training: true,
+      });
+    });
+    act(() => { result.current.submitAnswer('42'); });
+    unmount();
+
+    const snap = JSON.parse(localStorage.getItem('post.activeRun'));
+    localStorage.setItem('post.activeRun', JSON.stringify({ ...snap, drillStartedAt: Date.now() - 3600000 }));
+
+    const restored = renderHook(() => usePostSession());
+    act(() => { restored.result.current.timeExpired(); });
+    expect(restored.result.current.lapsed).toBe(true);
+
+    await act(async () => { await restored.result.current.saveSession({}); });
+    expect(submitTrainingRun).toHaveBeenCalledTimes(1);
+    expect(submitTrainingRun.mock.calls[0][0]).toMatchObject({ status: 'lapsed' });
+    expect(readCachedPostStatus()).toBeNull();
+  });
+
+  it('does not mark POST completed today when the server authoritatively returns status: lapsed', async () => {
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1 },
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      })
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1 },
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      });
+    submitPostSession.mockResolvedValueOnce({ id: 'srv-lapsed-scored', score: 100, status: 'lapsed', tasks: [] });
+    submitTrainingRun.mockResolvedValueOnce({ id: 'srv-lapsed-train', status: 'lapsed', attempts: [] });
+
+    const scored = renderHook(() => usePostSession());
+    await act(async () => {
+      await scored.result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 }],
+      });
+    });
+    act(() => { scored.result.current.submitAnswer('42'); });
+    await act(async () => { await scored.result.current.saveSession({}); });
+    expect(readCachedPostStatus()).toBeNull();
+
+    const training = renderHook(() => usePostSession());
+    await act(async () => {
+      await training.result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 }],
+        training: true,
+      });
+    });
+    act(() => { training.result.current.submitAnswer('42'); });
+    act(() => { training.result.current.acknowledgeAnswer(); });
+    await act(async () => { await training.result.current.saveSession({}); });
+    expect(readCachedPostStatus()).toBeNull();
+  });
+
+  it('marks POST completed today for ordinary completed scored and training saves', async () => {
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1 },
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      })
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1 },
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      });
+    submitPostSession.mockResolvedValueOnce({ id: 'ok-scored', score: 100, tasks: [] });
+    submitTrainingRun.mockResolvedValueOnce({ id: 'ok-train', attempts: [] });
+
+    const scored = renderHook(() => usePostSession());
+    await act(async () => {
+      await scored.result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 }],
+      });
+    });
+    act(() => { scored.result.current.submitAnswer('42'); });
+    await act(async () => { await scored.result.current.saveSession({}); });
+    expect(readCachedPostStatus()).toBe(true);
+
+    __resetRenderPracticeOfferCache();
+    expect(readCachedPostStatus()).toBeNull();
+
+    const training = renderHook(() => usePostSession());
+    await act(async () => {
+      await training.result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 }],
+        training: true,
+      });
+    });
+    act(() => { training.result.current.submitAnswer('42'); });
+    act(() => { training.result.current.acknowledgeAnswer(); });
+    await act(async () => { await training.result.current.saveSession({}); });
+    expect(readCachedPostStatus()).toBe(true);
   });
 });

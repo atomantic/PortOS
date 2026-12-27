@@ -28,7 +28,7 @@ function ShapeGrid({ cells, size = 4, cellPx = 14 }) {
   );
 }
 
-export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, isTraining }) {
+export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
   const isStroop = type === 'stroop';
   const trials = drill.trials || EMPTY;
   const stroopOptions = drill.options || EMPTY;
@@ -41,11 +41,27 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
   const trialStartRef = useRef(Date.now());
   const startedAtRef = useRef(Date.now());
   const advancingRef = useRef(false);
+  const finishedRef = useRef(false);
 
   const finish = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
     const questions = answersRef.current.filter(Boolean);
     onComplete(buildCognitiveResult({ type, drill, questions, totalMs: Date.now() - startedAtRef.current }));
   }, [type, drill, onComplete]);
+
+  const finishEarly = useCallback(() => {
+    if (finishedRef.current || !onFinishEarly || benchmark) return;
+    finishedRef.current = true;
+    advancingRef.current = true;
+    const questions = trials.map((t, i) => (
+      answersRef.current[i]
+      || (isStroop
+        ? scoreStroopTrial({ trial: t, index: i, colorName: null, responseMs: 0 })
+        : scoreMentalRotationTrial({ trial: t, index: i, optionIndex: null, responseMs: 0 }))
+    ));
+    onFinishEarly(buildCognitiveResult({ type, drill, questions, totalMs: Date.now() - startedAtRef.current }));
+  }, [benchmark, drill, isStroop, onFinishEarly, trials, type]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -103,10 +119,17 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
 
   const trial = trials[trialIdx];
   const progressPct = trials.length > 0 ? (trialIdx / trials.length) * 100 : 0;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (trialIdx + (feedback ? 1 : 0)) > 0;
 
   return (
     <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader type={type} isTraining={isTraining} drillIndex={drillIndex} drillCount={drillCount} />
+      <DrillHeader
+        type={type}
+        isTraining={isTraining}
+        drillIndex={drillIndex}
+        drillCount={drillCount}
+        onFinishEarly={canFinishEarly ? finishEarly : null}
+      />
 
       <p className="text-center text-sm text-gray-400">
         {isStroop ? (

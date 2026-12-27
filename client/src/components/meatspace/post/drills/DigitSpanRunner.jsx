@@ -6,7 +6,7 @@ import { shouldIgnoreGlobalKey } from '../../../../lib/a11yKeyboard.js';
 import { buildCognitiveResult, scoreDigitSpanRecall } from '../cognitiveScoring';
 import DrillHeader from './DrillHeader';
 
-export default function DigitSpanRunner({ drill, drillIndex, drillCount, onComplete, isTraining }) {
+export default function DigitSpanRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
   const sequences = drill.sequences || [];
   const direction = drill.config?.direction === 'backward' ? 'backward' : 'forward';
   const showMs = drill.config?.showMs || 1000;
@@ -21,11 +21,27 @@ export default function DigitSpanRunner({ drill, drillIndex, drillCount, onCompl
   const startedAtRef = useRef(Date.now());
   const mountedRef = useMounted();
   const inputRef = useRef(null);
+  const timersRef = useRef([]);
+  const finishedRef = useRef(false);
 
   const finish = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    timersRef.current.forEach(clearTimeout);
     const questions = answersRef.current.filter(Boolean);
     onComplete(buildCognitiveResult({ type: 'digit-span', drill, questions, totalMs: Date.now() - startedAtRef.current }));
   }, [drill, onComplete]);
+
+  const finishEarly = useCallback(() => {
+    if (finishedRef.current || !onFinishEarly || benchmark) return;
+    finishedRef.current = true;
+    timersRef.current.forEach(clearTimeout);
+    const questions = sequences.map((seq, i) => (
+      answersRef.current[i]
+      || scoreDigitSpanRecall({ digits: seq.digits || [], direction, index: i, answeredStr: '', responseMs: 0 }).question
+    ));
+    onFinishEarly(buildCognitiveResult({ type: 'digit-span', drill, questions, totalMs: Date.now() - startedAtRef.current }));
+  }, [benchmark, direction, drill, onFinishEarly, sequences]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -52,6 +68,7 @@ export default function DigitSpanRunner({ drill, drillIndex, drillCount, onCompl
       setPhase('recall');
       recallStartRef.current = Date.now();
     }, t));
+    timersRef.current = timers;
     return () => timers.forEach(clearTimeout);
   }, [seqIdx]);
 
@@ -99,10 +116,17 @@ export default function DigitSpanRunner({ drill, drillIndex, drillCount, onCompl
 
   const digits = sequences[seqIdx]?.digits || [];
   const progressPct = sequences.length > 0 ? (seqIdx / sequences.length) * 100 : 0;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (seqIdx + (feedback ? 1 : 0)) > 0;
 
   return (
     <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader type="digit-span" isTraining={isTraining} drillIndex={drillIndex} drillCount={drillCount} />
+      <DrillHeader
+        type="digit-span"
+        isTraining={isTraining}
+        drillIndex={drillIndex}
+        drillCount={drillCount}
+        onFinishEarly={canFinishEarly ? finishEarly : null}
+      />
 
       <p className="text-center text-sm text-gray-400">
         Memorize the digits, then type them{' '}

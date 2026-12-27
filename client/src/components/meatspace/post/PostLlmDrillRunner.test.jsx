@@ -467,3 +467,98 @@ describe('buildLlmResponseObj', () => {
     expect(result.prompt).toBe('');
   });
 });
+
+describe('PostLlmDrillRunner — mid-drill Finish & save', () => {
+  const multiPromptDrill = {
+    type: 'word-association',
+    config: { count: 3 },
+    questions: [{ prompt: 'ocean' }, { prompt: 'forest' }, { prompt: 'mountain' }],
+  };
+
+  it('hides Finish & save until at least one prompt is answered, then pads remaining prompts unanswered on click', async () => {
+    const onComplete = vi.fn();
+    const onFinishEarly = vi.fn().mockResolvedValue({ score: 50 });
+
+    render(
+      <PostLlmDrillRunner
+        drill={multiPromptDrill}
+        timeLimitSec={120}
+        drillIndex={0}
+        drillCount={2}
+        onComplete={onComplete}
+        onFinishEarly={onFinishEarly}
+        isTraining={false}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/type your associations/i), { target: { value: 'wave, blue' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    const finishBtn = screen.getByRole('button', { name: 'Finish & save' });
+    fireEvent.click(finishBtn);
+
+    await waitFor(() => expect(onFinishEarly).toHaveBeenCalledTimes(1));
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onFinishEarly.mock.calls[0][0]).toMatchObject({
+      module: 'llm-drills',
+      type: 'word-association',
+      responses: [
+        expect.objectContaining({ questionIndex: 0, prompt: 'ocean', response: 'wave, blue' }),
+        { questionIndex: 1, prompt: 'forest', response: '', responseMs: 0 },
+        { questionIndex: 2, prompt: 'mountain', response: '', responseMs: 0 },
+      ],
+    });
+  });
+
+  it('never renders Finish & save in benchmark mode', () => {
+    const onFinishEarly = vi.fn();
+    render(
+      <PostLlmDrillRunner
+        drill={multiPromptDrill}
+        timeLimitSec={120}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={noop}
+        onFinishEarly={onFinishEarly}
+        benchmark={{ formId: 'a', protocolVersion: 1 }}
+        isTraining={false}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/type your associations/i), { target: { value: 'wave' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+  });
+
+  it('retries through onFinishEarly when early-save scoring fails', async () => {
+    const onComplete = vi.fn();
+    const onFinishEarly = vi.fn()
+      .mockRejectedValueOnce(new Error('provider busy'))
+      .mockResolvedValueOnce({ score: 40 });
+
+    render(
+      <PostLlmDrillRunner
+        drill={multiPromptDrill}
+        timeLimitSec={120}
+        drillIndex={0}
+        drillCount={2}
+        onComplete={onComplete}
+        onFinishEarly={onFinishEarly}
+        isTraining={false}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/type your associations/i), { target: { value: 'wave' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+
+    expect(await screen.findByText(/Scoring failed: provider busy/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry scoring' }));
+
+    await waitFor(() => expect(onFinishEarly).toHaveBeenCalledTimes(2));
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+});

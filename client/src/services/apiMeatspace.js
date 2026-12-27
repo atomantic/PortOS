@@ -3,10 +3,13 @@
  */
 
 import { request, singleFlightRead, invalidateReads } from './apiCore.js';
-import { markPostCompletedToday } from '../lib/postCompletionCache.js';
+import { markPostCompletedTodayIfCompleted } from '../lib/postCompletionCache.js';
 
-const afterPostCompletion = (write) => Promise.resolve(write).then((result) => {
-  markPostCompletedToday();
+const afterPostCompletion = (write, requestData) => Promise.resolve(write).then((result) => {
+  markPostCompletedTodayIfCompleted({
+    requestedStatus: requestData?.status,
+    resultStatus: result?.status,
+  });
   return result;
 });
 
@@ -211,7 +214,7 @@ export const submitPostSession = (data, options = {}) => afterPostCompletion(req
   method: 'POST',
   body: JSON.stringify(data),
   ...options
-}));
+}), data);
 export const getPostStats = (days, options = {}) => request(`/meatspace/post/stats${days != null ? `?${new URLSearchParams({ days })}` : ''}`, options);
 export const getPostProgress = (days, options = {}) => request(
   `/meatspace/post/progress${days != null ? `?${new URLSearchParams({ days })}` : ''}`,
@@ -359,7 +362,7 @@ export const deleteMemoryItem = (id) => request(`/meatspace/post/memory-items/${
 export const submitMemoryPractice = (id, data) => afterPostCompletion(request(`/meatspace/post/memory-items/${encodeURIComponent(id)}/practice`, {
   method: 'POST',
   body: JSON.stringify(data)
-}));
+}), data);
 export const attestMemoryMastery = (id, options = {}) => request(`/meatspace/post/memory-items/${encodeURIComponent(id)}/attest-mastery`, {
   method: 'POST',
   body: JSON.stringify({ acknowledged: true }),
@@ -395,12 +398,12 @@ export const submitTrainingEntry = (data, options = {}) => afterPostCompletion(r
   method: 'POST',
   body: JSON.stringify(data),
   ...options
-}));
+}), data);
 export const submitTrainingRun = (data, options = {}) => afterPostCompletion(request('/meatspace/post/training/runs', {
   method: 'POST',
   body: JSON.stringify(data),
   ...options
-}));
+}), data);
 export const getTrainingStats = (days, options) => request(`/meatspace/post/training/stats${days != null ? `?${new URLSearchParams({ days })}` : ''}`, options);
 
 // MeatSpace - POST Morse Trainer progress (server-side Koch level, round history,

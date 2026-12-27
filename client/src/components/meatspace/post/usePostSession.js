@@ -13,7 +13,7 @@ import {
 } from '../../../services/apiMeatspace.js';
 import toast from '../../ui/Toast';
 import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../../../lib/safeStorage.js';
-import { markPostCompletedToday } from '../../../lib/postCompletionCache.js';
+import { markPostCompletedTodayIfCompleted } from '../../../lib/postCompletionCache.js';
 import { uuidv4 } from '../../../lib/uuid.js';
 import { isLearnAnswerCorrect } from '../../../../../server/lib/post/postLearnCards.js';
 import { isRecallMatch, scoreMemorySequenceDrill, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
@@ -190,6 +190,27 @@ function hasAnsweredValue(value) {
   if (Array.isArray(value)) return value.some(entry => entry?.value != null && String(entry.value).trim() !== '');
   if (typeof value === 'string') return value.trim() !== '';
   return value !== null && value !== undefined;
+}
+
+/** True when at least one drill in the run captured an actual user response. */
+export function hasRecordedEvidence(drillResults) {
+  if (!Array.isArray(drillResults) || drillResults.length === 0) return false;
+  return drillResults.some((result) => {
+    if (!result || typeof result !== 'object') return false;
+    if (typeof result.answeredCount === 'number' && result.answeredCount > 0) return true;
+    if (Array.isArray(result.questions) && result.questions.some((q) => hasAnsweredValue(q?.answered))) {
+      return true;
+    }
+    if (Array.isArray(result.responses) && result.responses.some((resp) => (
+      (typeof resp?.response === 'string' && resp.response.trim() !== '')
+      || (Array.isArray(resp?.items) && resp.items.length > 0)
+      || (Array.isArray(resp?.answers) && resp.answers.some((ans) => typeof ans === 'string' && ans.trim() !== ''))
+      || (typeof resp?.responseMs === 'number' && resp.responseMs > 0)
+    ))) {
+      return true;
+    }
+    return false;
+  });
 }
 
 /** Count fill-blank credit by generated blank, with scalar legacy fallback. */
@@ -727,7 +748,7 @@ export function usePostSession() {
     finishDrillRef.current(finalAnswers);
   }, [state, currentDrill, answers]);
 
-  const completeLlmDrill = useCallback(async (drillResult) => {
+  const completeLlmDrill = useCallback(async (drillResult, { finishEarly: endSession = false } = {}) => {
     const generation = runGenerationRef.current;
     const isLlm = LLM_DRILL_TYPES.includes(drillResult.type);
     const hasReusableTrainingScore = isTraining
@@ -764,7 +785,13 @@ export function usePostSession() {
     const newResults = [...drillResults, scoredResult];
     setDrillResults(newResults);
 
-    if (currentDrillIndex + 1 < drills.length) {
+    if (endSession && !benchmark) {
+      setLastAnswer(null);
+      setDrillError(null);
+      runCompletedAtRef.current = new Date().toISOString();
+      setSessionScore(computeSessionScoreFromResults(newResults));
+      setState(STATES.COMPLETE);
+    } else if (currentDrillIndex + 1 < drills.length) {
       setState(STATES.BETWEEN_DRILLS);
     } else {
       runCompletedAtRef.current = new Date().toISOString();
@@ -772,7 +799,7 @@ export function usePostSession() {
       setState(STATES.COMPLETE);
     }
     return scoredResult;
-  }, [drillResults, currentDrillIndex, drills, isTraining]);
+  }, [drillResults, currentDrillIndex, drills, isTraining, benchmark]);
 
   // Interactive cognitive drills (n-back / digit-span / stroop) build their own
   // fully-formed result (questions + local score) and hand it back here. Unlike
@@ -792,7 +819,7 @@ export function usePostSession() {
     }
   }, [drillResults, currentDrillIndex, drills]);
 
-  const finishEarly = useCallback(() => {
+  const finishEarly = useCallback((partialDrillResult) => {
     if (benchmark) return false;
     if (state === STATES.BETWEEN_DRILLS) {
       if (drillResults.length === 0) return false;
@@ -802,24 +829,50 @@ export function usePostSession() {
       setState(STATES.COMPLETE);
       return true;
     }
-    if (state === STATES.DRILLING && currentDrill && answers.length > 0) {
-      // Pad remaining questions as unanswered (matching timeExpired) so server
-      // scoring and deriveTaskCompletion preserve true partial completion.
-      const remaining = buildUnansweredQuestions(currentDrill, answers.length);
-      const finalAnswers = [...answers, ...remaining];
-      setAnswers(finalAnswers);
-      const partialResult = buildDrillResult(currentDrill, finalAnswers);
-      const newResults = [...drillResults, partialResult];
-      setDrillResults(newResults);
-      setLastAnswer(null);
-      setDrillError(null);
-      runCompletedAtRef.current = new Date().toISOString();
-      setSessionScore(computeSessionScoreFromResults(newResults));
-      setState(STATES.COMPLETE);
-      return true;
+    if (state === STATES.DRILLING && currentDrill) {
+      // Cognitive and LLM runners keep per-trial/prompt responses in local state
+      // and pass a partial drill result directly. Require both `type` and `module`
+      // strings so an accidental DOM/React event from `onClick={finishEarly}` is
+      // never treated as a drill result.
+      const isPartialDrillResult = Boolean(
+        partialDrillResult
+        && typeof partialDrillResult === 'object'
+        && typeof partialDrillResult.type === 'string'
+        && typeof partialDrillResult.module === 'string',
+      );
+      if (isPartialDrillResult) {
+        if (LLM_DRILL_TYPES.includes(partialDrillResult.type)) {
+          return completeLlmDrill(partialDrillResult, { finishEarly: true });
+        }
+        const normalizedResult = { ...partialDrillResult, id: partialDrillResult.id || newRunId() };
+        const newResults = [...drillResults, normalizedResult];
+        setDrillResults(newResults);
+        setLastAnswer(null);
+        setDrillError(null);
+        runCompletedAtRef.current = new Date().toISOString();
+        setSessionScore(computeSessionScoreFromResults(newResults));
+        setState(STATES.COMPLETE);
+        return true;
+      }
+      if (answers.length > 0) {
+        // Pad remaining questions as unanswered (matching timeExpired) so server
+        // scoring and deriveTaskCompletion preserve true partial completion.
+        const remaining = buildUnansweredQuestions(currentDrill, answers.length);
+        const finalAnswers = [...answers, ...remaining];
+        setAnswers(finalAnswers);
+        const partialResult = buildDrillResult(currentDrill, finalAnswers);
+        const newResults = [...drillResults, partialResult];
+        setDrillResults(newResults);
+        setLastAnswer(null);
+        setDrillError(null);
+        runCompletedAtRef.current = new Date().toISOString();
+        setSessionScore(computeSessionScoreFromResults(newResults));
+        setState(STATES.COMPLETE);
+        return true;
+      }
     }
     return false;
-  }, [state, benchmark, drillResults, currentDrill, answers, buildDrillResult]);
+  }, [state, benchmark, drillResults, currentDrill, answers, buildDrillResult, completeLlmDrill]);
 
   const saveSession = useCallback(async (overrideConditions = {}) => {
     const saveGeneration = runGenerationRef.current;
@@ -904,6 +957,7 @@ export function usePostSession() {
       const training = await submitTrainingRun({
         id: trainingRunId,
         mode: 'training',
+        ...(lapsed ? { status: 'lapsed' } : {}),
         ...(runStartedAtRef.current ? { startedAt: runStartedAtRef.current } : {}),
         ...(runCompletedAtRef.current ? { completedAt: runCompletedAtRef.current } : {}),
         planned: {
@@ -930,7 +984,10 @@ export function usePostSession() {
             config: attempt.difficulty,
           })));
       }
-      markPostCompletedToday();
+      markPostCompletedTodayIfCompleted({
+        requestedStatus: lapsed ? 'lapsed' : undefined,
+        resultStatus: training.status,
+      });
       setSavedSession(training);
       toast.success('Training session logged');
       setState(STATES.SAVED);
@@ -948,6 +1005,7 @@ export function usePostSession() {
       conditions: finalConditions,
       ...(legacyTags ? { tags: legacyTags } : {}),
       startedAt: new Date(runStartedAtRef.current).toISOString(),
+      ...(lapsed ? { status: 'lapsed' } : {}),
       ...(sessionPlan ? { plan: sessionPlan } : {}),
       ...(benchmark ? { benchmark } : {}),
     }, { silent: true }).catch(err => {
@@ -959,7 +1017,10 @@ export function usePostSession() {
     });
     if (!session || !isCurrent()) return null;
     if (Array.isArray(session.tasks)) setDrillResults(session.tasks);
-    markPostCompletedToday();
+    markPostCompletedTodayIfCompleted({
+      requestedStatus: lapsed ? 'lapsed' : undefined,
+      resultStatus: session.status,
+    });
     setSavedSession(session);
     // Replace the pre-save estimate (computeSessionScoreFromResults, a plain
     // per-domain average) with the server's authoritative score — which now
@@ -972,7 +1033,7 @@ export function usePostSession() {
     toast.success(`Brain Training complete — score: ${session.score}`);
     setState(STATES.SAVED);
     return session;
-  }, [drillResults, isTraining, conditions, legacyTags, runId, sessionPlan, benchmark]);
+  }, [drillResults, isTraining, conditions, legacyTags, runId, sessionPlan, benchmark, lapsed]);
 
   const reset = useCallback((expectedGeneration) => {
     if (expectedGeneration !== undefined && expectedGeneration !== runGenerationRef.current) {

@@ -138,7 +138,7 @@ router.get('/post/sessions/:id', asyncHandler(async (req, res) => {
 router.post('/post/sessions', asyncHandler(async (req, res) => {
   const data = validateRequest(postSessionSubmitSchema, req.body);
   const session = await postService.submitPostSession(data);
-  await noteCompleted();
+  if (session.status !== 'lapsed') await noteCompleted();
   res.status(201).json(session);
 }));
 
@@ -430,7 +430,7 @@ router.post('/post/training', asyncHandler(async (req, res) => {
 router.post('/post/training/runs', asyncHandler(async (req, res) => {
   const data = validateRequest(trainingRunSubmitSchema, req.body);
   const run = await trainingService.submitTrainingRun(data);
-  await noteCompleted();
+  if (run.status !== 'lapsed') await noteCompleted();
   res.status(201).json(run);
 }));
 

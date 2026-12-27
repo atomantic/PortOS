@@ -410,6 +410,42 @@ describe('getTrainingStats — re-derived day keys after a timezone change (issu
   });
 });
 
+describe('submitTrainingRun — explicit lapsed status', () => {
+  it('persists status: lapsed on the run and entries and excludes lapsed entries from getTrainingStats', async () => {
+    let trainingStore = { entries: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      if (String(path).includes('post-training-log.json')) return Promise.resolve(trainingStore);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, payload) => {
+      if (String(path).includes('post-training-log.json')) trainingStore = payload;
+      return Promise.resolve(undefined);
+    });
+
+    const saved = await submitTrainingRun({
+      id: '55555555-5555-4555-8555-555555555555',
+      status: 'lapsed',
+      attempts: [{
+        id: 'attempt-lapsed-1',
+        module: 'mental-math',
+        drillType: 'multiplication',
+        questionCount: 2,
+        correctCount: 1,
+        latencyMs: 1200,
+      }],
+    });
+
+    expect(saved.status).toBe('lapsed');
+    expect(saved.attempts[0].status).toBe('lapsed');
+    expect(trainingStore.entries[0].status).toBe('lapsed');
+
+    const stats = await getTrainingStats(30);
+    expect(stats.totalEntries).toBe(0);
+    expect(stats.activeDays).toBe(0);
+    expect(stats.byDrill).toEqual({});
+  });
+});
+
 describe('submitTrainingRun — memory-sequence generated long-line round-trip', () => {
   it('validates and rescores a generated 201-word (>2,000-char) sequence drill', async () => {
     let memoryStore = { items: [] };

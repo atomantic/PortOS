@@ -46,7 +46,15 @@ export {
  * view. The server recomputes it deterministically from `drillData` on save
  * (server/services/meatspace/meatspacePostCognitive.js).
  */
-export default function PostCognitiveDrillRunner({ drill, drillIndex, drillCount, onComplete, isTraining }) {
+export default function PostCognitiveDrillRunner({
+  drill,
+  drillIndex,
+  drillCount,
+  onComplete,
+  onFinishEarly = null,
+  benchmark = null,
+  isTraining,
+}) {
   if (!drill) {
     return (
       <SkeletonRegion label="Loading cognitive drill" className="max-w-2xl mx-auto py-8">
@@ -55,7 +63,7 @@ export default function PostCognitiveDrillRunner({ drill, drillIndex, drillCount
     );
   }
 
-  const shared = { drill, drillIndex, drillCount, onComplete, isTraining };
+  const shared = { drill, drillIndex, drillCount, onComplete, onFinishEarly, benchmark, isTraining };
   // These drills are timed/stimulus-driven — the stimulus starts flashing the
   // instant the runner mounts, which is disorienting the first time. Gate the
   // first-ever encounter of each drill type behind a how-to card so the timers

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
-import { submitPostSession, updatePostConfig, generateDrill, getSessionSkillContext, getPostReviewReps, deriveTaskCompletion } from './meatspacePost.js';
+import { submitPostSession, updatePostConfig, generateDrill, getSessionSkillContext, getPostReviewReps, deriveTaskCompletion, getPostProgress, benchmarkCompatibility } from './meatspacePost.js';
+import { getPostStats } from './meatspacePostStats.js';
 import { createMemoryItem, generateMemoryDrill, submitPractice } from './meatspacePostMemory.js';
 import { memoryItemCreateSchema, memoryPracticeSchema, postSessionSubmitSchema } from '../../lib/post/postValidation.js';
 import { resolveDrillConfig } from './meatspacePostAdaptive.js';
@@ -619,6 +620,68 @@ describe('submitPostSession — partial early-finished drill completion', () => 
     expect(task.accuracy).toBe(1);
     expect(task.completion).toBeCloseTo(1 / 8, 5);
     expect(deriveTaskCompletion(task)).toBeCloseTo(1 / 8, 5);
+  });
+});
+
+describe('submitPostSession — explicit lapsed status and server evidence semantics', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    let sessionsStore = { sessions: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions.json')) return Promise.resolve(sessionsStore);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, payload) => {
+      if (String(path).includes('post-sessions.json')) sessionsStore = payload;
+      return Promise.resolve(undefined);
+    });
+  });
+
+  it('persists status: lapsed, skips review-schedule mutations, and excludes lapsed runs from stats, progress, and benchmark compatibility', async () => {
+    const saved = await submitPostSession({
+      id: '44444444-4444-4444-8444-444444444444',
+      status: 'lapsed',
+      modules: ['mental-math'],
+      tasks: [{
+        module: 'mental-math',
+        type: 'multiplication',
+        config: { level: 1, review: true, reviewSkillId: 'multiplication:L1' },
+        totalMs: 5000,
+        questions: [
+          { prompt: '6 x 7', expected: 42, answered: 42, correct: true, responseMs: 1200 },
+          { prompt: '8 x 9', expected: 72, answered: null, correct: false, responseMs: 0 },
+        ],
+      }],
+    });
+
+    expect(saved.status).toBe('lapsed');
+    expect(getSessionSkillContext(saved)).toEqual({ practicedSkillIds: [], reviewResults: [] });
+
+    // Review schedule file must not be written for a lapsed session.
+    const reviewWrites = atomicWrite.mock.calls.filter(([path]) => String(path).includes('post-review-schedule.json'));
+    expect(reviewWrites).toHaveLength(0);
+
+    const history = { sessions: [saved], training: [] };
+    const stats = await getPostStats(30, history);
+    expect(stats.sessionCount).toBe(0);
+    expect(stats.overall).toBeNull();
+    expect(stats.currentStreak).toBe(0);
+    expect(stats.evidenceByDrillCount).toEqual({});
+
+    const progress = await getPostProgress({ days: 30, history });
+    expect(progress.series.byDay).toEqual([]);
+    expect(progress.streak.current).toBe(0);
+
+    expect(benchmarkCompatibility({
+      ...saved,
+      benchmark: {
+        protocolId: 'post-foundation-battery',
+        protocolVersion: 1,
+        scorerVersion: 'post-deterministic-v2',
+        formId: 'a',
+      },
+    })).toBe('lapsed');
   });
 });
 

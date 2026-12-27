@@ -2,10 +2,17 @@
 
 import { LLM_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
 import { normalizeHistoricalPostLlmEvaluation } from '../../lib/post/postLlmContracts.js';
-import { recordDayKey, withDerivedDayKeys } from '../../lib/post/postStreak.js';
+import {
+  filterPostEvidenceHistory,
+  filterPostEvidenceRecords,
+  recordDayKey,
+  withDerivedDayKeys,
+} from '../../lib/post/postStreak.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { getStoredPostSession, listPostSessions } from '../postRunStore.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
+
+export { filterPostEvidenceHistory, filterPostEvidenceRecords };
 
 /**
  * @param {{ strict?: boolean }} [options] - `strict: true` throws when
@@ -62,6 +69,12 @@ export async function loadPostHistory({ strict = false } = {}) {
     getAllTrainingEntries({ strict }),
   ]);
   return { sessions, training };
+}
+
+/** Evidence-filtered view of POST history (excludes lapsed runs) for scoring,
+ * metrics, streaks, and recommendations while preserving raw history for inspection. */
+export async function loadPostEvidenceHistory({ strict = false } = {}) {
+  return filterPostEvidenceHistory(await loadPostHistory({ strict }));
 }
 
 /**

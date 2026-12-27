@@ -944,6 +944,39 @@ describe('trainingRunSubmitSchema executive-control evidence (#4445)', () => {
     expect(parsed.attempts[0].drillData.config.seed).toBe('flanker');
     expect(parsed.attempts[0].questions[0].congruent).toBe(false);
   });
+
+  it('accepts optional status (completed | lapsed) on session and training run submissions', () => {
+    const parsedSession = postSessionSubmitSchema.parse({
+      modules: ['mental-math'],
+      tasks: [{ module: 'mental-math', type: 'multiplication', questions: [], totalMs: 0 }],
+      status: 'lapsed',
+    });
+    expect(parsedSession.status).toBe('lapsed');
+
+    const parsedTraining = trainingRunSubmitSchema.parse({
+      id: '33333333-3333-4333-8333-333333333333',
+      status: 'lapsed',
+      attempts: [{
+        id: 'attempt-lapsed', module: 'mental-math', drillType: 'multiplication',
+        questionCount: 1, correctCount: 0, latencyMs: 0,
+      }],
+    });
+    expect(parsedTraining.status).toBe('lapsed');
+
+    expect(() => postSessionSubmitSchema.parse({
+      modules: ['mental-math'],
+      tasks: [{ module: 'mental-math', type: 'multiplication', questions: [], totalMs: 0 }],
+      status: 'abandoned',
+    })).toThrow();
+    expect(() => trainingRunSubmitSchema.parse({
+      id: '33333333-3333-4333-8333-333333333333',
+      status: 'abandoned',
+      attempts: [{
+        id: 'attempt-bad', module: 'mental-math', drillType: 'multiplication',
+        questionCount: 1, correctCount: 0, latencyMs: 0,
+      }],
+    })).toThrow();
+  });
 });
 
 // Practice Plan config blocks (issue #3252). All three are additive: a config

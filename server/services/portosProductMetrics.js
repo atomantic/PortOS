@@ -17,7 +17,13 @@ import { getAllTrainingEntries } from './postTrainingLogStore.js';
 import { listCommissions } from './creativeCommissions/store.js';
 import { getProjectsByIds } from './creativeDirector/local.js';
 import { getInstanceFeatureStatus } from './instanceFeatures.js';
-import { computeUnifiedStreak, recordDayKey, ymdShift, ymdToUTC } from '../lib/post/postStreak.js';
+import {
+  computeUnifiedStreak,
+  filterPostEvidenceHistory,
+  recordDayKey,
+  ymdShift,
+  ymdToUTC,
+} from '../lib/post/postStreak.js';
 import { todayInTimezone } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 
@@ -55,8 +61,10 @@ export function summarizePostEngagement({ sessions = [], trainingEntries = [], t
     return { status: 'unavailable', reason: 'missing-local-day' };
   }
 
-  const scored = asArray(sessions);
-  const training = asArray(trainingEntries);
+  const { sessions: scored, training } = filterPostEvidenceHistory({
+    sessions: asArray(sessions),
+    training: asArray(trainingEntries),
+  });
   const scoredDates = new Set(scored.map((record) => dateKey(record, timezone)).filter(Boolean));
   const trainingDates = new Set(training.map((record) => dateKey(record, timezone)).filter(Boolean));
   const activeDates = new Set([...scoredDates, ...trainingDates]);
@@ -256,12 +264,18 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
     ])
       .then(async ([sessions, trainingEntries]) => {
         postHistory = { sessions, training: trainingEntries };
+        const evidence = filterPostEvidenceHistory(postHistory);
         const activeDates = [...new Set([
-          ...asArray(sessions).map((record) => dateKey(record, timezone)),
-          ...asArray(trainingEntries).map((record) => dateKey(record, timezone)),
+          ...evidence.sessions.map((record) => dateKey(record, timezone)),
+          ...evidence.training.map((record) => dateKey(record, timezone)),
         ].filter(Boolean))];
         return {
-          ...summarizePostEngagement({ sessions, trainingEntries, today, timezone }),
+          ...summarizePostEngagement({
+            sessions: evidence.sessions,
+            trainingEntries: evidence.training,
+            today,
+            timezone,
+          }),
           // Reading never counts a prompt as shown: the surfaces report that.
           funnel: await readPostFunnel(today, { activeDates }),
         };

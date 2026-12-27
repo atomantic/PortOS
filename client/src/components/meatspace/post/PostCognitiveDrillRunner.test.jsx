@@ -1323,3 +1323,157 @@ describe('MultipleChoiceRunner (stroop and mental-rotation)', () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 });
+
+describe('PostCognitiveDrillRunner — mid-drill Finish & save', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    for (const type of ['stroop', 'schulte-table', 'digit-span', 'reaction-time', 'flanker', 'go-no-go']) {
+      markDrillTutorialSeen(type);
+    }
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('stroop: hides Finish & save before trial 1, then pads remaining trials as unanswered on click', () => {
+    const onComplete = vi.fn();
+    const onFinishEarly = vi.fn();
+    const drill = {
+      type: 'stroop',
+      config: { count: 3 },
+      options: [
+        { name: 'red', hex: '#ef4444' },
+        { name: 'blue', hex: '#3b82f6' },
+      ],
+      trials: [
+        { word: 'RED', inkColor: 'blue', inkHex: '#3b82f6' },
+        { word: 'BLUE', inkColor: 'red', inkHex: '#ef4444' },
+        { word: 'RED', inkColor: 'red', inkHex: '#ef4444' },
+      ],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={2}
+        onComplete={onComplete}
+        onFinishEarly={onFinishEarly}
+        isTraining={false}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /blue/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onFinishEarly).toHaveBeenCalledTimes(1);
+    const result = onFinishEarly.mock.calls[0][0];
+    expect(result).toMatchObject({ module: 'cognitive', type: 'stroop' });
+    expect(result.questions).toHaveLength(3);
+    expect(result.questions[0]).toMatchObject({ index: 0, answered: 'blue', correct: true });
+    expect(result.questions[1]).toMatchObject({ index: 1, answered: null, correct: false, responseMs: 0 });
+    expect(result.questions[2]).toMatchObject({ index: 2, answered: null, correct: false, responseMs: 0 });
+  });
+
+  it('schulte-table: reveals Finish & save after finding 1 and emits partial click stream without fake errors', () => {
+    const onComplete = vi.fn();
+    const onFinishEarly = vi.fn();
+    const drill = {
+      type: 'schulte-table',
+      config: { size: 2 },
+      cells: [2, 1, 4, 3],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        onFinishEarly={onFinishEarly}
+        isTraining={false}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onFinishEarly).toHaveBeenCalledTimes(1);
+    expect(onFinishEarly.mock.calls[0][0]).toMatchObject({
+      module: 'cognitive',
+      type: 'schulte-table',
+      answeredCount: 1,
+      totalCount: 4,
+      errorCount: 0,
+      completion: 0.25,
+    });
+  });
+
+  it('reaction-time: pads remaining trials as unanswered and cancels pending advance timers', () => {
+    const onComplete = vi.fn();
+    const onFinishEarly = vi.fn();
+    const drill = {
+      type: 'reaction-time',
+      config: { mode: 'simple', count: 3 },
+      trials: [{ delayMs: 500 }, { delayMs: 500 }, { delayMs: 500 }],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        onFinishEarly={onFinishEarly}
+        isTraining={false}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    act(() => { vi.advanceTimersByTime(500); });
+    fireEvent.click(screen.getByRole('button', { name: 'GO!' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onFinishEarly).toHaveBeenCalledTimes(1);
+    const result = onFinishEarly.mock.calls[0][0];
+    expect(result.questions).toHaveLength(3);
+    expect(result.questions[0]).toMatchObject({ index: 0, answered: 'react', correct: true });
+    expect(result.questions[1]).toMatchObject({ index: 1, answered: null, correct: false, falseStart: false, responseMs: 0 });
+    expect(result.questions[2]).toMatchObject({ index: 2, answered: null, correct: false, falseStart: false, responseMs: 0 });
+  });
+
+  it('never renders Finish & save in benchmark mode', () => {
+    const onFinishEarly = vi.fn();
+    const drill = {
+      type: 'schulte-table',
+      config: { size: 2 },
+      cells: [2, 1, 4, 3],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={vi.fn()}
+        onFinishEarly={onFinishEarly}
+        benchmark={{ formId: 'a', protocolVersion: 1 }}
+        isTraining={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '1' }));
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+  });
+});

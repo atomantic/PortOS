@@ -416,13 +416,22 @@ CREATE TABLE IF NOT EXISTS post_runs (
     local_day DATE NOT NULL,
     started_at TIMESTAMPTZ NOT NULL,
     completed_at TIMESTAMPTZ,
-    status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('planned', 'in_progress', 'completed')),
+    status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('planned', 'in_progress', 'completed', 'lapsed')),
     planned JSONB NOT NULL DEFAULT '{}'::jsonb,
     data JSONB NOT NULL DEFAULT '{}'::jsonb,
     legacy BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'post_runs'::regclass
+        AND conname = 'post_runs_status_check' AND pg_get_constraintdef(oid) LIKE '%''lapsed''%') THEN
+      ALTER TABLE post_runs DROP CONSTRAINT IF EXISTS post_runs_status_check;
+      ALTER TABLE post_runs ADD CONSTRAINT post_runs_status_check
+        CHECK (status IN ('planned', 'in_progress', 'completed', 'lapsed'));
+    END IF;
+  END $$;
 
 CREATE INDEX IF NOT EXISTS idx_post_runs_mode_day ON post_runs (mode, local_day DESC);
 

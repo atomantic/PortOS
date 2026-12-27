@@ -4,6 +4,7 @@ import { DRILL_LABELS } from './constants';
 import PostSessionSummary from './PostSessionSummary';
 import PostCompletionActions from './PostCompletionActions';
 import useCompletionSave from './useCompletionSave';
+import { hasRecordedEvidence } from './usePostSession';
 import useMounted from '../../../hooks/useMounted';
 
 const WEAK_DRILL_THRESHOLD = 70;
@@ -21,10 +22,14 @@ function findLowestScoringWeakDrill(drillResults) {
   return lowest;
 }
 
-// Non-lapsed completed sessions save in the background on mount so leaving the
-// results screen never drops finished practice. `autoNavigate` (one-tap `?start=one`
-// runs) redirects as soon as that save succeeds; standard sessions stay on the
-// results screen so the user can review scores or continue today's routine.
+// Non-lapsed completed sessions — plus lapsed non-benchmark sessions that
+// captured at least one answer — save in the background on mount so leaving
+// the results screen never drops recorded practice. Lapsed zero-evidence runs
+// and lapsed timed benchmarks preserve manual opt-in so unattended timeouts
+// never silently submit an empty task or benchmark form. `autoNavigate`
+// (one-tap `?start=one` runs) redirects as soon as an automatic save succeeds;
+// standard sessions stay on the results screen so the user can review scores
+// or continue today's routine.
 export default function PostSessionResults({
   session,
   conditions = {},
@@ -77,7 +82,8 @@ export default function PostSessionResults({
     }
   }
 
-  const canAutoSave = state === 'complete' && !lapsed;
+  const hasEvidence = hasRecordedEvidence(drillResults);
+  const canAutoSave = state === 'complete' && (!lapsed || (!benchmark && hasEvidence));
   const { ensureSaved, saveError: autoSaveError } = useCompletionSave(canAutoSave, () => {
     autoStartedRef.current = true;
     return [saveOnce];
@@ -118,7 +124,8 @@ export default function PostSessionResults({
   const isFinishedState = state === 'complete' || state === 'saving' || state === 'saved';
   const showActions = isFinishedState && !(autoNavigate && isSavingInFlight);
   const weakDrill = !isTraining ? findLowestScoringWeakDrill(drillResults) : null;
-  const needsManualSave = Boolean(lapsed || shownSaveError);
+  const requiresManualOptIn = Boolean(lapsed && (benchmark || !hasEvidence));
+  const needsManualSave = Boolean(shownSaveError || (requiresManualOptIn && !isSaved));
   const saveLabel = needsManualSave
     ? (isTraining ? 'Log Training' : 'Save Session')
     : 'Done';
@@ -174,7 +181,17 @@ export default function PostSessionResults({
         </div>
       )}
 
-      {!autoNavigate && !shownSaveError && !lapsed && isFinishedState && (
+      {lapsed && (
+        <p className="text-center text-xs text-port-text-muted">
+          {benchmark
+            ? 'Benchmark paused past the time limit — not auto-saved.'
+            : hasEvidence
+              ? 'Session paused past the time limit — recorded progress is saved as lapsed.'
+              : 'Session paused past the time limit with no recorded answers — not auto-saved.'}
+        </p>
+      )}
+
+      {!autoNavigate && !shownSaveError && (!requiresManualOptIn || isSavingInFlight || isSaved) && isFinishedState && (
         <div
           role="status"
           aria-live="polite"

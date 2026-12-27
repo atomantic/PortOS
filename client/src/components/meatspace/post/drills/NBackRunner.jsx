@@ -50,7 +50,7 @@ export function buildNBackInkSequence(length, random = Math.random) {
   return out;
 }
 
-export default function NBackRunner({ drill, drillIndex, drillCount, onComplete, isTraining }) {
+export default function NBackRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
   const seq = drill.sequence || [];
   const n = drill.config?.n ?? 2;
   const stimulusMs = drill.config?.stimulusMs || 2500;
@@ -77,11 +77,23 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
   const startedAtRef = useRef(Date.now());
   const mountedRef = useMounted();
   const timeoutRef = useRef(null);
+  const finishedRef = useRef(false);
 
   const finish = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    clearTimeout(timeoutRef.current);
     const questions = buildNBackQuestions(seq, n, answersRef.current);
     onComplete(buildCognitiveResult({ type: 'n-back', drill, questions, totalMs: Date.now() - startedAtRef.current }));
   }, [drill, seq, n, onComplete]);
+
+  const finishEarly = useCallback(() => {
+    if (finishedRef.current || !onFinishEarly || benchmark) return;
+    finishedRef.current = true;
+    clearTimeout(timeoutRef.current);
+    const questions = buildNBackQuestions(seq, n, answersRef.current);
+    onFinishEarly(buildCognitiveResult({ type: 'n-back', drill, questions, totalMs: Date.now() - startedAtRef.current }));
+  }, [benchmark, drill, n, onFinishEarly, seq]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -142,10 +154,17 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
   const decisionDone = pos >= n ? pos - n : 0;
   const progressPct = decisionTotal > 0 ? Math.min(100, (decisionDone / decisionTotal) * 100) : 0;
   const active = pos >= 0 && pos < seq.length;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (decisionDone > 0 || pressed);
 
   return (
     <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader type="n-back" isTraining={isTraining} drillIndex={drillIndex} drillCount={drillCount} />
+      <DrillHeader
+        type="n-back"
+        isTraining={isTraining}
+        drillIndex={drillIndex}
+        drillCount={drillCount}
+        onFinishEarly={canFinishEarly ? finishEarly : null}
+      />
 
       <p className="text-center text-sm text-gray-400">
         Press <span className="text-white font-medium">Match</span> (or Space) when the letter matches the one{' '}

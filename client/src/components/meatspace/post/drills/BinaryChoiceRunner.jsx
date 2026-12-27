@@ -5,7 +5,7 @@ import { shouldIgnoreGlobalKey } from '../../../../lib/a11yKeyboard.js';
 import { buildCognitiveResult, scoreFlankerTrial, scoreTaskSwitchTrial } from '../cognitiveScoring';
 import DrillHeader from './DrillHeader';
 
-export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, isTraining }) {
+export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
   const cueDelayMs = type === 'task-switching' ? (drill.config?.cueStimulusIntervalMs || 700) : 0;
   const deadlineMs = drill.config?.responseDeadlineMs || 1800;
@@ -29,6 +29,16 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
   }, [type, drill, onComplete]);
   const finishRef = useRef(finish);
   finishRef.current = finish;
+
+  const finishEarly = useCallback(() => {
+    if (finishedRef.current || !onFinishEarly || benchmark) return;
+    finishedRef.current = true;
+    acceptingRef.current = false;
+    clearTimeout(cueTimerRef.current);
+    clearTimeout(deadlineTimerRef.current);
+    clearTimeout(advanceTimerRef.current);
+    onFinishEarly(buildCognitiveResult({ type, drill, questions: questionsRef.current, totalMs: Date.now() - startedAtRef.current }));
+  }, [benchmark, drill, onFinishEarly, type]);
 
   const recordAnswer = useCallback((answer) => {
     if (!acceptingRef.current) return;
@@ -98,10 +108,17 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
   const flankerCount = Math.max(1, drill.config?.flankerStrength || 2);
   const arrow = direction => direction === 'left' ? '←' : '→';
   const progressPct = trials.length ? (trialIdx / trials.length) * 100 : 0;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (trialIdx + (phase === 'feedback' ? 1 : 0)) > 0;
 
   return (
     <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader type={type} isTraining={isTraining} drillIndex={drillIndex} drillCount={drillCount} />
+      <DrillHeader
+        type={type}
+        isTraining={isTraining}
+        drillIndex={drillIndex}
+        drillCount={drillCount}
+        onFinishEarly={canFinishEarly ? finishEarly : null}
+      />
       <p className="text-center text-sm text-gray-400">
         {type === 'task-switching'
           ? <>Use the <span className="text-white font-medium">cued rule</span>; ignore the other attributes.</>
