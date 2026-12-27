@@ -134,10 +134,8 @@ export default function DailyPostWidget() {
         )}
       </div>}
 
-      {/* Top "what to practice next" recommendation (issue #2100). Shown once today is
-          done and the card opens the launcher; until then the card starts one drill,
-          which need not be this one. */}
-      {completedToday && topRec && (
+      {/* Top "what to practice next" recommendation (issue #2100). */}
+      {topRec?.title && (
         <div className="mt-3 flex items-start gap-2 pt-3 border-t border-port-border">
           <Compass size={14} className="text-port-accent mt-0.5 shrink-0" />
           <div className="min-w-0">

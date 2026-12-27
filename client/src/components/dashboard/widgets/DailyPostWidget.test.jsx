@@ -61,6 +61,36 @@ describe('DailyPostWidget', () => {
     await waitFor(() => expect(reportPostFunnelStep.mock.calls).toEqual(calls));
   });
 
+  it.each([false, true])('shows the top recommended drill regardless of completion state (done: %s)', async (completedToday) => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockResolvedValue({ completedToday, currentStreak: 3 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({
+      recommendations: [{ title: 'Mental Math: 2-digit multiplication' }],
+    });
+    render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+
+    expect(await screen.findByText('Up next')).toBeInTheDocument();
+    expect(screen.getByText('Mental Math: 2-digit multiplication')).toBeInTheDocument();
+    if (!completedToday) {
+      expect(screen.getByRole('link', { name: 'One drill, about a minute' })).toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F');
+      await waitFor(() => expect(reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard'));
+    } else {
+      expect(reportPostFunnelStep).not.toHaveBeenCalled();
+    }
+  });
+
+  it('omits Up next cleanly when recommendations fail before completion', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 1 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockRejectedValue(new Error('rec error'));
+    render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+
+    expect(await screen.findByRole('link', { name: 'One drill, about a minute' })).toBeInTheDocument();
+    expect(screen.queryByText('Up next')).toBeNull();
+  });
+
   it('shows no zero streak after a break', async () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
     mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 0, longestStreak: 11 });

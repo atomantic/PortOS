@@ -1,10 +1,11 @@
 // Shows goal completion and progress on the dashboard.
 
 import ProgressBar from '../../ui/ProgressBar.jsx';
-import { Fragment, memo, useMemo } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from '../../../lib/router/index.js';
 import { ChevronRight, AlertTriangle, Target } from '../../icons';
 import { getGoals } from '../../../services/apiGoals.js';
+import { getPostStats } from '../../../services/apiMeatspace.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { useTimeTick } from '../../../hooks/useTimeTick';
 import { equalListByKeys } from '../../../lib/compareHelpers';
@@ -56,10 +57,10 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
   // Dashboard widgets fail closed on an unreadable feature list: a gated page
   // link stays hidden rather than pointing at a feature this install does not run.
   const { features } = useInstanceFeatures();
-  const isFeatureEnabled = (featureId) => (
+  const isFeatureEnabled = useCallback((featureId) => (
     !featureId
     || (Array.isArray(features) && features.some((feature) => feature.id === featureId && feature.enabled === true))
-  );
+  ), [features]);
 
   const { goals, stalledCount, avgProgress } = useMemo(() => {
     if (!goalsData?.goals?.length) return { goals: [], stalledCount: 0, avgProgress: 0 };
@@ -85,6 +86,37 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
     // over the derivation re-runs so a goal can cross the stall threshold
     // without needing a new resource snapshot.
   }, [goalsData, tick]);
+
+  const hasPostGoal = useMemo(() => (
+    !loading
+    && isFeatureEnabled('post')
+    && goals.some((goal) => getGoalFeatureAreas(goal, isFeatureEnabled).some((area) => area.area === 'post'))
+  ), [loading, goals, isFeatureEnabled]);
+
+  // Sentinel: `null` while loading or when stats cannot be read so POST
+  // impressions fail closed rather than inflating on completed or errored days.
+  const [postCompletedToday, setPostCompletedToday] = useState(null);
+
+  useEffect(() => {
+    if (!hasPostGoal) {
+      setPostCompletedToday(null);
+      return undefined;
+    }
+    let active = true;
+    setPostCompletedToday(null);
+    getPostStats(undefined, { silent: true })
+      .then((stats) => {
+        if (!active) return;
+        setPostCompletedToday(typeof stats?.completedToday === 'boolean' ? stats.completedToday : null);
+      })
+      .catch(() => {
+        if (!active) return;
+        setPostCompletedToday(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasPostGoal]);
 
   if (loading || !goals.length) return null;
 
@@ -163,7 +195,7 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
                         {area.label}
                       </Link>
                     );
-                    if (area.area === 'post') {
+                    if (area.area === 'post' && postCompletedToday === false) {
                       return (
                         <Fragment key={area.area}>
                           <PostPromptShown surface="dashboard" />

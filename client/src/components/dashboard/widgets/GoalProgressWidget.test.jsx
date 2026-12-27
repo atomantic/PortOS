@@ -6,6 +6,7 @@ import GoalProgressWidget from './GoalProgressWidget';
 
 const mocks = vi.hoisted(() => ({
   getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
   reportPostFunnelStep: vi.fn(),
   resource: { data: null, loading: false },
 }));
@@ -14,6 +15,9 @@ vi.mock('../../../hooks/useSocketResource', () => ({
   useSocketResource: () => mocks.resource,
 }));
 vi.mock('../../../services/apiGoals.js', () => ({ getGoals: vi.fn() }));
+vi.mock('../../../services/apiMeatspace.js', () => ({
+  getPostStats: mocks.getPostStats,
+}));
 vi.mock('../../../services/apiPostFunnel.js', () => ({
   reportPostFunnelStep: mocks.reportPostFunnelStep,
 }));
@@ -48,6 +52,7 @@ beforeEach(() => {
   mocks.getInstanceFeatures.mockResolvedValue({
     features: [{ id: 'post', enabled: true }, { id: 'health', enabled: false }],
   });
+  mocks.getPostStats.mockResolvedValue({ completedToday: false });
   mocks.resource = {
     loading: false,
     data: {
@@ -115,7 +120,8 @@ describe('GoalProgressWidget related pages', () => {
     try {
       await renderWidget();
       await waitFor(() => expect(screen.getByRole('link', { name: 'Daily POST' })).toBeTruthy());
-      expect(observers).toHaveLength(1);
+      await waitFor(() => expect(observers).toHaveLength(1));
+      expect(mocks.getPostStats).toHaveBeenCalledWith(undefined, { silent: true });
       expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
 
       act(() => observers[0].trigger(true));
@@ -126,13 +132,78 @@ describe('GoalProgressWidget related pages', () => {
     }
   });
 
-  it('does not report a POST shown impression when the post feature is disabled', async () => {
+  it('suppresses dashboard POST shown impressions when POST is already completed today', async () => {
+    mocks.getPostStats.mockResolvedValue({ completedToday: true });
+    const observers = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+      observe() {
+        this.callback([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    });
+    try {
+      await renderWidget();
+      await waitFor(() => expect(mocks.getPostStats).toHaveBeenCalledWith(undefined, { silent: true }));
+      expect(screen.getByRole('link', { name: 'Daily POST' })).toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F');
+      expect(observers).toHaveLength(0);
+      expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('fails closed on dashboard POST shown impressions when POST stats are unavailable', async () => {
+    mocks.getPostStats.mockRejectedValue(new Error('offline'));
+    const observers = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+      observe() {
+        this.callback([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    });
+    try {
+      await renderWidget();
+      await waitFor(() => expect(mocks.getPostStats).toHaveBeenCalledWith(undefined, { silent: true }));
+      expect(screen.getByRole('link', { name: 'Daily POST' })).toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F');
+      expect(observers).toHaveLength(0);
+      expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not report a POST shown impression or fetch POST stats when the post feature is disabled', async () => {
     mocks.getInstanceFeatures.mockResolvedValue({
       features: [{ id: 'post', enabled: false }, { id: 'health', enabled: false }],
     });
     await renderWidget();
 
     expect(screen.queryByRole('link', { name: 'Daily POST' })).toBeNull();
+    expect(mocks.getPostStats).not.toHaveBeenCalled();
+    expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it('does not fetch POST stats when no active goal links to post', async () => {
+    mocks.resource = {
+      loading: false,
+      data: {
+        goals: [
+          goal({ id: 'g-film', title: 'Finish the film', category: 'creative' }),
+        ],
+      },
+    };
+    await renderWidget();
+
+    expect(screen.queryByRole('link', { name: 'Daily POST' })).toBeNull();
+    expect(mocks.getPostStats).not.toHaveBeenCalled();
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 });
