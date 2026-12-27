@@ -27,7 +27,6 @@ const SHIPPED_REFRESHABLE = [
   // one MODEL_FETCHERS row covers all of them (provider/providerGateways.js).
   'opencode-openrouter', 'opencode-openrouter-tui', 'openrouter',
   'opencode-nvidia-nim', 'opencode-nvidia-nim-tui',
-  'nodecode', 'opencode-nodecode', 'opencode-nodecode-tui',
   'atlara', 'opencode-atlara', 'opencode-atlara-tui',
   'codex', 'codex-tui',
   // The local-backed Codex wrapper resolves through the OLLAMA row, not codex's:
@@ -97,6 +96,13 @@ describe('MODEL_FETCHERS — shipped catalog visibility is unchanged', () => {
         `${provider.id}: model-refresh visibility changed`,
       ).toBe(SHIPPED_REFRESHABLE.includes(provider.id));
     }
+  });
+});
+
+describe('legacy Nodecode records', () => {
+  it('keeps model refresh available for existing configured connections', () => {
+    const providers = JSON.parse(readFileSync(resolve(__dirname, '../../../../scripts/migrations/__fixtures__/489-nodecode-providers.json'), 'utf8'));
+    for (const provider of Object.values(providers)) expect(canRefreshModels(provider)).toBe(true);
   });
 });
 

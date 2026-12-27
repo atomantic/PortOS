@@ -227,6 +227,26 @@ describe('stored catalog errors', () => {
 });
 
 describe('POST /api/providers/services', () => {
+  it('hides Nodecode from new service definitions, but still lists configured legacy services', async () => {
+    const existing = graphFixture();
+    existing.connections.push(instance({
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', kind: 'gateway:nodecode', slug: 'nodecode', definitionId: 'nodecode',
+      plan: 'paid', transports: { openai: { baseUrl: 'https://api.nodecode.ai/v1' } },
+      credentials: { apiKey: 'example-legacy-key' },
+    }));
+    store.readGraph.mockResolvedValue(existing);
+    const definitions = await request(app()).get('/api/providers/service-definitions');
+    expect(definitions.status).toBe(200);
+    expect(definitions.body.definitions.map((row) => row.id)).toContain('openai-compatible');
+    expect(definitions.body.definitions.map((row) => row.id)).not.toContain('nodecode');
+    const services = await request(app()).get('/api/providers/services');
+    expect(services.body.services.find((row) => row.slug === 'nodecode')).toMatchObject({ definitionId: 'nodecode', readiness: 'ready' });
+    const creation = await request(app()).post('/api/providers/services').send({ definitionId: 'nodecode' });
+    expect(creation.status).toBe(400);
+    expect(creation.body.code).toBe('SERVICE_DEFINITION_LEGACY_ONLY');
+    expect(store.writeGraph).not.toHaveBeenCalled();
+  });
+
   it('creates an instance from a definition with the next free slug, the first plan, and no probe', async () => {
     const res = await request(app()).post('/api/providers/services')
       .send({ definitionId: 'nvidia-nim', credentials: { apiKey: 'example-new-key' } });

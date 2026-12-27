@@ -232,6 +232,7 @@ export function createService({
       definitionId, slug: slug ?? allocateServiceSlug(definitionId, taken), plan, transports, credentials, credentialVia,
     });
     const { definition } = instance;
+    if (definition.legacyOnly) throw new ServerError('This integration is retained for existing connections only. Add an OpenAI-compatible endpoint instead.', { status: 400, code: 'SERVICE_DEFINITION_LEGACY_ONLY' });
 
     const connection = {
       id: randomUUID(),

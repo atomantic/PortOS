@@ -20,6 +20,22 @@ for coding agents.
 If you can no longer work on a claimed issue, leave a comment so the maintainer
 can make it available again.
 
+## Hosted AI service proposals
+
+PortOS is local-runtime and subscription-first. Its shipped service and model
+catalogs are curated recommendations, not a directory of every compatible
+API. A vendor-maintained gateway, a marketing request, or compatibility with
+the OpenAI API alone is not sufficient to add a named service or default preset.
+
+Prefer a user-configured OpenAI-compatible endpoint. Proposals for a separate
+built-in service need a demonstrated PortOS user need and a durable,
+differentiated capability (for example a supported subscription harness, a
+meaningful ongoing free model offering, or unique functionality). Document
+availability, pricing and free-tier conditions, trust and data handling, the
+reason generic composition is insufficient, and maintenance/testing needs.
+Disclose any relationship to the service. Never enable a paid service or turn
+on paid fallback as a side effect of an install, migration, or catalog refresh.
+
 ## Platform support and issue triage
 
 macOS is the primary interactive app and browser target. Windows is secondary.

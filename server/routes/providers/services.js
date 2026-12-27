@@ -41,7 +41,7 @@ export function createProviderServiceRoutes() {
    * cacheable for the process lifetime.
    */
   router.get('/service-definitions', asyncHandler(async (_req, res) => {
-    res.json({ definitions: SERVICE_DEFINITIONS.map(presentServiceDefinition) });
+    res.json({ definitions: SERVICE_DEFINITIONS.filter((definition) => !definition.legacyOnly).map(presentServiceDefinition) });
   }));
 
   // Create an instance from a definition. Nothing is probed and no route is
