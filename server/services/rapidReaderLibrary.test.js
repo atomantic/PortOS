@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -169,6 +169,7 @@ describe('rapid reader shelf store', () => {
         wordCount: 3,
         addedAt: created.addedAt,
         updatedAt: created.updatedAt,
+        recordRevision: expect.any(String),
       });
       expect('text' in index.config.entries[created.id]).toBe(false);
 
@@ -180,6 +181,7 @@ describe('rapid reader shelf store', () => {
         author: 'Charles Stross',
         sourceType: 'accelerando',
         wordCount: upserted.wordCount,
+        recordRevision: expect.any(String),
       });
       expect('text' in index.config.entries.accelerando).toBe(false);
 
@@ -204,7 +206,7 @@ describe('rapid reader shelf store', () => {
 
       const listed = await library.listRapidReaderLibrary();
       expect(listed.map((e) => e.id)).toEqual([second.id, first.id]);
-      expect(listed.every((e) => !('text' in e))).toBe(true);
+      expect(listed.every((e) => !('text' in e) && !('recordRevision' in e))).toBe(true);
       expect(loadOneSpy).not.toHaveBeenCalled();
       expect(loadAllSpy).not.toHaveBeenCalled();
 
@@ -248,12 +250,84 @@ describe('rapid reader shelf store', () => {
         updatedAt: '2026-01-01T00:00:00.000Z',
       }]);
       expect(loadOneSpy).toHaveBeenCalledTimes(1);
-      expect(readTypeIndex().config.entries[legacyId]).toEqual(firstList[0]);
+      expect(readTypeIndex().config.entries[legacyId]).toEqual({
+        ...firstList[0],
+        recordRevision: expect.any(String),
+      });
 
       loadOneSpy.mockClear();
       const secondList = await library.listRapidReaderLibrary();
       expect(secondList).toEqual(firstList);
       expect(loadOneSpy).not.toHaveBeenCalled();
+
+      loadOneSpy.mockRestore();
+    });
+
+    it('reconciles shelf listings after a same-ID upsert writes the record and the type-index write fails', async () => {
+      await library.upsertAccelerandoShelfEntry(ACCELERANDO);
+      const originalRev = readTypeIndex().config.entries.accelerando.recordRevision;
+
+      const queueSpy = vi.spyOn(library.rapidReaderLibraryStore, 'queueTypeIndexWrite')
+        .mockRejectedValueOnce(new Error('simulated type-index write failure'));
+
+      await expect(library.upsertAccelerandoShelfEntry({
+        ...ACCELERANDO,
+        title: 'Accelerando (Revised Edition)',
+        text: 'One two three four.',
+      })).rejects.toThrow('simulated type-index write failure');
+      queueSpy.mockRestore();
+
+      // The authoritative per-record file already has the revised title while the manifest is stale.
+      expect((await library.getRapidReaderLibraryEntry('accelerando')).title).toBe('Accelerando (Revised Edition)');
+      expect(readTypeIndex().config.entries.accelerando.title).toBe('Accelerando');
+      expect(readTypeIndex().config.entries.accelerando.recordRevision).toBe(originalRev);
+
+      const loadOneSpy = vi.spyOn(library.rapidReaderLibraryStore, 'loadOne');
+      const listed = await library.listRapidReaderLibrary();
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({
+        id: 'accelerando',
+        title: 'Accelerando (Revised Edition)',
+        wordCount: 4,
+      });
+      expect('recordRevision' in listed[0]).toBe(false);
+      expect(loadOneSpy).toHaveBeenCalledTimes(1);
+      expect(loadOneSpy).toHaveBeenCalledWith('accelerando');
+      expect(readTypeIndex().config.entries.accelerando.title).toBe('Accelerando (Revised Edition)');
+
+      // Once reconciled, subsequent list calls return to the metadata-only hot path.
+      loadOneSpy.mockClear();
+      const steady = await library.listRapidReaderLibrary();
+      expect(steady[0].title).toBe('Accelerando (Revised Edition)');
+      expect(loadOneSpy).not.toHaveBeenCalled();
+      loadOneSpy.mockRestore();
+    });
+
+    it('hides and prunes already-manifested records when their on-disk index.json is truncated or removed', async () => {
+      const kept = await library.createPastedRapidReaderEntry({ title: 'Healthy', text: 'alpha bravo' });
+      const truncated = await library.createPastedRapidReaderEntry({ title: 'Truncated', text: 'charlie delta' });
+      const unlinked = await library.createPastedRapidReaderEntry({ title: 'Unlinked', text: 'echo foxtrot' });
+
+      expect(readTypeIndex().config.entries[truncated.id]).toBeDefined();
+      expect(readTypeIndex().config.entries[unlinked.id]).toBeDefined();
+
+      // Truncate one already-manifested record to 0 bytes and unlink another's index.json while leaving its dir.
+      truncateSync(join(LIBRARY_DIR, truncated.id, 'index.json'), 0);
+      unlinkSync(join(LIBRARY_DIR, unlinked.id, 'index.json'));
+
+      await expect(library.getRapidReaderLibraryEntry(truncated.id)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+      await expect(library.getRapidReaderLibraryEntry(unlinked.id)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+
+      const loadOneSpy = vi.spyOn(library.rapidReaderLibraryStore, 'loadOne');
+      const listed = await library.listRapidReaderLibrary();
+      expect(listed.map((e) => e.id)).toEqual([kept.id]);
+      expect(loadOneSpy).toHaveBeenCalledTimes(1);
+      expect(loadOneSpy).toHaveBeenCalledWith(truncated.id);
+
+      const repairedIndex = readTypeIndex();
+      expect(repairedIndex.config.entries[kept.id]).toBeDefined();
+      expect(repairedIndex.config.entries[truncated.id]).toBeUndefined();
+      expect(repairedIndex.config.entries[unlinked.id]).toBeUndefined();
 
       loadOneSpy.mockRestore();
     });

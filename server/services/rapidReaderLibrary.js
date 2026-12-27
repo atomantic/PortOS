@@ -8,6 +8,7 @@
 import { atomicWrite, ensureDir, PATHS } from '../lib/fileUtils.js';
 import { createCollectionStore } from '../lib/collectionStore.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { fileRevision } from '../lib/fileRevisionCache.js';
 import { htmlToText } from '../lib/htmlToText.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { isPlainObject, ownRecord } from '../lib/objects.js';
@@ -45,6 +46,8 @@ function assertText(text) {
   if (textBytes(text) > MAX_RAPID_READER_TEXT_BYTES) throw new ServerError('Text exceeds the 2 MiB limit', { status: 400, code: 'VALIDATION_ERROR' });
 }
 function metadata(record) { const { text, ...entry } = record; return entry; }
+function manifestEntry(record, recordRevision) { return { ...metadata(record), recordRevision }; }
+function shelfEntry(entry) { const { recordRevision, text, ...publicEntry } = entry; return publicEntry; }
 function isValidManifestEntry(id, entry) {
   return isPlainObject(entry)
     && entry.id === id
@@ -52,7 +55,9 @@ function isValidManifestEntry(id, entry) {
     && Boolean(normalizeTitle(entry.title))
     && VALID_SOURCE_TYPES.has(entry.sourceType)
     && typeof entry.updatedAt === 'string'
-    && isValidWordCount(entry.wordCount);
+    && isValidWordCount(entry.wordCount)
+    && typeof entry.recordRevision === 'string'
+    && entry.recordRevision.length > 0;
 }
 function sortByUpdatedDesc(entries) {
   return entries.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
@@ -85,36 +90,64 @@ export async function listRapidReaderLibrary() {
     rapidReaderLibraryStore.listIds(),
   ]);
   const rawEntries = isPlainObject(index.config?.entries) ? index.config.entries : null;
-  const missingIds = [];
+  const revisions = await mapWithConcurrency(
+    ids,
+    BACKFILL_CONCURRENCY,
+    (id) => fileRevision(rapidReaderLibraryStore.recordPath(id)),
+  );
+  const staleIds = [];
+  const observedRevisions = new Map();
   const listed = [];
-  for (const id of ids) {
+  let hasMissingFileManifestEntry = false;
+  ids.forEach((id, i) => {
+    const rev = revisions[i];
     const entry = ownRecord(rawEntries, id);
-    if (isValidManifestEntry(id, entry)) listed.push(entry);
-    else missingIds.push(id);
-  }
-  if (missingIds.length === 0) return sortByUpdatedDesc(listed);
+    if (!rev) {
+      if (entry !== undefined) hasMissingFileManifestEntry = true;
+      return;
+    }
+    observedRevisions.set(id, rev);
+    if (isValidManifestEntry(id, entry) && entry.recordRevision === rev) {
+      listed.push(shelfEntry(entry));
+    } else {
+      staleIds.push(id);
+    }
+  });
+  if (staleIds.length === 0 && !hasMissingFileManifestEntry) return sortByUpdatedDesc(listed);
 
-  const loaded = await mapWithConcurrency(missingIds, BACKFILL_CONCURRENCY, (id) => rapidReaderLibraryStore.loadOne(id));
+  const loaded = staleIds.length > 0
+    ? await mapWithConcurrency(staleIds, BACKFILL_CONCURRENCY, (id) => rapidReaderLibraryStore.loadOne(id))
+    : [];
   const backfilled = new Map();
-  missingIds.forEach((id, i) => {
-    if (loaded[i]) backfilled.set(id, metadata(loaded[i]));
+  staleIds.forEach((id, i) => {
+    if (loaded[i]) backfilled.set(id, manifestEntry(loaded[i], observedRevisions.get(id)));
   });
 
+  const staleSet = new Set(staleIds);
   const reconciled = await rapidReaderLibraryStore.queueTypeIndexWrite(async () => {
     const [current, currentIds] = await Promise.all([
       rapidReaderLibraryStore.loadTypeIndex(),
       rapidReaderLibraryStore.listIds(),
     ]);
     const currentEntries = isPlainObject(current.config?.entries) ? current.config.entries : null;
+    const currentRevisions = await mapWithConcurrency(
+      currentIds,
+      BACKFILL_CONCURRENCY,
+      (id) => fileRevision(rapidReaderLibraryStore.recordPath(id)),
+    );
     const nextEntries = {};
-    for (const id of currentIds) {
+    currentIds.forEach((id, i) => {
+      const latestRev = currentRevisions[i];
+      if (!latestRev) return;
       const existing = ownRecord(currentEntries, id);
-      if (isValidManifestEntry(id, existing)) {
+      if (isValidManifestEntry(id, existing) && existing.recordRevision === latestRev) {
         nextEntries[id] = existing;
       } else if (backfilled.has(id)) {
         nextEntries[id] = backfilled.get(id);
+      } else if (!staleSet.has(id) && isValidManifestEntry(id, existing)) {
+        nextEntries[id] = existing;
       }
-    }
+    });
     const needsWrite = currentEntries === null
       || Object.keys(nextEntries).length !== Object.keys(currentEntries).length
       || Object.keys(nextEntries).some((id) => ownRecord(currentEntries, id) !== nextEntries[id]);
@@ -127,7 +160,7 @@ export async function listRapidReaderLibrary() {
         updatedAt: now(),
       });
     }
-    return Object.values(nextEntries);
+    return Object.values(nextEntries).map(shelfEntry);
   });
   return sortByUpdatedDesc(reconciled);
 }
@@ -138,7 +171,11 @@ export async function getRapidReaderLibraryEntry(id) {
 }
 async function saveEntry(entry) {
   await rapidReaderLibraryStore.saveOne(entry.id, entry);
-  await writeTypeIndexEntries((entries) => { entries[entry.id] = metadata(entry); });
+  const recordRevision = await fileRevision(rapidReaderLibraryStore.recordPath(entry.id));
+  await writeTypeIndexEntries((entries) => {
+    if (recordRevision) entries[entry.id] = manifestEntry(entry, recordRevision);
+    else delete entries[entry.id];
+  });
   return entry;
 }
 export async function createPastedRapidReaderEntry({ title, author, text }) {
