@@ -85,7 +85,6 @@ Web SDK only when a live avatar session has started. Existing sessions and snaps
 | `@fuman/node` | 2 | KEEP | `server/services/messageBridges/telegramRuntime.js` — TCP connections for the Telegram bridge | MIT, by the mtcute author; supplies the socket type `@mtcute/core`'s transport layer reads. No install scripts |
 | `@mtcute/core` | 2 | KEEP | `server/services/messageBridges/telegram.js` — the Telegram user login, sync and send behind Messages chat accounts (#22244) | MIT MTProto 2.0 client. Owning MTProto (auth-key exchange, TL schema, updates) would be a project of its own. `@mtcute/node` is skipped on purpose: it adds a native SQLite driver PortOS does not need, because the session is an exported string in PortOS's encrypted store. Crypto, transport and platform are owned in `telegramRuntime.js` (AES-IGE on `node:crypto`, so no WebAssembly). Pure JavaScript, no install scripts |
 | `@whiskeysockets/baileys` | 2 | KEEP | `server/services/messageBridges/whatsapp.js` links and receives from WhatsApp devices (#22248) | Exact pin for the WhatsApp Web protocol and Signal key handling. PortOS owns the encrypted auth store. |
-
 | `@google/stitch` | 2 | KEEP | `server/services/portosMetrics/stitchReporting.js` — optional Stitch Loop reporting of the aggregate PortOS Metrics report | Apache-2.0 CLI from Google Labs, run as a child process only when the off-by-default `stitch-loop` instance feature sends a report. Its only dependency is `zod`; no install scripts |
 | `@novnc/novnc` | 1 | KEEP | PortDeck remote desktop viewer | Mature RFB/VNC protocol implementation; replacing it would require owning multiple security types and framebuffer encodings |
 | `trtc-sdk-v5` | 2 | KEEP | Vivix live avatar player (`server/runtimes/vivix-live`) | ISC. Vivix streams its live avatar over Tencent RTC; the player is a self-contained browser script served only to an authorized client that has an open session |
@@ -93,7 +92,11 @@ Web SDK only when a live avatar session has started. Existing sessions and snaps
 
 ## Runtime-loaded third-party code
 
-These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists them, so Dependabot never sees them and dependency reviews have to read them here. Their constants live in [`strudelFrame.js`](../client/src/components/music/strudelFrame.js), which plays the generated code for the Music Designer's "Code" engine.
+No manifest lists the code in this section, so Dependabot never sees it and dependency reviews have to read it here.
+
+### Strudel and Tone.js
+
+These bundles are fetched from cdn.jsdelivr.net at runtime. Their constants live in [`strudelFrame.js`](../client/src/components/music/strudelFrame.js), which plays the generated code for the Music Designer's "Code" engine.
 
 | Bundle | License | Version constant | Integrity constant |
 |--------|---------|------------------|--------------------|
@@ -103,6 +106,20 @@ These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists th
 - **Boundary:** each bundle loads only inside an `<iframe sandbox="allow-scripts">` without `allow-same-origin`, so the frame has an opaque origin with no PortOS cookies, storage or DOM. The frame's CSP starts from `default-src 'none'`, sets `connect-src 'none'`, `form-action 'none'` and `base-uri 'none'`, and allows as its only remote script that language's pinned bundle URL, checked against its SRI hash. Inline script, `eval` and `data:` scripts are allowed because the generated code and Strudel's AudioWorklet modules need them.
 - **Why fetched rather than vendored:** Strudel is AGPL-3.0, so it stays out of this repository. Tone.js uses the same path for one consistent, auditable route.
 - **Upgrading:** change the version constant and its SRI hash together.
+
+### Callable Tiny lip sync
+
+A user's explicit install downloads these two archives from registry.npmjs.org. PortOS extracts only the allowlisted files and runs no npm lifecycle scripts.
+
+| Package | License | Version | Archive pin | File pins |
+|---------|---------|---------|-------------|-----------|
+| `callable-lipsync` | Apache-2.0 | `0.9.0` | `ARCHIVES['callable-npm']` (size and SHA-256) | `CALLABLE_ASSETS` |
+| `onnxruntime-web` | MIT | `1.31.1` | `ARCHIVES['ort-npm']` (size and SHA-256) | `CALLABLE_ASSETS` |
+
+`ARCHIVES` is in [`callableRuntime.js`](../server/services/voice/callableRuntime.js) and `CALLABLE_ASSETS` in [`callableAssets.js`](../server/lib/voice/callableAssets.js).
+
+- **Boundary:** the code runs only in a dedicated network-denied worker inside an opaque-origin sandboxed iframe. See [voice](./features/voice.md).
+- **Upgrading:** change the archive and file pins together, along with the versions in the install directory name and `CALLABLE_VERSION`. A new model or runtime pin must repeat the browser isolation proof recorded in `callableAssets.js`.
 
 The Signal bridge installs upstream [signal-cli](https://github.com/AsamK/signal-cli) (GPL-3.0) as an unmodified runtime. [Its installer](../server/services/messageBridges/signalDaemon.js) pins the release and SHA-256 together. Java-backed hosts use a user-private Unix socket; the Java-free option uses the native Linux build in a local Docker container with private subprocess pipes.
 
