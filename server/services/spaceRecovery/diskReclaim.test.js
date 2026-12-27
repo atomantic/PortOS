@@ -1,0 +1,167 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const MB = 1024 * 1024;
+const GB = 1024 ** 3;
+
+const host = vi.hoisted(() => ({ freeBlocks: 100, sizes: {} }));
+
+vi.mock('node:fs/promises', async (importOriginal) => ({
+  ...(await importOriginal()),
+  statfs: vi.fn(async () => ({ blocks: 1000, bsize: GB, bfree: host.freeBlocks, bavail: host.freeBlocks })),
+}));
+vi.mock('../../lib/volumeCapacity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  readMacAvailableCapacity: vi.fn(async (paths) => paths.map(() => null)),
+}));
+vi.mock('../../lib/fileCore.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  dirSize: vi.fn(async (path) => host.sizes[path] ?? 0),
+}));
+vi.mock('./hostCacheCleanup.js', () => ({
+  listHostCaches: vi.fn(async () => []),
+  clearHostCache: vi.fn(async (id) => ({ id, label: 'uv package cache', status: 'cleared', reason: null })),
+}));
+vi.mock('./simulatorStorage.js', () => ({
+  isSimulatorStorageId: (id) => id.startsWith('simulators:'),
+  listSimulatorStorage: vi.fn(async () => []),
+  clearSimulatorStorage: vi.fn(async (id) => ({ id, label: 'Simulators', status: 'cleared', reason: null })),
+}));
+vi.mock('../dataManager.js', () => ({
+  getDataOverview: vi.fn(async () => ({ categories: [] })),
+  getCategoryDetail: vi.fn(async () => null),
+  purgeCategory: vi.fn(async () => ({})),
+}));
+vi.mock('../orphanedPartialGc.js', () => ({
+  collectPartialSweepDirs: vi.fn(async () => []),
+  sweepOrphanedDownloadPartials: vi.fn(async () => ({ deleted: 0 })),
+}));
+
+const { listHostCaches, clearHostCache } = await import('./hostCacheCleanup.js');
+const { listSimulatorStorage } = await import('./simulatorStorage.js');
+const { getDataOverview, getCategoryDetail, purgeCategory } = await import('../dataManager.js');
+const { readMacAvailableCapacity } = await import('../../lib/volumeCapacity.js');
+const { PATHS } = await import('../../lib/fileUtils.js');
+const { join } = await import('node:path');
+const { listDiskReclaim, freeDiskReclaimCategory, RECLAIMABLE_DATA_CATEGORIES } = await import('./diskReclaim.js');
+const { CATEGORIES } = await import('../dataManagerCategories.js');
+
+const category = (key, size, extra = {}) => ({
+  key, label: key, description: `${key} description`, size, busy: false, busyReason: null,
+  deletable: true, purgeScope: 'category', ...extra,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  host.freeBlocks = 100;
+  host.sizes = {};
+  listHostCaches.mockResolvedValue([]);
+  listSimulatorStorage.mockResolvedValue([]);
+  getDataOverview.mockResolvedValue({ categories: [] });
+  getCategoryDetail.mockResolvedValue(null);
+});
+
+describe('listDiskReclaim', () => {
+  it('only offers whole-category purges of regenerable PortOS data', () => {
+    for (const key of RECLAIMABLE_DATA_CATEGORIES) {
+      expect(CATEGORIES[key]?.deletable, key).toBe(true);
+      expect(CATEGORIES[key]?.purgeScope, key).toBe('category');
+    }
+    for (const key of ['backup', 'db-dumps', 'repos', 'runs', 'screenshots', 'images', 'videos', 'browser-downloads', 'browser-profile', 'conflict-journal', 'supercollider', 'code-animation-exports']) {
+      expect(RECLAIMABLE_DATA_CATEGORIES).not.toContain(key);
+    }
+  });
+
+  it('never offers the conflict journal or staging a live job may hold', async () => {
+    getDataOverview.mockResolvedValue({ categories: [
+      category('conflict-journal', 20 * MB), category('supercollider', 20 * MB), category('code-animation-exports', 20 * MB),
+    ] });
+    expect((await listDiskReclaim()).categories).toEqual([]);
+    for (const key of ['conflict-journal', 'supercollider', 'code-animation-exports']) {
+      await expect(freeDiskReclaimCategory(`data:${key}`)).rejects.toMatchObject({ status: 409 });
+    }
+    expect(purgeCategory).not.toHaveBeenCalled();
+  });
+
+  it('lists host caches, safe data categories and purgeable cache entries, largest first', async () => {
+    listHostCaches.mockResolvedValue([{ id: 'cache:uv', label: 'uv package cache', reason: 'uv downloads again.', estimatedBytes: 300 * MB, busy: false }]);
+    getDataOverview.mockResolvedValue({ categories: [
+      category('video-thumbnails', 50 * MB),
+      category('backup', 900 * MB),
+      category('images', 800 * MB, { purgeScope: 'items' }),
+      category('jira-reports', 100),
+      category('runs', 700 * MB),
+    ] });
+    getCategoryDetail.mockResolvedValue({ busy: false, items: [
+      { name: 'lane-health', label: 'Audit lane health', description: 'Rebuilt.', size: 20 * MB, canPurge: true },
+      { name: 'runtimes', label: 'Runtimes', description: 'Models.', size: 5 * GB, canPurge: false },
+    ] });
+    listSimulatorStorage.mockResolvedValue([{ id: 'simulators:runtime:x', label: 'iOS runtime', reason: 'Unused.', estimatedBytes: 6 * GB }]);
+
+    const catalog = await listDiskReclaim();
+    expect(catalog.categories.map((entry) => entry.id)).toEqual([
+      'simulators:runtime:x', 'cache:uv', 'data:video-thumbnails', 'data-cache:lane-health',
+    ]);
+    expect(catalog.categories.find((entry) => entry.id === 'simulators:runtime:x').group).toBe('review');
+    expect(catalog.safeBytes).toBe(370 * MB);
+    expect(catalog.unavailable).toEqual([]);
+  });
+
+  it('reports macOS-managed purgeable space as an explanation, not an action', async () => {
+    readMacAvailableCapacity.mockResolvedValueOnce([140 * GB]);
+    const catalog = await listDiskReclaim();
+    expect(catalog.volume.macosManagedBytes).toBe(40 * GB);
+    expect(catalog.explanations.find((note) => note.id === 'macos-purgeable').estimatedBytes).toBe(40 * GB);
+    expect(catalog.categories.some((entry) => entry.id === 'macos-purgeable')).toBe(false);
+  });
+
+  it('names a source it could not read instead of showing it as empty', async () => {
+    getDataOverview.mockRejectedValue(new Error('scan failed'));
+    const catalog = await listDiskReclaim();
+    expect(catalog.unavailable).toEqual(['portos-data']);
+  });
+});
+
+describe('freeDiskReclaimCategory', () => {
+  it('purges a listed data category and reports the bytes it freed', async () => {
+    getDataOverview.mockResolvedValue({ categories: [category('video-thumbnails', 50 * MB)] });
+    const path = join(PATHS.data, 'video-thumbnails');
+    host.sizes[path] = 50 * MB;
+    purgeCategory.mockImplementation(async () => { host.sizes[path] = 2 * MB; return {}; });
+    const { result } = await freeDiskReclaimCategory('data:video-thumbnails');
+    expect(purgeCategory).toHaveBeenCalledExactlyOnceWith('video-thumbnails');
+    expect(result).toMatchObject({ status: 'cleared', freedBytes: 48 * MB });
+  });
+
+  it('purges one cache entry by name', async () => {
+    getCategoryDetail.mockResolvedValue({ busy: false, items: [{ name: 'lane-health', size: 20 * MB, canPurge: true }] });
+    await freeDiskReclaimCategory('data-cache:lane-health');
+    expect(purgeCategory).toHaveBeenCalledExactlyOnceWith('cache', { subPath: 'lane-health' });
+  });
+
+  it('refuses an id that is not in the current list', async () => {
+    await expect(freeDiskReclaimCategory('data:backup')).rejects.toMatchObject({ status: 409, code: 'RECLAIM_NOT_LISTED' });
+    expect(purgeCategory).not.toHaveBeenCalled();
+  });
+
+  it('leaves a busy category alone', async () => {
+    getDataOverview.mockResolvedValue({ categories: [category('image-clean-tmp', 30 * MB, { busy: true, busyReason: 'A render is running.' })] });
+    const { result } = await freeDiskReclaimCategory('data:image-clean-tmp');
+    expect(result).toMatchObject({ status: 'skipped', reason: 'A render is running.' });
+    expect(purgeCategory).not.toHaveBeenCalled();
+  });
+
+  it('reports a refused purge as skipped with its reason', async () => {
+    const { ServerError } = await import('../../lib/errorHandler.js');
+    getDataOverview.mockResolvedValue({ categories: [category('update-detached', 30 * MB)] });
+    purgeCategory.mockRejectedValue(new ServerError('An update is running', { status: 409, code: 'CATEGORY_BUSY' }));
+    const { result } = await freeDiskReclaimCategory('data:update-detached');
+    expect(result).toMatchObject({ status: 'skipped', reason: 'An update is running' });
+  });
+
+  it('clears a host cache through the guarded cache cleanup', async () => {
+    listHostCaches.mockResolvedValue([{ id: 'cache:uv', label: 'uv package cache', reason: 'x', estimatedBytes: 300 * MB, busy: false }]);
+    const { result } = await freeDiskReclaimCategory('cache:uv');
+    expect(clearHostCache).toHaveBeenCalledExactlyOnceWith('cache:uv');
+    expect(result.status).toBe('cleared');
+  });
+});

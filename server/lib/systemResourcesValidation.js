@@ -20,6 +20,11 @@ export const spaceRecoverySchema = z.object({
   ids: z.array(z.string().max(120).regex(/^(?:cache|simulators):[A-Za-z0-9:-]+$/)).min(1).max(40),
 }).strict();
 
+// One id from the server's own reclaim list; never a path.
+export const diskReclaimSchema = z.object({
+  id: z.string().max(160).regex(/^(?:cache:[a-z0-9-]+|data:[a-z0-9-]+|data-cache:[A-Za-z0-9._-]+|partials:orphaned|simulators:[A-Za-z0-9:.-]+)$/),
+}).strict();
+
 export const emptyBodySchema = z.object({}).strict();
 
 const blankToUndefined = (value) => {

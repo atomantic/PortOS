@@ -5,7 +5,7 @@
  * disk or index scans. Nothing runs at boot or merely because a dashboard widget polls.
  */
 
-import { duplicatePairsSchema, emptyBodySchema, spaceRecoverySchema, systemResourceTriageSchema, timeMachineExclusionsSchema } from '../lib/systemResourcesValidation.js';
+import { diskReclaimSchema, duplicatePairsSchema, emptyBodySchema, spaceRecoverySchema, systemResourceTriageSchema, timeMachineExclusionsSchema } from '../lib/systemResourcesValidation.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -13,6 +13,7 @@ import { onClientDisconnect } from '../lib/sseDownload.js';
 import { stopRun } from '../services/runner.js';
 import { getSystemResourceReport, getTrackedModelInventory, triageSystemResources } from '../services/systemResources.js';
 import { rectifyModelDuplicates } from '../services/modelDeduplication.js';
+import { freeDiskReclaimCategory, listDiskReclaim } from '../services/spaceRecovery/diskReclaim.js';
 import { peekSpaceRecovery, recoverSpace, refreshSpacePlan } from '../services/spaceRecovery/spaceRecovery.js';
 import { loadConfig } from '../services/cos/cosState.js';
 import { getActiveApps } from '../services/apps.js';
@@ -52,6 +53,17 @@ router.post('/recovery/scan', asyncHandler(async (req, res) => {
 router.post('/recovery', asyncHandler(async (req, res) => {
   const { ids } = validateRequest(spaceRecoverySchema, req.body);
   res.json(await recoverSpace(ids, { config: await loadConfig() }));
+}));
+
+// Bounded scans of caches and PortOS scratch data, so only when the user opens Free up space.
+router.post('/reclaim/scan', asyncHandler(async (req, res) => {
+  validateRequest(emptyBodySchema, req.body || {});
+  res.json(await listDiskReclaim());
+}));
+
+router.post('/reclaim', asyncHandler(async (req, res) => {
+  const { id } = validateRequest(diskReclaimSchema, req.body);
+  res.json(await freeDiskReclaimCategory(id));
 }));
 
 router.post('/report', asyncHandler(async (req, res) => {
