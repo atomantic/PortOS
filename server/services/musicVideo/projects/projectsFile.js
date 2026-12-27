@@ -21,7 +21,7 @@ const store = createProjectFileStore({
 });
 
 export const {
-  loadAll, loadAllAndIndex, listProjects, listProjectSummaries, listProjectPage, getProject, getProjectsByIds, listProjectIds, listProjectNames,
+  loadAll, loadAllAndIndex, listProjects, listProjectSummaries, listProjectPage, getProject, projectExists, getProjectsByIds, listProjectIds, listProjectNames,
 } = store;
 
 const needsCompletionCheck = ({ renderHistoryId, renderDependencies, composition }) => Boolean(

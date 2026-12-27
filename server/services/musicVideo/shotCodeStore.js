@@ -104,10 +104,17 @@ export async function requireShotCodeFiles(projectId, code) {
   return shotCodeFiles(code, files);
 }
 
+const toListedFile = ({ absolute: _absolute, executable: _executable, ...file }) => file;
+
+/** Every file of a project with internal paths and flags alongside `truncated`, for callers that both list and hash. */
+export async function collectShotCode(projectId) {
+  return collect(projectId);
+}
+
 /** The listing a client sees: `{ files: [{ path, bytes, mtime, revision }], truncated }`. */
 export async function listShotCode(projectId) {
   const { files, truncated } = await collect(projectId);
-  return { files: files.map(({ absolute: _absolute, executable: _executable, ...file }) => file), truncated };
+  return { files: files.map(toListedFile), truncated };
 }
 
 /**
