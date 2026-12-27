@@ -4,10 +4,12 @@ import { AVATAR_CHANNEL_COUNT } from '../../../../server/lib/voice/channels.js';
 import { AudioLines, Brain, ChevronDown, ChevronUp, Radio, ScanFace, Timer, Trash2, Video } from '../icons';
 import AvatarChannelsPanel from './AvatarChannelsPanel';
 import AvatarRuntimeSettings from './AvatarRuntimeSettings';
+import ChannelRendererSelector from './ChannelRendererSelector';
 import RealtimeCallPanel from './RealtimeCallPanel';
 import SatPhoneHandset from './SatPhoneHandset';
 import VoiceTurnContent from './VoiceTurnContent';
 import ChannelBrainPicker from './ChannelBrainPicker';
+import { patchAvatarChannel } from '../../services/apiVoiceAvatar';
 import { useAvatarRuntime } from './useAvatarRuntime';
 import { activeChannelOf, channelLlm, formatChannelLlmLabel, useAvatarLibrary } from './useAvatarLibrary';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
@@ -26,15 +28,25 @@ const TABS = ['video', 'brain', 'avatars', 'realtime'];
  * so the handset and log stay above the fold on a phone. Each chip carries its
  * live status and opens one panel at a time; tapping the open chip folds it.
  */
-function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider, llmModel, llmResidency, onLlmSaved, agentDefaults, avatarData, avatarError, onUpdateAvatarData, onRefetchAvatar }) {
+function StationTabs({ tab, onSelectTab, tuneRequest, appearanceRequest, onOpenAppearance, runningAvatar, llmProvider, llmModel, llmResidency, onLlmSaved, agentDefaults, avatarData, avatarError, onUpdateAvatarData, onRefetchAvatar }) {
   const [realtimeMounted, setRealtimeMounted] = useState(() => tab === 'realtime');
-  const { data: library } = useAvatarLibrary();
+  const { data: library, updateData: updateLibrary } = useAvatarLibrary();
   const choose = (next) => {
     const value = tab === next ? null : next;
     if (value === 'realtime') setRealtimeMounted(true);
     onSelectTab(value);
   };
   const channel = activeChannelOf(library);
+  const handleVideoRenderer = (next) => {
+    if (!channel) return;
+    if (next === 'rigged' && (!channel.rig || channel.rig.unavailable)) {
+      onOpenAppearance(channel.index, { needsRigPrompt: true });
+      return;
+    }
+    patchAvatarChannel(channel.index, { renderer: next })
+      .then((updated) => updateLibrary?.(updated))
+      .catch(() => {});
+  };
   const videoStatus = channel?.renderer === 'rigged' ? channel.rig?.unavailable ? '3D unavailable' : 'Rigged 3D' : channel?.renderer === 'still' ? 'Still portrait' : runningAvatar ? 'Live' : 'Still portrait';
   const avatarsStatus = channel ? `CH${channel.index + 1} on air` : 'Channels';
   const brain = channelLlm(channel, llmProvider, llmModel);
@@ -76,18 +88,45 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
       </div>
 
       {tab === 'video' && (
-        <div id="station-panel-video">
-          {channel?.renderer && channel.renderer !== 'auto' ? (
-            <div className="space-y-2 rounded-xl border border-port-border bg-port-card p-3">
-              <p className="text-sm font-semibold">{channel.renderer === 'rigged' ? 'Rigged 3D · experimental' : 'Still portrait'}</p>
-              <p className="text-xs text-port-text-muted">{channel.renderer === 'rigged' ? 'The browser drives the face from assistant audio. No generated frames or speech holdback. A still portrait is used when the rig cannot load.' : 'The selected channel uses its portrait without animation.'}</p>
-              <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => onSelectTab('avatars')}>Manage channel renderer</button>
-              <details>
-                <summary className="cursor-pointer text-xs text-port-text-muted">AvatarForcing runtime (optional)</summary>
-                <AvatarRuntimeSettings data={avatarData} error={avatarError} updateData={onUpdateAvatarData} refetch={onRefetchAvatar} compact />
-              </details>
+        <div id="station-panel-video" className="space-y-3">
+          {channel && (
+            <div className="space-y-2.5 rounded-xl border border-port-border bg-port-card p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-port-text-muted">
+                  {`CH${channel.index + 1}${channel.label ? ` · ${channel.label}` : ''} renderer`}
+                </span>
+                {channel.renderer === 'rigged' && channel.rig && (
+                  <span className={`text-xs ${channel.rig.unavailable ? 'text-port-warning' : 'text-port-accent-text'}`}>
+                    {channel.rig.unavailable ? '3D unavailable' : channel.rig.humanoidName || '3D avatar'}
+                  </span>
+                )}
+              </div>
+              <ChannelRendererSelector
+                value={channel.renderer || 'auto'}
+                ariaLabel={`Channel ${channel.index + 1} avatar renderer`}
+                onChange={handleVideoRenderer}
+              />
+              {channel.renderer === 'rigged' && (
+                <p className="text-xs text-port-text-muted">
+                  The browser drives the face from assistant audio. A still portrait is used when the rig cannot load.
+                </p>
+              )}
+              {channel.renderer === 'still' && (
+                <p className="text-xs text-port-text-muted">
+                  The on-air channel uses its fallback portrait without animation.
+                </p>
+              )}
+              {channel.renderer && channel.renderer !== 'auto' && (
+                <details>
+                  <summary className="cursor-pointer text-xs text-port-text-muted">AvatarForcing runtime (optional)</summary>
+                  <div className="mt-2">
+                    <AvatarRuntimeSettings data={avatarData} error={avatarError} updateData={onUpdateAvatarData} refetch={onRefetchAvatar} compact />
+                  </div>
+                </details>
+              )}
             </div>
-          ) : (
+          )}
+          {(!channel?.renderer || channel.renderer === 'auto') && (
             <AvatarRuntimeSettings data={avatarData} error={avatarError} updateData={onUpdateAvatarData} refetch={onRefetchAvatar} compact />
           )}
         </div>
@@ -99,7 +138,11 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
       )}
       {tab === 'avatars' && (
         <div id="station-panel-avatars">
-          <AvatarChannelsPanel agentDefaults={{ ...agentDefaults, provider: llmProvider, model: llmModel }} tuneRequest={tuneRequest} />
+          <AvatarChannelsPanel
+            agentDefaults={{ ...agentDefaults, provider: llmProvider, model: llmModel }}
+            tuneRequest={tuneRequest}
+            appearanceRequest={appearanceRequest}
+          />
         </div>
       )}
       {realtimeMounted && (
@@ -130,6 +173,7 @@ export default function VoiceCallConsole({
     return saved === 'none' ? null : TABS.includes(saved) ? saved : 'video';
   });
   const [tuneRequest, setTuneRequest] = useState(() => openChannel ? { index: tune - 1, seq: 1 } : null);
+  const [appearanceRequest, setAppearanceRequest] = useState(null);
   const { data: library } = useAvatarLibrary();
   const onAirChannel = activeChannelOf(library);
   const { data, error, updateData, refetch } = useAvatarRuntime(true, { autoStart: Boolean(library && (!onAirChannel?.renderer || onAirChannel.renderer === 'auto')) });
@@ -142,6 +186,10 @@ export default function VoiceCallConsole({
   const tuneChannel = (index) => {
     selectStationTab('avatars');
     setTuneRequest((prev) => ({ index, seq: (prev?.seq ?? 0) + 1 }));
+  };
+  const openChannelAppearance = (index, { needsRigPrompt = false } = {}) => {
+    selectStationTab('avatars');
+    setAppearanceRequest((prev) => ({ index, needsRigPrompt, seq: (prev?.seq ?? 0) + 1 }));
   };
   const runningAvatar = Boolean(!error && data?.supported && data.phase === 'running');
   // The on-air channel may run its own LLM; the server reads the same channel.
@@ -327,6 +375,8 @@ export default function VoiceCallConsole({
           tab={stationTab}
           onSelectTab={selectStationTab}
           tuneRequest={tuneRequest}
+          appearanceRequest={appearanceRequest}
+          onOpenAppearance={openChannelAppearance}
           runningAvatar={runningAvatar}
           llmProvider={llmProvider}
           llmModel={llmModel}

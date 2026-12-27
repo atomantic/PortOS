@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
   getVoiceRealtimeStatus: vi.fn(),
   updateVoiceConfig: vi.fn(),
   startRealtimeCall: vi.fn(),
+  patchAvatarChannel: vi.fn(),
+  updateLibrary: vi.fn(),
+  activeChannel: null,
   socketHandlers: new Map(),
   socketEmit: vi.fn(),
   handsetProps: null,
@@ -24,6 +27,9 @@ vi.mock('../../services/apiVoice', () => ({
   getVoiceRealtimeStatus: mocks.getVoiceRealtimeStatus,
   updateVoiceConfig: mocks.updateVoiceConfig,
 }));
+vi.mock('../../services/apiVoiceAvatar', () => ({
+  patchAvatarChannel: mocks.patchAvatarChannel,
+}));
 vi.mock('../../services/voiceRealtime', () => ({
   startRealtimeCall: mocks.startRealtimeCall,
 }));
@@ -32,8 +38,8 @@ vi.mock('./useAvatarRuntime', () => ({
 }));
 vi.mock('./useAvatarLibrary', async (original) => ({
   ...(await original()),
-  useAvatarLibrary: () => ({ data: { channels: [], active: 0 } }),
-  activeChannelOf: () => null,
+  useAvatarLibrary: () => ({ data: { channels: [], active: 0 }, updateData: mocks.updateLibrary }),
+  activeChannelOf: () => mocks.activeChannel,
   channelLlm: (_ch, provider, model) => ({ provider, model }),
 }));
 vi.mock('../../hooks/useVoiceLlmResidency', () => ({
@@ -52,7 +58,14 @@ vi.mock('./ChannelBrainPicker', () => ({
   default: () => <div data-testid="channel-brain-picker" />,
 }));
 vi.mock('./AvatarChannelsPanel', () => ({
-  default: ({ tuneRequest }) => <div data-testid="avatar-channels-panel" data-tune={tuneRequest?.index} />,
+  default: ({ tuneRequest, appearanceRequest }) => (
+    <div
+      data-testid="avatar-channels-panel"
+      data-tune={tuneRequest?.index}
+      data-appearance={appearanceRequest?.index}
+      data-needs-rig={appearanceRequest?.needsRigPrompt ? 'true' : undefined}
+    />
+  ),
 }));
 
 import VoiceCallConsole from './VoiceCallConsole';
@@ -90,7 +103,33 @@ const renderConsole = (props) => render(consoleWith(props));
 describe('VoiceCallConsole', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.activeChannel = null;
     window.localStorage.clear();
+  });
+
+  it('switches the on-air channel renderer inline from the Video feed tab without leaving the tab', async () => {
+    mocks.activeChannel = { index: 0, label: 'Operator', renderer: 'auto', rig: { humanoidAvatarId: 'h1', humanoidName: 'Nova' } };
+    mocks.patchAvatarChannel.mockResolvedValue({ active: 0, channels: [] });
+    renderConsole();
+
+    expect(screen.queryByRole('button', { name: 'Manage channel renderer' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Still portrait' }));
+    expect(mocks.patchAvatarChannel).toHaveBeenCalledWith(0, { renderer: 'still' });
+
+    fireEvent.click(screen.getByRole('button', { name: '3D avatar' }));
+    expect(mocks.patchAvatarChannel).toHaveBeenLastCalledWith(0, { renderer: 'rigged' });
+    expect(screen.queryByTestId('avatar-channels-panel')).toBeNull();
+  });
+
+  it('opens the Channel Appearance drawer when selecting 3D avatar on a channel with no rig', () => {
+    mocks.activeChannel = { index: 1, label: 'Research', renderer: 'auto' };
+    renderConsole();
+
+    fireEvent.click(screen.getByRole('button', { name: '3D avatar' }));
+    expect(mocks.patchAvatarChannel).not.toHaveBeenCalled();
+    const panel = screen.getByTestId('avatar-channels-panel');
+    expect(panel).toHaveAttribute('data-appearance', '1');
+    expect(panel).toHaveAttribute('data-needs-rig', 'true');
   });
 
   it('opens the requested channel for tuning from the avatar editor', async () => {
