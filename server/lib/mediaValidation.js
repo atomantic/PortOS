@@ -93,6 +93,7 @@ export const localLlmCatalogQuerySchema = z.object({
   backend: localLlmBackendSchema,
   q: z.string().max(160).optional().default(''),
   variants: localLlmBooleanQuerySchema.optional(),
+  includeReferences: localLlmBooleanQuerySchema.optional(),
 });
 export const localLlmLoadedQuerySchema = z.object({ fresh: localLlmBooleanQuerySchema.optional() });
 export const manualGuardScanSchema = z.object({

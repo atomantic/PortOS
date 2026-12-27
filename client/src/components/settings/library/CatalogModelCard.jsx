@@ -1,4 +1,4 @@
-import { AlertTriangle, Download, ExternalLink, RefreshCw, Star } from '../../icons';
+import { AlertTriangle, BookOpen, Download, ExternalLink, Lock, RefreshCw, Star } from '../../icons';
 import FormField from '../../ui/FormField';
 import BrailleSpinner from '../../BrailleSpinner';
 import CapabilityBadges from '../../models/CapabilityBadges.jsx';
@@ -102,11 +102,41 @@ export default function CatalogModelCard({
   const ctxLabel = formatContextLength(m.contextLength);
   const createdMs = new Date(m.createdAt).getTime();
   const updatedMs = new Date(m.updatedAt).getTime();
+  const isReferenceOnly = m.installable === false;
+  const isGatedInstallable = !isReferenceOnly && m.gated === true;
+  const gatedReviewNote = m.gatedMode === 'manual'
+    ? 'Requires Hugging Face term acceptance (manual publisher approval) and a configured Hugging Face token before installing.'
+    : m.gatedMode === 'auto'
+      ? 'Requires Hugging Face term acceptance (automatic approval) and a configured Hugging Face token before installing.'
+      : 'Requires Hugging Face term acceptance and a configured Hugging Face token before installing.';
+  const hasSafetyDetails = Boolean(m.publisherReview || m.provenance || (m.reducedSafeguards && m.note));
+  const externalLinkLabel = isReferenceOnly
+    ? 'View on Hugging Face'
+    : (isGatedInstallable ? 'Accept terms' : 'Visit');
+  const externalLinkTitle = isReferenceOnly
+    ? 'View this reference checkpoint on Hugging Face'
+    : (isGatedInstallable ? 'Open Hugging Face to accept repository terms' : 'Open the model page on Hugging Face');
   return (
     <div className={`flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 rounded-lg p-3 ${m.featured ? 'bg-port-accent/5 border border-port-accent/60 ring-1 ring-port-accent/20' : 'bg-port-bg border border-port-border'}`}>
       <div className="flex-1 min-w-0">
-        <div className="text-sm text-white break-words">
-          {m.name} <span className="text-xs text-gray-500">· {m.params}</span>
+        <div className="text-sm text-port-text break-words">
+          {m.name} <span className="text-xs text-port-text-muted">· {m.params}</span>
+          {isReferenceOnly && (
+            <span
+              title="Reference only — inspect on Hugging Face; not directly installable from PortOS"
+              className="ml-1.5 align-middle inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded border border-port-border bg-port-card text-port-text-muted"
+            >
+              <BookOpen size={9} aria-hidden="true" /> Reference only
+            </span>
+          )}
+          {isGatedInstallable && (
+            <span
+              title={gatedReviewNote}
+              className="ml-1.5 align-middle inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded border border-port-warning/50 bg-port-warning/15 text-port-warning"
+            >
+              <Lock size={9} aria-hidden="true" /> Gated
+            </span>
+          )}
           {m.featured && (
             <span
               title={m.featured.description || 'Flagship local recommendation'}
@@ -132,31 +162,42 @@ export default function CatalogModelCard({
             </span>
           )}
         </div>
-        <div className="text-xs text-gray-500 break-all">{chosenId}</div>
-        <div className="text-xs text-gray-500 mt-0.5">{m.description}</div>
+        <div className="text-xs text-port-text-muted break-all">{chosenId}</div>
+        <div className="text-xs text-port-text-muted mt-0.5">{m.description}</div>
         {m.featured?.description && (
           <div className="text-xs text-port-accent mt-1">{m.featured.description}</div>
         )}
-        {m.reducedSafeguards && (
+        {m.reducedSafeguards ? (
           <p className="flex items-start gap-1.5 text-xs text-port-warning mt-2" role="note">
             <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
             {m.warning || 'Uncensored / abliterated: run carefully in a sandbox without secrets or publishing tools.'}
           </p>
+        ) : m.note ? (
+          <div className="text-[11px] text-port-warning/90 mt-1">{m.note}</div>
+        ) : null}
+        {hasSafetyDetails && (
+          <details className="mt-1.5 text-xs text-port-text-muted">
+            <summary className="cursor-pointer hover:text-port-text">Safety &amp; provenance</summary>
+            <div className="mt-1 space-y-1 pl-2 border-l border-port-border">
+              {m.publisherReview && (
+                <p className="text-[11px] text-port-text-muted">
+                  {m.publisherReview === 'metadata-reviewed' ? 'Public repository metadata checked; weights not inspected' : m.publisherReview === 'reviewed-build' ? 'Publisher provenance checked' : m.publisherReview === 'established-publisher' ? 'Established publisher' : 'Publisher not reviewed — discovery result, not a recommendation'}
+                  {' · Popularity is not a malware-free guarantee.'}
+                </p>
+              )}
+              {m.provenance && (
+                <p className="text-[11px] text-port-text-muted">
+                  Reviewed {m.provenance.checkedAt}: {formatCount(m.provenance.likes)} likes · {formatCount(m.provenance.downloads)} monthly downloads · {formatCount(m.provenance.followers)} publisher followers.{' '}
+                  <a className="text-port-accent hover:underline" href={`https://huggingface.co/${m.provenance.repository}/tree/${m.provenance.revision}`} target="_blank" rel="noopener noreferrer">Reviewed revision</a>
+                  {isReferenceOnly ? ' · Research reference only; no install supported.' : ' · Installer uses the publisher’s current release; this is a dated review, not an immutable install pin.'}
+                </p>
+              )}
+              {m.reducedSafeguards && m.note && (
+                <p className="text-[11px] text-port-warning/90">{m.note}</p>
+              )}
+            </div>
+          </details>
         )}
-        {m.publisherReview && (
-          <p className="text-[11px] text-gray-400 mt-1">
-            {m.publisherReview === 'metadata-reviewed' ? 'Public repository metadata checked; weights not inspected' : m.publisherReview === 'reviewed-build' ? 'Publisher provenance checked' : m.publisherReview === 'established-publisher' ? 'Established publisher' : 'Publisher not reviewed — discovery result, not a recommendation'}
-            {' · Popularity is not a malware-free guarantee.'}
-          </p>
-        )}
-        {m.provenance && (
-          <p className="text-[11px] text-gray-400 mt-1">
-            Reviewed {m.provenance.checkedAt}: {formatCount(m.provenance.likes)} likes · {formatCount(m.provenance.downloads)} monthly downloads · {formatCount(m.provenance.followers)} publisher followers.{' '}
-            <a className="text-port-accent hover:underline" href={`https://huggingface.co/${m.provenance.repository}/tree/${m.provenance.revision}`} target="_blank" rel="noopener noreferrer">Reviewed revision</a>
-            {m.installable === false ? ' · Research reference only; no install supported.' : ' · Installer uses the publisher’s current release; this is a dated review, not an immutable install pin.'}
-          </p>
-        )}
-        {m.note && <div className="text-[11px] text-port-warning/90 mt-0.5">{m.note}</div>}
         {m.customGgufFiles?.length > 0 && repositoryUrl && (
           <details className="mt-1 text-xs text-gray-400">
             <summary className="cursor-pointer">Custom GGUF files ({m.customGgufFiles.length})</summary>
@@ -232,7 +273,7 @@ export default function CatalogModelCard({
       {/* Mobile: actions sit on their own row under the details so
           the name/id column isn't squeezed into a narrow column.
           Desktop keeps them stacked at the card's right edge. */}
-      <div className="flex flex-row sm:flex-col items-center sm:items-end gap-2 sm:gap-1 shrink-0 justify-end flex-wrap">
+      <div className="flex flex-row sm:flex-col items-center sm:items-end gap-2 sm:gap-1.5 shrink-0 justify-end flex-wrap">
         {chosenInstalled ? (
           <>
             <span className="text-xs px-2 py-1 text-port-success">Installed</span>
@@ -247,38 +288,90 @@ export default function CatalogModelCard({
                 Redownload
               </button>
             )}
+            {repositoryUrl && (
+              <a
+                href={repositoryUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={externalLinkTitle}
+                className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border/60 hover:bg-port-border text-port-text rounded flex items-center gap-1"
+              >
+                <ExternalLink size={12} />
+                {externalLinkLabel}
+              </a>
+            )}
           </>
-        ) : m.installable === false ? (
+        ) : isReferenceOnly ? (
           // Reference-only models and fixed-checkpoint audio engines use
           // their repository link rather than an unsupported install.
-          null
+          repositoryUrl && (
+            <a
+              href={repositoryUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={externalLinkTitle}
+              className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border/60 hover:bg-port-border text-port-text rounded flex items-center gap-1"
+            >
+              <ExternalLink size={12} />
+              {externalLinkLabel}
+            </a>
+          )
+        ) : isGatedInstallable ? (
+          <>
+            <p className="w-full sm:w-auto sm:max-w-[13rem] text-[11px] text-port-warning sm:text-right leading-snug">
+              {gatedReviewNote}
+            </p>
+            {repositoryUrl && (
+              <a
+                href={repositoryUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={externalLinkTitle}
+                className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded flex items-center gap-1"
+              >
+                <ExternalLink size={12} />
+                Accept terms
+              </a>
+            )}
+            <button
+              onClick={() => (isAudio ? installAudio(m) : install(chosenId))}
+              disabled={busy || !!chosenUnsupported}
+              title={chosenUnsupported || undefined}
+              className="port-studio-btn port-btn-secondary px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+            >
+              {actionInProgress === `install-${chosenId}` ? <BrailleSpinner /> : <Download size={12} />}
+              Install
+            </button>
+          </>
         ) : (
-          <button
-            onClick={() => (isAudio ? installAudio(m) : install(chosenId))}
-            disabled={busy || !!chosenUnsupported}
-            title={chosenUnsupported || undefined}
-            className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
-          >
-            {actionInProgress === `install-${chosenId}` ? <BrailleSpinner /> : <Download size={12} />}
-            Install
-          </button>
+          <>
+            <button
+              onClick={() => (isAudio ? installAudio(m) : install(chosenId))}
+              disabled={busy || !!chosenUnsupported}
+              title={chosenUnsupported || undefined}
+              className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+            >
+              {actionInProgress === `install-${chosenId}` ? <BrailleSpinner /> : <Download size={12} />}
+              Install
+            </button>
+            {repositoryUrl && (
+              <a
+                href={repositoryUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={externalLinkTitle}
+                className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border/60 hover:bg-port-border text-port-text rounded flex items-center gap-1"
+              >
+                <ExternalLink size={12} />
+                {externalLinkLabel}
+              </a>
+            )}
+          </>
         )}
         {chosenUnsupported && !chosenInstalled && (
           <span className="text-[11px] text-port-warning text-right max-w-[12rem] leading-snug" title={chosenUnsupported}>
             Sharded — use LM Studio or a smaller quant
           </span>
-        )}
-        {repositoryUrl && (
-          <a
-            href={repositoryUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={m.gated ? 'Open Hugging Face to accept repository terms' : 'Open the model page on Hugging Face'}
-            className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border/60 hover:bg-port-border text-gray-300 rounded flex items-center gap-1"
-          >
-            <ExternalLink size={12} />
-            {m.gated ? 'Accept terms' : 'Visit'}
-          </a>
         )}
       </div>
     </div>
