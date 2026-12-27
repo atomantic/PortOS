@@ -3,7 +3,7 @@ import { mkdir, writeFile, rm, readFile, stat, utimes } from 'node:fs/promises';
 import { existsSync, realpathSync } from 'node:fs';
 import { join, relative, resolve, basename } from 'node:path';
 import { tmpdir } from 'node:os';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import sharp from 'sharp';
 import { ChildProcess } from 'node:child_process';
 import { pinPlatform } from '../../lib/testHelper.js';
@@ -890,9 +890,11 @@ describe('codex provider — image harvest', () => {
     const child = spawnCalls[0].child;
     // Stdout/stderr deliberately empty — nothing to match SESSION_ID_RE.
     child.exitCode = 0;
+    // A zero exit settles behind backup publication admission, which does
+    // real filesystem I/O: await the event, not a fixed delay.
+    const settled = once(imageGenEvents, 'failed');
     child.emit('close', 0, null);
-    await flush();
-    await new Promise((r) => setTimeout(r, 50));
+    await settled;
     expect(failedListener).toHaveBeenCalledTimes(1);
     expect(failedListener.mock.calls[0][0].error).toMatch(/no session id/i);
   });
