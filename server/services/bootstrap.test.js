@@ -510,7 +510,7 @@ describe('boot wiring', () => {
     const gated = [
       steps.initLocalProvider, steps.initAutoFixer, steps.initSpawner, steps.initCos, steps.startHostedSessions,
       steps.initImageQuotaHook, steps.recoverClones, steps.initSharing, steps.relayBrain, steps.startPolling, steps.initSyncOrchestrator, steps.startBrainScheduler,
-      steps.fillConversationText, steps.initGoalDateAlerts,
+      steps.fillConversationText, steps.initGoalDateAlerts, steps.startFileDescriptorMonitor,
     ];
     if (smokeBoot) {
       for (const step of gated) expect(step).not.toHaveBeenCalled();
@@ -526,7 +526,6 @@ describe('boot wiring', () => {
     }
 
     expect(aiToolkit.services.providers.getAllProviders).toHaveBeenCalledOnce();
-    expect(steps.startFileDescriptorMonitor).toHaveBeenCalledOnce();
     for (const call of [...Object.values(providerCalls), steps.openCredentialSession]) expect(call).not.toHaveBeenCalled();
     expect(console.error).not.toHaveBeenCalled();
   });
