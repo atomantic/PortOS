@@ -14,7 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const slots = vi.hoisted(() => vi.fn());
-vi.mock('../splashServerManager.js', () => ({ getSplashSlots: slots }));
+const withSplashTargetMock = vi.hoisted(() => vi.fn());
+vi.mock('../splashServerManager.js', () => ({ getSplashSlots: slots, withSplashPresetTarget: withSplashTargetMock }));
 const graphState = vi.hoisted(() => ({ current: { connections: [], bindings: [], routes: [] }, enabled: true }));
 const settingsState = vi.hoisted(() => ({ current: {} }));
 const settingsMock = vi.hoisted(() => ({
@@ -52,6 +53,8 @@ const graph = await import('./providerGraph.js');
 const composite = await import('../compositeProviders.js');
 const presets = await import('./providerPresets.js');
 const { managedSplashConnectionId } = await import('./providerServices.js');
+const { splashPresetTargets } = await import('../../lib/splashRuntime.js');
+const { ServerError } = await import('../../lib/errorHandler.js');
 const { buildCliChildEnv } = await import('../../lib/cliChildEnv.js');
 const { buildTuiInvocation } = await import('../../lib/tuiHandshake.js');
 const { providerModeGroups } = await import('../../lib/aiToolkit/internal/providerModes.js');
@@ -71,8 +74,17 @@ const OLLAMA = {
 let dataDir;
 beforeEach(async () => {
   dataDir = await mkdtemp(join(tmpdir(), 'portos-presets-'));
-  toolkitState.toolkit = { services: { providers: createProviderService({ dataDir, providersCacheTtlMs: 0, onProvidersSaved: () => graph.onProvidersSaved(), resolveCompositeProvider: composite.resolveCompositeProvider }) } };
+  toolkitState.toolkit = { services: { providers: createProviderService({ dataDir, providersCacheTtlMs: 0, onProvidersSaved: () => graph.onProvidersSaved(), resolveCompositeProvider: composite.resolveCompositeProvider, resolveProviderAvailability: composite.resolveDerivedProviderAvailability }) } };
   graphState.current = { connections: [structuredClone(NIM), structuredClone(OLLAMA)], bindings: [], routes: [] };
+  withSplashTargetMock.mockReset().mockImplementation(async ({ port, model }, run) => {
+    const status = await slots();
+    const target = splashPresetTargets(status).find((item) => item.port === port);
+    if (!target || target.model !== model || target.unavailable || status?.operation) {
+      throw new ServerError('Splash instance changed or unavailable. Check its configuration and try again.', { status: 409, code: 'SPLASH_PRESET_UNAVAILABLE' });
+    }
+    if (graph.providerGraphEnabled()) await syncSplashMock([target]);
+    return run({ target, status });
+  });
   syncSplashMock.mockReset().mockImplementation(async (targets = []) => {
     const synced = [];
     for (const target of targets) {
@@ -186,6 +198,25 @@ describe('createPresetFromComposite', () => {
     expect(created.harnessId).toBeUndefined();
     expect(created.method).toBeUndefined();
     expect(graphState.current.connections.find((conn) => conn.slug === 'splash-8010')).toEqual(colliding);
+  });
+  it('preserves user enabled state and strips transient unavailableReason when editing a derived Splash preset while its service is disabled', async () => {
+    slots.mockResolvedValue({ supported: true, installed: true, slots: [custom] });
+    const created = await presets.createPresetFromComposite({ ...input, name: 'Drafting' });
+    const conn = graphState.current.connections.find((row) => row.slug === 'splash-8010');
+    conn.enabled = false;
+    composite.invalidateCompositeCache();
+
+    const readWhileDisabled = await providerService().getProviderById(created.id);
+    expect(readWhileDisabled.enabled).toBe(false);
+    expect(readWhileDisabled.unavailableReason).toMatch(/splash-8010/);
+
+    const stored = await presets.materializeStoredPreset(
+      { ...readWhileDisabled, name: 'Renamed Drafting' },
+      { updates: { name: 'Renamed Drafting' }, previous: readWhileDisabled },
+    );
+    expect(stored.name).toBe('Renamed Drafting');
+    expect(stored).not.toHaveProperty('unavailableReason');
+    expect(stored).not.toHaveProperty('enabled');
   });
   it('saves the configured primary and independent Glimmer companion without requiring a service record', async () => {
     slots.mockResolvedValue({ supported: true, installed: true, primaryModel: 'inkling2-mini', companionSupported: true, slots: [] });

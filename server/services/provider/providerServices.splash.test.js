@@ -3,7 +3,7 @@
  * stale-snapshot concurrency guard tests.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -44,12 +44,14 @@ vi.mock('./providerRuntimeInstaller.js', async (importOriginal) => ({
   peekProviderRuntimeStatuses: () => ({ claude: { installed: true, version: '2.0.0' } }),
 }));
 const toolkitState = vi.hoisted(() => ({ toolkit: null }));
-vi.mock('../../lib/aiToolkitState.js', () => ({ requireToolkit: () => toolkitState.toolkit }));
+vi.mock('../../lib/aiToolkitState.js', () => ({ requireToolkit: () => toolkitState.toolkit, setAIToolkitInstance: () => {} }));
 
 const { createProviderService } = await import('../../lib/aiToolkit/providers.js');
 const graph = await import('./providerGraph.js');
 const composite = await import('../compositeProviders.js');
 const { isManagedSplashConnection, managedSplashConnectionId, syncSplashServiceInstances } = await import('./providerServices.js');
+const { getSelectableProviders } = await import('./providers.js');
+const { resolveProviderAndModel } = await import('../promptRunner.js');
 
 const uuid = (n) => `${n}${n}${n}${n}${n}${n}${n}${n}-${n}${n}${n}${n}-4${n}${n}${n}-8${n}${n}${n}-${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}`;
 
@@ -64,6 +66,7 @@ beforeEach(async () => {
         providersCacheTtlMs: 0,
         onProvidersSaved: () => graph.onProvidersSaved(),
         resolveCompositeProvider: composite.resolveCompositeProvider,
+        resolveProviderAvailability: composite.resolveDerivedProviderAvailability,
       }),
     },
   };
@@ -192,10 +195,15 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
       secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
     });
 
-    // Composite resolves while slot is present.
+    // Composite and direct saved-preset execution both resolve while slot is present.
     expect(await composite.resolveCompositeProvider('claude.cli@splash-8010')).not.toBeNull();
+    expect(await resolveProviderAndModel({ providerId: 'my-splash-preset' })).toMatchObject({
+      provider: { id: 'my-splash-preset', enabled: true },
+      selectedModel: initialModel,
+    });
 
-    // Remove the slot -> derived service is disabled & unresolved, user preset is preserved.
+    // Remove the slot -> derived service is disabled & unresolved, user preset config is preserved
+    // on disk, while direct execution and preflight/selectable resolution enforce enabled: false.
     const disabled = await syncSplashServiceInstances([], { disablePorts: [8010] });
     expect(disabled).toEqual(['splash-8010']);
 
@@ -217,9 +225,41 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
       effort: 'high',
       serviceId: 'splash-8010',
       defaultModel: initialModel,
+      enabled: false,
+    });
+    expect(preservedPreset.unavailableReason).toMatch(/splash-8010/);
+
+    // Direct saved-preset execution and active-provider resolution must refuse to run.
+    await expect(resolveProviderAndModel({ providerId: 'my-splash-preset' })).rejects.toMatchObject({
+      status: 409,
+      code: 'PROVIDER_DISABLED',
+    });
+    await providerService().setActiveProvider('my-splash-preset');
+    await expect(resolveProviderAndModel()).rejects.toMatchObject({
+      status: 409,
+      code: 'PROVIDER_DISABLED',
     });
 
-    // Reuse port 8010 with a new model -> service re-enables and preserved user preset re-derives.
+    // Preflight / selectable provider listing also sees the preset as disabled.
+    const selectableWhileDisabled = await getSelectableProviders();
+    expect(selectableWhileDisabled.providers.find((p) => p.id === 'my-splash-preset')).toMatchObject({
+      id: 'my-splash-preset',
+      enabled: false,
+      unavailableReason: expect.stringMatching(/splash-8010/),
+    });
+
+    // The persisted providers.json record retains the user's configuration untouched.
+    const onDisk = JSON.parse(await readFile(join(dataDir, 'providers.json'), 'utf8'));
+    expect(onDisk.providers['my-splash-preset']).toMatchObject({
+      name: 'My Writing Rig',
+      effort: 'high',
+      enabled: true,
+      serviceId: 'splash-8010',
+    });
+    expect(onDisk.providers['my-splash-preset'].unavailableReason).toBeUndefined();
+
+    // Reuse port 8010 with a new model -> service re-enables, preserved user preset re-derives
+    // and direct execution / preflight resolution is safely restored.
     const nextModel = 'qwen4-35b-a3b';
     const reused = await syncSplashServiceInstances([{ port: 8010, name: 'Coding Slot', model: nextModel }]);
     expect(reused).toEqual(['splash-8010']);
@@ -239,9 +279,72 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
     expect(updatedPreset).toMatchObject({
       name: 'My Writing Rig',
       effort: 'high',
+      enabled: true,
       defaultModel: nextModel,
       models: [nextModel],
       envVars: { ANTHROPIC_MODEL: nextModel },
+    });
+    expect(updatedPreset.unavailableReason).toBeUndefined();
+    expect(await resolveProviderAndModel({ providerId: 'my-splash-preset' })).toMatchObject({
+      provider: { id: 'my-splash-preset', enabled: true },
+      selectedModel: nextModel,
+    });
+  });
+
+  it('refuses direct execution for a derived Splash preset whose service is missing and respects manual user disable across reuse', async () => {
+    // 1) Missing managed Splash service in graph -> disabled at resolution time.
+    await providerService().createProvider({
+      id: 'orphaned-splash-preset',
+      name: 'Orphaned Splash',
+      type: 'cli',
+      command: 'claude',
+      args: ['--print'],
+      endpoint: 'http://127.0.0.1:8019/v1',
+      apiKey: '',
+      splashBacked: true,
+      enabled: true,
+      serviceId: 'splash-8019',
+      harnessId: 'claude',
+      method: 'cli',
+      defaultModel: 'inkling2-mini',
+      models: ['inkling2-mini'],
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8019', ANTHROPIC_AUTH_TOKEN: 'splash', ANTHROPIC_MODEL: 'inkling2-mini' },
+      secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
+    });
+    const orphaned = await providerService().getProviderById('orphaned-splash-preset');
+    expect(orphaned).toMatchObject({ enabled: false, unavailableReason: expect.stringMatching(/splash-8019/) });
+    await expect(resolveProviderAndModel({ providerId: 'orphaned-splash-preset' })).rejects.toMatchObject({
+      status: 409,
+      code: 'PROVIDER_DISABLED',
+    });
+
+    // 2) Manually disabled derived Splash preset stays disabled when port is reused.
+    await syncSplashServiceInstances([{ port: 8012, name: 'Manual Off Slot', model: 'inkling2-mini' }]);
+    await providerService().createProvider({
+      id: 'manually-disabled-splash',
+      name: 'Manually Disabled',
+      type: 'cli',
+      command: 'claude',
+      args: ['--print'],
+      endpoint: 'http://127.0.0.1:8012/v1',
+      apiKey: '',
+      splashBacked: true,
+      enabled: false,
+      serviceId: 'splash-8012',
+      harnessId: 'claude',
+      method: 'cli',
+      defaultModel: 'inkling2-mini',
+      models: ['inkling2-mini'],
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8012', ANTHROPIC_AUTH_TOKEN: 'splash', ANTHROPIC_MODEL: 'inkling2-mini' },
+      secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
+    });
+    await syncSplashServiceInstances([], { disablePorts: [8012] });
+    await syncSplashServiceInstances([{ port: 8012, name: 'Reused Slot', model: 'qwen4-35b-a3b' }]);
+    const afterReuse = await providerService().getProviderById('manually-disabled-splash');
+    expect(afterReuse).toMatchObject({ enabled: false, defaultModel: 'qwen4-35b-a3b' });
+    await expect(resolveProviderAndModel({ providerId: 'manually-disabled-splash' })).rejects.toMatchObject({
+      status: 409,
+      code: 'PROVIDER_DISABLED',
     });
   });
 

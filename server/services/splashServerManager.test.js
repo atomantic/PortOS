@@ -58,7 +58,7 @@ vi.mock('./splashManagedRuntime.js', async (original) => ({
   probeSplashEndpoint: mocks.probe,
 }));
 
-import { getSplashSlots, saveSplashSlot, prepareSplashSlot, startSplashSlot, stopSplashSlot, removeSplashSlot, getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, getSplashManagedState, installSplashRuntime, upgradeSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
+import { getSplashSlots, withSplashPresetTarget, saveSplashSlot, prepareSplashSlot, startSplashSlot, stopSplashSlot, removeSplashSlot, getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, getSplashManagedState, installSplashRuntime, upgradeSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
 import { SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { SPLASH_VERSION, splashRoot } from './splashManagedRuntime.js';
 import { getSplashRuntimeStatus } from './splashRuntimeStatus.js';
@@ -944,5 +944,79 @@ it('prevents a stale getSplashSlots status refresh from reverting a concurrent s
   const getSyncCall = mocks.syncSplash.mock.calls.find(([, opts]) => opts?.reconcileAbsent === true);
   expect(getSyncCall).toBeDefined();
   expect(getSyncCall[1].shouldApply()).toBe(false);
+});
+
+it('locks Splash preset creation against concurrent slot removal and guards its graph sync', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  mocks.probe.mockResolvedValue({ state: 'missing' });
+  await installSplashRuntime();
+  const slot = { port: 8010, name: 'Writing Slot', model: 'inkling2-mini', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  await saveSplashSlot(slot);
+  mocks.syncSplash.mockClear();
+
+  const createGate = Promise.withResolvers();
+  const createEntered = Promise.withResolvers();
+
+  // Start locked preset creation and pause while the creation callback is running.
+  const presetCreation = withSplashPresetTarget({ port: 8010, model: 'inkling2-mini' }, async ({ target }) => {
+    createEntered.resolve(target);
+    await createGate.promise;
+    return { createdFor: target.slug };
+  });
+  const capturedTarget = await createEntered.promise;
+  expect(capturedTarget).toMatchObject({ port: 8010, slug: 'splash-8010', model: 'inkling2-mini' });
+
+  // While preset creation holds the per-instance lock, removal or model edit on the same port is blocked.
+  await expect(removeSplashSlot(8010)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+  await expect(saveSplashSlot({ ...slot, model: 'qwen4-35b-a3b' })).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+
+  // Confirm the graph sync inside withSplashPresetTarget used a generation guard.
+  const presetSyncCall = mocks.syncSplash.mock.calls.find(([targets]) => targets?.[0]?.port === 8010);
+  expect(presetSyncCall).toBeDefined();
+  expect(typeof presetSyncCall[1]?.shouldApply).toBe('function');
+  expect(presetSyncCall[1].shouldApply()).toBe(true);
+
+  createGate.resolve();
+  await expect(presetCreation).resolves.toEqual({ createdFor: 'splash-8010' });
+
+  // Once removed, a subsequent preset creation attempt is rejected and cannot re-enable the service.
+  mocks.syncSplash.mockClear();
+  await removeSplashSlot(8010);
+  expect(mocks.syncSplash).toHaveBeenCalledExactlyOnceWith([], { disablePorts: [8010] });
+  mocks.syncSplash.mockClear();
+
+  await expect(
+    withSplashPresetTarget({ port: 8010, model: 'inkling2-mini' }, async () => ({ ok: true })),
+  ).rejects.toMatchObject({ status: 409, code: 'SPLASH_PRESET_UNAVAILABLE' });
+  expect(mocks.syncSplash).not.toHaveBeenCalled();
+});
+
+it('rejects Splash preset creation when a slot removal is already in progress', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await installSplashRuntime();
+  const slot = { port: 8010, name: 'Writing Slot', model: 'inkling2-mini', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  await saveSplashSlot(slot);
+  mocks.syncSplash.mockClear();
+
+  const removeGate = Promise.withResolvers();
+  const removeEntered = Promise.withResolvers();
+  mocks.syncSplash.mockImplementationOnce(async () => {
+    removeEntered.resolve();
+    await removeGate.promise;
+    return ['splash-8010'];
+  });
+
+  const removal = removeSplashSlot(8010);
+  await removeEntered.promise;
+
+  // Concurrent preset creation while removal holds the port lock must fail immediately without syncing.
+  await expect(
+    withSplashPresetTarget({ port: 8010, model: 'inkling2-mini' }, async () => ({ ok: true })),
+  ).rejects.toMatchObject({ status: 409, code: 'SPLASH_PRESET_UNAVAILABLE' });
+
+  removeGate.resolve();
+  await removal;
+  expect(mocks.syncSplash).toHaveBeenCalledTimes(1);
+  expect(mocks.syncSplash).toHaveBeenCalledWith([], { disablePorts: [8010] });
 });
 

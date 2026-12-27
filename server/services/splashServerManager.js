@@ -189,19 +189,16 @@ async function syncSplashTargetsToGraph(targets, options = {}) {
   }
 }
 
-export async function getSplashSlots() {
-  const supported = usesInstallSidecars() && await supportsManagedSplash();
-  if (!supported) return { supported, slots: [] };
-  const generation = splashConfigGeneration;
+async function readSplashSlotsSnapshot() {
   const version = await readInstalledSplashVersion();
   const slots = await configuredSplashSlots();
   const prepared = version ? await readPreparedSplashModels(version) : [];
   const candidates = await readSplashLocalCandidates(version);
   const primary = await configuredSplashModel({ forStart: true });
-  const result = {
+  return {
     primaryModel: primary, companionSupported: os.totalmem() / 2 ** 30 >= SPLASH_COMPANION_MIN_HOST_GIB,
     localModels: candidates,
-    supported, installed: version === SPLASH_VERSION, prepared, operation: bundleWriteOperation,
+    supported: true, installed: version === SPLASH_VERSION, prepared, operation: bundleWriteOperation,
     slots: await Promise.all(slots.map(async slot => {
       const target = slotDaemon(slot.port);
       const [status, endpoint, listening] = await Promise.all([
@@ -221,11 +218,78 @@ export async function getSplashSlots() {
       };
     })),
   };
+}
+
+export async function getSplashSlots() {
+  const supported = usesInstallSidecars() && await supportsManagedSplash();
+  if (!supported) return { supported, slots: [] };
+  const generation = splashConfigGeneration;
+  const result = await readSplashSlotsSnapshot();
   await syncSplashTargetsToGraph(result.installed ? splashPresetTargets(result) : [], {
     reconcileAbsent: true,
     shouldApply: () => generation === splashConfigGeneration,
   });
   return result;
+}
+
+const splashPresetUnavailable = () => new ServerError(
+  'Splash instance changed or unavailable. Check its configuration and try again.',
+  { status: 409, code: 'SPLASH_PRESET_UNAVAILABLE' },
+);
+
+/**
+ * Hold the Splash bundle read lock and per-instance lock across authoritative
+ * target validation, guarded provider-graph sync, and preset creation so a
+ * concurrent slot removal, model edit, or uninstall cannot race with or be
+ * undone by a stale preset-creation snapshot.
+ *
+ * @param {{port: number, model: string}} selection
+ * @param {(context: {target: object, status: object}) => Promise<T>} run
+ * @returns {Promise<T>}
+ * @template T
+ */
+export async function withSplashPresetTarget({ port, model }, run) {
+  const portNumber = Number(port);
+  if (!Number.isInteger(portNumber) || portNumber <= 0) throw splashPresetUnavailable();
+  const supported = usesInstallSidecars() && await supportsManagedSplash();
+  if (!supported) throw splashPresetUnavailable();
+
+  const runUnderLock = async () => {
+    let targetDaemon = null;
+    if (portNumber === PORT) targetDaemon = daemon;
+    else if (portNumber === COMPANION_PORT) targetDaemon = companionDaemon;
+    else {
+      const configured = await configuredSplashSlots();
+      if (!configured.some(item => item.port === portNumber)) throw splashPresetUnavailable();
+      targetDaemon = slotDaemon(portNumber);
+    }
+
+    try {
+      return await targetDaemon.withOperation('preset', async () => {
+        const generation = splashConfigGeneration;
+        const status = await readSplashSlotsSnapshot();
+        const target = splashPresetTargets(status).find(item => item.port === portNumber);
+        if (!target || target.model !== model || target.unavailable || status.operation) {
+          throw splashPresetUnavailable();
+        }
+        await syncSplashTargetsToGraph([target], {
+          shouldApply: () => generation === splashConfigGeneration,
+        });
+        if (generation !== splashConfigGeneration) throw splashPresetUnavailable();
+        return run({ target, status });
+      });
+    } catch (err) {
+      if (err instanceof ServerError && err.code === 'SPLASH_CONFLICT') throw splashPresetUnavailable();
+      throw err;
+    }
+  };
+
+  try {
+    return await withBundleRead(runUnderLock);
+  } catch (err) {
+    if (err instanceof ServerError && err.code === 'SPLASH_CONFLICT') throw splashPresetUnavailable();
+    throw err;
+  }
 }
 
 export function saveSplashSlot(input) {

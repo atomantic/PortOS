@@ -283,6 +283,7 @@ export function createProviderServiceState(config = {}) {
     onProvidersSaved = null,
     cachedModelIds = null,
     resolveCompositeProvider = null,
+    resolveProviderAvailability = null,
   } = config;
   const providersPath = join(dataDir, providersFile);
   let providersCache = null;
@@ -507,5 +508,6 @@ export function createProviderServiceState(config = {}) {
     sampleFile,
     cachedModelIds,
     resolveCompositeProvider,
+    resolveProviderAvailability,
   };
 }

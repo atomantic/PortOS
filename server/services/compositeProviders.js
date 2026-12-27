@@ -27,6 +27,7 @@
  */
 
 import { parseProviderRef } from '../lib/provider/providerRef.js';
+import { isDerivedPreset } from '../lib/provider/providerGraphRecords.js';
 import { PROVIDER_HARNESSES, harnessById, isCompatible } from '../lib/provider/providerHarnesses.js';
 import { materializeRouteOutcome } from '../lib/provider/providerRouteRecipes.js';
 import { bootstrapInputFor } from '../lib/provider/providerPresets.js';
@@ -202,6 +203,39 @@ export async function describeCompositeProvider(id) {
  */
 export async function resolveCompositeProvider(id) {
   return (await describeCompositeProvider(id)).record;
+}
+
+const SPLASH_SERVICE_SLUG_RE = /^splash-\d+$/;
+
+/**
+ * Enforce managed Splash service availability on a stored derived preset at
+ * read/execution resolution time without mutating `data/providers.json`.
+ *
+ * When a Splash slot is removed or Splash is uninstalled, its managed service
+ * row is disabled (or absent) while the user's preset record stays intact.
+ * Projecting `enabled: false` and `unavailableReason` here ensures direct
+ * preset execution (`getProviderById`, `getActiveProvider`, `resolveProviderAndModel`,
+ * preflight) refuses to run against the disabled/missing service, and safely
+ * restores the preset once the slot/port is reused (without clobbering any
+ * manual `enabled: false` saved by the user on the preset itself).
+ *
+ * @param {object} record
+ * @returns {Promise<object>}
+ */
+export async function resolveDerivedProviderAvailability(record) {
+  if (!record || typeof record !== 'object' || !isDerivedPreset(record)) return record;
+  const isSplashDerived = record.splashBacked === true || SPLASH_SERVICE_SLUG_RE.test(record.serviceId);
+  if (!isSplashDerived || !providerGraphEnabled()) return record;
+  const graph = await graphWithinTtl();
+  const connection = findConnectionByRef(graph, record.serviceId);
+  if (connection && connection.enabled !== false) return record;
+  const unavailableReason = connection
+    ? `Splash service "${record.serviceId}" is disabled or its instance was removed.`
+    : `Splash service "${record.serviceId}" is no longer configured.`;
+  const next = { ...record, enabled: false, unavailableReason };
+  const key = Object.getOwnPropertyDescriptor(record, 'apiKey');
+  if (key && !key.enumerable) Object.defineProperty(next, 'apiKey', key);
+  return next;
 }
 
 /**
