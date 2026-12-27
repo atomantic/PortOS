@@ -66,9 +66,20 @@ describe('listDiskReclaim', () => {
       expect(CATEGORIES[key]?.deletable, key).toBe(true);
       expect(CATEGORIES[key]?.purgeScope, key).toBe('category');
     }
-    for (const key of ['backup', 'db-dumps', 'repos', 'runs', 'screenshots', 'images', 'videos', 'browser-downloads', 'browser-profile']) {
+    for (const key of ['backup', 'db-dumps', 'repos', 'runs', 'screenshots', 'images', 'videos', 'browser-downloads', 'browser-profile', 'conflict-journal', 'supercollider', 'code-animation-exports']) {
       expect(RECLAIMABLE_DATA_CATEGORIES).not.toContain(key);
     }
+  });
+
+  it('never offers the conflict journal or staging a live job may hold', async () => {
+    getDataOverview.mockResolvedValue({ categories: [
+      category('conflict-journal', 20 * MB), category('supercollider', 20 * MB), category('code-animation-exports', 20 * MB),
+    ] });
+    expect((await listDiskReclaim()).categories).toEqual([]);
+    for (const key of ['conflict-journal', 'supercollider', 'code-animation-exports']) {
+      await expect(freeDiskReclaimCategory(`data:${key}`)).rejects.toMatchObject({ status: 409 });
+    }
+    expect(purgeCategory).not.toHaveBeenCalled();
   });
 
   it('lists host caches, safe data categories and purgeable cache entries, largest first', async () => {

@@ -24,7 +24,9 @@ import { clearHostCache, listHostCaches } from './hostCacheCleanup.js';
 import { clearSimulatorStorage, isSimulatorStorageId, listSimulatorStorage } from './simulatorStorage.js';
 
 // PortOS data categories whose whole-category purge only removes regenerable scratch, caches or
-// previews. Deliberately absent: backups and DB dumps (recovery copies), cloned repos, AI runs,
+// previews. Deliberately absent: the conflict journal (it keeps the losing
+// local snapshot of a sync conflict, which Sharing can restore), SuperCollider scratch and code-animation
+// export staging (a running or queued job can hold them, and neither has a busy check), backups and DB dumps (recovery copies), cloned repos, AI runs,
 // screenshots, browser downloads and profile (user or session data), and the Python runtime.
 export const RECLAIMABLE_DATA_CATEGORIES = Object.freeze([
   'image-clean-tmp',
@@ -35,14 +37,11 @@ export const RECLAIMABLE_DATA_CATEGORIES = Object.freeze([
   'image-covers',
   'dev-artifact-previews',
   'composition-proofs',
-  'code-animation-exports',
   'photoreal-blends',
   'photoreal-textures',
   'model-tests',
-  'conflict-journal',
   'jira-reports',
   'local-llm',
-  'supercollider',
   'update-detached',
 ]);
 
