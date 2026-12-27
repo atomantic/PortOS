@@ -195,6 +195,22 @@ intentional exceptions. Avoid bulk replacing installed stage pins or changing
 scheduled tasks without the user's instruction.
 
 
+## Curated hosted services
+
+PortOS prioritizes subscription harnesses and local runtimes. Named hosted
+services are curated, not a complete API marketplace. In **Models → Providers →
+Services → Add service**, use **OpenAI-compatible endpoint** for other
+gateways. Provide that service's own endpoint and credentials rather than
+reusing a key issued by another service. Catalog refresh is an explicit action.
+
+Nodecode remains supported for existing configured connections, but is no
+longer offered as a new named service or seeded as a default preset. Only the
+untouched, disabled original preset group is retired; customized records,
+credentials, and existing service rows remain available.
+
+See [hosted AI service proposals](../CONTRIBUTING.md#hosted-ai-service-proposals)
+for the admission criteria.
+
 ## Model access
 A provider's model list is what its upstream **advertises**, which for a hosted
 gateway is the vendor's whole product line regardless of what your account can

@@ -123,6 +123,7 @@ const subscription = (id, label, harnessOnly, extra = {}) => definition({
  * @property {string} [harnessOnly] — reachable only through this harness id.
  * @property {{apiKeyEnv: string, legacyMarker?: string, legacyApiKeyField?: string}} [gateway] —
  *   present on the rows `PROVIDER_GATEWAYS` derives from.
+ * @property {boolean} [legacyOnly] — retained for existing instances, not new service creation.
  * @property {string} [piProvider] — the built-in provider name Pi ships for this
  *   service (`pi --provider <name>`), read by Pi's harness binding.
  */
@@ -239,10 +240,12 @@ export const SERVICE_DEFINITIONS = Object.freeze([
     gateway: Object.freeze({ apiKeyEnv: 'NVIDIA_API_KEY' }),
     piProvider: 'nvidia',
   }),
-  // Nodecode Cyber v1 (https://nodecode.ai/docs/cyber) - OpenAI-compatible API.
+  // Compatibility only: existing Nodecode routes retain their original identity.
+  // New connections use the generic OpenAI-compatible service.
   definition({
     id: 'nodecode',
     label: 'Nodecode',
+    legacyOnly: true,
     family: 'api-key',
     transports: { openai: { defaultBaseUrl: 'https://api.nodecode.ai/v1' } },
     credential: { envVars: ['NODECODE_API_KEY'], keyUrl: 'https://nodecode.ai/account/keys' },

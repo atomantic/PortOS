@@ -81,7 +81,7 @@ describe('provider sample generator', () => {
     expect(Object.keys(reference)).toEqual(PROVIDER_ORDER);
   });
 
-  it('never renames or drops a shipped sample id', () => {
+  it('keeps the curated shipped sample IDs stable', () => {
     // Pinned literally (not derived from the generator's own table) so a
     // change to PROVIDER_ORDER that quietly loses or renames an id fails here
     // rather than only showing up as a smaller diff on the JSON files.
@@ -94,7 +94,7 @@ describe('provider sample generator', () => {
       'claude-sglang', 'claude-sglang-tui', 'opencode-splash', 'opencode-splash-tui', 'opencode-splash-glimmer-companion-tui',
       'opencode-inkling-splash-tui', 'opencode-qwen4-splash-tui', 'opencode-glimmer-ollama-tui', 'opencode-mkserve', 'opencode-mkserve-tui', 'claude-splash',
       'orcarouter', 'opencode-orcarouter', 'openrouter', 'opencode-openrouter', 'opencode-openrouter-tui',
-      'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'nodecode', 'opencode-nodecode', 'opencode-nodecode-tui', 'atlara', 'opencode-atlara', 'opencode-atlara-tui', 'opencode-orcarouter-tui',
+      'nvidia-nim', 'opencode-nvidia-nim', 'opencode-nvidia-nim-tui', 'atlara', 'opencode-atlara', 'opencode-atlara-tui', 'opencode-orcarouter-tui',
       'opencode-zen', 'opencode-zen-cli', 'opencode-zen-tui',
       'codex', 'codex-tui', 'codex-ollama', 'codex-lmstudio',
       'claude-code-tui', 'claude-code-tui-bedrock',
@@ -123,9 +123,10 @@ describe('provider sample generator', () => {
     expect(config.small_model).toBe(`${runtime}/${model}`);
   });
 
-  it('does not ship the retired NVIDIA Kimi preset', () => {
+  it('does not ship retired NVIDIA Kimi or deprecated Nodecode presets', () => {
     for (const variant of ['sample', 'reference']) {
       expect(buildProviders(variant)).not.toHaveProperty('nvidia-kimi');
+      for (const id of ['nodecode', 'opencode-nodecode', 'opencode-nodecode-tui']) expect(buildProviders(variant)).not.toHaveProperty(id);
     }
   });
 
