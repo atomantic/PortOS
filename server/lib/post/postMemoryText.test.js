@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   SEQUENCE_HINT_CREDIT_CAP,
   SEQUENCE_MAX_ALIGNMENT_WORDS,
-  countSequenceWords,
   formatSequenceFirstLetterHint,
   isRecallMatch,
   scoreMemorySequenceDrill,
@@ -88,7 +87,6 @@ describe('scoreSequenceRecall', () => {
   it('bounds alignment for oversized 20,000-word inputs without quadratic allocation', () => {
     const expected = 'a '.repeat(20_000).trim();
     const answered = 'b '.repeat(20_000).trim();
-    expect(countSequenceWords(expected)).toBe(20_000);
 
     const res = scoreSequenceRecall(answered, expected);
     expect(res.matchedWords).toBe(0);

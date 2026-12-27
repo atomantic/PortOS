@@ -9,12 +9,7 @@ import { CACHEABLE_TYPES, COGNITIVE_DRILL_TYPES, LEARN_DRILL_TYPES, LLM_DRILL_TY
 import { validateCognitivePair } from './postCognitiveConfig.js';
 import { TOPIC_IDS } from './postTopics.js';
 import { LEARN_COLOR, LEARN_LIMITS } from './postLearnCards.js';
-import {
-  SEQUENCE_MAX_ALIGNMENT_WORDS,
-  SEQUENCE_MAX_TEXT_CHARS,
-  countSequenceWords,
-  memoryLineText,
-} from './postMemoryText.js';
+import { memoryLineText } from './postMemoryText.js';
 import { HHMM_STRICT_RE } from '../timezone.js';
 import { POST_LLM_MAX_SEMANTIC_CANDIDATES, postLlmEvaluationSchema, postLlmGeneratorProvenanceSchema } from './postLlmContracts.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
@@ -61,43 +56,24 @@ const fillBlankAnswerSchema = z.object({
   // submitted array. Keeping it stable makes partial answers attributable even
   // when a client submits them out of order.
   index: z.number().int().min(0),
-  value: z.string().max(SEQUENCE_MAX_TEXT_CHARS).nullable(),
-  expected: z.string().max(SEQUENCE_MAX_TEXT_CHARS).optional(),
+  value: z.string().nullable(),
+  expected: z.string().optional(),
   correct: z.boolean().optional(),
   // Copied onto the question's element by expandMemoryQuestionResults.
   element: masteryKeySchema.nullable().optional(),
 });
 
-function validateSequenceQuestions(questions, ctx) {
-  (questions || []).forEach((q, index) => {
-    if (typeof q?.expected === 'string' && countSequenceWords(q.expected) > SEQUENCE_MAX_ALIGNMENT_WORDS) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['questions', index, 'expected'],
-        message: `memory-sequence expected text cannot exceed ${SEQUENCE_MAX_ALIGNMENT_WORDS} words`,
-      });
-    }
-    if (typeof q?.answered === 'string' && countSequenceWords(q.answered) > SEQUENCE_MAX_ALIGNMENT_WORDS) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['questions', index, 'answered'],
-        message: `memory-sequence answered text cannot exceed ${SEQUENCE_MAX_ALIGNMENT_WORDS} words`,
-      });
-    }
-  });
-}
-
 const questionResultSchema = z.object({
-  prompt: z.string().max(SEQUENCE_MAX_TEXT_CHARS * 2),
+  prompt: z.string(),
   // Cognitive drills key each trial back to its position in the generated
   // drillData (n-back sequence index, digit-span/stroop trial index) so the
   // server can recompute the answer key. Absent for math/memory drills.
   index: z.number().int().min(0).optional(),
-  expected: z.union([z.number(), z.string().max(SEQUENCE_MAX_TEXT_CHARS)]).optional(),
+  expected: z.union([z.number(), z.string()]).optional(),
   // Fill-blank now submits one indexed entry per generated blank. The scalar
   // forms remain valid for old clients and are intentionally treated as one
   // attributable attempt by the memory service, never as a full prompt pass.
-  answered: z.union([z.number(), z.string().max(SEQUENCE_MAX_TEXT_CHARS), z.array(fillBlankAnswerSchema).max(200)]).nullable(),
+  answered: z.union([z.number(), z.string(), z.array(fillBlankAnswerSchema)]).nullable(),
   correct: z.boolean().optional(),
   responseMs: z.number().min(0),
   // Reaction-time drill only: player pressed before the stimulus appeared.
@@ -315,9 +291,6 @@ const taskResultSchema = z.object({
   evaluation: postLlmEvaluationSchema.optional(),
   totalMs: z.number().min(0)
 }).superRefine((task, ctx) => {
-  if (task.type === 'memory-sequence') {
-    validateSequenceQuestions(task.questions, ctx);
-  }
   if (!LLM_DRILL_TYPES.includes(task.type)) return;
   if (!task.evaluation) {
     ctx.addIssue({ code: 'custom', path: ['evaluation'], message: 'scored LLM drills require an evaluation' });
@@ -688,8 +661,8 @@ const practiceResultSchema = z.object({
   word: z.string().optional(),
   element: masteryKeySchema.nullable().optional(),
   elements: z.array(masteryKeySchema).max(50).optional(),
-  expected: z.string().max(SEQUENCE_MAX_TEXT_CHARS).optional(),
-  answered: z.string().max(SEQUENCE_MAX_TEXT_CHARS).optional(),
+  expected: z.string().optional(),
+  answered: z.string().optional(),
   chunkId: masteryKeySchema.optional(),
   // Both keep an answer out of the delayed-recall score: `hintUsed` was given
   // after a hint, `retry` repeats a question already missed in this practice.
@@ -873,15 +846,6 @@ export const trainingEntrySchema = z.object({
   scorerProvenance: z.string().min(1).max(100).optional(),
 });
 
-// Reject objects carrying deterministic `answered`/`expected` keys in the
-// wordplay/training-question fallback branch of trainingAttemptSchema's union,
-// so oversized or malformed questionResultSchema entries fail validation
-// instead of being silently stripped.
-const trainingQuestionOnlySchema = trainingQuestionSchema.extend({
-  answered: z.never().optional(),
-  expected: z.never().optional(),
-});
-
 const trainingAttemptSchema = z.object({
   id: z.string().min(1).max(200),
   module: z.string().min(1).max(100),
@@ -895,7 +859,7 @@ const trainingAttemptSchema = z.object({
   drillData: z.any().optional(),
   // Deterministic drills retain answer/latency detail for ladder/adaptive
   // evidence; wordplay keeps its established compact training-question shape.
-  questions: z.array(z.union([questionResultSchema, trainingQuestionOnlySchema])).max(500).optional(),
+  questions: z.array(z.union([questionResultSchema, trainingQuestionSchema])).max(500).optional(),
   correct: z.boolean().nullable().optional(),
   score: z.number().min(0).max(100).nullable().optional(),
   completion: z.number().min(0).max(1).nullable().optional(),
@@ -929,9 +893,6 @@ const trainingAttemptSchema = z.object({
 }).superRefine((attempt, ctx) => {
   if (attempt.correctCount > attempt.questionCount) {
     ctx.addIssue({ code: 'custom', path: ['correctCount'], message: 'correctCount cannot exceed questionCount' });
-  }
-  if (attempt.drillType === 'memory-sequence' && Array.isArray(attempt.questions)) {
-    validateSequenceQuestions(attempt.questions, ctx);
   }
 });
 

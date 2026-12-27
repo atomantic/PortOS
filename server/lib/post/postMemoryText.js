@@ -46,18 +46,13 @@ export function isRecallMatch(answered, expected) {
 // outscores hinted attempts and leads to mastery.
 export const SEQUENCE_HINT_CREDIT_CAP = 0.5;
 
-// Upper bounds for sequence-recall text and exact DP word alignment.
-// Keeps exact LCS within ~80 KB / 40k steps; oversized direct calls fall back
-// to O((m + n) log m) greedy subsequence alignment instead of allocating a
-// quadratic matrix.
-export const SEQUENCE_MAX_TEXT_CHARS = 2000;
+// Upper bound for exact DP word alignment in sequence-recall scoring.
+// Keeps exact LCS within ~80 KB / 40k steps; longer lines (including valid
+// persisted memory passages) fall back to O((m + n) log m) greedy subsequence
+// alignment instead of allocating a quadratic matrix.
 export const SEQUENCE_MAX_ALIGNMENT_WORDS = 200;
 
 const splitNormalizedWords = (text) => (text ? text.split(' ').filter(Boolean) : []);
-
-export const countSequenceWords = (value) => (
-  typeof value === 'string' ? splitNormalizedWords(normalizeRecall(value)).length : 0
-);
 
 function alignRecallWordsGreedy(givenWords, expectedWords) {
   const positionsByWord = new Map();
