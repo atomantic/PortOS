@@ -328,6 +328,56 @@ describe('notifications', () => {
       )
     })
 
+    it('should preserve legacy Date normalization for canonical-looking overflow and invalid-month ISO strings', async () => {
+      const overflowRecords = [
+        { id: 'mar-01', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-03-01T00:00:00.000Z', read: false, metadata: {} },
+        // V8 normalizes 2025-02-30 to 2025-03-02, which is newer than 2025-03-01
+        { id: 'feb-30', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-02-30T00:00:00.000Z', read: false, metadata: {} },
+        { id: 'leap-feb-29', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2024-02-29T00:00:00.000Z', read: false, metadata: {} }
+      ]
+      const expectedOverflowIds = [...overflowRecords]
+        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+        .map(n => n.id)
+      readJSONFile.mockResolvedValue({ version: 1, notifications: overflowRecords })
+      invalidateCache()
+
+      const overflowResult = await getNotifications()
+      expect(overflowResult.map(n => n.id)).toEqual(expectedOverflowIds)
+      expect(overflowResult.map(n => n.id)).toEqual(['feb-30', 'mar-01', 'leap-feb-29'])
+
+      const invalidMonthRecords = [
+        { id: 'valid-old', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-01T00:00:00.000Z', read: false, metadata: {} },
+        { id: 'valid-new', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-12-31T23:59:59.999Z', read: false, metadata: {} },
+        { id: 'invalid-month', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-13-01T00:00:00.000Z', read: false, metadata: {} }
+      ]
+      const expectedInvalidMonthIds = [...invalidMonthRecords]
+        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+        .map(n => n.id)
+      readJSONFile.mockResolvedValue({ version: 1, notifications: invalidMonthRecords })
+      invalidateCache()
+
+      const invalidMonthResult = await getNotifications()
+      expect(invalidMonthResult.map(n => n.id)).toEqual(expectedInvalidMonthIds)
+      expect(invalidMonthResult[0].id).toBe('valid-new')
+    })
+
+    it('should preserve epoch coercion for null timestamps so newer rows sort ahead of null', async () => {
+      const records = [
+        { id: 'null-ts', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: null, read: false, metadata: {} },
+        { id: 'valid-old', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-01T00:00:00.000Z', read: false, metadata: {} },
+        { id: 'valid-new', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-06-01T00:00:00.000Z', read: false, metadata: {} }
+      ]
+      const expectedIds = [...records]
+        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+        .map(n => n.id)
+      readJSONFile.mockResolvedValue({ version: 1, notifications: records })
+      invalidateCache()
+
+      const notifications = await getNotifications()
+      expect(notifications.map(n => n.id)).toEqual(expectedIds)
+      expect(notifications.map(n => n.id)).toEqual(['valid-new', 'valid-old', 'null-ts'])
+    })
+
     it('should not mutate or reorder the cached records array', async () => {
       const backing = [
         { id: 'old', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-01T00:00:00.000Z', read: false, metadata: {} },

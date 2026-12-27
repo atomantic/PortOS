@@ -75,13 +75,58 @@ async function saveNotifications(data) {
   notificationsCache = data;
 }
 
-const CANONICAL_UTC_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function parseFixedDigits(str, start, length) {
+  let value = 0;
+  for (let i = start; i < start + length; i++) {
+    const digit = str.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return -1;
+    value = value * 10 + digit;
+  }
+  return value;
+}
 
 function isCanonicalUtcIso(timestamp) {
-  return typeof timestamp === 'string'
-    && timestamp.length === 24
-    && timestamp.charCodeAt(23) === 90
-    && CANONICAL_UTC_ISO_RE.test(timestamp);
+  if (
+    typeof timestamp !== 'string'
+    || timestamp.length !== 24
+    || timestamp.charCodeAt(4) !== 45
+    || timestamp.charCodeAt(7) !== 45
+    || timestamp.charCodeAt(10) !== 84
+    || timestamp.charCodeAt(13) !== 58
+    || timestamp.charCodeAt(16) !== 58
+    || timestamp.charCodeAt(19) !== 46
+    || timestamp.charCodeAt(23) !== 90
+  ) {
+    return false;
+  }
+
+  const year = parseFixedDigits(timestamp, 0, 4);
+  const month = parseFixedDigits(timestamp, 5, 2);
+  const day = parseFixedDigits(timestamp, 8, 2);
+  const hour = parseFixedDigits(timestamp, 11, 2);
+  const minute = parseFixedDigits(timestamp, 14, 2);
+  const second = parseFixedDigits(timestamp, 17, 2);
+  const ms = parseFixedDigits(timestamp, 20, 3);
+
+  if (
+    year < 0
+    || month < 1 || month > 12
+    || day < 1
+    || hour < 0 || hour > 23
+    || minute < 0 || minute > 59
+    || second < 0 || second > 59
+    || ms < 0
+  ) {
+    return false;
+  }
+
+  const maxDay = month === 2 && ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0)
+    ? 29
+    : DAYS_IN_MONTH[month];
+
+  return day <= maxDay;
 }
 
 function compareCanonicalTimestampsDesc(a, b) {
@@ -90,21 +135,8 @@ function compareCanonicalTimestampsDesc(a, b) {
   return 0;
 }
 
-function parseTimestamp(timestamp) {
-  if (typeof timestamp === 'number') return timestamp;
-  if (timestamp instanceof Date) return timestamp.getTime();
-  return Date.parse(timestamp);
-}
-
-function compareTimestampsDesc(a, b) {
-  const aTs = a.timestamp;
-  const bTs = b.timestamp;
-  if (isCanonicalUtcIso(aTs) && isCanonicalUtcIso(bTs)) {
-    if (bTs > aTs) return 1;
-    if (bTs < aTs) return -1;
-    return 0;
-  }
-  const diff = parseTimestamp(bTs) - parseTimestamp(aTs);
+function compareDecoratedTimestampsDesc(a, b) {
+  const diff = b.ts - a.ts;
   return Number.isNaN(diff) ? 0 : diff;
 }
 
@@ -132,10 +164,21 @@ function collectNotifications(records, options = {}, includeUnreadCount = false)
   }
 
   // Sort by timestamp descending (newest first)
-  matched.sort(allCanonicalIso ? compareCanonicalTimestampsDesc : compareTimestampsDesc);
+  let notifications;
+  if (allCanonicalIso) {
+    matched.sort(compareCanonicalTimestampsDesc);
+    const limited = limit ? matched.slice(0, limit) : matched;
+    notifications = limited.map(notificationView);
+  } else {
+    const decorated = matched.map(record => ({
+      record,
+      ts: new Date(record.timestamp).getTime()
+    }));
+    decorated.sort(compareDecoratedTimestampsDesc);
+    const limited = limit ? decorated.slice(0, limit) : decorated;
+    notifications = limited.map(entry => notificationView(entry.record));
+  }
 
-  const limited = limit ? matched.slice(0, limit) : matched;
-  const notifications = limited.map(notificationView);
   return includeUnreadCount ? { notifications, count: unreadCount } : notifications;
 }
 
