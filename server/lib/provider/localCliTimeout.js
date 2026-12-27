@@ -1,6 +1,4 @@
-// Local inference throughput varies enormously by model, quant, context and
-// contention. Treat the provider's ordinary deadline as a no-progress bound
-// rather than killing a healthy local headless request partway through output.
+/** Local headless CLI provider defaults are no-progress bounds; explicit caller deadlines retain their wall-clock semantics. */
 import { localRuntimeKind } from '../modelPinMembership.js';
 
 export const usesLocalCliProgressTimeout = (provider) => provider?.type === 'cli' && Boolean(localRuntimeKind(provider));
