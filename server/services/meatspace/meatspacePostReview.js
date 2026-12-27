@@ -193,10 +193,18 @@ export function applyReviewResult(entry, passed, now = new Date(), plan = SKILL_
     lastPracticedAt: nowIso,
     reviewsTaken: (entry.reviewsTaken || 0) + 1,
     reviewsPassed: (entry.reviewsPassed || 0) + (passed ? 1 : 0),
-    verificationPasses: passed ? (entry.verificationPasses || 0) + 1 : 0,
+    verificationPasses: passed && !isRefresh ? (entry.verificationPasses || 0) + 1 : 0,
     reviewHistory: history,
   };
   if (passed) {
+    if (isRefresh) {
+      // Passing a short refresh retry restores fresh status and returns the
+      // skill to stage 0 (7-day verification) without counting as a full-horizon pass.
+      next.reviewStage = 0;
+      next.status = 'fresh';
+      next.nextReviewAt = addDays(nowMs, intervalForStage(0, plan.intervalsDays));
+      return next;
+    }
     // Three passed maintenance reps are enough evidence: mastery becomes
     // permanent and the skill leaves the review queue entirely.
     if (next.verificationPasses >= plan.permanentPasses) {
@@ -401,7 +409,7 @@ export async function getRetentionReport(now = new Date()) {
       let reviewStageIdx = null;
       if (isExplicitRefresh) {
         reviewStageIdx = null;
-        simStage = h?.passed ? clampStage(1) : 0;
+        simStage = 0;
         simNeedsRefresh = !h?.passed;
       } else if (Number.isInteger(h?.stage) && h.stage >= 0) {
         reviewStageIdx = clampStage(h.stage);
@@ -416,7 +424,7 @@ export async function getRetentionReport(now = new Date()) {
       } else if (simNeedsRefresh === true) {
         // Legacy recovery attempt following a prior failure — exclude from 7/30/90 buckets.
         reviewStageIdx = null;
-        simStage = h?.passed ? clampStage(1) : 0;
+        simStage = 0;
         simNeedsRefresh = !h?.passed;
       } else if (simNeedsRefresh === false && simStage !== null) {
         reviewStageIdx = simStage;

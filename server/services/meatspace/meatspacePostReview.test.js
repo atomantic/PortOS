@@ -130,16 +130,32 @@ describe('applyReviewResult — expanding intervals', () => {
     });
     expect(failedRetry.reviewHistory.at(-1)).not.toHaveProperty('stage');
 
-    const passedRetry = applyReviewResult(failedRetry, true, new Date(now.getTime() + 13 * DAY));
+    const passedRetryAt = new Date(now.getTime() + 13 * DAY);
+    const passedRetry = applyReviewResult(failedRetry, true, passedRetryAt);
     expect(passedRetry.status).toBe('fresh');
-    expect(passedRetry.reviewStage).toBe(1);
+    expect(passedRetry.reviewStage).toBe(0);
+    expect(passedRetry.verificationPasses).toBe(0);
+    expect(Date.parse(passedRetry.nextReviewAt) - passedRetryAt.getTime()).toBe(REVIEW_INTERVALS_DAYS[0] * DAY);
     expect(passedRetry.reviewHistory.at(-1)).toEqual({
-      date: new Date(now.getTime() + 13 * DAY).toISOString(),
+      date: passedRetryAt.toISOString(),
       passed: true,
       refresh: true,
       intervalDays: REFRESH_INTERVAL_DAYS,
     });
     expect(passedRetry.reviewHistory.at(-1)).not.toHaveProperty('stage');
+
+    // Recovery requires all three full-horizon passes (7d -> 30d -> 90d) before permanent mastery.
+    const pass7d = applyReviewResult(passedRetry, true, new Date(passedRetryAt.getTime() + 7 * DAY));
+    expect(pass7d.status).toBe('fresh');
+    expect(pass7d.reviewStage).toBe(1);
+    expect(pass7d.verificationPasses).toBe(1);
+    const pass30d = applyReviewResult(pass7d, true, new Date(passedRetryAt.getTime() + 37 * DAY));
+    expect(pass30d.status).toBe('fresh');
+    expect(pass30d.reviewStage).toBe(2);
+    expect(pass30d.verificationPasses).toBe(2);
+    const pass90d = applyReviewResult(pass30d, true, new Date(passedRetryAt.getTime() + 127 * DAY));
+    expect(pass90d.status).toBe('permanent');
+    expect(pass90d.verificationPasses).toBe(PERMANENT_MASTERY_PASSES);
   });
 });
 
@@ -500,12 +516,12 @@ describe('getRetentionReport', () => {
     // Legacy skill with no stage/intervalDays/refresh metadata following the same sequence.
     store.skills['refresh-legacy'] = {
       ...defaultReviewEntry(skill({ skillId: 'refresh-legacy' }), masteredAt),
-      reviewStage: 1,
+      reviewStage: 0,
       status: 'fresh',
-      nextReviewAt: new Date(day130.getTime() + 30 * DAY).toISOString(),
+      nextReviewAt: new Date(day130.getTime() + REVIEW_INTERVALS_DAYS[0] * DAY).toISOString(),
       reviewsTaken: 4,
       reviewsPassed: 3,
-      verificationPasses: 1,
+      verificationPasses: 0,
       reviewHistory: [
         { date: day7.toISOString(), passed: true },
         { date: day37.toISOString(), passed: true },
@@ -518,9 +534,33 @@ describe('getRetentionReport', () => {
     expect(report.trackedCount).toBe(2);
     // Both skills have 1 failed 90d check + 1 passed 3d refresh inside the 90d window → 50% overall.
     expect(report.retentionPct).toBe(50);
-    // The 3d refresh retries must NOT pollute the 7d bucket.
+    // The 3d refresh retries return skills to stage 0 (7d) without polluting the 7d review bucket.
     expect(report.stages).toEqual([
-      { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      { stage: 0, intervalDays: 7, tracked: 2, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      { stage: 1, intervalDays: 30, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 2, reviewsPassed: 0, retentionPct: 0 },
+    ]);
+
+    // Passing the next scheduled check 7 days after recovery attributes that review to the 7d bucket.
+    const day137 = new Date(day130.getTime() + REVIEW_INTERVALS_DAYS[0] * DAY);
+    await applySessionToReviewSchedule({ reviewResults: [{ skillId: 'refresh-recorded', passed: true }], now: day137 });
+    store.skills['refresh-legacy'] = {
+      ...store.skills['refresh-legacy'],
+      reviewStage: 1,
+      nextReviewAt: new Date(day137.getTime() + REVIEW_INTERVALS_DAYS[1] * DAY).toISOString(),
+      reviewsTaken: 5,
+      reviewsPassed: 4,
+      verificationPasses: 1,
+      reviewHistory: [
+        ...store.skills['refresh-legacy'].reviewHistory,
+        { date: day137.toISOString(), passed: true },
+      ],
+    };
+
+    const afterRecoveryCheck = await getRetentionReport(new Date(day137.getTime() + DAY));
+    expect(afterRecoveryCheck.retentionPct).toBe(67);
+    expect(afterRecoveryCheck.stages).toEqual([
+      { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
       { stage: 1, intervalDays: 30, tracked: 2, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
       { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 2, reviewsPassed: 0, retentionPct: 0 },
     ]);

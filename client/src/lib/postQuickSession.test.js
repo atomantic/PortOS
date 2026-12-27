@@ -69,6 +69,91 @@ describe('postQuickSession', () => {
     expect(plan.withinBudget).toBe(true);
   });
 
+  it('deduplicates a skill-review recommendation already covered by a due review rep so other domains fit', () => {
+    const plan = composeQuickSession({
+      durationMinutes: 3,
+      toleranceSec: 0,
+      domainEntries: [
+        {
+          domain: 'math',
+          drills: [
+            { type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } },
+            { type: 'powers', source: 'math', cfg: { count: 5 } },
+          ],
+        },
+        { domain: 'cognitive', drills: [{ type: 'n-back', source: 'cognitive', cfg: { length: 20 } }] },
+        { domain: 'memory', drills: [{ type: 'memory-sequence', source: 'memory', cfg: { count: 3 }, memoryItemId: 'example-memory' }] },
+      ],
+      recommendation: { kind: 'skill-review', drillType: 'powers' },
+      reviewReps: [{ type: 'powers', module: 'mental-math', domain: 'math', label: 'Due powers', config: { count: 5 } }],
+      observedDurations: {
+        powers: [60, 60, 60],
+        multiplication: [60, 60, 60],
+        'n-back': [60, 60, 60],
+        'memory-sequence': [60, 60, 60],
+      },
+    });
+
+    // The due review rep leads once without a back-to-back regular powers duplicate,
+    // leaving budget for cognitive and memory.
+    expect(plan.selected.map(candidate => ({ kind: candidate.kind, type: candidate.type }))).toEqual([
+      { kind: 'review', type: 'powers' },
+      { kind: 'drill', type: 'n-back' },
+      { kind: 'drill', type: 'memory-sequence' },
+    ]);
+    expect(plan.selected.filter(candidate => candidate.type === 'powers')).toHaveLength(1);
+    expect(plan.omittedDomains).toEqual(['math']);
+    expect(plan.withinBudget).toBe(true);
+  });
+
+  it('does not pin the reviewed drill in candidateForDomain and falls back when a skill-review target is not in reviews', () => {
+    // When budget allows a regular math drill after the review rep, math picks its
+    // normal candidate (multiplication) instead of pinning the reviewed drill (powers).
+    const withRoom = composeQuickSession({
+      durationMinutes: 10,
+      domainEntries: [
+        {
+          domain: 'math',
+          drills: [
+            { type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } },
+            { type: 'powers', source: 'math', cfg: { count: 5 } },
+          ],
+        },
+        { domain: 'cognitive', drills: [{ type: 'n-back', source: 'cognitive', cfg: { length: 20 } }] },
+      ],
+      recommendation: { kind: 'skill-review', drillType: 'powers' },
+      reviewReps: [{ type: 'powers', module: 'mental-math', domain: 'math', label: 'Due powers', config: { count: 5 } }],
+    });
+    expect(withRoom.selected.map(candidate => ({ kind: candidate.kind, type: candidate.type }))).toEqual([
+      { kind: 'review', type: 'powers' },
+      { kind: 'drill', type: 'n-back' },
+      { kind: 'drill', type: 'multiplication' },
+    ]);
+
+    // When reviewReps is capped at 2 and does not include the recommended drillType,
+    // fall back to recommendationCandidate so the recommendation is not dropped.
+    const capped = composeQuickSession({
+      durationMinutes: 10,
+      domainEntries: [
+        {
+          domain: 'math',
+          drills: [
+            { type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } },
+            { type: 'powers', source: 'math', cfg: { count: 5 } },
+          ],
+        },
+        { domain: 'cognitive', drills: [{ type: 'n-back', source: 'cognitive', cfg: { length: 20 } }] },
+      ],
+      recommendation: { kind: 'skill-review', drillType: 'powers' },
+      reviewReps: [
+        { type: 'multiplication', module: 'mental-math', domain: 'math', label: 'Due multiplication', config: { count: 5 } },
+        { type: 'n-back', module: 'cognitive', domain: 'cognitive', label: 'Due n-back', config: { length: 10 } },
+        { type: 'powers', module: 'mental-math', domain: 'math', label: 'Due powers', config: { count: 5 } },
+      ],
+    });
+    expect(capped.selected[0]).toMatchObject({ kind: 'drill', type: 'powers' });
+  });
+
   it('builds the same short config shapes as the launcher', () => {
     expect(buildQuickDrillConfig({
       type: 'memory-sequence', source: 'memory', cfg: { count: 8 }, memoryItemId: 'example-memory',

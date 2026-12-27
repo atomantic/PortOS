@@ -279,20 +279,25 @@ export function composeQuickSession({
     dayKey: recentPractice?.dayKey || null,
     isRecent: recentPracticeMatcher(recentPractice || {}),
   };
+  const reviews = reviewReps.map(reviewCandidate).filter(Boolean).slice(0, 2);
+  const reviewCoversRecommendation = recommendation?.kind === 'skill-review'
+    && Boolean(recommendation?.drillType)
+    && reviews.some(review => review.type === recommendation.drillType);
+  const domainRecommendation = reviewCoversRecommendation ? null : recommendation;
+
   const domains = domainEntries
     .map(entry => ({
       domain: entry.domain,
-      candidate: candidateForDomain(entry.domain, entry.drills, recommendation, memoryItemIds, rotation),
+      candidate: candidateForDomain(entry.domain, entry.drills, domainRecommendation, memoryItemIds, rotation),
     }))
     .filter(entry => entry.candidate);
 
-  const recommendationDomain = recommendation?.drillType
-    ? domains.find(entry => entry.candidate.type === recommendation.drillType)?.domain
+  const recommendationDomain = domainRecommendation?.drillType
+    ? domains.find(entry => entry.candidate.type === domainRecommendation.drillType)?.domain
     : null;
   const recommendationCandidate = recommendationDomain
     ? domains.find(entry => entry.domain === recommendationDomain)?.candidate
     : null;
-  const reviews = reviewReps.map(reviewCandidate).filter(Boolean).slice(0, 2);
   const occupiedReviewDomains = new Set(reviews.map(review => review.domain).filter(Boolean));
   const otherDomains = domains
     .filter(entry => entry.candidate !== recommendationCandidate)
