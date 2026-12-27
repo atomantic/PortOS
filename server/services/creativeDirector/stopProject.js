@@ -27,6 +27,7 @@ import { getProject, updateProject, updateRun, updateScene, updatePlanStep, muta
 import { RUN_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
 import { resolveCreativeDirectorProjectCommand } from './projectCommands.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
+import { cancelVisualPlannerRuns } from './visualPlannerRuns.js';
 import { findSceneRenderJob, interruptedScenePatch } from './sceneRetryPolicy.js';
 
 const nowISO = () => new Date().toISOString();
@@ -98,6 +99,7 @@ export async function retireRuns(projectId, { runs = [], reason = 'Stopped', tas
     );
   }
 
+  await cancelVisualPlannerRuns(projectId, new Set(runs.map(run => run.runId)));
   if (!taskIds.size) return { runs: runs.length, tasks: 0, agents: 0 };
 
   // An agent that already exited is absent from the active list (killAgent 404s): not an error.
@@ -155,6 +157,9 @@ export async function stopProject(projectId, { reason = 'Stopped', project: prer
   ]);
   clearSceneRenderListeners(projectId);
   clearPlanListenersForProject(projectId);
+  // Tool-free planning is not a CoS task. Cancel even a just-created run that
+  // was not present in the preread project's run rows.
+  await cancelVisualPlannerRuns(projectId);
 
   const retired = await retireRuns(projectId, { runs: inflightRuns(project), reason });
 
