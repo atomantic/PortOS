@@ -2,8 +2,6 @@
 import { ServerError } from '../../lib/http/serverError.js';
 import { loadOptionalNpmRuntime, OPTIONAL_RUNTIME_ADVICE } from '../optionalRuntimes/npmRuntime.js';
 
-export { validateOptionalRuntimeLock as validateBridgeSdkLock } from '../optionalRuntimes/npmRuntime.js';
-
 export async function loadBridgeSdk(type) {
   if (type !== 'telegram' && type !== 'whatsapp') throw new Error('Unknown message bridge SDK.');
   try {

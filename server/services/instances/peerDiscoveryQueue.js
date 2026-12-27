@@ -114,12 +114,6 @@ export function listPendingDiscoveries(now = Date.now()) {
     .map(toPublicDiscovery);
 }
 
-export function getPendingDiscovery(id, now = Date.now()) {
-  pruneExpired(now);
-  const entry = pendingById.get(id);
-  return entry ? toPublicDiscovery(entry) : null;
-}
-
 export function removePendingDiscovery(id, now = Date.now()) {
   pruneExpired(now);
   const entry = pendingById.get(id);

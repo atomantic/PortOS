@@ -43,7 +43,7 @@ vi.mock('../messageSync.js', () => ({ getMessages: vi.fn(async () => ({ messages
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({ privacy: { recheck: {} } })) }));
 
 const {
-  DISCLOSURE_ALLOWLIST, buildDisclosurePayload, buildDisclosureSelection, vaultRecordIdsForDisclosure, computeDisclosedFields,
+  DISCLOSURE_ALLOWLIST, buildDisclosureSelection, vaultRecordIdsForDisclosure, computeDisclosedFields,
   chooseLane, chooseEmailTemplate, fillTemplate, renderOptOutEmail,
   brokerDomains, scoreVerificationEmail, planOptOutActions,
   emailLane, webFormLane, runOptOutPass, runVerificationPass, getOptOutDigest,
@@ -70,14 +70,14 @@ const SCAN_VALUES = [
   { type: 'address', value: '1 Oak Ave, Portland, OR 97201', status: 'current' },
 ];
 
-describe('buildDisclosurePayload', () => {
+describe('buildDisclosureSelection — payload allowlist', () => {
   it('populates only allowlisted keys from vault scan values', () => {
-    const p = buildDisclosurePayload(SCAN_VALUES);
+    const { payload: p } = buildDisclosureSelection(SCAN_VALUES);
     expect(p).toEqual({ full_name: 'Jane Q Doe', email: 'jane@example.com', phone: '+1 503 555 0100', city: 'Portland', state: 'OR' });
     for (const k of Object.keys(p)) expect(DISCLOSURE_ALLOWLIST).toContain(k);
   });
   it('prefers a current address for city/state', () => {
-    const p = buildDisclosurePayload([
+    const { payload: p } = buildDisclosureSelection([
       { type: 'legal_name', value: 'A B' },
       { type: 'address', value: 'Salem, OR', status: 'previous' },
       { type: 'address', value: 'Austin, TX', status: 'current' },
@@ -86,7 +86,7 @@ describe('buildDisclosurePayload', () => {
     expect(p.state).toBe('TX');
   });
   it('includes dob only when present as a scan value', () => {
-    const p = buildDisclosurePayload([...SCAN_VALUES, { type: 'dob', value: '1990-01-01' }]);
+    const { payload: p } = buildDisclosureSelection([...SCAN_VALUES, { type: 'dob', value: '1990-01-01' }]);
     expect(p.dob).toBe('1990-01-01');
   });
 });
@@ -271,9 +271,9 @@ describe('buildDisclosureSelection', () => {
     { id: 'a-old', type: 'address', value: '1 Elm St, Salem, OR 97301', status: 'previous' },
     { id: 'a-cur', type: 'address', value: '1 Main St, Portland, OR 97201', status: 'current' },
   ];
-  it('keeps the payload identical and maps each field to its source record', () => {
+  it('builds the allowlisted payload and maps each field to its source record', () => {
     const { payload, sources } = buildDisclosureSelection(vals);
-    expect(payload).toEqual(buildDisclosurePayload(vals));
+    expect(payload).toEqual({ full_name: 'Jane Q Doe', email: 'jane@example.com', city: 'Portland', state: 'OR' });
     expect(sources).toEqual({ full_name: 'n1', email: 'e1', city: 'a-cur', state: 'a-cur' });
   });
   it('returns only the deduplicated ids of disclosed fields', () => {

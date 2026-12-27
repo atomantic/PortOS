@@ -46,6 +46,5 @@ const scheduler = createDailyReminderScheduler({
   configEvents: { emitter: autobiographyConfigEvents, event: 'autobiography-config:updated' }
 });
 
-export const fireStoryPromptIfNoStoryToday = scheduler.fire;
 export const registerAutobiographyReminderSchedule = scheduler.register;
 export const stopAutobiographyReminderSchedule = scheduler.stop;

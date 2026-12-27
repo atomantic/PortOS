@@ -26,6 +26,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
 
 const appActivity = await import('./appActivity.js');
+const getAppRecord = async (appId) => (await appActivity.loadAppActivity()).apps[appId] ?? null;
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
@@ -37,7 +38,7 @@ describe('appActivity review markers (issue #978)', () => {
 
   it('markAppReviewCooldown advances the cooldown without binding an agent', async () => {
     await appActivity.markAppReviewCooldown('app-1');
-    const rec = await appActivity.getAppActivityById('app-1');
+    const rec = await getAppRecord('app-1');
     expect(rec.lastReviewedAt, 'cooldown stamp must be set').toBeTruthy();
     expect(rec.activeAgentId, 'no agent must be bound by the cooldown stamp alone').toBeNull();
   });
@@ -52,23 +53,23 @@ describe('appActivity review markers (issue #978)', () => {
     // Simulate the idle-review path when the task generator returns null:
     // cooldown is advanced, bind is skipped.
     await appActivity.markAppReviewCooldown('app-1');
-    const rec = await appActivity.getAppActivityById('app-1');
+    const rec = await getAppRecord('app-1');
     expect(rec.activeAgentId, 'app must not read as in-review after a no-op poll').toBeNull();
   });
 
   it('bindAppReviewAgent binds the active agent after a task exists', async () => {
     await appActivity.markAppReviewCooldown('app-1');
     await appActivity.bindAppReviewAgent('app-1', 'idle-review-123');
-    const rec = await appActivity.getAppActivityById('app-1');
+    const rec = await getAppRecord('app-1');
     expect(rec.activeAgentId).toBe('idle-review-123');
     expect(rec.lastReviewedAt, 'cooldown stamp survives the bind').toBeTruthy();
   });
 
   it('bindAppReviewAgent preserves the cooldown stamp set earlier in the cycle', async () => {
     await appActivity.markAppReviewCooldown('app-1');
-    const afterStamp = (await appActivity.getAppActivityById('app-1')).lastReviewedAt;
+    const afterStamp = (await getAppRecord('app-1')).lastReviewedAt;
     await appActivity.bindAppReviewAgent('app-1', 'on-demand-456');
-    const afterBind = await appActivity.getAppActivityById('app-1');
+    const afterBind = await getAppRecord('app-1');
     expect(afterBind.lastReviewedAt).toBe(afterStamp);
     expect(afterBind.activeAgentId).toBe('on-demand-456');
   });
@@ -96,7 +97,7 @@ describe('releaseAppReviewMarker (issue #989)', () => {
     await appActivity.markAppReviewCooldown('app-1');
     await appActivity.bindAppReviewAgent('app-1', 'idle-review-123');
     await appActivity.releaseAppReviewMarker('app-1');
-    const rec = await appActivity.getAppActivityById('app-1');
+    const rec = await getAppRecord('app-1');
     expect(rec.activeAgentId, 'synthetic marker must be cleared on spawn failure').toBeNull();
   });
 
@@ -104,16 +105,16 @@ describe('releaseAppReviewMarker (issue #989)', () => {
     await appActivity.markAppReviewCooldown('app-1');
     await appActivity.bindAppReviewAgent('app-1', 'on-demand-456');
     await appActivity.releaseAppReviewMarker('app-1');
-    const rec = await appActivity.getAppActivityById('app-1');
+    const rec = await getAppRecord('app-1');
     expect(rec.activeAgentId).toBeNull();
   });
 
   it('preserves the advanced cooldown so the app is re-picked later, not immediately', async () => {
     await appActivity.markAppReviewCooldown('app-1');
-    const stamp = (await appActivity.getAppActivityById('app-1')).lastReviewedAt;
+    const stamp = (await getAppRecord('app-1')).lastReviewedAt;
     await appActivity.bindAppReviewAgent('app-1', 'idle-review-789');
     await appActivity.releaseAppReviewMarker('app-1');
-    const rec = await appActivity.getAppActivityById('app-1');
+    const rec = await getAppRecord('app-1');
     expect(rec.lastReviewedAt, 'cooldown stamp survives the release').toBe(stamp);
     expect(await appActivity.isAppOnCooldown('app-1', 60_000), 'app stays on cooldown after release').toBe(true);
   });
@@ -122,7 +123,7 @@ describe('releaseAppReviewMarker (issue #989)', () => {
     await appActivity.markAppReviewCooldown('app-1');
     await appActivity.bindAppReviewAgent('app-1', 'idle-review-1');
     await appActivity.releaseAppReviewMarker('app-1');
-    const rec = await appActivity.getAppActivityById('app-1');
+    const rec = await getAppRecord('app-1');
     expect(rec.stats?.reviewCount ?? 0, 'release must not count as a completed review').toBe(0);
   });
 
@@ -130,7 +131,7 @@ describe('releaseAppReviewMarker (issue #989)', () => {
     await appActivity.markAppReviewCooldown('app-1');
     await appActivity.updateAppActivity('app-1', { activeAgentId: 'agent-abcd1234' });
     await appActivity.releaseAppReviewMarker('app-1');
-    const rec = await appActivity.getAppActivityById('app-1');
+    const rec = await getAppRecord('app-1');
     expect(rec.activeAgentId, 'a real bound agent must be left untouched').toBe('agent-abcd1234');
   });
 
@@ -142,19 +143,19 @@ describe('releaseAppReviewMarker (issue #989)', () => {
     ]);
 
     expect(released).toBeNull();
-    expect(await appActivity.getAppActivityById('app-1')).toMatchObject({ activeAgentId: 'agent-live' });
+    expect(await getAppRecord('app-1')).toMatchObject({ activeAgentId: 'agent-live' });
   });
 
   it('is a no-op for an app with no marker', async () => {
     await appActivity.markAppReviewCooldown('app-1');
     await appActivity.releaseAppReviewMarker('app-1');
-    const rec = await appActivity.getAppActivityById('app-1');
+    const rec = await getAppRecord('app-1');
     expect(rec.activeAgentId).toBeNull();
   });
 
   it('is a no-op for an unknown app id (no record created)', async () => {
     await appActivity.releaseAppReviewMarker('never-seen');
-    const rec = await appActivity.getAppActivityById('never-seen');
+    const rec = await getAppRecord('never-seen');
     expect(rec, 'release must not materialize a record for an unknown app').toBeNull();
   });
 

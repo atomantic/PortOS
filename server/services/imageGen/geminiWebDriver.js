@@ -17,7 +17,7 @@ import {
 } from '../geminiWebSession.js';
 import { GEMINI_WEB_TOOLS, renderOnGeminiWeb } from '../videoGen/geminiWebDriver.js';
 
-export { closeGeminiWebSession as closeGeminiWebImageSession, geminiWebKeepsTab as geminiWebImageKeepsTab } from '../geminiWebSession.js';
+export { closeGeminiWebSession as closeGeminiWebImageSession } from '../geminiWebSession.js';
 
 const DOWNLOAD_TIMEOUT_MS = 2 * 60 * 1000;
 const FULL_SIZE_DOWNLOAD_TIMEOUT_MS = 30_000;

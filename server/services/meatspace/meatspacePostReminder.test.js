@@ -59,10 +59,14 @@ const { replaceByMetadata, getNotifications } = await import('../notifications.j
 const { recordPostFunnelStep } = await import('./meatspacePostFunnel.js');
 const {
   registerPostReminderSchedule,
-  firePostReminderIfIncomplete,
   stopPostReminderSchedule,
   POST_REMINDER_EVENT_ID
 } = await import('./meatspacePostReminder.js');
+
+async function fireScheduledReminder() {
+  await registerPostReminderSchedule();
+  await schedule.mock.calls.at(-1)[0].handler();
+}
 
 beforeEach(() => {
   stopPostReminderSchedule();
@@ -80,9 +84,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('firePostReminderIfIncomplete', () => {
+describe('scheduled POST reminder handler', () => {
   it('nudges to the POST launcher when no session exists at all', async () => {
-    await firePostReminderIfIncomplete();
+    await fireScheduledReminder();
 
     expect(replaceByMetadata).toHaveBeenCalledTimes(1);
     expect(replaceByMetadata.mock.calls[0][2]).toMatchObject({
@@ -98,7 +102,7 @@ describe('firePostReminderIfIncomplete', () => {
   it('does not nag once a session has been started today', async () => {
     getPostSessions.mockResolvedValue([{ startedAt: '2026-07-01T15:00:00.000Z' }]);
 
-    await firePostReminderIfIncomplete();
+    await fireScheduledReminder();
 
     expect(replaceByMetadata).not.toHaveBeenCalled();
   });
@@ -108,7 +112,7 @@ describe('firePostReminderIfIncomplete', () => {
     // 2026-07-01T12:00:00Z is 05:00 PDT on 2026-07-01; 08:30Z is 01:30 PDT on 2026-07-01.
     getAllTrainingEntries.mockResolvedValue([{ timestamp: '2026-07-01T08:30:00.000Z' }]);
 
-    await firePostReminderIfIncomplete();
+    await fireScheduledReminder();
 
     expect(replaceByMetadata).not.toHaveBeenCalled();
   });
@@ -118,7 +122,7 @@ describe('firePostReminderIfIncomplete', () => {
     // 04:00Z on July 1 is 21:00 PDT on June 30 — yesterday locally.
     getAllTrainingEntries.mockResolvedValue([{ date: '2026-07-01', timestamp: '2026-07-01T04:00:00.000Z' }]);
 
-    await firePostReminderIfIncomplete();
+    await fireScheduledReminder();
 
     expect(replaceByMetadata).toHaveBeenCalledTimes(1);
   });
@@ -126,7 +130,7 @@ describe('firePostReminderIfIncomplete', () => {
   it('nags when every session on record is from a different local day', async () => {
     getPostSessions.mockResolvedValue([{ startedAt: '2026-06-30T15:00:00.000Z' }]);
 
-    await firePostReminderIfIncomplete();
+    await fireScheduledReminder();
 
     expect(replaceByMetadata).toHaveBeenCalledTimes(1);
   });
@@ -134,7 +138,7 @@ describe('firePostReminderIfIncomplete', () => {
   it('falls back to stored date when a legacy session has no timestamp instant', async () => {
     getPostSessions.mockResolvedValue([{ date: '2026-07-01' }]); // no startedAt
 
-    await firePostReminderIfIncomplete();
+    await fireScheduledReminder();
 
     expect(replaceByMetadata).not.toHaveBeenCalled();
   });
@@ -142,7 +146,7 @@ describe('firePostReminderIfIncomplete', () => {
   it('ignores an undatable session missing both timestamps and date rather than crashing', async () => {
     getPostSessions.mockResolvedValue([{}]);
 
-    await firePostReminderIfIncomplete();
+    await fireScheduledReminder();
 
     expect(replaceByMetadata).toHaveBeenCalledTimes(1);
   });
@@ -152,7 +156,7 @@ describe('firePostReminderIfIncomplete', () => {
       { date: '2026-07-01', timestamp: '2026-07-01T08:30:00.000Z', module: 'memory', drillType: 'memory-practice' }
     ]);
 
-    await firePostReminderIfIncomplete();
+    await fireScheduledReminder();
 
     expect(replaceByMetadata).not.toHaveBeenCalled();
   });
@@ -162,7 +166,7 @@ describe('firePostReminderIfIncomplete', () => {
       { date: '2026-06-30', timestamp: '2026-06-30T20:00:00.000Z', module: 'morse', drillType: 'morse-copy' }
     ]);
 
-    await firePostReminderIfIncomplete();
+    await fireScheduledReminder();
 
     expect(replaceByMetadata).toHaveBeenCalledTimes(1);
   });
@@ -175,7 +179,7 @@ describe('firePostReminderIfIncomplete', () => {
       { date: '2026-07-02', timestamp: '2026-07-02T04:00:00.000Z', module: 'learn', drillType: 'learn-cards' }
     ]);
 
-    await firePostReminderIfIncomplete();
+    await fireScheduledReminder();
 
     expect(replaceByMetadata).not.toHaveBeenCalled();
   });
@@ -194,7 +198,7 @@ describe('firePostReminderIfIncomplete', () => {
       { date: '2026-07-01', startedAt: '2026-07-01T04:00:00.000Z' }
     ]);
 
-    await firePostReminderIfIncomplete();
+    await fireScheduledReminder();
 
     expect(replaceByMetadata).toHaveBeenCalledTimes(1);
   });

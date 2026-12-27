@@ -16,8 +16,9 @@
  *   re-reads `settings.seriesAutopilot`, so `enabled`, provider/model, and the run
  *   options all take effect on the next scheduled run without a restart. The cron
  *   expression itself is captured at registration — so an edited cron needs a
- *   re-sync, which `syncSeriesAutopilotSchedules()` performs (wired into the
- *   settings event bus) so even a cron change applies without a restart.
+ *   re-sync, which the settings-gated scheduler's reconciliation performs
+ *   (wired into the settings event bus) so even a cron change applies without a
+ *   restart.
  * - **Every autonomy gate still applies.** The handler delegates to
  *   `startSeriesAutopilot`, which rejects when the cos domain is `off`, runs
  *   under the cos daily action budget, and (when `notifyOnPause`) notifies rather
@@ -132,6 +133,5 @@ const scheduler = createSettingsGatedScheduler({
   onChange: (count) => console.log(`🎬 Series Autopilot scheduler: ${count} schedule(s) active`),
 });
 
-export const syncSeriesAutopilotSchedules = scheduler.reconcile;
 export const startSeriesAutopilotScheduler = () => scheduler.reconcile();
 export const stopSeriesAutopilotScheduler = scheduler.stop;

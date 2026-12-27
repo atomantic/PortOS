@@ -76,13 +76,6 @@ export async function listCursors() {
   return readState();
 }
 
-/** Returns the cursor for a single peer, or `null` if none is stored. */
-export async function getCursor(peerId) {
-  if (typeof peerId !== 'string' || !peerId) return null;
-  const state = await readState();
-  return state[peerId] || null;
-}
-
 /**
  * Initialize a peer's cursor on first subscribe. `subscribedSince` sets the
  * horizon so tombstones older than this are never pushed to this peer. If a

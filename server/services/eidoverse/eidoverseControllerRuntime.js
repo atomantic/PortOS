@@ -794,11 +794,6 @@ async function supervisorPass() {
   }
 }
 
-/** Whether the supervisor schedule is currently registered. */
-export function isEidoverseControllerSupervisorRegistered() {
-  return Boolean(getEvent(SCHEDULER_EVENT_ID));
-}
-
 /**
  * Arm the supervisor at boot, so controllers survive a restart — the
  * "executable inheritance" half of the issue. Boot only ARMS a timer: nothing

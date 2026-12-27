@@ -69,24 +69,18 @@ export const DISCLOSURE_ALLOWLIST = Object.freeze([
   'full_name', 'email', 'phone', 'city', 'state', 'dob', 'listing_url',
 ]);
 
-/**
- * Build the disclosure payload from scan-eligible vault values. Only the fixed
- * allowlist keys are ever populated. Sensitive types can't appear because the
- * vault excludes them from scan-eligibility. `city`/`state` are parsed from the
- * most recent CURRENT address (falls back to any address). Pure.
- * Returns `{ full_name, email, phone, city, state, dob }` (listing_url is
- * per-case, added from the case evidence at send time).
- */
-export function buildDisclosurePayload(scanValues = []) {
-  return buildDisclosureSelection(scanValues).payload;
-}
-
 const hasText = (v) => typeof v?.value === 'string' && v.value.trim();
 
 /**
- * Same payload as buildDisclosurePayload plus `sources`: allowlist field ->
- * id of the vault record the value came from (city/state both name the chosen
- * address record). Draft erasure keys on these ids. Pure.
+ * Build the disclosure payload and source-record map from scan-eligible vault
+ * values. Only the fixed allowlist keys are ever populated. Sensitive types
+ * can't appear because the vault excludes them from scan-eligibility.
+ * `city`/`state` are parsed from the most recent CURRENT address (falls back to
+ * any address). Returns `{ payload, sources }` where `payload` has
+ * `{ full_name, email, phone, city, state, dob }` (listing_url is per-case,
+ * added from case evidence at send time) and `sources` maps each allowlist
+ * field to the id of the vault record the value came from (city/state both name
+ * the chosen address record). Draft erasure keys on these ids. Pure.
  */
 export function buildDisclosureSelection(scanValues = []) {
   const vectors = buildSearchVectors(scanValues);

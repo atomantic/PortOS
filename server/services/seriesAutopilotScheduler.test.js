@@ -38,7 +38,6 @@ import { getSeries } from './pipeline/series.js';
 import { startSeriesAutopilot } from './pipeline/seriesAutopilot.js';
 import {
   activeSchedules,
-  syncSeriesAutopilotSchedules,
   startSeriesAutopilotScheduler,
   stopSeriesAutopilotScheduler,
 } from './seriesAutopilotScheduler.js';
@@ -87,12 +86,13 @@ describe('activeSchedules', () => {
   });
 });
 
-describe('syncSeriesAutopilotSchedules', () => {
+describe('startSeriesAutopilotScheduler', () => {
   it('registers a cron per active schedule, honoring per-entry then user timezone', async () => {
-    const count = await syncSeriesAutopilotSchedules(withSchedules([
+    getSettings.mockResolvedValue(withSchedules([
       { seriesId: 's1', enabled: true, cron: '0 3 * * *', timezone: 'Europe/Paris' },
       { seriesId: 's2', enabled: true, cron: '30 2 * * *' },
     ]));
+    const count = await startSeriesAutopilotScheduler();
     expect(count).toBe(2);
     expect(schedule).toHaveBeenCalledTimes(2);
     expect(schedule.mock.calls[0][0]).toMatchObject({
@@ -105,44 +105,49 @@ describe('syncSeriesAutopilotSchedules', () => {
   });
 
   it('cancels a cron whose schedule was removed or disabled on a later sync', async () => {
-    await syncSeriesAutopilotSchedules(withSchedules([
+    getSettings.mockResolvedValue(withSchedules([
       { seriesId: 's1', enabled: true, cron: '0 3 * * *' },
       { seriesId: 's2', enabled: true, cron: '0 3 * * *' },
     ]));
+    await startSeriesAutopilotScheduler();
     schedule.mockClear();
 
     // s2 disabled, s1 kept.
-    await syncSeriesAutopilotSchedules(withSchedules([
+    getSettings.mockResolvedValue(withSchedules([
       { seriesId: 's1', enabled: true, cron: '0 3 * * *' },
       { seriesId: 's2', enabled: false, cron: '0 3 * * *' },
     ]));
+    await startSeriesAutopilotScheduler();
     expect(cancel).toHaveBeenCalledWith('series-autopilot-s2');
     expect(cancel).not.toHaveBeenCalledWith('series-autopilot-s1');
   });
 
-  it('re-reads settings when none passed', async () => {
+  it('re-reads settings on reconcile', async () => {
     getSettings.mockResolvedValue(withSchedules([{ seriesId: 's1', enabled: true, cron: '0 3 * * *' }]));
-    const count = await syncSeriesAutopilotSchedules();
+    const count = await startSeriesAutopilotScheduler();
     expect(getSettings).toHaveBeenCalled();
     expect(count).toBe(1);
   });
 
   it('short-circuits a re-sync when nothing registration-affecting changed', async () => {
     const snap = withSchedules([{ seriesId: 's1', enabled: true, cron: '0 3 * * *' }]);
-    await syncSeriesAutopilotSchedules(snap);
+    getSettings.mockResolvedValue(snap);
+    await startSeriesAutopilotScheduler();
     schedule.mockClear();
     // Same schedules → no re-registration (an unrelated settings save shouldn't churn crons).
-    await syncSeriesAutopilotSchedules(snap);
+    await startSeriesAutopilotScheduler();
     expect(schedule).not.toHaveBeenCalled();
     // A changed cron DOES re-register.
-    await syncSeriesAutopilotSchedules(withSchedules([{ seriesId: 's1', enabled: true, cron: '0 9 * * *' }]));
+    getSettings.mockResolvedValue(withSchedules([{ seriesId: 's1', enabled: true, cron: '0 9 * * *' }]));
+    await startSeriesAutopilotScheduler();
     expect(schedule).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('scheduled handler', () => {
   async function registerAndGetHandler(entry) {
-    await syncSeriesAutopilotSchedules(withSchedules([entry]));
+    getSettings.mockResolvedValue(withSchedules([entry]));
+    await startSeriesAutopilotScheduler();
     return schedule.mock.calls.at(-1)[0].handler;
   }
 
@@ -268,7 +273,7 @@ describe('corrupt settings read at boot (#8428)', () => {
     expect(schedule).toHaveBeenCalledTimes(1);
 
     getSettingsWithStatus.mockResolvedValueOnce({ corrupt: true, settings: {} });
-    await syncSeriesAutopilotSchedules();
+    await startSeriesAutopilotScheduler();
 
     expect(cancel).not.toHaveBeenCalled();
     expect(schedule).toHaveBeenCalledTimes(1);
@@ -297,7 +302,7 @@ describe('corrupt settings read at boot (#8428)', () => {
     getSettings.mockResolvedValue(withSchedules([{ seriesId: 's1', enabled: true, cron: '0 3 * * *' }]));
     // Simulate the boot retry / settings:invalidated re-sync firing after a
     // later clean read — the default mockImplementation resolves cleanly now.
-    const count = await syncSeriesAutopilotSchedules();
+    const count = await startSeriesAutopilotScheduler();
 
     expect(count).toBe(1);
     expect(schedule).toHaveBeenCalledTimes(1);

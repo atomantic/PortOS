@@ -9,7 +9,6 @@ vi.mock('../../lib/fileCore.js', async () => ({
 const {
   checkPortosBrowserReady,
   closeGeminiWebImageSession,
-  geminiWebImageKeepsTab,
   renderOnGeminiWebImage,
 } = await import('./geminiWebDriver.js');
 
@@ -296,7 +295,6 @@ describe('geminiWebDriver (imageGen)', () => {
       connect,
     })).rejects.toMatchObject({ code: 'GEMINI_WEB_CONSENT_REQUIRED' });
     expect(log.closed).toBe(false);
-    expect(geminiWebImageKeepsTab({ code: 'GEMINI_WEB_CONSENT_REQUIRED' })).toBe(true);
   });
 
   it('keeps the chat session open on refusal so a retry presses Retry instead of opening a new chat', async () => {

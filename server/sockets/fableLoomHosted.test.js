@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   registerFableLoomHostedNamespace,
-  getHostedNamespace,
   MAX_MIC_FRAME_BYTES,
   MAX_UTTERANCE_BYTES,
 } from './fableLoomHosted.js';
@@ -78,6 +77,7 @@ describe('fableLoomHosted Socket.IO namespace', () => {
   let middleware;
   let connectionHandler;
   let mockNamespace;
+  let registeredNamespace;
   let roomEvents;
 
   /**
@@ -136,12 +136,12 @@ describe('fableLoomHosted Socket.IO namespace', () => {
       of: vi.fn(() => mockNamespace),
     };
 
-    registerFableLoomHostedNamespace(mockIo);
+    registeredNamespace = registerFableLoomHostedNamespace(mockIo);
   });
 
   it('registers namespace at /fableloom-hosted', () => {
     expect(mockIo.of).toHaveBeenCalledWith('/fableloom-hosted');
-    expect(getHostedNamespace()).toBe(mockNamespace);
+    expect(registeredNamespace).toBe(mockNamespace);
     expect(middleware).toBeDefined();
     expect(connectionHandler).toBeDefined();
   });
