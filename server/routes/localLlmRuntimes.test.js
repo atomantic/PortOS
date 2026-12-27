@@ -972,6 +972,38 @@ it('validates slot config and action routes and requires host control', async ()
   expect(splash.startSplashSlot).toHaveBeenCalledExactlyOnceWith(8010, expect.objectContaining({ onProgress: expect.any(Function) }));
 });
 
+it('accepts previousPort for slot reassignment, clears stale port errors, and guards slot deletion', async () => {
+  const slot = { port: 8012, previousPort: 8010, name: 'Qwen', model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  splash.saveSplashSlot.mockResolvedValue({ slot: { ...slot, previousPort: undefined } });
+  splash.removeSplashSlot.mockResolvedValue({ removed: true });
+  expect((await makeApp().put('splash/slots', { ...slot, previousPort: 8001 })).status).toBe(400);
+  expect(splash.saveSplashSlot).not.toHaveBeenCalled();
+
+  const moved = await makeApp().put('splash/slots', slot);
+  expect(moved.status).toBe(200);
+  expect(splash.saveSplashSlot).toHaveBeenCalledExactlyOnceWith(slot);
+
+  const app = express();
+  app.set('io', recordingOperatorIo());
+  app.use(express.json());
+  app.use((req, _res, next) => { req.portosAuthContext = peer; next(); });
+  app.use(hostControlRouteGate);
+  app.use(base, localLlmRuntimes);
+  app.use(errorMiddleware);
+  expect((await request(app).delete(`${base}/splash/slots/8012`)).status).toBe(403);
+  expect(splash.removeSplashSlot).not.toHaveBeenCalled();
+
+  const opApp = express();
+  opApp.set('io', recordingOperatorIo());
+  opApp.use(express.json());
+  opApp.use((req, _res, next) => { req.portosAuthContext = operator; next(); });
+  opApp.use(hostControlRouteGate);
+  opApp.use(base, localLlmRuntimes);
+  opApp.use(errorMiddleware);
+  expect((await request(opApp).delete(`${base}/splash/slots/8012`)).status).toBe(200);
+  expect(splash.removeSplashSlot).toHaveBeenCalledExactlyOnceWith(8012);
+});
+
 it('limits slot diagnostics to operators and clears a stale startup error once the exact model is serving', async () => {
   const slot = { port: 8010, model: 'inkling2-mini', state: 'stopped', recentLogs: ['fixture log'] };
   splash.getSplashSlots.mockResolvedValue({ slots: [slot] });

@@ -34,7 +34,7 @@ import { syncRuntimeProviderModels } from '../services/localRuntimeProviderSync.
 import { emitToOperatorsOn } from '../services/socketIo.js'
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js'
 import { assertHostControl, requestHasHostControl } from '../services/authGate.js'
-import { splashSlotSchema, splashSlotParamsSchema, splashSlotActionSchema } from '../lib/schema/splashSlot.js'
+import { splashSlotSaveSchema, splashSlotParamsSchema, splashSlotActionSchema } from '../lib/schema/splashSlot.js'
 import { localLlmProgress as emitter } from './localLlmProgress.js'
 
 const router = Router()
@@ -336,9 +336,9 @@ router.get('/splash/slots', asyncHandler(async (req, res) => {
 router.put('/splash/slots', asyncHandler(async (req, res) => {
   assertHostControl(req)
   assertSlotIdle()
-  const slot = validateRequest(splashSlotSchema, req.body)
+  const slot = validateRequest(splashSlotSaveSchema, req.body)
   const result = await saveSplashSlot(slot)
-  if (slotError?.port === slot.port) slotError = null
+  if (slotError?.port === slot.port || (slot.previousPort !== undefined && slotError?.port === slot.previousPort)) slotError = null
   res.json(result)
 }))
 router.delete('/splash/slots/:port', asyncHandler(async (req, res) => {

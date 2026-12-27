@@ -694,3 +694,76 @@ it('prepares and serves the same local GGUF on either primary or custom ports wi
   await expect(saveSplashModel(model)).rejects.toThrow('no longer installed');
   await expect(startSplashSlot(8010)).rejects.toThrow('no longer installed');
 });
+
+it('allows removing or reassigning a slot on an occupied unmanaged port without signaling external processes', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await installSplashRuntime();
+  const slot = { port: 8010, name: 'Qwen', model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  await saveSplashSlot(slot);
+  await saveSplashSlot({ ...slot, port: 8011, name: 'Inkling', model: 'inkling2-mini' });
+
+  // External non-Splash listener on port 8010 (port-in-use).
+  mocks.portUsed.mockImplementation(async port => port === 8010 || port === 8013);
+  mocks.probe.mockResolvedValue({ state: 'missing' });
+  mocks.pm2Command.mockClear();
+
+  const conflictStatus = await getSplashSlots();
+  expect(conflictStatus.slots[0]).toMatchObject({
+    port: 8010,
+    state: 'port-in-use',
+    canEdit: true,
+    canRemove: true,
+    detail: expect.stringContaining('port 8010'),
+    startBlockedReason: expect.stringContaining('Port 8010'),
+  });
+
+  // Cannot move to an already-configured slot port or an occupied target port.
+  await expect(saveSplashSlot({ ...slot, port: 8011, previousPort: 8010 })).rejects.toThrow('already assigned');
+  await expect(saveSplashSlot({ ...slot, port: 8013, previousPort: 8010 })).rejects.toThrow('free its port');
+  await expect(saveSplashSlot({ ...slot, port: 8012, previousPort: 8099 })).rejects.toMatchObject({ code: 'SPLASH_SLOT_NOT_FOUND' });
+
+  // Reassigning from occupied unmanaged port 8010 to free port 8012 succeeds atomically without duplicates.
+  await saveSplashSlot({ ...slot, port: 8012, previousPort: 8010 });
+  expect(mocks.pm2Command).not.toHaveBeenCalled();
+  expect(mocks.settings.localLlm.splash.slots.map(item => item.port)).toEqual([8012, 8011]);
+  expect(mocks.settings.localLlm.splash.slots[0]).not.toHaveProperty('previousPort');
+
+  // Removing a slot whose port is held by an external Splash server succeeds without touching PM2.
+  mocks.portUsed.mockImplementation(async port => port === 8012);
+  mocks.probe.mockImplementation(async (model, options) => options?.port === 8012
+    ? { state: 'external', model }
+    : { state: 'missing' });
+  const externalStatus = await getSplashSlots();
+  expect(externalStatus.slots[0]).toMatchObject({
+    port: 8012,
+    state: 'external',
+    canEdit: true,
+    canRemove: true,
+    detail: expect.stringContaining('PortOS does not control it'),
+  });
+  await expect(removeSplashSlot(8012)).resolves.toEqual({ removed: true });
+  expect(mocks.pm2Command).not.toHaveBeenCalled();
+  expect(mocks.settings.localLlm.splash.slots.map(item => item.port)).toEqual([8011]);
+
+  // Moving an actively owned PortOS slot is still rejected until stopped.
+  mocks.portUsed.mockResolvedValue(false);
+  mocks.probe.mockImplementation(async (model, options) => ({
+    state: mocks.slots.has(`portos-splash-slot-${options?.port}`) ? 'external' : 'missing',
+    model,
+  }));
+  await startSplashSlot(8011);
+  await expect(saveSplashSlot({ ...slot, port: 8014, previousPort: 8011 })).rejects.toThrow('Stop this instance before moving');
+  await expect(removeSplashSlot(8011)).rejects.toThrow('Stop this instance before removing');
+
+  // Unknown PM2 state emits recovery guidance and disables edit/remove.
+  mocks.pm2Status.mockImplementation(async name => name === 'portos-splash-slot-8011' ? null : mockedApp({ name }));
+  mocks.probe.mockResolvedValue({ state: 'missing' });
+  const unknownStatus = await getSplashSlots();
+  expect(unknownStatus.slots[0]).toMatchObject({
+    port: 8011,
+    state: 'unknown',
+    canEdit: false,
+    canRemove: false,
+    detail: expect.stringContaining('PM2'),
+  });
+});
