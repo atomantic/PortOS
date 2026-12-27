@@ -1087,3 +1087,59 @@ describe('postConfigUpdateSchema cognitive pair constraints (#9460)', () => {
     expect(issues(patch('go-no-go', { stimulusMs: 2000, responseDeadlineMs: 500 }))).toEqual([]);
   });
 });
+
+describe('memory-sequence text length and word count bounds', () => {
+  const overWordLimit = Array.from({ length: 201 }, () => 'a').join(' '); // 401 chars, 201 words
+  const overCharLimit = 'a'.repeat(2001);
+
+  it('rejects oversized memory-sequence expected/answered word counts and lengths on session submit', () => {
+    const buildSession = (question) => ({
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        questions: [{ prompt: 'line one', expected: 'line two', answered: 'line two', responseMs: 1000, ...question }],
+        totalMs: 1000,
+      }],
+    });
+
+    const tooManyExpectedWords = postSessionSubmitSchema.safeParse(buildSession({ expected: overWordLimit }));
+    expect(tooManyExpectedWords.success).toBe(false);
+    expect(tooManyExpectedWords.error.issues[0].message).toMatch(/200 words/i);
+
+    const tooManyAnsweredWords = postSessionSubmitSchema.safeParse(buildSession({ answered: overWordLimit }));
+    expect(tooManyAnsweredWords.success).toBe(false);
+    expect(tooManyAnsweredWords.error.issues[0].message).toMatch(/200 words/i);
+
+    expect(postSessionSubmitSchema.safeParse(buildSession({ expected: overCharLimit })).success).toBe(false);
+    expect(postSessionSubmitSchema.safeParse(buildSession({ answered: overCharLimit })).success).toBe(false);
+    expect(postSessionSubmitSchema.safeParse(buildSession({ expected: 'a '.repeat(200).trim(), answered: 'b '.repeat(200).trim() })).success).toBe(true);
+  });
+
+  it('rejects oversized memory-sequence expected/answered word counts on training run submit', () => {
+    const buildRun = (question) => ({
+      id: '33333333-3333-4333-8333-333333333333',
+      attempts: [{
+        id: 'attempt-seq',
+        module: 'memory',
+        drillType: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        questionCount: 1,
+        correctCount: 0,
+        latencyMs: 1000,
+        questions: [{ prompt: 'line one', expected: 'line two', answered: 'line two', responseMs: 1000, ...question }],
+      }],
+    });
+
+    const tooManyWords = trainingRunSubmitSchema.safeParse(buildRun({ expected: overWordLimit, answered: overWordLimit }));
+    expect(tooManyWords.success).toBe(false);
+    expect(tooManyWords.error.issues.some(i => /200 words/i.test(i.message))).toBe(true);
+
+    expect(trainingRunSubmitSchema.safeParse(buildRun({ answered: overCharLimit })).success).toBe(false);
+    expect(memoryPracticeSchema.safeParse({
+      mode: 'sequence',
+      results: [{ correct: false, expected: overCharLimit, answered: 'ok' }],
+    }).success).toBe(false);
+  });
+});

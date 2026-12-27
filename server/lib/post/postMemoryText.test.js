@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   SEQUENCE_HINT_CREDIT_CAP,
+  SEQUENCE_MAX_ALIGNMENT_WORDS,
+  countSequenceWords,
   formatSequenceFirstLetterHint,
   isRecallMatch,
   scoreMemorySequenceDrill,
@@ -81,6 +83,34 @@ describe('scoreSequenceRecall', () => {
     const lowHinted = scoreSequenceRecall('hydrogen oxygen', line, { hintUsed: true });
     expect(lowHinted.credit).toBeCloseTo(2 / 8, 4);
     expect(lowHinted.correct).toBe(false);
+  });
+
+  it('bounds alignment for oversized 20,000-word inputs without quadratic allocation', () => {
+    const expected = 'a '.repeat(20_000).trim();
+    const answered = 'b '.repeat(20_000).trim();
+    expect(countSequenceWords(expected)).toBe(20_000);
+
+    const res = scoreSequenceRecall(answered, expected);
+    expect(res.matchedWords).toBe(0);
+    expect(res.totalWords).toBe(20_000);
+    expect(res.wordRatio).toBe(0);
+    expect(res.credit).toBe(0);
+    expect(res.correct).toBe(false);
+
+    // Order-preserving greedy fallback handles partial overlap above the exact DP threshold.
+    const longExpected = Array.from({ length: SEQUENCE_MAX_ALIGNMENT_WORDS + 20 }, (_, i) => `word${i}`).join(' ');
+    const longAnswered = Array.from({ length: SEQUENCE_MAX_ALIGNMENT_WORDS + 20 }, (_, i) => (i % 2 === 0 ? `word${i}` : 'miss')).join(' ');
+    const partial = scoreSequenceRecall(longAnswered, longExpected);
+    expect(partial.matchedWords).toBe((SEQUENCE_MAX_ALIGNMENT_WORDS + 20) / 2);
+    expect(partial.wordRatio).toBeCloseTo(0.5, 4);
+    expect(partial.correct).toBe(false);
+
+    // Reversed oversized input cannot claim full credit.
+    const reversed = Array.from({ length: SEQUENCE_MAX_ALIGNMENT_WORDS + 5 }, (_, i) => `word${i}`).reverse().join(' ');
+    const forward = Array.from({ length: SEQUENCE_MAX_ALIGNMENT_WORDS + 5 }, (_, i) => `word${i}`).join(' ');
+    const revRes = scoreSequenceRecall(reversed, forward);
+    expect(revRes.matchedWords).toBe(1);
+    expect(revRes.correct).toBe(false);
   });
 });
 

@@ -1902,4 +1902,102 @@ describe('sequence recall chunk ordering and element mastery attribution', () =>
     expect(updated.mastery.elements.H).toMatchObject({ correct: 1, attempts: 1 });
     expect(updated.mastery.elements.Re).toMatchObject({ correct: 1, attempts: 1 });
   });
+
+  it('rotates ascending windows across runs for a long chunk with count smaller than available transitions', async () => {
+    const longLines = Array.from({ length: 10 }, (_, idx) => ({ text: `Line number ${idx + 1} unique text` }));
+    const longItem = {
+      id: 'long-poem',
+      title: 'Long Poem',
+      type: 'poem',
+      builtin: false,
+      content: {
+        lines: longLines,
+        chunks: [{ id: 'verse-1', label: 'Verse 1', lineRange: [0, 9] }],
+      },
+      mastery: { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } },
+      schedule: defaultSchedule('2026-12-26T00:00:00.000Z'),
+      createdAt: '2026-12-26T00:00:00.000Z',
+      updatedAt: '2026-12-26T00:00:00.000Z',
+    };
+    itemsStore = { items: [longItem] };
+
+    // 10 lines yield 9 valid transitions (indices 0..8). With count=3, 3 runs cover all 9 transitions.
+    const seenIndices = new Set();
+    const expectedWindows = [
+      [0, 1, 2],
+      [3, 4, 5],
+      [6, 7, 8],
+    ];
+    for (const expectedWindow of expectedWindows) {
+      const drill = await generateMemoryDrill({ mode: 'sequence', count: 3, memoryItemId: 'long-poem' });
+      const promptIndices = drill.questions.map(q => longLines.findIndex(line => line.text === q.prompt));
+      expect(promptIndices).toEqual(expectedWindow);
+      // Ascending order preserved within each chosen window.
+      expect(promptIndices).toEqual([...promptIndices].sort((a, b) => a - b));
+      for (const idx of promptIndices) seenIndices.add(idx);
+
+      // Submit the run so chunk attempts advance (even once the chunk clears the mastery gate).
+      await mergeMasteryFromSession('long-poem', drill.questions.map(q => ({
+        ...q,
+        answered: q.expected,
+        correct: true,
+      })), new Date('2026-12-26T10:00:00.000Z'));
+    }
+
+    expect([...seenIndices].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it('rotates maintenance lines within a mastered chunk rather than repeating only its first line', async () => {
+    const lines = [
+      ...Array.from({ length: 6 }, (_, idx) => ({ text: `Mastered verse line ${idx + 1}` })),
+      ...Array.from({ length: 4 }, (_, idx) => ({ text: `Unmastered verse line ${idx + 1}` })),
+    ];
+    const item = {
+      id: 'two-chunk-poem',
+      title: 'Two Chunk Poem',
+      type: 'poem',
+      builtin: false,
+      content: {
+        lines,
+        chunks: [
+          { id: 'verse-1', label: 'Verse 1', lineRange: [0, 5] },
+          { id: 'verse-2', label: 'Verse 2', lineRange: [6, 9] },
+        ],
+      },
+      mastery: {
+        overallPct: 50,
+        chunks: {
+          'verse-1': {
+            correct: 3,
+            attempts: 3,
+            recent: [1, 1, 1],
+            lastPracticed: '2026-12-25T10:00:00.000Z',
+            masteredAt: '2026-12-25T10:00:00.000Z',
+          },
+        },
+        elements: {},
+        retention: { status: 'learning' },
+      },
+      schedule: defaultSchedule('2026-12-26T00:00:00.000Z'),
+      createdAt: '2026-12-26T00:00:00.000Z',
+      updatedAt: '2026-12-26T00:00:00.000Z',
+    };
+    itemsStore = { items: [item] };
+
+    // verse-1 has 6 transitions (indices 0..5); maintenance picks 1 slot per run (20% of 4).
+    const maintenanceIndices = [];
+    for (let run = 0; run < 4; run++) {
+      const drill = await generateMemoryDrill({ mode: 'sequence', count: 4, memoryItemId: 'two-chunk-poem' });
+      const maintQuestions = drill.questions.filter(q => q.chunkId === 'verse-1');
+      expect(maintQuestions).toHaveLength(1);
+      const maintIdx = lines.findIndex(line => line.text === maintQuestions[0].prompt);
+      maintenanceIndices.push(maintIdx);
+
+      // Advance verse-1 attempts by 1 as maintenance is answered.
+      itemsStore.items[0].mastery.chunks['verse-1'].attempts += 1;
+    }
+
+    // Starting at attempts=3 over 6 starts: visits indices 3, 4, 5, 0 (not stuck on 0).
+    expect(maintenanceIndices).toEqual([3, 4, 5, 0]);
+  });
 });

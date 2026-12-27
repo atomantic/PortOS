@@ -46,17 +46,64 @@ export function isRecallMatch(answered, expected) {
 // outscores hinted attempts and leads to mastery.
 export const SEQUENCE_HINT_CREDIT_CAP = 0.5;
 
+// Upper bounds for sequence-recall text and exact DP word alignment.
+// Keeps exact LCS within ~80 KB / 40k steps; oversized direct calls fall back
+// to O((m + n) log m) greedy subsequence alignment instead of allocating a
+// quadratic matrix.
+export const SEQUENCE_MAX_TEXT_CHARS = 2000;
+export const SEQUENCE_MAX_ALIGNMENT_WORDS = 200;
+
 const splitNormalizedWords = (text) => (text ? text.split(' ').filter(Boolean) : []);
+
+export const countSequenceWords = (value) => (
+  typeof value === 'string' ? splitNormalizedWords(normalizeRecall(value)).length : 0
+);
+
+function alignRecallWordsGreedy(givenWords, expectedWords) {
+  const positionsByWord = new Map();
+  for (let i = 0; i < givenWords.length; i++) {
+    const word = givenWords[i];
+    const list = positionsByWord.get(word);
+    if (list) list.push(i);
+    else positionsByWord.set(word, [i]);
+  }
+
+  const matchedExpectedIndices = new Set();
+  let cursor = -1;
+  let matched = 0;
+  for (let j = 0; j < expectedWords.length; j++) {
+    const list = positionsByWord.get(expectedWords[j]);
+    if (!list) continue;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (list[mid] > cursor) hi = mid;
+      else lo = mid + 1;
+    }
+    if (lo < list.length) {
+      cursor = list[lo];
+      matched++;
+      matchedExpectedIndices.add(j);
+    }
+  }
+
+  return { matched, matchedExpectedIndices };
+}
 
 /**
  * Longest Common Subsequence word alignment between expected and given
  * normalized word lists. Returns matched count and the indices in `expectedWords`
- * that were matched in order.
+ * that were matched in order. Falls back to O((m + n) log m) greedy subsequence
+ * alignment when either side exceeds SEQUENCE_MAX_ALIGNMENT_WORDS.
  */
 function alignRecallWords(givenWords, expectedWords) {
   const m = givenWords.length;
   const n = expectedWords.length;
   if (!m || !n) return { matched: 0, matchedExpectedIndices: new Set() };
+  if (m > SEQUENCE_MAX_ALIGNMENT_WORDS || n > SEQUENCE_MAX_ALIGNMENT_WORDS) {
+    return alignRecallWordsGreedy(givenWords, expectedWords);
+  }
 
   const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
   for (let i = 1; i <= m; i++) {

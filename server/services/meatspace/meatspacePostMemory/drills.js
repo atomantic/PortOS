@@ -234,6 +234,36 @@ function generateFillBlank(item, count) {
   };
 }
 
+/**
+ * Select a contiguous ascending window of `take` line starts from a chunk,
+ * rotating across runs by prior chunk attempts so long or mastered chunks
+ * cover all transitions rather than repeating only their opening lines.
+ */
+function selectChunkStartsWindow(chunkStarts, take, stat) {
+  if (take <= 0 || !chunkStarts.length) return [];
+  if (take >= chunkStarts.length) return chunkStarts;
+  const attempts = Number.isFinite(stat?.attempts) && stat.attempts > 0 ? Math.floor(stat.attempts) : 0;
+  const offset = attempts % chunkStarts.length;
+  const start = Math.min(offset, chunkStarts.length - take);
+  return chunkStarts.slice(start, start + take);
+}
+
+function takeStartsFromChunks(chunks, totalTake, fallbackStarts = []) {
+  if (totalTake <= 0) return [];
+  const picked = [];
+  let remaining = totalTake;
+  for (const entry of chunks) {
+    if (remaining <= 0) break;
+    const take = Math.min(remaining, entry.starts.length);
+    picked.push(...selectChunkStartsWindow(entry.starts, take, entry.stat));
+    remaining -= take;
+  }
+  if (remaining > 0 && fallbackStarts.length > 0) {
+    picked.push(...fallbackStarts.slice(0, remaining));
+  }
+  return picked;
+}
+
 function generateSequenceRecall(item, count) {
   const { lines } = item.content;
   const starts = sequenceStarts(lines);
@@ -275,21 +305,18 @@ function generateSequenceRecall(item, count) {
     return windowedAccuracy(a.stat).accuracy - windowedAccuracy(b.stat).accuracy;
   });
 
-  const unmasteredStarts = [
-    ...unmasteredChunks.flatMap(entry => entry.starts),
-    ...unchunkedStarts,
-  ];
-  const masteredStarts = masteredChunks.flatMap(entry => entry.starts);
+  const unmasteredCount = unmasteredChunks.reduce((sum, entry) => sum + entry.starts.length, 0) + unchunkedStarts.length;
+  const masteredCount = masteredChunks.reduce((sum, entry) => sum + entry.starts.length, 0);
 
-  const desiredMaintenance = masteredStarts.length > 0 && unmasteredStarts.length > 0 && targetCount >= 2
-    ? Math.min(masteredStarts.length, targetCount - 1, Math.max(1, Math.floor(targetCount * MAINTENANCE_SHARE)))
+  const desiredMaintenance = masteredCount > 0 && unmasteredCount > 0 && targetCount >= 2
+    ? Math.min(masteredCount, targetCount - 1, Math.max(1, Math.floor(targetCount * MAINTENANCE_SHARE)))
     : 0;
-  const unmasteredTake = Math.min(unmasteredStarts.length, targetCount - desiredMaintenance);
-  const masteredTake = Math.min(masteredStarts.length, targetCount - unmasteredTake);
+  const unmasteredTake = Math.min(unmasteredCount, targetCount - desiredMaintenance);
+  const masteredTake = Math.min(masteredCount, targetCount - unmasteredTake);
 
   const selected = [
-    ...unmasteredStarts.slice(0, unmasteredTake),
-    ...masteredStarts.slice(0, masteredTake),
+    ...takeStartsFromChunks(unmasteredChunks, unmasteredTake, unchunkedStarts),
+    ...takeStartsFromChunks(masteredChunks, masteredTake),
   ];
 
   const questions = selected.map((idx) => {
