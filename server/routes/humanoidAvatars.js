@@ -64,12 +64,29 @@ router.get('/presets', asyncHandler(async (_req, res) => {
   });
 }));
 
-function sanitizeMpfb2Status(status, includePaths) {
+function genericMpfb2Detail(status) {
+  if (status.ready) return 'MPFB2 runtime is ready.';
+  switch (status.reason) {
+    case 'rigging-runtime-unavailable':
+      return 'Headless Blender rigging runtime (bpy) is unavailable.';
+    case 'mpfb2-not-installed':
+      return 'MPFB2 addon is not installed.';
+    case 'mpfb2-assets-missing':
+      return 'MakeHuman CC0 base assets are missing.';
+    case 'mpfb2-import-failed':
+      return 'MPFB2 addon failed to load in Blender.';
+    default:
+      return 'MPFB2 runtime is unavailable.';
+  }
+}
+
+export function sanitizeMpfb2Status(status, includePaths) {
   if (includePaths || !status || typeof status !== 'object') return status;
-  const { addon, assets, blender, ...rest } = status;
+  const { addon, assets, blender, detail: _detail, ...rest } = status;
   return {
     ...rest,
-    ...(blender ? { blender: { ready: blender.ready, reason: blender.reason, version: blender.version, detail: blender.detail } } : {}),
+    detail: genericMpfb2Detail(status),
+    ...(blender ? { blender: { ready: blender.ready, reason: blender.reason, version: blender.version } } : {}),
     ...(addon ? { addon: { installed: addon.installed, version: addon.version, commitSha: addon.commitSha } } : {}),
     ...(assets ? { assets: { installed: assets.installed, packs: assets.packs, availablePacks: assets.availablePacks } } : {}),
   };
