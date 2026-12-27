@@ -85,6 +85,7 @@ export {
   Rocket,
   Rss,
   Scale,
+  ScanEye,
   ScrollText,
   Server,
   Share2,
