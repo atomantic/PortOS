@@ -391,6 +391,22 @@ describe('AgentCard missing shell explanation', () => {
     expect(screen.queryByText('Open Shell')).not.toBeInTheDocument();
     expect(screen.getByText('No shell')).toBeInTheDocument();
     expect(screen.getByTitle(/this public-review stage runs headless/)).toBeInTheDocument();
+    expect(screen.getByText('Execution: Headless · sandboxed review')).toBeInTheDocument();
+  });
+
+  it('distinguishes the selected TUI preset from actual tool-free execution', () => {
+    renderCard(running({
+      providerName: 'Claude Code · Splash (local) TUI',
+      providerMethod: 'tui',
+      executionMode: 'direct',
+      publicReviewPosture: 'no-tool',
+      useRunner: false,
+    }));
+
+    expect(screen.getByText('Preset route: tui')).toBeInTheDocument();
+    expect(screen.getByText('Execution: Headless · no tools')).toBeInTheDocument();
+    expect(screen.getByTitle(/this public-review stage runs headless with tools disabled/)).toBeInTheDocument();
+    expect(screen.queryByText('Open Shell')).not.toBeInTheDocument();
   });
 
   it('keeps the shell link on an attachable sandboxed-actions run', () => {

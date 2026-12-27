@@ -48,6 +48,8 @@ function buildProviderConfigBadges(metadata = {}) {
   const harnessId = metadata.harnessId ?? inferredHarnessId;
   const providerName = metadata.providerName || providerId;
   const providerMethod = metadata.providerMethod || providerType;
+  const headlessPublicReview = metadata.executionMode === 'direct' && Boolean(metadata.publicReviewPosture);
+  const toolFreeReview = headlessPublicReview && metadata.publicReviewPosture === 'no-tool';
   const dispatch = isTruthyMeta(metadata.useRunner)
     ? 'Runner'
     : isFalsyMeta(metadata.useRunner) ? 'Server' : null;
@@ -81,9 +83,11 @@ function buildProviderConfigBadges(metadata = {}) {
     },
     providerMethod && {
       key: 'route',
-      label: 'Route',
+      label: headlessPublicReview && providerMethod === 'tui' ? 'Preset route' : 'Route',
       value: providerMethod,
-      title: `Provider route ${providerMethod}`,
+      title: headlessPublicReview && providerMethod === 'tui'
+        ? 'Selected interactive preset; this review stage executes headlessly'
+        : `Provider route ${providerMethod}`,
     },
     providerCommand && {
       key: 'command',
@@ -94,8 +98,10 @@ function buildProviderConfigBadges(metadata = {}) {
     metadata.executionMode && {
       key: 'execution',
       label: 'Execution',
-      value: metadata.executionMode,
-      title: `Execution mode ${metadata.executionMode}`,
+      value: toolFreeReview ? 'Headless · no tools' : headlessPublicReview ? 'Headless · sandboxed review' : metadata.executionMode,
+      title: toolFreeReview
+        ? 'Tool-free public-review reasoning; no interactive shell'
+        : headlessPublicReview ? 'Sandboxed public-review actions without an attachable shell' : `Execution mode ${metadata.executionMode}`,
     },
     dispatch && {
       key: 'dispatch',

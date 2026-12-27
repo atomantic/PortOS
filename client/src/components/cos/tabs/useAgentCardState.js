@@ -232,7 +232,9 @@ function useRuntime({ agent, inactive, expanded, remote, durations }) {
   const noShellReason = !agent.metadata?.tuiSessionId
     && agent.metadata?.executionMode !== 'tui'
     && agent.metadata?.publicReviewPosture
-    ? 'No shell: this public-review stage runs headless — either it is a tool-free reasoning stage, or its provider has no attachable sandbox recipe — so the screened PR content stays inside the sandboxed child. Watch the live output below to see what it is doing.'
+    ? agent.metadata.publicReviewPosture === 'no-tool'
+      ? 'No shell: this public-review stage runs headless with tools disabled. It uses the selected model but cannot attach a terminal; output may appear only when the model finishes.'
+      : 'No shell: this public-review stage runs headless because the selected provider has no attachable sandbox recipe. Watch the live output below.'
     : null;
 
   // Why this run can be silent for minutes and still be perfectly healthy: its
