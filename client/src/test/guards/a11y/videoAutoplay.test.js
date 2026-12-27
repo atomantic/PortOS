@@ -18,7 +18,8 @@ const PREEXISTING_RAW_AUTOPLAY_ALLOWLIST = new Set([
   // Explicit user click-to-play players (mounted only after pressing Play).
   'src/components/moodBoard/MoodBoardItemCard.jsx',
   'src/components/musicVideo/RenderedSoFarPlayer.jsx',
-  // Hover/focus-triggered thumbnail previews inside a card button.
+  // Hover/focus-triggered thumbnail preview inside a card button. It renders only when
+  // prefers-reduced-motion is off (usePrefersReducedMotion); under reduced motion the still stays.
   'src/components/musicVideo/scene/SceneTakeCard.jsx',
   // Prop-driven scene preview player.
   'src/components/creative-director/ScenePreview.jsx',

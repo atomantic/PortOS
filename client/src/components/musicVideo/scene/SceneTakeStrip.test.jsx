@@ -1,5 +1,5 @@
 import { plateReviewEvidence, plateRequirements } from '../../../../../server/lib/musicVideo/musicVideoPlateEvidence.js';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
@@ -331,4 +331,56 @@ it('asks before deleting a take, and forces only while every use was shown', asy
   // Another shot picks the file while the question is open.
   uses(1); uses(1, 2);
   expect(await removeUsed()).toEqual({ force: false });
+});
+
+describe('clip take preview under prefers-reduced-motion', () => {
+  const clip = { takeId: 'v1', kind: 'video', assetId: 'clip', status: 'candidate', source: 'generated' };
+  const clipCard = () => screen.getByRole('button', { name: 'View clip take full size' });
+  let reduce;
+  let listeners;
+  let originalMatchMedia;
+  const setReduceMotion = (matches) => {
+    reduce = matches;
+    act(() => { for (const fn of listeners) fn({ matches }); });
+  };
+
+  beforeEach(() => {
+    reduce = false;
+    listeners = new Set();
+    originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn(() => ({
+      get matches() { return reduce; },
+      addEventListener: (_, fn) => listeners.add(fn),
+      removeEventListener: (_, fn) => listeners.delete(fn),
+    }));
+  });
+  afterEach(() => { window.matchMedia = originalMatchMedia; });
+
+  it('plays the hover and focus preview when reduced motion is off', () => {
+    const { container } = render(<SceneTakeStrip scene={{ ...scene, takes: [clip] }} kind="video" />);
+    fireEvent.focus(clipCard());
+    expect(container.querySelector('video')).not.toBeNull();
+  });
+
+  it('renders no video on focus or hover with reduced motion, and pressing the take still opens the viewer', () => {
+    const onOpenPreview = vi.fn();
+    setReduceMotion(true);
+    const { container } = render(<SceneTakeStrip scene={{ ...scene, takes: [clip] }} kind="video" onOpenPreview={onOpenPreview} />);
+    fireEvent.focus(clipCard());
+    expect(container.querySelector('video')).toBeNull();
+    fireEvent.mouseEnter(clipCard());
+    expect(container.querySelector('video')).toBeNull();
+    fireEvent.click(clipCard());
+    expect(onOpenPreview).toHaveBeenCalledWith(expect.any(String));
+  });
+
+  it('removes a playing preview when reduced motion turns on, and restores it when it turns off', () => {
+    const { container } = render(<SceneTakeStrip scene={{ ...scene, takes: [clip] }} kind="video" />);
+    fireEvent.focus(clipCard());
+    expect(container.querySelector('video')).not.toBeNull();
+    setReduceMotion(true);
+    expect(container.querySelector('video')).toBeNull();
+    setReduceMotion(false);
+    expect(container.querySelector('video')).not.toBeNull();
+  });
 });
