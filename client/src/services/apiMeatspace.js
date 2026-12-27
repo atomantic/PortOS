@@ -225,7 +225,25 @@ export const getPostRecommendations = (limit, options = {}) => request(
   `/meatspace/post/recommendations${limit != null ? `?${new URLSearchParams({ limit })}` : ''}`,
   { silent: true, ...options }
 ).then(result => ({ ...result, recommendations: result.dailyRecommendations ?? result.recommendations }));
-export const getPostMathProgress = (options) => request('/meatspace/post/math-progress', options);
+export const getPostMathProgress = async (options) => {
+  try {
+    return await request('/meatspace/post/math-progress', options);
+  } catch (err) {
+    if (err?.status !== 404) throw err;
+    const [multiplication, powers] = await Promise.all([
+      request('/meatspace/post/multiplication-progress', options),
+      request('/meatspace/post/powers-progress', options),
+    ]);
+    return {
+      ...(multiplication && typeof multiplication === 'object'
+        ? { multiplication: { ...multiplication, sampleUnit: multiplication.sampleUnit ?? 'questions' } }
+        : {}),
+      ...(powers && typeof powers === 'object'
+        ? { powers: { ...powers, sampleUnit: powers.sampleUnit ?? 'questions' } }
+        : {}),
+    };
+  }
+};
 // `options` so a caller with its own catch can pass `{ silent: true }` and not
 // double-report — both current callers fetch this in the background.
 export const getPostCognitiveProgress = (options) => request('/meatspace/post/cognitive-progress', options);

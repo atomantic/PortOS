@@ -545,6 +545,89 @@ describe('PostDrillConfig', () => {
     expect(screen.getByLabelText('Steps')).toBeTruthy();
   });
 
+  it('shows a distinct loading status while math ladder progress is pending and clears it on success', async () => {
+    let resolveProgress;
+    getPostMathProgress.mockReturnValueOnce(new Promise(resolve => { resolveProgress = resolve; }));
+
+    await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
+
+    expect(screen.getByRole('status').textContent).toContain('Loading math ladder progress');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await act(async () => {
+      resolveProgress({
+        multiplication: {
+          level: 0,
+          label: '1×1-digit',
+          atHardest: false,
+          currentMastered: false,
+          sampleUnit: 'questions',
+          levels: [{ level: 0, label: '1×1-digit', samples: 3, accuracy: 0.9, mastered: false }],
+          thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+        },
+      });
+    });
+
+    expect(screen.queryByText(/Loading math ladder progress/)).toBeNull();
+    expect(screen.getByText(/Level 1 of 1 · 1×1-digit/)).toBeTruthy();
+  });
+
+  it('renders a retryable error near Mental Math controls on math-progress failure instead of empty-equivalent data', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const resolvedPayload = await getPostMathProgress();
+    getPostMathProgress.mockReset();
+    getPostMathProgress
+      .mockRejectedValueOnce(new Error('Database unavailable'))
+      .mockResolvedValueOnce(resolvedPayload);
+
+    try {
+      await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      openTab(/Mental Math/);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('Could not load math ladder progress');
+      expect(alert.textContent).toContain('Database unavailable');
+      expect(screen.queryByText(/Level 1 of 2 · 1×1-digit/)).toBeNull();
+
+      const retryButton = screen.getByRole('button', { name: 'Retry' });
+      await act(async () => { fireEvent.click(retryButton); });
+
+      expect(getPostMathProgress).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(screen.getByText(/Level 1 of 2 · 1×1-digit/)).toBeTruthy();
+      expect(screen.getByText(/Level 3 of 3 · 8 steps/)).toBeTruthy();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('renders the retryable math ladder error in search results and recovers on retry', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const resolvedPayload = await getPostMathProgress();
+    getPostMathProgress.mockReset();
+    getPostMathProgress
+      .mockRejectedValueOnce(new Error('Peer offline'))
+      .mockResolvedValueOnce(resolvedPayload);
+
+    try {
+      await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search drills' }), { target: { value: 'Doubling Chain' } });
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('Could not load math ladder progress');
+      expect(alert.textContent).toContain('Peer offline');
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+
+      expect(getPostMathProgress).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(screen.getByText(/Level 3 of 3 · 8 steps/)).toBeTruthy();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it('cognitive drills default to Progressive on — n-back hides its knobs and shows its rung', async () => {
     await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
     openTab(/Cognitive/);

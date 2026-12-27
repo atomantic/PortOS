@@ -1,4 +1,6 @@
 import ToggleSwitch from '../../ToggleSwitch';
+import InlineStatus from '../../ui/InlineStatus';
+import ListLoadError from '../../ui/ListLoadError';
 import DrillCard, { GroupBulkToggle } from './PostDrillCard';
 import { CARD_GRID, DRILL_META } from './PostDrillConfigMeta';
 
@@ -7,12 +9,15 @@ export default function PostDrillMathTab({
   adaptiveEnabled,
   onToggleAdaptive,
   adaptivePreview,
-  mathProgress,
+  mathProgressState,
+  onRetryMathProgress,
   onToggleDrill,
   onToggleProgressive,
   onUpdateField,
   onSetAllEnabled,
 }) {
+  const mathProgress = mathProgressState?.status === 'ready' ? mathProgressState.data : null;
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -34,6 +39,19 @@ export default function PostDrillMathTab({
           Math drills auto-adjust from your recent scores — high accuracy raises difficulty, repeated misses ease it, within safe bounds. Manual values below are the starting point.
         </p>
       )}
+      {mathProgressState?.status === 'loading' && !mathProgressState.error && (
+        <InlineStatus className="text-xs text-port-text-muted">
+          Loading math ladder progress…
+        </InlineStatus>
+      )}
+      {mathProgressState?.error && (
+        <ListLoadError
+          what="math ladder progress"
+          error={mathProgressState.error}
+          onRetry={onRetryMathProgress}
+          retrying={mathProgressState.status === 'loading'}
+        />
+      )}
       <div className={CARD_GRID}>
         {Object.entries(DRILL_META).map(([type, meta]) => {
           const drillConfig = drillTypes[type] || {};
@@ -52,7 +70,7 @@ export default function PostDrillMathTab({
               adaptiveInfo={adaptiveEnabled ? adaptivePreview?.[type] : null}
               progressive={progressive}
               onToggleProgressive={supportsProgressive ? () => onToggleProgressive(type) : undefined}
-              progressInfo={supportsProgressive ? mathProgress?.[type] : null}
+              progressInfo={supportsProgressive ? mathProgress?.[type] ?? null : null}
               managedFieldKeys={supportsProgressive ? (meta.managedFieldKeys || []) : []}
               speedGated={meta.speedGated === true}
               managedLabel={meta.managedLabel}

@@ -99,6 +99,58 @@ it('uses the daily mix for every recommendation consumer and falls back on older
 });
 
 
+describe('getPostMathProgress', () => {
+  it('calls /meatspace/post/math-progress and forwards options', async () => {
+    const { getPostMathProgress } = await import('./apiMeatspace.js');
+    const payload = { multiplication: { level: 1, sampleUnit: 'questions' } };
+    request.mockResolvedValueOnce(payload);
+
+    const result = await getPostMathProgress({ silent: true });
+    expect(result).toEqual(payload);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith('/meatspace/post/math-progress', { silent: true });
+  });
+
+  it('falls back to legacy multiplication and powers routes on 404 and tags sampleUnit', async () => {
+    const { getPostMathProgress } = await import('./apiMeatspace.js');
+    const notFound = Object.assign(new Error('HTTP 404'), { status: 404 });
+    request
+      .mockRejectedValueOnce(notFound)
+      .mockResolvedValueOnce({ level: 1, label: '1×2-digit', levels: [] })
+      .mockResolvedValueOnce({ level: 0, label: 'Powers of 2', levels: [] });
+
+    const result = await getPostMathProgress({ silent: true });
+    expect(result).toEqual({
+      multiplication: { level: 1, label: '1×2-digit', levels: [], sampleUnit: 'questions' },
+      powers: { level: 0, label: 'Powers of 2', levels: [], sampleUnit: 'questions' },
+    });
+    expect(request).toHaveBeenNthCalledWith(1, '/meatspace/post/math-progress', { silent: true });
+    expect(request).toHaveBeenNthCalledWith(2, '/meatspace/post/multiplication-progress', { silent: true });
+    expect(request).toHaveBeenNthCalledWith(3, '/meatspace/post/powers-progress', { silent: true });
+  });
+
+  it('rethrows non-404 errors without calling legacy routes', async () => {
+    const { getPostMathProgress } = await import('./apiMeatspace.js');
+    const serverErr = Object.assign(new Error('HTTP 500'), { status: 500 });
+    request.mockRejectedValueOnce(serverErr);
+
+    await expect(getPostMathProgress({ silent: true })).rejects.toThrow('HTTP 500');
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows when both /math-progress (404) and legacy fallback fail', async () => {
+    const { getPostMathProgress } = await import('./apiMeatspace.js');
+    const notFound = Object.assign(new Error('HTTP 404'), { status: 404 });
+    request
+      .mockRejectedValueOnce(notFound)
+      .mockRejectedValueOnce(new Error('Legacy multiplication failed'))
+      .mockResolvedValueOnce({ level: 0, levels: [] });
+
+    await expect(getPostMathProgress({ silent: true })).rejects.toThrow('Legacy multiplication failed');
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('substance event identity', () => {
   it.each([
     ['alcohol', 'updateAlcoholDrink', 'removeAlcoholDrink'],

@@ -1,3 +1,5 @@
+import InlineStatus from '../../ui/InlineStatus';
+import ListLoadError from '../../ui/ListLoadError';
 import DrillCard from './PostDrillCard';
 import {
   CARD_GRID,
@@ -23,7 +25,8 @@ export default function PostDrillSearchResults({
   drillTypes,
   adaptiveEnabled,
   adaptivePreview,
-  mathProgress,
+  mathProgressState,
+  onRetryMathProgress,
   onToggleMathDrill,
   onToggleMathProgressive,
   onUpdateMathField,
@@ -44,6 +47,10 @@ export default function PostDrillSearchResults({
   const cognitiveMatches = COGNITIVE_TYPES.filter(type => matchesDrillQuery(type, needle));
   const llmMatches = LLM_TYPES.filter(type => matchesDrillQuery(type, needle));
   const totalMatches = mathMatches.length + cognitiveMatches.length + llmMatches.length;
+  const mathProgress = mathProgressState?.status === 'ready' ? mathProgressState.data : null;
+  const anyMatchedMathProgressive = mathMatches.some(
+    type => DRILL_META[type].progressive && drillTypes[type]?.progressive !== false
+  );
 
   if (totalMatches === 0) {
     return (
@@ -61,6 +68,19 @@ export default function PostDrillSearchResults({
       {mathMatches.length > 0 && (
         <section className="space-y-3">
           <h3 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">Mental Math</h3>
+          {anyMatchedMathProgressive && mathProgressState?.status === 'loading' && !mathProgressState.error && (
+            <InlineStatus className="text-xs text-port-text-muted">
+              Loading math ladder progress…
+            </InlineStatus>
+          )}
+          {anyMatchedMathProgressive && mathProgressState?.error && (
+            <ListLoadError
+              what="math ladder progress"
+              error={mathProgressState.error}
+              onRetry={onRetryMathProgress}
+              retrying={mathProgressState.status === 'loading'}
+            />
+          )}
           <div className={CARD_GRID}>
             {mathMatches.map(type => {
               const meta = DRILL_META[type];
@@ -80,7 +100,7 @@ export default function PostDrillSearchResults({
                   adaptiveInfo={adaptiveEnabled ? adaptivePreview?.[type] : null}
                   progressive={progressive}
                   onToggleProgressive={supportsProgressive ? () => onToggleMathProgressive(type) : undefined}
-                  progressInfo={supportsProgressive ? mathProgress?.[type] : null}
+                  progressInfo={supportsProgressive ? mathProgress?.[type] ?? null : null}
                   managedFieldKeys={supportsProgressive ? (meta.managedFieldKeys || []) : []}
                   speedGated={meta.speedGated === true}
                   managedLabel={meta.managedLabel}
