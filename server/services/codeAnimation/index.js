@@ -347,7 +347,7 @@ export async function generateCodeAnimationBrief(input) {
     format: input.format,
     current: input.current,
   });
-  console.log(`📝 Code animation brief writing on ${provider.id}/${selectedModel || 'default'}${universe ? ` for universe "${universe.name}"` : ''}`);
+  console.log(`📝 Code animation brief writing on ${provider.id}/${selectedModel || 'default'}${universe ? ` for universe ${universe.id}` : ''}`);
   const { text, runId } = await runPromptThroughProvider({
     provider,
     model: selectedModel || undefined,

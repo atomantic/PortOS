@@ -193,7 +193,7 @@ export async function renderUniverseJobs(universeId, body, mapServiceError) {
 
   const run = await recordRun();
 
-  console.log(`🌍 Universe Builder render — universe=${universe.name} prompts=${compiled.length} mode=${mode} runId=${runId.slice(0, 8)}`);
+  console.log(`🌍 Universe Builder render — universe=${universe.id} prompts=${compiled.length} mode=${mode} runId=${runId.slice(0, 8)}`);
 
   return {
     runId: run.id,

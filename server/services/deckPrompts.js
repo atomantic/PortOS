@@ -237,7 +237,7 @@ export async function castDeckFromUniverse({ deck, cards, universe, providerId, 
     const ref = entry?.id == null ? null : index.get(String(entry.id)) || null;
     assignments.push({ cardId: card.id, canonRef: ref });
   }
-  console.log(`🃏 deck cast "${deck.name}": ${assignments.filter((a) => a.canonRef).length}/${eligible.length} cards assigned`);
+  console.log(`🃏 deck cast ${deck.id}: ${assignments.filter((a) => a.canonRef).length}/${eligible.length} cards assigned`);
   return { assignments, llm };
 }
 
@@ -289,7 +289,7 @@ export async function generateDeckCardPrompts({
       requested: targets.length,
     });
   }
-  console.log(`🃏 deck prompts "${deck.name}": ${prompts.length}/${targets.length} cards written`);
+  console.log(`🃏 deck prompts ${deck.id}: ${prompts.length}/${targets.length} cards written`);
   return { prompts, llm };
 }
 

@@ -163,7 +163,7 @@ export async function run({ params } = {}) {
     throw err;
   });
 
-  console.log(`🖼️ Bible images: rendered ${result.promptCount} bible image(s) for "${picked.universeName}" via ${result.mode}`);
+  console.log(`🖼️ Bible images: rendered ${result.promptCount} bible image(s) for ${picked.universeId} via ${result.mode}`);
   return {
     dispatched: true,
     summary: `Queued ${result.promptCount} image render${result.promptCount === 1 ? '' : 's'} for "${picked.universeName}" via ${result.mode}`,

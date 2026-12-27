@@ -201,7 +201,7 @@ async function createProjectNow(name, { segments: input, audio, finishing: finis
   projects.unshift(project);
   await saveProjects(projects);
   announceFilmCuts(project);
-  console.log(`🎬 Timeline project created: ${project.id.slice(0, 8)} "${project.name}"`);
+  console.log(`🎬 Timeline project created: ${project.id.slice(0, 8)}`);
   return project;
 }
 

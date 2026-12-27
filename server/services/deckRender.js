@@ -63,7 +63,7 @@ export async function renderDeckCards(deckId, { cardIds, onlyMissing = false, mo
       };
     },
   });
-  console.log(`🃏 deck render "${deck.name}": ${jobIds.length} card(s) queued mode=${mode}`);
+  console.log(`🃏 deck render ${deck.id}: ${jobIds.length} card(s) queued mode=${mode}`);
   return {
     mode,
     jobs: targets.map((card, index) => ({ cardId: card.id, key: card.key, jobId: jobIds[index] })),

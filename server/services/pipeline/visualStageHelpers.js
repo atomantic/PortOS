@@ -112,7 +112,7 @@ async function applyCharacterLorasToRender({ matchedCharacters, mode, options, s
     if (lora.character.entryId) triggerByKey.set(lora.character.entryId, lora.triggerWord);
     if (lora.character.ingredientId) triggerByKey.set(lora.character.ingredientId, lora.triggerWord);
   }
-  console.log(`🧬 character LoRA auto-apply — ${loras.map((l) => `${l.character?.name || '?'}→${l.filename}`).join(', ')}`);
+  console.log(`🧬 character LoRA auto-apply — ${loras.length} LoRA(s) for entries ${loras.map((l) => l.character?.entryId || '?').join(', ')}`);
   return { loras, triggerByKey, selectedModel };
 }
 
