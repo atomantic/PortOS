@@ -4,7 +4,7 @@ import './services/databaseBootFence.js';
 import express from './lib/http/index.js';
 import { Server } from './lib/realtime/server.js';
 import { createSocketServerOptions } from './services/bootstrap/socketOptions.js';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { PATHS } from './lib/fileUtils.js';
 import { createLazyRouter, warmLazyRouters } from './lib/lazyRouter.js';
 import { scheduleModuleWarmup, stopTrackingServerModules, warmDeferredServerModules } from './lib/moduleWarmup.js';
@@ -224,9 +224,6 @@ const imageVideoModelsRoutes = createLazyRouter(() => import('./routes/imageVide
 const lorasRoutes = createLazyRouter(() => import('./routes/loras.js'));
 const midiRuntimeRoutes = createLazyRouter(() => import('./routes/midiRuntime.js'));
 
-const __filename = import.meta.filename;
-const __dirname = dirname(__filename);
-
 const app = express();
 const PORT = process.env.PORT || PORTS.API;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -273,9 +270,9 @@ configureTailcatIngress({ app, io, certDir: CERT_DIR, httpsEnabled });
 // Initialize socket handlers
 initSocket(io);
 
-// Build absolute paths - use centralized PATHS for data, __dirname for non-data paths
+// Build absolute paths - use centralized PATHS for data, import.meta.dirname for non-data paths
 const DATA_DIR = PATHS.data;
-const DATA_REFERENCE_DIR = join(__dirname, '..', 'data.reference');
+const DATA_REFERENCE_DIR = join(import.meta.dirname, '..', 'data.reference');
 
 // Pre-route boot: data migrations, collection schema verification, AI Toolkit
 // construction + runner registration, spawner/autofixer/task-learning. Awaited
@@ -286,7 +283,7 @@ const { aiToolkit, spawnerReady } = await bootstrapServices({
   io,
   dataDir: DATA_DIR,
   dataReferenceDir: DATA_REFERENCE_DIR,
-  serverDir: __dirname
+  serverDir: import.meta.dirname
 });
 
 // Middleware - allow any origin for Tailscale access
@@ -548,7 +545,7 @@ app.use('/instance-icon', createInstanceAppIconRoutes());
 mountAssetRoutes(app);
 
 // Serve built client UI (production mode — no Vite dev server needed)
-const CLIENT_DIST = join(__dirname, '..', 'client', 'dist');
+const CLIENT_DIST = join(import.meta.dirname, '..', 'client', 'dist');
 if (existsSync(CLIENT_DIST)) {
   // Hashed `/assets/**` as immutable, the rest of dist/ revalidated per load,
   // and no index short-circuit on `/` — that path has to reach the splat

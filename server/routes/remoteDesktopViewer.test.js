@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -177,7 +178,7 @@ function mountViewerScript(html) {
 
 beforeEach(() => {
   broker.hasSession.mockReset();
-  loadViewer.mockReset().mockResolvedValue({ vendorRoot: new URL('../views/', import.meta.url).pathname, vendorRevision: REVISION });
+  loadViewer.mockReset().mockResolvedValue({ vendorRoot: join(import.meta.dirname, '..', 'views'), vendorRevision: REVISION });
 });
 
 // The viewer page is served before any API auth: the broker-issued token is the

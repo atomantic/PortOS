@@ -15,7 +15,6 @@
 
 import { copyFile, link, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PATHS } from '../../lib/paths.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { filmLookRuntimeSource, isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
@@ -29,8 +28,8 @@ export const STATS_OUTRO_SCRATCH_DIR = 'music-video-stats-outro';
 /** Boot sweep: no render survives a restart, so every staged outro page is stale. */
 export const sweepStatsOutroScratch = async () => rm(join(PATHS.data, STATS_OUTRO_SCRATCH_DIR), { recursive: true, force: true });
 
-const FONT_DIR = new URL('./documentTemplates/shared/fonts/', import.meta.url);
-const TITLE_FONT_DIR = new URL('./titleCardFonts/', import.meta.url);
+const FONT_DIR = join(import.meta.dirname, 'documentTemplates', 'shared', 'fonts');
+const TITLE_FONT_DIR = join(import.meta.dirname, 'titleCardFonts');
 // Every face file the ending page declares, by file name: where it is bundled.
 const ENDING_FONT_FILES = Object.freeze({
   [STATS_OUTRO_FONTS.head.file]: FONT_DIR,
@@ -134,7 +133,7 @@ export async function renderStatsOutroClip({ project, outputPath, width, height,
     await rm(scratch, { recursive: true, force: true });
     await mkdir(join(scratch, 'media'), { recursive: true });
     await mkdir(join(scratch, 'fonts'), { recursive: true });
-    for (const [file, dir] of Object.entries(ENDING_FONT_FILES)) await copyFile(fileURLToPath(new URL(file, dir)), join(scratch, 'fonts', file));
+    for (const [file, dir] of Object.entries(ENDING_FONT_FILES)) await copyFile(join(dir, file), join(scratch, 'fonts', file));
     // The floor's stills ride as their small gallery thumbnails; one that is gone leaves a film offcut in its place.
     const imageSrcs = [];
     for (const [i, imageId] of stats.floorImages.entries()) {

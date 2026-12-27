@@ -129,7 +129,7 @@ describe('Vivix live avatar routes', () => {
     mocks.ready.mockResolvedValueOnce(false);
     expect((await fetch(`${baseUrl}${mount}/player.js`)).status).toBe(409);
     expect(mocks.load).not.toHaveBeenCalled();
-    mocks.load.mockResolvedValueOnce({ playerScript: new URL(import.meta.url).pathname });
+    mocks.load.mockResolvedValueOnce({ playerScript: import.meta.filename });
     expect((await post('player', {})).status).toBe(200);
     expect(mocks.load).toHaveBeenCalledWith('vivix-live');
   });

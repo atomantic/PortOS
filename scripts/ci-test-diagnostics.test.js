@@ -157,7 +157,7 @@ describe('independent CI test failure recovery (#11552)', () => {
       hooks.onTestRunEnd([], [], 'passed');
       process.exitCode = ${code};
     `], { encoding: 'utf8', timeout: 15_000,
-      env: { ...process.env, PORTOS_CI_DIAGNOSTICS_PATH: new URL(import.meta.url).pathname + '/missing/run.json' } });
+      env: { ...process.env, PORTOS_CI_DIAGNOSTICS_PATH: join(import.meta.filename, 'missing', 'run.json') } });
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(code);
     expect(result.stderr).toContain('Unable to persist CI test diagnostics.');
