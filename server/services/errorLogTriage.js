@@ -369,10 +369,10 @@ export async function runErrorLogTriage({
     // 1+2. Collect and fingerprint; counts land with the cursors in one write,
     // so a crash after this point never double-counts the same bytes.
     const collected = await collectNewStderr({ logDir, cursors: state.cursors, now: runAt });
-    const extraTermsPattern = compileRedactionTerms(extraTerms);
+    const extraTermsPatterns = compileRedactionTerms(extraTerms);
     const touched = new Map();
     for (const entry of collected.entries) {
-      const { fingerprint, template, excerpt, timestamp } = fingerprintEntry(entry, { extraTermsPattern });
+      const { fingerprint, template, excerpt, timestamp } = fingerprintEntry(entry, { extraTermsPatterns });
       const seenAt = timestamp || runAt;
       const record = state.fingerprints[fingerprint] || { count: 0, firstSeen: seenAt, issue: null };
       record.count += 1;

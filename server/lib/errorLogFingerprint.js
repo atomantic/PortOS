@@ -73,25 +73,25 @@ export function groupStderrEntries(text) {
 }
 
 /**
- * Compile install-specific literals into one whole-word RegExp so callers can
- * reuse it across every line in a triage pass. Terms shorter than 3 trimmed
- * characters are ignored; longer phrases are ordered first so they match
- * before shorter prefixes. Returns null when no usable terms remain.
+ * Precompile install-specific literals into whole-word RegExps ordered
+ * longest-first so callers can reuse them across every line in a triage pass
+ * while preserving sequential longest-match precedence on overlapping terms.
+ * Terms shorter than 3 trimmed characters are ignored.
  */
 export function compileRedactionTerms(extraTerms = []) {
-  if (!Array.isArray(extraTerms)) return null;
-  const terms = new Set();
+  if (!Array.isArray(extraTerms)) return [];
+  const seen = new Set();
+  const usable = [];
   for (const term of extraTerms) {
     if (typeof term !== 'string') continue;
     const trimmed = term.trim();
-    if (trimmed.length >= 3) terms.add(trimmed);
+    const key = trimmed.toLowerCase();
+    if (trimmed.length < 3 || seen.has(key)) continue;
+    seen.add(key);
+    usable.push(trimmed);
   }
-  if (terms.size === 0) return null;
-  const alternation = [...terms]
-    .sort((a, b) => b.length - a.length)
-    .map(escapeRegExp)
-    .join('|');
-  return new RegExp(`(?<![A-Za-z0-9_-])(?:${alternation})(?![A-Za-z0-9_-])`, 'gi');
+  usable.sort((a, b) => b.length - a.length);
+  return usable.map((term) => new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(term)}(?![A-Za-z0-9_-])`, 'gi'));
 }
 
 /**
@@ -101,10 +101,10 @@ export function compileRedactionTerms(extraTerms = []) {
  * `extraTerms` are install-specific literals the generic patterns cannot know
  * (this machine's hostname, the OS username); each is replaced wherever it
  * appears as a whole word. Terms shorter than 3 characters are ignored so a
- * one-letter username cannot shred the text. Pass a precompiled
- * `extraTermsPattern` (from `compileRedactionTerms`) to avoid recompiling per line.
+ * one-letter username cannot shred the text. Pass precompiled
+ * `extraTermsPatterns` (from `compileRedactionTerms`) to avoid recompiling per line.
  */
-function redactLogText(text, { extraTerms = [], extraTermsPattern } = {}) {
+function redactLogText(text, { extraTerms = [], extraTermsPatterns } = {}) {
   if (typeof text !== 'string' || !text) return '';
   // UUIDs first: the phone-number pattern would otherwise eat their tail.
   let out = text.replace(UUID, '<uuid>');
@@ -115,8 +115,10 @@ function redactLogText(text, { extraTerms = [], extraTermsPattern } = {}) {
   out = out.replace(HOME_SEGMENT, '/$1/<user>');
   out = redactPii(out);
   out = out.replace(QUOTED_TEXT, (quoted) => `${quoted[0]}<redacted>${quoted[quoted.length - 1]}`);
-  const pattern = extraTermsPattern === undefined ? compileRedactionTerms(extraTerms) : extraTermsPattern;
-  if (pattern) out = out.replace(pattern, '<redacted>');
+  const patterns = extraTermsPatterns === undefined ? compileRedactionTerms(extraTerms) : extraTermsPatterns;
+  if (Array.isArray(patterns)) {
+    for (const pattern of patterns) out = out.replace(pattern, '<redacted>');
+  }
   return out;
 }
 
@@ -166,11 +168,11 @@ export function templateSearchExcerpt(template, maxChars = 80) {
  * One entry → its redacted, fingerprinted form. `excerpt` is the redacted head
  * plus continuation lines, the only text that may leave this machine.
  */
-export function fingerprintEntry(entry, { extraTerms = [], extraTermsPattern } = {}) {
-  const pattern = extraTermsPattern === undefined ? compileRedactionTerms(extraTerms) : extraTermsPattern;
-  const head = redactLogText(entry?.head || '', { extraTermsPattern: pattern });
+export function fingerprintEntry(entry, { extraTerms = [], extraTermsPatterns } = {}) {
+  const patterns = extraTermsPatterns === undefined ? compileRedactionTerms(extraTerms) : extraTermsPatterns;
+  const head = redactLogText(entry?.head || '', { extraTermsPatterns: patterns });
   const template = normalizeLogTemplate(head);
-  const continuation = (entry?.continuation || []).map((line) => redactLogText(line, { extraTermsPattern: pattern }));
+  const continuation = (entry?.continuation || []).map((line) => redactLogText(line, { extraTermsPatterns: patterns }));
   return {
     fingerprint: fingerprintTemplate(template),
     template,

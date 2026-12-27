@@ -196,19 +196,22 @@ describe('runErrorLogTriage', () => {
     await writeFile(logFile, [
       line('2026-10-21T11:00:00.000Z', '❌ Render pipeline stalled on studio render worker for studio'),
       '2026-10-21T11:00:00.001Z:     at flushJob (/srv/app/render.js:42:5)\n',
-      '2026-10-21T11:00:00.002Z:     Caused by studio render disconnect on studio.internal\n',
+      '2026-10-21T11:00:00.002Z:     Caused by Deployment Hollow Harbor project disconnect on studio.internal\n',
     ].join(''));
-    await run({ tracker, redactionTerms: ['studio', 'studio render', 'studio.internal', 'xy'] });
+    await run({
+      tracker,
+      redactionTerms: ['studio', 'studio render', 'studio.internal', 'Deployment Hollow', 'Hollow Harbor project', 'xy'],
+    });
     const state = JSON.parse(await readFile(stateFile, 'utf8'));
     const [record] = Object.values(state.fingerprints);
     expect(record.template).toBe('❌ Render pipeline stalled on <redacted> worker for <redacted>');
     expect(record.excerpt).toBe([
       '❌ Render pipeline stalled on <redacted> worker for <redacted>',
       '    at flushJob (/srv/app/render.js:42:5)',
-      '    Caused by <redacted> disconnect on <redacted>',
+      '    Caused by Deployment <redacted> disconnect on <redacted>',
     ].join('\n'));
     const sent = tracker.comments.map((c) => c.body).join('\n');
-    for (const leaked of ['studio render', 'studio.internal', 'studio']) {
+    for (const leaked of ['studio render', 'studio.internal', 'studio', 'harbor project']) {
       expect(sent.toLowerCase()).not.toContain(leaked);
     }
   });

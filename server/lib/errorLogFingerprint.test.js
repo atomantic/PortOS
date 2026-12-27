@@ -73,17 +73,21 @@ describe('templateSearchExcerpt', () => {
 });
 
 describe('compileRedactionTerms', () => {
-  it('returns null for empty, non-string, whitespace-only, or short terms', () => {
-    expect(compileRedactionTerms()).toBeNull();
-    expect(compileRedactionTerms([])).toBeNull();
-    expect(compileRedactionTerms([null, undefined, 42, '', '   ', 'ab', ' x '])).toBeNull();
+  it('returns an empty array for empty, non-string, whitespace-only, or short terms', () => {
+    expect(compileRedactionTerms()).toEqual([]);
+    expect(compileRedactionTerms([])).toEqual([]);
+    expect(compileRedactionTerms([null, undefined, 42, '', '   ', 'ab', ' x '])).toEqual([]);
   });
 
-  it('deduplicates trimmed terms, escapes regex characters, and matches longer phrases first', () => {
-    const pattern = compileRedactionTerms(['  mybox  ', 'mybox', 'mybox render', 'host.internal', 'a+b(c)']);
-    expect(pattern).toBeInstanceOf(RegExp);
-    expect(pattern.flags).toBe('gi');
-    expect('mybox render on mybox at host.internal and hostXinternal with a+b(c)'.replace(pattern, '<redacted>'))
+  it('deduplicates trimmed terms case-insensitively, escapes regex characters, and orders longer phrases first', () => {
+    const patterns = compileRedactionTerms(['  mybox  ', 'MYBOX', 'mybox render', 'host.internal', 'a+b(c)']);
+    expect(patterns).toHaveLength(4);
+    for (const pattern of patterns) {
+      expect(pattern).toBeInstanceOf(RegExp);
+      expect(pattern.flags).toBe('gi');
+    }
+    const apply = (input) => patterns.reduce((out, pattern) => out.replace(pattern, '<redacted>'), input);
+    expect(apply('mybox render on mybox at host.internal and hostXinternal with a+b(c)'))
       .toBe('<redacted> on <redacted> at <redacted> and hostXinternal with <redacted>');
   });
 });
@@ -96,7 +100,20 @@ describe('fingerprintEntry', () => {
     expect(one.excerpt).toBe('❌ Sync failed for "<redacted>" on <ip>');
   });
 
-  it('produces identical results for extraTerms and a precompiled extraTermsPattern', () => {
+  it('preserves longest-first ordered redaction when terms overlap at different offsets', () => {
+    const entry = { head: 'Error: Deployment Hollow Harbor project failed', continuation: [] };
+    const ordered = ['Hollow Harbor project', 'Deployment Hollow'];
+    const reversed = ['Deployment Hollow', 'Hollow Harbor project'];
+
+    for (const terms of [ordered, reversed]) {
+      const fromTerms = fingerprintEntry(entry, { extraTerms: terms });
+      const fromPatterns = fingerprintEntry(entry, { extraTermsPatterns: compileRedactionTerms(terms) });
+      expect(fromTerms.excerpt).toBe('Error: Deployment <redacted> failed');
+      expect(fromPatterns).toEqual(fromTerms);
+    }
+  });
+
+  it('produces identical results for extraTerms and precompiled extraTermsPatterns', () => {
     const extraTerms = ['mybox', 'mybox render', 'peer.internal', 'x', '  mybox  '];
     const entry = {
       timestamp: '2026-10-21T11:00:00.000Z',
@@ -107,18 +124,20 @@ describe('fingerprintEntry', () => {
       ],
     };
     const fromTerms = fingerprintEntry(entry, { extraTerms });
-    const fromPattern = fingerprintEntry(entry, { extraTermsPattern: compileRedactionTerms(extraTerms) });
-    expect(fromPattern).toEqual(fromTerms);
-    expect(fromPattern.excerpt).toBe([
+    const fromPatterns = fingerprintEntry(entry, { extraTermsPatterns: compileRedactionTerms(extraTerms) });
+    expect(fromPatterns).toEqual(fromTerms);
+    expect(fromPatterns.excerpt).toBe([
       '❌ Sync failed on <redacted> via <redacted> for <redacted>',
       '    at syncPeer (file:///Users/<user>/app/server/sync.js:12:3)',
       '    Caused by <redacted> timeout on mybox-2 and <redacted>',
     ].join('\n'));
   });
 
-  it('skips extra-term redaction when extraTermsPattern is explicitly null', () => {
+  it('skips extra-term redaction when extraTermsPatterns is explicitly empty or null', () => {
     const entry = { head: '❌ Fault on mybox', continuation: ['    at mybox'] };
-    const result = fingerprintEntry(entry, { extraTerms: ['mybox'], extraTermsPattern: null });
-    expect(result.excerpt).toBe('❌ Fault on mybox\n    at mybox');
+    expect(fingerprintEntry(entry, { extraTerms: ['mybox'], extraTermsPatterns: [] }).excerpt)
+      .toBe('❌ Fault on mybox\n    at mybox');
+    expect(fingerprintEntry(entry, { extraTerms: ['mybox'], extraTermsPatterns: null }).excerpt)
+      .toBe('❌ Fault on mybox\n    at mybox');
   });
 });
