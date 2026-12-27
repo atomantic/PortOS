@@ -72,7 +72,7 @@ export async function devArtifactPdfAvailability() {
 }
 
 /** A download name from the artifact title: letters, digits, dashes; never empty. */
-export function devArtifactPdfFilename(artifact, version) {
+function devArtifactPdfFilename(artifact, version) {
   const base = String(artifact?.title || 'artifact')
     .normalize('NFKD').replace(/[̀-ͯ]/g, '')
     .replace(/&/g, ' and ').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '')

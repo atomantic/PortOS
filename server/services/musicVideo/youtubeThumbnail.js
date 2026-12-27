@@ -46,7 +46,7 @@ import { getProject, mutateProjectRecord, requireProject } from '../mediaPublish
 import { projectPublishKit, releaseKitFiles } from './publishKit.js';
 import { artworkImageDefaults, createArtworkImageRequest, readArtwork } from './artworkImageRequest.js';
 
-export const MAX_THUMBNAIL_TESTS = 3;
+const MAX_THUMBNAIL_TESTS = 3;
 // Asked for 16:9; the compose crops whatever size the backend returns to 1280x720.
 const PAINT_SIZE = { width: 1536, height: 864 };
 // The fields a thumbnail (or a test variant) is: what was made, from what.
@@ -80,7 +80,7 @@ export const reconcileInterruptedYoutubeThumbnail = imageRequest.reconcileInterr
 
 const thumbError = (status, code, message) => new ServerError(message, { status, code });
 
-export const projectYoutubeThumbnail = (project) => readArtwork(project, 'youtubeThumbnail');
+const projectYoutubeThumbnail = (project) => readArtwork(project, 'youtubeThumbnail');
 
 // A kit frame the made thumbnail was cut from stays usable after a rebuild drops it from the
 // kit (releaseKitFiles keeps its file), so new lettering and re-crops still find it.

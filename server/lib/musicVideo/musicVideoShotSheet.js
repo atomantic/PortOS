@@ -220,7 +220,7 @@ export function shotSheetRows(project) {
 }
 
 // Starting choices for the sheet's pick lists. The director can type anything; what they type is offered on other shots.
-export const SHOT_SHEET_SUGGESTIONS = {
+const SHOT_SHEET_SUGGESTIONS = {
   view: ['Wide', 'Medium', 'Close-up', 'Point of view', 'Over the shoulder', 'Low angle', 'High angle', 'Side-on tracking', 'Following from behind', 'Arm\u2019s-length selfie', 'Locked off', 'Handheld'],
   timeOfDay: ['Pre-sunset', 'Golden hour', 'Sunset', 'Dusk', 'Blue hour', 'Night', 'Deep night', 'Dawn', 'Daylight'],
   light: ['Available light', 'Flash', 'Streetlight', 'Headlights', 'Porch light', 'Skylight', 'Lamp', 'Dark'],

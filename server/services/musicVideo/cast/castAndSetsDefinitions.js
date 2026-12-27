@@ -21,11 +21,11 @@ import { escapeHtml as escapeHtmlRaw } from '../../../lib/http/protocol.js';
 import { isPlainObject as isObject } from '../../../lib/objects.js';
 import { trimTo } from '../../../lib/textUtils.js';
 
-export const CAST_SETS_DEFINITION_RENDERERS = Object.freeze(['svg', 'canvas2d', 'three']);
-export const CAST_SETS_DEFINITION_SHAPES = Object.freeze(['circle', 'ellipse', 'rect', 'polygon', 'path', 'line']);
-export const CAST_SETS_MOTION_PROPERTIES = Object.freeze(['rotate', 'scale', 'translateX', 'translateY', 'opacity']);
-export const CAST_SETS_MOTION_TRIGGERS = Object.freeze(['idle', 'beat', 'downbeat', 'lyric', 'section']);
-export const CAST_SETS_MOTION_EASINGS = Object.freeze(['linear', 'ease-in-out', 'ease-out', 'bounce', 'step']);
+const CAST_SETS_DEFINITION_RENDERERS = Object.freeze(['svg', 'canvas2d', 'three']);
+const CAST_SETS_DEFINITION_SHAPES = Object.freeze(['circle', 'ellipse', 'rect', 'polygon', 'path', 'line']);
+const CAST_SETS_MOTION_PROPERTIES = Object.freeze(['rotate', 'scale', 'translateX', 'translateY', 'opacity']);
+const CAST_SETS_MOTION_TRIGGERS = Object.freeze(['idle', 'beat', 'downbeat', 'lyric', 'section']);
+const CAST_SETS_MOTION_EASINGS = Object.freeze(['linear', 'ease-in-out', 'ease-out', 'bounce', 'step']);
 export const CAST_SETS_DEFINITION_LIMITS = Object.freeze({
   characters: 4,
   parts: 20,

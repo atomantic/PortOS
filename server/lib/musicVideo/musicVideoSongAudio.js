@@ -22,7 +22,7 @@ export function songAudioChange(project, currentMasterFilename) {
 }
 
 /** The refusal text a render shows while the song's timing predates its audio. */
-export const songAudioChangeMessage = (change) => (change.analysisStale && change.lyricsStale
+const songAudioChangeMessage = (change) => (change.analysisStale && change.lyricsStale
   ? 'The song audio was replaced after its beat grid and lyric timing were made'
   : change.analysisStale ? 'The song audio was replaced after its beat grid was made' : 'The song audio was replaced after its lyric timing was made')
   + '. Re-analyze and re-time it, or keep the old timing, before rendering.';

@@ -20,7 +20,7 @@ function fingerprint(text) {
 }
 
 /** What the shot's clip is made from: its prompt and start/end frames. */
-export const sceneRenderRevision = (scene) => fingerprint(JSON.stringify([
+const sceneRenderRevision = (scene) => fingerprint(JSON.stringify([
   authoredShotPrompt(scene) || '', scene?.referenceImageId || null, scene?.endImageId || null,
 ]));
 

@@ -8,7 +8,7 @@
  * final (or put a finished one back in progress). A complete mark counts only while
  * the project holds a final render. It belongs to one record; a clone starts without it.
  */
-export const MUSIC_VIDEO_COMPLETION_STATES = Object.freeze(['complete', 'in-progress']);
+const MUSIC_VIDEO_COMPLETION_STATES = Object.freeze(['complete', 'in-progress']);
 
 /** The stored mark, even one that does not count yet, or null. */
 export function musicVideoCompletionMark(project) {

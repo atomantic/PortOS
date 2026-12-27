@@ -52,7 +52,7 @@ export const DEFAULT_COVER_DESIGN = Object.freeze({
 });
 
 // A typeface the director uploaded is written `font:<id>` in a design.
-export const CUSTOM_TYPEFACE_PREFIX = 'font:';
+const CUSTOM_TYPEFACE_PREFIX = 'font:';
 export const customTypeface = (fontId) => `${CUSTOM_TYPEFACE_PREFIX}${fontId}`;
 
 // Font stacks: the first face a Mac has, then what a Linux install has. `width`

@@ -78,7 +78,7 @@ export function composedDrawsLyrics(project) {
  * final-render readiness is checked separately by the Blender render index.
  * Plain concat and code renders play footage only.
  */
-export const LAYERED_COMPOSITION_MODES = Object.freeze(['composed', 'document', 'blender']);
+const LAYERED_COMPOSITION_MODES = Object.freeze(['composed', 'document', 'blender']);
 export const isLayeredComposition = (project) => LAYERED_COMPOSITION_MODES.includes(project?.composition?.mode);
 
 /** The layer a scene contributes; `layered` is true only for a layered composition (see isLayeredComposition). */

@@ -167,7 +167,7 @@ async function fail(projectId, stage, reason, error = null) {
  * Cast & Sets images are reference-driven (face-sheet templates, `refKeys`, `refImages` and
  * greybox refs all become `referenceImagePaths`), so the route declares input images (#23018).
  */
-export async function chooseCastAndSetsRoute(project, { preferred = null, settings } = {}) {
+async function chooseCastAndSetsRoute(project, { preferred = null, settings } = {}) {
   if (castAndSetsDeps.resolveRoute) return castAndSetsDeps.resolveRoute(project, { preferred, settings });
   const { resolveRenderTargetConfig } = await import('../../imageGen/cloudProviderConfig.js');
   const needsInputImages = true;
@@ -286,7 +286,7 @@ export async function currentImagePlan(project, direction) {
  * tools still allow its mode (no image tools = no restriction). A disallowed
  * route yields null so the route is re-resolved from the current tools (#21494).
  */
-export function routeAllowedByTools(project, route) {
+function routeAllowedByTools(project, route) {
   if (!route?.mode) return null;
   const tools = (project?.automation?.tools || []).filter((t) => typeof t === 'string' && t.startsWith('image:'));
   return !tools.length || tools.includes(`image:${route.mode}`) ? route : null;

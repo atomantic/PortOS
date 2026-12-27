@@ -38,7 +38,7 @@ export const MUSIC_VIDEO_BLENDER_CODE_SPACES = Object.freeze(['canvas', 'three']
 export const MUSIC_VIDEO_BLENDER_LAYER_PLACES = Object.freeze(['over', 'under']);
 export const MUSIC_VIDEO_BLENDER_LAYER_BLENDS = Object.freeze(['normal', 'screen', 'add', 'multiply']);
 export const MUSIC_VIDEO_BLENDER_MAX_LAYERS = 8;
-export const MUSIC_VIDEO_BLENDER_SOURCE_EXTENSIONS = Object.freeze([
+const MUSIC_VIDEO_BLENDER_SOURCE_EXTENSIONS = Object.freeze([
   ...MUSIC_VIDEO_BLENDER_TEXT_EXTENSIONS, 'png', 'jpg', 'jpeg', 'webp', 'exr', 'hdr', 'ttf', 'otf', 'wav', 'mp4', 'glb', 'obj', 'blend',
 ]);
 export const MUSIC_VIDEO_BLENDER_TEXT_MAX_BYTES = 2 * 1024 * 1024;
@@ -159,7 +159,7 @@ const roundSec = (value) => Math.round(value * 1000) / 1000;
  * One stored motion reference as `{ id, filename, inSec, outSec, speed, note }`, or null when it
  * cannot be read (no id or video, an empty or reversed window). Out-of-range speed is clamped.
  */
-export function normalizeBlenderMotionReference(input) {
+function normalizeBlenderMotionReference(input) {
   const raw = plainObject(input);
   const limits = MUSIC_VIDEO_BLENDER_MOTION_REFERENCE_LIMITS;
   if (typeof raw.id !== 'string' || !MUSIC_VIDEO_BLENDER_MOTION_REFERENCE_ID.test(raw.id)) return null;

@@ -68,7 +68,7 @@ export function clipSoundVoices(plan) {
  * The timeline's audio layers (`soundBed.layers`, audioLayers.js) on song time,
  * each cut at the song's end; a layer starting at or after it drops out.
  */
-export function songAudioLayerBeds(layers, durationSec) {
+function songAudioLayerBeds(layers, durationSec) {
   return (layers || []).flatMap((layer) => {
     const length = durationSec != null ? Math.min(layer.durationSec, durationSec - layer.startSec) : layer.durationSec;
     return length > 0 ? [{ ...layer, durationSec: length }] : [];

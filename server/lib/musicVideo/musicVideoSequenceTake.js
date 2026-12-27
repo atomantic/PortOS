@@ -42,7 +42,7 @@ const rendersSequenceTakes = (model) => model?.kind === 'ref2v' && Boolean(model
  * start frame). Clips come in fixed lengths, so a take asks for the shortest one that covers the run.
  * `referenceImages.max` counts the start frame, like the fal models' limits do.
  */
-export const GROK_SEQUENCE_TAKE_MODEL = Object.freeze({
+const GROK_SEQUENCE_TAKE_MODEL = Object.freeze({
   id: 'grok',
   label: 'Grok',
   backend: 'grok',

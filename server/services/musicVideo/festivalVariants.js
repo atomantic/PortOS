@@ -46,7 +46,7 @@ function presentVariant(project, variant) {
 }
 
 /** The project's festival variants, what blocks rendering them (null when nothing does) and the destinations a variant can be published to. */
-export function presentFestivalVariants(project) {
+function presentFestivalVariants(project) {
   return {
     variants: normalizeFestivalVariants(project.festivalVariants).map((variant) => presentVariant(project, variant)),
     blocker: festivalVariantBlocker(project),

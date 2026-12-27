@@ -46,10 +46,10 @@ import { castSetsInspectionBlockers } from '../../../lib/musicVideo/musicVideoCa
 import { ServerError } from '../../../lib/errorHandler.js';
 import { trimTo } from '../../../lib/textUtils.js';
 
-export const CAST_SETS_STATUSES = Object.freeze(['directing', 'imaging', 'assembling', 'review', 'approved', 'failed', 'skipped']);
+const CAST_SETS_STATUSES = Object.freeze(['directing', 'imaging', 'assembling', 'review', 'approved', 'failed', 'skipped']);
 export const CAST_SETS_WORKING = Object.freeze(['directing', 'imaging', 'assembling']);
 // Settled = the autopilot may continue past the stage.
-export const CAST_SETS_SETTLED = Object.freeze(['approved', 'skipped']);
+const CAST_SETS_SETTLED = Object.freeze(['approved', 'skipped']);
 // A key whose render failed this many times in a row stops the stage.
 const MAX_IMAGE_FAILURES = 2;
 export const CAST_SETS_MAX_KEY_NOTES = 8;

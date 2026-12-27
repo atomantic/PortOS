@@ -14,7 +14,7 @@ import { requireFfmpeg } from '../../film/encode.js';
 import { updateBlenderJob } from '../../film/jobs.js';
 import { startBlenderCut as startCut } from '../../film/cuts.js';
 import { musicVideoFilmOwner } from './owner.js';
-export const BLENDER_CUT_ARTIFACT_TITLE = 'Blender cut';
+const BLENDER_CUT_ARTIFACT_TITLE = 'Blender cut';
 // The review draft is the newest version of one animatic artifact, so each
 // published cut replaces the last in Review instead of piling up beside it.
 async function publishReviewDraft(projectId, cutPath) {

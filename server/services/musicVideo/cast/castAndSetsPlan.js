@@ -888,7 +888,7 @@ export function castAndSetsReferences(project, stage) {
   return [...existing, ...out];
 }
 
-export const CAST_SETS_PROPS_REF_ID = `${CAST_SETS_REF_PREFIX}props`;
+const CAST_SETS_PROPS_REF_ID = `${CAST_SETS_REF_PREFIX}props`;
 
 /** Face sheets omitted only because the reference list was full at approval. */
 export function castAndSetsOverflowFaceReferences(stage, references) {

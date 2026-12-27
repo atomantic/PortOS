@@ -52,7 +52,7 @@ import { requireProject } from '../requireProject.js';
 
 export { shotSegmentDir };
 // Bump when a segment's encode changes in a way its key cannot see.
-export const SHOT_SEGMENT_VERSION = 1;
+const SHOT_SEGMENT_VERSION = 1;
 export const segmentOwnerWrites = createKeyCachedQueue();
 export const segmentOwnersFile = dir => join(dir, 'segments.json');
 

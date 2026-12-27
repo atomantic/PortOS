@@ -51,7 +51,7 @@ async function selectDropdownItem(page, triggerSelector, itemText) {
  */
 export const PRIVATE_DRAFT_WARNING = 'The video was uploaded to YouTube as a Private draft. Finish it in the open tab, or delete it in Studio before filling again.';
 
-export function partialFill(label, err) {
+function partialFill(label, err) {
   const closed = err?.code === 'PUBLISH_TAB_CLOSED';
   const warning = closed ? 'The video was uploaded to YouTube as a Private draft. Delete it in Studio before filling again.' : PRIVATE_DRAFT_WARNING;
   const reason = closed ? ' The tab was closed while it was being filled.' : ` The fill stopped: ${err?.message || 'unknown error'}`;
