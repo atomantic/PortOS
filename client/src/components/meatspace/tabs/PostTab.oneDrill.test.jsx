@@ -240,14 +240,15 @@ describe('PostTab one-tap drill', () => {
     expect(request()).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves saving to the user when the time ran out while the page was closed', async () => {
+  it('auto-saves when the time ran out while the page was closed', async () => {
     const { unmount } = await open();
     unmount();
     const run = JSON.parse(localStorage.getItem('post.activeRun'));
     localStorage.setItem('post.activeRun', JSON.stringify({ ...run, drillStartedAt: Date.now() - 3600000 }));
     await open('/post/session/run?start=one');
-    expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
-    expect(api.submitPostSession).not.toHaveBeenCalled();
+    expect(api.submitPostSession).toHaveBeenCalledTimes(1);
+    expect(api.submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
+    expect(loc()).toBe('/post/session/saved-run?completed=1');
   });
 
   it('opens the launcher when no drill can run', async () => {
