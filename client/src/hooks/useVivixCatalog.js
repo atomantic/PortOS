@@ -10,6 +10,7 @@ export function useVivixCatalog() {
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     const unsubscribe = subscribeVivixCatalog(() => setCatalog(getVivixCatalogSnapshot()));
+    setCatalog(getVivixCatalogSnapshot());
     void loadVivixCatalog();
     return unsubscribe;
   }, []);

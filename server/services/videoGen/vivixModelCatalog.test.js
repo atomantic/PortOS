@@ -47,12 +47,48 @@ describe('_createVivixModelCatalog', () => {
     expect(first.available).toEqual(['vivix-a1']);
     expect(first.balances).toEqual([{ scope: 'A', available: 1200 }, { scope: 'W', available: 0 }]);
     expect(first.keyConfigured).toBe(true);
-    await catalog.get();
+    expect(typeof first.credentialId).toBe('string');
+    expect(first.credentialId).toHaveLength(16);
+    expect(first.credentialId).not.toContain('k1');
+    expect(first.keyHash).toBeUndefined();
+    const same = await catalog.get();
+    expect(same.credentialId).toBe(first.credentialId);
     expect(fetchData).toHaveBeenCalledTimes(2);
     key.current = 'k2';
-    await catalog.get();
+    const rotated = await catalog.get();
     expect(fetchData).toHaveBeenCalledTimes(4);
     expect(fetchData.mock.calls.at(-1)[0]).toBe('k2');
+    expect(rotated.keyConfigured).toBe(true);
+    expect(typeof rotated.credentialId).toBe('string');
+    expect(rotated.credentialId).not.toBe(first.credentialId);
+    expect(rotated.credentialId).not.toContain('k2');
+  });
+
+  it('bypasses retry backoff immediately when a key is configured after an unconfigured read, and clears credentialId when removed', async () => {
+    const key = { current: '' };
+    const fetchData = vi.fn(async (_key, path) => answers(path));
+    const catalog = make(key, fetchData);
+
+    const missing = await catalog.get();
+    expect(missing.keyConfigured).toBe(false);
+    expect(missing.credentialId).toBeNull();
+    expect(missing.bundled).toBe(true);
+    expect(fetchData).not.toHaveBeenCalled();
+
+    key.current = 'k-saved';
+    const configured = await catalog.get();
+    expect(configured.keyConfigured).toBe(true);
+    expect(typeof configured.credentialId).toBe('string');
+    expect(configured.credentialId).not.toContain('k-saved');
+    expect(configured.bundled).toBe(false);
+    expect(configured.error).toBeNull();
+    expect(fetchData).toHaveBeenCalledTimes(2);
+
+    key.current = '';
+    const cleared = await catalog.get();
+    expect(cleared.keyConfigured).toBe(false);
+    expect(cleared.credentialId).toBeNull();
+    expect(cleared.bundled).toBe(true);
   });
 
   it('shows a list read under another key as bundled on the submit check', async () => {
