@@ -45,7 +45,7 @@ function hasMetalStack(bin) {
   }
 }
 const hasStack = hasMetalStack(pyBin);
-const MODULE_DIR = new URL('.', import.meta.url).pathname;
+const MODULE_DIR = import.meta.dirname;
 
 describe.skipIf(!pyBin)('trellis2NormalBake helpers', () => {
   const run = (body) => {
