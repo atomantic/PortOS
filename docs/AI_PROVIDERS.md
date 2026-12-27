@@ -211,6 +211,25 @@ credentials, and existing service rows remain available.
 See [hosted AI service proposals](../CONTRIBUTING.md#hosted-ai-service-proposals)
 for the admission criteria.
 
+## Custom OpenAI-compatible hosted endpoints
+
+In **Models → Providers → Services → Add service**, choose **OpenAI-compatible
+endpoint**, give it a descriptive label, enter the vendor's own API base URL
+and dedicated key, and explicitly trust that HTTPS origin. Refresh the catalog
+when ready. Trust belongs to that service and origin only; changing origin
+requires re-entering or clearing the stored key. Cloud metadata destinations
+remain blocked. No new domain is added to the shipped endpoint allowlist.
+
+Compose a direct API or OpenCode preset from that service and choose the
+intended model. The Free plan is a user declaration: the standard
+`/models` listing does not prove that a model is free or that the upstream
+will never charge. Use the provider's pricing and spend limits to verify that
+before making requests. Trusted free custom presets do not automatically
+substitute another PortOS provider or model when unavailable; they fail visibly.
+For OpenCode, even its auxiliary model and enabled provider are pinned to the
+selected configuration. Paid connections and unrelated subscriptions retain
+their existing routing behavior.
+
 ## Model access
 A provider's model list is what its upstream **advertises**, which for a hosted
 gateway is the vendor's whole product line regardless of what your account can

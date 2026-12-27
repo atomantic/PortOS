@@ -449,6 +449,7 @@ describe('add service drawer', () => {
     expect(within(dialog).queryByLabelText(/Read .* from the environment/)).not.toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/openai endpoint/), { target: { value: 'https://api.example.com/v1' } });
     fireEvent.change(within(dialog).getByLabelText(/API key \(optional\)/), { target: { value: 'example-api-key' } });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Trust this HTTPS origin/ }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add service' }));
 
     await waitFor(() => expect(api.createProviderService).toHaveBeenCalledWith({
@@ -457,6 +458,7 @@ describe('add service drawer', () => {
       transports: { openai: { baseUrl: 'https://api.example.com/v1' } },
       credentialVia: 'stored',
       credentials: { apiKey: 'example-api-key' },
+      trustCustomEndpoint: true,
     }, { silent: true }));
   });
 

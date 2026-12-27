@@ -73,6 +73,7 @@ export const providerServiceCreateSchema = z.object({
   transports: serviceTransportsSchema.optional(),
   credentials: z.record(z.string().trim().min(1).max(128), z.string().min(1).max(4096)).optional().default({}),
   credentialVia: serviceCredentialViaSchema.optional(),
+  trustCustomEndpoint: z.boolean().optional(),
 }).strict();
 
 // PATCH /api/providers/services/:slug — omitted credentials preserve stored
@@ -85,6 +86,7 @@ export const providerServiceUpdateSchema = z.object({
   plan: servicePlanSchema.optional(),
   enabled: z.boolean().optional(),
   credentialVia: serviceCredentialViaSchema.optional(),
+  trustCustomEndpoint: z.boolean().optional(),
 }).strict();
 
 // --- credential pools on a service instance (#17384) ------------------------

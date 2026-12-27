@@ -1,3 +1,4 @@
+import { customOpenAiOrigin } from '../../../../server/lib/serviceDefinitions.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '../../lib/router/index.js';
 import { ExternalLink, Plug, RefreshCw, Trash2, Wand2 } from '../icons';
@@ -61,7 +62,10 @@ const CATALOG_TONE_CLASS = { error: 'text-port-error', ok: 'text-port-success', 
 const serviceName = (service) => service.label || service.slug || service.id;
 const serviceRef = (service) => service.slug || service.id;
 
-const draftFrom = (service) => ({ label: service.label || '', transports: draftFromTransports(service.transports), apiKey: '' });
+const draftFrom = (service) => ({
+  label: service.label || '', transports: draftFromTransports(service.transports), apiKey: '',
+  trustCustomEndpoint: Boolean(service.trustedEndpointOrigin),
+});
 
 function ServiceCard({
   service, open, busy, presets, subject, readiness, servingModel, onAutoSetup, onUseServedModel, onServeWantedModel,
@@ -87,7 +91,11 @@ function ServiceCard({
     if (!open) setConfirmation(null);
   }, [open]);
   const set = (key) => (e) => setDraft((prev) => ({ ...prev, [key]: e.target.value }));
-  const setTransport = (protocol) => (e) => setDraft((prev) => ({ ...prev, transports: { ...prev.transports, [protocol]: e.target.value } }));
+  const setTransport = (protocol) => (e) => {
+    const value = e.target.value;
+    setDraft((prev) => ({ ...prev, transports: { ...prev.transports, [protocol]: value },
+      trustCustomEndpoint: prev.trustCustomEndpoint && customOpenAiOrigin(value) === customOpenAiOrigin(prev.transports[protocol]) }));
+  };
 
   const summary = catalogSummary(service.catalog);
   const slug = serviceRef(service);
@@ -207,6 +215,15 @@ function ServiceCard({
             )}
           </div>
 
+          {service.definitionId === 'openai-compatible' && (
+            <label htmlFor={`trust-custom-endpoint-${service.id}`} className="flex items-start gap-2 text-sm">
+              <input id={`trust-custom-endpoint-${service.id}`} type="checkbox" checked={draft.trustCustomEndpoint}
+                disabled={!customOpenAiOrigin(draft.transports.openai)}
+                onChange={(e) => { const checked = e.target.checked; setDraft((prev) => ({ ...prev, trustCustomEndpoint: checked })); }}
+                className="accent-port-accent" />
+              <span>Trust this HTTPS origin with this service's API key. Changing origin requires a new key or clearing the old one.</span>
+            </label>
+          )}
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={() => { setConfirmation(null); onSave(service, draft); }} className="port-btn port-btn-primary">
               Save service
@@ -411,6 +428,7 @@ export default function ProviderServicesTab({
       label: draft.label,
       ...(Object.keys(transports).length > 0 ? { transports } : {}),
       ...(draft.apiKey.trim() ? { credentials: { apiKey: draft.apiKey.trim() } } : {}),
+      ...(service.definitionId === 'openai-compatible' && (draft.trustCustomEndpoint || service.trustedEndpointOrigin) ? { trustCustomEndpoint: draft.trustCustomEndpoint } : {}),
     }, { silent: true }), { reloadPresets: true });
     if (result) toast.success(`${serviceName(result.service)} saved — every preset derived from it follows`);
   };

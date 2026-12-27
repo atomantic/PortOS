@@ -46,6 +46,7 @@ export const aiGraphDdl = [
   `ALTER TABLE ai_connections ADD COLUMN IF NOT EXISTS plan TEXT NOT NULL DEFAULT 'paid'`,
   `ALTER TABLE ai_connections ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT true`,
   `ALTER TABLE ai_connections ADD COLUMN IF NOT EXISTS credential_via TEXT NOT NULL DEFAULT 'stored'`,
+  `ALTER TABLE ai_connections ADD COLUMN IF NOT EXISTS trusted_endpoint_origin TEXT`,
   // Partial: a row the backfill has not reached yet carries NULL, and two NULLs
   // never collide, so the index constrains only addressed instances.
   `CREATE UNIQUE INDEX IF NOT EXISTS uq_ai_connections_slug

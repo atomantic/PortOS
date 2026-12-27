@@ -6,7 +6,7 @@ import { execFile, spawn } from '../../childProcess.js';
 import { cliProbeEnv } from '../../processEnv.js';
 import { isToolUseModel } from '../../localModelHeuristics.js';
 import { promisify } from 'node:util';
-import { assertSecretEndpoint, evaluateSecretEndpoint } from '../endpointGuard.js';
+import { assertSecretEndpoint, evaluateSecretEndpoint, providerAllowsCustomEndpoint } from '../endpointGuard.js';
 import { composeBootstrapSpawn } from './credentialBootstrap.js';
 import { ANTIGRAVITY_CONFIGURED_DEFAULT, parseAntigravityModelList } from './antigravity.js';
 import { CURSOR_COMMAND, parseCursorModelList } from './cursor.js';
@@ -334,7 +334,7 @@ export function createProviderCatalogService({
       if (provider.type === 'api') {
         const guard = evaluateSecretEndpoint(provider.endpoint, {
           hasSecret: Boolean(provider.apiKey),
-          allowCustomEndpoint: provider.allowCustomEndpoint === true,
+          allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
         });
         if (!guard.allowed) return { success: false, error: `Endpoint blocked: ${guard.reason}` };
         const modelsUrl = `${provider.endpoint}/models`;
@@ -486,7 +486,7 @@ export function createProviderCatalogService({
     async _refreshAPIProviderModels(provider) {
       assertSecretEndpoint(provider.endpoint, {
         hasSecret: Boolean(provider.apiKey),
-        allowCustomEndpoint: provider.allowCustomEndpoint === true,
+        allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
       });
 
       if (provider.endpoint?.includes('ollama') || provider.endpoint?.includes(':11434')) {
@@ -620,7 +620,7 @@ export function createProviderCatalogService({
       const base = ollamaBaseFromProvider(provider);
       assertSecretEndpoint(base, {
         hasSecret: false,
-        allowCustomEndpoint: provider?.allowCustomEndpoint === true,
+        allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
       });
       const res = await fetch(`${base}/api/tags`, {
         redirect: 'error',

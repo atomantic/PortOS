@@ -79,7 +79,7 @@ export function createRunFactory({
     });
 
     if (!pinnedProvider && resolvedProviderId && providerStatusService && !providerStatusService.isAvailable(resolvedProviderId)) {
-      if (!allowFallback || hasExecutionOptions) {
+      if (!allowFallback || requestedProvider?.noProviderFallback === true || hasExecutionOptions) {
         const status = providerStatusService.getStatus(resolvedProviderId) || {};
         throw new Error(`Provider ${resolvedProviderId} is unavailable (${status.reason || 'unknown'}) and fallback is disabled`);
       }
@@ -121,6 +121,13 @@ export function createRunFactory({
     }
 
     const provider = effectiveProviderId === providerId ? requestedProvider : await providerService.getProviderById(effectiveProviderId);
+    if (provider?.noProviderFallback === true) {
+      const pinned = model || provider.defaultModel;
+      if (!pinned || !Array.isArray(provider.models) || !provider.models.includes(pinned)) {
+        throw new Error('The pinned model is not listed; select and verify pricing before retrying.');
+      }
+    }
+
     if (hasExecutionOptions && provider?.type === 'api') throw executionOptionsError('This API transport does not support these execution options');
     if (!provider) {
       throw new Error('Provider not found');

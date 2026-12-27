@@ -1,3 +1,4 @@
+import { CUSTOM_OPENAI_NAMESPACE } from '../serviceDefinitions.js';
 /**
  * Shared sentinel and helpers for provider model resolution.
  */
@@ -587,7 +588,7 @@ export function prefixOpencodeModel(provider, model) {
   const namespace = getOpencodeLocalProviderNamespace(provider);
   if (!isOpencodeCommand(provider?.command) || !namespace || !model) return model;
   const id = String(model);
-  if (isGatewayNamespace(namespace)) {
+  if (isGatewayNamespace(namespace) || namespace === CUSTOM_OPENAI_NAMESPACE) {
     // A gateway model id is ALREADY `vendor/model` (`anthropic/claude-sonnet-4`,
     // `orcarouter/auto`), and OpenCode splits provider/model on the FIRST slash only — so the
     // namespaced form is legitimately doubled (`openrouter/anthropic/claude-sonnet-4`,
@@ -619,7 +620,7 @@ export function getOpencodeLocalProviderNamespace(provider) {
   // Hosted gateways (`providerGateways.js`) come LAST so a malformed record carrying both a local
   // marker and a gateway marker keeps its legacy local outcome, exactly as the old if-chain did
   // with `orcarouterBacked`.
-  return markedLocalRuntime(provider) ?? gatewayIdForProvider(provider);
+  return markedLocalRuntime(provider) ?? gatewayIdForProvider(provider) ?? (provider?.customOpenaiBacked === true ? CUSTOM_OPENAI_NAMESPACE : null);
 }
 
 /**
@@ -631,7 +632,7 @@ export function getOpencodeLocalProviderNamespace(provider) {
  */
 export function localRuntimeNamespace(provider) {
   const namespace = getOpencodeLocalProviderNamespace(provider);
-  return namespace && !isGatewayNamespace(namespace) ? namespace : null;
+  return namespace && !isGatewayNamespace(namespace) && namespace !== CUSTOM_OPENAI_NAMESPACE ? namespace : null;
 }
 
 /**

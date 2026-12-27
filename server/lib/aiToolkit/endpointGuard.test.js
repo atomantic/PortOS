@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { evaluateSecretEndpoint, assertSecretEndpoint } from './endpointGuard.js';
+import { providerAllowsCustomEndpoint, trustedCustomEndpointOrigin, evaluateSecretEndpoint, assertSecretEndpoint } from './endpointGuard.js';
 
 describe('endpointGuard — evaluateSecretEndpoint', () => {
   describe('loopback / local endpoints (local LLM story stays supported)', () => {
@@ -268,5 +268,16 @@ describe('endpointGuard — public barrel re-export', () => {
     const barrel = await import('./index.js');
     expect(barrel.evaluateSecretEndpoint).toBe(evaluateSecretEndpoint);
     expect(barrel.assertSecretEndpoint).toBe(assertSecretEndpoint);
+  });
+});
+
+describe('instance-scoped custom endpoint trust', () => {
+  it('refuses a different origin and metadata even when a legacy opt-in flag remains set', () => {
+    const provider = { endpoint: 'https://gateway.example/v1', allowCustomEndpoint: true, customEndpointOrigin: 'https://gateway.example' };
+    expect(providerAllowsCustomEndpoint(provider)).toBe(true);
+    expect(providerAllowsCustomEndpoint({ ...provider, endpoint: 'https://other.example/v1' })).toBe(false);
+    expect(trustedCustomEndpointOrigin('https://169.254.169.254/v1')).toBeNull();
+    expect(trustedCustomEndpointOrigin('http://gateway.example/v1')).toBeNull();
+    expect(trustedCustomEndpointOrigin('https://gateway.example/v1')).toBe('https://gateway.example');
   });
 });

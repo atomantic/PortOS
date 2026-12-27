@@ -51,6 +51,7 @@ export const SERVICE_READINESS_COPY = Object.freeze({
   ready: { tone: 'success', label: 'Ready', reason: 'ready to run' },
   'needs-credential': { tone: 'warning', label: 'Needs a credential', reason: 'needs a credential' },
   'needs-endpoint': { tone: 'warning', label: 'Needs an endpoint', reason: 'needs an endpoint' },
+  'needs-trust': { tone: 'warning', label: 'Trust endpoint', reason: 'needs explicit HTTPS endpoint trust' },
   disabled: { tone: 'muted', label: 'Switched off', reason: 'is switched off' },
   'unknown-definition': { tone: 'muted', label: 'No definition', reason: 'has no definition' },
 });
@@ -138,6 +139,7 @@ const READINESS_SORT_RANK = Object.freeze({
   ready: 0,
   'needs-credential': 1,
   'needs-endpoint': 2,
+  'needs-trust': 2,
   disabled: 3,
   'unknown-definition': 4,
 });

@@ -1,3 +1,4 @@
+import { buildOpencodeEnvVars } from '../opencodeConfig.js';
 /**
  * `materializeRoute` (#7562): a (harness, method, service) composition is an
  * executable record with no further lookup, and one that reads back as the
@@ -42,6 +43,7 @@ const instanceFor = (definition, credentials = { apiKey: 'example-key' }) => res
       ?? (definition.family === 'local' ? LOCAL_TRANSPORTS : REMOTE_TRANSPORTS)[protocol].baseUrl,
   }])),
   credentials,
+  ...(definition.id === 'openai-compatible' ? { trustedEndpointOrigin: 'https://gateway.example.com' } : {}),
 });
 
 const compatiblePairs = PROVIDER_HARNESSES.flatMap((harness) => SERVICE_DEFINITIONS
@@ -281,5 +283,38 @@ describe('the shipped samples are reproduced by their (harness, service) composi
     const reread = providerConnectionProfile(minted);
     expect(reread.kind).toBe(profile.kind);
     expect(routeDescribesService(reread, serviceInstance)).toBe(true);
+  });
+});
+
+describe('generic hosted endpoint', () => {
+  const service = { definitionId: 'openai-compatible', slug: 'preview', plan: 'free',
+    transports: REMOTE_TRANSPORTS, credentials: { apiKey: 'example-preview-key' }, trustedEndpointOrigin: 'https://gateway.example.com' };
+  it.each(['direct', 'opencode'])('pins %s to an explicitly trusted endpoint', (harness) => {
+    const method = harness === 'direct' ? 'api' : 'cli';
+    const record = materializeRoute({ harness, method, serviceInstance: service, selection: { model: 'stealth/preview' } });
+    expect(record).toMatchObject({ endpoint: 'https://gateway.example.com/v1', apiKey: 'example-preview-key',
+      allowCustomEndpoint: true, customEndpointOrigin: 'https://gateway.example.com', noProviderFallback: true });
+    if (harness === 'opencode') {
+      const env = buildOpencodeEnvVars(record, record.defaultModel);
+      const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT);
+      expect(config).toMatchObject({ enabled_providers: ['portos-custom'], model: 'portos-custom/stealth/preview',
+        small_model: 'portos-custom/stealth/preview', provider: { 'portos-custom': { options: { baseURL: record.endpoint, apiKey: 'example-preview-key' },
+          models: { 'stealth/preview': expect.any(Object) } } } });
+      expect(() => buildOpencodeEnvVars({ ...record, endpoint: 'https://elsewhere.example/v1' }, record.defaultModel)).toThrow(/endpoint/);
+    }
+  });
+  it('never accepts an origin change, or a missing trust grant, for keyed unknown endpoints', () => {
+    for (const trustedEndpointOrigin of [undefined, 'https://elsewhere.example']) {
+      expect(() => materializeRoute({ harness: 'direct', method: 'api', serviceInstance: { ...service, trustedEndpointOrigin } })).toThrow(/Trust this HTTPS endpoint/);
+    }
+  });
+  it('refuses metadata endpoints even without a key', () => {
+    expect(() => materializeRoute({ harness: 'direct', method: 'api', serviceInstance: {
+      ...service, credentials: {}, transports: { openai: { baseUrl: 'http://169.254.169.254/v1' } },
+    } })).toThrow(/Trust this HTTPS endpoint/);
+  });
+  it('does not disable explicit user-configured paid plans', () => {
+    const record = materializeRoute({ harness: 'direct', method: 'api', serviceInstance: { ...service, plan: 'paid' } });
+    expect(record.noProviderFallback).toBeUndefined();
   });
 });

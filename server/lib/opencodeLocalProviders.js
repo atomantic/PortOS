@@ -1,3 +1,4 @@
+import { CUSTOM_OPENAI_NAMESPACE } from './serviceDefinitions.js';
 /**
  * Base OpenCode provider entries for local OpenAI-compatible daemons and hosted gateways, and the base URL PortOS declares for each.
  *
@@ -74,6 +75,11 @@ export const OPENCODE_LOCAL_BASE_PROVIDERS = {
     npm: '@ai-sdk/openai-compatible',
     name: 'SGLang Qwen3.8-27B (local)',
     options: { baseURL: SGLANG_QWEN_BASE_URL },
+  },
+  [CUSTOM_OPENAI_NAMESPACE]: {
+    npm: '@ai-sdk/openai-compatible',
+    name: 'Custom OpenAI-compatible endpoint',
+    options: {},
   },
   // Hosted gateways share the OpenAI-compatible shape; rows are generated from the registry.
   ...Object.fromEntries(PROVIDER_GATEWAYS.map((gateway) => [gateway.id, {

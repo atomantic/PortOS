@@ -108,7 +108,7 @@ function connectionKind(provider) {
   if (runtime) return runtime;
   const gateway = gatewayIdForProvider(provider);
   if (gateway) return `gateway:${gateway}`;
-  return provider?.type === 'api' ? 'api' : 'vendor';
+  return provider?.type === 'api' || provider?.customOpenaiBacked === true ? 'api' : 'vendor';
 }
 
 /**

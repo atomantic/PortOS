@@ -191,6 +191,9 @@ export const providerSchema = z.object({
   // endpoint (SSRF / key exfiltration guard, see endpointGuard.js). Metadata
   // endpoints stay blocked even when true.
   allowCustomEndpoint: z.boolean().optional(),
+  customEndpointOrigin: z.string().max(2048).nullable().optional(),
+  customOpenaiBacked: z.boolean().optional(),
+  noProviderFallback: z.boolean().optional(),
   // Append `--ignore-user-config` to a Codex spawn so the user's
   // `~/.codex/config.toml` cannot re-point model routing. Default OFF to keep
   // existing installs' behavior.

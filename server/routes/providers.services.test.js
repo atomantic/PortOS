@@ -700,3 +700,50 @@ describe.each([
     await expectAuthorizedWorkflows({ auth, mounts, workflows });
   });
 });
+
+describe('generic endpoint trust boundary', () => {
+  const endpoint = 'https://preview.example.com/v1';
+  const key = 'example-preview-key';
+  const body = { definitionId: 'openai-compatible', slug: 'preview', plan: 'free', transports: { openai: { baseUrl: endpoint } }, credentials: { apiKey: key } };
+  const connection = (trustedEndpointOrigin) => instance({ id: LEGACY, kind: 'api', slug: 'preview', definitionId: 'openai-compatible',
+    plan: 'free', transports: body.transports, credentials: body.credentials, trustedEndpointOrigin });
+
+  it('stores only explicit HTTPS origin consent, without probing or returning the key', async () => {
+    const result = await request(app()).post('/api/providers/services').send({ ...body, trustCustomEndpoint: true });
+    expect(result.status).toBe(201);
+    expect(result.body.service).toMatchObject({ trustedEndpointOrigin: 'https://preview.example.com', readiness: 'ready' });
+    expect(result.text).not.toContain(key);
+    expect(probe).not.toHaveBeenCalled();
+    const [fragment] = store.writeGraph.mock.calls.at(-1);
+    expect(fragment.connections[0].trustedEndpointOrigin).toBe('https://preview.example.com');
+    const invalid = await request(app()).post('/api/providers/services').send({ ...body, trustCustomEndpoint: true,
+      transports: { openai: { baseUrl: 'https://169.254.169.254/v1' } } });
+    expect(invalid.status).toBe(400);
+  });
+
+  it('refreshes only the explicitly trusted origin with its own key', async () => {
+    const fixture = graphFixture();
+    fixture.connections = [connection('https://preview.example.com')];
+    store.readGraph.mockResolvedValue(fixture);
+    probe.mockResolvedValue({ reachable: true, models: ['stealth/preview'], contextWindows: {}, error: null });
+    const result = await request(app()).post('/api/providers/services/preview/refresh-catalog');
+    expect(result.body.service.catalog).toMatchObject({ state: 'known', models: ['stealth/preview'] });
+    expect(probe).toHaveBeenCalledWith(endpoint, expect.objectContaining({ apiKey: key }));
+    probe.mockClear();
+    fixture.connections[0].transports = { openai: { baseUrl: 'https://different.example.com/v1' } };
+    const refused = await request(app()).post('/api/providers/services/preview/refresh-catalog');
+    expect(refused.body.service.catalog.state).toBe('failed');
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it('refuses reusing a key on another origin without explicit re-entry', async () => {
+    const fixture = graphFixture();
+    fixture.connections = [connection('https://preview.example.com')];
+    store.readGraph.mockResolvedValue(fixture);
+    const result = await request(app()).patch('/api/providers/services/preview').send({ expectedRevision: 1, trustCustomEndpoint: true,
+      transports: { openai: { baseUrl: 'https://different.example.com/v1' } } });
+    expect(result.status).toBe(400);
+    expect(result.body.code).toBe('SERVICE_KEY_REBIND_REQUIRED');
+    expect(store.saveConnectionSettings).not.toHaveBeenCalled();
+  });
+});

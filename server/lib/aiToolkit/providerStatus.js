@@ -535,6 +535,7 @@ export function createProviderStatusService(config = {}) {
     // (resolved by the host from `lib/callerModePolicy.js`). An ineligible
     // candidate is skipped, not thrown on — see `modeRejection`.
     getFallbackProvider(primaryProviderId, providers, taskFallbackId = null, taskFallbackModelId = null, requestCapabilities = null) {
+      if (providers[primaryProviderId]?.noProviderFallback === true) return null;
       const capabilityRejections = [];
       const acceptCandidate = (provider, source, pinnedModel = null) => {
         if (source === 'system' && (provider?.executionSourceProviderId || provider?.executionSelectionRoot)) return null;

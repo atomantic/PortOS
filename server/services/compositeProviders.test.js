@@ -348,3 +348,20 @@ describe('describeCompositeProvider / resolveCompositeProvider over the live sto
     expect(store.readGraph).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('trusted free custom endpoint composition', () => {
+  it('never chooses an unverified first catalog model and clears unavailable catalog offerings', () => {
+    const row = connection(8, {
+      kind: 'api', slug: 'preview', definitionId: 'openai-compatible', plan: 'free',
+      transports: { openai: { baseUrl: 'https://preview.example/v1' } },
+      credentials: { apiKey: 'example' }, trustedEndpointOrigin: 'https://preview.example',
+      catalog: { state: 'known', models: ['paid/model', 'stealth/preview'] },
+    });
+    const graph = { ...GRAPH, connections: [...GRAPH.connections, row] };
+    const known = record('direct.api@preview', { graph });
+    expect(known).toMatchObject({ defaultModel: null, noProviderFallback: true, models: ['paid/model', 'stealth/preview'] });
+    row.catalog.state = 'failed';
+    const failed = record('direct.api@preview', { graph });
+    expect(failed).toMatchObject({ defaultModel: null, noProviderFallback: true, models: [] });
+  });
+});

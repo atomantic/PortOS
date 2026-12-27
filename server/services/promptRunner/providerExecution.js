@@ -43,6 +43,17 @@ export const providerHonorsModelOverride = (provider) => (
  * @returns {string|null}
  */
 export function resolveEffectiveModel(provider, callerModel) {
+  if (provider?.noProviderFallback === true) {
+    const model = callerModel || provider.defaultModel;
+    if (!model || !isGenerationModel(model) || !Array.isArray(provider.models) || !provider.models.includes(model)) {
+      throw new ServerError('The pinned model is no longer listed. Select a model and confirm its pricing before retrying.', { status: 422, code: 'PROVIDER_PINNED_MODEL_UNAVAILABLE' });
+    }
+    const baked = Array.isArray(provider.args) ? extractBakedModel(provider.args) : null;
+    if (baked && baked !== model) {
+      throw new ServerError('The pinned model disagrees with the harness arguments.', { status: 422, code: 'PROVIDER_PINNED_MODEL_UNAVAILABLE' });
+    }
+    return model;
+  }
   if (providerHonorsModelOverride(provider)) {
     // Stale config can leave an embedding-only id in callerModel/defaultModel or a retired
     // model in defaultModel after the provider's catalog moves on; skip those rather than

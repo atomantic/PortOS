@@ -91,6 +91,25 @@ describe.skipIf(!runDb)('ai_* connection graph store', () => {
     await close();
   });
 
+  it('stores an explicitly trusted custom origin and clears it only on an explicit revocation', async () => {
+    const conn = connection({
+      kind: 'api', definitionId: 'openai-compatible', slug: 'custom-preview', plan: 'free',
+      transports: { openai: { baseUrl: 'https://gateway.example.com/v1' } },
+      credentials: { apiKey: 'example-key' }, trustedEndpointOrigin: 'https://gateway.example.com',
+    });
+    await store.writeGraph({ connections: [conn], bindings: [], routes: [] });
+    let graph = await store.readGraph();
+    expect(graph.connections.find((row) => row.id === conn.id)?.trustedEndpointOrigin).toBe('https://gateway.example.com');
+    const { trustedEndpointOrigin: omit, ...unrelated } = conn;
+    expect(omit).toBe('https://gateway.example.com');
+    await store.saveConnectionSettings({ ...unrelated, label: 'Custom preview renamed' });
+    graph = await store.readGraph();
+    expect(graph.connections.find((row) => row.id === conn.id)?.trustedEndpointOrigin).toBe('https://gateway.example.com');
+    await store.saveConnectionSettings({ ...conn, trustedEndpointOrigin: null, credentials: {} });
+    graph = await store.readGraph();
+    expect(graph.connections.find((row) => row.id === conn.id)?.trustedEndpointOrigin).toBeUndefined();
+  });
+
   it('round-trips a whole graph, JSONB snapshots included', async () => {
     const conn = connection();
     const bind = binding(conn.id);

@@ -9,7 +9,7 @@ import { FormField } from '../ui/FormField';
 import { INPUT_CLASS } from '../apps/constants';
 import { getProviderServiceDefinitions, createProviderService } from '../../services/apiProviders.js';
 import { DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from '../../../../server/lib/aiToolkit/internal/ollamaBacked.js';
-import { SERVICE_SLUG_RE } from '../../../../server/lib/serviceDefinitions.js';
+import { SERVICE_SLUG_RE, customOpenAiOrigin } from '../../../../server/lib/serviceDefinitions.js';
 import { transportsFromDraft } from '../../lib/providerManagement';
 
 /**
@@ -28,7 +28,7 @@ import { transportsFromDraft } from '../../lib/providerManagement';
  *     decided per install and the definition declares none.
  */
 
-const FAMILY_ORDER = ['api-key', 'local', 'subscription', 'fleet'];
+const FAMILY_ORDER = ['local', 'subscription', 'api-key', 'fleet'];
 const FAMILY_LABEL = {
   'api-key': 'Hosted APIs (key)',
   local: 'Local runtimes',
@@ -39,7 +39,7 @@ const PLAN_LABEL = { free: 'Free tier', paid: 'Paid / metered', subscription: 'S
 // The static `/ai/services/new` route would shadow a card addressed by this slug.
 const RESERVED_SLUGS = new Set(['new']);
 
-const EMPTY_DRAFT = Object.freeze({ definitionId: '', plan: '', label: '', slug: '', transports: {}, apiKey: '', credentialVia: 'stored' });
+const EMPTY_DRAFT = Object.freeze({ definitionId: '', plan: '', label: '', slug: '', transports: {}, apiKey: '', credentialVia: 'stored', trustCustomEndpoint: false });
 
 /** The transports a definition declares, as text the form edits, pre-filled from its defaults. */
 const transportsDraftFor = (definition) => Object.fromEntries(
@@ -71,6 +71,7 @@ export default function ProviderServiceForm({ onClose, onCreated }) {
   };
 
   const supportsApiKey = definition?.family === 'api-key';
+  const customEndpoint = definition?.id === 'openai-compatible';
   const hasCredentialSources = supportsApiKey && definition.envVars.length > 0;
   const declaredTransports = Object.entries(draft.transports);
   const endpointRequired = definition && definition.family !== 'subscription'
@@ -95,6 +96,7 @@ export default function ProviderServiceForm({ onClose, onCreated }) {
       ...(draft.slug.trim() ? { slug: draft.slug.trim() } : {}),
       ...(Object.keys(transports).length > 0 ? { transports } : {}),
       ...(supportsApiKey ? { credentialVia: draft.credentialVia } : {}),
+      ...(customEndpoint && draft.trustCustomEndpoint ? { trustCustomEndpoint: true } : {}),
       ...(supportsApiKey && draft.credentialVia === 'stored' && draft.apiKey.trim() ? { credentials: { apiKey: draft.apiKey.trim() } } : {}),
     };
     setBusy(true);
@@ -206,12 +208,25 @@ export default function ProviderServiceForm({ onClose, onCreated }) {
                   type="url"
                   value={baseUrl}
                   required={definition.family !== 'api-key'}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, transports: { ...prev.transports, [protocol]: e.target.value } }))}
+                  onChange={(e) => { const value = e.target.value; setDraft((prev) => ({ ...prev, transports: { ...prev.transports, [protocol]: value }, trustCustomEndpoint: false })); }}
                   className={INPUT_CLASS}
                   placeholder={DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL}
                 />
               </FormField>
             ))}
+
+            {customEndpoint && (
+              <div className="space-y-2">
+                <label htmlFor="trust-custom-endpoint" className="flex items-start gap-2 text-sm">
+                  <input id="trust-custom-endpoint" type="checkbox" checked={draft.trustCustomEndpoint}
+                    disabled={!customOpenAiOrigin(draft.transports.openai)}
+                    onChange={(e) => { const checked = e.target.checked; setDraft((prev) => ({ ...prev, trustCustomEndpoint: checked })); }}
+                    className="accent-port-accent" />
+                  <span>Trust this HTTPS origin with this service's API key. Only choose a host you trust.</span>
+                </label>
+                <Banner tone="info" size="sm">Free is a declared plan, not a provider pricing guarantee. A trusted free connection stays on the selected provider instead of PortOS falling back to paid services. Confirm the model and spending limits with the gateway.</Banner>
+              </div>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField label="Label" hint={`Defaults to "${definition.label}"`} compact>

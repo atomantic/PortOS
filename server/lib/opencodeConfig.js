@@ -1,3 +1,5 @@
+import { CUSTOM_OPENAI_NAMESPACE, customOpenAiOrigin } from './serviceDefinitions.js';
+import { evaluateSecretEndpoint } from './aiToolkit/endpointGuard.js';
 /**
  * OpenCode configuration helpers: builds the `OPENCODE_CONFIG_CONTENT` env for a provider and model.
  *
@@ -41,7 +43,7 @@ import { OPENCODE_LOCAL_BASE_PROVIDERS } from './opencodeLocalProviders.js';
 export { opencodeLocalBaseUrl } from './opencodeLocalProviders.js';
 
 /** OpenCode local namespaces whose backend authenticates the request; keys are never attached to unauthenticated loopback daemons. */
-const KEY_BEARING_NAMESPACES = new Set(['vllm', 'sglang', ...PROVIDER_GATEWAY_IDS]);
+const KEY_BEARING_NAMESPACES = new Set(['vllm', 'sglang', CUSTOM_OPENAI_NAMESPACE, ...PROVIDER_GATEWAY_IDS]);
 
 const localProviderBase = (providerKey) => {
   if (!Object.hasOwn(OPENCODE_LOCAL_BASE_PROVIDERS, providerKey)) {
@@ -54,7 +56,7 @@ const localProviderBase = (providerKey) => {
 // slash-bearing ids like `hf.co/user/model:tag` keep later slashes). Gateway ids are
 // already `vendor/model` and never prefixed in storage, so stripping would eat a real segment.
 const stripProviderPrefix = (id, providerKey) =>
-  isGatewayNamespace(providerKey) ? id :
+  (isGatewayNamespace(providerKey) || providerKey === CUSTOM_OPENAI_NAMESPACE) ? id :
   typeof id === 'string' && id.startsWith(`${providerKey}/`)
     ? id.slice(providerKey.length + 1)
     : id;
@@ -108,6 +110,7 @@ const THINKING_STYLE = {
   // for reliable tool calls, so the control must exist, but nothing SEEDS `thinking: false` (#4716).
   sglang: 'chatTemplate',
   // Hosted gateways front cloud models that own their reasoning switch; no toggle.
+  [CUSTOM_OPENAI_NAMESPACE]: null,
   ...Object.fromEntries(PROVIDER_GATEWAY_IDS.map((id) => [id, null])),
 };
 
@@ -517,6 +520,14 @@ export function buildOpencodeEnvVars(provider, model, { safetyProfile = null, to
     provider?.defaultModel,
     model,
   ];
+  if (providerKey === CUSTOM_OPENAI_NAMESPACE) {
+    const endpoint = base?.provider?.[providerKey]?.options?.baseURL;
+    const trusted = Boolean(provider.customEndpointOrigin && customOpenAiOrigin(endpoint) === provider.customEndpointOrigin);
+    const guard = evaluateSecretEndpoint(endpoint, { hasSecret: Boolean(provider.apiKey), allowCustomEndpoint: trusted });
+    if (!guard.allowed || endpoint !== provider.endpoint || Object.keys(base?.provider || {}).some((name) => name !== providerKey)) {
+      throw executionOptionsError('Custom OpenAI-compatible service endpoint is missing, changed or not trusted.');
+    }
+  }
   const config = buildOpencodeConfig(ids, base, providerKey, generationForModel(provider, model));
   applyOpenCodeContext(config, providerKey, provider?.harnessContext, base);
   // Pin the auxiliary model for OpenCode's OWN side work (titles, summarization):
@@ -524,8 +535,12 @@ export function buildOpencodeEnvVars(provider, model, { safetyProfile = null, to
   // cloud provider via an inherited API key), which the AI Provider Usage Policy
   // forbids. Unconditional: a run stays on the model it was dispatched with, which is
   // always in the declared models map. A stored `small_model` wins.
-  if (!config.small_model && model) {
+  if ((!config.small_model || provider.noProviderFallback === true) && model) {
     config.small_model = prefixOpencodeModel(provider, model);
+  }
+  if (providerKey === CUSTOM_OPENAI_NAMESPACE && provider.noProviderFallback === true) {
+    config.enabled_providers = [CUSTOM_OPENAI_NAMESPACE];
+    if (model) config.model = prefixOpencodeModel(provider, model);
   }
   // Key-bearing namespaces read `provider.apiKey` (a gateway's `legacyApiKeyField` is an
   // older alias); vLLM's stack is started with `VLLM_API_KEY`, so loopback still 401s

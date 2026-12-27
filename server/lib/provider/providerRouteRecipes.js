@@ -3,6 +3,7 @@
  * reverse of `providerConnections.js`, which reads an existing record.
  */
 
+import { evaluateSecretEndpoint } from '../aiToolkit/endpointGuard.js';
 import { CONNECTION_PROTOCOLS } from './providerConnections.js';
 import { PROVIDER_GATEWAYS } from './providerGateways.js';
 import {
@@ -10,7 +11,7 @@ import {
   harnessById,
 } from './providerHarnesses.js';
 import { LOCAL_RUNTIME_MARKERS, LOCAL_RUNTIME_MARKER_KEYS } from '../aiToolkit/internal/localRuntimeMarkers.js';
-import { resolveServiceInstance, serviceError } from '../serviceDefinitions.js';
+import { CUSTOM_OPENAI_NAMESPACE, customOpenAiOrigin, resolveServiceInstance, serviceError } from '../serviceDefinitions.js';
 
 /**
  * Every record key a backend marker can sit under: the local-runtime booleans,
@@ -21,6 +22,7 @@ import { resolveServiceInstance, serviceError } from '../serviceDefinitions.js';
 export const BACKEND_MARKER_KEYS = Object.freeze([
   ...LOCAL_RUNTIME_MARKER_KEYS,
   'gatewayBacked',
+  'customOpenaiBacked',
   ...PROVIDER_GATEWAYS.flatMap((gateway) => (gateway.legacyMarker ? [gateway.legacyMarker] : [])),
 ]);
 
@@ -140,7 +142,7 @@ const serviceMarkers = (definition, { wrapper }) => {
  * a materialized OpenCode config names the namespace its marker resolves to.
  */
 const serviceConnectionKind = ({ definition, slug }) =>
-  definition.localRuntime || (definition.gateway ? `gateway:${definition.id}` : slug);
+  definition.localRuntime || (definition.gateway ? `gateway:${definition.id}` : definition.id === 'openai-compatible' ? CUSTOM_OPENAI_NAMESPACE : slug);
 
 /**
  * Compose the executable record for a harness, method and service using the
@@ -269,6 +271,16 @@ export function materializeRouteOutcome({
   const { error: endpointError, env: endpointEnv, args: endpointArgs, endpoint } = resolveRouteEndpoint(binding, instance, definition);
   if (endpointError) return { record: null, error: endpointError };
   const credential = resolveRouteCredential(binding, instance, definition);
+  const custom = definition.id === 'openai-compatible';
+  const trustedOrigin = custom && instance.trustedEndpointOrigin && instance.trustedEndpointOrigin === customOpenAiOrigin(endpoint)
+    && evaluateSecretEndpoint(endpoint, { allowCustomEndpoint: true }).allowed ? instance.trustedEndpointOrigin : null;
+  // A generic remote key is not a vendor credential. Never send it without
+  // explicit origin-scoped consent (keyless and existing local URLs remain usable).
+  if (custom && endpoint && !evaluateSecretEndpoint(endpoint, { hasSecret: Boolean(apiKey), allowCustomEndpoint: Boolean(trustedOrigin) }).allowed) {
+    // New generic service composition refuses unknown hosts until the
+    // connection is explicitly trusted.
+    return refuse('SERVICE_CUSTOM_ENDPOINT_UNTRUSTED', 'Trust this HTTPS endpoint on the service before sending its API key.');
+  }
   if (credential.required && apiKey === '') {
     return refuse('SERVICE_CREDENTIAL_REQUIRED',
       `${harness.label} will not start without a ${credential.envName || 'key'} for ${definition.label}. Set one first — any non-empty value works for a local daemon that ignores it.`);
@@ -296,6 +308,9 @@ export function materializeRouteOutcome({
     method,
     serviceId: instance.slug,
     servicePlan: instance.plan,
+    ...(custom && trustedOrigin ? { customEndpointOrigin: trustedOrigin, allowCustomEndpoint: true } : {}),
+    ...(custom && harness.id === 'opencode' ? { customOpenaiBacked: true } : {}),
+    ...(custom && trustedOrigin && instance.plan === 'free' ? { noProviderFallback: true } : {}),
     ...fields,
     ...serviceMarkers(definition, { wrapper: Boolean(recipe) }),
     ...executableRecordTail({ recipe, mode: method, args, enabled: true, envVars, secretEnvVars }),
