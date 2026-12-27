@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -151,6 +151,165 @@ describe('rapid reader shelf store', () => {
 
       expect(updated.addedAt).toBe(created.addedAt);
       expect(updated.updatedAt > created.updatedAt).toBe(true);
+    });
+  });
+
+  describe('type-index metadata manifest', () => {
+    const readTypeIndex = () => JSON.parse(readFileSync(join(LIBRARY_DIR, 'index.json'), 'utf8'));
+
+    it('updates config.entries on create, Accelerando upsert, and delete without storing text', async () => {
+      const created = await library.createPastedRapidReaderEntry({ title: 'First', author: 'Ada', text: 'one two three' });
+      let index = readTypeIndex();
+      expect(index.config.entries[created.id]).toEqual({
+        id: created.id,
+        title: 'First',
+        author: 'Ada',
+        sourceUrl: null,
+        sourceType: 'paste',
+        wordCount: 3,
+        addedAt: created.addedAt,
+        updatedAt: created.updatedAt,
+      });
+      expect('text' in index.config.entries[created.id]).toBe(false);
+
+      const upserted = await library.upsertAccelerandoShelfEntry(ACCELERANDO);
+      index = readTypeIndex();
+      expect(index.config.entries.accelerando).toMatchObject({
+        id: 'accelerando',
+        title: 'Accelerando',
+        author: 'Charles Stross',
+        sourceType: 'accelerando',
+        wordCount: upserted.wordCount,
+      });
+      expect('text' in index.config.entries.accelerando).toBe(false);
+
+      const revised = await library.upsertAccelerandoShelfEntry({ ...ACCELERANDO, text: 'one two' });
+      index = readTypeIndex();
+      expect(index.config.entries.accelerando.wordCount).toBe(2);
+      expect(index.config.entries.accelerando.updatedAt).toBe(revised.updatedAt);
+
+      await library.deleteRapidReaderLibraryEntry(created.id);
+      index = readTypeIndex();
+      expect(index.config.entries[created.id]).toBeUndefined();
+      expect(index.config.entries.accelerando).toBeDefined();
+    });
+
+    it('serves steady-state listRapidReaderLibrary calls without reading per-record index.json files', async () => {
+      const first = await library.createPastedRapidReaderEntry({ title: 'Alpha', text: 'word '.repeat(500).trim() });
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      const second = await library.createPastedRapidReaderEntry({ title: 'Beta', text: 'word '.repeat(500).trim() });
+
+      const loadOneSpy = vi.spyOn(library.rapidReaderLibraryStore, 'loadOne');
+      const loadAllSpy = vi.spyOn(library.rapidReaderLibraryStore, 'loadAll');
+
+      const listed = await library.listRapidReaderLibrary();
+      expect(listed.map((e) => e.id)).toEqual([second.id, first.id]);
+      expect(listed.every((e) => !('text' in e))).toBe(true);
+      expect(loadOneSpy).not.toHaveBeenCalled();
+      expect(loadAllSpy).not.toHaveBeenCalled();
+
+      loadOneSpy.mockRestore();
+      loadAllSpy.mockRestore();
+    });
+
+    it('backfills pre-existing on-disk records when config.entries is missing and skips them on subsequent reads', async () => {
+      const legacyId = 'legacy-entry-1';
+      const legacyDir = join(LIBRARY_DIR, legacyId);
+      mkdirSync(legacyDir, { recursive: true });
+      writeFileSync(join(legacyDir, 'index.json'), JSON.stringify({
+        id: legacyId,
+        title: 'Legacy Note',
+        author: null,
+        sourceUrl: null,
+        sourceType: 'paste',
+        text: 'hello legacy world',
+        wordCount: 3,
+        addedAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }));
+      // Simulate an existing type index stamped before config.entries existed.
+      writeFileSync(join(LIBRARY_DIR, 'index.json'), JSON.stringify({
+        schemaVersion: library.RAPID_READER_LIBRARY_SCHEMA_VERSION,
+        type: 'rapid-reader-library',
+        config: {},
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }));
+
+      const loadOneSpy = vi.spyOn(library.rapidReaderLibraryStore, 'loadOne');
+      const firstList = await library.listRapidReaderLibrary();
+      expect(firstList).toEqual([{
+        id: legacyId,
+        title: 'Legacy Note',
+        author: null,
+        sourceUrl: null,
+        sourceType: 'paste',
+        wordCount: 3,
+        addedAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }]);
+      expect(loadOneSpy).toHaveBeenCalledTimes(1);
+      expect(readTypeIndex().config.entries[legacyId]).toEqual(firstList[0]);
+
+      loadOneSpy.mockClear();
+      const secondList = await library.listRapidReaderLibrary();
+      expect(secondList).toEqual(firstList);
+      expect(loadOneSpy).not.toHaveBeenCalled();
+
+      loadOneSpy.mockRestore();
+    });
+
+    it('filters out stale manifest IDs deleted directly on disk and omits corrupt on-disk records', async () => {
+      const kept = await library.createPastedRapidReaderEntry({ title: 'Kept', text: 'alpha bravo' });
+      const removed = await library.createPastedRapidReaderEntry({ title: 'Removed', text: 'charlie' });
+
+      // Delete one record directory directly on disk (bypassing deleteRapidReaderLibraryEntry).
+      rmSync(join(LIBRARY_DIR, removed.id), { recursive: true, force: true });
+
+      const loadOneSpy = vi.spyOn(library.rapidReaderLibraryStore, 'loadOne');
+      const afterDiskDelete = await library.listRapidReaderLibrary();
+      expect(afterDiskDelete.map((e) => e.id)).toEqual([kept.id]);
+      expect(loadOneSpy).not.toHaveBeenCalled();
+
+      // Add a corrupt on-disk record directory whose JSON fails to parse.
+      const corruptDir = join(LIBRARY_DIR, 'corrupt-entry');
+      mkdirSync(corruptDir, { recursive: true });
+      writeFileSync(join(corruptDir, 'index.json'), '{not valid json');
+
+      const withCorrupt = await library.listRapidReaderLibrary();
+      expect(withCorrupt.map((e) => e.id)).toEqual([kept.id]);
+      expect(loadOneSpy).toHaveBeenCalledTimes(1);
+      expect(loadOneSpy).toHaveBeenCalledWith('corrupt-entry');
+      expect(readTypeIndex().config.entries['corrupt-entry']).toBeUndefined();
+
+      loadOneSpy.mockRestore();
+    });
+
+    it('reuses a valid stored wordCount in sanitizeRecord and falls back to countWords when missing or invalid', async () => {
+      const writeRaw = (id, record) => {
+        mkdirSync(join(LIBRARY_DIR, id), { recursive: true });
+        writeFileSync(join(LIBRARY_DIR, id, 'index.json'), JSON.stringify(record));
+      };
+      const base = {
+        title: 'Test',
+        author: null,
+        sourceUrl: null,
+        sourceType: 'paste',
+        text: 'one two three four',
+        addedAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      };
+
+      writeRaw('stored-wc', { ...base, id: 'stored-wc', wordCount: 99 });
+      writeRaw('zero-wc', { ...base, id: 'zero-wc', wordCount: 0 });
+      writeRaw('missing-wc', { ...base, id: 'missing-wc' });
+      writeRaw('negative-wc', { ...base, id: 'negative-wc', wordCount: -5 });
+      writeRaw('float-wc', { ...base, id: 'float-wc', wordCount: 2.5 });
+
+      expect((await library.getRapidReaderLibraryEntry('stored-wc')).wordCount).toBe(99);
+      expect((await library.getRapidReaderLibraryEntry('zero-wc')).wordCount).toBe(0);
+      expect((await library.getRapidReaderLibraryEntry('missing-wc')).wordCount).toBe(4);
+      expect((await library.getRapidReaderLibraryEntry('negative-wc')).wordCount).toBe(4);
+      expect((await library.getRapidReaderLibraryEntry('float-wc')).wordCount).toBe(4);
     });
   });
 });

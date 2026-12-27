@@ -5,10 +5,12 @@
  * machine-local, never federated, included in filesystem backups. No relationship
  * graph or full-text search requirement justifies Postgres.
  */
-import { PATHS } from '../lib/fileUtils.js';
+import { atomicWrite, ensureDir, PATHS } from '../lib/fileUtils.js';
 import { createCollectionStore } from '../lib/collectionStore.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { htmlToText } from '../lib/htmlToText.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+import { isPlainObject, ownRecord } from '../lib/objects.js';
 import { fetchPublicText } from '../lib/safeUrlFetch.js';
 import { countWords } from '../lib/textUtils.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
@@ -17,10 +19,13 @@ export const RAPID_READER_LIBRARY_SCHEMA_VERSION = 1;
 export const MAX_RAPID_READER_TEXT_BYTES = 2 * 1024 * 1024;
 const MAX_RAPID_READER_PAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TITLE_LENGTH = 200;
+const BACKFILL_CONCURRENCY = 16;
+const VALID_SOURCE_TYPES = new Set(['paste', 'fetch', 'accelerando']);
 const now = () => new Date().toISOString();
 const textBytes = (text) => Buffer.byteLength(text, 'utf8');
 const normalizeText = (text) => typeof text === 'string' ? text.trim() : '';
 const normalizeTitle = (title) => typeof title === 'string' ? title.trim().slice(0, MAX_TITLE_LENGTH) : '';
+const isValidWordCount = (value) => Number.isInteger(value) && value >= 0;
 
 export const rapidReaderLibraryStore = createCollectionStore({
   dir: PATHS.rapidReaderLibrary,
@@ -29,8 +34,9 @@ export const rapidReaderLibraryStore = createCollectionStore({
   sanitizeRecord: (record) => {
     const text = normalizeText(record?.text);
     const title = normalizeTitle(record?.title);
-    if (!record?.id || !text || !title || !['paste', 'fetch', 'accelerando'].includes(record.sourceType)) return null;
-    return { ...record, title, text, author: typeof record.author === 'string' ? record.author : null, sourceUrl: typeof record.sourceUrl === 'string' ? record.sourceUrl : null, wordCount: countWords(text) };
+    if (!record?.id || !text || !title || !VALID_SOURCE_TYPES.has(record.sourceType)) return null;
+    const wordCount = isValidWordCount(record.wordCount) ? record.wordCount : countWords(text);
+    return { ...record, title, text, author: typeof record.author === 'string' ? record.author : null, sourceUrl: typeof record.sourceUrl === 'string' ? record.sourceUrl : null, wordCount };
   },
 });
 
@@ -39,6 +45,33 @@ function assertText(text) {
   if (textBytes(text) > MAX_RAPID_READER_TEXT_BYTES) throw new ServerError('Text exceeds the 2 MiB limit', { status: 400, code: 'VALIDATION_ERROR' });
 }
 function metadata(record) { const { text, ...entry } = record; return entry; }
+function isValidManifestEntry(id, entry) {
+  return isPlainObject(entry)
+    && entry.id === id
+    && !('text' in entry)
+    && Boolean(normalizeTitle(entry.title))
+    && VALID_SOURCE_TYPES.has(entry.sourceType)
+    && typeof entry.updatedAt === 'string'
+    && isValidWordCount(entry.wordCount);
+}
+function sortByUpdatedDesc(entries) {
+  return entries.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+}
+async function writeTypeIndexEntries(mutate) {
+  return rapidReaderLibraryStore.queueTypeIndexWrite(async () => {
+    await ensureDir(rapidReaderLibraryStore.dir);
+    const index = await rapidReaderLibraryStore.loadTypeIndex();
+    const entries = isPlainObject(index.config?.entries) ? { ...index.config.entries } : {};
+    await mutate(entries, index);
+    await atomicWrite(rapidReaderLibraryStore.typeIndexPath(), {
+      schemaVersion: index.schemaVersion,
+      type: index.type,
+      config: { ...index.config, entries },
+      updatedAt: now(),
+    });
+    return entries;
+  });
+}
 function titleFromHtml(source) {
   // The title lives in <head>; bounding the scan keeps a hostile page of repeated
   // unclosed <title> tags from making the lazy match quadratic.
@@ -46,23 +79,68 @@ function titleFromHtml(source) {
   return match ? htmlToText(match[1]).trim() : '';
 }
 function hostnameFor(url) { return new URL(url).hostname; }
-export async function listRapidReaderLibrary() { return (await rapidReaderLibraryStore.loadAll()).map(metadata).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); }
+export async function listRapidReaderLibrary() {
+  const [index, ids] = await Promise.all([
+    rapidReaderLibraryStore.loadTypeIndex(),
+    rapidReaderLibraryStore.listIds(),
+  ]);
+  const rawEntries = isPlainObject(index.config?.entries) ? index.config.entries : null;
+  const missingIds = [];
+  const listed = [];
+  for (const id of ids) {
+    const entry = ownRecord(rawEntries, id);
+    if (isValidManifestEntry(id, entry)) listed.push(entry);
+    else missingIds.push(id);
+  }
+  if (missingIds.length === 0) return sortByUpdatedDesc(listed);
+
+  const loaded = await mapWithConcurrency(missingIds, BACKFILL_CONCURRENCY, (id) => rapidReaderLibraryStore.loadOne(id));
+  const backfilled = new Map();
+  missingIds.forEach((id, i) => {
+    if (loaded[i]) backfilled.set(id, metadata(loaded[i]));
+  });
+
+  const reconciled = await rapidReaderLibraryStore.queueTypeIndexWrite(async () => {
+    const [current, currentIds] = await Promise.all([
+      rapidReaderLibraryStore.loadTypeIndex(),
+      rapidReaderLibraryStore.listIds(),
+    ]);
+    const currentEntries = isPlainObject(current.config?.entries) ? current.config.entries : null;
+    const nextEntries = {};
+    for (const id of currentIds) {
+      const existing = ownRecord(currentEntries, id);
+      if (isValidManifestEntry(id, existing)) {
+        nextEntries[id] = existing;
+      } else if (backfilled.has(id)) {
+        nextEntries[id] = backfilled.get(id);
+      }
+    }
+    const needsWrite = currentEntries === null
+      || Object.keys(nextEntries).length !== Object.keys(currentEntries).length
+      || Object.keys(nextEntries).some((id) => ownRecord(currentEntries, id) !== nextEntries[id]);
+    if (needsWrite) {
+      await ensureDir(rapidReaderLibraryStore.dir);
+      await atomicWrite(rapidReaderLibraryStore.typeIndexPath(), {
+        schemaVersion: current.schemaVersion,
+        type: current.type,
+        config: { ...current.config, entries: nextEntries },
+        updatedAt: now(),
+      });
+    }
+    return Object.values(nextEntries);
+  });
+  return sortByUpdatedDesc(reconciled);
+}
 export async function getRapidReaderLibraryEntry(id) {
   const entry = await rapidReaderLibraryStore.loadOne(id);
   if (!entry) throw new ServerError('Shelf entry not found', { status: 404, code: 'NOT_FOUND' });
   return entry;
 }
-// saveOne only writes {dir}/{id}/index.json — it never touches the type-level
-// index, so a store whose records were all written by saveOne would report
-// "no index.json (fresh install)" to the boot verifier forever. Stamp it once
-// per process on the first write (same guard as creativeCommissions).
-let typeIndexStamped = false;
-async function ensureTypeIndex() {
-  if (typeIndexStamped) return;
-  typeIndexStamped = true;
-  await rapidReaderLibraryStore.saveTypeIndex({}).catch(() => { typeIndexStamped = false; });
+async function saveEntry(entry) {
+  await rapidReaderLibraryStore.saveOne(entry.id, entry);
+  await writeTypeIndexEntries((entries) => { entries[entry.id] = metadata(entry); });
+  return entry;
 }
-async function saveEntry(entry) { await rapidReaderLibraryStore.saveOne(entry.id, entry); await ensureTypeIndex(); return entry; }
 export async function createPastedRapidReaderEntry({ title, author, text }) {
   const cleanText = normalizeText(text); const cleanTitle = normalizeTitle(title); assertText(cleanText);
   if (!cleanTitle) throw new ServerError('Title is required', { status: 400, code: 'VALIDATION_ERROR' });
@@ -81,7 +159,11 @@ export async function fetchRapidReaderEntry({ url, title }) {
   const timestamp = now(); const derivedTitle = normalizeTitle(title) || normalizeTitle(titleFromHtml(source)) || hostnameFor(url);
   return saveEntry({ id: uuidv4(), title: derivedTitle, author: null, sourceUrl: url, sourceType: 'fetch', text, wordCount: countWords(text), addedAt: timestamp, updatedAt: timestamp });
 }
-export async function deleteRapidReaderLibraryEntry(id) { await getRapidReaderLibraryEntry(id); await rapidReaderLibraryStore.deleteOne(id); }
+export async function deleteRapidReaderLibraryEntry(id) {
+  await getRapidReaderLibraryEntry(id);
+  await rapidReaderLibraryStore.deleteOne(id);
+  await writeTypeIndexEntries((entries) => { delete entries[id]; });
+}
 export async function upsertAccelerandoShelfEntry(book) {
   const current = await rapidReaderLibraryStore.loadOne('accelerando'); const timestamp = now(); const text = normalizeText(book.text); assertText(text);
   return saveEntry({ id: 'accelerando', title: book.title, author: book.author, sourceUrl: book.sourceUrl, sourceType: 'accelerando', text, wordCount: countWords(text), addedAt: current?.addedAt || timestamp, updatedAt: timestamp });
