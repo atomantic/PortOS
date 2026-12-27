@@ -42,11 +42,61 @@ const SIZE = {
 
 // 44px minimum touch target for conditional scroll chevrons overlaid on active fade edges
 // so mounting/unmounting a chevron never shifts strip width or cuts smooth scroll short.
-const ARROW_CLASS = 'absolute inset-y-0 z-10 flex min-w-[44px] min-h-[44px] items-center justify-center px-1 text-gray-400 hover:text-white';
+const ARROW_CLASS = 'absolute inset-y-0 z-10 flex min-w-[44px] min-h-[44px] items-center justify-center rounded px-1 text-port-text-muted transition-colors hover:bg-port-border/40 hover:text-port-text';
 
-// Clears the 44px edge chevron + fade ramp in index.css so active-tab reveal keeps
+// Clears the 44px edge chevron + 24px fade ramp in index.css so active-tab reveal keeps
 // the selected label unobscured on leading and trailing edges.
-export const EDGE_FADE_CLEARANCE = 48;
+export const CHEVRON_WIDTH = 44;
+export const FADE_RAMP_WIDTH = 24;
+export const EDGE_FADE_CLEARANCE = CHEVRON_WIDTH + FADE_RAMP_WIDTH;
+
+// Computes mask stop positions and chevron overlay eligibility from the strip's
+// available width, the selected tab's width, and active scroll edges. Guarantees:
+// 1. Overlaid 44px chevrons only render when they fit alongside the selected tab.
+// 2. The fade ramp never encroaches on the selected tab's opaque region.
+// 3. Left and right ramps never cross, even when clientWidth < 2 * EDGE_FADE_CLEARANCE.
+export function computeEdgeFadeGeometry({
+  clientWidth,
+  activeTabWidth = 0,
+  hasOverflow = false,
+  showLeft = false,
+  showRight = false,
+}) {
+  const activeEdges = (showLeft ? 1 : 0) + (showRight ? 1 : 0);
+  if (!hasOverflow || activeEdges === 0 || clientWidth <= 0) {
+    return {
+      canOverlayChevrons: false,
+      transparentStop: 0,
+      opaqueStop: 0,
+      clearance: 0,
+    };
+  }
+
+  const safeTabWidth = Math.max(0, activeTabWidth);
+  const perEdgeBudget = Math.max(0, Math.floor((clientWidth - safeTabWidth) / activeEdges));
+  const halfWidthCap = Math.floor(clientWidth / 2);
+  const maxOpaqueStop = activeEdges === 2
+    ? Math.min(perEdgeBudget, halfWidthCap)
+    : Math.min(perEdgeBudget, clientWidth);
+
+  if (maxOpaqueStop >= CHEVRON_WIDTH) {
+    const opaqueStop = Math.min(EDGE_FADE_CLEARANCE, maxOpaqueStop);
+    return {
+      canOverlayChevrons: true,
+      transparentStop: CHEVRON_WIDTH,
+      opaqueStop,
+      clearance: opaqueStop,
+    };
+  }
+
+  const opaqueStop = Math.min(FADE_RAMP_WIDTH, maxOpaqueStop);
+  return {
+    canOverlayChevrons: false,
+    transparentStop: 0,
+    opaqueStop,
+    clearance: opaqueStop,
+  };
+}
 
 export const tabButtonId = (prefix, id) => `${prefix}-tab-${id}`;
 export const tabPanelId = (prefix, id) => `${prefix}-${id}`;
@@ -128,11 +178,15 @@ export default function TabPills({
   const lastRevealOverflow = useRef(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
+  const [stripClientWidth, setStripClientWidth] = useState(0);
+  const [activeTabWidth, setActiveTabWidth] = useState(0);
   const enabledTabIndexes = visibleTabs
     .map((tab, index) => (tab.disabled ? null : index))
     .filter((index) => index !== null);
 
   const activeIndex = visibleTabs.findIndex((t) => t.id === activeTab);
+  const activeIndexRef = useRef(activeIndex);
+  activeIndexRef.current = activeIndex;
   // Unmatched or disabled activeTab must still leave exactly one tab in the Tab order.
   const rovingIndex = activeIndex >= 0 && !visibleTabs[activeIndex]?.disabled
     ? activeIndex
@@ -168,6 +222,14 @@ export default function TabPills({
     // When the strip is hidden (e.g. `hidden sm:flex` during opt-in mobileSelect below `sm`),
     // layout boxes report 0x0 — preserve the last measured overflow state.
     if (clientWidth === 0 && scrollWidth === 0) return;
+    setStripClientWidth(clientWidth);
+    const activeTabEl = tabRefs.current[activeIndexRef.current];
+    if (activeTabEl) {
+      const rect = activeTabEl.getBoundingClientRect();
+      setActiveTabWidth(Math.max(0, Math.ceil(rect.right - rect.left)));
+    } else {
+      setActiveTabWidth(0);
+    }
     // Measure against the whole bar so the chevron slots cannot cause overflow.
     const availableWidth = Math.max(clientWidth, strip.parentElement?.clientWidth ?? 0);
     const overflows = scrollWidth > availableWidth;
@@ -199,11 +261,20 @@ export default function TabPills({
     const tabBounds = tab.getBoundingClientRect();
     const left = strip.getBoundingClientRect().left + strip.clientLeft;
     const right = left + strip.clientWidth;
-    const tabWidth = Math.max(0, tabBounds.right - tabBounds.left);
-    const maxClearance = Math.max(0, Math.floor((strip.clientWidth - tabWidth) / 2));
-    const clearance = hasOverflow ? Math.min(EDGE_FADE_CLEARANCE, maxClearance) : 0;
-    const safeLeft = left + (activeIndex > 0 ? clearance : 0);
-    const safeRight = right - (activeIndex < visibleTabs.length - 1 ? clearance : 0);
+    const tabWidth = Math.max(0, Math.ceil(tabBounds.right - tabBounds.left));
+    setStripClientWidth(strip.clientWidth);
+    setActiveTabWidth(tabWidth);
+    const needsLeftClearance = activeIndex > 0;
+    const needsRightClearance = activeIndex < visibleTabs.length - 1;
+    const { clearance } = computeEdgeFadeGeometry({
+      clientWidth: strip.clientWidth,
+      activeTabWidth: tabWidth,
+      hasOverflow,
+      showLeft: needsLeftClearance,
+      showRight: needsRightClearance,
+    });
+    const safeLeft = left + (needsLeftClearance ? clearance : 0);
+    const safeRight = right - (needsRightClearance ? clearance : 0);
     let delta = 0;
     if (tabBounds.left < safeLeft) {
       delta = tabBounds.left - safeLeft;
@@ -290,12 +361,27 @@ export default function TabPills({
     </div>
   ) : null;
 
-  const showLeftChevron = hasOverflow && canScrollLeft;
-  const showRightChevron = hasOverflow && canScrollRight;
-  const scrollFade = showLeftChevron && showRightChevron
-    ? 'both'
-    : (showLeftChevron ? 'left' : (showRightChevron ? 'right' : 'none'));
+  const hasLeftEdge = hasOverflow && canScrollLeft;
+  const hasRightEdge = hasOverflow && canScrollRight;
+  const edgeGeometry = computeEdgeFadeGeometry({
+    clientWidth: stripClientWidth,
+    activeTabWidth,
+    hasOverflow,
+    showLeft: hasLeftEdge,
+    showRight: hasRightEdge,
+  });
+  const showLeftChevron = hasLeftEdge && edgeGeometry.canOverlayChevrons;
+  const showRightChevron = hasRightEdge && edgeGeometry.canOverlayChevrons;
+  const scrollFade = edgeGeometry.opaqueStop > 0
+    ? (hasLeftEdge && hasRightEdge ? 'both' : (hasLeftEdge ? 'left' : (hasRightEdge ? 'right' : 'none')))
+    : 'none';
   const fadeClass = scrollFade === 'none' ? '' : `tab-strip-fade-${scrollFade}`;
+  const fadeStyle = scrollFade === 'none'
+    ? undefined
+    : {
+      '--tab-fade-transparent': `${edgeGeometry.transparentStop}px`,
+      '--tab-fade-opaque': `${edgeGeometry.opaqueStop}px`,
+    };
 
   // The wrapper IS the bar. Callers size it (`mt-4 -mb-4`, `w-full min-w-0
   // shrink-0`, `pb-px`), so those classes and the underline live here; the
@@ -371,6 +457,7 @@ export default function TabPills({
             ref={stripRef}
             onScroll={scrollCue ? syncPosition : undefined}
             data-scroll-fade={scrollCue ? scrollFade : undefined}
+            style={scrollCue ? fadeStyle : undefined}
             className={`flex ${isFilter ? `min-w-0 max-w-full flex-wrap ${className}` : `min-w-0 flex-1 overflow-x-auto scrollbar-hide touch-pan-x ${fadeClass}`} items-center gap-1 bg-port-card border border-port-border rounded p-1`}
             role={isFilter ? 'group' : 'tablist'}
             aria-label={ariaLabel}
@@ -428,6 +515,7 @@ export default function TabPills({
           ref={stripRef}
           onScroll={scrollCue ? syncPosition : undefined}
           data-scroll-fade={scrollFade}
+          style={fadeStyle}
           className={`flex min-w-0 flex-1 ${stretch ? 'items-stretch bg-port-bg/40' : 'gap-1'} overflow-x-auto scrollbar-hide touch-pan-x ${fadeClass}`}
           role="tablist"
           aria-label={ariaLabel}
