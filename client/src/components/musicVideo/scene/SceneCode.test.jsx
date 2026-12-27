@@ -295,6 +295,83 @@ describe('the versions of a shot\'s code', () => {
     expect(switchToMock).toHaveBeenCalledWith('s1', 'v1');
   });
 
+  it('locks the editor and preserves/rebases concurrent edits during a delayed Save and render', async () => {
+    let serverFile = { ...file('scenes/s1/shot.py', '1'), content: 'seed = 1\n', unreadable: null };
+    calls.getMusicVideoShotCodeFile.mockImplementation(async () => serverFile);
+    let resolveFirstSave;
+    calls.saveMusicVideoShotCodeFile
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirstSave = resolve; }))
+      .mockResolvedValueOnce({ file: file('scenes/s1/shot.py', '3') });
+    const renderMock = vi.fn(async () => ({ job: { id: 'job-1', sceneId: 's1', version: 'v1', status: 'queued', queuedAt: '2026-01-01T00:00:00.000Z' } }));
+    open({ code: first }, undefined, () => ({ render: renderMock }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /^scenes\/s1\/.*files/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^shot\.py/ }));
+    const editor = await screen.findByRole('textbox', { name: 'scenes/s1/shot.py' });
+    fireEvent.change(editor, { target: { value: 'seed = 2\n' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save and render' }));
+    expect(editor).toBeDisabled();
+
+    // Concurrent edit B arrives before the save of A resolves.
+    fireEvent.change(editor, { target: { value: 'seed = 3\n' } });
+    serverFile = { ...file('scenes/s1/shot.py', '2'), content: 'seed = 2\n', unreadable: null };
+    api.files = api.files.map((entry) => (entry.path === 'scenes/s1/shot.py' ? file('scenes/s1/shot.py', '2') : entry));
+    await act(async () => {
+      resolveFirstSave({ file: file('scenes/s1/shot.py', '2') });
+    });
+
+    expect(renderMock).not.toHaveBeenCalled();
+    expect(editor).toBeEnabled();
+    expect(editor).toHaveValue('seed = 3\n');
+    expect(screen.queryByText(/This file changed while you were editing it/)).toBeNull();
+
+    // A second Save and render saves the rebased edit B against revision 2 and launches the render.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save and render' })); });
+    expect(calls.saveMusicVideoShotCodeFile).toHaveBeenLastCalledWith('mv-example', { path: 'scenes/s1/shot.py', content: 'seed = 3\n', baseRevision: '2' }, { silent: true });
+    expect(renderMock).toHaveBeenCalledWith('mv-example', 's1', first.run);
+  });
+
+  it('locks the editor and aborts version switch when concurrent edits arrive during a delayed Save and switch', async () => {
+    let serverFile = { ...file(copy, '1'), content: 'seed = 1\n', unreadable: null };
+    api.files = [...api.files, file(copy, '1')];
+    calls.getMusicVideoShotCodeFile.mockImplementation(async () => serverFile);
+    let resolveFirstSave;
+    calls.saveMusicVideoShotCodeFile
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirstSave = resolve; }))
+      .mockResolvedValueOnce({ file: file(copy, '3') });
+    const switchToMock = vi.fn(async () => ({ scene: { sceneId: 's1', code: first } }));
+    open(forked, undefined, (save) => ({ switchTo: vi.fn(async (sceneId, id) => { await switchToMock(sceneId, id); return save({ code: first }); }) }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Files of Version 2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^scenes\/s1\/shot\.py/ }));
+    const editor = await screen.findByRole('textbox', { name: copy });
+    fireEvent.change(editor, { target: { value: 'seed = 11\n' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use Version 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save and switch' }));
+    expect(editor).toBeDisabled();
+
+    // Concurrent edit B arrives before the save of A resolves.
+    fireEvent.change(editor, { target: { value: 'seed = 12\n' } });
+    serverFile = { ...file(copy, '2'), content: 'seed = 11\n', unreadable: null };
+    api.files = api.files.map((entry) => (entry.path === copy ? file(copy, '2') : entry));
+    await act(async () => {
+      resolveFirstSave({ file: file(copy, '2') });
+    });
+
+    expect(switchToMock).not.toHaveBeenCalled();
+    expect(editor).toBeEnabled();
+    expect(editor).toHaveValue('seed = 12\n');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Newer unsaved edits remain/));
+    expect(screen.queryByText(/This file changed while you were editing it/)).toBeNull();
+
+    // Saving again saves the rebased edit B against revision 2 and switches versions cleanly.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save and switch' })); });
+    expect(calls.saveMusicVideoShotCodeFile).toHaveBeenLastCalledWith('mv-example', { path: copy, content: 'seed = 12\n', baseRevision: '2' }, { silent: true });
+    expect(switchToMock).toHaveBeenCalledWith('s1', 'v1');
+  });
+
   it('creates a runnable starter script and pre-fills the {out} command automatically', async () => {
     api.files = [];
     calls.saveMusicVideoShotCodeFile.mockImplementation(async (_id, { path }) => {

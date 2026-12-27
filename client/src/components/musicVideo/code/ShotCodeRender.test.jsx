@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { shotCodeVersions } from '../../../../../server/lib/musicVideo/musicVideoShotCode.js';
-import { codeDraft, setCodeDraft } from './codeDrafts.js';
+import { codeDraft, isCodeDraftSaving, setCodeDraft } from './codeDrafts.js';
 
 vi.mock('../../../services/apiMusicVideo.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -73,6 +73,28 @@ describe('drawing a shot from its code', () => {
     expect(code.refetch).toHaveBeenCalled();
     expect(onRender).toHaveBeenCalledWith(RUN);
     expect(code.hearJob).toHaveBeenCalledWith(expect.objectContaining({ id: 'job-1' }));
+  });
+
+  it('preserves and rebases newer edits made during a delayed Save and render without launching the render', async () => {
+    setCodeDraft('mv-example', 'scenes/s1/shot.py', { text: 'seed = 9\n', baseRevision: '1' });
+    let resolveSave;
+    calls.saveMusicVideoShotCodeFile.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve; }));
+    const { onRender, onOpenFile } = show({ unsaved: ['scenes/s1/shot.py'] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save and render' }));
+    expect(isCodeDraftSaving('mv-example', 'scenes/s1/shot.py')).toBe(true);
+
+    // Concurrent edit arrives before the save request resolves.
+    setCodeDraft('mv-example', 'scenes/s1/shot.py', { text: 'seed = 10\n', baseRevision: '1' });
+    await act(async () => {
+      resolveSave({ file: { path: 'scenes/s1/shot.py', revision: '2' } });
+    });
+
+    expect(isCodeDraftSaving('mv-example', 'scenes/s1/shot.py')).toBe(false);
+    expect(onRender).not.toHaveBeenCalled();
+    expect(onOpenFile).toHaveBeenCalledWith('scenes/s1/shot.py');
+    expect(codeDraft('mv-example', 'scenes/s1/shot.py')).toEqual({ text: 'seed = 10\n', baseRevision: '2' });
+    expect(screen.getByRole('alert')).toHaveTextContent(/Newer unsaved edits remain/);
   });
 
   it('stops Save and render and opens the conflicting file when saving a draft fails', async () => {

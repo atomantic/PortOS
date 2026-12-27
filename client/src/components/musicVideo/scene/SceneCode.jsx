@@ -144,11 +144,18 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
     if (!pendingSwitch) return;
     const { targetId, paths } = pendingSwitch;
     void perform(`use:${targetId}`, async () => {
+      let remaining = [];
       try {
-        await saveCodeDrafts(project.id, paths);
+        ({ remaining } = await saveCodeDrafts(project.id, paths));
       } catch (err) {
         if (err?.failedPath) code.setOpenPath(err.failedPath);
         throw err;
+      }
+      if (remaining.length > 0) {
+        setPendingSwitch({ targetId, paths: remaining });
+        code.setOpenPath(remaining[0]);
+        toast.error('Newer unsaved edits remain. Save or discard them before switching.');
+        return;
       }
       setPendingSwitch(null);
       await actions.switchTo(scene.sceneId, targetId);

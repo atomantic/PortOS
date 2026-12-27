@@ -63,8 +63,13 @@ export default function ShotCodeRender({ code, scene, version, incomplete, unsav
     setSavingAndRendering(true);
     setRefusal(null);
     try {
-      await saveCodeDrafts(code.projectId, unsaved);
+      const { remaining } = await saveCodeDrafts(code.projectId, unsaved);
       await code.refetch?.();
+      if (remaining.length > 0) {
+        onOpenFile?.(remaining[0]);
+        setRefusal(new Error('Newer unsaved edits remain. Review and save them before rendering.'));
+        return;
+      }
       code.hearJob((await onRender(version.run)).job);
     } catch (err) {
       if (err?.failedPath) onOpenFile?.(err.failedPath);

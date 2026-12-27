@@ -6,7 +6,7 @@ import { getMusicVideoShotCodeFile, musicVideoShotCodeDownloadUrl, saveMusicVide
 import { indentSelection, lineRange, newlineWithIndent } from '../../../lib/codeIndent.js';
 import { formatBytes, formatCount } from '../../../lib/formatters.js';
 import { buttonCls, inputCls, primaryCls } from '../blender/blenderStyles.js';
-import { setCodeDraft, useCodeDraft } from './codeDrafts.js';
+import { codeDraft, setCodeDraft, useCodeDraft, useIsCodeDraftSaving } from './codeDrafts.js';
 
 const UNREADABLE = {
   binary: 'This is not a text file, so it is not shown here.',
@@ -41,6 +41,8 @@ export default function CodeFileEditor({ projectId, file, actions = null, target
   const tabEscapedRef = useRef(false);
   const lastTargetKeyRef = useRef(null);
   const draft = useCodeDraft(projectId, path);
+  const bulkSaving = useIsCodeDraftSaving(projectId, path);
+  const isSaving = saving || bulkSaving;
 
   useEffect(() => {
     let active = true;
@@ -112,9 +114,15 @@ export default function CodeFileEditor({ projectId, file, actions = null, target
   const save = async () => {
     setSaving(true);
     try {
+      const captured = codeDraft(projectId, path);
       const { file: saved } = await saveMusicVideoShotCodeFile(projectId, { path, content: value, baseRevision: loaded.revision }, { silent: true });
       setLoaded({ ...loaded, ...saved, content: value });
-      setCodeDraft(projectId, path, null);
+      const current = codeDraft(projectId, path);
+      if (!current || (captured && current.text === captured.text)) {
+        setCodeDraft(projectId, path, null);
+      } else {
+        setCodeDraft(projectId, path, { text: current.text, baseRevision: saved?.revision ?? current.baseRevision });
+      }
     } catch (err) {
       toast.error(err?.message || `Could not save ${path}`);
       // Read what is there now, so the notice below shows and the next press knows what it replaces.
@@ -127,7 +135,7 @@ export default function CodeFileEditor({ projectId, file, actions = null, target
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
       resetTabEscape();
-      if (dirty && !changedHere && !saving) void save();
+      if (dirty && !changedHere && !isSaving) void save();
       return;
     }
     if (event.key === 'Escape') {
@@ -199,7 +207,7 @@ export default function CodeFileEditor({ projectId, file, actions = null, target
           aria-label={path}
           aria-describedby={helpId}
           value={value}
-          disabled={saving}
+          disabled={isSaving}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
@@ -231,10 +239,10 @@ export default function CodeFileEditor({ projectId, file, actions = null, target
             placeholder="Line #"
             className={`${inputCls} w-20 px-1.5 py-0.5 font-mono text-xs`}
           />
-          <button type="submit" className={buttonCls} disabled={saving || !jumpInput.trim()}>Go</button>
+          <button type="submit" className={buttonCls} disabled={isSaving || !jumpInput.trim()}>Go</button>
         </form>
-        {dirty && <button type="button" className={primaryCls} disabled={saving} onClick={save}><Save size={14} aria-hidden="true" /> {saving ? 'Saving…' : 'Save'}</button>}
-        {dirty && <button type="button" className={buttonCls} disabled={saving} onClick={() => setCodeDraft(projectId, path, null)}>Discard</button>}
+        {dirty && <button type="button" className={primaryCls} disabled={isSaving} onClick={save}><Save size={14} aria-hidden="true" /> {isSaving ? 'Saving…' : 'Save'}</button>}
+        {dirty && <button type="button" className={buttonCls} disabled={isSaving} onClick={() => setCodeDraft(projectId, path, null)}>Discard</button>}
         {download}{actions}
       </div>
     </div>
