@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { BANNED_COPY_TERMS } from '../server/lib/ui/copyGlossary.js';
-import { BANNED_UI_TERMS, checkUiCopySource, isAllowlisted, runUiCopyCheck } from './check-ui-copy.js';
+import { BANNED_UI_TERMS, checkUiCopySource, isAllowlisted, runUiCopyCheck, selectUiCopyFiles } from './check-ui-copy.js';
 
 describe('UI copy guardrail (check-ui-copy.js)', () => {
   it('derives BANNED_UI_TERMS directly from copyGlossary.BANNED_COPY_TERMS without duplication', () => {
@@ -107,6 +107,80 @@ describe('UI copy guardrail (check-ui-copy.js)', () => {
     expect(isAllowlisted('client/src/components/privacy/PrivacyBrokersTab.jsx', 'cron')).toBe(false);
     expect(isAllowlisted('client/src/components/settings/voice/VoiceLlmSection.jsx', 'PM2')).toBe(false);
     expect(isAllowlisted('client/src/components/musicVideo/AutopilotPanel.jsx', 'TUI')).toBe(false);
+  });
+
+  it('selects non-test client/src JS and JSX files while excluding tests and client/src/test helpers', () => {
+    expect(selectUiCopyFiles([
+      'client/src/pages/Dashboard.jsx',
+      'client/src/hooks/useProcessSnapshot.js',
+      'client/src/components/Example.JSX',
+      'client/src/lib/helper.JS',
+      'client/src/components/Example.test.jsx',
+      'client/src/lib/helper.test.js',
+      'client/src/test/a11yScanRules.js',
+      'client/src/test/helpers/render.jsx',
+      'client/public/sw.js',
+      'server/services/cos.js',
+    ])).toEqual([
+      'client/src/pages/Dashboard.jsx',
+      'client/src/hooks/useProcessSnapshot.js',
+      'client/src/components/Example.JSX',
+      'client/src/lib/helper.JS',
+    ]);
+  });
+
+  it('ignores plain-JS object/array literals, spread options, quoted route keys, interpolated route templates, and CLI HTTP flags', () => {
+    const source = `
+      export const NAV_ROUTES = {
+        '/meatspace/age': { icon: 'Clock' },
+        '/meatspace/settings': { icon: 'Settings' },
+      };
+      export const PRESETS = [
+        [64, ['upcoming-tasks', 'daily-post', 'meatspace-streak']],
+      ];
+      export const createItem = (id, categories, params, body, options) => {
+        request('/meatspace/genome/markers/' + id, {
+          ...options, method: 'POST', body: JSON.stringify(body),
+        });
+        request(\`/meatspace/genome/markers/\${encodeURIComponent(id)}/notes\`, { method: 'PUT' });
+        request(\`/meatspace/alcohol/daily?\${params}\`, { method: 'GET' });
+        request(\`/meatspace/genome/epigenetic/recommendations\${categories.length ? \`?\${new URLSearchParams({ categories: categories.join(',') })}\` : ''}\`);
+        return { method: 'POST', body: JSON.stringify({ id }), ...options };
+      };
+      export const CLI_HINT = "gh api repos/o/r/pulls/1/requested_reviewers --method POST";
+      export const MODEL_HINT = "src/models/ 3D models copied from the library (POST .../blender/models)";
+    `;
+    expect(checkUiCopySource('client/src/services/apiMeatspace.js', source)).toEqual([]);
+  });
+
+  it('detects banned user-facing copy in plain JS files while skipping client/src/test helpers', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ui-copy-check-js-'));
+    try {
+      mkdirSync(join(dir, 'client', 'src', 'hooks'), { recursive: true });
+      mkdirSync(join(dir, 'client', 'src', 'test'), { recursive: true });
+      writeFileSync(
+        join(dir, 'client', 'src', 'hooks', 'useBadCopy.js'),
+        "export const msg = () => 'Paused from CoS agent list';\n",
+      );
+      writeFileSync(
+        join(dir, 'client', 'src', 'hooks', 'useBadCopy.test.js'),
+        "export const fixture = 'CoS test fixture';\n",
+      );
+      writeFileSync(
+        join(dir, 'client', 'src', 'test', 'a11yScanRules.js'),
+        "export const rule = 'POST MeatSpace CoS test helper';\n",
+      );
+      const result = runUiCopyCheck({ rootDir: dir });
+      expect(result.checkedCount).toBe(1);
+      expect(result.violations).toHaveLength(1);
+      expect(result.violations[0]).toMatchObject({
+        file: 'client/src/hooks/useBadCopy.js',
+        line: 1,
+        term: 'CoS',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('fails runUiCopyCheck when a banned term is added to a standard JSX file', () => {
