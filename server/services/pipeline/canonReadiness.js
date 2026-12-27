@@ -20,7 +20,7 @@
  * VALIDATES that they exist before production. They're complementary.)
  */
 
-import { getIssue, listIssues } from './issues.js';
+import { ERR_NOT_FOUND, getIssue, listIssuesForSeries } from './issues.js';
 import { getSeries } from './series.js';
 import { getSeriesCanon } from './seriesCanon.js';
 import { parseComicScript } from '../../lib/comicScriptParser.js';
@@ -228,8 +228,8 @@ function mergeGrades(grades) {
 }
 
 /**
- * Canon readiness for one issue. Pass `canon`/`series` to avoid re-reads when
- * checking many issues. Returns
+ * Canon readiness for one issue. Pass `canon`/`series`/`issue` to avoid re-reads
+ * when checking many issues. Returns
  * `{ issueId, number, title, referenced, none[], thin[], ready }`.
  *
  * Comic sources grade against the DRAWABLE text only (panel descriptions +
@@ -242,10 +242,11 @@ function mergeGrades(grades) {
 export async function checkIssueCanonReadiness(issueId, {
   canon = null,
   series = null,
+  issue: preloadedIssue = null,
   thinChars = CANON_THIN_CHARS,
   sourceStages = null,
 } = {}) {
-  const issue = await getIssue(issueId);
+  const issue = preloadedIssue || await getIssue(issueId);
   const ser = series || await getSeries(issue.seriesId).catch(() => null);
   const c = canon || (ser ? await getSeriesCanon(ser).catch(() => null) : null) || { characters: [], places: [], objects: [] };
   const fmt = ser?.targetFormat || 'comic+tv';
@@ -285,18 +286,33 @@ export async function checkIssueCanonReadiness(issueId, {
  * series-level roll-up: `ready` (no issue has an undescribed drawn noun),
  * `blockingIssues[]`, and the de-duplicated `undescribed[]` noun list.
  */
-export async function checkSeriesCanonReadiness(seriesId, { thinChars = CANON_THIN_CHARS, sourceStages = null, issueId = null } = {}) {
-  const series = await getSeries(seriesId);
+export async function checkSeriesCanonReadiness(seriesId, {
+  thinChars = CANON_THIN_CHARS,
+  sourceStages = null,
+  issueId = null,
+  series: preloadedSeries = null,
+} = {}) {
+  const series = preloadedSeries || await getSeries(seriesId);
   const canon = await getSeriesCanon(series).catch(() => ({ characters: [], places: [], objects: [] }));
-  const all = await listIssues({ seriesId });
-  // A pilot gates only the issue the resolver will draw. A deleted/moved
-  // issue must never turn a scoped readiness check into an empty success.
-  const issues = issueId == null ? all : all.filter((issue) => issue.id === issueId);
-  if (issueId != null && !issues.length) throw new Error('Visual production issue no longer belongs to this series');
+  let issues;
+  if (issueId == null) {
+    issues = await listIssuesForSeries(seriesId, { withHistory: false });
+  } else {
+    // A pilot gates only the issue the resolver will draw. A deleted/moved
+    // issue must never turn a scoped readiness check into an empty success.
+    const issue = await getIssue(issueId).catch((err) => {
+      if (err?.code === ERR_NOT_FOUND) return null;
+      throw err;
+    });
+    if (!issue || issue.seriesId !== seriesId) {
+      throw new Error('Visual production issue no longer belongs to this series');
+    }
+    issues = [issue];
+  }
   const perIssue = [];
   for (const issue of issues) {
     perIssue.push(await checkIssueCanonReadiness(issue.id, {
-      canon, series, thinChars, sourceStages,
+      issue, canon, series, thinChars, sourceStages,
     }));
   }
   const blocking = perIssue.filter((r) => !r.ready);

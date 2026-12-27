@@ -211,6 +211,12 @@ export const mediaDdl = [
         OR data#>>'{composition,mode}' = 'blender'
       ) STORED`,
     `CREATE INDEX IF NOT EXISTS idx_music_video_projects_live_created ON music_video_projects (created_at ASC) WHERE deleted = FALSE`,
+    // One local release per exact Film / Timeline render. Existing Music Video kits stay on their owner.
+    `CREATE TABLE IF NOT EXISTS media_releases (
+      id TEXT PRIMARY KEY,
+      data JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
     // Named cuts of a Music Video (#25763): saved edits the director can restore. Rows never
     // change after insert. Machine-local, never federated; a synced tombstone keeps them until
     // the project row itself is pruned, since a newer edit elsewhere can still bring it back.

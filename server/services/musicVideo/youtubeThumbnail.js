@@ -42,8 +42,7 @@ import { defaultImageRoute, projectCoverArt, songCoverDesign, sourcePath } from 
 import { promptAddition } from '../../lib/modelInput.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { musicVideoEvents } from './events.js';
-import { getProject, mutateProjectRecord } from './projects/projects.js';
-import { requireProject } from './requireProject.js';
+import { getProject, mutateProjectRecord, requireProject } from '../mediaPublish/owners.js';
 import { projectPublishKit, releaseKitFiles } from './publishKit.js';
 import { artworkImageDefaults, createArtworkImageRequest, readArtwork } from './artworkImageRequest.js';
 
@@ -129,7 +128,7 @@ export async function composeProjectYoutubeThumbnail(projectId, { source = null,
       return { project: { ...current, publishKit: { ...kit, youtubeThumbnail: { ...previous, ...next, filename, composedAt: new Date().toISOString(), lastError: null } } } };
     });
     if (previous.filename && previous.filename !== filename) {
-      await releaseKitFiles([previous.filename, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])], [filename]);
+      await releaseKitFiles([previous.filename, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])], [filename], projectId);
     }
     return result;
   });
@@ -159,7 +158,7 @@ export async function clearProjectYoutubeThumbnail(projectId) {
       return { project: { ...current, publishKit: generated.length ? { ...kit, youtubeThumbnail: { generated } } : kit } };
     });
     if (previous?.filename) {
-      await releaseKitFiles([previous.filename, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])]);
+      await releaseKitFiles([previous.filename, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])], [], projectId);
     }
     return result;
   });
@@ -200,7 +199,7 @@ export async function removeYoutubeThumbnailTest(projectId, filename) {
       return { project: { ...current, publishKit: { ...kit, youtubeThumbnailTests: tests.filter((t) => t.filename !== filename) } } };
     });
     // Only a file this set held: the name comes from the request, and the folder holds other renders' images too.
-    if (held) await releaseKitFiles([filename, ...(held.source?.kind === 'thumbnail' ? [held.source.filename] : [])]);
+    if (held) await releaseKitFiles([filename, ...(held.source?.kind === 'thumbnail' ? [held.source.filename] : [])], [], projectId);
     return result;
   });
   musicVideoEvents.emit('cover-art', { projectId, project: out.project });

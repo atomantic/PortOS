@@ -38,6 +38,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.media.pages.gallery': { aliases: ['html-pages-gallery', 'html-gallery'], keywords: ['gallery', 'pages', 'prompt', 'plan', 'copy prompt', 'html'] },
   'nav.media.annotate': { aliases: ['annotate', 'media-annotate', 'sketch', 'draw-over', 'markup'], keywords: ['annotation', 'sketch', 'draw', 'markup', 'scribble', 'label', 'canvas', 'overlay', 'stroke'] },
   'nav.media.timeline': { aliases: ['timeline', 'video-timeline', 'editor'], keywords: ['edit', 'trim', 'composite', 'stitch', 'cut', 'compose'] },
+  'nav.media.publish': { aliases: ['media-publish', 'publish-film', 'publish-timeline'], keywords: ['release', 'draft', 'youtube', 'social', 'composite', 'distribution'] },
   'nav.media.gallery': { aliases: ['media-gallery', 'gallery', 'image-gallery', 'visual-gallery'], keywords: ['gallery', 'grid', 'thumbnails', 'wall', 'images', 'videos', 'clean'] },
   'nav.media.history': { aliases: ['media-history', 'video-history'], keywords: ['videos', 'gallery', 'stitch'] },
   'nav.media.archive': { aliases: ['footage', 'footage-archive'], keywords: ['stock', 'public domain', 'b-roll', 'archive'] },

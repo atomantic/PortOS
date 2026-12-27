@@ -2,7 +2,7 @@
 
 import os from 'node:os';
 import { join } from 'node:path';
-import { mkdir } from 'node:fs/promises';
+import { lstat, mkdir } from 'node:fs/promises';
 import { splashSlotSchema } from '../lib/schema/splashSlot.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { isLocalSplashModelId, isSplashSlotModelId, isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN,
@@ -14,7 +14,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isPortInUse } from '../lib/platform.js';
 import { clearJlistCache, execPm2, getAppStatusStrict } from './pm2.js';
 import { emitToOperators } from './socketIo.js';
-import { isPreparedSplashLocalModel, listSplashLocalModels, presentSplashLocalModel, requireSplashLocalModel } from './splashLocalModels.js';
+import { isPreparedSplashLocalModel, listSplashLocalModels, presentSplashLocalModel, readSplashLocalCandidate, requireSplashLocalModel } from './splashLocalModels.js';
+import { pruneSplashLocalArtifacts } from './splashLocalCleanup.js';
 import {
   installPinnedSplash, probeSplashEndpoint, readInstalledSplashVersion, readPreparedSplashModels, removeSplashRelease, requireSplashModel,
   splashLaunchArgs, splashLaunchPrefix, splashRoot, SPLASH_UNSUPPORTED_REASON, SPLASH_VERSION, supportsManagedSplash,
@@ -370,6 +371,48 @@ async function withInstanceOperation(targetDaemon, state, run) {
 async function withExclusiveBundleOperation(state, run) {
   await assertSplashSupported();
   return withBundleWrite(state, () => daemon.withOperation(state, run));
+}
+
+/** Coordinate Ollama deletion with preparation/launch so a served GGUF cannot disappear. */
+export async function deleteOllamaModelWithSplashCleanup(name, remove) {
+  if (!usesInstallSidecars() || !await supportsManagedSplash()) return remove();
+  const root = splashRoot();
+  const exists = await lstat(root).then(info => info.isDirectory(), error => {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  });
+  if (!exists || !await readSplashLocalCandidate(name)) return remove();
+  return withExclusiveBundleOperation('model-delete', async () => {
+    const model = await readSplashLocalCandidate(name);
+    if (!model) return remove();
+    const slots = await configuredSplashSlots();
+    const primary = await configuredSplashModel({ forStart: true });
+    if (primary === model.id || slots.some(slot => slot.model === model.id)) {
+      throw fail('This model is configured in Splash. Stop that instance and select another model before deleting.', 409, 'SPLASH_MODEL_IN_USE');
+    }
+    // A running process can temporarily differ from its saved selection. Verify
+    // reachable listeners before removing the source or a model-specific cache.
+    for (const port of [PORT, COMPANION_PORT, ...slots.map(slot => slot.port)]) {
+      if (!await isPortInUse(port)) continue;
+      const endpoint = await probeSplashEndpoint(model.id, { port });
+      if (endpoint.state !== 'external' || [model.id, `local/${model.id}`].includes(endpoint.model)) {
+        throw fail('Could not verify that Splash has released this model. Stop the instance or retry when it is ready.', 409, 'SPLASH_MODEL_IN_USE');
+      }
+    }
+    const result = await remove();
+    if (!result.success) return result;
+    emitToOperators('splash:slots:changed');
+    try {
+      // Aliases with identical weight/projector digests share one staging path.
+      if (!(await listSplashLocalModels()).some(candidate => candidate.id === model.id)) {
+        await pruneSplashLocalArtifacts(root, model.id);
+      }
+    } catch (error) {
+      console.warn(`⚠️ Splash cache cleanup after model deletion failed: ${error.message}`);
+      return { ...result, cleanupWarning: 'Model deleted, but Splash cache cleanup could not be verified.' };
+    }
+    return result;
+  });
 }
 
 function guardedProgress(onProgress) {

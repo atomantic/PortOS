@@ -855,3 +855,83 @@ describe('Loras adapter-effect check', () => {
     expect(await screen.findByRole('button', { name: 'Check effect of Example LoRA' })).toBeEnabled();
   });
 });
+
+describe('Loras Discover "Show mature" toggle', () => {
+  const CARD = { modelId: 42, versionId: 7, name: 'Suggested LoRA', installUrl: 'https://civitai.com/models/42', civitaiUrl: 'https://civitai.com/models/42?modelVersionId=7' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    listLorasFull.mockResolvedValue([]);
+    getCivitaiAuth.mockResolvedValue({ hasKey: false, source: 'none' });
+    getCivitaiSuggestions.mockResolvedValue({ runners: { mflux: [CARD] }, video: [], fetchedAt: 'x' });
+    searchCivitaiLoras.mockResolvedValue({ items: [], nextCursor: null });
+  });
+
+  it('defaults off and requests SFW suggestions', async () => {
+    await renderDiscover();
+    const toggle = await screen.findByRole('checkbox', { name: 'Show mature' });
+    expect(toggle).not.toBeChecked();
+    expect(getCivitaiSuggestions).toHaveBeenCalledWith(expect.objectContaining({ nsfw: false }), expect.anything());
+    expect(screen.getByRole('link', { name: /View on Civitai/ })).toHaveAttribute('href', CARD.civitaiUrl);
+  });
+
+  it('turning it on refetches suggestions and searches with nsfw=true, and links to civitai.red', async () => {
+    await renderDiscover();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Show mature' }));
+    await waitFor(() => expect(getCivitaiSuggestions).toHaveBeenCalledWith(expect.objectContaining({ nsfw: true }), expect.anything()));
+    expect(localStorage.getItem('portos.loras.discoverShowMature')).toMatch(/^(1|true)$/);
+    expect(await screen.findByRole('link', { name: /View on Civitai/ })).toHaveAttribute('href', 'https://civitai.red/models/42?modelVersionId=7');
+
+    const input = screen.getByLabelText('Search Flux 1 LoRAs on Civitai');
+    fireEvent.change(input, { target: { value: 'pinup' } });
+    fireEvent.submit(input.closest('form'));
+    await waitFor(() => expect(searchCivitaiLoras).toHaveBeenCalledWith(expect.objectContaining({ query: 'pinup', nsfw: true })));
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show mature' }));
+    await waitFor(() => expect(getCivitaiSuggestions).toHaveBeenLastCalledWith(expect.objectContaining({ nsfw: false }), expect.anything()));
+  });
+
+  it('restores a persisted on state on load', async () => {
+    localStorage.setItem('portos.loras.discoverShowMature', '1');
+    await renderDiscover();
+    expect(await screen.findByRole('checkbox', { name: 'Show mature' })).toBeChecked();
+    expect(getCivitaiSuggestions).toHaveBeenCalledWith(expect.objectContaining({ nsfw: true }), expect.anything());
+    expect(getCivitaiSuggestions).not.toHaveBeenCalledWith(expect.objectContaining({ nsfw: false }), expect.anything());
+  });
+
+  it('hints to add a Civitai API key when mature is on and no key is set', async () => {
+    await renderDiscover();
+    expect(screen.queryByText(/Mature LoRAs usually need/)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Show mature' }));
+    await screen.findByText(/Mature LoRAs usually need/);
+    const hint = within(screen.getByText(/Mature LoRAs usually need/)).getByRole('button', { name: 'Add API key' });
+    fireEvent.click(hint);
+    expect(await screen.findByRole('heading', { name: 'Civitai API key' })).toBeInTheDocument();
+  });
+
+  it('shows no key hint when a Civitai key is configured', async () => {
+    getCivitaiAuth.mockResolvedValue({ hasKey: true, source: 'settings' });
+    await renderDiscover();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Show mature' }));
+    await waitFor(() => expect(getCivitaiSuggestions).toHaveBeenCalledWith(expect.objectContaining({ nsfw: true }), expect.anything()));
+    expect(screen.queryByText(/Mature LoRAs usually need/)).not.toBeInTheDocument();
+  });
+  it('hides mature cards as soon as the toggle goes off, even if the SFW reload is pending or fails', async () => {
+    const MATURE_CARD = { ...CARD, modelId: 99, name: 'Mature LoRA' };
+    let rejectSfw;
+    getCivitaiSuggestions.mockImplementation(({ nsfw } = {}) => (nsfw
+      ? Promise.resolve({ runners: { mflux: [MATURE_CARD] }, video: [], fetchedAt: 'mature' })
+      : new Promise((_resolve, reject) => { rejectSfw = reject; })));
+    localStorage.setItem('portos.loras.discoverShowMature', '1');
+    await renderDiscover();
+    expect(await screen.findByText('Mature LoRA')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show mature' }));
+    await waitFor(() => expect(rejectSfw).toBeTypeOf('function'));
+    expect(screen.queryByText('Mature LoRA')).not.toBeInTheDocument();
+
+    await act(async () => rejectSfw(new Error('Civitai unavailable')));
+    expect(screen.queryByText('Mature LoRA')).not.toBeInTheDocument();
+  });
+});

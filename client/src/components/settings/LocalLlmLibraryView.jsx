@@ -171,7 +171,12 @@ export default function LocalLlmLibraryView() {
       { onError: (err) => toast.error(err?.message || 'Install failed'), clearConfirm: false },
     ).finally(() => setProgressMsg(''));
   }, [runAction, setProgressMsg]);
-  const remove = (modelId) => runAction(`delete-${modelId}`, () => deleteLocalLlmModel(selected, modelId), `${modelId} deleted`)
+  const remove = (modelId) => runAction(`delete-${modelId}`, async () => {
+    const result = await deleteLocalLlmModel(selected, modelId);
+    if (result.cleanupWarning) toast.warning(result.cleanupWarning);
+    else toast.success(`${modelId} deleted`);
+    return result;
+  }, null)
     .then((result) => {
       // Drop the just-deleted model from any pending comparison (runAction
       // resolves undefined on failure, so only prune on a real success) — else

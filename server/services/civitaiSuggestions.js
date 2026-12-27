@@ -36,15 +36,18 @@ const CURATED_SUGGESTIONS = [
   { modelId: 816857, note: 'Neon Retrowave by ChronoKnight — Flux 2 Klein 9B + Flux + Illustrious versions.' },
 ];
 
-// runnerFamily -> { fetchedAt: number, items: SuggestionCard[] }
+// `${runnerFamily}:${nsfw|sfw}` -> { fetchedAt: number, items: SuggestionCard[] }.
+// Keyed by the mature flag too, so a mature top-N never serves the SFW list
+// (or vice versa) and the two preview choices stay separate.
 const cache = new Map();
+const cacheKey = (runnerFamily, nsfw) => `${runnerFamily}:${nsfw ? 'nsfw' : 'sfw'}`;
 
 // Shape one Civitai model into the lightweight suggestion-card payload the
 // /models/loras UI consumes. Defensive: any field can be missing on Civitai.
 // Returns null on any malformed input (no published versions, no installable
 // file, etc.) — the suggestion panel is best-effort, so a single bad entry
 // must not poison the whole list.
-const buildCard = (model) => {
+const buildCard = (model, { nsfw = false } = {}) => {
   if (!model || typeof model !== 'object') return null;
   // pickVersion throws (ServerError) when modelVersions[] is empty — that's
   // appropriate for the install path, but here we're building a suggestion
@@ -63,7 +66,7 @@ const buildCard = (model) => {
     return safetensors.find((f) => f.primary) || safetensors[0] || null;
   })();
   if (!file) return null;
-  const previewImage = pickPreviewImage(version);
+  const previewImage = pickPreviewImage(version, { includeMature: nsfw });
   const baseModel = version.baseModel || null;
   return {
     modelId: model.id,
@@ -97,7 +100,7 @@ const buildCard = (model) => {
 // incompatible LoRA. Reorder the first installable family-matching version to
 // the front so every field buildCard derives comes from it; drop the model if
 // no installable version maps to the family.
-const buildFamilyCard = (model, runnerFamily) => {
+const buildFamilyCard = (model, runnerFamily, { nsfw = false } = {}) => {
   const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : [];
   const match = versions.find((v) => {
     if (baseModelToRunner(v?.baseModel) !== runnerFamily) return false;
@@ -105,7 +108,7 @@ const buildFamilyCard = (model, runnerFamily) => {
     return files.some((f) => /\.safetensors$/i.test(f?.name || ''));
   });
   if (!match) return null;
-  return buildCard({ ...model, modelVersions: [match, ...versions.filter((v) => v !== match)] });
+  return buildCard({ ...model, modelVersions: [match, ...versions.filter((v) => v !== match)] }, { nsfw });
 };
 
 // For a curated entry: walk every modelVersions[] entry (not just the
@@ -117,8 +120,8 @@ const buildFamilyCard = (model, runnerFamily) => {
 // (one per base model — Flux.1 D, Flux.2 Klein 9B, Z-Image-Turbo, ERNIE,
 // etc.). We pick the FIRST (most-recent in API order) version per family
 // so users get the latest re-train without picking versions by hand.
-const buildCuratedCard = (model, note) => {
-  const card = buildCard(model);
+const buildCuratedCard = (model, note, { nsfw = false } = {}) => {
+  const card = buildCard(model, { nsfw });
   if (!card) return null;
   const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : [];
   const installs = {};
@@ -153,7 +156,7 @@ const now = () => Date.now();
 // or gated is dropped. Returns the cards in CURATED_SUGGESTIONS order plus whether
 // every read got an answer.
 const UNAVAILABLE = Symbol('unavailable on Civitai');
-const fetchCurated = async ({ fetchImpl, previous }) => {
+const fetchCurated = async ({ fetchImpl, previous, nsfw = false }) => {
   const apiKey = await resolveCivitaiKey();
   let complete = true;
   const items = await Promise.all(CURATED_SUGGESTIONS.map(async ({ modelId, note }) => {
@@ -163,7 +166,7 @@ const fetchCurated = async ({ fetchImpl, previous }) => {
         return ['CIVITAI_NOT_FOUND', 'CIVITAI_AUTH'].includes(err?.code) ? UNAVAILABLE : null;
       });
     if (model === UNAVAILABLE) return null;
-    if (model) return buildCuratedCard(model, note);
+    if (model) return buildCuratedCard(model, note, { nsfw });
     complete = false;
     return previous.find((card) => card.modelId === modelId) || null;
   }));
@@ -173,16 +176,20 @@ const fetchCurated = async ({ fetchImpl, previous }) => {
 // Curated cache is independent from the per-runner cache — same TTL. An
 // incomplete read is served but not cached, so the next request tries again
 // instead of showing the gap for an hour.
-let curatedCache = null;
+// Keyed by the mature flag: curated cards differ only in their preview pick,
+// but that pick must not leak across the toggle.
+const curatedCache = new Map();
 
-const getCurated = async ({ fetchImpl, force = false }) => {
-  if (!force && curatedCache && now() - curatedCache.fetchedAt < TTL_MS) return curatedCache.items;
-  const previous = curatedCache?.items || [];
-  const { items, complete } = await fetchCurated({ fetchImpl, previous }).catch((err) => {
+const getCurated = async ({ fetchImpl, force = false, nsfw = false }) => {
+  const key = nsfw ? 'nsfw' : 'sfw';
+  const cached = curatedCache.get(key);
+  if (!force && cached && now() - cached.fetchedAt < TTL_MS) return cached.items;
+  const previous = cached?.items || [];
+  const { items, complete } = await fetchCurated({ fetchImpl, previous, nsfw }).catch((err) => {
     console.log(`⚠️ Curated suggestions fetch failed: ${err?.message || err}`);
     return { items: previous, complete: false };
   });
-  if (complete) curatedCache = { fetchedAt: now(), items };
+  if (complete) curatedCache.set(key, { fetchedAt: now(), items });
   return items;
 };
 
@@ -191,22 +198,25 @@ const getCurated = async ({ fetchImpl, force = false }) => {
 // `limit` after this returns.
 const MAX_SUGGESTIONS = 24;
 
-const fetchSuggestionsFor = async (runnerFamily, { fetchImpl, force = false } = {}) => {
-  const cached = cache.get(runnerFamily);
+const fetchSuggestionsFor = async (runnerFamily, { fetchImpl, force = false, nsfw = false } = {}) => {
+  const key = cacheKey(runnerFamily, nsfw);
+  const cached = cache.get(key);
   if (!force && cached && now() - cached.fetchedAt < TTL_MS) return cached.items;
   const apiKey = await resolveCivitaiKey();
   // Civitai's API doesn't strictly require auth for SFW LoRA search but a
   // configured key gets cleaner ranking and avoids anonymous rate limits.
+  // Mature results (`nsfw`) generally need the key.
   const { items } = await searchCivitaiLoras({
     runnerFamily,
     limit: MAX_SUGGESTIONS,
+    nsfw,
     apiKey,
     fetchImpl,
   });
   // buildFamilyCard (not buildCard) so a multi-base-model model's card reflects
   // its family-matching version, not whatever version is newest overall.
-  const cards = items.map((m) => buildFamilyCard(m, runnerFamily)).filter(Boolean);
-  cache.set(runnerFamily, { fetchedAt: now(), items: cards });
+  const cards = items.map((m) => buildFamilyCard(m, runnerFamily, { nsfw })).filter(Boolean);
+  cache.set(key, { fetchedAt: now(), items: cards });
   return cards;
 };
 
@@ -217,13 +227,14 @@ const fetchSuggestionsFor = async (runnerFamily, { fetchImpl, force = false } = 
 // Uncached because results are query-/cursor-specific and short-lived; the
 // curated + top-N panel stays on the 1-hour cache. Returns the same card
 // shape `buildCard` produces plus Civitai's `nextCursor` for the next page.
-export const searchLorasInFamily = async ({ runnerFamily, query = '', cursor = null, limit = 12, fetchImpl } = {}) => {
+export const searchLorasInFamily = async ({ runnerFamily, query = '', cursor = null, limit = 12, nsfw = false, fetchImpl } = {}) => {
   const apiKey = await resolveCivitaiKey();
   const { items, nextCursor } = await searchCivitaiLoras({
     runnerFamily,
     limit,
     query,
     cursor,
+    nsfw,
     apiKey,
     fetchImpl,
   });
@@ -232,7 +243,7 @@ export const searchLorasInFamily = async ({ runnerFamily, query = '', cursor = n
     query: typeof query === 'string' ? query.trim() : '',
     // buildFamilyCard so a keyword hit on a multi-base-model model installs the
     // version that targets THIS family, not its newest (possibly incompatible) one.
-    items: items.map((m) => buildFamilyCard(m, runnerFamily)).filter(Boolean),
+    items: items.map((m) => buildFamilyCard(m, runnerFamily, { nsfw })).filter(Boolean),
     nextCursor: nextCursor || null,
   };
 };
@@ -242,14 +253,14 @@ export const searchLorasInFamily = async ({ runnerFamily, query = '', cursor = n
 //   - runners:  per-family top-N from Civitai's search endpoint
 // Never throws on partial failure — a Z-Image search returning zero or a
 // transient curated 404 shouldn't kill the whole panel.
-export const getSuggestions = async ({ fetchImpl, limit = 4, force = false } = {}) => {
+export const getSuggestions = async ({ fetchImpl, limit = 4, force = false, nsfw = false } = {}) => {
   const [curated, runnerEntries] = await Promise.all([
-    getCurated({ fetchImpl, force }),
+    getCurated({ fetchImpl, force, nsfw }),
     Promise.all(RUNNER_FAMILY_LIST.map(async (family) => {
-      const cards = await fetchSuggestionsFor(family, { fetchImpl, force })
+      const cards = await fetchSuggestionsFor(family, { fetchImpl, force, nsfw })
         .catch((err) => {
           console.log(`⚠️ Civitai suggestion fetch failed for ${family}: ${err?.message || err}`);
-          return cache.get(family)?.items || [];
+          return cache.get(cacheKey(family, nsfw))?.items || [];
         });
       return [family, cards.slice(0, limit)];
     })),
@@ -264,5 +275,5 @@ export const getSuggestions = async ({ fetchImpl, limit = 4, force = false } = {
 // Test seam — clear all caches between tests.
 export const _resetSuggestionsCache = () => {
   cache.clear();
-  curatedCache = null;
+  curatedCache.clear();
 };

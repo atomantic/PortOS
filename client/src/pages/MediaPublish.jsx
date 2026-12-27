@@ -1,0 +1,100 @@
+import { useState } from 'react';
+import { Link, useParams } from '../lib/router/index.js';
+import { formatDateTime, formatDurationSec } from '../lib/formatters.js';
+import { useSocketResource } from '../hooks/useSocketResource.js';
+import { getMediaRelease, listMediaReleases } from '../services/apiImageVideo.js';
+import ListLoadError from '../components/ui/ListLoadError.jsx';
+import { ArrowRight } from '../components/icons';
+import MediaPublishManager from '../components/mediaPublish/MediaPublishManager.jsx';
+import useMusicVideoPublishing from '../components/musicVideo/hooks/useMusicVideoPublishing.js';
+import useMusicVideoPublishKit from '../components/musicVideo/stages/useMusicVideoPublishKit.js';
+
+const DETAIL_EVENTS = ['media-publish:changed'];
+const LIST_EVENTS = [...DETAIL_EVENTS, 'video-timeline:changed', 'media:history:changed'];
+const sourceLabel = source => source.kind === 'film' ? 'Film' : 'Timeline';
+
+function ReleaseIndex() {
+  const [offset, setOffset] = useState(0);
+  const { data, loading, error, refetch } = useSocketResource(
+    ({ signal }) => listMediaReleases(offset, { signal, silent: true }),
+    { events: LIST_EVENTS, resourceKey: offset, coalesceMs: 150 },
+  );
+  return (
+    <div className="mx-auto max-w-5xl space-y-4 text-sm">
+      <h2 className="text-lg font-semibold">Media Publish</h2>
+      <p className="text-port-text-muted">Choose a finished render or resume a saved release. A new render gets its own drafts and posted links.</p>
+      <nav aria-label="Open an editor" className="flex flex-wrap gap-4 text-port-accent">
+        <Link to="/film">Film</Link>
+        <Link to="/media/timeline">Timeline</Link>
+        <Link to="/music-video/publish">Music Video Publish</Link>
+      </nav>
+      {error && <ListLoadError what="releases" error={error} onRetry={refetch} retrying={loading} />}
+      {loading && !data && <p role="status">Loading renders…</p>}
+      {data && !data.items.length && <p>{offset ? 'No more renders on this page.' : 'Render an MP4 in Film or Timeline to start a release.'}</p>}
+      {data && data.items.length > 0 && (
+        <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
+          {data.items.map(({ id, source, name, older, started }) => (
+            <li key={id}>
+              <Link to={`/media/publish/${encodeURIComponent(id)}`} className="flex items-center gap-3 p-3 hover:bg-port-accent/5">
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words font-medium">{name}</span>
+                  <span className="text-xs text-port-text-muted">{sourceLabel(source)} · {formatDateTime(source.renderedAt)}{older && ' · Earlier render'}</span>
+                </span>
+                <span className="text-xs text-port-accent">{started ? 'Resume' : 'Prepare'}</span>
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex gap-3">
+        {offset > 0 && <button className="port-btn port-btn-secondary" type="button" onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</button>}
+        {data && offset + data.limit < data.total && <button className="port-btn port-btn-secondary" type="button" onClick={() => setOffset(offset + data.limit)}>Next</button>}
+      </div>
+    </div>
+  );
+}
+
+function ReleaseEditor({ project, replaceProject }) {
+  const { source } = project;
+  const publishing = useMusicVideoPublishing({ project, replaceProject });
+  const publishKit = useMusicVideoPublishKit({ project, replaceProject, reloadProject: getMediaRelease });
+  return (
+    <>
+      <header className="flex flex-wrap items-center gap-4 rounded-lg border border-port-border bg-port-card p-3">
+        <video controls playsInline preload="metadata" aria-label="Release master" className="aspect-video w-full max-w-xs rounded bg-port-bg"
+          src={`/data/videos/${encodeURIComponent(source.filename)}`} />
+        <div className="min-w-0 flex-1 basis-56 space-y-2 text-sm">
+          <h2 className="break-words text-lg font-semibold">{project.name}</h2>
+          <p className="text-port-text-muted">{sourceLabel(source)} · {formatDurationSec(project.audioAnalysis.durationSec)} · Rendered {formatDateTime(source.renderedAt)}</p>
+          <p className="break-all text-xs text-port-text-muted">{source.filename}</p>
+          <div className="flex flex-wrap gap-4 text-port-accent">
+            <Link to={`/media/timeline/${encodeURIComponent(source.timelineId)}`}>Open timeline</Link>
+            {source.workId && <Link to={`/film/${encodeURIComponent(source.workId)}`}>Open film</Link>}
+          </div>
+        </div>
+      </header>
+      <MediaPublishManager board={{ project, replaceProject, publishing, publishKit }} />
+    </>
+  );
+}
+
+function ReleaseDetail({ id }) {
+  const { data, error, loading, refetch, updateData } = useSocketResource(
+    ({ signal }) => getMediaRelease(id, { signal, silent: true }),
+    { events: DETAIL_EVENTS, resourceKey: id, matchesEvent: change => change?.id === id },
+  );
+  return (
+    <div className="mx-auto max-w-6xl space-y-3">
+      <Link to="/media/publish" className="text-sm text-port-accent">All releases</Link>
+      {error && <ListLoadError what="this render" error={error} onRetry={refetch} retrying={loading} />}
+      {loading && !data && <p role="status">Loading release…</p>}
+      {data && <ReleaseEditor project={data} replaceProject={updateData} />}
+    </div>
+  );
+}
+
+export default function MediaPublish() {
+  const { releaseId } = useParams();
+  return releaseId ? <ReleaseDetail id={releaseId} key={releaseId} /> : <ReleaseIndex />;
+}

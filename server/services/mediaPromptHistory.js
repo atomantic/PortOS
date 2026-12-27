@@ -11,6 +11,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { query } from '../lib/db.js';
+import { summarizeMediaPromptExamination } from '../../lib/mediaPromptHistorySummary.js';
 import { createPgFileFacade, resolvePgBackend } from '../lib/pgFileFacade.js';
 import { atomicWrite, readJSONFile, PATHS } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
@@ -50,7 +51,7 @@ export async function saveMediaPromptExamination(source, result) {
 
 export async function listMediaPromptExaminations(offset = 0) {
   const rows = await (await store.getBackend()).list(offset);
-  return { items: rows.slice(0, 20).map(({ id, createdAt, source }) => ({ id, createdAt, source })), hasMore: rows.length > 20 };
+  return { items: rows.slice(0, 20).map(summarizeMediaPromptExamination), hasMore: rows.length > 20 };
 }
 
 export async function getMediaPromptExamination(id) {
