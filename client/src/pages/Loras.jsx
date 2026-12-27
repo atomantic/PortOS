@@ -129,6 +129,11 @@ export default function Loras() {
   // Which mature flag the in-flight / loaded suggestions were fetched with, so
   // flipping the toggle refetches while a plain re-open of Discover does not.
   const suggestionsNsfw = useRef(null);
+  // The mature flag the currently held `suggestions` were fetched with. The
+  // panel only renders a set that matches the toggle, so turning Show mature
+  // off hides the mature cards (and their previews) immediately, even while
+  // the SFW reload is pending or fails.
+  const [suggestionsForNsfw, setSuggestionsForNsfw] = useState(null);
   const suggestionsSeq = useRef(0);
   const refreshSuggestions = useCallback(({ force = false } = {}) => {
     const sameFlag = suggestionsNsfw.current === showMature;
@@ -143,6 +148,7 @@ export default function Loras() {
         if (seq !== suggestionsSeq.current) return; // superseded by a toggle flip
         suggestionsStatus.current = 'loaded';
         setSuggestions(result);
+        setSuggestionsForNsfw(showMature);
       })
       .catch((err) => {
         if (seq !== suggestionsSeq.current) return;
@@ -288,7 +294,7 @@ export default function Loras() {
           <HfInstallForm installs={installs} />
 
           <SuggestionsPanel
-            suggestions={suggestions}
+            suggestions={suggestionsForNsfw === showMature ? suggestions : null}
             error={suggestionsError}
             loading={loadingSuggestions}
             mediaFilter={mediaFilter}
