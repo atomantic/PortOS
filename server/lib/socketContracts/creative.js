@@ -54,6 +54,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     payloadSchema: { type: 'object', properties: { id: { type: 'string' }, kind: { type: 'string', enum: ['poster'] } }, required: ['id'], additionalProperties: false },
 
   },
+  'media-publish:changed': {
+    direction: 'server-to-client',
+    summary: 'A release for a Film or Timeline render has been saved. Refresh its publishing details.',
+    payloadSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+  },
   'video-timeline:changed': {
     direction: 'server-to-client',
     summary: 'A Video Timeline project was saved by any client; updatedAt is its new revision. An open editor empties its undo list when the save was not its own.',

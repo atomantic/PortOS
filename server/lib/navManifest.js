@@ -102,6 +102,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.media.pages.gallery', path: '/html-pages/gallery', label: 'HTML Pages Gallery', section: 'Create', parentPath: '/html-pages', tabGroup: 'html-pages', tabId: 'gallery', tabLabel: 'Gallery' },
   { id: 'nav.media.annotate', path: '/media/annotate', parentPath: '/media', label: 'Annotate', section: 'Create', tabGroup: 'media', tabId: 'annotate', navGroup: 'Tools', previousPaths: ['/annotate', '/annotate/:mediaKey'] },
   { id: 'nav.media.timeline', path: '/media/timeline', parentPath: '/media', label: 'Media Timeline', tabLabel: 'Timeline', section: 'Create', tabGroup: 'media', tabId: 'timeline', navGroup: 'Tools' },
+  { id: 'nav.media.publish', path: '/media/publish', parentPath: '/media', label: 'Media Publish', tabLabel: 'Publish', section: 'Create', tabGroup: 'media', tabId: 'publish', navGroup: 'Tools' },
   // Consolidated with Media Library (/media/history) via its persisted Grid/Timeline toggle.
   { id: 'nav.media.gallery', path: '/media/history?view=gallery', label: 'Media Gallery', section: 'Create', previousPaths: ['/media/gallery'] },
   { id: 'nav.media.history', path: '/media/history', parentPath: '/media', label: 'Media History', section: 'Create', tabGroup: 'media', tabId: 'history', tabLabel: 'Library', navGroup: 'Library', previousPaths: ['/media-history'] },

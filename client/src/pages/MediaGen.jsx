@@ -1,5 +1,5 @@
 import { useLocation, Outlet } from '../lib/router/index.js';
-import { Archive, Layers, Image as ImageIcon, Film, Repeat2, History, Scissors, FolderOpen, Pencil, UserRound } from '../components/icons';
+import { Archive, Layers, Image as ImageIcon, Film, Repeat2, History, Send, Scissors, FolderOpen, Pencil, UserRound } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
@@ -19,6 +19,7 @@ const TAB_PRESENTATION = {
   gif: { icon: Repeat2 },
   annotate: { icon: Pencil },
   timeline: { icon: Scissors },
+  publish: { icon: Send },
   history: { icon: History },
   archive: { icon: Archive },
   collections: { icon: FolderOpen },
