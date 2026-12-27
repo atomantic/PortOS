@@ -568,6 +568,14 @@ describe('AutomationTab per-app claim exclude labels', () => {
     ));
   });
 
+  it('saves an explicit empty custom list that skips only in-progress', async () => {
+    const row = await open({});
+    fireEvent.click(within(row).getByLabelText('Custom: skip only in-progress'));
+    await waitFor(() => expect(api.updateAppTaskTypeOverride).toHaveBeenCalledWith(
+      'app-1', 'claim-issue', { taskMetadata: { issueExcludeLabels: [] } }, { silent: true }
+    ));
+  });
+
   it('keeps other override metadata when returning to inheritance', async () => {
     const row = await open({ 'claim-issue': { taskMetadata: { issueExcludeLabels: ['hold'], simplify: true } } });
     fireEvent.click(within(row).getByRole('button', { name: 'Inherit from default' }));

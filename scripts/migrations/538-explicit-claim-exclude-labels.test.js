@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import migration from './538-explicit-claim-exclude-labels.js';
+import { isActionableIssue } from '../../server/services/perpetualWork.js';
 import { sanitizeTaskMetadata } from '../../server/lib/cos/cosTaskMetadata.js';
 
 const DEFAULTS = ['triage', 'blocked', 'needs-input', 'future', 'wontfix', 'question', 'discussion', 'help wanted'];
@@ -56,6 +57,7 @@ describe('538 explicit claim exclude labels', () => {
       const clean = sanitizeTaskMetadata(meta).issueExcludeLabels;
       expect(clean).toHaveLength(28);
       for (const label of twenty) expect(clean).toContain(label);
+      expect(isActionableIssue({ number: 1, title: 'x', labels: ['reserved-20'], assignees: [] }, new Set(), clean)).toBe(false);
     }
   });
 });
