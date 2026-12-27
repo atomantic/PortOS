@@ -19,6 +19,26 @@ header or the **Release assets** card, which also holds **Copy loudness**. On
 **Storyboard**, a video that has shots but no linked board shows a folded **No
 storyboard for this video** section, with link and create inside.
 
+## Publishing a film or a combined cut
+
+Use **Publish** next to the current MP4 in Film or Timeline. **Media → Publish**
+also lists finished cuts and saved releases. The preview shows the exact file
+used for YouTube and for the full-length social encode. When a cold open and
+a music video share a timeline, choose that timeline's render to include both.
+
+**Release destinations** controls just this release. Turn destinations on or
+off as needed. **Where you post** sets account defaults across projects.
+Film and Timeline skip Suno, Suno Hook and DistroKid initially. To distribute
+a soundtrack, select its library track separately. This keeps the movie mix
+intact. Drafting, building assets, and recording links are separate actions.
+Review the prepared post on each platform before publishing.
+
+A saved Film or Timeline release stays with its render. After an edit, render
+again for a fresh release. The earlier release keeps its own copy and links.
+Music Video's **Publish** step uses the same manager and keeps the project's
+existing kit. Tools that need the original shot sequence, including editable
+cut export and festival variant editing, stay in the source project.
+
 ## Order of work
 
 The project's steps are listed in this order. Each one says when it is done.

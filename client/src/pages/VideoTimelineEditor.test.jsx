@@ -940,6 +940,7 @@ describe('pending lane saves', () => {
     api.updateTimelineProject.mockReturnValueOnce(pending.promise);
     await renderEditor();
     expect(await screen.findByRole('link', { name: /^Download MP4/ })).toHaveAttribute('href', '/data/videos/timeline-name.mp4?download=1');
+    expect(screen.getByRole('link', { name: /^Publish / })).toHaveAttribute('href', '/media/publish/mp-render');
     expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save now' }));
@@ -948,6 +949,7 @@ describe('pending lane saves', () => {
     await act(async () => pending.resolve({ updatedAt: '2026-01-02T00:00:00.000Z' }));
     expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
     expect(screen.getByRole('link', { name: /^Download older MP4/ })).toHaveAttribute('href', '/data/videos/timeline-name.mp4?download=1');
+    expect(screen.queryByRole('link', { name: /^Publish / })).not.toBeInTheDocument();
     expect(api.renderTimelineProject).not.toHaveBeenCalled();
   });
 

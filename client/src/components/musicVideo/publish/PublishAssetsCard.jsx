@@ -112,8 +112,8 @@ export default function PublishAssetsCard({ project, publishKit }) {
                 <select value={publishKit.verticalSpan || 'hook'} disabled={publishKit.building}
                   onChange={event => publishKit.setVerticalSpan(event.target.value)}
                   className="rounded border border-port-border bg-port-bg px-2 py-1.5 min-h-11 pointer-fine:sm:min-h-0">
-                  <option value="hook">Hook slice</option>
-                  <option value="song">Song only (max 3:00, no credits)</option>
+                  <option value="hook">{project?.source?.timelineId ? 'Short excerpt' : 'Hook slice'}</option>
+                  {!project?.source?.timelineId && <option value="song">Song only (max 3:00, no credits)</option>}
                   <option value="full">Full video</option>
                 </select>
               </label>

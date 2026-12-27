@@ -76,7 +76,7 @@ describe('MediaGen TABS ↔ nav manifest', () => {
   it('renders the media tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
       'image:Image', 'video:Video', 'avatar-studio:Avatar', 'gif:GIF', 'prompt:Prompt from Media', 'annotate:Annotate',
-      'timeline:Timeline', 'history:Library', 'archive:Archive', 'collections:Collections',
+      'timeline:Timeline', 'publish:Publish', 'history:Library', 'archive:Archive', 'collections:Collections',
     ]);
   });
 });

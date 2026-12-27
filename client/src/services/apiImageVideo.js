@@ -566,6 +566,12 @@ export const previewVideoPrompt = (fields, options = {}) => request('/video-gen/
 });
 
 // Video timeline projects (non-linear editor)
+export const listMediaReleases = (offset = 0, options = {}) => request(`/video-timeline/releases?limit=25&offset=${encodeURIComponent(offset)}`, options);
+export const getMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}`, options);
+export const setMediaReleaseTrack = (id, trackId, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/song`, {
+  ...options, method: 'PATCH', body: JSON.stringify({ trackId }),
+});
+
 export const listTimelineProjects = (options = {}) => request('/video-timeline/projects', options);
 export const getTimelineProject = (id, options) => request(`/video-timeline/projects/${encodeURIComponent(id)}`, options);
 export const createTimelineProject = (name, options = {}) => request('/video-timeline/projects', {

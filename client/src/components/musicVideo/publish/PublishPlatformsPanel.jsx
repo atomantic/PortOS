@@ -43,7 +43,7 @@ export default function PublishPlatformsPanel({ projectId, publishing }) {
     <PublishCard projectId={projectId} cardId="platforms" label="Where you post" icon={Globe}
       summary={enabledCount ? `${enabledCount} on` : 'None on yet'} defaultOpen={!enabledCount}>
       <p className="text-port-text-muted">
-        {enabledCount ? 'Copy is drafted and posts are offered only for the platforms turned on here.' : 'No platforms yet. Turn on the ones you use; copy and posting cover only those.'}
+        These account settings apply across all releases. Turn on the platforms you use here, then choose destinations for each release above.
       </p>
       <ul className="divide-y divide-port-border">
         {PUBLISH_TARGETS.map(({ target, label, accountPlaceholder }) => {

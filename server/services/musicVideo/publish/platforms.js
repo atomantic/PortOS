@@ -13,7 +13,7 @@
 import { MUSIC_VIDEO_PUBLISH_TARGETS } from '../../../lib/musicVideo/musicVideoValidation.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { getSettings, updateSettingsWith } from '../../settings.js';
-import { listProjectFields } from '../projects/projects.js';
+import { listProjectFields, getProjectsBackendName } from '../projects/projects.js';
 import { DISTROKID_REMEMBERED_OPTIONS } from '../../../lib/distrokidGenres.js';
 import { mergeCarriedLinks } from '../../../lib/musicVideo/musicVideoCrossLinks.js';
 
@@ -142,5 +142,11 @@ function summarizePublishHistory(projects = []) {
 
 /** Post history per platform across every project (or across `projects` when given). */
 export async function publishHistory(projects = null) {
-  return summarizePublishHistory(projects || await listProjectFields('publishPosts').catch(() => []));
+  if (projects) return summarizePublishHistory(projects);
+  const videos = await listProjectFields('publishPosts').catch(() => []);
+  if (getProjectsBackendName() !== 'postgres') return summarizePublishHistory(videos);
+  const { query } = await import('../../../lib/db.js');
+  const { rows } = await query(`SELECT data->>'name' AS name, data#>'{publishKit,posts}' AS posts
+    FROM media_releases WHERE data#>'{publishKit,posts}' IS NOT NULL`);
+  return summarizePublishHistory([...videos, ...rows.map(({ name, posts }) => ({ name, publishKit: { posts } }))]);
 }
