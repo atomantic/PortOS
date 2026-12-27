@@ -1,115 +1,44 @@
-import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+import {
+  getDocumentSteps,
+  getKeyLine,
+  isPlainObject,
+  listYamlFiles,
+  parseGitHubActionsYaml,
+} from '../../../../scripts/lib/githubActionsYaml.js';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 const WORKFLOWS_DIR = join(REPO_ROOT, '.github/workflows');
 const ACTIONS_DIR = join(REPO_ROOT, '.github/actions');
 
-function listYamlFiles(directory) {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) return listYamlFiles(path);
-    return entry.isFile() && /\.ya?ml$/i.test(entry.name) ? [path] : [];
-  }).sort();
-}
-
 const WORKFLOW_FILES = listYamlFiles(WORKFLOWS_DIR);
 const ACTION_FILES = listYamlFiles(ACTIONS_DIR);
-
-const CHECKOUT_USES = /^uses:\s*["']?actions\/checkout(?:@[^"'\s#]+)?["']?(?:\s+#.*)?$/;
-const WITH_HEADER = /^with:\s*(?:#.*)?$/;
-const PERSIST_CREDENTIALS_FALSE = /^persist-credentials:\s*false(?:\s+#.*)?$/;
-const BLOCK_SCALAR_HEADER = /:\s*[|>][+-]?\d*(?:\s+#.*)?$/;
 
 /**
  * Scan a workflow or composite action YAML document for any step calling
  * `actions/checkout` without `persist-credentials: false` inside its `with:` block.
  */
 function findUnprotectedCheckouts(yaml) {
-  const lines = yaml.split(/\r?\n/);
-  const violations = [];
-  let blockScalarIndent = null;
-  let step = null;
+  const { doc, locations, violations: parseViolations } = parseGitHubActionsYaml(yaml);
+  if (parseViolations.length > 0) return parseViolations;
 
-  const flushStep = () => {
-    if (step?.usesLine && !step.persistCredentialsFalse) {
-      violations.push({ line: step.usesLine, name: step.name });
-    }
-    step = null;
-  };
-
-  const inspectStepField = (field, lineNumber) => {
-    step.inWith = false;
-    step.withKeyIndent = null;
-    if (CHECKOUT_USES.test(field)) {
-      step.usesLine = lineNumber;
-    } else if (WITH_HEADER.test(field)) {
-      step.inWith = true;
-    } else if (/^name:\s*/.test(field)) {
-      step.name = field.replace(/^name:\s*/, '').replace(/\s+#.*$/, '').trim();
-    }
-  };
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-
-    const indent = line.length - line.trimStart().length;
-
-    if (blockScalarIndent !== null) {
-      if (indent > blockScalarIndent) continue;
-      blockScalarIndent = null;
-    }
-
-    if (step && indent <= step.indent) {
-      flushStep();
-    }
-
-    const itemMatch = line.match(/^(\s*)-(?:\s+(.*))?$/);
-    if (itemMatch) {
-      const itemIndent = itemMatch[1].length;
-      const rawRest = itemMatch[2] ?? '';
-      const rest = rawRest.trim();
-      if (!step) {
-        const keyIndent = rest ? line.length - rawRest.length : null;
-        step = {
-          indent: itemIndent,
-          keyIndent,
-          usesLine: null,
-          inWith: false,
-          withKeyIndent: null,
-          persistCredentialsFalse: false,
-          name: '',
-        };
-        if (rest) inspectStepField(rest, i + 1);
-      }
-      if (rest && BLOCK_SCALAR_HEADER.test(rest)) {
-        blockScalarIndent = step.keyIndent ?? itemIndent;
-      }
-      continue;
-    }
-
-    if (step) {
-      if (step.keyIndent === null) step.keyIndent = indent;
-      if (indent === step.keyIndent) {
-        inspectStepField(trimmed, i + 1);
-      } else if (step.inWith && indent > step.keyIndent) {
-        if (step.withKeyIndent === null) step.withKeyIndent = indent;
-        if (indent === step.withKeyIndent && PERSIST_CREDENTIALS_FALSE.test(trimmed)) {
-          step.persistCredentialsFalse = true;
-        }
-      }
-    }
-
-    if (BLOCK_SCALAR_HEADER.test(trimmed)) {
-      blockScalarIndent = indent;
+  const { steps, violations } = getDocumentSteps(doc, locations);
+  for (const { step, line } of steps) {
+    if (typeof step.uses !== 'string' || !/^actions\/checkout(?:@|$)/.test(step.uses)) continue;
+    const usesLine = getKeyLine(locations, step, 'uses', line);
+    const name = Object.hasOwn(step, 'name') && step.name !== null && step.name !== undefined
+      ? String(step.name)
+      : '';
+    const withProps = isPlainObject(step.with) ? step.with : null;
+    const persist = withProps && Object.hasOwn(withProps, 'persist-credentials')
+      ? withProps['persist-credentials']
+      : undefined;
+    if (persist !== false && persist !== 'false') {
+      violations.push({ line: usesLine, name });
     }
   }
-
-  flushStep();
   return violations;
 }
 
@@ -214,5 +143,39 @@ describe('GitHub Actions checkout persist-credentials contract', () => {
       '        persist-credentials: false',
     ].join('\n');
     expect(findUnprotectedCheckouts(envPlacement)).toEqual([{ line: 3, name: 'Checkout repository' }]);
+  });
+
+  it('catches flow-style checkouts, handles quoted false and flow with blocks, and fails closed on malformed YAML', () => {
+    const flowMissingWith = [
+      'jobs:',
+      '  test:',
+      '    steps:',
+      '      - { name: Flow checkout, uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 }',
+    ].join('\n');
+    expect(findUnprotectedCheckouts(flowMissingWith)).toEqual([{ line: 4, name: 'Flow checkout' }]);
+
+    const flowProtected = [
+      'jobs:',
+      '  test:',
+      '    steps:',
+      '      - { name: Flow safe, uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1, with: { persist-credentials: false } }',
+      "      - { name: Quoted false, uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1, with: { persist-credentials: 'false' } }",
+    ].join('\n');
+    expect(findUnprotectedCheckouts(flowProtected)).toEqual([]);
+
+    const detachedUnprotected = [
+      'jobs:',
+      '  test:',
+      '    steps:',
+      '      -',
+      '          name: Detached checkout',
+      '          uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+    ].join('\n');
+    expect(findUnprotectedCheckouts(detachedUnprotected)).toEqual([{ line: 6, name: 'Detached checkout' }]);
+
+    const malformed = 'jobs:\n  test:\n    steps: [unclosed';
+    expect(findUnprotectedCheckouts(malformed)).toEqual([
+      expect.objectContaining({ reason: expect.stringMatching(/YAML parse error:/) }),
+    ]);
   });
 });

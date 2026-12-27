@@ -1,69 +1,81 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+import {
+  getDocumentSteps,
+  getKeyLine,
+  getWorkflowJobs,
+  isPlainObject,
+  listYamlFiles,
+  parseWorkflowYaml,
+} from '../../../../scripts/lib/githubActionsYaml.js';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 const WORKFLOWS_DIR = join(REPO_ROOT, '.github/workflows');
-const WORKFLOW_FILES = readdirSync(WORKFLOWS_DIR).filter((name) => /\.ya?ml$/i.test(name)).sort();
-
-const stripComment = (line) => line.replace(/(^|\s)#.*$/, '');
+const WORKFLOW_FILES = listYamlFiles(WORKFLOWS_DIR).map((path) => basename(path));
 
 /**
- * Extract the top-level `concurrency:` block (inline value or indented child lines),
- * returning null when a workflow omits top-level concurrency.
+ * Validate that a workflow declares a non-empty top-level `concurrency` string
+ * or a mapping with a non-empty `group`, failing closed on malformed YAML.
  */
-function extractTopLevelConcurrency(yaml) {
-  const lines = yaml.split('\n');
-  for (let i = 0; i < lines.length; i += 1) {
-    const clean = stripComment(lines[i]);
-    const match = clean.match(/^concurrency:(.*)$/);
-    if (!match) continue;
-    const inlineValue = match[1].trim();
-    if (inlineValue) return { inline: inlineValue, lines: [] };
-    const blockLines = [];
-    for (let j = i + 1; j < lines.length; j += 1) {
-      const next = stripComment(lines[j]);
-      if (!next.trim()) continue;
-      if (!/^\s+/.test(next)) break;
-      blockLines.push(next);
-    }
-    return { inline: '', lines: blockLines };
+function validateTopLevelConcurrency(yaml, file) {
+  const { doc, locations, violations: parseViolations } = parseWorkflowYaml(yaml, file);
+  if (parseViolations.length > 0) return parseViolations;
+
+  const push = (line, reason) => [file === undefined ? { line, reason } : { file, line, reason }];
+  if (!Object.hasOwn(doc, 'concurrency')) {
+    return push(1, 'missing top-level concurrency block');
   }
-  return null;
+  const concurrencyLine = getKeyLine(locations, doc, 'concurrency', 1);
+  const concurrency = doc.concurrency;
+  if (typeof concurrency === 'string') {
+    return concurrency.trim().length > 0
+      ? []
+      : push(concurrencyLine, 'top-level concurrency string must be non-empty');
+  }
+  if (isPlainObject(concurrency)) {
+    const group = concurrency.group;
+    if (typeof group === 'string' && group.trim().length > 0) return [];
+    const groupLine = Object.hasOwn(concurrency, 'group')
+      ? getKeyLine(locations, concurrency, 'group', concurrencyLine)
+      : concurrencyLine;
+    return push(groupLine, 'top-level concurrency mapping must declare a non-empty group');
+  }
+  return push(concurrencyLine, 'top-level concurrency must be a non-empty string or a mapping with a non-empty group');
 }
 
-/** True when a workflow declares a non-empty top-level `concurrency` block. */
+/** True when a workflow declares a valid non-empty top-level `concurrency` block. */
 function hasTopLevelConcurrency(yaml) {
-  const block = extractTopLevelConcurrency(yaml);
-  if (!block) return false;
-  if (block.inline) return true;
-  return block.lines.some((line) => /^\s+group:\s*\S+/.test(line));
+  return validateTopLevelConcurrency(yaml).length === 0;
 }
 
-/** Extract the literal `run: |` script body from a workflow step. */
+/** Extract all step `run:` scripts from a parsed workflow YAML document. */
+function extractRunScripts(yaml) {
+  const { doc, locations, violations: parseViolations } = parseWorkflowYaml(yaml);
+  if (parseViolations.length > 0) return null;
+  const { steps, violations: stepViolations } = getDocumentSteps(doc, locations);
+  if (stepViolations.length > 0) return null;
+  return steps
+    .filter(({ step }) => typeof step.run === 'string' && step.run.trim().length > 0)
+    .map(({ step, line, jobId }) => ({
+      jobId,
+      name: Object.hasOwn(step, 'name') && step.name !== null && step.name !== undefined ? String(step.name) : '',
+      line: getKeyLine(locations, step, 'run', line),
+      script: step.run.trimEnd(),
+    }));
+}
+
+/** Extract the `Request picodot` (or `gh api`) `run:` script body from auto-reviewer.yml. */
 function extractRunScript(yaml) {
-  const lines = yaml.split('\n');
-  const start = lines.findIndex((line) => /^\s+run:\s*\|-?\s*$/.test(line));
-  if (start === -1) return null;
-  const runIndent = lines[start].match(/^(\s*)/)[1].length;
-  const body = [];
-  for (let i = start + 1; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (!line.trim()) {
-      body.push('');
-      continue;
-    }
-    const indent = line.match(/^(\s*)/)[1].length;
-    if (indent <= runIndent) break;
-    body.push(line);
-  }
-  const nonEmpty = body.filter((line) => line.trim().length > 0);
-  if (nonEmpty.length === 0) return null;
-  const minIndent = Math.min(...nonEmpty.map((line) => line.match(/^(\s*)/)[1].length));
-  return body.map((line) => line.slice(minIndent)).join('\n').trimEnd();
+  const scripts = extractRunScripts(yaml);
+  if (!scripts || scripts.length === 0) return null;
+  const target = scripts.find((entry) => entry.name === 'Request picodot')
+    ?? scripts.find((entry) => /\bgh\s+api\b/.test(entry.script))
+    ?? scripts[0];
+  return target.script;
 }
 
 /**
@@ -71,43 +83,57 @@ function extractRunScript(yaml) {
  * checkout-free boundary, pipefail, and standalone-jq paginated review lookup.
  */
 function findAutoReviewerGuardViolations(yaml) {
+  const { doc, locations, violations: parseViolations } = parseWorkflowYaml(yaml);
+  if (parseViolations.length > 0) return parseViolations.map((v) => v.reason);
+
   const violations = [];
-  const concurrency = extractTopLevelConcurrency(yaml);
-  if (!concurrency) {
+  if (!Object.hasOwn(doc, 'concurrency') || !isPlainObject(doc.concurrency)) {
     violations.push('missing top-level concurrency block');
   } else {
-    const hasPrGroup = concurrency.lines.some((line) =>
-      /^\s+group:\s*auto-reviewer-\$\{\{\s*github\.event\.pull_request\.number\s*\}\}\s*$/.test(line),
-    );
-    if (!hasPrGroup) {
+    const group = typeof doc.concurrency.group === 'string' ? doc.concurrency.group.trim() : '';
+    if (!/^auto-reviewer-\$\{\{\s*github\.event\.pull_request\.number\s*\}\}$/.test(group)) {
       violations.push('concurrency.group must be scoped to auto-reviewer-${{ github.event.pull_request.number }}');
     }
-    const disablesCancel = concurrency.lines.some((line) => /^\s+cancel-in-progress:\s*false\s*$/.test(line));
-    if (!disablesCancel) {
+    if (doc.concurrency['cancel-in-progress'] !== false) {
       violations.push('concurrency.cancel-in-progress must be false');
     }
   }
 
-  const activeLines = yaml.split('\n').map(stripComment);
-  const excludesDrafts = activeLines.some((line) => /!github\.event\.pull_request\.draft\b/.test(line));
+  const { jobsMap, violations: jobViolations } = getWorkflowJobs(doc, locations);
+  violations.push(...jobViolations.map((v) => v.reason));
+
+  const requestJob = jobsMap.get('request')?.job;
+  const excludesDrafts = typeof requestJob?.if === 'string' && /!github\.event\.pull_request\.draft\b/.test(requestJob.if);
   if (!excludesDrafts) {
     violations.push('request job condition must exclude draft PRs with !github.event.pull_request.draft');
   }
 
-  const usesCheckout = activeLines.some((line) => /\bactions\/checkout\b/.test(line));
+  const { steps, violations: stepViolations } = getDocumentSteps(doc, locations);
+  if (jobViolations.length === 0) {
+    violations.push(...stepViolations.map((v) => v.reason));
+  }
+
+  const usesCheckout = steps.some(({ step }) => typeof step.uses === 'string' && /\bactions\/checkout\b/.test(step.uses));
   if (usesCheckout) {
     violations.push('auto-reviewer.yml must remain checkout-free (no actions/checkout)');
   }
 
-  const script = extractRunScript(yaml) ?? '';
-  const joinedScript = script.replace(/\\\n\s*/g, ' ');
+  const runScripts = steps
+    .filter(({ step }) => typeof step.run === 'string' && step.run.trim().length > 0)
+    .map(({ step }) => step.run);
 
-  const hasPipefail = /(?:^|\n)\s*set\s+(?:-[a-zA-Z]*o\s+pipefail|-[a-zA-Z]*\s+-o\s+pipefail)/.test(script);
+  const ghApiScripts = runScripts.filter((script) => /\bgh\s+api\b/.test(script));
+  const scriptsNeedingPipefail = ghApiScripts.length > 0 ? ghApiScripts : runScripts;
+  const hasPipefail = scriptsNeedingPipefail.length > 0 && scriptsNeedingPipefail.every((script) =>
+    /(?:^|\n)\s*set\s+(?:-[a-zA-Z]*o\s+pipefail|-[a-zA-Z]*\s+-o\s+pipefail)/.test(script),
+  );
   if (!hasPipefail) {
     violations.push('run script must enable pipefail so gh api failures propagate');
   }
 
-  const ghApiLines = joinedScript.split('\n').filter((line) => /\bgh\s+api\b/.test(line));
+  const ghApiLines = runScripts.flatMap((script) =>
+    script.replace(/\\\n\s*/g, ' ').split('\n').filter((line) => /\bgh\s+api\b/.test(line)),
+  );
   const slurpCalls = ghApiLines.filter((line) => /--paginate\b/.test(line) && /--slurp\b/.test(line));
   if (slurpCalls.length === 0) {
     violations.push('synchronize review lookup must pass both --paginate and --slurp to gh api');
@@ -307,13 +333,27 @@ describe('GitHub Actions concurrency contract', () => {
     expect(missing).toEqual([]);
   });
 
-  it('rejects workflows that omit, comment out, or only job-scope concurrency', () => {
+  it('rejects workflows that omit, comment out, empty, null, malform, or only job-scope concurrency', () => {
     expect(hasTopLevelConcurrency('name: Valid\nconcurrency:\n  group: pr-${{ github.ref }}\n')).toBe(true);
     expect(hasTopLevelConcurrency('name: ValidShorthand\nconcurrency: deploy-prod\n')).toBe(true);
     expect(hasTopLevelConcurrency('name: Missing\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n')).toBe(false);
     expect(hasTopLevelConcurrency('name: Commented\n# concurrency:\n#   group: test\njobs:\n')).toBe(false);
     expect(hasTopLevelConcurrency('name: Empty\nconcurrency:\njobs:\n  build:\n    runs-on: ubuntu-latest\n')).toBe(false);
+    expect(hasTopLevelConcurrency('name: EmptyMapping\nconcurrency: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n')).toBe(false);
+    expect(hasTopLevelConcurrency('name: NullConcurrency\nconcurrency: null\njobs:\n  build:\n    runs-on: ubuntu-latest\n')).toBe(false);
+    expect(hasTopLevelConcurrency('name: EmptyString\nconcurrency: "   "\njobs:\n  build:\n    runs-on: ubuntu-latest\n')).toBe(false);
     expect(hasTopLevelConcurrency('name: JobScopedOnly\njobs:\n  build:\n    concurrency:\n      group: job-only\n')).toBe(false);
+    expect(hasTopLevelConcurrency('name: Malformed\nconcurrency: { group: [unclosed\n')).toBe(false);
+
+    expect(validateTopLevelConcurrency('name: EmptyMapping\nconcurrency: {}\n', 'bad.yml')).toEqual([
+      expect.objectContaining({ file: 'bad.yml', line: 2, reason: expect.stringMatching(/non-empty group/) }),
+    ]);
+    expect(validateTopLevelConcurrency('name: NullConcurrency\nconcurrency: null\n', 'bad.yml')).toEqual([
+      expect.objectContaining({ file: 'bad.yml', line: 2, reason: expect.stringMatching(/non-empty string or a mapping/) }),
+    ]);
+    expect(validateTopLevelConcurrency('name: Malformed\nconcurrency: { group: [unclosed\n', 'bad.yml')).toEqual([
+      expect.objectContaining({ file: 'bad.yml', reason: expect.stringMatching(/YAML parse error:/) }),
+    ]);
   });
 });
 
@@ -352,7 +392,7 @@ describe('auto-reviewer.yml workflow guards', () => {
       'auto-reviewer.yml must remain checkout-free (no actions/checkout)',
     );
 
-    const withoutPipefail = autoReviewerYaml.replace('set -euo pipefail\n', '');
+    const withoutPipefail = autoReviewerYaml.replace(/^ *set -euo pipefail\n/m, '');
     expect(findAutoReviewerGuardViolations(withoutPipefail)).toContain(
       'run script must enable pipefail so gh api failures propagate',
     );
@@ -371,6 +411,34 @@ describe('auto-reviewer.yml workflow guards', () => {
     expect(findAutoReviewerGuardViolations(withSlurpAndGhJq)).toContain(
       'gh api --slurp cannot be combined with --jq/-q; pipe to standalone jq instead',
     );
+
+    const withFlowCheckout = `${autoReviewerYaml}\n      - { name: Flow checkout, uses: actions/checkout@v7 }\n`;
+    expect(findAutoReviewerGuardViolations(withFlowCheckout)).toContain(
+      'auto-reviewer.yml must remain checkout-free (no actions/checkout)',
+    );
+
+    const withPrecedingRunBlock = autoReviewerYaml.replace(
+      '    steps:\n',
+      [
+        '    steps:',
+        '      - name: Log context',
+        '        run: |',
+        '          set -euo pipefail',
+        '          echo "starting"',
+        '',
+      ].join('\n'),
+    );
+    expect(findAutoReviewerGuardViolations(withPrecedingRunBlock)).toEqual([]);
+    expect(extractRunScript(withPrecedingRunBlock)).toContain('gh api --paginate --slurp');
+
+    const withSecondBrokenRunBlock = withPrecedingRunBlock.replace('| jq -r ', '--jq ');
+    expect(findAutoReviewerGuardViolations(withSecondBrokenRunBlock)).toContain(
+      'gh api --slurp cannot be combined with --jq/-q; pipe to standalone jq instead',
+    );
+
+    expect(findAutoReviewerGuardViolations('concurrency: { group: [unclosed\n')).toEqual([
+      expect.stringMatching(/YAML parse error:/),
+    ]);
   });
 
   it('skips shell/jq integration on Windows or hosts without jq, but requires both tools on hosted Ubuntu', () => {

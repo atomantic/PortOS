@@ -1,112 +1,16 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  getKeyLine,
+  getWorkflowJobs,
+  isPlainObject,
+  parsePermissionsBlock,
+  parseWorkflowYaml,
+} from '../../../../scripts/lib/githubActionsYaml.js';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
-import { loadYamlWithLocations } from '../../../lib/yamlLoad.js';
 
 const RELEASE_WORKFLOW = '.github/workflows/release.yml';
 const CI_WORKFLOW = '.github/workflows/ci.yml';
-
-const PERMISSION_LEVELS = new Map([
-  ['none', 0],
-  ['read', 1],
-  ['write', 2],
-]);
-
-const SHORTHAND_LEVELS = new Map([
-  ['read-all', 1],
-  ['write-all', 2],
-]);
-
-const isPlainObject = (value) => Object.prototype.toString.call(value) === '[object Object]';
-
-function getKeyLine(locations, mapping, key, fallbackLine) {
-  const entryMeta = locations.get(mapping)?.keys.get(key);
-  return entryMeta?.valueLine ?? entryMeta?.keyLine ?? fallbackLine;
-}
-
-function parseWorkflowYaml(yamlText, file) {
-  let doc;
-  let locations;
-  try {
-    ({ value: doc, locations } = loadYamlWithLocations(String(yamlText ?? '')));
-  } catch (error) {
-    return {
-      doc: null,
-      locations: null,
-      violations: [{
-        file,
-        line: error.line ?? 1,
-        reason: `YAML parse error: ${error.message}`,
-      }],
-    };
-  }
-
-  if (!isPlainObject(doc)) {
-    return {
-      doc: null,
-      locations: null,
-      violations: [{
-        file,
-        line: 1,
-        reason: 'workflow YAML must be a mapping',
-      }],
-    };
-  }
-
-  return { doc, locations, violations: [] };
-}
-
-function parsePermissionsBlock(rawPermissions, permsLine, locations, contextLabel, file) {
-  if (typeof rawPermissions === 'string') {
-    const allLevel = SHORTHAND_LEVELS.get(rawPermissions);
-    if (allLevel !== undefined) {
-      return {
-        parsed: { allLevel, allLabel: rawPermissions, scopes: new Map(), line: permsLine },
-        violations: [],
-      };
-    }
-    return {
-      parsed: null,
-      violations: [{
-        file,
-        line: permsLine,
-        reason: `${contextLabel} permissions: unknown shorthand "${rawPermissions}" (expected "read-all", "write-all", or a mapping)`,
-      }],
-    };
-  }
-
-  if (!isPlainObject(rawPermissions)) {
-    return {
-      parsed: null,
-      violations: [{
-        file,
-        line: permsLine,
-        reason: `${contextLabel} permissions: must be "read-all", "write-all", or a mapping`,
-      }],
-    };
-  }
-
-  const scopes = new Map();
-  const violations = [];
-  for (const [scope, level] of Object.entries(rawPermissions)) {
-    const scopeLine = getKeyLine(locations, rawPermissions, scope, permsLine);
-    const rank = typeof level === 'string' ? PERMISSION_LEVELS.get(level) : undefined;
-    if (rank === undefined) {
-      violations.push({
-        file,
-        line: scopeLine,
-        reason: `${contextLabel} permissions.${scope}: invalid level ${JSON.stringify(level)} (expected "none", "read", or "write")`,
-      });
-      continue;
-    }
-    scopes.set(scope, { level, rank, line: scopeLine });
-  }
-
-  return {
-    parsed: { allLevel: 0, allLabel: null, scopes, line: permsLine },
-    violations,
-  };
-}
 
 function resolveReleaseFullCiGrant(releaseDoc, locations) {
   if (!Object.hasOwn(releaseDoc, 'jobs') || !isPlainObject(releaseDoc.jobs)) {
@@ -229,31 +133,13 @@ function validateReleaseCiPermissions(releaseYaml, ciYaml) {
     }
   }
 
-  if (!Object.hasOwn(ci.doc, 'jobs') || ci.doc.jobs === null || ci.doc.jobs === undefined) {
-    return violations;
-  }
+  const { jobs, violations: jobViolations } = getWorkflowJobs(ci.doc, ci.locations, {
+    file: CI_WORKFLOW,
+    contextPrefix: 'ci.yml',
+  });
+  violations.push(...jobViolations);
 
-  const jobsLine = getKeyLine(ci.locations, ci.doc, 'jobs', 1);
-  if (!isPlainObject(ci.doc.jobs)) {
-    violations.push({
-      file: CI_WORKFLOW,
-      line: jobsLine,
-      reason: 'ci.yml jobs must be a mapping',
-    });
-    return violations;
-  }
-
-  for (const [jobId, job] of Object.entries(ci.doc.jobs)) {
-    const jobLine = getKeyLine(ci.locations, ci.doc.jobs, jobId, jobsLine);
-    if (!isPlainObject(job)) {
-      violations.push({
-        file: CI_WORKFLOW,
-        line: jobLine,
-        reason: `ci.yml job "${jobId}" must be a mapping`,
-      });
-      continue;
-    }
-
+  for (const { id: jobId, job, line: jobLine } of jobs) {
     if (!Object.hasOwn(job, 'permissions')) continue;
 
     const permsLine = getKeyLine(ci.locations, job, 'permissions', jobLine);
