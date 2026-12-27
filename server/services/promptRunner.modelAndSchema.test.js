@@ -918,3 +918,13 @@ describe('promptRunner — Tier 2 schema/type correction (issue #2350)', () => {
     expect(out.fixTier).toBeUndefined();
   });
 });
+
+describe('trusted custom free model pin', () => {
+  const provider = { id: 'preview', type: 'api', noProviderFallback: true, defaultModel: 'stealth/preview', models: ['stealth/preview', 'paid/model'] };
+  it('never changes a disappeared default to the available paid model', () => {
+    expect(resolveEffectiveModel(provider, null)).toBe('stealth/preview');
+    expect(() => resolveEffectiveModel({ ...provider, models: ['paid/model'] }, null)).toThrow(/pinned model/);
+    expect(() => resolveEffectiveModel(provider, 'retired/free')).toThrow(/pinned model/);
+    expect(() => resolveEffectiveModel({ ...provider, models: [] }, null)).toThrow(/pinned model/);
+  });
+});

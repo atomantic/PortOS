@@ -38,6 +38,18 @@
  * `LOCAL_RUNTIMES`.
  */
 
+/** Reserved namespace for a per-instance custom OpenCode gateway. */
+export const CUSTOM_OPENAI_NAMESPACE = 'portos-custom';
+
+/** An explicitly trusted custom hosted endpoint is HTTPS, and its authority
+ *  belongs only to this origin, never a vendor-wide allowlist. */
+export function customOpenAiOrigin(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.origin : null;
+  } catch { return null; }
+}
+
 /** The four families a definition belongs to. */
 export const SERVICE_FAMILIES = Object.freeze(['subscription', 'api-key', 'local', 'fleet']);
 
@@ -384,6 +396,7 @@ export function resolveServiceInstance(input) {
     plan,
     transports,
     credentials: { ...(raw.credentials || {}) },
+    ...(typeof raw.trustedEndpointOrigin === 'string' ? { trustedEndpointOrigin: raw.trustedEndpointOrigin } : {}),
     credentialVia: raw.credentialVia === 'bootstrap' || raw.credential?.via === 'bootstrap' ? 'bootstrap' : 'stored',
   };
 }

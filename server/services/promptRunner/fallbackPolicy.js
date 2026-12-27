@@ -149,12 +149,12 @@ export async function recoverProviderFailure(args, rawArgs, firstError) {
     throw stripFallbackContext(error);
   };
 
-  if (rawArgs.allowFallback === false) {
+  if (rawArgs.allowFallback === false || failed.noProviderFallback === true) {
     // A pinned provider still corrects a stale model on that SAME provider when the caller opts in
     // (`allowModelCorrection`): the pin protects provider identity (e.g. a tool-free admission),
     // and a model the provider no longer lists cannot succeed on any retry. An answer off the
     // caller's `responseSchema` is asked for once more there too. No other provider is tried.
-    if (rawArgs.allowModelCorrection === true) {
+    if (rawArgs.allowModelCorrection === true && failed.noProviderFallback !== true) {
       try {
         const tier1Result = await attemptConfigCorrection({
           args, source: rawArgs.source, failed, failedModel, category, investigation, primaryKey, stopOnTerminalRequest,

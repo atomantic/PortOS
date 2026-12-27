@@ -1,5 +1,5 @@
 /** Execute API runs and stream provider responses through terminal settlement. */
-import { evaluateSecretEndpoint } from '../endpointGuard.js';
+import { evaluateSecretEndpoint, providerAllowsCustomEndpoint } from '../endpointGuard.js';
 import { existsSync } from 'node:fs';
 import { join, extname, basename, isAbsolute } from 'node:path';
 import { apiGenerationOptions, openRouterBodyFragment, thinkLevelBodyFragment } from './generationOptions.js';
@@ -169,7 +169,7 @@ export function createApiStreamExecutor({
     // Never send the API key to an arbitrary/metadata host (SSRF / key
     // exfiltration). Keyless local-LLM runs are unaffected.
     const endpointGuard = provider.apiKey
-      ? evaluateSecretEndpoint(provider.endpoint, { allowCustomEndpoint: provider.allowCustomEndpoint === true })
+      ? evaluateSecretEndpoint(provider.endpoint, { allowCustomEndpoint: providerAllowsCustomEndpoint(provider) })
       : { allowed: true, reason: null };
 
     const ensureProviderReady = hooks.ensureProviderReady || (async () => ({ success: true }));

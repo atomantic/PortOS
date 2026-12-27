@@ -42,7 +42,7 @@ import { applyServicePlanFilter, instanceForConnection } from './providerService
  * the service writes are its own, while a harness-behaviour variable beside
  * them (`ANTHROPIC_SMALL_FAST_MODEL`) stays the preset's.
  */
-const DERIVED_PRESET_OWNED_KEYS = Object.freeze(['type', 'command', 'endpoint', 'apiKey', 'secretEnvVars', 'credentialBootstrap', ...BACKEND_MARKER_KEYS]);
+const DERIVED_PRESET_OWNED_KEYS = Object.freeze(['type', 'command', 'endpoint', 'apiKey', 'secretEnvVars', 'credentialBootstrap', 'customEndpointOrigin', 'noProviderFallback', ...BACKEND_MARKER_KEYS]);
 
 /** `derived` when the three structural keys are set, else `legacy`. */
 export const presetKind = (record) => (isDerivedPreset(record) ? 'derived' : 'legacy');
@@ -221,7 +221,9 @@ export function materializeDerivedPreset({ record, harness, instance, catalog = 
   const secretEnvVars = [...new Set([...materialized.secretEnvVars, ...liveSecretNames(record, envVars)])];
   const listed = listedModels(instance, catalog);
   const splashSingleModel = instance.definition.id === 'splash' && listed.length === 1 ? listed[0] : null;
-  const models = splashSingleModel ? [splashSingleModel] : derivedPresetModels(record, instance, catalog);
+  const models = splashSingleModel ? [splashSingleModel]
+    : materialized.noProviderFallback === true && listed.length === 0 ? []
+      : derivedPresetModels(record, instance, catalog);
   if (splashSingleModel && harness.id === 'claude') {
     Object.assign(envVars, {
       ANTHROPIC_MODEL: splashSingleModel,
@@ -256,6 +258,11 @@ export function materializeDerivedPreset({ record, harness, instance, catalog = 
   for (const key of BACKEND_MARKER_KEYS) {
     if (Object.hasOwn(materialized, key)) derived[key] = materialized[key];
     else delete derived[key];
+  }
+  if (record.customEndpointOrigin || materialized.customEndpointOrigin || record.customOpenaiBacked) {
+    derived.allowCustomEndpoint = materialized.allowCustomEndpoint === true;
+    derived.customEndpointOrigin = materialized.customEndpointOrigin ?? null;
+    derived.noProviderFallback = materialized.noProviderFallback === true;
   }
   // `servicePlan` is a fact about the instance, read from it — never a stored snapshot.
   delete derived.servicePlan;

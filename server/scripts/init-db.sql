@@ -628,6 +628,8 @@ ALTER TABLE ai_connections ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEF
 
 ALTER TABLE ai_connections ADD COLUMN IF NOT EXISTS credential_via TEXT NOT NULL DEFAULT 'stored';
 
+ALTER TABLE ai_connections ADD COLUMN IF NOT EXISTS trusted_endpoint_origin TEXT;
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_ai_connections_slug
       ON ai_connections (slug)
       WHERE slug IS NOT NULL;

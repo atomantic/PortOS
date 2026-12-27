@@ -3,6 +3,7 @@
  * `ai_connections` rows and `serviceDefinitions.js`.
  */
 
+import { evaluateSecretEndpoint, hasTrustedCustomEndpoint } from '../aiToolkit/endpointGuard.js';
 import { z } from '../schema/index.js';
 import { harnessById } from './providerHarnesses.js';
 import { CONNECTION_CREDENTIAL_ENV_VARS } from './providerConnections.js';
@@ -142,6 +143,7 @@ export function instanceForConnection(connection, env = process.env) {
     transports: connection.transports,
     credentials: apiKey ? { apiKey } : {},
     credentialVia: connection.credentialVia,
+    trustedEndpointOrigin: connection.trustedEndpointOrigin,
   });
 }
 
@@ -292,7 +294,7 @@ const serviceDtoSchema = connectionDtoSchema.extend({
   bindingCount: z.number().int().nonnegative(),
   // One word a card can act on. `unknown-definition` is a row nothing composes
   // onto (a kind this release has no definition for), not a broken one.
-  readiness: z.enum(['ready', 'disabled', 'needs-endpoint', 'needs-credential', 'unknown-definition']),
+  readiness: z.enum(['ready', 'disabled', 'needs-endpoint', 'needs-credential', 'needs-trust', 'unknown-definition']),
 }).strict();
 
 function serviceReadiness(connection, definition, credentialSource) {
@@ -301,6 +303,8 @@ function serviceReadiness(connection, definition, credentialSource) {
   const declares = Object.keys(definition.transports);
   const reachable = declares.length === 0 || declares.some((protocol) => connection.transports?.[protocol]?.baseUrl);
   if (!reachable) return 'needs-endpoint';
+  if (definition.id === 'openai-compatible' && connection.hasCredentials
+      && !evaluateSecretEndpoint(connection.transports.openai?.baseUrl, { allowCustomEndpoint: hasTrustedCustomEndpoint(connection, connection.transports.openai?.baseUrl) }).allowed) return 'needs-trust';
   // A definition naming no conventional key variable (a bare OpenAI-compatible
   // endpoint) may honestly run keyless, so only a keyed vendor can be waiting on one.
   const needsKey = definition.family === 'api-key' && definition.credential.envVars.length > 0;

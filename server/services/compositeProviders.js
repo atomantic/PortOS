@@ -133,7 +133,9 @@ export function materializeComposite(id, { graph, settings, bootstraps, runtimes
   if (connection.enabled === false) return refuse('service-disabled', `Service "${ref.serviceSlug}" is switched off`);
   if (!isCompatible(harness, instance)) return refuse('incompatible', `${harness.label} cannot be pointed at ${instance.definition.label}`);
 
-  const models = applyServicePlanFilter(instance.definition, instance.plan, connection.catalog?.models || []);
+  const pinnedFree = instance.definition.id === 'openai-compatible' && Boolean(instance.trustedEndpointOrigin) && instance.plan === 'free';
+  const models = pinnedFree && connection.catalog?.state !== 'known'
+    ? [] : applyServicePlanFilter(instance.definition, instance.plan, connection.catalog?.models || []);
   const { record, error } = materializeRouteOutcome({
     harness,
     method: ref.method,
@@ -144,7 +146,7 @@ export function materializeComposite(id, { graph, settings, bootstraps, runtimes
     // No model pin unless the selection pairs one; the catalog's first entry
     // is the default a run with no model gets — mirroring a record with no
     // `defaultModel`, whose runs take the first of `models` today.
-    selection: { model: models[0] ?? null },
+    selection: { model: pinnedFree ? null : models[0] ?? null },
     overrides: { models: [...models] },
   });
   // A refusal is a REASON on this composite, not a failure of the lookup: the

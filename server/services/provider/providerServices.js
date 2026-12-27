@@ -33,7 +33,7 @@ import {
   takenServiceSlugs,
   toServiceDto,
 } from '../../lib/provider/providerServiceInstances.js';
-import { evaluateSecretEndpoint } from '../../lib/aiToolkit/endpointGuard.js';
+import { evaluateSecretEndpoint, hasTrustedCustomEndpoint, trustedCustomEndpointOrigin } from '../../lib/aiToolkit/endpointGuard.js';
 import { requireToolkit } from '../../lib/aiToolkitState.js';
 import { resolveServiceInstance, serviceDefinitionById } from '../../lib/serviceDefinitions.js';
 import {
@@ -85,9 +85,12 @@ async function listByProbe(connection, definition, { env, probe }) {
   // Same guard the runner and toolkit catalog apply: never attach a key to a host
   // it would refuse. A connection carries no custom-endpoint opt-in, but a host the
   // definition itself ships as its default (opencode.ai, api.moonshot.ai) is vetted.
-  if (apiKey) {
+  {
     const target = openai || anthropic;
-    const guard = evaluateSecretEndpoint(target, { allowCustomEndpoint: isShippedDefaultHost(definition, target) });
+    const guard = evaluateSecretEndpoint(target, {
+      hasSecret: Boolean(apiKey),
+      allowCustomEndpoint: isShippedDefaultHost(definition, target) || hasTrustedCustomEndpoint(connection, target),
+    });
     if (!guard.allowed) {
       console.warn(`⛔ Catalog refresh for ${connection.slug ?? connection.id} skipped: ${guard.reason}`);
       return { refreshed: false, error: `Endpoint blocked: ${guard.reason}` };
@@ -219,7 +222,7 @@ export async function getService(ref) {
  * `POST /services/:slug/refresh-catalog`.
  */
 export function createService({
-  definitionId, slug, label, plan, enabled = true, transports = {}, credentials = {}, credentialVia = 'stored',
+  definitionId, slug, label, plan, enabled = true, transports = {}, credentials = {}, credentialVia = 'stored', trustCustomEndpoint,
 }) {
   return serializeProviderGraph(async () => {
     requireProviderGraph();
@@ -233,6 +236,11 @@ export function createService({
     });
     const { definition } = instance;
     if (definition.legacyOnly) throw new ServerError('This integration is retained for existing connections only. Add an OpenAI-compatible endpoint instead.', { status: 400, code: 'SERVICE_DEFINITION_LEGACY_ONLY' });
+    const trustedEndpointOrigin = trustCustomEndpoint === true && definition.id === 'openai-compatible'
+      ? trustedCustomEndpointOrigin(instance.transports.openai?.baseUrl) : null;
+    if (trustCustomEndpoint === true && !trustedEndpointOrigin) {
+      throw new ServerError('Only a valid custom HTTPS endpoint can be explicitly trusted.', { status: 400, code: 'SERVICE_CUSTOM_ENDPOINT_INVALID' });
+    }
 
     const connection = {
       id: randomUUID(),
@@ -247,6 +255,7 @@ export function createService({
       plan: instance.plan,
       enabled,
       credentialVia,
+      ...(trustedEndpointOrigin ? { trustedEndpointOrigin } : {}),
     };
     await writeGraph({ connections: [connection], bindings: [], routes: [] });
     console.log(`🔗 Created service instance ${connection.slug} (${definition.id}, plan ${connection.plan})`);
@@ -531,6 +540,7 @@ export async function refreshServiceCatalog(ref, deps = {}) {
     // A listing belongs to the endpoint and credentials that answered it.
     // Changes to the plan or display settings can use the same answer.
     if (connection.definitionId !== source.definitionId || connection.credentialVia !== source.credentialVia
+      || connection.trustedEndpointOrigin !== source.trustedEndpointOrigin
       || !isDeepStrictEqual(connection.transports, source.transports)
       || !isDeepStrictEqual(connection.credentials, source.credentials)
       || !isDeepStrictEqual(connection.catalog, source.catalog)

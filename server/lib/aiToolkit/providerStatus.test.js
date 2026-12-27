@@ -352,6 +352,11 @@ describe('Provider Status Service', () => {
       }
     };
 
+    it('does not fall back from a pinned free custom provider even with a task fallback', () => {
+      const providers = { ...mockProviders, 'primary-provider': { ...mockProviders['primary-provider'], noProviderFallback: true } };
+      expect(statusService.getFallbackProvider('primary-provider', providers, 'fallback-provider-1')).toBeNull();
+    });
+
     it('should return task-level fallback first', () => {
       const result = statusService.getFallbackProvider(
         'primary-provider',

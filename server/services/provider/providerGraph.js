@@ -53,6 +53,7 @@ import {
 } from '../../lib/provider/providerServiceInstances.js';
 import { planServiceInstanceMerges } from '../../lib/provider/providerServiceMerge.js';
 import { SERVICE_CREDENTIAL_VIAS, assertServicePlan, serviceDefinitionById } from '../../lib/serviceDefinitions.js';
+import { evaluateSecretEndpoint, trustedCustomEndpointOrigin } from '../../lib/aiToolkit/endpointGuard.js';
 import { requireToolkit } from '../../lib/aiToolkitState.js';
 import { providerModeGroups } from '../../lib/aiToolkit/internal/providerModes.js';
 import {
@@ -536,7 +537,7 @@ export function connectionFanout(graph, connectionId) {
  * map is asking to remove the rest.
  */
 export function updateConnectionSettings({
-  connectionId, expectedRevision, label, transports, credentials, plan, enabled, credentialVia,
+  connectionId, expectedRevision, label, transports, credentials, plan, enabled, credentialVia, trustCustomEndpoint,
 }) {
   return serialize(async () => {
     requireProviderGraph();
@@ -562,6 +563,27 @@ export function updateConnectionSettings({
     }
 
     const nextVia = credentialVia ?? connection.credentialVia;
+    let trustedEndpointOrigin = connection.trustedEndpointOrigin;
+    if (definition?.id === 'openai-compatible') {
+      const nextEndpoint = (transports ?? connection.transports).openai?.baseUrl;
+      const oldEndpoint = connection.transports.openai?.baseUrl;
+      const origin = (endpoint) => { try { return new URL(endpoint).origin; } catch { return endpoint; } };
+      const originChanged = origin(nextEndpoint) !== origin(oldEndpoint);
+      if (originChanged && Object.keys(connection.credentials || {}).some((name) => name !== 'credentialPool' && !Object.hasOwn(credentials || {}, name))) {
+        throw new ServerError('Changing the endpoint origin requires re-entering or clearing the API key.', { status: 400, code: 'SERVICE_KEY_REBIND_REQUIRED' });
+      }
+      if (originChanged || trustCustomEndpoint === false) trustedEndpointOrigin = null;
+      if (trustCustomEndpoint === true) {
+        trustedEndpointOrigin = trustedCustomEndpointOrigin(nextEndpoint);
+        if (!trustedEndpointOrigin) throw new ServerError('Only a valid custom HTTPS endpoint can be explicitly trusted.', { status: 400, code: 'SERVICE_CUSTOM_ENDPOINT_INVALID' });
+      }
+      if ((originChanged || trustCustomEndpoint === false) && Object.entries(merged.credentials).some(([name, value]) => name !== 'credentialPool' && Boolean(value))
+          && !evaluateSecretEndpoint(nextEndpoint, { allowCustomEndpoint: trustedEndpointOrigin === trustedCustomEndpointOrigin(nextEndpoint) && trustedEndpointOrigin !== null }).allowed) {
+        throw new ServerError('Clear the stored API key or explicitly trust the new HTTPS endpoint first.', { status: 400, code: 'SERVICE_CUSTOM_ENDPOINT_UNTRUSTED' });
+      }
+    } else if (trustCustomEndpoint === true) {
+      throw new ServerError('Custom endpoint trust is only available for the generic service.', { status: 400, code: 'SERVICE_CUSTOM_ENDPOINT_INVALID' });
+    }
     const next = {
       ...connection,
       label: label ?? connection.label,
@@ -572,6 +594,7 @@ export function updateConnectionSettings({
       plan: plan ?? connection.plan,
       enabled: enabled ?? connection.enabled,
       credentialVia: nextVia,
+      ...(trustedEndpointOrigin !== undefined ? { trustedEndpointOrigin } : {}),
     };
     const { providers } = await providerService().getAllProviders();
     const routed = new Set(routes.map((route) => route.providerId));

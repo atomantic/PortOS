@@ -68,6 +68,7 @@ export const connectionDtoSchema = z.object({
   plan: z.enum(SERVICE_PLANS),
   enabled: z.boolean(),
   credentialVia: z.enum(SERVICE_CREDENTIAL_VIAS),
+  trustedEndpointOrigin: z.string().optional(),
 }).strict();
 
 /**
@@ -98,7 +99,7 @@ export const connectionHasCredentials = ({ credentials, credentialVia = 'stored'
 /** Publish connection metadata without stored credentials. */
 export const toConnectionDto = ({
   id, revision, kind, label, transports, credentials, catalog,
-  slug = null, definitionId = null, plan = 'paid', enabled = true, credentialVia = 'stored',
+  slug = null, definitionId = null, plan = 'paid', enabled = true, credentialVia = 'stored', trustedEndpointOrigin,
 }) => connectionDtoSchema.parse({
   id,
   revision,
@@ -112,6 +113,7 @@ export const toConnectionDto = ({
   plan,
   enabled,
   credentialVia,
+  ...(trustedEndpointOrigin ? { trustedEndpointOrigin } : {}),
 });
 
 // --- import ------------------------------------------------------------------

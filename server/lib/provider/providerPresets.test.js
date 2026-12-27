@@ -291,3 +291,20 @@ describe('planPresetBackfill over the shipped samples', () => {
     }
   });
 });
+
+describe('explicit trusted free custom service presets', () => {
+  it('keeps a user pin but drops offered models when catalog is no longer current', () => {
+    const instance = resolveServiceInstance({
+      definitionId: 'openai-compatible', slug: 'preview', plan: 'free',
+      transports: { openai: { baseUrl: 'https://preview.example/v1' } }, trustedEndpointOrigin: 'https://preview.example',
+      credentials: { apiKey: 'example-key' },
+    });
+    const preset = { id: 'preview-api', type: 'api', harnessId: 'direct', method: 'api', serviceId: 'preview',
+      defaultModel: 'stealth/preview', models: ['stealth/preview'] };
+    for (const catalog of [{ state: 'failed', models: ['stealth/preview'] }, { state: 'known', models: [] }]) {
+      const { record, error } = materializeDerivedPreset({ record: preset, harness: harnessById('direct'), instance, catalog });
+      expect(error).toBeNull();
+      expect(record).toMatchObject({ defaultModel: 'stealth/preview', models: [], noProviderFallback: true });
+    }
+  });
+});

@@ -26,7 +26,7 @@
  * — a bearer token has no business going there and it's the canonical SSRF
  * credential-theft target.
  *
- * Pure (no imports), and lives at the toolkit's own root — a peer of
+ * Pure, and lives at the toolkit's own root — a peer of
  * `errorDetection.js` — rather than under `internal/`, so PortOS's own
  * `server/services/*` (six modules, at #5619) can import it directly
  * without pulling the full toolkit barrel's much larger graph (routes,
@@ -39,6 +39,7 @@
  * private-range literals below still block the direct-IP SSRF vector.
  */
 
+import { customOpenAiOrigin } from '../serviceDefinitions.js';
 // Cloud-metadata hosts that must NEVER receive a bearer token (IMDS credential
 // theft is the classic SSRF payoff). Blocked regardless of opt-in.
 const METADATA_HOSTS = new Set([
@@ -227,3 +228,19 @@ export function assertSecretEndpoint(endpoint, { hasSecret = false, allowCustomE
     throw blocked;
   }
 }
+
+/** Consent is specific to a user-configured generic endpoint. It never adds a
+ * host to the registry, never allows non-HTTPS or metadata endpoints. */
+export function trustedCustomEndpointOrigin(endpoint) {
+  const origin = customOpenAiOrigin(endpoint);
+  return origin && evaluateSecretEndpoint(endpoint, { allowCustomEndpoint: true }).allowed ? origin : null;
+}
+
+export const hasTrustedCustomEndpoint = (instance, endpoint) => Boolean(
+  instance?.definitionId === 'openai-compatible' && instance.trustedEndpointOrigin
+    && instance.trustedEndpointOrigin === trustedCustomEndpointOrigin(endpoint)
+);
+
+/** A stored generic-service grant cannot follow a changed record endpoint. */
+export const providerAllowsCustomEndpoint = (provider, endpoint = provider?.endpoint) =>
+  provider?.allowCustomEndpoint === true && (!provider.customEndpointOrigin || provider.customEndpointOrigin === trustedCustomEndpointOrigin(endpoint));

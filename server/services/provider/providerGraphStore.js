@@ -37,6 +37,7 @@ const connectionRow = (row) => ({
   plan: row.plan ?? 'paid',
   enabled: row.enabled !== false,
   credentialVia: row.credential_via ?? 'stored',
+  ...(row.trusted_endpoint_origin ? { trustedEndpointOrigin: row.trusted_endpoint_origin } : {}),
 });
 
 const bindingRow = (row) => ({
@@ -83,8 +84,8 @@ export async function readGraph() {
 // clause could run.
 const upsertConnection = (client, connection) => client.query(
   `INSERT INTO ai_connections
-     (id, revision, kind, label, transports, credentials, catalog, slug, definition_id, plan, enabled, credential_via, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, 'paid'), COALESCE($11, true), COALESCE($12, 'stored'), NOW())
+     (id, revision, kind, label, transports, credentials, catalog, slug, definition_id, plan, enabled, credential_via, trusted_endpoint_origin, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, 'paid'), COALESCE($11, true), COALESCE($12, 'stored'), $13, NOW())
    ON CONFLICT (id) DO UPDATE SET
      revision = ai_connections.revision + 1,
      kind = EXCLUDED.kind, label = EXCLUDED.label,
@@ -95,12 +96,13 @@ const upsertConnection = (client, connection) => client.query(
      plan = COALESCE($10, ai_connections.plan),
      enabled = COALESCE($11, ai_connections.enabled),
      credential_via = COALESCE($12, ai_connections.credential_via),
+     trusted_endpoint_origin = EXCLUDED.trusted_endpoint_origin,
      updated_at = NOW()`,
   [connection.id, connection.revision ?? 1, connection.kind, connection.label ?? '',
     toPgJson(connection.transports || {}), toPgJson(connection.credentials || {}),
     toPgJson(connection.catalog || { state: 'unknown', models: [] }),
     connection.slug ?? null, connection.definitionId ?? null, connection.plan ?? null,
-    typeof connection.enabled === 'boolean' ? connection.enabled : null, connection.credentialVia ?? null],
+    typeof connection.enabled === 'boolean' ? connection.enabled : null, connection.credentialVia ?? null, connection.trustedEndpointOrigin ?? null],
 );
 
 const upsertBinding = (client, binding) => client.query(
@@ -297,7 +299,7 @@ export async function deleteConnection(connectionId) {
  * @returns {Promise<number|null>} the new revision, or `null` if the row is gone
  */
 export async function saveConnectionSettings(
-  { id, label, transports, credentials, catalog, plan, enabled, credentialVia }, projections = [],
+  { id, label, transports, credentials, catalog, plan, enabled, credentialVia, trustedEndpointOrigin }, projections = [],
 ) {
   return withTransaction(async (client) => {
     const { rows } = await client.query(
@@ -305,12 +307,13 @@ export async function saveConnectionSettings(
           SET label = $2, transports = $3, credentials = $4, catalog = $5,
               plan = COALESCE($6, plan), enabled = COALESCE($7, enabled),
               credential_via = COALESCE($8, credential_via),
+              trusted_endpoint_origin = CASE WHEN $10 THEN $9 ELSE trusted_endpoint_origin END,
               revision = revision + 1, updated_at = NOW()
         WHERE id = $1
         RETURNING revision`,
       [id, label ?? '', toPgJson(transports || {}), toPgJson(credentials || {}),
         toPgJson(catalog || { state: 'unknown', models: [] }),
-        plan ?? null, typeof enabled === 'boolean' ? enabled : null, credentialVia ?? null],
+        plan ?? null, typeof enabled === 'boolean' ? enabled : null, credentialVia ?? null, trustedEndpointOrigin ?? null, trustedEndpointOrigin !== undefined],
     );
     if (rows.length === 0) return null;
     await stageProjections(client, projections);

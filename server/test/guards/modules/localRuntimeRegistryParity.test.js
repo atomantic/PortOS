@@ -14,14 +14,18 @@ import { MANAGED_RUNTIME_APPS } from '../../../lib/managedRuntimeApps.js';
 import { LOCAL_RUNTIME_LABELS, LOCAL_RUNTIME_MANAGE_URLS } from '../../../lib/modelPinMembership.js';
 import { OPENCODE_LOCAL_BASE_PROVIDERS } from '../../../lib/opencodeLocalProviders.js';
 import { PROVIDER_GATEWAYS } from '../../../lib/provider/providerGateways.js';
-import { SERVICE_DEFINITIONS } from '../../../lib/serviceDefinitions.js';
+import { CUSTOM_OPENAI_NAMESPACE, SERVICE_DEFINITIONS } from '../../../lib/serviceDefinitions.js';
 import { SETUP_RUNTIME_KINDS } from '../../../services/localRuntimeSetup.js';
 
 const RUNTIME_IDS = Object.keys(LOCAL_RUNTIMES).sort();
 
-const gatewayIds = new Set(PROVIDER_GATEWAYS.map((gateway) => gateway.id));
+const gatewayIds = new Set([...PROVIDER_GATEWAYS.map((gateway) => gateway.id), CUSTOM_OPENAI_NAMESPACE]);
 
 describe('local runtime registry parity (#22862)', () => {
+  it('the generic hosted namespace has no default endpoint and is not a local runtime', () => {
+    expect(OPENCODE_LOCAL_BASE_PROVIDERS[CUSTOM_OPENAI_NAMESPACE].options).not.toHaveProperty('baseURL');
+    expect(RUNTIME_IDS).not.toContain(CUSTOM_OPENAI_NAMESPACE);
+  });
   it.each([
     ['LOCAL_RUNTIME_LABELS', Object.keys(LOCAL_RUNTIME_LABELS), RUNTIME_IDS],
     ['LOCAL_RUNTIME_MANAGE_URLS', Object.keys(LOCAL_RUNTIME_MANAGE_URLS), RUNTIME_IDS],
