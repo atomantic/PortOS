@@ -4,37 +4,12 @@ import { withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
-import { createIngredientsBatch, findIngredientsByName, getIngredientsByRequestedIds } from '../catalogDB/ingredients.js';
+import { createIngredientsBatch, findIngredientsByRequestedNames, getIngredientsByRequestedIds } from '../catalogDB/ingredients.js';
 import { linkIngredientsToRefsBatch } from '../catalogDB/refs.js';
 import { attachMediaBatch } from '../catalogDB/media.js';
 import { lockCatalog } from '../catalogIdentity/snapshots.js';
 import { planFilmBundleCatalog } from './filmBundleCatalog.js';
 import { assertValidWorkId } from './_shared.js';
-
-const normalizeLookupName = value => String(value).trim().toLowerCase();
-
-function indexNameCandidates(candidates) {
-  const byName = new Map();
-  const add = (rawKey, candidate) => {
-    const key = normalizeLookupName(rawKey);
-    if (!key) return;
-    let list = byName.get(key);
-    if (!list) {
-      list = [];
-      byName.set(key, list);
-    }
-    if (list[list.length - 1] !== candidate) list.push(candidate);
-  };
-  for (const candidate of candidates) {
-    add(candidate.name, candidate);
-    if (Array.isArray(candidate.payload?.aliases)) {
-      for (const alias of candidate.payload.aliases) {
-        if (alias != null && typeof alias !== 'object') add(alias, candidate);
-      }
-    }
-  }
-  return byName;
-}
 
 /** Source reference bytes stay with the Film bundle; no existing Catalog media is changed. */
 export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new Map(), mediaBySource = new Map(), dryRun = false, client: transactionClient, refKind = 'work' } = {}) {
@@ -51,7 +26,7 @@ export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new 
     if (!items.length) return [];
 
     const resolvedById = await getIngredientsByRequestedIds(items.map(item => item.id), { client });
-    const nameCandidates = new Map();
+    let nameCandidates = new Map();
     const unresolved = items.filter(item => !resolvedById.has(item.id));
     if (unresolved.length) {
       const unresolvedIds = [...new Set(unresolved.map(item => item.id))];
@@ -61,22 +36,7 @@ export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new 
         const firstUnavailable = unresolved.find(item => unavailableIds.has(item.id));
         throw new ServerError(`Catalog identity is unavailable: ${firstUnavailable.id}`, { status: 409, code: 'FILM_BUNDLE_CATALOG_CONFLICT' });
       }
-      const unresolvedByType = new Map();
-      for (const item of unresolved) {
-        let group = unresolvedByType.get(item.type);
-        if (!group) {
-          group = [];
-          unresolvedByType.set(item.type, group);
-        }
-        group.push(item);
-      }
-      for (const [type, group] of unresolvedByType) {
-        const candidates = await findIngredientsByName(type, group.map(item => item.name), { client });
-        const byName = indexNameCandidates(candidates);
-        for (const item of group) {
-          nameCandidates.set(item.id, byName.get(normalizeLookupName(item.name)) ?? []);
-        }
-      }
+      nameCandidates = await findIngredientsByRequestedNames(unresolved, { client });
     }
 
     const plan = planFilmBundleCatalog(items, { resolvedById, nameCandidates, mediaById });

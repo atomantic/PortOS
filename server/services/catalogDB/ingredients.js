@@ -900,6 +900,16 @@ export async function getIngredientCards(ids) {
   });
 }
 
+const ingredientNameKeySql = (column, firstWord) => (
+  firstWord ? `split_part(lower(btrim(${column})), ' ', 1)` : `lower(btrim(${column}))`
+);
+
+const ingredientNameMatchSql = (targetSql, firstWord) => (
+  `(${ingredientNameKeySql('i.name', firstWord)} = ${targetSql}
+    OR (jsonb_typeof(i.payload->'aliases') = 'array'
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(i.payload->'aliases') a WHERE ${ingredientNameKeySql('a', firstWord)} = ${targetSql})))`
+);
+
 /**
  * Live records of `type` whose name or one of whose aliases equals one of
  * `names` (trimmed, case-insensitive), oldest first. Used to link to an
@@ -910,20 +920,56 @@ export async function getIngredientCards(ids) {
 export async function findIngredientsByName(type, names, { firstWord = false, client } = {}) {
   const keys = [...new Set((names || []).map((n) => String(n || '').trim().toLowerCase()).filter(Boolean))];
   if (!type || !keys.length) return [];
-  const key = (column) => (firstWord ? `split_part(lower(btrim(${column})), ' ', 1)` : `lower(btrim(${column}))`);
   const ingredientCols = INGREDIENT_LIGHT_COLS.split(', ').map((column) => `i.${column}`).join(', ');
-  const aliasKey = firstWord ? "split_part(lower(btrim(a)), ' ', 1)" : 'lower(btrim(a))';
   const exec = client ? client.query.bind(client) : query;
   const result = await exec(
     `SELECT ${ingredientCols} FROM catalog_ingredients i
        WHERE i.deleted = false AND ${survivingIngredientPredicate('i')} AND i.type = $1
-         AND (${key('i.name')} = ANY($2)
-           OR (jsonb_typeof(i.payload->'aliases') = 'array'
-             AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(i.payload->'aliases') a WHERE ${aliasKey} = ANY($2))))
+         AND ${ingredientNameMatchSql('ANY($2)', firstWord)}
        ORDER BY i.created_at, i.id`,
     [type, keys],
   );
   return result.rows.map(rowToIngredient);
+}
+
+/**
+ * Batched variant of `findIngredientsByName` that joins requested `{ id, type, name }`
+ * entries directly in PostgreSQL and returns `Map<id, Ingredient[]>` using the same
+ * SQL `lower(btrim(...))` predicate and `ORDER BY i.created_at, i.id` ordering.
+ * Matching stays in SQL so PostgreSQL collation semantics are never reimplemented in JS.
+ */
+export async function findIngredientsByRequestedNames(requests, { firstWord = false, client } = {}) {
+  const byId = new Map();
+  for (const req of requests || []) {
+    if (!req?.id || !req?.type || !String(req.name || '').trim()) continue;
+    if (!byId.has(req.id)) byId.set(req.id, { id: req.id, type: req.type, name: String(req.name) });
+  }
+  const valid = [...byId.values()];
+  if (!valid.length) return new Map();
+  const ingredientCols = INGREDIENT_LIGHT_COLS.split(', ').map((column) => `i.${column}`).join(', ');
+  const exec = client ? client.query.bind(client) : query;
+  const result = await exec(
+    `WITH requested AS (
+       SELECT r.id, r.type, ${ingredientNameKeySql('r.name', firstWord)} AS lookup_key
+         FROM unnest($1::text[], $2::text[], $3::text[]) AS r(id, type, name)
+     )
+     SELECT requested.id AS requested_key, ${ingredientCols}
+       FROM requested
+       JOIN catalog_ingredients i
+         ON i.deleted = false AND ${survivingIngredientPredicate('i')} AND i.type = requested.type
+        AND ${ingredientNameMatchSql('requested.lookup_key', firstWord)}
+      ORDER BY requested.id, i.created_at, i.id`,
+    [
+      valid.map((r) => r.id),
+      valid.map((r) => r.type),
+      valid.map((r) => r.name),
+    ],
+  );
+  const matches = new Map(valid.map((req) => [req.id, []]));
+  for (const row of result.rows) {
+    matches.get(row.requested_key)?.push(rowToIngredient(row));
+  }
+  return matches;
 }
 
 // Hybrid search: Reciprocal Rank Fusion over FTS (`search_tsv`) + vector

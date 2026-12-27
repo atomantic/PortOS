@@ -59,7 +59,28 @@ function createRecordingClient({
       if (/^LOCK TABLE\b/i.test(sql.trim())) {
         return { rows: [], rowCount: 0 };
       }
-      if (sql.includes('requested.id AS requested_key')) {
+      if (sql.includes("jsonb_array_elements_text(i.payload->'aliases')")) {
+        const [ids, types, names] = params;
+        const rows = [];
+        for (let idx = 0; idx < ids.length; idx++) {
+          const reqId = ids[idx];
+          const reqType = types[idx];
+          const reqKey = String(names[idx] || '').trim().toLowerCase();
+          for (const row of nameCandidateRows) {
+            if (row.requested_key) {
+              if (row.requested_key === reqId) rows.push(row);
+              continue;
+            }
+            if (row.type !== reqType) continue;
+            const aliases = row.payload?.aliases;
+            const matched = String(row.name || '').trim().toLowerCase() === reqKey
+              || (Array.isArray(aliases) && aliases.some((a) => String(a).trim().toLowerCase() === reqKey));
+            if (matched) rows.push({ ...row, requested_key: reqId });
+          }
+        }
+        return { rows, rowCount: rows.length };
+      }
+      if (sql.includes('catalog_canonical_ingredient_id(requested.id)')) {
         const wanted = new Set(params[0] || []);
         const rows = canonicalRows.filter((row) => wanted.has(row.requested_key));
         return { rows, rowCount: rows.length };
@@ -67,17 +88,6 @@ function createRecordingClient({
       if (sql.includes('SELECT id FROM catalog_ingredients WHERE id = ANY')) {
         const wanted = new Set(params[0] || []);
         const rows = rawConflictIds.filter((id) => wanted.has(id)).map((id) => ({ id }));
-        return { rows, rowCount: rows.length };
-      }
-      if (sql.includes("jsonb_array_elements_text(i.payload->'aliases')")) {
-        const [type, keys] = params;
-        const keySet = new Set(keys);
-        const rows = nameCandidateRows.filter((row) => {
-          if (row.type !== type) return false;
-          if (keySet.has(String(row.name || '').trim().toLowerCase())) return true;
-          const aliases = row.payload?.aliases;
-          return Array.isArray(aliases) && aliases.some((a) => keySet.has(String(a).trim().toLowerCase()));
-        });
         return { rows, rowCount: rows.length };
       }
       if (sql.includes('FROM catalog_tags WHERE id = ANY')) {
@@ -109,7 +119,7 @@ function createRecordingClient({
       if (sql.includes('INSERT INTO catalog_ingredient_revisions')) {
         return { rows: [], rowCount: (params[0] || []).length };
       }
-      if (sql.includes('FROM catalog_identity_operations')) {
+      if (sql.includes('catalog_identity_operations')) {
         return { rows: [], rowCount: 0 };
       }
       if (sql.includes('SELECT id FROM catalog_ingredients') && sql.includes('FOR UPDATE')) {
@@ -209,6 +219,33 @@ describe('linkFilmBundleCatalog batching and lock deferral', () => {
         type: items[1].type,
         name: 'Different Name',
         payload: { aliases: [items[1].name.toUpperCase()] },
+        tags: [],
+        embedding_model: null,
+        origin_instance_id: 'film-bundle-unit-test',
+        created_at: now,
+        updated_at: now,
+        deleted: false,
+        deleted_at: null,
+        sync_sequence: '1',
+      }],
+    });
+    await expect(linkFilmBundleCatalog(WORK_ID, items, { dryRun: true, client }))
+      .rejects.toMatchObject({ status: 409, code: 'FILM_BUNDLE_CATALOG_CONFLICT' });
+  });
+
+  it('uses SQL-returned requested_key directly without re-indexing Unicode collation keys in JS', async () => {
+    const { items } = makeBundle(1);
+    items[0].name = 'i';
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    // Simulate PostgreSQL lower('İ') === 'i' returning the row under requested_key,
+    // even though JS 'İ'.toLowerCase() === 'i\u0307' would not equal 'i'.
+    const { client } = createRecordingClient({
+      nameCandidateRows: [{
+        requested_key: items[0].id,
+        id: 'cat-chr-unicode-existing',
+        type: items[0].type,
+        name: 'İ',
+        payload: { description: 'Existing Unicode character' },
         tags: [],
         embedding_model: null,
         origin_instance_id: 'film-bundle-unit-test',
