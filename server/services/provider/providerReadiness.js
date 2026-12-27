@@ -19,6 +19,7 @@
 
 import { invalidateModelObservation } from '../modelObservation.js';
 
+import { scopeSplashServingModels } from '../../lib/splashServingModels.js';
 import { collapseSplashModelAliases, SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../../lib/splashRuntime.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
 import { isInstallSidecarRuntime, localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
@@ -372,7 +373,14 @@ export async function getProviderReadiness(provider, deps = {}) {
   // The probe returns `models: null` on every unreachable path, so this
   // needs no second reachability test.
   if (wanted) checks.push(modelCheck(runtime, wanted, result.models, result.error, { weights, setup }));
-  const offered = offeredModelIds(provider, runtime.kind);
+  // Splash's selectable catalog is its live process, not the service graph's
+  // saved union of installed/potential models. Reuse the already-read listing
+  // and the same projection as the provider picker. Keep the raw default check
+  // above and preserve missing/unknown listing failures.
+  const selectable = runtime.kind === 'splash' && result.reachable && result.models?.length > 0
+    ? await scopeSplashServingModels(provider, async () => result.models)
+    : provider;
+  const offered = offeredModelIds(selectable, runtime.kind);
   if (offered.length > 0) checks.push(catalogCheck(runtime, offered, result.models, result.error, { weights, setup, pinned: wanted }));
 
   return {

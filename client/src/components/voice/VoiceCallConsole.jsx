@@ -4,6 +4,7 @@ import { AVATAR_CHANNEL_COUNT } from '../../../../server/lib/voice/channels.js';
 import { AudioLines, Brain, ChevronDown, ChevronUp, Radio, ScanFace, Timer, Trash2, Video } from '../icons';
 import AvatarChannelsPanel from './AvatarChannelsPanel';
 import AvatarRuntimeSettings from './AvatarRuntimeSettings';
+import VideoFeedPicker from './VideoFeedPicker';
 import RealtimeCallPanel from './RealtimeCallPanel';
 import SatPhoneHandset from './SatPhoneHandset';
 import VoiceTurnContent from './VoiceTurnContent';
@@ -28,21 +29,25 @@ const TABS = ['video', 'brain', 'avatars', 'realtime'];
  */
 function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider, llmModel, llmResidency, onLlmSaved, agentDefaults, avatarData, avatarError, onUpdateAvatarData, onRefetchAvatar }) {
   const [realtimeMounted, setRealtimeMounted] = useState(() => tab === 'realtime');
-  const { data: library } = useAvatarLibrary();
+  const library = useAvatarLibrary();
   const choose = (next) => {
     const value = tab === next ? null : next;
     if (value === 'realtime') setRealtimeMounted(true);
     onSelectTab(value);
   };
-  const channel = activeChannelOf(library);
-  const videoStatus = channel?.renderer === 'rigged' ? channel.rig?.unavailable ? '3D unavailable' : 'Rigged 3D' : channel?.renderer === 'still' ? 'Still portrait' : runningAvatar ? 'Live' : 'Still portrait';
+  const channel = activeChannelOf(library.data);
+  const renderer = channel?.renderer ?? 'auto';
+  const livePortrait = renderer === 'auto' && runningAvatar;
+  const videoStatus = renderer === 'rigged' ? channel.rig?.unavailable ? '3D unavailable' : '3D sync'
+    : livePortrait ? 'Live' : 'Still portrait';
+  const runtime = <AvatarRuntimeSettings data={avatarData} error={avatarError} updateData={onUpdateAvatarData} refetch={onRefetchAvatar} compact />;
   const avatarsStatus = channel ? `CH${channel.index + 1} on air` : 'Channels';
   const brain = channelLlm(channel, llmProvider, llmModel);
   const brainModel = formatChannelLlmLabel(brain.provider, brain.model);
   const residencyBadge = voiceLlmResidencyBadge(llmResidency);
   const brainStatus = residencyBadge ? `${brainModel} · ${residencyBadge.short}` : brainModel;
   const tabs = [
-    { id: 'video', label: 'Video feed', status: videoStatus, Icon: Video, led: runningAvatar ? 'bg-port-accent shadow-[0_0_6px_rgb(var(--port-accent))]' : 'bg-port-success' },
+    { id: 'video', label: 'Video feed', status: videoStatus, Icon: Video, led: livePortrait ? 'bg-port-accent shadow-[0_0_6px_rgb(var(--port-accent))]' : 'bg-port-success' },
     { id: 'brain', label: 'Voice brain', status: brainStatus, Icon: Brain, led: residencyBadge?.led },
     { id: 'avatars', label: 'Channels', status: avatarsStatus, Icon: ScanFace },
     { id: 'realtime', label: 'Realtime voice', status: 'Speech to speech', Icon: AudioLines },
@@ -76,19 +81,14 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
       </div>
 
       {tab === 'video' && (
-        <div id="station-panel-video">
-          {channel?.renderer && channel.renderer !== 'auto' ? (
-            <div className="space-y-2 rounded-xl border border-port-border bg-port-card p-3">
-              <p className="text-sm font-semibold">{channel.renderer === 'rigged' ? 'Rigged 3D · experimental' : 'Still portrait'}</p>
-              <p className="text-xs text-port-text-muted">{channel.renderer === 'rigged' ? 'The browser drives the face from assistant audio. No generated frames or speech holdback. A still portrait is used when the rig cannot load.' : 'The selected channel uses its portrait without animation.'}</p>
-              <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => onSelectTab('avatars')}>Manage channel renderer</button>
-              <details>
-                <summary className="cursor-pointer text-xs text-port-text-muted">AvatarForcing runtime (optional)</summary>
-                <AvatarRuntimeSettings data={avatarData} error={avatarError} updateData={onUpdateAvatarData} refetch={onRefetchAvatar} compact />
-              </details>
-            </div>
-          ) : (
-            <AvatarRuntimeSettings data={avatarData} error={avatarError} updateData={onUpdateAvatarData} refetch={onRefetchAvatar} compact />
+        <div id="station-panel-video" className="space-y-2">
+          <VideoFeedPicker key={`${channel?.index}:${channel?.avatar}`}
+            library={library} channel={channel} onManage={() => onSelectTab('avatars')} />
+          {renderer === 'auto' ? runtime : (
+            <details>
+              <summary className="cursor-pointer text-xs text-port-text-muted">AvatarForcing runtime (optional)</summary>
+              {runtime}
+            </details>
           )}
         </div>
       )}

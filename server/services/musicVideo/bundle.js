@@ -404,8 +404,9 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
       if (!pool) throw bad('Music Video pool cannot be restored');
       await publishFilmCollection(pool, musicVideoCollectionId(id), published, client, videos);
       if (imageMap.size) {
-        const [{ insertImageIfAbsent }, { imageToRow }] = await Promise.all([import('../mediaAssetIndex/db.js'), import('../mediaAssetIndex/logic.js')]);
-        for (const filename of new Set(imageMap.values())) await insertImageIfAbsent(imageToRow({ filename, path: `/data/images/${filename}`, createdAt: timestamp, musicVideoImportProjectId: id }), client);
+        const [{ insertImagesIfAbsentBatch }, { imageToRow }] = await Promise.all([import('../mediaAssetIndex/db.js'), import('../mediaAssetIndex/logic.js')]);
+        const imageRows = [...new Set(imageMap.values())].map(filename => imageToRow({ filename, path: `/data/images/${filename}`, createdAt: timestamp, musicVideoImportProjectId: id }));
+        await insertImagesIfAbsentBatch(imageRows, client);
       }
       const notes = ['The packaged soundtrack is attached locally; any source track link and project lineage are retained as provenance.',
         'Source image metadata and video history are retained as provenance; verify reused Catalog references before rendering again.'];

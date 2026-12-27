@@ -14,13 +14,12 @@ import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { admittedRenderMap } from '../renderActivity.js';
 import { createProjectJobRunner } from './projects/projectJobRunner.js';
-import { requireProject } from './requireProject.js';
-import { mutateProjectRecord } from './projects/projects.js';
+import { requireProject, publishPage, mutateProjectRecord } from '../mediaPublish/owners.js';
 import { assertRenderCleanupIdle } from './render/renderCleanupActivity.js';
 import { inspectDcpReadiness, dcpSourceProblems, locateDcpTool, probeDcpSource, dcpSourceDigest } from './dcpPreflight.js';
 
 const exec = promisify(execFile);
-const active = admittedRenderMap('music-video-dcp', { noun: 'cinema package export', link: id => `/music-video/${encodeURIComponent(id)}` });
+const active = admittedRenderMap('music-video-dcp', { noun: 'cinema package export', link: publishPage });
 const failure = (message, code = 'DCP_UNAVAILABLE', status = 409) => new ServerError(message, { status, code });
 const runner = createProjectJobRunner({
   label: 'Cinema package export',

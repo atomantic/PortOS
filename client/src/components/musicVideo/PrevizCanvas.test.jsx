@@ -1,6 +1,6 @@
 import { act, render, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { Vector3 } from 'three';
+import { InstancedBufferAttribute, InstancedMesh, Quaternion, Vector3 } from 'three';
 import { buildProceduralHumanoidGlb } from '../../../../server/lib/humanoidAvatars/proceduralHumanoidGlb.js';
 import { parseGlb, serializeGlb } from '../../../../server/lib/humanoidAvatars/glbContainer.js';
 import PrevizCanvas from './PrevizCanvas.jsx';
@@ -57,6 +57,141 @@ it('draws the visible actors from the shot camera, darker by night than by day',
   expect(day.sky).not.toBe(night.sky);
   expect(day.intensity).toBeGreaterThan(night.intensity);
   await act(async () => { view.unmount(); });
+});
+
+it('keeps static world InstancedMesh buffers uploaded once across time-only and clock ticks, invalidating on world edits', async () => {
+  const labelPortal = { current: document.createElement('div') };
+  const world = {
+    version: 1,
+    seed: 7,
+    setting: 'outdoor',
+    sets: [{ id: 'set-1', ingredientId: 'place-1', position: [20, 10], rotationDegrees: 0 }],
+    paths: [
+      { id: 'road-1', kind: 'road', sides: 'buildings', width: 9, points: [[0, 0], [0, 80]] },
+      { id: 'foot-1', kind: 'footpath', sides: 'fence', width: 2.5, points: [[15, 0], [15, 60]] },
+    ],
+  };
+  const worldFrame = (overrides = {}) => ({
+    world,
+    clockMinutes: 12 * 60,
+    timeSec: 0,
+    camera: { position: [0, 6, 18], target: [0, 1, 0], focalLengthMm: 35, aspect: '16:9' },
+    actors: [actor('lead', [0, 0, 0])],
+    ...overrides,
+  });
+
+  const setMatrixSpy = vi.spyOn(InstancedMesh.prototype, 'setMatrixAt');
+  const needsUpdateSpy = vi.spyOn(InstancedBufferAttribute.prototype, 'needsUpdate', 'set');
+  let view;
+  try {
+    await act(async () => { view = render(<PrevizCanvas frame={worldFrame()} labelPortal={labelPortal} />); });
+    const { scene } = canvas.canvases.at(-1).state();
+    const instanced = [];
+    scene.traverse((node) => { if (node.isInstancedMesh) instanced.push(node); });
+    expect(instanced.length).toBeGreaterThan(2);
+    const mountUploads = needsUpdateSpy.mock.calls.length;
+    const mountMatrices = setMatrixSpy.mock.calls.length;
+    expect(mountUploads).toBe(instanced.length);
+    expect(mountMatrices).toBeGreaterThan(0);
+
+    // Time-only playback ticks (moving actor & camera, omitted worldPlaces) must not re-upload static geometry.
+    for (let tick = 1; tick <= 5; tick += 1) {
+      await act(async () => {
+        view.rerender(<PrevizCanvas frame={worldFrame({ timeSec: tick / 60, actors: [actor('lead', [tick * 0.2, 0, 0])] })} labelPortal={labelPortal} />);
+      });
+    }
+    expect(needsUpdateSpy).toHaveBeenCalledTimes(mountUploads);
+    expect(setMatrixSpy).toHaveBeenCalledTimes(mountMatrices);
+
+    // Changing clockMinutes updates sky and lamp emissive without re-uploading static instance matrices.
+    const daySky = scene.background.getHexString();
+    await act(async () => {
+      view.rerender(<PrevizCanvas frame={worldFrame({ clockMinutes: 22 * 60, timeSec: 0.2 })} labelPortal={labelPortal} />);
+    });
+    expect(scene.background.getHexString()).not.toBe(daySky);
+    expect(instanced.some((mesh) => mesh.material.emissiveIntensity === 1)).toBe(true);
+    expect(needsUpdateSpy).toHaveBeenCalledTimes(mountUploads);
+    expect(setMatrixSpy).toHaveBeenCalledTimes(mountMatrices);
+
+    // Replacing world reference invalidates memoization and uploads the new layout.
+    const editedWorld = {
+      ...world,
+      paths: [...world.paths, { id: 'track-1', kind: 'track', sides: 'open', width: 4, points: [[-20, 0], [-20, 50]] }],
+    };
+    await act(async () => {
+      view.rerender(<PrevizCanvas frame={worldFrame({ world: editedWorld, clockMinutes: 22 * 60 })} labelPortal={labelPortal} />);
+    });
+    expect(needsUpdateSpy.mock.calls.length).toBeGreaterThan(mountUploads);
+  } finally {
+    if (view) await act(async () => { view.unmount(); });
+    setMatrixSpy.mockRestore();
+    needsUpdateSpy.mockRestore();
+  }
+});
+
+it('skips Limb quaternion recomputation when coordinates are unchanged and updates when they move', async () => {
+  const labelPortal = { current: document.createElement('div') };
+  const frameWithHand = (target, timeSec) => ({
+    ...FRAME,
+    timeSec,
+    actors: [actor('lead', [0, 0, 0], { hands: { left: { target: [...target], weight: 1 } } })],
+  });
+
+  const quatSpy = vi.spyOn(Quaternion.prototype, 'setFromUnitVectors');
+  let view;
+  try {
+    await act(async () => { view = render(<PrevizCanvas frame={frameWithHand([0.3, 1.18, 0.23], 0)} labelPortal={labelPortal} />); });
+    const mountCalls = quatSpy.mock.calls.length;
+    expect(mountCalls).toBe(2); // upper arm + forearm
+
+    // Fresh target array with identical coordinates must skip quaternion recomputation.
+    await act(async () => { view.rerender(<PrevizCanvas frame={frameWithHand([0.3, 1.18, 0.23], 0.1)} labelPortal={labelPortal} />); });
+    expect(quatSpy).toHaveBeenCalledTimes(mountCalls);
+
+    // Moving the hand target updates limb transforms.
+    await act(async () => { view.rerender(<PrevizCanvas frame={frameWithHand([0.45, 1.35, 0.4], 0.2)} labelPortal={labelPortal} />); });
+    expect(quatSpy.mock.calls.length).toBeGreaterThan(mountCalls);
+  } finally {
+    if (view) await act(async () => { view.unmount(); });
+    quatSpy.mockRestore();
+  }
+});
+
+it('updates set-mode static greybox parts and practical lights when dark state or greybox reference changes', async () => {
+  const labelPortal = { current: document.createElement('div') };
+  const greybox = {
+    zones: [{ id: 'stage', color: '#445566' }],
+    parts: [
+      { id: 'floor', type: 'box', size: [20, 0.1, 14], position: [0, -0.05, 0], rotationDegrees: [0, 0, 0], zone: 'stage' },
+      { id: 'lamp-1', type: 'cylinder', radius: 0.2, height: 2, position: [2, 1, 0], rotationDegrees: [0, 0, 0], light: 'lamp' },
+    ],
+  };
+  const setFrame = (overrides = {}) => ({ ...FRAME, greybox, clockMinutes: null, ...overrides });
+  let view;
+  try {
+    await act(async () => { view = render(<PrevizCanvas frame={setFrame()} labelPortal={labelPortal} />); });
+    const { scene } = canvas.canvases.at(-1).state();
+    const countPointLights = () => {
+      let count = 0;
+      scene.traverse((node) => { if (node.isPointLight) count += 1; });
+      return count;
+    };
+    expect(countPointLights()).toBe(0);
+
+    // Switching to night turns on the practical lamp light.
+    await act(async () => { view.rerender(<PrevizCanvas frame={setFrame({ clockMinutes: 22 * 60 })} labelPortal={labelPortal} />); });
+    expect(countPointLights()).toBe(1);
+
+    // Adding a second practical lamp in a new greybox reference updates immediately.
+    const nextGreybox = {
+      ...greybox,
+      parts: [...greybox.parts, { id: 'lamp-2', type: 'cylinder', radius: 0.2, height: 2, position: [-2, 1, 0], rotationDegrees: [0, 0, 0], light: 'lamp' }],
+    };
+    await act(async () => { view.rerender(<PrevizCanvas frame={setFrame({ greybox: nextGreybox, clockMinutes: 22 * 60 })} labelPortal={labelPortal} />); });
+    expect(countPointLights()).toBe(2);
+  } finally {
+    if (view) await act(async () => { view.unmount(); });
+  }
 });
 
 it('poses a Catalog humanoid on its mark, seeks its gait, and keeps the fallback for an invalid attachment', async () => {

@@ -1564,7 +1564,7 @@ describe('daily challenge mix', () => {
     expect(last).toMatchObject({
       id: 'daily:executive-control-setup',
       kind: 'executive-control-setup',
-      deepLink: '/post/config',
+      deepLink: '/post/config?tab=cognitive',
       drillType: null,
       practicedToday: false,
       priority: 4,

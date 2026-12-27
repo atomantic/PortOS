@@ -5,9 +5,9 @@
  */
 
 import { writeStepOutput, writeStepSummary } from './githubOutput.js';
-import { selectWorkflowFiles } from './actionlint.js';
-import { selectShellFiles } from './shellcheck.js';
-import { selectPythonFiles, touchesRuffConfig } from './ruff.js';
+import { selectWorkflowFiles, touchesActionlintTooling } from './actionlint.js';
+import { selectShellFiles, touchesShellcheckTooling } from './shellcheck.js';
+import { selectPythonFiles, touchesRuffConfig, touchesRuffTooling } from './ruff.js';
 import { FULL_BROWSER_SHARD_COUNT } from './browserSuites.js';
 import { WINDOWS_CONTRACT_TESTS } from './ciPlanRules.js';
 
@@ -100,10 +100,12 @@ export function githubPlanOutput(plan) {
     db_live_restore: plan.dbLiveRestore,
     lint_mode: plan.lint.mode,
     lint_files: plan.lint.files,
-    workflow_lint: plan.lint.mode === 'full' || selectWorkflowFiles(plan.lint.files).length > 0,
+    workflow_lint: plan.lint.mode === 'full'
+      || (plan.lint.mode === 'files' && (selectWorkflowFiles(plan.lint.files).length > 0 || touchesActionlintTooling(plan.lint.files))),
     shell_lint: plan.lint.mode === 'full'
-      || (plan.lint.mode === 'files' && (Boolean(plan.shellLint) || selectShellFiles(plan.lint.files).length > 0)),
-    python_lint: plan.lint.mode === 'full' || selectPythonFiles(plan.lint.files).length > 0 || touchesRuffConfig(plan.lint.files),
+      || (plan.lint.mode === 'files' && (Boolean(plan.shellLint) || selectShellFiles(plan.lint.files).length > 0 || touchesShellcheckTooling(plan.lint.files))),
+    python_lint: plan.lint.mode === 'full'
+      || (plan.lint.mode === 'files' && (selectPythonFiles(plan.lint.files).length > 0 || touchesRuffConfig(plan.lint.files) || touchesRuffTooling(plan.lint.files))),
     build: plan.build,
     smoke: plan.smoke,
     slashdo: plan.slashdo,

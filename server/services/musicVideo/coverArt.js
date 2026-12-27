@@ -32,7 +32,7 @@ import { composeCoverArt, normalizeCoverDesign } from './coverArtCompose.js';
 import { listCoverFonts, registerCoverFonts } from './coverFonts.js';
 import { buildCoverDesignPrompt, parseCoverDesign } from './coverArtDesign.js';
 import { artworkImageDefaults, createArtworkImageRequest, publishArtwork as publish } from './artworkImageRequest.js';
-import { requireProject } from './requireProject.js';
+import { requireProject } from '../mediaPublish/owners.js';
 import { releaseKitFiles } from './publishKit.js';
 import { artistStyleFor, coverError, defaultImageRoute, defaultTag, projectCoverArt, songCoverDesign, sourcePath, writeCoverArt, __setCoverArtSharedDepsForTests } from './coverArtShared.js';
 
@@ -111,7 +111,7 @@ export async function composeProjectCoverArt(projectId, { source = null, title, 
       return { ...next, filename, composedAt: new Date().toISOString(), lastError: null };
     });
     if (previous.filename && previous.filename !== filename) {
-      await releaseKitFiles([previous.filename, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])], [filename]);
+      await releaseKitFiles([previous.filename, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])], [filename], projectId);
     }
     return result;
   });

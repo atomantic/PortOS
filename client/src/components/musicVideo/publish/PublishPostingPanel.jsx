@@ -621,12 +621,12 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, c
   return (
     <li id={publishRowAnchor(target)} data-fold className="rounded border border-port-border p-2 space-y-2 scroll-mt-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 grow basis-40">
           <h4 className="text-xs font-medium">
             <button type="button" data-fold-toggle aria-expanded={open} aria-controls={open ? idFor('body') : undefined} onClick={() => setOpen(!open)}
-              className="flex items-center gap-1 min-h-[44px] pointer-fine:sm:min-h-0">
+              className="flex max-w-full items-center gap-1 min-h-[44px] text-left pointer-fine:sm:min-h-0">
               <Chevron size={13} className="shrink-0" />
-              <span>{label}{account && <span className="font-normal text-port-text-muted"> as {entry.accountPlaceholder ? '' : '@'}{account}</span>}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{label}{account && <span className="font-normal text-port-text-muted"> as {entry.accountPlaceholder ? '' : '@'}{account}</span>}</span>
               <span className={`ml-1 shrink-0 inline-flex items-center gap-0.5 rounded border px-1 text-[10px] ${status === 'posted' ? '' : 'font-normal'} ${STATUS[status][1]}`}>{status === 'posted' && <Check size={10} aria-hidden="true" />}{STATUS[status][0]}</span>
             </button>
           </h4>

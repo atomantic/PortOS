@@ -566,6 +566,12 @@ export const previewVideoPrompt = (fields, options = {}) => request('/video-gen/
 });
 
 // Video timeline projects (non-linear editor)
+export const listMediaReleases = (offset = 0, options = {}) => request(`/video-timeline/releases?limit=25&offset=${encodeURIComponent(offset)}`, options);
+export const getMediaRelease = (id, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}`, options);
+export const setMediaReleaseTrack = (id, trackId, options = {}) => request(`/video-timeline/releases/${encodeURIComponent(id)}/song`, {
+  ...options, method: 'PATCH', body: JSON.stringify({ trackId }),
+});
+
 export const listTimelineProjects = (options = {}) => request('/video-timeline/projects', options);
 export const getTimelineProject = (id, options) => request(`/video-timeline/projects/${encodeURIComponent(id)}`, options);
 export const createTimelineProject = (name, options = {}) => request('/video-timeline/projects', {
@@ -844,8 +850,14 @@ export async function installLoraFromHuggingfaceStream({ url, family, file, onPr
 
 // Civitai LoRA suggestions per runner family. Cached server-side for 1h.
 // Pass `force: true` to bust the cache and re-fetch from Civitai.
-export const getCivitaiSuggestions = ({ force = false } = {}, options = {}) =>
-  request(`/loras/suggestions${force ? '?force=1' : ''}`, options);
+// `nsfw` is the Discover "Show mature" toggle — asks Civitai for mature LoRAs too.
+export const getCivitaiSuggestions = ({ force = false, nsfw = false } = {}, options = {}) => {
+  const params = new URLSearchParams();
+  if (force) params.set('force', '1');
+  if (nsfw) params.set('nsfw', 'true');
+  const qs = params.toString();
+  return request(`/loras/suggestions${qs ? `?${qs}` : ''}`, options);
+};
 
 // Live keyword search + cursor pagination within one runner family. Backs the
 // per-category search box and "Load more" button on /models/loras. `query`
@@ -853,12 +865,13 @@ export const getCivitaiSuggestions = ({ force = false } = {}, options = {}) =>
 // to load the next page. Returns `{ runnerFamily, query, items, nextCursor }`.
 // `silent` defaults true because the caller (SuggestionsSection.fetchPage) owns
 // its own error toast — leaving it false would double-toast on a failed search.
-export const searchCivitaiLoras = ({ runner, query = '', cursor = null, limit, silent = true } = {}) => {
+export const searchCivitaiLoras = ({ runner, query = '', cursor = null, limit, nsfw = false, silent = true } = {}) => {
   const params = new URLSearchParams();
   params.set('runner', runner);
   if (query) params.set('query', query);
   if (cursor) params.set('cursor', cursor);
   if (limit) params.set('limit', String(limit));
+  if (nsfw) params.set('nsfw', 'true');
   return request(`/loras/search?${params.toString()}`, { silent });
 };
 

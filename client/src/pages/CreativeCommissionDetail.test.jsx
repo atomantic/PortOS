@@ -9,8 +9,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, Link } from '../lib/router/index.js';
+import { SatPhoneFaceplate } from '../components/voice/SatPhoneFaceplate.jsx';
+import { useImperativeHandle } from 'react';
 
 const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../services/socket', () => ({
@@ -43,15 +45,16 @@ vi.mock('../services/apiCreativeDirector.js', async (importOriginal) => ({
 // It exposes one edit button and a save button so the dirty/saving gating on
 // Run now can be driven without the real form's catalog fetches.
 vi.mock('../components/creative-commission/CommissionConfigForm.jsx', () => ({
-  default: ({ form, patchForm, onSave, showEnabled }) => (
-    <div>
+  default: ({ form, patchForm, onSave, showEnabled, saveRef }) => {
+    useImperativeHandle(saveRef, () => ({ save: onSave }));
+    return <div>
       <output aria-label="form-intent">{form.brief.intent}</output>
       {showEnabled && <span>Enabled box</span>}
       <button type="button" onClick={() => patchForm(['name'], 'Edited name')}>edit-name</button>
       <button type="button" onClick={() => patchForm(['sketchSet', 'notes'], 'First note\nSecond note\nA new note')}>add-note</button>
       <button type="button" onClick={onSave}>save-config</button>
-    </div>
-  ),
+    </div>;
+  },
 }));
 // Callable: the degraded run-history warning (#7529) is a render-prop toast,
 // so the double has to be a function with the named helpers hung off it.
@@ -582,7 +585,7 @@ describe('CreativeCommissionDetail Run now gating', () => {
     };
     const { unmount } = await open();
     fireEvent.click(screen.getByRole('link', { name: 'Commissions' }));
-    expect(await screen.findByText('Discard your unsaved changes to this commission?')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Unsaved commission changes' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(screen.getByRole('heading', { name: COMMISSION.name })).toBeInTheDocument();
     unmount();
@@ -590,6 +593,55 @@ describe('CreativeCommissionDetail Run now gating', () => {
     fireEvent.click(screen.getByRole('button', { name: `Delete commission ${COMMISSION.name}` }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('All commissions')).toBeInTheDocument();
+  });
+
+  async function editWithVoiceNavigation() {
+    await act(async () => {
+      render(<MemoryRouter initialEntries={['/creative-commission/cc-1']}>
+        <Link to="/voice/call">Voice Call sidebar</Link>
+        <SatPhoneFaceplate isFloating stage="idle" />
+        <Routes>
+          <Route path="/creative-commission/:id" element={<CreativeCommissionDetail />} />
+          <Route path="/voice/call" element={<h1>Voice Call station</h1>} />
+        </Routes>
+      </MemoryRouter>);
+    });
+    await screen.findByRole('heading', { name: COMMISSION.name });
+    await waitFor(() => expect(screen.getByLabelText('form-intent')).toHaveTextContent('An example brief'));
+    fireEvent.click(screen.getByText('edit-name'));
+  }
+
+  it.each(['Voice Call sidebar', 'Open full-page Voice Call'])('explains blocked %s navigation above the page and can discard', async (link) => {
+    await editWithVoiceNavigation();
+    fireEvent.click(screen.getByRole('link', { name: link }));
+    const dialog = await screen.findByRole('dialog', { name: 'Unsaved commission changes' });
+    expect(within(dialog).getByText('You have unsaved changes to this commission.')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByRole('heading', { name: COMMISSION.name })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: link }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard and leave' }));
+    expect(await screen.findByRole('heading', { name: 'Voice Call station' })).toBeInTheDocument();
+    expect(updateCommission).not.toHaveBeenCalled();
+  });
+
+  it('only leaves via the handset after a successful save, retaining the draft when save fails', async () => {
+    await editWithVoiceNavigation();
+    const failure = 'Could not save commission';
+    updateCommission.mockRejectedValueOnce(new Error(failure));
+    fireEvent.click(screen.getByRole('link', { name: 'Open full-page Voice Call' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Unsaved commission changes' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save and leave' }));
+    expect(await within(dialog).findByText(`Changes were not saved: ${failure}`)).toBeInTheDocument();
+    expect(screen.queryByText('Voice Call station')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Open full-page Voice Call' }));
+    const reopened = await screen.findByRole('dialog', { name: 'Unsaved commission changes' });
+    expect(within(reopened).queryByText(`Changes were not saved: ${failure}`)).toBeNull();
+    updateCommission.mockResolvedValueOnce({ ...COMMISSION, name: 'Edited name' });
+    fireEvent.click(within(reopened).getByRole('button', { name: 'Save and leave' }));
+    expect(await screen.findByRole('heading', { name: 'Voice Call station' })).toBeInTheDocument();
+    expect(updateCommission).toHaveBeenCalledTimes(2);
+    expect(updateCommission.mock.calls[1][1]).toMatchObject({ name: 'Edited name' });
   });
 
   it('does not treat Pause/Resume as an unsaved edit', async () => {

@@ -44,6 +44,14 @@ vi.mock('../lib/db.js', () => {
     const normalized = sql.replace(/\s+/g, ' ').trim();
     testState.queries.push({ sql: normalized, params });
 
+    if (normalized.startsWith('SELECT 1 FROM ')) {
+      const id = params[0];
+      const includeDeleted = !normalized.includes('AND deleted = FALSE');
+      const row = testState.rows.get(id);
+      const rows = row && (includeDeleted || !row.deleted) ? [{ '?column?': 1 }] : [];
+      return { rows, rowCount: rows.length };
+    }
+
     if (normalized.startsWith('SELECT id, status, data->>\'failureReason\'')) {
       const ids = Array.isArray(params[0]) ? params[0] : [];
       const includeDeleted = !normalized.includes('AND deleted = FALSE');
@@ -256,6 +264,30 @@ describe('projectDbStore.getProjectStatusesByIds', () => {
     testState.rows.set('cd-gone', makeProject('cd-gone', { status: 'failed', failureReason: 'Stopped', deleted: true }));
     expect(await store.getProjectStatusesByIds(['cd-gone'], { includeDeleted: true })).toEqual([
       { id: 'cd-gone', status: 'failed', failureReason: 'Stopped' },
+    ]);
+  });
+});
+
+describe('projectDbStore.projectExists', () => {
+  beforeEach(() => {
+    testState.rows.clear();
+    testState.queries.length = 0;
+  });
+
+  it('checks existence via SELECT 1 without loading the JSONB data column', async () => {
+    testState.rows.set('cd-1', makeProject('cd-1'));
+    testState.rows.set('cd-gone', makeProject('cd-gone', { deleted: true }));
+
+    expect(await store.projectExists('cd-1')).toBe(true);
+    expect(await store.projectExists('cd-gone')).toBe(false);
+    expect(await store.projectExists('cd-missing')).toBe(false);
+    expect(await store.projectExists('cd-gone', { includeDeleted: true })).toBe(true);
+
+    expect(testState.queries.map((q) => q.sql)).toEqual([
+      'SELECT 1 FROM creative_director_projects WHERE id = $1 AND deleted = FALSE',
+      'SELECT 1 FROM creative_director_projects WHERE id = $1 AND deleted = FALSE',
+      'SELECT 1 FROM creative_director_projects WHERE id = $1 AND deleted = FALSE',
+      'SELECT 1 FROM creative_director_projects WHERE id = $1',
     ]);
   });
 });

@@ -1,3 +1,4 @@
+import { usesLocalCliProgressTimeout } from '../../../../server/lib/provider/localCliTimeout.js';
 import { FormField } from '../ui/FormField';
 import { effectiveModelContextWindow } from '../../lib/providers/providerContextWindows';
 import {
@@ -57,9 +58,10 @@ export default function ProviderGenerationTab({ formData, setFormData, capabilit
     effectiveModelContextWindow(capabilityProvider, formData.defaultModel)
   );
 
+  const localProgressTimeout = usesLocalCliProgressTimeout(capabilityProvider);
   return (
     <div className="space-y-4">
-      <FormField label="Timeout (ms)">
+      <FormField label={localProgressTimeout ? "No-progress timeout (ms)" : "Timeout (ms)"}>
         <input
           type="number"
           inputMode="numeric"
@@ -78,8 +80,8 @@ export default function ProviderGenerationTab({ formData, setFormData, capabilit
             // generic cap message.
             const ms = parseTimeoutMs(formData.timeout);
             return ms != null
-              ? `≈ ${formatDurationMs(ms)} per run`
-              : `Per-call cap. Server max: ${formatCount(TIMEOUT_INPUT_MAX_MS)} ms (${formatDurationMs(TIMEOUT_INPUT_MAX_MS)}).`;
+              ? `≈ ${formatDurationMs(ms)} ${localProgressTimeout ? "without progress; active runs can continue" : "per run"}`
+              : `${localProgressTimeout ? "No-progress bound." : "Per-call cap."} Server max: ${formatCount(TIMEOUT_INPUT_MAX_MS)} ms (${formatDurationMs(TIMEOUT_INPUT_MAX_MS)}).`;
           })()}
         </p>
       </FormField>

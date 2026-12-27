@@ -20,9 +20,20 @@ vi.mock('../lib/musicVideo/musicVideoShotCode.js', async (importOriginal) => {
   const real = await importOriginal();
   return { ...real, SHOT_CODE_LIMITS: { ...real.SHOT_CODE_LIMITS, files: FILE_LIMIT } };
 });
+vi.mock('../services/musicVideo/shotCodeStore.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, collectShotCode: vi.fn(real.collectShotCode), walkShotCode: vi.fn(real.walkShotCode) };
+});
+vi.mock('../lib/fileCore.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, sha256File: vi.fn(real.sha256File) };
+});
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects/projects.js');
+const shotCodeStore = await import('../services/musicVideo/shotCodeStore.js');
+const { readShotCodeStamps } = await import('../services/musicVideo/shotCodeStamp.js');
+const fileCore = await import('../lib/fileCore.js');
 const { musicVideoEvents } = await import('../services/musicVideo/events.js');
 
 const app = express();
@@ -44,14 +55,14 @@ beforeEach(async () => {
 
 const paths = async () => (await request(app).get(base)).body.files.map((file) => file.path);
 
-async function upload(path, bytes, baseRevision) {
+async function upload(path, bytes, baseRevision, targetBase = base) {
   const form = new FormData();
   if (path !== undefined) form.append('path', path);
   if (baseRevision) form.append('baseRevision', baseRevision);
   form.append('file', new Blob([bytes]), 'picked.bin');
   const server = await startLoopbackServer(app);
   try {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}${base}/files`, { method: 'POST', body: form });
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${targetBase}/files`, { method: 'POST', body: form });
     return { status: response.status, body: await response.json() };
   } finally { await closeLoopbackServer(server); }
 }
@@ -200,10 +211,22 @@ describe('code files of a music video', () => {
     expect(existsSync(folder)).toBe(false);
   });
 
-  it('answers 404 for a video or a file that does not exist', async () => {
-    expect((await request(app).get('/api/music-video/mv-missing/shot-code')).status).toBe(404);
-    expect((await request(app).put('/api/music-video/mv-missing/shot-code/file').send({ path: 'a.py', content: 'x' })).status).toBe(404);
+  it('answers 404 for a video or a file that does not exist, and for a soft-deleted video across every shot-code route', async () => {
     expect((await request(app).get(`${base}/file?path=missing.py`)).status).toBe(404);
+    await projects.deleteProject(project.id);
+    expect(await projects.projectExists(project.id)).toBe(false);
+    expect(await projects.projectExists(project.id, { includeDeleted: true })).toBe(true);
+
+    for (const targetBase of ['/api/music-video/mv-missing/shot-code', base]) {
+      expect((await request(app).get(targetBase)).status).toBe(404);
+      expect((await request(app).get(`${targetBase}/file?path=a.py`)).status).toBe(404);
+      expect((await request(app).get(`${targetBase}/download?path=a.py`)).status).toBe(404);
+      expect((await request(app).put(`${targetBase}/file`).send({ path: 'a.py', content: 'x' })).status).toBe(404);
+      expect((await upload('a.py', 'x', null, targetBase)).status).toBe(404);
+      expect((await request(app).delete(`${targetBase}?path=a.py`)).status).toBe(404);
+      expect((await request(app).post(`${targetBase}/jobs/scr-missing/cancel`)).status).toBe(404);
+      expect((await request(app).get(`${targetBase}/jobs/scr-missing/log`)).status).toBe(404);
+    }
   });
 });
 
@@ -260,5 +283,81 @@ describe('the code of one shot', () => {
     expect(scenes.map((scene) => scene.code)).toEqual([
       { files: ['scenes/s1/'], run: 'python s1.py', note: null }, { files: ['scenes/s1/', 'scenes/s2/'], run: 'python s1.py\npython s2.py', note: null },
     ]);
+  });
+
+  it('walks the code directory once, scopes stamping to sceneId while preserving shared detection, and strips internal file fields', async () => {
+    const { scenes: [third] } = await projects.addProjectScenes(project.id, [{ prompt: 'Undrawn', startSec: 4, endSec: 6 }]);
+    for (const [path, content] of [
+      ['scenes/s1/shot.py', 'print("s1")\n'],
+      ['scenes/s2/shot.py', 'print("s2")\n'],
+      ['engine/ink.py', 'INK = "blue"\n'],
+    ]) await request(app).put(`${base}/file`).send({ path, content });
+
+    await patch(first.sceneId, { code: { files: ['scenes/s1/'], run: 'python scenes/s1/shot.py {out}' } });
+    await patch(second.sceneId, { code: { files: ['scenes/s2/'], run: 'python scenes/s2/shot.py {out}' } });
+    await patch(third.sceneId, { code: { files: ['scenes/s1/shot.py'], run: 'python scenes/s1/shot.py {out}' } });
+
+    const current = await projects.getStoredProjectRecord(project.id);
+    const stampOf = await readShotCodeStamps(current);
+    await projects.mutateProjectRecord(project.id, (stored) => ({
+      project: {
+        ...stored,
+        scenes: stored.scenes.map((scene) => {
+          if (scene.sceneId !== first.sceneId && scene.sceneId !== second.sceneId) return scene;
+          const stamp = stampOf({ code: scene.code, startSec: scene.startSec, endSec: scene.endSec });
+          return { ...scene, takes: [{ id: `t-${scene.sceneId}`, kind: 'video', assetId: `vid-${scene.sceneId}`, code: { version: 'v1', ...stamp } }] };
+        }),
+      },
+    }));
+
+    // Modify shot 2's private file: shot 1 must NOT treat it as a shared-file change when queried with ?sceneId=.
+    writeFileSync(join(folder, 'scenes/s2/shot.py'), 'print("s2 updated")\n');
+
+    shotCodeStore.collectShotCode.mockClear();
+    shotCodeStore.walkShotCode.mockClear();
+    const allRes = await request(app).get(base);
+    expect(allRes.status).toBe(200);
+    expect(shotCodeStore.collectShotCode).toHaveBeenCalledTimes(1);
+    expect(shotCodeStore.walkShotCode).not.toHaveBeenCalled();
+    expect(allRes.body.changed).toEqual({ [second.sceneId]: { v1: 'own' } });
+    for (const file of allRes.body.files) {
+      expect(Object.keys(file).sort()).toEqual(['bytes', 'mtime', 'path', 'revision']);
+      expect(file).not.toHaveProperty('absolute');
+      expect(file).not.toHaveProperty('executable');
+    }
+
+    shotCodeStore.collectShotCode.mockClear();
+    shotCodeStore.walkShotCode.mockClear();
+    const firstRes = await request(app).get(`${base}?sceneId=${first.sceneId}`);
+    expect(firstRes.status).toBe(200);
+    expect(shotCodeStore.collectShotCode).toHaveBeenCalledTimes(1);
+    expect(shotCodeStore.walkShotCode).not.toHaveBeenCalled();
+    expect(firstRes.body.changed).toEqual({});
+    for (const file of firstRes.body.files) {
+      expect(Object.keys(file).sort()).toEqual(['bytes', 'mtime', 'path', 'revision']);
+      expect(file).not.toHaveProperty('absolute');
+      expect(file).not.toHaveProperty('executable');
+    }
+
+    const secondRes = await request(app).get(`${base}?sceneId=${second.sceneId}`);
+    expect(secondRes.status).toBe(200);
+    expect(secondRes.body.changed).toEqual({ v1: 'own' });
+
+    // A scene with no drawn versions skips file hashing completely.
+    writeFileSync(join(folder, 'engine/ink.py'), 'INK = "red"\n');
+    fileCore.sha256File.mockClear();
+    shotCodeStore.collectShotCode.mockClear();
+    shotCodeStore.walkShotCode.mockClear();
+    const thirdRes = await request(app).get(`${base}?sceneId=${third.sceneId}`);
+    expect(thirdRes.status).toBe(200);
+    expect(thirdRes.body.changed).toEqual({});
+    expect(shotCodeStore.collectShotCode).toHaveBeenCalledTimes(1);
+    expect(shotCodeStore.walkShotCode).not.toHaveBeenCalled();
+    expect(fileCore.sha256File).not.toHaveBeenCalled();
+
+    // Shared file change is accurately detected when querying shot 1 with ?sceneId=.
+    const firstAfterShared = await request(app).get(`${base}?sceneId=${first.sceneId}`);
+    expect(firstAfterShared.status).toBe(200);
+    expect(firstAfterShared.body.changed).toEqual({ v1: 'shared' });
   });
 });

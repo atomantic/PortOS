@@ -52,6 +52,8 @@ async function readCandidate(name, modelsDir) {
   return { id, label: name, size: weights.size + (projector?.size ?? 0), vision: Boolean(projector), weights, projector };
 }
 
+export const readSplashLocalCandidate = name => readCandidate(name, getModelsDir());
+
 /** Discovery is local-only, even when the Ollama daemon is stopped. */
 export async function listSplashLocalModels({ modelsDir = getModelsDir(), list } = {}) {
   const inventory = list ?? (await import('./ollamaDiskImport.js')).listStoredModels;

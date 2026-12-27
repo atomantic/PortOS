@@ -71,6 +71,27 @@ vi.mock('../services/videoGen/prepareParams.js', () => ({
   validateVideoRetryParams: vi.fn(() => ({ runtime: 'ltx25' })),
 }));
 
+const promptMocks = vi.hoisted(() => ({
+  analyze: vi.fn(), native: vi.fn(), saveExamination: vi.fn(),
+  image: vi.fn(), video: vi.fn(), getVideo: vi.fn(), history: vi.fn(),
+}));
+vi.mock('../services/mediaPromptFromMedia.js', () => ({
+  promptFromMedia: promptMocks.analyze,
+  promptFromNativeVideo: promptMocks.native,
+}));
+vi.mock('../services/mediaPromptHistory.js', async original => ({
+  ...await original(), saveMediaPromptExamination: promptMocks.saveExamination,
+}));
+vi.mock('../services/imageGen/localGallery.js', async original => ({
+  ...await original(), updateImagePrompt: promptMocks.image,
+}));
+vi.mock('../services/videoGen/history.js', async original => ({
+  ...await original(), getHistoryItem: promptMocks.getVideo, loadHistory: promptMocks.history,
+}));
+vi.mock('../services/videoGen/historyOps.js', async original => ({
+  ...await original(), updateHistoryItemPrompt: promptMocks.video,
+}));
+
 const mediaJobsRouter = (await import('./mediaJobs.js')).default;
 
 function makeApp(authContext) {
@@ -1073,5 +1094,60 @@ describe('image profile retry contracts', () => {
     expect((await request(app).post('/api/media-jobs/profile-retry/retry').send({ params: { effort: 'default' } })).status).toBe(200);
     expect(stubs.enqueueJob.mock.calls.at(-1)[0].params).not.toHaveProperty('visualProfileSource');
     expect(stubs.enqueueJob.mock.calls.at(-1)[0].params).not.toHaveProperty('effort');
+  });
+});
+
+describe('media prompt examination source persistence', () => {
+  const result = { imagePrompt: 'Snowy peak', videoPrompt: 'Clouds pass overhead' };
+  const requestImage = { sourceKind: 'image', filename: 'asset.png', providerId: 'vision', targets: ['image', 'video'] };
+  const requestVideo = { sourceKind: 'video', videoId: 'video-1', providerId: 'vision', targets: ['video'] };
+  beforeEach(() => {
+    vi.resetAllMocks();
+    promptMocks.analyze.mockResolvedValue(result);
+    promptMocks.native.mockResolvedValue(result);
+    promptMocks.saveExamination.mockResolvedValue({ id: 'exam-1' });
+    promptMocks.image.mockResolvedValue({ filename: 'asset.png', prompt: result.imagePrompt });
+    promptMocks.video.mockResolvedValue({ id: 'video-1', prompt: result.videoPrompt });
+    promptMocks.getVideo.mockResolvedValue({ id: 'video-1', filename: 'clip.mp4' });
+    promptMocks.history.mockResolvedValue([{ id: 'video-1', filename: 'clip.mp4' }]);
+  });
+  it('saves the matching image prompt via the atomic missing-only writer and returns its exact source', async () => {
+    const r = await request(makeApp()).post('/api/media-jobs/prompt-from-media').send(requestImage);
+    expect(r.status).toBe(200);
+    expect(promptMocks.image).toHaveBeenCalledExactlyOnceWith('asset.png', 'Snowy peak', { onlyIfMissing: true });
+    expect(promptMocks.video).not.toHaveBeenCalled();
+    expect(r.body.assetPromptSaved).toEqual({ kind: 'image', filename: 'asset.png', prompt: 'Snowy peak' });
+    expect(r.body.examinationId).toBe('exam-1');
+  });
+  it('respects an existing or concurrently edited prompt and does not substitute the wrong target', async () => {
+    promptMocks.image.mockResolvedValue(null);
+    const r = await request(makeApp()).post('/api/media-jobs/prompt-from-media').send(requestImage);
+    expect(r.body.assetPromptSaved).toBeNull();
+    await request(makeApp()).post('/api/media-jobs/prompt-from-media').send({ ...requestImage, targets: ['video'] });
+    expect(promptMocks.image).toHaveBeenCalledTimes(1);
+    expect(promptMocks.video).not.toHaveBeenCalled();
+  });
+  it('captures the canonical video filename and saves the video prompt, including native-video analysis', async () => {
+    const regular = await request(makeApp()).post('/api/media-jobs/prompt-from-media').send(requestVideo);
+    expect(regular.status).toBe(200);
+    expect(promptMocks.video).toHaveBeenCalledWith('video-1', result.videoPrompt, { onlyIfMissing: true, expectedFilename: 'clip.mp4' });
+    expect(regular.body.assetPromptSaved).toEqual({ kind: 'video', id: 'video-1', filename: 'clip.mp4', prompt: result.videoPrompt });
+    expect(promptMocks.saveExamination).toHaveBeenCalledWith({ sourceKind: 'video', filename: 'clip.mp4', videoId: 'video-1' }, result);
+    const native = await request(makeApp()).post('/api/media-jobs/prompt-from-media/native-video').send({
+      sourceKind: 'video', filename: 'clip.mp4', targets: ['video'], cloudMediaConsent: true,
+    });
+    expect(native.status).toBe(200);
+    expect(native.body.assetPromptSaved).toEqual(regular.body.assetPromptSaved);
+    expect(promptMocks.video).toHaveBeenCalledTimes(2);
+    expect(promptMocks.image).not.toHaveBeenCalled();
+  });
+  it('never writes upload-only media and preserves examination history on an asset edit failure', async () => {
+    const uploaded = await request(makeApp()).post('/api/media-jobs/prompt-from-media').send({ ...requestImage, sourceKind: 'upload' });
+    expect(uploaded.body.assetPromptSaved).toBeNull();
+    expect(promptMocks.image).not.toHaveBeenCalled();
+    promptMocks.image.mockRejectedValue(new Error('disk unavailable'));
+    const failed = await request(makeApp()).post('/api/media-jobs/prompt-from-media').send(requestImage);
+    expect(failed.status).toBe(200);
+    expect(failed.body).toMatchObject({ examinationId: 'exam-1', imagePrompt: result.imagePrompt, assetPromptSaved: null, assetPromptSaveError: expect.any(String) });
   });
 });

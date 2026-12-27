@@ -3,6 +3,7 @@ import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import MediaCard from './MediaCard';
 import MediaGalleryTile from './MediaGalleryTile';
 import MediaHistoryGrid from './MediaHistoryGrid';
+import { PromptFromMediaModal } from './PromptFromMedia';
 
 /**
  * The media grid shared by Media History, Gallery and a collection: a windowed grid of cards (or
@@ -44,6 +45,7 @@ export default function MediaLibraryGrid({
         </Fragment>;
       }}
     </MediaHistoryGrid>
+    {actions.promptAnalysisModal?.open && <PromptFromMediaModal {...actions.promptAnalysisModal} />}
     {/* Count server rows: a collection's peer-hosted stubs are not part of the total. */}
     <InfiniteScrollFooter hasMore={page.hasMore} loading={page.loading} error={page.error}
       onLoadMore={page.error ? page.retry : page.loadMore} autoLoad={autoLoad}

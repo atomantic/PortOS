@@ -42,6 +42,18 @@ it.each(['touch browser', 'Home Screen app'])('prepares both video downloads in 
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });
 
+it('prepares an explicit desktop share and waits for a separate user action before handing off the file', async () => {
+  window.matchMedia.mockImplementation(() => ({ matches: false }));
+  render(<><DownloadManager /><a href="/data/videos/timeline-1.mp4?download=1" download="Harbor.mp4" data-share-file>Share MP4</a></>);
+  fireEvent.click(screen.getByRole('link', { name: 'Share MP4' }));
+  const button = await screen.findByRole('button', { name: 'Share' });
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(share).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(share).toHaveBeenCalledWith({ files: [expect.objectContaining({ name: 'Harbor.mp4', type: 'video/mp4' })] });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
 function renderLink() {
   return render(<><DownloadManager /><a href="/data/videos/example.mp4" download>Download example</a></>);
 }

@@ -486,7 +486,12 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       if (kind === 'pm2') loadRuntime(id);
     }
   });
-  const splashBusy = Boolean(statuses.splash?.operation || statuses[companion.id]?.operation || slots.data?.operation);
+  const splashBundleBusy = Boolean(
+    slots.data?.bundleOperation
+    || (statuses.splash?.operation && ['upgrade', 'uninstall'].includes(statuses.splash.operation.action))
+    || (statuses.splash?.operation?.action === 'install' && (!statuses.splash?.installed || statuses.splash?.updateAvailable))
+  );
+  const splashBusy = splashBundleBusy;
   const showBackendRoster = BACKENDS.some((backend) => backend.id === selectedRuntime);
 
   return (

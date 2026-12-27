@@ -77,19 +77,51 @@ describe('useErrorNotifications reconnect (#8110)', () => {
     }
   });
 
-  it('routes DATABASE_UNAVAILABLE socket events to shared database status without showing a toast', () => {
+  it.each([
+    ['DATABASE_UNAVAILABLE', 'error'],
+    ['DATABASE_STATUS_UNAVAILABLE', 'warning'],
+  ])('routes %s socket events to shared database status without showing a toast', (code, severity) => {
     renderHook(() => useErrorNotifications());
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       fire('error:notified', {
-        code: 'DATABASE_UNAVAILABLE',
+        code,
         message: 'PostgreSQL is not reachable',
-        severity: 'error',
+        severity,
       });
       expect(isDatabaseUnavailable()).toBe(true);
       expect(toast.error).not.toHaveBeenCalled();
       expect(toast).not.toHaveBeenCalled();
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('DATABASE_UNAVAILABLE'));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(code));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('does not toast degraded PROVIDER_GRAPH_UNAVAILABLE warning events', () => {
+    renderHook(() => useErrorNotifications());
+    fire('error:notified', {
+      code: 'PROVIDER_GRAPH_UNAVAILABLE',
+      message: 'Provider connection graph is unavailable on this install',
+      severity: 'warning',
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('still toasts BACKUP_DB_DUMP_FAILED warning events', () => {
+    renderHook(() => useErrorNotifications());
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      fire('error:notified', {
+        code: 'BACKUP_DB_DUMP_FAILED',
+        message: 'Database dump failed during scheduled backup',
+        severity: 'warning',
+      });
+      expect(toast.error).toHaveBeenCalledWith(
+        'Database dump failed during scheduled backup',
+        expect.objectContaining({ icon: '💾' }),
+      );
     } finally {
       warn.mockRestore();
     }
