@@ -496,6 +496,31 @@ describe('huggingFaceCatalog', () => {
       expect(result.id).toBe(`hf.co/${repo}:Q4_K_M`)
     })
 
+    it('excludes separately named adapters and drafter weights from full-model quants', async () => {
+      const repo = 'org/Adapter-GGUF'
+      const files = {
+        'Model-AD-Q4_K_M-00001-of-00002.gguf': 24_000_000_000,
+        'Model-AD-Q4_K_M-00002-of-00002.gguf': 14_000_000_000,
+        'recompute/Model-AD-Q4_K_M.gguf': 38_000_000_000,
+        'Model-LoRA-r2-F16.gguf': 69_000_000,
+        'mtp/mtp-Model-Q8_0.gguf': 4_000_000_000,
+      }
+      fetch.mockResolvedValueOnce(listing(repo, Object.keys(files))).mockResolvedValueOnce(blobs(repo, files))
+      const [result] = await searchHuggingFaceModels({ backend: 'ollama', query: 'adapter', systemMemoryBytes: 128 * 1024 ** 3 })
+      expect(result.variants.map(v => v.quant)).toEqual(['AD-Q4_K_M'])
+      expect(result.variants[0]).toMatchObject({ sizeBytes: 38_000_000_000, unsupported: 'sharded' })
+    })
+
+    it('lists custom mixed GGUF files without inventing quant tags', async () => {
+      const repo = 'org/Mixed-GGUF'
+      const files = { 'Model-Mix-12G.gguf': 11_634_058_560, 'Model-Mix-16G.gguf': 15_721_831_424 }
+      fetch.mockResolvedValueOnce(listing(repo, Object.keys(files))).mockResolvedValueOnce(blobs(repo, files))
+      const [result] = await searchHuggingFaceModels({ backend: 'ollama', query: 'mixed', systemMemoryBytes: 128 * 1024 ** 3 })
+      expect(result.id).toBe(`hf.co/${repo}`)
+      expect(result.customGgufFiles).toEqual(Object.entries(files).map(([name, sizeBytes]) => ({ name, sizeBytes, size: expect.any(String) })))
+      expect(result.variants || []).toEqual([])
+    })
+
     it('does not sum two standalone same-quant files into one double-size variant', async () => {
       const repo = 'org/Dup-Quant-GGUF'
       fetch

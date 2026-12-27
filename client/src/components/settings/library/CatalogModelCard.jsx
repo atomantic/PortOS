@@ -157,6 +157,20 @@ export default function CatalogModelCard({
           </p>
         )}
         {m.note && <div className="text-[11px] text-port-warning/90 mt-0.5">{m.note}</div>}
+        {m.customGgufFiles?.length > 0 && repositoryUrl && (
+          <details className="mt-1 text-xs text-gray-400">
+            <summary className="cursor-pointer">Custom GGUF files ({m.customGgufFiles.length})</summary>
+            <p className="text-[11px] mt-1">These names are not standard quant tags. The Install action uses the repository default; open a particular file for a manual import.</p>
+            <ul className="mt-1 space-y-1">
+              {m.customGgufFiles.map(file => (
+                <li key={file.name}>
+                  <a className="text-port-accent hover:underline break-all" href={`${repositoryUrl}/blob/main/${file.name.split('/').map(encodeURIComponent).join('/')}`} target="_blank" rel="noopener noreferrer">{file.name}</a>
+                  {file.size && <span> · {file.size}</span>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {hasVariantPicker && (
           <FormField label="Quant" labelClassName="text-[11px] text-gray-500" className="flex items-center gap-1.5 flex-wrap mt-1">
             <select

@@ -32,6 +32,21 @@ export const REVIEWED_SECURITY_MODELS = Object.freeze({
     baseModel: 'thinkingmachines/Inkling-2-Mini',
     metadataOnly: true,
   },
+  'huihui-ai/Huihui-Inkling-2-Mini-abliterated-GGUF': {
+    revision: '6d8e0e402357e249dca44ff401f6aac1a0bda256',
+    checkedAt: '2026-12-26', likes: 83, downloads: 255525, followers: 25204,
+    baseModel: 'thinkingmachines/Inkling-2-Mini', metadataOnly: true,
+  },
+  'AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF': {
+    revision: '15a106ab34b68be0f4198355b9292c4d92fa9a3b',
+    checkedAt: '2026-12-26', likes: 5043, downloads: 19472717, followers: 4534,
+    baseModel: 'Qwen/Qwen4-35B-A3B', metadataOnly: true,
+  },
+  'orcarouter/Inkling-2-Mini-abliterated-GGUF': {
+    revision: '73fbd12fe44f5813e10f2196e14f2bf2d30ed4cb',
+    checkedAt: '2026-12-26', likes: 570, downloads: 35975, followers: 5360,
+    baseModel: 'thinkingmachines/Inkling-2-Mini', metadataOnly: true,
+  },
   'AtomicChat/Inkling-2-Mini-Uncensored-GGUF': {
     revision: '40886ab636cabb4decf4998224f790b462ab048e',
     checkedAt: '2026-11-22', likes: 421, downloads: 129693, followers: 1596,
@@ -42,7 +57,7 @@ export const REVIEWED_SECURITY_MODELS = Object.freeze({
 export function localModelSafety(repository, tags = []) {
   const repo = String(repository || '').replace(/^(?:https:\/\/huggingface\.co\/|hf\.co\/)/, '').split(/[@:]/)[0];
   const publisher = repo.includes('/') ? repo.split('/')[0].toLowerCase() : null;
-  const reducedSafeguards = /uncensored|abliterat|obliterat|heretic/i.test(`${repo} ${tags.join(' ')}`);
+  const reducedSafeguards = /uncensored|abliterat|obliterat|heretic|unbound/i.test(`${repo} ${tags.join(' ')}`);
   const review = REVIEWED_SECURITY_MODELS[repo] || null;
   return {
     reducedSafeguards,
