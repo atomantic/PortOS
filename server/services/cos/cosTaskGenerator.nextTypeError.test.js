@@ -23,6 +23,7 @@ const getNextTaskType = vi.fn();
 vi.mock('../taskSchedule.js', async (importActual) => ({
   ...(await importActual()),
   getDueTasks: vi.fn(async () => []),
+  loadSchedule: vi.fn(async () => ({ tasks: {}, executions: {} })),
   getNextTaskType: (...args) => getNextTaskType(...args),
   recordExecution: vi.fn(async () => {}),
 }));

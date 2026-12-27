@@ -9,7 +9,7 @@ vi.mock('../appActivity.js', async (original) => ({
   ...(await original()), loadAppActivity: vi.fn(async () => ({ apps: {} }))
 }));
 vi.mock('../taskSchedule.js', async (original) => ({
-  ...(await original()), getDueTasks: vi.fn(), claimIssueBatchCron: vi.fn(async () => true), getTaskInterval: vi.fn(), recordExecution: vi.fn(async () => {})
+  ...(await original()), getDueTasks: vi.fn(), loadSchedule: vi.fn(async () => ({ tasks: {}, executions: {} })), claimIssueBatchCron: vi.fn(async () => true), getTaskInterval: vi.fn(), recordExecution: vi.fn(async () => {})
 }));
 vi.mock('./cosTaskStore.js', async (original) => ({
   ...(await original()), getTaskById: vi.fn(async () => null), getTaskView: vi.fn(),

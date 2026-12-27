@@ -58,6 +58,7 @@ vi.mock('../taskSchedule.js', async (importActual) => ({
   ...(await importActual()),
   getTaskInterval: vi.fn(async () => state.interval),
   getDueTasks: vi.fn(async () => []),
+  loadSchedule: vi.fn(async () => ({ tasks: {}, executions: {} })),
   recordExecution: vi.fn(async () => {}),
   getPerpetualDrainState: vi.fn(async () => ({ signature: null, dispatchCount: 0 })),
   recordPerpetualStall: vi.fn(async () => {}),

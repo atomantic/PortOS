@@ -425,8 +425,8 @@ export async function shouldContinuePerpetualDrain(taskType, appId = null, { fea
  * Get all enabled task types that are due to run (optionally for a specific app).
  * `onBlockedSlot` receives each clock slot that a dependency refused.
  */
-export async function getDueTasks(appId = null, { continuingTaskType = null, hasActiveTask, onBlockedSlot = null, now = Date.now() } = {}) {
-  const schedule = await loadSchedule();
+export async function getDueTasks(appId = null, { continuingTaskType = null, hasActiveTask, onBlockedSlot = null, schedule: injected = null, now = Date.now() } = {}) {
+  const schedule = injected || await loadSchedule();
   const due = [];
   const featureEnabled = createFeatureGate();
 
@@ -436,7 +436,7 @@ export async function getDueTasks(appId = null, { continuingTaskType = null, has
     const checkTask = taskType === continuingTaskType
       ? shouldContinuePerpetualDrain
       : shouldRunTask;
-    const check = await checkTask(taskType, appId, { featureEnabled, hasActiveTask, now });
+    const check = await checkTask(taskType, appId, { featureEnabled, hasActiveTask, schedule, now });
     if (check.shouldRun) {
       due.push({ taskType, reason: check.reason, interval, ...(check.heldSlotAt && { heldSlotAt: check.heldSlotAt }) });
     } else if (check.blockedSlotAt) {
@@ -453,8 +453,8 @@ export async function getDueTasks(appId = null, { continuingTaskType = null, has
  * cron type that would mask it. `skipActive` leaves out a type whose own task
  * is still open, also when it is only held for checkout cleanup.
  */
-export async function getNextTaskType(appId = null, { perpetualOnly = false, continuingTaskType = null, hasActiveTask, skipActive = false, dueTasks = null } = {}) {
-  dueTasks ??= await getDueTasks(appId, { continuingTaskType, hasActiveTask });
+export async function getNextTaskType(appId = null, { perpetualOnly = false, continuingTaskType = null, hasActiveTask, skipActive = false, dueTasks = null, schedule = null } = {}) {
+  dueTasks ??= await getDueTasks(appId, { continuingTaskType, hasActiveTask, schedule });
   if (skipActive) dueTasks = dueTasks.filter(({ taskType }) => !hasActiveTask(taskType, appId));
 
   const perpetualDue = dueTasks.filter(t => t.interval.perpetual === true);

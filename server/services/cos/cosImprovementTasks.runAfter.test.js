@@ -16,8 +16,13 @@ const f = vi.hoisted(() => ({
   state: { paused: false, agents: {}, config: { improvementEnabled: true, idleReviewEnabled: true, domainAutonomy: { cos: 'execute' }, appReviewCooldownMs: 1 } },
 }));
 
-vi.mock('../../lib/fileUtils.js', async original =>
-  makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('run-after-') }));
+vi.mock('../../lib/fileUtils.js', async original => {
+  const actual = await original();
+  return {
+    ...makePathsProxy(actual, { dataRoot: () => lazyTempDataRoot('run-after-') }),
+    readJSONFile: vi.fn((...args) => actual.readJSONFile(...args)),
+  };
+});
 vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
 vi.mock('./cosEvents.js', () => ({ cosEvents: { emit: vi.fn(), on: vi.fn() }, emitLog: vi.fn() }));
 vi.mock('./cosState.js', async original => ({ ...(await original()), loadState: vi.fn(async () => f.state), isDaemonRunning: () => true }));
@@ -39,6 +44,7 @@ vi.mock('./cosManagedAppPreparation.js', async original => ({
   ...(await original()), prepareManagedAppImprovementTask: vi.fn((...args) => f.prepare(...args)),
 }));
 
+const { readJSONFile } = await import('../../lib/fileUtils.js');
 const { queueEligibleImprovementTasks, generateIdleReviewTask } = await import('./cosImprovementTasks.js');
 const { getCosTasks } = await import('./cosTaskStore.js');
 const { queueDependentsOfFinishedTask } = await import('./cosJobScheduler.js');
@@ -650,5 +656,30 @@ describe('"Run after" an on-demand dependency', () => {
 
     expect(tasks['feature-ideas'].status)
       .toMatchObject({ shouldRun: false, reason: 'waiting-on-dependencies', pendingDeps: ['do-replan'] });
+  });
+});
+
+describe('shared schedule snapshot across a multi-app tick', () => {
+  it('reads task-schedule.json once across install-wide and per-app due checks', async () => {
+    const disabled = Object.fromEntries(Object.keys(taskSchedule.DEFAULT_TASK_INTERVALS).map(type => [type, { enabled: false }]));
+    const enabledTypes = ['security', 'error-handling', 'feature-ideas', 'do-replan'];
+    const tasks = Object.fromEntries(enabledTypes.map(type => [type, { type: 'on-demand', enabled: true }]));
+    mkdirSync(dataPath('cos'), { recursive: true });
+    writeFileSync(schedulePath(), JSON.stringify({ version: 2, executions: {}, tasks: { ...disabled, ...tasks } }));
+
+    const apps = Object.fromEntries(['app-1', 'app-2', 'app-3', 'app-4', 'app-5'].map(id => [id, {
+      name: `App ${id}`, repoPath: `/tmp/${id}`,
+      taskTypeOverrides: Object.fromEntries(enabledTypes.map(type => [type, { enabled: true }])),
+    }]));
+    writeFileSync(dataPath('apps.json'), JSON.stringify({ apps }));
+    invalidateCache();
+    // Prime one-time schema normalization on disk before measuring steady-state tick reads.
+    await taskSchedule.loadSchedule();
+
+    readJSONFile.mockClear();
+    await tick('01T08:00');
+
+    const scheduleReads = readJSONFile.mock.calls.filter(([filePath]) => String(filePath).endsWith('task-schedule.json'));
+    expect(scheduleReads).toHaveLength(1);
   });
 });
