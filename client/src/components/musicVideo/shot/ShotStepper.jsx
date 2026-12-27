@@ -36,7 +36,7 @@ const shotsIn = (scenes, range) => (scenes || [])
     && (!range || (scene.startSec >= range.startSec - ON_START_SEC && (range.endSec == null || scene.startSec < range.endSec))))
   .sort((a, b) => a.startSec - b.startSec);
 
-function shotStepsFromSorted(shots, t) {
+function findShotIndex(shots, t) {
   const cutoff = t + ON_START_SEC;
   let lo = 0;
   let hi = shots.length - 1;
@@ -50,6 +50,11 @@ function shotStepsFromSorted(shots, t) {
       hi = mid - 1;
     }
   }
+  return current;
+}
+
+function shotStepsFromSorted(shots, t) {
+  const current = findShotIndex(shots, t);
   const back = current < 0
     ? null
     : shotStartFrameSec(t - shots[current].startSec > RESTART_SEC || current === 0 ? shots[current].startSec : shots[current - 1].startSec);
@@ -86,14 +91,18 @@ const buttonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-
  * With `onEditShot(sceneId)`, an Edit shot button opens the shot on screen.
  */
 export default function ShotStepper({ scenes, time, onSeek, onEditShot = null, range = null, disabled = false, keys = false, className = '' }) {
+  const allShots = useMemo(() => shotsIn(scenes, null), [scenes]);
   const hasRange = range != null;
   const rangeStart = range?.startSec;
   const rangeEnd = range?.endSec;
   const shots = useMemo(
-    () => shotsIn(scenes, hasRange ? { startSec: rangeStart, endSec: rangeEnd } : null),
-    [scenes, hasRange, rangeStart, rangeEnd],
+    () => (hasRange
+      ? allShots.filter((scene) => scene.startSec >= rangeStart - ON_START_SEC && (rangeEnd == null || scene.startSec < rangeEnd))
+      : allShots),
+    [allShots, hasRange, rangeStart, rangeEnd],
   );
-  const { back, next, index, count, scene: onScreen } = shotStepsFromSorted(shots, time);
+  const { back, next, index, count, scene: stepScene } = shotStepsFromSorted(shots, time);
+  const onScreen = hasRange ? (allShots[findShotIndex(allShots, time)] ?? null) : stepScene;
   const start = range?.startSec ?? 0;
   const dialogRef = useContext(FocusTrapParent);
   const latest = useRef({ back, next, onSeek, disabled });

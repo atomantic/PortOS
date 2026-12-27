@@ -92,10 +92,18 @@ describe('ShotStepper', () => {
       fireEvent.click(screen.getByRole('button', { name: /Edit shot/i }));
       expect(onEditShot).toHaveBeenLastCalledWith('s3');
 
-      // Changing a range bound invalidates the cached shot list.
+      // Changing a range bound filters the cached sorted list without re-sorting,
+      // and Edit shot still resolves a shot that started before the excerpt's startSec.
+      sortSpy.mockClear();
+      rerender(<ShotStepper scenes={board} time={2.0} onSeek={onSeek} onEditShot={onEditShot} range={{ startSec: 2, endSec: 8 }} />);
+      expect(sortSpy).not.toHaveBeenCalled();
+      expect(screen.getByText('Shot – / 1')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /Edit shot/i }));
+      expect(onEditShot).toHaveBeenLastCalledWith('s1');
+
       sortSpy.mockClear();
       rerender(<ShotStepper scenes={board} time={5.0} onSeek={onSeek} onEditShot={onEditShot} range={{ startSec: 4, endSec: 8 }} />);
-      expect(sortSpy).toHaveBeenCalledTimes(1);
+      expect(sortSpy).not.toHaveBeenCalled();
       expect(screen.getByText('Shot 1 / 1')).toBeTruthy();
 
       // Replacing scenes invalidates the cached shot list.
