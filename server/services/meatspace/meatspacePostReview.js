@@ -197,10 +197,18 @@ export function applyReviewResult(entry, passed, now = new Date(), plan = SKILL_
     lastPracticedAt: nowIso,
     reviewsTaken: (entry.reviewsTaken || 0) + 1,
     reviewsPassed: (entry.reviewsPassed || 0) + (passed ? 1 : 0),
-    verificationPasses: passed ? (entry.verificationPasses || 0) + 1 : 0,
+    verificationPasses: passed && !isRefresh ? (entry.verificationPasses || 0) + 1 : 0,
     reviewHistory: history,
   };
   if (passed) {
+    if (isRefresh) {
+      // Passing a short refresh retry restores fresh status and returns the
+      // skill to stage 0 (7-day verification) without counting as a full-horizon pass.
+      next.reviewStage = 0;
+      next.status = 'fresh';
+      next.nextReviewAt = addDays(nowMs, intervalForStage(0, plan.intervalsDays));
+      return next;
+    }
     // Three passed maintenance reps are enough evidence: mastery becomes
     // permanent and the skill leaves the review queue entirely.
     if (next.verificationPasses >= plan.permanentPasses) {
@@ -399,43 +407,69 @@ export async function getRetentionReport(now = new Date()) {
     const truncatedHistory = Number.isInteger(e.reviewsTaken) && e.reviewsTaken > history.length;
     let simStage = truncatedHistory ? null : 0;
     let simNeedsRefresh = truncatedHistory ? null : false;
+    let simPostRefresh = false;
+    let prevReviewMs = null;
     for (const h of history) {
+      const t = Date.parse(h?.date ?? '');
       const hasInterval = typeof h?.intervalDays === 'number' && Number.isFinite(h.intervalDays);
       const isExplicitRefresh = h?.refresh === true || (hasInterval && h.intervalDays < REVIEW_INTERVALS_DAYS[0] - 0.5);
       let reviewStageIdx = null;
       if (isExplicitRefresh) {
         reviewStageIdx = null;
-        simStage = h?.passed ? clampStage(1) : 0;
+        simStage = h?.passed ? null : 0;
         simNeedsRefresh = !h?.passed;
+        simPostRefresh = Boolean(h?.passed);
       } else if (Number.isInteger(h?.stage) && h.stage >= 0) {
         reviewStageIdx = clampStage(h.stage);
         simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
         simNeedsRefresh = !h?.passed;
+        simPostRefresh = false;
       } else if (hasInterval) {
         reviewStageIdx = stageForIntervalDays(h.intervalDays);
         simStage = reviewStageIdx !== null
           ? (h?.passed ? clampStage(reviewStageIdx + 1) : 0)
           : (h?.passed ? null : 0);
         simNeedsRefresh = !h?.passed;
+        simPostRefresh = false;
       } else if (simNeedsRefresh === true) {
         // Legacy recovery attempt following a prior failure — exclude from 7/30/90 buckets.
         reviewStageIdx = null;
-        simStage = h?.passed ? clampStage(1) : 0;
+        simStage = h?.passed ? null : 0;
         simNeedsRefresh = !h?.passed;
+        simPostRefresh = Boolean(h?.passed);
+      } else if (simPostRefresh) {
+        // Metadata-less entry after a passed refresh retry: pre-upgrade histories
+        // scheduled stage 1 (30d) while post-upgrade histories schedule stage 0 (7d).
+        // Use elapsed-day evidence when unambiguous; exclude genuinely ambiguous entries.
+        const elapsedDays = prevReviewMs !== null && !Number.isNaN(t) ? (t - prevReviewMs) / DAY_MS : null;
+        if (elapsedDays !== null && elapsedDays >= REVIEW_INTERVALS_DAYS[1] - 0.5) {
+          reviewStageIdx = clampStage(1);
+        } else if (elapsedDays !== null && elapsedDays >= REVIEW_INTERVALS_DAYS[0] - 0.5) {
+          reviewStageIdx = 0;
+        } else {
+          reviewStageIdx = null;
+        }
+        simStage = reviewStageIdx !== null
+          ? (h?.passed ? clampStage(reviewStageIdx + 1) : 0)
+          : (h?.passed ? null : 0);
+        simNeedsRefresh = !h?.passed;
+        simPostRefresh = false;
       } else if (simNeedsRefresh === false && simStage !== null) {
         reviewStageIdx = simStage;
         simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
         simNeedsRefresh = !h?.passed;
+        simPostRefresh = false;
       } else {
         // Ambiguous legacy record (e.g. truncated history before any failure or explicit metadata).
         reviewStageIdx = null;
+        simPostRefresh = false;
         if (!h?.passed) {
           simStage = 0;
           simNeedsRefresh = true;
         }
       }
+      prevReviewMs = Number.isNaN(t) ? null : t;
       if (reviewStageIdx === null) continue;
-      const t = Date.parse(h?.date ?? '');
       if (Number.isNaN(t) || t < cutoff) continue;
       const reviewBucket = stageBuckets[reviewStageIdx];
       reviewBucket.reviewsTaken += 1;
