@@ -91,16 +91,27 @@ export const SERVER_HEAVY_SHARD_OWNERS = Object.freeze(loadHeavyShardOwners({ sc
 // Same generator with `--scope client`; pins every client suite at or above the threshold.
 export const CLIENT_HEAVY_SHARD_OWNERS = Object.freeze(loadHeavyShardOwners({ scope: 'client' }));
 
+function defaultClientOwners(count) {
+  if (!Number.isInteger(count) || count <= 1 || FULL_SUITE_SHARDS.client % count !== 0) return {};
+  if (count === FULL_SUITE_SHARDS.client) return CLIENT_HEAVY_SHARD_OWNERS;
+  return Object.fromEntries(
+    Object.entries(CLIENT_HEAVY_SHARD_OWNERS).map(([file, shard]) => [file, ((shard - 1) % count) + 1]),
+  );
+}
+
 /**
- * Full-width matrices pin costly suites to their configured owners. Unpinned
- * real-Chromium client suites spread round-robin in sorted order on multi-shard
- * matrices. Other files keep their `vitestShardSlice` owner.
+ * Full-width matrices pin costly suites to their configured owners. Client
+ * matrices whose shard count evenly divides `FULL_SUITE_SHARDS.client` fold
+ * `CLIENT_HEAVY_SHARD_OWNERS` via modulo (`((shard - 1) % count) + 1`), while
+ * non-divisor widths fall back to an empty owner map. Unpinned real-Chromium
+ * client suites spread round-robin in sorted order on multi-shard matrices.
+ * Other files keep their `vitestShardSlice` owner.
  */
 export function serverShardSlice(files, options) {
   const { index, count, scope } = options;
   // `options.owners` lets the rebalancer replay a hypothetical pinning; a sentinel owner (for example -1) pins a file to no shard.
   if (scope === 'client' && count > 1) {
-    const owners = options.owners ?? (count === FULL_SUITE_SHARDS.client ? CLIENT_HEAVY_SHARD_OWNERS : {});
+    const owners = options.owners ?? defaultClientOwners(count);
     const pinnedSet = new Set(files.filter((file) => Number.isInteger(owners[file])));
     const browser = files.filter((file) => isClientBrowserSuite(file) && !pinnedSet.has(file)).sort();
     const browserSet = new Set(browser);
