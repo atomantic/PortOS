@@ -59,7 +59,7 @@ export default function AlbumTrackPicker({ open, tracks = [], loadState = 'ready
       panelClassName="bg-port-card border border-port-border rounded-xl flex flex-col"
       ariaLabelledBy="album-track-picker-title"
     >
-      <div className="flex items-center justify-between p-4 border-b border-port-border flex-shrink-0">
+      <div className="flex items-center justify-between p-4 border-b border-port-border shrink-0">
         <div className="flex items-center gap-2">
           <Music2 className="w-5 h-5 text-port-accent" aria-hidden="true" />
           <h2 id="album-track-picker-title" className="text-lg font-bold text-white">{title}</h2>
@@ -69,7 +69,7 @@ export default function AlbumTrackPicker({ open, tracks = [], loadState = 'ready
         </button>
       </div>
 
-      <div className="p-4 border-b border-port-border flex-shrink-0">
+      <div className="p-4 border-b border-port-border shrink-0">
         <div className="relative">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
           <label htmlFor="album-track-picker-search" className="sr-only">Search tracks by title or artist</label>
@@ -122,7 +122,7 @@ export default function AlbumTrackPicker({ open, tracks = [], loadState = 'ready
         )}
       </div>
 
-      <div className="p-4 border-t border-port-border flex items-center justify-between gap-3 flex-shrink-0">
+      <div className="p-4 border-t border-port-border flex items-center justify-between gap-3 shrink-0">
         <span className="text-xs text-gray-400">{selectedIds.size} selected</span>
         <div className="flex items-center gap-2">
           <button type="button" onClick={onClose} className="px-3 py-2 rounded text-sm text-gray-400 hover:text-white">Cancel</button>

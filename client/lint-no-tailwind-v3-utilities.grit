@@ -1,0 +1,30 @@
+language js
+
+// Standardize Tailwind CSS v4 utilities: use `shrink-0` instead of deprecated
+// `flex-shrink-0` and `bg-linear-to-*` instead of deprecated `bg-gradient-to-*`.
+or {
+  or {
+    JsStringLiteralExpression(),
+    JsxString(),
+    JsTemplateChunkElement()
+  } as $node where {
+    $node <: r"(?s).*(?:^|[\s\"'!:])flex-shrink-0(?:$|[\s\"'!]).*",
+    register_diagnostic(
+      span = $node,
+      message = "Use Tailwind CSS v4 'shrink-0' instead of deprecated 'flex-shrink-0'.",
+      severity = "error"
+    )
+  },
+  or {
+    JsStringLiteralExpression(),
+    JsxString(),
+    JsTemplateChunkElement()
+  } as $node where {
+    $node <: r"(?s).*(?:^|[\s\"'!:])bg-gradient-to-(?:tr|tl|br|bl|t|r|b|l)(?:$|[\s\"'!]).*",
+    register_diagnostic(
+      span = $node,
+      message = "Use Tailwind CSS v4 'bg-linear-to-*' instead of deprecated 'bg-gradient-to-*'.",
+      severity = "error"
+    )
+  }
+}

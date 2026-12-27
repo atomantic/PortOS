@@ -37,8 +37,8 @@ function FadeRamp({ side, fadeSec, duration }) {
       style={{ width: `${Math.min(100, (fadeSec / duration) * 100)}%` }}
       className={`absolute inset-y-0 pointer-events-none ${
         side === 'in'
-          ? 'left-0 rounded-l-md bg-gradient-to-r from-black/80 to-transparent'
-          : 'right-0 rounded-r-md bg-gradient-to-l from-black/80 to-transparent'
+          ? 'left-0 rounded-l-md bg-linear-to-r from-black/80 to-transparent'
+          : 'right-0 rounded-r-md bg-linear-to-l from-black/80 to-transparent'
       }`}
     />
   );
@@ -118,7 +118,7 @@ export const TimelineBlock = memo(function TimelineBlock({
         }`}
         />
         {/* The name brings its own dark strip: a picture can be white, and the hold tail and the selection tint lie over it. */}
-        <span className={roomy ? 'absolute inset-x-0.5 bottom-0.5 rounded-b px-1 pb-0.5 pt-3 bg-gradient-to-t from-black/80 via-black/65 via-60% to-transparent text-[10px] text-white truncate font-medium' : 'sr-only'}>
+        <span className={roomy ? 'absolute inset-x-0.5 bottom-0.5 rounded-b px-1 pb-0.5 pt-3 bg-linear-to-t from-black/80 via-black/65 via-60% to-transparent text-[10px] text-white truncate font-medium' : 'sr-only'}>
           {caption}
         </span>
         <span className={roomy ? 'absolute top-1 left-1.5 text-[9px] port-media-overlay px-1 rounded' : 'sr-only'}>

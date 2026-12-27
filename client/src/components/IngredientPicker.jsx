@@ -137,7 +137,7 @@ export default function IngredientPicker({
       panelClassName="bg-port-card border border-port-border rounded-xl flex flex-col"
       ariaLabelledBy="ingredient-picker-title"
     >
-      <div className="flex items-center justify-between p-4 border-b border-port-border flex-shrink-0">
+      <div className="flex items-center justify-between p-4 border-b border-port-border shrink-0">
         <div className="flex items-center gap-2">
           <Sparkles className="w-5 h-5 text-port-accent" aria-hidden="true" />
           <h2 id="ingredient-picker-title" className="text-lg font-bold text-white">
@@ -155,7 +155,7 @@ export default function IngredientPicker({
         </button>
       </div>
 
-      <div className="p-4 border-b border-port-border flex-shrink-0">
+      <div className="p-4 border-b border-port-border shrink-0">
         <div className="relative">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
           <label htmlFor="ingredient-picker-search" className="sr-only">Search ingredients</label>
@@ -217,7 +217,7 @@ export default function IngredientPicker({
                         {it.name || '(untitled)'}
                       </span>
                     </span>
-                    <span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border ${badge} flex-shrink-0`}>
+                    <span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border ${badge} shrink-0`}>
                       {it.type}
                     </span>
                   </span>
@@ -261,7 +261,7 @@ export default function IngredientPicker({
       </div>
 
       {multi && (
-        <div className="p-4 border-t border-port-border flex items-center justify-between flex-shrink-0">
+        <div className="p-4 border-t border-port-border flex items-center justify-between shrink-0">
           <span className="text-xs text-gray-400">{selectedIds.size} selected{Number.isFinite(maxSelected) ? ` of up to ${maxSelected}` : ''}</span>
           <div className="flex items-center gap-2">
             <button

@@ -287,7 +287,7 @@ function TaskTypeFields({ form, compact, queueFirst }) {
               const models = roleProvider ? effortAwareModelOptions(roleProvider, roleData.model) : [];
               return (
                 <div key={key} className="flex flex-col @lg:flex-row @lg:items-center gap-2 text-xs">
-                  <div className="@lg:w-28 flex-shrink-0">
+                  <div className="@lg:w-28 shrink-0">
                     <span className="font-medium text-white">{label}</span>
                     <span className="block text-[10px] text-gray-400 truncate">{hint}</span>
                   </div>

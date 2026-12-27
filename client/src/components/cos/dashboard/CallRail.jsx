@@ -76,7 +76,7 @@ export default function CallRail({ desktopCollapsed = false, onToggleDesktop, de
     <div className={desktopCollapsed ? 'min-w-0 cos-wide:overflow-hidden' : 'min-w-0 cos-wide:h-full'}>
       <aside
         aria-labelledby="cos-call-rail-title"
-        className={`flex min-h-0 min-w-0 flex-col gap-3 border-b border-port-border bg-gradient-to-b from-port-card/80 to-port-card/40 p-3 cos-wide:h-full cos-wide:border-b-0 cos-wide:border-r cos-wide:px-4 cos-wide:py-4 ${
+        className={`flex min-h-0 min-w-0 flex-col gap-3 border-b border-port-border bg-linear-to-b from-port-card/80 to-port-card/40 p-3 cos-wide:h-full cos-wide:border-b-0 cos-wide:border-r cos-wide:px-4 cos-wide:py-4 ${
           desktopCollapsed ? 'cos-wide:hidden' : ''
         } ${
           docked ? 'max-h-[60vh] overflow-y-auto cos-wide:max-h-none [&_.satphone-log-well]:max-h-72 cos-wide:[&_.satphone-log-well]:max-h-none' : 'max-h-[40vh] overflow-y-auto cos-wide:max-h-none'

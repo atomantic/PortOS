@@ -221,7 +221,7 @@ export default function ConfigTab({ onRefresh }) {
             </div>
           ) : (
             <div className="flex items-start gap-2 text-xs text-port-warning">
-              <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
               <span>
                 {embeddingStatus.available
                   ? `Backend reachable but no usable embedding model ("${embeddingStatus.embeddingModel || 'none'}") — pick/install one (e.g. nomic-embed-text on Ollama) before reprocessing.`

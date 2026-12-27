@@ -208,6 +208,10 @@
       "includes": ["src/**/*.js", "src/**/*.jsx"]
     },
     {
+      "path": "./lint-no-tailwind-v3-utilities.grit",
+      "includes": ["src/**/*.js", "src/**/*.jsx"]
+    },
+    {
       "path": "../lint-no-file-url-to-path-import-meta.grit",
       "includes": ["**/*.{js,jsx,mjs,cjs}"]
     }

@@ -482,7 +482,7 @@ function StepReview({ preview, isZip, fileMeta, tagsInput, setTagsInput, skipEmp
                   {sample.map((c) => (
                     <li key={c.id || c.title} className="px-3 py-2 flex items-center justify-between gap-2">
                       <span className="text-sm text-white truncate">{c.title}</span>
-                      <span className="text-xs text-gray-500 flex-shrink-0">
+                      <span className="text-xs text-gray-500 shrink-0">
                         {c.messageCount} msg · {formatDateShort(c.createTime)}
                       </span>
                     </li>

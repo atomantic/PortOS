@@ -35,7 +35,7 @@ export default function ReviewPanel({
   return (
     <div className="space-y-6">
       <div className="bg-port-card border border-port-border rounded-lg p-4 flex items-start gap-3 text-sm">
-        <CheckCircle2 className="w-5 h-5 text-port-success mt-0.5 flex-shrink-0" />
+        <CheckCircle2 className="w-5 h-5 text-port-success mt-0.5 shrink-0" />
         <div className="flex-1">
           <div className="font-medium">
             {preview.isExistingUniverse ? 'Adding to' : 'Creating new universe'} <span className="text-port-accent">"{preview.universe.name}"</span>
@@ -51,7 +51,7 @@ export default function ReviewPanel({
           </p>
           {preview.importSession?.status === 'committed' && (
             <p className="text-xs mt-2 text-port-warning flex items-center gap-1.5">
-              <AlertTriangle className="w-3 h-3 flex-shrink-0" />
+              <AlertTriangle className="w-3 h-3 shrink-0" />
               This manuscript was already imported into this series. Commit opens it without creating duplicates.
             </p>
           )}
@@ -122,7 +122,7 @@ export default function ReviewPanel({
 
       {issueSplitFailed && (
         <div className="bg-port-warning/10 border border-port-warning/40 rounded-lg p-4 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-port-warning mt-0.5 flex-shrink-0" />
+          <AlertTriangle className="w-5 h-5 text-port-warning mt-0.5 shrink-0" />
           <div className="flex-1">
             <div className="text-sm font-medium text-port-warning">Issue split didn&apos;t finish</div>
             <p className="text-xs text-port-text-muted mt-1">

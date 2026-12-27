@@ -22,7 +22,7 @@ export default function MortalLoomBanner({ section = 'this data' }) {
   if (dismissed) return <div ref={placeRef} role="group" aria-label="Notice dismissed" />;
 
   return (
-    <div className="mx-4 sm:mx-6 mt-3 mb-1 rounded-xl border border-port-accent/30 bg-gradient-to-r from-port-accent/10 to-port-accent/5 px-4 py-3 flex items-start gap-3">
+    <div className="mx-4 sm:mx-6 mt-3 mb-1 rounded-xl border border-port-accent/30 bg-linear-to-r from-port-accent/10 to-port-accent/5 px-4 py-3 flex items-start gap-3">
       <div className="shrink-0 w-8 h-8 rounded-lg bg-port-accent/20 flex items-center justify-center">
         <Smartphone size={16} className="text-port-accent" />
       </div>

@@ -257,7 +257,7 @@ export const JUSTIFIED_SILENT_LOADER_RENDERS = new Map([
   ])],
   // Step status icon helper rendered inside step rows.
   ['src/pages/CatalogIngest.jsx', new Set([
-    '<Loader2 className="w-4 h-4 text-port-accent animate-spin flex-shrink-0" aria-hidden="true" />',
+    '<Loader2 className="w-4 h-4 text-port-accent animate-spin shrink-0" aria-hidden="true" />',
   ])],
 ]);
 

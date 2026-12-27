@@ -266,7 +266,7 @@ export default function EmbeddingsTab() {
           )}
           {installedEmbeddingModels.length === 0 && !modelsLoading && !modelsLoadError && (
             <div className="flex items-start gap-2 text-xs text-port-warning">
-              <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
               <span>
                 No installed embedding models detected on {provider}. Install one in{' '}
                 <Link to="/models/llms?source=recommended" className="underline hover:decoration-2">{getNavPageForPath('/models/llms')?.label || 'Model Library'}</Link>
@@ -276,7 +276,7 @@ export default function EmbeddingsTab() {
           )}
           {(models[provider] || []).length > 0 && !EMBEDDING_HINT_RE.test(model) && model && (
             <div className="flex items-start gap-2 text-xs text-port-warning">
-              <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" />
               <span>
                 <code>{model}</code> doesn't look like an embedding model. Embeddings must be
                 768-dim; non-embedding models will fail at ingest time.

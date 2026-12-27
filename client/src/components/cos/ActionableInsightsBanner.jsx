@@ -68,19 +68,19 @@ export const INSIGHT_ICONS = {
 
 export const INSIGHT_PRIORITY_STYLES = {
   critical: {
-    bg: 'bg-gradient-to-r from-port-error/20 to-port-error/5',
+    bg: 'bg-linear-to-r from-port-error/20 to-port-error/5',
     border: 'border-port-error/50',
     iconColor: 'text-port-error',
     pulse: true
   },
   high: {
-    bg: 'bg-gradient-to-r from-port-warning/20 to-port-warning/5',
+    bg: 'bg-linear-to-r from-port-warning/20 to-port-warning/5',
     border: 'border-port-warning/50',
     iconColor: 'text-port-warning',
     pulse: false
   },
   medium: {
-    bg: 'bg-gradient-to-r from-port-accent/15 to-port-accent/5',
+    bg: 'bg-linear-to-r from-port-accent/15 to-port-accent/5',
     border: 'border-port-accent/30',
     iconColor: 'text-port-accent',
     pulse: false

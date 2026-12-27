@@ -222,7 +222,7 @@ export function CognitiveDrillTutorial({ drill, tut, header = null, onAction, ac
         <ol className="space-y-2">
           {tut.steps.map((stepText, i) => (
             <li key={i} className="flex gap-3 text-sm text-gray-300">
-              <span className="flex-shrink-0 w-5 h-5 rounded-full bg-rose-500/20 text-rose-300 text-xs font-semibold flex items-center justify-center">
+              <span className="shrink-0 w-5 h-5 rounded-full bg-rose-500/20 text-rose-300 text-xs font-semibold flex items-center justify-center">
                 {i + 1}
               </span>
               <span>{stepText}</span>

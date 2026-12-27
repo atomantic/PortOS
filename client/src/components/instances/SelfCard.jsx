@@ -87,7 +87,7 @@ export default function SelfCard({ self, onUpdate, syncStatus, tailnetInfo, edit
           className="mt-2 pt-2 border-t border-port-border/50 flex items-start gap-2 w-full text-left group"
           title="When on, peers you add will start in full-mirror mode automatically, and their Chief of Staff tasks can run on this machine"
         >
-          <div className={`w-3 h-3 mt-0.5 rounded-sm border flex-shrink-0 flex items-center justify-center transition-colors ${
+          <div className={`w-3 h-3 mt-0.5 rounded-sm border shrink-0 flex items-center justify-center transition-colors ${
             defaultFullSync ? 'bg-port-accent border-port-accent' : 'border-gray-600 bg-transparent'
           }`}>
             {defaultFullSync && <Check size={8} className="text-white" />}
