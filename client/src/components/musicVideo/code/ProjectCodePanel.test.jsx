@@ -11,6 +11,12 @@ vi.mock('../../../services/apiMusicVideo.js', async (importOriginal) => ({
   deleteMusicVideoShotCode: vi.fn(async () => ({})),
 }));
 vi.mock('../../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+const shotCodeSpies = vi.hoisted(() => ({}));
+vi.mock('../../../../../server/lib/musicVideo/musicVideoShotCode.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  shotCodeSpies.shotCodeUses = vi.fn((scenes, files) => actual.shotCodeUses(scenes, files));
+  return { ...actual, shotCodeUses: shotCodeSpies.shotCodeUses };
+});
 
 const { default: ProjectCodePanel } = await import('./ProjectCodePanel.jsx');
 const { default: toast } = await import('../../ui/Toast');
@@ -145,5 +151,25 @@ describe('the code of a project', () => {
     expect(screen.queryByText('No code yet.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('button', { name: /^ink\.py/ })).toBeInTheDocument();
+  });
+
+  it('memoizes shotCodeUses across search keystrokes and recomputes when project.scenes changes', async () => {
+    api.files = [...api.files, ...Array.from({ length: 30 }, (_, i) => ({ path: `data/part-${i}.json`, bytes: 1, revision: '1' }))];
+    const view = open();
+    const search = await screen.findByLabelText('Find a file or a shot');
+    shotCodeSpies.shotCodeUses.mockClear();
+
+    fireEvent.change(search, { target: { value: 's' } });
+    fireEvent.change(search, { target: { value: 'sh' } });
+    fireEvent.change(search, { target: { value: 'shot 2' } });
+    expect(screen.getByRole('button', { name: /^ink\.py/ })).toBeInTheDocument();
+    expect(shotCodeSpies.shotCodeUses).not.toHaveBeenCalled();
+
+    const updated = { ...project, scenes: [...project.scenes, shot('d', 3, ['engine/water.py'])] };
+    view.rerender(<MemoryRouter initialEntries={['/music-video/mv-example/board?mvPanel=code']}><ProjectCodePanel project={updated} /></MemoryRouter>);
+    expect(shotCodeSpies.shotCodeUses).toHaveBeenCalledTimes(1);
+    fireEvent.change(search, { target: { value: 'shot 4' } });
+    expect(screen.getByRole('button', { name: /^water\.py/ })).toBeInTheDocument();
+    expect(shotCodeSpies.shotCodeUses).toHaveBeenCalledTimes(1);
   });
 });

@@ -7,7 +7,7 @@
  */
 import { sha256File, sha256Text } from '../../lib/fileCore.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
-import { sharedShotCodeFiles, shotCodeClip, shotCodeFiles, shotCodeOriginalPath, shotCodeUses, shotCodeVersions } from '../../lib/musicVideo/musicVideoShotCode.js';
+import { indexShotCodeFiles, sharedShotCodeFiles, shotCodeClip, shotCodeFiles, shotCodeOriginalPath, shotCodeUses, shotCodeVersions } from '../../lib/musicVideo/musicVideoShotCode.js';
 import { fillShotCodeCommand } from '../../lib/musicVideo/musicVideoShotCodeCommand.js';
 import { walkShotCode } from './shotCodeStore.js';
 
@@ -29,11 +29,12 @@ const hashFiles = (projectId, files) => inTurn(projectId, async () => {
 /** Reads the project's code once. Answers `stampOf({ code, startSec, endSec })` → `{ files, shared }`, where `code` is a shot's code or one of its versions. */
 export async function readShotCodeStamps(project) {
   const files = (await walkShotCode(project.id)).filter(({ path }) => !/\.md$/i.test(path));
+  const index = indexShotCodeFiles(files);
   const hashes = await hashFiles(project.id, files);
   const stamp = (list, ...more) => sha256Text(JSON.stringify([...list.map(({ path }) => [shotCodeOriginalPath(path) || path, hashes.get(path).hash]).sort(([a], [b]) => (a < b ? -1 : 1)), ...more])).slice(0, 16);
-  const shared = stamp(sharedShotCodeFiles(files, shotCodeUses(project.scenes, files)));
+  const shared = stamp(sharedShotCodeFiles(files, shotCodeUses(project.scenes, index)));
   return ({ code, startSec, endSec }) => ({
-    files: stamp(shotCodeFiles(code, files), fillShotCodeCommand(code?.run || '', { out: '{out}', startSec, endSec })), shared,
+    files: stamp(shotCodeFiles(code, index), fillShotCodeCommand(code?.run || '', { out: '{out}', startSec, endSec })), shared,
   });
 }
 

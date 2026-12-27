@@ -14,6 +14,23 @@ vi.mock('../../../services/apiMusicVideo.js', async (importOriginal) => ({
   deleteMusicVideoShotCode: vi.fn(async () => ({})),
 }));
 vi.mock('../../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
+const shotCodeSpies = vi.hoisted(() => ({}));
+vi.mock('../../../../../server/lib/musicVideo/musicVideoShotCode.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  shotCodeSpies.indexShotCodeFiles = vi.fn((files) => actual.indexShotCodeFiles(files));
+  shotCodeSpies.resolveShotCode = vi.fn((c, files) => actual.resolveShotCode(c, files));
+  shotCodeSpies.shotCodeUses = vi.fn((scenes, files) => actual.shotCodeUses(scenes, files));
+  shotCodeSpies.sharedShotCodeFiles = vi.fn((files, uses) => actual.sharedShotCodeFiles(files, uses));
+  shotCodeSpies.shotCodeFiles = vi.fn((c, files) => actual.shotCodeFiles(c, files));
+  return {
+    ...actual,
+    indexShotCodeFiles: shotCodeSpies.indexShotCodeFiles,
+    resolveShotCode: shotCodeSpies.resolveShotCode,
+    shotCodeUses: shotCodeSpies.shotCodeUses,
+    sharedShotCodeFiles: shotCodeSpies.sharedShotCodeFiles,
+    shotCodeFiles: shotCodeSpies.shotCodeFiles,
+  };
+});
 
 const { default: SceneCode } = await import('./SceneCode.jsx');
 const { default: toast } = await import('../../ui/Toast');
@@ -244,5 +261,34 @@ describe('the versions of a shot\'s code', () => {
     await push('mv-example', { status: 'done', progress: 1, finishedAt: '2026-01-01T00:00:05.000Z' });
     expect(screen.getByText(/^Drawn in/)).toHaveTextContent('Drawn in 4s');
     expect(screen.getByRole('button', { name: 'Render' })).toBeEnabled();
+  });
+
+  it('memoizes shot-code lookups when local UI state toggles and updates when references change', async () => {
+    api.files = [...api.files, file(copy)];
+    calls.getMusicVideoShotCodeFile.mockResolvedValue({ ...file(copy), content: 'x', unreadable: null });
+    open(forked);
+    fireEvent.click(await screen.findByRole('button', { name: /^Files of Version 2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^scenes\/s1\/shot\.py/ }));
+    await screen.findByRole('button', { name: 'Use the project\'s file' });
+
+    shotCodeSpies.indexShotCodeFiles.mockClear();
+    shotCodeSpies.resolveShotCode.mockClear();
+    shotCodeSpies.shotCodeUses.mockClear();
+    shotCodeSpies.sharedShotCodeFiles.mockClear();
+    shotCodeSpies.shotCodeFiles.mockClear();
+
+    // Toggling `picking` and `removing` local UI state must not rescan project files.
+    fireEvent.click(screen.getByRole('button', { name: 'From the project' }));
+    expect(screen.getByLabelText('File or folder of this project')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'From the project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use the project\'s file' }));
+    expect(screen.getByRole('group', { name: 'Delete Version 2\'s copy of shot.py?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(shotCodeSpies.indexShotCodeFiles).not.toHaveBeenCalled();
+    expect(shotCodeSpies.resolveShotCode).not.toHaveBeenCalled();
+    expect(shotCodeSpies.shotCodeUses).not.toHaveBeenCalled();
+    expect(shotCodeSpies.sharedShotCodeFiles).not.toHaveBeenCalled();
+    expect(shotCodeSpies.shotCodeFiles).not.toHaveBeenCalled();
   });
 });

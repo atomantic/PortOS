@@ -19,7 +19,7 @@ import { dirname, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { atomicWrite, copyFileGuarded, ensureDir, renameGuarded, rmGuarded, syncDirectory, unlinkGuarded } from '../../lib/fileCore.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
-import { SHOT_CODE_LIMITS, isShotCodeName, isShotCodePath, isShotCodeRef, resolveShotCode, shotCodeFiles, shotCodeOriginalPath,
+import { SHOT_CODE_LIMITS, indexShotCodeFiles, isShotCodeName, isShotCodePath, isShotCodeRef, resolveShotCode, shotCodeFiles, shotCodeOriginalPath,
   shotCodeVersionFolder } from '../../lib/musicVideo/musicVideoShotCode.js';
 import { PATHS } from '../../lib/paths.js';
 import { kebabCase } from '../../lib/textUtils.js';
@@ -99,9 +99,10 @@ export async function walkShotCode(projectId) {
 /** The files that `code` names, as walkShotCode gives them. Refused while some are not on this machine. */
 export async function requireShotCodeFiles(projectId, code) {
   const files = await walkShotCode(projectId);
-  const lacking = resolveShotCode(code, files).filter((entry) => !entry.files.length).map(({ ref }) => ref);
+  const index = indexShotCodeFiles(files);
+  const lacking = resolveShotCode(code, index).filter((entry) => !entry.files.length).map(({ ref }) => ref);
   if (lacking.length) throw refusal(`Not on this machine: ${lacking.join(', ')}. Add ${lacking.length === 1 ? 'it' : 'them'} to the project's code first.`, 'MUSIC_VIDEO_CODE_MISSING', 409);
-  return shotCodeFiles(code, files);
+  return shotCodeFiles(code, index);
 }
 
 /** The listing a client sees: `{ files: [{ path, bytes, mtime, revision }], truncated }`. */
