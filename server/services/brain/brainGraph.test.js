@@ -411,6 +411,96 @@ describe('getBrainGraphOverview', () => {
     expect(edges.length).toBeLessThan((N * (N - 1)) / 2);
     expect(edges.length).toBeLessThanOrEqual(N * 8);
   });
+
+  it('deduplicates repeated tags on a single node when computing Jaccard similarity', async () => {
+    onlyType('people', [
+      // Unique tags: {x, p, q} vs {x, r, s} → 1/5 = 0.2 (< 0.3), despite repeated 'x'
+      { id: 'a', name: 'A', tags: ['x', 'x', 'x', 'p', 'q'] },
+      { id: 'b', name: 'B', tags: ['x', 'x', 'r', 's'] },
+      // Unique tags: {m, n} vs {m, n, o} → 2/3 (>= 0.3)
+      { id: 'c', name: 'C', tags: ['m', 'm', 'n'] },
+      { id: 'd', name: 'D', tags: ['m', 'n', 'n', 'o'] }
+    ]);
+    const { edges } = await getBrainGraphOverview({ limit: 100 });
+    expect(edges).toHaveLength(1);
+    expect(edges[0]).toEqual({ source: 'c', target: 'd', type: 'shared_tag', weight: 2 / 3 });
+  });
+
+  it('includes shared_tag edges at exact 0.3 Jaccard boundary and excludes just below', async () => {
+    onlyType('people', [
+      // 3 shared / 10 union = 0.3 exact
+      { id: 'b1', name: 'B1', tags: ['s1', 's2', 's3', 'u1', 'u2', 'u3'] },
+      { id: 'b2', name: 'B2', tags: ['s1', 's2', 's3', 'v1', 'v2', 'v3', 'v4'] },
+      // 2 shared / 7 union ≈ 0.2857 < 0.3
+      { id: 'l1', name: 'L1', tags: ['k1', 'k2', 'w1', 'w2'] },
+      { id: 'l2', name: 'L2', tags: ['k1', 'k2', 'z1', 'z2', 'z3'] }
+    ]);
+    const { edges } = await getBrainGraphOverview({ limit: 100 });
+    expect(edges).toHaveLength(1);
+    expect(edges[0].source).toBe('b1');
+    expect(edges[0].target).toBe('b2');
+    expect(edges[0].type).toBe('shared_tag');
+    expect(edges[0].weight).toBeCloseTo(0.3, 10);
+  });
+
+  it('produces deterministic top-K shared_tag edges on dense hubs regardless of input order', async () => {
+    const records = Array.from({ length: 15 }, (_, i) => ({
+      id: `n${String(i).padStart(2, '0')}`,
+      name: `N${i}`,
+      tags: ['hub', 'shared']
+    }));
+
+    onlyType('memories', records);
+    const forward = await getBrainGraphOverview({ limit: 15 });
+
+    __resetBrainSearchIndex();
+    onlyType('memories', [...records].reverse());
+    const reversed = await getBrainGraphOverview({ limit: 15 });
+
+    const normalize = (edges) => edges
+      .map(e => `${e.source}-${e.target}:${e.type}:${e.weight}`)
+      .sort();
+
+    expect(normalize(forward.edges)).toEqual(normalize(reversed.edges));
+    expect(forward.edges.length).toBeGreaterThan(0);
+    expect(forward.edges.length).toBeLessThanOrEqual(15 * 8);
+  });
+
+  it('emits adjacency-backed induced edges once per in-set pair and excludes out-of-set endpoints', async () => {
+    onlyType('people', [
+      { id: 'p1', name: 'P1', tags: ['shared'] },
+      { id: 'p2', name: 'P2', tags: ['shared'] },
+      { id: 'p3', name: 'P3', tags: ['shared'] },
+      { id: 'p4', name: 'P4', tags: [] }
+    ]);
+    loadBridgeMap.mockResolvedValue({
+      'people:p1': 'm1',
+      'people:p2': 'm2',
+      'people:p3': 'm3',
+      'people:p4': 'm4'
+    });
+    memoryBackend.getGraphData.mockResolvedValue({
+      edges: [
+        { source: 'm2', target: 'm1', type: 'linked', weight: 1 },
+        { source: 'm1', target: 'm3', type: 'similar', weight: 0.85 },
+        { source: 'm3', target: 'm4', type: 'similar', weight: 0.7 }
+      ]
+    });
+
+    // Limit to 3 nodes: p1, p2, p3 have higher connectivity scores than p4.
+    const { nodes, edges } = await getBrainGraphOverview({ limit: 3 });
+    expect(nodes.map(n => n.id).sort()).toEqual(['p1', 'p2', 'p3']);
+
+    // p1-p2 (linked) and p1-p3 (similar) take precedence over shared_tag;
+    // p2-p3 has no explicit/semantic edge so it gets shared_tag;
+    // p3-p4 is excluded because p4 is outside the bounded node set.
+    const sortedEdges = [...edges].sort((a, b) => `${a.source}-${a.target}`.localeCompare(`${b.source}-${b.target}`));
+    expect(sortedEdges).toEqual([
+      { source: 'p1', target: 'p2', type: 'linked', weight: 1 },
+      { source: 'p1', target: 'p3', type: 'similar', weight: 0.85 },
+      { source: 'p2', target: 'p3', type: 'shared_tag', weight: 1 }
+    ]);
+  });
 });
 
 describe('getBrainGraphNeighborhood', () => {
@@ -461,6 +551,19 @@ describe('getBrainGraphNeighborhood', () => {
     const { nodes, edges } = await getBrainGraphNeighborhood({ focusId: 'focus' });
     expect(nodes.map(n => n.id).sort()).toEqual(['focus', 'friend']);
     expect(edges.some(e => e.type === 'linked')).toBe(true);
+  });
+
+  it('deduplicates repeated focus and candidate tags when scoring neighborhood shared-tag candidates', async () => {
+    onlyType('memories', [
+      { id: 'focus', name: 'F', tags: ['x', 'x', 'p', 'q'] },
+      // Unique tags: {x, r, s} vs {x, p, q} → 1/5 = 0.2 (< 0.3)
+      { id: 'low', name: 'Low', tags: ['x', 'x', 'r', 's'] },
+      // Unique tags: {x, p, q} vs {x, p, q} → 3/3 = 1.0 (>= 0.3)
+      { id: 'high', name: 'High', tags: ['x', 'p', 'p', 'q'] }
+    ]);
+    const { nodes, edges } = await getBrainGraphNeighborhood({ focusId: 'focus', limit: 80 });
+    expect(nodes.map(n => n.id).sort()).toEqual(['focus', 'high']);
+    expect(edges).toEqual([{ source: 'focus', target: 'high', type: 'shared_tag', weight: 1 }]);
   });
 });
 
