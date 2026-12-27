@@ -6,6 +6,8 @@ import { timelineShotAt } from '../../../lib/musicVideoTimeline.js';
 const FOLLOW_MARGIN_PX = 24;
 // After a loop jump, how long the player gets to land before its clock is trusted again.
 const LOOP_SETTLE_MS = 400;
+// Shown whenever a range is selected with no song preview open to loop it.
+export const OPEN_PREVIEW_MESSAGE = 'Open a song preview to loop the range.';
 
 function rangePlayback(setPointMessage, setPreviewMessage) {
   let wasPlaying = false;
@@ -19,7 +21,7 @@ function rangePlayback(setPointMessage, setPreviewMessage) {
       setPointMessage(pointUnavailable);
     }
     const message = !selected || pointUnavailable ? null
-      : !reading || !previewSong ? 'Open a song preview to loop the range.'
+      : !reading || !previewSong ? OPEN_PREVIEW_MESSAGE
         : selected.start < reading.start || (Number.isFinite(reading.end) && selected.end > reading.end + 0.001)
           ? 'Choose a preview that covers the whole range to loop it.' : null;
     if (message !== lastPreviewMessage) {
