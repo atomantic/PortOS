@@ -472,7 +472,7 @@ export async function analyzeImport({
   // would otherwise present as a healthy import with a synthetic placeholder
   // arc summary downstream.
   if (!arcContent.summary && !arcContent.logline) {
-    console.warn(`⚠️ importer arc extract returned empty summary+logline for "${promptSeriesName}" — using synthetic fallback`);
+    console.warn(`⚠️ importer arc extract returned empty summary+logline — using synthetic fallback`);
   }
   const arcSummary = arcContent.summary || arcContent.logline || `${promptSeriesName} — ${contentType}`;
 

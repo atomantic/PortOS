@@ -17,6 +17,6 @@ export async function buildDeckPrintPdf(id, { trim, approvedOnly = false, ...opt
   if (!deck) throw new ServerError('Deck not found', { status: 404, code: 'NOT_FOUND' });
   const description = deckPrintDescription(deck, { trim, approvedOnly });
   const result = await buildPrintSheetPdf({ ...options, ...description });
-  console.log(`🖨️ deck print sheet "${deck.name}": ${description.sections[0].items.length} cards, ${result.pages} pages`);
+  console.log(`🖨️ deck print sheet ${deck.id}: ${description.sections[0].items.length} cards, ${result.pages} pages`);
   return { ...result, filename: `${slugifyForFilename(deck.name) || 'deck'}-print.pdf` };
 }

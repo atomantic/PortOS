@@ -120,7 +120,19 @@ const FORBIDDEN = {
   'server/services/moodBoard/db.js': [/input\.name/],
   'server/services/musicVideo/autonomous/autonomousBoard.js': [/spec\.name/],
   'server/services/chiptune.js': [/\$\{name\}/, /audioFilename/],
-  'server/services/rounds.js': [/audioFilename/]
+  'server/services/rounds.js': [/audioFilename/],
+  // Creative-work names, and LoRA filenames that can name a real person.
+  'server/services/deckRender.js': [/deck\.name/],
+  'server/services/deckPrompts.js': [/deck\.name/],
+  'server/services/deckPrint.js': [/deck\.name/],
+  'server/services/tabletop/deckImport.js': [/deck\.name/],
+  'server/services/universeBuilderRender.js': [/universe\.name/],
+  'server/services/codeAnimation/index.js': [/universe\??\.name/],
+  'server/services/scheduledHandlers/universeBibleDescribe.js': [/universeName/],
+  'server/services/scheduledHandlers/universeBibleImages.js': [/universeName/],
+  'server/services/importer/importerAnalyze.js': [/SeriesName|series\??\.name/],
+  'server/services/videoTimeline/local.js': [/project\.name/],
+  'server/services/pipeline/visualStageHelpers.js': [/character\??\.name/, /\.filename/]
 };
 
 const instanceModules = trackedFiles(REPO_ROOT).filter(path => path.startsWith('server/services/instances/')

@@ -80,6 +80,6 @@ export async function importDeckIntoTabletop(id, { deckId, roster, approvedOnly 
   if (!deck) throw new ServerError('Deck not found', { status: 404, code: 'NOT_FOUND' });
   const entries = fromDeck(deck, { approvedOnly });
   const result = await importComponents(id, entries);
-  console.log(`🎲 tabletop ${id}: deck "${deck.name}" imported (${result.added} added, ${result.updated} refreshed)`);
+  console.log(`🎲 tabletop ${id}: deck ${deck.id} imported (${result.added} added, ${result.updated} refreshed)`);
   return { ...result, source: deck.name };
 }
