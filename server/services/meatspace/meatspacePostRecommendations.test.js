@@ -1059,9 +1059,26 @@ describe('getPostRecommendations drill rotation (issue #5319)', () => {
 
 
 describe('daily challenge mix', () => {
+  // Recent compatible benchmark (< 14 days old) for tests isolating daily-mix
+  // slot reservation and rotation without a pending baseline benchmark.
+  const recentCompatibleBenchmark = (date = '2026-03-08') => ({
+    id: `bench-${date}`,
+    date,
+    score: 85,
+    durationMs: 60000,
+    benchmark: {
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+      formId: 'a',
+    },
+    tasks: [],
+  });
+
   it('keeps a fixed five-challenge set through completion, varies by local day, and needs no mastery history', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.sessions = [recentCompatibleBenchmark()];
     state.config = {
       cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
       topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
@@ -1178,6 +1195,7 @@ describe('daily challenge mix', () => {
   it('reserves leading slots for due memory items and due skill reviews with runnable kind and drillType', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.sessions = [recentCompatibleBenchmark()];
     state.config = {
       cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
       topics: { learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
@@ -1305,6 +1323,7 @@ describe('daily challenge mix', () => {
   it('keeps completed scheduled items in the fixed daily set and demotes them instead of swapping new drills in', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.sessions = [recentCompatibleBenchmark()];
     state.config = {
       cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
       topics: { learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
@@ -1578,6 +1597,7 @@ describe('daily challenge mix', () => {
   it('places executive-control setup behind Learn setup when both apply and respects limit=2', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.sessions = [recentCompatibleBenchmark()];
     state.config = {
       sessionModules: ['mental-math', 'cognitive', 'learn'],
       topics: { memory: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
@@ -1744,5 +1764,111 @@ describe('benchmark cadence recommendations', () => {
       practicedToday: false,
     });
     expect(recommendations[0].detail).toMatch(/14 days/);
+  });
+
+  it('merges scheduled items, closest-to-advancement stalled ladders, weakest skill, optional benchmark-due, and variety into one ranked list', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-26T12:00:00.000Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    state.sessions = [
+      {
+        id: 's1',
+        date: '2026-12-20',
+        score: 90,
+        durationMs: 60000,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
+          { module: 'mental-math', type: 'serial-subtraction', config: { level: 0, steps: 6 }, score: 92, accuracy: 0.92, completion: 1, totalCount: 6 },
+          { module: 'cognitive', type: 'n-back', config: { level: 0, n: 1 }, score: 50, accuracy: 0.5, completion: 1 },
+        ],
+      },
+      {
+        id: 's2',
+        date: '2026-12-21',
+        score: 95,
+        durationMs: 60000,
+        tasks: [
+          // doubling-chain now has 2 of 3 samples (1 rep left) — closest to advancement
+          { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 96, accuracy: 0.96, completion: 1, totalCount: 6 },
+        ],
+      },
+    ];
+
+    const result = await getPostRecommendations();
+    const { recommendations, dailyRecommendations, benchmark } = result;
+    expect(recommendations).toEqual(dailyRecommendations);
+    expect(recommendations).toHaveLength(5);
+    expect(benchmark.due).toBe(true);
+    // Slot 0: stalled ladder closest to advancement (1 rep left)
+    expect(recommendations[0]).toMatchObject({
+      id: 'stalled:doubling-chain',
+      kind: 'stalled-progression',
+      drillType: 'doubling-chain',
+      practicedToday: false,
+      priority: 0,
+    });
+    // Weakest scored skill and optional baseline benchmark are both surfaced
+    expect(recommendations.some(r => r.kind === 'weak-skill' && r.drillType === 'n-back')).toBe(true);
+    expect(recommendations.some(r => r.id === 'benchmark:foundation' && r.kind === 'benchmark-due')).toBe(true);
+    // At least one daily-mix variety slot is preserved
+    expect(recommendations.some(r => r.kind === 'daily-mix')).toBe(true);
+
+    // Practicing the top stalled drill today demotes it to the bottom without dropping it.
+    state.training.push({ date: '2026-12-26', drillType: 'doubling-chain' });
+    const afterPractice = await getPostRecommendations();
+    const demoted = afterPractice.recommendations.find(r => r.id === 'stalled:doubling-chain');
+    expect(demoted?.practicedToday).toBe(true);
+    expect(afterPractice.recommendations[0].practicedToday).toBe(false);
+    expect(afterPractice.recommendations[afterPractice.recommendations.length - 1].id).toBe('stalled:doubling-chain');
+  });
+
+  it('keeps scheduled items ahead of stalled progressions and benchmark-due while exposing benchmark.due metadata', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-26T12:00:00.000Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    state.memoryItems = [{
+      id: 'elements-song',
+      title: 'The Elements',
+      type: 'song',
+      content: { chunks: [] },
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-12-25T00:00:00Z' },
+      mastery: { overallPct: 20, chunks: {} },
+    }];
+    state.reviewSchedule = {
+      skills: {
+        'multiplication:L1': {
+          skillId: 'multiplication:L1',
+          kind: 'multiplication',
+          drillType: 'multiplication',
+          label: 'Multiplication 1x2',
+          nextReviewAt: '2026-12-25T00:00:00Z',
+          status: 'needs-refresh',
+        },
+      },
+    };
+    state.sessions = [{
+      id: 's1',
+      date: '2026-12-20',
+      score: 90,
+      durationMs: 60000,
+      tasks: [
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
+      ],
+    }];
+
+    const { recommendations, benchmark } = await getPostRecommendations();
+    expect(benchmark.due).toBe(true);
+    expect(recommendations.slice(0, 2).map(r => r.kind)).toEqual(['memory-due', 'skill-review']);
+    expect(recommendations[2]).toMatchObject({ kind: 'stalled-progression', drillType: 'doubling-chain' });
+    expect(recommendations[3]).toMatchObject({ kind: 'benchmark-due', id: 'benchmark:foundation' });
+    expect(recommendations[4].kind).toBe('daily-mix');
   });
 });

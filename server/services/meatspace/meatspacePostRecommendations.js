@@ -14,13 +14,12 @@ import {
 } from './postProgress.js';
 import {
   RECOMMENDATION_LIMIT,
+  BENCHMARK_CADENCE_DAYS,
   recModuleForDrillType,
   weakestSkillsFromStats,
   stalledProgressions,
   isRecDrillRunnable,
   isRecDrillProgressive,
-  memoryItemIdFromReview,
-  composePostRecommendations,
   practicedTodayFromActivity,
   memoryPracticeDeepLink,
   memoryDrillType,
@@ -31,9 +30,9 @@ import { orderByRecencyRotation, shuffleForDay } from '../../lib/post/postRotati
 import { MASTERY_DEFAULTS } from '../../lib/post/postMultiplicationLadder.js';
 import { EXECUTIVE_CONTROL_TYPES } from '../../lib/post/postDrillTypes.js';
 import { POST_TOPICS, isMemoryItemEnabled, isTopicEnabled } from '../../lib/post/postTopics.js';
-import { getDueMemoryItems, getMemoryItems, isMemoryItemDue } from './meatspacePostMemory.js';
+import { getMemoryItems, isMemoryItemDue } from './meatspacePostMemory.js';
 import { listLearnDecks } from './meatspacePostLearn.js';
-import { getDueReviews, getReviewSchedule, isReviewDue, REVIEW_INTERVALS_DAYS } from './meatspacePostReview.js';
+import { getReviewSchedule, isReviewDue, REVIEW_INTERVALS_DAYS } from './meatspacePostReview.js';
 import { getMorseProgress, MAX_KOCH_LEVEL } from './meatspacePostMorse.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { normalizeYmd, recordDayKey, ymdToUTC } from '../../lib/post/postStreak.js';
@@ -41,12 +40,13 @@ import { getUserTimezone } from '../userTimezone.js';
 import { loadPostHistory } from './postSessionHistory.js';
 import { benchmarkCompatibility } from './postBenchmark.js';
 
+const DRILL_LABEL = (type) =>
+  String(type || '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
 export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, history } = {}) {
   const postHistory = history ?? await loadPostHistory();
   const atDate = new Date();
   const [
-    dueMemoryItems,
-    dueReviews,
     reviewSchedule,
     stats,
     mulProgress,
@@ -61,8 +61,6 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     timezone,
     learnDecks,
   ] = await Promise.all([
-    getDueMemoryItems(),
-    getDueReviews(atDate, Infinity),
     getReviewSchedule(),
     getPostStats(MASTERY_DEFAULTS.windowDays, postHistory),
     getMultiplicationProgress(postHistory),
@@ -105,12 +103,6 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     rank: (skill) => skill.accuracy,
   })[0] || null;
 
-  const enabledDueMemoryItems = dueMemoryItems
-    .filter((item) => isMemoryItemEnabled(config, item.id));
-  const enabledDueReviews = dueReviews.filter((review) => {
-    if (review.kind === 'memory') return isMemoryItemEnabled(config, memoryItemIdFromReview(review));
-    return isRecDrillRunnable(config, recModuleForDrillType(review.drillType, 'cognitive'), review.drillType);
-  });
   const runnableStalled = stalledProgressions(
     mulProgress,
     powersProgress,
@@ -127,19 +119,21 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     return isRecDrillRunnable(config, module, stall.drillType)
       && isRecDrillProgressive(config, module, stall.drillType);
   });
-  // Every stalled ladder is equally "N reps from the next rung", so this tier
-  // has no intrinsic priority — it used to resolve to ladder-construction order
-  // and pin one drill. Recency first, then a day rotation across the rest.
+  // Prioritize stalled ladders closest to advancement (fewest remaining reps)
+  // while rotating recently practiced drills and ties by local day.
   const stalled = orderByRecencyRotation(runnableStalled, {
     dayKey: recentPractice.dayKey,
     isRecent: (stall) => practicedRecently(stall.drillType),
+    rank: (stall) => (typeof stall.remaining === 'number' ? stall.remaining : Number.MAX_SAFE_INTEGER),
   });
 
-  // Build the daily set with reserved leading slots for scheduled items
-  // (memory-due, learn-due, skill-review) before filling remaining slots from
-  // the day-shuffled variety pool. Keep scheduled items practiced today inside
-  // the reserved pool so completion demotes them via `practicedToday` sorting
-  // instead of swapping new drills into the day's fixed slots.
+  // Build the unified daily set with reserved leading slots for scheduled items
+  // (memory-due, learn-due, skill-review), followed by progression signals
+  // (stalled ladders closest to advancement and weakest skill), optional
+  // benchmark check-ins, and remaining day-shuffled variety. Keep scheduled
+  // items practiced today inside the reserved pool so completion demotes them
+  // via `practicedToday` sorting instead of swapping new drills into the day's
+  // fixed slots.
   const practicedToday = practicedTodayFromActivity(sessions, training, todayStr, timezone);
 
   let compatibleBenchmarkCount = 0;
@@ -168,6 +162,23 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     daysSinceLatest: daysSinceLatestBenchmark,
     ranToday: benchmarkRanToday,
   };
+  const benchmarkDue = compatibleBenchmarkCount === 0
+    || (compatibleBenchmarkCount > 0 && daysSinceLatestBenchmark != null && daysSinceLatestBenchmark >= BENCHMARK_CADENCE_DAYS);
+  const benchmarkRunnable = isTopicEnabled(config, 'math') && isTopicEnabled(config, 'cognitive');
+  const benchmarkRec = benchmarkDue && benchmarkRunnable
+    ? {
+      id: 'benchmark:foundation',
+      kind: 'benchmark-due',
+      title: compatibleBenchmarkCount === 0 ? 'Run baseline benchmark' : 'Run benchmark check-in',
+      detail: compatibleBenchmarkCount === 0
+        ? 'Optional two-drill fixed battery to set your baseline score'
+        : `Optional ${BENCHMARK_CADENCE_DAYS}-day check-in — ${daysSinceLatestBenchmark} days since your last compatible run`,
+      deepLink: '/post/launcher?start=benchmark',
+      drillType: null,
+      practicedToday: benchmarkRanToday,
+    }
+    : null;
+
   const memoryItems = await getMemoryItems();
   const learnDecksLoaded = Array.isArray(learnDecks);
   const learnEnabled = isRecDrillRunnable(config, 'learn', 'learn-cards');
@@ -182,22 +193,25 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     && isTopicEnabled(config, 'cognitive')
     && EXECUTIVE_CONTROL_TYPES.every((type) => config?.cognitive?.drillTypes?.[type]?.enabled === false);
 
-  const reservedMemory = memoryItems
-    .filter(item =>
-      isRecDrillRunnable(config, 'memory', memoryDrillType(item.id), item.id)
-      && (isMemoryItemDue(item, atDate) || practicedToday.memoryItemIds.has(item.id))
-    )
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map(item => ({
-      id: `memory-due:${item.id}`,
-      kind: 'memory-due',
-      title: `Review "${item.title}"`,
-      detail: 'Due for spaced-repetition practice',
-      memoryItemId: item.id,
-      drillType: memoryDrillType(item.id),
-      deepLink: memoryPracticeDeepLink(item.id),
-      practicedToday: practicedToday.memoryItemIds.has(item.id),
-    }));
+  const memoryEnabled = isTopicEnabled(config, 'memory') && config?.memory?.enabled !== false;
+  const reservedMemory = memoryEnabled
+    ? memoryItems
+      .filter(item =>
+        isMemoryItemEnabled(config, item.id)
+        && (isMemoryItemDue(item, atDate) || practicedToday.memoryItemIds.has(item.id))
+      )
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(item => ({
+        id: `memory-due:${item.id}`,
+        kind: 'memory-due',
+        title: `Review "${item.title}"`,
+        detail: 'Due for spaced-repetition practice',
+        memoryItemId: item.id,
+        drillType: memoryDrillType(item.id),
+        deepLink: memoryPracticeDeepLink(item.id),
+        practicedToday: practicedToday.memoryItemIds.has(item.id),
+      }))
+    : [];
 
   const reservedLearn = (dueLearnCards > 0 || (learnEnabled && learnDecksLoaded && learnDecks.length > 0 && practicedToday.drillTypes.has('learn-cards')))
     ? [{
@@ -272,20 +286,28 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   const dailyPool = POST_TOPICS.filter(topic => !['memory', 'learn'].includes(topic.module)).flatMap(topic =>
     topic.drillTypes.filter(type => isRecDrillRunnable(config, topic.module || topic.id, type)).map(type => ({
       id: `daily:${type}`, kind: 'daily-mix',
-      title: type.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+      title: DRILL_LABEL(type),
       detail: "Today's challenge mix", drillType: type,
       deepLink: topic.id === 'morse' ? `/post/morse/${type.replace('morse-', '')}` : '/post/launcher',
       practicedToday: practicedToday.drillTypes.has(type),
     })));
 
   const effectiveLimit = Math.max(1, limit);
-  const windowLimit = effectiveLimit === 1 ? RECOMMENDATION_LIMIT : Math.min(RECOMMENDATION_LIMIT, effectiveLimit);
+  const windowLimit = effectiveLimit === 1 ? RECOMMENDATION_LIMIT : effectiveLimit;
   // Reserve trailing slots for optional setup prompts behind runnable daily
-  // challenges, never displacing the top runnable drill when limit is 1.
+  // challenges, never displacing the top runnable drill when limit is 1 or
+  // crowding out active progression signals + benchmark + a variety slot.
   const reserveLearnSetup = showLearnSetup && effectiveLimit > 1;
   const reserveExecutiveControlOptIn = showExecutiveControlOptIn
     && (effectiveLimit > 2 || (effectiveLimit > 1 && !showLearnSetup));
-  const reservedSetupSlots = Number(reserveLearnSetup) + Number(reserveExecutiveControlOptIn);
+  const baseSetupSlots = Number(reserveLearnSetup) + Number(reserveExecutiveControlOptIn);
+  const progressionSignalCount = Math.min(2, stalled.length + (weakestSkill ? 1 : 0));
+  const minActiveForProgression = progressionSignalCount
+    + (benchmarkRec ? 1 : 0)
+    + (dailyPool.length > 0 ? 1 : 0);
+  const reservedSetupSlots = progressionSignalCount > 0
+    ? Math.min(baseSetupSlots, Math.max(0, windowLimit - reservedPool.length - minActiveForProgression))
+    : baseSetupSlots;
   const dailyMixLimit = Math.max(1, windowLimit - reservedSetupSlots);
 
   const reservedDrillTypes = new Set(reservedPool.slice(0, dailyMixLimit).map(rec => rec.drillType).filter(Boolean));
@@ -302,12 +324,63 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
 
   const selectedReserved = reservedPool.slice(0, reservedLimit);
   const selectedReservedDrillTypes = new Set(selectedReserved.map(rec => rec.drillType).filter(Boolean));
-  const varietyPool = dailyPool.filter(rec => !selectedReservedDrillTypes.has(rec.drillType));
-  const remainingSlots = Math.max(0, dailyMixLimit - selectedReserved.length);
+
+  const stalledRecs = stalled
+    .filter((stall) => !selectedReservedDrillTypes.has(stall.drillType))
+    .map((stall) => ({
+      id: `stalled:${stall.drillType}`,
+      kind: 'stalled-progression',
+      title: `${stall.label}: keep climbing`,
+      detail: stall.remaining != null
+        ? `${stall.remaining} more clean rep${stall.remaining === 1 ? '' : 's'} to reach ${stall.nextLabel || 'the next level'}`
+        : `Advance to ${stall.nextLabel || 'the next level'}`,
+      deepLink: stall.deepLink,
+      drillType: stall.drillType,
+      practicedToday: practicedToday.drillTypes.has(stall.drillType),
+    }));
+  const weakestSkillRec = weakestSkill && !selectedReservedDrillTypes.has(weakestSkill.type)
+    ? {
+      id: `weak-skill:${weakestSkill.key}`,
+      kind: 'weak-skill',
+      title: `Shore up ${DRILL_LABEL(weakestSkill.type)}`,
+      detail: `Weakest skill lately — ${Math.round((weakestSkill.accuracy || 0) * 100)}% accuracy`,
+      deepLink: weakestSkill.deepLink || '/post/launcher',
+      drillType: weakestSkill.type,
+      practicedToday: practicedToday.drillTypes.has(weakestSkill.type),
+    }
+    : null;
+  const orderedStalledRecs = weakestSkillRec
+    ? [
+      ...stalledRecs.filter((rec) => rec.drillType !== weakestSkillRec.drillType),
+      ...stalledRecs.filter((rec) => rec.drillType === weakestSkillRec.drillType),
+    ]
+    : stalledRecs;
+  const progressionPool = [
+    ...(orderedStalledRecs[0] ? [orderedStalledRecs[0]] : []),
+    ...(weakestSkillRec ? [weakestSkillRec] : []),
+    ...orderedStalledRecs.slice(1),
+  ];
+
+  const afterReservedSlots = Math.max(0, dailyMixLimit - selectedReserved.length);
+  const minVarietySlots = (reserveVarietySlot && afterReservedSlots >= 1 && urgentScheduledCount < dailyMixLimit) ? 1 : 0;
+  const signalCapacity = Math.max(0, afterReservedSlots - minVarietySlots);
+  const benchmarkSlots = (benchmarkRec && signalCapacity >= 1 && (progressionPool.length === 0 || signalCapacity >= 2)) ? 1 : 0;
+  const progressionSlots = Math.max(0, signalCapacity - benchmarkSlots);
+
+  const selectedProgression = progressionPool.slice(0, progressionSlots);
+  const selectedBenchmark = benchmarkSlots > 0 ? [benchmarkRec] : [];
+  const selectedDrillTypes = new Set(
+    [...selectedReserved, ...selectedProgression].map(rec => rec.drillType).filter(Boolean),
+  );
+  const varietyPool = dailyPool.filter(rec => !selectedDrillTypes.has(rec.drillType));
+  const remainingSlots = Math.max(
+    0,
+    dailyMixLimit - selectedReserved.length - selectedProgression.length - selectedBenchmark.length,
+  );
   const selectedVariety = shuffleForDay(varietyPool.sort((a, b) => a.id.localeCompare(b.id)), todayStr)
     .slice(0, remainingSlots);
 
-  const dailyMix = [...selectedReserved, ...selectedVariety]
+  const dailyMix = [...selectedReserved, ...selectedProgression, ...selectedBenchmark, ...selectedVariety]
     .sort((a, b) => Number(a.practicedToday) - Number(b.practicedToday));
   if (showLearnSetup) {
     dailyMix.push({
@@ -331,23 +404,17 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       practicedToday: false,
     });
   }
-  const dailyRecommendations = dailyMix
+  const recommendations = dailyMix
     .slice(0, effectiveLimit)
     .map((rec, priority) => ({ ...rec, priority }));
 
   return {
-    dailyRecommendations,
-    recommendations: composePostRecommendations({
-      dueMemoryItems: enabledDueMemoryItems,
-      dueLearnCards,
-      dueReviews: enabledDueReviews,
-      benchmark,
-      weakestSkill,
-      stalled,
-      hasHistory: sessions.length > 0,
-      practicedToday: { ...practicedToday, completedBenchmark: benchmarkRanToday },
-      limit,
-    }),
+    dailyRecommendations: recommendations,
+    recommendations,
+    benchmark: {
+      ...benchmark,
+      due: benchmarkDue && benchmarkRunnable,
+    },
     // The client's Quick-session composer rotates its own domain picks off the
     // same window and day key, so both surfaces agree on what counts as
     // "already practiced lately". Sets are serialized as arrays for JSON.

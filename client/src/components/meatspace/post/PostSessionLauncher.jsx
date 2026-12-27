@@ -122,7 +122,7 @@ export default function PostSessionLauncher({
   const [dismissedStartBenchmark, setDismissedStartBenchmark] = useState(false);
   const {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
-    recommendations, recommendationsLoaded, loadRecommendations, recentPractice, morseWpm, todayMinutesTotal,
+    recommendations, recommendationsLoaded, loadRecommendations, benchmarkStatus, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDecksState, cognitiveProgress, drillSourcesSettled,
   } = usePostLauncherData(config, timezone);
 
@@ -425,6 +425,8 @@ export default function PostSessionLauncher({
   // one screen read as a duplicate rather than as "this is the recommended one."
   const topRec = recommendations[0] || null;
   const topRecAction = recAction(topRec);
+  const benchmarkRec = recommendations.find(rec => rec?.kind === 'benchmark-due' && !rec.practicedToday) || null;
+  const benchmarkDue = Boolean(benchmarkRec || (benchmarkStatus?.due && !benchmarkStatus?.ranToday));
   const primaryAction = topRecAction
     // Once everything in the rotation has been practiced today the top rec is
     // one of those (they're demoted, not dropped) — say so on the CTA, matching
@@ -596,6 +598,8 @@ export default function PostSessionLauncher({
             handleStart={handleStart}
             mode={mode}
             setMode={setMode}
+            benchmarkDue={benchmarkDue}
+            benchmarkRecommendation={benchmarkRec}
             benchmarkState={benchmarkState}
             benchmarkError={benchmarkError}
             handleBenchmarkSession={handleBenchmarkSession}

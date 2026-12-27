@@ -86,16 +86,17 @@ describe('apiMeatspace double-toast wrappers forward options', () => {
 // @vitest-environment node
 
 
-it('uses the daily mix for every recommendation consumer and falls back on older servers', async () => {
+it('returns the unified server recommendations without overwriting with dailyRecommendations', async () => {
   const { getPostRecommendations } = await import('./apiMeatspace.js');
-  const legacy = [{ id: 'memory-due:example' }];
-  const daily = [{ id: 'daily:n-back' }];
-  request.mockResolvedValue({ recommendations: legacy, dailyRecommendations: daily });
-  expect((await getPostRecommendations(1)).recommendations).toEqual(daily);
-  request.mockResolvedValue({ recommendations: legacy, dailyRecommendations: [] });
-  expect((await getPostRecommendations()).recommendations).toEqual([]);
-  request.mockResolvedValue({ recommendations: legacy });
-  expect((await getPostRecommendations()).recommendations).toEqual(legacy);
+  const unified = [
+    { id: 'stalled:doubling-chain', kind: 'stalled-progression' },
+    { id: 'benchmark:foundation', kind: 'benchmark-due' },
+  ];
+  const daily = [{ id: 'daily:n-back', kind: 'daily-mix' }];
+  request.mockResolvedValue({ recommendations: unified, dailyRecommendations: daily, benchmark: { due: true } });
+  const result = await getPostRecommendations(5);
+  expect(result.recommendations).toEqual(unified);
+  expect(result.benchmark).toEqual({ due: true });
 });
 
 
