@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { selectUiCopyFiles } from './check-ui-copy.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import {
   CLIENT_LINT_CONFIG_RE,
@@ -134,7 +135,7 @@ async function main() {
   const lintServer = fullServerTree || serverFiles.length > 0;
   const lintShared = fullServerTree || sharedFiles.length > 0;
   const lintRuntimeFixtures = fullServerTree || repoFiles.includes(RUNTIME_LINT_FIXTURE);
-  const uiCopyFiles = repoFiles.filter((file) => /^client\/src\/.*\.jsx$/i.test(file) && !/\.test\.jsx$/i.test(file));
+  const uiCopyFiles = selectUiCopyFiles(repoFiles);
   const checkUiCopyFull = mode === 'full' || triggersFullUiCopyCheck(repoFiles);
   const checkUiCopy = checkUiCopyFull || uiCopyFiles.length > 0;
   if (!lintClient && !lintServer && !lintShared && !lintRuntimeFixtures && !checkUiCopy) {

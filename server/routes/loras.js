@@ -67,19 +67,20 @@ router.get('/suggestions', asyncHandler(async (req, res) => {
   const force = forceRequested(query);
   const { limit } = parsePagination(query, { defaultLimit: 4, maxLimit: 24 });
   const [civitai, video] = await Promise.all([
-    getSuggestions({ force, limit }),
+    getSuggestions({ force, limit, nsfw: query.nsfw }),
     getVideoSuggestions({ force }),
   ]);
   res.json({ ...civitai, video });
 }));
 
 router.get('/search', asyncHandler(async (req, res) => {
-  const { runner, query, cursor, limit } = validateRequest(searchQuerySchema, req.query);
+  const { runner, query, cursor, limit, nsfw } = validateRequest(searchQuerySchema, req.query);
   res.json(await searchLorasInFamily({
     runnerFamily: runner,
     query: query || '',
     cursor: cursor || null,
     limit: limit || 12,
+    nsfw,
   }));
 }));
 

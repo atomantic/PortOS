@@ -109,6 +109,12 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     return summarizeProject ? summarizeProject(found) : omitSummaryFields(found);
   }
 
+  async function projectExists(id, { includeDeleted = false } = {}) {
+    const all = await loadStoredProjects();
+    const found = all.find((project) => project.id === id);
+    return Boolean(found && (includeDeleted || !found.deleted));
+  }
+
   async function readProjectsByIds(ids, options, summary = false) {
     const wanted = new Set((ids || []).filter(Boolean));
     if (wanted.size === 0) return [];
@@ -213,6 +219,7 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     listProjectSummaries,
     listProjectPage,
     getProject,
+    projectExists,
     getProjectsByIds,
     getProjectSummariesByIds,
     getProjectStatusesByIds,

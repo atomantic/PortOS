@@ -41,7 +41,7 @@ const store = createProjectDbStore({
 const { withLockedProject, rowToProject, listProjectHeaders } = store;
 
 export const {
-  persist, listProjects, listProjectPage, getProject, getProjectsByIds, getProjectSummariesByIds, listProjectIds, listProjectNames,
+  persist, listProjects, listProjectPage, getProject, projectExists, getProjectsByIds, getProjectSummariesByIds, listProjectIds, listProjectNames,
 } = store;
 
 export const listProjectCardHeaders = ({ completion = false, archive = false } = {}) => listProjectHeaders({ extra: completion || archive, withRevision: true });

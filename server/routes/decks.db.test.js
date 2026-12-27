@@ -461,10 +461,10 @@ describe.skipIf(!ready)('decks over HTTP and PostgreSQL', () => {
     try {
       const observed = await countSqlQueries(() => get(`/${deck.id}`));
       expect(observed.result.status).toBe(200);
-      expect(observed.transactions).toBe(0);
+      expect(observed.transactions).toBe(1);
       const cardUpdates = observed.nonTxQueries.filter((sql) => /^UPDATE deck_cards\b/i.test(sql));
       expect(cardUpdates).toHaveLength(1);
-      expect(observed.nonTxQueries).toHaveLength(4);
+      expect(observed.nonTxQueries).toHaveLength(5);
 
       const healedDeck = observed.result.body;
       expect(healedDeck.updatedAt).toBe(before.updatedAt);

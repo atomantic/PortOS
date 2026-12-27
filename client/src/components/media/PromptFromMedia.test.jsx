@@ -313,10 +313,39 @@ it('does not duplicate a saved examination already received through history refr
   });
   api.promptFromMedia.mockResolvedValueOnce({ imagePrompt: 'Mountains', examinationId: 'saved' });
   renderPanel({ showHistory: true });
-  await screen.findByText(/still.png ·/);
+  await screen.findByRole('button', { name: /Open examination still.png/ });
   fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
   await screen.findByDisplayValue('Mountains');
-  expect(screen.getAllByText(/still.png ·/)).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: /Open examination still.png/ })).toHaveLength(1);
+});
+
+it('shows thumbnail and prompt previews in a history table below the analysis form and reopens a row', async () => {
+  api.listMediaPromptExaminations.mockResolvedValueOnce({ items: [{
+    id: 'saved', source: { sourceKind: 'image', filename: 'still.png' }, createdAt: '2026-01-01T00:00:00Z',
+    imagePromptPreview: 'Moonlit mountains', videoPromptPreview: 'Clouds drift',
+  }, {
+    id: 'clip', source: { sourceKind: 'video', filename: 'my clip.mp4' }, createdAt: '2026-01-02T00:00:00Z',
+    videoPromptPreview: 'A moving train',
+  }], hasMore: true });
+  api.getMediaPromptExamination.mockResolvedValueOnce({ id: 'saved', source: { sourceKind: 'image', filename: 'still.png' }, result: { imagePrompt: 'Full moonlit mountain prompt' } });
+  const onOpenSource = vi.fn();
+  render(<MemoryRouter initialEntries={['/media/prompt']}><Routes>
+    <Route path="/media/prompt/:examinationId?" element={<PromptFromMedia alwaysOpen showHistory onOpenSource={onOpenSource} />} />
+  </Routes></MemoryRouter>);
+  const table = await screen.findByRole('table', { name: 'Saved media prompt analyses' });
+  expect(screen.getByRole('button', { name: 'Create prompt' }).compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('Moonlit mountains')).toBeTruthy();
+  expect(screen.getByText('Clouds drift')).toBeTruthy();
+  expect(screen.getByText('Not generated')).toBeTruthy();
+  const thumbs = screen.getAllByRole('img', { name: 'Examination source' });
+  expect(thumbs[0]).toHaveAttribute('src', '/data/image-thumbnails/still.webp');
+  expect(thumbs[1]).toHaveAttribute('src', '/data/video-thumbnails/my%20clip.jpg');
+  fireEvent.click(screen.getByRole('button', { name: 'Open source media still.png' }));
+  expect(onOpenSource).toHaveBeenCalledExactlyOnceWith({ sourceKind: 'image', filename: 'still.png' });
+  expect(api.getMediaPromptExamination).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /Open examination still.png/ }));
+  expect(await screen.findByDisplayValue('Full moonlit mountain prompt')).toBeTruthy();
+  expect(api.promptFromMedia).not.toHaveBeenCalled();
 });
 
 it('clears the saved examination when returning to the analyzer index', async () => {

@@ -125,11 +125,18 @@ function failedTestLines(failedTests) {
   return ['Failed tests:', '', ...listed];
 }
 
+/** Unacquired runner cancellations, rendered separately from genuine failed jobs. */
+function unacquiredRunnerLines(neverStarted) {
+  if (!Array.isArray(neverStarted) || !neverStarted.length) return [];
+  return ['Unacquired runner cancellations (no runner assigned):', ...neverStarted.map((name) => `- ${name}`), ''];
+}
+
 /**
  * The summary body.
  *
  * @param {object} input
  * @param {Array<{name: string, steps: string[]}>|null} input.failedJobs - null: unreadable
+ * @param {string[]} [input.neverStarted] - jobs cancelled before GitHub assigned a runner
  * @param {Map<string, Array<{name: string, message: string}>>|null} [input.failedTests] - per file
  * @param {{sha: string, runId: number|string}|null} input.base - last green push or scheduled run, null: none found
  * @param {string} input.head
@@ -137,14 +144,14 @@ function failedTestLines(failedTests) {
  * @param {boolean} [input.truncated] - the compare listing was cut short
  * @returns {string}
  */
-export function buildNightlyReport({ failedJobs, failedTests = null, base, head, pulls, truncated = false }) {
+export function buildNightlyReport({ failedJobs, neverStarted = [], failedTests = null, base, head, pulls, truncated = false }) {
   const short = (sha) => String(sha || '').slice(0, 9);
   const lines = ['## CI on main failed — suspect merges', ''];
 
   if (failedJobs === null) lines.push("Failing jobs: **could not be read** — open the run's job logs.");
   else if (!failedJobs.length) lines.push('Failing jobs: none could be identified — open the run.');
   else lines.push('Failing jobs:', ...failedJobs.map((job) => `- ${formatFailedJob(job)}`));
-  lines.push('', ...failedTestLines(failedTests));
+  lines.push('', ...unacquiredRunnerLines(neverStarted), ...failedTestLines(failedTests));
 
   if (!base) {
     lines.push(`No earlier green run was found, so the suspect range is unknown (tested \`${short(head)}\`).`);
@@ -287,13 +294,13 @@ function stripLatestPushSection(body) {
   return text.replace(LATEST_PUSH_SECTION_RE, '').trimEnd();
 }
 
-function buildPushFailureDetails({ failedJobs, failedTests = null, base, head, runUrl, compareBase }) {
+function buildPushFailureDetails({ failedJobs, neverStarted = [], failedTests = null, base, head, runUrl, compareBase }) {
   const short = (sha) => String(sha || '').slice(0, 9);
   const lines = [`Run: ${runUrl}`, `Tested commit: \`${short(head)}\``, ''];
   if (failedJobs === null) lines.push('Failed jobs: could not be read; open the run.');
   else if (!failedJobs.length) lines.push('Failed jobs: none could be identified; open the run.');
   else lines.push('Failed jobs:', ...failedJobs.map((job) => `- ${formatFailedJob(job)}`));
-  lines.push('', ...failedTestLines(failedTests));
+  lines.push('', ...unacquiredRunnerLines(neverStarted), ...failedTestLines(failedTests));
   if (!base) lines.push('Commit range: unknown, no earlier green push/full run on `main` was found.');
   else lines.push(`Commit range since the last green push/full run: ${compareBase}/${base.sha}...${head} (\`${short(base.sha)}...${short(head)}\`)`);
   return lines.join('\n');
@@ -321,7 +328,7 @@ function mergePushFailureIntoFullBody(existingBody, pushDetail, fallbackBody) {
  * @returns {string}
  */
 export function buildMainRedIssueBody({
-  failedJobs, failedTests = null, base, head, runUrl, compareBase, requiredTier = 'full',
+  failedJobs, neverStarted = [], failedTests = null, base, head, runUrl, compareBase, requiredTier = 'full',
 }) {
   const short = (sha) => String(sha || '').slice(0, 9);
   const tier = normalizeRecoveryTier(requiredTier);
@@ -335,7 +342,7 @@ export function buildMainRedIssueBody({
   if (failedJobs === null) lines.push('Failed jobs: could not be read; open the run.');
   else if (!failedJobs.length) lines.push('Failed jobs: none could be identified; open the run.');
   else lines.push('Failed jobs:', ...failedJobs.map((job) => `- ${formatFailedJob(job)}`));
-  lines.push('', ...failedTestLines(failedTests));
+  lines.push('', ...unacquiredRunnerLines(neverStarted), ...failedTestLines(failedTests));
   if (!base) lines.push('Commit range: unknown, no earlier green run on `main` was found.');
   else lines.push(`Commit range since the last green run: ${compareBase}/${base.sha}...${head} (\`${short(base.sha)}...${short(head)}\`)`);
   lines.push(
@@ -517,11 +524,15 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
   let outcomes;
   let failedTests = null;
   let failedJobs = null;
+  let neverStarted = [];
   let lastGreen = null;
   let capacityOnly = false;
+  let mixedCapacity = false;
   if (red && listedRun) {
     outcomes = await readRedJobs(current, target, fetchImpl);
     capacityOnly = isCapacityOnly(outcomes);
+    neverStarted = outcomes?.neverStarted ?? [];
+    mixedCapacity = Boolean(outcomes && outcomes.failed.length > 0 && outcomes.neverStarted.length > 0);
   }
   if (red && listedRun && !capacityOnly) {
     failedJobs = outcomes?.failed ?? null;
@@ -541,7 +552,7 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
       }
     }
     failedTests = (await readRedTests({ fetchImpl, target, runId, runAttempt, logger }))?.files ?? null;
-    report = buildNightlyReport({ failedJobs, failedTests, base: lastGreen, head, pulls, truncated });
+    report = buildNightlyReport({ failedJobs, neverStarted, failedTests, base: lastGreen, head, pulls, truncated });
     logger.log(report);
     writeSummary(report);
   }
@@ -593,11 +604,11 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
       writeSummary(report);
     } else {
       const fullBody = buildMainRedIssueBody({
-        failedJobs, failedTests, base: lastGreen, head, runUrl, compareBase: `${repoUrl}/compare`, requiredTier,
+        failedJobs, neverStarted, failedTests, base: lastGreen, head, runUrl, compareBase: `${repoUrl}/compare`, requiredTier,
       });
       if (preserveFullBody) {
         const pushDetail = buildPushFailureDetails({
-          failedJobs, failedTests, base: lastGreen, head, runUrl, compareBase: `${repoUrl}/compare`,
+          failedJobs, neverStarted, failedTests, base: lastGreen, head, runUrl, compareBase: `${repoUrl}/compare`,
         });
         issueBody = mergePushFailureIntoFullBody(existing.body, pushDetail, fullBody);
       } else {
@@ -610,7 +621,8 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
         return { ...noChange, report };
       }
       // A job has already run its failed tests twice. What fails outside the tests, like an install, gets its second run here.
-      if (runAttempt === 1 && !failedTests?.size && !followsRedRun(runs, current)
+      // Mixed runs with unacquired runners never suppress the genuine failure alert; they alert immediately and request a rerun below.
+      if (!mixedCapacity && runAttempt === 1 && !failedTests?.size && !followsRedRun(runs, current)
         && await writeGithub(fetchImpl, target, logger, 'POST', `/actions/runs/${runId}/rerun-failed-jobs`)) {
         logger.log(`🔁 Requested a failed-job rerun for CI run #${runId}.`);
         return { ...noChange, report };
@@ -631,6 +643,12 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
   const { action, ok } = await syncMainRedIssue({ existing, red, target, fetchImpl, logger, body: issueBody, runUrl, head });
   const log = ok ? logger.log : logger.error;
   log.call(logger, `${ok ? '📋' : '⚠️'} main-is-red issue: ${action}${ok ? '' : ' (failed)'}`);
+  if (mixedCapacity && runAttempt < CAPACITY_ATTEMPT_LIMIT) {
+    const requested = await writeGithub(fetchImpl, target, logger, 'POST', `/actions/runs/${runId}/rerun-failed-jobs`);
+    if (requested) {
+      logger.log(`🔁 Requested a failed-job rerun for CI run #${runId} after no runner was acquired for ${neverStarted.join(', ')}.`);
+    }
+  }
   return { ran: true, report, action, syncFailed: !ok };
 }
 

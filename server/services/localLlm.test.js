@@ -79,6 +79,7 @@ vi.mock('../lib/fileUtils.js', async () => {
 // The model manifest is an IO collaborator of install/delete, not part of the
 // dispatch this file tests — and the fileUtils mock above deliberately omits the
 // JSON readers it needs. Doubled so the recording can be asserted directly.
+vi.mock('./splashServerManager.js', () => ({ deleteOllamaModelWithSplashCleanup: vi.fn(async (_id, remove) => remove()) }));
 vi.mock('./modelManifest.js', () => ({
   recordModelInstall: vi.fn(async () => null),
   recordModelUninstall: vi.fn(async () => false),

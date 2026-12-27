@@ -169,7 +169,7 @@ export function reportToMarkdown(report) {
   lines.push('');
   lines.push(`_Generated ${formatDateTime(report.generatedAt)}_`);
   lines.push('');
-  lines.push('> Self-tracked data exported from PortOS MeatSpace. Reference ranges are general adult ranges and not a diagnosis.');
+  lines.push('> Self-tracked data exported from PortOS Health. Reference ranges are general adult ranges and not a diagnosis.');
   lines.push('');
 
   lines.push('## Lifestyle');

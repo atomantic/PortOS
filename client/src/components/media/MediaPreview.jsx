@@ -1,7 +1,7 @@
 import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
 import MediaLightbox from './MediaLightbox';
 import { computeImageVariantGroup } from './variants';
-import { mediaAnnotationKey, mediaRecordRef } from './mediaDetail';
+import { mediaAnnotationKey, mediaRecordRef, savedAnalysisPrompt } from './mediaDetail';
 import useImageVariants from './useImageVariants';
 import usePreviewNavigation from './usePreviewNavigation';
 import { trimVideo, updateImagePrompt, updateVideoPrompt, updateVideoPoster } from '../../services/apiImageVideo';
@@ -139,8 +139,8 @@ export default function MediaPreview({
     if (!nextItem) return;
     setPreview(nextItem);
   }, [setPreview]);
-  // Lightbox Save already shows its own inline error, so it stays silent; the
-  // analysis path has no error UI of its own and passes { silent: false } to toast.
+  // Explicit Lightbox Save already shows its own inline error, so it stays silent.
+  // Automatic analysis writes are guarded on the server, not by a second patch.
   const savePrompt = useCallback(async (item, prompt, { silent = true } = {}) => {
     const result = item.kind === 'image'
       ? await updateImagePrompt(item.filename, prompt, { silent })
@@ -150,10 +150,12 @@ export default function MediaPreview({
     onPromptSaved?.(item, nextPrompt);
     return result;
   }, [onPromptSaved]);
-  const handlePromptAnalysis = useCallback((item, result) => {
-    const prompt = item.kind === 'video' ? result?.videoPrompt : result?.imagePrompt;
-    if (prompt) savePrompt(item, prompt, { silent: false }).catch(() => {});
-  }, [savePrompt]);
+  const handlePromptAnalysis = useCallback(result => {
+    const saved = savedAnalysisPrompt(result);
+    if (!saved) return;
+    if (preview?.key === saved.item.key) setPromptOverride({ key: saved.item.key, prompt: saved.prompt });
+    onPromptSaved?.(saved.item, saved.prompt);
+  }, [preview?.key, onPromptSaved]);
   // Delete and Hide run the host's own handlers, which drop the item from
   // `items` when it leaves the list (deleted, or hidden on a page that lists
   // visible items only) and keep it otherwise (pending on a peer, failed, or

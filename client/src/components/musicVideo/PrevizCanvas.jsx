@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef } from 'react';
+import { memo, Suspense, useEffect, useMemo, useRef } from 'react';
 import PrevizAvatar from './PrevizAvatar.jsx';
 import * as THREE from 'three';
 import { createMesh, withProps } from '../../lib/three/assignProps.js';
@@ -20,6 +20,7 @@ import { previzArms, previzPoseBody } from '../../../../server/lib/musicVideo/pr
 const rad = (deg) => (deg * Math.PI) / 180;
 const noop = () => {};
 const NO_CAST_MODELS = Object.freeze({});
+const NO_WORLD_PLACES = Object.freeze({});
 
 const paint = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
 
@@ -82,17 +83,25 @@ function Figure({ body, color, position, rotation, head, gaze = false }) {
 
 const LIMB_RADIUS = 0.045;
 const HAND_RADIUS = 0.07;
+const LIMB_UP = new THREE.Vector3(0, 1, 0);
+const LIMB_FROM = new THREE.Vector3();
+const LIMB_TO = new THREE.Vector3();
+const LIMB_DIR = new THREE.Vector3();
 
 // A thin bar from one point to another (actor frame), re-aimed whenever the arm moves.
 function Limb({ from, to, color }) {
   const limb = useSceneObject(() => createMesh(new THREE.CylinderGeometry(LIMB_RADIUS, LIMB_RADIUS, 1, 8), paint(color)), [color]);
+  const [fx, fy, fz] = from;
+  const [tx, ty, tz] = to;
   useEffect(() => {
-    const [a, b] = [new THREE.Vector3(...from), new THREE.Vector3(...to)];
-    const span = a.distanceTo(b);
-    limb.position.copy(a).add(b).multiplyScalar(0.5);
+    LIMB_FROM.set(fx, fy, fz);
+    LIMB_TO.set(tx, ty, tz);
+    const span = LIMB_FROM.distanceTo(LIMB_TO);
+    limb.position.copy(LIMB_FROM).add(LIMB_TO).multiplyScalar(0.5);
     limb.scale.set(1, Math.max(span, 1e-3), 1);
-    limb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-  }, [limb, from, to]);
+    LIMB_DIR.subVectors(LIMB_TO, LIMB_FROM).normalize();
+    limb.quaternion.setFromUnitVectors(LIMB_UP, LIMB_DIR);
+  }, [limb, fx, fy, fz, tx, ty, tz]);
   return null;
 }
 
@@ -290,6 +299,28 @@ function OrbitView({ frame }) {
   return <><OrbitControls makeDefault target={start.current.pivot} /><TakingCamera camera={frame.camera} /></>;
 }
 
+const StaticSetGeometry = memo(function StaticSetGeometry({ greybox, dark }) {
+  const { parts, practicals } = useMemo(() => {
+    if (!greybox || greybox.source === 'glb') return { parts: [], practicals: [] };
+    const layout = { zones: greybox.zones || [] };
+    const rawParts = greybox.parts || [];
+    return {
+      parts: rawParts.map((part) => ({
+        part,
+        color: partColor(layout, part),
+        glow: dark && part.light ? (part.light === 'headlight' ? HEADLIGHT_COLOR : LAMP_COLOR) : null,
+      })),
+      practicals: dark ? rawParts.filter((part) => part.light) : [],
+    };
+  }, [greybox, dark]);
+  return (
+    <>
+      {parts.map(({ part, color, glow }) => <PartMesh key={part.id} part={part} color={color} glow={glow} />)}
+      {practicals.map((part) => <PracticalLight key={part.id} part={part} />)}
+    </>
+  );
+});
+
 /**
  * One previz frame (lib/musicVideo/musicVideoPreviz.js `previzFrameAt`) drawn over its
  * set's greybox, or over the whole world when the cut plays on the timeline: the layout lit by the frame's
@@ -307,17 +338,15 @@ export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_C
         <ThreeCanvas camera={{ position: camera.position, fov: fovFromFocalLength(camera.focalLengthMm), near: 0.1, far: 20000 }}
           gl={{ antialias: true, preserveDrawingBuffer: true }} dpr={[1, 2]} frameloop="demand" style={{ aspectRatio: aspectRatio(camera.aspect) }}
           ariaLabel="3D world previsualization">
-          <WorldScene world={frame.world} places={frame.worldPlaces || {}} clockMinutes={frame.clockMinutes} labelPortal={labelPortal} />
+          <WorldScene world={frame.world} places={frame.worldPlaces || NO_WORLD_PLACES} clockMinutes={frame.clockMinutes} labelPortal={labelPortal} />
           {frame.actors.filter((actor) => actor.visible).map((actor) => <Actor key={actor.subjectId} actor={actor} avatarKey={Object.hasOwn(castModels, actor.subjectId) ? castModels[actor.subjectId] : null} timeSec={frame.timeSec ?? 0} labelPortal={labelPortal} />)}
           <CameraRig camera={camera} />
         </ThreeCanvas>
       </WebGLCanvasGuard>
     );
   }
-  const layout = { zones: greybox.zones || [] };
   // Practicals switch on with the streetlamps (worldSkyAt `lampsOn`); with no clock it is day.
   const dark = frame.clockMinutes != null && worldSkyAt(frame.clockMinutes, 'outdoor').lampsOn;
-  const practicals = dark && greybox.source !== 'glb' ? (greybox.parts || []).filter((part) => part.light) : [];
   return (
     <WebGLCanvasGuard key={modelSrc || 'spec'} errorFallback={<p role="alert" className="p-4 text-sm text-port-text">The set's 3D model could not be drawn.</p>}>
       <ThreeCanvas
@@ -330,10 +359,7 @@ export default function PrevizCanvas({ frame, modelSrc = null, castModels = NO_C
       >
         <SetLights clockMinutes={frame.clockMinutes} />
         {greybox.source === 'glb' && modelSrc && <Suspense fallback={null}><GreyboxModel src={modelSrc} onReady={noop} /></Suspense>}
-        {greybox.source !== 'glb' && (greybox.parts || []).map((part) => (
-          <PartMesh key={part.id} part={part} color={partColor(layout, part)} glow={dark && part.light ? (part.light === 'headlight' ? HEADLIGHT_COLOR : LAMP_COLOR) : null} />
-        ))}
-        {practicals.map((part) => <PracticalLight key={part.id} part={part} />)}
+        {greybox.source !== 'glb' && <StaticSetGeometry greybox={greybox} dark={dark} />}
         {(frame.props || []).map((prop) => <PropProxy key={prop.subjectId} prop={prop} dark={dark} labelPortal={labelPortal} />)}
         {frame.actors.filter((actor) => actor.visible || (orbit && actor.holder)).map((actor) => <Actor key={actor.subjectId} actor={actor} avatarKey={Object.hasOwn(castModels, actor.subjectId) ? castModels[actor.subjectId] : null} timeSec={frame.timeSec ?? 0} labelPortal={labelPortal} />)}
         {orbit ? <OrbitView frame={frame} /> : <CameraRig camera={camera} />}

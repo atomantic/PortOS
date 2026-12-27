@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getMusicVideoFestivalPacket: vi.fn(),
@@ -9,18 +9,18 @@ const api = vi.hoisted(() => ({
   getMusicVideoOtioPreflight: vi.fn(),
   inspectMusicVideoDcp: vi.fn(),
 }));
-vi.mock('../../../services/apiMusicVideo.js', () => api);
-vi.mock('../../../services/apiDefaultModel.js', async (importOriginal) => ({
+vi.mock('../../services/apiMusicVideo.js', () => api);
+vi.mock('../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider: vi.fn().mockResolvedValue({ id: 'api-1', name: 'Example API' }),
 }));
 // The release-wide cards are covered by their own suites; this one is about the delivery cards.
 for (const path of ['PublishKitPanel', 'PublishPostingPanel', 'PublishPlatformsPanel', 'PublishCrossLinksPanel']) {
-  vi.doMock(`../publish/${path}.jsx`, () => ({ default: () => null }));
+  vi.doMock(`../musicVideo/publish/${path}.jsx`, () => ({ default: () => null }));
 }
-vi.mock('../FlyerPanel.jsx', () => ({ default: () => null }));
+vi.mock('../musicVideo/FlyerPanel.jsx', () => ({ default: () => null }));
 
-const { default: PublishStage } = await import('./PublishStage.jsx');
+const { default: PublishStage } = await import('./MediaPublishManager.jsx');
 
 const board = { project: { id: 'mv-publish', renderHistoryId: 'render-a' }, locked: false, publishKit: { dcp: {} }, publishing: null, excerpts: [], goToStage: null };
 const renderStage = () => render(<MemoryRouter><PublishStage board={board} /></MemoryRouter>);

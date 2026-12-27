@@ -7,6 +7,7 @@
  * Pure — no React, no I/O. The page owns the disclosure state and icons.
  */
 
+import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 import { tokenizeQuery, matchHaystack } from './mediaSearch.js';
 
 // Bucket for names that carry neither a dash prefix nor a known leading word.
@@ -25,15 +26,23 @@ const DASH_PREFIX_RE = /^(.+?)\s[—–-]\s/;
 export const STAGE_WORD_PREFIXES = [
   'Model Personality',
   'App Detection',
+  WORKSPACES.chiefOfStaff.label,
   'Brain',
-  'CoS',
   'Memory',
   'Soul',
   'Twin',
 ];
 
+// Legacy prefix aliases whose stored stage names/keys predate the canonical workspace label.
+const LEGACY_STAGE_PREFIX_ALIASES = [
+  [WORKSPACES.chiefOfStaff.label, WORKSPACES.chiefOfStaff.id],
+];
+
 // Lowercased once at module load — the match below runs per stage per keystroke.
-const LOWERED_WORD_PREFIXES = STAGE_WORD_PREFIXES.map((prefix) => [prefix, prefix.toLowerCase()]);
+const LOWERED_WORD_PREFIXES = [
+  ...STAGE_WORD_PREFIXES.map((prefix) => [prefix, prefix.toLowerCase()]),
+  ...LEGACY_STAGE_PREFIX_ALIASES,
+];
 
 /**
  * The group a stage belongs to, derived from its display name (falling back to

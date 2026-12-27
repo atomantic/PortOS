@@ -66,7 +66,7 @@ const PlanStage = lazyWithReload(() => import('./stages/PlanStage.jsx'));
 const PrevizStage = lazyWithReload(() => import('./stages/PrevizStage.jsx'));
 const ProduceStage = lazyWithReload(() => import('./stages/ProduceStage.jsx'));
 const ReviewStage = lazyWithReload(() => import('./stages/ReviewStage.jsx'));
-const PublishStage = lazyWithReload(() => import('./stages/PublishStage.jsx'));
+const PublishStage = lazyWithReload(() => import('../mediaPublish/MediaPublishManager.jsx'));
 const AssetsStage = lazyWithReload(() => import('./stages/AssetsStage.jsx'));
 const MakingOfStage = lazyWithReload(() => import('./stages/MakingOfStage.jsx'));
 const MakingOfCaptureModal = lazyWithReload(() => import('./MakingOfCaptureModal.jsx'));

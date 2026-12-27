@@ -1,16 +1,17 @@
-import { ArrowRight, Bookmark } from '../../icons';
-import OtioExportPanel from '../OtioExportPanel.jsx';
-import DcpPanel from '../DcpPanel.jsx';
-import FestivalPacketPanel from '../FestivalPacketPanel.jsx';
-import FestivalVariantsPanel from '../FestivalVariantsPanel.jsx';
-import PublishCard from '../publish/PublishCard.jsx';
-import PublishKitPanel from '../publish/PublishKitPanel.jsx';
-import PublishPostingPanel from '../publish/PublishPostingPanel.jsx';
-import PublishPlatformsPanel from '../publish/PublishPlatformsPanel.jsx';
-import PublishCrossLinksPanel from '../publish/PublishCrossLinksPanel.jsx';
-import PromotionPlanPanel from '../publish/PromotionPlanPanel.jsx';
-import FlyerPanel from '../FlyerPanel.jsx';
-import { formatCount } from '../../../lib/formatters.js';
+import ReleaseDestinations from './ReleaseDestinations.jsx';
+import { ArrowRight, Bookmark } from '../icons';
+import OtioExportPanel from '../musicVideo/OtioExportPanel.jsx';
+import DcpPanel from '../musicVideo/DcpPanel.jsx';
+import FestivalPacketPanel from '../musicVideo/FestivalPacketPanel.jsx';
+import FestivalVariantsPanel from '../musicVideo/FestivalVariantsPanel.jsx';
+import PublishCard from '../musicVideo/publish/PublishCard.jsx';
+import PublishKitPanel from '../musicVideo/publish/PublishKitPanel.jsx';
+import PublishPostingPanel from '../musicVideo/publish/PublishPostingPanel.jsx';
+import PublishPlatformsPanel from '../musicVideo/publish/PublishPlatformsPanel.jsx';
+import PublishCrossLinksPanel from '../musicVideo/publish/PublishCrossLinksPanel.jsx';
+import PromotionPlanPanel from '../musicVideo/publish/PromotionPlanPanel.jsx';
+import FlyerPanel from '../musicVideo/FlyerPanel.jsx';
+import { formatCount } from '../../lib/formatters.js';
 
 /**
  * Publish: the release kit made from the final render (encodes, thumbnails,
@@ -22,12 +23,13 @@ import { formatCount } from '../../../lib/formatters.js';
  * always need (editable cut, DCP, festival packet and variants, promotion
  * plan) start folded and load only once opened.
  */
-export default function PublishStage({ board }) {
+export default function MediaPublishManager({ board }) {
   const { project, locked, publishKit, publishing, excerpts, goToStage } = board;
   const makingOfItems = project?.makingOfStory?.items?.length || 0;
   const makingOfPosts = project?.makingOfStory?.posts?.length || 0;
   return (
     <fieldset id="mv-publish-kit" disabled={locked} className="min-w-0 space-y-3">
+      {publishing && <ReleaseDestinations project={project} publishing={publishing} replaceProject={board.replaceProject} />}
       {publishing && <PublishPlatformsPanel projectId={project?.id} publishing={publishing} />}
       <PublishKitPanel project={project} publishKit={publishKit} enabledTargets={publishing?.enabledTargets} />
       {publishing && <PublishPostingPanel project={project} publishing={publishing} excerpts={excerpts} copySaving={!!publishKit?.saving} />}
@@ -45,10 +47,10 @@ export default function PublishStage({ board }) {
         </PublishCard>
       )}
       <FlyerPanel key={`flyer-${project?.id}`} project={project} publishKit={publishKit} />
-      {project && <OtioExportPanel key={`otio-${project.id}`} projectId={project.id} defaultOpen={false} />}
+      {project && !project.source?.timelineId && <OtioExportPanel key={`otio-${project.id}`} projectId={project.id} defaultOpen={false} />}
       <DcpPanel project={project} dcp={publishKit.dcp} defaultOpen={false} />
       <FestivalPacketPanel project={project} defaultOpen={false} />
-      {project && <FestivalVariantsPanel project={project} defaultOpen={false} />}
+      {project && !project.source?.timelineId && <FestivalVariantsPanel project={project} defaultOpen={false} />}
       <PromotionPlanPanel project={project} defaultOpen={false} />
     </fieldset>
   );

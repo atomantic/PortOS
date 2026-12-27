@@ -6,7 +6,7 @@ import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js'
 const db = vi.hoisted(() => ({ query: vi.fn(), stamp: 'a' }));
 const fsStamps = vi.hoisted(() => new Map());
 const videoHistory = vi.hoisted(() => ({
-  entries: [{ id: 'vid-1', filename: 'clip-1.mp4' }, { id: 'vid-2', filename: 'clip-2.mp4' }, { id: 'vid-3', filename: 'clip-3.mp4' }],
+  entries: [{ id: 'video-render', filename: 'timeline-final.mp4' }, { id: 'vid-1', filename: 'clip-1.mp4' }, { id: 'vid-2', filename: 'clip-2.mp4' }, { id: 'vid-3', filename: 'clip-3.mp4' }],
   loadHistory: vi.fn(),
 }));
 const film = vi.hoisted(() => ({
@@ -59,6 +59,7 @@ const tables = {
       assetMarks: { 'image:marked.png': 'bad' },
     },
   }],
+  media_releases: [{ id: 'mp-video-render', title: 'Full episode', data: { renderHistoryId: 'video-render', source: { filename: 'timeline-final.mp4' } } }],
   storyboards: [{
     id: 'sb-1', title: 'Board', data: { beats: [
       { panels: [{ id: 'p-1', selectedTakeId: 't-2', takes: [{ id: 't-1', image: 'draft-take.png' }, { id: 't-2', image: 'chosen-take.png' }] }] },
@@ -84,7 +85,7 @@ function fakeQuery(sql) {
   return { rows: tables[name] || [] };
 }
 
-const fullStamps = () => Array.from({ length: 33 }, (_, i) => `s${i}-v1`);
+const fullStamps = () => Array.from({ length: 34 }, (_, i) => `s${i}-v1`);
 const queryWithStamps = (stamps) => (sql) => {
   if (sql.includes('UNION ALL')) return { rows: stamps.map((f, i) => ({ i, f })) };
   return fakeQuery(sql);
@@ -131,6 +132,14 @@ describe('media usage index', () => {
     expect(index['image:marked.png']).toBeUndefined();
     expect(index['image:still-a.webp']).toBeUndefined();
     expect(index['image:pin.jpg']).toBeUndefined();
+  });
+
+  it('protects an exact master once a release uses it and links back to that kit', async () => {
+    const index = await getMediaUsageIndex();
+    expect(index['video:video-render']).toEqual([
+      { source: 'media-release', label: 'Media release', id: 'mp-video-render', title: 'Full episode', href: '/media/publish/mp-video-render', role: 'Master render' },
+    ]);
+    await expect(assertMediaDeletable('video:video-render')).rejects.toMatchObject({ code: 'MEDIA_IN_USE' });
   });
 
   it('rebuilds only when a source changes', async () => {
@@ -369,11 +378,11 @@ describe('partitioned source cache and bounded-parallel rebuilds', () => {
     film.listFilmTakeUsageRows.mockClear();
     timeline.listProjects.mockClear();
 
-    // Edit only storyboards (index 1 in USAGE_SOURCES).
+    // Edit only storyboards (index 2 in USAGE_SOURCES).
     tables.storyboards = [...tables.storyboards, {
       id: 'sb-edited', title: 'Edited Board', data: { beats: [{ panels: [{ id: 'p-new', image: 'edited-panel.png' }] }] },
     }];
-    stamps[1] = 's1-v2';
+    stamps[2] = 's2-v2';
 
     const incremental = await getMediaUsageIndex();
     expect(db.query.mock.calls).toHaveLength(2);
@@ -439,8 +448,8 @@ describe('partitioned source cache and bounded-parallel rebuilds', () => {
     videoHistory.entries = [...videoHistory.entries, { id: 'vid-4', filename: 'clip-4.mp4' }];
 
     await getMediaUsageIndex();
-    // 1 fingerprint + 30 SQL USAGE_SOURCES + 1 catalog_ingredient_media = 32 SQL queries
-    expect(db.query.mock.calls).toHaveLength(32);
+    // 1 fingerprint + 31 SQL USAGE_SOURCES + 1 catalog_ingredient_media = 33 SQL queries
+    expect(db.query.mock.calls).toHaveLength(33);
     expect(videoHistory.loadHistory).toHaveBeenCalledTimes(1);
     expect(film.listFilmTakeUsageRows).toHaveBeenCalledTimes(1);
     expect(timeline.listProjects).toHaveBeenCalledTimes(1);

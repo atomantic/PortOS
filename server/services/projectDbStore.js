@@ -206,6 +206,12 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     return includeDeleted || !project.deleted ? project : null;
   }
 
+  async function projectExists(id, { includeDeleted = false } = {}) {
+    const live = includeDeleted ? '' : ' AND deleted = FALSE';
+    const result = await query(`SELECT 1 FROM ${table} WHERE id = $1${live}`, [id]);
+    return result.rows.length > 0;
+  }
+
   async function readProjectsByIds(ids, { includeDeleted = false, withRevision = false } = {}, dataColumn = 'data') {
     const wanted = [...new Set((ids || []).filter(Boolean))];
     if (wanted.length === 0) return [];
@@ -376,6 +382,7 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     listProjectPage,
     listProjectHeaders,
     getProject,
+    projectExists,
     getProjectsByIds,
     getProjectSummariesByIds,
     getProjectStatusesByIds,

@@ -144,10 +144,11 @@ export async function importFilmBundlePlan(plan, archiveHash) {
       const collection = await publishFilmCollection(project.collection, fileBackend ? randomUUID() : stableId('collection'), published, client, videos);
       const collectionId = collection?.id ?? null;
       if (client && collection?.items.some(item => item.kind === 'image')) {
-        const [{ insertImageIfAbsent }, { imageToRow }] = await Promise.all([import('../mediaAssetIndex/db.js'), import('../mediaAssetIndex/logic.js')]);
-        for (const item of collection.items.filter(value => value.kind === 'image')) {
-          await insertImageIfAbsent(imageToRow({ filename: item.ref, path: `/data/images/${item.ref}`, createdAt: timestamp, filmImportWorkId: workId }), client);
-        }
+        const [{ insertImagesIfAbsentBatch }, { imageToRow }] = await Promise.all([import('../mediaAssetIndex/db.js'), import('../mediaAssetIndex/logic.js')]);
+        const imageRows = collection.items
+          .filter(value => value.kind === 'image')
+          .map(item => imageToRow({ filename: item.ref, path: `/data/images/${item.ref}`, createdAt: timestamp, filmImportWorkId: workId }));
+        await insertImagesIfAbsentBatch(imageRows, client);
       }
       const identityMap = new Map(linked.map(item => [item.sourceId, item.targetId]));
       const bibles = Object.fromEntries(bibleKinds.map(([key]) => [key, filmBibleMedia(mapBibleIds(project.bibles[key], identityMap), filename => {
