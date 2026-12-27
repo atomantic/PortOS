@@ -6,6 +6,7 @@ import torch
 from torch.nn import functional as F
 
 from wav2vec2 import encode_wav2vec2_layers
+from idle_anchor import IdleAnchorClock
 
 FRAMES_PER_SECOND = 25
 SAMPLE_RATE = 16_000
@@ -208,8 +209,14 @@ def sample(weights, audio, ref_motion, steps=8, seed=66, cancelled=lambda: False
 
 
 def idle_blocks(weights, silence_window, ref_motion, *, steps=8, seed=66, stage="idle",
-                cancelled=lambda: False, state=None, max_blocks=150, on_state=None):
-    """Continuously yield non-speaking neural motion blocks conditioned on silence."""
+                cancelled=lambda: False, state=None, max_blocks=150, on_state=None, anchor_clock=None):
+    """Yield idle motion, periodically starting a fresh history from the original portrait.
+
+    A clock shared by the worker survives HTTP chunks and idle stage changes.
+    Reanchor only idle, never a speaking sample, and preserve output frame cadence.
+    """
+    if anchor_clock is None:
+        anchor_clock = IdleAnchorClock()
     guidance, noise_scale = IDLE_STAGE_PARAMS.get(stage, IDLE_STAGE_PARAMS["idle"])
     generator = torch.Generator(device="cpu").manual_seed(seed)
     phase = rope_phase(silence_window.device)
@@ -226,23 +233,45 @@ def idle_blocks(weights, silence_window, ref_motion, *, steps=8, seed=66, stage=
     for _ in range(max_blocks):
         if cancelled():
             return
-        if history_tail is not None and audio_tail is not None and transition_blocks > 0:
+        reanchor = history_tail is not None and anchor_clock.due
+        # Retain the last pose for a short, smooth transition, but do not feed
+        # the aged history into the next inference window. Decode from the
+        # unchanged portrait identity/pyramid, never a generated image.
+        previous = history_tail[:, -1:].clone() if reanchor else None
+        if reanchor:
+            audio_window = silence_window
+            cond = silence_cond
+            transition_blocks = 0
+        elif history_tail is not None and audio_tail is not None and transition_blocks > 0:
             audio_window = torch.cat((audio_tail.to(silence_window.device, silence_window.dtype), silence_block), dim=1)
             cond = None
             transition_blocks -= 1
         else:
             audio_window = silence_window
             cond = silence_cond
-        clean = CLEAN if history_tail is not None else 0
+        clean = CLEAN if history_tail is not None and not reanchor else 0
         motion = denoise_window(weights, audio_window, ref, phase, timeline, generator,
-                                clean, history_tail, guidance=guidance, noise_scale=noise_scale,
+                                clean, None if reanchor else history_tail, guidance=guidance, noise_scale=noise_scale,
                                 cond=cond, cancelled=cancelled)
-        if motion is None:
+        if motion is None or cancelled():
             return
         history_tail, audio_tail = tail_context(motion, audio_window, WINDOW)
+        if reanchor:
+            # Generate a fresh full window, then use its final BLOCK to avoid a
+            # two-second output burst. Ease from the displayed pose to the new
+            # sequence over 0.4s; the final frame exactly matches fresh history.
+            ramp = torch.linspace(0, 1, BLOCK, device=motion.device, dtype=motion.dtype)[None, :, None]
+            ramp = ramp * ramp * (3 - 2 * ramp)
+            output = torch.lerp(previous, motion[:, CLEAN:WINDOW], ramp)
+        else:
+            # Even a new portrait/context emits exactly one BLOCK per idle
+            # iteration; generating a fresh WINDOW must not exceed the worker
+            # pipe's max_blocks * BLOCK frame limit.
+            output = motion[:, CLEAN:WINDOW]
+        anchor_clock.advance(output.shape[1], anchored=clean == 0)
         if on_state is not None:
             on_state((history_tail, audio_tail))
-        yield motion[:, clean:WINDOW]
+        yield output
 
 
 def audio_latents(audio_weights, waveform, weights):

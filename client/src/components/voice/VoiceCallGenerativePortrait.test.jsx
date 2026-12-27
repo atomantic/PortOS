@@ -77,6 +77,23 @@ describe('VoiceCallGenerativePortrait', () => {
     expect(idleStreams[1].stage).toBe('idle');
   });
 
+  it('drops blurred frames from the prior anchor instead of replaying them while thinking', async () => {
+    const { rerender } = render(<VoiceCallGenerativePortrait running stage="listening" />);
+    await waitFor(() => expect(idleStreams).toHaveLength(1));
+    const stream = idleStreams[0];
+    stream.onFrame({ jpeg: 'old1', idleEpoch: 1 });
+    stream.onFrame({ jpeg: 'old2', idleEpoch: 1 });
+    await waitFor(() => expect(drawImage).toHaveBeenCalledTimes(2));
+    stream.onFrame({ jpeg: 'transition-from-old', idleEpoch: 2, idleAnchorTransition: true });
+    stream.onFrame({ jpeg: 'fresh1', idleEpoch: 2 });
+    stream.onFrame({ jpeg: 'fresh2', idleEpoch: 2 });
+    await waitFor(() => expect(drawImage).toHaveBeenCalledTimes(5));
+    drawImage.mockClear();
+    rerender(<VoiceCallGenerativePortrait running stage="thinking" />);
+    await waitFor(() => expect(drawImage.mock.calls.length).toBeGreaterThan(3));
+    expect(drawImage.mock.calls.every(([image]) => image.src.includes('fresh'))).toBe(true);
+  });
+
   it('treats a model load like thinking and never requests idle frames during it', async () => {
     render(<VoiceCallGenerativePortrait running stage="loading" />);
     await new Promise(resolve => setTimeout(resolve, 50));
