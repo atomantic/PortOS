@@ -22,6 +22,7 @@ import { normalizeShotText, SHOT_TEXT_DEFAULTS, shotTextWindow } from '../../../
 import { addTitleVersion } from '../../../lib/film/title/titleDesign.js';
 import { canShowImagesToolFree } from '../../../lib/image/imageReviewProviders.js';
 import { writersRoomEvents } from '../../writersRoomEvents.js';
+import { runCancellablePrompt } from '../../cancellablePrompt.js';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from '../../promptRunner.js';
 import { notFound } from '../_shared.js';
 import { updateDraftShotFinishing } from '../drafts.js';
@@ -36,27 +37,31 @@ const keyOf = (workId, draftId, shotId) => `${workId}:${draftId}:${shotId}`;
 const namedShot = (script, shotId) => filmScript(script).scenes.find((scene) => scene.sceneId === shotId && !scene.estimated);
 
 /** This work's designs in progress and last failures: `[{ shotId, draftId, status, stage, startedAt, message? }]`. */
-export const listTitleDesignRuns = (workId) => [...runs.values()].filter((run) => run.workId === workId).map(({ workId: _workId, ...run }) => run);
+export const listTitleDesignRuns = (workId) => [...runs.values()].filter((run) => run.workId === workId).map(({ workId: _workId, controller: _controller, ...run }) => run);
 
 const announce = (workId) => writersRoomEvents.emit('film-title', { workId, runs: listTitleDesignRuns(workId) });
 
 function setRun(run, patch) {
+  if (runs.get(keyOf(run.workId, run.draftId, run.shotId)) !== run) return;
   Object.assign(run, patch);
   announce(run.workId);
 }
 
 /** A still from the shot's own picture while the title is on, for a model that can look at one. Null when there is none. */
-async function shotStill(shot, finishing, startSec, dir) {
+async function shotStill(shot, finishing, startSec, dir, signal) {
+  signal?.throwIfAborted();
   const take = filmDefaultTake(shot);
   if (!take) return null;
   if (!take.video) return resolveGalleryImage(take.filename);
   const path = resolveGalleryVideo(take.filename);
   const ffmpeg = path && await findFfmpeg();
+  signal?.throwIfAborted();
   if (!ffmpeg) return null;
   const out = join(dir, 'shot.jpg');
   // A second past the title's start, so a picture that fades up from black is showing.
   const atSec = (finishing?.clipStartSec ?? 0) + startSec + Math.min(1, (shot.endSec - shot.startSec) / 2);
-  const result = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-hide_banner', '-loglevel', 'error', '-ss', String(atSec), '-i', path, '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", '-q:v', '3', out] });
+  const result = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-hide_banner', '-loglevel', 'error', '-ss', String(atSec), '-i', path, '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", '-q:v', '3', out], signal });
+  signal?.throwIfAborted();
   return result.ok ? out : null;
 }
 
@@ -102,36 +107,39 @@ export async function previewTitleDesign(workId, draftId, input) {
   return { ...plan.request(plan.picture), provider: plan.provider.name || plan.provider.id, model: plan.selectedModel };
 }
 
-async function askForCode(plan, prompt, { effort, still }) {
-  const result = await runPromptThroughProvider({
+async function askForCode(plan, prompt, { effort, still, signal }) {
+  const result = await runCancellablePrompt(runPromptThroughProvider, {
     provider: plan.provider, model: plan.selectedModel || undefined, ...(effort ? { effort } : {}), prompt,
     source: 'writers-room-title-design', cwd: PATHS.data, toolFree: true,
     // Only the provider picked for its eyes gets the picture; a fallback could not open it.
     ...(still ? { screenshots: [still], allowFallback: false } : {}),
-  });
+  }, signal);
   return { code: extractTitleCode(result.text), model: result.model || plan.selectedModel || result.provider?.name || plan.provider.name || plan.provider.id };
 }
 
 async function design(run, plan, { brief, note, effort }) {
+  const { signal } = run.controller;
   const dir = await mkdtemp(join(tmpdir(), 'portos-title-'));
   try {
-    const still = plan.picture ? await shotStill(plan.shot, plan.saved, plan.words.startSec ?? 0, dir) : null;
+    const still = plan.picture ? await shotStill(plan.shot, plan.saved, plan.words.startSec ?? 0, dir, signal) : null;
+    signal.throwIfAborted();
     const { prompt } = plan.request(Boolean(still));
     const checked = async (answer) => {
       if (!answer.code) return 'The answer had no code block that defines function render(ctx, env).';
       const effect = { ...plan.words, design: { active: 'new', versions: [{ id: 'new', code: answer.code }] } };
-      return checkTitleDesign(effect, { durationSec: plan.shot.endSec - plan.shot.startSec, aspect: plan.aspect });
+      return checkTitleDesign(effect, { durationSec: plan.shot.endSec - plan.shot.startSec, aspect: plan.aspect, signal });
     };
-    let answer = await askForCode(plan, prompt, { effort, still });
+    let answer = await askForCode(plan, prompt, { effort, still, signal });
     setRun(run, { stage: 'checking' });
     let problem = await checked(answer);
     if (problem) {
       console.log(`🎬 Film title design sent back once: ${problem.slice(0, 160)}`);
       setRun(run, { stage: 'fixing' });
-      answer = await askForCode(plan, titleRepairPrompt(prompt, answer.code, problem), { effort, still });
+      answer = await askForCode(plan, titleRepairPrompt(prompt, answer.code, problem), { effort, still, signal });
       setRun(run, { stage: 'checking' });
       problem = await checked(answer);
     }
+    signal.throwIfAborted();
     if (problem) throw refuse(`The design did not pass its check: ${problem}`);
     const version = { id: randomUUID(), code: answer.code, model: answer.model, createdAt: new Date().toISOString(), ...(note ? { note } : {}) };
     const filed = await updateDraftShotFinishing(run.workId, run.draftId, run.shotId, (entry, script) => {
@@ -150,30 +158,48 @@ async function design(run, plan, { brief, note, effort }) {
 export async function startTitleDesign(workId, draftId, input) {
   const key = keyOf(workId, draftId, input.shotId);
   if (runs.get(key)?.status === 'running') throw refuse('A title for this shot is already being designed.', 409, 'FILM_TITLE_RUNNING');
-  const run = { workId, draftId, shotId: input.shotId, status: 'running', stage: 'designing', startedAt: new Date().toISOString() };
+  const controller = new AbortController();
+  const run = { workId, draftId, shotId: input.shotId, status: 'running', stage: 'designing', startedAt: new Date().toISOString(), controller };
   // Held before the first await, so a double tap starts one run.
   runs.set(key, run);
   let plan;
   try {
     plan = await planDesign(workId, draftId, input);
+    if (controller.signal.aborted || runs.get(key) !== run) return listTitleDesignRuns(workId);
     await updateDraftShotFinishing(workId, draftId, input.shotId, (entry) => {
       const textEffect = wordsFor(entry?.textEffect, input);
       return isDeepStrictEqual(textEffect, entry?.textEffect) ? undefined : { ...entry, textEffect };
     });
   } catch (error) {
-    runs.delete(key);
+    if (runs.get(key) === run) runs.delete(key);
     throw error;
   }
+  if (controller.signal.aborted || runs.get(key) !== run) return listTitleDesignRuns(workId);
   announce(workId);
   console.log(`🎬 Designing a film title on ${plan.provider.id}${input.note ? ' (revision)' : ''}`);
   design(run, plan, input).then(() => {
+    if (runs.get(key) !== run) return;
     runs.delete(key);
     announce(workId);
     console.log('✅ Film title design saved');
   }, (error) => {
+    if (controller.signal.aborted || runs.get(key) !== run) return;
     console.warn(`⚠️ Film title design failed: ${error.message}`);
     setRun(run, { status: 'failed', stage: null, message: String(error.message).slice(0, 800) });
   }).catch((error) => console.error(`❌ Film title design could not be reported: ${error.message}`));
+  return listTitleDesignRuns(workId);
+}
+
+/** Cancel an active title design run for a shot. Idempotent no-op if no run is active. */
+export function cancelTitleDesign(workId, draftId, shotId) {
+  const key = keyOf(workId, draftId, shotId);
+  const run = runs.get(key);
+  if (run?.status === 'running') {
+    runs.delete(key);
+    run.controller?.abort();
+    announce(workId);
+    console.log(`🛑 Film title design cancelled (${shotId})`);
+  }
   return listTitleDesignRuns(workId);
 }
 

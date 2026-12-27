@@ -4,24 +4,38 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { SHOT_TEXT_DEFAULTS, SHOT_TEXT_LIMITS } from '../../../../../server/lib/film/shotText.js';
+import useMounted from '../../../hooks/useMounted.js';
+import { useSocketResource } from '../../../hooks/useSocketResource';
+import { cancelFilmTitleDesign, listFilmTitleDesigns } from '../../../services/apiFilm.js';
 import { Trash2 } from '../../icons';
 import DraftNumber from '../../ui/DraftNumber.jsx';
 import FormField from '../../ui/FormField.jsx';
+import InlineConfirmRow from '../../ui/InlineConfirmRow.jsx';
 import FilmSaveError from '../FilmSaveError.jsx';
 import ShotTextPreview from './ShotTextPreview.jsx';
 import SimpleTextStyle from './SimpleTextStyle.jsx';
 import TitleDesigner from './TitleDesigner.jsx';
 
+const TITLE_EVENTS = ['writers-room:film-title'];
 const INPUT = 'w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm pointer-coarse:min-h-11';
 
 /** Mount with a key per shot and version: the words being typed belong to one shot. `stable` is false for a shot without its own note. */
 export default function FilmTextPanel({ workId, draftId, shot, picture, finishing, stable, dirty }) {
+  const mounted = useMounted();
   const effect = finishing.shots[shot.sceneId]?.textEffect ?? null;
   const lengthSec = shot.endSec - shot.startSec;
   // Null follows what is saved. A blank title stays here only: saving it would remove the text and its designs.
   const [title, setTitle] = useState(null);
   const [second, setSecond] = useState(null);
   const [wanted, setWanted] = useState(effect ? 'simple' : 'design');
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const removeBtnRef = useRef(null);
+  const { data: designRuns, updateData: updateDesignRuns } = useSocketResource(
+    ({ signal }) => listFilmTitleDesigns(workId, { signal, silent: true }),
+    { events: TITLE_EVENTS, resourceKey: workId, matchesEvent: (event) => event?.workId === workId, enabled: finishing.available },
+  );
+  const run = designRuns?.runs?.find((item) => item.draftId === draftId && item.shotId === shot.sceneId);
+  const running = run?.status === 'running';
   const text = title ?? effect?.text ?? '';
   const mode = effect?.design ? (effect.design.off ? 'simple' : 'design') : wanted;
   const base = effect ?? { ...SHOT_TEXT_DEFAULTS, position: 'center' };
@@ -39,6 +53,25 @@ export default function FilmTextPanel({ workId, draftId, shot, picture, finishin
   const choose = (next) => {
     setWanted(next);
     if (effect?.design) save({ design: { ...effect.design, off: next === 'simple' } });
+  };
+
+  const versionCount = effect?.design?.versions?.length ?? 0;
+  const removeDetails = [
+    versionCount > 0 ? `Deletes ${versionCount} saved design ${versionCount === 1 ? 'version' : 'versions'}.` : null,
+    running ? 'Cancels the active title design run.' : null,
+  ].filter(Boolean).join(' ') || undefined;
+
+  const confirmRemoveText = () => {
+    setConfirmRemove(false);
+    setTitle(null);
+    setWanted('design');
+    finishing.settleShot();
+    finishing.patchShot(shot.sceneId, { textEffect: undefined });
+    if (running) {
+      cancelFilmTitleDesign(workId, draftId, shot.sceneId, { silent: true })
+        .then((next) => { if (mounted.current) updateDesignRuns(next); })
+        .catch(() => {});
+    }
   };
 
   if (!finishing.available) return <p className="text-xs text-port-text-muted">Save this draft in Writers Room to add text to its shots.</p>;
@@ -70,15 +103,27 @@ export default function FilmTextPanel({ workId, draftId, shot, picture, finishin
       </div>
       {mode === 'design' ? (
         <TitleDesigner workId={workId} draftId={draftId} shotId={shot.sceneId} design={effect?.design ?? null}
+          run={run} onRunsChange={updateDesignRuns}
           words={{ text: text.trim(), subtitle: effect?.subtitle ?? '', startSec: effect?.startSec ?? 0, endSec: effect?.endSec ?? null }}
           blocked={!text.trim() ? 'Type the title first.' : !stable || dirty ? 'Save the script first, so the design is made for the shot as it is now.' : null}
           onUse={(active) => save({ design: { ...effect.design, active } })} />
       ) : text.trim() ? <SimpleTextStyle value={base} onChange={preview} onCommit={save} /> : <p className="text-xs text-port-text-muted">Type the title first.</p>}
-      {effect && (
-        <button type="button" className="port-studio-btn" onClick={() => { setTitle(null); setWanted('design'); finishing.settleShot(); finishing.patchShot(shot.sceneId, { textEffect: undefined }); }}>
+      {effect && (confirmRemove ? (
+        <InlineConfirmRow
+          question={`Remove title from shot ${shot.sceneId}?`}
+          description={removeDetails}
+          confirmText="Remove text"
+          tone="error"
+          dismissOnEscape
+          returnFocusRef={removeBtnRef}
+          onConfirm={confirmRemoveText}
+          onCancel={() => setConfirmRemove(false)}
+        />
+      ) : (
+        <button ref={removeBtnRef} type="button" className="port-studio-btn" onClick={() => setConfirmRemove(true)}>
           <Trash2 size={13} aria-hidden="true" />Remove text
         </button>
-      )}
+      ))}
     </section>
   );
 }

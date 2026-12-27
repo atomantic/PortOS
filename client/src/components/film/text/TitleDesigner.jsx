@@ -6,33 +6,33 @@ import { useState } from 'react';
 import { TITLE_DESIGN_LIMITS } from '../../../../../server/lib/film/title/titleDesign.js';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel.js';
 import useMounted from '../../../hooks/useMounted.js';
-import { useSocketResource } from '../../../hooks/useSocketResource';
-import { dismissFilmTitleDesign, listFilmTitleDesigns, previewFilmTitleDesign, startFilmTitleDesign } from '../../../services/apiFilm.js';
+import { useTimeTick } from '../../../hooks/useTimeTick.js';
+import { formatDurationMs } from '../../../lib/formatters.js';
+import { cancelFilmTitleDesign, dismissFilmTitleDesign, previewFilmTitleDesign, startFilmTitleDesign } from '../../../services/apiFilm.js';
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import { Sparkles } from '../../icons';
 import FormAlert from '../../ui/FormAlert.jsx';
-import { JobStage } from '../../ui/JobProgress.jsx';
+import JobProgress from '../../ui/JobProgress.jsx';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 
-const EVENTS = ['writers-room:film-title'];
 const AREA = 'w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm';
 const STAGES = { designing: 'Designing the title. This takes a few minutes.', checking: 'Checking that every frame draws.', fixing: 'Fixing a problem the check found.' };
 
 /** `words` is `{ text, subtitle, startSec, endSec }`; `blocked` says why a design can't start, if it can't. */
-export default function TitleDesigner({ workId, draftId, shotId, words, design, blocked, onUse }) {
+export default function TitleDesigner({ workId, draftId, shotId, words, design, blocked, run, onRunsChange, onUse }) {
   const mounted = useMounted();
   const [brief, setBrief] = useState(design?.brief ?? '');
   const [note, setNote] = useState('');
   const [sent, setSent] = useState(null);
   const [error, setError] = useState(null);
   const [starting, setStarting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const model = defaultModelSelection(useDefaultModel());
-  const { data, updateData } = useSocketResource(({ signal }) => listFilmTitleDesigns(workId, { signal, silent: true }), {
-    events: EVENTS, resourceKey: workId, matchesEvent: (event) => event?.workId === workId,
-  });
-  const run = data?.runs?.find((item) => item.draftId === draftId && item.shotId === shotId);
   const running = run?.status === 'running';
+  const now = useTimeTick(1000, { enabled: running });
+  const started = running ? Date.parse(run.startedAt || '') : Number.NaN;
+  const elapsed = Number.isFinite(started) ? formatDurationMs(Math.max(0, now - started)) : null;
   const over = isTextOverLimit(brief, TITLE_DESIGN_LIMITS.briefMax) || isTextOverLimit(note, TITLE_DESIGN_LIMITS.noteMax);
   const stop = blocked || (over ? 'Shorten the text first.' : null);
   const request = (change) => ({ shotId, ...words, brief, note: change, ...Object.fromEntries(Object.entries(model).filter(([, value]) => value)) });
@@ -45,23 +45,42 @@ export default function TitleDesigner({ workId, draftId, shotId, words, design, 
     try {
       const next = await startFilmTitleDesign(workId, draftId, request(change), { silent: true });
       if (!mounted.current) return;
-      updateData(next);
+      onRunsChange(next);
       setNote('');
       setSent(null);
     } finally {
       if (mounted.current) setStarting(false);
     }
   });
+  const cancel = () => attempt(async () => {
+    setCancelling(true);
+    try {
+      const next = await cancelFilmTitleDesign(workId, draftId, shotId, { silent: true });
+      if (mounted.current) onRunsChange(next);
+    } finally {
+      if (mounted.current) setCancelling(false);
+    }
+  });
   const look = () => attempt(async () => {
     const next = await previewFilmTitleDesign(workId, draftId, request(design ? note.trim() : ''), { silent: true });
     if (mounted.current) setSent(next);
   });
-  const dismiss = () => attempt(async () => updateData(await dismissFilmTitleDesign(workId, draftId, shotId, { silent: true })));
+  const dismiss = () => attempt(async () => onRunsChange(await dismissFilmTitleDesign(workId, draftId, shotId, { silent: true })));
   const showing = design?.versions.find((version) => version.id === design.active);
 
   return (
     <div className="space-y-3">
-      {running && <p className="flex items-center gap-1.5 text-xs text-port-text"><JobStage label={STAGES[run.stage] ?? STAGES.designing} /></p>}
+      {running && (
+        <JobProgress
+          className="text-xs text-port-text"
+          label={STAGES[run.stage] ?? STAGES.designing}
+          detail={elapsed}
+          onCancel={cancel}
+          cancelLabel={cancelling ? 'Cancelling…' : 'Cancel'}
+          cancelDisabled={cancelling}
+          cancelClassName="port-studio-btn"
+        />
+      )}
       {run?.status === 'failed' && (
         <FormAlert className="flex flex-wrap items-center gap-2 text-xs text-port-error">
           <span className="min-w-0 break-words">{run.message}</span>

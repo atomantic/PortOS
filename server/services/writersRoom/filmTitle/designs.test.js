@@ -1,18 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ run: vi.fn(), check: vi.fn(), store: vi.fn(), work: null }));
+const mocks = vi.hoisted(() => ({ run: vi.fn(), check: vi.fn(), store: vi.fn(), stopRun: vi.fn(), work: null }));
 vi.mock('../../promptRunner.js', () => ({
   assertProvider: () => {},
   resolveProviderAndModel: async () => ({ provider: { id: 'example-api', name: 'Example', type: 'api' }, selectedModel: 'model-1' }),
   runPromptThroughProvider: mocks.run,
 }));
+vi.mock('../../runner.js', () => ({ stopRun: mocks.stopRun }));
 vi.mock('../workManifest.js', () => ({ getWorkWithBody: async () => mocks.work }));
 vi.mock('../drafts.js', () => ({ updateDraftShotFinishing: mocks.store }));
 vi.mock('./check.js', async (original) => ({ ...await original(), checkTitleDesign: mocks.check }));
 
 const { writersRoomEvents } = await import('../../writersRoomEvents.js');
 const { titleFrameProblem } = await import('./check.js');
-const { dismissTitleDesignFailure, listTitleDesignRuns, previewTitleDesign, startTitleDesign } = await import('./designs.js');
+const { cancelTitleDesign, dismissTitleDesignFailure, listTitleDesignRuns, previewTitleDesign, startTitleDesign } = await import('./designs.js');
 const { extractTitleCode } = await import('./prompt.js');
 
 const code = 'function render(ctx, env) { ctx.fillText(env.title, 0, 0); }';
@@ -21,7 +22,8 @@ const input = { shotId: 'pier', text: 'Harbor Days', subtitle: 'A summer', start
 const settled = () => vi.waitFor(() => expect(listTitleDesignRuns('w1').some((run) => run.status === 'running')).toBe(false));
 
 beforeEach(() => {
-  for (const mock of [mocks.run, mocks.check, mocks.store]) mock.mockReset();
+  for (const mock of [mocks.run, mocks.check, mocks.store, mocks.stopRun]) mock.mockReset();
+  mocks.stopRun.mockResolvedValue();
   mocks.check.mockResolvedValue(null);
   mocks.store.mockImplementation(async (_work, _draft, _shot, change) => {
     const { shots } = mocks.work.manifest.drafts[0].finishing;
@@ -107,6 +109,61 @@ describe('designing a film title', () => {
     expect(mocks.run).not.toHaveBeenCalled();
     expect(mocks.store).not.toHaveBeenCalled();
     expect(listTitleDesignRuns('w1')).toEqual([]);
+  });
+
+  it('cancels an active run, stops the provider run, keeps controller out of run payloads, and allows immediate restart', async () => {
+    let finishFirst;
+    mocks.run.mockImplementationOnce(({ onRunCreated }) => {
+      onRunCreated?.('prov-run-1');
+      return new Promise((resolve) => { finishFirst = resolve; });
+    });
+    const events = vi.fn();
+    writersRoomEvents.on('film-title', events);
+    const active = await startTitleDesign('w1', 'd1', input);
+    expect(active).toMatchObject([{ shotId: 'pier', draftId: 'd1', status: 'running', stage: 'designing' }]);
+    expect(active[0]).not.toHaveProperty('controller');
+    await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(1));
+
+    const afterCancel = cancelTitleDesign('w1', 'd1', 'pier');
+    expect(afterCancel).toEqual([]);
+    expect(listTitleDesignRuns('w1')).toEqual([]);
+    await vi.waitFor(() => expect(mocks.stopRun).toHaveBeenCalledWith('prov-run-1'));
+    expect(events.mock.calls.at(-1)[0]).toEqual({ workId: 'w1', runs: [] });
+
+    // Idempotent when already cancelled or absent.
+    expect(cancelTitleDesign('w1', 'd1', 'pier')).toEqual([]);
+
+    // Can start a new run immediately without 409 FILM_TITLE_RUNNING.
+    mocks.run.mockResolvedValueOnce(answer(`${code} // restarted`));
+    const restarted = await startTitleDesign('w1', 'd1', input);
+    expect(restarted).toMatchObject([{ shotId: 'pier', status: 'running' }]);
+
+    // Even if the cancelled provider promise resolves late, it does not interfere or record a failure.
+    finishFirst(answer(`${code} // stale`));
+    await settled();
+    writersRoomEvents.off('film-title', events);
+    expect(listTitleDesignRuns('w1')).toEqual([]);
+    expect(mocks.work.manifest.drafts[0].finishing.shots.pier.textEffect.design.versions).toMatchObject([{ code: `${code} // restarted` }]);
+  });
+
+  it('passes an abort signal to checkTitleDesign and drops cancelled check without recording failure', async () => {
+    mocks.run.mockResolvedValueOnce(answer(code));
+    let checkSignal;
+    let finishCheck;
+    mocks.check.mockImplementationOnce((_effect, opts) => {
+      checkSignal = opts.signal;
+      return new Promise((resolve) => { finishCheck = resolve; });
+    });
+    await startTitleDesign('w1', 'd1', input);
+    await vi.waitFor(() => expect(checkSignal).toBeDefined());
+    expect(checkSignal.aborted).toBe(false);
+
+    expect(cancelTitleDesign('w1', 'd1', 'pier')).toEqual([]);
+    expect(checkSignal.aborted).toBe(true);
+    finishCheck(null);
+    await settled();
+    expect(listTitleDesignRuns('w1')).toEqual([]);
+    expect(mocks.work.manifest.drafts[0].finishing.shots.pier.textEffect.design).toBeUndefined();
   });
 });
 
