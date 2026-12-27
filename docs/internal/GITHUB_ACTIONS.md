@@ -320,7 +320,10 @@ merge diff (`HEAD^1..HEAD`) auto-admit on attempt 1:
 - `package.json` changes only existing `dependencies`/`devDependencies`
   versions upward within the same major version (patch-only on `0.x`, no
   prereleases, no `scripts`/`overrides`/`engines` edits);
-- no changes to `TRUSTED_REBUILDS` native packages (`node-pty`, `sharp`);
+- no changes to `TRUSTED_REBUILDS` native packages (`node-pty`, `sharp`) or
+  their transitive lockfile dependencies (`dependencies`,
+  `optionalDependencies`, `peerDependencies`, `bundledDependencies`, including
+  nested `node_modules` entries);
 - every added or modified lockfile entry resolves from
   `https://registry.npmjs.org/` with an integrity hash, is not a `link`, and
   introduces no new `hasInstallScript: true` (and lockfile-only updates stay
@@ -328,11 +331,11 @@ merge diff (`HEAD^1..HEAD`) auto-admit on attempt 1:
 
 `.github/dependabot.yml` also enforces release cooldowns on version updates
 (security updates still open immediately). Any PR outside this safe allowlist —
-including major bumps, `0.x` minors, trusted-rebuild packages, workflow/action
-or Docker image updates — and any workflow that omits `--allow-auto-admit`
-(including `runtime-image-security.yml`) stays held on attempt 1 with the reason
-printed in the log. Review the diff, then choose **Re-run all jobs** on the
-current SHA or use `gh run rerun RUN_ID`. Repository writers can release a held
+including major bumps, `0.x` minors, trusted-rebuild packages or their
+transitive lockfile dependencies, workflow/action or Docker image updates — and
+any workflow that omits `--allow-auto-admit` (including
+`runtime-image-security.yml`) stays held on attempt 1 with the reason printed in
+the log. Review the diff, then choose **Re-run all jobs** on the current SHA or use `gh run rerun RUN_ID`. Repository writers can release a held
 run this way. A GitHub rerun preserves the original SHA and ref. A new commit
 requires fresh review and release of its own run. Bot reruns, labels, PR review
 state and rerunning only the gate do not release a held update. Tests must pass

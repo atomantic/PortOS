@@ -352,6 +352,276 @@ describe('Dependabot safe auto-admission policy', () => {
     expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: withRootMismatch }))
       .toMatchObject({ safe: false, reason: expect.stringContaining('disagrees with package.json') });
   });
+
+  it('holds lockfile-only bumps to all 6 verified transitive dependencies of node-pty and sharp in server/package-lock.json', () => {
+    const serverLock = JSON.parse(readFileSync(new URL('../server/package-lock.json', import.meta.url), 'utf8'));
+    const bumpPatch = (version) => {
+      const [major, minor, patch] = version.split('.').map(Number);
+      return `${major}.${minor}.${patch + 1}`;
+    };
+    const cases = [
+      { pkg: 'node-addon-api', root: 'node-pty' },
+      { pkg: 'detect-libc', root: 'sharp' },
+      { pkg: 'semver', root: 'sharp' },
+      { pkg: '@img/colour', root: 'sharp' },
+      { pkg: '@img/sharp-libvips-linux-x64', root: 'sharp' },
+      { pkg: 'tslib', root: 'sharp' },
+    ];
+    for (const { pkg, root } of cases) {
+      const pkgPath = `node_modules/${pkg}`;
+      expect(serverLock.packages[pkgPath], `${pkgPath} must exist in server/package-lock.json`).toBeDefined();
+      const headLock = structuredClone(serverLock);
+      const nextVersion = bumpPatch(headLock.packages[pkgPath].version);
+      headLock.packages[pkgPath].version = nextVersion;
+      const readGit = makeFixture({
+        dir: 'server',
+        diffEntries: [{ oldMode: '100644', newMode: '100644', status: 'M', path: 'server/package-lock.json' }],
+        baseLock: serverLock,
+        headLock,
+      });
+      const verdict = evaluateSafeDependabotUpdate({ event: heldEvent, readGit });
+      expect(verdict.safe, `${pkg} under ${root} must be held`).toBe(false);
+      expect(verdict.reason).toContain(pkg);
+      expect(verdict.reason).toContain(root);
+    }
+
+    // Unrelated server lockfile-only patch update outside node-pty and sharp closures stays auto-admitted.
+    const unrelatedPath = 'node_modules/normalize-path';
+    expect(serverLock.packages[unrelatedPath]).toBeDefined();
+    const unrelatedHeadLock = structuredClone(serverLock);
+    unrelatedHeadLock.packages[unrelatedPath].version = bumpPatch(unrelatedHeadLock.packages[unrelatedPath].version);
+    const unrelatedReadGit = makeFixture({
+      dir: 'server',
+      diffEntries: [{ oldMode: '100644', newMode: '100644', status: 'M', path: 'server/package-lock.json' }],
+      baseLock: serverLock,
+      headLock: unrelatedHeadLock,
+    });
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: unrelatedReadGit })).toEqual({
+      safe: true,
+      summary: 'server: lockfile-only',
+    });
+  });
+
+  it('holds direct, nested, optional, peer, bundled, multi-hop, added, and removed transitive dependencies of trusted-rebuild packages', () => {
+    const pkgEntry = (name, version, extra = {}) => ({
+      version,
+      resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${version}.tgz`,
+      integrity: INTEGRITY,
+      ...extra,
+    });
+    const baseServerLock = {
+      name: 'portos-server',
+      lockfileVersion: 3,
+      packages: {
+        '': {
+          name: 'portos-server',
+          dependencies: { 'node-pty': '1.2.0', sharp: '0.35.6', lodash: '4.17.21' },
+        },
+        'node_modules/node-pty': pkgEntry('node-pty', '1.2.0', {
+          dependencies: { 'node-addon-api': '^7.1.0' },
+          bundledDependencies: ['pty-helper'],
+        }),
+        'node_modules/node-addon-api': pkgEntry('node-addon-api', '7.1.1'),
+        'node_modules/node-pty/node_modules/pty-helper': pkgEntry('pty-helper', '1.0.0'),
+        'node_modules/sharp': pkgEntry('sharp', '0.35.6', {
+          dependencies: { semver: '^7.8.0' },
+          optionalDependencies: { '@img/sharp-wasm32': '0.35.6' },
+          peerDependencies: { 'sharp-peer': '^1.0.0' },
+        }),
+        'node_modules/sharp/node_modules/semver': pkgEntry('semver', '7.8.1'),
+        'node_modules/semver': pkgEntry('semver', '7.6.0'),
+        'node_modules/@img/sharp-wasm32': pkgEntry('@img/sharp-wasm32', '0.35.6', {
+          dependencies: { '@emnapi/runtime': '^1.4.0' },
+        }),
+        'node_modules/@emnapi/runtime': pkgEntry('@emnapi/runtime', '1.4.0', {
+          dependencies: { tslib: '^2.4.0' },
+        }),
+        'node_modules/tslib': pkgEntry('tslib', '2.8.1'),
+        'node_modules/sharp-peer': pkgEntry('sharp-peer', '1.0.0'),
+        'node_modules/lodash': pkgEntry('lodash', '4.17.21'),
+      },
+    };
+    const serverLockOnly = (headLock, baseLock = baseServerLock) => makeFixture({
+      dir: 'server',
+      diffEntries: [{ oldMode: '100644', newMode: '100644', status: 'M', path: 'server/package-lock.json' }],
+      baseLock,
+      headLock,
+    });
+
+    // Nested dependency bump under sharp
+    const nestedBump = structuredClone(baseServerLock);
+    nestedBump.packages['node_modules/sharp/node_modules/semver'] = pkgEntry('semver', '7.8.2');
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: serverLockOnly(nestedBump) }))
+      .toMatchObject({ safe: false, reason: 'touches transitive dependency semver of trusted-rebuild package sharp' });
+
+    // Hoisted semver is shadowed by sharp's nested semver, so updating hoisted semver is outside sharp's closure
+    const shadowedHoistedBump = structuredClone(baseServerLock);
+    shadowedHoistedBump.packages['node_modules/semver'] = pkgEntry('semver', '7.6.1');
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: serverLockOnly(shadowedHoistedBump) })).toEqual({
+      safe: true,
+      summary: 'server: lockfile-only',
+    });
+
+    // Multi-hop optional -> dependency -> dependency bump (sharp -> @img/sharp-wasm32 -> @emnapi/runtime -> tslib)
+    const multiHopBump = structuredClone(baseServerLock);
+    multiHopBump.packages['node_modules/tslib'] = pkgEntry('tslib', '2.8.2');
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: serverLockOnly(multiHopBump) }))
+      .toMatchObject({ safe: false, reason: 'touches transitive dependency tslib of trusted-rebuild package sharp' });
+
+    // Peer dependency bump
+    const peerBump = structuredClone(baseServerLock);
+    peerBump.packages['node_modules/sharp-peer'] = pkgEntry('sharp-peer', '1.0.1');
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: serverLockOnly(peerBump) }))
+      .toMatchObject({ safe: false, reason: 'touches transitive dependency sharp-peer of trusted-rebuild package sharp' });
+
+    // Bundled dependency bump under node-pty
+    const bundledBump = structuredClone(baseServerLock);
+    bundledBump.packages['node_modules/node-pty/node_modules/pty-helper'] = pkgEntry('pty-helper', '1.0.1');
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: serverLockOnly(bundledBump) }))
+      .toMatchObject({ safe: false, reason: 'touches transitive dependency pty-helper of trusted-rebuild package node-pty' });
+
+    // Added nested transitive dependency in head closure
+    const addedNested = structuredClone(baseServerLock);
+    addedNested.packages['node_modules/node-addon-api'] = pkgEntry('node-addon-api', '7.1.2', {
+      dependencies: { 'new-helper': '^1.0.0' },
+    });
+    addedNested.packages['node_modules/node-addon-api/node_modules/new-helper'] = pkgEntry('new-helper', '1.0.0');
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: serverLockOnly(addedNested) }))
+      .toMatchObject({ safe: false, reason: expect.stringContaining('node-pty') });
+
+    // Removed nested transitive dependency from base closure
+    const removedNested = structuredClone(baseServerLock);
+    delete removedNested.packages['node_modules/sharp/node_modules/semver'];
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: serverLockOnly(removedNested) }))
+      .toMatchObject({ safe: false, reason: 'removes transitive dependency semver of trusted-rebuild package sharp' });
+
+    // Unrelated server manifest + lockfile patch update stays auto-admitted
+    const unrelatedManifestUpdate = makeFixture({
+      dir: 'server',
+      baseManifest: { name: 'portos-server', dependencies: { 'node-pty': '1.2.0', sharp: '0.35.6', lodash: '4.17.21' } },
+      headManifest: { name: 'portos-server', dependencies: { 'node-pty': '1.2.0', sharp: '0.35.6', lodash: '4.17.22' } },
+      baseLock: baseServerLock,
+      headLock: {
+        ...structuredClone(baseServerLock),
+        packages: {
+          ...structuredClone(baseServerLock.packages),
+          '': { name: 'portos-server', dependencies: { 'node-pty': '1.2.0', sharp: '0.35.6', lodash: '4.17.22' } },
+          'node_modules/lodash': pkgEntry('lodash', '4.17.22'),
+        },
+      },
+    });
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: unrelatedManifestUpdate })).toEqual({
+      safe: true,
+      summary: 'server: lodash 4.17.21->4.17.22',
+    });
+  });
+
+  it('fails closed on incomplete lockfileVersion 2 packages graphs and malformed trusted-rebuild dependency metadata', () => {
+    const pkgEntry = (name, version, extra = {}) => ({
+      version,
+      resolved: `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`,
+      integrity: INTEGRITY,
+      ...extra,
+    });
+
+    // lockfileVersion 2 missing package from packages graph
+    const incompleteV2MissingPkg = makeFixture({
+      dir: 'server',
+      diffEntries: [{ oldMode: '100644', newMode: '100644', status: 'M', path: 'server/package-lock.json' }],
+      baseLock: {
+        name: 'portos-server',
+        lockfileVersion: 2,
+        packages: {
+          '': { name: 'portos-server', dependencies: { sharp: '0.35.6', lodash: '4.17.21' } },
+          'node_modules/lodash': pkgEntry('lodash', '4.17.21'),
+        },
+        dependencies: {
+          sharp: { version: '0.35.6', requires: { 'detect-libc': '^2.1.2' } },
+          'detect-libc': { version: '2.1.2' },
+          lodash: { version: '4.17.21' },
+        },
+      },
+      headLock: {
+        name: 'portos-server',
+        lockfileVersion: 2,
+        packages: {
+          '': { name: 'portos-server', dependencies: { sharp: '0.35.6', lodash: '4.17.21' } },
+          'node_modules/lodash': pkgEntry('lodash', '4.17.22'),
+        },
+        dependencies: {
+          sharp: { version: '0.35.6', requires: { 'detect-libc': '^2.1.2' } },
+          'detect-libc': { version: '2.1.2' },
+          lodash: { version: '4.17.22' },
+        },
+      },
+    });
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: incompleteV2MissingPkg }))
+      .toMatchObject({ safe: false, reason: expect.stringContaining('incomplete packages graph for lockfileVersion 2') });
+
+    // lockfileVersion 2 where packages entry omits dependency edges declared in dependencies[].requires
+    const incompleteV2StubEntry = makeFixture({
+      dir: 'server',
+      diffEntries: [{ oldMode: '100644', newMode: '100644', status: 'M', path: 'server/package-lock.json' }],
+      baseLock: {
+        name: 'portos-server',
+        lockfileVersion: 2,
+        packages: {
+          '': { name: 'portos-server', dependencies: { sharp: '0.35.6', lodash: '4.17.21' } },
+          'node_modules/sharp': pkgEntry('sharp', '0.35.6'),
+          'node_modules/detect-libc': pkgEntry('detect-libc', '2.1.2'),
+          'node_modules/lodash': pkgEntry('lodash', '4.17.21'),
+        },
+        dependencies: {
+          sharp: { version: '0.35.6', requires: { 'detect-libc': '^2.1.2' } },
+          'detect-libc': { version: '2.1.2' },
+          lodash: { version: '4.17.21' },
+        },
+      },
+      headLock: {
+        name: 'portos-server',
+        lockfileVersion: 2,
+        packages: {
+          '': { name: 'portos-server', dependencies: { sharp: '0.35.6', lodash: '4.17.21' } },
+          'node_modules/sharp': pkgEntry('sharp', '0.35.6'),
+          'node_modules/detect-libc': pkgEntry('detect-libc', '2.1.2'),
+          'node_modules/lodash': pkgEntry('lodash', '4.17.22'),
+        },
+        dependencies: {
+          sharp: { version: '0.35.6', requires: { 'detect-libc': '^2.1.2' } },
+          'detect-libc': { version: '2.1.2' },
+          lodash: { version: '4.17.22' },
+        },
+      },
+    });
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: incompleteV2StubEntry }))
+      .toMatchObject({ safe: false, reason: expect.stringContaining('incomplete packages graph for lockfileVersion 2') });
+
+    // Malformed dependencies metadata on a trusted-rebuild package
+    const malformedMetadata = makeFixture({
+      dir: 'server',
+      diffEntries: [{ oldMode: '100644', newMode: '100644', status: 'M', path: 'server/package-lock.json' }],
+      baseLock: {
+        name: 'portos-server',
+        lockfileVersion: 3,
+        packages: {
+          '': { name: 'portos-server', dependencies: { sharp: '0.35.6', lodash: '4.17.21' } },
+          'node_modules/sharp': pkgEntry('sharp', '0.35.6', { dependencies: ['detect-libc'] }),
+          'node_modules/lodash': pkgEntry('lodash', '4.17.21'),
+        },
+      },
+      headLock: {
+        name: 'portos-server',
+        lockfileVersion: 3,
+        packages: {
+          '': { name: 'portos-server', dependencies: { sharp: '0.35.6', lodash: '4.17.21' } },
+          'node_modules/sharp': pkgEntry('sharp', '0.35.6', { dependencies: ['detect-libc'] }),
+          'node_modules/lodash': pkgEntry('lodash', '4.17.22'),
+        },
+      },
+    });
+    expect(evaluateSafeDependabotUpdate({ event: heldEvent, readGit: malformedMetadata }))
+      .toMatchObject({ safe: false, reason: expect.stringContaining('malformed dependencies metadata') });
+  });
 });
 
 const ADMISSION_SCRIPT = join(import.meta.dirname, 'ci-dependabot-admission.js');

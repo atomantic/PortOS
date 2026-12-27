@@ -22,7 +22,8 @@
 //   - `package.json` edits only existing `dependencies`/`devDependencies`
 //     versions upward within the same major (patch-only on 0.x, no prereleases)
 //   - no package in `TRUSTED_REBUILD_PACKAGES` (which CI explicitly rebuilds
-//     with `--ignore-scripts=false`)
+//     with `--ignore-scripts=false`) or any transitive lockfile dependency in
+//     their base or head dependency closure
 //   - every added/modified lockfile entry resolves from registry.npmjs.org with
 //     a subresource integrity hash, is not a `link`, and introduces no new
 //     `hasInstallScript: true`
@@ -48,6 +49,9 @@ const INTEGRITY_RE = /^sha(?:256|384|512)-[A-Za-z0-9+/]+=*$/;
 const NPM_REGISTRY_PREFIX = 'https://registry.npmjs.org/';
 const MAX_GIT_BUFFER = 64 * 1024 * 1024;
 const ALLOWED_MANIFEST_FIELDS = new Set(['dependencies', 'devDependencies']);
+const LOCK_DEP_MAP_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies'];
+const ROOT_DEP_MAP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+const BUNDLED_DEP_FIELDS = ['bundledDependencies', 'bundleDependencies'];
 
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -236,6 +240,182 @@ function verifyManifestUpdate(dir, baseManifest, headManifest, trustedSet) {
   return { ok: true, bumps };
 }
 
+function resolveLockPackagePath(packages, fromPath, depName) {
+  let prefix = fromPath;
+  while (true) {
+    const candidate = prefix ? `${prefix}/node_modules/${depName}` : `node_modules/${depName}`;
+    if (Object.hasOwn(packages, candidate)) return candidate;
+    if (!prefix) return null;
+    const idx = prefix.lastIndexOf('/node_modules/');
+    prefix = idx === -1 ? '' : prefix.slice(0, idx);
+  }
+}
+
+function extractDependencyNames(dir, pkgPath, entry) {
+  const names = new Set();
+  for (const field of LOCK_DEP_MAP_FIELDS) {
+    const map = entry[field];
+    if (map === undefined) continue;
+    if (!isPlainObject(map)) {
+      return { ok: false, reason: `${dir}/package-lock.json has malformed ${field} metadata for ${pkgPath}` };
+    }
+    for (const [depName, specifier] of Object.entries(map)) {
+      if (!depName || typeof specifier !== 'string') {
+        return { ok: false, reason: `${dir}/package-lock.json has malformed ${field} entry for ${pkgPath}` };
+      }
+      names.add(depName);
+    }
+  }
+  for (const field of BUNDLED_DEP_FIELDS) {
+    const bundled = entry[field];
+    if (bundled === undefined || typeof bundled === 'boolean') continue;
+    if (!Array.isArray(bundled)) {
+      return { ok: false, reason: `${dir}/package-lock.json has malformed ${field} metadata for ${pkgPath}` };
+    }
+    for (const depName of bundled) {
+      if (typeof depName !== 'string' || !depName) {
+        return { ok: false, reason: `${dir}/package-lock.json has malformed ${field} entry for ${pkgPath}` };
+      }
+      names.add(depName);
+    }
+  }
+  return { ok: true, names };
+}
+
+function validateV2PackagesGraph(dir, lock) {
+  if (lock.lockfileVersion !== 2) return { ok: true };
+  if (lock.dependencies === undefined) return { ok: true };
+  if (!isPlainObject(lock.dependencies)) {
+    return { ok: false, reason: `${dir}/package-lock.json has invalid lockfileVersion 2 dependencies map` };
+  }
+  const walk = (depsMap, parentPath) => {
+    for (const [depName, depEntry] of Object.entries(depsMap)) {
+      const expectedPath = parentPath ? `${parentPath}/node_modules/${depName}` : `node_modules/${depName}`;
+      if (!Object.hasOwn(lock.packages, expectedPath) || !isPlainObject(lock.packages[expectedPath])) {
+        return {
+          ok: false,
+          reason: `${dir}/package-lock.json has incomplete packages graph for lockfileVersion 2 (missing ${expectedPath})`,
+        };
+      }
+      if (!isPlainObject(depEntry)) {
+        return {
+          ok: false,
+          reason: `${dir}/package-lock.json has malformed lockfileVersion 2 dependency entry ${expectedPath}`,
+        };
+      }
+      if (depEntry.requires !== undefined) {
+        if (!isPlainObject(depEntry.requires)) {
+          return {
+            ok: false,
+            reason: `${dir}/package-lock.json has malformed requires metadata for ${expectedPath}`,
+          };
+        }
+        const pkgDeps = extractDependencyNames(dir, expectedPath, lock.packages[expectedPath]);
+        if (!pkgDeps.ok) return pkgDeps;
+        for (const reqName of Object.keys(depEntry.requires)) {
+          if (!pkgDeps.names.has(reqName)) {
+            return {
+              ok: false,
+              reason: `${dir}/package-lock.json has incomplete packages graph for lockfileVersion 2 (${expectedPath} omits ${reqName})`,
+            };
+          }
+        }
+      }
+      if (depEntry.dependencies !== undefined) {
+        if (!isPlainObject(depEntry.dependencies)) {
+          return {
+            ok: false,
+            reason: `${dir}/package-lock.json has malformed nested dependencies for ${expectedPath}`,
+          };
+        }
+        const nested = walk(depEntry.dependencies, expectedPath);
+        if (!nested.ok) return nested;
+      }
+    }
+    return { ok: true };
+  };
+  return walk(lock.dependencies, '');
+}
+
+function collectTrustedRebuildClosure(dir, lock, trustedSet) {
+  const closure = new Map();
+  if (trustedSet.size === 0) return { ok: true, closure };
+
+  const v2Check = validateV2PackagesGraph(dir, lock);
+  if (!v2Check.ok) return v2Check;
+
+  const rootEntry = lock.packages[''];
+  for (const field of ROOT_DEP_MAP_FIELDS) {
+    const map = rootEntry[field];
+    if (map === undefined) continue;
+    if (!isPlainObject(map)) {
+      return { ok: false, reason: `${dir}/package-lock.json has malformed root ${field} metadata` };
+    }
+    for (const depName of Object.keys(map)) {
+      if (trustedSet.has(depName) && !resolveLockPackagePath(lock.packages, '', depName)) {
+        return {
+          ok: false,
+          reason: `${dir}/package-lock.json is missing packages entry for trusted-rebuild package ${depName}`,
+        };
+      }
+    }
+  }
+
+  const seeds = [];
+  for (const [pkgPath, entry] of Object.entries(lock.packages)) {
+    if (pkgPath === '') continue;
+    const pathPkgName = packageNameFromLockPath(pkgPath);
+    if (!isPlainObject(entry)) {
+      if (pathPkgName && trustedSet.has(pathPkgName)) {
+        return { ok: false, reason: `${dir}/package-lock.json has malformed entry for trusted-rebuild package ${pathPkgName}` };
+      }
+      continue;
+    }
+    const candidateNames = [
+      ...(pathPkgName ? [pathPkgName] : []),
+      ...(typeof entry.name === 'string' ? [entry.name] : []),
+    ];
+    for (const rootName of new Set(candidateNames)) {
+      if (trustedSet.has(rootName)) seeds.push({ pkgPath, rootName });
+    }
+  }
+
+  for (const { pkgPath: seedPath, rootName } of seeds) {
+    const visited = new Set([seedPath]);
+    const queue = [seedPath];
+    while (queue.length > 0) {
+      const currentPath = queue.shift();
+      const entry = lock.packages[currentPath];
+      if (!isPlainObject(entry)) {
+        return {
+          ok: false,
+          reason: `${dir}/package-lock.json has malformed entry ${currentPath} in closure of trusted-rebuild package ${rootName}`,
+        };
+      }
+      const extracted = extractDependencyNames(dir, currentPath, entry);
+      if (!extracted.ok) return extracted;
+      for (const depName of extracted.names) {
+        const targetPath = resolveLockPackagePath(lock.packages, currentPath, depName);
+        if (!targetPath || visited.has(targetPath)) continue;
+        visited.add(targetPath);
+        if (!closure.has(targetPath)) closure.set(targetPath, new Set());
+        closure.get(targetPath).add(rootName);
+        queue.push(targetPath);
+      }
+    }
+  }
+
+  return { ok: true, closure };
+}
+
+function getTrustedOwners(pkgPath, baseClosure, headClosure) {
+  const owners = new Set([
+    ...(baseClosure.get(pkgPath) ?? []),
+    ...(headClosure.get(pkgPath) ?? []),
+  ]);
+  return [...owners].sort();
+}
+
 function verifyLockfileUpdate(dir, baseLock, headLock, { headManifest, trustedSet }) {
   if (baseLock.lockfileVersion !== headLock.lockfileVersion || ![2, 3].includes(headLock.lockfileVersion)) {
     return { ok: false, reason: `${dir}/package-lock.json has unsupported or changed lockfileVersion` };
@@ -276,6 +456,13 @@ function verifyLockfileUpdate(dir, baseLock, headLock, { headManifest, trustedSe
     }
   }
 
+  const baseClosureResult = collectTrustedRebuildClosure(dir, baseLock, trustedSet);
+  if (!baseClosureResult.ok) return baseClosureResult;
+  const headClosureResult = collectTrustedRebuildClosure(dir, headLock, trustedSet);
+  if (!headClosureResult.ok) return headClosureResult;
+  const baseClosure = baseClosureResult.closure;
+  const headClosure = headClosureResult.closure;
+
   let changedEntries = 0;
   for (const [pkgPath, nextEntry] of Object.entries(headLock.packages)) {
     if (pkgPath === '') continue;
@@ -289,6 +476,13 @@ function verifyLockfileUpdate(dir, baseLock, headLock, { headManifest, trustedSe
     const candidateNames = [pathPkgName, ...(typeof nextEntry.name === 'string' ? [nextEntry.name] : [])];
     const trustedHit = candidateNames.find((name) => trustedSet.has(name));
     if (trustedHit) return { ok: false, reason: `touches trusted-rebuild package ${trustedHit}` };
+    const transitiveOwners = getTrustedOwners(pkgPath, baseClosure, headClosure);
+    if (transitiveOwners.length > 0) {
+      return {
+        ok: false,
+        reason: `touches transitive dependency ${pathPkgName} of trusted-rebuild package ${transitiveOwners.join(', ')}`,
+      };
+    }
     if (typeof nextEntry.resolved !== 'string' || !nextEntry.resolved.startsWith(NPM_REGISTRY_PREFIX)) {
       return { ok: false, reason: `${dir}/package-lock.json resolves ${pathPkgName} outside ${NPM_REGISTRY_PREFIX}` };
     }
@@ -308,9 +502,22 @@ function verifyLockfileUpdate(dir, baseLock, headLock, { headManifest, trustedSe
   for (const pkgPath of Object.keys(baseLock.packages)) {
     if (pkgPath === '' || Object.hasOwn(headLock.packages, pkgPath)) continue;
     changedEntries += 1;
+    const prevEntry = baseLock.packages[pkgPath];
     const pathPkgName = packageNameFromLockPath(pkgPath);
-    if (pathPkgName && trustedSet.has(pathPkgName)) {
-      return { ok: false, reason: `removes trusted-rebuild package ${pathPkgName}` };
+    const candidateNames = [
+      ...(pathPkgName ? [pathPkgName] : []),
+      ...(isPlainObject(prevEntry) && typeof prevEntry.name === 'string' ? [prevEntry.name] : []),
+    ];
+    const trustedHit = candidateNames.find((name) => trustedSet.has(name));
+    if (trustedHit) {
+      return { ok: false, reason: `removes trusted-rebuild package ${trustedHit}` };
+    }
+    const transitiveOwners = getTrustedOwners(pkgPath, baseClosure, headClosure);
+    if (transitiveOwners.length > 0) {
+      return {
+        ok: false,
+        reason: `removes transitive dependency ${pathPkgName ?? pkgPath} of trusted-rebuild package ${transitiveOwners.join(', ')}`,
+      };
     }
   }
   if (changedEntries === 0) return { ok: false, reason: `${dir}/package-lock.json has no package changes` };
