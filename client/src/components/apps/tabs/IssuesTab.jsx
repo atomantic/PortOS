@@ -26,8 +26,9 @@ const EMPTY_REASONS = {
   'no-open-issues': 'No open issues on this tracker.'
 };
 
-// The aggregate view uses server defaults; opening it must not probe every
-// app's reviewer roster or local models. Its rows still use the same launcher.
+// Fallback when no per-app run settings bar is mounted; callers such as
+// AppsMaintenance can still pass a page-level provider/model pin without
+// probing every app's reviewer roster.
 const DEFAULT_ISSUE_SETTINGS = { pin: {}, overrideContext: '' };
 
 export function IssueRows({ appId, appName, forge, issues, settings = DEFAULT_ISSUE_SETTINGS, embedded = false }) {
