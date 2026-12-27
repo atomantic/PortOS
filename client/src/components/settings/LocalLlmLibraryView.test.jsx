@@ -591,10 +591,10 @@ describe('LocalLlmLibraryView recommendations', () => {
     expect(backends.getByRole('button', { name: 'Ollama', pressed: false })).toBe(ollama);
   });
 
-  it('links a gated curated model to Hugging Face so its terms can be accepted', async () => {
+  it('shows a Gated badge, prerequisite token note, and Accept terms before secondary Install for a gated installable model', async () => {
     getLocalLlmCatalog.mockResolvedValue({
       models: [{
-        id: 'orcarouter/qwen3.8-27b-uncensored-mlx:4bit',
+        id: 'hf.co/orcarouter/Qwen3.8-27B-Uncensored-MLX:Q4_K_M',
         key: 'qwen3.8-27b-uncensored-mlx',
         name: 'Qwen3.8 27B Uncensored MLX',
         category: 'general',
@@ -604,32 +604,114 @@ describe('LocalLlmLibraryView recommendations', () => {
         description: 'A gated local evaluation model.',
         repository: 'orcarouter/Qwen3.8-27B-Uncensored-MLX',
         gated: true,
+        gatedMode: 'manual',
         capabilities: ['chat'],
       }],
     });
 
     await renderLibrary('recommended');
 
-    const termsLink = await screen.findByRole('link', { name: 'Accept terms' });
+    expect(await screen.findByText('Gated')).toBeInTheDocument();
+    expect(screen.getByText(/manual publisher approval.*Hugging Face token/i)).toBeInTheDocument();
+    const termsLink = screen.getByRole('link', { name: 'Accept terms' });
     expect(termsLink).toHaveAttribute('href', 'https://huggingface.co/orcarouter/Qwen3.8-27B-Uncensored-MLX');
     expect(termsLink).toHaveAttribute('target', '_blank');
+    const cardInstall = screen.getAllByRole('button', { name: 'Install', exact: true }).find((button) => !button.disabled);
+    expect(cardInstall).toBeTruthy();
+    expect(cardInstall).toHaveClass('port-btn-secondary');
+    expect(termsLink.compareDocumentPosition(cardInstall) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('shows accept terms but no install for an unverified gated security reference', async () => {
-    const repo = 'orcarouter/Inkling-2-Mini-abliterated';
-    getLocalLlmCatalog.mockResolvedValue({
+  it('reflects automatic review mode for auto-gated Hugging Face models', async () => {
+    getLocalLlmHuggingFaceSearch.mockResolvedValue({
       models: [{
-        id: repo, key: 'orcarouter-inkling-2-mini-abliterated',
-        name: 'OrcaRouter Inkling 2 Mini', category: 'security-uncensored',
-        recommendedFor: ['security-uncensored'], params: '26.4B', size: '53.5 GB',
-        description: 'Gated research reference.', repository: repo,
-        gated: true, installable: false, reducedSafeguards: true,
-        publisherReview: 'metadata-reviewed', capabilities: ['chat', 'reasoning'],
+        id: 'hf.co/example-org/Auto-Gated-GGUF:Q4_K_M',
+        key: 'example-org/Auto-Gated-GGUF',
+        name: 'Auto Gated GGUF',
+        source: 'huggingface',
+        category: 'general',
+        params: '7B',
+        size: '4.5 GB',
+        description: 'Gated HF search result.',
+        repository: 'example-org/Auto-Gated-GGUF',
+        gated: true,
+        gatedMode: 'auto',
+        installable: true,
+        capabilities: ['chat'],
       }],
     });
+
+    await renderLibrary('huggingface');
+
+    expect(await screen.findByText('Gated')).toBeInTheDocument();
+    expect(screen.getByText(/automatic approval.*Hugging Face token/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Accept terms' })).toHaveAttribute('href', 'https://huggingface.co/example-org/Auto-Gated-GGUF');
+  });
+
+  it('omits the Gated badge and Accept terms link for ungated Ollama registry models like gemma3:4b', async () => {
+    getLocalLlmCatalog.mockResolvedValue({
+      models: [{
+        id: 'gemma3:4b',
+        key: 'gemma3-4b-it',
+        name: 'Gemma 3 4B IT',
+        category: 'general',
+        recommendedFor: ['general', 'vision', 'lightweight'],
+        params: '4B',
+        size: '3.3 GB',
+        description: 'Google lightweight multimodal Gemma 3 4B.',
+        repository: 'google/gemma-3-4b-it',
+        gated: false,
+        gatedMode: null,
+        capabilities: ['chat', 'vision'],
+      }],
+    });
+
     await renderLibrary('recommended');
-    expect(await screen.findByRole('link', { name: 'Accept terms' })).toHaveAttribute('href', `https://huggingface.co/${repo}`);
-    expect(screen.getByText(/weights not inspected/)).toBeInTheDocument();
+
+    expect(await screen.findByText('Gemma 3 4B IT')).toBeInTheDocument();
+    expect(screen.queryByText('Gated')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Accept terms' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Visit' })).toHaveAttribute('href', 'https://huggingface.co/google/gemma-3-4b-it');
+  });
+
+  it('toggles research references on to display reference-only entries with badge, View on Hugging Face, and collapsed provenance disclosure', async () => {
+    const repo = 'orcarouter/Inkling-2-Mini-abliterated';
+    const refModel = {
+      id: repo, key: 'orcarouter-inkling-2-mini-abliterated',
+      name: 'OrcaRouter Inkling 2 Mini (research reference)', category: 'security-uncensored',
+      recommendedFor: ['security-uncensored'], params: '26.4B', size: '53.5 GB',
+      description: 'Gated research reference.', repository: repo,
+      gated: true, installable: false, reducedSafeguards: true,
+      publisherReview: 'metadata-reviewed',
+      note: 'Alternative research build, not the primary recommendation.',
+      provenance: { checkedAt: '2026-09-06', likes: 12, downloads: 500, followers: 40, repository: repo, revision: 'deadbeef' },
+      capabilities: ['chat', 'reasoning'],
+    };
+    getLocalLlmCatalog.mockImplementation(async (_backend, _q, opts) => ({
+      models: opts?.includeReferences ? [refModel] : [],
+    }));
+
+    await renderLibrary('recommended');
+
+    const toggle = screen.getByRole('button', { name: 'Show research references', pressed: false });
+    expect(screen.queryByText('OrcaRouter Inkling 2 Mini (research reference)')).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Show research references', pressed: true })).toBeInTheDocument();
+
+    await waitFor(() => expect(getLocalLlmCatalog).toHaveBeenCalledWith(
+      'ollama', '', expect.objectContaining({ variants: true, includeReferences: true, silent: true }),
+    ));
+    const refsSection = await screen.findByRole('region', { name: 'Research references' });
+    expect(within(refsSection).getByText('Reference only')).toBeInTheDocument();
+    expect(within(refsSection).queryByText('Gated')).not.toBeInTheDocument();
+    expect(within(refsSection).getByRole('link', { name: 'View on Hugging Face' })).toHaveAttribute('href', `https://huggingface.co/${repo}`);
+    expect(within(refsSection).queryByRole('link', { name: 'Accept terms' })).not.toBeInTheDocument();
+    const summary = within(refsSection).getByText('Safety & provenance');
+    const details = summary.closest('details');
+    expect(details).not.toHaveAttribute('open');
+    expect(within(details).getByText(/weights not inspected/)).toBeInTheDocument();
+    expect(within(details).getByRole('link', { name: 'Reviewed revision' })).toHaveAttribute('href', `https://huggingface.co/${repo}/tree/deadbeef`);
     // The independent custom-model form retains its disabled Install button.
     expect(screen.getAllByRole('button', { name: 'Install', exact: true }).every((button) => button.disabled)).toBe(true);
   });

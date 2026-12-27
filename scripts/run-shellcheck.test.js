@@ -13,6 +13,7 @@ import {
   probeShellcheck,
   selectShellFiles,
   shellcheckDriftNote,
+  touchesShellcheckTooling,
 } from './lib/shellcheck.js';
 import { allShellFiles, resolveTargets } from './run-shellcheck.js';
 
@@ -166,6 +167,24 @@ describe('shell file selection', () => {
     })).toEqual(['scripts/db.sh', '.github/actions/restore-memo-shard/action.yml', '.githooks/pre-push', 'server/lib/agentGuard/bin/pm2']);
   });
 
+  it('expands files mode to every tracked eligible shell file when shellcheck tooling changes', () => {
+    const toolingFiles = ['scripts/lib/shellcheck.js', 'scripts/lib/compositeActions.js', 'scripts/run-shellcheck.js'];
+    for (const file of toolingFiles) {
+      expect(touchesShellcheckTooling([file]), file).toBe(true);
+      expect(resolveTargets({ env: { CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify([file]) } }), file)
+        .toEqual(allShellFiles());
+    }
+    expect(touchesShellcheckTooling(['scripts/run-actionlint.js', 'scripts/db.sh'])).toBe(false);
+
+    const extraShell = 'scripts/untracked-preview.sh';
+    expect(resolveTargets({
+      env: {
+        CI_LINT_MODE: 'files',
+        CI_LINT_FILES: JSON.stringify(['scripts/lib/compositeActions.js', extraShell, 'scripts/db.sh', 'shell/ghostty.sh']),
+      },
+    })).toEqual([...new Set([...allShellFiles(), extraShell])].sort());
+  });
+
   it('takes explicit positional paths relative to cwd for the known-bad fixture proof', () => {
     expect(resolveTargets({
       argv: ['scripts/fixtures/shellcheck/unquoted-expansion.sh'],
@@ -176,6 +195,11 @@ describe('shell file selection', () => {
       argv: ['scripts/fixtures/shellcheck/unquoted-composite-action.yml'],
       cwd: REPO_ROOT,
       env: { CI_LINT_MODE: 'full' },
+    })).toEqual(['scripts/fixtures/shellcheck/unquoted-composite-action.yml']);
+    expect(resolveTargets({
+      argv: ['scripts/fixtures/shellcheck/unquoted-composite-action.yml'],
+      cwd: REPO_ROOT,
+      env: { CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify(['scripts/run-shellcheck.js']) },
     })).toEqual(['scripts/fixtures/shellcheck/unquoted-composite-action.yml']);
   });
 });

@@ -6,7 +6,7 @@
  * lands in the existing video-history.json with a `timelineProjectId` flag.
  */
 
-import { createBodySchema, renderBodySchema, updateBodySchema } from '../lib/video/videoTimelineValidation.js';
+import { createBodySchema, renderBodySchema, updateBodySchema, releaseSongSchema } from '../lib/video/videoTimelineValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -25,6 +25,29 @@ import {
 } from '../services/videoTimeline/local.js';
 
 const router = Router();
+
+// Publishing reads one immutable history item. The existing kit, artwork and browser routes
+// use that same owner id, so no parallel path can skip their posting and review checks.
+router.get('/releases', asyncHandler(async (req, res) => {
+  const page = validateRequest(paginationQuerySchema, req.query);
+  const { listReleases } = await import('../services/mediaPublish/releases.js');
+  res.json(paginateArray(await listReleases(), page, { defaultLimit: 50, maxLimit: 100 }));
+}));
+
+router.get('/releases/:id', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { readRelease } = await import('../services/mediaPublish/releases.js');
+  const release = await readRelease(req.params.id);
+  const { getActivePublishKitBuild } = await import('../services/musicVideo/publishKit.js');
+  const { activeDcp } = await import('../services/musicVideo/dcp.js');
+  res.json({ ...release, activePublishKitBuild: getActivePublishKitBuild(release.id), activeDcpBuild: activeDcp(release.id) });
+}));
+
+router.patch('/releases/:id/song', asyncHandler(async (req, res) => {
+  const { trackId } = validateRequest(releaseSongSchema, req.body);
+  const { setReleaseSong } = await import('../services/mediaPublish/releases.js');
+  res.json(await setReleaseSong(req.params.id, trackId));
+}));
 
 // Backward-compatible by default: returns the full projects array. When a client
 // passes `limit`/`offset`, the response becomes the bounded
@@ -46,7 +69,7 @@ router.post('/projects', asyncHandler(async (req, res) => {
 router.get('/projects/:id', asyncHandler(async (req, res) => {
   const project = await getProject(req.params.id);
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  res.json({ ...project, ...await projectRenderState(project.id) });
+  res.json({ ...project, ...await projectRenderState(project.id, project) });
 }));
 
 router.patch('/projects/:id', asyncHandler(async (req, res) => {

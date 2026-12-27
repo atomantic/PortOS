@@ -466,8 +466,10 @@ describe('socket.js — initSocket', () => {
     onError({ status: 404, code: 'NOT_FOUND', message: 'App not found', severity: 'critical' }, {});
     onError({ status: 500, code: 'INTERNAL_ERROR', message: 'timeout exceeded when trying to connect' }, {});
     onError({ code: 'AI_PROVIDER_EXECUTION_FAILED', message: 'Provider failed' }, {});
+    onError({ status: 500, code: 'AI_PROVIDER_EXECUTION_FAILED', message: 'Silent provider failure' }, {}, { silent: true });
+    onError({ status: 500, code: 'CRITICAL_SILENT_ERROR', message: 'Critical failure', severity: 'critical' }, {}, { silent: true });
 
-    expect(notified()).toEqual(['NOT_FOUND', 'INTERNAL_ERROR', 'AI_PROVIDER_EXECUTION_FAILED']);
+    expect(notified()).toEqual(['NOT_FOUND', 'INTERNAL_ERROR', 'AI_PROVIDER_EXECUTION_FAILED', 'CRITICAL_SILENT_ERROR']);
   });
 
   // ===========================================================================

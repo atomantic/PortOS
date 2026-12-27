@@ -13,6 +13,7 @@ import {
   probeRuff,
   selectPythonFiles,
   touchesRuffConfig,
+  touchesRuffTooling,
 } from './lib/ruff.js';
 import { archiveName, archiveUrl, DOWNLOAD_ATTEMPTS, downloadArchive, installRuff, verifySha256 } from './install-ruff.js';
 import { allPythonFiles, resolveTargets } from './run-ruff.js';
@@ -210,6 +211,24 @@ describe('Python file selection', () => {
         ]),
       },
     })).toEqual([...new Set([...allPythonFiles(), untracked])].sort());
+
+    for (const file of ['scripts/lib/ruff.js', 'scripts/install-ruff.js', 'scripts/run-ruff.js']) {
+      expect(touchesRuffTooling([file]), file).toBe(true);
+      expect(resolveTargets({
+        env: { CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify([file]) },
+      }), file).toEqual(allPythonFiles());
+    }
+    expect(touchesRuffTooling(['scripts/run-shellcheck.js', 'ruff.toml'])).toBe(false);
+    expect(resolveTargets({
+      env: {
+        CI_LINT_MODE: 'files',
+        CI_LINT_FILES: JSON.stringify([
+          'scripts/lib/ruff.js',
+          untracked,
+          'scripts/fixtures/ruff/undefined-name.py',
+        ]),
+      },
+    })).toEqual([...new Set([...allPythonFiles(), untracked])].sort());
   });
 
   it('takes explicit positional paths relative to cwd for the known-bad fixture proof', () => {
@@ -217,6 +236,11 @@ describe('Python file selection', () => {
       argv: ['scripts/fixtures/ruff/undefined-name.py'],
       cwd: REPO_ROOT,
       env: { CI_LINT_MODE: 'full' },
+    })).toEqual(['scripts/fixtures/ruff/undefined-name.py']);
+    expect(resolveTargets({
+      argv: ['scripts/fixtures/ruff/undefined-name.py'],
+      cwd: REPO_ROOT,
+      env: { CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify(['scripts/run-ruff.js']) },
     })).toEqual(['scripts/fixtures/ruff/undefined-name.py']);
   });
 });

@@ -467,6 +467,8 @@ describe('workflow contract', () => {
       expect(job).not.toContain('actions/setup-node');
     }
     expect(jobs.plan).toContain('fetch-depth: 2');
+    expect(jobs.plan).toMatch(/^\s+run:\s+node scripts\/ci-dependabot-admission\.js$/m);
+    expect(workflow).not.toContain('--allow-auto-admit');
     expect(jobs.plan.indexOf('node scripts/ci-dependabot-admission.js'))
       .toBeLessThan(jobs.plan.indexOf('node scripts/runtime-image-security.js plan'));
     expect(jobs.unavailable).toContain('needs: plan');

@@ -5,11 +5,11 @@ import useMounted from '../../hooks/useMounted';
 import { Link } from '../../lib/router/index.js';
 import { describeRigValidationError } from './riggedAvatarAuthoring';
 
-const editorPath = (number, id) => `/3d/avatars${id ? `/${encodeURIComponent(id)}` : ''}?channel=${number}`;
+export const editorPath = (number, id) => `/3d/avatars${id ? `/${encodeURIComponent(id)}` : ''}?channel=${number}`;
 const linkClass = 'inline-flex min-h-6 items-center text-xs text-port-accent-text underline underline-offset-2 pointer-coarse:min-h-11';
 const backendNames = new Map([['metahuman', 'MetaHuman'], ['mhr', 'Meta MHR'], ['mpfb2', 'MakeHuman'], ['procedural', 'Procedural']]);
 
-function SavedHumanoids({ choices, number, channel, onSelectRig, onClose }) {
+export function SavedHumanoids({ choices, number, channel, onSelectRig, onClose }) {
   const { data, loading, error, refetch } = choices;
   const [id, setId] = useState(channel.rig?.humanoidAvatarId ?? '');
   const [saving, setSaving] = useState(false);

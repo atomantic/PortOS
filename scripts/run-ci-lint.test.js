@@ -103,7 +103,7 @@ describe('CI lint runner', () => {
         'shared finished',
         'Running runtime lint fixtures.',
         'Running UI copy check.',
-        '✅ UI copy check passed (0 JSX file(s) checked).',
+        '✅ UI copy check passed (0 JS/JSX file(s) checked).',
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -406,6 +406,26 @@ describe('CI lint runner', () => {
       expect(unrelatedServerEdit.status, unrelatedServerEdit.stderr).toBe(0);
       expect(unrelatedServerEdit.stdout).toContain('Running server lint in files mode (1 file(s)).');
       expect(unrelatedServerEdit.stdout).not.toContain('Running UI copy check.');
+
+      mkdirSync(join(dir, 'client', 'src', 'hooks'), { recursive: true });
+      mkdirSync(join(dir, 'client', 'src', 'test'), { recursive: true });
+      writeFileSync(
+        join(dir, 'client', 'src', 'hooks', 'useBadCopy.js'),
+        "export const ERROR_TEXT = 'PM2 status unavailable';\n",
+      );
+      writeFileSync(
+        join(dir, 'client', 'src', 'test', 'helper.js'),
+        "export const FIXTURE = 'CoS test helper';\n",
+      );
+
+      const badJsEdit = run(['client/src/hooks/useBadCopy.js']);
+      expect(badJsEdit.status).toBe(1);
+      expect(badJsEdit.stdout).toContain('Running UI copy check.');
+      expect(badJsEdit.stderr).toContain('useBadCopy.js:1 [PM2]');
+
+      const testHelperEdit = run(['client/src/test/helper.js']);
+      expect(testHelperEdit.status, testHelperEdit.stderr).toBe(0);
+      expect(testHelperEdit.stdout).not.toContain('Running UI copy check.');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

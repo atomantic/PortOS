@@ -3,7 +3,7 @@ import { createMusicVideoGlitchPainter } from '../../../../server/lib/musicVideo
 import { drawFigurePicture, figureClipSettling } from './animaticPicture.js';
 import { useSettledPaint, useSongFrames } from './animaticTiming.js';
 import {
-  blockBox, crtRasterBox, edgeGlows, mergeGlitchFrames, sceneImageEffectGlitchFrames, sceneShotGlitchFrames, sceneTransitionSections, transitionFrameAt, transitionGlitchFrames,
+  blockBox, crtRasterBox, edgeGlows, indexTransitionFrames, mergeGlitchFrames, sceneImageEffectGlitchFrames, sceneShotGlitchFrames, sceneTransitionSections, transitionFrameAt, transitionGlitchFrames,
 } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
 
 // The canvas paints at most this wide; a glitch lasts a few frames, so detail past it is never seen.
@@ -41,8 +41,8 @@ export default function TransitionGlitch({ scenes, figureRef, audioRef = null, c
   const canvasRef = useRef(null);
   // A still's glitch to its end frame (an image effect) paints the same way, on the frames the render repaints.
   // So do the glitches a shot sets at moments inside it, including a camera's default cuts.
-  const glitches = useMemo(() => mergeGlitchFrames(transitionGlitchFrames(sceneTransitionSections(scenes, fps, { endSec, cameras })),
-    sceneImageEffectGlitchFrames(scenes, fps, { layered, endSec, cameras }), sceneShotGlitchFrames(scenes, fps, { endSec, cameras })), [scenes, fps, endSec, layered, cameras]);
+  const glitches = useMemo(() => indexTransitionFrames(mergeGlitchFrames(transitionGlitchFrames(sceneTransitionSections(scenes, fps, { endSec, cameras })),
+    sceneImageEffectGlitchFrames(scenes, fps, { layered, endSec, cameras }), sceneShotGlitchFrames(scenes, fps, { endSec, cameras }))), [scenes, fps, endSec, layered, cameras]);
   const paint = useCallback((t) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -55,8 +55,8 @@ export default function TransitionGlitch({ scenes, figureRef, audioRef = null, c
   // A pause, a scrub or a frame step lands through `time`; playback runs on animation frames.
   // Paused, it repaints for a moment, since the clip's seek to the new frame decodes after the step.
   useSettledPaint(audioRef, time, paint, clock);
-  useSongFrames(audioRef, paint, glitches.length > 0, clock);
-  if (!glitches.length) return null;
+  useSongFrames(audioRef, paint, glitches.size > 0, clock);
+  if (!glitches.size) return null;
   return (
     <canvas
       ref={canvasRef}

@@ -405,6 +405,13 @@ export default function PostSessionLauncher({
   function recAction(rec) {
     if (!rec) return null;
     if (rec.kind === 'benchmark-due') return { onClick: handleBenchmarkSession };
+    // Launch due Learn cards directly into practice instead of the deck list;
+    // fall back to /post/learn only when no due cards are runnable right now.
+    if (rec.kind === 'learn-due') {
+      const learnRunnable = allEnabledDrills.some(d => d.type === 'learn-cards');
+      if (learnRunnable) return { onClick: () => startDrillByType('learn-cards') };
+      return { to: '/post/learn' };
+    }
     if (rec.deepLink && rec.deepLink !== '/post/launcher') return { to: rec.deepLink };
     // Launch the actual review rep (with its markers), not plain practice.
     if (rec.kind === 'skill-review') return { onClick: () => startReviewRep(rec) };
@@ -451,7 +458,7 @@ export default function PostSessionLauncher({
   // item pool is known before deciding whether its session is runnable.
   // Optional benchmark recommendations are deliberate opt-ins and never auto-start
   // via routine continuation (`?continue=`).
-  if (autoStartRecommendationId && !activeRun && recommendationsLoaded && memoryItemsState.status !== 'loading') {
+  if (autoStartRecommendationId && !activeRun && recommendationsLoaded && memoryItemsState.status !== 'loading' && learnDecksState.status !== 'loading') {
     const recommendation = recommendations.find(rec => rec.id === autoStartRecommendationId);
     const autoAction = recommendation?.kind === 'benchmark-due' ? null : recAction(recommendation);
     return (

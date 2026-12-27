@@ -8,7 +8,8 @@ import {
   ensureDir,
   readJSONFile,
 } from '../../lib/fileUtils.js';
-import { deepMerge } from '../../lib/objects.js';
+import { unreadableStoreError } from '../../lib/jsonIo.js';
+import { deepMerge, isPlainObject } from '../../lib/objects.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { validateCognitivePair } from '../../lib/post/postCognitiveConfig.js';
@@ -159,7 +160,8 @@ async function ensureMeatspaceDir() {
 
 export async function getPostConfig() {
   const baseDefaults = structuredClone(DEFAULT_CONFIG);
-  const config = await readJSONFile(CONFIG_FILE, baseDefaults, { strict: true });
+  const config = await readJSONFile(CONFIG_FILE, baseDefaults, { allowArray: false, strict: true });
+  if (!isPlainObject(config)) throw unreadableStoreError(CONFIG_FILE);
   return deepMerge(baseDefaults, config);
 }
 

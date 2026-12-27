@@ -2,11 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { registerLateBoundService } from '../../lib/lateBoundServices.js';
 import { mediaJobEvents } from '../mediaJobQueue/state.js';
 import { autopilotEvents } from '../pipeline/seriesAutopilot/state.js';
+import { trackVisualPlanner } from './visualPlannerRuns.js';
 import { resolveCreativeDirectorProjectCommand } from './projectCommands.js';
 
 registerLateBoundService('agentManagement', () => import('../agent/agentManagement.js'));
 registerLateBoundService('creativeToolRegistry', async () => ({ dispatchCreativeTool: dispatchMock }));
 
+const stopProviderMock = vi.fn();
+vi.mock('../runner.js', async original => ({ ...await original(), stopRun: (...args) => stopProviderMock(...args) }));
 const getProjectMock = vi.fn();
 const updateProjectMock = vi.fn(async () => ({}));
 const updateRunMock = vi.fn(async () => ({}));
@@ -189,6 +192,23 @@ describe('stopProject', () => {
     expect(result).toMatchObject({ stopped: true, runs: 1, agents: 1 });
     expect(updateProjectMock).not.toHaveBeenCalled();
     expect(killAgentMock).toHaveBeenCalledWith('agent-live');
+  });
+
+  it('hard-stops a tracked structured request even if the preread missed its run row', async () => {
+    const owned = trackVisualPlanner('cd-1', 'plan-1');
+    const unrelated = trackVisualPlanner('cd-other', 'plan-2');
+    owned.onRunCreated('provider-1');
+    owned.admit();
+    unrelated.onRunCreated('provider-2');
+    unrelated.admit();
+    stopProviderMock.mockResolvedValue(true);
+    getProjectMock.mockResolvedValue(project());
+    try {
+      expect(await stopProject('cd-1')).toMatchObject({ stopped: true });
+      expect(stopProviderMock).toHaveBeenCalledExactlyOnceWith('provider-1');
+      expect(owned.canceled).toBe(true);
+      expect(unrelated.canceled).toBe(false);
+    } finally { owned.settle(); unrelated.settle(); }
   });
 
   it('parks the project, then settles the run, then kills — so neither the settle nor the kill echo can un-park it', async () => {

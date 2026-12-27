@@ -165,6 +165,14 @@ describe('pickPreviewImage', () => {
     ] };
     expect(pickPreviewImage(v).url).toBe('mild.jpg');
   });
+  it('uses the first still image when mature previews are allowed', () => {
+    const v = { images: [
+      { url: 'spicy.jpg', nsfwLevel: 8 },
+      { url: 'mild.jpg', nsfwLevel: 1 },
+    ] };
+    expect(pickPreviewImage(v, { includeMature: true }).url).toBe('spicy.jpg');
+    expect(pickPreviewImage(v, { includeMature: false }).url).toBe('mild.jpg');
+  });
   it('returns null for an empty list', () => {
     expect(pickPreviewImage({ images: [] })).toBe(null);
     expect(pickPreviewImage({})).toBe(null);

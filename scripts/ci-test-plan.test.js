@@ -231,8 +231,16 @@ describe('pull request check', () => {
 
   it.each([
     ['server/services/auth.js', { build: false, smoke: true }],
-    // The client bundle imports these modules too.
+    // The client bundle imports server/lib and root lib modules too.
     ['server/lib/bufferedSpawn.js', { build: true, smoke: true }],
+    ['lib/viteBuildEnv.js', { build: true, smoke: true }],
+    ['lib/portosAuthCore.js', { build: true, smoke: true }],
+    ['lib/navRouteLookups.js', { build: true, smoke: true }],
+    ['lib/ports.js', { build: true, smoke: true }],
+    ['lib/certMeta.test.js', { build: false, smoke: false }],
+    ['lib/README.md', { build: false, smoke: false }],
+    ['lib/slashdo', { build: false, smoke: false }],
+    ['lib/slashdo/lib/sample.js', { build: false }],
     ['client/src/pages/Weather.jsx', { build: true, smoke: false }],
     ['scripts/ml/generate_ltx2.py', { build: false, smoke: false }],
     ['server/lib/bufferedSpawn.test.js', { build: false, smoke: false }],
@@ -255,8 +263,8 @@ describe('pull request check', () => {
     expect([githubPlanOutput(client).skip_client_browser, skipsBrowser(['.github/workflows/ci.yml'])]).toEqual([true, true]);
     expect([skipsBrowser([], { ciTier: 'push' }), skipsBrowser([], { ciTier: 'full' }), skipsBrowser(['client/src/App.jsx'])]).toEqual([false, false, false]);
 
-    // The client imports server/lib too, and a change outside the workspace belongs to neither suite alone.
-    for (const other of ['server/lib/bufferedSpawn.js', 'client/src/App.jsx', 'package.json']) {
+    // The client imports server/lib and root lib too, and a change outside the workspace belongs to neither suite alone.
+    for (const other of ['server/lib/bufferedSpawn.js', 'lib/ports.js', 'client/src/App.jsx', 'package.json']) {
       expect(plan('server/package-lock.json', other), other).toMatchObject({ full: true, native: false, server: full, client: full });
     }
   });

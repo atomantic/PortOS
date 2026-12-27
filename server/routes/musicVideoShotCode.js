@@ -22,15 +22,27 @@ import {
   musicVideoShotCodeWriteSchema,
 } from '../lib/musicVideo/routeValidation/shotCode.js';
 import { musicVideoEvents } from '../services/musicVideo/events.js';
-import { requireProject } from '../services/musicVideo/requireProject.js';
+import * as projects from '../services/musicVideo/projects/projects.js';
+import * as projectGuard from '../services/musicVideo/requireProject.js';
 import { cancelShotCodeRender, listShotCodeRenders, shotCodeRenderLog, startShotCodeRender } from '../services/musicVideo/shotCodeRender.js';
 import { changedShotCode } from '../services/musicVideo/shotCodeStamp.js';
-import { deleteShotCode, listShotCode, locateShotCodeFile, placeShotCodeFile, readShotCodeFile, writeShotCodeText } from '../services/musicVideo/shotCodeStore.js';
+import { collectShotCode, deleteShotCode, locateShotCodeFile, placeShotCodeFile, readShotCodeFile, writeShotCodeText } from '../services/musicVideo/shotCodeStore.js';
 import { copyIntoShotCodeVersion, deleteShotCodeVersion, forkShotCodeVersion, switchShotCodeVersion } from '../services/musicVideo/shotCodeVersions.js';
 
 const router = Router();
 const upload = uploadSingle('file', { limits: { fileSize: SHOT_CODE_LIMITS.uploadBytes } });
-const projectIdOf = async (req) => (await requireProject(req.params.id)).id;
+const projectIdOf = async (req) => (Object.hasOwn(projectGuard, 'requireProjectId') && typeof projectGuard.requireProjectId === 'function'
+  ? projectGuard.requireProjectId(req.params.id)
+  : (await projectGuard.requireProject(req.params.id)).id);
+const loadStoredProject = async (id) => {
+  if (Object.hasOwn(projects, 'getStoredProjectRecord') && typeof projects.getStoredProjectRecord === 'function') {
+    const project = await projects.getStoredProjectRecord(id);
+    if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
+    return project;
+  }
+  return projectGuard.requireProject(id);
+};
+const stripInternalFileFields = ({ absolute: _absolute, executable: _executable, ...file }) => file;
 const announce = (projectId) => musicVideoEvents.emit('shot-code', { projectId });
 
 // Every file, or with `?sceneId=` one shot's `code` and the files it names. `truncated`: the folder holds more than the limit.
@@ -38,11 +50,12 @@ const announce = (projectId) => musicVideoEvents.emit('shot-code', { projectId }
 // their clip was drawn, `{ [sceneId]: { [version id]: 'own' | 'shared' } }`, or only that shot's.
 router.get('/:id/shot-code', asyncHandler(async (req, res) => {
   const { sceneId } = validateRequest(musicVideoShotCodeListQuerySchema, req.query);
-  const project = await requireProject(req.params.id);
-  const scene = sceneId ? project.scenes.find((entry) => entry.sceneId === sceneId) : null;
+  const project = await loadStoredProject(req.params.id);
+  const scene = sceneId ? (project.scenes || []).find((entry) => entry.sceneId === sceneId) : null;
   if (sceneId && !scene) throw new ServerError('Shot not found', { status: 404, code: 'NOT_FOUND' });
-  const { files, truncated } = await listShotCode(project.id);
-  const changed = truncated ? {} : await changedShotCode(project);
+  const { files: walked, truncated } = await collectShotCode(project.id);
+  const changed = truncated ? {} : await changedShotCode(project, { files: walked, sceneId });
+  const files = walked.map(stripInternalFileFields);
   const jobs = listShotCodeRenders(project.id);
   if (!scene) return res.json({ files, truncated, jobs, changed });
   return res.json({ code: scene.code || null, files: shotCodeFiles(scene.code, files), truncated, jobs: jobs.filter((job) => job.sceneId === sceneId), changed: changed[sceneId] || {} });

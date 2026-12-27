@@ -31,6 +31,8 @@
 import { join } from 'node:path';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
+import { unreadableStoreError } from '../../lib/jsonIo.js';
+import { isPlainObject } from '../../lib/objects.js';
 
 const MEATSPACE_DIR = PATHS.meatspace;
 const REVIEW_SCHEDULE_FILE = join(MEATSPACE_DIR, 'post-review-schedule.json');
@@ -83,8 +85,10 @@ const queueReviewScheduleWrite = createFileWriteQueue();
 
 async function loadReviewSchedule() {
   const data = await readJSONFile(REVIEW_SCHEDULE_FILE, { skills: {} }, { allowArray: false, strict: true });
-  const skills = data?.skills && typeof data.skills === 'object' ? data.skills : {};
-  return { skills };
+  if (!isPlainObject(data) || !isPlainObject(data.skills)) {
+    throw unreadableStoreError(REVIEW_SCHEDULE_FILE);
+  }
+  return { skills: data.skills };
 }
 
 async function saveReviewSchedule(schedule) {

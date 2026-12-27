@@ -54,6 +54,8 @@ jobs:
           fetch-depth: 2
           sparse-checkout: scripts
           persist-credentials: false
+      # Fail-closed hold-all default: every Dependabot PR stays held on attempt 1
+      # until a repository writer explicitly reruns all jobs.
       - name: Require maintainer release for Dependabot
         run: node scripts/ci-dependabot-admission.js
       - name: Plan scan targets

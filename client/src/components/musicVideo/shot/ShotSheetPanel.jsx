@@ -20,7 +20,9 @@ import { MUSIC_VIDEO_CAMERA_FRAME_ASPECTS } from '../../../../../server/lib/musi
 import { sceneClipIsFinal, sceneFinalApproved, selectedVideoTake } from '../../../../../server/lib/musicVideo/musicVideoFinalApproval.js';
 import { FILM_LOOK_PRESETS, filmLookPreset } from '../../../lib/filmLook.js';
 import FilmLookPresetOptions from '../../media/FilmLookPresetOptions.jsx';
-import { MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_LABELS } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
+import {
+  MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_GROUPS, MUSIC_VIDEO_TRANSITION_GROUP_LABELS, MUSIC_VIDEO_TRANSITION_LABELS,
+} from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 
 /** A text box that grows to fit its text and commits on blur, only when its text changed. */
 function SheetText({ label, value = '', rows = 2, disabled, onCommit, maxLength }) {
@@ -153,6 +155,15 @@ function nextOsd(camera, change) {
   return Object.keys(osd).length ? osd : null;
 }
 
+/** Grouped `<optgroup>` entries for Music Video transition and glitch styles. */
+function TransitionOptionGroups() {
+  return Object.entries(MUSIC_VIDEO_TRANSITION_GROUPS).map(([group, styles]) => (
+    <optgroup key={group} label={MUSIC_VIDEO_TRANSITION_GROUP_LABELS[group]}>
+      {styles.map((style) => <option key={style} value={style}>{MUSIC_VIDEO_TRANSITION_LABELS[style]}</option>)}
+    </optgroup>
+  ));
+}
+
 /** Look, frame, cut defaults and the camcorder display for one camera. Absent follows the video. */
 function CameraFinish({ camera, onPatch }) {
   const preset = FILM_LOOK_PRESETS.some((entry) => entry.id === camera.filmLook?.preset)
@@ -189,17 +200,17 @@ function CameraFinish({ camera, onPatch }) {
       <select aria-label={`${camera.name} effect in`} value={MUSIC_VIDEO_TRANSITIONS.includes(camera.cuts?.transitionIn) ? camera.cuts.transitionIn : ''} className={`${inputCls} max-w-[9rem]`}
         onChange={(event) => onPatch({ cuts: nextCuts(camera, { transitionIn: event.target.value || null }) })}>
         <option value="">No default in</option>
-        {MUSIC_VIDEO_TRANSITIONS.map((style) => <option key={style} value={style}>{MUSIC_VIDEO_TRANSITION_LABELS[style]}</option>)}
+        <TransitionOptionGroups />
       </select>
       <select aria-label={`${camera.name} effect out`} value={MUSIC_VIDEO_TRANSITIONS.includes(camera.cuts?.transitionOut) ? camera.cuts.transitionOut : ''} className={`${inputCls} max-w-[9rem]`}
         onChange={(event) => onPatch({ cuts: nextCuts(camera, { transitionOut: event.target.value || null }) })}>
         <option value="">No default out</option>
-        {MUSIC_VIDEO_TRANSITIONS.map((style) => <option key={style} value={style}>{MUSIC_VIDEO_TRANSITION_LABELS[style]}</option>)}
+        <TransitionOptionGroups />
       </select>
       <select aria-label={`${camera.name} default glitch`} value={glitch} className={`${inputCls} max-w-[9rem]`}
         onChange={(event) => onPatch({ cuts: nextCuts(camera, { glitches: event.target.value ? [{ atSec: 0, style: event.target.value }] : null }) })}>
         <option value="">No default glitch</option>
-        {MUSIC_VIDEO_TRANSITIONS.map((style) => <option key={style} value={style}>{MUSIC_VIDEO_TRANSITION_LABELS[style]}</option>)}
+        <TransitionOptionGroups />
       </select>
       <label className="inline-flex min-h-[44px] items-center gap-1 pointer-fine:sm:min-h-0">
         <input type="checkbox" aria-label={`${camera.name} record mark`} checked={camera.osd?.record === true}

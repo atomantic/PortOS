@@ -50,6 +50,11 @@ export function shotEffects(scene, { layered = false, planned = null, cameras = 
   };
 }
 
+export function shotEffectCount(scene, options) {
+  const effects = shotEffects(scene, options);
+  return SHOT_EFFECT_SLOTS.reduce((count, slot) => count + effects[slot].length, 0);
+}
+
 /** Whether a shot plays an effect anywhere in it. */
 export const shotUsesEffect = (effects, id) => SHOT_EFFECT_SLOTS.some((slot) => effects[slot].includes(id));
 

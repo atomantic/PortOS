@@ -98,11 +98,11 @@ beforeEach(() => {
   }]);
 });
 
-async function renderConfig(ui) {
+async function renderConfig(ui, { initialEntry = '/post/config' } = {}) {
   const router = createMemoryRouter([
     { path: '/post/config', element: ui },
     { path: '/away', element: <div>away page</div> },
-  ], { initialEntries: ['/post/config'] });
+  ], { initialEntries: [initialEntry] });
   const result = render(<RouterProvider router={router} />);
   await act(async () => {});
   return { ...result, router };
@@ -819,5 +819,60 @@ describe('PostDrillConfig cognitive pair constraints (#9460)', () => {
     expect(savedOff['task-switching'].enabled).toBe(false);
     expect(savedOff['go-no-go'].enabled).toBe(false);
     expect(savedOff.flanker.enabled).toBe(false);
+  });
+
+  describe('tab query parameter', () => {
+    it('opens the Cognitive tab when loaded with /post/config?tab=cognitive', async () => {
+      await renderConfig(
+        <PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />,
+        { initialEntry: '/post/config?tab=cognitive' },
+      );
+
+      expect(screen.getByRole('tab', { name: /Cognitive/ }).getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByRole('tab', { name: /^General$/ }).getAttribute('aria-selected')).toBe('false');
+      expect(screen.getByRole('switch', { name: 'Executive-control pack' })).toBeTruthy();
+    });
+
+    it('falls back to General when tab query parameter is invalid or empty', async () => {
+      for (const initialEntry of ['/post/config?tab=unknown', '/post/config?tab=']) {
+        const { unmount } = await renderConfig(
+          <PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />,
+          { initialEntry },
+        );
+
+        expect(screen.getByRole('tab', { name: /^General$/ }).getAttribute('aria-selected')).toBe('true');
+        expect(screen.getByText('Session Composition')).toBeTruthy();
+        unmount();
+      }
+    });
+
+    it('defaults to General on bare /post/config and syncs when searchParams changes', async () => {
+      const { router } = await renderConfig(
+        <PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />,
+      );
+
+      expect(screen.getByRole('tab', { name: /^General$/ }).getAttribute('aria-selected')).toBe('true');
+
+      await act(async () => { await router.navigate('/post/config?tab=cognitive'); });
+      expect(screen.getByRole('tab', { name: /Cognitive/ }).getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByRole('switch', { name: 'Executive-control pack' })).toBeTruthy();
+
+      await act(async () => { await router.navigate('/post/config'); });
+      expect(screen.getByRole('tab', { name: /^General$/ }).getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('does not trigger unsaved-changes guard when manually switching tabs with dirty state', async () => {
+      await renderConfig(
+        <PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />,
+        { initialEntry: '/post/config?tab=cognitive' },
+      );
+
+      fireEvent.click(screen.getByRole('switch', { name: 'Executive-control pack' }));
+      expect(screen.getByText('Unsaved changes')).toBeTruthy();
+
+      openTab(/^General$/);
+      expect(screen.getByRole('tab', { name: /^General$/ }).getAttribute('aria-selected')).toBe('true');
+      expect(screen.queryByText('Discard your unsaved drill configuration changes?')).toBeNull();
+    });
   });
 });

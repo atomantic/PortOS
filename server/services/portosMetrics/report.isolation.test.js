@@ -7,7 +7,7 @@ const mock = vi.hoisted(() => ({
   readPostFunnel: vi.fn(),
   listCommissions: vi.fn(),
   getProjectsByIds: vi.fn(),
-  isInstanceFeatureEnabled: vi.fn(),
+  getInstanceFeatureStatus: vi.fn(),
   getUserTimezone: vi.fn(),
   getOutputMetrics: vi.fn(),
   getMemoryItems: vi.fn(),
@@ -35,7 +35,7 @@ vi.mock('../creativeDirector/local.js', () => ({
   getProjectsByIds: mock.getProjectsByIds,
 }));
 vi.mock('../instanceFeatures.js', () => ({
-  isInstanceFeatureEnabled: mock.isInstanceFeatureEnabled,
+  getInstanceFeatureStatus: mock.getInstanceFeatureStatus,
 }));
 vi.mock('../userTimezone.js', () => ({
   getUserTimezone: mock.getUserTimezone,
@@ -116,7 +116,7 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
-    mock.isInstanceFeatureEnabled.mockResolvedValue(true);
+    mock.getInstanceFeatureStatus.mockResolvedValue('enabled');
     mock.getUserTimezone.mockResolvedValue('UTC');
     mock.getPostSessions.mockResolvedValue([SAMPLE_SESSION]);
     mock.getAllTrainingEntries.mockResolvedValue([]);
@@ -398,5 +398,17 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.post.learning.drills).toEqual([
       { drill: 'memory-spaced', recentScore: 100, priorScore: null, change: null, recentDays: 1 },
     ]);
+  });
+
+  it('propagates corrupt settings as unavailable with settings-read-failed for post and dailyStatus', async () => {
+    mock.getInstanceFeatureStatus.mockResolvedValue('unavailable');
+
+    const report = await getPortosMetricsReport({ now: NOW });
+
+    expect(report.post).toEqual({ status: 'unavailable', reason: 'settings-read-failed' });
+    expect(report.dailyStatus).toEqual({ status: 'unavailable', reason: 'settings-read-failed' });
+    expect(report.daily).toEqual([]);
+    expect(mock.getPostSessions).not.toHaveBeenCalled();
+    expect(mock.getPostConfig).not.toHaveBeenCalled();
   });
 });

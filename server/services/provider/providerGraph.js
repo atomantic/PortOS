@@ -430,7 +430,11 @@ export const onProvidersSaved = () => reconcileProviderGraph('legacy-write');
 
 export const requireProviderGraph = () => {
   if (!graphEnabled) {
-    throw new ServerError('Provider connection graph is unavailable on this install', { status: 503, code: 'PROVIDER_GRAPH_UNAVAILABLE' });
+    throw new ServerError('Provider connection graph is unavailable on this install', {
+      status: 503,
+      code: 'PROVIDER_GRAPH_UNAVAILABLE',
+      severity: 'warning',
+    });
   }
 };
 
