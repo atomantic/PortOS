@@ -794,7 +794,7 @@ export default function AIProviders() {
           className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-port-success/30 bg-port-success/10 px-3 py-2 text-xs text-port-text"
         >
           <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <span>Saved CLI and TUI presets:</span>
+            <span>Saved paired presets:</span>
             <Link to={presetEditPath(savedPair.primary.id)} className="font-medium text-port-accent hover:underline">
               {savedPair.primary.name}
             </Link>

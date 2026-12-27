@@ -23,7 +23,7 @@ export function SplashLinkedPresets({ port }) {
   }
   const hasCli = linked.some((preset) => preset.type === 'cli');
   const hasTui = linked.some((preset) => preset.type === 'tui');
-  const modeNote = hasCli && hasTui ? ' (CLI + TUI)' : '';
+  const modeNote = hasCli && hasTui ? ' (CLI + interactive)' : '';
   const visible = linked.slice(0, 4);
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-port-text-muted">

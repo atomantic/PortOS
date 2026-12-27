@@ -599,7 +599,7 @@ it('groups Glimmer and custom instances under one Splash destination with indepe
   expect(roster.getByText('Glimmer')).toHaveTextContent('Stopped');
   expect(roster.getByText('1 of 1 custom instance running')).toBeVisible();
   expect(screen.queryByRole('group', { name: 'Splash Glimmer companion' })).toBeNull();
-  fireEvent.click(roster.getByRole('button', { name: 'Configure' }));
+  await act(async () => fireEvent.click(roster.getByRole('button', { name: 'Configure' })));
   expect(screen.getByLabelText('Current route').textContent).toBe('/models/llms-runtimes/splash');
   const picker = screen.getByRole('combobox', { name: 'Switch runtime' });
   expect(within(picker).queryByRole('option', { name: /Glimmer/ })).toBeNull();
@@ -618,7 +618,7 @@ it('groups Glimmer and custom instances under one Splash destination with indepe
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Draft' } });
   fireEvent.change(picker, { target: { value: 'mkserve' } });
   expect(screen.getByRole('button', { name: 'Check mkserve status' })).toBeVisible();
-  fireEvent.change(picker, { target: { value: 'splash' } });
+  await act(async () => fireEvent.change(picker, { target: { value: 'splash' } }));
   expect(screen.getByLabelText('Name')).toHaveValue('Draft');
 });
 
