@@ -110,8 +110,34 @@ describe('PromptFromMedia', () => {
     });
 
     expect(api.promptFromMedia).toHaveBeenCalledTimes(1);
-    await act(() => request.resolve({ imagePrompt: 'Finished prompt' }));
+    await act(async () => { request.resolve({ imagePrompt: 'Finished prompt' }); await request.promise; });
     expect(screen.getByRole('textbox', { name: 'Image prompt' })).toHaveValue('Finished prompt');
+  });
+
+  it('retains the active analysis across host metadata refresh for the same asset', async () => {
+    const request = Promise.withResolvers();
+    const onResult = vi.fn();
+    vi.mocked(api.promptFromMedia).mockReturnValueOnce(request.promise);
+    const { rerender } = renderPanel({ onResult });
+    fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
+    const [, options] = vi.mocked(api.promptFromMedia).mock.lastCall;
+    rerender(<MemoryRouter>
+      <PromptFromMedia kindDefault="image" initialSource={{ ...INITIAL, prompt: 'resynced metadata' }} onResult={onResult} />
+    </MemoryRouter>);
+    expect(options.signal.aborted).toBe(false);
+    expect(screen.getByRole('button', { name: /reading media/i })).toBeDisabled();
+    expect(api.promptFromMedia).toHaveBeenCalledTimes(1);
+    await act(async () => { request.resolve({ imagePrompt: 'Result after refresh' }); await request.promise; });
+    expect(screen.getByRole('textbox', { name: 'Image prompt' })).toHaveValue('Result after refresh');
+    expect(onResult).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a request failure visible in the panel after the spinner ends', async () => {
+    vi.mocked(api.promptFromMedia).mockRejectedValueOnce(new Error('Connection interrupted'));
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Connection interrupted');
+    expect(screen.getByRole('button', { name: 'Create prompt' })).toBeEnabled();
   });
 
   it('discards a late response when the source is cleared', async () => {
@@ -155,7 +181,7 @@ describe('PromptFromMedia', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Choose replacement image' }));
     }
     fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
-    await act(() => previous.resolve({ imagePrompt: 'Stale prompt' }));
+    await act(async () => { previous.resolve({ imagePrompt: 'Stale prompt' }); await previous.promise; });
 
     expect(screen.queryByRole('textbox', { name: 'Image prompt' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /reading media/i })).toBeDisabled();
@@ -167,7 +193,7 @@ describe('PromptFromMedia', () => {
     );
 
     const result = { imagePrompt: 'Replacement prompt' };
-    await act(() => current.resolve(result));
+    await act(async () => { current.resolve(result); await current.promise; });
     expect(screen.getByRole('textbox', { name: 'Image prompt' })).toHaveValue(result.imagePrompt);
     expect(onResult).toHaveBeenCalledExactlyOnceWith(result);
   });
