@@ -98,7 +98,9 @@ labels, and image backgrounds as Music Video credits. **Use finished artwork**
 holds a complete uploaded design for the selected length. Select the shot and
 choose **Edit credits** to revise its duration or design.
 
-Open **Render & export** again to **Download MP4**. On browsers that support
+In Video Timeline, edits save automatically. **Save now** commits pending changes.
+**Render** creates the MP4. Choose **Download MP4** beside **Open last render**
+or return to **Render & export** in Film. On browsers that support
 file sharing, **Share MP4** prepares the file. Choose **Share** to open your
 device’s share sheet. If the cut or the film has changed, the previous file is
 labeled **Download older MP4**. Update a stale cut and render it again for

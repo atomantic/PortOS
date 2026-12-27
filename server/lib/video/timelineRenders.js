@@ -13,13 +13,19 @@ export function latestTimelineRenders(history) {
   return latest;
 }
 
-/** What the editor says about a finished render. */
-export const lastRenderOf = (entry) => (entry ? { lastRender: { historyId: entry.id, at: entry.createdAt } } : {});
-
 /** Identity of everything a render shows and plays. The project's name and its tracks' names are not part of it. */
 export const timelineCutHash = ({ segments, overlays, audio, finishing = null, canvas = null }) => sha256Text(JSON.stringify([
   segments, overlays, audio.clipVolume, audio.tracks.map(({ label: _label, ...track }) => track), finishing, canvas,
 ]));
 
 /** Whether the cut changed since `entry` was rendered; a render from before the hash was recorded cannot say. */
-export const renderShowsOlderCut = (entry, project) => !!entry.timelineCutHash && entry.timelineCutHash !== timelineCutHash(project);
+const renderShowsOlderCut = (entry, project) => !!entry.timelineCutHash && entry.timelineCutHash !== timelineCutHash(project);
+
+/** Film and Video Timeline both download the file selected by the history row. */
+export function lastRenderOf(entry, project) {
+  if (!entry) return {};
+  return { lastRender: {
+    historyId: entry.id, at: entry.createdAt, filename: entry.filename,
+    ...(project && renderShowsOlderCut(entry, project) ? { olderCut: true } : {}),
+  } };
+}

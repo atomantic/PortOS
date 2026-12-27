@@ -15,7 +15,7 @@ import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
 import { filmCutName } from '../../lib/video/filmCutNames.js';
-import { latestTimelineRenders, renderShowsOlderCut } from '../../lib/video/timelineRenders.js';
+import { lastRenderOf, latestTimelineRenders } from '../../lib/video/timelineRenders.js';
 import { validateSegments, validateAudio, segmentDuration, MAX_HOLD_SEC } from '../videoTimeline/segments.js';
 
 const invalid = (message, status = 422, context) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT', ...(context ? { context } : {}) });
@@ -288,22 +288,13 @@ export async function listFilmCuts(workId) {
       return new Map();
     })
     : new Map();
-  const lastRender = (project) => {
-    const entry = renders.get(project.id);
-    if (!entry) return {};
-    // Timeline MP4s have a storage name unrelated to their history id.
-    return { lastRender: {
-      historyId: entry.id, at: entry.createdAt, filename: entry.filename,
-      ...(renderShowsOlderCut(entry, project) ? { olderCut: true } : {}),
-    } };
-  };
   return cuts.map(project => ({
     projectId: project.id, name: project.name, chapterId: project.source.chapterId ?? null,
     draftId: project.source.draftId, contentHash: project.source.contentHash,
     ...(project.source.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
     ...(project.source.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
     createdAt: project.createdAt, updatedAt: project.updatedAt,
-    ...lastRender(project),
+    ...lastRenderOf(renders.get(project.id), project),
     ...(reviews.has(renders.get(project.id)?.id) ? { review: reviews.get(renders.get(project.id).id) } : {}),
   }));
 }

@@ -6,7 +6,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut } from '../../services/apiFilm.js';
 import { renderTimelineProject } from '../../services/apiImageVideo.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
-import { assetDownloadUrl, supportsFileSharing } from '../../lib/standaloneDownload.js';
+import RenderDownloads from '../media/RenderDownloads.jsx';
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
@@ -28,23 +28,6 @@ const cutRow = project => ({
   ...(project.source?.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
   createdAt: project.createdAt, updatedAt: project.updatedAt,
 });
-
-function RenderDownloads({ item, stale }) {
-  const { name, lastRender } = item;
-  if (!lastRender?.historyId || !lastRender.filename) return null;
-  const older = stale || lastRender.olderCut;
-  const href = assetDownloadUrl(`/data/videos/${encodeURIComponent(lastRender.filename)}`);
-  const filename = `${name}${older ? ' - older cut' : ''}.mp4`;
-  const label = older ? 'Download older MP4' : 'Download MP4';
-  return (
-    <>
-      <a className="port-studio-btn" href={href} download={filename} aria-label={`${label} of ${name}`}>{label}</a>
-      {!older && supportsFileSharing() && (
-        <a className="port-studio-btn" href={href} download={filename} data-share-file aria-label={`Share MP4 of ${name}`}>Share MP4…</a>
-      )}
-    </>
-  );
-}
 
 export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, onChange, onJump, onHoldShots = null, summaryRef }) {
   const formId = useId();
@@ -231,7 +214,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                         <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open</Link>
                         {item.lastRender && <Link className="port-studio-btn" aria-label={`Open ${item.lastRender.olderCut ? 'older render' : 'render'} of ${item.name}`} title={item.lastRender.olderCut ? 'The cut changed since this was rendered.' : undefined} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>{item.lastRender.olderCut ? 'Open older render' : 'Open render'}</Link>}
                         {(!item.lastRender || item.lastRender.olderCut) && <button type="button" className="port-studio-btn" disabled={startingRender || cut.pending} aria-label={`Render ${item.name}`} onClick={() => renderCut(item)}>Render MP4</button>}
-                        <RenderDownloads item={item} stale={stale} />
+                        <RenderDownloads name={item.name} lastRender={item.lastRender} stale={stale} />
                         {item.lastRender?.historyId && <ExportReviewButton className="port-studio-btn" historyId={item.lastRender.historyId} title={item.name} badge={item.review ?? null} />}
                       </span>
                     </li>
