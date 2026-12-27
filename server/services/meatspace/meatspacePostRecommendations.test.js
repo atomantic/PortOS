@@ -1078,21 +1078,29 @@ describe('daily challenge mix', () => {
   it('keeps a fixed five-challenge set through completion, varies by local day, and needs no mastery history', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
-    state.sessions = [recentCompatibleBenchmark()];
     state.config = {
       cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
       topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
     };
-    const first = (await getPostRecommendations()).dailyRecommendations;
+    const firstResult = await getPostRecommendations();
+    const first = firstResult.dailyRecommendations;
     expect(first).toHaveLength(5);
     expect(new Set(first.map(r => r.id)).size).toBe(5);
+    expect(first.some(r => r.id === 'benchmark:foundation' && r.practicedToday === false)).toBe(true);
+    expect(firstResult.benchmark.due).toBe(true);
     expect((await getPostRecommendations({ limit: 1 })).dailyRecommendations[0]).toEqual(first[0]);
     for (const rec of first) {
-      state.training.push({ date: '2026-03-11', drillType: rec.drillType });
+      if (rec.kind === 'benchmark-due') {
+        state.sessions.push(recentCompatibleBenchmark('2026-03-11'));
+      } else {
+        state.training.push({ date: '2026-03-11', drillType: rec.drillType });
+      }
     }
-    const done = (await getPostRecommendations()).dailyRecommendations;
+    const doneResult = await getPostRecommendations();
+    const done = doneResult.dailyRecommendations;
     expect(done.map(r => r.id).sort()).toEqual(first.map(r => r.id).sort());
     expect(done.every(r => r.practicedToday)).toBe(true);
+    expect(doneResult.benchmark.due).toBe(false);
     vi.setSystemTime(new Date('2026-03-12T12:00:00Z'));
     expect((await getPostRecommendations()).dailyRecommendations.map(r => r.id)).not.toEqual(first.map(r => r.id));
   });
@@ -1743,11 +1751,74 @@ describe('benchmark cadence recommendations', () => {
     state.sessions = [compatibleBenchmarkSession('2026-12-10')];
     const recent = await getPostRecommendations();
     expect(recent.recommendations.some(r => r.id === 'benchmark:foundation')).toBe(false);
+    expect(recent.benchmark.due).toBe(false);
 
-    // Same day → omit
+    // Voluntary same-day run when not due at start of day → omit
+    state.sessions = [compatibleBenchmarkSession('2026-12-10'), compatibleBenchmarkSession('2026-12-23')];
+    const voluntaryToday = await getPostRecommendations();
+    expect(voluntaryToday.recommendations.some(r => r.id === 'benchmark:foundation')).toBe(false);
+    expect(voluntaryToday.benchmark.due).toBe(false);
+  });
+
+  it('preserves a start-of-day due benchmark as a completed row after finishing today while flipping benchmark.due to false', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T12:00:00.000Z'));
+    state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+
+    // Baseline-due day: benchmark occupies 1 of the 5 daily slots.
+    const beforeBaseline = await getPostRecommendations();
+    expect(beforeBaseline.benchmark.due).toBe(true);
+    expect(beforeBaseline.recommendations).toHaveLength(5);
+    expect(beforeBaseline.recommendations.find(r => r.id === 'benchmark:foundation')).toMatchObject({
+      kind: 'benchmark-due',
+      practicedToday: false,
+    });
+
+    // Complete the compatible baseline benchmark today: row stays in the fixed
+    // 5-item set demoted as practicedToday, while benchmark.due becomes false.
     state.sessions = [compatibleBenchmarkSession('2026-12-23')];
-    const today = await getPostRecommendations();
-    expect(today.recommendations.some(r => r.id === 'benchmark:foundation')).toBe(false);
+    const afterBaseline = await getPostRecommendations();
+    expect(afterBaseline.benchmark.due).toBe(false);
+    expect(afterBaseline.benchmark.ranToday).toBe(true);
+    expect(afterBaseline.recommendations.map(r => r.id).sort()).toEqual(
+      beforeBaseline.recommendations.map(r => r.id).sort(),
+    );
+    expect(afterBaseline.recommendations[0].practicedToday).toBe(false);
+    expect(afterBaseline.recommendations[afterBaseline.recommendations.length - 1]).toMatchObject({
+      id: 'benchmark:foundation',
+      kind: 'benchmark-due',
+      practicedToday: true,
+    });
+
+    // Next day: benchmark is no longer due and drops from the daily set.
+    vi.setSystemTime(new Date('2026-12-24T12:00:00.000Z'));
+    const nextDay = await getPostRecommendations();
+    expect(nextDay.benchmark.due).toBe(false);
+    expect(nextDay.recommendations.some(r => r.id === 'benchmark:foundation')).toBe(false);
+
+    // Periodic 14-day check-in due at start of day → completed today also stays demoted.
+    vi.setSystemTime(new Date('2027-01-06T12:00:00.000Z'));
+    const beforePeriodic = await getPostRecommendations();
+    expect(beforePeriodic.benchmark.due).toBe(true);
+    expect(beforePeriodic.recommendations.find(r => r.id === 'benchmark:foundation')).toMatchObject({
+      kind: 'benchmark-due',
+      practicedToday: false,
+    });
+
+    state.sessions = [compatibleBenchmarkSession('2026-12-23', 'a'), compatibleBenchmarkSession('2027-01-06', 'b')];
+    const afterPeriodic = await getPostRecommendations();
+    expect(afterPeriodic.benchmark.due).toBe(false);
+    expect(afterPeriodic.recommendations.map(r => r.id).sort()).toEqual(
+      beforePeriodic.recommendations.map(r => r.id).sort(),
+    );
+    expect(afterPeriodic.recommendations[afterPeriodic.recommendations.length - 1]).toMatchObject({
+      id: 'benchmark:foundation',
+      kind: 'benchmark-due',
+      practicedToday: true,
+    });
   });
 
   it('includes periodic check-in benchmark:foundation when 14 or more local days have elapsed', async () => {
@@ -1783,7 +1854,7 @@ describe('benchmark cadence recommendations', () => {
         tasks: [
           { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
           { module: 'mental-math', type: 'serial-subtraction', config: { level: 0, steps: 6 }, score: 92, accuracy: 0.92, completion: 1, totalCount: 6 },
-          { module: 'cognitive', type: 'n-back', config: { level: 0, n: 1 }, score: 50, accuracy: 0.5, completion: 1 },
+          { module: 'cognitive', type: 'n-back', score: 50, accuracy: 0.5, completion: 1 },
         ],
       },
       {
@@ -1910,5 +1981,53 @@ describe('benchmark cadence recommendations', () => {
     const after = await getPostRecommendations({ limit: 20 });
     expect(after.recommendations.filter(r => r.kind === 'learn-due')).toEqual([]);
     expect(after.dailyRecommendations.filter(r => r.kind === 'learn-due')).toEqual([]);
+  });
+
+  it('deduplicates progression signals by drillType when the same drill is both weakest and stalled', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-26T12:00:00.000Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    // n-back is BOTH the weakest scored skill (50% accuracy) AND the sole stalled ladder.
+    state.sessions = [{
+      id: 's1',
+      date: '2026-12-20',
+      score: 50,
+      durationMs: 60000,
+      tasks: [
+        { module: 'cognitive', type: 'n-back', config: { level: 0, n: 1 }, score: 50, accuracy: 0.5, completion: 1 },
+      ],
+    }];
+
+    const { recommendations } = await getPostRecommendations();
+    expect(recommendations).toHaveLength(5);
+    const nBackRecs = recommendations.filter(r => r.drillType === 'n-back');
+    expect(nBackRecs).toHaveLength(1);
+    expect(nBackRecs[0]).toMatchObject({
+      id: 'stalled:n-back',
+      kind: 'stalled-progression',
+      drillType: 'n-back',
+    });
+    expect(nBackRecs[0].detail).toMatch(/Weakest skill lately \(50% accuracy\)/);
+    expect(recommendations.some(r => r.kind === 'weak-skill')).toBe(false);
+    expect(recommendations.filter(r => r.kind === 'daily-mix')).toHaveLength(3);
+
+    // Even with a second stalled ladder and a larger limit, n-back still occupies only one slot.
+    state.sessions.push({
+      id: 's2',
+      date: '2026-12-21',
+      score: 95,
+      durationMs: 60000,
+      tasks: [
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
+      ],
+    });
+    const expanded = await getPostRecommendations({ limit: 10 });
+    expect(expanded.recommendations.filter(r => r.drillType === 'n-back')).toHaveLength(1);
+    const drillTypes = expanded.recommendations.map(r => r.drillType).filter(Boolean);
+    expect(new Set(drillTypes).size).toBe(drillTypes.length);
   });
 });

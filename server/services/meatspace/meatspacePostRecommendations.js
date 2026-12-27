@@ -139,22 +139,36 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   let compatibleBenchmarkCount = 0;
   let latestCompatibleBenchmarkDate = null;
   let benchmarkRanToday = false;
+  let compatibleBeforeTodayCount = 0;
+  let latestCompatibleBeforeTodayDate = null;
   const normalizedToday = normalizeYmd(todayStr, timezone);
   for (const session of sessions || []) {
     if (benchmarkCompatibility(session) !== 'compatible') continue;
     compatibleBenchmarkCount += 1;
     const dayKey = recordDayKey(session, timezone);
-    if (!dayKey) continue;
+    if (!dayKey) {
+      compatibleBeforeTodayCount += 1;
+      continue;
+    }
     if (!latestCompatibleBenchmarkDate || dayKey > latestCompatibleBenchmarkDate) {
       latestCompatibleBenchmarkDate = dayKey;
     }
     if (normalizedToday && dayKey === normalizedToday) {
       benchmarkRanToday = true;
+    } else if (!normalizedToday || dayKey < normalizedToday) {
+      compatibleBeforeTodayCount += 1;
+      if (!latestCompatibleBeforeTodayDate || dayKey > latestCompatibleBeforeTodayDate) {
+        latestCompatibleBeforeTodayDate = dayKey;
+      }
     }
   }
   const normalizedLatestBenchmark = normalizeYmd(latestCompatibleBenchmarkDate, timezone);
   const daysSinceLatestBenchmark = normalizedToday && normalizedLatestBenchmark
     ? Math.floor((ymdToUTC(normalizedToday) - ymdToUTC(normalizedLatestBenchmark)) / 86400000)
+    : null;
+  const normalizedLatestBeforeToday = normalizeYmd(latestCompatibleBeforeTodayDate, timezone);
+  const daysSinceLatestBeforeToday = normalizedToday && normalizedLatestBeforeToday
+    ? Math.floor((ymdToUTC(normalizedToday) - ymdToUTC(normalizedLatestBeforeToday)) / 86400000)
     : null;
   const benchmark = {
     compatibleCount: compatibleBenchmarkCount,
@@ -164,15 +178,28 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   };
   const benchmarkDue = compatibleBenchmarkCount === 0
     || (compatibleBenchmarkCount > 0 && daysSinceLatestBenchmark != null && daysSinceLatestBenchmark >= BENCHMARK_CADENCE_DAYS);
+  // Preserve a benchmark that was due when the local day began as a completed
+  // (`practicedToday: true`) row in today's fixed daily set after completion,
+  // while `benchmark.due` flips to false for the standalone CTA.
+  const benchmarkWasDueAtStartOfDay = compatibleBeforeTodayCount === 0
+    || (compatibleBeforeTodayCount > 0 && daysSinceLatestBeforeToday != null && daysSinceLatestBeforeToday >= BENCHMARK_CADENCE_DAYS);
   const benchmarkRunnable = isTopicEnabled(config, 'math') && isTopicEnabled(config, 'cognitive');
-  const benchmarkRec = benchmarkDue && benchmarkRunnable
+  const includeBenchmarkRec = benchmarkRunnable
+    && (benchmarkDue || (benchmarkRanToday && benchmarkWasDueAtStartOfDay));
+  const isBaselineBenchmark = benchmarkDue
+    ? compatibleBenchmarkCount === 0
+    : compatibleBeforeTodayCount === 0;
+  const benchmarkCadenceDays = benchmarkDue
+    ? daysSinceLatestBenchmark
+    : daysSinceLatestBeforeToday;
+  const benchmarkRec = includeBenchmarkRec
     ? {
       id: 'benchmark:foundation',
       kind: 'benchmark-due',
-      title: compatibleBenchmarkCount === 0 ? 'Run baseline benchmark' : 'Run benchmark check-in',
-      detail: compatibleBenchmarkCount === 0
+      title: isBaselineBenchmark ? 'Run baseline benchmark' : 'Run benchmark check-in',
+      detail: isBaselineBenchmark
         ? 'Optional two-drill fixed battery to set your baseline score'
-        : `Optional ${BENCHMARK_CADENCE_DAYS}-day check-in — ${daysSinceLatestBenchmark} days since your last compatible run`,
+        : `Optional ${BENCHMARK_CADENCE_DAYS}-day check-in — ${benchmarkCadenceDays} days since your last compatible run`,
       deepLink: '/post/launcher?start=benchmark',
       drillType: null,
       practicedToday: benchmarkRanToday,
@@ -299,7 +326,11 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   const reserveExecutiveControlOptIn = showExecutiveControlOptIn
     && (effectiveLimit > 2 || (effectiveLimit > 1 && !showLearnSetup));
   const baseSetupSlots = Number(reserveLearnSetup) + Number(reserveExecutiveControlOptIn);
-  const progressionSignalCount = Math.min(2, stalled.length + (weakestSkill ? 1 : 0));
+  const uniqueProgressionTypes = new Set([
+    ...stalled.map((stall) => stall.drillType),
+    ...(weakestSkill ? [weakestSkill.type] : []),
+  ]);
+  const progressionSignalCount = Math.min(2, uniqueProgressionTypes.size);
   const minActiveForProgression = progressionSignalCount
     + (benchmarkRec ? 1 : 0)
     + (dailyPool.length > 0 ? 1 : 0);
@@ -323,41 +354,57 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   const selectedReserved = reservedPool.slice(0, reservedLimit);
   const selectedReservedDrillTypes = new Set(selectedReserved.map(rec => rec.drillType).filter(Boolean));
 
+  const weakestAccuracyPct = weakestSkill ? Math.round((weakestSkill.accuracy || 0) * 100) : null;
   const stalledRecs = stalled
     .filter((stall) => !selectedReservedDrillTypes.has(stall.drillType))
-    .map((stall) => ({
-      id: `stalled:${stall.drillType}`,
-      kind: 'stalled-progression',
-      title: `${stall.label}: keep climbing`,
-      detail: stall.remaining != null
+    .map((stall) => {
+      const baseDetail = stall.remaining != null
         ? `${stall.remaining} more clean rep${stall.remaining === 1 ? '' : 's'} to reach ${stall.nextLabel || 'the next level'}`
-        : `Advance to ${stall.nextLabel || 'the next level'}`,
-      deepLink: stall.deepLink,
-      drillType: stall.drillType,
-      practicedToday: practicedToday.drillTypes.has(stall.drillType),
-    }));
-  const weakestSkillRec = weakestSkill && !selectedReservedDrillTypes.has(weakestSkill.type)
+        : `Advance to ${stall.nextLabel || 'the next level'}`;
+      const isAlsoWeakest = Boolean(weakestSkill && stall.drillType === weakestSkill.type);
+      return {
+        id: `stalled:${stall.drillType}`,
+        kind: 'stalled-progression',
+        title: `${stall.label}: keep climbing`,
+        detail: isAlsoWeakest
+          ? `${baseDetail} · Weakest skill lately (${weakestAccuracyPct}% accuracy)`
+          : baseDetail,
+        deepLink: stall.deepLink,
+        drillType: stall.drillType,
+        practicedToday: practicedToday.drillTypes.has(stall.drillType),
+      };
+    });
+  const stalledDrillTypes = new Set(stalledRecs.map((rec) => rec.drillType));
+  const weakestSkillRec = weakestSkill
+    && !selectedReservedDrillTypes.has(weakestSkill.type)
+    && !stalledDrillTypes.has(weakestSkill.type)
     ? {
       id: `weak-skill:${weakestSkill.key}`,
       kind: 'weak-skill',
       title: `Shore up ${DRILL_LABEL(weakestSkill.type)}`,
-      detail: `Weakest skill lately — ${Math.round((weakestSkill.accuracy || 0) * 100)}% accuracy`,
+      detail: `Weakest skill lately — ${weakestAccuracyPct}% accuracy`,
       deepLink: weakestSkill.deepLink || '/post/launcher',
       drillType: weakestSkill.type,
       practicedToday: practicedToday.drillTypes.has(weakestSkill.type),
     }
     : null;
-  const orderedStalledRecs = weakestSkillRec
-    ? [
-      ...stalledRecs.filter((rec) => rec.drillType !== weakestSkillRec.drillType),
-      ...stalledRecs.filter((rec) => rec.drillType === weakestSkillRec.drillType),
-    ]
-    : stalledRecs;
-  const progressionPool = [
-    ...(orderedStalledRecs[0] ? [orderedStalledRecs[0]] : []),
-    ...(weakestSkillRec ? [weakestSkillRec] : []),
-    ...orderedStalledRecs.slice(1),
+  const mergedWeakestStalled = weakestSkill && stalledDrillTypes.has(weakestSkill.type)
+    ? stalledRecs.find((rec) => rec.drillType === weakestSkill.type)
+    : null;
+  // Deduplicate progression entries by drillType so one drill (e.g. both
+  // weakest skill and a stalled ladder) never consumes two daily slots.
+  const progressionCandidates = [
+    stalledRecs[0],
+    weakestSkillRec || mergedWeakestStalled,
+    ...stalledRecs.slice(1),
   ];
+  const progressionPool = [];
+  const seenProgressionTypes = new Set();
+  for (const rec of progressionCandidates) {
+    if (!rec || (rec.drillType && seenProgressionTypes.has(rec.drillType))) continue;
+    if (rec.drillType) seenProgressionTypes.add(rec.drillType);
+    progressionPool.push(rec);
+  }
 
   const afterReservedSlots = Math.max(0, dailyMixLimit - selectedReserved.length);
   const minVarietySlots = (reserveVarietySlot && afterReservedSlots >= 1 && urgentScheduledCount < dailyMixLimit) ? 1 : 0;
