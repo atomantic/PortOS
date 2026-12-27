@@ -1,4 +1,3 @@
-import { customOpenAiOrigin } from '../serviceDefinitions.js';
 /**
  * SSRF / key-exfiltration guard for provider `endpoint` URLs.
  *
@@ -40,6 +39,7 @@ import { customOpenAiOrigin } from '../serviceDefinitions.js';
  * private-range literals below still block the direct-IP SSRF vector.
  */
 
+import { customOpenAiOrigin } from '../serviceDefinitions.js';
 // Cloud-metadata hosts that must NEVER receive a bearer token (IMDS credential
 // theft is the classic SSRF payoff). Blocked regardless of opt-in.
 const METADATA_HOSTS = new Set([

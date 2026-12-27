@@ -1,9 +1,9 @@
-import { evaluateSecretEndpoint, hasTrustedCustomEndpoint } from '../aiToolkit/endpointGuard.js';
 /**
  * A connection read as a SERVICE INSTANCE (#7563, epic #7561) — the pure bridge between
  * `ai_connections` rows and `serviceDefinitions.js`.
  */
 
+import { evaluateSecretEndpoint, hasTrustedCustomEndpoint } from '../aiToolkit/endpointGuard.js';
 import { z } from '../schema/index.js';
 import { harnessById } from './providerHarnesses.js';
 import { CONNECTION_CREDENTIAL_ENV_VARS } from './providerConnections.js';

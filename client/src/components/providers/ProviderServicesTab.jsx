@@ -1,5 +1,5 @@
-import { customOpenAiOrigin } from '../../../../server/lib/serviceDefinitions.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { customOpenAiOrigin } from '../../../../server/lib/serviceDefinitions.js';
 import { Link, useNavigate } from '../../lib/router/index.js';
 import { ExternalLink, Plug, RefreshCw, Trash2, Wand2 } from '../icons';
 import toast from '../ui/Toast';

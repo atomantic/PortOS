@@ -110,6 +110,19 @@ describe.skipIf(!runDb)('ai_* connection graph store', () => {
     expect(graph.connections.find((row) => row.id === conn.id)?.trustedEndpointOrigin).toBeUndefined();
   });
 
+  it('clears revoked or absent custom trust on a full graph upsert', async () => {
+    const conn = connection({
+      kind: 'api', definitionId: 'openai-compatible',
+      trustedEndpointOrigin: 'https://gateway.example.com',
+    });
+    for (const revoked of [null, undefined]) {
+      await store.writeGraph({ connections: [conn], bindings: [], routes: [] });
+      expect((await store.readGraph()).connections.find(row => row.id === conn.id)?.trustedEndpointOrigin).toBe(conn.trustedEndpointOrigin);
+      await store.writeGraph({ connections: [{ ...conn, trustedEndpointOrigin: revoked }], bindings: [], routes: [] });
+      expect((await store.readGraph()).connections.find(row => row.id === conn.id)?.trustedEndpointOrigin).toBeUndefined();
+    }
+  });
+
   it('round-trips a whole graph, JSONB snapshots included', async () => {
     const conn = connection();
     const bind = binding(conn.id);

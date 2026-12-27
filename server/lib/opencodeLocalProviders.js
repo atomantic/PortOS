@@ -1,4 +1,3 @@
-import { CUSTOM_OPENAI_NAMESPACE } from './serviceDefinitions.js';
 /**
  * Base OpenCode provider entries for local OpenAI-compatible daemons and hosted gateways, and the base URL PortOS declares for each.
  *
@@ -7,6 +6,7 @@ import { CUSTOM_OPENAI_NAMESPACE } from './serviceDefinitions.js';
  * spawn agree because both read this one table; `opencodeConfig.js` adds the per-run models map on top of these rows.
  */
 
+import { CUSTOM_OPENAI_NAMESPACE } from './serviceDefinitions.js';
 import { PROVIDER_GATEWAYS } from './provider/providerGateways.js';
 import { DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from './aiToolkit/internal/ollamaBacked.js';
 import { PORTS } from './ports.js';

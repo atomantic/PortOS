@@ -96,7 +96,7 @@ const upsertConnection = (client, connection) => client.query(
      plan = COALESCE($10, ai_connections.plan),
      enabled = COALESCE($11, ai_connections.enabled),
      credential_via = COALESCE($12, ai_connections.credential_via),
-     trusted_endpoint_origin = COALESCE($13, ai_connections.trusted_endpoint_origin),
+     trusted_endpoint_origin = EXCLUDED.trusted_endpoint_origin,
      updated_at = NOW()`,
   [connection.id, connection.revision ?? 1, connection.kind, connection.label ?? '',
     toPgJson(connection.transports || {}), toPgJson(connection.credentials || {}),

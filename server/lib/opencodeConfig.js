@@ -1,5 +1,3 @@
-import { CUSTOM_OPENAI_NAMESPACE, customOpenAiOrigin } from './serviceDefinitions.js';
-import { evaluateSecretEndpoint } from './aiToolkit/endpointGuard.js';
 /**
  * OpenCode configuration helpers: builds the `OPENCODE_CONFIG_CONTENT` env for a provider and model.
  *
@@ -16,6 +14,8 @@ import { evaluateSecretEndpoint } from './aiToolkit/endpointGuard.js';
  * reports it) and `<id> does not support tools` (filtered by `_fetchOllamaToolCapableModels`).
  */
 
+import { CUSTOM_OPENAI_NAMESPACE, customOpenAiOrigin } from './serviceDefinitions.js';
+import { evaluateSecretEndpoint } from './aiToolkit/endpointGuard.js';
 import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';

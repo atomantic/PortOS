@@ -1,8 +1,8 @@
-import { CUSTOM_OPENAI_NAMESPACE } from '../serviceDefinitions.js';
 /**
  * Shared sentinel and helpers for provider model resolution.
  */
 
+import { CUSTOM_OPENAI_NAMESPACE } from '../serviceDefinitions.js';
 import { gatewayIdForProvider, isGatewayNamespace } from './providerGateways.js';
 import { isLocalInstanceEndpoint } from '../localEndpoint.js';
 import { isPlainObject } from '../objects.js';
