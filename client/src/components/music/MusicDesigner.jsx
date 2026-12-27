@@ -34,6 +34,7 @@ import {
   AudioLines, AudioWaveform, Brush, ChevronDown, ChevronUp, Code2, FileText, Lightbulb, Loader2, Mic2, Sparkles, Wand2,
 } from '../icons';
 import CodePanel from './CodePanel';
+import LiveAccompaniment from './LiveAccompaniment.jsx';
 import MusicGenPanel from './MusicGenPanel';
 import SunoMcpPanel from './SunoMcpPanel.jsx';
 import WaveformPanel from './WaveformPanel';
@@ -423,6 +424,7 @@ export default function MusicDesigner() {
         </p>
       </div>
 
+      <LiveAccompaniment />
       {loadFailed || (<>
       <TabPills
         tabs={STEPS}
