@@ -6,12 +6,18 @@ import { timelineShotAt } from '../../../lib/musicVideoTimeline.js';
 const FOLLOW_MARGIN_PX = 24;
 // After a loop jump, how long the player gets to land before its clock is trusted again.
 const LOOP_SETTLE_MS = 400;
-// Shown whenever a range is selected with no song preview open to loop it.
-export const OPEN_PREVIEW_MESSAGE = 'Open a song preview to loop the range.';
 
-function rangePlayback(setPointMessage, setPreviewMessage) {
+// Why the open preview cannot loop `selected`; `preview` is null when none is open.
+function loopBlocker(selected, preview) {
+  if (!selected) return null;
+  if (!preview) return 'Open a song preview to loop the range.';
+  return selected.start < preview.start || selected.end > preview.end + 0.001
+    ? 'Choose a preview that covers the whole range to loop it.' : null;
+}
+
+function rangePlayback(setPointMessage, setPreview) {
   let wasPlaying = false;
-  let lastPreviewMessage = null;
+  let lastPreviewKey = null;
   let lastPointMessage = null;
   let pendingRange = null;
   return (selected, reading, previewSong, t, isPlaying) => {
@@ -20,14 +26,14 @@ function rangePlayback(setPointMessage, setPreviewMessage) {
       lastPointMessage = pointUnavailable;
       setPointMessage(pointUnavailable);
     }
-    const message = !selected || pointUnavailable ? null
-      : !reading || !previewSong ? OPEN_PREVIEW_MESSAGE
-        : selected.start < reading.start || (Number.isFinite(reading.end) && selected.end > reading.end + 0.001)
-          ? 'Choose a preview that covers the whole range to loop it.' : null;
-    if (message !== lastPreviewMessage) {
-      lastPreviewMessage = message;
-      setPreviewMessage(message);
+    const preview = reading && previewSong
+      ? { start: reading.start, end: Number.isFinite(reading.end) ? reading.end : Infinity } : null;
+    const previewKey = preview ? `${preview.start}:${preview.end}` : 'closed';
+    if (previewKey !== lastPreviewKey) {
+      lastPreviewKey = previewKey;
+      setPreview(preview);
     }
+    const message = pointUnavailable ? null : loopBlocker(selected, preview);
     const rangeLoop = selected?.loop && !message && !pointUnavailable ? selected : null;
     const clockTime = reading?.t ?? t;
     const outside = rangeLoop && (clockTime < rangeLoop.start || clockTime >= rangeLoop.end || (reading?.ended && clockTime >= rangeLoop.end - 0.001));
@@ -51,7 +57,8 @@ export default function useTimelinePlayheadLoop({
   const rulerRef = useRef(null);
   const [onScreenId, setOnScreenId] = useState(null);
   const [playing, setPlaying] = useState(false);
-  const [previewMessage, setPreviewMessage] = useState(null);
+  // The open preview's coverage; undefined until the first frame has read the player.
+  const [preview, setPreview] = useState(undefined);
   const [pointMessage, setPointMessage] = useState(null);
   const loopRef = useRef(null);
   const loopJump = useRef(-Infinity); // never jumped; 0 would read as a jump at clock zero and mute the first loop-back for LOOP_SETTLE_MS
@@ -63,7 +70,7 @@ export default function useTimelinePlayheadLoop({
     let displayedShot;
     let lastShots;
     let lastClockUnavailable;
-    const updateRange = rangePlayback(setPointMessage, setPreviewMessage);
+    const updateRange = rangePlayback(setPointMessage, setPreview);
     const tick = () => {
       const { pxPerSec: px, originPx: origin = 0, shots: list, songClock: clock, durationSec: total, range: selected, onPreview: previewSong } = live.current;
       const reading = clock?.() || null;
@@ -112,6 +119,8 @@ export default function useTimelinePlayheadLoop({
     handle = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(handle);
   }, []);
+  // Derived during render, so a range that just became valid keeps its status row without waiting a frame.
+  const previewMessage = preview === undefined || pointMessage ? null : loopBlocker(live.current.range, preview);
   return { playheadRef, readoutRef, rulerRef, onScreenId, playing, previewMessage, pointMessage,
     loopRef, timeRef };
 }

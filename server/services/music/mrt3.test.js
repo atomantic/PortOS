@@ -35,10 +35,9 @@ it('keeps the model exclusive, orders frames and refuses unrelated stop requests
   }
 });
 
-it('locks every package by hash and leaves out the unused upstream cloud and CLI stack', () => {
-  // The header holds the regeneration recipe; a refresh without its excludes brings these back.
-  const entries = readFileSync(new URL('../../../scripts/ml/mrt3.lock', import.meta.url), 'utf8')
-    .split(/\r?\n/).filter(line => line && !line.startsWith('#'));
+it('keeps the unused cloud and CLI dependencies out of the hashed lock', () => {
+  const lock = readFileSync(new URL('../../../scripts/ml/mrt3.lock', import.meta.url), 'utf8');
+  const entries = lock.split('\n').filter(line => line && !line.startsWith('#'));
   const names = entries.map(line => line.split('==')[0]);
   for (const name of ['google-cloud-storage', 'simple-term-menu', 'gcsfs', 'grpcio', 'cryptography', 'aiohttp']) {
     expect(names).not.toContain(name);

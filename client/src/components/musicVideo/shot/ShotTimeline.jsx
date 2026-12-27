@@ -12,7 +12,7 @@ import { TIMELINE_MAX_PX_PER_SEC, clampPxPerSec, fitPxPerSec, lyricSpans, rulerS
 import { AUDIO_LAYER_ROW_H, TimelineAudioLayerPanel, TimelineAudioLayerRow, TimelineClipSoundRow, clipSoundShots } from './ShotTimelineAudioLayers.jsx';
 import { TimelineEffectLibrary, TimelineEffectSpans, TimelineEffectsPanel, TimelineInShotEffects } from './ShotTimelineEffects.jsx';
 import { TimelineRangeControls, TimelineRangeMarks } from './ShotTimelineRange.jsx';
-import useTimelinePlayheadLoop, { OPEN_PREVIEW_MESSAGE } from './useTimelinePlayheadLoop.js';
+import useTimelinePlayheadLoop from './useTimelinePlayheadLoop.js';
 import useTimelinePointerInteractions from './useTimelinePointerInteractions.js';
 import ShotTimelineToolbar from './ShotTimelineToolbar.jsx';
 import useTimelineEffectSelection from './useTimelineEffectSelection.js';
@@ -257,9 +257,6 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   live.current = { pxPerSec, originPx: leadPx, shots, songClock, durationSec, recording, range: validRange && !recording ? range : null, onPreview };
   const playhead = useTimelinePlayheadLoop({ live, scrollerRef });
   const { playheadRef, rulerRef, onScreenId, playing, previewMessage, pointMessage, loopRef, timeRef } = playhead;
-  // The hook reports the preview state a frame late; a valid range with no preview open is known now, so say so in this render.
-  const noPreviewOpen = validRange && !recording && !pointMessage && (!onPreview || !songClock?.());
-  const rangePreviewMessage = noPreviewOpen ? OPEN_PREVIEW_MESSAGE : previewMessage;
   const clipSoundRow = useMemo(() => clipSoundShots(project.scenes), [project.scenes]);
   const editLayer = (id, patch) => onEditAudioLayers(audioLayers.map((layer) => (layer.id === id ? { ...layer, ...patch } : layer)));
   const removeLayer = (id) => {
@@ -338,7 +335,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     if (!onPreview) return;
     const t = timeRef.current;
     if (playing) { onPreview(roundMs(t), false); return; }
-    if (validRange && range.loop && !rangePreviewMessage && !pointMessage) {
+    if (validRange && range.loop && !previewMessage && !pointMessage) {
       onPreview(t < range.start || t >= range.end ? range.start : roundMs(t), true, true);
       return;
     }
@@ -630,7 +627,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
           boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard}
           addingLayer={addingLayer || !!editor?.voice.take} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />
         {onRangeChange && <div inert={recording || undefined}><TimelineRangeControls range={range} valid={validRange} limit={rangeLimit} rangeMessage={rangeMessage}
-          previewMessage={rangePreviewMessage} pointMessage={pointMessage}
+          previewMessage={previewMessage} pointMessage={pointMessage}
           onSetPoint={(edge) => { if (!songClock?.()?.unknownSongOffset) setRangePoint(edge, timeRef.current); }}
           onSelectShot={() => { if (!songClock?.()?.unknownSongOffset) selectShotRange(); }} removal={rangeRemoval}
           onChange={onRangeChange} excerpts={excerpts} draftUnavailable={draftUnavailable} projectId={project.id} /></div>}

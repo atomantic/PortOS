@@ -1,10 +1,8 @@
 # magenta-rt[mlx]==3.0.0, CPython 3.12 macOS arm64 wheels, uv cutoff 2026-12-19
-# Excluded on purpose: google-cloud-storage and simple-term-menu (declared by
-# magenta-rt, imported only by its command line, which PortOS never runs; the
-# worker downloads with huggingface_hub) and gcsfs (etils extra that orbax asks
-# for gs:// paths; the worker opens local files only). Installed with --no-deps.
-# Regenerate with a uv that supports --excludes (0.13.7 does), then keep one
-# line per package (join uv's continuation lines and drop its comments):
+# Excluded roots (and what only they pull in): google-cloud-storage and simple-term-menu are
+# declared by magenta-rt for its upstream `models` command, and gcsfs is an orbax-checkpoint
+# extra for gs:// paths. scripts/ml/mrt3.py runs no upstream CLI and opens local files only,
+# so keep them out on refresh. Regenerate (uv 0.13.7) with:
 #   printf 'magenta-rt[mlx]==3.0.0\n' > in.txt
 #   printf 'google-cloud-storage\nsimple-term-menu\ngcsfs\n' > excludes.txt
 #   MACOSX_DEPLOYMENT_TARGET=14.0 uv --no-config pip compile in.txt --excludes excludes.txt \

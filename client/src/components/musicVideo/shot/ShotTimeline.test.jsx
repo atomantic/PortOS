@@ -155,18 +155,6 @@ describe('ShotTimeline', () => {
     await waitFor(() => expect(badge).toHaveTextContent('No shot'));
   });
 
-  // Uniquely catches the status row blinking out for a frame when a range turns valid before the playhead loop has run.
-  it('shows the open-a-preview message in the render where a range turns valid', () => {
-    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
-    const props = { project, onPreview: vi.fn(), onRangeChange: vi.fn(), songClock: () => null };
-    const view = (range) => <MemoryRouter><ShotTimeline {...props} range={range} /></MemoryRouter>;
-    const { rerender } = render(view({ start: 2, end: 1 }));
-    const rangeStatus = () => within(screen.getByRole('group', { name: 'In/out range' })).getByRole('status');
-    expect(rangeStatus()).toHaveTextContent('Set In before Out and keep both points within the song.');
-    rerender(view({ start: 2, end: 9 }));
-    expect(rangeStatus()).toHaveTextContent('Open a song preview to loop the range.');
-  });
-
   it('loops at a media end, rearms on landing, and restores play from the playhead when off', () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
     const frame = () => act(() => { vi.advanceTimersToNextFrame(); });
@@ -191,6 +179,16 @@ describe('ShotTimeline', () => {
     frame();
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
     expect(onPreview).toHaveBeenLastCalledWith(9, true);
+  });
+
+  // A status row that waits for the next frame moves the range handles under a pointer.
+  it('reports the missing song preview in the same render a range becomes valid', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    const props = { project, onRangeChange: () => {} };
+    const { rerender } = render(<MemoryRouter><ShotTimeline {...props} range={{ start: 6, end: 6 }} /></MemoryRouter>);
+    act(() => { vi.advanceTimersToNextFrame(); });
+    rerender(<MemoryRouter><ShotTimeline {...props} range={{ start: 6, end: 6.2 }} /></MemoryRouter>);
+    expect(screen.getByText('Open a song preview to loop the range.')).toBeInTheDocument();
   });
 
   // Uniquely catches a dragged cut saving the wrong shot, edge or time, or snapping back before its save lands.

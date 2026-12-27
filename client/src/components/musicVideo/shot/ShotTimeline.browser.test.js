@@ -162,9 +162,6 @@ describe.skipIf(!chrome)('ShotTimeline fine-pointer target hit-testing', () => {
 
       // Reset to a closely spaced range (start = 6, end = 6.2 -> ~4px apart at fit zoom) and drag Out right.
       await page.evaluate(() => window.setTimelineRange({ start: 6, end: 6.2 }));
-      // The playhead loop adds this status on the frame after a range turns valid, which moves the handles.
-      // Measure only once it is there, or the pointer can land on the other handle.
-      await page.getByRole('status').filter({ hasText: 'Open a song preview to loop the range.' }).waitFor();
       const closeOutBox = await outSlider.boundingBox();
       const outCx = closeOutBox.x + closeOutBox.width / 2;
       const outCy = closeOutBox.y + closeOutBox.height / 2;
