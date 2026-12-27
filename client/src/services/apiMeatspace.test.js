@@ -119,6 +119,36 @@ describe('POST completion cache invalidation', () => {
     await invoke(api);
     expect(readCachedPostStatus()).toBe(true);
   });
+
+  it.each([
+    ['submitPostSession (requested lapsed)', (api) => api.submitPostSession({ id: 's1', status: 'lapsed' }), { id: 's1', status: 'lapsed' }],
+    ['submitPostSession (requested lapsed, minimal response)', (api) => api.submitPostSession({ id: 's1', status: 'lapsed' }), { id: 's1' }],
+    ['submitPostSession (server authoritative lapsed)', (api) => api.submitPostSession({ id: 's1' }), { id: 's1', status: 'lapsed' }],
+    ['submitTrainingRun (requested lapsed)', (api) => api.submitTrainingRun({ id: 'r1', status: 'lapsed', attempts: [] }), { id: 'r1', status: 'lapsed', attempts: [] }],
+    ['submitTrainingRun (requested lapsed, minimal response)', (api) => api.submitTrainingRun({ id: 'r1', status: 'lapsed', attempts: [] }), { id: 'r1', attempts: [] }],
+    ['submitTrainingRun (server authoritative lapsed)', (api) => api.submitTrainingRun({ id: 'r1', attempts: [] }), { id: 'r1', status: 'lapsed', attempts: [] }],
+  ])('%s does not mark POST completed today', async (_label, invoke, response) => {
+    const api = await import('./apiMeatspace.js');
+    const { __resetRenderPracticeOfferCache, readCachedPostStatus } = await import('../lib/postCompletionCache.js');
+    __resetRenderPracticeOfferCache();
+
+    request.mockResolvedValueOnce(response);
+    await invoke(api);
+    expect(readCachedPostStatus()).toBeNull();
+  });
+
+  it.each([
+    ['submitPostSession (completed)', (api) => api.submitPostSession({ id: 's2', status: 'completed' }), { id: 's2', status: 'completed', score: 85 }],
+    ['submitTrainingRun (completed)', (api) => api.submitTrainingRun({ id: 'r2', status: 'completed', attempts: [] }), { id: 'r2', status: 'completed', attempts: [] }],
+  ])('%s still marks POST completed today', async (_label, invoke, response) => {
+    const api = await import('./apiMeatspace.js');
+    const { __resetRenderPracticeOfferCache, readCachedPostStatus } = await import('../lib/postCompletionCache.js');
+    __resetRenderPracticeOfferCache();
+
+    request.mockResolvedValueOnce(response);
+    await invoke(api);
+    expect(readCachedPostStatus()).toBe(true);
+  });
 });
 
 describe('substance event identity', () => {

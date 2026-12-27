@@ -65,6 +65,14 @@ export const markPostCompletedToday = () => {
   writeCachedStatus(currentDay, true);
 };
 
+export const markPostCompletedTodayIfCompleted = ({ requestedStatus, resultStatus } = {}) => {
+  if (requestedStatus === 'lapsed' || resultStatus === 'lapsed') {
+    return false;
+  }
+  markPostCompletedToday();
+  return true;
+};
+
 export const ensurePostStatus = (fetchStats, { force = false } = {}) => {
   const currentDay = today();
   const cached = readCachedPostStatus(currentDay);

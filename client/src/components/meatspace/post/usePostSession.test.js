@@ -16,9 +16,11 @@ import {
   submitTrainingRun,
 } from '../../../services/apiMeatspace.js';
 import { usePostSession, hasRecordedEvidence } from './usePostSession';
+import { __resetRenderPracticeOfferCache, readCachedPostStatus } from '../../../lib/postCompletionCache.js';
 
 beforeEach(() => {
   localStorage.clear();
+  __resetRenderPracticeOfferCache();
 });
 
 describe('usePostSession — Applied Numeracy', () => {
@@ -2506,6 +2508,7 @@ describe('usePostSession — lapsed status persistence and evidence detection', 
     await act(async () => { await restored.result.current.saveSession({}); });
     expect(submitPostSession).toHaveBeenCalledTimes(1);
     expect(submitPostSession.mock.calls[0][0]).toMatchObject({ status: 'lapsed' });
+    expect(readCachedPostStatus()).toBeNull();
   });
 
   it('persists status: lapsed on submitTrainingRun when a training session lapses', async () => {
@@ -2539,5 +2542,85 @@ describe('usePostSession — lapsed status persistence and evidence detection', 
     await act(async () => { await restored.result.current.saveSession({}); });
     expect(submitTrainingRun).toHaveBeenCalledTimes(1);
     expect(submitTrainingRun.mock.calls[0][0]).toMatchObject({ status: 'lapsed' });
+    expect(readCachedPostStatus()).toBeNull();
+  });
+
+  it('does not mark POST completed today when the server authoritatively returns status: lapsed', async () => {
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1 },
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      })
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1 },
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      });
+    submitPostSession.mockResolvedValueOnce({ id: 'srv-lapsed-scored', score: 100, status: 'lapsed', tasks: [] });
+    submitTrainingRun.mockResolvedValueOnce({ id: 'srv-lapsed-train', status: 'lapsed', attempts: [] });
+
+    const scored = renderHook(() => usePostSession());
+    await act(async () => {
+      await scored.result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 }],
+      });
+    });
+    act(() => { scored.result.current.submitAnswer('42'); });
+    await act(async () => { await scored.result.current.saveSession({}); });
+    expect(readCachedPostStatus()).toBeNull();
+
+    const training = renderHook(() => usePostSession());
+    await act(async () => {
+      await training.result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 }],
+        training: true,
+      });
+    });
+    act(() => { training.result.current.submitAnswer('42'); });
+    act(() => { training.result.current.acknowledgeAnswer(); });
+    await act(async () => { await training.result.current.saveSession({}); });
+    expect(readCachedPostStatus()).toBeNull();
+  });
+
+  it('marks POST completed today for ordinary completed scored and training saves', async () => {
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1 },
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      })
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1 },
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      });
+    submitPostSession.mockResolvedValueOnce({ id: 'ok-scored', score: 100, tasks: [] });
+    submitTrainingRun.mockResolvedValueOnce({ id: 'ok-train', attempts: [] });
+
+    const scored = renderHook(() => usePostSession());
+    await act(async () => {
+      await scored.result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 }],
+      });
+    });
+    act(() => { scored.result.current.submitAnswer('42'); });
+    await act(async () => { await scored.result.current.saveSession({}); });
+    expect(readCachedPostStatus()).toBe(true);
+
+    __resetRenderPracticeOfferCache();
+    expect(readCachedPostStatus()).toBeNull();
+
+    const training = renderHook(() => usePostSession());
+    await act(async () => {
+      await training.result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 }],
+        training: true,
+      });
+    });
+    act(() => { training.result.current.submitAnswer('42'); });
+    act(() => { training.result.current.acknowledgeAnswer(); });
+    await act(async () => { await training.result.current.saveSession({}); });
+    expect(readCachedPostStatus()).toBe(true);
   });
 });
