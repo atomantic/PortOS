@@ -16,6 +16,7 @@ import { galleryRowKey } from './useGalleryPage';
 import { useMediaDelete } from './useMediaDelete';
 import { useMediaHideToggle } from './useMediaHideToggle';
 import useMediaPreviewActions from './useMediaPreviewActions';
+import { savedAnalysisPrompt } from '../components/media/mediaDetail.js';
 
 /**
  * @param {object} options
@@ -92,6 +93,11 @@ export default function useMediaLibraryActions({ page, items, listsHidden, notif
     updateRow(item, data => ({ ...data, prompt: prompt === '(no prompt)' ? '' : prompt }));
     refresh();
   }, [updateRow, refresh]);
+  const [analysisItem, setAnalysisItem] = useState(null);
+  const handleAnalysis = useCallback(result => {
+    const saved = savedAnalysisPrompt(result);
+    if (saved) savePrompt(saved.item, saved.prompt);
+  }, [savePrompt]);
   const savePoster = useCallback((item, result) => updateRow(item, data => ({ ...data, thumbnail: result.thumbnail, posterSec: result.posterSec })), [updateRow]);
 
   const shared = {
@@ -104,7 +110,7 @@ export default function useMediaLibraryActions({ page, items, listsHidden, notif
     onToggleHidden: toggleHidden,
   };
   return {
-    cardActions: { ...shared, onUpscale: setUpscaleItem, onMakeVertical: makeVertical, onAnnotate: annotate, onCancelPendingDelete: cancelPendingDelete },
+    cardActions: { ...shared, onUpscale: setUpscaleItem, onMakeVertical: makeVertical, onAnnotate: annotate, onAnalyzePrompt: setAnalysisItem, onCancelPendingDelete: cancelPendingDelete },
     previewActions: {
       ...shared,
       onClean: item => preview.handleClean(item?.raw || item),
@@ -113,6 +119,7 @@ export default function useMediaLibraryActions({ page, items, listsHidden, notif
       onPromptSaved: savePrompt,
       onPosterSaved: savePoster,
     },
+    promptAnalysisModal: { item: analysisItem, open: Boolean(analysisItem), onClose: () => setAnalysisItem(null), onResult: handleAnalysis },
     upscaleDrawer: { item: upscaleItem, onClose: () => setUpscaleItem(null), onUpscaled },
     pendingPeerNames,
     updateRow,

@@ -80,6 +80,7 @@ export default function PromptFromMedia({
   showHistory = !initialSource && !setPrompt,
   preferLocal = false,
   offerNativeVideo = false,
+  onOpenSource,
   onResult,
 }) {
   const navigate = useNavigate();
@@ -283,10 +284,12 @@ export default function PromptFromMedia({
     }
     setResult(data);
     // Name the trim rather than letting a cut prompt read as a thin analysis.
-    if (data.videoPromptTruncated) {
+    if (data.assetPromptSaveError) {
+      toast.warning(data.assetPromptSaveError);
+    } else if (data.videoPromptTruncated) {
       toast.warning(`Prompts ready — the video prompt was trimmed to fit the ${maxVideoPromptLength} character render limit`);
     } else {
-      toast.success('Prompts ready');
+      toast.success(data.assetPromptSaved ? 'Prompts ready and saved to source media' : 'Prompts ready');
     }
     if (onResult) onResult(data);
     if (data.examinationId) {
@@ -494,7 +497,7 @@ export default function PromptFromMedia({
           )}
           {showHistory && (
             <MediaPromptHistoryTable history={history} error={historyError} loading={historyLoading} retry={retryHistory}
-              offset={historyOffset} selectedId={examinationId} running={running}
+              offset={historyOffset} selectedId={examinationId} running={running} onOpenSource={onOpenSource}
               onNewer={() => setHistoryOffset(value => Math.max(0, value - 20))}
               onOlder={() => setHistoryOffset(value => value + 20)}
               onOpen={id => {
