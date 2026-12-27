@@ -37,13 +37,15 @@ describe('voice rig contract', () => {
     expect(() => inspectVoiceRigGlb(glb(doc => { doc.meshes[0].primitives[0].targets = []; }))).toThrow(/morph targets/);
     expect(() => inspectVoiceRigGlb(glb(doc => { doc.accessors[0].count = 1000000000; }))).toThrow(/accessor exceeds/);
   });
-  it('keeps the legacy automatic renderer and rejects mismatched portrait bindings', () => {
+  it('keeps the legacy automatic renderer and preserves attached rigs across fallback portrait changes', () => {
     const rig = { mediaKey: 'alba.glb', sourceAvatar: 'alba.png', camera: { height: .35, target: [0, 0, .055] } };
     expect(normalizeChannels({ channels: [{ avatar: 'alba.png', renderer: 'rigged', rig }] }).channels[0]).toMatchObject({ renderer: 'rigged', rig });
-    expect(normalizeChannels({ channels: [{ avatar: 'other.png', renderer: 'rigged', rig }] }).channels[0]).toEqual({ label: '', avatar: 'other.png', agent: {}, renderer: 'still' });
+    expect(normalizeChannels({ channels: [{ avatar: 'other.png', renderer: 'rigged', rig }] }).channels[0]).toEqual({ label: '', avatar: 'other.png', agent: {}, renderer: 'rigged', rig });
+    expect(normalizeChannels({ channels: [{ avatar: 'other.png', renderer: 'rigged' }] }).channels[0]).toEqual({ label: '', avatar: 'other.png', agent: {}, renderer: 'still' });
     expect(normalizeChannels({}).channels[0]).toEqual({ label: '', avatar: null, agent: {} });
     expect(voiceAvatarChannelPatchSchema.safeParse({ renderer: 'rigged', rig }).success).toBe(true);
-    expect(voiceAvatarChannelPatchSchema.safeParse({ rig: { mediaKey: 'alba.glb' } }).success).toBe(false);
+    expect(voiceAvatarChannelPatchSchema.safeParse({ rig: { mediaKey: 'alba.glb' } }).success).toBe(true);
+    expect(voiceAvatarChannelPatchSchema.safeParse({ rig: {} }).success).toBe(false);
     expect(normalizeVoiceRig({ mediaKey: '../outside.glb', sourceAvatar: null })).toBeNull();
     expect(isRigMediaKey('file\\outside.glb')).toBe(false);
   });

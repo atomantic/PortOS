@@ -14,6 +14,10 @@ export const splashSlotSchema = z.strictObject({
   maxMemoryGib: z.number().int().min(8),
   cacheDiskGib: z.union([z.literal('auto'), z.number()]).refine(isSplashCacheDiskGib),
 });
+export const splashSlotSaveSchema = z.strictObject({
+  ...splashSlotSchema.shape,
+  previousPort: splashSlotPortSchema.optional(),
+});
 export const splashSlotsSchema = z.array(splashSlotSchema)
   .refine(slots => new Set(slots.map(slot => slot.port)).size === slots.length, 'Splash slot ports must be unique');
 

@@ -7,7 +7,7 @@
 import { useEffect, useCallback } from 'react';
 import toast from './ui/Toast';
 import socket from '../services/socket';
-import { reportDatabaseUnavailable } from '../services/databaseStatus.js';
+import { isDatabaseUnavailableCode, reportDatabaseUnavailable } from '../services/databaseStatus.js';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 
@@ -60,7 +60,7 @@ export function useErrorNotifications() {
 
       // Route database outages into the single inline DatabaseStatusBanner
       // instead of stacking duplicate red error toasts on every failed widget.
-      if (error.code === 'DATABASE_UNAVAILABLE') {
+      if (isDatabaseUnavailableCode(error.code)) {
         reportDatabaseUnavailable(error.message);
         console.warn(`[${error.code}] ${error.message}${formatContext(error.context)}`);
         return;

@@ -141,6 +141,11 @@ export async function getProjectSummariesByIds(ids, options) {
   return (await selectBackend()).getProjectSummariesByIds(ids, options);
 }
 
+/** True when the project exists (and is not soft-deleted unless includeDeleted); avoids loading the JSONB body. */
+export async function projectExists(id, options = {}) {
+  return (await selectBackend()).projectExists(id, options);
+}
+
 /** The record exactly as stored, with no dependency or catalog presentation (a pacing recut hashes it). */
 export async function getStoredProjectRecord(id, options = {}) {
   return (await selectBackend()).getProject(id, options);

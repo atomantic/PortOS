@@ -35,7 +35,7 @@ describe('stageGroupLabel', () => {
   });
 
   it('falls back to a known leading word for pre-dash names', () => {
-    expect(stageGroupLabel('CoS Agent Briefing')).toBe('CoS');
+    expect(stageGroupLabel('CoS Agent Briefing')).toBe('Chief of Staff');
     expect(stageGroupLabel('Brain Classifier')).toBe('Brain');
     expect(stageGroupLabel('App Detection')).toBe('App Detection');
   });
@@ -45,7 +45,7 @@ describe('stageGroupLabel', () => {
   });
 
   it('matches a word prefix on a hyphenated stage key', () => {
-    expect(stageGroupLabel('cos-task-enhance')).toBe('CoS');
+    expect(stageGroupLabel('cos-task-enhance')).toBe('Chief of Staff');
     expect(stageGroupLabel('brain-classifier')).toBe('Brain');
   });
 
@@ -88,7 +88,7 @@ describe('buildStageGroups', () => {
     expect(totalCount).toBe(6);
     expect(matchCount).toBe(6);
     expect(groups.map(g => g.label)).toEqual([
-      'Brain', 'CoS', 'Creative Director', 'Pipeline', OTHER_GROUP_LABEL,
+      'Brain', 'Chief of Staff', 'Creative Director', 'Pipeline', OTHER_GROUP_LABEL,
     ]);
   });
 
@@ -175,7 +175,7 @@ describe('buildStageGroups', () => {
 
   it('groups a name-less stage by its key', () => {
     const { groups } = buildStageGroups({ 'cos-task-enhance': {} });
-    expect(groups[0].label).toBe('CoS');
+    expect(groups[0].label).toBe('Chief of Staff');
   });
 
   it('merges case-variant family names into one group, keeping the first spelling', () => {

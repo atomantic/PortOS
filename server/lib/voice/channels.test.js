@@ -71,4 +71,19 @@ describe('channel agent overrides', () => {
     expect(channels[0]).toEqual({ label: 'A', avatar: 'a.png', agent: { name: 'Scout' } });
     expect(channels[1]).toEqual({ label: '', avatar: null, agent: {} });
   });
+
+  it('preserves attached humanoid and photo-derived 3D rigs when the fallback portrait changes', () => {
+    const humanoidRig = { humanoidAvatarId: 'humanoid-1', sourceAvatar: 'old.png' };
+    const photoRig = { mediaKey: 'photo-rig.glb', sourceAvatar: 'old.png' };
+    const { channels } = normalizeChannels({
+      channels: [
+        { label: 'Operator', avatar: 'new.png', renderer: 'rigged', rig: humanoidRig },
+        { label: 'Research', avatar: 'other.png', renderer: 'rigged', rig: photoRig },
+        { label: 'Ops', avatar: null, renderer: 'rigged', rig: { humanoidAvatarId: 'humanoid-2' } },
+      ],
+    });
+    expect(channels[0]).toEqual({ label: 'Operator', avatar: 'new.png', agent: {}, renderer: 'rigged', rig: humanoidRig });
+    expect(channels[1]).toEqual({ label: 'Research', avatar: 'other.png', agent: {}, renderer: 'rigged', rig: photoRig });
+    expect(channels[2]).toEqual({ label: 'Ops', avatar: null, agent: {}, renderer: 'rigged', rig: { humanoidAvatarId: 'humanoid-2' } });
+  });
 });

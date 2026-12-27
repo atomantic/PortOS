@@ -268,13 +268,13 @@ describe('huggingFaceCatalog', () => {
 
   })
 
-  it.each(['auto', 'manual'])('shows the terms link for a %s gated GGUF result discovered through repo metadata', async (gated) => {
+  it.each(['auto', 'manual'])('shows the terms link and gatedMode for a %s gated GGUF result discovered through repo metadata', async (gated) => {
     const repo = `example-org/Gated-${gated}-GGUF`
     fetch
       .mockResolvedValueOnce(response([{ modelId: repo, downloads: 100, tags: ['gguf'], siblings: [{ rfilename: 'Model-Q4_K_M.gguf' }] }]))
       .mockResolvedValueOnce(response({ id: repo, gated, siblings: [{ rfilename: 'Model-Q4_K_M.gguf', size: 5_000_000_000 }] }))
     const [result] = await searchHuggingFaceModels({ backend: 'ollama', query: 'gated' })
-    expect(result).toMatchObject({ repository: repo, gated: true })
+    expect(result).toMatchObject({ repository: repo, gated: true, gatedMode: gated })
   })
 
   describe('quant variants + RAM-aware default', () => {
@@ -1193,6 +1193,27 @@ describe('huggingFaceCatalog', () => {
 
       expect(Date.now() - started).toBeLessThan(2000)
       expect(catalog[0].variants).toBeUndefined()
+    })
+
+    it.each(['auto', 'manual'])('propagates %s gatedMode when enriching a gated HF-backed curated entry', async (gated) => {
+      const repo = `example-org/Curated-Gated-${gated}-GGUF`
+      fetch.mockResolvedValueOnce(response({
+        id: repo,
+        gated,
+        siblings: [{ rfilename: 'Model-Q4_K_M.gguf', size: 4_000_000_000 }],
+      }))
+      const catalog = [{ id: `hf.co/${repo}:Q4_K_M`, key: `curated-${gated}`, name: 'Curated Gated', category: 'chat', size: '4.0 GB', gated: false, gatedMode: null }]
+      await enrichCatalogWithVariants(catalog, { backend: 'ollama', systemMemoryBytes: 128 * 1024 ** 3 })
+      expect(catalog[0]).toMatchObject({ gated: true, gatedMode: gated })
+    })
+
+    it('keeps bare Ollama registry entries ungated during enrichment', async () => {
+      __resetOllamaRegistryCache()
+      fetch.mockImplementation(ollamaRegistry(['4b-q4_K_M'], { '4b-q4_K_M': 3_300_000_000 }))
+      const catalog = [{ id: 'gemma3:4b', key: 'gemma3-4b-it', name: 'Gemma 3 4B IT', category: 'general', params: '4B', size: '3.3 GB', repository: 'google/gemma-3-4b-it', gated: false, gatedMode: null }]
+      await enrichCatalogWithVariants(catalog, { backend: 'ollama', systemMemoryBytes: 64 * 1024 ** 3 })
+      expect(catalog[0].gated).toBe(false)
+      expect(catalog[0].gatedMode).toBeNull()
     })
   })
 

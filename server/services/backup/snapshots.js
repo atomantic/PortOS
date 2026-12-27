@@ -20,7 +20,8 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { BACKUP_SNAPSHOTS_DIR } from '../../lib/backupConfig.js';
 import { macosAccessDenied } from '../../lib/fullDiskAccess.js';
 import { isSafeSnapshotSource } from '../../lib/sharedSchemas.js';
-import { forgetSnapshotSummary, readSnapshotSummaries } from './snapshotIndex.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { forgetSnapshotSummary, readSnapshotSummaries, SNAPSHOT_SCAN_CONCURRENCY } from './snapshotIndex.js';
 import { readRehearsalReport } from './rehearsalReport.js';
 import { backupFilesystemFailure, prepareBackupTreeRemoval, watchBackupProcess } from './rsync.js';
 import { readDirectoryIdentities } from './directoryIdentity.js';
@@ -303,7 +304,7 @@ export async function listSnapshots(destPath, { includeAccessRemediation = false
   if (!destPath) return [];
 
   const inventory = await readSnapshotSummaries(destPath, () => discoverSnapshots(destPath, includeAccessRemediation));
-  const snapshots = await Promise.all(inventory.map(async ({ id, source, key, snapshotDir, currentSource, summary, deletionPending }) => {
+  const snapshots = await mapWithConcurrency(inventory, SNAPSHOT_SCAN_CONCURRENCY, async ({ id, source, key, snapshotDir, currentSource, summary, deletionPending }) => {
     // Older clients already use interrupted to block reads and allow deletion.
     const { incomplete, failed, interrupted } = deletionPending
       ? { incomplete: false, failed: false, interrupted: true }
@@ -325,7 +326,7 @@ export async function listSnapshots(destPath, { includeAccessRemediation = false
       createdAt: summary.generatedAt,
       fileCount: summary.fileCount,
     };
-  }));
+  });
 
   return snapshots.sort((a, b) => {
     if (a.createdAt && b.createdAt) return b.createdAt.localeCompare(a.createdAt)
@@ -352,7 +353,7 @@ async function discoverSnapshots(destPath, includeAccessRemediation) {
     return [];
   });
   const directories = rootEntries.filter(entry => entry.isDirectory());
-  const descriptors = (await Promise.all(directories.map(async (entry) => {
+  const descriptors = (await mapWithConcurrency(directories, SNAPSHOT_SCAN_CONCURRENCY, async (entry) => {
     const pendingId = deletionRemnantId(entry);
     if (pendingId) return [{ id: pendingId, source: LEGACY_SNAPSHOT_SOURCE, deletionPending: true }];
     if (entry.name.startsWith('.')) return [];
@@ -377,7 +378,7 @@ async function discoverSnapshots(destPath, includeAccessRemediation) {
       return child.isDirectory() && !child.name.startsWith('.') && SNAPSHOT_ID_PATTERN.test(child.name)
         ? [{ id: child.name, source: entry.name }] : [];
     });
-  }))).flat();
+  })).flat();
 
   const byKey = new Map();
   for (const { id, source, deletionPending } of descriptors) {
@@ -610,7 +611,7 @@ export async function pruneOldSnapshots(destPath, retentionCount) {
   const candidateIds = entries.filter(entry => entry.isDirectory() && !entry.name.startsWith('.')
     && SNAPSHOT_ID_PATTERN.test(entry.name) && !retryIds.has(entry.name)).map(entry => entry.name);
 
-  const descriptors = (await Promise.all(candidateIds.map(async (id) => {
+  const descriptors = (await mapWithConcurrency(candidateIds, SNAPSHOT_SCAN_CONCURRENCY, async (id) => {
     const snapshotDir = join(sourceRoot, id);
     const { incomplete, failed, interrupted } = await snapshotState(snapshotDir, id, true);
     if (interrupted) return { id, snapshotDir, interrupted: true };
@@ -619,7 +620,7 @@ export async function pruneOldSnapshots(destPath, retentionCount) {
     // never candidates, so their manifests need no admission check.
     if (unlimited) return { id, snapshotDir };
     return await isRetentionEligibleSnapshot(snapshotDir, id, requiresDatabase) ? { id, snapshotDir } : null;
-  }))).filter(Boolean);
+  })).filter(Boolean);
 
   // Newest-first by snapshot id (an ISO-style timestamp that never depends on
   // reading the manifest). IDs are unique within this source namespace.

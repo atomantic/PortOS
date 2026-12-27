@@ -47,7 +47,11 @@ import {
   computeOverallMastery,
   MASTERY_WINDOW,
 } from './meatspacePostMemory.js';
-import { selectMasteryWeighted } from './meatspacePostMemory/drills.js';
+import {
+  ELEMENT_FLASH_WORKING_SET_SIZE,
+  selectElementFlashCandidates,
+  selectMasteryWeighted,
+} from './meatspacePostMemory/drills.js';
 import { collectDelayedRecallResults } from './meatspacePostMemory/mastery.js';
 
 // =============================================================================
@@ -359,6 +363,7 @@ describe('generateMemoryDrill', () => {
     const drill = await generateMemoryDrill({ mode: 'element-flash', count: 5 });
     expect(drill).toBeTruthy();
     expect(drill.type).toBe('memory-element-flash');
+    expect(drill.selfPaced).toBe(true);
     expect(drill.questions.length).toBe(5);
 
     for (const q of drill.questions) {
@@ -366,6 +371,91 @@ describe('generateMemoryDrill', () => {
       expect(q.expected).toBeTruthy();
       expect(['name-to-symbol', 'symbol-to-name']).toContain(q.direction);
     }
+  });
+
+  describe('element-flash active working set', () => {
+    it('restricts unmastered candidates to a bounded working set ordered by atomic number', async () => {
+      expect(ELEMENT_FLASH_WORKING_SET_SIZE).toBeGreaterThanOrEqual(6);
+      expect(ELEMENT_FLASH_WORKING_SET_SIZE).toBeLessThanOrEqual(8);
+
+      const expectedWorkingSet = ['H', 'He', 'Li', 'Be', 'B', 'C', 'N', 'O'].slice(0, ELEMENT_FLASH_WORKING_SET_SIZE);
+      const candidates = selectElementFlashCandidates(ELEMENTS_SONG.content.elementMap, {});
+      expect(candidates.map(([sym]) => sym)).toEqual(expectedWorkingSet);
+
+      readJSONFile.mockResolvedValue({
+        items: [{ ...ELEMENTS_SONG, mastery: { overallPct: 0, chunks: {}, elements: {} } }],
+      });
+
+      const allowed = new Set(expectedWorkingSet);
+      for (let i = 0; i < 10; i++) {
+        const drill = await generateMemoryDrill({ mode: 'element-flash', count: 5, memoryItemId: 'elements-song' });
+        expect(drill.selfPaced).toBe(true);
+        expect(drill.questions).toHaveLength(5);
+        for (const q of drill.questions) {
+          expect(allowed.has(q.element)).toBe(true);
+        }
+      }
+    });
+
+    it('keeps elements in the working set until mastered and refills open slots by atomic number', () => {
+      // H has 2/2 (below MASTERY_MIN_ATTEMPTS=3) and He has 2/3 (below 0.8):
+      // neither is mastered yet, so the working set stays H..O.
+      const beforeMastery = selectElementFlashCandidates(ELEMENTS_SONG.content.elementMap, {
+        H: { correct: 2, attempts: 2, recent: [1, 1] },
+        He: { correct: 2, attempts: 3, recent: [1, 1, 0] },
+      });
+      expect(beforeMastery.map(([sym]) => sym)).toEqual(['H', 'He', 'Li', 'Be', 'B', 'C', 'N', 'O']);
+
+      // Once H (1) and B (5) clear the mastery gate (3/3), they move to the
+      // mastered pool and F (9) + Ne (10) refill the two open working-set slots.
+      const afterMastery = selectElementFlashCandidates(ELEMENTS_SONG.content.elementMap, {
+        H: { correct: 3, attempts: 3, recent: [1, 1, 1] },
+        B: { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: '2026-06-01T00:00:00.000Z' },
+      });
+      const activeUnmastered = afterMastery.slice(0, ELEMENT_FLASH_WORKING_SET_SIZE).map(([sym]) => sym);
+      const masteredPool = afterMastery.slice(ELEMENT_FLASH_WORKING_SET_SIZE).map(([sym]) => sym);
+      expect(activeUnmastered).toEqual(['He', 'Li', 'Be', 'C', 'N', 'O', 'F', 'Ne']);
+      expect(masteredPool).toEqual(['H', 'B']);
+    });
+
+    it('orders working set by atomicNumber even when elementMap keys are out of order (Hg=80)', () => {
+      // Master elements 1..24 so the next unmastered elements start at Mn (25), Fe (26)...
+      // In elementsSongSeed.js, Hg (80) is stored right between Mn (25) and Fe (26).
+      const elements = {};
+      for (const [sym, info] of Object.entries(ELEMENTS_SONG.content.elementMap)) {
+        if (info.atomicNumber <= 24) {
+          elements[sym] = { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: '2026-06-01T00:00:00.000Z' };
+        }
+      }
+      const candidates = selectElementFlashCandidates(ELEMENTS_SONG.content.elementMap, elements);
+      const activeUnmastered = candidates.slice(0, ELEMENT_FLASH_WORKING_SET_SIZE).map(([sym]) => sym);
+      expect(activeUnmastered).toEqual(['Mn', 'Fe', 'Co', 'Ni', 'Cu', 'Zn', 'Ga', 'Ge']);
+      expect(activeUnmastered).not.toContain('Hg');
+    });
+
+    it('preserves the 20% maintenance share of mastered elements alongside the active working set', async () => {
+      const elements = {
+        H: { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: '2026-06-01T00:00:00.000Z', lastPracticed: '2026-06-01T00:00:00.000Z' },
+        He: { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: '2026-06-02T00:00:00.000Z', lastPracticed: '2026-06-05T00:00:00.000Z' },
+      };
+      readJSONFile.mockResolvedValue({
+        items: [{ ...ELEMENTS_SONG, mastery: { overallPct: 2, chunks: {}, elements } }],
+      });
+
+      const activeWorkingSet = new Set(['Li', 'Be', 'B', 'C', 'N', 'O', 'F', 'Ne']);
+      const masteredSet = new Set(['H', 'He']);
+
+      const drill = await generateMemoryDrill({ mode: 'element-flash', count: 5, memoryItemId: 'elements-song' });
+      expect(drill.selfPaced).toBe(true);
+      expect(drill.questions).toHaveLength(5);
+
+      const unmasteredPicked = drill.questions.filter(q => activeWorkingSet.has(q.element));
+      const masteredPicked = drill.questions.filter(q => masteredSet.has(q.element));
+      expect(unmasteredPicked).toHaveLength(4);
+      expect(masteredPicked).toHaveLength(1);
+      // Oldest-practiced mastered element (H) is selected for maintenance.
+      expect(masteredPicked[0].element).toBe('H');
+    });
   });
 
   it('picks lowest mastery item by default', async () => {

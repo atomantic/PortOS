@@ -199,6 +199,18 @@ export const clipReversed = (scene) => scene?.reverse === true && scene?.shotMod
 /** Only footage cuts have a decoded clip to rewind. Keep lip-sync performances on the song. */
 export const canRewindFootage = (scene, mode) => scene?.shotMode !== 'performance'
   && (mode === 'concat' || (mode === 'composed' && sceneVisualLayer(scene, { layered: true }) === 'footage'));
+
+/** Plain-language reason footage rewind is unavailable on this shot, or null when available. */
+export function rewindFootageUnavailableReason(scene, mode) {
+  if (canRewindFootage(scene, mode)) return null;
+  if (scene?.shotMode === 'performance') return 'Unavailable on lip-sync performance shots to keep audio in sync.';
+  if (mode === 'composed') {
+    const layer = sceneVisualLayer(scene, { layered: true });
+    if (layer === 'still') return 'Unavailable on still shots — requires a video footage layer.';
+    return 'Unavailable on non-footage layers — requires a video footage layer.';
+  }
+  return 'Unavailable in this render mode — requires a concat or composed footage render.';
+}
 // A shot flipped left to right for screen direction: its clip and its still alike, never its text or overlays.
 export const clipMirrored = (scene) => scene?.mirror === true;
 

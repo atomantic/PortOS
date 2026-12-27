@@ -6,8 +6,15 @@
 // original SHA/ref AND token restrictions. Do not replace this with a label:
 // labels survive synchronize events and would approve unreviewed future code.
 //
-// Attempt 1 may auto-admit a verified same-repo Dependabot PR ONLY when the
-// exact PR merge-commit diff (`HEAD^1..HEAD`) is a safe npm patch/minor update:
+// By default (hold-all, fail-closed), every Dependabot PR stays held on
+// attempt 1 until a repository writer triggers an explicit rerun. Workflows
+// that want attempt-1 safe npm auto-admission must explicitly opt in by
+// passing `--allow-auto-admit` (or `allowAutoAdmit: true`). Unknown CLI flags
+// or unexpected positional arguments fail closed with a non-zero exit code.
+//
+// When `--allow-auto-admit` is enabled, attempt 1 may auto-admit a verified
+// same-repo Dependabot PR ONLY when the exact PR merge-commit diff
+// (`HEAD^1..HEAD`) is a safe npm patch/minor update:
 //   - only `package.json` / `package-lock.json` inside an npm directory listed
 //     in `HEAD^1:.github/dependabot.yml` whose `HEAD^1:<dir>/.npmrc` sets
 //     `ignore-scripts=true`
@@ -20,8 +27,9 @@
 //     a subresource integrity hash, is not a `link`, and introduces no new
 //     `hasInstallScript: true`
 // Anything outside this policy — including major bumps, 0.x minors,
-// trusted-rebuild packages, github-actions/docker updates, or unreadable git
-// state — fails closed and stays held for an explicit maintainer rerun.
+// trusted-rebuild packages, github-actions/docker updates, workflows without
+// `--allow-auto-admit`, or unreadable git state — fails closed and stays held
+// for an explicit maintainer rerun.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
@@ -412,11 +420,24 @@ export function evaluateSafeDependabotUpdate({ event, readGit = createGitReader(
   return { safe: true, summary: summary.join('; ') };
 }
 
+export function parseAdmissionArgs(argv = []) {
+  let allowAutoAdmit = false;
+  for (const arg of argv) {
+    if (arg === '--allow-auto-admit') {
+      allowAutoAdmit = true;
+    } else {
+      throw new Error(`Unknown argument for ci-dependabot-admission: ${arg}`);
+    }
+  }
+  return { allowAutoAdmit };
+}
+
 export function requireDependabotAdmission({
   eventName,
   event,
   attempt,
   triggeringActor,
+  allowAutoAdmit = false,
   evaluateAutoAdmission = evaluateSafeDependabotUpdate,
 }) {
   if (eventName !== 'pull_request') return { admitted: true, mode: 'non-pr' };
@@ -431,21 +452,28 @@ export function requireDependabotAdmission({
     && !BOT_ACTORS.includes(triggeringActor.toLowerCase());
   if (isMaintainerRerun) return { admitted: true, mode: 'maintainer-rerun' };
 
-  const verdict = evaluateAutoAdmission({ event });
-  if (verdict?.safe === true) {
-    return { admitted: true, mode: 'auto', summary: verdict.summary };
+  let detail = '';
+  if (allowAutoAdmit === true) {
+    const verdict = evaluateAutoAdmission({ event });
+    if (verdict?.safe === true) {
+      return { admitted: true, mode: 'auto', summary: verdict.summary };
+    }
+    detail = verdict?.reason ? ` (${verdict.reason})` : '';
+  } else {
+    detail = ' (auto-admission disabled for this workflow)';
   }
-  const detail = verdict?.reason ? ` (${verdict.reason})` : '';
   throw new Error(`Dependabot CI is held for maintainer review${detail}. Review this run’s commit, then choose Re-run all jobs (or gh run rerun RUN_ID). New commits and rebases need a new release.`);
 }
 
 if (isDirectlyInvoked(import.meta.url)) {
   try {
+    const { allowAutoAdmit } = parseAdmissionArgs(process.argv.slice(2));
     const result = requireDependabotAdmission({
       eventName: process.env.GITHUB_EVENT_NAME,
       event: JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')),
       attempt: process.env.GITHUB_RUN_ATTEMPT,
       triggeringActor: process.env.GITHUB_TRIGGERING_ACTOR,
+      allowAutoAdmit,
     });
     if (result.mode === 'auto') {
       console.log(`✅ Dependabot CI auto-admitted (${result.summary}).`);

@@ -3,7 +3,10 @@
  * the change. The CLI owns stage execution.
  */
 
-import { getAlwaysRunTests, isClientGuardInput, structuralTestsFor } from './ciPlanRules.js';
+import { BROWSER_SUITES, isClientBrowserSuite } from './browserSuites.js';
+import {
+  fixtureOwnerFor, getAlwaysRunTests, isClientGuardInput, runnerForTest, serverSeedTestsFor, structuralTestsFor,
+} from './ciPlanRules.js';
 import { guardRunnerFor, isGuardTest } from './guardScanners.js';
 import { nearestTests } from './nearestTests.js';
 
@@ -22,6 +25,14 @@ export function downgradeFullPlan(plan, trackedFiles, changedFiles = []) {
   const structuralGuards = structuralTestsFor(changedFiles, tracked);
   const serverStructuralGuards = structuralGuards.filter((path) => !path.startsWith('client/'));
   const clientStructuralGuards = structuralGuards.filter((path) => path.startsWith('client/'));
+  const ownerTests = [
+    ...changedFiles.flatMap((path) => fixtureOwnerFor(path)?.tests ?? []),
+    ...changedFiles.flatMap((path) => serverSeedTestsFor(path, tracked)),
+  ]
+    .map((path) => guardRunnerFor(path) ?? path)
+    .filter((path) => tracked.has(path) && !BROWSER_SUITES.includes(path) && !isClientBrowserSuite(path));
+  const serverOwnerTests = ownerTests.filter((path) => runnerForTest(path) === 'server');
+  const clientOwnerTests = ownerTests.filter((path) => runnerForTest(path) === 'client');
   // Client tree guards join the local gate by their suffix, the same name the
   // planner selects them by, so there is no second list (guards under hooks/ included).
   // Selected like CI (ciPlanRules): only when the plan is full or a client source or stylesheet changed.
@@ -29,16 +40,21 @@ export function downgradeFullPlan(plan, trackedFiles, changedFiles = []) {
   const clientGuards = touchesClient
     ? trackedFiles.filter((path) => path.startsWith('client/src/') && isGuardTest(path))
     : [];
+  const clientFiles = [...new Set([...clientGuards, ...clientStructuralGuards, ...clientOwnerTests])];
   return {
     ...plan,
     full: false,
     server: {
       mode: 'files',
-      files: [...new Set([...getAlwaysRunTests(trackedFiles).filter((path) => tracked.has(path)), ...serverStructuralGuards])],
+      files: [...new Set([
+        ...getAlwaysRunTests(trackedFiles).filter((path) => tracked.has(path)),
+        ...serverStructuralGuards,
+        ...serverOwnerTests,
+      ])],
     },
     client: {
-      mode: clientGuards.length > 0 || clientStructuralGuards.length > 0 ? 'files' : 'skip',
-      files: [...new Set([...clientGuards, ...clientStructuralGuards])],
+      mode: clientFiles.length > 0 ? 'files' : 'skip',
+      files: clientFiles,
     },
     // A scoped plan already lints only its changed files; only a full plan lints everything.
     lint: plan.full ? { mode: 'full', files: [] } : plan.lint,

@@ -41,6 +41,7 @@ export default function useLocalLlmCatalog(selected, catalogSource, reloadCatalo
   const activeCategory = pickedCategory.listKey === listKey ? pickedCategory.category : 'all';
   const setActiveCategory = (category) => setPickedCategory({ listKey, category });
   const [query, setQuery] = useState('');
+  const [includeReferences, setIncludeReferences] = useState(false);
   const catalogRequestId = useRef(0);
 
   // `source` and `category` are required rather than defaulted from state: a
@@ -48,12 +49,12 @@ export default function useLocalLlmCatalog(selected, catalogSource, reloadCatalo
   // would change on every category click and re-trigger the debounce effect —
   // the exact refetch the effect below is written to avoid. Every call site
   // passes both.
-  const loadCatalog = useCallback((backend, q, source, category, key) => {
+  const loadCatalog = useCallback((backend, q, source, category, includeRefs, key) => {
     const requestId = ++catalogRequestId.current;
     setCatalogResult((prev) => ({ key, models: prev.key === key ? prev.models : [], loading: true, error: null }));
     const request = source === 'huggingface'
       ? getLocalLlmHuggingFaceSearch(backend, q, category, 18, { silent: true })
-      : getLocalLlmCatalog(backend, q, { variants: true, silent: true });
+      : getLocalLlmCatalog(backend, q, { variants: true, ...(includeRefs ? { includeReferences: true } : {}), silent: true });
     return request
       .then((r) => {
         if (requestId !== catalogRequestId.current) return;
@@ -78,13 +79,14 @@ export default function useLocalLlmCatalog(selected, catalogSource, reloadCatalo
   // enrichment. `catalogCategoryKey` is the category when it matters and a
   // constant when it doesn't, which keeps the whole effect one code path.
   const catalogCategoryKey = catalogSource === 'huggingface' ? activeCategory : 'client-filtered';
-  const catalogKey = JSON.stringify([selected, query, catalogSource, catalogCategoryKey]);
+  const effectiveIncludeReferences = catalogSource === 'huggingface' ? false : includeReferences;
+  const catalogKey = JSON.stringify([selected, query, catalogSource, catalogCategoryKey, effectiveIncludeReferences]);
   const catalog = catalogResult.key === catalogKey ? catalogResult.models : EMPTY_CATALOG;
   const catalogLoading = catalogResult.key !== catalogKey || catalogResult.loading;
   const catalogError = catalogResult.key === catalogKey ? catalogResult.error : null;
   const reloadCatalog = useCallback(
-    () => loadCatalog(selected, query, catalogSource, catalogCategoryKey, catalogKey),
-    [selected, query, catalogSource, catalogCategoryKey, catalogKey, loadCatalog],
+    () => loadCatalog(selected, query, catalogSource, catalogCategoryKey, effectiveIncludeReferences, catalogKey),
+    [selected, query, catalogSource, catalogCategoryKey, effectiveIncludeReferences, catalogKey, loadCatalog],
   );
   useEffect(() => {
     reloadCatalogRef.current = reloadCatalog;
@@ -115,9 +117,14 @@ export default function useLocalLlmCatalog(selected, catalogSource, reloadCatalo
     return ids.map((id) => ({ id, label: categoryLabel(id), count: counts.has(id) ? counts.get(id) : null }));
   }, [catalog, catalogSource]);
   const visibleCatalogGroups = useMemo(() => {
+    // Keep non-installable curated references out of installable category groups;
+    // Hugging Face audio/fixed-checkpoint cards stay in their category.
+    const sourceModels = catalogSource === 'huggingface'
+      ? catalog
+      : catalog.filter((model) => model.installable !== false);
     const filterCategory = catalogSource === 'huggingface' ? 'all' : activeCategory;
     const categoryIds = filterCategory === 'all'
-      ? CATEGORY_ORDER.filter((category) => catalog.some((model) => primaryCategoryFor(model) === category))
+      ? CATEGORY_ORDER.filter((category) => sourceModels.some((model) => primaryCategoryFor(model) === category))
       : [filterCategory];
     return categoryIds
       .map((category) => ({
@@ -125,7 +132,7 @@ export default function useLocalLlmCatalog(selected, catalogSource, reloadCatalo
         label: categoryLabel(category),
         // A featured recommendation leads every relevant lane, including the
         // broad All view, instead of being buried by the catalog's source order.
-        models: catalog
+        models: sourceModels
           .filter((model) => (
             filterCategory === 'all'
               ? primaryCategoryFor(model) === category
@@ -135,11 +142,18 @@ export default function useLocalLlmCatalog(selected, catalogSource, reloadCatalo
       }))
       .filter((group) => group.models.length > 0);
   }, [activeCategory, catalog, catalogSource]);
+  const visibleReferenceModels = useMemo(() => {
+    if (catalogSource === 'huggingface') return EMPTY_CATALOG;
+    const references = catalog.filter((model) => model.installable === false);
+    if (activeCategory === 'all') return references;
+    return references.filter((model) => isRecommendedForCategory(model, activeCategory));
+  }, [activeCategory, catalog, catalogSource]);
 
 
   return {
     catalog, catalogLoading, catalogError, systemMemoryGb,
     selectedVariants, setSelectedVariants, activeCategory, setActiveCategory, query, setQuery,
-    catalogCategories, visibleCatalogGroups, reloadCatalog,
+    includeReferences, setIncludeReferences,
+    catalogCategories, visibleCatalogGroups, visibleReferenceModels, reloadCatalog,
   };
 }

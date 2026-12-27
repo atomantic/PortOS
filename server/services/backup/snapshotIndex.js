@@ -10,6 +10,9 @@ import { setImmediate } from 'node:timers/promises';
 import { z } from '../../lib/schema/index.js';
 import { PATHS, atomicWrite, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+
+export const SNAPSHOT_SCAN_CONCURRENCY = 8;
 
 const queueIndex = createFileWriteQueue();
 const summarySchema = z.object({
@@ -58,7 +61,11 @@ export function readSnapshotSummaries(destPath, discover) {
     // Discover under the same queue as manifest writers and removals so an
     // older inventory cannot drop a newly published entry.
     const snapshots = await discover();
-    const fingerprints = await Promise.all(snapshots.map(({ manifestPath }) => manifestFingerprint(manifestPath)));
+    const fingerprints = await mapWithConcurrency(
+      snapshots,
+      SNAPSHOT_SCAN_CONCURRENCY,
+      ({ manifestPath }) => manifestFingerprint(manifestPath),
+    );
     const present = new Set(snapshots.map(({ key }) => key));
     for (const key of Object.keys(entries)) {
       if (!present.has(key)) delete entries[key];

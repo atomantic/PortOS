@@ -27,25 +27,42 @@ const gitPaths = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8
   .filter(Boolean);
 
 const TEST_REFERENCE_GREP_LIMIT = 20;
+// Below this many candidate tests, reading them directly is faster than spawning `git grep`.
+export const TEST_REFERENCE_GREP_MIN = 32;
+
+const grepTestReferences = (cwd, changedSources) => {
+  if (changedSources.length === 0 || changedSources.length > TEST_REFERENCE_GREP_LIMIT) return null;
+  const basenames = [...new Set(changedSources.map(basenameOf))];
+  if (basenames.some((name) => !name || name.includes('\n'))) return null;
+  const grep = runWorktreeGit(cwd, [
+    'grep', '-F', '-l', '-z', '--no-textconv', '--no-recurse-submodules',
+    ...basenames.flatMap((name) => ['-e', name]), '--', ...TEST_FILE_GLOBS,
+  ], { encoding: 'utf8' });
+  // Git grep exits 1 on a successful search with no hits. Other failures
+  // leave the candidate set unknown, so fall back to the full test list.
+  if (grep.error || grep.stderr || (grep.status !== 0 && grep.status !== 1)) return null;
+  return new Set(grep.stdout.split('\0').filter(Boolean));
+};
+
 const testReferencePaths = (cwd, changedSources) => {
-  if (changedSources.length > 0 && changedSources.length <= TEST_REFERENCE_GREP_LIMIT) {
-    const basenames = new Set(changedSources.map(basenameOf));
-    const grep = runWorktreeGit(cwd, [
-      'grep', '-F', '-l', '-z', '--no-textconv', '--no-recurse-submodules',
-      ...[...basenames].flatMap((name) => ['-e', name]), '--', ...TEST_FILE_GLOBS,
-    ], { encoding: 'utf8' });
-    // Git grep exits 1 on a successful search with no hits. Other failures
-    // leave the candidate set unknown, so fall back to the tracked-file scan.
-    if (!grep.error && !grep.stderr && (grep.status === 0 || grep.status === 1)) {
-      const hits = new Set(grep.stdout.split('\0'));
-      return gitPaths(['ls-files', '--stage', '-z', '--', ...TEST_FILE_GLOBS], cwd)
-        .flatMap((entry) => {
-          const path = entry.slice(entry.indexOf('\t') + 1);
-          return !entry.startsWith('100') || hits.has(path) ? [path] : [];
-        });
-    }
+  const hits = grepTestReferences(cwd, changedSources);
+  if (hits) {
+    return gitPaths(['ls-files', '--stage', '-z', '--', ...TEST_FILE_GLOBS], cwd)
+      .flatMap((entry) => {
+        const path = entry.slice(entry.indexOf('\t') + 1);
+        return !entry.startsWith('100') || hits.has(path) ? [path] : [];
+      });
   }
   return gitPaths(['ls-files', '-z', '--', ...TEST_FILE_GLOBS], cwd);
+};
+
+const candidateTestPaths = (cwd, changedSources, { testFiles, workingTreeFiles, useGitGrep }) => {
+  if (!testFiles) return testReferencePaths(cwd, useGitGrep ? changedSources : []);
+  if (!useGitGrep || !workingTreeFiles || testFiles.length <= TEST_REFERENCE_GREP_MIN) return testFiles;
+  const hits = grepTestReferences(cwd, changedSources);
+  if (!hits) return testFiles;
+  const candidates = new Set([...hits, ...workingTreeFiles]);
+  return testFiles.filter((path) => candidates.has(path));
 };
 
 const WORD_RUN_RE = /[A-Za-z0-9_]+/g;
@@ -139,11 +156,11 @@ const narrowSharedBasenameHits = (source, hits, index) => {
 
 /** Find test references without walking the module graph. Local callers can supply their worktree inventory. */
 export function collectPathContractTests(changedSources, presentFiles, {
-  cwd = process.cwd(), testFiles, useGitGrep = true,
+  cwd = process.cwd(), testFiles, workingTreeFiles = null, useGitGrep = true,
 } = {}) {
   if (changedSources.length === 0) return {};
   const sharedBasenames = sharedSourceBasenames(presentFiles);
-  const index = createTestReferenceIndex(cwd, testFiles ?? testReferencePaths(cwd, useGitGrep ? changedSources : []));
+  const index = createTestReferenceIndex(cwd, candidateTestPaths(cwd, changedSources, { testFiles, workingTreeFiles, useGitGrep }));
   return Object.fromEntries(changedSources.map((path) => {
     const hits = index.referencing(path);
     return [path, sharedBasenames.has(basenameOf(path)) ? narrowSharedBasenameHits(path, hits, index) : hits];

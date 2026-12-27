@@ -420,3 +420,52 @@ describe('PostDrillRunner memory-sequence scaffolding', () => {
     expect(missedToken.className).toContain('underline');
   });
 });
+
+describe('PostDrillRunner Element Flash (self-paced)', () => {
+  const session = (overrides = {}) => ({
+    currentDrill: {
+      type: 'memory-element-flash',
+      selfPaced: true,
+      timeLimitSec: 90,
+      questions: [
+        { prompt: 'Hydrogen', promptLabel: 'Symbol?', expected: 'H', element: 'H', direction: 'name-to-symbol' },
+      ],
+    },
+    currentQuestionIndex: 0,
+    currentDrillIndex: 0,
+    drillCount: 1,
+    state: 'drilling',
+    isTraining: false,
+    lastAnswer: null,
+    submitAnswer: vi.fn(),
+    skipQuestion: vi.fn(),
+    acknowledgeAnswer: vi.fn(),
+    timeExpired: vi.fn(),
+    // Well past the 90s memory budget: self-paced Element Flash must never expire.
+    drillStartedAt: Date.now() - 5 * 60 * 1000,
+    ...overrides,
+  });
+
+  it('disables the 90-second timer during scored Element Flash runs', () => {
+    const props = session();
+    render(<PostDrillRunner session={props} />);
+    expect(props.timeExpired).not.toHaveBeenCalled();
+    expect(screen.queryByRole('progressbar', { name: 'Time remaining' })).toBeNull();
+    expect(screen.queryByText(/s remaining/)).toBeNull();
+    expect(screen.getByText('Hydrogen')).toBeInTheDocument();
+  });
+
+  it('shows the immediate answer reveal overlay after a missed Element Flash prompt', () => {
+    const acknowledgeAnswer = vi.fn();
+    render(<PostDrillRunner session={session({
+      lastAnswer: { prompt: 'Hydrogen', expected: 'H', answered: 'He', correct: false, element: 'H' },
+      acknowledgeAnswer,
+    })} />);
+
+    const region = screen.getByRole('status');
+    expect(region).toHaveTextContent('Expected');
+    expect(region).toHaveTextContent('H');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(acknowledgeAnswer).toHaveBeenCalledTimes(1);
+  });
+});

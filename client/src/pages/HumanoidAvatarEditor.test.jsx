@@ -30,7 +30,7 @@ vi.mock('../services/apiCatalog.js', () => ({
   listCatalogIngredients: mockApi.listCatalogIngredients,
 }));
 vi.mock('../components/media/GlbViewer', () => ({
-  default: ({ src }) => <div data-testid="mock-glb-viewer">{src}</div>,
+  default: ({ src, modelKey }) => <div data-testid="mock-glb-viewer" data-model-key={modelKey ?? ''}>{src}</div>,
 }));
 
 import { fetchAvatarLibrary, patchAvatarChannel, saveAvatarChannels } from '../services/apiVoiceAvatar.js';
@@ -346,7 +346,9 @@ describe('HumanoidAvatarEditor', () => {
     });
 
     mountEditor();
-    expect(await screen.findByTestId('mock-glb-viewer')).toHaveTextContent('avatar-test1/model.glb?v=1');
+    const viewerEl = await screen.findByTestId('mock-glb-viewer');
+    expect(viewerEl).toHaveTextContent('avatar-test1/model.glb?v=1');
+    expect(viewerEl).toHaveAttribute('data-model-key', '/api/humanoid-avatars/avatar-test1/model.glb?v=1');
 
     const input = screen.getByPlaceholderText(/tall woman in her 40s/i);
     fireEvent.change(input, { target: { value: 'switch to a red hoodie' } });

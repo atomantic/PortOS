@@ -581,3 +581,15 @@ it('tells the selection click whether Shift was held, and marks no text with it'
   fireEvent.click(tile, { shiftKey: true });
   expect(onClick).toHaveBeenCalledWith(imageItem, expect.objectContaining({ shiftKey: true }));
 });
+
+it.each([imageItem, { kind: 'video', id: 'clip-1', key: 'video:clip-1', filename: 'clip.mp4', prompt: '' }])('offers Analyze prompt in the thumbnail card menu for $kind', item => {
+  const onAnalyzePrompt = vi.fn();
+  const { rerender } = render(<MediaCard item={item} onAnalyzePrompt={onAnalyzePrompt} showCollectionMenu={false} showMoodBoardMenu={false} />);
+  openMoreMenu();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Analyze prompt' }));
+  expect(onAnalyzePrompt).toHaveBeenCalledExactlyOnceWith(item);
+  rerender(<MediaCard item={item} onAnalyzePrompt={onAnalyzePrompt} canAnalyzePrompt={false} showCollectionMenu={false} showMoodBoardMenu={false} />);
+  const more = screen.queryByRole('button', { name: 'More actions' });
+  if (more) fireEvent.click(more);
+  expect(screen.queryByRole('menuitem', { name: 'Analyze prompt' })).not.toBeInTheDocument();
+});

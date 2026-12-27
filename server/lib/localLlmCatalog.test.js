@@ -120,13 +120,23 @@ describe('localLlmCatalog', () => {
       expect(mapModelToBackend('lmstudio', lmstudio, 'ollama')).toEqual({ targetId: ollama, exact: true });
     });
 
-    it('only includes entries that ship a build for the backend or are explicitly reference-only', () => {
-      expect(getCatalog('ollama').length).toBe(LOCAL_LLM_CATALOG.filter((e) => (e.ollama || e.referenceOnly) && (!e.recommendationBackends || e.recommendationBackends.includes("ollama"))).length);
+    it('excludes non-installable reference-only entries by default and includes them when includeReferences is true', () => {
+      expect(getCatalog('ollama').length).toBe(LOCAL_LLM_CATALOG.filter((e) => e.ollama && (!e.recommendationBackends || e.recommendationBackends.includes('ollama'))).length);
+      for (const backend of BACKENDS) {
+        expect(getCatalog(backend).some((m) => m.installable === false)).toBe(false);
+        expect(getCatalog(backend).some((m) => m.key === 'orcarouter-inkling-2-mini-abliterated')).toBe(false);
+        expect(getCatalog(backend, [], { includeReferences: true }).find((m) => m.key === 'orcarouter-inkling-2-mini-abliterated')).toMatchObject({
+          id: 'orcarouter/Inkling-2-Mini-abliterated',
+          installable: false,
+          gated: true,
+        });
+      }
     });
 
-    it.each(BACKENDS)('offers the gated OrcaRouter source as a research reference, not a %s installation', (backend) => {
+    it.each(BACKENDS)('offers the gated OrcaRouter source as a research reference only when includeReferences is enabled on %s', (backend) => {
       const repo = 'orcarouter/Inkling-2-Mini-abliterated';
-      const model = searchCatalog(backend, repo).find((m) => m.repository === repo);
+      expect(searchCatalog(backend, repo).find((m) => m.repository === repo)).toBeUndefined();
+      const model = searchCatalog(backend, repo, [], { includeReferences: true }).find((m) => m.repository === repo);
       expect(model).toMatchObject({
         id: repo, repository: repo, gated: true, installable: false, installed: false,
         recommendedFor: ['security-uncensored'], reducedSafeguards: true,
@@ -134,6 +144,21 @@ describe('localLlmCatalog', () => {
         provenance: { metadataOnly: true, baseModel: 'thinkingmachines/Inkling-2-Mini' },
       });
       expect(findCatalogEntryForInstalledModel(backend, repo)).toBeUndefined();
+    });
+
+    it('computes backend-aware gating: ungated for bare Ollama registry tags, gated for direct hf.co gated repos', () => {
+      const ollama = getCatalog('ollama');
+      expect(ollama.find((m) => m.key === 'gemma3-4b-it')).toMatchObject({
+        id: 'gemma3:4b',
+        repository: 'google/gemma-3-4b-it',
+        gated: false,
+      });
+      const gatedHfOllama = getCatalog('ollama', [], { includeResearchCandidates: true })
+        .find((m) => m.key === 'orcarouter-inkling-2-mini-abliterated-gguf-reference');
+      expect(gatedHfOllama).toMatchObject({
+        id: 'hf.co/orcarouter/Inkling-2-Mini-abliterated-GGUF',
+        gated: true,
+      });
     });
 
     it('keeps every primary and secondary recommendation category known', () => {
@@ -341,7 +366,7 @@ describe('localLlmCatalog', () => {
         category: 'general',
         recommendedFor: expect.arrayContaining(['general', 'reasoning']),
         repository: 'google/gemma-3-27b-it',
-        gated: true,
+        gated: false,
         capabilities: ['chat', 'vision'],
         contextLength: 131072,
       });

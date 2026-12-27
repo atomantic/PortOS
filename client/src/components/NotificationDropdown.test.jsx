@@ -162,7 +162,9 @@ describe('NotificationDropdown', () => {
       expect(levels).toContainEqual(['H2', 'New notifications']);
     });
 
-    it('announces unread state, description, time and non-color priority', () => {
+    it('announces unread state, description, time and non-color priority', ({ onTestFinished }) => {
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T00:00:00Z'));
+      onTestFinished(() => clock.mockRestore());
       renderDropdown({ notifications: [{ ...makeNotifications(1)[0], priority: 'critical' }] });
       openPanel();
       const btn = screen.getByRole('button', { name: /^Unread: Notification 0/ });

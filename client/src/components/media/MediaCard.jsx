@@ -1,5 +1,5 @@
 import { memo, Suspense, useId, useRef, useState } from 'react';
-import { Trash2, Download, Film, Image as ImageIcon, Sparkles, Eye, EyeOff, Maximize2, Smartphone, Wand2, Star, MessageSquare, Pencil, Box, Timer, ThumbsUp, ThumbsDown, Copy, FolderPlus, LayoutGrid, Layers, Library } from '../icons';
+import { Trash2, Download, Film, Image as ImageIcon, Sparkles, Eye, EyeOff, Maximize2, Smartphone, Wand2, Star, MessageSquare, Pencil, Box, Timer, ThumbsUp, ThumbsDown, Copy, FolderPlus, LayoutGrid, Layers, Library, ScanEye } from '../icons';
 import MediaImage from '../MediaImage';
 import AddToCollectionMenu from './AddToCollectionMenu';
 import MediaHostsChip from './MediaHostsChip';
@@ -362,6 +362,8 @@ function MediaCard({
   hasNote = false,
   onToggleStar,
   onAnnotate,
+  onAnalyzePrompt,
+  canAnalyzePrompt = true,
   // Holders entry from useMediaAnnotations' getCardProps (useMediaHolders):
   // where the render lives when another machine holds it too.
   hosts = null,
@@ -393,6 +395,10 @@ function MediaCard({
       onToggleVerticalPicker: () => setPickingVertical((open) => !open),
       onOpenCatalogMaps,
     }),
+    ...(onAnalyzePrompt && canAnalyzePrompt && mediaRecordRef(item) && !pendingDelete ? [{
+      key: 'analyze-prompt', placement: 'menu', group: 'Reference', icon: ScanEye, label: 'Analyze prompt',
+      onClick: () => onAnalyzePrompt(item),
+    }] : []),
     ...buildReferenceAndFileActions(item, {
       refCopy,
       showCollectionMenu,

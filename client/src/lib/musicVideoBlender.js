@@ -487,7 +487,7 @@ export function blenderAgentBrief({ projectId, state, standalone = false }) {
     : 'Film options: none declared.';
   // A reference is for timing only; the strip is a contact-sheet-shaped image the agent can look at.
   const referenceLines = shots.flatMap((shot) => (state?.motionReferences?.[shot.id] || []).map((ref) => {
-    const where = ref.missing ? 'video missing' : ref.strip ? `strip ${ref.strip.current ? '' : '(out of date) '}${ref.strip.path}` : 'no strip yet (POST its /strip)';
+    const where = ref.missing ? 'video missing' : ref.strip ? `strip ${ref.strip.current ? '' : '(out of date) '}${ref.strip.path}` : 'no strip yet (POST /strip)';
     return `  ${shot.id}: ${ref.filename} ${ref.inSec}-${ref.outSec}s at ${ref.speed}x${ref.note ? ` ("${ref.note}")` : ''}; ${where}`;
   }));
   return [

@@ -126,6 +126,29 @@ const installedCatalogIndex = new Map(BACKENDS.map((backend) => {
   return [backend, byId];
 }));
 
+// The Hugging Face repo backing a curated install id, or null for a bare Ollama
+// registry name. LM Studio curated ids ARE HF repos (`publisher/Repo-GGUF`);
+// Ollama ids are HF-backed only when prefixed `hf.co/`. Bare Ollama names
+// (`llama3.2`, `gemma3:4b`) pull from Ollama's own registry.
+export function catalogRepoForBackend(backend, id) {
+  const raw = String(id || '');
+  if (backend === 'lmstudio') {
+    const hfUrl = raw.match(/^https?:\/\/(?:www\.)?huggingface\.co\/([^/?#]+\/[^/?#]+)/i);
+    return hfUrl?.[1] || (raw.includes('/') ? raw.split('@')[0] : null);
+  }
+  const m = raw.match(/^hf\.co\/(.+)$/i);
+  return m ? m[1].split(':')[0] : null;
+}
+
+function isGatedForBackend(entry, backend) {
+  if (entry.gated !== true) return false;
+  if (!entry[backend]) return true;
+  const targetRepo = catalogRepoForBackend(backend, entry[backend])
+    || (backend === 'ollama' ? entry.ollamaImport?.repo || null : null);
+  if (!targetRepo) return false;
+  return !entry.repository || targetRepo.toLowerCase() === entry.repository.toLowerCase();
+}
+
 function projectCatalogEntry(entry, backend, installedBuild, installedShared) {
   const recommendedFor = Array.isArray(entry.recommendedFor) && entry.recommendedFor.length
     ? [...entry.recommendedFor]
@@ -145,7 +168,8 @@ function projectCatalogEntry(entry, backend, installedBuild, installedShared) {
     description: entry.description,
     note: entry.note || null,
     repository: entry.repository || null,
-    gated: entry.gated === true,
+    gated: isGatedForBackend(entry, backend),
+    gatedMode: null,
     capabilities: entry.capabilities,
     format: entry.format || null,
     hardwareRequirements: hardwareRequirementsForLocalLlm(entry),
@@ -169,22 +193,23 @@ export function findCatalogEntryForInstalledModel(backend, model) {
 
 /**
  * Return the catalog projected onto a single backend: only entries that ship
- * a known build for `backend`, plus explicit non-installable research references.
+ * a known build for `backend`, plus explicit non-installable research references
+ * when `includeReferences` is enabled.
  * Installable entries surface the backend-specific install id as `id`. Pure — pass installed ids or records to overlay an `installed` flag.
  *
  * @param {string} backend - 'ollama' | 'lmstudio'
  * @param {Array<string|{id: string, format?: string, family?: string}>} [installedModels] - installed models on that backend
- * @param {{ appleSilicon?: boolean }} [options] - host capabilities used for platform-gated entries
- * @returns {Array<{ id, key, name, category, recommendedFor, featured, params, size, family, description, note, repository, gated, capabilities, format, hardwareRequirements, contextLength, installed }>}
+ * @param {{ appleSilicon?: boolean, includeResearchCandidates?: boolean, includeReferences?: boolean }} [options] - host capabilities and visibility flags
+ * @returns {Array<{ id, key, name, category, recommendedFor, featured, params, size, family, description, note, repository, gated, gatedMode, capabilities, format, hardwareRequirements, contextLength, installed }>}
  */
-export function getCatalog(backend, installedModels = [], { appleSilicon, includeResearchCandidates = false } = {}) {
+export function getCatalog(backend, installedModels = [], { appleSilicon, includeResearchCandidates = false, includeReferences = false } = {}) {
   if (!isBackend(backend)) return [];
   const installedById = new Map(installedModels.map((model) => {
     const installed = typeof model === 'string' ? { id: model } : model;
     return [normalizeFor(backend, installed.id), installed];
   }));
   return LOCAL_LLM_CATALOG
-    .filter((entry) => (entry[backend] || entry.referenceOnly) && (!entry.appleSiliconOnly || appleSilicon !== false))
+    .filter((entry) => (entry[backend] || (includeReferences && entry.referenceOnly)) && (!entry.appleSiliconOnly || appleSilicon !== false))
     .map((entry) => {
       const installedBuild = entryIdsForBackend(entry, backend)
         .map((id) => installedById.get(normalizeFor(backend, id))).find(Boolean);
@@ -194,8 +219,13 @@ export function getCatalog(backend, installedModels = [], { appleSilicon, includ
       const projected = projectCatalogEntry(entry, backend, installedBuild, installedShared);
       return { entry, projected };
     })
-    .filter(({ entry, projected }) => includeResearchCandidates || !entry.recommendationBackends
-      || entry.recommendationBackends.includes(backend) || projected.installed)
+    .filter(({ entry, projected }) => (
+      includeResearchCandidates
+      || (includeReferences && projected.installable === false)
+      || !entry.recommendationBackends
+      || entry.recommendationBackends.includes(backend)
+      || projected.installed
+    ))
     .map(({ projected }) => projected);
 }
 

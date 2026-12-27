@@ -372,16 +372,28 @@ describe('local LLM playground routes', () => {
     listModels.mockResolvedValueOnce([{ id: 'inkling-2-mini:latest', format: 'mlx' }]);
     captureSystemCapabilities.mockReturnValueOnce({ platform: 'linux', arch: 'x64', appleSilicon: false, totalMemoryGb: 64 });
 
-    const res = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama&q=inkling');
-    expect(res.status).toBe(200);
-    // The gated reference remains discoverable on non-Apple hosts without
-    // being confused with a runnable MLX build.
-    expect(res.body.models).toEqual(expect.arrayContaining([
+    const defaultRes = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama&q=inkling');
+    expect(defaultRes.status).toBe(200);
+    expect(defaultRes.body.models).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'inkling-2-mini', installed: false }),
+      expect.objectContaining({ key: 'huihui-inkling-2-mini-abliterated-gguf', installed: false }),
+    ]));
+    expect(defaultRes.body.models.some(model => model.key === 'inkling-2-mini-mlx')).toBe(false);
+    expect(defaultRes.body.models.some(model => model.key === 'orcarouter-inkling-2-mini-abliterated')).toBe(false);
+
+    listModels.mockResolvedValueOnce([{ id: 'inkling-2-mini:latest', format: 'mlx' }]);
+    captureSystemCapabilities.mockReturnValueOnce({ platform: 'linux', arch: 'x64', appleSilicon: false, totalMemoryGb: 64 });
+
+    const withRefsRes = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama&q=inkling&includeReferences=1');
+    expect(withRefsRes.status).toBe(200);
+    // When research references are requested, the gated reference remains
+    // discoverable on non-Apple hosts without being confused with a runnable MLX build.
+    expect(withRefsRes.body.models).toEqual(expect.arrayContaining([
       expect.objectContaining({ key: 'orcarouter-inkling-2-mini-abliterated', installed: false, installable: false, gated: true }),
       expect.objectContaining({ key: 'inkling-2-mini', installed: false }),
       expect.objectContaining({ key: 'huihui-inkling-2-mini-abliterated-gguf', installed: false }),
     ]));
-    expect(res.body.models.some(model => model.key === 'inkling-2-mini-mlx')).toBe(false);
+    expect(withRefsRes.body.models.some(model => model.key === 'inkling-2-mini-mlx')).toBe(false);
   });
 
   it('GET /catalog serves the refreshed suggestions that fit the host memory tier', async () => {

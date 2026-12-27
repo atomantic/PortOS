@@ -16,7 +16,7 @@ vi.mock('../userTimezone.js', () => ({
   getUserTimezone: vi.fn(async () => 'UTC'),
   userLocalToday: vi.fn(async () => new Date().toISOString().slice(0, 10)),
 }));
-vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: vi.fn(async () => true) }));
+vi.mock('../instanceFeatures.js', () => ({ getInstanceFeatureStatus: vi.fn(async () => 'enabled') }));
 vi.mock('./postSessionHistory.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getPostSessions: vi.fn(async () => []),
@@ -32,7 +32,7 @@ vi.mock('./postProgress.js', async (importOriginal) => ({
 }));
 vi.mock('./meatspacePostTraining.js', () => ({ submitTrainingRun: vi.fn(async () => ({ id: 'run' })) }));
 
-const { isInstanceFeatureEnabled } = await import('../instanceFeatures.js');
+const { getInstanceFeatureStatus } = await import('../instanceFeatures.js');
 const { getPostSessions } = await import('./postSessionHistory.js');
 const { getAllTrainingEntries } = await import('../postTrainingLogStore.js');
 const { errorMiddleware } = await import('../../lib/errorHandler.js');
@@ -59,7 +59,7 @@ const counts = (shown, opened, started, completed) => ({ shown, opened, started,
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-07-10T12:00:00.000Z'), toFake: ['Date'] });
-  isInstanceFeatureEnabled.mockResolvedValue(true);
+  getInstanceFeatureStatus.mockResolvedValue('enabled');
   getPostSessions.mockResolvedValue([]);
   getAllTrainingEntries.mockResolvedValue([]);
 });
@@ -160,7 +160,7 @@ describe('POST prompt funnel', () => {
     await step({ step: 'shown', surface: 'review' });
     expect(toProductMetricsAggregate(await getProductEngagement()).post.funnel.surfaces.review.last7.shown).toBe(1);
 
-    isInstanceFeatureEnabled.mockResolvedValue(false);
+    getInstanceFeatureStatus.mockResolvedValue('disabled');
     expect((await getPortosMetricsReport()).post).toEqual({ status: 'disabled' });
     expect(toProductMetricsAggregate(await getProductEngagement()).post).toBeUndefined();
   });

@@ -95,13 +95,13 @@ const RAW_NAV_COMMANDS = [
   // Retired as a standalone Media Gen tab; Runway now lives inside Video Gen's Runway backend lane.
   { id: 'nav.media.runway', path: '/media/video?backend=runway', label: 'Runway Creative', section: 'Create', previousPaths: ['/media/runway'] },
   { id: 'nav.media.gif', path: '/media/gif', parentPath: '/media', label: 'Animated GIF', tabLabel: 'GIF', section: 'Create', tabGroup: 'media', tabId: 'gif', navGroup: 'Generate' },
-  // PromptFromMedia is embedded inline in Image Gen; keep the command and /media/prompt/:examinationId deep link without a primary tab.
-  { id: 'nav.media.prompt', path: '/media/prompt', label: 'Prompt from Media', section: 'Create' },
+  { id: 'nav.media.prompt', path: '/media/prompt', parentPath: '/media', label: 'Prompt from Media', tabLabel: 'Prompt from Media', section: 'Create', tabGroup: 'media', tabId: 'prompt', navGroup: 'Tools' },
   { id: 'nav.media.pages', path: '/html-pages', label: 'HTML Pages', section: 'Create', navGroup: 'Production', previousPaths: ['/media/pages'], tabGroup: 'html-pages', tabId: 'create', tabLabel: 'Create' },
   { id: 'nav.media.pages.runs', path: '/html-pages/runs', label: 'HTML Pages Runs', section: 'Create', parentPath: '/html-pages', tabGroup: 'html-pages', tabId: 'runs', tabLabel: 'Runs' },
   { id: 'nav.media.pages.gallery', path: '/html-pages/gallery', label: 'HTML Pages Gallery', section: 'Create', parentPath: '/html-pages', tabGroup: 'html-pages', tabId: 'gallery', tabLabel: 'Gallery' },
   { id: 'nav.media.annotate', path: '/media/annotate', parentPath: '/media', label: 'Annotate', section: 'Create', tabGroup: 'media', tabId: 'annotate', navGroup: 'Tools', previousPaths: ['/annotate', '/annotate/:mediaKey'] },
   { id: 'nav.media.timeline', path: '/media/timeline', parentPath: '/media', label: 'Media Timeline', tabLabel: 'Timeline', section: 'Create', tabGroup: 'media', tabId: 'timeline', navGroup: 'Tools' },
+  { id: 'nav.media.publish', path: '/media/publish', parentPath: '/media', label: 'Media Publish', tabLabel: 'Publish', section: 'Create', tabGroup: 'media', tabId: 'publish', navGroup: 'Tools' },
   // Consolidated with Media Library (/media/history) via its persisted Grid/Timeline toggle.
   { id: 'nav.media.gallery', path: '/media/history?view=gallery', label: 'Media Gallery', section: 'Create', previousPaths: ['/media/gallery'] },
   { id: 'nav.media.history', path: '/media/history', parentPath: '/media', label: 'Media History', section: 'Create', tabGroup: 'media', tabId: 'history', tabLabel: 'Library', navGroup: 'Library', previousPaths: ['/media-history'] },

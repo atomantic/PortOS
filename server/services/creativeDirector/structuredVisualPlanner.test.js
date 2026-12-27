@@ -3,7 +3,7 @@ import { isStructuredVisualCommission } from '../../lib/creative/creativeCommiss
 
 const mocks = vi.hoisted(() => ({
   current: null, run: vi.fn(), writer: vi.fn(), setPlan: vi.fn(), updateProject: vi.fn(), charge: vi.fn(), budget: vi.fn(), fit: vi.fn(),
-  buildPrompt: vi.fn(), recordRun: vi.fn(), updateRun: vi.fn(),
+  buildPrompt: vi.fn(), recordRun: vi.fn(), updateRun: vi.fn(), stopProvider: vi.fn(),
 }));
 vi.mock('./local.js', () => ({
   getProject: async () => structuredClone(mocks.current),
@@ -11,12 +11,14 @@ vi.mock('./local.js', () => ({
 }));
 vi.mock('../creativeSketches/sketchWriter.js', () => ({ resolveSketchWriter: mocks.writer }));
 vi.mock('../creativeDirectorPrompts.js', () => ({ buildVisualCommissionPlanPrompt: mocks.buildPrompt }));
+vi.mock('../runner.js', () => ({ stopRun: mocks.stopProvider }));
 vi.mock('../promptRunner.js', () => ({ runPromptThroughProvider: mocks.run }));
 vi.mock('../promptRunner/windowCheck.js', () => ({ assertTextFitsKnownWindow: mocks.fit }));
 vi.mock('../digitalTwin/digital-twin-context.js', () => ({ getActiveTwinBriefing: async () => 'Creative preference fixture' }));
 vi.mock('../domainUsage.js', () => ({ getDomainBudgetStatus: mocks.budget, recordDomainUsage: mocks.charge }));
 vi.mock('../../lib/lateBoundServices.js', () => ({ loadLateBoundService: async () => ({ getCommissionPlanError: () => null }) }));
 
+const { cancelVisualPlannerRuns, trackVisualPlanner } = await import('./visualPlannerRuns.js');
 const { parseVisualCommissionPlan, runStructuredVisualPlanner, resolveVisualCommissionWriter } = await import('./structuredVisualPlanner.js');
 const project = (ability = 'image', generation = {}) => ({
   id: 'cd-test', commissionId: 'commission-test', status: 'planning', updatedAt: 'revision-a', runs: [],
@@ -120,6 +122,59 @@ describe('structured planner dispatch', () => {
     mocks.updateRun.mockRejectedValueOnce(new Error('settlement unavailable'));
     expect(await runStructuredVisualPlanner(project(), {})).toBe(false);
     expect(mocks.current.status).toBe('paused');
+    expect(mocks.setPlan).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['api', api],
+    ['headless Splash', { id: 'fixture-splash', type: 'cli', command: 'claude', splashBacked: true, args: ['--print'] }],
+  ])('cancels the exact live %s provider and releases its slot without dispatching a render', async (_name, provider) => {
+    const started = Promise.withResolvers();
+    const pending = Promise.withResolvers();
+    const other = trackVisualPlanner('cd-other', 'other-plan');
+    other.onRunCreated('other-provider');
+    other.admit();
+    mocks.writer.mockResolvedValueOnce({ provider, model: 'test' });
+    mocks.run.mockImplementationOnce(async ({ onRunCreated, beforeExecute }) => {
+      onRunCreated('owned-provider');
+      await beforeExecute();
+      started.resolve();
+      return pending.promise;
+    });
+    mocks.stopProvider.mockImplementationOnce(async (id) => {
+      expect(id).toBe('owned-provider');
+      pending.reject(new Error('Stopped'));
+      return true;
+    });
+    const planning = runStructuredVisualPlanner(project(), {});
+    try {
+      await started.promise;
+      mocks.current.status = 'paused';
+      await cancelVisualPlannerRuns('cd-test');
+      expect(await planning).toBe(false);
+      expect(mocks.stopProvider).toHaveBeenCalledExactlyOnceWith('owned-provider');
+      expect(mocks.setPlan).not.toHaveBeenCalled();
+      expect(other.canceled).toBe(false);
+    } finally { other.settle(); }
+  });
+
+  it('refuses a stopped call if the provider registers only after Stop', async () => {
+    const waiting = Promise.withResolvers();
+    const proceed = Promise.withResolvers();
+    mocks.stopProvider.mockResolvedValueOnce(false);
+    mocks.run.mockImplementationOnce(async ({ onRunCreated, beforeExecute }) => {
+      waiting.resolve();
+      await proceed.promise;
+      onRunCreated('late-provider');
+      await beforeExecute();
+      return { text: reply(image(), image()) };
+    });
+    const planning = runStructuredVisualPlanner(project(), {});
+    await waiting.promise;
+    mocks.current.status = 'paused';
+    await cancelVisualPlannerRuns('cd-test');
+    proceed.resolve();
+    expect(await planning).toBe(false);
     expect(mocks.setPlan).not.toHaveBeenCalled();
   });
 

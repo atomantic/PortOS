@@ -28,6 +28,7 @@ import { PATHS, resolveGalleryImage } from '../lib/fileUtils.js';
 import { extractEvaluationFrames, safeUnder } from '../lib/ffmpeg.js';
 import { canShowImagesToolFree } from '../lib/image/imageReviewProviders.js';
 import { splashServingOrigin } from '../lib/splashServingModels.js';
+import { usesLocalCliProgressTimeout } from '../lib/provider/localCliTimeout.js';
 import { isLocalSplashProvider, probeSplashEndpoint } from '../lib/splashProbe.js';
 import { isClaudeProvider } from '../lib/provider/providerModels.js';
 import {
@@ -245,7 +246,7 @@ async function resolveVideoSource(videoId, expectedFilename) {
     throw new ServerError('Video not found', { status: 404, code: 'NOT_FOUND' });
   }
   if (expectedFilename && item.filename !== expectedFilename) {
-    throw new ServerError('The gallery video has changed. Select it again before sending it to OpenAI.', {
+    throw new ServerError('The gallery video has changed. Select it again before analyzing.', {
       status: 409, code: 'NATIVE_VIDEO_SOURCE_CHANGED',
     });
   }
@@ -302,7 +303,7 @@ async function resolveUploadSource(filename) {
 async function resolvePromptFromMediaSource({ sourceKind, filename, videoId }) {
   if (sourceKind === 'image') return resolveImagePath(filename);
   if (sourceKind === 'video') {
-    const { videoPath, extractId } = await (videoId ? resolveVideoSource(videoId) : resolveVideoFilename(filename));
+    const { videoPath, extractId } = await (videoId ? resolveVideoSource(videoId, filename) : resolveVideoFilename(filename));
     return sampleVideoFrames(videoPath, extractId);
   }
   if (sourceKind === 'upload') return resolveUploadSource(filename);
@@ -327,7 +328,9 @@ async function runVision({ provider, model, effort, prompt, screenshots }) {
     model,
     effort: effort || defaultEffort,
     screenshots,
-    timeout,
+    // Leave local headless callers on the provider's progress-based clock.
+    // Forwarding the inherited setting as an explicit override reinstates a wall limit.
+    ...(usesLocalCliProgressTimeout(provider) ? {} : { timeout }),
     toolFree: true,
     allowFallback: false,
   }).catch((err) => {
