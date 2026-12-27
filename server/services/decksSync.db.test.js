@@ -381,7 +381,7 @@ async function countWireRoundTrips(fn) {
 }
 
 describe.skipIf(!ready)('deck sync batching and query-count regression', () => {
-  it('merges 50 winning decks in 1 transaction and at most 7 wire round-trips with base-hash parity', async () => {
+  it('merges 50 winning decks in 1 transaction and at most 8 wire round-trips with base-hash parity', async () => {
     const template = await make('Batch Template');
     const wireTemplate = asWire(template);
     const baseMs = Date.now() + 60_000;
@@ -396,13 +396,13 @@ describe.skipIf(!ready)('deck sync batching and query-count regression', () => {
       };
     });
 
-    // Cold insert of 50 decks: 1 tx, <= 6 wire round-trips (no existing deck_cards SELECT).
+    // Cold insert of 50 decks: 1 tx, <= 7 wire round-trips (advisory lock + no existing deck_cards SELECT).
     const inserted = await countWireRoundTrips(() => mergeDecksFromSync(batch));
     expect(inserted.result).toEqual({ applied: true, count: 50 });
     expect(inserted.transactions).toBe(1);
     expect(inserted.statements.length).toBeLessThanOrEqual(7);
 
-    // Update of 50 existing decks: 1 tx, <= 7 wire round-trips, zero post-write getDeckForSync reads.
+    // Update of 50 existing decks: 1 tx, <= 8 wire round-trips, zero post-write getDeckForSync reads.
     const updates = batch.map((deck, i) => ({
       ...deck,
       name: `Batched Deck ${i} v2`,
@@ -411,7 +411,7 @@ describe.skipIf(!ready)('deck sync batching and query-count regression', () => {
     const updated = await countWireRoundTrips(() => mergeDecksFromSync(updates));
     expect(updated.result).toEqual({ applied: true, count: 50 });
     expect(updated.transactions).toBe(1);
-    expect(updated.statements.length).toBeLessThanOrEqual(7);
+    expect(updated.statements.length).toBeLessThanOrEqual(8);
 
     // Verify base hashes computed from RETURNING * match getDeckForSync byte-for-byte.
     await flushBaseHashes();
@@ -485,5 +485,137 @@ describe.skipIf(!ready)('deck sync batching and query-count regression', () => {
     expect(landed.name).toBe('Newer Duplicate');
     expect(landed.imageMode).toBe('grok');
     expect(landed.imageModelId).toBe('grok-image-1');
+  });
+
+  it('serializes concurrent first-inserts for an unseen deck so the newer revision and its cards win deterministically', async () => {
+    const template = await make('Concurrent First-Insert Template');
+    const wireTemplate = asWire(template);
+    const baseMs = Date.now() + 120_000;
+
+    // Exercise both arrival orders:
+    // - newer first: older races concurrently while the deck is still absent
+    //   (without per-ID advisory locks, older's ON CONFLICT UPDATE would overwrite newer).
+    // - older first: newer races concurrently and must see and supersede older's deck + cards.
+    for (const firstArrival of ['newer', 'older']) {
+      const remoteId = crypto.randomUUID();
+      ids.push(remoteId);
+
+      const olderCards = wireTemplate.cards.slice(0, 4).map((card, idx) => ({
+        ...card,
+        position: idx,
+        prompt: `older prompt ${idx}`,
+      }));
+      const newerCards = [
+        ...wireTemplate.cards.slice(0, 3).map((card, idx) => ({
+          ...card,
+          position: idx,
+          prompt: `newer prompt ${idx}`,
+        })),
+        {
+          ...wireTemplate.cards[4],
+          position: 3,
+          prompt: 'newer exclusive card',
+        },
+      ];
+
+      const older = {
+        ...wireTemplate,
+        id: remoteId,
+        name: 'Older Peer Revision',
+        styleNotes: 'older notes',
+        updatedAt: new Date(baseMs).toISOString(),
+        cards: olderCards,
+      };
+      const newer = {
+        ...wireTemplate,
+        id: remoteId,
+        name: 'Newer Peer Revision',
+        styleNotes: 'newer notes',
+        updatedAt: new Date(baseMs + 60_000).toISOString(),
+        cards: newerCards,
+      };
+
+      const first = firstArrival === 'newer' ? newer : older;
+      const second = firstArrival === 'newer' ? older : newer;
+
+      let firstEnteredInsert;
+      const firstAtInsert = new Promise((resolve) => { firstEnteredInsert = resolve; });
+      let releaseFirst;
+      const firstCanProceed = new Promise((resolve) => { releaseFirst = resolve; });
+      let firstInsertPaused = false;
+      let firstReleased = false;
+      let secondReachedInsertBeforeRelease = false;
+
+      const originalQuery = pg.Client.prototype.query;
+      const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (config, ...rest) {
+        const text = typeof config === 'string' ? config : config?.text;
+        if (typeof text === 'string' && text.includes('INSERT INTO decks')) {
+          if (!firstInsertPaused) {
+            firstInsertPaused = true;
+            firstEnteredInsert();
+            return firstCanProceed.then(() => originalQuery.call(this, config, ...rest));
+          }
+          if (!firstReleased) secondReachedInsertBeforeRelease = true;
+        }
+        return originalQuery.call(this, config, ...rest);
+      });
+
+      let firstResult;
+      let secondResult;
+      let sawAdvisoryWait = false;
+      try {
+        const firstPromise = mergeDecksFromSync([first]);
+        await firstAtInsert;
+
+        const secondPromise = mergeDecksFromSync([second]);
+
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline && !secondReachedInsertBeforeRelease) {
+          const { rows } = await query(
+            `SELECT 1 FROM pg_locks
+             WHERE locktype = 'advisory' AND objsubid = 2 AND granted = false`,
+          );
+          if (rows.length > 0) {
+            sawAdvisoryWait = true;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+
+        firstReleased = true;
+        releaseFirst();
+        [firstResult, secondResult] = await Promise.all([firstPromise, secondPromise]);
+      } finally {
+        firstReleased = true;
+        releaseFirst();
+        spy.mockRestore();
+      }
+
+      expect(sawAdvisoryWait).toBe(true);
+      expect(secondReachedInsertBeforeRelease).toBe(false);
+      if (firstArrival === 'newer') {
+        expect(firstResult).toEqual({ applied: true, count: 1 });
+        expect(secondResult).toEqual({ applied: false, count: 0 });
+      } else {
+        expect(firstResult).toEqual({ applied: true, count: 1 });
+        expect(secondResult).toEqual({ applied: true, count: 1 });
+      }
+
+      const landed = await getDeck(remoteId);
+      expect(landed.name).toBe('Newer Peer Revision');
+      expect(landed.styleNotes).toBe('newer notes');
+      expect(landed.updatedAt).toBe(newer.updatedAt);
+      expect(landed.cards.map((card) => ({ key: card.key, prompt: card.prompt }))).toEqual(
+        newerCards.map((card) => ({ key: card.key, prompt: card.prompt })),
+      );
+
+      await flushBaseHashes();
+      const bases = JSON.parse(await readFile(
+        join(lazyTempDataRoot('portos-decks-sync-'), 'sharing', 'sync_base_hashes.json'), 'utf8',
+      ));
+      expect(bases[`${DECK_KIND}:${remoteId}`].h).toBe(
+        contentHashForRecord(DECK_KIND, await getDeckForSync(remoteId)),
+      );
+    }
   });
 });

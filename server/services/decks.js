@@ -52,6 +52,27 @@ const isoOrNull = (v) => (v instanceof Date ? v.toISOString() : (v || null));
 export const DECK_KIND = 'deck';
 
 const SYNC_MERGE_CHUNK_SIZE = 100;
+const DECK_LOCK_NAMESPACE = 'portos:deck';
+
+// Acquire transaction-scoped per-deck advisory locks in deterministic ascending
+// hash order before any lookup or insert. `SELECT ... FOR UPDATE` only locks
+// existing rows, so concurrent first-inserts of an unseen deck would otherwise
+// both see no local row and let an older revision's ON CONFLICT UPDATE overwrite
+// a newer one. Ordering distinct lock keys guarantees deadlock freedom across
+// overlapping multi-deck batches.
+async function lockDeckIds(client, ids) {
+  if (!ids.length) return;
+  await client.query(
+    `WITH keys AS MATERIALIZED (
+       SELECT DISTINCT hashtext(id::text) AS lock_key
+       FROM unnest($2::uuid[]) AS id
+       ORDER BY lock_key
+     )
+     SELECT pg_advisory_xact_lock(hashtext($1), lock_key)
+     FROM keys`,
+    [DECK_LOCK_NAMESPACE, ids],
+  );
+}
 
 const filenames = (values) => (Array.isArray(values) ? values : []).map((v) => trimTo(v)).filter(Boolean);
 
@@ -343,6 +364,7 @@ export async function createDeck({ name, kind, description = '', universeId = nu
   };
   const roster = deckCardRoster(kind);
   await withTransaction(async (client) => {
+    await lockDeckIds(client, [id]);
     await client.query(
       'INSERT INTO decks (id, name, kind, universe_id, definition) VALUES ($1, $2, $3, $4, $5)',
       [id, trimTo(name), kind, universeId || null, definition],
@@ -801,10 +823,13 @@ function dedupeRemoteCards(cards) {
 
 /**
  * Merge an incoming batch of deck records from a peer (LWW, tombstone-aware).
- * Processes records in 100-record chunked transactions using `SELECT ... ORDER
- * BY id FOR UPDATE` row locks so concurrent REST writes serialize safely across
- * processes without deadlocks. Journals overwritten local versions and computes
- * conflict-journal base hashes directly from `RETURNING *` rows.
+ * Processes records in 100-record chunked transactions using per-ID
+ * transaction-scoped advisory locks (acquired in deterministic hash order so
+ * concurrent first-inserts of unseen decks serialize) followed by
+ * `SELECT ... ORDER BY id FOR UPDATE` row locks so concurrent REST writes
+ * serialize safely across processes without deadlocks. Journals overwritten
+ * local versions and computes conflict-journal base hashes directly from
+ * `RETURNING *` rows.
  */
 export async function mergeDecksFromSync(remoteRecords, { source = { via: 'sync', peerId: null } } = {}) {
   if (!Array.isArray(remoteRecords) || !remoteRecords.length) return { applied: false, count: 0 };
@@ -824,6 +849,7 @@ export async function mergeDecksFromSync(remoteRecords, { source = { via: 'sync'
     const ids = [...new Set(validChunk.map((r) => r.id.toLowerCase()))].sort();
 
     const mergedEntries = await withTransaction(async (client) => {
+      await lockDeckIds(client, ids);
       const { rows: existingDeckRows } = await client.query(
         'SELECT * FROM decks WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE',
         [ids],
