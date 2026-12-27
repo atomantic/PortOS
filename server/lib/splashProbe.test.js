@@ -39,6 +39,22 @@ describe('probeSplashEndpoint', () => {
     ]));
   });
 
+  it('returns only the exact Splash-advertised aliases and their modality metadata when requested', async () => {
+    const opaque = `local-gguf-${'a'.repeat(64)}`;
+    const fetch = vi.fn(async url => Response.json(url.endsWith('/ready') ? { status: 'ready' } : {
+      data: [
+        { id: opaque, owned_by: 'splash', vision: true },
+        { id: `local/${opaque}`, owned_by: 'splash', input_modalities: ['text', 'image'] },
+        { id: 'foreign', owned_by: 'other', vision: true },
+      ],
+    }));
+    vi.stubGlobal('fetch', fetch);
+    expect(await probeSplashEndpoint(opaque, { port: 8010, includeModels: true })).toEqual({
+      state: 'external', model: opaque, vision: true,
+      models: [{ id: opaque, vision: true }, { id: `local/${opaque}`, vision: true }],
+    });
+  });
+
   it('returns not-ready when /ready says ready but /v1/models fails, times out, or returns invalid JSON', async () => {
     const ready = () => Response.json({ status: 'ready' });
     const cancel = vi.fn().mockResolvedValue(undefined);

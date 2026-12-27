@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScanEye, ChevronDown } from '../icons';
+import { Link } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { JobStage } from '../ui/JobProgress.jsx';
@@ -39,7 +40,7 @@ export default function CollectionPromptAnalysis({ collectionId, onProgress }) {
     { resourceKey: collectionId, events: EVENTS, matchesEvent: payload => payload?.id === collectionId },
   );
   const running = job?.status === 'running';
-  const { idsByProvider, defaultBackend } = useVisionModelIds(open);
+  const { idsByProvider, defaultBackend, loaded: visionLoaded } = useVisionModelIds(open);
   const modelFilter = useCallback((id, provider) => visionLocalModelFilter(id, provider, idsByProvider), [idsByProvider]);
   const preferInitialProvider = useCallback((list, ctx) => list.find(provider => provider.id === preference.providerId) || pickDefaultLocalVisionProvider(list, { ...ctx, defaultBackend }), [defaultBackend, preference.providerId]);
   const {
@@ -115,6 +116,11 @@ export default function CollectionPromptAnalysis({ collectionId, onProgress }) {
             availableModels={availableModels} onProviderChange={id => { setSelectedProviderId(id); setEffort(''); }} onModelChange={setSelectedModel}
             effort={effort} onEffortChange={setEffort} disabled={running || busy || providersLoading} />
           {providersError && <ListLoadError what="AI providers" error={providersError} onRetry={retryProviders} />}
+          {!providersLoading && selectedProviderId && !selectedModel && (
+            <p role="status" className="text-xs text-port-text-muted">
+              {visionLoaded ? <>No image-capable model is available for this provider. Choose another provider or check <Link className="text-port-accent underline" to="/models/llms-runtimes">local runtimes</Link>.</> : 'Checking image-capable models…'}
+            </p>
+          )}
           {actionError && <p role="alert" className="text-xs text-port-warning">{actionError}</p>}
           <button type="button" className="port-btn port-btn-primary min-h-[40px]"
             disabled={loading || running || busy || providersLoading || !selectedProviderId || !selectedModel}

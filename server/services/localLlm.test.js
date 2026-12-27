@@ -1497,8 +1497,7 @@ describe('localLlm', () => {
 
     it('excludes local Splash providers from vision when live Splash reports vision: false', async () => {
       probeSplashEndpointMock
-        .mockResolvedValueOnce({ state: 'external', model: 'inkling2-mini', vision: false })
-        .mockResolvedValueOnce({ state: 'external', model: 'inkling2-mini', vision: false });
+        .mockImplementation(async (_model, { port } = {}) => ({ state: 'external', model: 'inkling2-mini', vision: false, port }));
       const splashProviders = {
         providers: [
           { id: 'splash', type: 'api', splashBacked: true, endpoint: 'http://127.0.0.1:8001/v1', enabled: true, models: ['inkling2-mini'] },
@@ -1516,6 +1515,7 @@ describe('localLlm', () => {
 
       const disabled = await svc.listVisionDisabledProviderIds();
       expect(disabled).toEqual(['splash', 'claude-splash']);
+      probeSplashEndpointMock.mockImplementation(async () => ({ state: 'missing' }));
     });
 
     it('restricts local Splash CLI vision entries to the currently served model when live', async () => {
@@ -1536,8 +1536,33 @@ describe('localLlm', () => {
 
       const models = await svc.listVisionModels();
       expect(models.filter((m) => m.providerId === 'claude-splash')).toEqual([
-        { providerId: 'claude-splash', backend: 'cli', id: 'inkling2-mini', name: 'claude-splash / inkling2-mini', vision: true },
+        { providerId: 'claude-splash', backend: 'splash', id: 'inkling2-mini', name: 'claude-splash / inkling2-mini', vision: true },
       ]);
+    });
+
+    it('uses each custom Splash endpoint and its actual advertised vision ids, including opaque GGUF aliases', async () => {
+      const opaque = `local-gguf-${'a'.repeat(64)}`;
+      const slot = { id: 'custom-slot', type: 'cli', command: 'claude', splashBacked: true, enabled: true, defaultModel: opaque, models: [opaque], envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010' } };
+      const providers = [
+        { ...slot, id: 'primary', endpoint: 'http://127.0.0.1:8001/v1', envVars: {}, models: ['inkling2-mini'], defaultModel: 'inkling2-mini' },
+        slot,
+        { ...slot, id: 'custom-api', type: 'api', envVars: {}, endpoint: 'http://127.0.0.1:8010/v1', modelAccess: { mode: 'allow', patterns: ['local/*'] } },
+        { ...slot, id: 'other-slot', envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8011' } },
+        { ...slot, id: 'remote', envVars: { ANTHROPIC_BASE_URL: 'http://192.0.2.10:8010' } },
+      ];
+      mocks.providers.getAllProviders.mockResolvedValueOnce({ providers }).mockResolvedValueOnce({ providers });
+      probeSplashEndpointMock.mockImplementation(async (_model, { port }) => port === 8010
+        ? { state: 'external', model: opaque, vision: true, models: [{ id: opaque, vision: true }, { id: `local/${opaque}`, vision: true }] }
+        : { state: 'external', model: 'inkling2-mini', vision: false, models: [{ id: 'inkling2-mini', vision: false }] });
+      try {
+        expect(await svc.listVisionModels()).toMatchObject([
+          { providerId: 'custom-slot', backend: 'splash', id: opaque },
+          { providerId: 'custom-slot', backend: 'splash', id: `local/${opaque}` },
+          { providerId: 'custom-api', backend: 'splash', id: `local/${opaque}` },
+        ]);
+        expect(await svc.listVisionDisabledProviderIds()).toEqual(['primary', 'other-slot']);
+        expect(probeSplashEndpointMock).toHaveBeenCalledWith(opaque, { port: 8010, includeModels: true });
+      } finally { probeSplashEndpointMock.mockImplementation(async () => ({ state: 'missing' })); }
     });
   });
 
