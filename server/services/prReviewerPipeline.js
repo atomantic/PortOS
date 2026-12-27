@@ -579,7 +579,21 @@ export async function processTaskOutput(args = {}, deps) {
   // result as a parsed sentinel payload, so "no payload at all" is the same
   // permanent failure whichever stage produced it, and answering it here keeps
   // the per-role validators about the CONTENT of a payload that exists.
-  if (args.payload == null) return stageProducedNoOutput(role);
+  if (args.payload == null) {
+    const pipeline = args.task?.metadata?.pipeline;
+    const expected = normalizedExpectedPullRequests(args.task);
+    // An exit-zero scoped sweep can fail on one PR's model output. Keep its
+    // blocked task (which activePrReviewerPullRequestNumbers excludes on the
+    // next sweep) and continue with the other requests. Do not refill on a
+    // provider failure or a manually targeted run; neither signifies progress
+    // through a multi-PR sweep. Never synthesize a verdict from malformed text.
+    if (args.success && args.appId && ['eligibility', 'actions'].includes(role)
+      && pipeline?.sweepContinue === true && !args.task.metadata.targetPullRequest
+      && expected?.length === 1 && expected[0].number === pipeline.sweepPullRequest) {
+      await queueSweepContinuation(args.appId);
+    }
+    return stageProducedNoOutput(role);
+  }
   if (role === 'eligibility') return processEligibilityTaskOutput(args);
   if (role === 'actions') {
     const outcome = await processReviewOutput({ ...args, requireEligibilityFacts: true, toolFreeReview: true }, deps);

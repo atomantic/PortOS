@@ -407,6 +407,38 @@ describe('pr-reviewer output routing', () => {
     expect(reviewOutputMock.processTaskOutput).not.toHaveBeenCalled();
   });
 
+  it.each(['eligibility', 'actions'])('continues a scoped sweep after malformed %s output without fabricating a verdict', async (role) => {
+    taskScheduleMock.triggerOnDemandTask.mockClear();
+    reviewOutputMock.processTaskOutput.mockClear();
+    const task = eligibilityTask();
+    task.metadata.pipeline = {
+      currentStage: role === 'actions' ? 2 : 1,
+      sweepPullRequest: 12,
+      sweepContinue: true,
+      stages: [{ role: 'security' }, { role: 'eligibility' }, { role: 'actions' }],
+    };
+
+    await expect(processTaskOutput({ appId: 'app-example', success: true, payload: null, task }))
+      .resolves.toMatchObject({ accepted: false, permanent: true, reason: 'stage-produced-no-output' });
+    expect(taskScheduleMock.triggerOnDemandTask)
+      .toHaveBeenCalledExactlyOnceWith('pr-reviewer', 'app-example', { origin: 'refill' });
+    expect(reviewOutputMock.processTaskOutput).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['provider failure', false, true, undefined, 12],
+    ['last PR', true, false, undefined, 12],
+    ['manual target', true, true, 12, 12],
+    ['mismatched scope', true, true, undefined, 13],
+  ])('does not refill on %s', async (_case, success, sweepContinue, targetPullRequest, sweepPullRequest) => {
+    taskScheduleMock.triggerOnDemandTask.mockClear();
+    const task = eligibilityTask({ targetPullRequest });
+    Object.assign(task.metadata.pipeline, { sweepContinue, sweepPullRequest });
+    await expect(processTaskOutput({ appId: 'app-example', success, payload: null, task }))
+      .resolves.toMatchObject({ permanent: true, reason: 'stage-produced-no-output' });
+    expect(taskScheduleMock.triggerOnDemandTask).not.toHaveBeenCalled();
+  });
+
   it('keeps a RETRYABLE rejection for a payload that arrived but failed validation', async () => {
     // Only "no payload at all" is permanent — a malformed envelope may parse on
     // a re-run, so it must not block the task on its first failure.
@@ -724,6 +756,32 @@ describe('runPrReviewerSecurityPreflight', () => {
     const next = preflightMetadata();
     await runPrReviewerSecurityPreflight('pr-reviewer', app, next, null, schedule());
     expect(next.pipeline.sweepPullRequest).toBe(13);
+  });
+
+  it('selects the next open PR after a malformed response blocks the earlier PR', async () => {
+    listed(externalPr(12, HEAD_12), externalPr(13, HEAD_13));
+    const task = eligibilityTask();
+    task.metadata.app = APP.id;
+    task.metadata.analysisType = 'pr-reviewer';
+    task.metadata.issueWatcher.pullRequests[0].headSha = HEAD_12;
+    Object.assign(task.metadata.pipeline, { sweepPullRequest: 12, sweepContinue: true });
+    taskScheduleMock.triggerOnDemandTask.mockClear();
+    const outcome = await processTaskOutput({ appId: APP.id, success: true, payload: null, task });
+    expect(outcome).toMatchObject({ accepted: false, permanent: true });
+    expect(taskScheduleMock.triggerOnDemandTask)
+      .toHaveBeenCalledExactlyOnceWith('pr-reviewer', APP.id, { origin: 'refill' });
+
+    taskStoreMock.getCosTasks.mockResolvedValue({ tasks: [{ ...task, status: 'blocked' }] });
+    const reports = [report(13, HEAD_13, true)];
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue(scanResult({
+      reports, reviewedPrs: reports, reviewInputs: [reviewInput(13, HEAD_13)],
+    }));
+    const next = preflightMetadata();
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, next, null, schedule()))
+      .resolves.toMatchObject({ skipped: false });
+    expect(next.pipeline.sweepPullRequest).toBe(13);
+    expect(next.issueWatcher.pullRequests.map(pr => pr.number)).toEqual([13]);
+    expect(stateMock.persistState).not.toHaveBeenCalled();
   });
 
   it('queues a refill sweep continuation only when a multi-PR sweep PR finishes with progress', async () => {
