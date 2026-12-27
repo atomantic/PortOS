@@ -78,6 +78,7 @@ function formatProjectPickerLabel(project, versioned) {
 const loadTracks = () => listTrackSummaries({ silent: true });
 const loadUniverses = () => listUniverseNames({ silent: true });
 const MUSIC_VIDEO_STATUS_FILTERS = [['all', 'All'], ['completed', 'Completed'], ['in-progress', 'In Progress'], ['archived', 'Archive']];
+const MUSIC_VIDEO_PICKER_GROUPS = [['in-progress', 'In Progress'], ['completed', 'Completed'], ['archived', 'Archived']];
 // Values match the server's summary `sort`; 'updated' is the library default and is never written to the URL.
 const MUSIC_VIDEO_SORTS = [['updated', 'Last updated'], ['name', 'Name'], ['created', 'Created']];
 
@@ -171,6 +172,12 @@ export default function MusicVideo() {
     [stageOnlyParam],
   );
   const summaries = usePagedCollection(fetchSummariesPage, { enabled: summariesWanted || !!stageOnlyParam });
+  // A native select cannot page via scrolling. Load the remaining bounded
+  // summary pages only once the picker is used, not on a deep link or index load.
+  const { loaded: pickerLoaded, loading: pickerLoading, nextCursor: pickerCursor, error: pickerError, loadMore: loadPickerPage } = summaries;
+  useEffect(() => {
+    if (summariesWanted && !stageOnlyParam && pickerLoaded && pickerCursor != null && !pickerLoading && !pickerError) void loadPickerPage();
+  }, [summariesWanted, stageOnlyParam, pickerLoaded, pickerCursor, pickerLoading, pickerError, loadPickerPage]);
   const fetchIndexPage = useCallback(
     ({ cursor, signal }) => listMusicVideoProjectSummaries({ cursor, limit: 30, statusFilter, q: serverQuery || undefined, sort }, { signal, silent: true }),
     [statusFilter, serverQuery, sort],
@@ -278,7 +285,7 @@ export default function MusicVideo() {
     setSelectedProject(proj);
     if (selectedRoot && (proj.rootProjectId || proj.id) === selectedRoot) retryVersions();
   };
-  // The open project leads; summaries fill in the rest of the picker.
+  // Preserve newest-first ordering for stage-only navigation and version grouping; the picker sorts its own labels.
   const sortedProjects = useMemo(() => {
     const pickerItems = !summaries.loaded && !stageOnlyParam ? indexSummaries.items : summaries.items;
     const byId = new Map(pickerItems.map((p) => [p.id, p]));
@@ -294,6 +301,12 @@ export default function MusicVideo() {
     return distinctMusicVideoLabels(sortedProjects, (project) =>
       formatProjectPickerLabel(project, Number.isInteger(project.version) || versionedRoots.has(project.rootProjectId || project.id)));
   }, [sortedProjects, versionGroups]);
+  const pickerGroups = useMemo(() => MUSIC_VIDEO_PICKER_GROUPS.map(([status, label]) => ({
+    status, label,
+    projects: sortedProjects.filter(project => matchesMusicVideoLibraryFilter(project, status))
+      .sort((a, b) => projectPickerLabels.get(a.id).localeCompare(projectPickerLabels.get(b.id), undefined, { sensitivity: 'base', numeric: true })
+        || a.id.localeCompare(b.id)),
+  })).filter(group => group.projects.length > 0), [sortedProjects, projectPickerLabels]);
   const selectedVersions = versionGroups.find(({ rootId }) => rootId === selectedRoot)?.versions ?? [];
   const versionLabels = musicVideoVersionLabels(selectedVersions);
   useEffect(() => {
@@ -554,14 +567,21 @@ export default function MusicVideo() {
           refocusPickerFor.current = document.activeElement === e.target ? e.target.value : null;
           selectProject(e.target.value || null);
         }}
-        onFocus={() => setSummariesWanted(true)}
+        onFocus={() => {
+          setSummariesWanted(true);
+          if (pickerError) void loadPickerPage();
+        }}
         disabled={loading || youtube.editJob.active}
         className="w-40 min-w-0 max-w-[45vw] sm:w-56 sm:max-w-none bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm disabled:opacity-50"
       >
         <option value="">{loading ? 'Loading projects…' : 'Select a project…'}</option>
-        {sortedProjects.map((project) => (
-          <option key={project.id} value={project.id}>{projectPickerLabels.get(project.id)}</option>
+        {pickerGroups.map(({ status, label, projects }) => (
+          <optgroup key={status} label={label}>
+            {projects.map(project => <option key={project.id} value={project.id}>{projectPickerLabels.get(project.id)}</option>)}
+          </optgroup>
         ))}
+        {summariesWanted && pickerLoading && <option disabled>Loading more projects…</option>}
+        {summariesWanted && pickerError && <option disabled>Could not load all projects. Refocus to retry.</option>}
       </select>
     </>
   );
