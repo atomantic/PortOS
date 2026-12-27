@@ -37,7 +37,7 @@ function withStoredPrompt(write, scene) {
 }
 
 /** Set or clear one shot's pin. Pure; throws a 409 when `baseRevision` is not the pin's current revision. */
-export function applyTakeRepairPinWrite(pins, shotId, { baseRevision, pin }, now = new Date().toISOString()) {
+function applyTakeRepairPinWrite(pins, shotId, { baseRevision, pin }, now = new Date().toISOString()) {
   const current = pins?.[shotId] ?? null;
   if ((current?.revision ?? null) !== baseRevision) throw conflict();
   const { [shotId]: _cleared, ...rest } = pins || {};
@@ -64,7 +64,7 @@ export function applyTakeRepairPinWrite(pins, shotId, { baseRevision, pin }, now
 }
 
 /** Record one candidate's check against the pin, replacing that candidate's earlier check. Pure. */
-export function applyTakeRepairCheck(pins, shotId, { baseRevision, check }, now = new Date().toISOString()) {
+function applyTakeRepairCheck(pins, shotId, { baseRevision, check }, now = new Date().toISOString()) {
   const current = pins?.[shotId];
   if (!current) throw noPin();
   if (current.revision !== baseRevision) throw conflict();

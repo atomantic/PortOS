@@ -162,7 +162,7 @@ export function paletteFromProject(project) {
   };
 }
 
-export const CODE_FRAME_SIZES = Object.freeze({
+const CODE_FRAME_SIZES = Object.freeze({
   '16:9': Object.freeze({ width: 1280, height: 720 }),
   '9:16': Object.freeze({ width: 1080, height: 1920 }),
   '1:1': Object.freeze({ width: 1080, height: 1080 }),

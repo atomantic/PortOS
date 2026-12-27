@@ -20,7 +20,7 @@ const runner = createProjectJobRunner({
 
 export const attachLayerIsolationSseClient = runner.attachClient;
 export const cancelLayerIsolation = runner.cancel;
-export const getActiveLayerIsolationJobId = runner.activeJobId;
+const getActiveLayerIsolationJobId = runner.activeJobId;
 
 const findLayer = (project, layerId) => projectAudioLayers(project).find((layer) => layer.id === layerId) || null;
 

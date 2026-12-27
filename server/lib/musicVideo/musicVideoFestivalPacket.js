@@ -24,7 +24,7 @@ export const FESTIVAL_NOTE_FIELDS = [
   ['deadline', 'Deadline'], ['fee', 'Fee (amount and currency only)'], ['requirements', 'Special requirements'],
   ['questions', 'Additional questions and answers'],
 ].map(([id, label]) => ({ id, label }));
-export const FESTIVAL_RIGHTS = ['rights', 'musicRights', 'consent'];
+const FESTIVAL_RIGHTS = ['rights', 'musicRights', 'consent'];
 export const FESTIVAL_RIGHTS_LABELS = { rights: 'Rights status', musicRights: 'Music rights status', consent: 'Likeness / consent status' };
 const URL_FIELDS = new Set(['screener', 'poster', 'still', 'captions']);
 

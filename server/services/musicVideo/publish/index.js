@@ -39,7 +39,7 @@ import { musicVideoEvents } from '../events.js';
 import { CROSS_LINK_ADAPTERS } from './crossLinkEdits.js';
 import { carriedLinks, crossLinkBackfill, dropCarriedLink, mergeCarriedLinks } from '../../../lib/musicVideo/musicVideoCrossLinks.js';
 
-export const PUBLISH_ADAPTERS = Object.freeze({
+const PUBLISH_ADAPTERS = Object.freeze({
   youtube: youtubeAdapter, shorts: shortsAdapter, tiktok: tiktokAdapter, instagram: instagramAdapter,
   x: xAdapter, linkedin: linkedinAdapter, facebook: facebookAdapter, reddit: redditAdapter, stackerNews: stackerNewsAdapter, substack: substackAdapter, suno: sunoAdapter, sunoHook: sunoHookAdapter, distrokid: distrokidAdapter,
 });

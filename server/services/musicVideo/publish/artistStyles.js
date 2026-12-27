@@ -21,11 +21,11 @@ import { listCoverFonts } from '../coverFonts.js';
 
 const SETTINGS_KEY = 'musicVideoPublishing';
 const MAX_STYLES = 100;
-export const MAX_ARTIST_NAME = 60;
+const MAX_ARTIST_NAME = 60;
 
 const cleanName = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, MAX_ARTIST_NAME) : '');
 /** The key an artist's style is stored under: their name, case and spacing aside. */
-export const artistStyleKey = (name) => cleanName(name).toLowerCase();
+const artistStyleKey = (name) => cleanName(name).toLowerCase();
 
 const styleRows = (section) => (section?.artistStyles && typeof section.artistStyles === 'object' && !Array.isArray(section.artistStyles) ? section.artistStyles : {});
 

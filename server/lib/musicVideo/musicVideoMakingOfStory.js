@@ -78,7 +78,7 @@ const optionalSafeIdSchema = z.string().trim()
   .optional()
   .transform((v) => (v ? v : null));
 
-export const makingOfItemSchema = z.object({
+const makingOfItemSchema = z.object({
   id: z.string().regex(SAFE_ID_PATTERN),
   kind: z.enum(MAKING_OF_ITEM_KINDS),
   assetId: optionalAssetIdSchema,
@@ -96,7 +96,7 @@ const partItemIdsSchema = z.array(
   z.array(z.string().regex(SAFE_ID_PATTERN)).max(MAKING_OF_X_MAX_MEDIA_PER_POST),
 ).max(MAKING_OF_STORY_LIMITS.maxThreadParts);
 
-export const makingOfPostSchema = z.object({
+const makingOfPostSchema = z.object({
   id: z.string().regex(SAFE_ID_PATTERN),
   title: z.string().trim().min(1).max(MAKING_OF_STORY_LIMITS.titleMaxLength),
   status: z.enum(MAKING_OF_POST_STATUSES).default('idea'),

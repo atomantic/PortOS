@@ -64,7 +64,7 @@ function drawEnding(ctx, { width, height, t, parts, stats, images = [], creditsB
   }
 }
 
-export { endingPartAt, drawEnding };
+export { endingPartAt };
 
 /** The weights each page waits for before it draws (the faces its @font-face rules declare). */
 const ENDING_FACE_LOADS = Object.freeze([

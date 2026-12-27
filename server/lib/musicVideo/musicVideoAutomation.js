@@ -71,13 +71,13 @@ export const MUSIC_VIDEO_LLM_STAGE_LABELS = Object.freeze({
   review: 'Reviewer',
 });
 // Stages that record the effective LLM route they last ran on (#9545): every LLM stage.
-export const MUSIC_VIDEO_AUTOMATION_ROUTE_STAGES = MUSIC_VIDEO_LLM_STAGES;
-export const MUSIC_VIDEO_LLM_TRANSPORTS = Object.freeze(['tui', 'cli', 'api']);
+const MUSIC_VIDEO_AUTOMATION_ROUTE_STAGES = MUSIC_VIDEO_LLM_STAGES;
+const MUSIC_VIDEO_LLM_TRANSPORTS = Object.freeze(['tui', 'cli', 'api']);
 // pinned = the request named it; stage = the brief's pin for that stage did;
 // brief = the saved brief's direction pin did; tui-preferred = nothing was
 // pinned so an eligible TUI provider was chosen; active = the install's active
 // provider (no eligible TUI).
-export const MUSIC_VIDEO_LLM_ROUTE_SOURCES = Object.freeze(['pinned', 'stage', 'brief', 'tui-preferred', 'active']);
+const MUSIC_VIDEO_LLM_ROUTE_SOURCES = Object.freeze(['pinned', 'stage', 'brief', 'tui-preferred', 'active']);
 
 /** A reasoning-effort level the runner accepts, else null (the runner clamps it per provider). */
 export const normalizeMusicVideoEffort = (value) => (EFFORT_LEVELS.includes(value) ? value : null);

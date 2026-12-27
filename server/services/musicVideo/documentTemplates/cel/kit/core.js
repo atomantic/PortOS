@@ -15,7 +15,7 @@ export const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 
 // Deterministic noise.
 export const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123; return x - Math.floor(x); };
-export const hash2 = (a, b) => hash(a * 57.31 + b * 113.97 + 0.137);
+const hash2 = (a, b) => hash(a * 57.31 + b * 113.97 + 0.137);
 export function rng(seed) {
   let s = (Math.floor(seed) >>> 0) || 1;
   return () => { s = (s + 0x6d2b79f5) >>> 0; let x = Math.imul(s ^ (s >>> 15), 1 | s); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };

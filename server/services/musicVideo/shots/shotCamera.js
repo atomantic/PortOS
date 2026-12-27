@@ -23,8 +23,8 @@ import {
   CAMERA_FRAMINGS, CAMERA_SPEEDS, SNAP_CAMERA_MOVEMENTS, cameraMovementCatalogForPrompt, cameraMovementId, getCameraMovement,
 } from '../../../lib/cameraMovements.js';
 
-export const MAX_FAMILY_RUN = 2;
-export const SOFTENED_NOTE = 'softened by the Restrained camera setting';
+const MAX_FAMILY_RUN = 2;
+const SOFTENED_NOTE = 'softened by the Restrained camera setting';
 /** The project's saved camera energy setting; anything unknown reads as the default. */
 export const cameraEnergyOf = (project) => (project?.productionReview?.draft?.cameraEnergy === 'restrained' ? 'restrained' : 'match-song');
 const HIT_SECTION = /chorus|hook|drop/i;

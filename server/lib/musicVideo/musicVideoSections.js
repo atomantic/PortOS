@@ -5,8 +5,8 @@
 import { ServerError } from '../errorHandler.js';
 import { lyricSectionSpans } from '../lyricSectionSpans.js';
 
-export const SECTION_MIN_SEC = 0.5;
-export const SECTION_MAX_COUNT = 64;
+const SECTION_MIN_SEC = 0.5;
+const SECTION_MAX_COUNT = 64;
 // A boundary this close to its neighbour (or to 0 / the song end) is the same
 // boundary; the edit snaps it exact so the map stays gapless.
 const EDGE_TOLERANCE_SEC = 0.05;

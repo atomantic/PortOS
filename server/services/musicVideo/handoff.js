@@ -25,8 +25,8 @@ import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { pictureWithoutLocation } from '../../lib/sharing/withoutLocation.js';
 import { createZip } from '../../lib/zipWriter.js';
 
-export const HANDOFF_FORMAT = 'portos.music-video.handoff';
-export const HANDOFF_VERSION = 1;
+const HANDOFF_FORMAT = 'portos.music-video.handoff';
+const HANDOFF_VERSION = 1;
 
 const sceneShortId = (sceneId) => String(sceneId || '')
   .replace(/^mvs-/, '')

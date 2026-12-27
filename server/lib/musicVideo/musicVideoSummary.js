@@ -129,7 +129,7 @@ export function projectPickerHeader(project) {
 }
 
 /** The director-typed YouTube link when it is http(s); anything else (javascript:, data:) is null. */
-export const releaseUrlOf = (project) => {
+const releaseUrlOf = (project) => {
   const url = project?.publishKit?.links?.youtube;
   return isSafeHref(url) ? url : null;
 };

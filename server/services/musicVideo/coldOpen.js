@@ -126,7 +126,7 @@ export async function coldOpenAudioShots(project, entries) {
 }
 
 /** Each section of a cut cold open with the clip it plays and its length on the frame grid. */
-export const cutEntries = (clips, sections) => sections.map((section) => ({
+const cutEntries = (clips, sections) => sections.map((section) => ({
   sceneId: section.sceneId, clip: clips.find((clip) => clip.sceneId === section.sceneId) || null, durationSec: section.endSec - section.startSec,
 }));
 

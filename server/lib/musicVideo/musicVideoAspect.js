@@ -29,7 +29,7 @@ export function musicVideoAspect(project) {
 
 // Reference-frame sizes for image backends: long edge 1536, both sides
 // multiples of 32, so local diffusion models and cloud hints accept them.
-export const MUSIC_VIDEO_FRAME_GEN_SIZES = Object.freeze({
+const MUSIC_VIDEO_FRAME_GEN_SIZES = Object.freeze({
   '16:9': Object.freeze({ width: 1536, height: 864 }),
   '9:16': Object.freeze({ width: 864, height: 1536 }),
   '1:1': Object.freeze({ width: 1024, height: 1024 }),

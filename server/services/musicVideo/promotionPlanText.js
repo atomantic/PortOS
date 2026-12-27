@@ -12,7 +12,7 @@ import { fenceBlock, fenceBlockReport } from '../../lib/promptFencing.js';
 import { promptAddition, shortenedAddition } from '../../lib/modelInput.js';
 import { anchorLocalMidnightUtc, nextLocalTime, parseHHMM, todayInTimezone } from '../../lib/timezone.js';
 
-export const PROMOTION_PLAN_MAX_STEPS = 20;
+const PROMOTION_PLAN_MAX_STEPS = 20;
 const COPY_MAX = 3000;
 const LYRICS_MAX = 4000;
 
@@ -46,7 +46,7 @@ export function postedLinks(project) {
  * final: `[{ label, startSec, endSec }]` on the final's own clock (the kit
  * records those windows with the cold open included).
  */
-export function readyKitFiles(project) {
+function readyKitFiles(project) {
   const kit = project?.publishKit;
   if (!kit?.master || !project?.renderHistoryId || kit.master.renderHistoryId !== project.renderHistoryId) return [];
   return (Array.isArray(kit.exports) ? kit.exports : [])

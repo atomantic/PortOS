@@ -461,7 +461,7 @@ export function shotSplitLimit(scene, backend, videoSettings = null) {
 }
 
 // Shortest piece a split may produce, so a cut never strands a sliver shot.
-export const SHOT_SPLIT_MIN_PIECE_SEC = 1;
+const SHOT_SPLIT_MIN_PIECE_SEC = 1;
 
 // Cut-point preference, best first: a pause between sung lines, a lyric line
 // or phrase boundary, a beat; the even-split fallback ranks below all three.
@@ -529,7 +529,7 @@ function cutPieces({ startSec, endSec, maxSec, minPieceSec, count, candidates })
 // How many pieces beyond the minimum a split may add to avoid cutting a sung
 // line mid-word. Each piece is a separate (possibly paid) take, so the search
 // stays tight: one extra take for a clean cut, never more.
-export const SHOT_SPLIT_MAX_EXTRA_PIECES = 1;
+const SHOT_SPLIT_MAX_EXTRA_PIECES = 1;
 
 /**
  * Split a shot spanning `[startSec, endSec]` into contiguous pieces of at most
@@ -588,7 +588,7 @@ export function planPacingSplit({ startSec, endSec, minSec, maxSec, lyricCues = 
 export const CLIP_LENGTH_SEC_RANGE = Object.freeze({ min: 1, max: 60 });
 
 /** A shot's hand-set source clip length (seconds), longer than its span when a take is shared across shots; null when unset. */
-export const sceneClipLengthSec = (scene) => (Number.isFinite(scene?.clipLengthSec) && scene.clipLengthSec > 0 ? scene.clipLengthSec : null);
+const sceneClipLengthSec = (scene) => (Number.isFinite(scene?.clipLengthSec) && scene.clipLengthSec > 0 ? scene.clipLengthSec : null);
 
 /**
  * The length a clip render must cover: the shot's span, the hand-set source
@@ -943,7 +943,7 @@ export function planPerformanceRepair({ scene, temporal, excerptStartSec, backen
 }
 
 // The longest local clip the video form offers (client FRAME_OPTIONS' last entry).
-export const LTX_REFERENCE_MAX_FRAMES = 1017;
+const LTX_REFERENCE_MAX_FRAMES = 1017;
 
 /**
  * Frames for an LTX 2.5 reference clip of this shot: covers the shot (or the

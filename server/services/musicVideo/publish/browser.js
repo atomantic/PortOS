@@ -117,7 +117,7 @@ const isTabClosed = (err) => /has been closed|target closed|browser closed|page 
 const timeoutHint = (err) => (isTimeout(err) ? '. Leave the PortOS Browser on the tab it opened while it fills, then Fill again' : '');
 
 /** The director closed the tab (or the browser) while a fill was typing into it. */
-export const tabClosed = (label) => new ServerError('The tab was closed while it was being filled. Fill again and leave it open.', {
+const tabClosed = (label) => new ServerError('The tab was closed while it was being filled. Fill again and leave it open.', {
   status: 409, code: 'PUBLISH_TAB_CLOSED', context: { platform: label },
 });
 
@@ -134,7 +134,7 @@ export const cannotChoose = (label, reason) => new ServerError(`${label}: ${reas
  * the director's to fix (409, logged as refusals); anything else (a selector the platform's
  * page no longer has) stays a 502 on stderr, the one that needs investigating.
  */
-export function stepFailed(label, step, err) {
+function stepFailed(label, step, err) {
   if (isTabClosed(err)) return tabClosed(label);
   const message = `${label}: ${step} (${err?.message?.split('\n')[0] || 'timed out'})${timeoutHint(err)}`;
   if (isTimeout(err)) return new ServerError(message, { status: 409, code: 'PUBLISH_STEP_TIMEOUT', context: { platform: label, step } });

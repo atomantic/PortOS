@@ -49,10 +49,10 @@ const onAnotherShot = ({ code, ...take }) => (code && code.version !== FIRST_SHO
 // until it looks right" loop must not grow one project row without bound. When
 // full, the oldest rejected take is dropped first, then the oldest unselected
 // candidate; a selected take is never pruned.
-export const MAX_SCENE_TAKES = 60;
+const MAX_SCENE_TAKES = 60;
 
 // A recorded failure reason is a one-line chip, not a log: bound it.
-export const MAX_FAILURE_ERROR_CHARS = 300;
+const MAX_FAILURE_ERROR_CHARS = 300;
 
 // Optional provenance text: bounded, and null (not '') when absent.
 const clip = (v, max) => (isNonBlankStr(v) ? trimTo(v, max) : null);

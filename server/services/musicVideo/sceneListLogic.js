@@ -276,7 +276,7 @@ export function replaceScenes(project, sceneInputs, { matchPanel = false } = {})
 }
 
 /** Whether a timed song shot's midpoint lies inside one of `ranges` (`[{ startSec, endSec }]`, end exclusive). */
-export function shotInSections(scene, ranges) {
+function shotInSections(scene, ranges) {
   if (isPreMusicShot(scene) || !Number.isFinite(scene?.startSec) || !(scene.endSec > scene.startSec)) return false;
   const mid = (scene.startSec + scene.endSec) / 2;
   return ranges.some((range) => mid >= range.startSec && mid < range.endSec);
