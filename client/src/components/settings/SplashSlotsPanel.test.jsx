@@ -85,3 +85,34 @@ it('offers locally installed GGUFs as candidates and saves only their content-ad
   await waitFor(() => expect(mocks.saveSplashSlot).toHaveBeenCalledWith(expect.objectContaining({ model: model.id })));
   expect(mocks.controlSplashSlot).not.toHaveBeenCalled();
 });
+
+it('locks controls only on the active slot while leaving controls enabled on other ports', async () => {
+  const slotA = {
+    name: 'Slot A', port: 8010, model: 'qwen4-35b-a3b', maxMemoryGib: 40,
+    cacheDiskGib: 32, contextWindow: 131072, state: 'stopped',
+    servedModel: null, prepared: false, managed: false, active: false,
+  };
+  const slotB = {
+    name: 'Slot B', port: 8011, model: 'inkling2-mini', maxMemoryGib: 16,
+    cacheDiskGib: 32, contextWindow: 131072, state: 'running',
+    servedModel: 'inkling2-mini', prepared: true, managed: true, active: true,
+  };
+  mocks.getSplashSlots.mockResolvedValue({
+    supported: true,
+    installed: true,
+    operation: { id: 'op-8010', port: 8010, action: 'prepare', message: 'Preparing Qwen' },
+    operations: { 8010: { id: 'op-8010', port: 8010, action: 'prepare', message: 'Preparing Qwen' } },
+    errors: {},
+    slots: [slotA, slotB],
+  });
+  open();
+  expect(await screen.findByText(/Preparing Qwen/)).toBeInTheDocument();
+  // Port A's controls are disabled while it is preparing, and its cancel button is enabled.
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Prepare model' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Remove configuration' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Cancel preparation' })).toBeEnabled();
+  // Port B's Stop control and Add instance remain enabled.
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Add instance' })).toBeEnabled();
+});

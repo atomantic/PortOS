@@ -694,3 +694,148 @@ it('prepares and serves the same local GGUF on either primary or custom ports wi
   await expect(saveSplashModel(model)).rejects.toThrow('no longer installed');
   await expect(startSplashSlot(8010)).rejects.toThrow('no longer installed');
 });
+
+it('runs stopSplashSlot, saveSplashSlot, startSplashCompanion, and stopSplashServer concurrently while another slot prepares or starts', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await installSplashRuntime();
+  await prepareSplashCompanion();
+  await startSplashServer();
+  const slotA = { port: 8010, name: 'Slot A', model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  const slotB = { port: 8011, name: 'Slot B', model: 'inkling2-mini', contextWindow: 131072, maxMemoryGib: 16, cacheDiskGib: 32 };
+  const slotC = { port: 8012, name: 'Slot C', model: 'inkling2-mini', contextWindow: 131072, maxMemoryGib: 16, cacheDiskGib: 32 };
+  await saveSplashSlot(slotA);
+  await saveSplashSlot(slotB);
+  mocks.probe.mockImplementation(async (model, options) => {
+    if (options?.companion) return { state: 'external', model: 'muse-glimmer-1.5-30b' };
+    if (options?.port) return { state: mocks.slots.has(`portos-splash-slot-${options.port}`) ? 'external' : 'missing', model };
+    return { state: 'external', model: 'inkling2-mini' };
+  });
+  await startSplashSlot(8011);
+
+  // Hold slot A inside prepareSplashSlot (model download).
+  const prepareGate = Promise.withResolvers();
+  const originalCommand = mocks.command.getMockImplementation();
+  mocks.command.mockImplementation(async (cmd, args, onLine, options) => {
+    if (args.includes('prepare') && args.includes('unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M')) {
+      await prepareGate.promise;
+    }
+    return originalCommand(cmd, args, onLine, options);
+  });
+
+  const preparingA = prepareSplashSlot(8010);
+  try {
+    await vi.waitFor(() => {
+      expect(mocks.command).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining(['prepare', 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M']), expect.any(Function), expect.any(Object));
+    });
+    // Independent instance operations succeed concurrently with slot A's prepare.
+    await expect(stopSplashSlot(8011)).resolves.toMatchObject({ success: true });
+    await expect(saveSplashSlot(slotC)).resolves.toMatchObject({ slot: expect.objectContaining({ port: 8012 }) });
+    await expect(startSplashCompanion()).resolves.toBeUndefined();
+    await expect(stopSplashServer()).resolves.toMatchObject({ success: true });
+  } finally {
+    prepareGate.resolve();
+    await preparingA;
+  }
+
+  // Also verify concurrency while slot A is warming up inside startSplashSlot.
+  await stopSplashCompanion();
+  await startSplashServer();
+  await startSplashSlot(8011);
+  const startGate = Promise.withResolvers();
+  mocks.probe.mockImplementation(async (model, options) => {
+    if (options?.port === 8010) {
+      await startGate.promise;
+      return { state: 'external', model };
+    }
+    if (options?.companion) return { state: 'external', model: 'muse-glimmer-1.5-30b' };
+    if (options?.port) return { state: mocks.slots.has(`portos-splash-slot-${options.port}`) ? 'external' : 'missing', model };
+    return { state: 'external', model: 'inkling2-mini' };
+  });
+
+  const startingA = startSplashSlot(8010);
+  try {
+    await vi.waitFor(() => expect(mocks.slots.has('portos-splash-slot-8010')).toBe(true));
+    await expect(stopSplashSlot(8011)).resolves.toMatchObject({ success: true });
+    await expect(saveSplashSlot({ ...slotC, name: 'Slot C Updated' })).resolves.toMatchObject({ slot: expect.objectContaining({ name: 'Slot C Updated' }) });
+    await expect(startSplashCompanion()).resolves.toBeUndefined();
+    await expect(stopSplashServer()).resolves.toMatchObject({ success: true });
+  } finally {
+    startGate.resolve();
+    await startingA;
+  }
+});
+
+it('rejects same-port operations, same-model preparations, and bundle upgrade/uninstall during active slot work with HTTP 409 SPLASH_CONFLICT', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await installSplashRuntime();
+  const slotA = { port: 8010, name: 'Slot A', model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  const slotB = { port: 8011, name: 'Slot B', model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  await saveSplashSlot(slotA);
+  await saveSplashSlot(slotB);
+
+  const prepareGate = Promise.withResolvers();
+  const originalCommand = mocks.command.getMockImplementation();
+  mocks.command.mockImplementation(async (cmd, args, onLine, options) => {
+    if (args.includes('prepare') && args.includes('unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M')) {
+      await prepareGate.promise;
+    }
+    return originalCommand(cmd, args, onLine, options);
+  });
+
+  const preparingA = prepareSplashSlot(8010);
+  try {
+    await vi.waitFor(() => {
+      expect(mocks.command).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining(['prepare', 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M']), expect.any(Function), expect.any(Object));
+    });
+    // Same port rejected.
+    await expect(stopSplashSlot(8010)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+    await expect(saveSplashSlot(slotA)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+    // Different port preparing the SAME model ID rejected by per-model lock.
+    await expect(prepareSplashSlot(8011)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+    // Exclusive bundle mutations rejected while reader lock is held.
+    await expect(upgradeSplashRuntime()).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+    await expect(uninstallSplashRuntime()).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+  } finally {
+    prepareGate.resolve();
+    await preparingA;
+  }
+
+  // Exclusive bundle write rejects instance operations while active.
+  const upgradeGate = Promise.withResolvers();
+  mocks.command.mockImplementation(async (cmd, args, onLine, options) => {
+    if (args.includes('prepare')) await upgradeGate.promise;
+    return originalCommand(cmd, args, onLine, options);
+  });
+  const upgrading = upgradeSplashRuntime();
+  try {
+    await vi.waitFor(() => expect(mocks.command).toHaveBeenCalled());
+    await expect(saveSplashSlot(slotB)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+    await expect(stopSplashSlot(8010)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+  } finally {
+    upgradeGate.resolve();
+    await upgrading;
+  }
+});
+
+it('computes companion canStart/canInstall from companionDaemon and exclusive bundle state rather than primary daemon', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await installSplashRuntime();
+  const probeGate = Promise.withResolvers();
+  mocks.probe.mockImplementation(async (model, options) => {
+    if (!options?.companion && !options?.port) {
+      await probeGate.promise;
+      return { state: 'external', model };
+    }
+    return { state: 'missing' };
+  });
+
+  const startingPrimary = startSplashServer();
+  try {
+    await vi.waitFor(() => expect(mocks.pm2.status).toBe('online'));
+    // Primary daemon is busy starting, but companion is idle and no bundle write is active.
+    await expect(getSplashCompanionStatus()).resolves.toMatchObject({ canInstall: true, canStart: false });
+  } finally {
+    probeGate.resolve();
+    await startingPrimary;
+  }
+});
