@@ -577,7 +577,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/actionlint-bin
-          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/actionlint.js') }}
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/actionlint.js', 'scripts/install-actionlint.js') }}
 
       - name: Cache pinned actionlint
         id: actionlint-cache
@@ -585,7 +585,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/actionlint-bin
-          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/actionlint.js') }}
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/actionlint.js', 'scripts/install-actionlint.js') }}
 
       - name: Install pinned actionlint
         if: fromJSON(needs.impact.outputs.plan).workflow_lint

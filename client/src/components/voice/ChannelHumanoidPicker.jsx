@@ -5,11 +5,11 @@ import useMounted from '../../hooks/useMounted';
 import { Link } from '../../lib/router/index.js';
 import { describeRigValidationError } from './riggedAvatarAuthoring';
 
-const editorPath = (number, id) => `/3d/avatars${id ? `/${encodeURIComponent(id)}` : ''}?channel=${number}`;
+export const editorPath = (number, id) => `/3d/avatars${id ? `/${encodeURIComponent(id)}` : ''}?channel=${number}`;
 const linkClass = 'inline-flex min-h-6 items-center text-xs text-port-accent-text underline underline-offset-2 pointer-coarse:min-h-11';
 const backendNames = new Map([['metahuman', 'MetaHuman'], ['mhr', 'Meta MHR'], ['mpfb2', 'MakeHuman'], ['procedural', 'Procedural']]);
 
-export default function ChannelHumanoidPicker({ channel, number, choices, onSelectRig, onApplied }) {
+export function SavedHumanoids({ channel, number, choices, onSelectRig, onApplied, onClose, showEditorLink = false }) {
   const { data, loading, error, refetch } = choices || {};
   const [id, setId] = useState(channel.rig?.humanoidAvatarId ?? '');
   const [saving, setSaving] = useState(false);
@@ -34,6 +34,7 @@ export default function ChannelHumanoidPicker({ channel, number, choices, onSele
       if (mounted.current) {
         setSaving(false);
         onApplied?.();
+        onClose?.();
       }
     } catch (err) {
       if (mounted.current) {
@@ -91,20 +92,28 @@ export default function ChannelHumanoidPicker({ channel, number, choices, onSele
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {selected && !same && (
-          <Link className={linkClass} to={editorPath(number, selected.id)} aria-label={`Preview ${selected.spec.name} in editor`}>
-            Preview in editor
-          </Link>
-        )}
-        <Link
-          className={linkClass}
-          to={editorPath(number, assigned)}
-          aria-label={`${assigned ? 'Edit' : 'Create or import'} humanoid for channel ${number}`}
-        >
-          {assigned ? 'Edit humanoid' : 'Create or import'}
-        </Link>
-      </div>
+      {(showEditorLink || (selected && !same)) && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {selected && !same && (
+            <Link className={linkClass} to={editorPath(number, selected.id)} aria-label={`Preview ${selected.spec.name} in editor`}>
+              Preview in editor
+            </Link>
+          )}
+          {showEditorLink && (
+            <Link
+              className={linkClass}
+              to={editorPath(number, assigned)}
+              aria-label={`${assigned ? 'Edit' : 'Create or import'} humanoid for channel ${number}`}
+            >
+              {assigned ? 'Edit humanoid' : 'Create or import'}
+            </Link>
+          )}
+        </div>
+      )}
     </div>
   );
+}
+
+export default function ChannelHumanoidPicker(props) {
+  return <SavedHumanoids {...props} showEditorLink />;
 }

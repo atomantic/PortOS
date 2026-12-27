@@ -734,6 +734,70 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     }
   });
 
+  it.skipIf(avatarTarget)('selects 3D lip sync from Video feed and keeps the model when switching the same channel back', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 360, height: 800 }, reducedMotion: 'no-preference' });
+    const model = buildProceduralHumanoidGlb({});
+    const host = { id: 'avatar-host', spec: { name: 'Studio host' }, build: { backend: 'metahuman', voiceLipSyncReady: true } };
+    const channels = Array.from({ length: 6 }, () => ({ label: '', avatar: null }));
+    channels[0] = { label: 'Radio', avatar: 'host.webp', agent: { name: 'Operator' } };
+    const edits = [];
+    let reads = 0;
+    try {
+      await stubApi(page, true, { channels });
+      await page.route('**/api/humanoid-avatars', route => {
+        reads++;
+        return route.fulfill({ json: { avatars: [host] } });
+      });
+      await page.route('**/api/humanoid-avatars/avatar-host/model.glb', route =>
+        route.fulfill({ body: Buffer.from(model.glb), contentType: 'model/gltf-binary' }));
+      await page.route('**/api/voice/avatar/channels/*', route => {
+        const edit = route.request().postDataJSON();
+        edits.push([route.request().method(), new URL(route.request().url()).pathname, edit]);
+        Object.assign(channels[0], edit);
+        if (edit.rig) channels[0].rig = { ...edit.rig, humanoidName: host.spec.name };
+        if (edit.renderer === 'auto') delete channels[0].renderer;
+        return route.fulfill({ json: { active: 0, channels, avatars: [] } });
+      });
+      await page.goto(`${fixture.origin}voice-console-test`);
+      const panel = page.getByRole('region', { name: 'Video feed for channel 1' });
+      const mode = name => panel.getByRole('button', { name, exact: true });
+      const selected = name => panel.getByRole('button', { name, exact: true, pressed: true }).waitFor();
+      await selected('AvatarForcing');
+      expect(reads).toBe(0);
+      await mode('3D lip sync').click();
+      const choice = panel.getByLabel('Humanoid for channel 1');
+      await choice.selectOption(host.id);
+      expect(edits).toEqual([]);
+      await selected('AvatarForcing');
+      expect(await panel.evaluate(el => [el, ...el.querySelectorAll('button')].every(node => node.scrollWidth <= node.clientWidth))).toBe(true);
+      await mode('Use on CH1').click();
+      await panel.getByText('Studio host', { exact: true }).waitFor();
+      const rig = page.locator('[data-rig-ready="true"]');
+      await rig.waitFor();
+      await selected('3D lip sync');
+      expect(await panel.getByRole('link', { name: 'Edit model' }).getAttribute('href')).toBe('/3d/avatars/avatar-host?channel=1');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await panel.getByText(/Reduced motion is on/).waitFor();
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await mode('Still portrait').click();
+      await selected('Still portrait');
+      await rig.waitFor({ state: 'detached' });
+      await mode('3D lip sync').click();
+      await rig.waitFor();
+      await mode('Manage channels').click();
+      await page.getByText('3D: Studio host', { exact: true }).waitFor();
+      await page.getByRole('button', { name: /Video feed/ }).click();
+      await mode('AvatarForcing').click();
+      await selected('AvatarForcing');
+      await rig.waitFor({ state: 'detached' });
+      expect(reads).toBe(1);
+      expect(edits).toEqual([
+        { renderer: 'rigged', rig: { humanoidAvatarId: host.id, sourceAvatar: 'host.webp' } },
+        { renderer: 'still' }, { renderer: 'rigged' }, { renderer: 'auto' },
+      ].map(edit => ['PATCH', '/api/voice/avatar/channels/0', edit]));
+    } finally { await page.close(); }
+  }, TEST_TIMEOUT_MS);
+
   it.skipIf(avatarTarget)('opens a rigged channel without starting AvatarForcing and preserves interruptible voice playback', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'no-preference' });
     const actual = process.env.PORTOS_TEST_VOICE_RIG_GLB;

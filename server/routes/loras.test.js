@@ -189,6 +189,7 @@ describe('GET /api/loras/search', () => {
       query: 'cyberpunk',
       cursor: 'CUR',
       limit: 20,
+      nsfw: false,
     });
   });
 
@@ -201,6 +202,7 @@ describe('GET /api/loras/search', () => {
       query: '',
       cursor: null,
       limit: 12,
+      nsfw: false,
     });
   });
 
@@ -221,6 +223,35 @@ describe('GET /api/loras/search', () => {
     const res = await request(makeApp())
       .get('/api/loras/search?runner=qwen&limit=999');
     expect(res.status).toBe(400);
+  });
+});
+
+describe('Discover "Show mature" (nsfw) pass-through', () => {
+  it('GET /search forwards nsfw=true to the service', async () => {
+    const res = await request(makeApp()).get('/api/loras/search?runner=mflux&query=x&nsfw=true');
+    expect(res.status).toBe(200);
+    expect(searchLorasInFamily).toHaveBeenLastCalledWith(expect.objectContaining({ runnerFamily: 'mflux', nsfw: true }));
+  });
+
+  it('GET /search treats nsfw=false as off', async () => {
+    const res = await request(makeApp()).get('/api/loras/search?runner=mflux&nsfw=false');
+    expect(res.status).toBe(200);
+    expect(searchLorasInFamily).toHaveBeenLastCalledWith(expect.objectContaining({ nsfw: false }));
+  });
+
+  it('GET /search rejects an unknown nsfw value with 400', async () => {
+    const res = await request(makeApp()).get('/api/loras/search?runner=mflux&nsfw=yes');
+    expect(res.status).toBe(400);
+  });
+
+  it('GET /suggestions forwards nsfw=true and defaults to false', async () => {
+    const { getSuggestions } = await import('../services/civitaiSuggestions.js');
+    let res = await request(makeApp()).get('/api/loras/suggestions?nsfw=true');
+    expect(res.status).toBe(200);
+    expect(getSuggestions).toHaveBeenLastCalledWith(expect.objectContaining({ nsfw: true }));
+    res = await request(makeApp()).get('/api/loras/suggestions');
+    expect(res.status).toBe(200);
+    expect(getSuggestions).toHaveBeenLastCalledWith(expect.objectContaining({ nsfw: false }));
   });
 });
 

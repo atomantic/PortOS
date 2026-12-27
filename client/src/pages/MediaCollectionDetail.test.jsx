@@ -93,11 +93,12 @@ vi.mock('../hooks/usePreviewRoute', () => ({
 }));
 
 vi.mock('../components/media/MediaCard', () => ({
-  default: ({ item, onClick, onDelete, onCancelPendingDelete, pendingPeerName, ...props }) => (
+  default: ({ item, onClick, onDelete, onCancelPendingDelete, pendingPeerName, onAnalyzePrompt, canAnalyzePrompt, ...props }) => (
     <>
       <button type="button" data-testid="media-card" data-actions={Object.keys(props).filter(name => /^on[A-Z]/.test(name) && props[name]).sort().join(' ')}
         onClick={() => onClick?.(item)}>{item.filename || item.key}</button>
       {onDelete && !item.pendingDelete && <button type="button" onClick={() => onDelete(item)}>Delete {item.filename || item.key}</button>}
+      {onAnalyzePrompt && canAnalyzePrompt && <button type="button" onClick={() => onAnalyzePrompt(item)}>Analyze {item.filename}</button>}
       {item.pendingDelete && (
         <>
           <span>Delete pending on {pendingPeerName}</span>
@@ -113,6 +114,11 @@ vi.mock('../components/media/MediaPreview', () => ({
     <button type="button" onClick={() => onFilmLookComplete({ filename: 'a_look.png', filmLookFrom: 'a.png' })}>Bake film look</button>
     <output data-testid="viewer-paging">{`${items.at(-1)?.key} ${paging.lastPagedKey} ${paging.hasMore}`}</output>
   </>,
+}));
+vi.mock('../components/media/PromptFromMedia', () => ({
+  PromptFromMediaModal: ({ item, open, onClose }) => open && <div role="dialog" aria-label="Analyze source media">
+    <span>{item.filename}</span><button type="button" onClick={onClose}>Close analysis</button>
+  </div>,
 }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: ({ kind }) => <div data-testid="queue">{kind}</div> }));
@@ -1030,4 +1036,12 @@ it('keeps the keyboard at the selection bar in Select mode, and at Select after 
   act(() => screen.getByRole('button', { name: 'Exit select mode' }).focus());
   await user.keyboard('{Enter}');
   expect(screen.getByRole('button', { name: 'Select' })).toHaveFocus();
+});
+
+it('opens the analysis modal directly from a collection thumbnail action', async () => {
+  renderReal();
+  fireEvent.click(await screen.findByRole('button', { name: 'Analyze a.png' }));
+  expect(await screen.findByRole('dialog', { name: 'Analyze source media' })).toHaveTextContent('a.png');
+  fireEvent.click(screen.getByRole('button', { name: 'Close analysis' }));
+  expect(screen.queryByRole('dialog', { name: 'Analyze source media' })).not.toBeInTheDocument();
 });

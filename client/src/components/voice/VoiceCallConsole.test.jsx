@@ -6,12 +6,12 @@ const mocks = vi.hoisted(() => ({
   getVoiceRealtimeStatus: vi.fn(),
   updateVoiceConfig: vi.fn(),
   startRealtimeCall: vi.fn(),
-  patchAvatarChannel: vi.fn(),
-  updateLibrary: vi.fn(),
-  activeChannel: null,
   socketHandlers: new Map(),
   socketEmit: vi.fn(),
   handsetProps: null,
+  library: null,
+  patchChannel: vi.fn(),
+  listHumanoids: vi.fn(),
 }));
 
 vi.mock('../../services/socket', () => ({
@@ -27,19 +27,17 @@ vi.mock('../../services/apiVoice', () => ({
   getVoiceRealtimeStatus: mocks.getVoiceRealtimeStatus,
   updateVoiceConfig: mocks.updateVoiceConfig,
 }));
-vi.mock('../../services/apiVoiceAvatar', () => ({
-  patchAvatarChannel: mocks.patchAvatarChannel,
-}));
 vi.mock('../../services/voiceRealtime', () => ({
   startRealtimeCall: mocks.startRealtimeCall,
 }));
 vi.mock('./useAvatarRuntime', () => ({
   useAvatarRuntime: () => ({ data: { supported: false }, error: null, updateData: vi.fn(), refetch: vi.fn() }),
 }));
+vi.mock('../../services/apiVoiceAvatar', () => ({ patchAvatarChannel: mocks.patchChannel }));
+vi.mock('../../services/apiHumanoidAvatars', () => ({ listHumanoidAvatars: mocks.listHumanoids }));
 vi.mock('./useAvatarLibrary', async (original) => ({
   ...(await original()),
-  useAvatarLibrary: () => ({ data: { channels: [], active: 0 }, updateData: mocks.updateLibrary }),
-  activeChannelOf: () => mocks.activeChannel,
+  useAvatarLibrary: () => mocks.library,
   channelLlm: (_ch, provider, model) => ({ provider, model }),
 }));
 vi.mock('../../hooks/useVoiceLlmResidency', () => ({
@@ -58,14 +56,7 @@ vi.mock('./ChannelBrainPicker', () => ({
   default: () => <div data-testid="channel-brain-picker" />,
 }));
 vi.mock('./AvatarChannelsPanel', () => ({
-  default: ({ tuneRequest, appearanceRequest }) => (
-    <div
-      data-testid="avatar-channels-panel"
-      data-tune={tuneRequest?.index}
-      data-appearance={appearanceRequest?.index}
-      data-needs-rig={appearanceRequest?.needsRigPrompt ? 'true' : undefined}
-    />
-  ),
+  default: ({ tuneRequest }) => <div data-testid="avatar-channels-panel" data-tune={tuneRequest?.index} />,
 }));
 
 import VoiceCallConsole from './VoiceCallConsole';
@@ -103,33 +94,8 @@ const renderConsole = (props) => render(consoleWith(props));
 describe('VoiceCallConsole', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.activeChannel = null;
     window.localStorage.clear();
-  });
-
-  it('switches the on-air channel renderer inline from the Video feed tab without leaving the tab', async () => {
-    mocks.activeChannel = { index: 0, label: 'Operator', renderer: 'auto', rig: { humanoidAvatarId: 'h1', humanoidName: 'Nova' } };
-    mocks.patchAvatarChannel.mockResolvedValue({ active: 0, channels: [] });
-    renderConsole();
-
-    expect(screen.queryByRole('button', { name: 'Manage channel renderer' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Still portrait' }));
-    expect(mocks.patchAvatarChannel).toHaveBeenCalledWith(0, { renderer: 'still' });
-
-    fireEvent.click(screen.getByRole('button', { name: '3D avatar' }));
-    expect(mocks.patchAvatarChannel).toHaveBeenLastCalledWith(0, { renderer: 'rigged' });
-    expect(screen.queryByTestId('avatar-channels-panel')).toBeNull();
-  });
-
-  it('opens the Channel Appearance drawer when selecting 3D avatar on a channel with no rig', () => {
-    mocks.activeChannel = { index: 1, label: 'Research', renderer: 'auto' };
-    renderConsole();
-
-    fireEvent.click(screen.getByRole('button', { name: '3D avatar' }));
-    expect(mocks.patchAvatarChannel).not.toHaveBeenCalled();
-    const panel = screen.getByTestId('avatar-channels-panel');
-    expect(panel).toHaveAttribute('data-appearance', '1');
-    expect(panel).toHaveAttribute('data-needs-rig', 'true');
+    mocks.library = { data: { channels: [], active: 0 }, updateData: vi.fn(), refetch: vi.fn() };
   });
 
   it('opens the requested channel for tuning from the avatar editor', async () => {
@@ -161,6 +127,40 @@ describe('VoiceCallConsole', () => {
     fireEvent.click(screen.getByRole('button', { name: /Voice brain/ }));
     expect(tab).toHaveAttribute('aria-expanded', 'false');
     expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('keeps a channel switch when an earlier video selection finishes late', async () => {
+    const pending = Promise.withResolvers();
+    mocks.patchChannel.mockReturnValueOnce(pending.promise);
+    const channels = [{ label: 'A' }, { label: 'B', renderer: 'still' }];
+    mocks.library.data = { active: 0, channels };
+    const { rerender } = renderConsole();
+    const still = screen.getByRole('button', { name: 'Still portrait' });
+    fireEvent.click(still);
+    expect(still).toBeDisabled();
+    expect(mocks.patchChannel).toHaveBeenCalledWith(0, { renderer: 'still' }, { silent: true });
+    mocks.library.data = { active: 1, channels };
+    rerender(consoleWith());
+    await act(async () => pending.resolve({ active: 0, channels }));
+    expect(mocks.library.updateData).not.toHaveBeenCalled();
+    expect(mocks.library.refetch).toHaveBeenCalledOnce();
+    expect(screen.getByRole('region', { name: 'Video feed for channel 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Still portrait', pressed: true })).toBeEnabled();
+  });
+
+  it('leaves a still feed selected after a failed rig check and offers a replacement', async () => {
+    mocks.library.data = { active: 0, channels: [{ renderer: 'still', rig: { mediaKey: 'avatar.glb' } }] };
+    mocks.patchChannel.mockRejectedValueOnce(new Error('OpenXR targets missing'));
+    mocks.listHumanoids.mockResolvedValue({ avatars: [] });
+    renderConsole();
+    fireEvent.click(screen.getByRole('button', { name: '3D lip sync' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('facial animation shapes');
+    expect(await screen.findByText(/No saved humanoids yet/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Create or import' })).toHaveAttribute('href', '/3d/avatars?channel=1');
+    expect(screen.getByRole('button', { name: 'Still portrait', pressed: true })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(mocks.library.updateData).not.toHaveBeenCalled();
   });
 
   it('leaves a reader who scrolled back in the log where they are while words arrive, until they send something (#26052)', () => {

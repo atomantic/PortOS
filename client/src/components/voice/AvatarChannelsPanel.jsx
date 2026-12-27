@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { isHumanoidAvatarId } from '../../../../server/lib/humanoidAvatars/humanoidAvatarSpec.js';
-import { useSocketResource } from '../../hooks/useSocketResource';
+import useVoiceHumanoids from '../../hooks/useVoiceHumanoids';
 import { commitOnEnter } from '../../lib/a11yKeyboard';
 import { Link } from '../../lib/router/index.js';
 import { ImagePlus, Images, ScanFace, SlidersHorizontal, Trash2 } from '../icons';
-import { listHumanoidAvatars } from '../../services/apiHumanoidAvatars';
 import { addAvatarToLibrary, patchAvatarChannel, removeAvatarFromLibrary, saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import AvatarPortrait from './AvatarPortrait';
@@ -22,18 +20,7 @@ import { avatarImageSrc, countChannelAgentOverrides, useAvatarLibrary } from './
 const key = 'satphone-key inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 font-mono text-xs font-semibold uppercase tracking-wider disabled:opacity-45';
 const LABEL_MAX = 24;
 const EMPTY_AVATARS = [];
-const AVATAR_EVENTS = ['voice:avatar:library:changed'];
 const resolveAvatarPreview = async () => null;
-
-async function loadHumanoids({ signal }) {
-  const result = await listHumanoidAvatars({}, { signal, silent: true });
-  if (!Array.isArray(result?.avatars) || result.avatars.some((item) => !isHumanoidAvatarId(item?.id)
-    || typeof item.spec?.name !== 'string' || !item.spec.name.trim()
-    || typeof item.build?.backend !== 'string' || !item.build.backend.trim())) {
-    throw new Error('Invalid humanoid list');
-  }
-  return result.avatars;
-}
 
 function ChannelRow({ index, channel, active, appearanceOpen, agentDefaults, tuneRequestSeq = 0, onSelect, onLabel, onAgent, onOpenAppearance }) {
   const row = useRef(null);
@@ -149,7 +136,7 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null,
     });
   }
   // One saved-humanoid list for all six channels, fetched only while the drawer is open.
-  const humanoids = useSocketResource(loadHumanoids, { events: AVATAR_EVENTS, enabled: appearanceState !== null });
+  const humanoids = useVoiceHumanoids(appearanceState !== null);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(null);
   const [removing, setRemoving] = useState(false);
