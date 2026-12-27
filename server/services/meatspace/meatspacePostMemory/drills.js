@@ -13,6 +13,41 @@ import { isMemoryItemDue, isStatMastered, windowedAccuracy } from './mastery.js'
 // chunks/elements stay fresh alongside weak/unmastered material.
 const MAINTENANCE_SHARE = 0.2;
 
+// Bounded active working set of unmastered elements for Element Flash so
+// repeated sessions clear the 3-attempt mastery gate before introducing more.
+export const ELEMENT_FLASH_WORKING_SET_SIZE = 8;
+
+/**
+ * Scope Element Flash candidates to a deterministic active working set of
+ * unmastered elements ordered by atomic number, while keeping all mastered
+ * elements available for the 20% maintenance review share.
+ */
+export function selectElementFlashCandidates(
+  elementMap,
+  elementMastery = {},
+  workingSetSize = ELEMENT_FLASH_WORKING_SET_SIZE,
+) {
+  const entries = Object.entries(elementMap).sort((a, b) => {
+    const numA = a[1]?.atomicNumber ?? Number.MAX_SAFE_INTEGER;
+    const numB = b[1]?.atomicNumber ?? Number.MAX_SAFE_INTEGER;
+    if (numA !== numB) return numA - numB;
+    return a[0].localeCompare(b[0]);
+  });
+
+  const unmastered = [];
+  const mastered = [];
+  for (const entry of entries) {
+    const [symbol] = entry;
+    if (isStatMastered(elementMastery?.[symbol] || null)) {
+      mastered.push(entry);
+    } else {
+      unmastered.push(entry);
+    }
+  }
+
+  return [...unmastered.slice(0, workingSetSize), ...mastered];
+}
+
 /**
  * Select up to `count` candidates prioritizing unmastered, lowest-accuracy
  * entries while mixing a 20% maintenance share (at least 1 when `targetCount >= 2`)
@@ -263,7 +298,7 @@ function generateSequenceRecall(item, count) {
 function generateElementFlash(item, count) {
   if (item.id !== 'elements-song' || !item.content.elementMap) return null;
 
-  const elements = Object.entries(item.content.elementMap);
+  const elements = selectElementFlashCandidates(item.content.elementMap, item.mastery?.elements);
   const selected = selectMasteryWeighted(elements, count, ([symbol]) => item.mastery?.elements?.[symbol] || null);
 
   const questions = selected.map(([symbol, info]) => {
@@ -279,6 +314,7 @@ function generateElementFlash(item, count) {
     memoryItemId: item.id,
     memoryItemTitle: item.title,
     config: { count },
+    selfPaced: true,
     questions,
   };
 }
