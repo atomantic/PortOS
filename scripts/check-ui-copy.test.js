@@ -201,4 +201,107 @@ describe('UI copy guardrail (check-ui-copy.js)', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('flags banned terms in URL-bearing and comment-like backtick templates', () => {
+    const source = [
+      'export const docsLink = `See https://example.com/docs for CoS setup`;',
+      'export const globHint = `Match /* paths */ in MeatSpace settings`;',
+    ].join('\n');
+    const violations = checkUiCopySource('client/src/components/example/Example.jsx', source);
+    expect(violations).toEqual([
+      expect.objectContaining({ line: 1, term: 'CoS' }),
+      expect.objectContaining({ line: 2, term: 'MeatSpace' }),
+    ]);
+  });
+
+  it('strips comments inside ${...} expressions while scanning surrounding and nested templates', () => {
+    const source = [
+      'export function format(name, ok) {',
+      '  const safe = `Hello ${/* CoS and PM2 comment */ name}`;',
+      '  const lineComment = `Status: ${',
+      '    // Agent Ops comment inside interpolation',
+      '    name',
+      '  } in MeatSpace`;',
+      '  const nested = `Prefix: ${ok ? `Open CoS panel with } brace` : `All good`}`;',
+      '  const withBraces = `Result: ${({ a: 1 }).a} for PM2`;',
+      '  return [safe, lineComment, nested, withBraces];',
+      '}',
+    ].join('\n');
+    const violations = checkUiCopySource('client/src/components/example/Example.jsx', source);
+    expect(violations).toEqual([
+      expect.objectContaining({ line: 6, term: 'MeatSpace' }),
+      expect.objectContaining({ line: 7, term: 'CoS' }),
+      expect.objectContaining({ line: 8, term: 'PM2' }),
+    ]);
+  });
+
+  it('handles escaped backticks and escaped interpolation starts inside templates', () => {
+    const source = [
+      'export const escapedTick = `Use \\`ticks\\` in CoS view`;',
+      'export const escapedInterp = `Literal \\${MeatSpace} placeholder`;',
+    ].join('\n');
+    const violations = checkUiCopySource('client/src/components/example/Example.jsx', source);
+    expect(violations).toEqual([
+      expect.objectContaining({ line: 1, term: 'CoS' }),
+      expect.objectContaining({ line: 2, term: 'MeatSpace' }),
+    ]);
+  });
+
+  it('flags multiline template literals on opening, middle, and closing lines with exact line numbers', () => {
+    const source = [
+      'export const message = `Opening CoS notice',
+      'Middle MeatSpace details',
+      'Closing PM2 summary`;',
+    ].join('\n');
+    const violations = checkUiCopySource('client/src/components/example/Example.jsx', source);
+    expect(violations).toEqual([
+      expect.objectContaining({ line: 1, term: 'CoS' }),
+      expect.objectContaining({ line: 2, term: 'MeatSpace' }),
+      expect.objectContaining({ line: 3, term: 'PM2' }),
+    ]);
+  });
+
+  it('guards against unclosed backticks in JSX prose and backticks inside regex literals', () => {
+    const source = [
+      'export function Example({ raw }) {',
+      '  const re = /^["\'`]*\\s*escalate\\b/i;',
+      '  // CoS comment after regex containing a backtick',
+      '  return (',
+      '    <div>',
+      '      <p>Press ` to toggle quick input</p>',
+      '      <p>{re.test(raw) ? "Check MeatSpace" : "Ready"}</p>',
+      '    </div>',
+      '  );',
+      '}',
+    ].join('\n');
+    const violations = checkUiCopySource('client/src/components/example/Example.jsx', source);
+    expect(violations).toEqual([
+      expect.objectContaining({ line: 7, term: 'MeatSpace' }),
+    ]);
+  });
+
+  it('ignores multiline templates inside excluded contexts without stray quote or JSX prose false positives', () => {
+    const source = [
+      'export function Example({ reason, id }) {',
+      '  const isWait = reason === `waiting for',
+      '    the CoS daemon',
+      '    "with an unmatched quote and <tag>MeatSpace</tag>`;',
+      '  const lazy = () => import(`./pages/',
+      '    MeatSpace`);',
+      '  const route = `/meatspace/genome/markers/${',
+      '    encodeURIComponent(id)',
+      '  }/notes`;',
+      '  return (',
+      '    <div className={`',
+      '      cron-box',
+      '      meatspace-panel',
+      '      ${reason ? `CoS` : ""}',
+      '    `}>',
+      '      <span>{isWait ? route : lazy}</span>',
+      '    </div>',
+      '  );',
+      '}',
+    ].join('\n');
+    expect(checkUiCopySource('client/src/components/example/Example.jsx', source)).toEqual([]);
+  });
 });
