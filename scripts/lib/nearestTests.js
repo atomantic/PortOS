@@ -156,6 +156,24 @@ function grepTextCandidates(changed, files, search) {
 // files, and a path in a comment only widens the result.
 const RELATIVE_PATH_RE = /(['"`])(\.{1,2}(?:\/[^'"`\n]*)?)\1/g;
 
+// Root-relative `/src/...` module specifiers inside inline Vite browser fixtures: static `import` statements
+// and dynamic `import()` calls, ignoring virtual plugin stubs such as `id.endsWith('/src/...')`.
+const VITE_ROOT_IMPORT_RE = /(?<!\.)\bimport(?:\s+[^;'"`()]*?\bfrom\s*|\s*\(\s*|\s*)(['"`])(\/src\/[^'"`\n]+)\1/g;
+
+/** The members of `known` that a client browser suite mounts via Vite root-relative `/src/...` imports. */
+function mountedClientTargets(text, known) {
+  const matched = new Set();
+  for (const { 2: spec } of text.matchAll(VITE_ROOT_IMPORT_RE)) {
+    const [rawPath] = spec.split(/[?#]/);
+    const normalized = rawPath.replace(/\/+$/, '');
+    if (!normalized) continue;
+    for (const target of resolveModuleCandidates('client/index.html', `.${normalized}`, known)) {
+      if (target.startsWith('client/src/')) matched.add(target);
+    }
+  }
+  return matched;
+}
+
 // A folder's path stands for its index module only where it is imported or mocked. `join(here, '..')` means the
 // folder: counted as an import, it tied 1,400 suites to `server/index.js` and to every module that file loads.
 const IMPORT_BEFORE_RE = /\b(?:from|import|(?:import|importActual|mock|doMock|require)\()\s*$/;
@@ -275,7 +293,9 @@ async function pagesReaching(sources, modules, readText) {
  * PAGE_OWNER_CAP pages also selects those pages' own `<Page>.*test.*` suites,
  * whatever the import distance and whatever else changed beside it. One reaching a single page is part of that
  * page, so the page's HEAVY_SUITES members join too. Client real-Chromium suites are listed apart in
- * `clientBrowser`: `edited` ones, and `related` ones (same stem, or owned by a reached page).
+ * `clientBrowser`: `edited` ones, and `related` ones (same stem, owned by a reached page, or mounting a
+ * reached page or page-owned client source via Vite root-relative `/src/...` imports), ranked with
+ * same-stem suites first, then suites matching the most targets, then lexicographical path order.
  * `database` adds the Postgres suites. `workingTreeFiles` (dirty and untracked paths) lets `git grep`
  * narrow the files read when no `readText` is given.
  *
@@ -417,12 +437,35 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
   const clientBrowserSuites = trackedFiles.filter(isClientBrowserSuite);
   const changed = new Set(changedFiles);
   const sameStem = path => changedSources.some(source => path.startsWith(`${source.replace(MODULE_FILE, '')}.`));
+  const browserMountTargets = [...new Set(pageSources.flatMap((source, index) => (
+    reachedPages[index].length <= PAGE_OWNER_CAP ? [source, ...reachedPages[index]] : []
+  )))];
+  const candidateBrowserSuites = clientBrowserSuites.filter(path => !changed.has(path));
+  const browserMountedMatches = new Map();
+  if (browserMountTargets.length && candidateBrowserSuites.length) {
+    const targetSet = new Set(browserMountTargets);
+    const toScan = prefilter ? prefilter(browserMountTargets, candidateBrowserSuites) : candidateBrowserSuites;
+    await scanTexts(toScan, readText, (file, text) => {
+      const matched = mountedClientTargets(text, targetSet);
+      if (matched.size) browserMountedMatches.set(file, matched);
+    });
+  }
+  const browserRelated = candidateBrowserSuites
+    .map(path => {
+      const stem = sameStem(path);
+      const targets = new Set(browserMountedMatches.get(path));
+      for (const page of owningPages) if (path.startsWith(suiteStem(page))) targets.add(page);
+      return { path, stem, count: targets.size };
+    })
+    .filter(({ stem, count }) => stem || count > 0)
+    .sort((a, b) => (Number(b.stem) - Number(a.stem)) || (b.count - a.count) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    .map(({ path }) => path);
   return {
     tests: [...focused],
     relatedOverflow,
     clientBrowser: {
       edited: clientBrowserSuites.filter(path => changed.has(path)),
-      related: clientBrowserSuites.filter(path => !changed.has(path) && (sameStem(path) || suiteOfAny(owningPages, path))),
+      related: browserRelated,
     },
   };
 }
