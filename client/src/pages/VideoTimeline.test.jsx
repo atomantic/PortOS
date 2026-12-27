@@ -176,4 +176,27 @@ describe('VideoTimeline page', () => {
     expect(screen.queryByText('Cut a')).toBeNull();
     expect(screen.getByRole('group', { name: 'Timeline projects' })).toHaveFocus();
   });
+
+  it('requests view=summary and renders summary rows without querying history for stills-only or still-first projects', async () => {
+    listTimelineProjects.mockResolvedValueOnce([
+      { id: 'proj-clip', name: 'Clip Cut', updatedAt: '2026-03-05T09:07:00', blockCount: 2, totalSec: 6, firstClipId: 'clip-1', firstStill: null },
+      { id: 'proj-still', name: 'Still Only', updatedAt: '2026-03-05T09:07:00', blockCount: 1, totalSec: 4, firstClipId: null, firstStill: { assetKind: 'images', assetFile: 'still-only.png' } },
+      { id: 'proj-still-first', name: 'Still First', updatedAt: '2026-03-05T09:07:00', blockCount: 3, totalSec: 9, firstClipId: null, firstStill: { assetKind: 'images', assetFile: 'cover.png' } },
+    ]);
+    getVideoHistoryByIds.mockResolvedValueOnce([{ id: 'clip-1', thumbnail: 'clip-1.jpg' }]);
+
+    render(<MemoryRouter><VideoTimeline /></MemoryRouter>);
+    await act(async () => {});
+
+    expect(listTimelineProjects).toHaveBeenCalledWith({ view: 'summary', silent: true });
+    expect(getVideoHistoryByIds).toHaveBeenCalledExactlyOnceWith(['clip-1'], { silent: true });
+
+    const imageFor = (name) => screen.getByRole('link', { name: `Open ${name}` }).querySelector('img');
+    expect(imageFor('Clip Cut')).toHaveAttribute('src', '/data/video-poster-thumbnails/clip-1.webp');
+    expect(imageFor('Still Only')).toHaveAttribute('src', '/data/image-thumbnails/still-only.webp');
+    expect(imageFor('Still First')).toHaveAttribute('src', '/data/image-thumbnails/cover.webp');
+    expect(screen.getByText('0:06')).toBeInTheDocument();
+    expect(screen.getByText('0:04')).toBeInTheDocument();
+    expect(screen.getByText('0:09')).toBeInTheDocument();
+  });
 });

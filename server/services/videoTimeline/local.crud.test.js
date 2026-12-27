@@ -18,7 +18,7 @@ vi.mock('../../lib/fileUtils.js', async () => {
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 const { getSettings } = await import('../settings.js');
 
-const { createProject, getProject, listProjects, updateProject, deleteProject } = await import('./local.js');
+const { createProject, getProject, listProjects, listProjectSummaries, updateProject, deleteProject } = await import('./local.js');
 
 const PROJECTS_FILE = join(tempRoot, 'video-projects.json');
 const CLIP_A = '11111111-1111-4111-8111-111111111111';
@@ -293,5 +293,145 @@ describe('updateProject — a legacy save cannot silently reset clip effects', (
 
     const updated = await updateProject('p1', { clips: [{ clipId: CLIP_B, inSec: 1, outSec: 6 }] });
     expect(updated.segments[0]).toMatchObject({ clipId: CLIP_B, inSec: 1, outSec: 6 });
+  });
+});
+
+describe('listProjectSummaries', () => {
+  it('projects clip, stills-only, still-first, legacy clips-only, and empty/malformed projects without lane payloads', async () => {
+    seed([
+      {
+        id: 'clip-proj',
+        name: 'Clip Project',
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-02T00:00:00Z',
+        schemaVersion: 2,
+        segments: [
+          { type: 'clip', clipId: CLIP_A, inSec: 1, outSec: 5, holdSec: 0.5, speedFps: 24, volume: 0.8 },
+          { type: 'clip', clipId: CLIP_B, inSec: 0, outSec: 3 },
+        ],
+        overlays: [{ assetKind: 'images', assetFile: 'logo.png', startSec: 0, durationSec: 2 }],
+        audio: { clipVolume: 0.7, tracks: [{ assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, durationSec: 5 }] },
+        clips: [{ clipId: CLIP_A, inSec: 1, outSec: 5 }, { clipId: CLIP_B, inSec: 0, outSec: 3 }],
+      },
+      {
+        id: 'stills-only',
+        name: 'Stills Only',
+        createdAt: '2026-01-03T00:00:00Z',
+        updatedAt: '2026-01-04T00:00:00Z',
+        schemaVersion: 2,
+        segments: [
+          { type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 4 },
+        ],
+        overlays: [],
+        audio: { clipVolume: 1, tracks: [] },
+        clips: [],
+      },
+      {
+        id: 'still-first',
+        name: 'Still First',
+        createdAt: '2026-01-05T00:00:00Z',
+        updatedAt: '2026-01-06T00:00:00Z',
+        schemaVersion: 2,
+        segments: [
+          { type: 'still', assetKind: 'images', assetFile: 'cover.png', durationSec: 2 },
+          { type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 4 },
+        ],
+        clips: [{ clipId: CLIP_A, inSec: 0, outSec: 4 }],
+      },
+      {
+        id: 'legacy-v1',
+        name: 'Legacy V1',
+        updatedAt: '2026-01-07T00:00:00Z',
+        clips: [{ clipId: CLIP_B, inSec: 1, outSec: 4 }],
+      },
+      {
+        id: 'empty-malformed',
+        name: 'Malformed',
+        updatedAt: '2026-01-08T00:00:00Z',
+        segments: [
+          null,
+          42,
+          { type: 'unknown' },
+          { type: 'clip', clipId: CLIP_A, inSec: 5, outSec: 2 },
+          { type: 'still', assetKind: 'images', assetFile: 'bad.png', durationSec: -1 },
+        ],
+      },
+      {
+        id: 'non-array',
+        name: 'Non-Array Lanes',
+        updatedAt: '2026-01-09T00:00:00Z',
+        segments: 'corrupt',
+        clips: 'corrupt',
+      },
+    ]);
+
+    const summaries = await listProjectSummaries();
+    expect(summaries).toEqual([
+      {
+        id: 'clip-proj',
+        name: 'Clip Project',
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-02T00:00:00Z',
+        blockCount: 2,
+        // 4s / (48/24 = 2x) + 0.5s hold + 3s = 5.5s
+        totalSec: 5.5,
+        firstClipId: CLIP_A,
+        firstStill: null,
+      },
+      {
+        id: 'stills-only',
+        name: 'Stills Only',
+        createdAt: '2026-01-03T00:00:00Z',
+        updatedAt: '2026-01-04T00:00:00Z',
+        blockCount: 1,
+        totalSec: 4,
+        firstClipId: null,
+        firstStill: { assetKind: 'images', assetFile: 'plate.png' },
+      },
+      {
+        id: 'still-first',
+        name: 'Still First',
+        createdAt: '2026-01-05T00:00:00Z',
+        updatedAt: '2026-01-06T00:00:00Z',
+        blockCount: 2,
+        totalSec: 6,
+        firstClipId: null,
+        firstStill: { assetKind: 'images', assetFile: 'cover.png' },
+      },
+      {
+        id: 'legacy-v1',
+        name: 'Legacy V1',
+        updatedAt: '2026-01-07T00:00:00Z',
+        blockCount: 1,
+        totalSec: 3,
+        firstClipId: CLIP_B,
+        firstStill: null,
+      },
+      {
+        id: 'empty-malformed',
+        name: 'Malformed',
+        updatedAt: '2026-01-08T00:00:00Z',
+        blockCount: 0,
+        totalSec: 0,
+        firstClipId: null,
+        firstStill: null,
+      },
+      {
+        id: 'non-array',
+        name: 'Non-Array Lanes',
+        updatedAt: '2026-01-09T00:00:00Z',
+        blockCount: 0,
+        totalSec: 0,
+        firstClipId: null,
+        firstStill: null,
+      },
+    ]);
+
+    for (const row of summaries) {
+      expect(row).not.toHaveProperty('segments');
+      expect(row).not.toHaveProperty('overlays');
+      expect(row).not.toHaveProperty('audio');
+      expect(row).not.toHaveProperty('clips');
+    }
   });
 });

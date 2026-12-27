@@ -474,6 +474,56 @@ export const segmentDuration = (segment) => (segment.type === 'still'
   : Math.max(0, segment.outSec - segment.inSec) / clipSpeedRate(segment) + (segment.holdSec || 0));
 
 /**
+ * Lightweight card projection for index views (`GET /api/video-timeline/projects?view=summary`).
+ * Reads raw project records without full lane normalization, overlay/audio parsing,
+ * per-segment effects, or `deriveLegacyClips()`.
+ */
+export function summarizeProject(project) {
+  if (!project || typeof project !== 'object') return project;
+  const rawLane = Array.isArray(project.segments)
+    ? project.segments
+    : (Array.isArray(project.clips) ? project.clips : []);
+
+  let blockCount = 0;
+  let totalSec = 0;
+  let firstClipId = null;
+  let firstStill = null;
+
+  for (const entry of rawLane) {
+    if (!entry || typeof entry !== 'object') continue;
+    const type = entry.type || (entry.clipId ? 'clip' : null);
+    if (type === 'clip') {
+      const inSec = Math.max(0, num(entry.inSec, 0));
+      const outSec = num(entry.outSec, NaN);
+      if (!Number.isFinite(outSec) || outSec <= inSec) continue;
+      blockCount += 1;
+      totalSec += segmentDuration({ type: 'clip', inSec, outSec, ...holdFields(entry), ...clipTimingFields(entry) });
+      const clipId = String(entry.clipId || '');
+      if (!firstClipId && !firstStill && clipId) firstClipId = clipId;
+    } else if (type === 'still') {
+      const durationSec = num(entry.durationSec, NaN);
+      if (!Number.isFinite(durationSec) || durationSec <= 0) continue;
+      blockCount += 1;
+      totalSec += segmentDuration({ type: 'still', durationSec });
+      const assetKind = String(entry.assetKind || '');
+      const assetFile = String(entry.assetFile || '');
+      if (!firstClipId && !firstStill && assetKind && assetFile) firstStill = { assetKind, assetFile };
+    }
+  }
+
+  return {
+    id: project.id,
+    name: project.name,
+    ...(project.createdAt !== undefined ? { createdAt: project.createdAt } : {}),
+    ...(project.updatedAt !== undefined ? { updatedAt: project.updatedAt } : {}),
+    blockCount,
+    totalSec,
+    firstClipId,
+    firstStill,
+  };
+}
+
+/**
  * The `{ filmLook, scenes }` shape the film-look pass reads, built from the
  * RESOLVED video lane so each segment's own look sits on that segment's current
  * start/end — trims, reorders and deletes move the looks with their pictures.

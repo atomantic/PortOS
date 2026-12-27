@@ -572,7 +572,10 @@ export const setMediaReleaseTrack = (id, trackId, options = {}) => request(`/vid
   ...options, method: 'PATCH', body: JSON.stringify({ trackId }),
 });
 
-export const listTimelineProjects = (options = {}) => request('/video-timeline/projects', options);
+export const listTimelineProjects = ({ view, ...options } = {}) => request(
+  view ? `/video-timeline/projects?view=${encodeURIComponent(view)}` : '/video-timeline/projects',
+  options,
+);
 export const getTimelineProject = (id, options) => request(`/video-timeline/projects/${encodeURIComponent(id)}`, options);
 export const createTimelineProject = (name, options = {}) => request('/video-timeline/projects', {
   method: 'POST',

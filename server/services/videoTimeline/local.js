@@ -44,6 +44,7 @@ import {
   IMAGE_ASSET_KINDS,
   AUDIO_ASSET_KINDS,
   normalizeProject,
+  summarizeProject,
   validateSegments,
   validateOverlays,
   validateAudio,
@@ -157,6 +158,10 @@ const saveProjects = async (projects) => {
 
 export async function listProjects() {
   return loadProjects();
+}
+
+export async function listProjectSummaries() {
+  return (await loadRawProjects()).map(summarizeProject);
 }
 
 export async function getProject(id) {
