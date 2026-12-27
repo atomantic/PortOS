@@ -9,6 +9,7 @@ import { getPostStats } from '../../../services/apiMeatspace.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { useTimeTick } from '../../../hooks/useTimeTick';
+import useUserTimezone from '../../../hooks/useUserTimezone.js';
 import { equalListByKeys } from '../../../lib/compareHelpers';
 import { dayKeyInTimezone } from '../../../lib/timezone.js';
 import { goalStall, STALL_DAYS } from '../../../../../server/lib/goalTimeline.js';
@@ -99,7 +100,14 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
   // impressions fail closed rather than inflating on completed or errored days.
   const [postCompletedToday, setPostCompletedToday] = useState(null);
   const postStatsRequestIdRef = useRef(0);
-  const localDayKey = dayKeyInTimezone(undefined, new Date(tick));
+  // Match the server's configured-timezone POST day contract (#2681) so a
+  // remote/travel browser rolls over at the user's configured midnight rather
+  // than browser-local midnight. `useUserTimezone` starts on the browser zone
+  // and settles to the configured zone (or UTC on invalid config / browser
+  // fallback on settings failure); if the settled day differs, the effect
+  // re-fetches cleanly behind `postStatsRequestIdRef`.
+  const userTimezone = useUserTimezone();
+  const postDayKey = dayKeyInTimezone(userTimezone, new Date(tick));
 
   const refreshPostStatus = useCallback(() => {
     const requestId = ++postStatsRequestIdRef.current;
@@ -127,11 +135,12 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
     return () => {
       postStatsRequestIdRef.current += 1;
     };
-  }, [hasPostGoal, localDayKey, refreshPostStatus]);
+  }, [hasPostGoal, postDayKey, refreshPostStatus]);
 
-  // POST completion routes (`noteCompleted`) emit `review:queue:changed`, and
-  // `reconcile` covers tab-show / socket-reconnect refreshes on open dashboards.
-  useSocketEvent('review:queue:changed', refreshPostStatus, {
+  // POST completion routes (`noteCompleted`) emit `post:completed`, avoiding
+  // refetches on unrelated CoS/review queue changes, while `reconcile` covers
+  // tab-show / socket-reconnect refreshes on open dashboards.
+  useSocketEvent('post:completed', refreshPostStatus, {
     enabled: hasPostGoal,
     reconcile: refreshPostStatus,
   });

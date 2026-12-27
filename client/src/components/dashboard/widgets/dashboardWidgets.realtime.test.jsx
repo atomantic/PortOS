@@ -16,7 +16,7 @@ const { socket, api } = vi.hoisted(() => {
 });
 vi.mock('../../../services/socket', () => ({ default: socket }));
 vi.mock('../../../services/apiGoals.js', () => ({ getGoals: api.getGoals }));
-vi.mock('../../../services/apiSystem.js', () => ({ getBackupStatus: api.getBackupStatus, getBackupSnapshots: api.getBackupSnapshots, triggerBackup: api.triggerBackup }));
+vi.mock('../../../services/apiSystem.js', () => ({ getBackupStatus: api.getBackupStatus, getBackupSnapshots: api.getBackupSnapshots, triggerBackup: api.triggerBackup, getSettings: vi.fn(() => Promise.resolve({})) }));
 vi.mock('../../../services/apiBrainThreads.js', () => ({ listThreads: api.listThreads, updateThread: vi.fn() }));
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosUpcomingTasks: api.getCosUpcomingTasks,

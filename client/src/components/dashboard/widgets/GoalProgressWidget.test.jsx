@@ -3,11 +3,13 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../../hooks/useInstanceFeatures.js';
 import { __resetTimeTickForTests } from '../../../hooks/useTimeTick.js';
+import { dayKeyInTimezone } from '../../../lib/timezone.js';
 import GoalProgressWidget from './GoalProgressWidget';
 
 const mocks = vi.hoisted(() => ({
   getInstanceFeatures: vi.fn(),
   getPostStats: vi.fn(),
+  getSettings: vi.fn(),
   reportPostFunnelStep: vi.fn(),
   resource: { data: null, loading: false },
   socketEvents: new Map(),
@@ -27,6 +29,9 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
 }));
 vi.mock('../../../services/apiPostFunnel.js', () => ({
   reportPostFunnelStep: mocks.reportPostFunnelStep,
+}));
+vi.mock('../../../services/apiSystem.js', () => ({
+  getSettings: mocks.getSettings,
 }));
 // useInstanceFeatures reads apiAppShell.js directly, not the api barrel (#16562).
 vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
@@ -62,6 +67,7 @@ beforeEach(() => {
     features: [{ id: 'post', enabled: true }, { id: 'health', enabled: false }],
   });
   mocks.getPostStats.mockResolvedValue({ completedToday: false });
+  mocks.getSettings.mockResolvedValue({});
   mocks.resource = {
     loading: false,
     data: {
@@ -213,11 +219,12 @@ describe('GoalProgressWidget related pages', () => {
 
     expect(screen.queryByRole('link', { name: 'Daily POST' })).toBeNull();
     expect(mocks.getPostStats).not.toHaveBeenCalled();
-    expect(mocks.socketEvents.get('review:queue:changed')?.options?.enabled).toBe(false);
+    expect(mocks.socketEvents.get('post:completed')?.options?.enabled).toBe(false);
+    expect(mocks.socketEvents.has('review:queue:changed')).toBe(false);
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 
-  it('invalidates POST completion state on review:queue:changed so a hidden goal card becoming visible after completion does not report a stale shown impression', async () => {
+  it('invalidates POST completion state on post:completed (not review:queue:changed) so a hidden goal card becoming visible after completion does not report a stale shown impression', async () => {
     mocks.getPostStats
       .mockResolvedValueOnce({ completedToday: false })
       .mockResolvedValueOnce({ completedToday: true });
@@ -239,12 +246,13 @@ describe('GoalProgressWidget related pages', () => {
     try {
       await renderWidget();
       await waitFor(() => expect(observers).toHaveLength(1));
-      expect(mocks.socketEvents.get('review:queue:changed')?.options?.enabled).toBe(true);
+      expect(mocks.socketEvents.get('post:completed')?.options?.enabled).toBe(true);
+      expect(mocks.socketEvents.has('review:queue:changed')).toBe(false);
       expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
 
       // POST completes elsewhere while the goal card is still below the fold.
       await act(async () => {
-        mocks.socketEvents.get('review:queue:changed').handler();
+        mocks.socketEvents.get('post:completed').handler();
       });
 
       await waitFor(() => expect(mocks.getPostStats).toHaveBeenCalledTimes(2));
@@ -281,7 +289,7 @@ describe('GoalProgressWidget related pages', () => {
 
       // Completion event arrives while the initial read is still in flight.
       await act(async () => {
-        mocks.socketEvents.get('review:queue:changed').handler();
+        mocks.socketEvents.get('post:completed').handler();
       });
       await waitFor(() => expect(mocks.getPostStats).toHaveBeenCalledTimes(2));
 
@@ -297,7 +305,7 @@ describe('GoalProgressWidget related pages', () => {
     }
   });
 
-  it('re-fetches POST completion state when the local day rolls over on an open dashboard', async () => {
+  it('re-fetches POST completion state at the user configured midnight even when browser-local date does not roll over', async () => {
     vi.useFakeTimers();
     const observers = [];
     vi.stubGlobal('IntersectionObserver', class {
@@ -311,8 +319,70 @@ describe('GoalProgressWidget related pages', () => {
       disconnect() {}
     });
     try {
-      // 23:30 local time on day 1 — POST already done today.
+      // Pick a configured timezone that crosses midnight in 1 hour while the
+      // browser-local calendar day stays unchanged (works on any host TZ).
+      const candidates = [
+        { tz: 'Pacific/Kiritimati', startMs: Date.parse('2026-12-26T09:30:00Z') },
+        { tz: 'Pacific/Pago_Pago', startMs: Date.parse('2026-12-27T10:30:00Z') },
+      ];
+      const { tz: configuredTz, startMs } = candidates.find(({ tz, startMs: ms }) => (
+        dayKeyInTimezone(undefined, new Date(ms)) === dayKeyInTimezone(undefined, new Date(ms + 3600000))
+        && dayKeyInTimezone(tz, new Date(ms)) !== dayKeyInTimezone(tz, new Date(ms + 3600000))
+      ));
+
+      vi.setSystemTime(new Date(startMs));
+      mocks.getSettings.mockResolvedValue({ timezone: configuredTz });
+      mocks.getPostStats.mockResolvedValue({ completedToday: true });
+
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <GoalProgressWidget />
+        </MemoryRouter>
+      );
+      await act(async () => { await Promise.resolve(); });
+      await act(async () => { await Promise.resolve(); });
+      await act(async () => { await Promise.resolve(); });
+
+      const callsBeforeRollover = mocks.getPostStats.mock.calls.length;
+      expect(callsBeforeRollover).toBeGreaterThanOrEqual(1);
+      expect(observers).toHaveLength(0);
+      expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+      // Advance 1 hour: configured timezone crosses midnight while browser-local date does not.
+      mocks.getPostStats.mockResolvedValueOnce({ completedToday: false });
+      await act(async () => {
+        vi.advanceTimersByTime(3600000);
+        await Promise.resolve();
+      });
+      await act(async () => { await Promise.resolve(); });
+
+      expect(mocks.getPostStats).toHaveBeenCalledTimes(callsBeforeRollover + 1);
+      expect(observers).toHaveLength(1);
+      expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+      expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('falls back cleanly to browser-local day rollover when settings cannot be loaded', async () => {
+    vi.useFakeTimers();
+    const observers = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+      observe() {
+        this.callback([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    });
+    try {
+      // 23:30 browser-local time on day 1 — settings fetch fails, so fallback uses browser zone.
       vi.setSystemTime(new Date(2026, 11, 26, 23, 30, 0));
+      mocks.getSettings.mockRejectedValue(new Error('settings unavailable'));
       mocks.getPostStats
         .mockResolvedValueOnce({ completedToday: true })
         .mockResolvedValueOnce({ completedToday: false });
@@ -327,9 +397,8 @@ describe('GoalProgressWidget related pages', () => {
 
       expect(mocks.getPostStats).toHaveBeenCalledTimes(1);
       expect(observers).toHaveLength(0);
-      expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
 
-      // Advance 1 hour across local midnight to 00:30 on day 2.
+      // Advance 1 hour across browser-local midnight to 00:30 on day 2.
       await act(async () => {
         vi.advanceTimersByTime(3600000);
         await Promise.resolve();
@@ -340,6 +409,60 @@ describe('GoalProgressWidget related pages', () => {
       expect(observers).toHaveLength(1);
       expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
       expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('re-fetches cleanly when useUserTimezone settles async to a different day than the initial browser zone', async () => {
+    vi.useFakeTimers();
+    const observers = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+      observe() {
+        this.callback([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    });
+    try {
+      const instant = new Date('2026-12-26T12:00:00Z');
+      const browserDay = dayKeyInTimezone(undefined, instant);
+      const differentDayTz = ['Pacific/Kiritimati', 'Pacific/Pago_Pago'].find(
+        (tz) => dayKeyInTimezone(tz, instant) !== browserDay
+      );
+      vi.setSystemTime(instant);
+
+      let resolveSettings;
+      mocks.getSettings.mockReturnValue(new Promise((resolve) => { resolveSettings = resolve; }));
+      mocks.getPostStats
+        .mockResolvedValueOnce({ completedToday: true })
+        .mockResolvedValueOnce({ completedToday: false });
+
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <GoalProgressWidget />
+        </MemoryRouter>
+      );
+      await act(async () => { await Promise.resolve(); });
+      await act(async () => { await Promise.resolve(); });
+
+      expect(mocks.getPostStats).toHaveBeenCalledTimes(1);
+      expect(observers).toHaveLength(0);
+
+      // Configured timezone resolves async to a different calendar day -> triggers clean refresh.
+      await act(async () => {
+        resolveSettings({ timezone: differentDayTz });
+        await Promise.resolve();
+      });
+      await act(async () => { await Promise.resolve(); });
+
+      expect(mocks.getPostStats).toHaveBeenCalledTimes(2);
+      expect(observers).toHaveLength(1);
+      expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();

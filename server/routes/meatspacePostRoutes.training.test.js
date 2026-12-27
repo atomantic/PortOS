@@ -11,7 +11,9 @@ vi.mock('../services/meatspace/meatspacePostTraining.js', () => ({
 vi.mock('../services/meatspace/meatspacePostFunnel.js', () => ({ recordPostFunnelStep: vi.fn() }));
 
 const complete = vi.hoisted(() => vi.fn(async () => []));
+const emitToOperators = vi.hoisted(() => vi.fn());
 vi.mock('../services/notifications.js', async (importOriginal) => ({ ...await importOriginal(), completeNotificationActions: complete }));
+vi.mock('../services/socketIo.js', () => ({ emitToOperators }));
 
 import * as trainingService from '../services/meatspace/meatspacePostTraining.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -52,13 +54,15 @@ describe('POST /api/meatspace/post/training/runs (#4441)', () => {
     }));
   });
 
-  it('takes the POST reminder out of the bell, and keeps the saved run when that fails', async () => {
+  it('takes the POST reminder out of the bell, emits post:completed, and keeps the saved run when reminder clearing fails', async () => {
     await request(app).post('/api/meatspace/post/training/runs').send(run());
     const [matches] = complete.mock.calls[0];
     expect([{ type: 'daily_post_reminder' }, { type: 'agent_warning' }].map(matches)).toEqual([true, false]);
+    expect(emitToOperators).toHaveBeenCalledWith('post:completed');
     vi.spyOn(console, 'error').mockImplementationOnce(() => {});
     complete.mockRejectedValueOnce(new Error('unreadable'));
     expect((await request(app).post('/api/meatspace/post/training/runs').send(run())).status).toBe(201);
+    expect(emitToOperators).toHaveBeenCalledTimes(2);
   });
 
   it('rejects an invalid later attempt without calling the service', async () => {
