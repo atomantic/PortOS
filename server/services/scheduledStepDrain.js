@@ -48,7 +48,7 @@ export async function probeSequenceDrain(job, { catalog, ignoreTaskId = null }) 
   };
   const detection = await detectActionableWork(MAINTENANCE_DRAIN_TASK, app, {
     issueAuthorFilter: metadata.issueAuthorFilter || 'self',
-    issueExcludeLabels: metadata.issueExcludeLabels || [],
+    issueExcludeLabels: metadata.issueExcludeLabels,
     issueMinAgeMinutes: metadata.issueMinAgeMinutes,
     ignoreTaskId,
   });

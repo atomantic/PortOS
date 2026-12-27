@@ -103,7 +103,7 @@ export async function applyPerpetualWorkGate(app, taskType, promptTaskType, meta
   }
   const detection = await detectActionableWork(promptTaskType, app, {
     issueAuthorFilter: metadata.issueAuthorFilter || 'self',
-    issueExcludeLabels: metadata.issueExcludeLabels || [],
+    issueExcludeLabels: metadata.issueExcludeLabels,
     issueMinAgeMinutes: metadata.issueMinAgeMinutes,
     // A detector that counts in-flight work must skip the task whose completion
     // triggered this refill — it is already recorded, just not yet marked done.

@@ -83,7 +83,7 @@ router.get('/:id/work-items', loadApp, asyncHandler(async (req, res) => {
   // same as the claim agent will see, so the metadata read always happens.
   const claimMetadata = (await resolveClaimWorkMetadata(app)).metadata;
   const issueAuthorFilter = explicit ?? resolveClaimAuthorFilter(undefined, claimMetadata);
-  const issueExcludeLabels = claimMetadata?.issueExcludeLabels ?? [];
+  const issueExcludeLabels = claimMetadata?.issueExcludeLabels;
   const result = await listWorkItems(app, { issueAuthorFilter, issueExcludeLabels });
   res.json({ appId: app.id, appName: app.name, issueAuthorFilter, ...result });
 }));

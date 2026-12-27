@@ -56,9 +56,43 @@ export { EPIC_DECOMPOSED_LABEL };
 // per-app via `taskMetadata.issueExcludeLabels` and unioned in at read time by
 // `isActionableIssue`'s `excludeLabels` param, so the base skip-list stays the
 // same across every install.
-export const NON_ACTIONABLE_ISSUE_LABELS = new Set([
-  IN_PROGRESS_LABEL, TRIAGE_LABEL, 'blocked', 'needs-input', 'future', 'wontfix', 'question', 'discussion'
+// `in-progress` is the claim marker itself: an issue carrying it is already
+// being worked, so it is ALWAYS excluded and is not part of the editable list
+// (removing it would let two runs claim the same issue). Every other label a
+// claim skips is the task's configured `taskMetadata.issueExcludeLabels`,
+// which ships as DEFAULT_ISSUE_EXCLUDE_LABELS and can be edited globally or
+// overridden per managed app.
+export const LOCKED_CLAIM_EXCLUDE_LABELS = new Set([IN_PROGRESS_LABEL]);
+
+// Shipped default for `issueExcludeLabels` on claim-issue / claim-work: the
+// labels that used to be hard-coded in NON_ACTIONABLE_ISSUE_LABELS (minus the
+// locked `in-progress`), plus `help wanted`, which the open-issues preload used
+// to drop unconditionally. Migration 538 seeds existing installs with the same
+// list so behavior is unchanged after upgrade. `good first issue` is NOT a
+// default: it is only skipped when a user adds it.
+export const DEFAULT_ISSUE_EXCLUDE_LABELS = Object.freeze([
+  TRIAGE_LABEL, 'blocked', 'needs-input', 'future', 'wontfix', 'question', 'discussion', 'help wanted'
 ]);
+
+// Back-compat name for the full set a default install skips.
+export const NON_ACTIONABLE_ISSUE_LABELS = new Set([
+  ...LOCKED_CLAIM_EXCLUDE_LABELS, ...DEFAULT_ISSUE_EXCLUDE_LABELS.filter((l) => l !== 'help wanted')
+]);
+
+/**
+ * The labels a claim run excludes: the locked claim marker plus the resolved
+ * configured list (per-app override, else global). A missing list (undefined)
+ * means the shipped default; an explicit `[]` means only the locked marker.
+ */
+export function effectiveClaimExcludeLabels(configured) {
+  const source = Array.isArray(configured) ? configured : DEFAULT_ISSUE_EXCLUDE_LABELS;
+  const out = new Set(LOCKED_CLAIM_EXCLUDE_LABELS);
+  for (const label of source) {
+    const name = String(typeof label === 'string' ? label : label?.name ?? '').trim().toLowerCase();
+    if (name) out.add(name);
+  }
+  return out;
+}
 
 // Structural skip causes that are NOT label names. A configured exclude label
 // colliding with one of these (`in-flight` especially — both UI consumers
@@ -290,10 +324,14 @@ function issueSkipCause(issue, inFlight = new Set(), excludeLabels = null, creat
   const labels = (Array.isArray(issue.labels) ? issue.labels : [])
     .map((l) => (typeof l === 'string' ? l : l?.name) || '')
     .map((s) => s.toLowerCase());
-  const structural = labels.find((l) => NON_ACTIONABLE_ISSUE_LABELS.has(l));
+  // Only the locked claim marker is structural here. The decomposed-epic check
+  // below is also structural and stays out of the editable list: it is a state
+  // (parent already split into children), not a label a user reserves.
+  const structural = labels.find((l) => LOCKED_CLAIM_EXCLUDE_LABELS.has(l));
   if (structural) return structural;
-  if (excludeLabels) {
-    const excluded = labels.find((l) => excludeLabels.has(l));
+  {
+    const configured = effectiveClaimExcludeLabels(excludeLabels instanceof Set ? [...excludeLabels] : excludeLabels);
+    const excluded = labels.find((l) => configured.has(l));
     // Prefix only on collision with a non-label structural cause so the two
     // remain distinguishable in the park breakdown; every other configured
     // label keeps its bare name.
@@ -751,7 +789,7 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
  * runs only when the list is non-empty, so an empty queue parks without a
  * wasted branch/PR scan.
  */
-async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', issueExcludeLabels = [], issueMinAgeMinutes, workItemLimit, requireComplete = false, ignoreTaskId = null, prefetchedIssues = null } = {}, env) {
+async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', issueExcludeLabels, issueMinAgeMinutes, workItemLimit, requireComplete = false, ignoreTaskId = null, prefetchedIssues = null } = {}, env) {
   const cfg = FORGE_ISSUE_CONFIG[forgeKey];
   const repoPath = app?.repoPath;
   if (!repoPath) return { actionable: false, count: 0, reason: 'no-repo-path' };
@@ -825,9 +863,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
   // WHY an apparently-non-empty queue yields zero claimable work — the exact confusion
   // behind "40 open issues but it parked."
   const inFlightCount = issues.filter((i) => typeof i.number === 'number' && inFlight.has(i.number)).length;
-  const excludeSet = Array.isArray(issueExcludeLabels) && issueExcludeLabels.length > 0
-    ? new Set(issueExcludeLabels.map((l) => String(l).toLowerCase()))
-    : null;
+  const excludeSet = issueExcludeLabels;
   const createdBeforeMs = issueCreatedBeforeMs(issueMinAgeMinutes);
   const actionable = issues.filter((issue) => isActionableIssue(issue, inFlight, excludeSet, createdBeforeMs));
   const filteredCount = Math.max(0, total - actionable.length - inFlightCount);
@@ -891,7 +927,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
  * blocked/assigned work that a non-claim task may need to inspect. Claim
  * preloads opt into the same structural label exclusions as the detector.
  */
-export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 'self', issueExcludeLabels = [], excludeNonActionableLabels = false } = {}, env) {
+export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 'self', issueExcludeLabels, excludeNonActionableLabels = false } = {}, env) {
   const cfg = FORGE_ISSUE_CONFIG[cli === 'glab' ? 'claim-issue-gitlab' : 'claim-issue'];
   const repoPath = app?.repoPath;
   if (!repoPath) return { ok: false, issues: [], truncated: false, error: 'no-repo-path' };
@@ -902,10 +938,12 @@ export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 
   }
   if (listing.parkedOrgOwner) return { ok: true, issues: [], truncated: false };
 
-  const excluded = new Set((Array.isArray(issueExcludeLabels) ? issueExcludeLabels : []).map((label) => String(label).trim().toLowerCase()));
-  if (excludeNonActionableLabels) {
-    for (const label of NON_ACTIONABLE_ISSUE_LABELS) excluded.add(label);
-  }
+  // Claim preloads use the same effective list as the detector (locked marker +
+  // configured list). Other tasks listing issues for context only drop the
+  // labels they configured.
+  const excluded = excludeNonActionableLabels
+    ? effectiveClaimExcludeLabels(issueExcludeLabels)
+    : new Set((Array.isArray(issueExcludeLabels) ? issueExcludeLabels : []).map((label) => String(label).trim().toLowerCase()));
   return {
     ok: true,
     truncated: listing.truncated,

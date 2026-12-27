@@ -214,18 +214,18 @@ const TASK_INTERVAL_DEFAULTS = {
   // reasons as plan-task. `issueAuthorFilter` gates which issues are claimable: 'self' (default, the
   // slashdo `/do:next --self` security boundary) only issues YOU filed; 'collaborators' widens to every
   // account with repo access; 'owner' only the repo owner's; 'any' any open issue.
-  // `issueExcludeLabels` (default `[]`) adds labels to skip on top of NON_ACTIONABLE_ISSUE_LABELS
+  // `issueExcludeLabels` (default: the former fixed skip labels plus `help wanted`) is the full editable skip list; `in-progress` is always excluded
   // (perpetualWork.js), e.g. `good first issue`. `issueMinAgeMinutes` (default 5, 0 = off) skips issues
   // younger than that so a run never snipes one its filer is about to claim; a pinned target ignores
   // it. Per-app overrides via taskTypeOverrides.
-  'claim-issue':         { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { useWorktree: false, openPR: false, claimFlow: true, simplify: true, issueAuthorFilter: 'self', issueExcludeLabels: [], issueMinAgeMinutes: DEFAULT_ISSUE_MIN_AGE_MINUTES } },
+  'claim-issue':         { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { useWorktree: false, openPR: false, claimFlow: true, simplify: true, issueAuthorFilter: 'self', issueExcludeLabels: ['triage', 'blocked', 'needs-input', 'future', 'wontfix', 'question', 'discussion', 'help wanted'], issueMinAgeMinutes: DEFAULT_ISSUE_MIN_AGE_MINUTES } },
   // claim-work is the SINGLE-SOURCE router: one toggle per app that ships the next work item from the
   // app's tracker (app.workTracker, default 'auto' → resolved from the git origin host). At dispatch
   // the generator delegates to the matching prompt body (plan→plan-task, github→claim-issue,
   // gitlab→claim-issue-gitlab, jira→claim-issue-jira, the per-ticket flow, NOT the standalone
   // jira-sprint-manager triage). `useWorktree`/`openPR` are OFF for the same reasons as plan-task.
   // `issueAuthorFilter` / `issueExcludeLabels` apply only for a forge tracker (github/gitlab).
-  'claim-work':          { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { useWorktree: false, openPR: false, claimFlow: true, simplify: true, issueAuthorFilter: 'self', issueExcludeLabels: [], issueMinAgeMinutes: DEFAULT_ISSUE_MIN_AGE_MINUTES } },
+  'claim-work':          { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { useWorktree: false, openPR: false, claimFlow: true, simplify: true, issueAuthorFilter: 'self', issueExcludeLabels: ['triage', 'blocked', 'needs-input', 'future', 'wontfix', 'question', 'discussion', 'help wanted'], issueMinAgeMinutes: DEFAULT_ISSUE_MIN_AGE_MINUTES } },
   'do-release':          { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { ...DO_RELEASE_METADATA } },
   // stash-cleanup triages `git stash list` and drops superseded/stale entries, leaving real unlanded
   // work for the user. It runs in the live checkout (a stash belongs to the checkout it was taken in)

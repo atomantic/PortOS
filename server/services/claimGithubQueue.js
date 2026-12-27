@@ -93,7 +93,7 @@ export async function readGithubClaimQueue({ target, run, source, metadata }) {
     .map(ref => ref.replace(/^refs\/(heads|remotes)\//, ''));
   const inFlight = new Set([...prNumbers, ...[...localRefs, ...branches.flat().map(row => row.name)]
     .map(claimIssueNumber).filter(number => number !== null)]);
-  const excludeLabels = new Set((metadata?.issueExcludeLabels || []).map(label => label.toLowerCase()));
+  const excludeLabels = metadata?.issueExcludeLabels;
   const createdBefore = issueCreatedBeforeMs(metadata?.issueMinAgeMinutes);
   const candidates = rows.filter(row => row.pull_request == null && authorMatches(row));
   return { candidateCount: candidates.length, inFlight,

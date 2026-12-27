@@ -5,7 +5,7 @@ import { UPSTREAM_FULL_NAME } from '../../lib/gitRemote.js';
 import { MANAGED_WORKTREE_CLEANUP_CONTRACT } from '../../lib/mergeGateContract.js';
 import { SWARM_COUNT_MIN, ISSUE_AUTHOR_FILTERS, RELEASE_OPTION_KEYS } from '../../lib/cos/cosTaskMetadata.js';
 import { DEFAULT_ISSUE_MIN_AGE_MINUTES } from '../../lib/issueClaimEvidence.js';
-import { NON_ACTIONABLE_ISSUE_LABELS } from '../perpetualWork.js';
+import { effectiveClaimExcludeLabels } from '../perpetualWork.js';
 import { DISPATCH_HINT_FANOUT_GUIDANCE } from '../../lib/dispatchLabels.js';
 import { renderOrPrependSection } from '../../lib/promptSectionRenderer.js';
 import { buildTargetWorkItemBlock } from './cosTaskPrompts.js';
@@ -144,9 +144,8 @@ export function resolveIssueCandidateListBlock(promptTaskType, mode = 'self') {
  * With no configured extras this renders identically to the prior static
  * prompt text.
  */
-export function resolveIssueExcludeLabelsBlock(extraLabels = []) {
-  const extras = Array.isArray(extraLabels) ? extraLabels.filter((l) => typeof l === 'string' && l.trim()) : [];
-  const all = [...NON_ACTIONABLE_ISSUE_LABELS, ...extras];
+export function resolveIssueExcludeLabelsBlock(extraLabels) {
+  const all = [...effectiveClaimExcludeLabels(extraLabels)];
   return all.map((l) => `\`${l}\``).join(', ');
 }
 

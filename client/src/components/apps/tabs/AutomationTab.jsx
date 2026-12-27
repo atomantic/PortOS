@@ -523,6 +523,57 @@ export default function AutomationTab({ app }) {
                       inheritLabel={`Inherit (${taskProviderName})`}
                       layout="stacked"
                     />
+                    {['claim-issue', 'claim-work'].includes(taskType) && (() => {
+                      const own = override.taskMetadata?.issueExcludeLabels;
+                      const custom = Array.isArray(own);
+                      const globalList = globalConfig.taskMetadata?.issueExcludeLabels || [];
+                      return (
+                        <div className="space-y-1">
+                          <label htmlFor={`app-exclude-labels-${taskType}`} className="text-xs text-gray-400 block">
+                            Labels to skip when claiming
+                            <span className="ml-2 text-[10px] uppercase tracking-wide text-gray-500">{custom ? 'Custom' : 'Inherit from default'}</span>
+                          </label>
+                          <input
+                            id={`app-exclude-labels-${taskType}`}
+                            type="text"
+                            defaultValue={custom ? own.join(', ') : ''}
+                            placeholder={`Inherit from default (${globalList.join(', ') || 'none'})`}
+                            disabled={saving}
+                            onBlur={(e) => {
+                              const text = e.target.value.trim();
+                              const next = { ...(override.taskMetadata || {}) };
+                              if (text === '') delete next.issueExcludeLabels;
+                              else next.issueExcludeLabels = text.split(',').map(x => x.trim()).filter(Boolean);
+                              saveOverride(taskType, { taskMetadata: next });
+                            }}
+                            className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white"
+                          />
+                          <div className="flex items-center gap-3 text-[10px] text-gray-500">
+                            <span title="Always skipped: the claim marker that prevents double claims">in-progress (fixed)</span>
+                            <label className="flex items-center gap-1">
+                              <input
+                                type="checkbox"
+                                checked={custom && own.length === 0}
+                                onChange={(e) => {
+                                  const next = { ...(override.taskMetadata || {}) };
+                                  if (e.target.checked) next.issueExcludeLabels = [];
+                                  else delete next.issueExcludeLabels;
+                                  saveOverride(taskType, { taskMetadata: next });
+                                }}
+                              />
+                              Custom: skip only in-progress
+                            </label>
+                            {custom && (
+                              <button type="button" className="underline" onClick={() => {
+                                const next = { ...(override.taskMetadata || {}) };
+                                delete next.issueExcludeLabels;
+                                saveOverride(taskType, { taskMetadata: next });
+                              }}>Inherit from default</button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                     <p className="text-xs text-gray-500">
                       Effective provider: <span className="text-gray-300">{effectiveProviderName}</span>
                       {hasProviderOverride ? ' (app override, wins over the task default)' : globalConfig.providerId ? ' (task default)' : ''}

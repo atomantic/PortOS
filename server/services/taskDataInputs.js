@@ -307,7 +307,7 @@ const INPUT_LOADERS = {
       ? await deps.listConfiguredIssues(forge.cli, app, {
           issueAuthorFilter: taskMetadata.issueAuthorFilter
             ?? (claimTask ? 'self' : 'any'),
-          issueExcludeLabels: taskMetadata.issueExcludeLabels || [],
+          issueExcludeLabels: taskMetadata.issueExcludeLabels,
           excludeNonActionableLabels: claimTask,
         }, forge.env)
       : await deps.listIssues({ cli: forge.cli, cwd: app.repoPath, env: forge.env });
@@ -315,9 +315,16 @@ const INPUT_LOADERS = {
       ? renderForgeItems(
           // Human-gated work is never a scheduled agent input. Keep the raw
           // listing intact for callers that need it for duplicate detection.
-          result.issues.filter((issue) => !normalizeLabels(issue.labels)
+          // Claim tasks: the configured exclude list (already applied by
+          // listConfiguredForgeIssues, together with the locked `in-progress`
+          // marker) is the single source of truth, so `help wanted` is dropped
+          // only when that list names it. Other scheduled tasks keep hiding
+          // human-gated `help wanted` issues from their context.
+          claimTask ? result.issues : result.issues.filter((issue) => !normalizeLabels(issue.labels)
             .some((label) => label.trim().toLowerCase() === 'help wanted')),
-          { emptyMessage: 'No open issues match this task’s configured filters (help wanted is excluded).' }
+          { emptyMessage: claimTask
+            ? 'No open issues match this task’s configured filters.'
+            : 'No open issues match this task’s configured filters (help wanted is excluded).' }
         )
         + (result.truncated ? TRUNCATION_NOTICE : '')
       : forgeUnavailable('Open issues', forge, result);

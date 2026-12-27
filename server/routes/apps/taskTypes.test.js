@@ -75,7 +75,7 @@ describe('Apps Task-Type Routes', () => {
       const response = await request(app).get('/api/apps/app-001/work-items');
 
       expect(response.status).toBe(200);
-      expect(listWorkItems).toHaveBeenCalledWith(expect.objectContaining({ id: 'app-001' }), { issueAuthorFilter: 'any', issueExcludeLabels: [] });
+      expect(listWorkItems).toHaveBeenCalledWith(expect.objectContaining({ id: 'app-001' }), { issueAuthorFilter: 'any', issueExcludeLabels: undefined });
       // Echoed back so the picker's select shows what was actually scanned.
       expect(response.body.issueAuthorFilter).toBe('any');
       expect(response.body.items).toEqual([{ ref: '7', title: 'Fix the thing' }]);
@@ -84,7 +84,7 @@ describe('Apps Task-Type Routes', () => {
 
     it('defaults to the self boundary when nothing is configured', async () => {
       await request(app).get('/api/apps/app-001/work-items');
-      expect(listWorkItems).toHaveBeenCalledWith(expect.anything(), { issueAuthorFilter: 'self', issueExcludeLabels: [] });
+      expect(listWorkItems).toHaveBeenCalledWith(expect.anything(), { issueAuthorFilter: 'self', issueExcludeLabels: undefined });
     });
 
     it('lets an explicit query filter override the configured one', async () => {
@@ -93,7 +93,7 @@ describe('Apps Task-Type Routes', () => {
       const response = await request(app).get('/api/apps/app-001/work-items?issueAuthorFilter=owner');
 
       expect(response.status).toBe(200);
-      expect(listWorkItems).toHaveBeenCalledWith(expect.anything(), { issueAuthorFilter: 'owner', issueExcludeLabels: [] });
+      expect(listWorkItems).toHaveBeenCalledWith(expect.anything(), { issueAuthorFilter: 'owner', issueExcludeLabels: undefined });
     });
 
     it('ignores an out-of-vocabulary filter rather than passing it through', async () => {
@@ -101,7 +101,7 @@ describe('Apps Task-Type Routes', () => {
 
       await request(app).get('/api/apps/app-001/work-items?issueAuthorFilter=everyone');
 
-      expect(listWorkItems).toHaveBeenCalledWith(expect.anything(), { issueAuthorFilter: 'any', issueExcludeLabels: [] });
+      expect(listWorkItems).toHaveBeenCalledWith(expect.anything(), { issueAuthorFilter: 'any', issueExcludeLabels: undefined });
     });
 
     it('passes the app\'s configured issueExcludeLabels through to the picker', async () => {
