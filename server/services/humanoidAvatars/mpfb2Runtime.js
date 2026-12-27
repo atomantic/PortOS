@@ -167,15 +167,52 @@ const MPFB2_IMPORT_PROBE_SOURCE = [
   '    print("PORTOS_MPFB2_PROBE:" + json.dumps({"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}))',
 ].join('\n');
 
-export async function probeMpfb2Import({
-  python,
-  addonDir,
-  execFileImpl = execFile,
-  timeoutMs = 30000,
-  signal,
-} = {}) {
+const IMPORT_PROBE_CACHE_TTL_MS = 60_000;
+const importProbeCache = new Map();
+const importProbeInflight = new Map();
+let importProbeCacheEpoch = 0;
+
+/** Clear cached MPFB2 import probe results (called after install and in tests). */
+export function invalidateMpfb2ImportCache() {
+  importProbeCacheEpoch += 1;
+  importProbeCache.clear();
+  importProbeInflight.clear();
+}
+
+function awaitSharedProbe(entry, signal) {
   signal?.throwIfAborted();
-  if (!python || !addonDir) return { ok: false, error: 'Missing Python interpreter or MPFB2 addon path' };
+  entry.waiters += 1;
+  return new Promise((resolvePromise, rejectPromise) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      entry.waiters = Math.max(0, entry.waiters - 1);
+      if (entry.waiters === 0) entry.controller.abort();
+      rejectPromise(signal.reason);
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    entry.job.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        resolvePromise(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        rejectPromise(err);
+      },
+    );
+  });
+}
+
+async function runMpfb2ImportProbe({ python, addonDir, execFileImpl, timeoutMs, signal }) {
+  signal?.throwIfAborted();
   const stdout = await new Promise((resolvePromise) => {
     execFileImpl(
       python,
@@ -196,6 +233,52 @@ export async function probeMpfb2Import({
   } catch {
     return { ok: false, error: 'MPFB2 import probe returned invalid JSON' };
   }
+}
+
+export async function probeMpfb2Import({
+  python,
+  addonDir,
+  execFileImpl = execFile,
+  timeoutMs = 30000,
+  refresh = false,
+  now = Date.now,
+  signal,
+} = {}) {
+  signal?.throwIfAborted();
+  if (!python || !addonDir) return { ok: false, error: 'Missing Python interpreter or MPFB2 addon path' };
+
+  const cacheKey = `${python}\0${resolve(addonDir)}`;
+  if (!refresh) {
+    const existing = importProbeInflight.get(cacheKey);
+    if (existing && !existing.controller.signal.aborted) {
+      return awaitSharedProbe(existing, signal);
+    }
+    const cached = importProbeCache.get(cacheKey);
+    if (cached && now() - cached.at < IMPORT_PROBE_CACHE_TTL_MS) {
+      return cached.value;
+    }
+  }
+
+  const epoch = importProbeCacheEpoch;
+  const controller = new AbortController();
+  const probeSignal = controller.signal;
+  const entry = { controller, waiters: 0, job: null };
+
+  entry.job = runMpfb2ImportProbe({ python, addonDir, execFileImpl, timeoutMs, signal: probeSignal })
+    .then((result) => {
+      if (!probeSignal.aborted && epoch === importProbeCacheEpoch && importProbeInflight.get(cacheKey) === entry) {
+        importProbeCache.set(cacheKey, { at: now(), value: result });
+      }
+      return result;
+    })
+    .finally(() => {
+      if (importProbeInflight.get(cacheKey) === entry) {
+        importProbeInflight.delete(cacheKey);
+      }
+    });
+
+  importProbeInflight.set(cacheKey, entry);
+  return awaitSharedProbe(entry, signal);
 }
 
 /**
@@ -650,6 +733,7 @@ export async function installMpfb2Runtime({
       }
 
       await rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+      invalidateMpfb2ImportCache();
 
       const status = await probeMpfb2Readiness({
         mpfb2Dir: resolvedDir,

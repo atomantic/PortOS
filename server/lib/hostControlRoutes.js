@@ -451,6 +451,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Spawns `pm2 logs` per request or streams live PM2 output (#18224).
   'GET /api/apps/:id/logs',
   // Host runtime probes and repository inspection (#19025).
+  'GET /api/humanoid-avatars/mpfb2/status',
   'GET /api/image-gen/setup/moss-install',
   'GET /api/voice/facetime/status',
   'GET /api/voice/facetime/software',

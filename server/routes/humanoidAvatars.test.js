@@ -35,7 +35,8 @@ vi.mock('../services/humanoidAvatars/mpfb2Runtime.js', async (importOriginal) =>
   };
 });
 
-const { default: humanoidAvatarsRouter } = await import('./humanoidAvatars.js');
+const { default: humanoidAvatarsRouter, sanitizeMpfb2Status } = await import('./humanoidAvatars.js');
+const { hostControlRouteGate } = await import('../services/authGate.js');
 
 const buildApp = () => {
   const app = express();
@@ -202,6 +203,69 @@ describe('/api/humanoid-avatars routes', () => {
       signal: expect.any(AbortSignal),
     }));
     expect(inst.body.installed).toBe(true);
+  });
+
+  it('refuses remote unauthenticated requests to GET /api/humanoid-avatars/mpfb2/status with 403 before probing', async () => {
+    const gatedApp = express();
+    gatedApp.use((req, _res, next) => {
+      Object.defineProperty(req.socket, 'remoteAddress', { value: '192.0.2.10' });
+      req.portosAuthContext = { enabled: false, authenticated: false, method: null };
+      next();
+    });
+    gatedApp.use(hostControlRouteGate);
+    gatedApp.use(express.json({ limit: JSON_BODY_LIMIT }));
+    gatedApp.use('/api/humanoid-avatars', humanoidAvatarsRouter);
+    gatedApp.use(errorMiddleware);
+
+    const res = await request(gatedApp).get('/api/humanoid-avatars/mpfb2/status');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    expect(mockMpfb2.probeMpfb2Readiness).not.toHaveBeenCalled();
+  });
+
+  it('scrubs host filesystem paths from detail and blender.detail when sanitizeMpfb2Status omits paths', () => {
+    const hostPython = '/Users/example/.portos/envs/rigging/bin/python';
+    const hostAddonDir = '/Users/example/PortOS/data/humanoid-avatars/mpfb2/addon';
+    const hostAssetsDir = '/Users/example/PortOS/data/humanoid-avatars/mpfb2/user_data/data';
+    const rawUnavailable = {
+      ready: false,
+      reason: 'rigging-runtime-unavailable',
+      detail: `${hostPython} could not be run, so the state of bpy in the "rigging" environment is unknown.`,
+      blender: {
+        ready: false,
+        reason: 'runtime-probe-failed',
+        version: null,
+        python: hostPython,
+        detail: `${hostPython} could not be run, so the state of bpy in the "rigging" environment is unknown.`,
+      },
+      addon: { installed: true, version: '2.0.18', commitSha: 'abc123', path: hostAddonDir },
+      assets: { installed: true, packs: ['makehuman_system_assets'], availablePacks: [], path: hostAssetsDir },
+    };
+
+    const scrubbed = sanitizeMpfb2Status(rawUnavailable, false);
+    const serialized = JSON.stringify(scrubbed);
+    expect(serialized).not.toContain(hostPython);
+    expect(serialized).not.toContain(hostAddonDir);
+    expect(serialized).not.toContain(hostAssetsDir);
+    expect(scrubbed.blender.python).toBeUndefined();
+    expect(scrubbed.blender.detail).toBeUndefined();
+    expect(scrubbed.addon.path).toBeUndefined();
+    expect(scrubbed.assets.path).toBeUndefined();
+    expect(scrubbed.detail).toBe('Headless Blender rigging runtime (bpy) is unavailable.');
+
+    const importFailed = sanitizeMpfb2Status({
+      ...rawUnavailable,
+      reason: 'mpfb2-import-failed',
+      detail: `Blender imported bpy, but MPFB2 failed to load: FileNotFoundError: ${hostAddonDir}/mpfb`,
+    }, false);
+    expect(JSON.stringify(importFailed)).not.toContain(hostAddonDir);
+    expect(importFailed.detail).toBe('MPFB2 addon failed to load in Blender.');
+
+    const ready = sanitizeMpfb2Status({ ...rawUnavailable, ready: true, reason: null }, false);
+    expect(ready.detail).toBe('MPFB2 runtime is ready.');
+
+    // Operator callers keep full details and paths.
+    expect(sanitizeMpfb2Status(rawUnavailable, true)).toBe(rawUnavailable);
   });
 
   it('aborts the server-side operation signal when the client disconnects mid-request', async () => {
