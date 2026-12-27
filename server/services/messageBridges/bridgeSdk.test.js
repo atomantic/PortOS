@@ -2,7 +2,7 @@
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, expect, it, vi } from 'vitest';
-import { loadBridgeSdk, validateBridgeSdkLock } from './bridgeSdk.js';
+import { loadBridgeSdk } from './bridgeSdk.js';
 import { OPTIONAL_RUNTIME_NAMES, validateOptionalRuntimeLock } from '../optionalRuntimes/npmRuntime.js';
 
 const temp = await vi.hoisted(async () => (await import('../../lib/mockPathsDataRoot.js')).createTempDataRoot('portos-optional-sdk-'));
@@ -25,7 +25,6 @@ it('discovers every shipped runtime lock, matches registered runtimes, and refus
     .sort();
   expect(discovered.length).toBeGreaterThan(0);
   expect(discovered).toEqual([...OPTIONAL_RUNTIME_NAMES].sort());
-  expect(validateBridgeSdkLock).toBe(validateOptionalRuntimeLock);
   for (const type of discovered) {
     const lock = JSON.parse(await readFile(new URL(`../../runtimes/${type}/package-lock.json`, import.meta.url), 'utf8'));
     expect(() => validateOptionalRuntimeLock(lock), `${type} lockfile should pass validation`).not.toThrow();

@@ -27,10 +27,6 @@ const runner = createSseRunner({ logLabel: 'story-builder' });
 
 const runKey = (sessionId, stepId) => `${sessionId}::${stepId}`;
 
-export function isStepRunActive(sessionId, stepId) {
-  return runner.isActive(runKey(sessionId, stepId));
-}
-
 export function attachClient(sessionId, stepId, res) {
   return runner.attachClient(runKey(sessionId, stepId), res);
 }

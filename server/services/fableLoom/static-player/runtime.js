@@ -91,23 +91,6 @@ function matchMessage(node, message) {
   return { move: matches[0].id };
 }
 
-/**
- * Exact intent, trigger, or transition id. Several matches and zero matches
- * stay. No request leaves this function. The first episode that contains the
- * node id wins; a live session matches only its current episode.
- */
-export function createKeywordResolver(manifest) {
-  const episodes = new Map((manifest?.loom?.episodes || []).map((episode) => [episode.id, episode]));
-  return function resolveTurn(nodeId, message) {
-    let node = null;
-    for (const episode of episodes.values()) {
-      node = nodeIndex(episode).get(nodeId) || null;
-      if (node) break;
-    }
-    return matchMessage(node, message);
-  };
-}
-
 function speechOutcome(turn, outcome) {
   const status = outcome?.status;
   const known = status === 'completed' || status === 'empty' || status === 'failed'

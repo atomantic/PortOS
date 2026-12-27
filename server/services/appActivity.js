@@ -48,14 +48,6 @@ async function saveAppActivity(activity) {
 }
 
 /**
- * Get activity for a specific app
- */
-export async function getAppActivityById(appId) {
-  const activity = await loadAppActivity();
-  return activity.apps[appId] || null;
-}
-
-/**
  * Update activity for a specific app
  */
 export async function updateAppActivity(appId, updates) {

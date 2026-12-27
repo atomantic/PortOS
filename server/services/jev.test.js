@@ -63,6 +63,7 @@ const scoreOk = (scores) => ({
 });
 
 let jev;
+const isResident = async () => (await jev.getJevStatus({ reuseProbe: true })).resident;
 
 beforeEach(async () => {
   vi.resetModules();
@@ -90,9 +91,9 @@ describe('no cold bootstrap', () => {
 
   // AI Provider Usage Policy: importing the module must load nothing. A
   // top-level `ensureSidecar()` would pass every scoring assertion below.
-  it('spawns nothing on import', () => {
+  it('spawns nothing on import', async () => {
     expect(spawn).not.toHaveBeenCalled();
-    expect(jev.isJevSidecarRunning()).toBe(false);
+    expect(await isResident()).toBe(false);
   });
 
   it('spawns nothing for a status read', async () => {
@@ -249,11 +250,11 @@ describe('scoreHypotheses', () => {
     if (state === 'resident') {
       health.resolve(healthOk);
       await request;
-      expect(jev.isJevSidecarRunning()).toBe(true);
+      expect(await isResident()).toBe(true);
     }
 
     expect(jev.stopJevSidecar()).toBe(true);
-    expect(jev.isJevSidecarRunning()).toBe(false);
+    expect(await isResident()).toBe(false);
     const drained = vi.fn();
     const stopping = jev.drainJevSidecarStops().then(drained);
     await vi.advanceTimersByTimeAsync(999);
@@ -274,8 +275,8 @@ describe('scoreHypotheses', () => {
     const child = fakeChild();
     spawn.mockReturnValue(child);
     const { jevEvents } = await import('./jevEvents.js');
-    const states = [];
-    jevEvents.on('status', () => states.push(jev.isJevSidecarRunning()));
+    const stateReads = [];
+    jevEvents.on('status', () => stateReads.push(isResident()));
     let resolveHealth;
     const health = new Promise((resolve) => { resolveHealth = resolve; });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => health }));
@@ -286,8 +287,8 @@ describe('scoreHypotheses', () => {
     else child.emitClose(0);
     resolveHealth({ ready: true });
     expect(await pending).toEqual({ ok: false, code: 'jev-start-failed' });
-    expect(jev.isJevSidecarRunning()).toBe(false);
-    expect(states).not.toContain(true);
+    expect(await isResident()).toBe(false);
+    expect(await Promise.all(stateReads)).not.toContain(true);
     expect(vi.getTimerCount()).toBe(0);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -310,12 +311,13 @@ describe('scoreHypotheses', () => {
       .mockResolvedValueOnce({ ok: true, json: () => newHealth })
       .mockImplementation(async () => scoreOk(scores)));
     const { jevEvents } = await import('./jevEvents.js');
-    const states = [];
-    jevEvents.on('status', () => states.push(jev.isJevSidecarRunning()));
+    const stateReads = [];
+    jevEvents.on('status', () => stateReads.push(isResident()));
     const request = { premise: 'p', hypotheses: ['a', 'b'] };
     const oldRequest = jev.scoreHypotheses(request);
     await vi.advanceTimersByTimeAsync(0);
     jev.stopJevSidecar();
+    await Promise.all(stateReads);
     const newRequest = jev.scoreHypotheses(request);
     await vi.advanceTimersByTimeAsync(0);
     if (state === 'resident') {
@@ -330,10 +332,10 @@ describe('scoreHypotheses', () => {
     resolveNewHealth({ ready: true });
     expect(await newRequest).toEqual({ ok: true, scores });
     expect(await joinedRequest).toEqual({ ok: true, scores });
-    expect(states).toEqual([false, true]);
+    expect(await Promise.all(stateReads)).toEqual([false, true]);
     jev.stopJevSidecar();
     expect(newChild.killed).toBe(true);
-    expect(states).toEqual([false, true, false]);
+    expect(await Promise.all(stateReads)).toEqual([false, true, false]);
   });
 
   it('reports jev-start-failed when the sidecar dies before reporting ready', async () => {
@@ -377,8 +379,8 @@ describe('idle unload', () => {
   it('reaps the sidecar after the idle window, and only after it', async () => {
     makeInstalled();
     const { jevEvents } = await import('./jevEvents.js');
-    const states = [];
-    jevEvents.on('status', () => states.push(jev.isJevSidecarRunning()));
+    const stateReads = [];
+    jevEvents.on('status', () => stateReads.push(isResident()));
     const child = fakeChild();
     spawn.mockReturnValue(child);
     vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).endsWith('/health') ? healthOk : scoreOk([
@@ -386,15 +388,16 @@ describe('idle unload', () => {
       { hypothesis: 'b', entailment: 0.1, contradiction: 0, neutral: 0.9 },
     ]))));
     await jev.scoreHypotheses({ premise: 'p', hypotheses: ['a', 'b'] });
-    expect(jev.isJevSidecarRunning()).toBe(true);
+    expect(await isResident()).toBe(true);
+    expect(await Promise.all(stateReads)).toEqual([true]);
 
     const { JEV_IDLE_UNLOAD_MS } = await import('../lib/jev.js');
     vi.advanceTimersByTime(JEV_IDLE_UNLOAD_MS - 1);
-    expect(jev.isJevSidecarRunning()).toBe(true);
+    expect(await isResident()).toBe(true);
     vi.advanceTimersByTime(1);
     expect(child.killed).toBe(true);
-    expect(jev.isJevSidecarRunning()).toBe(false);
-    expect(states).toEqual([true, false]);
+    expect(await isResident()).toBe(false);
+    expect(await Promise.all(stateReads)).toEqual([true, false]);
   });
 });
 
@@ -461,6 +464,6 @@ it('notifies a failed install and an unexpected resident process exit', async ()
   await jev.scoreHypotheses({ premise: 'p', hypotheses: ['a', 'b'] });
   changed.mockClear();
   child.emitClose(1);
-  expect(jev.isJevSidecarRunning()).toBe(false);
+  expect(await isResident()).toBe(false);
   expect(changed).toHaveBeenCalledExactlyOnceWith({});
 });

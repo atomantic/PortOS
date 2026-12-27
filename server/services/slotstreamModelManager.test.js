@@ -11,13 +11,13 @@ vi.mock('./hfToken.js', () => ({ getHfToken: async () => null }));
 const { checkpointGuard } = vi.hoisted(() => ({ checkpointGuard: vi.fn() }));
 vi.mock('./slotstreamServerManager.js', () => ({ withUnusedSlotstreamCheckpoint: checkpointGuard }));
 
+const { isAnyDownloadInFlight } = await import('../lib/downloadPreflight.js');
 const { listSlotstreamCachedModels, SLOTSTREAM_INCOMPLETE_MARKER } = await import('../lib/slotstreamModels.js');
 const {
   cancelSlotstreamModelDownload,
   downloadSlotstreamModel,
   previewSlotstreamDownload,
   removeSlotstreamModel,
-  isSlotstreamDownloadInFlight,
   slotstreamModelPath,
   _resetSlotstreamDownloadsForTests,
 } = await import('./slotstreamModelManager.js');
@@ -253,7 +253,7 @@ describe('downloadSlotstreamModel', () => {
     expect(result.success).toBe(false);
     expect(result.error).toBeTruthy();
     expect(frames.at(-1).event).toBe('error');
-    expect(isSlotstreamDownloadInFlight(join(cacheDir, DIR_NAME))).toBe(false);
+    expect(isAnyDownloadInFlight(join(cacheDir, DIR_NAME))).toBe(false);
   });
 
   it('keeps failed checkpoints unavailable and retries without fetching completed files', async () => {
@@ -372,7 +372,7 @@ describe('downloadSlotstreamModel', () => {
     });
     expect(frames.at(-1)).toMatchObject({ event: 'error' });
     expect(frames.at(-1).message).toMatch(/metadata lookup.*timed out.*retry/i);
-    expect(isSlotstreamDownloadInFlight(join(cacheDir, DIR_NAME))).toBe(false);
+    expect(isAnyDownloadInFlight(join(cacheDir, DIR_NAME))).toBe(false);
   });
 
   it('times out a hanging metadata body during preview', async () => {
@@ -450,7 +450,7 @@ describe('downloadSlotstreamModel', () => {
 
     const first = downloadSlotstreamModel({ model: REPO, cacheDir });
     // Let the first call claim its slot before the second one checks.
-    await vi.waitFor(() => expect(isSlotstreamDownloadInFlight(join(cacheDir, DIR_NAME))).toBe(true));
+    await vi.waitFor(() => expect(isAnyDownloadInFlight(join(cacheDir, DIR_NAME))).toBe(true));
     await expect(downloadSlotstreamModel({ model: REPO, cacheDir }))
       .rejects.toMatchObject({ code: 'SLOTSTREAM_DOWNLOAD_IN_FLIGHT' });
 
@@ -501,7 +501,7 @@ describe('downloadSlotstreamModel', () => {
     expect(result.cancelled).toBe(true);
     expect(result.code).toBe('SLOTSTREAM_DOWNLOAD_CANCELLED');
     expect(frames.at(-1).event).toBe('canceled');
-    expect(isSlotstreamDownloadInFlight(join(cacheDir, DIR_NAME))).toBe(false);
+    expect(isAnyDownloadInFlight(join(cacheDir, DIR_NAME))).toBe(false);
     // The bytes that landed are kept, so pressing download again resumes rather
     // than restarting a multi-gigabyte shard from zero.
     expect((await readFile(shardPartial, 'utf8')).length).toBeGreaterThan(0);
@@ -521,7 +521,7 @@ describe('downloadSlotstreamModel', () => {
     // daily GC unlink a transfer that is still running.
     const shardPartial = join(cacheDir, DIR_NAME, 'model.safetensors.partial');
     expect(slotstreamModelPath(REPO, { cacheDir })).toBe(join(cacheDir, DIR_NAME));
-    expect(isSlotstreamDownloadInFlight(shardPartial)).toBe(false);
+    expect(isAnyDownloadInFlight(shardPartial)).toBe(false);
 
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
@@ -532,12 +532,12 @@ describe('downloadSlotstreamModel', () => {
     }));
 
     const running = downloadSlotstreamModel({ model: REPO, cacheDir });
-    await vi.waitFor(() => expect(isSlotstreamDownloadInFlight(shardPartial)).toBe(true));
+    await vi.waitFor(() => expect(isAnyDownloadInFlight(shardPartial)).toBe(true));
     // A sibling checkpoint's partial is NOT protected by this one's transfer.
-    expect(isSlotstreamDownloadInFlight(join(cacheDir, 'other__model', 'x.safetensors.partial'))).toBe(false);
+    expect(isAnyDownloadInFlight(join(cacheDir, 'other__model', 'x.safetensors.partial'))).toBe(false);
 
     release();
     await running;
-    expect(isSlotstreamDownloadInFlight(shardPartial)).toBe(false);
+    expect(isAnyDownloadInFlight(shardPartial)).toBe(false);
   });
 });
