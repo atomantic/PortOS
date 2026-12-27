@@ -61,7 +61,7 @@ describe('DailyPostWidget', () => {
     await waitFor(() => expect(reportPostFunnelStep.mock.calls).toEqual(calls));
   });
 
-  it.each([false, true])('shows the top recommended drill regardless of completion state (done: %s)', async (completedToday) => {
+  it.each([false, true])('shows the top recommended drill with an honest label for completion state (done: %s)', async (completedToday) => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
     mock.getPostStats.mockResolvedValue({ completedToday, currentStreak: 3 });
     mock.getPostConfig.mockResolvedValue({});
@@ -70,17 +70,21 @@ describe('DailyPostWidget', () => {
     });
     render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
 
-    expect(await screen.findByText('Up next')).toBeInTheDocument();
+    const expectedLabel = completedToday ? 'Up next' : 'Suggested practice';
+    const omittedLabel = completedToday ? 'Suggested practice' : 'Up next';
+    expect(await screen.findByText(expectedLabel)).toBeInTheDocument();
+    expect(screen.queryByText(omittedLabel)).toBeNull();
     expect(screen.getByText('Mental Math: 2-digit multiplication')).toBeInTheDocument();
     if (!completedToday) {
       expect(screen.getByRole('link', { name: 'One drill, about a minute' })).toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F');
       await waitFor(() => expect(reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard'));
     } else {
+      expect(screen.getByRole('link', { name: 'Open Daily Brain Training' })).toHaveAttribute('href', '/post/launcher');
       expect(reportPostFunnelStep).not.toHaveBeenCalled();
     }
   });
 
-  it('omits Up next cleanly when recommendations fail before completion', async () => {
+  it('omits Suggested practice cleanly when recommendations fail before completion', async () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
     mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 1 });
     mock.getPostConfig.mockResolvedValue({});
@@ -88,6 +92,7 @@ describe('DailyPostWidget', () => {
     render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
 
     expect(await screen.findByRole('link', { name: 'One drill, about a minute' })).toBeInTheDocument();
+    expect(screen.queryByText('Suggested practice')).toBeNull();
     expect(screen.queryByText('Up next')).toBeNull();
   });
 

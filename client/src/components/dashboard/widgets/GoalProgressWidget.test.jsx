@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../../hooks/useInstanceFeatures.js';
+import { __resetTimeTickForTests } from '../../../hooks/useTimeTick.js';
 import GoalProgressWidget from './GoalProgressWidget';
 
 const mocks = vi.hoisted(() => ({
@@ -9,10 +10,16 @@ const mocks = vi.hoisted(() => ({
   getPostStats: vi.fn(),
   reportPostFunnelStep: vi.fn(),
   resource: { data: null, loading: false },
+  socketEvents: new Map(),
 }));
 
 vi.mock('../../../hooks/useSocketResource', () => ({
   useSocketResource: () => mocks.resource,
+}));
+vi.mock('../../../hooks/useSocketEvent', () => ({
+  useSocketEvent: (event, handler, options = {}) => {
+    mocks.socketEvents.set(event, { handler, options });
+  },
 }));
 vi.mock('../../../services/apiGoals.js', () => ({ getGoals: vi.fn() }));
 vi.mock('../../../services/apiMeatspace.js', () => ({
@@ -49,6 +56,8 @@ const renderWidget = async (initialEntries = ['/']) => {
 beforeEach(() => {
   vi.clearAllMocks();
   __resetInstanceFeatureCache();
+  __resetTimeTickForTests();
+  mocks.socketEvents.clear();
   mocks.getInstanceFeatures.mockResolvedValue({
     features: [{ id: 'post', enabled: true }, { id: 'health', enabled: false }],
   });
@@ -204,7 +213,137 @@ describe('GoalProgressWidget related pages', () => {
 
     expect(screen.queryByRole('link', { name: 'Daily POST' })).toBeNull();
     expect(mocks.getPostStats).not.toHaveBeenCalled();
+    expect(mocks.socketEvents.get('review:queue:changed')?.options?.enabled).toBe(false);
     expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it('invalidates POST completion state on review:queue:changed so a hidden goal card becoming visible after completion does not report a stale shown impression', async () => {
+    mocks.getPostStats
+      .mockResolvedValueOnce({ completedToday: false })
+      .mockResolvedValueOnce({ completedToday: true });
+    const observers = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) {
+        this.callback = callback;
+        this.disconnected = false;
+        observers.push(this);
+      }
+      observe() {}
+      disconnect() {
+        this.disconnected = true;
+      }
+      trigger(isIntersecting) {
+        if (!this.disconnected) this.callback([{ isIntersecting }]);
+      }
+    });
+    try {
+      await renderWidget();
+      await waitFor(() => expect(observers).toHaveLength(1));
+      expect(mocks.socketEvents.get('review:queue:changed')?.options?.enabled).toBe(true);
+      expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+      // POST completes elsewhere while the goal card is still below the fold.
+      await act(async () => {
+        mocks.socketEvents.get('review:queue:changed').handler();
+      });
+
+      await waitFor(() => expect(mocks.getPostStats).toHaveBeenCalledTimes(2));
+      expect(observers[0].disconnected).toBe(true);
+      // Even if the card scrolls into view now, no PostPromptShown is mounted.
+      act(() => observers[0].trigger(true));
+      expect(observers).toHaveLength(1);
+      expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('discards a stale in-flight POST stats read that resolves after a newer completion refresh', async () => {
+    let resolveFirst;
+    const firstRead = new Promise((resolve) => { resolveFirst = resolve; });
+    mocks.getPostStats
+      .mockReturnValueOnce(firstRead)
+      .mockResolvedValueOnce({ completedToday: true });
+    const observers = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+      observe() {
+        this.callback([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    });
+    try {
+      await renderWidget();
+      await waitFor(() => expect(mocks.getPostStats).toHaveBeenCalledTimes(1));
+
+      // Completion event arrives while the initial read is still in flight.
+      await act(async () => {
+        mocks.socketEvents.get('review:queue:changed').handler();
+      });
+      await waitFor(() => expect(mocks.getPostStats).toHaveBeenCalledTimes(2));
+
+      // Stale pre-completion response finally resolves with completedToday: false.
+      await act(async () => {
+        resolveFirst({ completedToday: false });
+      });
+
+      expect(observers).toHaveLength(0);
+      expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('re-fetches POST completion state when the local day rolls over on an open dashboard', async () => {
+    vi.useFakeTimers();
+    const observers = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+      observe() {
+        this.callback([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    });
+    try {
+      // 23:30 local time on day 1 — POST already done today.
+      vi.setSystemTime(new Date(2026, 11, 26, 23, 30, 0));
+      mocks.getPostStats
+        .mockResolvedValueOnce({ completedToday: true })
+        .mockResolvedValueOnce({ completedToday: false });
+
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <GoalProgressWidget />
+        </MemoryRouter>
+      );
+      await act(async () => { await Promise.resolve(); });
+      await act(async () => { await Promise.resolve(); });
+
+      expect(mocks.getPostStats).toHaveBeenCalledTimes(1);
+      expect(observers).toHaveLength(0);
+      expect(mocks.reportPostFunnelStep).not.toHaveBeenCalled();
+
+      // Advance 1 hour across local midnight to 00:30 on day 2.
+      await act(async () => {
+        vi.advanceTimersByTime(3600000);
+        await Promise.resolve();
+      });
+      await act(async () => { await Promise.resolve(); });
+
+      expect(mocks.getPostStats).toHaveBeenCalledTimes(2);
+      expect(observers).toHaveLength(1);
+      expect(mocks.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+      expect(mocks.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard');
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });
 

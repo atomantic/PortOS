@@ -134,12 +134,17 @@ export default function DailyPostWidget() {
         )}
       </div>}
 
-      {/* Top "what to practice next" recommendation (issue #2100). */}
+      {/* Top "what to practice next" recommendation (issue #2100). Before today's
+          completion the card CTA starts generic `?start=one` (which need not be this
+          drill), so label the preview "Suggested practice" rather than promising
+          "Up next"; once done, the card opens the launcher where this rec is Up next. */}
       {topRec?.title && (
         <div className="mt-3 flex items-start gap-2 pt-3 border-t border-port-border">
           <Compass size={14} className="text-port-accent mt-0.5 shrink-0" />
           <div className="min-w-0">
-            <div className="text-xs font-medium text-port-text-muted">Up next</div>
+            <div className="text-xs font-medium text-port-text-muted">
+              {completedToday ? 'Up next' : 'Suggested practice'}
+            </div>
             <div className="text-sm text-port-text truncate">{topRec.title}</div>
           </div>
         </div>

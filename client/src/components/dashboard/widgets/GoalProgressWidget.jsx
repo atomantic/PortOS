@@ -1,14 +1,16 @@
 // Shows goal completion and progress on the dashboard.
 
 import ProgressBar from '../../ui/ProgressBar.jsx';
-import { Fragment, memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from '../../../lib/router/index.js';
 import { ChevronRight, AlertTriangle, Target } from '../../icons';
 import { getGoals } from '../../../services/apiGoals.js';
 import { getPostStats } from '../../../services/apiMeatspace.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { useTimeTick } from '../../../hooks/useTimeTick';
 import { equalListByKeys } from '../../../lib/compareHelpers';
+import { dayKeyInTimezone } from '../../../lib/timezone.js';
 import { goalStall, STALL_DAYS } from '../../../../../server/lib/goalTimeline.js';
 import { CATEGORY_CONFIG, GOAL_TYPE_CONFIG, GOALS_LIST_PATH, GOAL_AREA_ICONS, goalDetailPath } from '../../goals/goalConstants';
 import { getGoalFeatureAreas } from '../../../lib/goalFeatureMap.js';
@@ -96,27 +98,43 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
   // Sentinel: `null` while loading or when stats cannot be read so POST
   // impressions fail closed rather than inflating on completed or errored days.
   const [postCompletedToday, setPostCompletedToday] = useState(null);
+  const postStatsRequestIdRef = useRef(0);
+  const localDayKey = dayKeyInTimezone(undefined, new Date(tick));
 
-  useEffect(() => {
-    if (!hasPostGoal) {
-      setPostCompletedToday(null);
-      return undefined;
-    }
-    let active = true;
+  const refreshPostStatus = useCallback(() => {
+    const requestId = ++postStatsRequestIdRef.current;
+    // Fail closed immediately on invalidation so a hidden goal card becoming
+    // visible during a refresh cannot report a stale 'shown' impression.
     setPostCompletedToday(null);
     getPostStats(undefined, { silent: true })
       .then((stats) => {
-        if (!active) return;
+        if (postStatsRequestIdRef.current !== requestId) return;
         setPostCompletedToday(typeof stats?.completedToday === 'boolean' ? stats.completedToday : null);
       })
       .catch(() => {
-        if (!active) return;
+        if (postStatsRequestIdRef.current !== requestId) return;
         setPostCompletedToday(null);
       });
+  }, []);
+
+  useEffect(() => {
+    if (!hasPostGoal) {
+      postStatsRequestIdRef.current += 1;
+      setPostCompletedToday(null);
+      return undefined;
+    }
+    refreshPostStatus();
     return () => {
-      active = false;
+      postStatsRequestIdRef.current += 1;
     };
-  }, [hasPostGoal]);
+  }, [hasPostGoal, localDayKey, refreshPostStatus]);
+
+  // POST completion routes (`noteCompleted`) emit `review:queue:changed`, and
+  // `reconcile` covers tab-show / socket-reconnect refreshes on open dashboards.
+  useSocketEvent('review:queue:changed', refreshPostStatus, {
+    enabled: hasPostGoal,
+    reconcile: refreshPostStatus,
+  });
 
   if (loading || !goals.length) return null;
 

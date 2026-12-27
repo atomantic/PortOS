@@ -950,6 +950,47 @@ describe('buildOneDrill and buildFullSessionDrills — rotation and Full POST re
     expect(onStartOne.mock.calls[0][0].type).toBe('powers');
   });
 
+  it('launches the runnable startOne drill even when recommendations[0] is a different drill', async () => {
+    const onStartOne = vi.fn();
+    getPostRecommendations.mockResolvedValue({
+      recommendations: [
+        {
+          id: 'benchmark:foundation',
+          kind: 'benchmark-due',
+          title: 'Run baseline benchmark',
+          deepLink: '/post/launcher?start=benchmark',
+          drillType: null,
+        },
+      ],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: ['multiplication'], memoryItemIds: [] },
+    });
+    getPostReviewReps.mockResolvedValue({ reps: [] });
+    getMemoryItems.mockResolvedValue([]);
+    getLearnDecks.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter>
+        <PostSessionLauncher
+          config={{
+            mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true, count: 10 }, powers: { enabled: true, count: 8 } } },
+            cognitive: { enabled: false, drillTypes: {} },
+            llmDrills: { enabled: false, drillTypes: {} },
+            sessionModules: ['mental-math'],
+          }}
+          recentSessions={[{ startedAt: '2026-12-22T10:00:00.000Z', tasks: [{ type: 'multiplication' }] }]}
+          stats={null}
+          statsWeek={null}
+          onStart={vi.fn()}
+          startOne
+          onStartOne={onStartOne}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onStartOne).toHaveBeenCalledTimes(1));
+    expect(onStartOne.mock.calls[0][0].type).toBe('powers');
+  });
+
   it('interleaves due review reps in buildFullSessionDrills and preserves config.reviewSkillId', () => {
     const catalog = collectLauncherDrills(
       multiDomainConfig,
