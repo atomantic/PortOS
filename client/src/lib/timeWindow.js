@@ -15,7 +15,7 @@ export function isValidTimeString(s) {
   return typeof s === 'string' && TIME_STRING_RE.test(s);
 }
 
-export function timeStringToMinutes(s) {
+function timeStringToMinutes(s) {
   const [h, m] = s.split(':').map(Number);
   return h * 60 + m;
 }

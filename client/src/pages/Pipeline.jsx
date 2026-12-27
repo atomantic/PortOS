@@ -348,7 +348,7 @@ export default function Pipeline({ tool }) {
       {showForm && (
         <form onSubmit={handleCreate} className="mb-6 p-4 bg-port-card border border-port-border rounded-lg space-y-3">
           <div className="flex items-start gap-2 text-xs text-gray-400 bg-port-bg border border-port-border rounded p-2.5">
-            <FileInput size={14} className="mt-0.5 flex-shrink-0 text-port-accent" aria-hidden="true" />
+            <FileInput size={14} className="mt-0.5 shrink-0 text-port-accent" aria-hidden="true" />
             <span>
               Already have a manuscript, novel, screenplay, or comic script?{' '}
               <Link to={importerHref} className="text-port-accent hover:underline">
@@ -446,7 +446,7 @@ export default function Pipeline({ tool }) {
                     >
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <span className="text-sm font-semibold text-white truncate">{c.name || 'Untitled'}</span>
-                        {selected && <span className="text-[10px] text-port-accent font-medium flex-shrink-0">✓ picked</span>}
+                        {selected && <span className="text-[10px] text-port-accent font-medium shrink-0">✓ picked</span>}
                       </div>
                       {c.logline && <p className="text-xs text-gray-300 mb-1 line-clamp-2">{c.logline}</p>}
                       {c.hook && <p className="text-[11px] text-gray-400 italic line-clamp-2">Hook: {c.hook}</p>}

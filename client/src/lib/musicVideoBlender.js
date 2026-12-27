@@ -23,7 +23,7 @@ export const blenderMotionReferenceLimits = MUSIC_VIDEO_BLENDER_MOTION_REFERENCE
 export const BLENDER_SOURCE_PATH = MUSIC_VIDEO_BLENDER_SOURCE_PATH;
 export const BLENDER_TEXT_EXTENSIONS = MUSIC_VIDEO_BLENDER_TEXT_EXTENSIONS.map((extension) => `.${extension}`);
 
-export const BLENDER_SKILL_NAME = 'portos-music-video-blender';
+const BLENDER_SKILL_NAME = 'portos-music-video-blender';
 export const BLENDER_TAB_IDS = ['shots', 'cut', 'settings', 'files', 'jobs'];
 // The search params that say which tab is open and which job's log is shown.
 export const BLENDER_TAB_PARAM = 'btab';
@@ -120,7 +120,7 @@ const ACTIVE_JOB_STATUSES = new Set(['queued', 'running', 'encoding']);
 const TERMINAL_JOB_STATUSES = new Set(['done', 'error', 'canceled']);
 
 export const isBlenderJobActive = (job) => ACTIVE_JOB_STATUSES.has(job?.status);
-export const isBlenderJobTerminal = (job) => TERMINAL_JOB_STATUSES.has(job?.status);
+const isBlenderJobTerminal = (job) => TERMINAL_JOB_STATUSES.has(job?.status);
 
 /** 0..100 from the frames rendered so far, or null while the total is unknown (queued, describing, assembling). */
 export function blenderJobPercent(job) {

@@ -348,6 +348,8 @@ describe('the way from a tab to its panel', () => {
 });
 
 describe('dock menus', () => {
+  afterEach(() => cleanup());
+
   it.each(['Workspace layout', 'Arrange Stage'])('"%s" steps with arrows, then Escape returns focus to its trigger', (name) => {
     render(<Harness />);
     const trigger = screen.getByRole('button', { name });
@@ -360,6 +362,70 @@ describe('dock menus', () => {
     fireEvent.keyDown(document.activeElement, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
     expect(trigger).toHaveFocus();
+  });
+
+  it('supports custom trigger props, menu sizing, presetsLabel, and leadingSection', async () => {
+    const user = userEvent.setup();
+    const onBounce = vi.fn();
+    const onSuno = vi.fn();
+    const DummyIcon = ({ className }) => <svg data-testid="leading-icon" className={className} />;
+    render(
+      <DockLayoutMenu
+        presets={[{ id: 'arrange', label: 'Arrange' }]}
+        activePresetId="arrange"
+        label="Tools and layout"
+        title="Export tools & workspace layout"
+        presetsLabel="Layout Presets"
+        menuWidth={240}
+        menuClassName="w-60"
+        minBottomSpace={320}
+        triggerClassName="port-studio-btn custom-trigger"
+        triggerContent={<span>Tools</span>}
+        leadingSection={{
+          label: 'Export & Tools',
+          items: [
+            { id: 'bounce', label: 'Bounce', disabled: true, onSelect: onBounce },
+            { id: 'suno', label: 'Suno', icon: DummyIcon, onSelect: onSuno },
+          ],
+        }}
+      />,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Tools and layout' });
+    expect(trigger).toHaveAttribute('title', 'Export tools & workspace layout');
+    expect(trigger).toHaveClass('custom-trigger');
+    expect(trigger).toHaveTextContent('Tools');
+    trigger.getBoundingClientRect = () => ({ bottom: window.innerHeight - 40, right: 600 });
+
+    // Open via keyboard: disabled Bounce is skipped, Suno gets initial focus.
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const menu = screen.getByRole('menu', { name: 'Tools and layout' });
+    expect(menu).toHaveClass('w-60');
+    expect(parseFloat(menu.style.top)).toBe(window.innerHeight - 320);
+    expect(parseFloat(menu.style.left)).toBe(600 - 240);
+    expect(screen.getByText('Export & Tools')).toBeInTheDocument();
+    expect(screen.getByText('Layout Presets')).toBeInTheDocument();
+    expect(screen.getByTestId('leading-icon')).toBeInTheDocument();
+
+    const bounceItem = screen.getByRole('menuitem', { name: 'Bounce' });
+    const sunoItem = screen.getByRole('menuitem', { name: 'Suno' });
+    expect(bounceItem).toBeDisabled();
+    expect(bounceItem).toHaveClass('disabled:opacity-40');
+    expect(sunoItem).toHaveFocus();
+
+    // Keyboard activation of Suno closes menu, invokes onSelect, and returns focus to trigger.
+    await user.keyboard('{Enter}');
+    expect(onSuno).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveFocus();
+
+    // Pointer click on Suno closes menu and invokes onSelect without refocusing trigger.
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: 'Suno' }));
+    expect(onSuno).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).not.toHaveFocus();
   });
 });
 

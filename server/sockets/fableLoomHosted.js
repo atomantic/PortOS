@@ -57,19 +57,12 @@ function boundedAudioBuffer(chunk, maxBytes) {
   }
 }
 
-let hostedNsInstance = null;
-
-export function getHostedNamespace() {
-  return hostedNsInstance;
-}
-
 /**
  * Build the namespace's handshake gate and connection handler without attaching them,
  * so `services/socket.js` can mount the namespace eagerly and load this module on the
  * first guest handshake.
  */
 export function createFableLoomHostedHandlers(io, ns) {
-  hostedNsInstance = ns;
 
   // `io.use(socketAuthGate)` only covers the default namespace, so every role
   // here must authenticate with this session's join token.

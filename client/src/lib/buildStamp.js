@@ -9,7 +9,7 @@
  * The `__BUILD_STAMP__` Vite define, or null without the bundler (vitest). Read via
  * `typeof` since a bare undefined define throws at load; resolved once for a stable identity.
  */
-export const BUNDLE_STAMP = typeof __BUILD_STAMP__ === 'undefined' ? null : __BUILD_STAMP__;
+const BUNDLE_STAMP = typeof __BUILD_STAMP__ === 'undefined' ? null : __BUILD_STAMP__;
 
 /**
  * The build id the server stamped into the served index.html, or null under

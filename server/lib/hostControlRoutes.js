@@ -413,6 +413,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Active local motion-guide capture and progress.
   'GET /api/music-video/:id/scenes/:sceneId/greybox-motion',
   'GET /api/music-video/:id/scenes/:sceneId/greybox-motion/:jobId/events',
+  // Shot-code render logs record the resolved host command path and full stdout/stderr.
+  'GET /api/music-video/:id/shot-code/jobs/:jobId/log',
   // Discovers host applications for the code-animation runtime.
   'GET /api/code-animation/execution/blender-candidates',
   // Fleet reads probe host topology and fan out to paired peers (#23413).
@@ -451,6 +453,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Spawns `pm2 logs` per request or streams live PM2 output (#18224).
   'GET /api/apps/:id/logs',
   // Host runtime probes and repository inspection (#19025).
+  'GET /api/humanoid-avatars/mpfb2/status',
   'GET /api/image-gen/setup/moss-install',
   'GET /api/voice/facetime/status',
   'GET /api/voice/facetime/software',

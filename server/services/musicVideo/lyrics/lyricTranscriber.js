@@ -58,7 +58,7 @@ import {
 export const ALIGN_MODEL_FILE = 'ggml-large-v3-turbo.bin';
 export const ALIGN_MODEL_URL = whisperModelUrl(ALIGN_MODEL_FILE);
 export const ALIGN_MODEL_SHA256 = pinnedVoiceModelSha256(ALIGN_MODEL_FILE);
-export const alignModelDir = () => join(homedir(), '.portos', 'voice', 'models');
+const alignModelDir = () => join(homedir(), '.portos', 'voice', 'models');
 
 // Homebrew's whisper-cpp ships `whisper-cli`; older builds named it `whisper-cpp`.
 const WHISPER_CLI_NAMES = ['whisper-cli', 'whisper-cpp'];
@@ -67,7 +67,7 @@ const SERVER_BOOT_MS = 90_000;
 const ENDPOINT_PROBE_MS = 1500;
 
 // Voice setup installs whisper.cpp, and only while Voice is on.
-export const WHISPER_MISSING_MESSAGE = 'This needs whisper.cpp, and PortOS did not find it on this machine. '
+const WHISPER_MISSING_MESSAGE = 'This needs whisper.cpp, and PortOS did not find it on this machine. '
   + 'PortOS can install it: open Settings → Voice, turn on Enable voice mode, set STT engine to Whisper (on this computer) '
   + 'and choose Save & Reconcile. Then try again. You can turn Voice off again afterwards.';
 

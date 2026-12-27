@@ -57,9 +57,9 @@ import { clipLocks, nameShots } from './productionReview.js';
 
 import { getTrack } from '../tracks/index.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
-export const SHOT_INSTRUCTION_VERSION = 2;
+const SHOT_INSTRUCTION_VERSION = 2;
 /** Stands in for the sliced song window in a compose-time preview. */
-export const PREVIEW_AUDIO_PLACEHOLDER = '(song window)';
+const PREVIEW_AUDIO_PLACEHOLDER = '(song window)';
 
 const hashFile = (path) => new Promise((resolve, reject) => {
   const hash = createHash('sha256');

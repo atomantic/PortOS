@@ -244,8 +244,8 @@ async function authoringContext(project, authoredTimeline) {
 // CLI authors also need bounded work: a whole-song answer can hit the model's output
 // limit repeatedly before the CLI prints its final response. Use the same checkpointed
 // section batches for both, with a separate budget for the CLI transport.
-export const LOCAL_PROMPT_BUDGET_CHARS = 100_000;
-export const CLI_PROMPT_BUDGET_CHARS = 120_000;
+const LOCAL_PROMPT_BUDGET_CHARS = 100_000;
+const CLI_PROMPT_BUDGET_CHARS = 120_000;
 
 // The scenes overlapping any of `sections` (all of them when every section is listed).
 function batchScenes(scenes, sections) {

@@ -70,7 +70,7 @@ export const openChangeRequests = (project, stage) => (project?.productionReview
  * routing: `{ action }` describes the revision, `{ unavailable }` says why
  * there is none and what to do instead.
  */
-export function feedbackRevisionScope(project, stage) {
+function feedbackRevisionScope(project, stage) {
   if (stage === 'art') return project.castAndSets?.direction
     ? { action: 'Regenerates the Cast & Sets direction and sheet with these requests. Review the new sheet before approving.' }
     : { unavailable: 'This art direction has no Cast & Sets direction to regenerate. Edit the guide, then resolve each request.' };

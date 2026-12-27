@@ -96,7 +96,7 @@ export default function SyncBadge({ status, onClick, configuredPeerCount, report
       aria-label={label}
       className={`inline-flex items-center justify-center p-1 rounded pointer-coarse:min-h-11 pointer-coarse:min-w-11 transition-colors ${className}`}
     >
-      <Icon className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+      <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
     </button>
   );
 }

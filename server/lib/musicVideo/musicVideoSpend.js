@@ -29,7 +29,7 @@ const RENDER_LANE_METERING = Object.freeze({
 export const METERED_RENDER_LANES = Object.freeze(Object.keys(RENDER_LANE_METERING));
 
 /** The terminal states of a billed-on-submit render that still cost money. */
-export const BILLED_FAILURE_OUTCOMES = Object.freeze(['failed', 'canceled']);
+const BILLED_FAILURE_OUTCOMES = Object.freeze(['failed', 'canceled']);
 
 /** True when a job that ended `failed` or `canceled` was billed: its lane bills on submit and the provider accepted the request. */
 export const isBilledFailure = (job) => BILLED_FAILURE_OUTCOMES.includes(job?.status)
@@ -39,7 +39,7 @@ export const isBilledFailure = (job) => BILLED_FAILURE_OUTCOMES.includes(job?.st
 /** Lanes a manual adjustment can name: the metered lanes and `other`. */
 export const SPEND_ADJUSTMENT_LANES = Object.freeze([...METERED_RENDER_LANES, 'other']);
 
-export const SPEND_LANE_LABELS = Object.freeze({
+const SPEND_LANE_LABELS = Object.freeze({
   fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google', vivix: 'Vivix', reactor: 'reactor.inc', topaz: 'Topaz Labs', other: 'Other',
   earlier: 'Earlier estimates',
 });
@@ -62,7 +62,7 @@ const NO_FAILED_BILLED = Object.freeze({ count: 0, usd: 0, unpriced: 0 });
 const finiteCost = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
 
 /** The music video a media job was rendered for, from either tag the submit paths set. */
-export function mediaJobProjectId(job) {
+function mediaJobProjectId(job) {
   const id = job?.params?.musicVideoProjectId || job?.params?.musicVideo?.projectId;
   return typeof id === 'string' && id ? id : null;
 }

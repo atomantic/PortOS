@@ -50,12 +50,12 @@ import { songSourceKey } from '../../lib/musicVideo/musicVideoSongSource.js';
 // A same-session bounce differs from the master by encoder padding at most
 // (an MP3 frame is ~26ms); a tenth of a second admits that and nothing that
 // would move a syllable onto the wrong frame.
-export const VOCAL_STEM_TIMEBASE_TOLERANCE_SEC = 0.1;
+const VOCAL_STEM_TIMEBASE_TOLERANCE_SEC = 0.1;
 
 /**
  * Refuse a stem whose length does not match the master's.
  */
-export function assertVocalStemTimebase(stemSec, songSec) {
+function assertVocalStemTimebase(stemSec, songSec) {
   if (stemSec == null || songSec == null) {
     throw new ServerError('Could not read the vocal stem or song duration', { status: 400, code: 'MUSIC_VIDEO_VOCAL_STEM_UNREADABLE' });
   }

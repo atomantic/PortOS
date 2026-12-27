@@ -25,7 +25,8 @@ vi.mock('../lib/slashdoLoader.js', () => ({
   loadSlashdoLib: vi.fn(async (name) => `# ${name} lens\n${BACKREFERENCE_BAIT}`),
 }));
 
-import { getTaskPrompt, getTaskPromptTemplate, getStagePrompt, DEFAULT_TASK_PROMPTS } from './taskPromptService.js';
+import { getTaskPrompt, getTaskPromptTemplate, getStagePrompt } from './taskPromptService.js';
+import { DEFAULT_TASK_PROMPTS } from './taskPromptDefaults.js';
 import { getTaskInterval } from './taskSchedule.js';
 import { loadSlashdoFile, loadSlashdoLib } from '../lib/slashdoLoader.js';
 import { PATHS } from '../lib/fileUtils.js';

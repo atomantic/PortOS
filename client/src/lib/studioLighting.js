@@ -11,10 +11,10 @@
 // positive azimuth swings toward the viewer's right (+X), ±180° is behind.
 // Elevation 0° is level with the subject's centre, +90° is straight above.
 
-export const STUDIO_LIGHTING_VERSION = 1;
+const STUDIO_LIGHTING_VERSION = 1;
 export const MAX_STUDIO_LIGHTS = 6;
-export const KELVIN_MIN = 1500;
-export const KELVIN_MAX = 12000;
+const KELVIN_MIN = 1500;
+const KELVIN_MAX = 12000;
 
 /** How far behind the subject's centre the backdrop wall stands, in subject radii. */
 export const BACKDROP_DISTANCE = 6;
@@ -146,7 +146,7 @@ export function spotIntensity(power, distance) {
 }
 
 let lightCounter = 0;
-export const newLightId = () => {
+const newLightId = () => {
   lightCounter += 1;
   return `light-${Date.now().toString(36)}-${lightCounter.toString(36)}`;
 };
@@ -198,25 +198,6 @@ export function normalizeSetup(input = {}) {
 }
 
 export const cloneSetup = (setup) => normalizeSetup(JSON.parse(JSON.stringify(setup ?? {})));
-
-/** JSON for a setup, with normalized fields so equal setups serialize equally. */
-export function serializeSetup(setup) {
-  return JSON.stringify(normalizeSetup(setup));
-}
-
-/** Parses a serialized setup; returns null for anything that is not a setup object. */
-export function parseSetup(text) {
-  let data = text;
-  if (typeof text === 'string') {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      return null;
-    }
-  }
-  if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.lights)) return null;
-  return normalizeSetup(data);
-}
 
 /** True when two setups describe the same lighting (ignoring which preset they started from). */
 export function sameLighting(a, b) {
@@ -437,7 +418,7 @@ export const STUDIO_PRESETS = [
   }),
 ];
 
-export const DEFAULT_PRESET_ID = 'studio';
+const DEFAULT_PRESET_ID = 'studio';
 
 export const getPreset = (id) => STUDIO_PRESETS.find((entry) => entry.id === id) ?? null;
 

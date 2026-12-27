@@ -39,10 +39,10 @@
  * render at that time. The file is plain ES2020 with no imports.
  */
 
-export const LYRIC_ROLES = Object.freeze(['line', 'hook', 'stamp', 'data']);
+const LYRIC_ROLES = Object.freeze(['line', 'hook', 'stamp', 'data']);
 export const TEXT_ZONES = Object.freeze(['lower-left', 'upper-right', 'upper', 'lower', 'center', 'none', 'lower-right', 'upper-left']);
 // A shot's lyric size scales the type's own size (and its share of the frame); null is normal.
-export const LYRIC_SIZE_SCALE = Object.freeze({ small: 0.8, large: 1.25 });
+const LYRIC_SIZE_SCALE = Object.freeze({ small: 0.8, large: 1.25 });
 
 export const DEFAULT_PALETTE = Object.freeze({ fill: '#f3ead7', ink: '#141217', accent: '#ff5a1f', strike: '#ff2a2a' });
 const DEFAULT_FONTS = Object.freeze({ display: '"MV Archivo", "Arial Black", Impact, sans-serif', mono: '"MV Mono", Menlo, monospace' });
@@ -56,7 +56,7 @@ const SECTION_LABEL_KINDS = [
 ];
 
 // Motion constants (seconds unless noted), at 1080px on the short side.
-export const LYRIC_TIMING = Object.freeze({
+const LYRIC_TIMING = Object.freeze({
   lineRiseSec: 0.2, lineRisePx: 16, lineExitDelaySec: 0.3, lineExitFrames: 8,
   hookSlamSec: 0.22, hookSlamFrom: 1.35, stampFrames: 3, stampFrom: 1.25, stampTiltDeg: 2,
   strikeSec: 0.2, dataRollSec: 0.4, minOnScreenSec: 0.8, lastWordHoldSec: 0.8, minPx: 56,

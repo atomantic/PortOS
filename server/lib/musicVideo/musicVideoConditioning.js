@@ -32,7 +32,7 @@ export { MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT, MUSIC_VIDEO_CLIP_REFERENCE_REQUES
 
 // The Grok CLI does not expose its underlying video-model id. Seven references
 // is supported by both the older Imagine model and the newer 1.5 model.
-export const MUSIC_VIDEO_GROK_CLIP_REFERENCE_LIMIT = GROK_CLIP_REFERENCE_LIMIT;
+const MUSIC_VIDEO_GROK_CLIP_REFERENCE_LIMIT = GROK_CLIP_REFERENCE_LIMIT;
 
 /**
  * Extra image slots beside the selected source frame for a video render. A Grok
@@ -275,7 +275,7 @@ export function musicVideoCatalogPickPlans(project, scenes = project?.scenes || 
 }
 
 /** The cast member and variant a scene asks its frames to show, or null when it names none. */
-export function sceneCastVariant(scene) {
+function sceneCastVariant(scene) {
   const variant = scene?.characterVariant;
   return variant && typeof variant.ingredientId === 'string' && variant.ingredientId ? variant : null;
 }

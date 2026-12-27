@@ -23,6 +23,10 @@ import { z } from '../../lib/schema/index.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { eidoverseControllerRecordSchema, summarizeControllerInstall } from '../../lib/eidoverse/eidoverseControllers.js';
 import { OPERATOR_SOCKET_ROOM, setIo } from '../socketIo.js';
+import { getEvent } from '../eventScheduler.js';
+
+const SCHEDULER_EVENT_ID = 'eidoverse-controller-tick';
+const isSupervisorRegistered = () => Boolean(getEvent(SCHEDULER_EVENT_ID));
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-eidoverse-controllers-'),
@@ -47,7 +51,6 @@ const {
   __resetEidoverseControllerRuntimeForTests,
   getEidoverseControllerInstall,
   installEidoverseController,
-  isEidoverseControllerSupervisorRegistered,
   listEidoverseControllers,
   retireEidoverseController,
   setEidoverseControllerArmed,
@@ -120,23 +123,23 @@ describe('installing a controller', () => {
   });
 
   it('arms the supervisor on install and stands it down again on retire', async () => {
-    expect(isEidoverseControllerSupervisorRegistered()).toBe(false);
+    expect(isSupervisorRegistered()).toBe(false);
 
     await install();
-    expect(isEidoverseControllerSupervisorRegistered()).toBe(true);
+    expect(isSupervisorRegistered()).toBe(true);
 
     await retireEidoverseController('plaza-beacon');
-    expect(isEidoverseControllerSupervisorRegistered()).toBe(false);
+    expect(isSupervisorRegistered()).toBe(false);
   });
 
   it('reconciles arming when a controller is disarmed and re-armed, not only at boot', async () => {
     await install();
 
     await setEidoverseControllerArmed('plaza-beacon', false, { now: at(MINUTE) });
-    expect(isEidoverseControllerSupervisorRegistered()).toBe(false);
+    expect(isSupervisorRegistered()).toBe(false);
 
     await setEidoverseControllerArmed('plaza-beacon', true, { now: at(2 * MINUTE) });
-    expect(isEidoverseControllerSupervisorRegistered()).toBe(true);
+    expect(isSupervisorRegistered()).toBe(true);
   });
 
   it('never fires on install — the first tick is one interval away', async () => {
@@ -177,9 +180,10 @@ describe('the supervised tick path', () => {
     __resetEidoverseControllerRuntimeForTests();
     vi.resetModules();
     const restarted = await import('./eidoverseControllerRuntime.js');
+    const restartedScheduler = await import('../eventScheduler.js');
 
     await restarted.startEidoverseControllerSupervisor();
-    expect(restarted.isEidoverseControllerSupervisorRegistered()).toBe(true);
+    expect(Boolean(restartedScheduler.getEvent(SCHEDULER_EVENT_ID))).toBe(true);
 
     await restarted.tickEidoverseControllers({ now: at(20 * MINUTE) });
     const record = await restarted.getEidoverseControllerInstall('plaza-beacon');
@@ -258,7 +262,7 @@ describe('the supervised tick path', () => {
     // A run of refused deliveries disarms exactly like a run of failed steps.
     expect(record.armed).toBe(false);
     expect(record.disarmedReason).toMatch(/3 consecutive delivery failures: unknown entity id/);
-    expect(isEidoverseControllerSupervisorRegistered()).toBe(false);
+    expect(isSupervisorRegistered()).toBe(false);
 
     // The projection every reader (route, mind tool, panel) actually consumes
     // carries the refusal as its own verdict, separate from the tick.
@@ -314,7 +318,7 @@ describe('a controller that goes wrong', () => {
     // Disarming the last armed install moves the gate as surely as a retire
     // does, so the supervisor stands itself down instead of waking every
     // minute to find nothing to do until the next restart.
-    expect(isEidoverseControllerSupervisorRegistered()).toBe(false);
+    expect(isSupervisorRegistered()).toBe(false);
   });
 
   it('coalesces persisted changes into operator invalidations, including a supervisor disarm', async () => {
@@ -387,11 +391,11 @@ describe('the install store', () => {
     // mentions it must not read as a request to turn the controller back on.
     const quiet = await install({ config: { label: 'quay', pulseEveryTicks: 4 } }, { now: at(2 * MINUTE) });
     expect(quiet.install.armed).toBe(false);
-    expect(isEidoverseControllerSupervisorRegistered()).toBe(false);
+    expect(isSupervisorRegistered()).toBe(false);
 
     const loud = await install({ armed: true, config: { label: 'quay', pulseEveryTicks: 4 } }, { now: at(3 * MINUTE) });
     expect(loud.install.armed).toBe(true);
-    expect(isEidoverseControllerSupervisorRegistered()).toBe(true);
+    expect(isSupervisorRegistered()).toBe(true);
   });
 
   it('keeps accumulated state across a disarm and re-arm', async () => {
@@ -626,7 +630,7 @@ describe('completed outbound delivery evidence', () => {
     expect(record.lastCompletedDelivery).toEqual({ at: at(4 * MINUTE), tick: 4, ok: false, delivered: 1, reason: 'example transport failure' });
     expect(record.consecutiveDeliveryFailures).toBe(3);
     expect(record.armed).toBe(false);
-    expect(isEidoverseControllerSupervisorRegistered()).toBe(false);
+    expect(isSupervisorRegistered()).toBe(false);
   });
 
   it('keeps in-flight history unchanged and rejects completion after reinstall or a different outcome with the same tick', async () => {

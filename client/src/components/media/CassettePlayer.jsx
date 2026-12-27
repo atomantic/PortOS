@@ -56,7 +56,7 @@ export default function CassettePlayer({
   const toggleLabel = playing ? (onPause ? 'Pause' : 'Stop') : 'Play';
   const ToggleIcon = playing ? (onPause ? Pause : Square) : Play;
   return (
-    <section aria-label={`Cassette player: ${title}`} className="@container relative rounded-2xl border border-[#3a3a40] bg-gradient-to-b from-[#2c2c31] to-[#1c1c20] px-3 pb-3 pt-2 shadow-lg">
+    <section aria-label={`Cassette player: ${title}`} className="@container relative rounded-2xl border border-[#3a3a40] bg-linear-to-b from-[#2c2c31] to-[#1c1c20] px-3 pb-3 pt-2 shadow-lg">
       {['left-1.5 top-1.5', 'right-1.5 top-1.5', 'left-1.5 bottom-1.5', 'right-1.5 bottom-1.5'].map((at) => (
         <span key={at} aria-hidden="true" className={`absolute ${at} h-1.5 w-1.5 rounded-full border border-[#55555c] bg-[#151517]`} />
       ))}

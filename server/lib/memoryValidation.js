@@ -24,10 +24,10 @@ export const memoryTypeEnum = z.enum([
 
 // Field bounds every stored memory must meet, shared by the create schema, the
 // federation row schema and the extractor that writes model output (#21536).
-export const MEMORY_CONTENT_MAX_LENGTH = 10240;
-export const MEMORY_CATEGORY_MAX_LENGTH = 100;
-export const MEMORY_TAG_MAX_LENGTH = 50;
-export const MEMORY_MAX_TAGS = 20;
+const MEMORY_CONTENT_MAX_LENGTH = 10240;
+const MEMORY_CATEGORY_MAX_LENGTH = 100;
+const MEMORY_TAG_MAX_LENGTH = 50;
+const MEMORY_MAX_TAGS = 20;
 
 // Memory status enum
 export const memoryStatusEnum = z.enum(['active', 'archived', 'expired', 'pending_approval']);
@@ -49,14 +49,14 @@ export const memoryCreateSchema = z.object({
 
 // Machine-local review metadata, exposed by memory reads but never writable
 // through the general memory create/update schemas.
-export const memoryReviewOutcomeSchema = z.object({
+const memoryReviewOutcomeSchema = z.object({
   expectedVersion: z.number().int().min(1),
   verdict: z.enum(['keep', 'learn', 'archive', 'defer']),
   rationale: z.string().nullable(), lesson: z.string().nullable(), lessonId: memoryIdSchema.nullable(),
   mindId: z.string(), turnId: z.string(), providerId: z.string(), model: z.string(),
   reviewedAt: z.string().datetime(),
 });
-export const memoryLastReviewSchema = z.object({
+const memoryLastReviewSchema = z.object({
   expectedVersion: z.number().int().min(1),
   latestVerdict: z.enum(['keep', 'learn', 'archive', 'defer']),
   outcomes: z.object({
@@ -153,8 +153,8 @@ export const memoryListSchema = z.object({
   sortOrder: emptyToUndefined(z.enum(['asc', 'desc']).optional().default('desc'))
 });
 
-export const MEMORY_GRAPH_DEFAULT_LIMIT = 300;
-export const MEMORY_GRAPH_MAX_LIMIT = 1000;
+const MEMORY_GRAPH_DEFAULT_LIMIT = 300;
+const MEMORY_GRAPH_MAX_LIMIT = 1000;
 
 // Graph query schema (GET /api/memory/graph — validated against req.query).
 export const memoryGraphQuerySchema = z.object({

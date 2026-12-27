@@ -142,7 +142,7 @@ export const decomposeGoalInputSchema = aiProviderInputSchema;
 
 // Mirrors addTodoInputSchema; estimateMinutes optional — tolerate the explicit
 // `null` an LLM commonly emits (the service normalizes it to null anyway).
-export const decomposedTaskSchema = z.object({
+const decomposedTaskSchema = z.object({
   title: z.string().min(1).max(200),
   priority: z.enum(['low', 'medium', 'high']).optional().default('medium'),
   estimateMinutes: z.number().int().min(1).max(14400).nullable().optional()
@@ -175,7 +175,7 @@ export const acceptDecompositionInputSchema = z.object({
 // well-formed. `order` is optional on each element but the array-level transform
 // below stamps it from the index when absent, so the proposal the review UI
 // hands back always satisfies the accept route's required `order` field.
-export const goalPhaseProposalSchema = z.object({
+const goalPhaseProposalSchema = z.object({
   title: z.string().min(1).max(500),
   description: z.string().max(5000).optional().default(''),
   targetDate: z.string().max(40).nullable().optional(),
@@ -188,7 +188,7 @@ const stampOrder = (arr) => arr.map((el, i) => ({ ...el, order: el.order ?? i })
 
 export const goalPhasesProposalSchema = z.array(goalPhaseProposalSchema).min(1).max(50).transform(stampOrder);
 
-export const goalDecompositionMilestoneProposalSchema = goalPhaseProposalSchema.extend({
+const goalDecompositionMilestoneProposalSchema = goalPhaseProposalSchema.extend({
   tasks: z.array(decomposedTaskSchema).max(50).optional().default([])
 });
 
@@ -212,8 +212,8 @@ export const updateProgressEntrySchema = z.object({
 
 // --- Goal Todo Schemas ---
 
-export const todoPriorityEnum = z.enum(['low', 'medium', 'high']);
-export const todoStatusEnum = z.enum(['pending', 'in-progress', 'done']);
+const todoPriorityEnum = z.enum(['low', 'medium', 'high']);
+const todoStatusEnum = z.enum(['pending', 'in-progress', 'done']);
 
 export const addTodoInputSchema = z.object({
   title: z.string().min(1).max(200),

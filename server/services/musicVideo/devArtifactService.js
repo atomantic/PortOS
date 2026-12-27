@@ -36,14 +36,14 @@ import {
 import * as devArtifactFiles from './devArtifactStore.js';
 
 /** Artifact kinds that show rendered output rather than planning imagery. */
-export const DEV_ARTIFACT_EVIDENCE_KINDS = new Set(['storyboard', 'animatic']);
+const DEV_ARTIFACT_EVIDENCE_KINDS = new Set(['storyboard', 'animatic']);
 
 function publish(projectId, project, artifact) {
   musicVideoEvents.emit('dev-artifact', { projectId, artifactId: artifact?.id || null, project });
 }
 
 /** One live artifact. */
-export async function getDevArtifact(projectId, artifactId) {
+async function getDevArtifact(projectId, artifactId) {
   return findDevArtifact(await requireProject(projectId), artifactId);
 }
 

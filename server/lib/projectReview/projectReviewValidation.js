@@ -9,7 +9,7 @@ import {
   MAX_REVIEW_LINKS, SHOT_TEXT_FIELDS,
 } from './projectReviewRecords.js';
 
-export const directorReviewKindSchema = z.enum(DIRECTOR_REVIEW_KINDS);
+const directorReviewKindSchema = z.enum(DIRECTOR_REVIEW_KINDS);
 export const directorReviewParamsSchema = z.object({
   kind: directorReviewKindSchema,
   targetId: z.string().trim().min(1).max(128),

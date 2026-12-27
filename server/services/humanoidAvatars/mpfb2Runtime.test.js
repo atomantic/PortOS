@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   installMpfb2Runtime,
+  invalidateMpfb2ImportCache,
   isMpfb2InstalledSync,
   MPFB2_ADDON_ARCHIVE,
   MPFB2_CC0_ASSET_PACKS,
@@ -13,6 +14,7 @@ import {
   MPFB2_LICENSE_LABEL,
   MPFB2_VERSION,
   mpfb2Paths,
+  probeMpfb2Import,
   probeMpfb2Readiness,
   safeZipTargetPath,
 } from './mpfb2Runtime.js';
@@ -27,6 +29,7 @@ async function makeTempDir() {
 }
 
 afterEach(async () => {
+  invalidateMpfb2ImportCache();
   while (tempDirs.length) {
     await rm(tempDirs.pop(), { recursive: true, force: true });
   }
@@ -398,5 +401,96 @@ describe('mpfb2Runtime', () => {
     expect(retried.installed).toBe(true);
     expect(isMpfb2InstalledSync({ mpfb2Dir: dir })).toBe(true);
     expect(await readFile(paths.addonInit, 'utf8')).toBe('# retried-addon\n');
+  });
+
+  it('caches probeMpfb2Import within TTL, deduplicates concurrent calls, and re-probes after expiry or invalidation', async () => {
+    const dir = await makeTempDir();
+    let clock = 1000;
+    const now = () => clock;
+    let pendingCb = null;
+    const execFileImpl = vi.fn((_python, _args, _opts, cb) => {
+      pendingCb = cb;
+    });
+
+    const p1 = probeMpfb2Import({ python: '/fake/python', addonDir: dir, execFileImpl, now });
+    const p2 = probeMpfb2Import({ python: '/fake/python', addonDir: dir, execFileImpl, now });
+    expect(execFileImpl).toHaveBeenCalledTimes(1);
+
+    pendingCb(null, 'PORTOS_MPFB2_PROBE:{"ok":true,"blender":"5.2.3"}\n');
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toEqual({ ok: true, blender: '5.2.3' });
+    expect(r2).toEqual({ ok: true, blender: '5.2.3' });
+
+    // Cached hit within TTL does not spawn again.
+    clock += 10_000;
+    const r3 = await probeMpfb2Import({ python: '/fake/python', addonDir: dir, execFileImpl, now });
+    expect(r3).toEqual({ ok: true, blender: '5.2.3' });
+    expect(execFileImpl).toHaveBeenCalledTimes(1);
+
+    // Expired TTL triggers a fresh probe.
+    clock += 60_000;
+    const execFileAfterExpiry = vi.fn((_python, _args, _opts, cb) => {
+      cb(null, 'PORTOS_MPFB2_PROBE:{"ok":false,"error":"ImportError: broken"}\n');
+    });
+    const r4 = await probeMpfb2Import({ python: '/fake/python', addonDir: dir, execFileImpl: execFileAfterExpiry, now });
+    expect(r4).toEqual({ ok: false, error: 'ImportError: broken' });
+    expect(execFileAfterExpiry).toHaveBeenCalledTimes(1);
+
+    // Failed result is also cached within TTL to avoid repeated spawns.
+    const r5 = await probeMpfb2Import({ python: '/fake/python', addonDir: dir, execFileImpl: execFileAfterExpiry, now });
+    expect(r5).toEqual({ ok: false, error: 'ImportError: broken' });
+    expect(execFileAfterExpiry).toHaveBeenCalledTimes(1);
+
+    // Explicit invalidation forces a fresh probe immediately.
+    invalidateMpfb2ImportCache();
+    const execFileAfterInvalidate = vi.fn((_python, _args, _opts, cb) => {
+      cb(null, 'PORTOS_MPFB2_PROBE:{"ok":true,"blender":"5.2.4"}\n');
+    });
+    const r6 = await probeMpfb2Import({ python: '/fake/python', addonDir: dir, execFileImpl: execFileAfterInvalidate, now });
+    expect(r6).toEqual({ ok: true, blender: '5.2.4' });
+    expect(execFileAfterInvalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates cached probeMpfb2Import results after installMpfb2Runtime publishes', async () => {
+    const dir = await makeTempDir();
+    const paths = mpfb2Paths(dir);
+    const fakeBytes = Buffer.from('PK\x05\x06verified-archive');
+    const fakeDigest = sha256Hex(fakeBytes);
+
+    // Seed a cached failed import probe for the live addonDir before installation.
+    const failExec = vi.fn((_python, _args, _opts, cb) => {
+      cb(null, 'PORTOS_MPFB2_PROBE:{"ok":false,"error":"ModuleNotFoundError: mpfb"}\n');
+    });
+    const before = await probeMpfb2Import({ python: '/fake/python', addonDir: paths.addonDir, execFileImpl: failExec });
+    expect(before.ok).toBe(false);
+
+    // Run installMpfb2Runtime, which should invalidate the cache upon publishing.
+    const res = await installMpfb2Runtime({
+      mpfb2Dir: dir,
+      includeStarterPacks: false,
+      addonArchive: { ...MPFB2_ADDON_ARCHIVE, sha256: fakeDigest },
+      assetPacks: [{ ...MPFB2_CC0_ASSET_PACKS[0], sha256: fakeDigest }],
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => fakeBytes.buffer.slice(fakeBytes.byteOffset, fakeBytes.byteOffset + fakeBytes.byteLength),
+      }),
+      extractZipImpl: async (_zipPath, destDir, opts) => {
+        await mkdir(destDir, { recursive: true });
+        if (opts?.stripPrefix) await writeFile(join(destDir, '__init__.py'), '# mpfb\n');
+        return 1;
+      },
+      getRiggingReadinessImpl: async () => ({ ready: true, python: '/fake/python', version: '5.2.3', detail: 'ok' }),
+      probeImportImpl: async () => ({ ok: true, blender: '5.2.3' }),
+    });
+    expect(res.installed).toBe(true);
+
+    // Subsequent probeMpfb2Import must NOT return the stale pre-install failure.
+    const okExec = vi.fn((_python, _args, _opts, cb) => {
+      cb(null, 'PORTOS_MPFB2_PROBE:{"ok":true,"blender":"5.2.3"}\n');
+    });
+    const after = await probeMpfb2Import({ python: '/fake/python', addonDir: paths.addonDir, execFileImpl: okExec });
+    expect(after).toEqual({ ok: true, blender: '5.2.3' });
+    expect(okExec).toHaveBeenCalledTimes(1);
   });
 });

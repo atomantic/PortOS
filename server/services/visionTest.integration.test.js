@@ -16,13 +16,11 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { existsSync, readdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { testVision, checkVisionHealth, runVisionTestSuite } from './visionTest.js';
 import { getProviderById } from './provider/providers.js';
 
-const __filename = import.meta.filename;
-const __dirname = dirname(__filename);
-const SCREENSHOTS_DIR = resolve(__dirname, '../../data/screenshots');
+const SCREENSHOTS_DIR = resolve(import.meta.dirname, '../../data/screenshots');
 
 // Helper to check if LM Studio is available
 async function isLmStudioAvailable() {

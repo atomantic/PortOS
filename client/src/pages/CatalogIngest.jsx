@@ -78,15 +78,15 @@ const INITIAL_STAGES = [
 
 function StageIcon({ status }) {
   if (status === 'completed' || status === 'done') {
-    return <CheckCircle2 className="w-4 h-4 text-port-success flex-shrink-0" aria-hidden="true" />;
+    return <CheckCircle2 className="w-4 h-4 text-port-success shrink-0" aria-hidden="true" />;
   }
   if (status === 'failed' || status === 'error') {
-    return <AlertCircle className="w-4 h-4 text-port-error flex-shrink-0" aria-hidden="true" />;
+    return <AlertCircle className="w-4 h-4 text-port-error shrink-0" aria-hidden="true" />;
   }
   if (status === 'running') {
-    return <Loader2 className="w-4 h-4 text-port-accent animate-spin flex-shrink-0" aria-hidden="true" />;
+    return <Loader2 className="w-4 h-4 text-port-accent animate-spin shrink-0" aria-hidden="true" />;
   }
-  return <Circle className="w-4 h-4 text-gray-500 flex-shrink-0" aria-hidden="true" />;
+  return <Circle className="w-4 h-4 text-gray-500 shrink-0" aria-hidden="true" />;
 }
 
 export default function CatalogIngest() {

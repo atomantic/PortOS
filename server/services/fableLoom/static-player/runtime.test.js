@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { initialPlaybackPhase } from '../../../lib/fableLoom/fableLoomClips.js';
 import { fableLoomExportAssetRequests, projectFableLoomExportNode } from '../../../lib/fableLoom/fableLoomExport.js';
 import { FABLELOOM_STATIC_PLAYER_FILES } from '../staticPlayerFiles.js';
-import { createKeywordResolver, createSession, liveInputAllowed, mediaUrl } from './runtime.js';
+import { createSession, liveInputAllowed, mediaUrl } from './runtime.js';
 
 const HASH = 'a'.repeat(64);
 const clip = (mark = 'a', extra = {}) => ({
@@ -81,17 +81,21 @@ const atGate = (manifest, options) => {
 };
 
 describe('static reference player runtime', () => {
-  it('matches one exact phrase or id and does not call the network', () => {
-    const resolve = createKeywordResolver(story());
+  it('matches one exact phrase or id and does not call the network', async () => {
     const original = globalThis.fetch;
     let calls = 0;
     globalThis.fetch = () => { calls += 1; throw new Error('network'); };
     try {
-      expect(resolve('decision-gate', '  Open   the GATE! ')).toEqual({ move: 'open' });
-      expect(resolve('decision-gate', 'open')).toEqual({ move: 'open' });
-      expect(resolve('decision-gate', 'Open')).toEqual({ stay: 'Nothing on this scene answers that.' });
-      expect(resolve('decision-gate', 'gate')).toEqual({ stay: 'Nothing on this scene answers that.' });
-      expect(resolve('decision-gate', '')).toEqual({ stay: '' });
+      const phraseSession = atGate(story(), { onSpeak: echo('empty') });
+      expect(await phraseSession.submit('  Open   the GATE! ')).toMatchObject({ action: 'move', transitionId: 'open', nodeId: 'ending-home' });
+
+      const idSession = atGate(story(), { onSpeak: echo('empty') });
+      expect(await idSession.submit('open')).toMatchObject({ action: 'move', transitionId: 'open', nodeId: 'ending-home' });
+
+      const staySession = atGate(story(), { onSpeak: echo('empty') });
+      expect(await staySession.submit('Open')).toMatchObject({ action: 'stay', narration: 'Nothing on this scene answers that.' });
+      expect(await staySession.submit('gate')).toMatchObject({ action: 'stay', narration: 'Nothing on this scene answers that.' });
+      expect(await staySession.submit('')).toMatchObject({ action: 'stay', narration: '' });
       expect(calls).toBe(0);
     } finally {
       globalThis.fetch = original;
@@ -113,10 +117,12 @@ describe('static reference player runtime', () => {
     expect(await session.submit('open the gate')).toMatchObject({ action: 'move', nodeId: 'ending-home' });
   });
 
-  it('stays when a phrase matches more than one edge', () => {
+  it('stays when a phrase matches more than one edge', async () => {
     const manifest = story();
     gateOf(manifest).transitions.push({ id: 'also', intent: 'Also open', triggers: ['open the gate'], description: '', targetNodeId: 'ending-home' });
-    expect(createKeywordResolver(manifest)('decision-gate', 'open the gate')).toEqual({ stay: 'That could follow more than one path.' });
+    const session = atGate(manifest, { onSpeak: echo('empty') });
+    expect(await session.submit('open the gate')).toMatchObject({ action: 'stay', narration: 'That could follow more than one path.' });
+    expect(session.snapshot().nodeId).toBe('decision-gate');
   });
 
   it('plays a cut into a decision hold and then an ending', async () => {

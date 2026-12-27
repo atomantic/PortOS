@@ -91,7 +91,7 @@ export function timelineShotAt(shots, t) {
 }
 
 /** The shortest a dragged cut may leave a shot: the server's own floor for a moved cut. */
-export const TIMELINE_MIN_SHOT_SEC = 0.1;
+const TIMELINE_MIN_SHOT_SEC = 0.1;
 const CUT_FPS = 24;
 const JOINED_SEC = 1e-3;
 

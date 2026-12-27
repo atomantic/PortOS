@@ -12,7 +12,7 @@ const trimSchema = z.object({
   fromEnd: z.boolean().optional(),
 }).strict().refine((t) => t.startSec === undefined || t.endSec === undefined || t.endSec > t.startSec, { message: 'endSec must be after startSec', path: ['endSec'] });
 
-export const lookCompareRefSchema = z.object({
+const lookCompareRefSchema = z.object({
   kind: z.enum(['image', 'video']),
   id: mediaIdSchema,
   trim: trimSchema.optional(),

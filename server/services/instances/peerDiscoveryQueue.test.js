@@ -5,7 +5,6 @@ import {
   PENDING_DISCOVERY_TTL_MS,
   recordPendingDiscovery,
   listPendingDiscoveries,
-  getPendingDiscovery,
   removePendingDiscovery,
   __resetPendingDiscoveriesForTests,
 } from './peerDiscoveryQueue.js';
@@ -71,8 +70,9 @@ describe('peerDiscoveryQueue', () => {
     expect(second.updated).toBe(false);
     expect(second.discovery.id).not.toBe(first.discovery.id);
 
+    const listed = listPendingDiscoveries(20_000);
     // First entry must keep its original address, port, and name intact
-    expect(getPendingDiscovery(first.discovery.id, 20_000)).toMatchObject({
+    expect(listed.find((d) => d.id === first.discovery.id)).toMatchObject({
       id: first.discovery.id,
       address: '192.0.2.10',
       port: 5555,
@@ -82,7 +82,7 @@ describe('peerDiscoveryQueue', () => {
     });
 
     // Second source IP is stored separately with its own endpoint and name
-    expect(getPendingDiscovery(second.discovery.id, 20_000)).toMatchObject({
+    expect(listed.find((d) => d.id === second.discovery.id)).toMatchObject({
       id: second.discovery.id,
       address: '198.51.100.20',
       port: 7777,
@@ -91,7 +91,7 @@ describe('peerDiscoveryQueue', () => {
       announceCount: 1,
     });
 
-    expect(listPendingDiscoveries(20_000)).toHaveLength(2);
+    expect(listed).toHaveLength(2);
   });
 
   it('caps entries per source IP and globally', () => {
@@ -135,7 +135,7 @@ describe('peerDiscoveryQueue', () => {
     expect(listPendingDiscoveries(20_000)).toHaveLength(PENDING_DISCOVERY_MAX_TOTAL);
   });
 
-  it('prunes expired entries after TTL and supports get/remove', () => {
+  it('prunes expired entries after TTL and supports list/remove', () => {
     const start = 50_000;
     const { discovery } = recordPendingDiscovery({
       address: '192.0.2.20',
@@ -144,9 +144,8 @@ describe('peerDiscoveryQueue', () => {
       name: 'Expiring',
     }, start);
 
-    expect(getPendingDiscovery(discovery.id, start + 1_000)).toMatchObject({ id: discovery.id });
+    expect(listPendingDiscoveries(start + 1_000)).toEqual([expect.objectContaining({ id: discovery.id })]);
     expect(listPendingDiscoveries(start + PENDING_DISCOVERY_TTL_MS + 1)).toEqual([]);
-    expect(getPendingDiscovery(discovery.id, start + PENDING_DISCOVERY_TTL_MS + 1)).toBeNull();
 
     const { discovery: second } = recordPendingDiscovery({
       address: '192.0.2.21',

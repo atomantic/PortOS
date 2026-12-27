@@ -122,7 +122,7 @@ const timedWords = (cue) => {
  * it. The lyric renderer times each line from its words, so this is the span
  * the viewer sees.
  */
-export function lyricCueSpan(cue) {
+function lyricCueSpan(cue) {
   const words = timedWords(cue);
   const own = finiteSec(cue?.startSec) && finiteSec(cue?.endSec) && cue.endSec > cue.startSec ? cue : null;
   if (!words) return own ? { startSec: own.startSec, endSec: own.endSec } : null;

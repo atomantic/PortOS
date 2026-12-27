@@ -22,7 +22,7 @@ import { clamp } from './formatters';
 // seriesAutopilot/stepResolver.js can return). Lives here rather than in a
 // component because both the milestone map and the panel's live status line
 // name the same steps — two copies would drift the moment a step is renamed.
-export const AUTOPILOT_STEP_LABELS = Object.freeze({
+const AUTOPILOT_STEP_LABELS = Object.freeze({
   unlockLocks: 'Unlocking series records',
   characterFoundation: 'Establishing character foundation',
   generateArc: 'Generating arc',

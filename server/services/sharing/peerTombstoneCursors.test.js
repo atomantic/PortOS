@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os';
 import { PATHS } from '../../lib/fileUtils.js';
 import {
   listCursors,
-  getCursor,
   initCursor,
   ackDeletesUpTo,
   removeCursor,
@@ -59,7 +58,7 @@ describe('peerTombstoneCursors', () => {
         join(PATHS.data, 'sharing', 'peer_tombstone_cursors.json'),
         JSON.stringify({ p: { lastAckedDeleteAt: 'not-a-num', subscribedSince: null } }),
       );
-      expect(await getCursor('p')).toEqual({ lastAckedDeleteAt: 0, subscribedSince: 0 });
+      expect((await listCursors()).p).toEqual({ lastAckedDeleteAt: 0, subscribedSince: 0 });
     });
   });
 
@@ -68,7 +67,7 @@ describe('peerTombstoneCursors', () => {
       const result = await initCursor('peer-a', { now: 1000 });
       expect(result).toEqual({ lastAckedDeleteAt: 0, subscribedSince: 1000 });
       // Verify persisted
-      expect(await getCursor('peer-a')).toEqual({ lastAckedDeleteAt: 0, subscribedSince: 1000 });
+      expect((await listCursors())['peer-a']).toEqual({ lastAckedDeleteAt: 0, subscribedSince: 1000 });
     });
 
     it('is idempotent — re-init never resets progress', async () => {
@@ -142,7 +141,7 @@ describe('peerTombstoneCursors', () => {
         ackDeletesUpTo('peer-a', 9999),
         ackDeletesUpTo('peer-a', 750),
       ]);
-      const cursor = await getCursor('peer-a');
+      const cursor = (await listCursors())['peer-a'];
       expect(cursor.lastAckedDeleteAt).toBe(9999);
     });
   });
@@ -151,7 +150,7 @@ describe('peerTombstoneCursors', () => {
     it('removes an existing cursor and returns true', async () => {
       await initCursor('peer-a', { now: 1000 });
       expect(await removeCursor('peer-a')).toBe(true);
-      expect(await getCursor('peer-a')).toBeNull();
+      expect((await listCursors())['peer-a']).toBeUndefined();
     });
 
     it('returns false when no cursor exists for the peer', async () => {

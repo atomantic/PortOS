@@ -58,8 +58,6 @@ export const PROVENANCE_LEVELS = {
   },
 };
 
-export const PROVENANCE_LEVEL_IDS = Object.keys(PROVENANCE_LEVELS);
-
 const FALLBACK_LEVEL = PROVENANCE_LEVELS.inferred;
 
 // Resolve a level id (case- and separator-tolerant: "Data Backed", "data_backed",

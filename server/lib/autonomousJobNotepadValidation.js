@@ -11,7 +11,7 @@ export const noteKeySchema = z.string()
   .max(MAX_KEY_CHARS, `key must be at most ${MAX_KEY_CHARS} characters`)
   .regex(NOTE_KEY_PATTERN, 'key may contain only letters, digits and . _ : -');
 
-export const noteValueSchema = z.string()
+const noteValueSchema = z.string()
   .refine((value) => byteLength(value) <= MAX_VALUE_BYTES, `value must be at most ${MAX_VALUE_BYTES} bytes (UTF-8)`);
 
 export const putNoteBodySchema = z.object({ value: noteValueSchema }).strict();

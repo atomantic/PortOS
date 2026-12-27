@@ -46,6 +46,17 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('HEAD', path)).toBe(true);
   });
 
+  it('gates MPFB2 status behind host control while keeping other humanoid avatar reads open', () => {
+    const path = '/api/humanoid-avatars/mpfb2/status';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/humanoid-avatars/mpfb2/status');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/humanoid-avatars/presets')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/humanoid-avatars')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/humanoid-avatars/avatar-example')).toBe(false);
+  });
+
   it('gates the MTPLX catalog search, which spawns the host mtplx CLI per request (#24476)', () => {
     const path = '/api/local-llm/mtplx/models/search';
     expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/local-llm/mtplx/models/search');
@@ -327,5 +338,14 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', '/api/memory/sync/../graph')).toBe(true);
     expect(isHostControlRoute('GET', '/api/memory/sync/extra')).toBe(true);
     expect(isHostControlRoute('GET', '/api/brain/sync/extra')).toBe(true);
+  });
+
+  it('gates Music Video shot-code render logs on GET and HEAD while keeping shot-code metadata open', () => {
+    const path = '/api/music-video/mv-example/shot-code/jobs/scr-1/log';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/music-video/:id/shot-code/jobs/:jobId/log');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/music-video/mv-example/shot-code')).toBe(false);
   });
 });

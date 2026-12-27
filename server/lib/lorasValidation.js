@@ -12,7 +12,7 @@ export const forceQuerySchema = z.object({ force: z.string().optional() });
 // `nsfw=true` is the Discover "Show mature" toggle: ask Civitai for mature
 // LoRAs too (civitai.com and civitai.red share one API/database). Absent or
 // `false` keeps the SFW default.
-export const nsfwQuerySchema = z.object({
+const nsfwQuerySchema = z.object({
   nsfw: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
 });
 

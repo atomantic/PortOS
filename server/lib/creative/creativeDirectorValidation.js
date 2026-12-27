@@ -26,8 +26,8 @@ import { CREATIVE_DIRECTOR_GOAL_MAX } from './creativeBriefLimits.js';
 // validation file, so shared fragments live in zodCompat.js / sharedSchemas.js.
 
 
-export const creativeDirectorAspectRatioSchema = z.enum(ASPECT_RATIOS);
-export const creativeDirectorQualitySchema = z.enum(QUALITIES);
+const creativeDirectorAspectRatioSchema = z.enum(ASPECT_RATIOS);
+const creativeDirectorQualitySchema = z.enum(QUALITIES);
 
 // Legacy projects require a model at creation. Inert Video drafts may leave
 // it unset and edit production settings before dispatch is supported.
@@ -54,7 +54,7 @@ const safeBasename = z.string()
 // future casting UI) can reference a specific member. The server derives this
 // array from `catalogIngredientIds`; it's accepted on the wire too so a direct
 // API caller (or a sync round-trip) can supply it explicitly.
-export const creativeDirectorCastMemberSchema = z.object({
+const creativeDirectorCastMemberSchema = z.object({
   ingredientId: z.string().min(1).max(64),
   name: z.string().min(1).max(200),
   type: z.string().max(64).optional(),
@@ -103,7 +103,7 @@ export const creativeDirectorStagePinSchema = z.object({
   effort: z.preprocess(emptyToUndefined, z.enum(EFFORT_LEVELS).nullable().optional()),
 }).strict();
 
-export const creativeDirectorModelOverridesSchema = z.object({
+const creativeDirectorModelOverridesSchema = z.object({
   treatment: creativeDirectorStagePinSchema.optional(),
   plan: creativeDirectorStagePinSchema.optional(),
   evaluation: creativeDirectorStagePinSchema.optional(),
@@ -128,7 +128,7 @@ const creativeDirectorRenderPinSchema = z.object({
   modelId: z.string().max(64).nullable().optional(),
 }).strict();
 
-export const creativeDirectorRenderBackendSchema = z.object({
+const creativeDirectorRenderBackendSchema = z.object({
   image: creativeDirectorRenderPinSchema.optional(),
   video: creativeDirectorRenderPinSchema.optional(),
 }).strict();
@@ -408,7 +408,7 @@ export const creativeDirectorSceneUpdateSchema = z.object({
 // loop rejects an unknown tool at dispatch time (Unknown creative tool).
 // ---------------------------------------------------------------------------
 
-export const creativeDirectorPlanStepSchema = z.object({
+const creativeDirectorPlanStepSchema = z.object({
   // Word chars + hyphen only — this MUST stay in lockstep with the cross-step
   // result-reference grammar in planAdvance.js (`{{steps.<stepId>.result.<key>}}`,
   // stepId group `[\w-]+`, #2773). A looser stepId here would let the planner mint

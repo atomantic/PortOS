@@ -3,7 +3,6 @@ import { describe, it, expect } from 'vitest';
 import {
   CATALOG_TYPES,
   getCatalogType,
-  CHARACTER_LIST_FIELDS,
 } from './catalogTypes.js';
 
 describe('catalogTypes — character sheet sections', () => {
@@ -55,13 +54,6 @@ describe('catalogTypes — character sheet sections', () => {
       const keys = getCatalogType(id).editorFields.map(([k]) => k);
       expect(new Set(keys).size).toBe(keys.length);
     }
-  });
-
-  it('CHARACTER_LIST_FIELDS describes read-only canon arrays with renderer kinds', () => {
-    const byKey = Object.fromEntries(CHARACTER_LIST_FIELDS.map((f) => [f.key, f]));
-    expect(byKey.colorPalette.kind).toBe('colorPalette');
-    expect(byKey.stats.kind).toBe('kv');
-    expect(byKey.aliases.kind).toBe('text');
   });
 
   it('CATALOG_TYPES stays frozen', () => {

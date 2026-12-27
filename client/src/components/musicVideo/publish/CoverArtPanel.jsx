@@ -1,3 +1,4 @@
+import { ARTWORK_TITLE_MAX, defaultArtworkTitle } from '../../../../../server/lib/musicVideo/artworkTitle.js';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import PublishFramePicker from './PublishFramePicker.jsx';
 import { useEffect, useState } from 'react';
@@ -51,7 +52,8 @@ export default function CoverArtPanel({ project, publishKit }) {
   const art = project?.publishKit?.coverArt || {};
   const sources = coverArtSources(project);
   const idFor = (s) => `mv-cover-${project?.id}-${s}`;
-  const [title, setTitle] = useState(art.title ?? project?.name ?? '');
+  const initialTitle = defaultArtworkTitle(art.title ?? project?.name ?? '');
+  const [title, setTitle] = useState(initialTitle.text);
   // null = untouched, so the server keeps the last tag (or the DistroKid artist).
   const [tag, setTag] = useState(null);
   const [focusX, setFocusX] = useState(Number.isFinite(art.focusX) ? art.focusX : 0.5);
@@ -67,8 +69,8 @@ export default function CoverArtPanel({ project, publishKit }) {
   const busy = publishKit.composing || publishKit.designing || publishKit.requestingImage || publishKit.savingLettering;
   const chosen = art.source ? `${art.source.kind}:${art.source.filename}` : null;
   const chosenSource = sources.find((s) => `${s.kind}:${s.filename}` === chosen) || null;
-  const look = () => ({ title: title.trim(), ...(tag !== null ? { tag: tag.trim() } : {}), focusX, lettering });
-  const needsTitle = lettering && !title.trim();
+  const look = () => ({ ...(lettering ? { title: title.trim(), ...(tag !== null ? { tag: tag.trim() } : {}) } : {}), focusX, lettering });
+  const needsTitle = lettering && (!title.trim() || title.trim().length > ARTWORK_TITLE_MAX);
   const compose = (source) => publishKit.composeCover({ ...(source ? { source: { kind: source.kind, filename: source.filename } } : {}), ...look() });
   const generate = () => publishKit.generateCover({
     ...(notes.trim() ? { notes: notes.trim() } : {}),
@@ -119,8 +121,9 @@ export default function CoverArtPanel({ project, publishKit }) {
           {lettering && <div className="grid grid-cols-2 gap-2">
             <div>
               <label htmlFor={idFor('title')} className="block text-[11px] text-port-text-muted">Title on the cover</label>
-              <input id={idFor('title')} value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)}
+              <input id={idFor('title')} value={title} maxLength={ARTWORK_TITLE_MAX} onChange={(e) => setTitle(e.target.value)}
                 className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
+              {initialTitle.truncated && <p className="text-xs text-port-text-muted">Artwork title shortened to fit; release name unchanged.</p>}
             </div>
             <div>
               <label htmlFor={idFor('tag')} className="block text-[11px] text-port-text-muted">Artist tag</label>

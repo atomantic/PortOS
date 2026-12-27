@@ -30,7 +30,7 @@ import { musicVideoEvents } from './events.js';
 import { mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 
-export const RESEARCH_SEED_DEFAULT_COUNT = 3;
+const RESEARCH_SEED_DEFAULT_COUNT = 3;
 const RUN_TIMEOUT_MS = 10 * 60 * 1000;
 const DOWNLOAD_TIMEOUT_MS = 20000;
 const DOWNLOAD_MAX_BYTES = 15 * 1024 * 1024;

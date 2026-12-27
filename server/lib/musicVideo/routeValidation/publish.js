@@ -5,6 +5,7 @@ import { calendarDateSchema } from '../../sharedSchemas.js';
 import { DISTROKID_REMEMBERED_OPTIONS } from '../../distrokidGenres.js';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';
 import { COVER_DESIGN_OPTIONS } from '../musicVideoCoverOverlay.js';
+import { ARTWORK_TITLE_MAX } from '../artworkTitle.js';
 import { CROSS_LINK_EDIT_TARGETS } from '../musicVideoCrossLinks.js';
 import { MUSIC_VIDEO_PUBLISH_TARGETS } from '../musicVideoValidation.js';
 import { VERTICAL_FRAME_THEME_IDS } from '../musicVideoVerticalFrame.js';
@@ -107,7 +108,7 @@ const coverArtSourceSchema = z.object({ kind: z.enum(['thumbnail', 'image']), fi
 
 export const musicVideoCoverArtComposeSchema = z.object({
   source: coverArtSourceSchema.optional(),
-  title: z.string().max(60).optional(),
+  title: z.string().max(ARTWORK_TITLE_MAX).optional(),
   tag: z.string().max(24).optional(),
   focusX: z.number().min(0).max(1).optional(),
   // false = a finished cover from elsewhere: squared and sized, no title or tag set on it.
@@ -117,7 +118,7 @@ export const musicVideoCoverArtComposeSchema = z.object({
 // The YouTube thumbnail: a source composed 16:9 with the title in the cover's lettering.
 export const musicVideoYoutubeThumbnailComposeSchema = z.object({
   source: coverArtSourceSchema.optional(),
-  title: z.string().max(60).optional(),
+  title: z.string().max(ARTWORK_TITLE_MAX).optional(),
   focusX: z.number().min(0).max(1).optional(),
   focusY: z.number().min(0).max(1).optional(),
   lettering: z.boolean().optional(),
@@ -125,7 +126,7 @@ export const musicVideoYoutubeThumbnailComposeSchema = z.object({
 
 // "Paint the title": the image model restyles a frame with the title drawn in. Preview takes no source.
 export const musicVideoYoutubeThumbnailPaintPreviewSchema = z.object({
-  title: z.string().trim().min(1).max(60),
+  title: z.string().trim().min(1).max(ARTWORK_TITLE_MAX),
   notes: z.string().max(1500).optional(),
 }).strict();
 

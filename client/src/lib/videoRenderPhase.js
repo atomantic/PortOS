@@ -20,7 +20,7 @@
  */
 
 /** Ordered coarse steps. `id` is stable; `label` is what the user reads. */
-export const VIDEO_RENDER_STEPS = Object.freeze([
+const VIDEO_RENDER_STEPS = Object.freeze([
   { id: 'queued', label: 'Queued' },
   { id: 'download', label: 'Downloading weights' },
   { id: 'load', label: 'Loading model' },
@@ -34,7 +34,7 @@ export const VIDEO_RENDER_STEPS = Object.freeze([
  * provider API). The provider owns the weights, sampler and encode, so what a
  * caller CAN observe is the round trip: hand the job over, wait, pull the file back.
  */
-export const REMOTE_VIDEO_RENDER_STEPS = Object.freeze([
+const REMOTE_VIDEO_RENDER_STEPS = Object.freeze([
   { id: 'queued', label: 'Queued' },
   { id: 'submit', label: 'Submitting' },
   { id: 'render', label: 'Rendering' },

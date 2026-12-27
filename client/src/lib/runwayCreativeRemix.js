@@ -6,7 +6,7 @@ import { normalizeImage } from '../components/media/normalize.js';
 // Runway Creative saves clips with `modelId: runway-creative:<model>` and stamps
 // the same id on its images (beside `model`), so one prefix marks both kinds.
 const MODEL_PREFIX = 'runway-creative:';
-export const RUNWAY_CREATIVE_PATH = '/media/video?backend=runway';
+const RUNWAY_CREATIVE_PATH = '/media/video?backend=runway';
 const REMIX_KINDS = new Set(['video', 'image']);
 
 /** The Runway Creative model id a media item was made with, or null for any other item. */

@@ -62,6 +62,5 @@ const scheduler = createDailyReminderScheduler({
   configEvents: { emitter: postConfigEvents, event: 'post-config:updated' }
 });
 
-export const firePostReminderIfIncomplete = scheduler.fire;
 export const registerPostReminderSchedule = scheduler.register;
 export const stopPostReminderSchedule = scheduler.stop;

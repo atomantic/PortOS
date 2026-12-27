@@ -67,7 +67,7 @@ export function isProjectSceneJob(job, projectId) {
 }
 
 // The take kind a lane's render lands as, for "is there a newer take in this slot".
-export function sceneJobSlot(job) {
+function sceneJobSlot(job) {
   if (job.kind === 'image') return job.params?.musicVideo?.slot === 'end' ? 'end' : 'start';
   return job.kind === 'video-upscale' ? 'upscale' : 'clip';
 }

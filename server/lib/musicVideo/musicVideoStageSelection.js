@@ -19,7 +19,7 @@ export const RESUMABLE_RUN_STATUSES = new Set(['running', 'stopped', 'limit-reac
 export const FOOTAGE_OPTIONAL_MODES = new Set(['code', 'document', 'eidoverse', 'blender']);
 
 /** Stage ids in the order the director decides them; optional stages are never "current". */
-export const STAGE_ORDER = [
+const STAGE_ORDER = [
   { id: 'story', optional: true },
   { id: 'setup' },
   { id: 'board' },
@@ -53,7 +53,7 @@ export const codeComposed = (project) => {
 /** A Blender film is composed once every shot has a complete, current final render (`project.blenderShots`). */
 export const blenderShotsDone = (project) => blenderShotsReady(project?.blenderShots);
 
-export function composeDone(project, mode = project?.composition?.mode || 'concat') {
+function composeDone(project, mode = project?.composition?.mode || 'concat') {
   const composition = project?.composition || {};
   if (mode === 'composed') return composition.noTypography === true || (composition.textCues || []).length > 0 || composedDrawsLyrics(project);
   if (mode === 'document') return !!composition.document;

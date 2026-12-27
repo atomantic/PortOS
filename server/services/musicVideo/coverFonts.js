@@ -35,7 +35,7 @@ import { isVitestRunner } from '../../lib/runtimeEnv.js';
 import { measureWidths } from './coverArtCompose.js';
 
 export const MAX_COVER_FONT_BYTES = 8 * 1024 * 1024;
-export const MAX_COVER_FONTS = 24;
+const MAX_COVER_FONTS = 24;
 const EXTENSIONS = new Set(['ttf', 'otf', 'woff2']);
 const PROBE_TEXT = 'Hamburgefonstiv 0123 Quartz';
 const MISSING_FAMILY = 'zz-portos-no-such-family';

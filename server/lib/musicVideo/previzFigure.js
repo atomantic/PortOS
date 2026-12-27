@@ -8,7 +8,7 @@
  */
 
 export const FIGURE_HEIGHT = 1.7;
-export const TORSO_RADIUS = 0.22;
+const TORSO_RADIUS = 0.22;
 const UPPER_ARM = 0.32;
 const FOREARM = 0.3;
 // A fully straightened arm is never asked for: a hair of slack keeps the elbow bend defined.
@@ -19,7 +19,7 @@ const SHOULDER_DROP = 0.3;
 
 // Body height and ground lift of each pose; a rider sits on the vehicle frame, a sitter on a seat block, a crouch
 // is a short capsule, and a side sleeper's trunk is the full-height capsule rolled onto the floor (`tilt`, radians about +Z).
-export const PREVIZ_POSE_BODY = Object.freeze({
+const PREVIZ_POSE_BODY = Object.freeze({
   stand: { body: FIGURE_HEIGHT, lift: 0 },
   walk: { body: FIGURE_HEIGHT, lift: 0 },
   run: { body: FIGURE_HEIGHT, lift: 0, lean: 0.35 },

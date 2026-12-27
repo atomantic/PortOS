@@ -33,7 +33,7 @@ import { GOOGLE_IMAGE_MODEL_IDS } from './googleImageModels.js';
 import { MAX_IMAGE_EDGE } from './image/imageLimits.js';
 
 const gpuReservationTime = z.string().datetime({ offset: true });
-export const gpuQuietHoursScheduleSchema = z.object({
+const gpuQuietHoursScheduleSchema = z.object({
   enabled: z.boolean(),
   start: z.string().regex(HHMM_STRICT_RE),
   end: z.string().regex(HHMM_STRICT_RE),

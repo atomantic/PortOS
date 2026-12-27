@@ -69,36 +69,100 @@ const TONE_FRAME_CSP = buildFrameCsp(TONE_BUNDLE_URL);
 /** How often a frame reports its spectrum and output level to the studio deck. */
 export const FRAME_METER_MS = 60;
 
+const CAPTURE_WORKLET_NAME = 'portos-pcm-capture';
+const CAPTURE_WORKLET_SOURCE = `
+class PortosPcmCaptureProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.active = false;
+    this.id = 0;
+    this.remaining = 0;
+    this.batchSize = 4096;
+    this.left = null;
+    this.right = null;
+    this.offset = 0;
+    this.port.onmessage = (event) => {
+      const msg = event.data;
+      if (!msg) return;
+      if (msg.type === 'start') {
+        this.id = msg.id || 0;
+        this.remaining = Math.max(0, Number(msg.limit) || 0);
+        this.active = this.remaining > 0;
+        this.left = null;
+        this.right = null;
+        this.offset = 0;
+      } else if (msg.type === 'stop') {
+        this.active = false;
+        this.remaining = 0;
+        this.left = null;
+        this.right = null;
+        this.offset = 0;
+      }
+    };
+  }
+  flush() {
+    if (this.offset <= 0 || !this.left || !this.right) return;
+    const left = this.offset === this.left.length ? this.left : this.left.slice(0, this.offset);
+    const right = this.offset === this.right.length ? this.right : this.right.slice(0, this.offset);
+    this.left = null;
+    this.right = null;
+    this.offset = 0;
+    this.port.postMessage({ id: this.id, left, right }, [left.buffer, right.buffer]);
+  }
+  process(inputs, outputs) {
+    if (!this.active) return true;
+    const input = inputs[0];
+    const srcL = input && input.length > 0 ? input[0] : null;
+    const srcR = input && input.length > 1 && input[1] ? input[1] : srcL;
+    const quantum = (srcL && srcL.length) || (outputs && outputs[0] && outputs[0][0] && outputs[0][0].length) || 128;
+    const total = Math.min(quantum, this.remaining);
+    let pos = 0;
+    while (pos < total) {
+      if (!this.left) {
+        const size = Math.min(this.batchSize, this.remaining);
+        this.left = new Float32Array(size);
+        this.right = new Float32Array(size);
+        this.offset = 0;
+      }
+      const take = Math.min(total - pos, this.left.length - this.offset);
+      if (srcL) {
+        this.left.set(srcL.subarray(pos, pos + take), this.offset);
+        this.right.set(srcR.subarray(pos, pos + take), this.offset);
+      }
+      this.offset += take;
+      this.remaining -= take;
+      pos += take;
+      if (this.offset === this.left.length) this.flush();
+    }
+    if (this.remaining <= 0) {
+      this.flush();
+      this.active = false;
+    }
+    return true;
+  }
+}
+registerProcessor(${JSON.stringify(CAPTURE_WORKLET_NAME)}, PortosPcmCaptureProcessor);
+`;
+
 // Runs inside the frame BEFORE the bundle, so the destination tap is in place
 // before Strudel builds its audio graph. Kept as plain ES2020 source text.
 const FRAME_BOOTSTRAP = `
 (() => {
   'use strict';
   const SOURCE = ${JSON.stringify(CODE_FRAME_SOURCE)};
+  const WORKLET_NAME = ${JSON.stringify(CAPTURE_WORKLET_NAME)};
+  const WORKLET_URL = 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(CAPTURE_WORKLET_SOURCE)});
   const post = (msg, transfer) => parent.postMessage({ source: SOURCE, ...msg }, '*', transfer || []);
   const origConnect = AudioNode.prototype.connect;
   const taps = new WeakMap();
+  const worklets = new WeakMap();
   let capture = null;
+  let captureSeq = 0;
 
   const tapFor = (ctx) => {
     let tap = taps.get(ctx);
     if (tap) return tap;
     tap = ctx.createGain();
-    const proc = ctx.createScriptProcessor(4096, 2, 2);
-    const mute = ctx.createGain();
-    mute.gain.value = 0;
-    origConnect.call(tap, proc);
-    origConnect.call(proc, mute);
-    origConnect.call(mute, ctx.destination);
-    proc.onaudioprocess = (event) => {
-      if (!capture || capture.ctx !== ctx) return;
-      const input = event.inputBuffer;
-      const n = Math.min(input.length, capture.limit - capture.frames);
-      if (n <= 0) return;
-      capture.left.push(input.getChannelData(0).slice(0, n));
-      capture.right.push(input.getChannelData(input.numberOfChannels > 1 ? 1 : 0).slice(0, n));
-      capture.frames += n;
-    };
     // The studio deck draws from these: a spectrum and the output's swing, posted while there is sound.
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
@@ -124,6 +188,41 @@ const FRAME_BOOTSTRAP = `
     return tap;
   };
 
+  const ensureWorklet = (ctx, tap) => {
+    let entry = worklets.get(ctx);
+    if (entry) return entry;
+    if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
+      return Promise.reject(new Error('AudioWorklet is not supported in this browser.'));
+    }
+    entry = ctx.audioWorklet.addModule(WORKLET_URL).then(() => {
+      const node = new AudioWorkletNode(ctx, WORKLET_NAME, {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+      });
+      const mute = ctx.createGain();
+      mute.gain.value = 0;
+      origConnect.call(tap, node);
+      origConnect.call(node, mute);
+      origConnect.call(mute, ctx.destination);
+      node.port.onmessage = (event) => {
+        const data = event.data;
+        if (!capture || capture.ctx !== ctx || !data || data.id !== capture.id || !data.left || !data.right) return;
+        const n = Math.min(data.left.length, capture.limit - capture.frames);
+        if (n <= 0) return;
+        capture.left.push(n === data.left.length ? data.left : data.left.subarray(0, n));
+        capture.right.push(n === data.right.length ? data.right : data.right.subarray(0, n));
+        capture.frames += n;
+      };
+      return node;
+    }).catch((err) => {
+      worklets.delete(ctx);
+      throw err;
+    });
+    worklets.set(ctx, entry);
+    return entry;
+  };
+
   AudioNode.prototype.connect = function connect(destination, ...rest) {
     const result = origConnect.call(this, destination, ...rest);
     if (destination instanceof AudioDestinationNode) origConnect.call(this, tapFor(destination.context), rest[0] || 0);
@@ -132,14 +231,25 @@ const FRAME_BOOTSTRAP = `
 
   window.__portosCapture = {
     post,
-    start(ctx, seconds) {
-      tapFor(ctx);
-      capture = { ctx, left: [], right: [], frames: 0, limit: Math.round(seconds * ctx.sampleRate) };
+    async start(ctx, seconds) {
+      const seq = ++captureSeq;
+      const tap = tapFor(ctx);
+      const node = await ensureWorklet(ctx, tap);
+      if (seq !== captureSeq) return null;
+      const limit = Math.round(seconds * ctx.sampleRate);
+      capture = { id: seq, ctx, node, left: [], right: [], frames: 0, limit };
+      node.port.postMessage({ type: 'start', id: seq, limit });
       return capture;
     },
-    cancel() { capture = null; },
+    cancel() {
+      captureSeq += 1;
+      if (capture && capture.node) capture.node.port.postMessage({ type: 'stop' });
+      capture = null;
+    },
     finish() {
+      captureSeq += 1;
       const done = capture;
+      if (done && done.node) done.node.port.postMessage({ type: 'stop' });
       capture = null;
       return done;
     },
@@ -294,10 +404,21 @@ const mount = (createEngine) => {
     stopRecording();
     engine.stop();
     const ctx = engine.context();
-    const take = start(ctx, seconds);
-    const startedAt = Date.now();
     const current = { timer: 0 };
     recording = current;
+    let take;
+    try {
+      take = await start(ctx, seconds);
+    } catch (err) {
+      if (recording === current) {
+        recording = null;
+        fail(err);
+        setState('stopped');
+      }
+      return;
+    }
+    if (recording !== current || !take) return;
+    const startedAt = Date.now();
     setState('recording');
     show('Recording');
     let played;

@@ -23,7 +23,7 @@ export default function ImageThumb({ imageRef, FallbackIcon, alt = '', sizeClass
   useEffect(() => { setFailures(0); }, [imageRef]);
   const showImage = failures < sources.length;
   return (
-    <div className={`flex-shrink-0 ${sizeClass} rounded-md overflow-hidden bg-port-bg border border-port-border flex items-center justify-center`}>
+    <div className={`shrink-0 ${sizeClass} rounded-md overflow-hidden bg-port-bg border border-port-border flex items-center justify-center`}>
       {showImage ? (
         <img
           src={sources[failures]}

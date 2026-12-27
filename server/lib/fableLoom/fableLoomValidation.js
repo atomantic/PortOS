@@ -288,7 +288,7 @@ const audioIntervalSchema = z.object({
   name: z.string().max(100).optional(),
 });
 
-export const audioOccupancySchema = z.object({
+const audioOccupancySchema = z.object({
   durationMs: z.number().min(0).optional(),
   characterDialogue: z.array(audioIntervalSchema).max(LOOM_LIMITS.AUDIO_INTERVALS_MAX).optional(),
   music: z.array(audioIntervalSchema).max(LOOM_LIMITS.AUDIO_INTERVALS_MAX).optional(),
@@ -301,7 +301,7 @@ export const audioOccupancySchema = z.object({
   safeForLiveVoice: z.boolean().optional(),
 });
 
-export const playbackAssetsSchema = z.object({
+const playbackAssetsSchema = z.object({
   entryVideoHistoryId: z.string().max(200).nullable().optional(),
   holdLoopVideoHistoryIds: z.array(z.string().max(200)).max(LOOM_LIMITS.HOLD_LOOPS_MAX).optional(),
   exitByTransition: z.record(z.string(), z.string().max(200)).optional(),
@@ -309,7 +309,7 @@ export const playbackAssetsSchema = z.object({
   visualConditioningByAsset: z.record(z.string().max(200), z.record(z.string(), z.any())).optional(),
 }).nullable();
 
-export const interactionWindowSchema = z.object({
+const interactionWindowSchema = z.object({
   enabled: z.boolean().optional(),
   protagonistCharacterId: z.string().max(LOOM_LIMITS.REF_ID_MAX).nullable().optional(),
   protagonistPresence: z.enum(FABLELOOM_PROTAGONIST_PRESENCE).optional(),
@@ -318,7 +318,7 @@ export const interactionWindowSchema = z.object({
   holdLoopRotation: z.enum(FABLELOOM_HOLD_ROTATION_MODES).optional(),
 }).nullable();
 
-export const shotMetadataSchema = z.object({
+const shotMetadataSchema = z.object({
   dramaticSceneId: z.string().min(1).max(80), dramaticSceneTitle: z.string().max(300),
   durationSeconds: z.number().min(5).max(10), framing: z.string().max(500),
 });
@@ -503,7 +503,7 @@ export const productionBatchCreateSchema = z.object({
 
 export const continuityReviewSchema = z.object({});
 
-export const shotDraftSchema = z.object({
+const shotDraftSchema = z.object({
   visibleCharacterIds: z.array(z.string().min(1).max(80)).max(32).optional(),
   protagonistPresence: z.enum(['onscreen', 'offscreen']).optional(),
   title: z.string().min(1).max(300), durationSeconds: z.number().min(5).max(10),
@@ -512,6 +512,6 @@ export const shotDraftSchema = z.object({
   imagePrompt: z.string().min(1).max(2000), videoPrompt: z.string().min(1).max(4000),
 });
 export const shotGroupsSchema = z.array(z.object({ sceneId: z.string().min(1).max(80), shots: z.array(shotDraftSchema).min(1).max(40) })).min(1).max(200);
-export const shotAutopilotSchema = outlineGenerateSchema.extend({ maxRounds: z.number().int().min(1).max(3).optional(), apply: z.boolean().optional() });
+const shotAutopilotSchema = outlineGenerateSchema.extend({ maxRounds: z.number().int().min(1).max(3).optional(), apply: z.boolean().optional() });
 export const shotRunStartSchema = shotAutopilotSchema.extend({ resume: z.boolean().optional() });
 export const shotApplySchema = z.object({ sourceFingerprint: z.string().length(64), groups: shotGroupsSchema });

@@ -52,10 +52,14 @@ const { isInstanceFeatureEnabled } = await import('./instanceFeatures.js');
 const { getNotifications } = await import('./notifications.js');
 const {
   registerAutobiographyReminderSchedule,
-  fireStoryPromptIfNoStoryToday,
   stopAutobiographyReminderSchedule,
   AUTOBIOGRAPHY_REMINDER_EVENT_ID
 } = await import('./autobiographyReminder.js');
+
+async function registerAndGetHandler() {
+  await registerAutobiographyReminderSchedule();
+  return schedule.mock.calls.at(-1)[0].handler;
+}
 
 beforeEach(() => {
   stopAutobiographyReminderSchedule();
@@ -73,11 +77,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('fireStoryPromptIfNoStoryToday', () => {
+describe('scheduled autobiography reminder handler', () => {
   it('sends the story prompt when nothing was written today', async () => {
     getStories.mockResolvedValue([{ createdAt: '2026-06-20T12:00:00.000Z' }]);
 
-    await fireStoryPromptIfNoStoryToday();
+    const handler = await registerAndGetHandler();
+    await handler();
 
     expect(sendStoryPrompt).toHaveBeenCalledTimes(1);
   });
@@ -85,24 +90,27 @@ describe('fireStoryPromptIfNoStoryToday', () => {
   it('stays silent when a story was already written today', async () => {
     getStories.mockResolvedValue([{ createdAt: '2026-07-01T08:00:00.000Z' }]);
 
-    await fireStoryPromptIfNoStoryToday();
+    const handler = await registerAndGetHandler();
+    await handler();
 
     expect(sendStoryPrompt).not.toHaveBeenCalled();
   });
 
   it('does not repeat a prompt of today the user removed from the bell', async () => {
     getConfig.mockResolvedValue({ reminder: { enabled: true, time: '09:00' }, lastPromptAt: '2026-07-01T09:00:00.000Z' });
-    await fireStoryPromptIfNoStoryToday();
+    const handler = await registerAndGetHandler();
+    await handler();
     expect(sendStoryPrompt).not.toHaveBeenCalled();
     getConfig.mockResolvedValue({ reminder: { enabled: true, time: '09:00' }, lastPromptAt: '2026-06-30T09:00:00.000Z' });
-    await fireStoryPromptIfNoStoryToday();
+    await handler();
     expect(sendStoryPrompt).toHaveBeenCalledTimes(1);
   });
 
   it('ignores a story missing createdAt rather than crashing', async () => {
     getStories.mockResolvedValue([{ id: 's1' }]);
 
-    await fireStoryPromptIfNoStoryToday();
+    const handler = await registerAndGetHandler();
+    await handler();
 
     expect(sendStoryPrompt).toHaveBeenCalledTimes(1);
   });
@@ -116,7 +124,8 @@ describe('fireStoryPromptIfNoStoryToday', () => {
     getUserTimezone.mockResolvedValue('America/Los_Angeles');
     getStories.mockResolvedValue([{ createdAt: '2026-07-01T04:00:00.000Z' }]);
 
-    await fireStoryPromptIfNoStoryToday();
+    const handler = await registerAndGetHandler();
+    await handler();
 
     expect(sendStoryPrompt).toHaveBeenCalledTimes(1);
   });

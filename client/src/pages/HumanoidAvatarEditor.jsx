@@ -128,6 +128,12 @@ function describeMpfb2Guidance(status) {
         canInstall: true,
         installLabel: 'Reinstall MakeHuman assets',
       };
+    case 'host-control-required':
+      return {
+        summary: 'Host control is required to check or install MakeHuman assets.',
+        canInstall: false,
+        installLabel: null,
+      };
     default:
       return {
         summary: 'MakeHuman realistic body support needs setup before use.',
@@ -372,9 +378,13 @@ export default function HumanoidAvatarEditor() {
     if (backend !== 'mpfb2' && backend !== 'makehuman') return;
     let cancelled = false;
     setMpfb2Status(undefined);
-    getMpfb2Status({ silent: true })
+    getMpfb2Status({ silent: true, hostControlOptional: true })
       .then((res) => { if (!cancelled) setMpfb2Status(typeof res?.ready === 'boolean' ? res : null); })
-      .catch(() => { if (!cancelled) setMpfb2Status(null); });
+      .catch((err) => {
+        if (!cancelled) {
+          setMpfb2Status(err?.code === 'HOST_CONTROL_FORBIDDEN' ? { ready: false, reason: 'host-control-required' } : null);
+        }
+      });
     return () => { cancelled = true; };
   }, [backend, mpfb2Retry]);
 

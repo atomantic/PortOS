@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 
-export const SHOT_SEGMENT_DIR = 'music-video-segments';
+const SHOT_SEGMENT_DIR = 'music-video-segments';
 
 const safeProjectId = (projectId) => {
   if (typeof projectId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(projectId)) throw new ServerError('Invalid project id', { status: 400, code: 'VALIDATION_ERROR' });

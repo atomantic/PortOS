@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_TASK_PROMPTS, getDefaultPrompt } from '../taskPromptService.js';
+import { DEFAULT_TASK_PROMPTS } from '../taskPromptDefaults.js';
+import { getDefaultPrompt } from '../taskPromptService.js';
 import { composeClaimIssuePrompt, getDefaultTaskPrompt } from './prompts.js';
 
 describe('scheduled task prompt catalog', () => {
@@ -13,7 +14,8 @@ describe('scheduled task prompt catalog', () => {
         if (url.includes('/taskPromptDefaults/catalog/')) loaded.push(url.split('/').pop());
         return next(url, context);
       } });
-      const { DEFAULT_TASK_PROMPTS, getDefaultPrompt } = await import('./taskPromptService.js');
+      const { DEFAULT_TASK_PROMPTS } = await import('./taskPromptDefaults.js');
+      const { getDefaultPrompt } = await import('./taskPromptService.js');
       Object.keys(DEFAULT_TASK_PROMPTS);
       const before = loaded.slice();
       const body = getDefaultPrompt('security');

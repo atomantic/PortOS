@@ -30,7 +30,7 @@ const MIN_KEPT_FRAMES = 2;
 const EPS = 1e-6;
 
 /** The seconds of song a shot plays, as the render times it. */
-export const shotPlayedSpanSec = (scene) => scene.endSec - scene.startSec;
+const shotPlayedSpanSec = (scene) => scene.endSec - scene.startSec;
 
 /**
  * The source seconds of its clip a shot plays: `{ startSec, endSec?, fromEnd }` (no `endSec`: to the clip's end), or

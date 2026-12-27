@@ -1158,5 +1158,3 @@ export async function executeApprovedAction(id) {
   });
   return finalized ? actionView(finalized) : null;
 }
-
-export const stackerNewsActionKinds = [...ACTION_KINDS];

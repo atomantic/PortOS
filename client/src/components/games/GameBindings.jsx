@@ -376,7 +376,7 @@ function ArtworkCard({
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-gray-500">Gallery image unavailable</div>
         )}
-        <div className="always-dark absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/90 via-black/65 via-60% to-transparent px-3 pb-2 pt-8">
+        <div className="always-dark absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-linear-to-t from-black/90 via-black/65 via-60% to-transparent px-3 pb-2 pt-8">
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-white">{binding.label}</div>
             <div className="truncate text-[11px] uppercase tracking-[0.16em] text-gray-200">{roleFor(binding.role).label}</div>

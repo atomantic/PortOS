@@ -71,7 +71,7 @@ export function sceneCutEffect(scene, planned = null) {
  * first flip to the second, the third to the fourth, and so on; a flip left
  * open runs to the cut.
  */
-export function beatToggleSwitches({ cutSec, overlapSec, rate = 'beat', beats = [] }) {
+function beatToggleSwitches({ cutSec, overlapSec, rate = 'beat', beats = [] }) {
   const start = cutSec - overlapSec;
   const end = cutSec - CUT_GUARD_SEC;
   const grid = (Array.isArray(beats) ? beats : []).filter((b) => Number.isFinite(b)).sort((a, b) => a - b);

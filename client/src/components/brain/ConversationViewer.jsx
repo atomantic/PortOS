@@ -120,7 +120,7 @@ export default function ConversationViewer({ record, onClose, onEdit, onSendToCa
           )}
           <button
             onClick={onClose}
-            className="text-port-text-muted hover:text-port-text flex-shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-port-border/30 transition-colors"
+            className="text-port-text-muted hover:text-port-text shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-port-border/30 transition-colors"
             aria-label="Close entry reader"
             title="Close preview"
           >

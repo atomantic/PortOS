@@ -51,7 +51,7 @@ export const MUSIC_VIDEO_PAGES = [
 const LEGACY_STAGE_IDS = { compose: 'produce', plan: 'board', storyboard: 'board', shots: 'produce' };
 
 
-export const isStageId = (value) => MUSIC_VIDEO_STAGES.some((stage) => stage.id === value);
+const isStageId = (value) => MUSIC_VIDEO_STAGES.some((stage) => stage.id === value);
 
 // A stopped run that needs the director's attention rather than a click on Resume.
 const RUN_BLOCKED_STATUSES = new Set(['limit-reached', 'blocked', 'needs-replan', 'needs-human', 'failed']);

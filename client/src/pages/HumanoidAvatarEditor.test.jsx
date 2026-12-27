@@ -816,4 +816,20 @@ describe('HumanoidAvatarEditor', () => {
     expect(screen.queryByTestId('build-status-banner')).toBeNull();
     await waitFor(() => expect(mockApi.getMpfb2Status).toHaveBeenCalledTimes(initialStatusCalls + 1));
   });
+
+  it('handles HOST_CONTROL_FORBIDDEN (403) gracefully when checking MPFB2 status remotely', async () => {
+    mockApi.getMpfb2Status.mockRejectedValueOnce(Object.assign(
+      new Error('Host control requires an operator session.'),
+      { status: 403, code: 'HOST_CONTROL_FORBIDDEN' },
+    ));
+    mountEditor();
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText('Body backend'), { target: { value: 'mpfb2' } });
+    const banner = await screen.findByTestId('mpfb2-status-banner');
+    expect(banner).toHaveTextContent(/Host control is required/i);
+    expect(mockApi.getMpfb2Status).toHaveBeenCalledWith({ silent: true, hostControlOptional: true });
+    expect(screen.queryByRole('button', { name: /Install MakeHuman assets/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Retry/i })).toBeNull();
+  });
 });

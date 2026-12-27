@@ -3,7 +3,7 @@ import { z } from '../schema/index.js';
 import { HOUSE_RULE_PROJECT_KINDS, RULE_APPLIES_TO, RULE_SOURCES, RULE_TEXT_MAX } from './houseRules.js';
 import { TAKE_REASONS, normalizeTakeReasons } from './takeReasons.js';
 
-export const takeReasonIdSchema = z.enum(TAKE_REASONS.map(({ id }) => id));
+const takeReasonIdSchema = z.enum(TAKE_REASONS.map(({ id }) => id));
 export const takeReasonsSchema = z.array(takeReasonIdSchema).max(TAKE_REASONS.length).transform(normalizeTakeReasons);
 
 const ruleFields = {

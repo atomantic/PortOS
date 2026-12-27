@@ -32,11 +32,11 @@ import { parseScore } from './scoreNotation.js';
 // Analysis window per frame. 2048 samples spans ≥2 periods of the lowest
 // searched pitch at both common rates (16 kHz mic captures, 44.1/48 kHz file
 // uploads), matching the live tuner's analyser fftSize.
-export const DEFAULT_FRAME_SIZE = 2048;
+const DEFAULT_FRAME_SIZE = 2048;
 // Hop between frames, in ms — ~25 ms (~40 tracks/sec) resolves note onsets
 // well below singToScore's 70 ms minimum-note floor without paying for the
 // O(frame·lag) NSDF on every sample.
-export const DEFAULT_HOP_MS = 25;
+const DEFAULT_HOP_MS = 25;
 
 /**
  * Extract a pitch track from decoded mono PCM — the offline counterpart of the
@@ -112,7 +112,7 @@ export const buildScoreText = ({ key, tempo, beatsPerBar = 4, beatValue = 4, bod
 // solo-segment pipeline defaults to a slightly laxer clarity gate than the
 // live sing-to-score threshold — strict enough to reject hiss, loose enough
 // that a clean sung note through a speaker still registers.
-export const REFERENCE_CLARITY_THRESHOLD = 0.75;
+const REFERENCE_CLARITY_THRESHOLD = 0.75;
 
 /**
  * Solo-segment extraction (#2106 Stage 3): pitch-track a labeled time range of
@@ -171,7 +171,7 @@ export const DEFAULT_FFT_SIZE = 2048;
 // Spectral subtraction can only estimate the backing profile; residual hiss and
 // reverb tails leave the extracted voice noisier than a clean solo take, so the
 // stacked pipeline defaults to a laxer clarity gate than the solo threshold.
-export const STACKED_CLARITY_THRESHOLD = 0.55;
+const STACKED_CLARITY_THRESHOLD = 0.55;
 
 // Re-exported from ./fft.js so existing callers (e.g. voiceTimbre.js) keep working unchanged.
 export { fftInPlace };

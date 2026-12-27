@@ -31,7 +31,7 @@ export const shotGlitchSchema = z.object({
 });
 
 // A shot's wipe on one of its cuts (musicVideoWipes.js).
-export const shotWipeSchema = z.object({
+const shotWipeSchema = z.object({
   style: z.enum(MUSIC_VIDEO_WIPES),
   lengthSec: z.number().min(MUSIC_VIDEO_WIPE_SEC.min).max(MUSIC_VIDEO_WIPE_SEC.max).nullable().optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i, 'color is #rrggbb').nullable().optional(),
@@ -66,7 +66,7 @@ export const shotFinishingFields = {
 // The director's visual prompt for a Film shot. Counted and refused over the limit, never cut.
 // Film-only: Music Video scenes spread `shotFinishingFields` and keep their own prompt fields.
 export const FILM_SHOT_PROMPT_MAX = 4000;
-export const filmShotPromptSchema = z.string().superRefine((value, ctx) => {
+const filmShotPromptSchema = z.string().superRefine((value, ctx) => {
   if (value.length > FILM_SHOT_PROMPT_MAX) {
     ctx.addIssue({ code: 'custom', message: `Shot prompt is ${value.length} characters; the limit is ${FILM_SHOT_PROMPT_MAX}.` });
   }

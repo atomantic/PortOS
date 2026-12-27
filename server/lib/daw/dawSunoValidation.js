@@ -17,7 +17,7 @@ export const dawIngredientPrepareSchema = z.strictObject({
   laneIds: z.array(id).min(1).max(32).refine((ids) => new Set(ids).size === ids.length, 'Lane IDs must be unique'),
 });
 
-export const DAW_SUNO_MODES = Object.freeze(['browser-upload', 'mcp-create', 'mcp-cover', 'mcp-extend']);
+const DAW_SUNO_MODES = Object.freeze(['browser-upload', 'mcp-create', 'mcp-cover', 'mcp-extend']);
 
 export const dawSunoSubmitSchema = z.strictObject({
   mode: z.enum(DAW_SUNO_MODES),

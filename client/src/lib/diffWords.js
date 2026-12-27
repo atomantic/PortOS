@@ -24,7 +24,7 @@
 
 import { lcsPairs, trimCommonEnds } from '../../../server/lib/primitives/lcs.js';
 
-export const DIFF_CELL_CAP = 4_000_000;
+const DIFF_CELL_CAP = 4_000_000;
 
 // Collapse a token list into runs, marking tokens absent from the common
 // subsequence as changed and merging consecutive same-state tokens into one run.

@@ -27,7 +27,7 @@ export async function listCharacterStyles() {
   }));
 }
 
-export async function getCharacterStyleDetail(id) {
+async function getCharacterStyleDetail(id) {
   const style = getMusicVideoCharacterStyle(id);
   if (!style) return null;
   return { ...style, sheetPrompt: musicVideoCharacterSheetPrompt(style), referenceImageId: await getCharacterStyleReferenceImage(id) };

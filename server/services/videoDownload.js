@@ -30,10 +30,10 @@ import { ServerError } from '../lib/errorHandler.js';
 import { shortId, PATHS, unlinkGuarded } from '../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../lib/backupPublicationWait.js';
-import { findFfmpeg, generateThumbnail, probeVideoDuration, safeUnder } from '../lib/ffmpeg.js';
-import { findYtDlp } from '../lib/ytdlp.js';
+import { generateThumbnail, probeVideoDuration, safeUnder } from '../lib/ffmpeg.js';
 import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../lib/sseUtils.js';
+import { resolveYtDlpBinaries } from './ytdlpAudioImport.js';
 import { downloadVideoToDir, cleanupProducedFiles } from './ytdlpVideoImport.js';
 import { loadHistory, mutateVideoHistory } from './videoGen/history.js';
 import { deleteMediaAnywhere } from './mediaRemoteDelete.js';
@@ -41,7 +41,6 @@ import { assertMediaDeletable } from './mediaUsage.js';
 import { videoGenEvents } from './videoGen/events.js';
 import { fileExternalMedia } from './externalMediaCollection.js';
 import { trackedRenderMap } from './renderActivity.js';
-import { requireFfmpeg } from '../lib/ffmpeg/missing.js';
 
 // Host allowlist: YouTube (watch/shorts/youtu.be) + x.com/Twitter status URLs.
 // Same reasoning as #1945's YOUTUBE_URL_RE — constrains what a shelled-out
@@ -322,9 +321,7 @@ export async function downloadVideoIntoLibrary({
 export async function startVideoDownload(url, { onSettled } = {}) {
   assertSupportedVideoUrl(url);
 
-  const [ytDlp, ffmpeg] = await Promise.all([findYtDlp(), findFfmpeg()]);
-  if (!ytDlp) throw new ServerError('yt-dlp not found on PATH', { status: 500, code: 'YTDLP_MISSING' });
-  requireFfmpeg(ffmpeg);
+  const { ytDlp, ffmpeg } = await resolveYtDlpBinaries();
 
   const jobId = randomUUID();
   const job = { id: jobId, url, status: 'running', clients: [], process: null, canceled: false, finalizing: false };

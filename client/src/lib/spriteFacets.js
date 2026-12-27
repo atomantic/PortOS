@@ -179,7 +179,7 @@ export function classifySpriteAsset(path) {
  * `runtime/publications.json`, which live in the top-level `runtime/` dir, so
  * the publish pointers are never mistaken for a version sidecar.
  */
-export function runtimeVersionDir(path) {
+function runtimeVersionDir(path) {
   const m = typeof path === 'string' ? RUNTIME_VERSION_DIR.exec(path) : null;
   return m ? path.slice(0, m[0].length - 1) : null;
 }

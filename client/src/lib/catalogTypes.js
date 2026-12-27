@@ -10,9 +10,9 @@
  * `USER_TYPE_FIELD_KINDS` are re-exported outright.
  *
  * What stays here is presentation the server has no use for: the grouped
- * "character sheet" `editorSections` and their flattened `editorFields`, the
- * read-only `CHARACTER_LIST_FIELDS`, badge/ref-role lookups, and the
- * user-defined-type normalization the `useCatalogTypes` hook merges in.
+ * "character sheet" `editorSections` and their flattened `editorFields`,
+ * badge/ref-role lookups, and the user-defined-type normalization the
+ * `useCatalogTypes` hook merges in.
  *
  * Register new system types in the server registry, which governs type
  * validation. No type constraint migration is needed. Add the client editor
@@ -44,9 +44,8 @@ const LIGHT_FIELDS = [
 //
 // Complex array fields (stats[], colorPalette[], props[], expressions[],
 // handGestures[], wardrobes[], imageRefs[]) are intentionally NOT in these
-// scalar sections — they are surfaced read-only by the sheet (see
-// CHARACTER_LIST_FIELDS / CHARACTER_IMAGE_FIELDS) and remain editable on the
-// Universe Builder canon surface where their structured editors live.
+// scalar sections — they remain editable on the Universe Builder canon surface
+// where their structured editors live.
 const CHARACTER_SECTIONS = [
   {
     title: 'Identity',
@@ -161,18 +160,6 @@ const OBJECT_SECTIONS = [
 function flattenSections(sections) {
   return sections.flatMap((s) => s.fields);
 }
-
-// Read-only array fields surfaced by the character sheet. These are edited on
-// the Universe Builder canon surface (structured per-item editors live there);
-// the Catalog sheet renders them as labeled chips/cards so the enriched canon
-// is visible without leaving the page. `kind` drives the renderer:
-//   'colorPalette' → swatch row ({ name, hex }); 'kv' → key/value stat rows
-//   ({ key, value }); 'text' → string-array chips.
-export const CHARACTER_LIST_FIELDS = Object.freeze([
-  { key: 'aliases',      label: 'Aliases',       kind: 'text' },
-  { key: 'colorPalette', label: 'Color Palette', kind: 'colorPalette' },
-  { key: 'stats',        label: 'Stats',         kind: 'kv' },
-]);
 
 // Per-type editor layout — the one thing the server registry has no use for.
 // `editorSections` is the grouped "character sheet" view the detail editor

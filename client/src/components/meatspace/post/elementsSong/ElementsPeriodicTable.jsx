@@ -277,7 +277,7 @@ export function ElementsSongMain({ item, mastery, onSelectMode, onBack, onAttest
             </div>
           </div>
           {/* Mobile scroll affordance — hints the table extends to the right */}
-          <div className="sm:hidden pointer-events-none absolute top-0 right-0 bottom-1 w-8 bg-gradient-to-l from-port-card to-transparent" />
+          <div className="sm:hidden pointer-events-none absolute top-0 right-0 bottom-1 w-8 bg-linear-to-l from-port-card to-transparent" />
         </div>
 
         {/* Legend */}

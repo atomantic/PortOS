@@ -115,9 +115,9 @@ describe('ProgressBar', () => {
   });
 
   it('supports a muted border track and custom fill treatment', () => {
-    const { container } = render(<ProgressBar percent={50} track="borderMuted" fillClassName="bg-gradient-to-r from-port-accent to-cyan-400" label="x" />);
+    const { container } = render(<ProgressBar percent={50} track="borderMuted" fillClassName="bg-linear-to-r from-port-accent to-cyan-400" label="x" />);
     expect(screen.getByRole('progressbar').className).toContain('bg-port-border/60');
-    expect(fillOf(container).className).toContain('bg-gradient-to-r');
+    expect(fillOf(container).className).toContain('bg-linear-to-r');
   });
 
   it('defaults to the small size on the card ground', () => {

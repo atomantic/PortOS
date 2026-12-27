@@ -14,7 +14,7 @@ import { shotCameraStyle } from './musicVideoShotSheet.js';
 import { presentCharacterReferenceStates } from './musicVideoCharacterReferenceAge.js';
 import { songTakeRef } from './musicVideoSongSource.js';
 
-export const MUSIC_VIDEO_DEPENDENCY_VERSION = 1;
+const MUSIC_VIDEO_DEPENDENCY_VERSION = 1;
 // `endPlate` (#11173): the style-break end frame a fal clip was generated to end on.
 const slots = { plate: 'referenceImageId', clip: 'videoHistoryId', endPlate: 'endImageId' };
 const takeKinds = { plate: 'image', clip: 'video', endPlate: 'endImage' };

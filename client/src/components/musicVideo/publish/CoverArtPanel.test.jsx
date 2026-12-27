@@ -43,6 +43,32 @@ describe('CoverArtPanel', () => {
     expect(publishKit.composeCover).toHaveBeenCalledWith(expect.objectContaining({ source: { kind: 'image', filename: 'history-example.png' }, title: 'Example Song', lettering: true }));
   });
 
+  it('uses a bounded editable title for a long timeline release name', () => {
+    const name = 'Example show · S01E01 — Example episode · Opening titles · Final';
+    const publishKit = kit();
+    const release = { ...project(), name };
+    render(<CoverArtPanel project={release} publishKit={publishKit} />);
+    const title = screen.getByLabelText('Title on the cover').value;
+    expect(name.length).toBeGreaterThan(60);
+    expect(title.length).toBeLessThanOrEqual(60);
+    expect(title).toBeTruthy();
+    expect(screen.getByText(/Artwork title shortened to fit/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Choose from image history or upload/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pick history-example' }));
+    expect(publishKit.composeCover).toHaveBeenCalledWith(expect.objectContaining({ title, lettering: true }));
+    expect(release.name).toBe(name);
+  });
+
+  it('does not send hidden title or artist fields for a finished cover from a long release', () => {
+    const publishKit = kit();
+    render(<CoverArtPanel project={{ ...project({ title: 'x'.repeat(62), lettering: false }), name: 'y'.repeat(62) }} publishKit={publishKit} />);
+    fireEvent.click(screen.getByRole('button', { name: /Choose from image history or upload/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pick history-example' }));
+    expect(publishKit.composeCover).toHaveBeenCalledWith({
+      source: { kind: 'image', filename: 'history-example.png' }, focusX: 0.5, lettering: false,
+    });
+  });
+
   it('uses a finished cover bare: no title or artist fields, and no title needed', () => {
     const publishKit = kit();
     render(<CoverArtPanel project={project({ source: { kind: 'image', filename: 'finished.png' } })} publishKit={publishKit} />);

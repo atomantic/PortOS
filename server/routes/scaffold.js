@@ -23,8 +23,6 @@ const execAsync = promisify(exec);
 
 // Bound dependency installs so a stalled registry can't strand the request.
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
-const __filename = import.meta.filename;
-const __dirname = dirname(__filename);
 
 const router = Router();
 
@@ -35,7 +33,7 @@ router.get('/directories', asyncHandler(async (req, res) => {
   const { path: dirPath, includeFiles } = validateRequest(scaffoldDirectoriesQuerySchema, req.query);
 
   // Default to parent of PortOS project if no path provided
-  const defaultPath = resolve(join(__dirname, '../../..'));
+  const defaultPath = resolve(join(import.meta.dirname, '../../..'));
   let targetPath;
   if (!dirPath) {
     targetPath = defaultPath;

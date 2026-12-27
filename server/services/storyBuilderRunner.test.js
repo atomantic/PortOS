@@ -8,7 +8,7 @@ const conductor = {
 };
 vi.mock('./storyBuilder.js', () => conductor);
 
-const { startStepRun, isStepRunActive, attachClient, listActiveStepRuns, __testing } = await import('./storyBuilderRunner.js');
+const { startStepRun, attachClient, listActiveStepRuns, __testing } = await import('./storyBuilderRunner.js');
 
 // Minimal SSE `res` double: captures written frames + close.
 function fakeRes() {
@@ -46,7 +46,7 @@ describe('storyBuilderRunner', () => {
 
     const { runId, alreadyRunning } = startStepRun('stb-1', 'plotArc', { op: 'generate', providerId: 'p1' });
     expect(alreadyRunning).toBe(false);
-    expect(isStepRunActive('stb-1', 'plotArc')).toBe(true);
+    expect(listActiveStepRuns('stb-1')).toEqual([expect.objectContaining({ stepId: 'plotArc', runId, op: 'generate' })]);
 
     const res = fakeRes();
     expect(attachClient('stb-1', 'plotArc', res)).toBe(true);

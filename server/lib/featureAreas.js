@@ -40,6 +40,7 @@ const LOCAL_RUNTIME_SETTINGS_COMPONENTS = [
   'LocalLlmRuntimesView*',
   'LocalPersistentMindSetupCard*',
   'Mtplx*',
+  'Pm2ServerCard*',
   'RuntimeServersCard*',
   'SlotstreamServerCard*',
   'SpecDecodeWeightRow*',

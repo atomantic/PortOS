@@ -412,7 +412,7 @@ const shotFrameError = (project, scene, message) => {
  * Returns `{ kind: 'final'|'clip'|'still', path, filename, durationSec, fps, source }`
  * where `source` is the provenance saved next to the frame.
  */
-export async function resolvePublishFrameSource(project, sceneId, { withFps = false } = {}) {
+async function resolvePublishFrameSource(project, sceneId, { withFps = false } = {}) {
   if (!sceneId) {
     const { entry, path } = await finalRenderFile(project);
     const [durationSec, fps] = await Promise.all([Number(entry.durationSec) > 0 ? Number(entry.durationSec) : probeVideoDuration(path), probeFps(path, withFps)]);

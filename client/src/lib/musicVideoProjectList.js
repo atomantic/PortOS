@@ -37,7 +37,7 @@ export function projectRunPill(project) {
 const touched = (p) => Date.parse(p?.updatedAt || p?.createdAt) || 0;
 
 /** Most recently updated first (created time breaks ties). */
-export function compareMusicVideoProjectsRecentlyTouched(a, b) {
+function compareMusicVideoProjectsRecentlyTouched(a, b) {
   return touched(b) - touched(a) || (Date.parse(b?.createdAt) || 0) - (Date.parse(a?.createdAt) || 0);
 }
 

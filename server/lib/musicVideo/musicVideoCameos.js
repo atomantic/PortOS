@@ -27,7 +27,7 @@ export const MUSIC_VIDEO_CAMEO_REFERENCE_SOURCES = Object.freeze(['upload', 'gal
 export const MUSIC_VIDEO_CAMEO_ID_PATTERN = /^mvcam-[A-Za-z0-9-]{1,64}$/;
 export const MUSIC_VIDEO_CAMEO_VARIANT_ID_PATTERN = /^mvcamv-[A-Za-z0-9-]{1,64}$/;
 /** What a shot's take records when its still came from the cameo. */
-export const CAMEO_TAKE_SOURCE = 'cameo';
+const CAMEO_TAKE_SOURCE = 'cameo';
 
 const str = (v) => (typeof v === 'string' ? v : '');
 

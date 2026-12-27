@@ -24,8 +24,8 @@ import { z } from '../schema/index.js';
 import { normalizeTitleCard, titleCardVisible } from './musicVideoTitleCard.js';
 import { CREDITS_OUTRO_LIMITS, creditsOutroSeconds, normalizeCreditsOutro } from './musicVideoCreditsOutro.js';
 
-export const FESTIVAL_VARIANT_LIMITS = Object.freeze({ max: 50, festivalMax: 80, titleCardLineMax: 120, creditsRoleMax: CREDITS_OUTRO_LIMITS.textMax, creditsLineMax: CREDITS_OUTRO_LIMITS.textMax });
-export const FESTIVAL_VARIANT_DEFAULT_ROLE = 'Official submission';
+const FESTIVAL_VARIANT_LIMITS = Object.freeze({ max: 50, festivalMax: 80, titleCardLineMax: 120, creditsRoleMax: CREDITS_OUTRO_LIMITS.textMax, creditsLineMax: CREDITS_OUTRO_LIMITS.textMax });
+const FESTIVAL_VARIANT_DEFAULT_ROLE = 'Official submission';
 const ID_PATTERN = /^fv-[a-z0-9-]{6,64}$/;
 
 const line = (max) => z.string().max(max * 4).transform((value) => value.replace(/\s+/g, ' ').trim().slice(0, max));

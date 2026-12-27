@@ -243,4 +243,27 @@ describe('startReferenceAudioImport — cancellation windows', () => {
     expect(importFileToUploads).not.toHaveBeenCalled();
     expect(cleanupYtDlpTemp).toHaveBeenCalled();
   });
+
+  it('kills a child process that registers after cancel already landed before spawn', async () => {
+    let downloader;
+    downloadAudioToTempMp3.mockImplementationOnce((opts) => new Promise((resolve) => { downloader = { opts, resolve }; }));
+
+    const { jobId } = await startReferenceAudioImport('https://example.com/clip');
+    await vi.waitFor(() => expect(downloader).toBeDefined());
+
+    expect(cancelReferenceAudioImport(jobId)).toBe(true);
+    expect(killWithEscalation).not.toHaveBeenCalled();
+
+    const proc = { pid: 9001 };
+    downloader.opts.registerProcess(proc);
+    expect(killWithEscalation).toHaveBeenCalledWith(proc, expect.objectContaining({ label: 'yt-dlp reference audio' }));
+
+    downloader.opts.registerProcess(null);
+    downloader.resolve({ outcome: 'canceled' });
+    await flush();
+
+    expect(broadcastSse).toHaveBeenCalledWith(expect.anything(), { type: 'canceled' });
+    expect(importFileToUploads).not.toHaveBeenCalled();
+    expect(cleanupYtDlpTemp).toHaveBeenCalled();
+  });
 });

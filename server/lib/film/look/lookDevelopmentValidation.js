@@ -13,7 +13,7 @@ const note = z.string().trim().max(LOOK_TEXT_MAX);
 const id = z.string().trim().min(1).max(120);
 
 /** A frame to read: a gallery image, a Media History video at a time, or a Mood Board image pin. */
-export const lookFrameRefSchema = z.discriminatedUnion('kind', [
+const lookFrameRefSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('image'), filename: name, label: note.optional() }).strict(),
   z.object({ kind: z.literal('video'), filename: name, atSec: z.number().min(0).max(36000).default(0), label: note.optional() }).strict(),
   z.object({ kind: z.literal('mood-board-item'), boardId: id, itemId: id, label: note.optional() }).strict(),

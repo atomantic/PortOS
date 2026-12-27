@@ -49,7 +49,7 @@ const clampStart = (v) => (finite(v) ? round3(Math.min(AUDIO_LAYER_MAX_START_SEC
 const clampVolume = (v) => (finite(v) ? round3(Math.min(AUDIO_LAYER_MAX_VOLUME, Math.max(0, v))) : 1);
 const cleanLabel = (v, fallback) => (isNonBlankStr(v) ? v.trim().slice(0, LABEL_MAX) : fallback);
 /** One stored layer, or null when it names no usable file. */
-export function normalizeAudioLayer(raw) {
+function normalizeAudioLayer(raw) {
   if (!raw || typeof raw !== 'object' || !isNonBlankStr(raw.id) || !isSafeMusicFilename(raw.filename)) return null;
   const durationSec = finite(raw.durationSec) && raw.durationSec > 0 ? round3(raw.durationSec) : null;
   const { inSec, outSec } = audioLayerTrim(raw, durationSec);
@@ -116,7 +116,7 @@ export function applyAudioLayersPatch(stored, patch) {
 }
 
 /** A label from an uploaded file's name: its base name without the extension. */
-export function audioLayerLabel(originalName) {
+function audioLayerLabel(originalName) {
   const base = String(originalName || '').split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
   return cleanLabel(base, 'Audio');
 }

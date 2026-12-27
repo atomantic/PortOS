@@ -31,7 +31,8 @@ vi.mock('../tools.js', () => ({
 
 import { buildClaimWorkTask } from './cosTaskClaimWork.js';
 import { buildAgentPrompt, buildLightContextPrompt } from '../agent/agentPromptBuilder.js';
-import { getTaskPrompt, DEFAULT_TASK_PROMPTS } from '../taskPromptService.js';
+import { getTaskPrompt } from '../taskPromptService.js';
+import { DEFAULT_TASK_PROMPTS } from '../taskPromptDefaults.js';
 import { buildImprovementTaskDescription } from './cosTaskPreStepBlocks.js';
 import { preflightClaimReviewers } from '../claimReviewerPreflight.js';
 import { deferClaimSections } from '../promptSections/claimOnDemand.js';

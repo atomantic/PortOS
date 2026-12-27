@@ -54,7 +54,7 @@ import {
 export { DOCUMENT_ZIP_MAX_BYTES, documentMimeType, readDocumentFiles } from './compositionDocumentRead.js';
 
 // Names the render writes next to the entry; a document may not ship them.
-export const DOCUMENT_RESERVED_FILES = Object.freeze(['portos-mv.js', 'song.json']);
+const DOCUMENT_RESERVED_FILES = Object.freeze(['portos-mv.js', 'song.json']);
 
 const MARKS_FILE = 'portos-marks.json';
 

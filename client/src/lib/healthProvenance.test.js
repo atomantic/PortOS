@@ -2,13 +2,12 @@
 import { describe, it, expect } from 'vitest';
 import {
   PROVENANCE_LEVELS,
-  PROVENANCE_LEVEL_IDS,
   getProvenanceLevel,
 } from './healthProvenance.js';
 
 describe('healthProvenance', () => {
   it('defines the four provenance levels named in issue #710', () => {
-    expect(PROVENANCE_LEVEL_IDS).toEqual([
+    expect(Object.keys(PROVENANCE_LEVELS)).toEqual([
       'data-backed',
       'inferred',
       'experimental',
@@ -23,7 +22,7 @@ describe('healthProvenance', () => {
       experimental:   { label: 'Experimental',    tone: 'warning'  },
       speculative:    { label: 'Speculative',      tone: 'muted'    },
     };
-    for (const id of PROVENANCE_LEVEL_IDS) {
+    for (const id of Object.keys(PROVENANCE_LEVELS)) {
       const meta = PROVENANCE_LEVELS[id];
       expect(meta.id).toBe(id);
       expect(meta.label).toBe(EXPECTED[id].label);

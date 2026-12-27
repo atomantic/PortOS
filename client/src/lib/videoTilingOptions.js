@@ -18,7 +18,7 @@ const TILING_LABELS = {
 
 export const VIDEO_TILING_OPTIONS = VIDEO_TILING_MODES.map((value) => ({ value, label: TILING_LABELS[value] }));
 
-export const VIDEO_TILING_ENUM_SET = new Set(VIDEO_TILING_OPTIONS.map((o) => o.value));
+const VIDEO_TILING_ENUM_SET = new Set(VIDEO_TILING_OPTIONS.map((o) => o.value));
 
 export function normalizeVideoTiling(value) {
   return typeof value === 'string' && VIDEO_TILING_ENUM_SET.has(value) ? value : undefined;

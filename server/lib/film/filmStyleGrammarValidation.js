@@ -11,14 +11,14 @@
  */
 import { z } from '../schema/index.js';
 
-export const FILM_STYLE_CATEGORIES = Object.freeze(['print', 'drawing', 'film', 'digital', 'craft', 'dimensional', 'interface']);
+const FILM_STYLE_CATEGORIES = Object.freeze(['print', 'drawing', 'film', 'digital', 'craft', 'dimensional', 'interface']);
 
 /** Renderable sections, in render order. `parts` selects a subset of these. */
 export const FILM_STYLE_PARTS = Object.freeze([
   'essence', 'rendering', 'colourLogic', 'type', 'motion', 'camera', 'sound', 'nativeMoves', 'pitfalls',
 ]);
 
-export const FILM_STYLE_LIMITS = Object.freeze({
+const FILM_STYLE_LIMITS = Object.freeze({
   id: 48,
   label: 60,
   summary: 140,

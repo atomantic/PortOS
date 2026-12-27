@@ -806,7 +806,6 @@ export {
   mergeChunkWords,
   mergeTranscripts,
   parseWhisperCliWords,
-  dropNonLyricWords,
   alignDirectorWords,
   encodePcm16Wav,
   wavDurationSec,

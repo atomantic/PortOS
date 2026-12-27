@@ -16,8 +16,8 @@
 import vm from 'node:vm';
 
 export const CODE_FPS = 24;
-export const CODE_SAFE_INSET = 0.1;
-export const CODE_EARLY_DIM_SEC = 0.4;
+const CODE_SAFE_INSET = 0.1;
+const CODE_EARLY_DIM_SEC = 0.4;
 
 const FONT_STACKS = { sans: 'sans-serif', serif: 'serif', mono: 'monospace' };
 

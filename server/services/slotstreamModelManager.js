@@ -481,8 +481,5 @@ export function cancelSlotstreamModelDownload({ model, cacheDir } = {}) {
   return downloads.cancel(slotstreamModelPath(requireRepo(model), { cacheDir }));
 }
 
-/** True while a checkpoint download is writing under `path` (or its `.partial`). */
-export const isSlotstreamDownloadInFlight = (path) => downloads.isInFlight(path);
-
 /** Clears in-flight download bookkeeping (used by test suites). */
 export const _resetSlotstreamDownloadsForTests = () => downloads.reset();

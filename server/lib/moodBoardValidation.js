@@ -28,7 +28,7 @@ export const moodBoardPinsQuerySchema = z.object({
   imageUrl: z.string().trim().min(1).max(4096).optional(),
 }).refine((query) => query.mediaKey || query.imageUrl, 'mediaKey or imageUrl is required');
 
-export const MOOD_BOARD_ITEM_TYPES = Object.freeze(['image', 'text', 'video']);
+const MOOD_BOARD_ITEM_TYPES = Object.freeze(['image', 'text', 'video']);
 
 // A media-key references an indexed asset as `<kind>:<ref>` (e.g.
 // `image:my-render.png`, `video:job-123`). Reuse the shared key validator from
@@ -259,7 +259,7 @@ export const moodBoardXPostImportSchema = z.object({
 // schema-gate bump — same precedent as the `pinterest` sub-object. Bounds
 // mirror the analyzer's own caps (MAX_PROMPT_LEN / MAX_REASON_LEN in
 // mediaPromptFromMedia.js). `null` on the PATCH clears a stored analysis.
-export const moodBoardItemAnalysisSchema = z.object({
+const moodBoardItemAnalysisSchema = z.object({
   prompt: z.string().trim().min(1).max(8000),
   negativePrompt: z.string().max(8000).nullable().optional(),
   rationale: z.string().max(1200).nullable().optional(),

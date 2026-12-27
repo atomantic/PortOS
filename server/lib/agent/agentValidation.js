@@ -9,7 +9,7 @@ import { HHMM_STRICT_RE } from '../timezone.js';
 // A feature agent's `status` is server-owned — stamped by the start/pause/
 // complete routes, never accepted from a request body — so it has no request
 // schema (#5730).
-export const featureAgentScheduleModeSchema = z.enum(['continuous', 'interval', 'cron']);
+const featureAgentScheduleModeSchema = z.enum(['continuous', 'interval', 'cron']);
 export const featureAgentAutonomySchema = z.enum(['standby', 'assistant', 'manager', 'yolo']);
 export const featureAgentPrioritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 

@@ -40,7 +40,7 @@ import {
 } from '../../../lib/musicVideo/musicVideoValidation.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
 
-export const COMPOSITION_VERSION = 1;
+const COMPOSITION_VERSION = 1;
 
 const MAX_SEC = 36000;
 const toTime = (value) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_SEC ? round3(value) : null);
@@ -263,7 +263,7 @@ export function titleCardOverlayCues(project, durationSec) {
 
 // How long after a lyric line ends its window stays open, so the lyric type's
 // last-word hold, exit fade and hook beat cut are captured whole.
-export const LYRIC_WINDOW_TAIL_SEC = 2;
+const LYRIC_WINDOW_TAIL_SEC = 2;
 
 /**
  * The windows a composed render draws the sung lyrics in, with the same shared
@@ -380,7 +380,7 @@ export function overlayWindows(cues, { joinGapSec = 1 } = {}) {
 }
 
 // Title-safe area: 10% in from every edge of the frame, at any aspect.
-export const SAFE_INSET = 0.1;
+const SAFE_INSET = 0.1;
 // A hidden target schedules no animation frames. The capture still has to
 // move on so its own timeout can fail the shot instead of waiting forever.
 const OVERLAY_SEEK_PAINT_MS = 250;

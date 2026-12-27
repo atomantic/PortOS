@@ -219,7 +219,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   // Mode 1: No traits and no enrichment - suggest interview
   if (!hasTraits && !hasEnrichment) {
     return (
-      <div className="bg-gradient-to-r from-port-accent-2/10 to-port-accent-2/5 border border-port-accent-2/30 rounded-lg p-5">
+      <div className="bg-linear-to-r from-port-accent-2/10 to-port-accent-2/5 border border-port-accent-2/30 rounded-lg p-5">
         <div className="flex items-start gap-3">
           <MessageSquare className="w-5 h-5 text-port-accent-2 mt-0.5 shrink-0" />
           <div className="flex-1">
@@ -273,7 +273,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   if (isListBased) {
     const catConfig = ENRICHMENT_CATEGORIES[activeCategory];
     return (
-      <div className="bg-gradient-to-r from-yellow-500/10 to-orange-500/10 border border-yellow-500/30 rounded-lg p-5">
+      <div className="bg-linear-to-r from-yellow-500/10 to-orange-500/10 border border-yellow-500/30 rounded-lg p-5">
         <div className="flex items-start gap-3">
           <Sparkles className="w-5 h-5 text-yellow-400 mt-0.5 shrink-0" />
           <div className="flex-1">
@@ -300,7 +300,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
 
   // Q&A-based category: inline question
   return (
-    <div className="bg-gradient-to-r from-yellow-500/10 to-orange-500/10 border border-yellow-500/30 rounded-lg p-5">
+    <div className="bg-linear-to-r from-yellow-500/10 to-orange-500/10 border border-yellow-500/30 rounded-lg p-5">
       <div className="flex items-start gap-3">
         <Sparkles className="w-5 h-5 text-yellow-400 mt-0.5 shrink-0" />
         <div className="flex-1 min-w-0">

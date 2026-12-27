@@ -16,7 +16,7 @@
  */
 
 /** Every post another post can link to, in the order a link list shows them. */
-export const CROSS_LINK_LABELS = Object.freeze({
+const CROSS_LINK_LABELS = Object.freeze({
   suno: 'Song', youtube: 'Music video', x: 'X', linkedin: 'LinkedIn', facebook: 'Facebook', tiktok: 'TikTok', instagram: 'Instagram',
   reddit: 'Reddit', stackerNews: 'Stacker News', substack: 'Substack', distrokid: 'Streaming',
 });

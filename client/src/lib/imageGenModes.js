@@ -347,11 +347,10 @@ export function applyRecordRenderPin(cfg, sources, availableBackends = null) {
   };
 }
 
-// Human-facing name and tooltip description for a backend ('Local', 'Codex', 'Grok', 'Gemini via Agy', 'External').
+// Human-facing name for a backend ('Local', 'Codex', 'Grok', 'Gemini via Agy', 'External').
 // Shared so label ladders (`isCodex ? 'Codex model' : …`) don't re-type what
 // MODE_LABELS already holds and grow a branch per backend.
 export const modeLabel = (mode) => MODE_LABELS[mode] || mode || '';
-export const modeDescription = (mode) => MODE_DESCRIPTIONS[mode] || '';
 
 // True when a mode can run image-to-image.
 export const isI2iCapableMode = (mode) => I2I_CAPABLE_MODES.includes(mode);

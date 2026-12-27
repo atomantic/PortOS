@@ -26,7 +26,7 @@ import {
  * the lens lives in a WHOLESALE-replaced field, and requiring it would 400 an unrelated
  * edit to a neighbouring arc; `isDeclaredEvolution` enforces declaration semantically.
  */
-export const characterEvolutionEvidenceSchema = z.object({
+const characterEvolutionEvidenceSchema = z.object({
   atIssue: z.number().int().min(0).max(CHARACTER_EVOLUTION_LIMITS.atIssue).nullable().optional(),
   atSceneAnchor: z.string().trim().max(CHARACTER_EVOLUTION_LIMITS.atSceneAnchor).optional(),
   transitionId: z.string().trim().max(CHARACTER_EVOLUTION_LIMITS.evidenceRef).optional(),
@@ -38,7 +38,7 @@ export const characterEvolutionEvidenceSchema = z.object({
   anchorQuote: z.string().trim().max(CHARACTER_EVOLUTION_LIMITS.anchorQuote).optional(),
 });
 
-export const characterEvolutionStageSchema = z.object({
+const characterEvolutionStageSchema = z.object({
   stageId: z.enum(EVOLUTION_STAGES),
   // Derived from the shared field list + cap table so caps cannot drift from the sanitizer.
   ...Object.fromEntries(EVOLUTION_STAGE_TEXT_FIELDS

@@ -37,7 +37,7 @@ export const PERSONALITY_TAXONOMY_VERSION = 1;
 const score01 = z.number().min(0).max(1);
 
 // One self-reported trait: a 0–1 score plus a short self-observation.
-export const personalityTraitEntrySchema = z.object({
+const personalityTraitEntrySchema = z.object({
   score: score01,
   rationale: z.string().max(2000).optional().default('')
 });

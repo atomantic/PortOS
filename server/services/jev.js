@@ -236,7 +236,6 @@ export function stopJevSidecar() {
   return running !== null || starting !== null;
 }
 
-export const isJevSidecarRunning = () => sidecar !== null;
 export const drainJevSidecarStops = sidecarStops.drain;
 
 function armIdleReaper() {

@@ -5,15 +5,14 @@
  *  - `DawShortcutsPopover`: `?` popover listing timeline range, zoom, automation gestures, and keyboard shortcuts
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AudioLines, Check, ChevronDown, Disc3, FolderOpen, RotateCcw, Sparkles, X,
+  AudioLines, ChevronDown, Disc3, FolderOpen, Sparkles, X,
 } from '../../icons';
 import useDismissablePopover from '../../../hooks/useDismissablePopover.js';
-import {
-  commitOnEnterToGroup, focusGroup, MENU_ITEM_SELECTOR, onRovingMenuKeyDown,
-} from '../../../lib/a11yKeyboard.js';
+import { commitOnEnterToGroup, focusGroup } from '../../../lib/a11yKeyboard.js';
+import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
 
 const SHORTCUT_SECTIONS = [
   {
@@ -123,155 +122,36 @@ export function DawToolsMenu({
   onFocusPanel,
   onResetLayout,
 }) {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef(null);
-  const menuRef = useRef(null);
-  const [pos, setPos] = useState({ top: 0, left: 0 });
-
-  useLayoutEffect(() => {
-    if (!open || !triggerRef.current) return;
-    const rect = triggerRef.current.getBoundingClientRect();
-    const width = 240;
-    setPos({
-      top: Math.max(8, Math.min(window.innerHeight - 320, rect.bottom + 4)),
-      left: Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width)),
-    });
-  }, [open]);
-
-  useEffect(() => {
-    if (open) menuRef.current?.querySelector(MENU_ITEM_SELECTOR)?.focus();
-  }, [open]);
-
-  useDismissablePopover(open, () => setOpen(false), { triggerRef, ref: [menuRef, triggerRef], event: 'pointerdown' });
-
-  const closeToTrigger = () => { setOpen(false); triggerRef.current?.focus(); };
-  const closeAfter = (event) => { if (event.detail === 0) closeToTrigger(); else setOpen(false); };
-
-  const itemCls = 'flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs text-port-text hover:bg-port-border/40 disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:min-h-11';
-
   return (
-    <>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="port-studio-btn h-7 shrink-0 gap-0.5 px-1.5! text-[11px] pointer-coarse:min-h-11"
-        aria-label="Tools and layout"
-        aria-expanded={open}
-        aria-haspopup="menu"
-        title="Export tools & workspace layout"
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span>Tools</span>
-        <ChevronDown className="h-3 w-3 opacity-75" aria-hidden="true" />
-      </button>
-
-      {open && createPortal(
-        <div
-          ref={menuRef}
-          role="menu"
-          aria-label="Tools and layout"
-          onKeyDown={(event) => onRovingMenuKeyDown(event, closeToTrigger)}
-          className="port-opaque-surface fixed z-[9980] w-60 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border p-1.5 shadow-xl"
-          style={{ top: pos.top, left: pos.left, maxHeight: `calc(100dvh - ${pos.top + 8}px)` }}
-        >
-          <div className="mb-1 border-b border-port-border/60 pb-1">
-            <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-port-text-muted">
-              Export &amp; Tools
-            </div>
-            <button
-              type="button"
-              role="menuitem"
-              disabled={!canExport}
-              className={itemCls}
-              onClick={() => { setOpen(false); onBounce?.(); }}
-            >
-              <span className="flex items-center gap-2">
-                <Disc3 className="h-3.5 w-3.5 opacity-80" aria-hidden="true" /> Bounce
-              </span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className={itemCls}
-              onClick={() => { setOpen(false); onSuno?.(); }}
-            >
-              <span className="flex items-center gap-2">
-                <AudioLines className="h-3.5 w-3.5 opacity-80" aria-hidden="true" /> Suno
-              </span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              disabled={!canExport}
-              className={itemCls}
-              onClick={() => { setOpen(false); onVisualizer?.(); }}
-            >
-              <span className="flex items-center gap-2">
-                <Sparkles className="h-3.5 w-3.5 opacity-80" aria-hidden="true" /> Visualizer
-              </span>
-            </button>
-          </div>
-
-          {presets.length > 0 && (
-            <div className="mb-1 border-b border-port-border/60 pb-1">
-              <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-port-text-muted">
-                Layout Presets
-              </div>
-              {presets.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={activePresetId === preset.id}
-                  className={itemCls}
-                  onClick={(event) => { onApplyPreset?.(preset.id); closeAfter(event); }}
-                >
-                  <span>{preset.label}</span>
-                  {activePresetId === preset.id && <Check size={13} className="text-port-accent" aria-hidden="true" />}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {panels.length > 0 && onFocusPanel && (
-            <div className="mb-1 border-b border-port-border/60 pb-1">
-              <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-port-text-muted">
-                Panels
-              </div>
-              {panels.map((panel) => {
-                const Icon = panel.icon;
-                return (
-                  <button
-                    key={panel.id}
-                    type="button"
-                    role="menuitem"
-                    className={itemCls}
-                    onClick={(event) => { onFocusPanel(panel.id, event.detail === 0); setOpen(false); }}
-                  >
-                    <span className="flex items-center gap-2 truncate">
-                      {Icon && <Icon size={13} className="shrink-0 opacity-75" aria-hidden="true" />}
-                      <span className="truncate">{panel.title}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <button
-            type="button"
-            role="menuitem"
-            className={itemCls}
-            onClick={(event) => { onResetLayout?.(); closeAfter(event); }}
-          >
-            <span className="flex items-center gap-2">
-              <RotateCcw size={13} aria-hidden="true" /> Reset layout
-            </span>
-          </button>
-        </div>,
-        document.body,
+    <DockLayoutMenu
+      presets={presets}
+      activePresetId={activePresetId}
+      panels={panels}
+      onApplyPreset={onApplyPreset}
+      onFocusPanel={onFocusPanel}
+      onResetLayout={onResetLayout}
+      label="Tools and layout"
+      title="Export tools & workspace layout"
+      presetsLabel="Layout Presets"
+      menuWidth={240}
+      menuClassName="w-60"
+      minBottomSpace={320}
+      triggerClassName="port-studio-btn h-7 shrink-0 gap-0.5 px-1.5! text-[11px] pointer-coarse:min-h-11"
+      triggerContent={(
+        <>
+          <span>Tools</span>
+          <ChevronDown className="h-3 w-3 opacity-75" aria-hidden="true" />
+        </>
       )}
-    </>
+      leadingSection={{
+        label: 'Export & Tools',
+        items: [
+          { id: 'bounce', label: 'Bounce', icon: Disc3, disabled: !canExport, onSelect: onBounce },
+          { id: 'suno', label: 'Suno', icon: AudioLines, onSelect: onSuno },
+          { id: 'visualizer', label: 'Visualizer', icon: Sparkles, disabled: !canExport, onSelect: onVisualizer },
+        ],
+      }}
+    />
   );
 }
 
