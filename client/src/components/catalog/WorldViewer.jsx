@@ -1,4 +1,4 @@
-import { Suspense, useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, Suspense, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { createMesh } from '../../lib/three/assignProps.js';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
@@ -16,41 +16,46 @@ const rad = (deg) => (deg * Math.PI) / 180;
 const noop = () => {};
 const GROUND = '#3a3f37';
 const PAVING = { road: '#2b2d31', footpath: '#77716a', track: '#6b5a44', corridor: '#55595f' };
+const PAVING_KINDS = Object.keys(PAVING);
+const BOX_UP = new THREE.Vector3(0, 1, 0);
+const BOX_MATRIX = new THREE.Matrix4();
+const BOX_QUAT = new THREE.Quaternion();
+const BOX_POS = new THREE.Vector3();
+const BOX_SCALE = new THREE.Vector3();
 const latestModel = (media = []) => media.filter((row) => row.kind === 'model' && !row.deleted)
   .reduce((latest, row) => !latest || (row.createdAt || '') > (latest.createdAt || '') ? row : latest, null);
 
 // Many boxes of one color as one draw call; a world has thousands of filler buildings.
-function BoxInstances({ items, color, emissive = null }) {
+const BoxInstances = memo(function BoxInstances({ items, color, emissive = null }) {
   if (!items.length) return null;
   // The instance buffer is sized at construction, so a new count is a new mesh.
   return <BoxInstanceMesh key={items.length} items={items} color={color} emissive={emissive} />;
-}
+});
 
-function BoxInstanceMesh({ items, color, emissive }) {
+const BoxInstanceMesh = memo(function BoxInstanceMesh({ items, color, emissive }) {
   const mesh = useSceneObject(() => new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 1 }), items.length), []);
   const invalidate = useThree((state) => state.invalidate);
   useObjectProps(mesh.material, { color, emissive: emissive || '#000000', emissiveIntensity: emissive ? 1 : 0 });
   useLayoutEffect(() => {
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
     items.forEach((item, i) => {
-      q.setFromAxisAngle(up, rad(item.rotationDegrees || 0));
-      m.compose(new THREE.Vector3(...item.position), q, new THREE.Vector3(...item.size));
-      mesh.setMatrixAt(i, m);
+      BOX_QUAT.setFromAxisAngle(BOX_UP, rad(item.rotationDegrees || 0));
+      BOX_POS.set(item.position[0], item.position[1], item.position[2]);
+      BOX_SCALE.set(item.size[0], item.size[1], item.size[2]);
+      BOX_MATRIX.compose(BOX_POS, BOX_QUAT, BOX_SCALE);
+      mesh.setMatrixAt(i, BOX_MATRIX);
     });
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
     invalidate();
   }, [mesh, items, invalidate]);
   return null;
-}
+});
 
 // Every wire as one line draw call: primaries pole to pole and service drops to roof masts.
-function Wires({ segments }) {
+const Wires = memo(function Wires({ segments }) {
   if (!segments.length) return null;
   return <WireLines segments={segments} />;
-}
+});
 
 function WireLines({ segments }) {
   const geometry = useSceneResource(() => {
@@ -70,7 +75,7 @@ function MissingSet() {
 }
 
 // A set's greybox where the world places it: its parts, or its Blender model.
-function PlacedSet({ set, entry, labelPortal }) {
+const PlacedSet = memo(function PlacedSet({ set, entry, labelPortal }) {
   const greybox = entry?.ingredient?.payload?.greybox || null;
   const model = greybox?.source === 'glb' ? latestModel(entry.media) : null;
   return (
@@ -85,7 +90,7 @@ function PlacedSet({ set, entry, labelPortal }) {
       <SceneLabel portal={labelPortal} position={[0, 12, 0]} text={entry?.ingredient?.name || 'Missing environment'} />
     </SceneGroup>
   );
-}
+});
 
 // Fades the far world into its sky color; space has none.
 function WorldFog({ color, setting, extentSize }) {
@@ -117,13 +122,19 @@ export function worldExtent(world) {
  * `clockMinutes`, ground, paths, generated filler, lamps and every placed set.
  * Shared by the World tab's viewer and the previz player's timeline shots.
  */
-export function WorldScene({ world, places, clockMinutes, labelPortal }) {
+export const WorldScene = memo(function WorldScene({ world, places, clockMinutes, labelPortal }) {
   const fill = useMemo(() => worldFill(world), [world]);
   const extent = useMemo(() => worldExtent(world), [world]);
+  const pavingByKind = useMemo(() => {
+    const groups = Object.fromEntries(PAVING_KINDS.map((kind) => [kind, []]));
+    for (const strip of fill.paving) {
+      if (groups[strip.kind]) groups[strip.kind].push(strip);
+    }
+    return groups;
+  }, [fill.paving]);
   const setting = world.setting || 'outdoor';
   const sky = worldSkyAt(clockMinutes, setting);
   const sunDir = worldSunDirection(sky);
-  const pavingBy = (kind) => fill.paving.filter((strip) => strip.kind === kind);
   return (
     <>
       <SceneBackground color={sky.sky} />
@@ -132,7 +143,7 @@ export function WorldScene({ world, places, clockMinutes, labelPortal }) {
       <Light type={THREE.HemisphereLight} color={sky.sky} groundColor="#222018" intensity={sky.ambient * 0.6} />
       {sky.sunIntensity > 0 && <Light type={THREE.DirectionalLight} position={sunDir.map((v) => v * 500)} intensity={sky.sunIntensity} />}
       {setting !== 'space' && <WorldGround center={extent.center} size={extent.size} indoor={setting === 'indoor'} />}
-      {Object.keys(PAVING).map((kind) => <BoxInstances key={kind} items={pavingBy(kind)} color={PAVING[kind]} />)}
+      {PAVING_KINDS.map((kind) => <BoxInstances key={kind} items={pavingByKind[kind]} color={PAVING[kind]} />)}
       <BoxInstances items={fill.open} color="#5d6b3a" />
       <BoxInstances items={fill.buildings} color="#9a958c" />
       <BoxInstances items={fill.fences} color="#6e6a62" />
@@ -145,7 +156,7 @@ export function WorldScene({ world, places, clockMinutes, labelPortal }) {
       {world.sets.map((set) => <PlacedSet key={set.id} set={set} entry={places[set.ingredientId]} labelPortal={labelPortal} />)}
     </>
   );
-}
+});
 
 /**
  * The whole world in 3D (WorldScene), lit for its setting and, outdoors,

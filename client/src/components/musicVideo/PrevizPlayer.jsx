@@ -15,6 +15,7 @@ const latestModel = (media = []) => media.filter((row) => row.kind === 'model' &
   .reduce((latest, row) => (!latest || (row.createdAt || '') > (latest.createdAt || '') ? row : latest), null);
 
 const PREVIZ_FPS = 24;
+const EMPTY_SCENES = Object.freeze([]);
 
 /**
  * The song over the live Three.js greybox previz: as the song reaches each cut,
@@ -33,7 +34,7 @@ export default function PrevizPlayer({ project, audioUrl, seekRequest, collapsed
   const places = useMusicVideoGreyboxPlaces(project);
   const { world, places: worldPlaces } = usePrevizWorld(project);
   const timelineWorld = useMemo(() => (world ? { world, places: worldPlaces } : null), [world, worldPlaces]);
-  const scenes = project.scenes || [];
+  const scenes = project.scenes || EMPTY_SCENES;
 
   useSongFrames(audioRef, setTime);
   useEffect(() => {
@@ -52,8 +53,9 @@ export default function PrevizPlayer({ project, audioUrl, seekRequest, collapsed
   const stepFrame = useCallback((t) => { audioRef.current?.pause?.(); seekTo(t); }, [seekTo]);
 
   const frame = useMemo(() => previzFrameAt(project, places, time, timelineWorld), [project, places, time, timelineWorld]);
+  const numbers = useMemo(() => shotNumbers(scenes), [scenes]);
   const shot = frame?.cut.sceneId ? scenes.find((scene) => scene.sceneId === frame.cut.sceneId) : null;
-  const number = shot ? shotNumbers(scenes).get(shot.sceneId) : null;
+  const number = shot ? numbers.get(shot.sceneId) : null;
   const placeName = frame?.cut.placeSubjectId ? (project.concept?.subjects || []).find((s) => s.id === frame.cut.placeSubjectId)?.name : null;
   const ingredientId = frame?.cut.placeSubjectId ? (project.concept?.subjects || []).find((s) => s.id === frame.cut.placeSubjectId)?.ingredientId : null;
   const model = ingredientId && !frame?.world ? latestModel(places[ingredientId]?.media) : null;
