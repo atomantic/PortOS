@@ -413,6 +413,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Active local motion-guide capture and progress.
   'GET /api/music-video/:id/scenes/:sceneId/greybox-motion',
   'GET /api/music-video/:id/scenes/:sceneId/greybox-motion/:jobId/events',
+  // Shot-code render logs record the resolved host command path and full stdout/stderr.
+  'GET /api/music-video/:id/shot-code/jobs/:jobId/log',
   // Discovers host applications for the code-animation runtime.
   'GET /api/code-animation/execution/blender-candidates',
   // Fleet reads probe host topology and fan out to paired peers (#23413).

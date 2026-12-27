@@ -27,6 +27,7 @@ const versions = vi.hoisted(() => {
 const render = vi.hoisted(() => ({
   startShotCodeRender: vi.fn(async () => ({ job: { id: 'scr-example' } })),
   cancelShotCodeRender: vi.fn(() => true),
+  shotCodeRenderLog: vi.fn(() => null),
 }));
 
 vi.mock('../services/auth.js', async (importOriginal) => ({
@@ -66,9 +67,10 @@ beforeEach(() => {
 });
 
 describe('the code of Music Video shots behind the default-deny gate', () => {
-  it('refuses a remote caller before a source write or a process', async () => {
+  it('refuses a remote caller before a source write, a render log read, or a process', async () => {
     await expectRemoteRefusal(mounts, workflows[0]);
     await expectRemoteRefusal(mounts, renderWorkflow);
+    await expectRemoteRefusal(mounts, ['get', `${PROJECT}/shot-code/jobs/scr-example/log`, undefined, render.shotCodeRenderLog]);
   });
 
   it('still writes, versions and draws for a local connection and a delegated agent session', async () => {

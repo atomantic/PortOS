@@ -10,6 +10,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { uploadSingle } from '../lib/multipart.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { SHOT_CODE_LIMITS, shotCodeFiles } from '../lib/musicVideo/musicVideoShotCode.js';
 import {
   musicVideoShotCodeCopySchema,
@@ -56,7 +57,7 @@ router.get('/:id/shot-code', asyncHandler(async (req, res) => {
   const [{ files: walked, truncated }, execution] = await Promise.all([collectShotCode(project.id), getShotCodeExecutionStatus()]);
   const changed = truncated ? {} : await changedShotCode(project, { files: walked, sceneId });
   const files = walked.map(stripInternalFileFields);
-  const jobs = listShotCodeRenders(project.id);
+  const jobs = requestHasHostControl(req) ? listShotCodeRenders(project.id) : [];
   if (!scene) return res.json({ files, truncated, jobs, changed, execution });
   return res.json({ code: scene.code || null, files: shotCodeFiles(scene.code, files), truncated, jobs: jobs.filter((job) => job.sceneId === sceneId), changed: changed[sceneId] || {}, execution });
 }));
