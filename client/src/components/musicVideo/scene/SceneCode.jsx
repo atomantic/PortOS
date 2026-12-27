@@ -49,6 +49,23 @@ function commonFolder(paths) {
   return folder;
 }
 
+function SceneCodeRender({ versionFilePaths, ...props }) {
+  const [, setSearchParams] = useSearchParams();
+  const openDirtyFile = (filePath) => {
+    if (versionFilePaths.has(filePath)) {
+      props.code.setOpenPath(filePath);
+      return;
+    }
+    requestCodeLocation(props.code.projectId, filePath);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('mvPanel', 'code');
+      return next;
+    });
+  };
+  return <ShotCodeRender {...props} onOpenFile={openDirtyFile} />;
+}
+
 const EMPTY_FILES = [];
 
 /**
@@ -59,7 +76,6 @@ const EMPTY_FILES = [];
  */
 export default function SceneCode({ project, scene, shotName, fieldId, onEditLocal, saveShot, actions = null, onOpenPreview = null, shown = true }) {
   const held = scene.code?.files || EMPTY_FILES;
-  const [, setSearchParams] = useSearchParams();
   const [started, setStarted] = useState(false);
   const [picking, setPicking] = useState(false);
   const [pending, setPending] = useState(null); // the action on a version that is on its way
@@ -194,18 +210,6 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
       toast.success(copied.length ? `Copied ${pluralize(copied.length, 'file', undefined, formatCount)} into ${name}` : `${name} has its own copy already`);
     }, 'Could not copy it');
   };
-  const openDirtyFile = (filePath) => {
-    if (versionFilePaths.has(filePath)) {
-      code.setOpenPath(filePath);
-      return;
-    }
-    requestCodeLocation(project.id, filePath, null);
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set('mvPanel', 'code');
-      return next;
-    });
-  };
   const handleAdded = (addedPaths, folder, meta) => {
     const starterRun = meta?.starter && addedPaths[0] && !latest.current.code?.run
       ? { run: `python ${shotCodeOriginalPath(addedPaths[0]) || addedPaths[0]} {out} {start} {end}` }
@@ -303,8 +307,8 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
             PortOS runs this from a copy of the project&apos;s code folder. <code>{'{out}'}</code> is the movie that goes onto this shot. <code>{'{start}'}</code> and <code>{'{end}'}</code> are the shot&apos;s seconds in the song.
           </p>
           {actions && version && (
-            <ShotCodeRender code={code} scene={scene} version={version} incomplete={missing.length > 0} unsaved={unsaved.filter((path) => read.has(path))}
-              onRender={(run) => actions.render(project.id, scene.sceneId, run)} onOpenFile={openDirtyFile} />
+            <SceneCodeRender code={code} scene={scene} version={version} versionFilePaths={versionFilePaths} incomplete={missing.length > 0}
+              unsaved={unsaved.filter((path) => read.has(path))} onRender={(run) => actions.render(project.id, scene.sceneId, run)} />
           )}
           <CodeText id={fieldId('code-note')} label="Note" value={scene.code?.note} placeholder="What to change, and where" limit={SHOT_CODE_LIMITS.noteChars} onCommit={(note) => change({ note })} />
           {found.some((entry) => entry.files.length) && (
