@@ -1,103 +1,39 @@
-import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+import {
+  getDocumentSteps,
+  getKeyLine,
+  listYamlFiles,
+  parseGitHubActionsYaml,
+} from '../../../../scripts/lib/githubActionsYaml.js';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 const WORKFLOWS_DIR = join(REPO_ROOT, '.github/workflows');
 const ACTIONS_DIR = join(REPO_ROOT, '.github/actions');
 
-function listYamlFiles(directory) {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) return listYamlFiles(path);
-    return entry.isFile() && /\.ya?ml$/i.test(entry.name) ? [path] : [];
-  }).sort();
-}
-
 const WORKFLOW_FILES = listYamlFiles(WORKFLOWS_DIR);
 const ACTION_FILES = listYamlFiles(ACTIONS_DIR);
-
-const CACHE_SAVE_USES = /^uses:\s*["']?actions\/cache\/save(?:@[^"'\s#]+)?["']?(?:\s+#.*)?$/;
-const CONTINUE_ON_ERROR_TRUE = /^continue-on-error:\s*true(?:\s+#.*)?$/;
-const BLOCK_SCALAR_HEADER = /:\s*[|>][+-]?\d*(?:\s+#.*)?$/;
 
 /**
  * Scan a workflow or composite action YAML document for any step calling
  * `actions/cache/save` without a step-level `continue-on-error: true`.
  */
 function findUnguardedCacheSaves(yaml) {
-  const lines = yaml.split(/\r?\n/);
-  const violations = [];
-  let blockScalarIndent = null;
-  let step = null;
+  const { doc, locations, violations: parseViolations } = parseGitHubActionsYaml(yaml);
+  if (parseViolations.length > 0) return parseViolations;
 
-  const flushStep = () => {
-    if (step?.usesLine && !step.continueOnError) {
-      violations.push({ line: step.usesLine, name: step.name });
-    }
-    step = null;
-  };
-
-  const inspectStepField = (field, lineNumber) => {
-    if (CACHE_SAVE_USES.test(field)) {
-      step.usesLine = lineNumber;
-    } else if (CONTINUE_ON_ERROR_TRUE.test(field)) {
-      step.continueOnError = true;
-    } else if (/^name:\s*/.test(field)) {
-      step.name = field.replace(/^name:\s*/, '').replace(/\s+#.*$/, '').trim();
-    }
-  };
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-
-    const indent = line.length - line.trimStart().length;
-
-    if (blockScalarIndent !== null) {
-      if (indent > blockScalarIndent) continue;
-      blockScalarIndent = null;
-    }
-
-    if (step && indent <= step.indent) {
-      flushStep();
-    }
-
-    const itemMatch = line.match(/^(\s*)-(?:\s+(.*))?$/);
-    if (itemMatch) {
-      const itemIndent = itemMatch[1].length;
-      const rawRest = itemMatch[2] ?? '';
-      const rest = rawRest.trim();
-      if (!step) {
-        const keyIndent = rest ? line.length - rawRest.length : null;
-        step = {
-          indent: itemIndent,
-          keyIndent,
-          usesLine: null,
-          continueOnError: false,
-          name: '',
-        };
-        if (rest) inspectStepField(rest, i + 1);
-      }
-      if (rest && BLOCK_SCALAR_HEADER.test(rest)) {
-        blockScalarIndent = step.keyIndent ?? itemIndent;
-      }
-      continue;
-    }
-
-    if (step) {
-      if (step.keyIndent === null) step.keyIndent = indent;
-      if (indent === step.keyIndent) inspectStepField(trimmed, i + 1);
-    }
-
-    if (BLOCK_SCALAR_HEADER.test(trimmed)) {
-      blockScalarIndent = indent;
+  const { steps, violations } = getDocumentSteps(doc, locations);
+  for (const { step, line } of steps) {
+    if (typeof step.uses !== 'string' || !/^actions\/cache\/save(?:@|$)/.test(step.uses)) continue;
+    const usesLine = getKeyLine(locations, step, 'uses', line);
+    const name = Object.hasOwn(step, 'name') && step.name !== null && step.name !== undefined
+      ? String(step.name)
+      : '';
+    if (step['continue-on-error'] !== true) {
+      violations.push({ line: usesLine, name });
     }
   }
-
-  flushStep();
   return violations;
 }
 
@@ -189,5 +125,48 @@ describe('GitHub Actions cache save continue-on-error contract', () => {
       '        continue-on-error: true',
     ].join('\n');
     expect(findUnguardedCacheSaves(nestedWithGuard)).toEqual([{ line: 3, name: 'Save cache' }]);
+  });
+
+  it('catches flow-style cache saves, detached items, string true, and fails closed on malformed YAML', () => {
+    const flowUnguarded = [
+      'jobs:',
+      '  test:',
+      '    steps:',
+      '      - { name: Flow save, uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 }',
+    ].join('\n');
+    expect(findUnguardedCacheSaves(flowUnguarded)).toEqual([{ line: 4, name: 'Flow save' }]);
+
+    const flowGuarded = [
+      'jobs:',
+      '  test:',
+      '    steps:',
+      '      - { name: Flow safe, uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9, continue-on-error: true }',
+    ].join('\n');
+    expect(findUnguardedCacheSaves(flowGuarded)).toEqual([]);
+
+    const quotedTrue = [
+      'jobs:',
+      '  test:',
+      '    steps:',
+      '      - name: Quoted true',
+      "        continue-on-error: 'true'",
+      '        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',
+    ].join('\n');
+    expect(findUnguardedCacheSaves(quotedTrue)).toEqual([{ line: 6, name: 'Quoted true' }]);
+
+    const detachedUnguarded = [
+      'runs:',
+      '  using: composite',
+      '  steps:',
+      '    -',
+      '        name: Detached save',
+      '        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',
+    ].join('\n');
+    expect(findUnguardedCacheSaves(detachedUnguarded)).toEqual([{ line: 6, name: 'Detached save' }]);
+
+    const malformed = 'jobs:\n  test:\n    steps: [unclosed';
+    expect(findUnguardedCacheSaves(malformed)).toEqual([
+      expect.objectContaining({ reason: expect.stringMatching(/YAML parse error:/) }),
+    ]);
   });
 });

@@ -1,7 +1,13 @@
-import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+import {
+  getDocumentSteps,
+  getKeyLine,
+  isPlainObject,
+  listYamlFiles,
+  parseGitHubActionsYaml,
+} from '../../../../scripts/lib/githubActionsYaml.js';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 const WORKFLOWS_DIR = join(REPO_ROOT, '.github/workflows');
@@ -10,142 +16,8 @@ const ACTIONS_DIR = join(REPO_ROOT, '.github/actions');
 const EVENT_GUARD = "github.event_name != 'pull_request'";
 const DEFAULT_BRANCH_GUARD = "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
 
-function listYamlFiles(directory) {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) return listYamlFiles(path);
-    return entry.isFile() && /\.ya?ml$/i.test(entry.name) ? [path] : [];
-  }).sort();
-}
-
 const WORKFLOW_FILES = listYamlFiles(WORKFLOWS_DIR);
 const ACTION_FILES = listYamlFiles(ACTIONS_DIR);
-
-/** Extract individual step blocks from every `steps:` section in a workflow or composite action YAML. */
-function extractSteps(yaml) {
-  const lines = yaml.split('\n');
-  const steps = [];
-  let inSteps = false;
-  let stepsIndent = -1;
-  let stepIndent = -1;
-  let current = null;
-
-  const flush = () => {
-    if (current) {
-      steps.push(current);
-      current = null;
-    }
-  };
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) {
-      if (current) current.lines.push(line);
-      continue;
-    }
-
-    const indent = line.length - line.trimStart().length;
-
-    if (inSteps) {
-      if (stepIndent === -1) {
-        if (indent >= stepsIndent && trimmed.startsWith('- ')) {
-          stepIndent = indent;
-          current = { startLine: i + 1, indent: stepIndent, lines: [line] };
-          continue;
-        }
-        inSteps = false;
-      } else if (indent < stepIndent) {
-        flush();
-        inSteps = false;
-        stepIndent = -1;
-      } else if (indent === stepIndent && trimmed.startsWith('- ')) {
-        flush();
-        current = { startLine: i + 1, indent: stepIndent, lines: [line] };
-        continue;
-      } else {
-        current.lines.push(line);
-        continue;
-      }
-    }
-
-    if (/^steps:\s*(?:#.*)?$/.test(trimmed)) {
-      inSteps = true;
-      stepsIndent = indent;
-      stepIndent = -1;
-    }
-  }
-  flush();
-  return steps;
-}
-
-/** Parse `uses`, `if`, and `with` keys from a single step block. */
-function parseStep(step) {
-  let uses = null;
-  let ifExpr = null;
-  const withProps = {};
-  const propIndent = step.indent + 2;
-
-  for (let i = 0; i < step.lines.length; i += 1) {
-    const line = step.lines[i];
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-
-    const indent = line.length - line.trimStart().length;
-    const isStepHeader = i === 0 && indent === step.indent && trimmed.startsWith('- ');
-    if (!isStepHeader && indent !== propIndent) continue;
-
-    const content = isStepHeader ? trimmed.slice(2).trimStart() : trimmed;
-
-    const usesMatch = content.match(/^uses:\s*(["']?)([^"'#\s]+)\1/);
-    if (usesMatch) {
-      uses = usesMatch[2];
-      continue;
-    }
-
-    const ifMatch = content.match(/^if:\s*(.*)$/);
-    if (ifMatch) {
-      const rawValue = ifMatch[1].trim();
-      if (/^[>|][+-]?$/.test(rawValue)) {
-        const parts = [];
-        for (let j = i + 1; j < step.lines.length; j += 1) {
-          const next = step.lines[j];
-          const nextTrimmed = next.trim();
-          if (!nextTrimmed) continue;
-          const nextIndent = next.length - next.trimStart().length;
-          if (nextIndent <= propIndent) break;
-          parts.push(nextTrimmed);
-          i = j;
-        }
-        ifExpr = parts.join(' ');
-      } else {
-        ifExpr = rawValue;
-      }
-      continue;
-    }
-
-    if (/^with:\s*(?:#.*)?$/.test(content)) {
-      let withKeyIndent = -1;
-      for (let j = i + 1; j < step.lines.length; j += 1) {
-        const next = step.lines[j];
-        const nextTrimmed = next.trim();
-        if (!nextTrimmed || nextTrimmed.startsWith('#')) continue;
-        const nextIndent = next.length - next.trimStart().length;
-        if (nextIndent <= propIndent) break;
-        if (withKeyIndent === -1) withKeyIndent = nextIndent;
-        if (nextIndent === withKeyIndent) {
-          const propMatch = nextTrimmed.match(/^([A-Za-z0-9_-]+):\s*(.*?)\s*(?:#.*)?$/);
-          if (propMatch) {
-            withProps[propMatch[1]] = propMatch[2].replace(/^(['"])(.*)\1$/, '$2');
-          }
-        }
-        i = j;
-      }
-    }
-  }
-
-  return { line: step.startLine, uses, ifExpr, withProps };
-}
 
 /** True when `expr` contains a top-level `||` outside parentheses and single-quoted strings. */
 function hasTopLevelOr(expr) {
@@ -175,29 +47,43 @@ function hasTopLevelOr(expr) {
 }
 
 function findCacheWriteViolations(yaml) {
-  const violations = [];
-  for (const rawStep of extractSteps(yaml)) {
-    const step = parseStep(rawStep);
-    if (!step.uses) continue;
+  const { doc, locations, violations: parseViolations } = parseGitHubActionsYaml(yaml);
+  if (parseViolations.length > 0) return parseViolations;
 
-    if (/^actions\/cache(?:\/save)?(?:@|$)/.test(step.uses)) {
-      if (!step.ifExpr) {
-        violations.push({ line: step.line, uses: step.uses, reason: 'cache write step is missing an if guard' });
-      } else if (!step.ifExpr.includes(EVENT_GUARD)) {
-        violations.push({ line: step.line, uses: step.uses, reason: `cache write step must require ${EVENT_GUARD}` });
-      } else if (!step.ifExpr.includes(DEFAULT_BRANCH_GUARD)) {
-        violations.push({ line: step.line, uses: step.uses, reason: `cache write step must require ${DEFAULT_BRANCH_GUARD}` });
-      } else if (hasTopLevelOr(step.ifExpr)) {
-        violations.push({ line: step.line, uses: step.uses, reason: 'cache write step guard must not use a top-level || disjunction' });
+  const { steps, violations } = getDocumentSteps(doc, locations);
+  for (const { step, line } of steps) {
+    const uses = typeof step.uses === 'string' ? step.uses : null;
+    if (!uses) continue;
+    const usesLine = getKeyLine(locations, step, 'uses', line);
+
+    if (/^actions\/cache(?:\/save)?(?:@|$)/.test(uses)) {
+      const ifExpr = Object.hasOwn(step, 'if') && typeof step.if === 'string' ? step.if.trim() : '';
+      if (!ifExpr) {
+        violations.push({ line: usesLine, uses, reason: 'cache write step is missing an if guard' });
+      } else if (!ifExpr.includes(EVENT_GUARD)) {
+        violations.push({ line: usesLine, uses, reason: `cache write step must require ${EVENT_GUARD}` });
+      } else if (!ifExpr.includes(DEFAULT_BRANCH_GUARD)) {
+        violations.push({ line: usesLine, uses, reason: `cache write step must require ${DEFAULT_BRANCH_GUARD}` });
+      } else if (hasTopLevelOr(ifExpr)) {
+        violations.push({ line: usesLine, uses, reason: 'cache write step guard must not use a top-level || disjunction' });
       }
       continue;
     }
 
-    if (/^actions\/setup-node(?:@|$)/.test(step.uses)) {
-      if ('cache' in step.withProps) {
-        violations.push({ line: step.line, uses: step.uses, reason: 'actions/setup-node must not set cache:' });
-      } else if (step.withProps['package-manager-cache'] !== 'false') {
-        violations.push({ line: step.line, uses: step.uses, reason: 'actions/setup-node must set package-manager-cache: false' });
+    if (/^actions\/setup-node(?:@|$)/.test(uses)) {
+      if (Object.hasOwn(step, 'with') && step.with !== null && step.with !== undefined && !isPlainObject(step.with)) {
+        violations.push({
+          line: getKeyLine(locations, step, 'with', usesLine),
+          uses,
+          reason: 'actions/setup-node with: must be a mapping',
+        });
+        continue;
+      }
+      const withProps = isPlainObject(step.with) ? step.with : {};
+      if (Object.hasOwn(withProps, 'cache')) {
+        violations.push({ line: usesLine, uses, reason: 'actions/setup-node must not set cache:' });
+      } else if (withProps['package-manager-cache'] !== false && withProps['package-manager-cache'] !== 'false') {
+        violations.push({ line: usesLine, uses, reason: 'actions/setup-node must set package-manager-cache: false' });
       }
     }
   }
@@ -267,7 +153,64 @@ describe('GitHub Actions default-branch cache-write policy', () => {
     expect(findCacheWriteViolations(setupNodeImplicitCache)).toHaveLength(1);
   });
 
-  it('allows actions/cache/restore, default-branch gated writes, and setup-node with package-manager-cache: false', () => {
+  it('catches flow steps, detached sequence items, 4-space step indents, and malformed YAML', () => {
+    const flowStep = [
+      'jobs:',
+      '  test:',
+      '    steps:',
+      '      - { name: Flow save, uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 }',
+    ].join('\n');
+    expect(findCacheWriteViolations(flowStep)).toEqual([
+      expect.objectContaining({ line: 4, reason: 'cache write step is missing an if guard' }),
+    ]);
+
+    const detachedItem = [
+      'jobs:',
+      '  test:',
+      '    steps:',
+      '      -',
+      '        name: Detached save',
+      '        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',
+    ].join('\n');
+    expect(findCacheWriteViolations(detachedItem)).toEqual([
+      expect.objectContaining({ line: 6, reason: 'cache write step is missing an if guard' }),
+    ]);
+
+    const fourSpaceIndent = [
+      'jobs:',
+      '  test:',
+      '    steps:',
+      '      -   name: Four-space setup-node',
+      '          uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce',
+      '          with:',
+      '            node-version: 26.x',
+    ].join('\n');
+    expect(findCacheWriteViolations(fourSpaceIndent)).toEqual([
+      expect.objectContaining({ line: 5, reason: 'actions/setup-node must set package-manager-cache: false' }),
+    ]);
+
+    const blockScalarStepsNoise = [
+      'jobs:',
+      '  test:',
+      '    steps:',
+      '      - name: Print fake steps',
+      '        run: |',
+      '          steps:',
+      '            - uses: actions/cache/save@v6',
+      '      - name: Real unguarded save',
+      '        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',
+    ].join('\n');
+    expect(findCacheWriteViolations(blockScalarStepsNoise)).toEqual([
+      expect.objectContaining({ line: 9, reason: 'cache write step is missing an if guard' }),
+    ]);
+
+    const malformed = 'jobs:\n  test:\n    steps: [unclosed';
+    expect(findCacheWriteViolations(malformed)).toEqual([
+      expect.objectContaining({ reason: expect.stringMatching(/YAML parse error:/) }),
+    ]);
+  });
+
+  it('allows actions/cache/restore, default-branch gated writes, and setup-node with boolean or string false', () => {
     const valid = [
       'jobs:',
       '  test:',
@@ -276,6 +219,8 @@ describe('GitHub Actions default-branch cache-write policy', () => {
       '        with:',
       '          node-version: 26.x',
       '          package-manager-cache: false',
+      '      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0',
+      "        with: { node-version: 26.x, package-manager-cache: 'false' }",
       '      - name: Restore cache',
       '        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0',
       '      - name: Save cache',

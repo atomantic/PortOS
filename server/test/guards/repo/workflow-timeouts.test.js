@@ -1,19 +1,44 @@
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+import {
+  getDocumentSteps,
+  getKeyLine,
+  getWorkflowJobs,
+  listYamlFiles,
+  parseWorkflowYaml,
+} from '../../../../scripts/lib/githubActionsYaml.js';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
-import { workflowJobs } from '../../../../scripts/lib/workflowJobs.js';
 
 const WORKFLOWS_DIR = join(REPO_ROOT, '.github/workflows');
-const WORKFLOW_FILES = readdirSync(WORKFLOWS_DIR).filter((name) => /\.ya?ml$/i.test(name)).sort();
+const WORKFLOW_FILES = listYamlFiles(WORKFLOWS_DIR).map((path) => basename(path));
 
-function findJobsMissingTimeout(jobs) {
-  return Object.entries(jobs)
+function isPositiveInteger(value) {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+function findTimeoutViolations(yaml, file) {
+  const { doc, locations, violations: parseViolations } = parseWorkflowYaml(yaml, file);
+  if (parseViolations.length > 0) return parseViolations;
+
+  const { jobs, violations } = getWorkflowJobs(doc, locations, { file, required: true });
+  for (const { id, job, line } of jobs) {
     // GitHub rejects timeout-minutes on a job that only calls a reusable workflow.
-    .filter(([, body]) => !/^ {4}uses:/m.test(body))
-    .filter(([, body]) => !/^ {4}timeout-minutes:\s*[1-9]\d*\s*$/m.test(body))
-    .map(([id]) => id);
+    if (Object.hasOwn(job, 'uses')) continue;
+    const timeout = job['timeout-minutes'];
+    if (!isPositiveInteger(timeout)) {
+      const timeoutLine = Object.hasOwn(job, 'timeout-minutes')
+        ? getKeyLine(locations, job, 'timeout-minutes', line)
+        : line;
+      violations.push({
+        ...(file === undefined ? {} : { file }),
+        jobId: id,
+        line: timeoutLine,
+        reason: `job "${id}" must declare a positive integer timeout-minutes`,
+      });
+    }
+  }
+  return violations;
 }
 
 // A hung Vitest worker or child process otherwise holds a runner for GitHub's
@@ -24,15 +49,19 @@ describe('GitHub Actions job timeout contract', () => {
   });
 
   describe.each(WORKFLOW_FILES)('%s job timeouts', (file) => {
-    const jobs = workflowJobs(readText(join(WORKFLOWS_DIR, file)));
+    const yaml = readText(join(WORKFLOWS_DIR, file));
 
     it('gives every non-reusable job an integer timeout-minutes', () => {
-      expect(Object.keys(jobs).length).toBeGreaterThan(0);
-      expect(findJobsMissingTimeout(jobs)).toEqual([]);
+      const { doc, locations, violations: parseViolations } = parseWorkflowYaml(yaml, file);
+      expect(parseViolations).toEqual([]);
+      const { jobs, violations: jobViolations } = getWorkflowJobs(doc, locations, { file, required: true });
+      expect(jobViolations).toEqual([]);
+      expect(jobs.length).toBeGreaterThan(0);
+      expect(findTimeoutViolations(yaml, file)).toEqual([]);
     });
   });
 
-  it('flags missing or invalid timeouts and skips reusable caller jobs', () => {
+  it('flags missing or invalid timeouts, flow jobs, block-scalar uses noise, and malformed YAML while skipping reusable callers', () => {
     const yaml = [
       'name: Sample',
       'on: push',
@@ -57,13 +86,32 @@ describe('GitHub Actions job timeout contract', () => {
       '    # timeout-minutes: 10',
       '  reusable-caller:',
       '    uses: ./.github/workflows/ci.yml',
+      '  block-scalar-uses:',
+      '   name: |',
+      '    uses: ./.github/workflows/ci.yml',
+      '   runs-on: ubuntu-latest',
+      '  flow-missing: { runs-on: ubuntu-latest }',
+      '  flow-valid: { runs-on: ubuntu-latest, timeout-minutes: 5 }',
     ].join('\n');
 
-    expect(findJobsMissingTimeout(workflowJobs(yaml))).toEqual([
+    const violations = findTimeoutViolations(yaml);
+    expect(violations.map((v) => v.jobId)).toEqual([
       'missing',
       'zero-timeout',
       'non-integer',
       'commented',
+      'block-scalar-uses',
+      'flow-missing',
+    ]);
+    expect(violations.find((v) => v.jobId === 'block-scalar-uses')).toMatchObject({ line: 24 });
+    expect(violations.find((v) => v.jobId === 'flow-missing')).toMatchObject({ line: 28 });
+
+    const malformed = 'jobs:\n  build: { runs-on: ubuntu-latest';
+    expect(findTimeoutViolations(malformed, 'bad.yml')).toEqual([
+      expect.objectContaining({
+        file: 'bad.yml',
+        reason: expect.stringMatching(/YAML parse error:/),
+      }),
     ]);
   });
 });
@@ -71,14 +119,25 @@ describe('GitHub Actions job timeout contract', () => {
 // A step-level timeout fails the step and keeps its log; only the job-level
 // timeout cancels the job and loses it (#10415).
 describe('ci.yml Windows server test step', () => {
-  const body = workflowJobs(readText(join(WORKFLOWS_DIR, 'ci.yml')));
-  const text = Object.values(body).find((b) => b.includes('name: Run server tests on Windows'));
+  const ciYaml = readText(join(WORKFLOWS_DIR, 'ci.yml'));
 
   it('has its own timeout-minutes below the job timeout', () => {
-    const step = text.split('- name: Run server tests on Windows')[1].split(/\n {6}- name:/)[0];
-    const stepMin = Number(/^ {8}timeout-minutes:\s*(\d+)\s*$/m.exec(step)?.[1]);
-    const jobMin = Number(/^ {4}timeout-minutes:\s*(\d+)\s*$/m.exec(text)?.[1]);
-    expect(stepMin).toBeGreaterThan(0);
+    const { doc, locations, violations: parseViolations } = parseWorkflowYaml(ciYaml, 'ci.yml');
+    expect(parseViolations).toEqual([]);
+    const { jobsMap, violations: jobViolations } = getWorkflowJobs(doc, locations, { file: 'ci.yml', required: true });
+    expect(jobViolations).toEqual([]);
+    const { steps, violations: stepViolations } = getDocumentSteps(doc, locations, { file: 'ci.yml' });
+    expect(stepViolations).toEqual([]);
+
+    const winStepEntry = steps.find(({ step }) => step.name === 'Run server tests on Windows');
+    expect(winStepEntry).toBeDefined();
+    const parentJob = jobsMap.get(winStepEntry.jobId)?.job;
+    expect(parentJob).toBeDefined();
+
+    const stepMin = winStepEntry.step['timeout-minutes'];
+    const jobMin = parentJob['timeout-minutes'];
+    expect(isPositiveInteger(stepMin)).toBe(true);
+    expect(isPositiveInteger(jobMin)).toBe(true);
     expect(stepMin).toBeLessThan(jobMin);
   });
 });
