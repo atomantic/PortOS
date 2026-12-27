@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import { AlertTriangle, RefreshCw } from '../icons';
 import * as THREE from 'three';
@@ -168,8 +168,8 @@ function materialProps({ kind, definition, highlighted, partId, opacity, envMapI
 // A part's own surface. The mesh keeps its identity while its geometry (rebuilt
 // when the authored form changes, not when an equal spec is polled again) and
 // its material (rebuilt when the material class changes) are swapped in place.
-function PartMesh({ part, definition, auditMode, highlighted, opacity, envMapIntensity, onClick }) {
-  const geometrySignature = JSON.stringify(part.geometry);
+const PartMesh = memo(function PartMesh({ part, definition, auditMode, highlighted, opacity, envMapIntensity, onClick }) {
+  const geometrySignature = useMemo(() => JSON.stringify(part.geometry), [part.geometry]);
   const geometry = useSceneResource(() => createPartGeometry(part.geometry), [geometrySignature]);
   const kind = materialKind(definition, auditMode);
   const material = useSceneResource(() => createMaterial(kind), [kind]);
@@ -178,7 +178,7 @@ function PartMesh({ part, definition, auditMode, highlighted, opacity, envMapInt
   useObjectProps(material, materialProps({ kind, definition, highlighted, partId: part.id, opacity, envMapIntensity }));
   useObjectEvents(mesh, { onClick });
   return null;
-}
+});
 
 // Part ids are provider-authored and the schema accepts `toString`, so a bare
 // lookup can hand back an inherited function; only a real triple is an offset.
@@ -203,11 +203,11 @@ function Part({ part, materials, layout, selection, highlightIds, onSelect, audi
   // component rather than one lonely mesh inside it. `highlightIds` is the picked
   // part plus any parts a finding asked to be shown.
   const highlighted = highlightIds.size > 0 && (selection.ancestry[part.id] || []).some((id) => highlightIds.has(id));
-  const select = (event) => {
+  const select = useCallback((event) => {
     // Without this the ray keeps going and every part behind the click selects too.
     event.stopPropagation();
     onSelect(selection.owners[part.id] || part.id);
-  };
+  }, [onSelect, selection, part.id]);
   // Relief rides this part's own geometry, so both sit inside the mesh offset
   // when this part is a container that moves its shell independently of its
   // children. Everything else is a part in its own right and stays outside it.
