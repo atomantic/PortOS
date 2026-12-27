@@ -846,7 +846,7 @@ export default function GlbViewer({
             <TabPanel
               prefix={inspectorTabPrefix}
               tabId={bothPanelsOpen ? visibleInspectorTab : null}
-              isolate={false}
+              errorLabel={visibleInspectorTab === 'pose' ? 'Pose controls' : 'Studio lighting'}
             >
               {visibleInspectorTab === 'pose' && poseOpen && (
                 <>
