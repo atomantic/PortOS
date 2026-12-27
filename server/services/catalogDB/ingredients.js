@@ -379,6 +379,24 @@ export async function getIngredient(id, { client } = {}) {
   return rowToIngredient(result.rows[0]);
 }
 
+// Resolve a batch of requested IDs through canonical identity in one query,
+// keyed by requested ID. Omits embedding vectors because callers only inspect
+// identity and content fields.
+export async function getIngredientsByRequestedIds(ids, { client } = {}) {
+  const wanted = [...new Set((ids || []).filter(Boolean))];
+  if (!wanted.length) return new Map();
+  const ingredientCols = INGREDIENT_LIGHT_COLS.split(', ').map((column) => `i.${column}`).join(', ');
+  const exec = client ? client.query.bind(client) : query;
+  const { rows } = await exec(
+    `SELECT requested.id AS requested_key, ${ingredientCols}
+       FROM unnest($1::text[]) AS requested(id)
+       JOIN catalog_ingredients i
+         ON i.id = catalog_canonical_ingredient_id(requested.id) AND i.deleted = false`,
+    [wanted],
+  );
+  return new Map(rows.map((row) => [row.requested_key, rowToIngredient(row)]));
+}
+
 // Keep each requested identity as the key even when several resolve to one row.
 export async function getIngredientDescriptionsByRequestedIds(ids, { client } = {}) {
   const wanted = [...new Set((ids || []).filter(Boolean))];

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
+import { checkHealth, close, ensureSchema, query, withTransaction } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
+import { currentPayloadSchemaVersion, defaultTagsForType } from '../../lib/catalog/catalogTypes.js';
+import { sanitizeBiblePayload } from '../catalogDB/shared.js';
 import { linkFilmBundleCatalog } from './filmBundleCatalogCommit.js';
 
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'film-bundle-test', UNKNOWN_INSTANCE_ID: 'unknown' }));
@@ -11,17 +13,21 @@ if (ready) await ensureSchema();
 const prefix = randomUUID();
 const ids = [`cat-chr-${randomUUID()}`, `cat-chr-${randomUUID()}`, `cat-chr-${randomUUID()}`];
 const [oldId, canonicalId, otherId] = ids;
+const batchIds = [];
 const mergeId = `film-test-${prefix}`;
 const workId = `wr-work-${randomUUID()}`;
+const batchWorkId = `wr-work-${randomUUID()}`;
 const imported = { id: oldId, type: 'character', name: 'Fictional Original', payload: { description: 'Earlier look' }, tags: [], roles: ['cast'],
   media: [{ kind: 'reference', sha256: 'a'.repeat(64) }] };
 
 afterAll(async () => {
   if (!ready) return;
-  await query('DELETE FROM catalog_ingredient_refs WHERE ref_kind = $1 AND ref_id = $2', ['work', workId]);
-  await query('DELETE FROM catalog_ingredient_media WHERE ingredient_id = ANY($1)', [ids]);
+  const allIds = [...ids, ...batchIds];
+  await query('DELETE FROM catalog_ingredient_refs WHERE ref_kind = $1 AND ref_id = ANY($2)', ['work', [workId, batchWorkId]]);
+  await query('DELETE FROM catalog_ingredient_media WHERE ingredient_id = ANY($1)', [allIds]);
+  await query('DELETE FROM catalog_ingredient_revisions WHERE ingredient_id = ANY($1)', [allIds]);
   await query('DELETE FROM catalog_ingredient_merges WHERE id = $1', [mergeId]);
-  await query('DELETE FROM catalog_ingredients WHERE id = ANY($1)', [ids]);
+  await query('DELETE FROM catalog_ingredients WHERE id = ANY($1)', [allIds]);
   await close();
 });
 
@@ -44,5 +50,58 @@ describe.skipIf(!ready)('Film Catalog identity linking on PostgreSQL', () => {
       .toEqual([{ ingredient_id: canonicalId, role: 'cast' }]);
     expect((await query('SELECT media_key, metadata FROM catalog_ingredient_media WHERE ingredient_id = $1 AND deleted = false', [canonicalId])).rows)
       .toEqual([{ media_key: 'new-reference.png', metadata: { prompt: 'newer' } }]);
+  });
+
+  it('skips lockCatalog on dryRun and keeps SQL query count bounded for a multi-item bundle', async () => {
+    const types = ['character', 'place', 'object'];
+    const items = [];
+    const mediaBySource = new Map();
+    for (let i = 0; i < 12; i++) {
+      const type = types[i % types.length];
+      const id = `cat-${type.slice(0, 3)}-${randomUUID()}`;
+      batchIds.push(id);
+      const name = `Fictional Batch ${prefix} ${i}`;
+      const sha256 = `${String(i).padStart(4, '0')}`.padEnd(64, 'b');
+      items.push({
+        id,
+        type,
+        name,
+        payload: { ...sanitizeBiblePayload(type, name, { description: `Batch item ${i}` }), schemaVersion: currentPayloadSchemaVersion(type) },
+        tags: [...defaultTagsForType(type)],
+        roles: ['cast'],
+        media: [{ kind: 'reference', sha256 }],
+      });
+      mediaBySource.set(id, [{
+        mediaKey: `batch-${prefix}-${i}.png`,
+        kind: 'reference',
+        sha256,
+        role: 'still',
+        caption: null,
+        metadata: {},
+        library: {},
+      }]);
+    }
+    const dryQueries = [];
+    const commitQueries = [];
+    await withTransaction(async (client) => {
+      let currentLog = dryQueries;
+      const originalQuery = client.query.bind(client);
+      const spy = vi.spyOn(client, 'query').mockImplementation((sql, params) => {
+        currentLog.push(String(sql).trim());
+        return originalQuery(sql, params);
+      });
+      try {
+        await linkFilmBundleCatalog(batchWorkId, items, { dryRun: true, client });
+        currentLog = commitQueries;
+        const linked = await linkFilmBundleCatalog(batchWorkId, items, { mediaBySource, client });
+        expect(linked).toHaveLength(12);
+        expect(linked.every((entry) => entry.action === 'create')).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+    expect(dryQueries.some((sql) => /^LOCK TABLE\b/i.test(sql))).toBe(false);
+    expect(commitQueries[0]).toMatch(/^LOCK TABLE .* IN SHARE ROW EXCLUSIVE MODE$/i);
+    expect(commitQueries.length).toBeLessThanOrEqual(20);
   });
 });
