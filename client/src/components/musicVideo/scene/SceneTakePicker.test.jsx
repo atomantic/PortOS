@@ -62,6 +62,7 @@ describe('Swap from unused', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ingredient' }));
     await waitFor(() => expect(api.markMusicVideoPoolAssets).toHaveBeenCalledWith('mv-1', [{ kind: 'image', assetId: 'floor.png' }], 'ingredient', { silent: true }));
     expect(await screen.findByRole('button', { name: '★ Ingredients 1' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /still.*, ingredient: Reel on the floor/ })).toBeTruthy();
     // Tapping the active mark clears it.
     fireEvent.click(screen.getByRole('button', { name: 'Ingredient' }));
     await waitFor(() => expect(api.markMusicVideoPoolAssets).toHaveBeenLastCalledWith('mv-1', [{ kind: 'image', assetId: 'floor.png' }], null, { silent: true }));
@@ -82,7 +83,7 @@ describe('Swap from unused', () => {
     fireEvent.click(screen.getByRole('button', { name: /still: Reel on the floor/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(screen.getByRole('button', { name: 'Yes, delete' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /still: Out of focus/ }));
+    fireEvent.click(screen.getByRole('button', { name: /still, bad: Out of focus/ }));
     expect(screen.queryByRole('button', { name: 'Yes, delete' })).toBeNull();
   });
 
@@ -95,6 +96,7 @@ describe('Swap from unused', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete 1 bad' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
     expect(await screen.findByText('Delete pending')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /still.*, bad, delete pending/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: '✕ Bad 1' })).toBeTruthy();
   });
 
@@ -218,7 +220,7 @@ describe('keyboard and screen reader', () => {
     expect(status).toHaveTextContent('Selected still. Use it with the buttons before the list.');
     const said = status.firstChild;
     // The same words for another tile are still a new announcement.
-    fireEvent.click(screen.getByRole('button', { name: /still: Out of focus/ }));
+    fireEvent.click(screen.getByRole('button', { name: /still, bad: Out of focus/ }));
     expect(status.firstChild).not.toBe(said);
 
     const search = screen.getByLabelText('Search prompts or shot number');

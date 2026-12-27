@@ -22,12 +22,15 @@ async function videoTakeUrl(take) {
   return `/data/videos/${encodeURIComponent(filename)}`;
 }
 
-function TakeThumbnail({ take, kind, isSelected, rejected, playback, onOpenPreview }) {
+function TakeThumbnail({ take, name, kind, isSelected, rejected, bad, playback, onOpenPreview }) {
   const { playingId, setPlayingId } = playback;
   const playKey = take.takeId || take.assetId;
   // Under reduced motion the hover/focus preview is off: the still stays and pressing it opens the viewer.
   const reduceMotion = usePrefersReducedMotion();
   const playing = kind === 'video' && !reduceMotion && playingId === playKey;
+  const tierLabel = kind === 'video' ? musicVideoRenderTierLabel(take.tier) : null;
+  // An aria-label replaces the button's content, so it has to say what the badges and dimming show.
+  const described = [name, isSelected && 'in use', rejected && 'rejected', bad && 'bad', tierLabel?.toLowerCase()].filter(Boolean).join(', ');
   return (
     <button
       type="button"
@@ -35,7 +38,7 @@ function TakeThumbnail({ take, kind, isSelected, rejected, playback, onOpenPrevi
       onClick={() => onOpenPreview?.(takePreviewKey(take))}
       onMouseEnter={() => setPlayingId(playKey)}
       onFocus={() => setPlayingId(playKey)}
-      aria-label={`View ${kind === 'video' ? 'clip' : 'frame'} take full size`}
+      aria-label={`${described}: view ${kind === 'video' ? 'clip' : 'frame'} full size`}
       className={`relative block w-full rounded overflow-hidden focus:outline-none focus:ring-2 focus:ring-port-accent ${isSelected ? 'border-2 border-port-accent ring-4 ring-port-accent/50' : 'border border-port-border'} ${rejected ? 'opacity-40' : ''}`}
     >
       <TakeMediaImage take={take} alt="" loading="lazy" className="w-full aspect-video object-cover block bg-black" />
@@ -47,9 +50,9 @@ function TakeThumbnail({ take, kind, isSelected, rejected, playback, onOpenPrevi
         </span>
       )}
       {/* #16136: a clip rendered as a draft or a final says which. */}
-      {kind === 'video' && musicVideoRenderTierLabel(take.tier) && (
+      {tierLabel && (
         <span className="port-media-overlay-strong absolute bottom-1 left-1 rounded px-1 text-[10px]" data-testid="take-tier">
-          {musicVideoRenderTierLabel(take.tier)}
+          {tierLabel}
         </span>
       )}
     </button>
@@ -178,7 +181,7 @@ export function buildTakeActions({
   ].filter(Boolean);
 }
 
-function TakeActionBar({ cardActions, menuItems, savingDecision, menuOpen, onMenuOpenChange }) {
+function TakeActionBar({ name, cardActions, menuItems, savingDecision, menuOpen, onMenuOpenChange }) {
   if (!savingDecision && cardActions.length === 0 && menuItems.length === 0) return null;
   return (
     <>
@@ -197,7 +200,7 @@ function TakeActionBar({ cardActions, menuItems, savingDecision, menuOpen, onMen
             onClick={onClick}
             className={`inline-flex items-center justify-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50 ${iconOnly ? 'pointer-coarse:min-w-11' : ''} ${className}`}
             title={title}
-            aria-label={iconOnly ? label : undefined}
+            aria-label={`${label} ${name.toLowerCase()}`}
             aria-expanded={expanded}
           >
             <Icon size={11} className={Icon === Loader2 ? 'animate-spin' : undefined} aria-hidden="true" />{!iconOnly && <> {label}</>}
@@ -205,7 +208,7 @@ function TakeActionBar({ cardActions, menuItems, savingDecision, menuOpen, onMen
         ))}
         {menuItems.length > 0 && (
           <OverflowMenu
-            label="More take actions"
+            label={`More actions for ${name.toLowerCase()}`}
             items={menuItems}
             open={menuOpen}
             onOpenChange={onMenuOpenChange}
@@ -235,7 +238,7 @@ function TakeMovePicker({ take, scene, move, busy, savingMove }) {
   );
 }
 
-export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kind, thumbClass, isSelected, busy, saving, playback, verdict: verdictState, notes, move, actions, travel = null }) {
+export default function SceneTakeCard({ take, name, scene, project, greyboxPlaces, kind, thumbClass, isSelected, busy, saving, playback, verdict: verdictState, notes, move, actions, travel = null }) {
   const { openVerdict, setOpenVerdict } = verdictState;
   const { onOpenPreview, onReview, marks, checking } = actions;
   const { noteFor, openNote } = notes;
@@ -302,7 +305,7 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
   const outdated = revision && revision !== guide.placeRevision;
 
   return (
-    <li className={`${thumbClass} space-y-1 ${editingNote ? 'rounded outline outline-offset-2 outline-port-warning' : actions.deleteFor && actions.deleteFor === take.takeId ? 'rounded outline outline-offset-2 outline-port-error' : ''}`}
+    <li className={`${thumbClass} ${editingNote ? 'rounded outline outline-offset-2 outline-port-warning' : actions.deleteFor && actions.deleteFor === take.takeId ? 'rounded outline outline-offset-2 outline-port-error' : ''}`}
       onPointerDownCapture={(event) => { copyPointer.current = Boolean(event.target.closest('[data-asset-copy-trigger], [aria-haspopup="menu"]')); }}
       onPointerUpCapture={() => { if (copyPointer.current) setTimeout(() => { copyPointer.current = false; }, 0); }}
       onPointerCancelCapture={() => { copyPointer.current = false; }}
@@ -312,57 +315,60 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
           setPlayingId(null);
         }
       }}>
-      <TakeThumbnail take={take} kind={kind} isSelected={isSelected} rejected={rejected} playback={playback} onOpenPreview={onOpenPreview} />
-      <SceneTakeVerdict take={take} verdict={verdict} verdictOpen={verdictOpen} onToggle={() => setOpenVerdict(verdictOpen ? null : take.takeId)} />
-      {take.use === 'motion-reference' && <div className="flex flex-wrap gap-1 text-[10px]">
-        <span className="rounded border border-port-border px-1">Motion Ref</span>
-        {outdated && <span className="text-port-warning">Outdated layout</span>}
-      </div>}
-      {guide && <div className="flex flex-wrap gap-x-2 text-xs">
-        <a className="underline" href={`/data/images/${encodeURIComponent(guide.firstFrameId)}`} download>First still</a>
-        <a className="underline" href={`/data/images/${encodeURIComponent(guide.lastFrameId)}`} download>Last still</a>
-      </div>}
-      {sequenceLabel && (
-        <p className="break-words text-[10px] text-port-text-muted" title={sequenceTakeSummary(take, project?.scenes)} data-testid="sequence-take-label">
-          {sequenceLabel}
-        </p>
-      )}
-      {take.parentTakeId && (
-        <p className="break-words text-[10px] text-port-text-muted" data-testid="extend-take-label">Extends an earlier take</p>
-      )}
-      {/* #24585: a clip or still that came back short of what was asked says so on the take. */}
-      {deliveryShortfallChips(take.deliveryShortfall).map((chip) => (
-        <p key={chip} className="break-words text-[10px] text-port-warning" data-testid="take-delivery-shortfall">{chip}</p>
-      ))}
-      {/* #25030: a clip travelling against the shot's Screen travel. Mirror flips the whole shot, so only the take in use offers it. */}
-      {travel && (
-        <ClipTravelBadge advice={travel.advice} disabled={busy}
-          onMirror={isSelected ? travel.onMirror : null} mirrorLabel={scene.mirror === true ? 'Unmirror' : 'Mirror'}
-          onTrim={travel.onTrim && take.takeId ? (range) => travel.onTrim(take, range) : null} />
-      )}
-      {verdictOpen && <SceneTakeVerdictIssues verdict={verdict} />}
-      {judged && !editingNote && take.reasons?.length > 0 && (
-        <p className="text-[10px] text-port-warning break-words">{takeReasonsText(take.reasons)}</p>
-      )}
-      {take.note && !editingNote && (
-        <p className="text-[10px] text-port-warning break-words">{take.note}</p>
-      )}
-      {take.dependencies?.references?.some((ref) => ref.role === 'clipReferences' && ref.untrackedCastGuides) && (
-        <p className="text-[10px] text-port-warning break-words">Cast guide changes are not tracked. Review this take before use.</p>
-      )}
-      <TakeActionBar
-        cardActions={cardActions}
-        menuItems={menuItems}
-        savingDecision={savingDecision}
-        menuOpen={menuOpen}
-        onMenuOpenChange={handleMenuOpenChange}
-      />
-      {canExtendTake && (
-        <TakeExtend projectId={project.id} scene={scene} take={take} busy={busy} open={extending} onOpenChange={setExtending} hideTrigger />
-      )}
-      <AssetReferenceFeedback status={refCopy.status} manual={refCopy.manual} onDismiss={refCopy.dismiss} />
-      <SceneTakeWarnings scene={scene} take={take} project={project} frameTake={frameTake} isSelected={isSelected} onReview={onReview} busy={busy} saving={saving} />
-      {movable && moveFor === take.takeId && <TakeMovePicker take={take} scene={scene} move={move} busy={busy} savingMove={savingMove} />}
+      <div role="group" aria-label={name} className="space-y-1">
+        <TakeThumbnail take={take} name={name} kind={kind} isSelected={isSelected} rejected={rejected} bad={bad} playback={playback} onOpenPreview={onOpenPreview} />
+        <SceneTakeVerdict take={take} name={name} verdict={verdict} verdictOpen={verdictOpen} onToggle={() => setOpenVerdict(verdictOpen ? null : take.takeId)} />
+        {take.use === 'motion-reference' && <div className="flex flex-wrap gap-1 text-[10px]">
+          <span className="rounded border border-port-border px-1">Motion Ref</span>
+          {outdated && <span className="text-port-warning">Outdated layout</span>}
+        </div>}
+        {guide && <div className="flex flex-wrap gap-x-2 text-xs">
+          <a className="underline" href={`/data/images/${encodeURIComponent(guide.firstFrameId)}`} download>First still</a>
+          <a className="underline" href={`/data/images/${encodeURIComponent(guide.lastFrameId)}`} download>Last still</a>
+        </div>}
+        {sequenceLabel && (
+          <p className="break-words text-[10px] text-port-text-muted" title={sequenceTakeSummary(take, project?.scenes)} data-testid="sequence-take-label">
+            {sequenceLabel}
+          </p>
+        )}
+        {take.parentTakeId && (
+          <p className="break-words text-[10px] text-port-text-muted" data-testid="extend-take-label">Extends an earlier take</p>
+        )}
+        {/* #24585: a clip or still that came back short of what was asked says so on the take. */}
+        {deliveryShortfallChips(take.deliveryShortfall).map((chip) => (
+          <p key={chip} className="break-words text-[10px] text-port-warning" data-testid="take-delivery-shortfall">{chip}</p>
+        ))}
+        {/* #25030: a clip travelling against the shot's Screen travel. Mirror flips the whole shot, so only the take in use offers it. */}
+        {travel && (
+          <ClipTravelBadge advice={travel.advice} disabled={busy} actionContext={name.toLowerCase()}
+            onMirror={isSelected ? travel.onMirror : null} mirrorLabel={scene.mirror === true ? 'Unmirror' : 'Mirror'}
+            onTrim={travel.onTrim && take.takeId ? (range) => travel.onTrim(take, range) : null} />
+        )}
+        {verdictOpen && <SceneTakeVerdictIssues verdict={verdict} />}
+        {judged && !editingNote && take.reasons?.length > 0 && (
+          <p className="text-[10px] text-port-warning break-words">{takeReasonsText(take.reasons)}</p>
+        )}
+        {take.note && !editingNote && (
+          <p className="text-[10px] text-port-warning break-words">{take.note}</p>
+        )}
+        {take.dependencies?.references?.some((ref) => ref.role === 'clipReferences' && ref.untrackedCastGuides) && (
+          <p className="text-[10px] text-port-warning break-words">Cast guide changes are not tracked. Review this take before use.</p>
+        )}
+        <TakeActionBar
+          name={name}
+          cardActions={cardActions}
+          menuItems={menuItems}
+          savingDecision={savingDecision}
+          menuOpen={menuOpen}
+          onMenuOpenChange={handleMenuOpenChange}
+        />
+        {canExtendTake && (
+          <TakeExtend projectId={project.id} scene={scene} take={take} busy={busy} open={extending} onOpenChange={setExtending} hideTrigger />
+        )}
+        <AssetReferenceFeedback status={refCopy.status} manual={refCopy.manual} onDismiss={refCopy.dismiss} />
+        <SceneTakeWarnings scene={scene} take={take} name={name} project={project} frameTake={frameTake} isSelected={isSelected} onReview={onReview} busy={busy} saving={saving} />
+        {movable && moveFor === take.takeId && <TakeMovePicker take={take} scene={scene} move={move} busy={busy} savingMove={savingMove} />}
+      </div>
     </li>
   );
 }

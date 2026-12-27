@@ -20,12 +20,13 @@ export function plateVerdict(scene, take, project = null) {
   return { label: 'Unclear', tone: 'unverified', issues };
 }
 
-export function SceneTakeVerdict({ take, verdict, verdictOpen, onToggle }) {
+export function SceneTakeVerdict({ take, name, verdict, verdictOpen, onToggle }) {
   if (!verdict) return null;
   return (
     <div className="flex flex-wrap items-center gap-1 text-[10px] text-port-text-muted" title={take.originalName || takeProvenance(take)}>
       {verdict.issues.length ? (
         <button type="button" onClick={onToggle} aria-expanded={verdictOpen}
+          aria-label={`${verdict.label} (${verdict.issues.length}) for ${name.toLowerCase()}`}
           className={`rounded px-1 pointer-coarse:min-h-11 ${VERDICT_TONE[verdict.tone]}`} title="Show what the check found">
           {verdict.label} ({verdict.issues.length})
         </button>
@@ -42,7 +43,7 @@ export function SceneTakeVerdictIssues({ verdict }) {
   );
 }
 
-export default function SceneTakeWarnings({ scene, take, project, frameTake, isSelected, onReview, busy, saving }) {
+export default function SceneTakeWarnings({ scene, take, name, project, frameTake, isSelected, onReview, busy, saving }) {
   const savingAcknowledge = Boolean(take.takeId && saving?.has(takeControl.acknowledge(scene, take)));
   const savingConfirm = Boolean(take.takeId && saving?.has(takeControl.confirm(scene, take)));
   const savingAccept = Boolean(take.takeId && saving?.has(takeControl.acceptCharacters(scene, take)));
@@ -52,7 +53,7 @@ export default function SceneTakeWarnings({ scene, take, project, frameTake, isS
         <div key={check.id} className="space-y-1 text-xs text-port-warning">
           <p className="break-words">Rendering defect: {check.note}</p>
           {renderQualityAcknowledged(scene, take, project) ? <p>Explicitly acknowledged for this image.</p> : onReview && take.takeId && (
-            <button type="button" disabled={busy || savingAcknowledge} className="inline-flex min-h-11 items-center gap-1 rounded border border-port-warning px-2 py-1 disabled:opacity-50"
+            <button type="button" disabled={busy || savingAcknowledge} aria-label={`${savingAcknowledge ? 'Saving…' : 'Acknowledge rendering defect'} for ${name.toLowerCase()}`} className="inline-flex min-h-11 items-center gap-1 rounded border border-port-warning px-2 py-1 disabled:opacity-50"
               onClick={() => onReview(take, { acknowledgeRenderQuality: { basis: take.plateEvidence.basis, note: check.note } })}>
               {savingAcknowledge && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
               {savingAcknowledge ? 'Saving…' : 'Acknowledge rendering defect'}
