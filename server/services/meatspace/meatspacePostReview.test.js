@@ -513,15 +513,16 @@ describe('getRetentionReport', () => {
     await applySessionToReviewSchedule({ reviewResults: [{ skillId: 'refresh-recorded', passed: false }], now: day127 });
     await applySessionToReviewSchedule({ reviewResults: [{ skillId: 'refresh-recorded', passed: true }], now: day130 });
 
-    // Legacy skill with no stage/intervalDays/refresh metadata following the same sequence.
+    // Pre-upgrade legacy skill with no stage/intervalDays/refresh metadata that
+    // recovered under the old policy (reviewStage: 1, nextReviewAt +30d).
     store.skills['refresh-legacy'] = {
       ...defaultReviewEntry(skill({ skillId: 'refresh-legacy' }), masteredAt),
-      reviewStage: 0,
+      reviewStage: 1,
       status: 'fresh',
-      nextReviewAt: new Date(day130.getTime() + REVIEW_INTERVALS_DAYS[0] * DAY).toISOString(),
+      nextReviewAt: new Date(day130.getTime() + REVIEW_INTERVALS_DAYS[1] * DAY).toISOString(),
       reviewsTaken: 4,
       reviewsPassed: 3,
-      verificationPasses: 0,
+      verificationPasses: 1,
       reviewHistory: [
         { date: day7.toISOString(), passed: true },
         { date: day37.toISOString(), passed: true },
@@ -534,35 +535,81 @@ describe('getRetentionReport', () => {
     expect(report.trackedCount).toBe(2);
     // Both skills have 1 failed 90d check + 1 passed 3d refresh inside the 90d window → 50% overall.
     expect(report.retentionPct).toBe(50);
-    // The 3d refresh retries return skills to stage 0 (7d) without polluting the 7d review bucket.
+    // The 3d refresh retries must NOT pollute the 7d bucket; tracked counts reflect each skill's stored stage.
     expect(report.stages).toEqual([
-      { stage: 0, intervalDays: 7, tracked: 2, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
-      { stage: 1, intervalDays: 30, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      { stage: 0, intervalDays: 7, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      { stage: 1, intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
       { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 2, reviewsPassed: 0, retentionPct: 0 },
     ]);
 
-    // Passing the next scheduled check 7 days after recovery attributes that review to the 7d bucket.
+    // Passing the next scheduled check 7 days after recovery attributes the new recorded check to the 7d bucket.
     const day137 = new Date(day130.getTime() + REVIEW_INTERVALS_DAYS[0] * DAY);
     await applySessionToReviewSchedule({ reviewResults: [{ skillId: 'refresh-recorded', passed: true }], now: day137 });
-    store.skills['refresh-legacy'] = {
-      ...store.skills['refresh-legacy'],
+
+    const afterRecoveryCheck = await getRetentionReport(new Date(day137.getTime() + DAY));
+    expect(afterRecoveryCheck.retentionPct).toBe(60);
+    expect(afterRecoveryCheck.stages).toEqual([
+      { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 },
+      { stage: 1, intervalDays: 30, tracked: 2, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 2, reviewsPassed: 0, retentionPct: 0 },
+    ]);
+  });
+
+  it('preserves pre-upgrade refresh-to-30d stage attribution for metadata-less histories and excludes ambiguous post-refresh entries', async () => {
+    const masteredAt = new Date('2026-01-01T00:00:00.000Z');
+    const day7 = new Date(masteredAt.getTime() + 7 * DAY);
+    const day37 = new Date(day7.getTime() + 30 * DAY);
+    const day127 = new Date(day37.getTime() + 90 * DAY); // 90d check fails
+    const day130 = new Date(day127.getTime() + REFRESH_INTERVAL_DAYS * DAY); // 3d refresh passes
+    const day160 = new Date(day130.getTime() + REVIEW_INTERVALS_DAYS[1] * DAY); // pre-upgrade 30d verification passes
+    const now = new Date(day160.getTime() + DAY); // 90d window covers day127, day130, day160
+
+    // Pre-upgrade metadata-less history: pass 7d -> pass 30d -> fail 90d -> pass 3d refresh -> pass 30d check.
+    store.skills['pre-upgrade-refresh-30d'] = {
+      ...defaultReviewEntry(skill({ skillId: 'pre-upgrade-refresh-30d' }), masteredAt),
+      reviewStage: 2,
+      status: 'fresh',
+      nextReviewAt: new Date(day160.getTime() + REVIEW_INTERVALS_DAYS[2] * DAY).toISOString(),
+      reviewsTaken: 5,
+      reviewsPassed: 4,
+      verificationPasses: 2,
+      reviewHistory: [
+        { date: day7.toISOString(), passed: true },
+        { date: day37.toISOString(), passed: true },
+        { date: day127.toISOString(), passed: false },
+        { date: day130.toISOString(), passed: true },
+        { date: day160.toISOString(), passed: true },
+      ],
+    };
+
+    // Genuinely ambiguous post-refresh metadata-less entry (2 days after refresh — below 7d horizon).
+    const day132 = new Date(day130.getTime() + 2 * DAY);
+    store.skills['ambiguous-post-refresh'] = {
+      ...defaultReviewEntry(skill({ skillId: 'ambiguous-post-refresh' }), masteredAt),
       reviewStage: 1,
-      nextReviewAt: new Date(day137.getTime() + REVIEW_INTERVALS_DAYS[1] * DAY).toISOString(),
+      status: 'fresh',
+      nextReviewAt: new Date(day160.getTime() + REVIEW_INTERVALS_DAYS[1] * DAY).toISOString(),
       reviewsTaken: 5,
       reviewsPassed: 4,
       verificationPasses: 1,
       reviewHistory: [
-        ...store.skills['refresh-legacy'].reviewHistory,
-        { date: day137.toISOString(), passed: true },
+        { date: day7.toISOString(), passed: true },
+        { date: day37.toISOString(), passed: true },
+        { date: day127.toISOString(), passed: false },
+        { date: day130.toISOString(), passed: true },
+        { date: day132.toISOString(), passed: true },
       ],
     };
 
-    const afterRecoveryCheck = await getRetentionReport(new Date(day137.getTime() + DAY));
-    expect(afterRecoveryCheck.retentionPct).toBe(67);
-    expect(afterRecoveryCheck.stages).toEqual([
-      { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
-      { stage: 1, intervalDays: 30, tracked: 2, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
-      { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 2, reviewsPassed: 0, retentionPct: 0 },
+    const report = await getRetentionReport(now);
+    expect(report.trackedCount).toBe(2);
+    // Both skills have 3 in-window reviews (1 fail + 2 passes) -> 4/6 = 67% overall.
+    expect(report.retentionPct).toBe(67);
+    // day160 (30d after refresh) attributes to the 30d bucket (NOT 7d); day132 (< 7d) is excluded as ambiguous.
+    expect(report.stages).toEqual([
+      { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      { stage: 1, intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 },
+      { stage: 2, intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 2, reviewsPassed: 0, retentionPct: 0 },
     ]);
   });
 
