@@ -115,8 +115,10 @@ async function buildAndPersist(
     allowDownload,
     allowFallback = true,
     rebuild = false,
+    signal,
   } = {},
 ) {
+  signal?.throwIfAborted();
   const chosenBackend = AVATAR_BACKENDS.includes(backend) ? backend : 'auto';
   // Refreshing the procedural mesh must not retry an auto fallback or
   // change the user's backend preference for subsequent geometry edits.
@@ -125,7 +127,10 @@ async function buildAndPersist(
     mhrAssetsDir,
     allowDownload: rebuild ? false : allowDownload,
     allowFallback,
+    signal,
   });
+  // Commit boundary: aborting before persistence leaves disk and library untouched.
+  signal?.throwIfAborted();
   const { fallbackFrom, fallbackReason } = rebuild ? record.build : built;
   const { dir, recordPath, glbPath } = avatarPaths(record.id, dataDir);
   await ensureDir(dir);
@@ -202,20 +207,23 @@ export async function getHumanoidAvatarGlbPath(id, { dataDir = defaultAvatarsDir
 }
 
 export async function attachHumanoidAvatarToCast(id, options) {
+  options?.signal?.throwIfAborted();
   return queueAvatarWrite(id, () => attachToCastLocked(id, options));
 }
 
 async function attachToCastLocked(
   id,
-  { castIngredientId = null, dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile } = {},
+  { castIngredientId = null, dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile, signal } = {},
 ) {
+  signal?.throwIfAborted();
   const existing = await getHumanoidAvatar(id, { dataDir });
   const targetCastId = castIngredientId || existing.spec?.castIngredientId;
   if (!targetCastId) {
     throw new ServerError('Specify a Cast catalog ingredient id before attaching.', { status: 400, code: 'CAST_ID_REQUIRED' });
   }
   const glbPath = await getHumanoidAvatarGlbPath(id, { dataDir });
-  const glbBuffer = await readFile(glbPath);
+  const glbBuffer = await readFile(glbPath, signal ? { signal } : undefined);
+  signal?.throwIfAborted();
   const nextSpec = withPortraitLook(existing, mergeAvatarSpec(existing.spec, { castIngredientId: targetCastId }));
   const media = await attachMediaFn({
     ingredientId: targetCastId,
@@ -252,8 +260,9 @@ async function attachToCastLocked(
 
 export async function createHumanoidAvatar(
   { spec = {}, instructions = null, castIngredientId = null, attachToCast = false, backend = 'auto', allowDownload: bodyAllowDownload } = {},
-  { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile, mhrAssetsDir, allowDownload } = {},
+  { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile, mhrAssetsDir, allowDownload, signal } = {},
 ) {
+  signal?.throwIfAborted();
   let mergedSpec = normalizeAvatarSpec(spec);
   let instructionResult = null;
   if (typeof instructions === 'string' && instructions.trim()) {
@@ -284,14 +293,17 @@ export async function createHumanoidAvatar(
     mhrAssetsDir,
     allowDownload: effectiveAllowDownload,
     allowFallback: true,
+    signal,
   });
 
   let attachedMedia = null;
   if (attachToCast && record.spec.castIngredientId) {
+    signal?.throwIfAborted();
     const attached = await attachHumanoidAvatarToCast(id, {
       castIngredientId: record.spec.castIngredientId,
       dataDir,
       attachMediaFn,
+      signal,
     });
     attachedMedia = attached.media;
     return { avatar: attached.avatar, instructionResult, media: attachedMedia };
@@ -320,8 +332,10 @@ export async function importMetaHumanAvatar(
     dataDir = defaultAvatarsDir(),
     attachMediaFn = uploadIngredientMediaFile,
     convertFbxFn = convertMetaHumanFbxToGlb,
+    signal,
   } = {},
 ) {
+  signal?.throwIfAborted();
   let rawBytes = null;
   let sourceFormat = null;
   let sourceFilename = null;
@@ -362,9 +376,10 @@ export async function importMetaHumanAvatar(
       }
       sourceFormat = ext.slice(1);
       sourceFilename = basename(sourcePath).slice(0, 128);
+      signal?.throwIfAborted();
       rawBytes = ext === '.fbx'
-        ? await convertFbxFn(sourcePath, { allowExternalTextures: true })
-        : new Uint8Array(await readFile(sourcePath));
+        ? await convertFbxFn(sourcePath, { allowExternalTextures: true, ...(signal ? { signal } : {}) })
+        : new Uint8Array(await readFile(sourcePath, signal ? { signal } : undefined));
     } else if (dataBase64) {
       const safeName = basename(String(filename || '')).slice(0, 128);
       const ext = extname(safeName).toLowerCase();
@@ -392,10 +407,11 @@ export async function importMetaHumanAvatar(
       sourceFormat = ext.slice(1);
       sourceFilename = safeName;
       if (ext === '.fbx') {
+        signal?.throwIfAborted();
         tempDir = await mkdtemp(join(tmpdir(), 'portos-metahuman-upload-'));
         const tempFbx = join(tempDir, 'input.fbx');
-        await fsWriteFile(tempFbx, decoded);
-        rawBytes = await convertFbxFn(tempFbx, { allowExternalTextures: false, allowedRoot: tempDir });
+        await fsWriteFile(tempFbx, decoded, signal ? { signal } : undefined);
+        rawBytes = await convertFbxFn(tempFbx, { allowExternalTextures: false, allowedRoot: tempDir, ...(signal ? { signal } : {}) });
       } else {
         rawBytes = new Uint8Array(decoded.buffer, decoded.byteOffset, decoded.byteLength);
       }
@@ -406,6 +422,7 @@ export async function importMetaHumanAvatar(
       });
     }
 
+    signal?.throwIfAborted();
     let normalized;
     try {
       normalized = normalizeMetaHumanGlb(rawBytes);
@@ -461,6 +478,8 @@ export async function importMetaHumanAvatar(
       updatedAt: now,
     };
 
+    // Commit boundary: aborting before persistence leaves disk and library untouched.
+    signal?.throwIfAborted();
     const { dir, recordPath, glbPath } = avatarPaths(id, dataDir);
     await ensureDir(dir);
     await atomicWrite(glbPath, Buffer.from(normalized.glb));
@@ -483,10 +502,12 @@ export async function importMetaHumanAvatar(
 
     let attachedMedia = null;
     if (attachToCast && record.spec.castIngredientId) {
+      signal?.throwIfAborted();
       const attached = await attachHumanoidAvatarToCast(id, {
         castIngredientId: record.spec.castIngredientId,
         dataDir,
         attachMediaFn,
+        signal,
       });
       attachedMedia = attached.media;
       return { avatar: attached.avatar, importReport, media: attachedMedia };
@@ -501,14 +522,16 @@ export async function importMetaHumanAvatar(
 // A slow Cast upload must not restore an older build revision after a rebuild
 // or recreate a deleted record. One queue covers the entire read/write cycle.
 export async function updateHumanoidAvatar(id, patch, options) {
+  options?.signal?.throwIfAborted();
   return queueAvatarWrite(id, () => updateAvatarLocked(id, patch, options));
 }
 
 async function updateAvatarLocked(
   id,
   { spec = null, instructions = null, castIngredientId = undefined, attachToCast = false, backend = undefined, allowDownload: bodyAllowDownload, rebuild = false } = {},
-  { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile, mhrAssetsDir, allowDownload } = {},
+  { dataDir = defaultAvatarsDir(), attachMediaFn = uploadIngredientMediaFile, mhrAssetsDir, allowDownload, signal } = {},
 ) {
+  signal?.throwIfAborted();
   const existing = await getHumanoidAvatar(id, { dataDir });
   const isMetaHuman = existing.build?.backend === 'metahuman';
 
@@ -572,6 +595,7 @@ async function updateAvatarLocked(
   let record;
   if (isMetaHuman || (!rebuild && geometryUnchanged && backendUnchanged && !retryingFallbackDownload && (await glbExists(glbPath)))) {
     // Imported MetaHuman GLBs and metadata-only edits keep the existing GLB intact.
+    signal?.throwIfAborted();
     await atomicWrite(recordPath, JSON.stringify(nextRecord, null, 2));
     record = withModelUrl(nextRecord);
     if (nextSpec.name !== existing.spec.name || lookChanged) announceAvatarChange();
@@ -585,16 +609,19 @@ async function updateAvatarLocked(
       mhrAssetsDir,
       allowDownload: effectiveAllowDownload,
       allowFallback,
+      signal,
     });
     record = built.record;
   }
 
   let attachedMedia = null;
   if (attachToCast && record.spec.castIngredientId) {
+    signal?.throwIfAborted();
     const attached = await attachToCastLocked(id, {
       castIngredientId: record.spec.castIngredientId,
       dataDir,
       attachMediaFn,
+      signal,
     });
     attachedMedia = attached.media;
     return { avatar: attached.avatar, instructionResult, media: attachedMedia };
@@ -603,10 +630,13 @@ async function updateAvatarLocked(
   return { avatar: record, instructionResult, media: attachedMedia };
 }
 
-export async function deleteHumanoidAvatar(id, { dataDir = defaultAvatarsDir() } = {}) {
+export async function deleteHumanoidAvatar(id, { dataDir = defaultAvatarsDir(), signal } = {}) {
+  signal?.throwIfAborted();
   return queueAvatarWrite(id, async () => {
+    signal?.throwIfAborted();
     const { dir } = avatarPaths(id, dataDir);
     await getHumanoidAvatar(id, { dataDir });
+    signal?.throwIfAborted();
     await rm(dir, { recursive: true, force: true });
     announceAvatarChange();
     return { deleted: true, id };

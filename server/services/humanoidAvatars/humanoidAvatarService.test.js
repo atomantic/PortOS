@@ -414,4 +414,106 @@ describe('humanoidAvatarService', () => {
       await rm(emptyCache, { recursive: true, force: true });
     }
   });
+
+  it('cancels MetaHuman import before the commit boundary without publishing an avatar, and retry publishes only one', async () => {
+    const synthGlb = buildSyntheticMetaHumanGlb();
+    const fbxPath = join(dataDir, 'large_metahuman.fbx');
+    await writeFile(fbxPath, Buffer.from('synthetic-fbx-header'));
+
+    const abortController = new AbortController();
+    let converterSignal = null;
+    const convertFbxFn = vi.fn(async (_path, { signal } = {}) => {
+      converterSignal = signal;
+      return new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        // Simulate a slow Blender conversion that finishes only if not cancelled.
+        setTimeout(() => resolve(synthGlb), 5000);
+      });
+    });
+
+    const firstImport = importMetaHumanAvatar(
+      { name: 'Cancelled Hero', sourcePath: fbxPath, allowLocalPath: true },
+      { dataDir, convertFbxFn, signal: abortController.signal },
+    );
+
+    // Wait until converter has started, then cancel.
+    await vi.waitFor(() => expect(convertFbxFn).toHaveBeenCalledTimes(1));
+    abortController.abort();
+
+    await expect(firstImport).rejects.toMatchObject({ name: 'AbortError' });
+    expect(converterSignal?.aborted).toBe(true);
+    expect(await listHumanoidAvatars({ dataDir })).toHaveLength(0);
+
+    // Retrying with a fresh request publishes exactly one avatar (no duplicate from the cancelled run).
+    const retryImport = await importMetaHumanAvatar(
+      { name: 'Retried Hero', sourcePath: fbxPath, allowLocalPath: true },
+      { dataDir, convertFbxFn: vi.fn(async () => synthGlb) },
+    );
+    expect(retryImport.avatar.spec.name).toBe('Retried Hero');
+    const listed = await listHumanoidAvatars({ dataDir });
+    expect(listed).toHaveLength(1);
+    expect(listed[0].id).toBe(retryImport.avatar.id);
+  });
+
+  it('cancels an in-flight rebuild before persisting so saved avatar and subsequent edits are not overwritten', async () => {
+    const { avatar } = await createHumanoidAvatar({ spec: { name: 'Initial', body: { heightCm: 170 } }, backend: 'procedural' }, { dataDir });
+    const glbPath = await getHumanoidAvatarGlbPath(avatar.id, { dataDir });
+    const initialGlb = await readFile(glbPath);
+
+    // Abort an update whose MHR download is still in flight; it must not fall back to procedural or overwrite the record.
+    const emptyCache = await mkdtemp(join(tmpdir(), 'portos-mhr-cancel-'));
+    const abortController = new AbortController();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((_url, { signal } = {}) => new Promise((_resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }));
+
+    try {
+      const slowRebuild = updateHumanoidAvatar(
+        avatar.id,
+        { spec: { name: 'Stale Rebuild', style: 'realistic', body: { heightCm: 199 } }, backend: 'auto', allowDownload: true },
+        { dataDir, mhrAssetsDir: emptyCache, signal: abortController.signal },
+      );
+
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+      abortController.abort();
+
+      await expect(slowRebuild).rejects.toMatchObject({ name: 'AbortError' });
+
+      // Saved avatar record and GLB remain untouched.
+      const unchanged = await getHumanoidAvatar(avatar.id, { dataDir });
+      expect(unchanged.spec.name).toBe('Initial');
+      expect(unchanged.spec.body.heightCm).toBe(170);
+      expect(Buffer.compare(initialGlb, await readFile(glbPath))).toBe(0);
+
+      // A subsequent edit commits cleanly without interference from the cancelled rebuild.
+      const newerEdit = await updateHumanoidAvatar(
+        avatar.id,
+        { spec: { name: 'After Cancel', body: { heightCm: 182 } }, backend: 'procedural' },
+        { dataDir },
+      );
+      expect(newerEdit.avatar.spec.name).toBe('After Cancel');
+      expect(newerEdit.avatar.spec.body.heightCm).toBe(182);
+    } finally {
+      fetchSpy.mockRestore();
+      await rm(emptyCache, { recursive: true, force: true });
+    }
+  });
+
+  it('cancels createHumanoidAvatar when aborted before persistence and writes zero avatars', async () => {
+    const abortController = new AbortController();
+    abortController.abort();
+
+    await expect(
+      createHumanoidAvatar({ spec: { name: 'Never Created' }, backend: 'procedural' }, { dataDir, signal: abortController.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(await listHumanoidAvatars({ dataDir })).toHaveLength(0);
+  });
 });

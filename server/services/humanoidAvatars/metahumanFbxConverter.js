@@ -25,8 +25,10 @@ export async function convertMetaHumanFbxToGlb(
     resolvePython = resolveRiggingPython,
     runWorker = runRiggingWorker,
     tempRoot = tmpdir(),
+    signal,
   } = {},
 ) {
+  signal?.throwIfAborted();
   const python = resolvePython();
   if (!python) {
     throw new ServerError(
@@ -40,6 +42,7 @@ export async function convertMetaHumanFbxToGlb(
   const outputGlb = join(workDir, 'converted.glb');
 
   try {
+    signal?.throwIfAborted();
     await writeFile(
       jobFile,
       JSON.stringify({
@@ -48,13 +51,16 @@ export async function convertMetaHumanFbxToGlb(
         allowExternalTextures: Boolean(allowExternalTextures),
         allowedRoot: allowedRoot || dirname(fbxPath),
       }, null, 2),
+      signal ? { signal } : undefined,
     );
     const result = await runWorker({
       python,
       script: WORKER_SCRIPT,
       jobFile,
       timeoutMs: FBX_CONVERT_TIMEOUT_MS,
+      signal,
     });
+    signal?.throwIfAborted();
     if (result.code !== 0) {
       throw new ServerError(
         `Blender failed to convert MetaHuman FBX to GLB: ${(result.tail || 'unknown error').slice(-400)}`,
@@ -68,7 +74,7 @@ export async function convertMetaHumanFbxToGlb(
         { status: 422, code: 'CONVERTED_GLB_TOO_LARGE' },
       );
     }
-    return new Uint8Array(await readFile(outputGlb));
+    return new Uint8Array(await readFile(outputGlb, signal ? { signal } : undefined));
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }

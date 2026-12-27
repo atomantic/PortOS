@@ -379,17 +379,20 @@ export default function HumanoidAvatarEditor() {
   }, [backend, mpfb2Retry]);
 
   useEffect(() => () => {
-    opAbortRef.current?.abort();
+    opAbortRef.current?.controller.abort();
     opAbortRef.current = null;
   }, []);
 
   const handleCancelOperation = useCallback(() => {
-    const controller = opAbortRef.current;
-    if (!controller) return;
+    const active = opAbortRef.current;
+    if (!active) return;
     opAbortRef.current = null;
     opRunIdRef.current += 1;
-    controller.abort();
+    active.controller.abort();
     setOperation(null);
+    if (active.type === 'install-mpfb2') {
+      setMpfb2Retry((n) => n + 1);
+    }
   }, []);
 
   const handleDismissOperation = useCallback(() => {
@@ -400,7 +403,7 @@ export default function HumanoidAvatarEditor() {
     if (opAbortRef.current) return false;
     const controller = new AbortController();
     const runId = ++opRunIdRef.current;
-    opAbortRef.current = controller;
+    opAbortRef.current = { controller, type };
     setOperation({ type, status: 'running', stage, controller });
     try {
       const result = await execute({

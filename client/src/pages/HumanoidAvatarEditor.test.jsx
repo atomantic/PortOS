@@ -791,4 +791,27 @@ describe('HumanoidAvatarEditor', () => {
     await waitFor(() => expect(mockApi.installMpfb2).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByTestId('build-status-banner')).toBeNull());
   });
+
+  it('reconciles MPFB2 readiness status after cancelling an in-flight install', async () => {
+    const installPending = deferred();
+    let capturedSignal = null;
+    mockApi.installMpfb2.mockImplementationOnce((_payload, options) => {
+      capturedSignal = options?.signal ?? null;
+      return installPending.promise;
+    });
+    mountEditor();
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText('Body backend'), { target: { value: 'mpfb2' } });
+    await screen.findByTestId('mpfb2-status-banner');
+    const initialStatusCalls = mockApi.getMpfb2Status.mock.calls.length;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Install MakeHuman assets' }));
+    expect(await screen.findByTestId('build-status-banner')).toHaveTextContent('Installing MakeHuman assets…');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(screen.queryByTestId('build-status-banner')).toBeNull();
+    await waitFor(() => expect(mockApi.getMpfb2Status).toHaveBeenCalledTimes(initialStatusCalls + 1));
+  });
 });
