@@ -1,53 +1,36 @@
-/** Load only the immutable local Callable Tiny set; the dedicated worker never sends speech over HTTP. */
-import { CALLABLE_ASSETS, CALLABLE_ASSET_ROOT, CALLABLE_VERSION } from '../../../server/lib/voice/callableAssets.js';
+/** Load the exact local Callable Tiny set in an opaque worker from verified in-memory bytes only. */
 import { CALLABLE_ARKIT_NAMES } from '../lib/voiceRigCallablePose.js';
 
-export async function loadVoiceRigCallableRuntime() {
-  if (!self.crypto?.subtle) throw new Error('Callable Tiny requires a secure browser context');
-  const root = new URL(CALLABLE_ASSET_ROOT, self.location.origin);
-  const assetUrl = name => {
-    if (!Object.hasOwn(CALLABLE_ASSETS, name)) throw new Error('Unrecognized Callable Tiny asset');
-    return new URL(name, root).href;
+export async function loadVoiceRigCallableRuntime(assets) {
+  const bytes = name => {
+    if (!Object.hasOwn(assets, name) || !(assets[name] instanceof ArrayBuffer)) throw new Error('Missing Callable Tiny asset');
+    return assets[name];
   };
-  const allowed = new Set(Object.keys(CALLABLE_ASSETS).map(assetUrl));
-  const nativeFetch = self.fetch.bind(self);
-  // This dedicated worker has no other HTTP purpose. Keep even accidental
-  // upstream fallback fetches on the verified local, read-only asset surface.
-  self.fetch = (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input, root).href;
-    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
-    if (!allowed.has(url) || method.toUpperCase() !== 'GET') throw new Error('Callable Tiny network request denied');
-    return nativeFetch(url, { redirect: 'error', credentials: 'same-origin', cache: 'no-store' });
-  };
-  // Secure contexts supply SHA-256. An unsupported or insecure browser simply
-  // keeps the default animation, rather than executing unverified model data.
-  const verified = async name => {
-    const pin = CALLABLE_ASSETS[name];
-    const response = await self.fetch(assetUrl(name));
-    if (!response.ok) throw new Error('Callable Tiny is unavailable');
-    const bytes = await response.arrayBuffer();
-    if (!self.crypto?.subtle || bytes.byteLength !== pin.bytes) throw new Error('Callable Tiny asset verification unavailable');
-    const hash = [...new Uint8Array(await self.crypto.subtle.digest('SHA-256', bytes))].map(n => n.toString(16).padStart(2, '0')).join('');
-    if (hash !== pin.sha256) throw new Error('Callable Tiny asset integrity check failed');
-    return bytes;
-  };
-  // The server verifies every module before serving it. Static relative
-  // imports resolve only to other allowlisted modules; no CDN or npm loader.
-  const { LipSync, Arkit, VERSION } = await import(/* @vite-ignore */ assetUrl('js/index.js'));
-  const ort = await import(/* @vite-ignore */ assetUrl('dist/ort.wasm.min.mjs'));
-  if (VERSION !== CALLABLE_VERSION) throw new Error('Unexpected Callable Tiny version');
+  const text = name => new TextDecoder().decode(bytes(name));
+  const url = source => URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+  const engine = url(text('js/engine.js'));
+  const arkitModule = url(text('js/arkit.js'));
+  const gnm = url(text('js/gnm.js').replace("'./arkit.js'", JSON.stringify(arkitModule)));
+  // Rewrite only the fixed relative imports in the exact pinned source.
+  // Optional Node/CDN loaders are never invoked, and CSP denies network.
+  const index = url(text('js/index.js')
+    .replace("'./engine.js'", JSON.stringify(engine))
+    .replace("'./arkit.js'", JSON.stringify(arkitModule))
+    .replace("'./gnm.js'", JSON.stringify(gnm)));
+  const ortModule = url(text('dist/ort.wasm.min.mjs'));
+  const wasmModule = url(text('dist/ort-wasm-simd-threaded.mjs'));
+  const { LipSync, Arkit, VERSION } = await import(index);
+  const ort = await import(ortModule);
+  if (VERSION !== '0.9.0') throw new Error('Unexpected Callable Tiny version');
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.proxy = false;
-  ort.env.wasm.wasmPaths = {
-    mjs: assetUrl('dist/ort-wasm-simd-threaded.mjs'),
-    wasm: assetUrl('dist/ort-wasm-simd-threaded.wasm'),
-  };
-  ort.env.wasm.wasmBinary = await verified('dist/ort-wasm-simd-threaded.wasm');
+  ort.env.wasm.wasmPaths = { mjs: wasmModule };
+  ort.env.wasm.wasmBinary = bytes('dist/ort-wasm-simd-threaded.wasm');
   const settings = { ahead: 0, expressiveness: 2 };
   const model = await LipSync.load(ort, {
-    model: 'tiny', load: name => verified('models/tiny/' + name), session: { executionProviders: ['wasm'] }, ...settings,
+    model: 'tiny', load: async name => bytes('models/tiny/' + name), session: { executionProviders: ['wasm'] }, ...settings,
   });
-  const arkit = await Arkit.load({ model: 'tiny', load: name => verified('models/arkit/' + name) });
+  const arkit = await Arkit.load({ model: 'tiny', load: async name => bytes('models/arkit/' + name) });
   if (model.nano || arkit.names.length !== CALLABLE_ARKIT_NAMES.length || !arkit.names.every((name, index) => name === CALLABLE_ARKIT_NAMES[index])) {
     throw new Error('Unexpected Callable Tiny rig contract');
   }

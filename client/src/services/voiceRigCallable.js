@@ -1,5 +1,6 @@
 /** Observe a bounded window of scheduled assistant speech and sample learned mouth poses without delaying playback. */
 import { callableMouthPose } from '../lib/voiceRigCallablePose.js';
+import { createCallableSandboxWorker } from './voiceRigCallableSandbox.js';
 import { deviceTimeMs } from './voicePlaybackReference.js';
 
 // A bounded side channel: one inference request at a time and no utterance
@@ -25,7 +26,7 @@ function mono(buffer, start, count) {
   return pcm;
 }
 
-const startWorker = () => new Worker(new URL('./voiceRigCallable.worker.js', import.meta.url), { type: 'module' });
+const startWorker = createCallableSandboxWorker;
 
 export function createVoiceRigCallable({ createWorker = startWorker, now = () => performance.now() } = {}) {
   const createdAt = now();

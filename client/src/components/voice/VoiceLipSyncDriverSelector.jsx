@@ -40,7 +40,7 @@ export default function VoiceLipSyncDriverSelector({ value = 'baseline', onChang
       <p className="text-port-text-muted">Callable Tiny uses a local mouth-motion model. Late, missing or unavailable results use the default driver without delaying audio.</p>
       {value === 'callable-tiny' && (
         <div className="space-y-1">
-          {status?.installed ? <p className="text-port-text-muted">Verified runtime installed · v{status.version}</p> : (
+          {status?.available === false ? <p className="text-port-text-muted">Callable Tiny is not available while browser isolation verification is pending. The default driver remains active.</p> : status?.installed ? <p className="text-port-text-muted">Verified runtime installed · v{status.version}</p> : (
             <button type="button" disabled={disabled || busy} onClick={install}
               className="min-h-11 rounded-lg border border-port-border px-3 py-1 text-port-text">
               {busy ? 'Verifying and installing…' : 'Install / repair Callable Tiny (~53 MB download)'}

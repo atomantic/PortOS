@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { decodeHeadAudioModel, registerVoiceRigOutput, resetVoiceRigOutput, sampleVoiceRigCallableSpeech, sampleVoiceRigSpeech, subscribeVoiceRigSpeech, trackVoiceRigBuffer } from './voiceRigAudio.js';
 import { NEUTRAL_RIG_POSE } from '../lib/voiceRigMotion.js';
 
+vi.mock('./voiceRigCallableSandbox.js', () => ({ createCallableSandboxWorker: () => new Worker() }));
+
 it('opts into learned mouth-only frames after scheduled playback and discards stale replies on cut', () => {
   const workers = [];
   vi.stubGlobal('Worker', class {

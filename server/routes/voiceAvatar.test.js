@@ -147,3 +147,9 @@ it('keeps optional Callable status, install and immutable asset reads operator-o
   expect((await request(app).post(base + '/callable/install').send({ url: 'https://example.com/' })).status).toBe(400);
   expect((await request(app).get(base + '/callable/assets/private/credentials.json')).status).toBe(404);
 });
+
+it('fails closed until the actual pinned opaque browser runtime is verified', async () => {
+  expect((await request(app).get(base + '/callable/status')).body).toMatchObject({ available: false, installed: false });
+  expect((await request(app).post(base + '/callable/install').send({})).status).toBe(503);
+  expect((await request(app).get(base + '/callable/assets/js/index.js')).status).toBe(503);
+});

@@ -1,4 +1,6 @@
 /** Optional Callable Tiny v0.9.0 / ORT 1.31.1: audited immutable allowlist. Data only; safe to import in the client. */
+// Remain fail-closed until the exact pinned runtime passes an intact opaque-browser benchmark.
+export const CALLABLE_BROWSER_VERIFIED = false;
 export const CALLABLE_VERSION = "0.9.0";
 export const CALLABLE_ASSET_ROOT = "/api/voice/avatar/callable/assets/";
 export const CALLABLE_ASSETS = Object.freeze({

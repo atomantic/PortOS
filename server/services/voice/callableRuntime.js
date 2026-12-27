@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { PATHS } from '../../lib/paths.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { CALLABLE_ASSETS, CALLABLE_VERSION } from '../../lib/voice/callableAssets.js';
+import { CALLABLE_ASSETS, CALLABLE_VERSION, CALLABLE_BROWSER_VERIFIED } from '../../lib/voice/callableAssets.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 
 const exec = promisify(execFile);
@@ -47,7 +47,16 @@ export async function describeCallableRuntime(dir = versionDir) {
   return { installed, version: CALLABLE_VERSION, bytes: Object.values(CALLABLE_ASSETS).reduce((sum, pin) => sum + pin.bytes, 0) };
 }
 
-export const readCallableAsset = name => readVerifiedCallableAsset(versionDir, name);
+export async function readCallableAsset(name) {
+  if (!pinFor(name)) throw new ServerError('Unknown Callable asset', { status: 404 });
+  if (!CALLABLE_BROWSER_VERIFIED) throw new ServerError('Callable Tiny browser isolation verification is pending', { status: 503 });
+  return readVerifiedCallableAsset(versionDir, name);
+}
+
+export async function callableRuntimeStatus() {
+  if (!CALLABLE_BROWSER_VERIFIED) return { available: false, installed: false, version: CALLABLE_VERSION };
+  return { available: true, ...await describeCallableRuntime() };
+}
 
 async function download(pin, fetchImpl) {
   // Fixed URL, no redirects, no auth, bounded body; verify before any parsing.
@@ -110,4 +119,7 @@ export async function installCallableAssets({ fetchImpl = fetch, base = root, ta
   } finally { await rm(stage, { recursive: true, force: true }); }
 }
 
-export const installCallableRuntime = () => installFlights.run('tiny', installCallableAssets);
+export async function installCallableRuntime() {
+  if (!CALLABLE_BROWSER_VERIFIED) throw new ServerError('Callable Tiny browser isolation verification is pending', { status: 503 });
+  return { available: true, ...await installFlights.run('tiny', installCallableAssets) };
+}
