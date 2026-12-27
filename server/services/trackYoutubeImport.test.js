@@ -222,4 +222,54 @@ describe('startYoutubeImport — cancellation windows', () => {
     expect(broadcastSse).toHaveBeenCalledWith(expect.anything(), { type: 'canceled' });
     expect(createTrack).not.toHaveBeenCalled();
   });
+
+  it('kills a child process that registers after cancel already landed before spawn', async () => {
+    let downloader;
+    downloadAudioToTempMp3.mockImplementationOnce((opts) => new Promise((resolve) => { downloader = { opts, resolve }; }));
+
+    const { jobId } = await startYoutubeImport('https://youtu.be/dQw4w9WgXcQ');
+    await vi.waitFor(() => expect(downloader).toBeDefined());
+
+    expect(cancelYoutubeImport(jobId)).toBe(true);
+    expect(killWithEscalation).not.toHaveBeenCalled();
+
+    const proc = { pid: 9002 };
+    downloader.opts.registerProcess(proc);
+    expect(killWithEscalation).toHaveBeenCalledWith(proc, expect.objectContaining({ label: 'yt-dlp import' }));
+
+    downloader.opts.registerProcess(null);
+    downloader.resolve({ outcome: 'canceled' });
+    for (let i = 0; i < 6; i += 1) await new Promise((r) => setImmediate(r));
+
+    expect(broadcastSse).toHaveBeenCalledWith(expect.anything(), { type: 'canceled' });
+    expect(importUploadedTrack).not.toHaveBeenCalled();
+    expect(createTrack).not.toHaveBeenCalled();
+  });
+});
+
+describe('startYoutubeImport — error log scrubbing', () => {
+  it('scrubs query parameters, fragments, and credentials from URLs echoed in failure logs', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const signedUrl = 'https://alice:hunter2@rr1.googlevideo.com/videoplayback?sig=SIGNEDTOKEN&expire=99999#frag';
+      downloadAudioToTempMp3.mockResolvedValueOnce({
+        outcome: 'failed',
+        reason: `ERROR: unable to download ${signedUrl}: HTTP Error 403`,
+      });
+      await startYoutubeImport('https://youtu.be/dQw4w9WgXcQ');
+      await vi.waitFor(() => expect(error).toHaveBeenCalled());
+
+      const logged = error.mock.calls.flat().join('\n');
+      expect(logged).toContain('https://rr1.googlevideo.com/videoplayback');
+      for (const leak of ['SIGNEDTOKEN', 'expire=99999', '#frag', 'alice', 'hunter2']) {
+        expect(logged).not.toContain(leak);
+      }
+      expect(broadcastSse).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ type: 'error', error: expect.stringContaining('HTTP Error 403') }),
+      );
+    } finally {
+      error.mockRestore();
+    }
+  });
 });
