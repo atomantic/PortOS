@@ -264,7 +264,8 @@ describe.skipIf(!runDb)('projectsDB round-trip', () => {
     const { summarizeCreativeDirectorProject } = await import('../../lib/creative/creativeDirectorProjectSummary.js');
     const idA = 'cd-summary-parity-a';
     const idB = 'cd-summary-parity-b';
-    created.push(idA, idB);
+    const idC = 'cd-summary-parity-c';
+    created.push(idA, idB, idC);
 
     const rawA = {
       id: idA,
@@ -318,15 +319,32 @@ describe.skipIf(!runDb)('projectsDB round-trip', () => {
         ],
       },
     };
+    const rawC = {
+      id: idC,
+      name: 'Edge Case Parity',
+      status: 'draft',
+      createdAt: '2026-09-01T02:00:00.000Z',
+      updatedAt: '2026-09-02T00:00:00.000Z',
+      renderBackend: { video: { mode: '   ' } },
+      musicBed: { filename: '  ', durationSec: 10 },
+      videoFinalCut: { filename: '   ' },
+      videoDraft: { composition: null },
+      videoComposition: { accepted: false, running: null },
+    };
     await query(
       `INSERT INTO creative_director_projects (id, status, data, created_at, updated_at, deleted)
-       VALUES ($1, $2, $3::jsonb, $4, $5, FALSE), ($6, $7, $8::jsonb, $9, $10, FALSE)`,
-      [idA, rawA.status, JSON.stringify(rawA), rawA.createdAt, rawA.updatedAt, idB, rawB.status, JSON.stringify(rawB), rawB.createdAt, rawB.updatedAt],
+       VALUES ($1, $2, $3::jsonb, $4, $5, FALSE), ($6, $7, $8::jsonb, $9, $10, FALSE), ($11, $12, $13::jsonb, $14, $15, FALSE)`,
+      [
+        idA, rawA.status, JSON.stringify(rawA), rawA.createdAt, rawA.updatedAt,
+        idB, rawB.status, JSON.stringify(rawB), rawB.createdAt, rawB.updatedAt,
+        idC, rawC.status, JSON.stringify(rawC), rawC.createdAt, rawC.updatedAt,
+      ],
     );
 
-    const byIds = await db.getProjectSummariesByIds([idA, idB]);
+    const byIds = await db.getProjectSummariesByIds([idA, idB, idC]);
     expect(byIds.find((p) => p.id === idA)).toEqual(summarizeCreativeDirectorProject(rawA));
     expect(byIds.find((p) => p.id === idB)).toEqual(summarizeCreativeDirectorProject(rawB));
+    expect(byIds.find((p) => p.id === idC)).toEqual(summarizeCreativeDirectorProject(rawC));
 
     const allSummaries = await db.listProjectSummaries();
     expect(allSummaries.find((p) => p.id === idA)).toEqual(summarizeCreativeDirectorProject(rawA));

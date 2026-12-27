@@ -935,13 +935,14 @@ export const summaryProjectionSql = `SELECT jsonb_build_object(
     ${sqlLastDoneStepPreview('media_enqueueVideoJob', 'video', 'Latest render')},
     ${sqlLastDoneStepPreview('media_enqueueImageJob', 'image', 'Produced image')}
   ),
-  'hasVideoCut', (
+  'hasVideoCut', COALESCE(
     (jsonb_typeof(p."videoFinalCut") = 'object' AND jsonb_typeof(p."videoFinalCut"->'filename') = 'string' AND btrim(p."videoFinalCut"->>'filename') <> '')
-    OR (jsonb_typeof(p."videoRoughCut") = 'object' AND jsonb_typeof(p."videoRoughCut"->'filename') = 'string' AND btrim(p."videoRoughCut"->>'filename') <> '')
+    OR (jsonb_typeof(p."videoRoughCut") = 'object' AND jsonb_typeof(p."videoRoughCut"->'filename') = 'string' AND btrim(p."videoRoughCut"->>'filename') <> ''),
+    FALSE
   ),
-  'hasVideoComposition', (jsonb_typeof(p."videoDraft") = 'object' AND ${sqlJsonbTruthy(`p."videoDraft"->'composition'`)}),
-  'videoCompositionAccepted', (jsonb_typeof(p."videoComposition") = 'object' AND ${sqlJsonbTruthy(`p."videoComposition"->'accepted'`)}),
-  'videoCompositionRunning', (jsonb_typeof(p."videoComposition") = 'object' AND ${sqlJsonbTruthy(`p."videoComposition"->'running'`)})
+  'hasVideoComposition', COALESCE(jsonb_typeof(p."videoDraft") = 'object' AND ${sqlJsonbTruthy(`p."videoDraft"->'composition'`)}, FALSE),
+  'videoCompositionAccepted', COALESCE(jsonb_typeof(p."videoComposition") = 'object' AND ${sqlJsonbTruthy(`p."videoComposition"->'accepted'`)}, FALSE),
+  'videoCompositionRunning', COALESCE(jsonb_typeof(p."videoComposition") = 'object' AND ${sqlJsonbTruthy(`p."videoComposition"->'running'`)}, FALSE)
 )
 FROM jsonb_to_record(data) AS p(
   name text,
