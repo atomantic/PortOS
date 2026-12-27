@@ -27,6 +27,13 @@ vi.mock('../services/apiApps.js', () => api);
 vi.mock('../components/apps/ScopeAdherenceCheck', () => ({ default: () => null }));
 const createSlashdoTask = vi.hoisted(() => vi.fn());
 vi.mock('../services/apiAgents.js', () => ({ createSlashdoTask }));
+const getProviders = vi.hoisted(() => vi.fn());
+vi.mock('../services/apiProviders.js', () => ({ getProviders }));
+vi.mock('../services/apiLocalLlm', async (importOriginal) => ({
+  ...await importOriginal(),
+  getToolUseModels: vi.fn().mockResolvedValue({ models: [] }),
+  getVisionModels: vi.fn().mockResolvedValue({ models: [] }),
+}));
 
 const { default: AppsMaintenance } = await import('./AppsMaintenance.jsx');
 
@@ -60,6 +67,7 @@ const batchOf = perApp => async (ids) => {
 
 beforeEach(() => {
   createSlashdoTask.mockReset().mockResolvedValue({ id: "issue-run", status: "pending" });
+  getProviders.mockReset().mockResolvedValue({ providers: [] });
   api.doReviewAppPullRequest.mockReset().mockResolvedValue({ doReviewAction: { taskId: "review-run", status: "pending" } });
   api.mergeAppPullRequest.mockReset().mockResolvedValue({ deletedBranch: false });
   appsState.current = { apps: APPS, loaded: true, error: null, refetch: vi.fn() };
@@ -189,6 +197,75 @@ describe('AppsMaintenance', () => {
     expect(within(beta).getByRole('link', { name: /Claim #2: Queued/ })).toBeInTheDocument();
   });
 
+  it('lets the user choose a provider, model, and effort for Claim and Replan across apps', async () => {
+    getProviders.mockResolvedValue({
+      activeProvider: 'codex',
+      providers: [
+        {
+          id: 'codex', name: 'Codex', type: 'cli', command: 'codex', enabled: true,
+          models: ['gpt-5', 'gpt-5-mini'], defaultModel: 'gpt-5', effort: 'high',
+        },
+        {
+          id: 'claude', name: 'Claude', type: 'cli', command: 'claude', enabled: true,
+          models: ['claude-opus-5', 'claude-sonnet-5'], defaultModel: 'claude-sonnet-5',
+        },
+      ],
+    });
+    api.getAppIssues.mockImplementation(id => Promise.resolve({
+      forge: 'github', issues: ['app-alpha', 'app-beta'].includes(id) ? [issue(2, id)] : [],
+    }));
+
+    renderAt('/apps/issues');
+    const alpha = await screen.findByRole('region', { name: 'Alpha' });
+    const beta = await screen.findByRole('region', { name: 'Beta' });
+
+    await waitFor(() => expect(screen.getByLabelText('Provider')).toHaveValue('codex'));
+    expect(screen.getByLabelText('Model')).toHaveValue('gpt-5');
+
+    await userEvent.selectOptions(screen.getByLabelText('Provider'), 'claude');
+    await userEvent.selectOptions(screen.getByLabelText('Model'), 'claude-opus-5');
+    await userEvent.selectOptions(screen.getByLabelText('Thinking effort'), 'high');
+
+    await userEvent.click(within(beta).getByRole('button', { name: 'Claim' }));
+    await userEvent.click(within(alpha).getByRole('button', { name: 'Replan' }));
+    expect(createSlashdoTask).toHaveBeenNthCalledWith(
+      1, 'next', 'app-beta',
+      expect.objectContaining({ target: '2', provider: 'claude', model: 'claude-opus-5', effort: 'high' }),
+      { silent: true },
+    );
+    expect(createSlashdoTask).toHaveBeenNthCalledWith(
+      2, 'replan', 'app-alpha',
+      expect.objectContaining({ target: '2', provider: 'claude', model: 'claude-opus-5', effort: 'high' }),
+      { silent: true },
+    );
+
+    // Switching to Pull Requests and back keeps the chosen pin without refetching providers.
+    await userEvent.click(screen.getByRole('tab', { name: /Pull Requests/ }));
+    expect(screen.queryByLabelText('Provider')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /Issues/ }));
+    expect(screen.getByLabelText('Provider')).toHaveValue('claude');
+    expect(screen.getByLabelText('Model')).toHaveValue('claude-opus-5');
+    expect(screen.getByLabelText('Thinking effort')).toHaveValue('high');
+    expect(getProviders).toHaveBeenCalledTimes(1);
+
+    // Clearing back to Auto removes the provider/model/effort override.
+    await userEvent.selectOptions(screen.getByLabelText('Provider'), '');
+    const alphaAfterReturn = await screen.findByRole('region', { name: 'Alpha' });
+    await userEvent.click(within(alphaAfterReturn).getByRole('button', { name: 'Claim' }));
+    expect(createSlashdoTask).toHaveBeenNthCalledWith(
+      3, 'next', 'app-alpha',
+      expect.objectContaining({ target: '2', provider: undefined, model: undefined, effort: undefined }),
+      { silent: true },
+    );
+  });
+
+  it('does not fetch providers when visiting only Pull Requests', async () => {
+    renderAt('/apps/pull-requests');
+    await screen.findByRole('region', { name: 'Beta' });
+    expect(screen.queryByLabelText('Provider')).not.toBeInTheDocument();
+    expect(getProviders).not.toHaveBeenCalled();
+  });
+
   it('uses the shared review and confirmed merge controls without refetching other apps', async () => {
     const pullRequest = { number: 7, title: 'Ready to merge', headSha: 'a'.repeat(40), mergeEligible: true, doReviewEligible: true };
     api.getAppPullRequests.mockImplementation(id => Promise.resolve({
@@ -235,9 +312,10 @@ describe('AppsMaintenance', () => {
     expect(api.getAppIssues).not.toHaveBeenCalled();
   });
 
-  it('waits for the app list instead of claiming there are no apps', () => {
+  it('waits for the app list instead of claiming there are no apps', async () => {
     appsState.current = { apps: [], loaded: false, error: null, refetch: vi.fn() };
     renderAt('/apps/issues');
+    await act(async () => {});
     expect(screen.getAllByText('Loading apps').length).toBeGreaterThan(0);
     expect(screen.queryByText(/No managed apps/)).not.toBeInTheDocument();
     expect(screen.queryByText(/No open issues/)).not.toBeInTheDocument();
