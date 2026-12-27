@@ -87,4 +87,6 @@ describe('VideoGen Runway text lane', () => {
   });
 });
 
+// The page lazy-loads the Runway Creative panel, which reads its status as soon as that chunk arrives.
+vi.mock('../services/apiRunwayCreative.js', async (importOriginal) => ({ ...await importOriginal(), runwayCreativeStatus: vi.fn(() => new Promise(() => {})) }));
 vi.mock('../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));

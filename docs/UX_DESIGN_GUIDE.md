@@ -122,8 +122,12 @@ so a component needs no code for that.
 When a control is replaced by another (Start by Cancel, Edit by a form, Delete
 by a confirm), put the ref from `useSwapFocus(state)` on what each state shows.
 Keyboard focus follows the swap. A mouse press leaves nothing focused, and
-focus the user moved elsewhere stays there. An error row that Retry removes
-(`ListLoadError`, `LoadFailedState`) leaves focus on what surrounded it.
+focus the user moved elsewhere stays there.
+
+A control that leaves the page with nothing in its place (Retry on an error row,
+Remove on a list row) leaves focus on what surrounded it in `main` or a dialog,
+and Tab goes on from where the control stood. `useBusyControlFocus` covers this
+too.
 
 `InlineConfirmRow` and `ConfirmButtonPair` take focus by themselves when they
 open from the keyboard, so a screen reader says the question. Focus does not
