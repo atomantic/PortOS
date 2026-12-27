@@ -18,7 +18,7 @@ export default function VoiceCall() {
       header={
         <PageHeader
           title="Voice Call"
-          subtitle="Video-enabled satellite transceiver & local AvatarForcing station."
+          subtitle="Voice channels with live 3D lip sync, AvatarForcing or a still portrait."
           icon={Radio}
           actions={
             // Icon-only on phones so the header stays one row; the label returns at `sm`.
