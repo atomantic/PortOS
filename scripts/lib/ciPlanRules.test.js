@@ -6,7 +6,7 @@ import { touchesClientLintConfig, touchesLintConfig } from '../run-ci-lint.js';
 import { FULL_TRIGGER_RULES } from './ciPlanRiskRules.js';
 import {
   EXPLICIT_ALWAYS_RUN_TESTS, FIXTURE_OWNERS, SERVER_SEED_OWNERS, SLASHDO_CONTRACT_TEST_FILES, SLASHDO_GITLINK_PATH, getAlwaysRunTests,
-  isLintConfig, isLintSurface, sourceReferencePattern,
+  isLintConfig, isLintSurface, isSharedClientDependency, sourceReferencePattern,
 } from './ciPlanRules.js';
 import { pythonLintSelected, shellLintSelected, workflowLintSelected } from './pregateStages.js';
 import { touchesRuffConfig } from './ruff.js';
@@ -322,5 +322,20 @@ describe('files that no test imports', () => {
     const re = new RegExp(sourceReferencePattern('scripts/ml/generate_ltx2.py'));
     for (const text of ["join(SCRIPTS, 'generate_ltx2.py')", 'readFileSync("scripts/ml/generate_ltx2.py", "utf8")']) expect(re.test(text), text).toBe(true);
     for (const text of ["'generate_ltx2_cuda.py'", "'my_generate_ltx2.py'", "'generate_ltx2.pyc'", "'generate_ltx2xpy'"]) expect(re.test(text), text).toBe(false);
+  });
+});
+
+describe('isSharedClientDependency', () => {
+  it.each([
+    ['server/lib/bufferedSpawn.js', true],
+    ['scripts/lib/ciPlanRules.js', true],
+    ['lib/ports.js', true],
+    ['lib/viteBuildEnv.js', true],
+    ['lib/slashdo', false],
+    ['lib/slashdo/lib/sample.js', false],
+    ['server/services/auth.js', false],
+    ['client/src/App.jsx', false],
+  ])('%s -> %s', (path, expected) => {
+    expect(isSharedClientDependency(path)).toBe(expected);
   });
 });
