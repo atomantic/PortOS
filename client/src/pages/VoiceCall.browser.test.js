@@ -736,7 +736,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
 
   it.skipIf(avatarTarget)('selects 3D lip sync from Video feed and keeps the model when switching the same channel back', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 360, height: 800 }, reducedMotion: 'no-preference' });
-    const model = buildProceduralHumanoidGlb({});
+    const model = rigFixtureGlb();
     const host = { id: 'avatar-host', spec: { name: 'Studio host' }, build: { backend: 'metahuman', voiceLipSyncReady: true } };
     const channels = Array.from({ length: 6 }, () => ({ label: '', avatar: null }));
     channels[0] = { label: 'Radio', avatar: 'host.webp', agent: { name: 'Operator' } };
@@ -749,7 +749,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
         return route.fulfill({ json: { avatars: [host] } });
       });
       await page.route('**/api/humanoid-avatars/avatar-host/model.glb', route =>
-        route.fulfill({ body: Buffer.from(model.glb), contentType: 'model/gltf-binary' }));
+        route.fulfill({ body: model, contentType: 'model/gltf-binary' }));
       await page.route('**/api/voice/avatar/channels/*', route => {
         const edit = route.request().postDataJSON();
         edits.push([route.request().method(), new URL(route.request().url()).pathname, edit]);
@@ -758,45 +758,64 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
         if (edit.renderer === 'auto') delete channels[0].renderer;
         return route.fulfill({ json: { active: 0, channels, avatars: [] } });
       });
-      await page.goto(`${fixture.origin}voice-console-test`);
       const panel = page.getByRole('region', { name: 'Video feed for channel 1' });
       const mode = name => panel.getByRole('button', { name, exact: true });
       const selected = name => panel.getByRole('button', { name, exact: true, pressed: true }).waitFor();
-      await selected('AvatarForcing');
-      expect(reads).toBe(0);
-      await mode('3D lip sync').click();
-      const choice = panel.getByLabel('Humanoid for channel 1');
-      await choice.selectOption(host.id);
-      expect(edits).toEqual([]);
-      await selected('AvatarForcing');
-      expect(await panel.evaluate(el => [el, ...el.querySelectorAll('button')].every(node => node.scrollWidth <= node.clientWidth))).toBe(true);
-      await mode('Use on CH1').click();
-      await panel.getByText('Studio host', { exact: true }).waitFor();
       const rig = page.locator('[data-rig-ready="true"]');
-      await rig.waitFor();
-      await selected('3D lip sync');
-      expect(await panel.getByRole('link', { name: 'Edit model' }).getAttribute('href')).toBe('/3d/avatars/avatar-host?channel=1');
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await panel.getByText(/Reduced motion is on/).waitFor();
-      await page.emulateMedia({ reducedMotion: 'no-preference' });
-      await mode('Still portrait').click();
-      await selected('Still portrait');
-      await rig.waitFor({ state: 'detached' });
-      await mode('3D lip sync').click();
-      await rig.waitFor();
-      await mode('Manage channels').click();
-      await page.getByText('3D: Studio host', { exact: true }).waitFor();
-      await page.getByRole('button', { name: /Video feed/ }).click();
-      await mode('AvatarForcing').click();
-      await selected('AvatarForcing');
-      await rig.waitFor({ state: 'detached' });
+      await voiceCallPhase('the video feed to show the on-air channel', BROWSER_FIXTURE_PHASE_MS.warmup, async () => {
+        await page.goto(`${fixture.origin}voice-console-test`);
+        await selected('AvatarForcing');
+      });
+      expect(reads).toBe(0);
+
+      const step = voiceCallSteps(VOICE_INTERACTION_MS);
+      await step('choosing a model without changing the active renderer', async () => {
+        await mode('3D lip sync').press('Enter');
+        await panel.getByLabel('Humanoid for channel 1').selectOption(host.id);
+        expect(edits).toEqual([]);
+        await selected('AvatarForcing');
+        expect(await panel.evaluate(el => [el, ...el.querySelectorAll('button')].every(node => node.scrollWidth <= node.clientWidth))).toBe(true);
+      });
+
+      const render = voiceCallSteps(BROWSER_FIXTURE_PHASE_MS.warmup);
+      await render('the chosen rig to render', async () => {
+        await mode('Use on CH1').press('Enter');
+        await panel.getByText('Studio host', { exact: true }).waitFor();
+        await rig.waitFor();
+        await selected('3D lip sync');
+        expect(await panel.getByRole('link', { name: 'Edit model' }).getAttribute('href')).toBe('/3d/avatars/avatar-host?channel=1');
+      });
+      await render('reduced motion and still portrait to replace the rig', async () => {
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await panel.getByText(/Reduced motion is on/).waitFor();
+        await mode('Still portrait').press('Enter');
+        await selected('Still portrait');
+        await rig.waitFor({ state: 'detached' });
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+      });
+      await render('the same rig to render again when switching back', async () => {
+        await mode('3D lip sync').press('Enter');
+        await rig.waitFor();
+      });
+
+      const restore = voiceCallSteps(VOICE_INTERACTION_MS);
+      await restore('the saved model to appear in Channels', async () => {
+        await mode('Manage channels').press('Enter');
+        await page.getByText('3D: Studio host', { exact: true }).waitFor();
+      });
+      await restore('AvatarForcing to replace the rig', async () => {
+        await page.getByRole('button', { name: /Video feed/ }).press('Enter');
+        await mode('AvatarForcing').press('Enter');
+        await selected('AvatarForcing');
+        await rig.waitFor({ state: 'detached' });
+      });
       expect(reads).toBe(1);
       expect(edits).toEqual([
         { renderer: 'rigged', rig: { humanoidAvatarId: host.id, sourceAvatar: 'host.webp' } },
         { renderer: 'still' }, { renderer: 'rigged' }, { renderer: 'auto' },
       ].map(edit => ['PATCH', '/api/voice/avatar/channels/0', edit]));
     } finally { await page.close(); }
-  }, TEST_TIMEOUT_MS);
+  }, 2 * (BROWSER_FIXTURE_PHASE_MS.warmup + TEST_TIMEOUT_MS));
 
   it.skipIf(avatarTarget)('opens a rigged channel without starting AvatarForcing and preserves interruptible voice playback', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'no-preference' });
@@ -928,11 +947,18 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
   }, 2 * BROWSER_FIXTURE_PHASE_MS.warmup + TEST_TIMEOUT_MS);
 
   it.skipIf(avatarTarget)('opens the library on a voice-ready MetaHuman in Call preview without downloading the newer procedural model', async () => {
-    const page = await fixture.browser.newPage({ viewport: { width: 375, height: 800 }, reducedMotion: 'reduce' });
+    const page = await fixture.browser.newPage({ viewport: { width: 320, height: 800 }, reducedMotion: 'reduce' });
     try {
       const { preview, portraitCamera, downloads, writes } = await openHumanoidEditor(page, { library: true });
       const selector = page.getByRole('combobox', { name: 'Select avatar' });
       expect(await selector.inputValue()).toBe('fixture-import');
+      const generate = page.getByRole('button', { name: 'Generate avatar', exact: true });
+      const remove = page.getByRole('button', { name: 'Delete avatar', exact: true });
+      const [generateTop, removeTop] = await Promise.all([
+        generate.evaluate(el => el.offsetTop),
+        remove.evaluate(el => el.offsetTop),
+      ]);
+      expect(generateTop).toBe(removeTop);
       expect(await preview.getByRole('tab', { name: 'Call preview' }).getAttribute('aria-selected')).toBe('true');
       await preview.getByLabel('3D call portrait', { exact: true }).waitFor();
       await page.waitForFunction(height => Math.abs(window.fixtureRigMetrics.height - height) < .0001, portraitCamera.height);
@@ -969,7 +995,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       });
       await step('the inspection angle to return to front', async () => {
         await preview.getByLabel('Inspect angle').press('ArrowRight');
-        await preview.getByRole('button', { name: 'Front', exact: true }).click();
+        await preview.getByRole('button', { name: 'Front', exact: true }).press('Enter');
         expect(await preview.getByLabel('Inspect angle').inputValue()).toBe('0');
       });
       // Keyboard activation exercises the native controls without Playwright's
@@ -982,11 +1008,6 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
         await preview.getByRole('button', { name: 'Revert', exact: true }).press('Enter');
         expect(await settings.getByLabel('Iris color').inputValue()).toBe('hazel');
         expect(await preview.getByRole('button', { name: 'Use in Voice Call' }).isEnabled()).toBe(true);
-      });
-      await step('the avatar actions to fit on one row on mobile', async () => {
-        await page.setViewportSize({ width: 320, height: 720 });
-        const remove = page.getByRole('button', { name: 'Delete avatar', exact: true });
-        expect(await generate.evaluate(el => el.offsetTop)).toBe(await remove.evaluate(el => el.offsetTop));
       });
       expect(downloads).toHaveLength(1);
       expect(writes).toEqual([]);
