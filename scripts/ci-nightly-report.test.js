@@ -113,6 +113,19 @@ describe('buildNightlyReport', () => {
     });
     expect(report).toContain('the newest merges are not shown');
   });
+
+  it('lists unacquired runner cancellations separately from failing jobs', () => {
+    const report = buildNightlyReport({
+      failedJobs: [{ name: 'Server tests (1/2)', steps: ['Run server tests'] }],
+      neverStarted: ['macOS native release-agent supervision'],
+      base,
+      head: HEAD,
+      pulls: [],
+    });
+    expect(report).toContain('Failing jobs:\n- Server tests (1/2) — failed step: Run server tests');
+    expect(report).toContain('Unacquired runner cancellations (no runner assigned):\n- macOS native release-agent supervision');
+    expect(report.indexOf('Failing jobs:')).toBeLessThan(report.indexOf('Unacquired runner cancellations (no runner assigned):'));
+  });
 });
 
 describe('buildMainRedIssueBody', () => {
@@ -127,6 +140,20 @@ describe('buildMainRedIssueBody', () => {
     expect(body).toContain('Server tests (1/2) — failed step: Run server tests');
     expect(body).toContain(`compare/${BASE}...${HEAD}`);
     expect(body).toContain('https://github.com/example/repo/actions/runs/500');
+  });
+
+  it('lists unacquired runner cancellations separately from failed jobs', () => {
+    const body = buildMainRedIssueBody({
+      failedJobs: [{ name: 'Server tests (1/2)', steps: ['Run server tests'] }],
+      neverStarted: ['macOS native release-agent supervision'],
+      base: { sha: BASE, runId: 490 },
+      head: HEAD,
+      runUrl: 'https://github.com/example/repo/actions/runs/500',
+      compareBase: 'https://github.com/example/repo/compare',
+    });
+    expect(body).toContain('Failed jobs:\n- Server tests (1/2) — failed step: Run server tests');
+    expect(body).toContain('Unacquired runner cancellations (no runner assigned):\n- macOS native release-agent supervision');
+    expect(body.indexOf('Failed jobs:')).toBeLessThan(body.indexOf('Unacquired runner cancellations (no runner assigned):'));
   });
 
   it('says so when no range is known', () => {
@@ -266,13 +293,116 @@ describe('reportMainHealth', () => {
     expect(writes().some(({ url }) => url.endsWith('/rerun-failed-jobs'))).toBe(false);
   });
 
-  it('treats a real failure alongside an unacquired runner as a real failure', async () => {
-    const { fetchImpl, writes } = stubFetch({ ...redRoutes([], run({ run_attempt: 2 })),
-      '/actions/runs/500/attempts/2/jobs': { jobs: [...RUN_JOBS.jobs, NEVER_ACQUIRED] } });
-    const result = await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl });
+  it.each([
+    [1, 'schedule', [], 'created', [['POST', '/repos/example/repo/issues'], ['POST', '/repos/example/repo/actions/runs/500/rerun-failed-jobs']]],
+    [2, 'push', [], 'created', [['POST', '/repos/example/repo/issues'], ['POST', '/repos/example/repo/actions/runs/500/rerun-failed-jobs']]],
+    [2, 'schedule', [OPEN_ISSUE], 'updated', [
+      ['PATCH', '/repos/example/repo/issues/77'],
+      ['POST', '/repos/example/repo/issues/77/comments'],
+      ['POST', '/repos/example/repo/actions/runs/500/rerun-failed-jobs'],
+    ]],
+  ])('alerts immediately and requests a bounded rerun on mixed failure + unacquired runner (attempt %i, %s, %s)', async (attempt, event, issues, action, expectedWrites) => {
+    const current = run({ run_attempt: attempt, event });
+    const { fetchImpl, writes } = stubFetch({
+      ...redRoutes(issues, current),
+      [`/actions/runs/500/attempts/${attempt}/jobs`]: { jobs: [...RUN_JOBS.jobs, NEVER_ACQUIRED] },
+    });
+    const writeSummary = vi.fn();
+    const result = await reportMainHealth({
+      env: { ...ENV, CI_RUN_ATTEMPT: String(attempt), CI_RUN_EVENT: event },
+      logger,
+      writeSummary,
+      fetchImpl,
+    });
+    expect(result).toMatchObject({ ran: true, action, syncFailed: false });
+    expect(writes().map(({ method, url }) => [method, new URL(url).pathname])).toEqual(expectedWrites);
+    const issueText = writes()[0].body.body;
+    expect(issueText).toContain('Windows server unit tests (1/3) — failed step: Run server tests on Windows');
+    expect(issueText).toContain('Unacquired runner cancellations (no runner assigned):\n- macOS native release-agent supervision');
+    expect(writeSummary).toHaveBeenCalledWith(expect.stringContaining('Unacquired runner cancellations (no runner assigned):\n- macOS native release-agent supervision'));
+  });
+
+  it('stops requesting mixed-failure reruns at the capacity attempt limit while still alerting', async () => {
+    const current = run({ run_attempt: 3, event: 'schedule' });
+    const { fetchImpl, writes } = stubFetch({
+      ...redRoutes([], current),
+      '/actions/runs/500/attempts/3/jobs': { jobs: [...RUN_JOBS.jobs, NEVER_ACQUIRED] },
+    });
+    const result = await reportMainHealth({
+      env: { ...ENV, CI_RUN_ATTEMPT: '3', CI_RUN_EVENT: 'schedule' },
+      logger,
+      writeSummary: vi.fn(),
+      fetchImpl,
+    });
+    expect(result).toMatchObject({ ran: true, action: 'created', syncFailed: false });
+    expect(writes().map(({ method, url }) => [method, new URL(url).pathname])).toEqual([
+      ['POST', '/repos/example/repo/issues'],
+    ]);
+    expect(writes()[0].body.body).toContain('Windows server unit tests (1/3) — failed step: Run server tests on Windows');
+    expect(writes()[0].body.body).toContain('Unacquired runner cancellations (no runner assigned):\n- macOS native release-agent supervision');
+  });
+
+  it('does not rerun or alert for a superseded mixed-failure run', async () => {
+    const newerGreen = run({ id: 501, run_number: 11, head_sha: BASE, event: 'schedule', conclusion: 'success' });
+    const current = run({ run_attempt: 1, event: 'schedule' });
+    const { fetchImpl, writes } = stubFetch({
+      ...redRoutes([], current, [EARLIER_GREEN, newerGreen]),
+      '/actions/runs/500/attempts/1/jobs': { jobs: [...RUN_JOBS.jobs, NEVER_ACQUIRED] },
+      '/actions/runs/501/attempts/1/jobs': FULL_GREEN_JOBS,
+    });
+    const result = await reportMainHealth({
+      env: { ...ENV, CI_RUN_ATTEMPT: '1', CI_RUN_EVENT: 'schedule' },
+      logger,
+      writeSummary: vi.fn(),
+      fetchImpl,
+    });
+    expect(result).toMatchObject({ action: 'none', syncFailed: false });
+    expect(writes()).toEqual([]);
+  });
+
+  it('records unacquired runners in the push section of a sticky full-tier issue and still requests a rerun', async () => {
+    const originalFullBody = buildMainRedIssueBody({
+      failedJobs: [{ name: 'Browser suites (1/2)', steps: ['Run browser suites'] }],
+      base: { sha: 'd'.repeat(40), runId: 480 },
+      head: 'c'.repeat(40),
+      runUrl: 'https://github.com/example/repo/actions/runs/499',
+      compareBase: 'https://github.com/example/repo/compare',
+      requiredTier: 'full',
+    });
+    const current = run({ run_attempt: 1, event: 'push' });
+    const { fetchImpl, writes } = stubFetch({
+      ...redRoutes([{ ...OPEN_ISSUE, body: originalFullBody }], current),
+      '/actions/runs/500/attempts/1/jobs': { jobs: [...RUN_JOBS.jobs, NEVER_ACQUIRED] },
+    });
+    const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
+    expect(result).toMatchObject({ action: 'updated', syncFailed: false });
+    expect(writes().map(({ method, url }) => [method, new URL(url).pathname])).toEqual([
+      ['PATCH', '/repos/example/repo/issues/77'],
+      ['POST', '/repos/example/repo/issues/77/comments'],
+      ['POST', '/repos/example/repo/actions/runs/500/rerun-failed-jobs'],
+    ]);
+    const updatedBody = writes()[0].body.body;
+    expect(updatedBody).toContain('### Latest push CI failure');
+    expect(updatedBody).toContain('Unacquired runner cancellations (no runner assigned):\n- macOS native release-agent supervision');
+  });
+
+  it('keeps syncFailed false when a mixed-failure alert succeeds but GitHub rejects the rerun', async () => {
+    const current = run({ run_attempt: 1, event: 'schedule' });
+    const { fetchImpl, writes } = stubFetch({
+      ...redRoutes([], current),
+      '/actions/runs/500/attempts/1/jobs': { jobs: [...RUN_JOBS.jobs, NEVER_ACQUIRED] },
+    }, { rerunStatus: 403 });
+    const result = await reportMainHealth({
+      env: { ...ENV, CI_RUN_ATTEMPT: '1', CI_RUN_EVENT: 'schedule' },
+      logger,
+      writeSummary: vi.fn(),
+      fetchImpl,
+    });
     expect(result).toMatchObject({ action: 'created', syncFailed: false });
-    expect(writes()).toHaveLength(1);
-    expect(writes()[0].body.body).toContain('Run server tests on Windows');
+    expect(writes().map(({ method, url }) => [method, new URL(url).pathname])).toEqual([
+      ['POST', '/repos/example/repo/issues'],
+      ['POST', '/repos/example/repo/actions/runs/500/rerun-failed-jobs'],
+    ]);
   });
 
   it('ignores newer cancellations, unrelated runs and a runner-capacity-only attempt', async () => {

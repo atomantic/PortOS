@@ -917,6 +917,44 @@ describe('buildOneDrill and buildFullSessionDrills — rotation and Full POST re
     expect(pick.known).toBe(false);
   });
 
+  it('exempts due learn-cards from the 3-day recency window on Day 2 in buildOneDrill', () => {
+    const learnConfig = {
+      ...multiDomainConfig,
+      sessionModules: ['mental-math', 'cognitive', 'learn'],
+      learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: true, count: 10 } } },
+    };
+    const catalog = collectLauncherDrills(
+      learnConfig,
+      [],
+      { status: 'ready', items: [] },
+      { status: 'ready', deckCount: 1, dueCount: 3 },
+    );
+
+    // Day 2: learn-cards was practiced on Day 1 (in recentPractice) but is due again today.
+    const day2Pick = buildOneDrill(catalog, {
+      recentSessions: [{ tasks: [{ type: 'learn-cards' }] }],
+      recommendations: [{ id: 'learn-due', kind: 'learn-due', drillType: 'learn-cards', practicedToday: false }],
+      recentPractice: { dayKey: '2026-12-24', drillTypes: ['learn-cards'], memoryItemIds: [] },
+    });
+    expect(day2Pick.drill.type).toBe('learn-cards');
+
+    // Once learn-cards is already practiced TODAY, it yields to other unpracticed drills.
+    const afterTodayPick = buildOneDrill(catalog, {
+      recentSessions: [{ tasks: [{ type: 'learn-cards' }] }],
+      recommendations: [{ id: 'learn-due', kind: 'learn-due', drillType: 'learn-cards', practicedToday: true }],
+      recentPractice: { dayKey: '2026-12-24', drillTypes: ['learn-cards'], memoryItemIds: [] },
+    });
+    expect(afterTodayPick.drill.type).not.toBe('learn-cards');
+
+    // Heuristic recommendations (weak-skill) still obey the 3-day recency window.
+    const heuristicPick = buildOneDrill(catalog, {
+      recentSessions: [{ tasks: [{ type: 'multiplication' }] }],
+      recommendations: [{ id: 'weak-skill:mental-math:multiplication', kind: 'weak-skill', drillType: 'multiplication', practicedToday: false }],
+      recentPractice: { dayKey: '2026-12-24', drillTypes: ['multiplication'], memoryItemIds: [] },
+    });
+    expect(heuristicPick.drill.type).not.toBe('multiplication');
+  });
+
   it('passes recentPractice into buildOneDrill from PostSessionLauncher startOne mode', async () => {
     const onStartOne = vi.fn();
     getPostRecommendations.mockResolvedValue({
@@ -1375,10 +1413,10 @@ describe('PostSessionLauncher — POST section discoverability', () => {
     },
   };
 
-  it('shows the executive-control opt-in card with a /post/config link when all three pack drills are disabled', async () => {
+  it('shows the executive-control opt-in card with a /post/config?tab=cognitive link when all three pack drills are disabled', async () => {
     const { container } = renderIt({ config: executiveControlDisabledConfig });
     await waitFor(() => expect(screen.getByRole('button', { name: /Enable executive-control drills/ })).toBeInTheDocument());
-    expect(container.querySelector('a[href="/post/config"]')).toBeTruthy();
+    expect(container.querySelector('a[href="/post/config?tab=cognitive"]')).toBeTruthy();
   });
 
   it('hides the executive-control opt-in card when Cognitive is disabled, excluded, or any pack drill is enabled', async () => {
@@ -1879,5 +1917,98 @@ describe('PostSessionLauncher — benchmark recommendation dispatch & ?start=ben
       resolveProtocol(protocolFormB);
     });
     expect(onStart).not.toHaveBeenCalled();
+  });
+});
+
+describe('learn-due direct launcher routing', () => {
+  const learnEnabledConfig = {
+    sessionModules: ['mental-math', 'cognitive'],
+    mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true, count: 10, timeLimitSec: 120 } } },
+    llmDrills: { enabled: false, drillTypes: {} },
+    cognitive: { enabled: false, drillTypes: {} },
+    learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: true, count: 10 } } },
+    goals: {},
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getPostReviewReps.mockResolvedValue({ reps: [] });
+    getMorseProgress.mockResolvedValue({ settings: { wpm: 18, farnsworthWpm: 12 } });
+    getPostProgress.mockResolvedValue({ series: { byDay: [] } });
+    getPostCognitiveProgress.mockResolvedValue({});
+    getMemoryItems.mockResolvedValue([]);
+  });
+
+  it('starts due learn-cards directly from both the primary CTA and Up next instead of linking to /post/learn', async () => {
+    const onStart = vi.fn();
+    getLearnDecks.mockResolvedValue([{ id: 'deck-1', title: 'Example Deck', dueCount: 4 }]);
+    getPostRecommendations.mockResolvedValue({
+      recommendations: [{
+        id: 'learn-due',
+        kind: 'learn-due',
+        title: 'Practice your Learn cards',
+        detail: '4 cards due for recall',
+        drillType: 'learn-cards',
+        deepLink: '/post/launcher',
+        practicedToday: false,
+        priority: 0,
+      }],
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <PostSessionLauncher
+          config={learnEnabledConfig}
+          recentSessions={[]}
+          stats={{ sessionCount: 2, overall: 75, currentStreak: 2, longestStreak: 5, byDrill: {} }}
+          statsWeek={{ sessionCount: 2 }}
+          onStart={onStart}
+        />
+      </MemoryRouter>,
+    );
+
+    const primaryBtn = await screen.findByRole('button', { name: /Start: Practice your Learn cards/ });
+    expect(container.querySelector('a[href="/post/learn"]')).toBeNull();
+
+    fireEvent.click(primaryBtn);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0].drills).toEqual([
+      expect.objectContaining({ type: 'learn-cards', domain: 'learn', config: { count: 4 } }),
+    ]);
+
+    const upNextBtn = screen.getByRole('button', { name: /^Practice your Learn cards/ });
+    fireEvent.click(upNextBtn);
+    expect(onStart).toHaveBeenCalledTimes(2);
+    expect(onStart.mock.calls[1][0].drills[0].type).toBe('learn-cards');
+  });
+
+  it('falls back to /post/learn when no Learn cards are currently due', async () => {
+    getLearnDecks.mockResolvedValue([{ id: 'deck-1', title: 'Example Deck', dueCount: 0 }]);
+    getPostRecommendations.mockResolvedValue({
+      recommendations: [{
+        id: 'learn-due',
+        kind: 'learn-due',
+        title: 'Practice your Learn cards',
+        detail: 'Recall practice on your own cards',
+        drillType: 'learn-cards',
+        deepLink: '/post/launcher',
+        practicedToday: true,
+        priority: 0,
+      }],
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <PostSessionLauncher
+          config={learnEnabledConfig}
+          recentSessions={[]}
+          stats={{ sessionCount: 2, overall: 75, currentStreak: 2, longestStreak: 5, byDrill: {} }}
+          statsWeek={{ sessionCount: 2 }}
+          onStart={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelector('a[href="/post/learn"]')).toBeTruthy());
   });
 });

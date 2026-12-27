@@ -2051,6 +2051,115 @@ describe('usePostSession — benchmark drill descriptor forwarding', () => {
   });
 });
 
+describe('usePostSession — self-paced Element Flash and memory scoring', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  it('pauses for feedback on self-paced memory-element-flash and scores by pure accuracy', async () => {
+    generatePostDrill.mockResolvedValue({
+      type: 'memory-element-flash',
+      memoryItemId: 'elements-song',
+      config: { count: 2 },
+      selfPaced: true,
+      questions: [
+        { prompt: 'Hydrogen', promptLabel: 'Symbol?', expected: 'H', element: 'H', direction: 'name-to-symbol' },
+        { prompt: 'He (2)', promptLabel: 'Element name?', expected: 'Helium', element: 'He', direction: 'symbol-to-name' },
+      ],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'memory-element-flash', config: { count: 2 }, timeLimitSec: 90 }] });
+    });
+
+    act(() => { result.current.submitAnswer('H'); });
+    expect(result.current.lastAnswer).toMatchObject({ correct: true, expected: 'H', element: 'H' });
+    expect(result.current.currentQuestionIndex).toBe(0);
+
+    act(() => { result.current.acknowledgeAnswer(); });
+    expect(result.current.lastAnswer).toBeNull();
+    expect(result.current.currentQuestionIndex).toBe(1);
+
+    act(() => { result.current.submitAnswer('Wrong'); });
+    expect(result.current.lastAnswer).toMatchObject({ correct: false, expected: 'Helium', element: 'He' });
+
+    act(() => { result.current.acknowledgeAnswer(); });
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults).toHaveLength(1);
+    expect(result.current.drillResults[0].score).toBe(50);
+  });
+
+  it('scores 0 when all answers are missed on self-paced memory-element-flash', async () => {
+    generatePostDrill.mockResolvedValue({
+      type: 'memory-element-flash',
+      memoryItemId: 'elements-song',
+      config: { count: 2 },
+      selfPaced: true,
+      questions: [
+        { prompt: 'Hydrogen', promptLabel: 'Symbol?', expected: 'H', element: 'H', direction: 'name-to-symbol' },
+        { prompt: 'Helium', promptLabel: 'Symbol?', expected: 'He', element: 'He', direction: 'name-to-symbol' },
+      ],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'memory-element-flash', config: { count: 2 }, timeLimitSec: 90 }] });
+    });
+
+    act(() => { result.current.submitAnswer('X'); });
+    act(() => { result.current.acknowledgeAnswer(); });
+    act(() => { result.current.submitAnswer('Y'); });
+    act(() => { result.current.acknowledgeAnswer(); });
+
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults[0].score).toBe(0);
+  });
+
+  it('scores 0 on 0% accuracy for timed memory drills without awarding speed points', async () => {
+    generatePostDrill.mockResolvedValue({
+      type: 'memory-sequence',
+      memoryItemId: 'song-1',
+      config: { count: 2 },
+      questions: [
+        { prompt: 'line one', expected: 'line two', chunkId: 'verse-1' },
+        { prompt: 'line two', expected: 'line three', chunkId: 'verse-1' },
+      ],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'memory-sequence', config: { count: 2 }, timeLimitSec: 90 }] });
+    });
+
+    // Immediate wrong answers would previously earn ~20 speed bonus points.
+    act(() => { result.current.submitAnswer('wrong'); });
+    act(() => { result.current.submitAnswer('still wrong'); });
+
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults[0].score).toBe(0);
+  });
+
+  it('preserves existing timed scoring for non-memory drills', async () => {
+    generatePostDrill.mockResolvedValue({
+      type: 'doubling-chain',
+      config: { startValue: 2, steps: 1 },
+      questions: [{ prompt: '2 x 2', expected: 4 }],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'doubling-chain', config: {}, timeLimitSec: 60 }] });
+    });
+
+    act(() => { result.current.submitAnswer('999'); });
+    expect(result.current.state).toBe('complete');
+    // Non-memory timed drills retain the speed bonus term.
+    expect(result.current.drillResults[0].score).toBeGreaterThan(0);
+  });
+});
+
 describe('usePostSession — mid-drill finishEarly for cognitive and LLM runners', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -68,17 +68,17 @@ describe('resolvePlaybackClip', () => {
 
 describe('coverageSummary', () => {
   it('names the covered fraction honestly', () => {
-    expect(coverageSummary(danceCoverage)).toBe('Covers 1 of 3 CoS states');
+    expect(coverageSummary(danceCoverage)).toBe('Covers 1 of 3 agent states');
   });
 
   it('celebrates full coverage and admits none', () => {
     expect(coverageSummary({ coverageByState: { a: {}, b: {} }, coveredStates: ['a', 'b'] }))
-      .toBe('Covers all 2 CoS states');
+      .toBe('Covers all 2 agent states');
     expect(coverageSummary({
       coverageByState: { a: { covered: false, clip: null } },
       coveredStates: [],
       availableClips: ['Dance'],
-    })).toBe('No covered CoS state — plays Dance throughout');
+    })).toBe('No covered agent state — plays Dance throughout');
     expect(coverageSummary(null)).toBe('No animation clips');
   });
 });

@@ -51,11 +51,11 @@ it('tracks progress, offers the finished video, and accepts a second render afte
   expect(first.url).toBe('/api/video-timeline/job-1/events');
   act(() => first.emit({ type: 'progress', progress: 0.42 }));
   expect(result.current.renderProgress).toBe(0.42);
-  act(() => first.emit({ type: 'complete', result: { id: 'new-clip' } }));
+  act(() => first.emit({ type: 'complete', result: { id: 'new-clip', filename: 'timeline-cut.mp4', sourceUpdatedAt: 'u1' } }));
   expect(first.closed).toBe(true);
   expect(result.current.renderJobId).toBeNull();
   expect(result.current.renderProgress).toBe(0);
-  expect(result.current.lastRender).toEqual({ historyId: 'new-clip', at: expect.any(String) });
+  expect(result.current.lastRender).toEqual({ historyId: 'new-clip', filename: 'timeline-cut.mp4', sourceUpdatedAt: 'u1', at: expect.any(String) });
 
   await act(() => result.current.handleRender());
   expect(result.current.renderJobId).toBe('job-2');

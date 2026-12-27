@@ -133,6 +133,7 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
     let lastIdleDrawAt = 0;
     let hasPaintedFrame = false;
     let holdingIdle = false;
+    let currentIdleEpoch;
     const idleQueue = [];
     const heldFrames = [];
 
@@ -174,18 +175,19 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
       const canLoop = holdingIdle && heldFrames.length > 1;
       if (canLoop && idleQueue.length === 0) idleQueue.push(...pingPong(heldFrames));
       if (!idleLoading && idleQueue.length > 0 && now - lastIdleDrawAt >= FRAME_INTERVAL_MS - 4) {
-        const jpeg = idleQueue.shift();
+        const { jpeg, cacheable } = idleQueue.shift();
+        const epoch = currentIdleEpoch;
         const replayed = holdingIdle;
         idleLoading = true;
         lastIdleDrawAt = now;
         decodeAndPaint(
           target,
           jpeg,
-          () => !disposed && !speech.size && !stopForReducedMotion(),
+          () => !disposed && !speech.size && epoch === currentIdleEpoch && !stopForReducedMotion(),
           () => {
             hasPaintedFrame = true;
-            if (replayed) return;
-            heldFrames.push(jpeg);
+            if (replayed || !cacheable) return;
+            heldFrames.push({ jpeg, cacheable: true });
             if (heldFrames.length > MAX_HELD_FRAMES) heldFrames.shift();
           },
         ).finally(() => { idleLoading = false; });
@@ -219,12 +221,19 @@ export default function VoiceCallGenerativePortrait({ running, idleEnabled = tru
       streamVoiceAvatarIdle({
         stage: idleStageRef.current,
         signal: abort.signal,
-        onFrame: ({ jpeg }) => {
+        onFrame: ({ jpeg, idleEpoch, idleAnchorTransition }) => {
           if (abort.signal.aborted || typeof jpeg !== 'string') return;
+          // A fresh anchor replaces the old latent trajectory. Never replay
+          // pre-anchor frames during thinking or paint a late decoded old frame.
+          if (Number.isSafeInteger(idleEpoch) && idleEpoch >= 0 && idleEpoch !== currentIdleEpoch) {
+            currentIdleEpoch = idleEpoch;
+            idleQueue.length = 0;
+            heldFrames.length = 0;
+          }
           receivedAny = true;
           setUnavailable(false);
           if (idleQueue.length >= MAX_IDLE_QUEUE) idleQueue.shift();
-          idleQueue.push(jpeg);
+          idleQueue.push({ jpeg, cacheable: idleAnchorTransition !== true });
           if (!idleRaf) idleRaf = requestAnimationFrame(paintIdleTick);
         },
       }).then(() => {

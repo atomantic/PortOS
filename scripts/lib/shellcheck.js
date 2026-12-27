@@ -13,6 +13,16 @@ import { join } from 'node:path';
 import { isCompositeActionFile } from './compositeActions.js';
 
 export const SHELL_FILE_RE = /\.sh$/;
+export const SHELLCHECK_TOOLING_FILES = Object.freeze([
+  'scripts/lib/shellcheck.js',
+  'scripts/lib/compositeActions.js',
+  'scripts/run-shellcheck.js',
+]);
+
+/** True when a changed-file list touches shellcheck's own helper, extractor, or runner scripts. */
+export function touchesShellcheckTooling(repoFiles) {
+  return repoFiles.some((path) => SHELLCHECK_TOOLING_FILES.includes(path));
+}
 
 /**
  * The shellcheck version hosted CI's lint job last ran (the runner image in

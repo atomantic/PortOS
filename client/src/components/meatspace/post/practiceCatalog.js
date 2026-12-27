@@ -49,7 +49,7 @@ const MORSE_REFERENCE_DESCRIPTIONS = {
 // Badges a catalog entry can carry. Kept as ids (not prose) so the page owns the
 // styling and this module stays JSX-free.
 export const TAG_LABELS = {
-  session: 'In POST sessions',
+  session: 'In Brain Training sessions',
   standalone: 'Practice on its own',
   ai: 'Needs an AI provider',
   reference: 'Reference',
@@ -85,7 +85,7 @@ const TOPIC_GROUPS = POST_TOPICS.map(topic => ({
   label: topic.label,
   topicId: topic.id,
   description: topic.surface === 'session'
-    ? 'Composes into Full POST and Quick sessions.'
+    ? 'Composes into Full Test and Quick sessions.'
     : 'Practiced from its own tab, outside a composed session.',
   icon: TOPIC_UI[topic.id]?.icon,
   color: TOPIC_UI[topic.id]?.color,

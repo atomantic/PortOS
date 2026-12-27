@@ -1,4 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+
+vi.mock('../../lib/fileUtils.js', async (original) => makePathsProxy(await original(), {
+  dataRoot: () => lazyTempDataRoot('portos-metrics-report-'),
+}));
+vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), {
+  dataRoot: () => lazyTempDataRoot('portos-metrics-report-'),
+}));
+
+import { PATHS } from '../../lib/fileUtils.js';
 import {
   PORTOS_METRICS_SCHEMA,
   PORTOS_METRICS_VERSION,
@@ -1022,6 +1034,14 @@ describe('buildPortosMetricsReport', () => {
     expect(unreadable.post).toEqual({ status: 'unavailable', reason: 'post-read-failed' });
     expect(unreadable.daily).toEqual([]);
     expect(unreadable.dailyStatus).toEqual({ status: 'unavailable', reason: 'post-read-failed' });
+
+    const settingsCorrupt = buildPortosMetricsReport({
+      engagement: { today, post: { status: 'unavailable', reason: 'settings-read-failed' }, creativeCommissions: creative },
+      progress: null,
+    });
+    expect(settingsCorrupt.post).toEqual({ status: 'unavailable', reason: 'settings-read-failed' });
+    expect(settingsCorrupt.daily).toEqual([]);
+    expect(settingsCorrupt.dailyStatus).toEqual({ status: 'unavailable', reason: 'settings-read-failed' });
   });
 
   it('marks disabled memory and learn modules or practice topics as disabled across summaries and recall horizons', () => {
@@ -1139,5 +1159,75 @@ describe('buildPortosMetricsReport', () => {
     expect(empty.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: null });
     expect(empty.post.learning.recallHorizons.memory.status).toBe('ok');
     expect(empty.post.learning.recallHorizons.skills.status).toBe('ok');
+  });
+});
+
+describe('POST sub-store shape guards and clean ENOENT defaults', () => {
+  let getPostConfig;
+  let loadMemoryItems;
+  let getReviewSchedule;
+  let getLearnMetrics;
+
+  beforeAll(async () => {
+    ({ getPostConfig } = await import('../meatspace/postConfig.js'));
+    ({ loadMemoryItems } = await import('../meatspace/meatspacePostMemory/store.js'));
+    ({ getReviewSchedule } = await import('../meatspace/meatspacePostReview.js'));
+    ({ getLearnMetrics } = await import('../meatspace/meatspacePostLearn.js'));
+  });
+
+  beforeEach(async () => {
+    await rm(PATHS.meatspace, { recursive: true, force: true });
+    await mkdir(PATHS.meatspace, { recursive: true });
+  });
+
+  afterAll(cleanupTempDataRoots);
+
+  const seedStore = (filename, content) => writeFile(join(PATHS.meatspace, filename), content, 'utf8');
+
+  it('rejects scalar, null, and array JSON in post-config.json while preserving ENOENT defaults', async () => {
+    const clean = await getPostConfig();
+    expect(clean.mentalMath.enabled).toBe(true);
+    expect(clean.reminder.enabled).toBe(false);
+
+    for (const malformed of ['null', '42', '"hello"', 'true', '[]', '[1, 2]']) {
+      await seedStore('post-config.json', malformed);
+      await expect(getPostConfig()).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+    }
+  });
+
+  it('rejects malformed post-memory-items.json instead of seeding defaults, while preserving ENOENT seeding', async () => {
+    const clean = await loadMemoryItems();
+    expect(Array.isArray(clean)).toBe(true);
+    expect(clean.some((item) => item.id === 'elements-song')).toBe(true);
+
+    for (const malformed of ['null', '42', '"bad"', '[]', '{}', '{"items": null}', '{"items": {}}', '{"items": "nope"}']) {
+      await seedStore('post-memory-items.json', malformed);
+      await expect(loadMemoryItems()).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+    }
+  });
+
+  it('rejects malformed post-review-schedule.json while preserving ENOENT defaults', async () => {
+    expect(await getReviewSchedule()).toEqual([]);
+
+    for (const malformed of ['null', '42', '"bad"', '[]', '{}', '{"skills": null}', '{"skills": []}', '{"skills": "nope"}']) {
+      await seedStore('post-review-schedule.json', malformed);
+      await expect(getReviewSchedule()).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+    }
+  });
+
+  it('rejects malformed post-learn-decks.json while preserving ENOENT defaults', async () => {
+    expect(await getLearnMetrics(new Date('2026-08-30T12:00:00.000Z'))).toMatchObject({
+      windowDays: 30,
+      cardsAdded: 0,
+      reviews: 0,
+      recallPct: null,
+      cardsCheckedAt7Days: 0,
+      cardsRetainedAt7Days: null,
+    });
+
+    for (const malformed of ['null', '42', '"bad"', '[]', '{}', '{"decks": null}', '{"decks": {}}', '{"decks": "nope"}']) {
+      await seedStore('post-learn-decks.json', malformed);
+      await expect(getLearnMetrics(new Date('2026-08-30T12:00:00.000Z'))).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
+    }
   });
 });

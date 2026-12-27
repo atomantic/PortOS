@@ -84,7 +84,7 @@ describe('videoTimeline routes', () => {
       const r = await request(app).get('/api/video-timeline/projects/p1');
       expect(r.status).toBe(200);
       expect(r.body).toMatchObject({ name: 'A', activeRenderJobId: 'job-1' });
-      expect(svc.projectRenderState).toHaveBeenCalledExactlyOnceWith('p1');
+      expect(svc.projectRenderState).toHaveBeenCalledExactlyOnceWith('p1', { id: 'p1', name: 'A', clips: [] });
     });
   });
 

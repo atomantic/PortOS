@@ -48,6 +48,13 @@ describe('UnsavedChangesConfirm', () => {
     expect(reset).toHaveBeenCalledTimes(1);
   });
 
+  it('can explicitly portal the navigation question above a long editor even when it is not inert', () => {
+    const view = renderRow({ guard: guard(true), presentation: 'dialog' });
+    const dialog = screen.getByRole('dialog', { name: 'Discard unsaved changes to Example Work' });
+    expect(view.container).not.toContainElement(dialog);
+    expect(within(dialog).getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+  });
+
   it('wires Discard to onDiscard and Keep editing to the guard reset', () => {
     const onDiscard = vi.fn();
     const reset = vi.fn();

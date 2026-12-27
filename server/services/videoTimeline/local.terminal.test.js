@@ -130,8 +130,11 @@ describe('renderProject admission and cancellation', () => {
     const [clip] = await loadHistory();
     const older = { id: 'older', timelineProjectId: pid, createdAt: '2026-01-01T00:00:00.000Z' };
     loadHistory.mockResolvedValue([older, entry, clip]);
-    const lastRender = { historyId: jobId, at: entry.createdAt };
+    const lastRender = { historyId: jobId, at: entry.createdAt, filename: entry.filename };
     expect(await projectRenderState(pid)).toEqual({ lastRender });
+    expect(entry.filename).toMatch(/^timeline-.*\.mp4$/);
+    expect(await projectRenderState(pid, { segments: [], overlays: [], audio: { tracks: [], clipVolume: 1 } }))
+      .toEqual({ lastRender: { ...lastRender, olderCut: true } });
 
     // The name is not part of the picture.
     const [stored] = await readJSONFile();

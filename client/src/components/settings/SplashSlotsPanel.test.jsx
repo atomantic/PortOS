@@ -85,3 +85,195 @@ it('offers locally installed GGUFs as candidates and saves only their content-ad
   await waitFor(() => expect(mocks.saveSplashSlot).toHaveBeenCalledWith(expect.objectContaining({ model: model.id })));
   expect(mocks.controlSplashSlot).not.toHaveBeenCalled();
 });
+
+it('renders BrailleSpinner while loading, ListLoadError with message on failure, and empty state with formatted cache options', async () => {
+  const pending = Promise.withResolvers();
+  mocks.getSplashSlots.mockReturnValueOnce(pending.promise);
+  open();
+  expect(screen.getByRole('status')).toHaveTextContent('Loading custom Splash instances…');
+
+  pending.reject(new Error('PM2 socket unreachable'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('PM2 socket unreachable');
+  mocks.getSplashSlots.mockResolvedValueOnce({ supported: true, installed: true, slots: [] });
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+  expect(await screen.findByText('No custom Splash instances configured')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Add instance' }));
+  expect(screen.getByRole('option', { name: 'Automatic (runtime default)' })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: '16 GiB' })).toBeInTheDocument();
+});
+
+it('recovers from port-in-use via port reassignment, warns about port-bound presets, and requires two-step confirmation before removing', async () => {
+  const conflictSlot = {
+    ...slot,
+    state: 'port-in-use',
+    managed: false,
+    active: false,
+    servedModel: null,
+    detail: 'Another process is using port 8010. PortOS will not stop it.',
+    canEdit: true,
+    canRemove: true,
+  };
+  mocks.getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [conflictSlot] });
+  mocks.removeSplashSlot.mockResolvedValue({ removed: true });
+  open();
+
+  expect(await screen.findByRole('note')).toHaveTextContent('Another process is using port 8010');
+  const presetBtn = screen.getByRole('button', { name: 'Save as preset' });
+  expect(presetBtn).toBeDisabled();
+  expect(presetBtn).toHaveAccessibleDescription(/conflicting port/);
+
+  // Reassign port from 8010 to 8012 and confirm provider preset update notice is shown.
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  const portInput = screen.getByLabelText('Loopback port');
+  expect(portInput).not.toBeDisabled();
+  fireEvent.change(portInput, { target: { value: '8012' } });
+  expect(screen.getByText(/does not update existing provider presets bound to port 8010/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Save instance' }));
+  await waitFor(() => expect(mocks.saveSplashSlot).toHaveBeenCalledWith(expect.objectContaining({
+    port: 8012,
+    previousPort: 8010,
+  })));
+
+  // Remove configuration requires inline confirmation before calling API.
+  fireEvent.click(screen.getByRole('button', { name: 'Remove configuration' }));
+  expect(mocks.removeSplashSlot).not.toHaveBeenCalled();
+  expect(screen.getByText('Remove configuration?')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(mocks.removeSplashSlot).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove configuration' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  await waitFor(() => expect(mocks.removeSplashSlot).toHaveBeenCalledWith(8010));
+});
+
+it('shows recovery guidance and Refresh for external and unknown states, keeps external slots protected, and explains disabled Start', async () => {
+  const externalSlot = {
+    ...slot,
+    port: 8010,
+    name: 'External Qwen',
+    state: 'external',
+    managed: false,
+    active: false,
+    canEdit: false,
+    canRemove: false,
+  };
+  const unknownSlot = {
+    ...slot,
+    port: 8011,
+    name: 'Unknown Qwen',
+    state: 'unknown',
+    managed: false,
+    active: false,
+    servedModel: null,
+    canEdit: false,
+    canRemove: false,
+  };
+  const unpreparedSlot = {
+    ...slot,
+    port: 8012,
+    name: 'Unprepared Qwen',
+    state: 'stopped',
+    managed: false,
+    active: false,
+    prepared: false,
+    servedModel: null,
+    canEdit: true,
+    canRemove: true,
+  };
+  mocks.getSplashSlots.mockResolvedValue({
+    supported: true,
+    installed: true,
+    slots: [externalSlot, unknownSlot, unpreparedSlot],
+  });
+  open();
+
+  expect(await screen.findByText(/protect served model files/)).toBeInTheDocument();
+  expect(screen.getByText(/could not read background process status/)).toBeInTheDocument();
+  // Only the stopped unprepared slot exposes Edit and Remove configuration.
+  expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: 'Remove configuration' })).toHaveLength(1);
+  const startBtn = screen.getByRole('button', { name: 'Start' });
+  expect(startBtn).toBeDisabled();
+  expect(startBtn).toHaveAccessibleDescription(/Prepare this instance model first/);
+
+  const initialCalls = mocks.getSplashSlots.mock.calls.length;
+  const refreshButtons = screen.getAllByRole('button', { name: 'Refresh' });
+  expect(refreshButtons.length).toBeGreaterThanOrEqual(3);
+  fireEvent.click(refreshButtons[refreshButtons.length - 1]);
+  await waitFor(() => expect(mocks.getSplashSlots.mock.calls.length).toBeGreaterThan(initialCalls));
+});
+
+it('locks controls only on the active slot while leaving controls enabled on other ports', async () => {
+  const slotA = {
+    name: 'Slot A', port: 8010, model: 'qwen4-35b-a3b', maxMemoryGib: 40,
+    cacheDiskGib: 32, contextWindow: 131072, state: 'stopped',
+    servedModel: null, prepared: false, managed: false, active: false,
+  };
+  const slotB = {
+    name: 'Slot B', port: 8011, model: 'inkling2-mini', maxMemoryGib: 16,
+    cacheDiskGib: 32, contextWindow: 131072, state: 'running',
+    servedModel: 'inkling2-mini', prepared: true, managed: true, active: true,
+  };
+  mocks.getSplashSlots.mockResolvedValue({
+    supported: true,
+    installed: true,
+    operation: { id: 'op-8010', port: 8010, action: 'prepare', message: 'Preparing Qwen' },
+    operations: { 8010: { id: 'op-8010', port: 8010, action: 'prepare', message: 'Preparing Qwen' } },
+    errors: {},
+    slots: [slotA, slotB],
+  });
+  open();
+  expect(await screen.findByText(/Preparing Qwen/)).toBeInTheDocument();
+  // Port A's controls are disabled while it is preparing, and its cancel button is enabled.
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Prepare model' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Remove configuration' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Cancel preparation' })).toBeEnabled();
+  // Port B's Stop control and Add instance remain enabled.
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Add instance' })).toBeEnabled();
+});
+
+it('fails closed with Refresh and recovery guidance for unverified occupied ports and not-ready endpoints', async () => {
+  const unverifiedSlot = {
+    ...slot,
+    port: 8010,
+    name: 'Stalled Listener',
+    state: 'port-in-use',
+    managed: false,
+    active: false,
+    servedModel: null,
+    canEdit: false,
+    canRemove: false,
+  };
+  const notReadySlot = {
+    ...slot,
+    port: 8011,
+    name: 'Listing Failed',
+    state: 'not-ready',
+    managed: false,
+    active: false,
+    servedModel: null,
+    canEdit: false,
+    canRemove: false,
+  };
+  mocks.getSplashSlots.mockResolvedValue({
+    supported: true,
+    installed: true,
+    slots: [unverifiedSlot, notReadySlot],
+  });
+  open();
+
+  expect(await screen.findByText(/could not verify whether the listener is a stalled Splash server/)).toBeInTheDocument();
+  expect(screen.getByText(/model list could not be verified/)).toBeInTheDocument();
+  expect(screen.getByText('Not ready')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Remove configuration' })).not.toBeInTheDocument();
+  const presetButtons = screen.getAllByRole('button', { name: 'Save as preset' });
+  expect(presetButtons[0]).toBeDisabled();
+  expect(presetButtons[0]).toHaveAccessibleDescription(/unverified listener/);
+  expect(presetButtons[1]).toBeDisabled();
+  expect(presetButtons[1]).toHaveAccessibleDescription(/become ready/);
+  expect(screen.getAllByRole('button', { name: 'Refresh' }).length).toBeGreaterThanOrEqual(3);
+});

@@ -18,7 +18,7 @@ import { buildCiTestPlan } from './ci-test-plan.js';
 import { assertNodeVersion } from './checkNodeVersion.js';
 import { BROWSER_SUITES } from './lib/browserSuites.js';
 import { collectPathContractTests, collectPreviousTexts } from './lib/ciPlanInputs.js';
-import { isKnownByName, isLintConfig, isLintSurface, runnerForTest } from './lib/ciPlanRules.js';
+import { isExecutable, isLintConfig, isLintSurface, isTestFile, runnerForTest } from './lib/ciPlanRules.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { downgradeFullPlan, focusedLocalPlan } from './lib/pregateFocusedPlan.js';
 import { checkPregateDependencies, collectPregateInputs, repoState, worktreeStatus } from './lib/pregateGitState.js';
@@ -123,10 +123,11 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
   const guardPlan = downgradeFullPlan(plan, downgraded ? presentFiles : trackedFiles, changedFiles);
   if (options.guardsOnly) plan = { ...guardPlan, lint: { mode: 'skip', files: [] }, shellLint: false };
   if (downgraded) {
-    const namedSources = changedFiles.filter(isKnownByName);
+    const namedSources = changedFiles.filter((path) => isExecutable(path) && !isTestFile(path));
     const pathContractTests = collectPathContractTests(namedSources, presentFiles, {
       cwd: REPO_ROOT,
       testFiles: namedSources.length ? presentFiles.filter(runnerForTest) : [],
+      workingTreeFiles,
     });
     const previousTexts = collectPreviousTexts(changedFiles, { cwd: REPO_ROOT, baseSha });
     plan = await focusedLocalPlan(plan, presentFiles, changedFiles, undefined, { basePlan: { ...guardPlan }, pathContractTests, previousTexts, workingTreeFiles });

@@ -72,8 +72,8 @@ it('streams continuous idle frames and preempts idle immediately when speech arr
     const idle = worker.renderIdle({ stage: 'listening', onFrame: onIdleFrame, signal: new AbortController().signal });
     expect(messages[0]).toMatchObject({ type: 'idle', stage: 'listening' });
     const idleId = messages[0].id;
-    send({ type: 'frame', id: idleId, index: 0, timeMs: 0, jpeg: 'idle0' });
-    expect(onIdleFrame).toHaveBeenCalledExactlyOnceWith({ index: 0, timeMs: 0, jpeg: 'idle0' });
+    send({ type: 'frame', id: idleId, index: 0, timeMs: 0, jpeg: 'idle0', idleEpoch: 3, idleAnchorTransition: true });
+    expect(onIdleFrame).toHaveBeenCalledExactlyOnceWith({ index: 0, timeMs: 0, jpeg: 'idle0', idleEpoch: 3, idleAnchorTransition: true });
 
     // Speech immediately cancels idle, waits for its cancelled ack, and starts speak.
     const onSpeakFrame = vi.fn();

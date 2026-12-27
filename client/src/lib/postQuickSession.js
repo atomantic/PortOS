@@ -194,7 +194,8 @@ function recentPracticeMatcher({ drillTypes = [], memoryItemIds = [] } = {}) {
 // genuinely due item wins the top slot even if practiced yesterday), so the
 // client must not re-apply that window to them either — rotating away from a
 // due item is exactly the spaced-repetition miss the schedule exists to prevent.
-const SCHEDULED_RECOMMENDATION_KINDS = new Set(['memory-due', 'learn-due', 'skill-review']);
+export const SCHEDULED_RECOMMENDATION_KINDS = new Set(['memory-due', 'learn-due', 'skill-review']);
+const SPACED_REPETITION_SOURCES = new Set(['learn', 'memory']);
 
 function candidateForDomain(domain, drills, recommendation, memoryItemIds = {}, { dayKey = null, isRecent = () => false } = {}) {
   const list = drills || [];
@@ -282,6 +283,7 @@ export function composeQuickSession({
   const domains = domainEntries
     .map(entry => ({
       domain: entry.domain,
+      due: entry.due,
       candidate: candidateForDomain(entry.domain, entry.drills, recommendation, memoryItemIds, rotation),
     }))
     .filter(entry => entry.candidate);
@@ -294,10 +296,18 @@ export function composeQuickSession({
     : null;
   const reviews = reviewReps.map(reviewCandidate).filter(Boolean).slice(0, 2);
   const occupiedReviewDomains = new Set(reviews.map(review => review.domain).filter(Boolean));
+  const dueSpacedRepetitionDomains = new Set(
+    domains
+      .filter(entry => entry.due ?? SPACED_REPETITION_SOURCES.has(entry.candidate.source))
+      .map(entry => entry.domain),
+  );
   const otherDomains = domains
     .filter(entry => entry.candidate !== recommendationCandidate)
     .map(entry => entry.candidate);
   otherDomains.sort((a, b) => {
+    const aDue = dueSpacedRepetitionDomains.has(a.domain) ? 0 : 1;
+    const bDue = dueSpacedRepetitionDomains.has(b.domain) ? 0 : 1;
+    if (aDue !== bDue) return aDue - bDue;
     const aSeen = occupiedReviewDomains.has(a.domain) ? 1 : 0;
     const bSeen = occupiedReviewDomains.has(b.domain) ? 1 : 0;
     return aSeen - bSeen;

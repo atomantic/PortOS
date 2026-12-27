@@ -164,19 +164,98 @@ export function keepCodeClipWithItsClip(before, after) {
   return { ...rest, ...(takes ? { takes } : {}), ...(drawn ? { codeClip: true } : {}) };
 }
 
+const SHOT_CODE_INDEX = Symbol('shotCodeIndex');
+const isShotCodeIndex = (value) => Boolean(value?.[SHOT_CODE_INDEX]);
+
+/**
+ * Pure path index over `files`: maps each exact file path and each ancestor folder prefix (bounded by
+ * `SHOT_CODE_LIMITS.depth`) to matching indices in `files` order. Pass the result to `resolveShotCode`,
+ * `shotCodeFiles`, or `shotCodeUses` to reuse one index across repeated queries on the same file list.
+ */
+export function indexShotCodeFiles(files) {
+  if (isShotCodeIndex(files)) return files;
+  const list = files || [];
+  const exact = new Map();
+  const prefixes = new Map();
+  for (let i = 0; i < list.length; i += 1) {
+    const path = list[i]?.path;
+    if (typeof path !== 'string') continue;
+    let exactBucket = exact.get(path);
+    if (!exactBucket) { exactBucket = []; exact.set(path, exactBucket); }
+    exactBucket.push(i);
+    let slash = path.indexOf('/');
+    while (slash !== -1) {
+      const prefix = path.slice(0, slash + 1);
+      let bucket = prefixes.get(prefix);
+      if (!bucket) { bucket = []; prefixes.set(prefix, bucket); }
+      bucket.push(i);
+      slash = path.indexOf('/', slash + 1);
+    }
+  }
+  return Object.freeze({ [SHOT_CODE_INDEX]: true, files: list, exact, prefixes });
+}
+
+const lookupShotCodeRef = (index, ref) => (typeof ref === 'string' && ref.endsWith('/') ? index.prefixes.get(ref) : index.exact.get(ref));
+
+function matchedIndices(index, refs) {
+  const count = Array.isArray(refs) ? refs.length : refs.size;
+  if (count === 0) return [];
+  if (count === 1) {
+    const [only] = refs;
+    return lookupShotCodeRef(index, only) || [];
+  }
+  const seen = new Set();
+  for (const ref of refs) {
+    const bucket = lookupShotCodeRef(index, ref);
+    if (!bucket) continue;
+    for (let i = 0; i < bucket.length; i += 1) seen.add(bucket[i]);
+  }
+  if (!seen.size) return [];
+  const indices = [...seen];
+  indices.sort((a, b) => a - b);
+  return indices;
+}
+
 /** What each of a shot's references finds in the folder: `[{ ref, files }]`. No files means it is not on this machine. */
-export const resolveShotCode = (code, files) => (code?.files || [])
-  .map((ref) => ({ ref, files: files.filter((file) => shotCodeRefCovers(ref, file.path)) }));
+export function resolveShotCode(code, files) {
+  const refs = code?.files;
+  if (!refs?.length) return [];
+  const index = indexShotCodeFiles(files);
+  return refs.map((ref) => {
+    const bucket = lookupShotCodeRef(index, ref);
+    return { ref, files: bucket ? bucket.map((i) => index.files[i]) : [] };
+  });
+}
 
 /** The files a shot names, each once. */
-export const shotCodeFiles = (code, files) => files.filter((file) => (code?.files || []).some((ref) => shotCodeRefCovers(ref, file.path)));
+export function shotCodeFiles(code, files) {
+  const refs = code?.files;
+  if (!refs?.length) return [];
+  const index = indexShotCodeFiles(files);
+  const indices = matchedIndices(index, refs);
+  return indices.map((i) => index.files[i]);
+}
 
 /** The ids of the shots that name each file in any of their versions, by path. */
 export function shotCodeUses(scenes, files) {
   const uses = new Map();
-  for (const scene of scenes || []) {
-    const refs = entriesOf(scene.code).flatMap((entry) => entry.files || []);
-    for (const { path } of shotCodeFiles({ files: refs }, files)) uses.set(path, [...(uses.get(path) || []), scene.sceneId]);
+  if (!scenes?.length) return uses;
+  const index = indexShotCodeFiles(files);
+  if (!index.files.length) return uses;
+  for (const scene of scenes) {
+    if (!scene?.code) continue;
+    const refs = new Set();
+    for (const entry of entriesOf(scene.code)) {
+      for (const ref of entry.files || []) refs.add(ref);
+    }
+    if (!refs.size) continue;
+    const indices = matchedIndices(index, refs);
+    for (let i = 0; i < indices.length; i += 1) {
+      const { path } = index.files[indices[i]];
+      let list = uses.get(path);
+      if (!list) { list = []; uses.set(path, list); }
+      list.push(scene.sceneId);
+    }
   }
   return uses;
 }

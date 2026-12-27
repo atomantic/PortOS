@@ -6,7 +6,7 @@ import { formatDurationSec, } from '../../lib/formatters.js';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import { findPaneForPanel, focusDockPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
-import { shotEffects } from '../../lib/musicVideoShotEffects.js';
+import { shotEffectCount } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { listFilmCuts } from '../../services/apiFilm.js';
@@ -136,7 +136,8 @@ export default function FilmWorkspace({
   const [studying, setStudying] = useState(false);
   const studyShots = useMemo(() => linkableShots(plan), [plan]);
   const startStudy = () => setStudying(true);
-  const [reviewing, setReviewing] = useState(false);
+  const [editorSection, setEditorSection] = useState(null);
+  const reviewing = editorSection !== null;
   const [creditEditor, setCreditEditor] = useState(null);
   // The version comparison the shot editor was opened for, if any (#25769).
   const [versionCompare, setVersionCompare] = useState(null);
@@ -186,7 +187,7 @@ export default function FilmWorkspace({
   const staleFinishingIds = useMemo(() => staleShotFinishingIds(finishing.shots, liveShotIds), [finishing.shots, liveShotIds]);
 
   const totalEffects = useMemo(
-    () => filmProject.scenes.reduce((sum, scene) => sum + shotEffects(scene, FILM_EFFECT_OPTIONS).length, 0),
+    () => filmProject.scenes.reduce((sum, scene) => sum + shotEffectCount(scene, FILM_EFFECT_OPTIONS), 0),
     [filmProject.scenes],
   );
   const lookActive = !isFilmLookNeutral(finishing.filmLook)
@@ -343,13 +344,13 @@ export default function FilmWorkspace({
     () => (currentShotId ? filmShotCamera({ cameras: finishing.cameras, shots: finishing.shots }, currentShotId) : null),
     [finishing.cameras, finishing.shots, currentShotId],
   );
-  const reviewShot = (item) => {
+  const reviewShot = (item, section = 'takes') => {
     select(item);
-    if (item.creditsCard && onSaveCredits) {
-      setReviewing(false);
+    if (section !== 'effects' && item.creditsCard && onSaveCredits) {
+      setEditorSection(null);
       setCreditEditor({ shotId: item.sceneId });
     } else {
-      setReviewing(true);
+      setEditorSection(section);
     }
   };
   useEffect(() => {
@@ -359,7 +360,7 @@ export default function FilmWorkspace({
     if (changeRequest.type === 'play') {
       setAudition(null);
       setStage3d(false);
-      setReviewing(false);
+      setEditorSection(null);
       playback.playRanges(filmChangeRanges(plan.scenes, plan.duration, changeRequest.shotIds));
       return;
     }
@@ -928,6 +929,7 @@ export default function FilmWorkspace({
           textEffect={finishing.shots[shot.sceneId]?.textEffect}
           onText={openText}
           onOpenEditor={reviewShot}
+          onOpenEffects={finishing.available ? item => reviewShot(item, 'effects') : null}
           onStudy={development.library && studyShots.length ? startStudy : null}
           rendering={stillJobs.rendering}
           checklist={{ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }}
@@ -1151,14 +1153,15 @@ export default function FilmWorkspace({
       </Suspense>}
       {reviewing && shot && !reading && (
         <FilmShotEditor key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
-          onClose={() => { setReviewing(false); setVersionCompare(null); }} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
+          initialEffectsOpen={editorSection === 'effects'}
+          onClose={() => { setEditorSection(null); setVersionCompare(null); }} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}
           onDelete={disabled || saving ? null : deleteTake}
           onRefine={disabled ? null : (take) => setRefining({ shotId: shot.sceneId, source: take.filename })}
-          onEditScript={() => { setReviewing(false); editShot(shot.sceneId); }}
-          onOpenText={openText && (() => { setReviewing(false); openText(); })}
+          onEditScript={() => { setEditorSection(null); editShot(shot.sceneId); }}
+          onOpenText={openText && (() => { setEditorSection(null); openText(); })}
           onSave={onSave} dirty={dirty} busy={saving || disabled}
           continuity={workId && activeDraftId ? { workId, draftId: activeDraftId, stable: stableIds.has(shot.sceneId) } : null}
           repairOwner={repairOwner} finishingShots={finishing.shots}

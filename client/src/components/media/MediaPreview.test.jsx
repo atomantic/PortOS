@@ -28,7 +28,7 @@ vi.mock('./MediaLightbox', () => ({
       {nextFailed && <span>Next failed</span>}
       {onDelete && <button type="button" onClick={() => onDelete(item)}>Delete</button>}
       {onTrimClip && <button type="button" onClick={() => onTrimClip(item, { startSec: 1.25 })}>Start clip here</button>}
-      <button type="button" onClick={() => onPromptAnalysis(item, { videoPrompt: 'analysed prompt' })}>Analyze prompt</button>
+      <button type="button" onClick={() => onPromptAnalysis({ videoPrompt: 'analysed prompt', assetPromptSaved: { kind: 'video', id: item.id, filename: item.filename, prompt: 'analysed prompt' } })}>Analyze prompt</button>
       <span data-testid="lightbox-poster">{item.previewUrl}</span>
       <button onClick={() => onPosterChange(item, 12.4)}>Save poster</button>
       <span data-testid="lightbox-prompt">{item.prompt}</span>
@@ -114,7 +114,7 @@ describe('MediaPreview prompt saving', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('preview=video%3Avideo-1');
   });
 
-  it('saves an analysed prompt non-silently so a failure reaches the user', async () => {
+  it('repaints the exact asset from the server save without a second write', async () => {
     render(
       <MemoryRouter>
         <PromptSaveHarness />
@@ -125,7 +125,9 @@ describe('MediaPreview prompt saving', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Analyze prompt' }));
 
     await waitFor(() => {
-      expect(updateVideoPrompt).toHaveBeenCalledWith('video-1', 'analysed prompt', { silent: false });
+      expect(updateVideoPrompt).not.toHaveBeenCalled();
+      expect(screen.getByTestId('card-prompt')).toHaveTextContent('analysed prompt');
+      expect(screen.getByTestId('lightbox-prompt')).toHaveTextContent('analysed prompt');
     });
   });
 

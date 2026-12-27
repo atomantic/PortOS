@@ -266,6 +266,7 @@ export async function getStatus() {
         throw new ServerError('Database status could not be read. Retry in Settings.', {
           status: 503,
           code: 'DATABASE_STATUS_UNAVAILABLE',
+          severity: 'warning',
         });
       }
       return result;

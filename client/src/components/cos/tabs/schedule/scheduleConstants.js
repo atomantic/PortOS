@@ -15,7 +15,7 @@ export const INTERVAL_LABELS = {
 
 export const INTERVAL_DESCRIPTIONS = {
   'on-demand': 'Only runs when manually triggered',
-  cron: 'Runs on a cron schedule'
+  cron: 'Runs on a schedule'
 };
 
 export const QUIET_START_LABEL = 'When agents are done';

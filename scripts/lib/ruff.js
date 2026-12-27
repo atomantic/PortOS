@@ -16,6 +16,11 @@ export const RUFF_VERSION = '0.17.6';
 export const RUFF_SHA256_LINUX_AMD64 = '94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3';
 export const PYTHON_FILE_RE = /\.py$/;
 export const RUFF_CONFIG_RE = /^ruff\.toml$/;
+export const RUFF_TOOLING_FILES = Object.freeze([
+  'scripts/lib/ruff.js',
+  'scripts/install-ruff.js',
+  'scripts/run-ruff.js',
+]);
 
 // Known-bad fixtures are only linted when passed explicitly as positional paths.
 const EXCLUDED_PYTHON_FILE_RE = /^scripts\/fixtures\/ruff\//;
@@ -28,6 +33,11 @@ export function selectPythonFiles(repoFiles) {
 /** True when a changed-file list touches ruff.toml. */
 export function touchesRuffConfig(repoFiles) {
   return repoFiles.some((path) => RUFF_CONFIG_RE.test(path));
+}
+
+/** True when a changed-file list touches ruff's own pin, installer, or runner scripts. */
+export function touchesRuffTooling(repoFiles) {
+  return repoFiles.some((path) => RUFF_TOOLING_FILES.includes(path));
 }
 
 /** Extract the version number from `ruff --version` output (e.g. `ruff 0.17.6`), or null. */

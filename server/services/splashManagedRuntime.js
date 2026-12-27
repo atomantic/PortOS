@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { atomicWrite, dirSize } from '../lib/fileCore.js';
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { PATHS } from '../lib/paths.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { assessDownloadPreflight, assertDownloadFits, createDownloadSlot, streamResumableDownload } from '../lib/downloadPreflight.js';
@@ -175,54 +176,77 @@ export async function readPreparedSplashModels(version) {
   return Array.isArray(ids) ? SPLASH_MODELS.map(({ id }) => id).filter((id) => ids.includes(id)) : [];
 }
 
-async function recordPreparedModel(version, id) {
-  const existing = await readPreparedSplashModels(version).catch(() => []);
-  await atomicWrite(preparedFile(version), `${JSON.stringify({ models: [...new Set([...existing, id])], vision: true })}\n`);
+// Per-model preparation lock prevents concurrent writes to the same model's
+// Hugging Face hub cache or local-gguf staging directory while allowing
+// distinct models to prepare concurrently.
+const activeModelPreparations = new Set();
+
+async function withModelPreparationLock(modelId, run) {
+  if (activeModelPreparations.has(modelId)) {
+    throw new ServerError('This Splash model is already being prepared.', { status: 409, code: 'SPLASH_CONFLICT' });
+  }
+  activeModelPreparations.add(modelId);
+  try {
+    return await run();
+  } finally {
+    activeModelPreparations.delete(modelId);
+  }
+}
+
+const queuePreparedModelsWrite = createFileWriteQueue();
+
+export function recordPreparedModel(version, id) {
+  return queuePreparedModelsWrite(async () => {
+    const existing = await readPreparedSplashModels(version).catch(() => []);
+    await atomicWrite(preparedFile(version), `${JSON.stringify({ models: [...new Set([...existing, id])], vision: true })}\n`);
+  });
 }
 
 export async function installPinnedSplash({ previousVersion, modelId = SPLASH_MODEL, emit, signal }) {
   const local = isLocalSplashModelId(modelId);
   const model = local ? await requireSplashLocalModel(modelId) : requireSplashModel(modelId);
   signal?.throwIfAborted();
-  const root = splashRoot();
-  const home = join(root, 'home');
-  await mkdir(home, { recursive: true, mode: 0o700 });
-  // This model's cached and resumable bytes already occupy disk; other
-  // prepared models' caches are kept and do not count toward its download.
-  if (!local) {
-    const cached = (await Promise.all([model.repo, model.draftRepo].map((repo) => dirSize(hubCacheDirectory(repo))))).reduce((a, b) => a + b, 0);
-    assertDownloadFits(await assessDownloadPreflight({ destPath: home, expectedBytes: Math.max(0, model.downloadBytes - cached) }));
-  } else if (previousVersion !== SPLASH_VERSION) {
-    assertDownloadFits(await assessDownloadPreflight({ destPath: home, expectedBytes: 120e6 }));
-  }
-  const staging = await mkdtemp(join(root, '.install-'));
-  try {
-    const directory = previousVersion === SPLASH_VERSION ? releaseDirectory(SPLASH_VERSION) : join(staging, FILE);
-    if (previousVersion !== SPLASH_VERSION) {
-      await stageRelease(staging, emit, signal);
+  return withModelPreparationLock(model.id, async () => {
+    const root = splashRoot();
+    const home = join(root, 'home');
+    await mkdir(home, { recursive: true, mode: 0o700 });
+    // This model's cached and resumable bytes already occupy disk; other
+    // prepared models' caches are kept and do not count toward its download.
+    if (!local) {
+      const cached = (await Promise.all([model.repo, model.draftRepo].map((repo) => dirSize(hubCacheDirectory(repo))))).reduce((a, b) => a + b, 0);
+      assertDownloadFits(await assessDownloadPreflight({ destPath: home, expectedBytes: Math.max(0, model.downloadBytes - cached) }));
+    } else if (previousVersion !== SPLASH_VERSION) {
+      assertDownloadFits(await assessDownloadPreflight({ destPath: home, expectedBytes: 120e6 }));
     }
-    emit('Checking Splash hardware compatibility.');
-    await runInstallStep(join(directory, 'engine', 'splash'), ['device-check'], {
-      cwd: directory, timeoutMs: 20_000, label: SPLASH_UNSUPPORTED_REASON, signal,
-    });
-    if (local) {
-      await prepareLocalSplashModel(SPLASH_VERSION, model, { emit, signal, directory });
-    } else {
-      emit(`Preparing ${model.label} and its DFlash drafter. This can download about ${Math.round(model.downloadBytes / 1e9)} GB.`);
-      await runInstallStep(python(directory), ['-E', 'install/models.py', ...modelArgs(model), 'prepare', '--json-progress'], {
-        cwd: directory, timeoutMs: 4 * 60 * 60_000, onLine: downloadProgress(emit, model), network: true, signal,
-        label: `Splash could not prepare ${model.label}. Check free disk space and access to Hugging Face, then retry.`,
+    const staging = await mkdtemp(join(root, '.install-'));
+    try {
+      const directory = previousVersion === SPLASH_VERSION ? releaseDirectory(SPLASH_VERSION) : join(staging, FILE);
+      if (previousVersion !== SPLASH_VERSION) {
+        await stageRelease(staging, emit, signal);
+      }
+      emit('Checking Splash hardware compatibility.');
+      await runInstallStep(join(directory, 'engine', 'splash'), ['device-check'], {
+        cwd: directory, timeoutMs: 20_000, label: SPLASH_UNSUPPORTED_REASON, signal,
       });
+      if (local) {
+        await prepareLocalSplashModel(SPLASH_VERSION, model, { emit, signal, directory });
+      } else {
+        emit(`Preparing ${model.label} and its DFlash drafter. This can download about ${Math.round(model.downloadBytes / 1e9)} GB.`);
+        await runInstallStep(python(directory), ['-E', 'install/models.py', ...modelArgs(model), 'prepare', '--json-progress'], {
+          cwd: directory, timeoutMs: 4 * 60 * 60_000, onLine: downloadProgress(emit, model), network: true, signal,
+          label: `Splash could not prepare ${model.label}. Check free disk space and access to Hugging Face, then retry.`,
+        });
+      }
+      if (previousVersion !== SPLASH_VERSION) await publishRelease(directory);
+      if (!local) await recordPreparedModel(SPLASH_VERSION, model.id);
+      if (previousVersion && previousVersion !== SPLASH_VERSION) {
+        // An update is refused before reaching here if the previous release is running.
+        await rm(releaseDirectory(previousVersion), { recursive: true, force: true }).catch(() => null);
+      }
+    } finally {
+      await rm(staging, { recursive: true, force: true }).catch(() => null);
     }
-    if (previousVersion !== SPLASH_VERSION) await publishRelease(directory);
-    if (!local) await recordPreparedModel(SPLASH_VERSION, model.id);
-    if (previousVersion && previousVersion !== SPLASH_VERSION) {
-      // An update is refused before reaching here if the previous release is running.
-      await rm(releaseDirectory(previousVersion), { recursive: true, force: true }).catch(() => null);
-    }
-  } finally {
-    await rm(staging, { recursive: true, force: true }).catch(() => null);
-  }
+  });
 }
 
 /** Verify and prepare existing GGUFs offline with Splash's native local importer. */

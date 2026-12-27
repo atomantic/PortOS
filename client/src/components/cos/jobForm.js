@@ -87,11 +87,11 @@ export function validateJobForm(form, { providers, activeProviderId, providerRes
   if (agent && !form.promptTemplate?.trim()) return 'Prompt template is required for AI jobs';
   const known = providerResolutionKnown ?? Boolean(form.providerId || activeProviderId || providers?.length);
   if (agent && known && !hasRunnableAgentProvider(providers, form.providerId, activeProviderId)) {
-    return 'Select a CLI/TUI provider before saving an agent job';
+    return 'Select a CLI coding agent provider before saving an agent job';
   }
   if (form.scheduleMode === 'cron' && !form.cronSchedule
     && (!form.cronExpression?.trim() || form.cronExpression.trim().split(/\s+/).length !== 5)) {
-    return 'A valid recurrence or 5-field cron expression is required for cron scheduling';
+    return 'A valid recurrence or 5-field schedule expression is required for scheduled runs';
   }
   // The API schema deliberately accepts a half-filled configuration form (a job is routinely saved before
   // it is aimed), so "required" is only real if the form that collects the values enforces it.

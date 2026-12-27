@@ -1,5 +1,5 @@
 import { DOMAINS, DRILL_TO_DOMAIN, EXECUTIVE_CONTROL_TYPES, isMemoryItemDue, isTopicEnabled, selectMemoryItemForDrill, resolveTopicForDrillType } from './constants';
-import { QUICK_DURATION_TOLERANCE_SEC, buildCognitiveDrillConfig, buildQuickDrillConfig, deriveQuickObservedDurations, composeQuickSession } from '../../../lib/postQuickSession.js';
+import { QUICK_DURATION_TOLERANCE_SEC, SCHEDULED_RECOMMENDATION_KINDS, buildCognitiveDrillConfig, buildQuickDrillConfig, deriveQuickObservedDurations, composeQuickSession } from '../../../lib/postQuickSession.js';
 import { orderByRecencyRotation } from '../../../lib/postRotation.js';
 
 // Canonical domain visiting order for interleaved "Full POST" composition
@@ -401,22 +401,31 @@ export function buildOneDrill(drillCatalog, { recentSessions, recommendations, r
   }
   const hasHistory = practicedTypes.size > 0;
 
+  const recRank = new Map();
+  const scheduledRecTypes = new Set();
+  const scheduledMemoryItemIds = new Set();
+  for (const rec of recommendations || []) {
+    if (rec?.kind === 'benchmark-due') continue;
+    if (rec?.drillType && !recRank.has(rec.drillType)) recRank.set(rec.drillType, recRank.size);
+    if (SCHEDULED_RECOMMENDATION_KINDS.has(rec?.kind) && !rec?.practicedToday) {
+      if (rec.memoryItemId) scheduledMemoryItemIds.add(rec.memoryItemId);
+      else if (rec.drillType) scheduledRecTypes.add(rec.drillType);
+    }
+  }
+  const fallbackRank = recRank.size;
+
   const recentTypes = new Set(recentPractice?.drillTypes || []);
   const recentMemoryItems = new Set(recentPractice?.memoryItemIds || []);
   const isRecent = (entry) => {
     if (entry.source === 'memory') {
       const memoryItemId = selectMemoryItemForDrill(sessionMemoryItems, entry.type)?.id;
+      if (memoryItemId && scheduledMemoryItemIds.has(memoryItemId)) return false;
+      if (scheduledRecTypes.has(entry.type)) return false;
       if (memoryItemId) return recentMemoryItems.has(memoryItemId);
     }
+    if (scheduledRecTypes.has(entry.type)) return false;
     return recentTypes.has(entry.type);
   };
-
-  const recRank = new Map();
-  for (const rec of recommendations || []) {
-    if (rec?.kind === 'benchmark-due') continue;
-    if (rec?.drillType && !recRank.has(rec.drillType)) recRank.set(rec.drillType, recRank.size);
-  }
-  const fallbackRank = recRank.size;
 
   const ordered = orderByRecencyRotation(runnable, {
     dayKey: recentPractice?.dayKey || null,

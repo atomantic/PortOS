@@ -47,7 +47,7 @@ export function useProcessSnapshot(appId, { enabled = true } = {}) {
     const apply = data => {
       ++revision;
       if (Array.isArray(data)) setState({ appId, data, loading: false, error: null });
-      else setState(prev => ({ ...prev, loading: false, error: new Error('PM2 status unavailable') }));
+      else setState(prev => ({ ...prev, loading: false, error: new Error('Background process status unavailable') }));
     };
     applyRef.current = apply;
     const onSnapshot = frame => {
