@@ -300,7 +300,7 @@ function TimelineProjectEditor({ projectId }) {
                   title="Render timeline to MP4"
                   onClick={() => handleRender()}
                   disabled={segments.length === 0 || !!renderJobId || starting}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed text-port-on-accent text-sm rounded-md pointer-coarse:min-h-11"
+                  className="port-btn port-btn-primary"
                 >
                   {renderJobId || starting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Clapperboard className="w-4 h-4" />}
                   {renderJobId ? `Rendering ${formatPercent(renderProgress * 100, { decimals: 0 })}` : starting ? 'Starting…' : 'Render'}
