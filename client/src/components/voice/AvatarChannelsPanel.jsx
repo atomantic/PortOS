@@ -13,8 +13,8 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import toast from '../ui/Toast';
 import AvatarCreator from './AvatarCreator.jsx';
 import ChannelAgentEditor from './ChannelAgentEditor';
-import ChannelHumanoidPicker from './ChannelHumanoidPicker';
-import RiggedAvatarAuthoring from './RiggedAvatarAuthoring.jsx';
+import ChannelAppearanceDrawer from './ChannelAppearanceDrawer';
+import { channelRendererBadge } from './ChannelRendererSelector';
 import { avatarImageSrc, countChannelAgentOverrides, useAvatarLibrary } from './useAvatarLibrary';
 
 const key = 'satphone-key inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 font-mono text-xs font-semibold uppercase tracking-wider disabled:opacity-45';
@@ -22,8 +22,7 @@ const LABEL_MAX = 24;
 const EMPTY_AVATARS = [];
 const resolveAvatarPreview = async () => null;
 
-function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneRequestSeq = 0, onSelect, onLabel, onAvatar, onAgent, onRenderer, onSelectRig, humanoids, onToggleHumanoids }) {
-  const [picking, setPicking] = useState(false);
+function ChannelRow({ index, channel, active, appearanceOpen, agentDefaults, tuneRequestSeq = 0, onSelect, onLabel, onAgent, onOpenAppearance }) {
   const row = useRef(null);
   useEffect(() => {
     if (tuneRequestSeq) row.current?.scrollIntoView?.({ block: 'start' });
@@ -44,11 +43,21 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
   }
   const commitLabel = () => { if (label.trim() !== channel.label) onLabel(label.trim()); };
   const number = index + 1;
-  const pick = (filename) => { setPicking(false); onAvatar(filename); };
+  const badge = channelRendererBadge(channel);
+  const badgeToneClass = badge.tone === 'warning'
+    ? 'text-port-warning'
+    : badge.tone === 'accent'
+      ? 'text-port-accent-text'
+      : 'text-port-text-muted';
 
   return (
-    <li ref={row} className="flex scroll-mt-2 flex-col gap-2 rounded-xl border border-port-border bg-port-bg p-2">
-      <div className="flex min-w-0 items-center gap-2">
+    <li
+      ref={row}
+      className={`flex scroll-mt-2 flex-col gap-2 rounded-xl border p-2 ${
+        active ? 'border-port-accent/50 bg-port-accent/5' : 'border-port-border bg-port-bg'
+      }`}
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={onSelect}
@@ -59,16 +68,9 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
         >
           {`CH${number}`}
         </button>
-        <button
-          type="button"
-          onClick={() => setPicking((open) => !open)}
-          aria-expanded={picking}
-          aria-label={`Choose the avatar for channel ${number}`}
-          title="Choose this channel's avatar"
-          className="relative size-11 shrink-0 overflow-hidden rounded-lg border border-port-border hover:border-port-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
-        >
+        <div className="relative size-10 shrink-0 overflow-hidden rounded-lg border border-port-border">
           <AvatarPortrait thumbnail filename={channel.avatar} alt="" className="size-full object-cover" />
-        </button>
+        </div>
         <label htmlFor={`avatar-channel-label-${index}`} className="sr-only">{`Channel ${number} name`}</label>
         <input
           id={`avatar-channel-label-${index}`}
@@ -79,8 +81,24 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
           onChange={(event) => setLabel(event.target.value)}
           onBlur={commitLabel}
           onKeyDown={commitOnEnter}
-          className="min-h-11 min-w-0 flex-1 rounded-lg border border-port-border bg-port-card px-2.5 font-mono text-xs text-port-text placeholder:text-port-text-muted focus:border-port-accent"
+          className="min-h-11 min-w-24 flex-1 rounded-lg border border-port-border bg-port-card px-2.5 font-mono text-xs text-port-text placeholder:text-port-text-muted focus:border-port-accent"
         />
+        <span
+          title={badge.title}
+          className={`max-w-32 shrink-0 truncate font-mono text-[11px] ${badgeToneClass}`}
+        >
+          {badge.label}
+        </span>
+        <button
+          type="button"
+          onClick={onOpenAppearance}
+          aria-expanded={appearanceOpen}
+          aria-label={`Appearance for channel ${number}`}
+          title={`Configure renderer, 3D avatar and fallback portrait for channel ${number}`}
+          className={`port-btn min-h-11 shrink-0 px-2.5 text-xs ${appearanceOpen ? 'port-btn-tint' : 'port-btn-secondary'}`}
+        >
+          Appearance
+        </button>
         <button
           type="button"
           onClick={() => setTuning((open) => !open)}
@@ -93,40 +111,7 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
           {tunedCount > 0 && <span aria-hidden="true" className="font-mono text-[10px]">{tunedCount}</span>}
         </button>
       </div>
-      <ChannelHumanoidPicker key={channel.avatar} number={number} channel={channel}
-        choices={humanoids} onRenderer={onRenderer} onSelectRig={onSelectRig} onToggle={onToggleHumanoids} />
-      {channel.avatar && (
-        <RiggedAvatarAuthoring avatarFilename={channel.avatar} currentRig={channel.rig} onSelectRig={onSelectRig} />
-      )}
       {tuning && <ChannelAgentEditor number={number} agent={channel.agent} defaults={agentDefaults} onSave={onAgent} />}
-      {picking && (
-        <div role="group" aria-label={`Avatars for channel ${number}`} className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
-          {channel.rig && <p className="col-span-full text-xs text-port-warning">Changing this portrait also detaches the channel’s 3D avatar.</p>}
-          <button
-            type="button"
-            onClick={() => pick(null)}
-            aria-label="Use the default portrait"
-            aria-pressed={!channel.avatar}
-            title="Use the default radio operator portrait"
-            className={`relative aspect-square min-h-11 min-w-11 overflow-hidden rounded-lg border ${!channel.avatar ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border hover:border-port-accent'}`}
-          >
-            <AvatarPortrait alt="" className="size-full object-cover" />
-          </button>
-          {avatars.map((avatar, position) => (
-            <button
-              key={avatar.filename}
-              type="button"
-              onClick={() => pick(avatar.filename)}
-              aria-label={`Assign avatar ${position + 1}`}
-              aria-pressed={channel.avatar === avatar.filename}
-              title="Assign this avatar"
-              className={`relative aspect-square min-h-11 min-w-11 overflow-hidden rounded-lg border ${channel.avatar === avatar.filename ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border hover:border-port-accent'}`}
-            >
-              <AvatarPortrait thumbnail filename={avatar.filename} alt="" className="size-full object-cover" />
-            </button>
-          ))}
-        </div>
-      )}
     </li>
   );
 }
@@ -136,11 +121,22 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
  * Avatars media collection (they federate with it); channel assignments and each
  * channel's agent tuning are this install's own.
  */
-export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null }) {
+export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null, appearanceRequest = null }) {
   const { data: library, error, loading, refetch, updateData } = useAvatarLibrary();
-  // One list for all six channels, only while a picker is open.
-  const [pickerIndex, setPickerIndex] = useState(null);
-  const humanoids = useVoiceHumanoids(pickerIndex !== null);
+  const [appearanceState, setAppearanceState] = useState(() => (
+    appearanceRequest ? { index: appearanceRequest.index, needsRigPrompt: Boolean(appearanceRequest.needsRigPrompt), seq: appearanceRequest.seq } : null
+  ));
+  const [lastAppearanceSeq, setLastAppearanceSeq] = useState(appearanceRequest?.seq ?? 0);
+  if ((appearanceRequest?.seq ?? 0) !== lastAppearanceSeq) {
+    setLastAppearanceSeq(appearanceRequest.seq);
+    setAppearanceState({
+      index: appearanceRequest.index,
+      needsRigPrompt: Boolean(appearanceRequest.needsRigPrompt),
+      seq: appearanceRequest.seq,
+    });
+  }
+  // One saved-humanoid list for all six channels, fetched only while the drawer is open.
+  const humanoids = useVoiceHumanoids(appearanceState !== null);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(null);
   const [removing, setRemoving] = useState(false);
@@ -149,6 +145,10 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
   // Each edit names one channel and field; the server merges it, so overlapping edits all land.
   const saveChannel = (index, change) => patchAvatarChannel(index, change).then(updateData);
   const editChannel = (index, change) => saveChannel(index, change).catch(() => {});
+  const selectRig = (index, rig, { activate = false } = {}) => patchAvatarChannel(index, {
+    ...((rig.humanoidAvatarId || activate) && { renderer: 'rigged' }),
+    rig,
+  }, { silent: true }).then(updateData);
   const fileAvatar = useCallback((filename) => {
     addAvatarToLibrary(filename).then((next) => {
       updateData(next);
@@ -178,6 +178,7 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
   const [preview, setPreview] = useHydratedPreviewRoute(galleryItems, { paramName: 'avatarPreview', resolveItem: resolveAvatarPreview });
   // A stale URL can outlive collection membership. Do not edit unrelated gallery items here.
   const avatarPreview = preview && galleryItems.some((item) => item.key === preview.key) ? preview : null;
+  const appearanceChannel = appearanceState !== null ? library?.channels?.[appearanceState.index] ?? null : null;
 
   return (
     <section aria-labelledby="avatar-channels-heading" className="flex min-w-0 flex-col gap-3 rounded-2xl border border-port-border bg-port-card p-3.5 text-port-text sm:p-4">
@@ -206,9 +207,6 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
 
       {library && (
         <>
-          <p className="text-xs text-port-text-muted">
-            Use a saved humanoid or select a channel’s portrait to build a 3D avatar from a photo.
-          </p>
           <ol aria-label="Transceiver channels" className="flex flex-col gap-2">
             {library.channels.map((channel, index) => (
               <ChannelRow
@@ -216,20 +214,15 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
                 index={index}
                 channel={channel}
                 active={library.active === index}
-                avatars={avatars}
+                appearanceOpen={appearanceState?.index === index}
                 agentDefaults={agentDefaults}
                 tuneRequestSeq={tuneRequest?.index === index ? tuneRequest.seq : 0}
                 onSelect={() => saveAvatarChannels({ active: index }).then(updateData).catch(() => {})}
                 onLabel={(label) => editChannel(index, { label })}
-                onAvatar={(avatar) => editChannel(index, { avatar })}
                 onAgent={(agent) => editChannel(index, { agent })}
-                onRenderer={(renderer) => editChannel(index, { renderer })}
-                humanoids={pickerIndex === index ? humanoids : null}
-                onToggleHumanoids={() => setPickerIndex(current => current === index ? null : index)}
-                onSelectRig={(rig) => patchAvatarChannel(index, {
-                  ...(rig.humanoidAvatarId && { renderer: 'rigged' }),
-                  rig: { ...rig, sourceAvatar: channel.avatar ?? null },
-                }, { silent: true }).then(updateData)}
+                onOpenAppearance={() => setAppearanceState((current) => (
+                  current?.index === index ? null : { index, needsRigPrompt: false, seq: (current?.seq ?? 0) + 1 }
+                ))}
               />
             ))}
           </ol>
@@ -289,6 +282,21 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
           </div>
         </>
       )}
+
+      <ChannelAppearanceDrawer
+        open={Boolean(appearanceChannel)}
+        onClose={() => setAppearanceState(null)}
+        index={appearanceState?.index}
+        channel={appearanceChannel}
+        avatars={avatars}
+        humanoids={humanoids}
+        initialNeedsRigPrompt={Boolean(appearanceState?.needsRigPrompt)}
+        promptSeq={appearanceState?.seq ?? 0}
+        onRenderer={(renderer) => appearanceState !== null && editChannel(appearanceState.index, { renderer })}
+        onAvatar={(avatar) => appearanceState !== null && editChannel(appearanceState.index, { avatar })}
+        onSelectRig={(rig, opts) => (appearanceState !== null ? selectRig(appearanceState.index, rig, opts) : Promise.resolve())}
+        onDetachRig={() => appearanceState !== null && editChannel(appearanceState.index, { rig: null })}
+      />
 
       {avatarPreview && (
         <MediaPreview preview={avatarPreview} setPreview={setPreview} items={galleryItems} imageCollectionName="Avatars" />

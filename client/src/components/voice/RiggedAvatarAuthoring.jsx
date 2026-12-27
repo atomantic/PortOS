@@ -122,8 +122,8 @@ function BuildStatusBanner({ status, error, onRetry, onCancel, disabled }) {
   );
 }
 
-function Authoring({ avatarFilename, currentRig = null, disabled, onSelectRig }) {
-  const [opened, setOpened] = useState(false);
+function Authoring({ avatarFilename, currentRig = null, defaultOpen = false, disabled, onSelectRig }) {
+  const [opened, setOpened] = useState(defaultOpen);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [recordId, setRecordId] = useState('');
   const [adding, setAdding] = useState(false);

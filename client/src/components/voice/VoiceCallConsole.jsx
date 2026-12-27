@@ -99,7 +99,10 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
       )}
       {tab === 'avatars' && (
         <div id="station-panel-avatars">
-          <AvatarChannelsPanel agentDefaults={{ ...agentDefaults, provider: llmProvider, model: llmModel }} tuneRequest={tuneRequest} />
+          <AvatarChannelsPanel
+            agentDefaults={{ ...agentDefaults, provider: llmProvider, model: llmModel }}
+            tuneRequest={tuneRequest}
+          />
         </div>
       )}
       {realtimeMounted && (

@@ -785,7 +785,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       await mode('3D lip sync').click();
       await rig.waitFor();
       await mode('Manage channels').click();
-      expect(await page.getByLabel('Channel 1 avatar renderer').inputValue()).toBe('rigged');
+      await page.getByText('3D: Studio host', { exact: true }).waitFor();
       await page.getByRole('button', { name: /Video feed/ }).click();
       await mode('AvatarForcing').click();
       await selected('AvatarForcing');
