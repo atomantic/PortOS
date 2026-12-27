@@ -19,6 +19,7 @@
  *               pending: { requestId, jobId, mode, requestedAt } | null,
  *               lastError: string | null }
  */
+import { defaultArtworkTitle } from '../../lib/musicVideo/artworkTitle.js';
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -91,7 +92,7 @@ export async function composeProjectCoverArt(projectId, { source = null, title, 
   const path = sourcePath(project, from);
   const next = {
     source: { kind: from.kind, filename: basename(from.filename) },
-    title: typeof title === 'string' ? title.trim() : (art.title || project.name || ''),
+    title: typeof title === 'string' ? title.trim() : defaultArtworkTitle(art.title || project.name || '').text,
     tag: typeof tag === 'string' ? tag.trim() : (art.tag ?? await defaultTag()),
     focusX: Number.isFinite(focusX) ? focusX : (Number.isFinite(art.focusX) ? art.focusX : 0.5),
     lettering: typeof lettering === 'boolean' ? lettering : art.lettering !== false,
