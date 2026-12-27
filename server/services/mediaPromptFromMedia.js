@@ -29,6 +29,7 @@ import { extractEvaluationFrames, safeUnder } from '../lib/ffmpeg.js';
 import { canShowImagesToolFree } from '../lib/image/imageReviewProviders.js';
 import { splashServingOrigin } from '../lib/splashServingModels.js';
 import { isLocalSplashProvider, probeSplashEndpoint } from '../lib/splashProbe.js';
+import { isClaudeProvider } from '../lib/provider/providerModels.js';
 import {
   assertVisionRunUsedImages,
   resolveEffectiveModel,
@@ -313,6 +314,10 @@ async function resolvePromptFromMediaSource({ sourceKind, filename, videoId }) {
 
 async function runVision({ provider, model, effort, prompt, screenshots }) {
   const timeout = provider.timeout || VISION_TIMEOUT_MS;
+  // A local Splash decode can spend the entire vision deadline at Claude's
+  // implicit reasoning effort. Default this one-shot to low when unpinned.
+  const defaultEffort = provider.type === 'cli' && !provider.effort
+    && isClaudeProvider(provider) && isLocalSplashProvider(provider) ? 'low' : undefined;
   // Pin the selected route for both API and CLI. A fallback can silently disclose
   // the reference to another endpoint or hand an untrusted image to a full agent.
   const result = await runPromptThroughProvider({
@@ -320,7 +325,7 @@ async function runVision({ provider, model, effort, prompt, screenshots }) {
     prompt,
     source: 'media-prompt-from-media',
     model,
-    effort,
+    effort: effort || defaultEffort,
     screenshots,
     timeout,
     toolFree: true,

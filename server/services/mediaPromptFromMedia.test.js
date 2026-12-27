@@ -438,6 +438,33 @@ describe('promptFromMedia', () => {
     })).rejects.toMatchObject({ code: 'PROVIDER_NOT_FOUND', status: 404 });
   });
 
+  it.each([
+    { requested: undefined, saved: undefined, expected: 'low' },
+    { requested: 'high', saved: undefined, expected: 'high' },
+    { requested: undefined, saved: 'medium', expected: undefined },
+  ])('uses Splash Claude vision effort $expected with requested=$requested and saved=$saved', async ({ requested, saved, expected }) => {
+    const provider = {
+      id: 'splash-local-claude',
+      type: 'cli',
+      command: 'claude',
+      splashBacked: true,
+      defaultModel: 'local-gguf-example',
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010' },
+      effort: saved,
+    };
+    providers.getProviderById.mockResolvedValue(provider);
+    splashProbe.probeSplashEndpoint.mockResolvedValueOnce({ state: 'external', model: provider.defaultModel, vision: true });
+    promptRunner.runPromptThroughProvider.mockResolvedValue({ text: JSON_BOTH, provider });
+
+    await promptFromMedia({
+      sourceKind: 'image', filename: 'still.png', targets: ['image'],
+      providerId: provider.id, model: provider.defaultModel, effort: requested,
+    });
+    expect(promptRunner.runPromptThroughProvider).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      provider, effort: expected, toolFree: true, allowFallback: false,
+    }));
+  });
+
   it('fails fast with SPLASH_MODEL_MISMATCH when local Splash is serving a different model', async () => {
     providers.getProviderById.mockResolvedValue({
       id: 'claude-splash',
