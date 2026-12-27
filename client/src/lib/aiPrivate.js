@@ -12,3 +12,4 @@ export const isGoogleEvent = (event) => event?.source !== 'outlook-calendar';
 
 // Timeline rows and Tribe touchpoints name no calendar provider, so every
 // calendar entry there counts as Google.
+export const isGoogleActivitySource = (source) => source === 'gmail' || source === 'calendar';
