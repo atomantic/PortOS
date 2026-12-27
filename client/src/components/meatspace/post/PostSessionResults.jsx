@@ -21,10 +21,11 @@ function findLowestScoringWeakDrill(drillResults) {
   return lowest;
 }
 
-// Non-lapsed completed sessions save in the background on mount so leaving the
-// results screen never drops finished practice. `autoNavigate` (one-tap `?start=one`
-// runs) redirects as soon as that save succeeds; standard sessions stay on the
-// results screen so the user can review scores or continue today's routine.
+// Completed sessions (including lapsed ones) save in the background on mount so
+// leaving the results screen never drops finished practice. `autoNavigate`
+// (one-tap `?start=one` runs) redirects as soon as that save succeeds; standard
+// sessions stay on the results screen so the user can review scores or continue
+// today's routine.
 export default function PostSessionResults({
   session,
   conditions = {},
@@ -77,7 +78,7 @@ export default function PostSessionResults({
     }
   }
 
-  const canAutoSave = state === 'complete' && !lapsed;
+  const canAutoSave = state === 'complete';
   const { ensureSaved, saveError: autoSaveError } = useCompletionSave(canAutoSave, () => {
     autoStartedRef.current = true;
     return [saveOnce];
@@ -118,7 +119,7 @@ export default function PostSessionResults({
   const isFinishedState = state === 'complete' || state === 'saving' || state === 'saved';
   const showActions = isFinishedState && !(autoNavigate && isSavingInFlight);
   const weakDrill = !isTraining ? findLowestScoringWeakDrill(drillResults) : null;
-  const needsManualSave = Boolean(lapsed || shownSaveError);
+  const needsManualSave = Boolean(shownSaveError);
   const saveLabel = needsManualSave
     ? (isTraining ? 'Log Training' : 'Save Session')
     : 'Done';
@@ -174,7 +175,13 @@ export default function PostSessionResults({
         </div>
       )}
 
-      {!autoNavigate && !shownSaveError && !lapsed && isFinishedState && (
+      {lapsed && (
+        <p className="text-center text-xs text-port-text-muted">
+          Session paused past the time limit — recorded progress is marked lapsed.
+        </p>
+      )}
+
+      {!autoNavigate && !shownSaveError && isFinishedState && (
         <div
           role="status"
           aria-live="polite"

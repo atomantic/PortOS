@@ -35,7 +35,18 @@ export function combineTrainingScoreResults(scoreResults) {
   };
 }
 
-export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, drillCount, onComplete, isTraining, providerId, model }) {
+export default function PostLlmDrillRunner({
+  drill,
+  timeLimitSec,
+  drillIndex,
+  drillCount,
+  onComplete,
+  onFinishEarly = null,
+  benchmark = null,
+  isTraining,
+  providerId,
+  model,
+}) {
   const [questionIndex, setQuestionIndex] = useState(0);
   const [responses, setResponses] = useState([]);
   const [inputValue, setInputValue] = useState('');
@@ -63,15 +74,18 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
   const totalPrompts = prompts.length;
   const currentPrompt = prompts[questionIndex];
 
-  const finishDrill = useCallback((finalResponses, preservedTotalMs) => {
+  const finishDrill = useCallback((finalResponses, preservedTotalMs, { early = false } = {}) => {
     if (completionInFlightRef.current) return;
     completionInFlightRef.current = true;
     clearInterval(timerRef.current);
     const totalMs = preservedTotalMs ?? Date.now() - drillStartRef.current;
-    const preScored = isTraining ? combineTrainingScoreResults(trainingScoreResultsRef.current) : null;
-    setCompletionFeedback({ scoring: true, error: null, responses: finalResponses, totalMs });
+    const preScored = isTraining && trainingScoreResultsRef.current.length === finalResponses.length
+      ? combineTrainingScoreResults(trainingScoreResultsRef.current)
+      : null;
+    setCompletionFeedback({ scoring: true, error: null, responses: finalResponses, totalMs, early });
+    const submit = early && onFinishEarly ? onFinishEarly : onComplete;
     Promise.resolve()
-      .then(() => onComplete({
+      .then(() => submit({
         module: 'llm-drills',
         type: drillType,
         config: drill.config,
@@ -81,22 +95,28 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
         ...(preScored || {}),
       }))
       .catch((err) => {
-        setCompletionFeedback({ scoring: false, error: err.message, responses: finalResponses, totalMs });
+        setCompletionFeedback({ scoring: false, error: err.message, responses: finalResponses, totalMs, early });
       })
       .finally(() => { completionInFlightRef.current = false; });
-  }, [drill, drillType, isTraining, onComplete]);
+  }, [drill, drillType, isTraining, onComplete, onFinishEarly]);
+
+  const handleFinishEarly = useCallback(() => {
+    if (!onFinishEarly || benchmark) return;
+    const currentResponses = responsesRef.current;
+    if (currentResponses.length === 0) return;
+    const remaining = buildUnansweredLlmResponses(drillType, prompts, currentResponses.length);
+    const finalResponses = [...currentResponses, ...remaining];
+    setTrainingFeedback(null);
+    finishDrill(finalResponses, undefined, { early: true });
+  }, [benchmark, drillType, finishDrill, onFinishEarly, prompts]);
 
   const handleTimeExpired = useCallback(() => {
     // Submit whatever we have so far (use refs to avoid stale closures in interval callback)
     const currentResponses = responsesRef.current;
-    const currentIndex = questionIndexRef.current;
-    const remaining = prompts.slice(currentIndex).map(() => ({
-      response: '',
-      responseMs: 0
-    }));
+    const remaining = buildUnansweredLlmResponses(drillType, prompts, currentResponses.length);
     const finalResponses = [...currentResponses, ...remaining];
     finishDrill(finalResponses);
-  }, [finishDrill, prompts]);
+  }, [drillType, finishDrill, prompts]);
 
   useEffect(() => {
     drillStartRef.current = Date.now();
@@ -250,6 +270,7 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
     inputRef.current?.focus();
   }
 
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && responses.length > 0;
   const timePct = timeLimitMs > 0 ? (timeLeft / timeLimitMs) * 100 : 0;
   let timerTone = 'accent';
   if (timePct <= 10) timerTone = 'error';
@@ -271,7 +292,7 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
           <p className="text-xs text-gray-500">Your completed responses are preserved and have not been assigned a fallback score.</p>
         </div>
         <button
-          onClick={() => finishDrill(completionFeedback.responses, completionFeedback.totalMs)}
+          onClick={() => finishDrill(completionFeedback.responses, completionFeedback.totalMs, { early: completionFeedback.early })}
           className="port-btn port-btn-primary w-full px-6 py-3"
         >
           Retry scoring
@@ -282,10 +303,22 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
 
   // Training mode: feedback overlay
   if (isTraining && trainingFeedback) {
+    const showHeaderFinishEarly = canFinishEarly && !trainingFeedback.scoring && !trainingFeedback.error;
     const trainingHeader = (
-      <div className="flex items-center justify-between text-sm text-gray-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-port-text-muted">
         <span className="text-port-accent-2">{DRILL_LABELS[drillType] || drillType} — Training</span>
-        <span>Drill {drillIndex + 1} of {drillCount}</span>
+        <div className="flex items-center gap-3">
+          {showHeaderFinishEarly && (
+            <button
+              type="button"
+              onClick={handleFinishEarly}
+              className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
+            >
+              Finish &amp; save
+            </button>
+          )}
+          <span>Drill {drillIndex + 1} of {drillCount}</span>
+        </div>
       </div>
     );
     const accent2Btn = 'w-full px-6 py-3 bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2 font-medium rounded-lg transition-colors';
@@ -311,12 +344,23 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
   return (
     <div className="max-w-lg mx-auto space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between text-sm text-gray-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-port-text-muted">
         <span className={isTraining ? 'text-port-accent-2' : ''}>
           {DRILL_LABELS[drillType] || drillType}
           {isTraining && ' — Training'}
         </span>
-        <span>Drill {drillIndex + 1} of {drillCount}</span>
+        <div className="flex items-center gap-3">
+          {canFinishEarly && (
+            <button
+              type="button"
+              onClick={handleFinishEarly}
+              className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
+            >
+              Finish &amp; save
+            </button>
+          )}
+          <span>Drill {drillIndex + 1} of {drillCount}</span>
+        </div>
       </div>
 
       {/* Timer bar (hidden in training mode) */}
@@ -513,6 +557,25 @@ export function getPrompts(drill) {
     case 'reframe': return drill.situations || [];
     default: return getWordplayPrompts(drill);
   }
+}
+
+export function buildUnansweredLlmResponses(drillType, prompts, startIndex) {
+  return prompts.slice(startIndex).map((prompt, offset) => {
+    const questionIndex = startIndex + offset;
+    if (drillType === 'story-recall') {
+      return { questionIndex, answers: [], responseMs: 0 };
+    }
+    if (drillType === 'verbal-fluency' || drillType === 'compound-chain' || drillType === 'alternative-uses') {
+      return { questionIndex, prompt: prompt?.rootWord, items: [], responseMs: 0 };
+    }
+    return {
+      questionIndex,
+      prompt: prompt?.prompt || prompt?.setup || prompt?.category || prompt?.rootWord || prompt?.word || prompt?.idiom
+        || (prompt?.clues || []).join(' / ') || '',
+      response: '',
+      responseMs: 0,
+    };
+  });
 }
 
 // Pure per-type response-object builder — the shape scorePostLlmDrill and the

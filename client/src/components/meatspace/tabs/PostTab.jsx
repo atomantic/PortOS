@@ -471,6 +471,8 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             drillIndex={session.currentDrillIndex}
             drillCount={session.drillCount}
             onComplete={session.completeLlmDrill}
+            onFinishEarly={session.finishEarly}
+            benchmark={session.benchmark}
             isTraining={session.isTraining}
             providerId={currentDrillConfig?.providerId}
             model={currentDrillConfig?.model}
@@ -484,6 +486,8 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             drillIndex={session.currentDrillIndex}
             drillCount={session.drillCount}
             onComplete={session.completeCognitiveDrill}
+            onFinishEarly={session.finishEarly}
+            benchmark={session.benchmark}
             isTraining={session.isTraining}
           />
         );

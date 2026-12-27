@@ -264,7 +264,7 @@ describe('PostSessionResults daily routine actions', () => {
     expect(saveSession).toHaveBeenCalledTimes(1);
   });
 
-  it('does not auto-save lapsed sessions on mount and saves manually on click', async () => {
+  it('auto-saves lapsed sessions on mount, shows saved status and lapsed notice, and reuses the save on Done', async () => {
     const saved = { id: 'lapsed-session' };
     const saveSession = vi.fn().mockResolvedValue(saved);
     const onSaved = vi.fn();
@@ -278,14 +278,45 @@ describe('PostSessionResults daily routine actions', () => {
       );
     });
 
-    expect(saveSession).not.toHaveBeenCalled();
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/paused past the time limit/i)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Saved to history');
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    });
+
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledWith(saved, { continueDaily: false });
+  });
+
+  it('surfaces the error banner and manual retry button when a lapsed auto-save fails', async () => {
+    const saved = { id: 'lapsed-retried' };
+    const saveSession = vi.fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(saved);
+    const onSaved = vi.fn();
+    await act(async () => {
+      render(
+        <PostSessionResults
+          session={makeSession({ saveSession, lapsed: true })}
+          conditions={{}}
+          onSaved={onSaved}
+        />
+      );
+    });
+
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/paused past the time limit/i)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/Could not save session/i);
     expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save Session' }));
     });
 
-    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(saveSession).toHaveBeenCalledTimes(2);
     expect(onSaved).toHaveBeenCalledWith(saved, { continueDaily: false });
   });
 });

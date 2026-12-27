@@ -688,7 +688,7 @@ export function usePostSession() {
     finishDrillRef.current(finalAnswers);
   }, [state, currentDrill, answers]);
 
-  const completeLlmDrill = useCallback(async (drillResult) => {
+  const completeLlmDrill = useCallback(async (drillResult, { finishEarly: endSession = false } = {}) => {
     const generation = runGenerationRef.current;
     const isLlm = LLM_DRILL_TYPES.includes(drillResult.type);
     const hasReusableTrainingScore = isTraining
@@ -725,7 +725,13 @@ export function usePostSession() {
     const newResults = [...drillResults, scoredResult];
     setDrillResults(newResults);
 
-    if (currentDrillIndex + 1 < drills.length) {
+    if (endSession && !benchmark) {
+      setLastAnswer(null);
+      setDrillError(null);
+      runCompletedAtRef.current = new Date().toISOString();
+      setSessionScore(computeSessionScoreFromResults(newResults));
+      setState(STATES.COMPLETE);
+    } else if (currentDrillIndex + 1 < drills.length) {
       setState(STATES.BETWEEN_DRILLS);
     } else {
       runCompletedAtRef.current = new Date().toISOString();
@@ -733,7 +739,7 @@ export function usePostSession() {
       setState(STATES.COMPLETE);
     }
     return scoredResult;
-  }, [drillResults, currentDrillIndex, drills, isTraining]);
+  }, [drillResults, currentDrillIndex, drills, isTraining, benchmark]);
 
   // Interactive cognitive drills (n-back / digit-span / stroop) build their own
   // fully-formed result (questions + local score) and hand it back here. Unlike
@@ -753,7 +759,7 @@ export function usePostSession() {
     }
   }, [drillResults, currentDrillIndex, drills]);
 
-  const finishEarly = useCallback(() => {
+  const finishEarly = useCallback((partialDrillResult) => {
     if (benchmark) return false;
     if (state === STATES.BETWEEN_DRILLS) {
       if (drillResults.length === 0) return false;
@@ -763,24 +769,50 @@ export function usePostSession() {
       setState(STATES.COMPLETE);
       return true;
     }
-    if (state === STATES.DRILLING && currentDrill && answers.length > 0) {
-      // Pad remaining questions as unanswered (matching timeExpired) so server
-      // scoring and deriveTaskCompletion preserve true partial completion.
-      const remaining = buildUnansweredQuestions(currentDrill, answers.length);
-      const finalAnswers = [...answers, ...remaining];
-      setAnswers(finalAnswers);
-      const partialResult = buildDrillResult(currentDrill, finalAnswers);
-      const newResults = [...drillResults, partialResult];
-      setDrillResults(newResults);
-      setLastAnswer(null);
-      setDrillError(null);
-      runCompletedAtRef.current = new Date().toISOString();
-      setSessionScore(computeSessionScoreFromResults(newResults));
-      setState(STATES.COMPLETE);
-      return true;
+    if (state === STATES.DRILLING && currentDrill) {
+      // Cognitive and LLM runners keep per-trial/prompt responses in local state
+      // and pass a partial drill result directly. Require both `type` and `module`
+      // strings so an accidental DOM/React event from `onClick={finishEarly}` is
+      // never treated as a drill result.
+      const isPartialDrillResult = Boolean(
+        partialDrillResult
+        && typeof partialDrillResult === 'object'
+        && typeof partialDrillResult.type === 'string'
+        && typeof partialDrillResult.module === 'string',
+      );
+      if (isPartialDrillResult) {
+        if (LLM_DRILL_TYPES.includes(partialDrillResult.type)) {
+          return completeLlmDrill(partialDrillResult, { finishEarly: true });
+        }
+        const normalizedResult = { ...partialDrillResult, id: partialDrillResult.id || newRunId() };
+        const newResults = [...drillResults, normalizedResult];
+        setDrillResults(newResults);
+        setLastAnswer(null);
+        setDrillError(null);
+        runCompletedAtRef.current = new Date().toISOString();
+        setSessionScore(computeSessionScoreFromResults(newResults));
+        setState(STATES.COMPLETE);
+        return true;
+      }
+      if (answers.length > 0) {
+        // Pad remaining questions as unanswered (matching timeExpired) so server
+        // scoring and deriveTaskCompletion preserve true partial completion.
+        const remaining = buildUnansweredQuestions(currentDrill, answers.length);
+        const finalAnswers = [...answers, ...remaining];
+        setAnswers(finalAnswers);
+        const partialResult = buildDrillResult(currentDrill, finalAnswers);
+        const newResults = [...drillResults, partialResult];
+        setDrillResults(newResults);
+        setLastAnswer(null);
+        setDrillError(null);
+        runCompletedAtRef.current = new Date().toISOString();
+        setSessionScore(computeSessionScoreFromResults(newResults));
+        setState(STATES.COMPLETE);
+        return true;
+      }
     }
     return false;
-  }, [state, benchmark, drillResults, currentDrill, answers, buildDrillResult]);
+  }, [state, benchmark, drillResults, currentDrill, answers, buildDrillResult, completeLlmDrill]);
 
   const saveSession = useCallback(async (overrideConditions = {}) => {
     const saveGeneration = runGenerationRef.current;
