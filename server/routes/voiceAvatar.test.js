@@ -6,6 +6,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { isHostControlRoute } from '../lib/hostControlRoutes.js';
 import router from './voiceAvatar.js';
 import { getAvatarStatus, manageAvatar, renderAvatar, renderAvatarIdle } from '../services/voice/avatarRuntime.js';
+import * as callableRuntime from '../services/voice/callableRuntime.js';
 import { avatarError } from '../services/voice/avatarWorker.js';
 
 vi.mock('../services/voice/avatarRuntime.js', () => ({
@@ -152,4 +153,20 @@ it('fails closed until the actual pinned opaque browser runtime is verified', as
   expect((await request(app).get(base + '/callable/status')).body).toMatchObject({ available: false, installed: false });
   expect((await request(app).post(base + '/callable/install').send({})).status).toBe(503);
   expect((await request(app).get(base + '/callable/assets/js/index.js')).status).toBe(503);
+});
+
+
+it('serves even pinned JS and WASM as non-executable same-origin bytes', async () => {
+  const read = vi.spyOn(callableRuntime, 'readCallableAsset').mockResolvedValue(Buffer.from([1, 2, 3]));
+  try {
+    for (const name of ['js/index.js', 'dist/ort-wasm-simd-threaded.wasm']) {
+      const res = await request(app).get(base + '/callable/assets/' + name);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toBe('application/octet-stream');
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['cross-origin-resource-policy']).toBe('same-origin');
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(read).toHaveBeenLastCalledWith(name);
+    }
+  } finally { read.mockRestore(); }
 });

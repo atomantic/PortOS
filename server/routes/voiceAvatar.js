@@ -62,8 +62,12 @@ async function callableAsset(req, res) {
   validateRequest(emptyQuerySchema, req.query);
   const name = [req.params.dir, req.params.subdir, req.params.name].filter(Boolean).join('/');
   const data = await readCallableAsset(name);
-  const type = /\.m?js$/.test(name) ? 'application/javascript' : name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream';
-  res.set({ 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  // The privileged application fetches verified bytes, never executable URLs.
+  // nosniff also prevents a same-origin script tag from executing these files.
+  res.set({
+    'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin',
+  });
   res.send(data);
 }
 router.get('/callable/assets/:name', asyncHandler(callableAsset));
