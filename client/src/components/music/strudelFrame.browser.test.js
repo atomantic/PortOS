@@ -92,4 +92,86 @@ describe.skipIf(!chrome)('Tone.js native syntax diagnostics', () => {
       await page.close();
     }
   });
+
+  it('records stereo WAV via on-demand AudioWorkletNode under the iframe CSP without deprecation warnings', async () => {
+    const page = await fixture.browser.newPage();
+    const warnings = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'warning' || msg.type() === 'error') warnings.push(msg.text());
+    });
+    const audioToneStub = '<script>'
+      + 'const ctx = new AudioContext();'
+      + 'let osc = null;'
+      + 'const transport = {'
+      + '  start() {'
+      + '    if (osc) { try { osc.stop(); osc.disconnect(); } catch {} }'
+      + '    osc = ctx.createOscillator();'
+      + '    osc.frequency.value = 440;'
+      + '    osc.connect(ctx.destination);'
+      + '    osc.start();'
+      + '  },'
+      + '  stop() { if (osc) { try { osc.stop(); osc.disconnect(); } catch {} osc = null; } },'
+      + '  cancel() {},'
+      + '};'
+      + 'window.Tone = { getTransport: () => transport, getContext: () => ({ rawContext: ctx }), start: () => ctx.resume() };'
+      + '</script>';
+    const audioFrameDoc = buildToneFrameDoc().replace(/<script src="[^"]+"[^>]*><\/script>/, audioToneStub);
+    try {
+      await page.goto(fixture.origin + 'tone-test');
+      const resultPromise = page.evaluate(({ html }) => new Promise((resolve, reject) => {
+        const frame = document.createElement('iframe');
+        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.srcdoc = html;
+        const seen = [];
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for recording; seen=' + JSON.stringify(seen))), 8000);
+        const receive = (event) => {
+          if (event.source !== frame.contentWindow) return;
+          const message = event.data;
+          seen.push(message.type === 'recorded' ? { type: 'recorded', durationSec: message.durationSec } : message);
+          if (message.type === 'ready') {
+            frame.contentWindow.postMessage({ type: 'record', code: 'Tone.getTransport().start();', seconds: 1, recordingId: 42 }, '*');
+            return;
+          }
+          if (message.type === 'error') {
+            clearTimeout(timeout);
+            window.removeEventListener('message', receive);
+            reject(new Error(message.message));
+            return;
+          }
+          if (message.type === 'recorded') {
+            clearTimeout(timeout);
+            window.removeEventListener('message', receive);
+            const view = new DataView(message.wav);
+            let peak = 0;
+            for (let i = 44; i + 1 < view.byteLength; i += 2) {
+              peak = Math.max(peak, Math.abs(view.getInt16(i, true)));
+            }
+            resolve({
+              recordingId: message.recordingId,
+              durationSec: message.durationSec,
+              byteLength: view.byteLength,
+              riff: view.getUint32(0),
+              channels: view.getUint16(22, true),
+              bitsPerSample: view.getUint16(34, true),
+              peak,
+            });
+          }
+        };
+        window.addEventListener('message', receive);
+        document.body.append(frame);
+      }), { html: audioFrameDoc });
+      const unlockBtn = page.frameLocator('iframe').locator('#unlock');
+      await unlockBtn.waitFor({ state: 'visible', timeout: 3000 }).then(() => unlockBtn.click()).catch(() => {});
+      const result = await resultPromise;
+      expect(result.recordingId).toBe(42);
+      expect(result.riff).toBe(0x52494646); // RIFF
+      expect(result.channels).toBe(2);
+      expect(result.bitsPerSample).toBe(16);
+      expect(result.durationSec).toBeCloseTo(1, 1);
+      expect(result.peak).toBeGreaterThan(1000);
+      expect(warnings.filter((text) => /ScriptProcessorNode|Content Security Policy/i.test(text))).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
 });
