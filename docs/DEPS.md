@@ -92,7 +92,7 @@ Web SDK only when a live avatar session has started. Existing sessions and snaps
 
 ## Runtime-loaded third-party code
 
-These bundles are fetched at runtime: Strudel and Tone.js from cdn.jsdelivr.net, and the Callable Tiny packages from the npm registry when a user installs them. No manifest lists them, so Dependabot never sees them and dependency reviews have to read them here. Their constants live in [`strudelFrame.js`](../client/src/components/music/strudelFrame.js), which plays the generated code for the Music Designer's "Code" engine.
+These bundles are fetched at runtime: Strudel and Tone.js from cdn.jsdelivr.net, and the Callable Tiny packages from the npm registry when a user installs them. No manifest lists them, so Dependabot never sees them and dependency reviews have to read them here. The Strudel and Tone.js constants live in [`strudelFrame.js`](../client/src/components/music/strudelFrame.js), which plays the generated code for the Music Designer's "Code" engine.
 
 | Bundle | License | Version constant | Integrity constant |
 |--------|---------|------------------|--------------------|
