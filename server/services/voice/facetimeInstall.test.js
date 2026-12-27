@@ -58,7 +58,7 @@ describe('FaceTime helper install', () => {
     expect(result).toMatchObject({ success: true });
     expect(existsSync(facetimeHelperFile(home))).toBe(true);
     const [{ args }] = mock.runs;
-    expect(args.at(-1)).toMatch(/facetime-ax-v2\..+\.tmp$/);
+    expect(args.at(-1)).toMatch(/facetime-ax-v3\..+\.tmp$/);
   });
 
   it('creates a voice home that does not exist yet', async () => {
@@ -210,6 +210,24 @@ describe('FaceTime software removal', () => {
     expect(await uninstallFaceTimeSoftware({ home, admin })).toMatchObject({ success: true, note: 'removed the FaceTime helper' });
     expect(existsSync(facetimeHelperFile(home))).toBe(false);
     expect(admin).not.toHaveBeenCalled();
+  });
+
+  it('removes superseded helpers, both when the new one is installed and when the feature is removed', async () => {
+    const home = tempDir();
+    const superseded = ['facetime-ax', 'facetime-ax-v2'].map((name) => join(home, name));
+    const writeSuperseded = () => superseded.forEach((path) => writeFileSync(path, 'binary'));
+
+    writeSuperseded();
+    mock.onRun = compiles;
+    await installFaceTimeHelper({ home, platform: 'darwin' });
+    expect(superseded.filter(existsSync)).toEqual([]);
+
+    rmSync(facetimeHelperFile(home));
+    writeSuperseded();
+    __resetFaceTimeInstallState({ home, platform: 'darwin' });
+    expect(await reconcileFaceTimeSoftware({ io: null, enabled: false })).toMatchObject({ started: true });
+    await settled();
+    expect(superseded.filter(existsSync)).toEqual([]);
   });
 
   it('ignores a marker that names no known driver', async () => {
