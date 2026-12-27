@@ -695,16 +695,18 @@ it('prepares and serves the same local GGUF on either primary or custom ports wi
   await expect(startSplashSlot(8010)).rejects.toThrow('no longer installed');
 });
 
-it('allows removing or reassigning a plain occupied port without signaling external processes, while refusing live unmanaged Splash endpoints', async () => {
+it('allows removing or reassigning a positively identified unrelated HTTP listener without signaling external processes, while failing closed on live or indeterminate listeners', async () => {
   vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
   await installSplashRuntime();
   const slot = { port: 8010, name: 'Qwen', model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
   await saveSplashSlot(slot);
   await saveSplashSlot({ ...slot, port: 8011, name: 'Inkling', model: 'inkling2-mini' });
 
-  // External non-Splash listener on port 8010 (port-in-use).
+  // Positively identified unrelated HTTP listener on port 8010 (unrecognized -> port-in-use).
   mocks.portUsed.mockImplementation(async port => port === 8010 || port === 8013);
-  mocks.probe.mockResolvedValue({ state: 'missing' });
+  mocks.probe.mockImplementation(async (_model, options) => options?.port === 8010
+    ? { state: 'unrecognized' }
+    : { state: 'missing' });
   mocks.pm2Command.mockClear();
 
   const conflictStatus = await getSplashSlots();
@@ -722,14 +724,45 @@ it('allows removing or reassigning a plain occupied port without signaling exter
   await expect(saveSplashSlot({ ...slot, port: 8013, previousPort: 8010 })).rejects.toThrow('free its port');
   await expect(saveSplashSlot({ ...slot, port: 8012, previousPort: 8099 })).rejects.toMatchObject({ code: 'SPLASH_SLOT_NOT_FOUND' });
 
-  // Reassigning from occupied unmanaged non-Splash port 8010 to free port 8012 succeeds atomically without duplicates.
+  // Reassigning from a positively identified unrelated HTTP port 8010 to free port 8012 succeeds atomically without duplicates.
   await saveSplashSlot({ ...slot, port: 8012, previousPort: 8010 });
   expect(mocks.pm2Command).not.toHaveBeenCalled();
   expect(mocks.settings.localLlm.splash.slots.map(item => item.port)).toEqual([8012, 8011]);
   expect(mocks.settings.localLlm.splash.slots[0]).not.toHaveProperty('previousPort');
 
-  // A live unmanaged Splash server on port 8012 cannot be forgotten via move or remove until stopped.
+  // Occupied port + /ready timeout/fetch failure (missing) is indeterminate and must fail closed.
   mocks.portUsed.mockImplementation(async port => port === 8012);
+  mocks.probe.mockResolvedValue({ state: 'missing' });
+  const indeterminateStatus = await getSplashSlots();
+  expect(indeterminateStatus.slots[0]).toMatchObject({
+    port: 8012,
+    state: 'port-in-use',
+    canEdit: false,
+    canRemove: false,
+    detail: expect.stringContaining('could not verify'),
+  });
+  await expect(removeSplashSlot(8012)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+  await expect(saveSplashSlot({ ...slot, port: 8014, previousPort: 8012 })).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+  expect(mocks.pm2Command).not.toHaveBeenCalled();
+  expect(mocks.settings.localLlm.splash.slots.map(item => item.port)).toEqual([8012, 8011]);
+
+  // Occupied port + not-ready (e.g. /ready succeeded but /v1/models failed/timed out) must fail closed.
+  mocks.probe.mockImplementation(async (_model, options) => options?.port === 8012
+    ? { state: 'not-ready' }
+    : { state: 'missing' });
+  const notReadyStatus = await getSplashSlots();
+  expect(notReadyStatus.slots[0]).toMatchObject({
+    port: 8012,
+    state: 'not-ready',
+    canEdit: false,
+    canRemove: false,
+    detail: expect.stringContaining('model list could not be verified'),
+  });
+  await expect(removeSplashSlot(8012)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+  await expect(saveSplashSlot({ ...slot, port: 8014, previousPort: 8012 })).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+  expect(mocks.pm2Command).not.toHaveBeenCalled();
+
+  // A live unmanaged Splash server on port 8012 cannot be forgotten via move or remove until stopped.
   mocks.probe.mockImplementation(async (model, options) => options?.port === 8012
     ? { state: 'external', model }
     : { state: 'missing' });
@@ -746,7 +779,7 @@ it('allows removing or reassigning a plain occupied port without signaling exter
   expect(mocks.pm2Command).not.toHaveBeenCalled();
   expect(mocks.settings.localLlm.splash.slots.map(item => item.port)).toEqual([8012, 8011]);
 
-  // Once port 8012 is occupied only by a plain unrelated process (not Splash), removing succeeds without touching PM2.
+  // Once port 8012 is positively identified as an unrelated HTTP service (unrecognized), removing succeeds without touching PM2.
   mocks.probe.mockResolvedValue({ state: 'unrecognized' });
   await expect(removeSplashSlot(8012)).resolves.toEqual({ removed: true });
   expect(mocks.pm2Command).not.toHaveBeenCalled();
@@ -860,9 +893,17 @@ it('preserves Ollama GGUF deletion safety by refusing to forget a slot with a li
   await expect(removeSplashSlot(8010)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
   await expect(saveSplashSlot({ ...slot, port: 8012, previousPort: 8010 })).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
 
+  // During a transient /ready timeout (missing) or /v1/models failure (not-ready), the slot still cannot be forgotten and GGUF deletion remains blocked.
   const remove = vi.fn().mockResolvedValue({ success: true });
   const { deleteOllamaModelWithSplashCleanup } = await import('./splashServerManager.js');
-  await expect(deleteOllamaModelWithSplashCleanup('unmanaged:latest', remove)).rejects.toMatchObject({ status: 409, code: 'SPLASH_MODEL_IN_USE' });
+  for (const probeState of [{ state: 'missing' }, { state: 'not-ready' }, { state: 'external', model }]) {
+    mocks.probe.mockImplementation(async (_expected, options) => options?.port === 8010
+      ? probeState
+      : { state: 'missing' });
+    await expect(removeSplashSlot(8010)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+    await expect(saveSplashSlot({ ...slot, port: 8012, previousPort: 8010 })).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+    await expect(deleteOllamaModelWithSplashCleanup('unmanaged:latest', remove)).rejects.toMatchObject({ status: 409, code: 'SPLASH_MODEL_IN_USE' });
+  }
   expect(remove).not.toHaveBeenCalled();
 });
 

@@ -38,4 +38,48 @@ describe('probeSplashEndpoint', () => {
       `${SPLASH_ORIGIN}/v1/models`, `${SPLASH_COMPANION_ORIGIN}/v1/models`,
     ]));
   });
+
+  it('returns not-ready when /ready says ready but /v1/models fails, times out, or returns invalid JSON', async () => {
+    const ready = () => Response.json({ status: 'ready' });
+    const cancel = vi.fn().mockResolvedValue(undefined);
+
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(ready())
+      .mockRejectedValueOnce(Object.assign(new Error('timed out'), { name: 'TimeoutError' })));
+    await expect(probeSplashEndpoint('inkling2-mini', { port: 8010 })).resolves.toEqual({ state: 'not-ready' });
+
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(ready())
+      .mockResolvedValueOnce({ ok: false, status: 503, body: { cancel } }));
+    await expect(probeSplashEndpoint('inkling2-mini', { port: 8011 })).resolves.toEqual({ state: 'not-ready' });
+    expect(cancel).toHaveBeenCalledTimes(1);
+
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(ready())
+      .mockResolvedValueOnce(new Response('not-json', { status: 200 })));
+    await expect(probeSplashEndpoint('inkling2-mini', { port: 8012 })).resolves.toEqual({ state: 'not-ready' });
+  });
+
+  it('distinguishes positively identified unrelated HTTP listeners from /ready timeouts and 5xx errors', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(Object.assign(new Error('timed out'), { name: 'TimeoutError' })));
+    await expect(probeSplashEndpoint('inkling2-mini', { port: 8013 })).resolves.toEqual({ state: 'missing' });
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); },
+    }));
+    await expect(probeSplashEndpoint('inkling2-mini', { port: 8014 })).resolves.toEqual({ state: 'missing' });
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('overloaded', { status: 503 })));
+    await expect(probeSplashEndpoint('inkling2-mini', { port: 8015 })).resolves.toEqual({ state: 'not-ready' });
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Not Found', { status: 404 })));
+    await expect(probeSplashEndpoint('inkling2-mini', { port: 8016 })).resolves.toEqual({ state: 'unrecognized' });
+
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ status: 'ready' }))
+      .mockResolvedValueOnce(Response.json({ data: [{ id: 'llama3', owned_by: 'ollama' }] })));
+    await expect(probeSplashEndpoint('inkling2-mini', { port: 8017 })).resolves.toEqual({ state: 'unrecognized' });
+  });
 });

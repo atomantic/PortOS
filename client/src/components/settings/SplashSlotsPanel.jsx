@@ -18,7 +18,12 @@ const input = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-2 
 
 function fallbackDetail(slot) {
   if (slot.state === 'port-in-use') {
-    return `Another process is using port ${slot.port}. PortOS will not stop it. Edit this instance to choose a free port (existing provider presets pointing to port ${slot.port} will need to be updated), or remove the saved configuration.`;
+    return slot.canEdit === true
+      ? `Another HTTP service is using port ${slot.port}. PortOS will not stop it. Edit this instance to choose a free port (existing provider presets pointing to port ${slot.port} will need to be updated), or remove the saved configuration.`
+      : `Port ${slot.port} is occupied, but PortOS could not verify whether the listener is a stalled Splash server or another process. PortOS keeps this configuration to protect served model files. Stop the listener or wait for it to respond, then refresh.`;
+  }
+  if (slot.state === 'not-ready') {
+    return `A server on port ${slot.port} is not ready or its model list could not be verified. PortOS keeps this configuration while it recovers to protect served model files. Wait for it to finish starting or stop it, then refresh.`;
   }
   if (slot.state === 'external') {
     return `An unmanaged Splash server is running on port ${slot.port}. PortOS does not control it and keeps this configuration while it runs to protect served model files. Stop the external Splash server, then refresh to edit, move, or remove this instance.`;
@@ -42,7 +47,12 @@ function presetDisabledReasonFor(slot, { editingPort, installed, locked }) {
   if (editingPort === slot.port) return 'Finish or cancel editing before saving a preset.';
   if (slot.localModelAvailable === false) return 'Select an installed local GGUF before saving a preset.';
   if (slot.state === 'running' && slot.servedModel !== slot.model) return 'This instance is currently serving a different model than configured.';
-  if (slot.state === 'port-in-use') return 'Free or reassign the conflicting port before saving a preset.';
+  if (slot.state === 'port-in-use') {
+    return slot.canEdit === true
+      ? 'Free or reassign the conflicting port before saving a preset.'
+      : 'Stop the unverified listener on this port or refresh once it responds before saving a preset.';
+  }
+  if (slot.state === 'not-ready') return 'Wait for the server on this port to become ready or stop it before saving a preset.';
   if (slot.state === 'external') return 'PortOS does not manage the external server on this port.';
   if (slot.state === 'unknown') return 'Refresh once background process status is available before saving a preset.';
   if (slot.state === 'starting') return 'Wait for this instance to finish starting before saving a preset.';
@@ -164,9 +174,9 @@ export default function SplashSlotsPanel({ resource, blocked }) {
         const slotError = errors[slot.port] ?? null;
         const slotLocked = bundleLocked || !!busy || Boolean(slotOp);
         const managedActive = Boolean(slot.managed && slot.active);
-        const canEdit = slot.canEdit ?? (!managedActive && ['stopped', 'port-in-use'].includes(slot.state));
-        const canRemove = slot.canRemove ?? (!managedActive && ['stopped', 'port-in-use'].includes(slot.state));
-        const showRefresh = ['port-in-use', 'external', 'unknown'].includes(slot.state);
+        const canEdit = slot.canEdit ?? (!managedActive && slot.state === 'stopped');
+        const canRemove = slot.canRemove ?? (!managedActive && slot.state === 'stopped');
+        const showRefresh = ['port-in-use', 'not-ready', 'external', 'unknown'].includes(slot.state);
         const detail = slot.detail || fallbackDetail(slot);
         const showStoppedControls = !slot.active && slot.state === 'stopped';
         const startDisabled = slotLocked || !slot.prepared || slot.localModelAvailable === false || editingPort === slot.port;

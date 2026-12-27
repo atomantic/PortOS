@@ -30,15 +30,25 @@ async function probeSplashEndpointOnce(expectedModel, origin) {
   // Do not infer readiness from a model listing alone: Splash exposes that
   // route even when its engine is recovering.
   const ready = await probe('/ready');
-  const readiness = await ready?.json().catch(() => null);
+  let readiness = null;
+  if (ready) {
+    try {
+      readiness = await ready.json();
+    } catch (error) {
+      // Mid-body timeout/abort is indeterminate rather than a non-JSON unrelated response.
+      if (!(error instanceof SyntaxError)) return { state: 'missing' };
+    }
+  }
   if (ready?.status === 503 && readiness?.status === 'unavailable') return { state: 'not-ready' };
   if (ready?.ok && readiness?.status === 'ready') {
     const listing = await probe('/v1/models');
-    const body = listing?.ok ? await listing.json().catch(() => null) : null;
-    if (listing && !listing.ok) await listing.body?.cancel().catch(() => null);
-    const models = Array.isArray(body?.data)
-      ? body.data.filter((item) => item?.owned_by === 'splash' && typeof item.id === 'string' && item.id)
-      : [];
+    if (!listing || !listing.ok) {
+      if (listing) await listing.body?.cancel().catch(() => null);
+      return { state: 'not-ready' };
+    }
+    const body = await listing.json().catch(() => null);
+    if (!Array.isArray(body?.data)) return { state: 'not-ready' };
+    const models = body.data.filter((item) => item?.owned_by === 'splash' && typeof item.id === 'string' && item.id);
     const model = models.find((item) => item.id === expectedModel) ?? models[0];
     if (model) {
       const window = [model.max_model_len, model.context_length].find((value) => Number.isSafeInteger(value) && value > 0);
@@ -50,8 +60,12 @@ async function probeSplashEndpointOnce(expectedModel, origin) {
         ...(typeof vision === 'boolean' && { vision }),
       };
     }
+    return { state: 'unrecognized' };
   }
-  if (ready) return { state: 'unrecognized' };
+  if (ready) {
+    if (ready.status >= 500) return { state: 'not-ready' };
+    return { state: 'unrecognized' };
+  }
   return { state: 'missing' };
 }
 

@@ -234,3 +234,46 @@ it('locks controls only on the active slot while leaving controls enabled on oth
   expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Add instance' })).toBeEnabled();
 });
+
+it('fails closed with Refresh and recovery guidance for unverified occupied ports and not-ready endpoints', async () => {
+  const unverifiedSlot = {
+    ...slot,
+    port: 8010,
+    name: 'Stalled Listener',
+    state: 'port-in-use',
+    managed: false,
+    active: false,
+    servedModel: null,
+    canEdit: false,
+    canRemove: false,
+  };
+  const notReadySlot = {
+    ...slot,
+    port: 8011,
+    name: 'Listing Failed',
+    state: 'not-ready',
+    managed: false,
+    active: false,
+    servedModel: null,
+    canEdit: false,
+    canRemove: false,
+  };
+  mocks.getSplashSlots.mockResolvedValue({
+    supported: true,
+    installed: true,
+    slots: [unverifiedSlot, notReadySlot],
+  });
+  open();
+
+  expect(await screen.findByText(/could not verify whether the listener is a stalled Splash server/)).toBeInTheDocument();
+  expect(screen.getByText(/model list could not be verified/)).toBeInTheDocument();
+  expect(screen.getByText('Not ready')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Remove configuration' })).not.toBeInTheDocument();
+  const presetButtons = screen.getAllByRole('button', { name: 'Save as preset' });
+  expect(presetButtons[0]).toBeDisabled();
+  expect(presetButtons[0]).toHaveAccessibleDescription(/unverified listener/);
+  expect(presetButtons[1]).toBeDisabled();
+  expect(presetButtons[1]).toHaveAccessibleDescription(/become ready/);
+  expect(screen.getAllByRole('button', { name: 'Refresh' }).length).toBeGreaterThanOrEqual(3);
+});

@@ -174,13 +174,29 @@ export async function readSplashLocalCandidates(installedVersion) {
   })));
 }
 
-function describeSlotRecovery({ port, state, prepared, localSelected, localModelAvailable }) {
+function describeSlotRecovery({ port, state, endpointState, prepared, localSelected, localModelAvailable }) {
   if (state === 'port-in-use') {
+    if (endpointState === 'unrecognized') {
+      return {
+        detail: `Another HTTP service is using port ${port}. PortOS will not stop it. Edit this instance to choose a free port (existing provider presets pointing to port ${port} will need to be updated), or remove the saved configuration.`,
+        startBlockedReason: `Port ${port} is in use by another process. Edit to reassign the port before starting.`,
+        canEdit: true,
+        canRemove: true,
+      };
+    }
     return {
-      detail: `Another process is using port ${port}. PortOS will not stop it. Edit this instance to choose a free port (existing provider presets pointing to port ${port} will need to be updated), or remove the saved configuration.`,
-      startBlockedReason: `Port ${port} is in use by another process. Edit to reassign the port before starting.`,
-      canEdit: true,
-      canRemove: true,
+      detail: `Port ${port} is occupied, but PortOS could not verify whether the listener is a stalled Splash server or another process. PortOS keeps this configuration to protect served model files. Stop the listener or wait for it to respond, then refresh.`,
+      startBlockedReason: `Port ${port} is occupied by an unverified listener. Stop it or refresh once it responds.`,
+      canEdit: false,
+      canRemove: false,
+    };
+  }
+  if (state === 'not-ready') {
+    return {
+      detail: `A server on port ${port} is not ready or its model list could not be verified. PortOS keeps this configuration while it recovers to protect served model files. Wait for it to finish starting or stop it, then refresh.`,
+      startBlockedReason: `A server on port ${port} is not ready.`,
+      canEdit: false,
+      canRemove: false,
     };
   }
   if (state === 'external') {
@@ -231,11 +247,15 @@ export async function getSplashSlots() {
       const localSelected = isLocalSplashModelId(slot.model);
       const localModelAvailable = Boolean(localModel);
       const state = endpoint.state === 'external' ? (status.owned ? 'running' : 'external')
-        : status.active ? 'starting' : status.app === null ? 'unknown' : listening ? 'port-in-use' : 'stopped';
+        : status.active ? 'starting'
+          : status.app === null ? 'unknown'
+            : endpoint.state === 'not-ready' ? 'not-ready'
+              : listening ? 'port-in-use' : 'stopped';
       const slotPrepared = localSelected ? Boolean(localModel?.prepared) : prepared.includes(slot.model);
       const guidance = describeSlotRecovery({
         port: slot.port,
         state,
+        endpointState: endpoint.state,
         prepared: slotPrepared,
         localSelected,
         localModelAvailable,
@@ -257,11 +277,15 @@ export async function getSplashSlots() {
 async function assertNoLiveUnmanagedSplash(target, existingSlot, action) {
   if (!await target.hasListener()) return;
   const endpoint = await probeSplashEndpoint(existingSlot.model, { port: existingSlot.port });
+  if (endpoint.state === 'unrecognized') return;
   if (endpoint.state === 'external' || endpoint.state === 'not-ready') {
     throw fail(
       `An unmanaged Splash server is still running on port ${existingSlot.port}. Stop it before ${action} this instance so PortOS can continue protecting its model files.`,
     );
   }
+  throw fail(
+    `Port ${existingSlot.port} is occupied, but PortOS could not verify that the listener is unrelated to Splash. Stop the listener or wait for it to respond before ${action} this instance.`,
+  );
 }
 
 export function saveSplashSlot(input) {
