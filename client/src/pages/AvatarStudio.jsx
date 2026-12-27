@@ -51,16 +51,24 @@ export default function AvatarStudio() {
 
   const catalogLoaded = catalog != null;
   const missingKey = catalog?.keyConfigured === false;
+  const credentialId = catalog?.credentialId ?? null;
+  const lastCredentialIdRef = useRef(credentialId);
 
   useEffect(() => {
-    if (!catalogLoaded) return undefined;
-    if (missingKey) {
+    if (!catalogLoaded || missingKey) {
       voicesRequestIdRef.current += 1;
+      lastCredentialIdRef.current = credentialId;
       setVoices(null);
       setVoiceId('');
       setVoicesError(null);
       setVoicesRetrying(false);
       return undefined;
+    }
+    if (lastCredentialIdRef.current !== credentialId) {
+      lastCredentialIdRef.current = credentialId;
+      setVoices(null);
+      setVoiceId('');
+      setVoicesError(null);
     }
     let current = true;
     const requestId = ++voicesRequestIdRef.current;
@@ -70,7 +78,7 @@ export default function AvatarStudio() {
         setVoices(list);
         setVoicesError(null);
         setVoicesRetrying(false);
-        setVoiceId((id) => id || list[0]?.id || '');
+        setVoiceId((id) => (list.some((voice) => voice.id === id) ? id : list[0]?.id || ''));
       })
       .catch((err) => {
         if (!current || requestId !== voicesRequestIdRef.current) return;
@@ -78,7 +86,7 @@ export default function AvatarStudio() {
         setVoicesRetrying(false);
       });
     return () => { current = false; };
-  }, [catalogLoaded, missingKey, voicesRetryCount]);
+  }, [catalogLoaded, missingKey, credentialId, voicesRetryCount]);
 
   const retryVoices = () => {
     if (voicesRetrying) return;

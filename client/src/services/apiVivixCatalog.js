@@ -12,24 +12,45 @@ const listeners = new Set();
 let snapshot = null;
 let fetchedAt = null;
 let pending = null;
+let generation = 0;
+
+const notify = () => { for (const listener of listeners) listener(); };
 
 export const getVivixCatalogSnapshot = () => snapshot;
 export const subscribeVivixCatalog = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
 
+export function invalidateVivixCatalog() {
+  generation += 1;
+  snapshot = null;
+  fetchedAt = null;
+  pending = null;
+  notify();
+  if (listeners.size > 0) void loadVivixCatalog();
+}
+
 export function loadVivixCatalog({ refresh = false } = {}) {
   if (pending && !refresh) return pending;
-  if (!refresh && fetchedAt != null && Date.now() - fetchedAt < TTL) return Promise.resolve(snapshot);
-  pending = request(`/video-gen/vivix-models${refresh ? '/refresh' : ''}`, { method: refresh ? 'POST' : 'GET', silent: true })
+  if (!refresh && fetchedAt != null && snapshot?.keyConfigured !== false && Date.now() - fetchedAt < TTL) {
+    return Promise.resolve(snapshot);
+  }
+  const requestGeneration = refresh ? ++generation : generation;
+  const current = request(`/video-gen/vivix-models${refresh ? '/refresh' : ''}`, { method: refresh ? 'POST' : 'GET', silent: true })
     .then((data) => {
+      if (requestGeneration !== generation) return;
       if (!Array.isArray(data?.available) || !Array.isArray(data?.balances)) throw new Error('Invalid Vivix catalog response');
       snapshot = data;
     })
-    .catch((err) => { snapshot = { ...(snapshot || { available: null, balances: [], unsupported: [] }), stale: true, error: err.message }; })
+    .catch((err) => {
+      if (requestGeneration !== generation) return;
+      snapshot = { ...(snapshot || { available: null, balances: [], unsupported: [] }), stale: true, error: err.message };
+    })
     .finally(() => {
+      if (pending === current) pending = null;
+      if (requestGeneration !== generation) return;
       fetchedAt = Date.now();
-      pending = null;
-      for (const listener of listeners) listener();
+      notify();
     })
     .then(() => snapshot);
-  return pending;
+  pending = current;
+  return current;
 }

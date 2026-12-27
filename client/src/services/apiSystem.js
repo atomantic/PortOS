@@ -4,6 +4,7 @@
  */
 
 import { request, API_BASE, rawFetch, throwApiError, singleFlightRead, invalidateReads } from './apiCore.js';
+import { invalidateVivixCatalog } from './apiVivixCatalog.js';
 import { downloadBlob } from '../lib/downloadBlob.js';
 
 const enc = encodeURIComponent;
@@ -623,7 +624,14 @@ export const departEidoverse = (peerId, options) => request('/eidoverse/travel/d
 
 // Write-only: the value is sent and never returned. Presence and source come from
 // getCredentialInventory, never a value.
-export const saveCredential = (id, value, options) => request(`/settings/credentials/${encodeURIComponent(id)}`, { ...options, method: 'PUT', body: JSON.stringify({ value }) });
+export const saveCredential = (id, value, options) => request(`/settings/credentials/${encodeURIComponent(id)}`, {
+  ...options,
+  method: 'PUT',
+  body: JSON.stringify({ value }),
+}).then((result) => {
+  if (id === 'vivix') invalidateVivixCatalog();
+  return result;
+});
 
 // CoS raw recordings; metadata, prompts and parsed output are retained.
 export const getCosStorage = (options) => request('/data/cos/storage', options);
