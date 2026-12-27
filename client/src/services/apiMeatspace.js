@@ -225,8 +225,6 @@ export const getPostRecommendations = (limit, options = {}) => request(
   `/meatspace/post/recommendations${limit != null ? `?${new URLSearchParams({ limit })}` : ''}`,
   { silent: true, ...options }
 ).then(result => ({ ...result, recommendations: result.dailyRecommendations ?? result.recommendations }));
-export const getPostMultiplicationProgress = (options) => request('/meatspace/post/multiplication-progress', options);
-export const getPostPowersProgress = (options) => request('/meatspace/post/powers-progress', options);
 export const getPostMathProgress = (options) => request('/meatspace/post/math-progress', options);
 // `options` so a caller with its own catch can pass `{ silent: true }` and not
 // double-report — both current callers fetch this in the background.

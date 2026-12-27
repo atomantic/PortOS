@@ -212,5 +212,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/catalog/ingredients/:id/media',
     // A client build from before POST /api/media/usages/lookup fetches the whole index here on mount.
     'GET /api/media/usages',
+    // Pre-#27191 POST drill config builds fetch multiplication and powers ladder progress separately before GET /api/meatspace/post/math-progress.
+    'GET /api/meatspace/post/multiplication-progress',
+    'GET /api/meatspace/post/powers-progress',
   ]),
 });
