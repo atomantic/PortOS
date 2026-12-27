@@ -228,7 +228,7 @@ describe('taskDataInputs', () => {
     expect((await resolveTaskDataInputs(['open-issues'], options))[0].content).toContain('could not be preloaded');
     options.taskMetadata = {};
     await resolveTaskDataInputs(['open-issues'], options);
-    expect(listConfiguredIssues).toHaveBeenLastCalledWith('gh', APP, { issueAuthorFilter: 'self', issueExcludeLabels: [], excludeNonActionableLabels: true }, expect.any(Object));
+    expect(listConfiguredIssues).toHaveBeenLastCalledWith('gh', APP, { issueAuthorFilter: 'self', issueExcludeLabels: undefined, excludeNonActionableLabels: true }, expect.any(Object));
     expect(listIssues).not.toHaveBeenCalled();
   });
 

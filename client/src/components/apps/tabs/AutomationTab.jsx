@@ -7,6 +7,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import Banner from '../../ui/Banner';
 import useListResource from '../../../hooks/useListResource.js';
+import { setMetadataOverride } from '../../cos/tabs/schedule/scheduleConstants.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import CronInput from '../../CronInput';
 import ToggleSwitch from '../../ToggleSwitch';
@@ -523,6 +524,17 @@ export default function AutomationTab({ app }) {
                       inheritLabel={`Inherit (${taskProviderName})`}
                       layout="stacked"
                     />
+                    {['claim-issue', 'claim-work'].includes(taskType) && (
+                      <AppClaimExcludeLabels
+                        taskType={taskType}
+                        override={override}
+                        globalList={globalConfig.taskMetadata?.issueExcludeLabels || []}
+                        saving={saving}
+                        onSave={(value) => saveOverride(taskType, {
+                          taskMetadata: setMetadataOverride(override.taskMetadata, 'issueExcludeLabels', value),
+                        })}
+                      />
+                    )}
                     <p className="text-xs text-gray-500">
                       Effective provider: <span className="text-gray-300">{effectiveProviderName}</span>
                       {hasProviderOverride ? ' (app override, wins over the task default)' : globalConfig.providerId ? ' (task default)' : ''}
@@ -537,6 +549,62 @@ export default function AutomationTab({ app }) {
       )}
 
 
+    </div>
+  );
+}
+
+// Per-app claim exclude list. `value` is '' to inherit the global default,
+// [] for a custom list that skips only the locked `in-progress` marker, or a
+// custom array. The draft is controlled so switching to inherit clears the box
+// and a later blur cannot re-save the old custom list.
+function AppClaimExcludeLabels({ taskType, override, globalList, saving, onSave }) {
+  const own = override.taskMetadata?.issueExcludeLabels;
+  const custom = Array.isArray(own);
+  const stored = custom ? own.join(', ') : '';
+  const [draft, setDraft] = useState(stored);
+  useEffect(() => { setDraft(stored); }, [stored]);
+  const commit = () => {
+    const text = draft.trim();
+    // An untouched blur must not change state: a persisted explicit-empty
+    // override ([]) shows a blank box, same as inheriting.
+    if (text === stored) return;
+    if (text === '') {
+      if (custom) onSave('');
+      return;
+    }
+    const list = text.split(',').map(x => x.trim()).filter(Boolean);
+    if (!custom || list.join(', ') !== stored) onSave(list);
+  };
+  return (
+    <div className="space-y-1">
+      <label htmlFor={`app-exclude-labels-${taskType}`} className="text-xs text-gray-400 block">
+        Labels to skip when claiming
+        <span className="ml-2 text-[10px] uppercase tracking-wide text-gray-500">{custom ? 'Custom' : 'Inherit from default'}</span>
+      </label>
+      <input
+        id={`app-exclude-labels-${taskType}`}
+        type="text"
+        value={draft}
+        placeholder={`Inherit from default (${globalList.join(', ') || 'none'})`}
+        disabled={saving}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white"
+      />
+      <div className="flex items-center gap-3 text-[10px] text-gray-500">
+        <span title="Always skipped: the claim marker that prevents double claims">in-progress (fixed)</span>
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={custom && own.length === 0}
+            onChange={(e) => onSave(e.target.checked ? [] : '')}
+          />
+          Custom: skip only in-progress
+        </label>
+        {custom && (
+          <button type="button" className="underline" onClick={() => { setDraft(''); onSave(''); }}>Inherit from default</button>
+        )}
+      </div>
     </div>
   );
 }

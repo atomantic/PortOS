@@ -195,7 +195,8 @@ export const ISSUE_AUTHOR_FILTERS = ['self', 'collaborators', 'owner', 'any'];
 export const REPO_SYNC_VERIFY_MODES = ['always', 'when-changed', 'never'];
 export const DEFAULT_REPO_SYNC_VERIFY_MODE = 'when-changed';
 const MAX_ISSUE_MIN_AGE_MINUTES = 1440;
-export const MAX_ISSUE_EXCLUDE_LABELS = 20;
+// 20 user labels plus the 8 labels migration 538 seeds, so an upgrade never drops a prior exclusion.
+export const MAX_ISSUE_EXCLUDE_LABELS = 28;
 const MAX_ISSUE_EXCLUDE_LABEL_LENGTH = 255;
 
 /**

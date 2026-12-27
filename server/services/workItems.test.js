@@ -46,7 +46,7 @@ describe('listWorkItems', () => {
     expect(out.items).toHaveLength(2);
   });
 
-  it('passes a non-empty issueExcludeLabels through to the detector, omits it when empty', async () => {
+  it('passes issueExcludeLabels through to the detector, including an explicit empty list', async () => {
     resolveAppWorkTracker.mockResolvedValue({ resolved: 'github', source: 'origin' });
     detectActionableWork.mockResolvedValue({ actionable: false, count: 0, reason: 'no-open-issues' });
 
@@ -55,7 +55,7 @@ describe('listWorkItems', () => {
 
     detectActionableWork.mockClear();
     await listWorkItems(app, { issueExcludeLabels: [] });
-    expect(detectActionableWork).toHaveBeenCalledWith('claim-issue', app, {});
+    expect(detectActionableWork).toHaveBeenCalledWith('claim-issue', app, { issueExcludeLabels: [] });
   });
 
   it('routes PLAN.md apps to the plan-task detector', async () => {

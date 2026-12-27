@@ -778,7 +778,7 @@ describe('GitHub picker queue completion', () => {
       issue(45, { assignees: [{ login: 'configured-account' }] }),
       issue(46, { title: '[epic] Example', labels: [{ name: 'decomposed' }] }),
     ], [issue(47, { pull_request: {} })]];
-    const task = { ...pickerTask, metadata: { ...pickerTask.metadata, issueExcludeLabels: ['Reserved'] } };
+    const task = { ...pickerTask, metadata: { ...pickerTask.metadata, issueExcludeLabels: ['Reserved', 'needs-input'] } };
     expect(await verifyPicker({ task })).toMatchObject({ status: 'verified', candidateCount: 5 });
     pages[1].push(issue(48, { title: 'Epic: undecomposed', labels: [{ name: 'plan' }] }));
     expect(await verifyPicker({ task })).toMatchObject({ status: 'unverified', reason: 'claim-queue-actionable' });

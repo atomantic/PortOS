@@ -236,6 +236,10 @@ const AppOverrideRow = memo(function AppOverrideRow({ app, taskType, config, inh
               placeholder="Inherit"
               className="bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white min-w-[140px] min-h-[40px]"
             />
+            <span className="text-[10px] uppercase tracking-wide text-gray-500 whitespace-nowrap" data-testid={`exclude-labels-state-${app.id}-${taskType}`}>
+              {Array.isArray(override?.taskMetadata?.issueExcludeLabels) ? 'Custom' : 'Inherit from default'}
+            </span>
+            <span className="text-[10px] text-gray-500 whitespace-nowrap" title="Always skipped: the claim marker that prevents double claims">in-progress (fixed)</span>
             <label htmlFor={`exclude-labels-none-${app.id}-${taskType}`} className="flex items-center gap-1 text-[10px] text-gray-500 whitespace-nowrap" title="Explicitly claim ALL labels for this app, ignoring the global exclusion list — a blank box alone means inherit, this means override to none">
               <input
                 type="checkbox"

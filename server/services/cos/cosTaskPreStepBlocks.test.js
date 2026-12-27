@@ -162,21 +162,20 @@ describe('resolveIssueMinAgeRuleBlock', () => {
 describe('resolveIssueExcludeLabelsBlock', () => {
   it('renders the fixed base list with no configured extras (default, matches the prior static prompt text)', () => {
     const block = resolveIssueExcludeLabelsBlock();
-    expect(block).toBe('`in-progress`, `triage`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`');
+    expect(block).toBe('`in-progress`, `triage`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`, `help wanted`');
   });
 
-  it('appends configured extras after the fixed base list', () => {
+  it('renders the configured list as the whole editable skip list, after the locked marker', () => {
     const block = resolveIssueExcludeLabelsBlock(['good first issue', 'help wanted']);
-    expect(block).toBe('`in-progress`, `triage`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`, `good first issue`, `help wanted`');
+    expect(block).toBe('`in-progress`, `good first issue`, `help wanted`');
+    expect(resolveIssueExcludeLabelsBlock([])).toBe('`in-progress`');
   });
 
   it('ignores non-string/empty entries and a non-array input', () => {
     expect(resolveIssueExcludeLabelsBlock(['ok', 42, '', null])).toBe(
-      '`in-progress`, `triage`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`, `ok`'
+      '`in-progress`, `ok`'
     );
-    expect(resolveIssueExcludeLabelsBlock('not-an-array')).toBe(
-      '`in-progress`, `triage`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`'
-    );
+    expect(resolveIssueExcludeLabelsBlock('not-an-array')).toBe('`in-progress`, `triage`, `blocked`, `needs-input`, `future`, `wontfix`, `question`, `discussion`, `help wanted`');
   });
 });
 

@@ -64,7 +64,7 @@ export async function listWorkItems(app, { issueAuthorFilter, issueExcludeLabels
 
   const detectorOpts = {};
   if (issueAuthorFilter) detectorOpts.issueAuthorFilter = issueAuthorFilter;
-  if (Array.isArray(issueExcludeLabels) && issueExcludeLabels.length > 0) detectorOpts.issueExcludeLabels = issueExcludeLabels;
+  if (Array.isArray(issueExcludeLabels)) detectorOpts.issueExcludeLabels = issueExcludeLabels;
   const result = promptTaskType === 'claim-issue-jira'
     ? await listJiraTickets(app)
     : await detectActionableWork(promptTaskType, app, detectorOpts);

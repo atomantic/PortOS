@@ -127,7 +127,7 @@ describe('perpetualWork', () => {
     routeSpawn({ [`${cli} issue`]: { stdout: JSON.stringify(issues) } });
     const options = {
       app: { repoPath: '/repo' }, taskType,
-      taskMetadata: { issueAuthorFilter: 'any', issueExcludeLabels: [' human-only '] },
+      taskMetadata: { issueAuthorFilter: 'any', issueExcludeLabels: ['triage', 'blocked', 'needs-input', 'future', 'wontfix', 'question', 'discussion', 'help wanted', ' human-only '] },
       dependencies: {
         resolveTracker: async () => ({ forge: cli, host: cli === 'gh' ? 'github.com' : 'gitlab.com' }),
         resolveTokenEnv: async () => ({})
@@ -224,9 +224,12 @@ describe('perpetualWork', () => {
       expect(isActionableIssue({ ...base, labels: [{ name: 'good first issue' }] })).toBe(true);
     });
 
-    it('still rejects the fixed NON_ACTIONABLE_ISSUE_LABELS set when an excludeLabels set is active', () => {
+    it('treats the configured list as the whole skip list, but always rejects the locked in-progress marker', () => {
       const excludeLabels = new Set(['good first issue']);
-      expect(isActionableIssue({ ...base, labels: [{ name: 'blocked' }] }, new Set(), excludeLabels)).toBe(false);
+      expect(isActionableIssue({ ...base, labels: [{ name: 'blocked' }] }, new Set(), excludeLabels)).toBe(true);
+      expect(isActionableIssue({ ...base, labels: [{ name: 'blocked' }] })).toBe(false);
+      expect(isActionableIssue({ ...base, labels: [{ name: 'in-progress' }] }, new Set(), new Set())).toBe(false);
+      expect(isActionableIssue({ ...base, labels: [{ name: 'help wanted' }] })).toBe(false);
     });
   });
 
@@ -461,7 +464,7 @@ describe('perpetualWork', () => {
         'git branch': { stdout: 'main\norigin/claim/issue-3\n' },
         'gh pr': { stdout: '' }
       });
-      const out = await detectGithubIssues(app, { issueAuthorFilter: 'any', issueExcludeLabels: ['good first issue'] });
+      const out = await detectGithubIssues(app, { issueAuthorFilter: 'any', issueExcludeLabels: ['good first issue', 'needs-input'] });
       expect(out).toMatchObject({ actionable: false, count: 0, reason: 'no-actionable-issues' });
       expect(out.inFlightCount).toBe(1);
       expect(out.filteredCount).toBe(3);

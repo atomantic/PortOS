@@ -263,7 +263,7 @@ async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveT
   const execOptions = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount }).catch(() => null);
   if (!execOptions) { logSkip('GitHub account unavailable'); return 0; }
   const detection = await detectActionableWork(taskType, app, {
-    issueAuthorFilter: meta.issueAuthorFilter || 'self', issueExcludeLabels: meta.issueExcludeLabels || [],
+    issueAuthorFilter: meta.issueAuthorFilter || 'self', issueExcludeLabels: meta.issueExcludeLabels,
     issueMinAgeMinutes: meta.issueMinAgeMinutes, env: execOptions.env, workItemLimit: 50,
   });
   if (detection.transient || !detection.actionable) {

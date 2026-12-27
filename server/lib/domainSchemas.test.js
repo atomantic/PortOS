@@ -1047,9 +1047,9 @@ describe('domain validation schemas', () => {
       expect(sanitizeTaskMetadata({ issueExcludeLabels: ['ok', 42, null, ''] }))
         .toEqual({ issueExcludeLabels: ['ok'] });
       expect(sanitizeTaskMetadata({ issueExcludeLabels: 'good first issue' })).toBeNull();
-      // Caps at MAX_ISSUE_EXCLUDE_LABELS (20).
-      const many = Array.from({ length: 25 }, (_, i) => `label-${i}`);
-      expect(sanitizeTaskMetadata({ issueExcludeLabels: many }).issueExcludeLabels).toHaveLength(20);
+      // Caps at MAX_ISSUE_EXCLUDE_LABELS (28: 20 user labels + 8 seeded by migration 538).
+      const many = Array.from({ length: 35 }, (_, i) => `label-${i}`);
+      expect(sanitizeTaskMetadata({ issueExcludeLabels: many }).issueExcludeLabels).toHaveLength(28);
       // Per-entry length cap is GitLab's 255-char label limit, not GitHub's
       // narrower 50 — a valid long GitLab label must survive intact rather
       // than being truncated to a prefix that can never match the real label.

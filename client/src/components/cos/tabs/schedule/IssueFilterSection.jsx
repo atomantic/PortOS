@@ -46,7 +46,7 @@ export default function IssueFilterSection({ taskType, config, activeCount, onMe
           className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
         />
         <p className="text-xs text-gray-500 mt-1">
-          Comma-separated labels. An issue carrying any of these is skipped by autonomous claiming, on top of the fixed <code>in-progress</code>/<code>blocked</code>/<code>needs-input</code>/<code>future</code>/<code>wontfix</code>/<code>question</code>/<code>discussion</code> set.
+          Comma-separated labels. An issue carrying any of these is skipped by autonomous claiming. <code>in-progress</code> is always skipped (fixed claim marker, not removable).
           {' '}This is the global default — individual apps can override it below.
         </p>
       </div>
