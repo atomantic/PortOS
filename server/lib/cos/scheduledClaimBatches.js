@@ -55,7 +55,7 @@ export function isScheduledClaimBatchTask(task) {
   return isScheduledClaimBatchSwarmTask(task) || isLegacyScheduledClaimBatchTask(task);
 }
 
-export function scheduledClaimBatchCapacity(state, tasks, appId, pendingReservations = 0) {
+export function scheduledClaimBatchCapacity(state, tasks, appId, countPendingReservations = () => 0) {
   const limit = state.config?.maxConcurrentAgents;
   if (!Number.isSafeInteger(limit) || limit < 1) return 0;
   const projectLimit = state.config.maxConcurrentAgentsPerProject || limit;
@@ -65,6 +65,10 @@ export function scheduledClaimBatchCapacity(state, tasks, appId, pendingReservat
   // registers a running agent. Actual spawn uses normal CoS admission again.
   const outstanding = tasks.filter(task => task.metadata?.scheduledClaimBatchAt && ['pending', 'in_progress'].includes(task.status)
     && !runningIds.has(task.id));
+  // A launching batch already reserves a slot through its queue row. Exclude
+  // those task ids from the in-process spawn reservations, just as registered
+  // running agents are excluded, so each batch consumes exactly one slot.
+  const pendingReservations = countPendingReservations(outstanding.map(task => task.id));
   const projectRunning = running.filter(agent => (agent.metadata?.taskApp || agent.metadata?.app) === appId).length;
   const projectPending = outstanding.filter(task => task.metadata.app === appId).length;
   return Math.max(0, Math.min(limit - running.length - outstanding.length - pendingReservations,
