@@ -12,6 +12,7 @@ it('keeps local vision ids scoped to their provider and seeds empty local provid
     models: [
       { backend: 'ollama', providerId: 'ollama', id: 'vision-model' },
       { backend: 'cli', providerId: 'codex', id: 'cli-model' },
+      { backend: 'splash', providerId: 'custom-splash', id: 'local-gguf-opaque' },
     ],
   });
 
@@ -22,6 +23,7 @@ it('keeps local vision ids scoped to their provider and seeds empty local provid
   expect(result.current.idsByProvider).toEqual({
     ollama: new Set(['vision-model']),
     lmstudio: new Set(),
+    'custom-splash': new Set(['local-gguf-opaque']),
   });
 });
 

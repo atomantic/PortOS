@@ -26,7 +26,7 @@ function modelVisionCapability(model) {
   return undefined;
 }
 
-async function probeSplashEndpointOnce(expectedModel, origin) {
+async function probeSplashEndpointOnce(expectedModel, origin, includeModels) {
   if (!usesInstallSidecars()) return { state: 'unavailable', reason: ISOLATED_SIDECARS_REASON };
   const probe = (path) => fetch(`${origin}${path}`, {
     redirect: 'error',
@@ -64,6 +64,7 @@ async function probeSplashEndpointOnce(expectedModel, origin) {
         model: model.id,
         ...(window && { servedContextWindow: window }),
         ...(typeof vision === 'boolean' && { vision }),
+        ...(includeModels && { models: models.map(item => ({ id: item.id, vision: modelVisionCapability(item) })) }),
       };
     }
     if (body.data.length > 0 && body.data.every(isValidModelEntry)) return { state: 'unrecognized' };
@@ -76,7 +77,7 @@ async function probeSplashEndpointOnce(expectedModel, origin) {
   return { state: 'missing' };
 }
 
-export function probeSplashEndpoint(expectedModel = SPLASH_MODEL, { companion = false, port } = {}) {
+export function probeSplashEndpoint(expectedModel = SPLASH_MODEL, { companion = false, port, includeModels = false } = {}) {
   const origin = Number.isInteger(port) ? `http://127.0.0.1:${port}` : companion ? SPLASH_COMPANION_ORIGIN : SPLASH_ORIGIN;
-  return splashProbeFlight.run(`${origin}/${expectedModel}`, () => probeSplashEndpointOnce(expectedModel, origin));
+  return splashProbeFlight.run(`${origin}/${expectedModel}/${includeModels}`, () => probeSplashEndpointOnce(expectedModel, origin, includeModels));
 }
