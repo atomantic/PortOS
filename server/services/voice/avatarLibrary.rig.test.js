@@ -38,29 +38,27 @@ it('persists a validated rig without setting the renderer until the operator cho
   expect(other.channels[0].rig).toEqual(rig);
 });
 
-it('refuses selection when the source portrait changed while modeling or validation fails', async () => {
+it('refuses selection when validation fails or when enabling 3D without a rig', async () => {
   await updateAvatarChannel(0, { avatar: 'other.png' });
-  await expect(updateAvatarChannel(0, { rig })).rejects.toMatchObject({ code: 'VOICE_RIG_SOURCE' });
-  expect(mocked.validate).not.toHaveBeenCalled();
   mocked.validate.mockRejectedValueOnce(new Error('invalid model'));
-  await expect(updateAvatarChannel(0, { rig: { ...rig, sourceAvatar: 'other.png' } })).rejects.toThrow('invalid model');
+  await expect(updateAvatarChannel(0, { rig })).rejects.toThrow('invalid model');
   await expect(updateAvatarChannel(0, { renderer: 'rigged' })).rejects.toMatchObject({ code: 'VOICE_RIG' });
 });
 
-it('clears a previous rig when changing or removing the source portrait', async () => {
+it('preserves an attached rig when changing or removing the fallback portrait and detaches only when explicitly cleared', async () => {
   await updateAvatarChannel(0, { rig, renderer: 'rigged' });
   let next = await updateAvatarChannel(0, { avatar: 'other.png' });
-  expect(next.channels[0].rig).toBeUndefined();
-  expect(next.channels[0].renderer).toBeUndefined();
-  await updateAvatarChannel(0, { rig: { ...rig, sourceAvatar: 'other.png' }, renderer: 'rigged' });
+  expect(next.channels[0]).toMatchObject({ avatar: 'other.png', rig, renderer: 'rigged' });
   next = await removeAvatar('other.png');
+  expect(next.channels[0]).toMatchObject({ avatar: null, rig, renderer: 'rigged' });
+  next = await updateAvatarChannel(0, { rig: null });
   expect(next.channels[0]).toEqual({ avatar: null, label: '', agent: {} });
 });
 
-it('keeps an explicitly still channel still when removing its source portrait', async () => {
+it('keeps an explicitly still channel still and preserves its rig when removing its fallback portrait', async () => {
   await updateAvatarChannel(0, { renderer: 'still', rig });
   await updateAvatarChannel(1, { avatar: 'other.png', renderer: 'still' });
   const next = await removeAvatar('face.png');
-  expect(next.channels[0]).toEqual({ avatar: null, label: '', renderer: 'still', agent: {} });
+  expect(next.channels[0]).toEqual({ avatar: null, label: '', renderer: 'still', rig, agent: {} });
   expect(next.channels[1]).toMatchObject({ avatar: 'other.png', renderer: 'still' });
 });

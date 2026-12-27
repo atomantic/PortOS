@@ -384,32 +384,55 @@ describe('resolveDrillConfig — progressive doubling-chain, serial-subtraction,
     expect(atTop.progression.currentMastered).toBe(true);
   });
 
-  it('advances serial-subtraction across consecutive mastered rungs up to steps=20', async () => {
+  it('advances serial-subtraction across consecutive mastered composite rungs up to steps=20', async () => {
     const sessions = [];
     const expectedSteps = [5, 7, 9, 11, 13, 15, 17, 19, 20];
+    const seenSubtrahends = new Set();
     for (let level = 0; level < expectedSteps.length; level++) {
       mockState({ sessions });
-      const { config, progression } = await resolveDrillConfig('serial-subtraction', { steps: 10 });
+      const { config, progression } = await resolveDrillConfig('serial-subtraction', { steps: 10, subtrahend: 7, startRange: [100, 200] });
       expect(config.steps).toBe(expectedSteps[level]);
+      expect(config.subtrahend).toBe(progression.config.subtrahend);
+      expect(config.startRange).toEqual(progression.config.startRange);
+      expect(config.startRange[0]).toBeGreaterThanOrEqual(config.steps * config.subtrahend);
       expect(progression.level).toBe(level);
+      seenSubtrahends.add(config.subtrahend);
 
       sessions.push({
         date: today,
         tasks: Array.from({ length: 3 }, () => ({
           module: 'mental-math',
           type: 'serial-subtraction',
-          config: { level, steps: expectedSteps[level] },
+          config: { level, steps: config.steps, subtrahend: config.subtrahend },
           accuracy: 1,
           completion: 1,
           questions: [],
         })),
       });
     }
+    expect(seenSubtrahends.size).toBeGreaterThanOrEqual(4);
     mockState({ sessions });
-    const atTop = await resolveDrillConfig('serial-subtraction', { steps: 10 });
+    const atTop = await resolveDrillConfig('serial-subtraction', { steps: 10, subtrahend: 7, startRange: [100, 200] });
     expect(atTop.config.steps).toBe(20);
     expect(atTop.progression.atHardest).toBe(true);
     expect(atTop.progression.currentMastered).toBe(true);
+  });
+
+  it('preserves manual steps, subtrahend, and startRange for serial-subtraction when progressive is off', async () => {
+    mockState({
+      sessions: [],
+      configOverride: {
+        mentalMath: {
+          drillTypes: {
+            'serial-subtraction': { enabled: true, progressive: false, steps: 12, subtrahend: 7, startRange: [100, 200] },
+          },
+        },
+      },
+    });
+    const manual = { steps: 12, subtrahend: 7, startRange: [100, 200] };
+    const resolved = await resolveDrillConfig('serial-subtraction', manual);
+    expect(resolved.progression).toBeUndefined();
+    expect(resolved.config).toEqual(manual);
   });
 
   it('advances estimation across consecutive mastered rungs down to tolerancePct=3', async () => {

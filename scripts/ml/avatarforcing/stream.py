@@ -15,7 +15,8 @@ from queue import SimpleQueue
 import numpy as np
 from PIL import Image
 
-from motion import FRAMES_PER_SECOND, IDLE_STAGE_PARAMS, SAMPLE_RATE
+from motion import BLOCK, FRAMES_PER_SECOND, IDLE_STAGE_PARAMS, SAMPLE_RATE
+from idle_anchor import IdleAnchorClock
 from render import frames, idle_frames, prepare, prepare_silence, read_wave, with_portrait
 
 # More than enough for a short mono TTS sentence; refuse over-sized messages
@@ -117,6 +118,7 @@ def swap_portrait(protocol, request, payload, worker_state, args):
         worker_state["prepared"] = with_portrait(worker_state["prepared"], source, args)
         # Rolling motion history belongs to the previous face.
         worker_state["context"] = None
+        worker_state["idle_clock"].reset()
         protocol.finish(request, False)
     except (ValueError, RuntimeError, OSError) as error:
         print(f"Avatar portrait failed: {error}", file=sys.stderr, flush=True)
@@ -139,6 +141,9 @@ def output_request(protocol, kind, request, stopped, payload, silence_window, wo
         worker_state["seed"] = (seed + 137) % 2_147_483_647
         if kind == "idle":
             started = time.monotonic()
+            clock = worker_state["idle_clock"]
+            emitted_epoch = clock.epoch
+            transitioning = 0
             groups = idle_frames(
                 prepared,
                 silence_window,
@@ -149,15 +154,21 @@ def output_request(protocol, kind, request, stopped, payload, silence_window, wo
                 state=worker_state["context"],
                 on_state=save_context,
                 max_blocks=MAX_IDLE_BLOCKS,
+                anchor_clock=clock,
             )
             for group in groups:
+                if clock.epoch != emitted_epoch:
+                    emitted_epoch = clock.epoch
+                    transitioning = BLOCK - 1
                 for frame in group:
                     if stopped.is_set():
                         break
                     jpg = encode_jpeg(frame)
                     if stopped.is_set():
                         break
-                    protocol.send("frame", id=request, index=seq, timeMs=seq * 1000 // FRAMES_PER_SECOND, jpeg=jpg)
+                    protocol.send("frame", id=request, index=seq, timeMs=seq * 1000 // FRAMES_PER_SECOND,
+                                  jpeg=jpg, idleEpoch=emitted_epoch, idleAnchorTransition=transitioning > 0)
+                    transitioning = max(0, transitioning - 1)
                     seq += 1
                 if stopped.is_set():
                     break
@@ -198,7 +209,7 @@ def main():
     with contextlib.redirect_stdout(sys.stderr):
         prepared = prepare(args)
         silence_window = prepare_silence(prepared, args)
-        worker_state = {"context": None, "seed": args.seed, "prepared": prepared}
+        worker_state = {"context": None, "seed": args.seed, "prepared": prepared, "idle_clock": IdleAnchorClock()}
         # Warm the graphics and speech graphs with synthetic silence before
         # advertising the worker as ready, seeding the initial rolling history.
         warmup = np.zeros(SAMPLE_RATE * 2, dtype=np.float32)

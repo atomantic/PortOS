@@ -25,11 +25,18 @@ export function generateDoublingChain(startValue, steps = 8, level = null) {
 
 export function generateSerialSubtraction(start, subtrahend = 7, steps = 10, startRange, level = null) {
   let startVal = start;
-  if (startVal == null && Array.isArray(startRange) && startRange.length === 2) {
-    const [lo, hi] = startRange;
-    startVal = Math.floor(Math.random() * (hi - lo + 1)) + lo;
+  if (startVal == null) {
+    const minSafeStart = Math.max(0, steps * subtrahend);
+    const hasValidRange = Array.isArray(startRange)
+      && startRange.length === 2
+      && Number.isFinite(startRange[0])
+      && Number.isFinite(startRange[1]);
+    const rawLo = hasValidRange ? Math.min(startRange[0], startRange[1]) : 100;
+    const rawHi = hasValidRange ? Math.max(startRange[0], startRange[1]) : 200;
+    const safeLo = Math.max(rawLo, minSafeStart);
+    const safeHi = rawHi >= safeLo ? rawHi : safeLo + Math.max(0, rawHi - rawLo);
+    startVal = Math.floor(Math.random() * (safeHi - safeLo + 1)) + safeLo;
   }
-  startVal = startVal ?? (Math.floor(Math.random() * 101) + 100); // 100-200
   const questions = [];
   let current = startVal;
   for (let i = 0; i < steps; i++) {

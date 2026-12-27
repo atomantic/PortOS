@@ -256,7 +256,7 @@ describe('Learn scheduling and scoring', () => {
       .filter(rec => rec.kind === 'learn-due');
     expect(await suggested()).toEqual([]);
     await createDeck();
-    expect(await suggested()).toEqual([expect.objectContaining({ deepLink: '/post/learn', detail: '2 cards due for recall' })]);
+    expect(await suggested()).toEqual([expect.objectContaining({ deepLink: '/post/launcher', detail: '2 cards due for recall' })]);
     await recall({});
     expect(await suggested()).toEqual([]);
   });

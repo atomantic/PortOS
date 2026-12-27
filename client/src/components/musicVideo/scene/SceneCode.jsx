@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { ClipboardCheck, Link2, Plus, Trash2, X } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
@@ -6,7 +6,7 @@ import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
 import { getMusicVideoShotCodeFile } from '../../../services/apiMusicVideo.js';
-import { FIRST_SHOT_CODE_VERSION, SHOT_CODE_LIMITS, normalizeShotCode, resolveShotCode, sharedShotCodeFiles, shotCodeFiles, shotCodeOriginalPath, shotCodeUses,
+import { FIRST_SHOT_CODE_VERSION, SHOT_CODE_LIMITS, indexShotCodeFiles, normalizeShotCode, resolveShotCode, sharedShotCodeFiles, shotCodeFiles, shotCodeOriginalPath, shotCodeUses,
   shotCodeVersionFolder, shotCodeVersions } from '../../../../../server/lib/musicVideo/musicVideoShotCode.js';
 import { formatCount } from '../../../lib/formatters.js';
 import { kebabCase, pluralize } from '../../../lib/textUtils.js';
@@ -49,6 +49,8 @@ function commonFolder(paths) {
   return folder;
 }
 
+const EMPTY_FILES = [];
+
 /**
  * The code that draws this shot (lib/musicVideo/musicVideoShotCode.js): its versions, the files of the one in use
  * (opened and edited in place), the command that PortOS runs to draw the shot, and a note.
@@ -56,7 +58,7 @@ function commonFolder(paths) {
  * `actions` is useProduceStageWiring's `shotCode`. The files are listed only while the group is `shown`.
  */
 export default function SceneCode({ project, scene, shotName, fieldId, onEditLocal, saveShot, actions = null, onOpenPreview = null, shown = true }) {
-  const held = scene.code?.files || [];
+  const held = scene.code?.files || EMPTY_FILES;
   const [, setSearchParams] = useSearchParams();
   const [started, setStarted] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -68,15 +70,23 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
   // Uploads finish later: add to the code the shot has then.
   const latest = useRef(scene);
   latest.current = scene;
-  if (!project?.id) return null;
 
-  const files = code.files || [];
-  const versions = shotCodeVersions(scene.code);
-  const version = versions.find((entry) => entry.inUse);
+  const files = code.files || EMPTY_FILES;
+  const versions = useMemo(() => shotCodeVersions(scene.code), [scene.code]);
+  const version = useMemo(() => versions.find((entry) => entry.inUse), [versions]);
   const name = `Version ${version?.number}`;
   const fork = version && version.id !== FIRST_SHOT_CODE_VERSION ? shotCodeVersionFolder(version.id) : null; // the folder of its own files
-  const versionFiles = version ? shotCodeFiles(version, files) : [];
-  const versionFilePaths = new Set(versionFiles.map((file) => file.path));
+  const fileIndex = useMemo(() => indexShotCodeFiles(files), [files]);
+  const found = useMemo(() => resolveShotCode(scene.code, fileIndex), [scene.code, fileIndex]);
+  const uses = useMemo(() => shotCodeUses(project?.scenes, fileIndex), [project?.scenes, fileIndex]);
+  const shared = useMemo(() => sharedShotCodeFiles(files, uses), [files, uses]);
+  const versionFiles = useMemo(() => (version ? shotCodeFiles(version, fileIndex) : EMPTY_FILES), [version, fileIndex]);
+  const versionFilePaths = useMemo(() => new Set(versionFiles.map((file) => file.path)), [versionFiles]);
+  const read = useMemo(() => (version ? new Set([...versionFiles, ...shared].map((file) => file.path)) : null), [version, versionFiles, shared]);
+  const projectFiles = useMemo(() => files.filter((file) => !shotCodeOriginalPath(file.path)), [files]);
+  const forkHeld = useMemo(() => (fork ? versionFiles.map((file) => shotCodeOriginalPath(file.path)).filter(Boolean) : held), [fork, versionFiles, held]);
+
+  if (!project?.id) return null;
 
   const change = (patch) => {
     onEditLocal(scene.sceneId, { code: normalizeShotCode({ ...latest.current.code, ...patch }) });
@@ -204,7 +214,7 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
   };
   /** Deletes a file of the fork. Where it stood in for one of the project's, the version names that one from now on. */
   const removeOwn = async (path) => {
-    const original = shotCodeOriginalPath(path), last = shotCodeFiles({ files: [fork] }, files).length === 1;
+    const original = shotCodeOriginalPath(path), last = shotCodeFiles({ files: [fork] }, fileIndex).length === 1;
     setRemoving(null);
     if (!await code.remove(path)) return;
     const kept = (latest.current.code?.files || []).filter((ref) => !last || ref !== fork);
@@ -222,11 +232,8 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
     );
   };
 
-  const found = resolveShotCode(scene.code, files);
   const single = found.filter(({ ref, files: [file] }) => file && !ref.endsWith('/'));
   const missing = code.files && !code.truncated && !pending ? found.filter((entry) => !entry.files.length) : [];
-  const shared = sharedShotCodeFiles(files, shotCodeUses(project.scenes, files));
-  const read = version ? new Set([...versionFiles, ...shared].map((file) => file.path)) : null;
   const summary = versions.length > 1 ? name : held.join(', ') || (scene.code ? 'how to run it' : 'none');
 
   return (
@@ -287,8 +294,8 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
             )}
           </AddCode>
           {picking && files.length > 0 && (
-            <PickProjectCode files={files.filter((file) => !shotCodeOriginalPath(file.path))} onPick={pick} action={fork ? 'Copy it' : 'Use it'}
-              held={fork ? versionFiles.map((file) => shotCodeOriginalPath(file.path)).filter(Boolean) : held} />
+            <PickProjectCode files={projectFiles} onPick={pick} action={fork ? 'Copy it' : 'Use it'}
+              held={forkHeld} />
           )}
           <CodeText id={fieldId('code-run')} label="How to run it" value={scene.code?.run} placeholder="python shots/verse-1/shot.py {out}" mono
             limit={SHOT_CODE_LIMITS.runChars} onCommit={(run) => change({ run })} aria-describedby={fieldId('code-run-help')} />

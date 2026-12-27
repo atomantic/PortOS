@@ -49,6 +49,13 @@ vi.mock('../pipeline/MediaJobThumb', () => ({
     <button type="button" onClick={() => onFilename?.('rendered.png')}>{`job ${jobId}`}</button>
   ),
 }));
+vi.mock('./RiggedAvatarAuthoring.jsx', () => ({
+  default: ({ avatarFilename, defaultOpen }) => (
+    <div data-testid="rigged-avatar-authoring" data-avatar={avatarFilename || ''} data-open={String(Boolean(defaultOpen))}>
+      Rigged authoring
+    </div>
+  ),
+}));
 vi.mock('../imageGen/GalleryImagePicker', () => ({
   default: ({ open, onSelect }) => (open
     ? <button type="button" onClick={() => onSelect({ filename: 'gallery.png' })}>Pick gallery.png</button>
@@ -74,11 +81,12 @@ const library = (overrides = {}) => ({
   ...overrides,
 });
 
-const renderPanel = () => render(<MemoryRouter><AvatarChannelsPanel /></MemoryRouter>);
+const renderPanel = (props = {}) => render(<MemoryRouter><AvatarChannelsPanel {...props} /></MemoryRouter>);
 
 beforeEach(() => {
   vi.clearAllMocks();
   fetchAvatarLibrary.mockResolvedValue(library());
+  listHumanoidAvatars.mockResolvedValue({ avatars: [] });
 });
 
 // Mirrors the server: a channel edit merges into the stored channels.
@@ -93,19 +101,23 @@ const patchStored = async (index, { agent, ...fields }) => {
   return stored;
 };
 
-it('assigns an avatar, names a channel and puts it on air', async () => {
+it('renders six compact channel rows without inline 3D setup, assigns an avatar in the drawer, names a channel and puts it on air', async () => {
   stored = library();
   patchAvatarChannel.mockImplementation(patchStored);
   saveAvatarChannels.mockImplementation(async (patch) => ({ ...stored, active: patch.active ?? stored.active }));
   renderPanel();
   const channels = await screen.findByRole('list', { name: 'Transceiver channels' });
   expect(within(channels).getAllByRole('listitem')).toHaveLength(6);
+  expect(screen.queryByTestId('rigged-avatar-authoring')).toBeNull();
+  expect(screen.queryByText(/Use a saved humanoid or select/)).toBeNull();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Choose the avatar for channel 3' }));
-  const picker = screen.getByRole('group', { name: 'Avatars for channel 3' });
+  fireEvent.click(screen.getByRole('button', { name: 'Appearance for channel 3' }));
+  const drawer = screen.getByRole('dialog', { name: 'Channel Appearance' });
+  const picker = within(drawer).getByRole('group', { name: 'Avatars for channel 3' });
   fireEvent.click(within(picker).getByRole('button', { name: 'Assign avatar 1' }));
   await waitFor(() => expect(patchAvatarChannel).toHaveBeenCalledWith(2, { avatar: 'face.png' }));
 
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Close channel appearance' }));
   const name = screen.getByLabelText('Channel 3 name');
   fireEvent.change(name, { target: { value: 'Scout' } });
   fireEvent.blur(name);
@@ -123,8 +135,9 @@ it('falls back to the default portrait when the channel thumbnail and original a
   fetchAvatarLibrary.mockResolvedValue(library({ channels }));
   renderPanel();
 
-  const button = await screen.findByRole('button', { name: 'Choose the avatar for channel 1' });
-  const image = within(button).getByRole('presentation');
+  const list = await screen.findByRole('list', { name: 'Transceiver channels' });
+  const firstRow = within(list).getAllByRole('listitem')[0];
+  const image = within(firstRow).getByRole('presentation');
   expect(image).toHaveAttribute('src', '/data/image-thumbnails/face.webp');
   fireEvent.error(image);
   expect(image).toHaveAttribute('src', '/data/images/face.png');
@@ -140,10 +153,10 @@ it('sends overlapping edits to different channels as separate merges without wai
   })).mockImplementation(patchStored);
 
   renderPanel();
-  fireEvent.click(await screen.findByRole('button', { name: 'Choose the avatar for channel 2' }));
-  const name = screen.getByLabelText('Channel 1 name');
+  const name = await screen.findByLabelText('Channel 1 name');
   fireEvent.change(name, { target: { value: 'Scout' } });
   fireEvent.blur(name);
+  fireEvent.click(screen.getByRole('button', { name: 'Appearance for channel 2' }));
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Assign avatar 1' }));
   });
@@ -152,7 +165,6 @@ it('sends overlapping edits to different channels as separate merges without wai
   await act(async () => { finishNameSave(); });
 
   expect(name).toHaveValue('Scout');
-  fireEvent.click(screen.getByRole('button', { name: 'Choose the avatar for channel 2' }));
   expect(screen.getByRole('button', { name: 'Assign avatar 1' })).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -288,37 +300,67 @@ it('opens the standard editor from the avatar gallery and files the edited image
   expect(await screen.findByRole('heading', { name: 'Avatars (2)' })).toBeInTheDocument();
 });
 
-it('shows plain-language 3D avatar status badges instead of raw rig mediaKey strings', async () => {
+it('shows compact renderer badges on rows and plain-language 3D avatar status inside the drawer instead of raw rig mediaKey strings', async () => {
   const channels = library().channels;
-  channels[0] = { label: 'Radio', avatar: 'face.png', renderer: 'auto', rig: { mediaKey: 'raw-mesh-1234.glb', sourceAvatar: 'face.png' } };
-  channels[1] = { label: 'Humanoid', avatar: 'face.png', renderer: 'rigged', rig: { humanoidAvatarId: 'humanoid-abc', sourceAvatar: 'face.png' } };
+  channels[0] = { label: 'Radio', avatar: 'face.png', renderer: 'auto', rig: { mediaKey: 'raw-mesh-1234.glb' } };
+  channels[1] = { label: 'Humanoid', avatar: 'face.png', renderer: 'rigged', rig: { humanoidAvatarId: 'humanoid-abc', humanoidName: 'Nova' } };
+  channels[2] = { label: 'Ops', avatar: 'face.png', renderer: 'still' };
   fetchAvatarLibrary.mockResolvedValue(library({ channels }));
   renderPanel();
 
-  const readyBadge = await screen.findByText('3D avatar ready');
-  expect(readyBadge).toHaveAttribute('title', 'raw-mesh-1234.glb');
+  expect(await screen.findByText('3D: Nova')).toBeInTheDocument();
+  expect(screen.getByText('Still')).toBeInTheDocument();
   expect(screen.queryByText(/Rig:/)).not.toBeInTheDocument();
   expect(screen.queryByText(/raw-mesh-1234\.glb/)).not.toBeInTheDocument();
 
-  const humanoidBadge = screen.getByText('Humanoid 3D avatar ready');
-  expect(humanoidBadge).toHaveAttribute('title', 'humanoid-abc');
-  expect(screen.getAllByRole('option', { name: '3D avatar · experimental' })).toHaveLength(6);
+  fireEvent.click(screen.getByRole('button', { name: 'Appearance for channel 1' }));
+  const drawer = screen.getByRole('dialog', { name: 'Channel Appearance' });
+  await within(drawer).findByText(/No saved humanoids yet/);
+  const readyBadge = within(drawer).getByText('3D avatar ready');
+  expect(readyBadge).toHaveAttribute('title', 'raw-mesh-1234.glb');
+  expect(within(drawer).queryByText(/raw-mesh-1234\.glb/)).not.toBeInTheDocument();
+
+  // Switching to Build from portrait mounts RiggedAvatarAuthoring on demand.
+  expect(within(drawer).queryByTestId('rigged-avatar-authoring')).toBeNull();
+  fireEvent.click(within(drawer).getByRole('tab', { name: 'Build from portrait' }));
+  expect(within(drawer).getByTestId('rigged-avatar-authoring')).toHaveAttribute('data-avatar', 'face.png');
+  expect(within(drawer).getByTestId('rigged-avatar-authoring')).toHaveAttribute('data-open', 'true');
 });
 
 const humanoid = { id: 'avatar-studio', spec: { name: 'Studio host' }, build: { backend: 'metahuman', voiceLipSyncReady: true } };
 
-it('recovers channel controls after a failed initial read and warns before a portrait change detaches the current rig', async () => {
-  const channels = library().channels;
-  channels[0].rig = { humanoidAvatarId: humanoid.id, sourceAvatar: null };
-  fetchAvatarLibrary.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(library({ channels }));
+it('recovers channel controls after a failed initial read and preserves the 3D rig when changing the fallback portrait', async () => {
+  stored = library();
+  stored.channels[0] = { label: 'Operator', avatar: null, renderer: 'rigged', rig: { humanoidAvatarId: humanoid.id } };
+  fetchAvatarLibrary.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(stored);
+  patchAvatarChannel.mockImplementation(patchStored);
   renderPanel();
   fireEvent.click(await screen.findByRole('button', { name: 'Retry channels' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Choose the avatar for channel 1' }));
-  expect(screen.getByRole('group', { name: 'Avatars for channel 1' })).toHaveTextContent(/detaches/);
+  fireEvent.click(await screen.findByRole('button', { name: 'Appearance for channel 1' }));
+  const drawer = screen.getByRole('dialog', { name: 'Channel Appearance' });
+  expect(within(drawer).getByText('Changing the fallback portrait keeps your 3D avatar active.')).toBeInTheDocument();
+  expect(within(drawer).queryByText(/detaches/)).toBeNull();
+
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Assign avatar 1' }));
+  await waitFor(() => expect(patchAvatarChannel).toHaveBeenCalledWith(0, { avatar: 'face.png' }));
+  expect(stored.channels[0]).toMatchObject({ avatar: 'face.png', renderer: 'rigged', rig: { humanoidAvatarId: humanoid.id } });
+});
+
+it('keeps 3D avatar selectable without a rig and prompts inside the drawer instead of failing', async () => {
+  stored = library();
+  fetchAvatarLibrary.mockResolvedValue(stored);
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: 'Appearance for channel 1' }));
+  const drawer = screen.getByRole('dialog', { name: 'Channel Appearance' });
+  await within(drawer).findByText(/No saved humanoids yet/);
+  const threeDButton = within(drawer).getByRole('button', { name: '3D avatar' });
+  expect(threeDButton).toBeEnabled();
+  fireEvent.click(threeDButton);
+  expect(within(drawer).getByText(/Pick a saved humanoid or switch to Build from portrait/)).toBeInTheDocument();
   expect(patchAvatarChannel).not.toHaveBeenCalled();
 });
 
-it('opens one list on demand, previews the selected human and assigns only that channel while preserving its agent and portrait', async () => {
+it('opens one drawer on demand, previews the selected human and assigns only that channel while preserving its agent and portrait', async () => {
   stored = library();
   stored.channels[1] = { label: 'Radio', avatar: 'face.png', agent: { name: 'Guide', voiceId: 'piper:sample' } };
   fetchAvatarLibrary.mockResolvedValue(stored);
@@ -328,20 +370,20 @@ it('opens one list on demand, previews the selected human and assigns only that 
   ] });
   patchAvatarChannel.mockImplementation(patchStored);
   renderPanel();
-  const first = await screen.findByRole('button', { name: 'Saved humanoids for channel 1' });
+  const first = await screen.findByRole('button', { name: 'Appearance for channel 1' });
   expect(listHumanoidAvatars).not.toHaveBeenCalled();
   fireEvent.click(first);
   expect(await screen.findByRole('option', { name: /Static face.*Needs lip sync/ })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Use on CH1' })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Saved humanoids for channel 2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close channel appearance' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Appearance for channel 2' }));
   expect(first).toHaveAttribute('aria-expanded', 'false');
-  expect(listHumanoidAvatars).toHaveBeenCalledTimes(1);
-  fireEvent.change(screen.getByLabelText('Humanoid for channel 2'), { target: { value: humanoid.id } });
+  fireEvent.change(await screen.findByLabelText('Humanoid for channel 2'), { target: { value: humanoid.id } });
   expect(screen.getByRole('link', { name: 'Preview Studio host in editor' })).toHaveAttribute('href', '/3d/avatars/avatar-studio?channel=2');
   expect(patchAvatarChannel).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Use on CH2' }));
   expect(await screen.findByRole('link', { name: 'Edit humanoid for channel 2' })).toHaveAttribute('href', '/3d/avatars/avatar-studio?channel=2');
-  expect(patchAvatarChannel).toHaveBeenCalledWith(1, { renderer: 'rigged', rig: { humanoidAvatarId: humanoid.id, sourceAvatar: 'face.png' } }, { silent: true });
+  expect(patchAvatarChannel).toHaveBeenCalledWith(1, { renderer: 'rigged', rig: { humanoidAvatarId: humanoid.id } }, { silent: true });
   expect(stored.channels[1]).toMatchObject({ label: 'Radio', avatar: 'face.png', agent: { name: 'Guide', voiceId: 'piper:sample' } });
   expect(stored.active).toBe(0);
   expect(saveAvatarChannels).not.toHaveBeenCalled();
@@ -354,14 +396,16 @@ it('offers a replacement for a missing rig and distinguishes a failed or invalid
   fetchAvatarLibrary.mockResolvedValue(stored);
   listHumanoidAvatars.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ avatars: [null] }).mockResolvedValueOnce({ avatars: [] });
   renderPanel();
-  expect(await screen.findByText('3D avatar unavailable')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Create or import humanoid for channel 1' })).toHaveAttribute('href', '/3d/avatars?channel=1');
-  fireEvent.click(screen.getByRole('button', { name: 'Saved humanoids for channel 1' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('3D unavailable')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Appearance for channel 1' }));
+  const drawer = screen.getByRole('dialog', { name: 'Channel Appearance' });
+  expect(within(drawer).getByText('3D avatar unavailable')).toBeInTheDocument();
+  expect(within(drawer).getByRole('link', { name: 'Create or import humanoid for channel 1' })).toHaveAttribute('href', '/3d/avatars?channel=1');
+  fireEvent.click(await within(drawer).findByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(listHumanoidAvatars).toHaveBeenCalledTimes(2));
-  expect(screen.getByRole('alert')).toHaveTextContent('Could not load saved humanoids');
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByText(/No saved humanoids yet/)).toBeInTheDocument();
+  expect(within(drawer).getByRole('alert')).toHaveTextContent('Could not load saved humanoids');
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Retry' }));
+  expect(await within(drawer).findByText(/No saved humanoids yet/)).toBeInTheDocument();
   expect(patchAvatarChannel).not.toHaveBeenCalled();
 });
 
@@ -369,27 +413,28 @@ it('retains custom framing on reactivation, drops derived fields and keeps the c
   stored = library();
   const camera = { height: .4, target: [0, 1.5, 0] };
   stored.channels[2].renderer = 'still';
-  stored.channels[2].rig = { humanoidAvatarId: humanoid.id, sourceAvatar: null, camera, humanoidName: 'Studio host', revision: 'a' };
+  stored.channels[2].rig = { humanoidAvatarId: humanoid.id, camera, humanoidName: 'Studio host', revision: 'a' };
   fetchAvatarLibrary.mockResolvedValue(stored);
   listHumanoidAvatars.mockResolvedValue({ avatars: [humanoid] });
   patchAvatarChannel.mockRejectedValueOnce(new Error('OpenXR targets missing')).mockImplementationOnce(patchStored);
   renderPanel();
-  expect(await screen.findByText('Studio host')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Saved humanoids for channel 3' }));
-  const apply = await screen.findByRole('button', { name: 'Use on CH3' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Appearance for channel 3' }));
+  const drawer = screen.getByRole('dialog', { name: 'Channel Appearance' });
+  expect(within(drawer).getByText('Studio host')).toBeInTheDocument();
+  const apply = await within(drawer).findByRole('button', { name: 'Use on CH3' });
   fireEvent.click(apply);
-  expect(await screen.findByRole('alert')).toHaveTextContent('facial animation shapes');
-  expect(screen.getByLabelText('Channel 3 avatar renderer')).toHaveValue('still');
+  expect(await within(drawer).findByRole('alert')).toHaveTextContent('facial animation shapes');
+  expect(within(drawer).getByRole('button', { name: 'Still portrait' })).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(apply);
-  expect(patchAvatarChannel).toHaveBeenLastCalledWith(2, { renderer: 'rigged', rig: { humanoidAvatarId: humanoid.id, sourceAvatar: null, camera } }, { silent: true });
-  await waitFor(() => expect(screen.getByLabelText('Channel 3 avatar renderer')).toHaveValue('rigged'));
+  expect(patchAvatarChannel).toHaveBeenLastCalledWith(2, { renderer: 'rigged', rig: { humanoidAvatarId: humanoid.id, camera } }, { silent: true });
+  await waitFor(() => expect(within(drawer).getByRole('button', { name: '3D avatar' })).toHaveAttribute('aria-pressed', 'true'));
 });
 
 it('clears a choice removed in another tab instead of applying the next model', async () => {
   const other = { id: 'other', spec: { name: 'Guest' }, build: { backend: 'procedural' } };
   listHumanoidAvatars.mockResolvedValueOnce({ avatars: [humanoid, other] }).mockResolvedValue({ avatars: [other] });
   renderPanel();
-  fireEvent.click(await screen.findByRole('button', { name: 'Saved humanoids for channel 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Appearance for channel 1' }));
   const select = await screen.findByLabelText('Humanoid for channel 1');
   fireEvent.change(select, { target: { value: humanoid.id } });
   const apply = screen.getByRole('button', { name: 'Use on CH1' });

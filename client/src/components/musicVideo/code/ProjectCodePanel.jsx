@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Check, ClipboardCheck, Copy, Trash2 } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import ListLoadError from '../../ui/ListLoadError';
@@ -16,6 +16,8 @@ import useProjectCode from './useProjectCode.js';
 // Below this many files every folder starts open, and there is nothing to search for.
 const FEW_FILES = 20;
 const NAMED_SHOTS = 3;
+const EMPTY_FILES = [];
+const EMPTY_NAMES = [];
 
 /** Files by the folder that holds them, in path order: `[folder, files]`, the top level as ''. All that a version keeps is one folder. */
 const byFolder = (files) => [...Map.groupBy(files, ({ path }) => (shotCodeOriginalPath(path) ? shotCodeVersionFolder(path.split('/')[1]) : path.slice(0, path.lastIndexOf('/') + 1)))]
@@ -28,23 +30,57 @@ export default function ProjectCodePanel({ project }) {
   const [filter, setFilter] = useState('');
   const [deleting, setDeleting] = useState(null); // a file, or a folder ending in `/`
   const [copied, copy] = useCopied();
-  const files = code.files || [];
-  const uses = shotCodeUses(project.scenes, files);
-  const { shotName, playOrder } = shotNamer(project);
+  const files = code.files || EMPTY_FILES;
+  const uses = useMemo(() => shotCodeUses(project.scenes, files), [project.scenes, files]);
+  const { shotName, sceneOrder, sceneNames } = useMemo(() => {
+    const namer = shotNamer(project);
+    const ordered = [...(project.scenes || [])].sort((a, b) => namer.playOrder(a) - namer.playOrder(b));
+    return {
+      shotName: namer.shotName,
+      sceneOrder: new Map(ordered.map((scene, index) => [scene.sceneId, index])),
+      sceneNames: new Map(ordered.map((scene) => [scene.sceneId, namer.shotName(scene)])),
+    };
+  }, [project]);
+  const shotNamesByPath = useMemo(() => {
+    const byPath = new Map();
+    for (const [path, ids] of uses) {
+      const unique = ids.length > 1 ? [...new Set(ids)] : ids;
+      const sorted = unique.filter((id) => sceneOrder.has(id)).sort((a, b) => sceneOrder.get(a) - sceneOrder.get(b));
+      byPath.set(path, sorted.map((id) => sceneNames.get(id)));
+    }
+    return byPath;
+  }, [uses, sceneOrder, sceneNames]);
   const shotsUsing = (paths) => {
-    const ids = new Set(paths.flatMap((path) => uses.get(path) || []));
-    return project.scenes.filter((scene) => ids.has(scene.sceneId)).sort((a, b) => playOrder(a) - playOrder(b)).map(shotName);
+    if (paths.length === 1) return shotNamesByPath.get(paths[0]) || EMPTY_NAMES;
+    const ids = new Set();
+    for (const path of paths) {
+      const list = uses.get(path);
+      if (list) for (const id of list) ids.add(id);
+    }
+    if (!ids.size) return EMPTY_NAMES;
+    return [...ids].filter((id) => sceneOrder.has(id)).sort((a, b) => sceneOrder.get(a) - sceneOrder.get(b)).map((id) => sceneNames.get(id));
   };
   const usedBy = (paths) => {
     const shots = shotsUsing(paths);
     if (!shots.length) return paths.every(shotCodeOriginalPath) ? 'no shot' : 'all shots';
     return shots.length > NAMED_SHOTS ? pluralize(shots.length, 'shot', undefined, formatCount) : shots.join(', ');
   };
+  const searchIndex = useMemo(() => files.map((file) => ({
+    file,
+    pathLower: file.path.toLowerCase(),
+    shotsLower: (shotNamesByPath.get(file.path) || EMPTY_NAMES).map((name) => name.toLowerCase()),
+  })), [files, shotNamesByPath]);
   const wanted = filter.trim().toLowerCase();
-  const matching = wanted ? files.filter(({ path }) => path.toLowerCase().includes(wanted) || shotsUsing([path]).some((name) => name.toLowerCase().includes(wanted))) : files;
+  const matching = useMemo(() => (wanted
+    ? searchIndex.filter(({ pathLower, shotsLower }) => pathLower.includes(wanted) || shotsLower.some((name) => name.includes(wanted))).map(({ file }) => file)
+    : files), [wanted, searchIndex, files]);
+  const grouped = useMemo(() => byFolder(matching), [matching]);
   const folderOnDisk = `data/music-video/${project.id}/code`;
   // The versions the shots have, by the folder of their files. Such a folder is deleted in its shot, with the clip it drew.
-  const versions = new Map(project.scenes.flatMap((scene) => shotCodeVersions(scene.code).map(({ id, number }) => [shotCodeVersionFolder(id), `Version ${number} of ${shotName(scene)}`])));
+  const versions = useMemo(
+    () => new Map((project.scenes || []).flatMap((scene) => shotCodeVersions(scene.code).map(({ id, number }) => [shotCodeVersionFolder(id), `Version ${number} of ${shotName(scene)}`]))),
+    [project.scenes, shotName],
+  );
 
   const deleteButton = (path) => (
     <button type="button" className={buttonCls} disabled={deleting !== null} onClick={() => { setDeleting(path); void code.refetch(); }}>
@@ -89,7 +125,7 @@ export default function ProjectCodePanel({ project }) {
         </div>
       )}
       {wanted && matching.length === 0 && <p role="status" className="text-xs text-port-text-muted">No file or shot matches.</p>}
-      {byFolder(matching).map(([folder, inside]) => (
+      {grouped.map(([folder, inside]) => (
         <div key={`${folder}${wanted ? ' found' : ''}`} className="min-w-0 space-y-1.5">
           <CodeFolder code={code} folder={folder} title={versions.get(folder)} files={inside} startOpen={!!wanted || files.length <= FEW_FILES} note={usedBy(inside.map((file) => file.path))}
             noteOf={(file) => usedBy([file.path])} actionsOf={(file) => (deleting === file.path ? confirm(file.path) : deleteButton(file.path))}

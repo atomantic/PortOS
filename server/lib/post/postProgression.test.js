@@ -95,6 +95,46 @@ describe('createProgression — accuracy-only ladder', () => {
     expect(p.resolveLevel({ 0: m, 1: m }).level).toBe(2);
   });
 
+  it('recentRunRecovery clears an earlier low score after minSamples consecutive passing runs', () => {
+    const recoverable = createProgression({
+      levels: [1, 2, 3],
+      describeLevel: level => `Level ${level + 1}`,
+      mastery: { minSamples: 3, targetAccuracy: 0.8, recentRunRecovery: true },
+    });
+    // Cumulative average of [0.5, 0.8, 0.8, 0.8] is 0.725 (< 0.8), but the last
+    // 3 consecutive runs all clear 0.8 so recentRunRecovery promotes the rung.
+    const recovered = recoverable.resolveLevel({
+      0: {
+        samples: 4,
+        accuracy: (0.5 + 0.8 + 0.8 + 0.8) / 4,
+        runs: [
+          { order: 0, samples: 1, accuracy: 0.5 },
+          { order: 1, samples: 1, accuracy: 0.8 },
+          { order: 2, samples: 1, accuracy: 0.8 },
+          { order: 3, samples: 1, accuracy: 0.8 },
+        ],
+      },
+    });
+    expect(recovered.level).toBe(1);
+    expect(recovered.levels[0].mastered).toBe(true);
+
+    // A broken recent streak [0.8, 0.8, 0.5, 0.8] does not trigger recovery.
+    const broken = recoverable.resolveLevel({
+      0: {
+        samples: 4,
+        accuracy: (0.8 + 0.8 + 0.5 + 0.8) / 4,
+        runs: [
+          { order: 0, samples: 1, accuracy: 0.8 },
+          { order: 1, samples: 1, accuracy: 0.8 },
+          { order: 2, samples: 1, accuracy: 0.5 },
+          { order: 3, samples: 1, accuracy: 0.8 },
+        ],
+      },
+    });
+    expect(broken.level).toBe(0);
+    expect(broken.levels[0].mastered).toBe(false);
+  });
+
   it('resolveLevel keeps floorLevel on aged-out evidence, steps down one rung on sustained <=50% accuracy, and returns once accuracy recovers', () => {
     // Evidence aged out -> holds at earned floor without triggering recovery.
     const agedOut = p.resolveLevel({}, {}, 2);

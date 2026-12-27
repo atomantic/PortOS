@@ -17,7 +17,7 @@ const dir = import.meta.dirname;
 describe.skipIf(!numpyPython)('AvatarForcing Python unit tests', () => {
   // Literal path references let the CI test planner select this suite for edits to the Python modules.
   it('targets the production modules', () => {
-    for (const name of ['audio_io.py', 'weights.py', 'motion.py', 'wav2vec2.py', 'tensor_file.py']) expect(existsSync(join(dir, name)), name).toBe(true);
+    for (const name of ['audio_io.py', 'weights.py', 'motion.py', 'idle_anchor.py', 'stream.py', 'render.py', 'wav2vec2.py', 'tensor_file.py']) expect(existsSync(join(dir, name)), name).toBe(true);
   });
 
   it('passes the offline Python unit tests', () => {
