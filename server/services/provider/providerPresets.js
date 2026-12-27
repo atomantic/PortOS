@@ -118,7 +118,26 @@ async function buildSplashPresetVerdict(target, { harnessId, method, model }) {
   let linkedToGraph = false;
   if (providerGraphEnabled()) {
     const graph = await readGraph();
-    linkedToGraph = isManagedSplashConnection(findConnectionByRef(graph, serviceSlug), target.port);
+    const existing = findConnectionByRef(graph, serviceSlug);
+    if (!isManagedSplashConnection(existing, target.port)) {
+      if (existing) {
+        throw new ServerError(
+          `Cannot save a Splash preset for port ${target.port} because service "${serviceSlug}" is already used by another connection ("${existing.label || existing.id}"). Rename or remove that service, or move this Splash instance to a different port.`,
+          { status: 409, code: 'SPLASH_SERVICE_SLUG_CONFLICT', context: { serviceSlug, port: target.port, conflictingServiceId: existing.id } },
+        );
+      }
+      throw new ServerError(
+        `Managed Splash service "${serviceSlug}" is unavailable in the provider graph. Check the Splash instance configuration and try again.`,
+        { status: 409, code: 'SPLASH_SERVICE_UNAVAILABLE', context: { serviceSlug, port: target.port } },
+      );
+    }
+    if (existing.enabled === false) {
+      throw new ServerError(
+        `Managed Splash service "${serviceSlug}" is disabled in the provider graph. Check the Splash instance configuration and try again.`,
+        { status: 409, code: 'SPLASH_SERVICE_UNAVAILABLE', context: { serviceSlug, port: target.port } },
+      );
+    }
+    linkedToGraph = true;
   }
   const binding = firstCompatibleBinding(harnessId, resolveServiceInstance('splash'));
   const { record, error } = materializeRouteOutcome({

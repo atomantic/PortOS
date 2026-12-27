@@ -395,4 +395,142 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
       catalog: { state: 'known', models: ['qwen4-35b-a3b'] },
     });
   });
+
+  it('refuses direct execution when a previously linked Splash preset row is replaced or edited to a non-managed same-slug connection', async () => {
+    const initialModel = 'inkling2-mini';
+    await syncSplashServiceInstances([{ port: 8010, name: 'Writing Slot', model: initialModel }]);
+    await providerService().createProvider({
+      id: 'linked-splash-preset',
+      name: 'Linked Splash',
+      type: 'cli',
+      command: 'claude',
+      args: ['--print'],
+      endpoint: 'http://127.0.0.1:8010/v1',
+      apiKey: '',
+      splashBacked: true,
+      enabled: true,
+      serviceId: 'splash-8010',
+      harnessId: 'claude',
+      method: 'cli',
+      defaultModel: initialModel,
+      models: [initialModel],
+      envVars: {
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010',
+        ANTHROPIC_AUTH_TOKEN: 'splash',
+        ANTHROPIC_MODEL: initialModel,
+      },
+      secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
+    });
+    expect(await resolveProviderAndModel({ providerId: 'linked-splash-preset' })).toMatchObject({
+      provider: { id: 'linked-splash-preset', enabled: true },
+      selectedModel: initialModel,
+    });
+
+    // 1) Replace the managed row with an enabled unrelated OpenAI connection reusing slug splash-8010.
+    graphState.current.connections = [{
+      id: uuid(8),
+      revision: 1,
+      kind: 'api',
+      label: 'Reassigned OpenAI',
+      slug: 'splash-8010',
+      definitionId: 'openai',
+      plan: 'paid',
+      enabled: true,
+      credentialVia: 'stored',
+      transports: { openai: { baseUrl: 'https://api.openai.com/v1' } },
+      credentials: { apiKey: 'sk-reassigned' },
+      catalog: { state: 'known', models: ['gpt-5'] },
+    }];
+    composite.invalidateCompositeCache();
+
+    const afterOpenAiReplacement = await providerService().getProviderById('linked-splash-preset');
+    expect(afterOpenAiReplacement).toMatchObject({
+      id: 'linked-splash-preset',
+      enabled: false,
+      unavailableReason: expect.stringMatching(/splash-8010.*no longer a PortOS-managed Splash instance/i),
+    });
+    await expect(resolveProviderAndModel({ providerId: 'linked-splash-preset' })).rejects.toMatchObject({
+      status: 409,
+      code: 'PROVIDER_DISABLED',
+    });
+    const selectable = await getSelectableProviders();
+    expect(selectable.providers.find((p) => p.id === 'linked-splash-preset')).toMatchObject({
+      enabled: false,
+      unavailableReason: expect.stringMatching(/no longer a PortOS-managed Splash instance/i),
+    });
+
+    // 2) An unrelated ordinary derived preset pointing at that same enabled splash-8010 OpenAI row must NOT fail closed.
+    await providerService().createProvider({
+      id: 'ordinary-openai-preset',
+      name: 'Ordinary OpenAI',
+      type: 'api',
+      endpoint: 'https://api.openai.com/v1',
+      apiKey: 'sk-reassigned',
+      enabled: true,
+      serviceId: 'splash-8010',
+      harnessId: 'direct',
+      method: 'api',
+      defaultModel: 'gpt-5',
+      models: ['gpt-5'],
+      envVars: {},
+      secretEnvVars: [],
+    });
+    const ordinary = await providerService().getProviderById('ordinary-openai-preset');
+    expect(ordinary).toMatchObject({ id: 'ordinary-openai-preset', enabled: true });
+    expect(ordinary.unavailableReason).toBeUndefined();
+    expect(await resolveProviderAndModel({ providerId: 'ordinary-openai-preset' })).toMatchObject({
+      provider: { id: 'ordinary-openai-preset', enabled: true },
+      selectedModel: 'gpt-5',
+    });
+
+    // 3) Replace with an enabled user-created Splash connection (different id/credentials) on splash-8010.
+    graphState.current.connections = [{
+      id: uuid(6),
+      revision: 1,
+      kind: 'splash',
+      label: 'Manual LAN Splash',
+      slug: 'splash-8010',
+      definitionId: 'splash',
+      plan: 'local',
+      enabled: true,
+      credentialVia: 'stored',
+      transports: {
+        openai: { baseUrl: 'http://127.0.0.1:8010/v1' },
+        anthropic: { baseUrl: 'http://127.0.0.1:8010' },
+      },
+      credentials: { apiKey: 'custom-user-token' },
+      catalog: { state: 'known', models: [initialModel] },
+    }];
+    composite.invalidateCompositeCache();
+
+    await expect(resolveProviderAndModel({ providerId: 'linked-splash-preset' })).rejects.toMatchObject({
+      status: 409,
+      code: 'PROVIDER_DISABLED',
+    });
+
+    // 4) Even if the managed id is retained, editing its transports/credentials breaks managed ownership.
+    graphState.current.connections = [{
+      id: managedSplashConnectionId(8010),
+      revision: 2,
+      kind: 'splash',
+      label: 'Edited Managed Row',
+      slug: 'splash-8010',
+      definitionId: 'splash',
+      plan: 'local',
+      enabled: true,
+      credentialVia: 'stored',
+      transports: {
+        openai: { baseUrl: 'http://127.0.0.1:9999/v1' },
+        anthropic: { baseUrl: 'http://127.0.0.1:9999' },
+      },
+      credentials: { apiKey: 'local-only', ANTHROPIC_AUTH_TOKEN: 'splash' },
+      catalog: { state: 'known', models: [initialModel] },
+    }];
+    composite.invalidateCompositeCache();
+
+    await expect(resolveProviderAndModel({ providerId: 'linked-splash-preset' })).rejects.toMatchObject({
+      status: 409,
+      code: 'PROVIDER_DISABLED',
+    });
+  });
 });

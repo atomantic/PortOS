@@ -182,7 +182,7 @@ describe('createPresetFromComposite', () => {
     });
     expect(legacy).toMatchObject({ defaultModel: model, envVars: { ANTHROPIC_MODEL: model } });
   });
-  it('does not bind a saved Splash preset to a colliding non-managed connection sharing splash-<port>', async () => {
+  it('returns an actionable 409 collision error without creating an unguarded legacy preset when splash-<port> is occupied by a non-managed row', async () => {
     const colliding = {
       id: uuid(9), revision: 1, enabled: true, credentialVia: 'stored', kind: 'api', label: 'User API',
       slug: 'splash-8010', definitionId: 'openai', plan: 'paid',
@@ -192,12 +192,30 @@ describe('createPresetFromComposite', () => {
     graphState.current.connections.push(structuredClone(colliding));
     slots.mockResolvedValue({ supported: true, installed: true, slots: [custom] });
 
-    const created = await presets.createPresetFromComposite({ ...input, name: 'Safe Static Splash' });
-    expect(created).toMatchObject({ name: 'Safe Static Splash', endpoint: 'http://127.0.0.1:8010/v1', defaultModel: model });
-    expect(created.serviceId).toBeUndefined();
-    expect(created.harnessId).toBeUndefined();
-    expect(created.method).toBeUndefined();
+    const beforeIds = (await providerService().getAllProviders()).providers.map((p) => p.id);
+    await expect(presets.createPresetFromComposite({ ...input, name: 'Blocked Splash Preset', bothModes: true })).rejects.toMatchObject({
+      status: 409,
+      code: 'SPLASH_SERVICE_SLUG_CONFLICT',
+      message: expect.stringMatching(/splash-8010.*User API/i),
+    });
+    const afterIds = (await providerService().getAllProviders()).providers.map((p) => p.id);
+    expect(afterIds).toEqual(beforeIds);
     expect(graphState.current.connections.find((conn) => conn.slug === 'splash-8010')).toEqual(colliding);
+
+    // Same refusal when a user-created Splash connection occupies splash-8010 without managed ownership.
+    const userSplash = {
+      id: uuid(8), revision: 1, enabled: true, credentialVia: 'stored', kind: 'splash', label: 'Manual Splash',
+      slug: 'splash-8010', definitionId: 'splash', plan: 'local',
+      transports: { openai: { baseUrl: 'http://127.0.0.1:8010/v1' }, anthropic: { baseUrl: 'http://127.0.0.1:8010' } },
+      credentials: { apiKey: 'custom-secret' }, catalog: { state: 'known', models: [model] },
+    };
+    graphState.current.connections = [structuredClone(NIM), structuredClone(OLLAMA), structuredClone(userSplash)];
+    await expect(presets.createPresetFromComposite({ ...input, name: 'Blocked Manual Splash' })).rejects.toMatchObject({
+      status: 409,
+      code: 'SPLASH_SERVICE_SLUG_CONFLICT',
+      message: expect.stringMatching(/splash-8010.*Manual Splash/i),
+    });
+    expect((await providerService().getAllProviders()).providers.map((p) => p.id)).toEqual(beforeIds);
   });
   it('preserves user enabled state and strips transient unavailableReason when editing a derived Splash preset while its service is disabled', async () => {
     slots.mockResolvedValue({ supported: true, installed: true, slots: [custom] });
