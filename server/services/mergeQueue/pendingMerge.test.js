@@ -925,4 +925,177 @@ describe('sweepPendingMergePrs', () => {
     expect(readPendingMergePrs(mockApps.get('app1'))).toHaveLength(1);
     expect(readPendingMergePrs(mockApps.get('app2'))).toEqual([]);
   });
+
+  it('prefetches eligible PR views with bounded concurrency of 3 and applies merges sequentially in queue order', async () => {
+    const entries = [
+      pendingMerge({ prNumber: 101, prUrl: 'https://github.com/o/r/pull/101' }),
+      pendingMerge({ prNumber: 102, prUrl: 'https://github.com/o/r/pull/102' }),
+      pendingMerge({ prNumber: 103, prUrl: 'https://github.com/o/r/pull/103' }),
+      pendingMerge({ prNumber: 104, prUrl: 'https://github.com/o/r/pull/104' }),
+      pendingMerge({
+        prNumber: 105,
+        prUrl: 'https://github.com/o/r/pull/105',
+        cleanup: { status: 'pending', retryAt: Date.now() + 60_000 },
+      }),
+    ];
+    const app = pendingApp(entries);
+    mockApps.set(app.id, app);
+
+    const basePr = {
+      title: 'Fix example', body: 'Closes #101', headRefOid: 'a'.repeat(40),
+      author: { login: 'contributor' }, commits: [{ messageHeadline: 'Complete commit', messageBody: '' }],
+      state: 'OPEN', mergeStateStatus: 'CLEAN', statusCheckRollup: [{ conclusion: 'SUCCESS' }],
+    };
+    const viewedPrs = [];
+    let inFlightPrefetch = 0;
+    let maxInFlightPrefetch = 0;
+    const seenOnce = new Set();
+
+    execGhMock.mockImplementation(async (args) => {
+      if (args[0] === 'pr' && args[1] === 'view') {
+        const prNumber = Number(args[2]);
+        viewedPrs.push(prNumber);
+        const isPrefetch = !seenOnce.has(prNumber);
+        seenOnce.add(prNumber);
+        if (isPrefetch) {
+          inFlightPrefetch += 1;
+          maxInFlightPrefetch = Math.max(maxInFlightPrefetch, inFlightPrefetch);
+          // Resolve higher-numbered PRs faster to verify queue order is preserved on merge.
+          const delayMs = prNumber === 101 ? 35 : prNumber === 102 ? 25 : 15;
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          inFlightPrefetch -= 1;
+        }
+        return JSON.stringify({ ...basePr, number: prNumber });
+      }
+      if (args[0] === 'pr' && args[1] === 'diff') return 'diff --git a/a.js b/a.js\n+const ok = true;';
+      if (args[0] === 'api' && args.includes('repos/o/r/issues/101')) {
+        return JSON.stringify({ number: 101, state: 'open', title: 'Req', body: 'Safe.', assignees: [] });
+      }
+      throw new Error(`Unexpected forge read: ${args.join(' ')}`);
+    });
+
+    const mergeOrder = [];
+    let inFlightMerges = 0;
+    let maxInFlightMerges = 0;
+    mergePrMock.mockImplementation(async (_repoPath, prNumber) => {
+      inFlightMerges += 1;
+      maxInFlightMerges = Math.max(maxInFlightMerges, inFlightMerges);
+      mergeOrder.push(prNumber);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      inFlightMerges -= 1;
+      return { success: true };
+    });
+
+    const result = await processPendingMergePrs(app);
+
+    expect(result).toMatchObject({ ok: true, checked: 4, merged: 4, escalated: 0, timedOut: 0 });
+    expect(maxInFlightPrefetch).toBe(3);
+    expect(viewedPrs).not.toContain(105);
+    expect(maxInFlightMerges).toBe(1);
+    expect(mergeOrder).toEqual([101, 102, 103, 104]);
+    expect(readPendingMergePrs(mockApps.get(app.id))).toEqual([expect.objectContaining({ prNumber: 105 })]);
+  });
+
+  it('sweeps active apps concurrently with bounded concurrency of 3 and isolates failing apps', async () => {
+    for (let i = 1; i <= 6; i += 1) {
+      mockApps.set(`app${i}`, {
+        id: `app${i}`,
+        name: `App ${i}`,
+        repoPath: `/repos/app${i}`,
+        pendingMergePrs: [pendingMerge({ prNumber: 200 + i, prUrl: `https://github.com/o/r${i}/pull/${200 + i}` })],
+      });
+    }
+    getOriginInfoMock.mockImplementation(async (repoPath) => ({
+      hasOrigin: true,
+      isGithub: true,
+      host: 'github.com',
+      fullName: `o/${repoPath.split('/').pop()}`,
+    }));
+    ensureForgeReachableMock.mockRejectedValueOnce(new Error('forge probe failed'));
+
+    const inFlightApps = new Set();
+    let maxInFlightApps = 0;
+    execGhMock.mockImplementation(async (args, _timeout, opts) => {
+      if (args[0] === 'pr' && args[1] === 'view') {
+        inFlightApps.add(opts.cwd);
+        maxInFlightApps = Math.max(maxInFlightApps, inFlightApps.size);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        inFlightApps.delete(opts.cwd);
+        return JSON.stringify({
+          number: Number(args[2]), state: 'OPEN', mergeStateStatus: 'BLOCKED',
+          statusCheckRollup: [{ status: 'IN_PROGRESS' }],
+        });
+      }
+      throw new Error(`Unexpected forge read: ${args.join(' ')}`);
+    });
+
+    const totals = await sweepPendingMergePrs();
+
+    expect(totals).toEqual({ checked: 5, merged: 0, escalated: 0, timedOut: 0, failures: 1 });
+    expect(maxInFlightApps).toBe(3);
+    expect(readPendingMergePrs(mockApps.get('app1'))[0].ticks).toBe(0);
+    expect(readPendingMergePrs(mockApps.get('app2'))[0].ticks).toBe(1);
+    expect(readPendingMergePrs(mockApps.get('app6'))[0].ticks).toBe(1);
+  });
+
+  it('overlaps app sweeps and PR reads for a 10-app x 3-PR workload at >3x sequential speed', async () => {
+    const appCount = 10;
+    const prsPerApp = 3;
+    const readDelayMs = 25;
+
+    for (let i = 1; i <= appCount; i += 1) {
+      mockApps.set(`app${i}`, {
+        id: `app${i}`,
+        name: `App ${i}`,
+        repoPath: `/repos/app${i}`,
+        pendingMergePrs: Array.from({ length: prsPerApp }, (_, j) => pendingMerge({
+          prNumber: i * 10 + j + 1,
+          prUrl: `https://github.com/o/app${i}/pull/${i * 10 + j + 1}`,
+        })),
+      });
+    }
+    getOriginInfoMock.mockImplementation(async (repoPath) => ({
+      hasOrigin: true, isGithub: true, host: 'github.com', fullName: `o/${repoPath.split('/').pop()}`,
+    }));
+
+    const inFlightByApp = new Map();
+    let inFlightTotal = 0;
+    let maxInFlightTotal = 0;
+    let maxInFlightApps = 0;
+    let maxInFlightPerApp = 0;
+
+    execGhMock.mockImplementation(async (args, _timeout, opts) => {
+      if (args[0] === 'pr' && args[1] === 'view') {
+        const appKey = opts.cwd;
+        const appCountNow = (inFlightByApp.get(appKey) || 0) + 1;
+        inFlightByApp.set(appKey, appCountNow);
+        inFlightTotal += 1;
+        maxInFlightTotal = Math.max(maxInFlightTotal, inFlightTotal);
+        maxInFlightApps = Math.max(maxInFlightApps, inFlightByApp.size);
+        maxInFlightPerApp = Math.max(maxInFlightPerApp, appCountNow);
+        await new Promise((resolve) => setTimeout(resolve, readDelayMs));
+        inFlightTotal -= 1;
+        const remaining = (inFlightByApp.get(appKey) || 1) - 1;
+        if (remaining === 0) inFlightByApp.delete(appKey);
+        else inFlightByApp.set(appKey, remaining);
+        return JSON.stringify({
+          number: Number(args[2]), state: 'OPEN', mergeStateStatus: 'BLOCKED',
+          statusCheckRollup: [{ status: 'IN_PROGRESS' }],
+        });
+      }
+      throw new Error(`Unexpected forge read: ${args.join(' ')}`);
+    });
+
+    const startedAt = Date.now();
+    const totals = await sweepPendingMergePrs();
+    const elapsedMs = Date.now() - startedAt;
+    const sequentialFloorMs = appCount * prsPerApp * readDelayMs;
+
+    expect(totals).toEqual({ checked: 30, merged: 0, escalated: 0, timedOut: 0, failures: 0 });
+    expect(maxInFlightApps).toBe(3);
+    expect(maxInFlightPerApp).toBe(3);
+    expect(maxInFlightTotal).toBeGreaterThan(3);
+    expect(maxInFlightTotal).toBeLessThanOrEqual(9);
+    expect(elapsedMs).toBeLessThan(sequentialFloorMs / 3);
+  });
 });
