@@ -214,6 +214,54 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     expect(result.stdout).toMatch(new RegExp(`• server tests: [^\\n]*\\n {4}${test}\\n`));
   });
 
+  it('selects FIXTURE_OWNERS, SERVER_SEED_OWNERS, and path-contract tests in --tests --plan-only', () => {
+    const runtimeManifest = 'server/runtimes/vivix-live/package.json';
+    const lockfile = 'scripts/ml/requirements/requirements-auk-mlx.lock.txt';
+    const providersSeed = 'data.reference/providers.json';
+    const runtimeOwners = ['scripts/trusted-rebuilds.test.js', 'server/services/messageBridges/bridgeSdk.test.js'];
+    const lockOwners = [
+      'server/lib/pythonLockProfiles.test.js',
+      'server/lib/pythonSetup.install.test.js',
+      'server/services/voice/aukRuntime.test.js',
+    ];
+    const providerOwners = [
+      'scripts/generate-provider-samples.test.js',
+      'server/cos-runner/allowedCommands.test.js',
+      'server/lib/aiToolkit/defaults/providersSeedParity.test.js',
+      'server/services/provider/providers.shape.test.js',
+      'server/services/provider/providerPresets.test.js',
+      'server/services/provider/providerReadiness.test.js',
+    ];
+    const runtimeContract = 'server/services/vivixContract.test.js';
+    const seedContract = 'server/services/providerContract.test.js';
+    for (const test of [...runtimeOwners, ...lockOwners, ...providerOwners]) write(test, 'export {};\n');
+    write(runtimeContract, "readFileSync(join(root, 'server/runtimes/vivix-live/package.json'));\n");
+    write(seedContract, "readFileSync(join(root, 'data.reference', 'providers.json'));\n");
+    write(runtimeManifest, '{"name":"vivix-live"}\n');
+    write(lockfile, 'mlx==0.1.0\n');
+    write(providersSeed, '{"providers":[]}\n');
+    git('add', '--all');
+    git('commit', '-qm', 'fixture and seed owners');
+    fixture.base = git('rev-parse', 'HEAD');
+
+    write(runtimeManifest, '{"name":"vivix-live","version":"1.0.1"}\n');
+    const runtimePlan = run('--tests', '--plan-only', '--skip-lint');
+    expect(runtimePlan.status, runtimePlan.stderr).toBe(0);
+    for (const suite of [...runtimeOwners, runtimeContract]) expect(runtimePlan.stdout).toContain(`    ${suite}\n`);
+    git('checkout', '--', runtimeManifest);
+
+    write(lockfile, 'mlx==0.2.0\n');
+    const lockPlan = run('--tests', '--plan-only', '--skip-lint');
+    expect(lockPlan.status, lockPlan.stderr).toBe(0);
+    for (const suite of lockOwners) expect(lockPlan.stdout).toContain(`    ${suite}\n`);
+    git('checkout', '--', lockfile);
+
+    write(providersSeed, '{"providers":["codex"]}\n');
+    const seedPlan = run('--tests', '--plan-only', '--skip-lint');
+    expect(seedPlan.status, seedPlan.stderr).toBe(0);
+    for (const suite of [...providerOwners, seedContract]) expect(seedPlan.stdout).toContain(`    ${suite}\n`);
+  });
+
   it('runs the unreferenced-module gate before optional validation stages', () => {
     write('scripts/repo-health-audit.js', `
       if (JSON.stringify(process.argv.slice(2)) !== '["--section","hygiene","--fail-on","unreferenced"]') {
