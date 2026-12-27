@@ -106,6 +106,81 @@ describe('SlotstreamServerCard', () => {
     expect(handlers.onSaveLaunch).not.toHaveBeenCalled();
   });
 
+  it.each(['0', '65536', '8010.5'])('rejects invalid port %s before saving or starting Slotstream', (value) => {
+    const handlers = renderCard({
+      installed: true,
+      running: false,
+      supported: true,
+      cachedModels: ['qwen-moe'],
+    });
+    const port = screen.getByLabelText('Port');
+    const save = screen.getByRole('button', { name: /Save configuration/ });
+    const start = screen.getByRole('button', { name: /^Start Slotstream/ });
+
+    expect(port).toHaveAttribute('min', '1');
+    expect(port).toHaveAttribute('max', '65535');
+    expect(port).toHaveAttribute('step', '1');
+    fireEvent.change(port, { target: { value } });
+    expect(port).toHaveAttribute('aria-invalid', 'true');
+    expect(port).toHaveAccessibleDescription('Enter a whole number from 1 to 65535.');
+    expect(save).toBeDisabled();
+    expect(start).toBeDisabled();
+    fireEvent.click(save);
+    fireEvent.click(start);
+    expect(handlers.onSaveLaunch).not.toHaveBeenCalled();
+    expect(handlers.onStart).not.toHaveBeenCalled();
+
+    fireEvent.change(port, { target: { value: '5565' } });
+    expect(port).toHaveAttribute('aria-invalid', 'false');
+    fireEvent.click(save);
+    expect(handlers.onSaveLaunch).toHaveBeenCalledWith({ model: null, port: 5565 });
+  });
+
+  it('distinguishes malformed number input from a cleared port', () => {
+    renderCard({
+      installed: true,
+      running: false,
+      supported: true,
+      cachedModels: ['qwen-moe'],
+    });
+    const port = screen.getByLabelText('Port');
+    const save = screen.getByRole('button', { name: /Save configuration/ });
+    const start = screen.getByRole('button', { name: /^Start Slotstream/ });
+
+    const badInput = vi.spyOn(port.validity, 'badInput', 'get').mockReturnValueOnce(true);
+    fireEvent.input(port);
+    expect(port).toHaveAttribute('aria-invalid', 'true');
+    expect(save).toBeDisabled();
+    expect(start).toBeDisabled();
+    badInput.mockRestore();
+
+    fireEvent.input(port, { target: { value: '' } });
+    expect(port).toHaveAttribute('aria-invalid', 'false');
+    expect(save).toBeEnabled();
+    expect(start).toBeEnabled();
+  });
+
+  it('places the Uninstall button below checkpoints and server logs', () => {
+    renderCard(
+      {
+        installed: true,
+        running: false,
+        supported: true,
+        canUninstall: true,
+        cachedModels: ['qwen-moe'],
+        cachedModelRows: [{ id: 'qwen-moe', sizeBytes: 1024, linked: false }],
+        recentLogs: ['slotstream ready'],
+      },
+      { onUninstall: vi.fn() },
+    );
+    const checkpoints = screen.getByRole('heading', { name: 'Cached checkpoints' });
+    const logs = screen.getByRole('button', { name: /View server logs/ });
+    const uninstall = screen.getByRole('button', { name: 'Uninstall Slotstream' });
+
+    expect(checkpoints.compareDocumentPosition(logs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(logs.compareDocumentPosition(uninstall) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('does not name a terminal command when the cache is empty', () => {
     renderCard({ installed: true, running: false, supported: true, cachedModels: [], cacheError: null });
     expect(screen.getByText(/choose one below and select download checkpoint/i)).toBeInTheDocument();
