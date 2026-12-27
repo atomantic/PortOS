@@ -122,15 +122,43 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     );
   }
 
-  async function listProjects({ includeDeleted = false } = {}) {
-    const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
-    const result = await query(`SELECT id, data FROM ${table}${where} ORDER BY created_at ASC, id ASC`);
+  function resolveExcludedStatuses(excludeStatuses, statusFilter) {
+    if (excludeStatuses?.length) return excludeStatuses;
+    if (statusFilter && typeof logic.excludedStatusesForFilter === 'function') {
+      return logic.excludedStatusesForFilter(statusFilter);
+    }
+    return null;
+  }
+
+  function buildListWhere({ includeDeleted = false, excluded = null, paramStart = 1 } = {}) {
+    const clauses = [];
+    const params = [];
+    if (!includeDeleted) clauses.push('deleted = FALSE');
+    if (excluded?.length) {
+      params.push(excluded);
+      // Filter on the stored generated `page_status` column (`data->>'status'`) without detoasting `data`.
+      // COALESCE keeps rows with NULL/absent status eligible, matching client `creativeProjectPhase`.
+      clauses.push(`COALESCE(page_status, '') <> ALL($${paramStart + params.length - 1}::text[])`);
+    }
+    return {
+      where: clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '',
+      params,
+    };
+  }
+
+  async function listProjects({ includeDeleted = false, statusFilter, excludeStatuses } = {}) {
+    const excluded = resolveExcludedStatuses(excludeStatuses, statusFilter);
+    const { where, params } = buildListWhere({ includeDeleted, excluded });
+    const sql = `SELECT id, data FROM ${table}${where} ORDER BY created_at ASC, id ASC`;
+    const result = params.length ? await query(sql, params) : await query(sql);
     return result.rows.map(rowToProject);
   }
 
-  async function listProjectSummaries({ includeDeleted = false } = {}) {
-    const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
-    const result = await query(`SELECT id, ${summaryData} FROM ${table}${where} ORDER BY created_at ASC, id ASC`);
+  async function listProjectSummaries({ includeDeleted = false, statusFilter, excludeStatuses } = {}) {
+    const excluded = resolveExcludedStatuses(excludeStatuses, statusFilter);
+    const { where, params } = buildListWhere({ includeDeleted, excluded });
+    const sql = `SELECT id, ${summaryData} FROM ${table}${where} ORDER BY created_at ASC, id ASC`;
+    const result = params.length ? await query(sql, params) : await query(sql);
     return result.rows.map(rowToProject);
   }
 
@@ -143,27 +171,29 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     return rows;
   }
 
-  async function readProjectPage({ includeDeleted, limit, offset, compare, filter, filterNeedsExtraHeaders, sort }) {
+  async function readProjectPage({ includeDeleted, limit, offset, compare, filter, filterNeedsExtraHeaders, sort, statusFilter, excludeStatuses }) {
+    const excluded = resolveExcludedStatuses(excludeStatuses, statusFilter);
     if (!compare && !filter) {
-      const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
+      const { where, params: filterParams } = buildListWhere({ includeDeleted, excluded, paramStart: 3 });
       const order = sort === 'updated'
         ? 'updated_at DESC, created_at DESC, id DESC'
         : 'created_at ASC, id ASC';
       const { rows: [{ ids, total }] } = await query(`
         SELECT ARRAY(SELECT id FROM ${table}${where} ORDER BY ${order} LIMIT $1 OFFSET $2) AS ids,
-               (SELECT COUNT(*)::int FROM ${table}${where}) AS total`, [limit, offset]);
+               (SELECT COUNT(*)::int FROM ${table}${where}) AS total`, [limit, offset, ...filterParams]);
       return { ids, total };
     }
     // The caller's comparator may fall back to a different timestamp than
     // the write-safe SQL columns. These mirrors retain the original values.
     const rows = await listProjectHeaders({ includeDeleted, extra: filter && filterNeedsExtraHeaders });
-    const headers = filter ? rows.filter(filter) : rows;
+    const excludedSet = excluded?.length ? new Set(excluded) : null;
+    const headers = rows.filter((row) => (!excludedSet || !excludedSet.has(row.status)) && (!filter || filter(row)));
     if (compare) headers.sort(compare);
     return { ids: headers.slice(offset, offset + limit).map(({ id }) => id), total: headers.length };
   }
 
-  async function listProjectPage({ includeDeleted = false, limit = 50, offset = 0, compare, filter, filterNeedsExtraHeaders = true, sort, summary = false } = {}) {
-    const { ids, total } = await readProjectPage({ includeDeleted, limit, offset, compare, filter, filterNeedsExtraHeaders, sort });
+  async function listProjectPage({ includeDeleted = false, limit = 50, offset = 0, compare, filter, filterNeedsExtraHeaders = true, sort, statusFilter, excludeStatuses, summary = false } = {}) {
+    const { ids, total } = await readProjectPage({ includeDeleted, limit, offset, compare, filter, filterNeedsExtraHeaders, sort, statusFilter, excludeStatuses });
     const projects = new Map((await readProjectsByIds(ids, { includeDeleted }, summary ? summaryData : 'data')).map(project => [project.id, project]));
     return { items: ids.map(id => projects.get(id)).filter(Boolean), total, limit, offset };
   }

@@ -356,4 +356,69 @@ describe.skipIf(!runDb)('projectsDB round-trip', () => {
     expect(idxA).toBeGreaterThan(idxB);
     expect(page.items[idxA]).toEqual(summarizeCreativeDirectorProject(rawA));
   });
+
+  it('filters complete and archived projects in SQL before ordering/pagination when statusFilter=in-progress', async () => {
+    const doneIds = Array.from({ length: 10 }, (_, i) => `cd-inprog-done-${i}`);
+    const archivedId = 'cd-inprog-archived';
+    const renderingId = 'cd-inprog-rendering';
+    const pausedId = 'cd-inprog-paused';
+    const nullStatusId = 'cd-inprog-null-status';
+    created.push(...doneIds, archivedId, renderingId, pausedId, nullStatusId);
+
+    const rows = [
+      ...doneIds.map((id, i) => ({
+        id,
+        status: 'complete',
+        data: { id, name: `Done ${i}`, status: 'complete', updatedAt: `2029-12-20T${String(20 - i).padStart(2, '0')}:00:00.000Z` },
+        updatedAt: `2029-12-20T${String(20 - i).padStart(2, '0')}:00:00.000Z`,
+      })),
+      {
+        id: archivedId,
+        status: 'archived',
+        data: { id: archivedId, name: 'Archived', status: 'archived', updatedAt: '2029-12-21T00:00:00.000Z' },
+        updatedAt: '2029-12-21T00:00:00.000Z',
+      },
+      {
+        id: renderingId,
+        status: 'rendering',
+        data: { id: renderingId, name: 'Older Rendering', status: 'rendering', updatedAt: '2029-12-10T12:00:00.000Z' },
+        updatedAt: '2029-12-10T12:00:00.000Z',
+      },
+      {
+        id: pausedId,
+        status: 'paused',
+        data: { id: pausedId, name: 'Older Paused', status: 'paused', updatedAt: '2029-12-10T11:00:00.000Z' },
+        updatedAt: '2029-12-10T11:00:00.000Z',
+      },
+      {
+        id: nullStatusId,
+        status: 'draft',
+        data: { id: nullStatusId, name: 'Legacy No Status', updatedAt: '2029-12-10T10:00:00.000Z' },
+        updatedAt: '2029-12-10T10:00:00.000Z',
+      },
+    ];
+
+    for (const row of rows) {
+      await query(
+        `INSERT INTO creative_director_projects (id, status, data, created_at, updated_at, deleted)
+         VALUES ($1, $2, $3::jsonb, $4, $4, FALSE)`,
+        [row.id, row.status, JSON.stringify(row.data), row.updatedAt],
+      );
+    }
+
+    const page = await db.listProjectPage({
+      limit: 10,
+      offset: 0,
+      summary: true,
+      sort: 'updated',
+      statusFilter: 'in-progress',
+    });
+    const ids = page.items.map((p) => p.id);
+    expect(ids.slice(0, 3)).toEqual([renderingId, pausedId, nullStatusId]);
+    for (const excludedId of [...doneIds, archivedId]) {
+      expect(ids).not.toContain(excludedId);
+    }
+    const allInProgress = await db.listProjectSummaries({ statusFilter: 'in-progress' });
+    expect(page.total).toBe(allInProgress.length);
+  });
 });

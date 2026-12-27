@@ -314,6 +314,7 @@ export const creativeDirectorProjectQuerySchema = z.object({
   limit: z.string().optional(),
   offset: z.string().optional(),
   sort: z.enum(['created', 'updated']).optional(),
+  statusFilter: z.enum(['in-progress']).optional(),
 });
 
 // `?view=summary` (or `?slim=1`) strips the project detail down to its summary projection.

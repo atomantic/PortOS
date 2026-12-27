@@ -967,3 +967,12 @@ FROM jsonb_to_record(data) AS p(
   treatment jsonb,
   plan jsonb
 )`;
+
+// Matches `creativeProjectPhase` in the client: done (`complete`) and parked
+// (`archived`) projects are excluded from the Dashboard's in-progress feed,
+// while active and waiting-on-you (`paused`, `failed`, etc.) statuses remain.
+export const IN_PROGRESS_EXCLUDED_STATUSES = Object.freeze(['complete', 'archived']);
+
+export function excludedStatusesForFilter(statusFilter) {
+  return statusFilter === 'in-progress' ? IN_PROGRESS_EXCLUDED_STATUSES : null;
+}

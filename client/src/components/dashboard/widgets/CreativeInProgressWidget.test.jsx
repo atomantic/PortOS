@@ -232,7 +232,7 @@ describe('CreativeInProgressWidget', () => {
     expect(api.listSketches).toHaveBeenCalledWith({ unrated: true, limit: 12 }, { silent: true });
   });
 
-  it('fetches Creative Director summaries bounded by limit and sort=updated, expanding on Show all or missed visit', async () => {
+  it('fetches Creative Director summaries bounded by limit, statusFilter=in-progress, and sort=updated, expanding on Show all or missed visit', async () => {
     const reels = Array.from({ length: 20 }, (_, i) => ({
       id: `cd-${i}`, name: `Reel ${i}`, status: 'rendering', updatedAt: ago(100 + i),
       renderPreview: { kind: 'video', jobId: `job-${i}` },
@@ -240,17 +240,39 @@ describe('CreativeInProgressWidget', () => {
     api.listCreativeDirectorProjects.mockImplementation(async ({ limit }) => page(reels.slice(0, limit)));
     renderWidget();
     await hero();
-    expect(api.listCreativeDirectorProjects).toHaveBeenCalledWith({ limit: 10, sort: 'updated', silent: true });
+    expect(api.listCreativeDirectorProjects).toHaveBeenCalledWith({ limit: 10, statusFilter: 'in-progress', sort: 'updated', silent: true });
     expect(api.listCreativeDirectorProjects).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
     await waitFor(() => expect(tile('Reel 19')).toBeTruthy());
-    expect(api.listCreativeDirectorProjects).toHaveBeenLastCalledWith({ limit: 100, sort: 'updated', silent: true });
+    expect(api.listCreativeDirectorProjects).toHaveBeenLastCalledWith({ limit: 100, statusFilter: 'in-progress', sort: 'updated', silent: true });
     cleanup();
 
     visited('/creative-director/cd-15/overview');
     renderWidget();
     expect(within(await hero()).getByRole('heading', { name: 'Reel 15' })).toBeInTheDocument();
-    expect(api.listCreativeDirectorProjects).toHaveBeenLastCalledWith({ limit: 100, sort: 'updated', silent: true });
+    expect(api.listCreativeDirectorProjects).toHaveBeenLastCalledWith({ limit: 100, statusFilter: 'in-progress', sort: 'updated', silent: true });
+  });
+
+  it('retains an older rendering Creative Director project when 10 newer completed projects exist and there is no recent history', async () => {
+    for (const read of Object.values(api)) read.mockResolvedValue(page([]));
+    api.listThreads.mockResolvedValue({ threads: [] });
+    api.listSketches.mockResolvedValue([]);
+    const completed = Array.from({ length: 10 }, (_, i) => ({
+      id: `cd-done-${i}`, name: `Completed ${i}`, status: 'complete', updatedAt: ago(1 + i),
+    }));
+    const active = { id: 'cd-older-active', name: 'Older Rendering Reel', status: 'rendering', updatedAt: ago(48) };
+    const stored = [...completed, active];
+    api.listCreativeDirectorProjects.mockImplementation(async ({ limit, statusFilter }) => {
+      const eligible = statusFilter === 'in-progress'
+        ? stored.filter((p) => p.status !== 'complete' && p.status !== 'archived')
+        : stored;
+      return page(eligible.slice(0, limit));
+    });
+
+    renderWidget();
+    expect(within(await hero()).getByRole('heading', { name: 'Older Rendering Reel' })).toBeInTheDocument();
+    expect(api.listCreativeDirectorProjects).toHaveBeenCalledWith({ limit: 10, statusFilter: 'in-progress', sort: 'updated', silent: true });
+    expect(api.listCreativeDirectorProjects).toHaveBeenCalledTimes(1);
   });
 });

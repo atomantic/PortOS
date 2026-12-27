@@ -80,19 +80,26 @@ export async function listProjectNames(options) {
   return (await selectBackend()).listProjectNames(options);
 }
 
-export async function listProjectSummaries(ids) {
+export async function listProjectSummaries(ids, options) {
   const backend = await selectBackend();
-  return ids ? backend.getProjectSummariesByIds(ids) : backend.listProjectSummaries();
+  return ids ? backend.getProjectSummariesByIds(ids, options) : backend.listProjectSummaries(options);
 }
 
 /**
  * One page of live projects (oldest first by default, or newest updated first
  * when `sort: 'updated'`), sliced in storage so only the returned rows are
  * hydrated. `summary: true` projects card fields in storage without loading full
- * project blobs; `total` counts every live project.
+ * project blobs; `statusFilter` filters in storage before ordering/pagination;
+ * `total` counts matching live projects.
  */
-export async function listProjectPage({ limit, offset = 0, summary = false, sort } = {}) {
-  return (await selectBackend()).listProjectPage({ limit, offset, summary, sort });
+export async function listProjectPage({ limit, offset = 0, summary = false, sort, statusFilter } = {}) {
+  return (await selectBackend()).listProjectPage({
+    limit,
+    offset,
+    summary,
+    sort,
+    ...(statusFilter ? { statusFilter } : {}),
+  });
 }
 
 export async function getProject(id, options = {}) {

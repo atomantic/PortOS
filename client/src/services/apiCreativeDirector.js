@@ -5,11 +5,12 @@
 import { request } from './apiCore.js';
 import { fetchByIds } from './apiBatch.js';
 
-export const listCreativeDirectorProjects = ({ limit, offset, sort, view, ...options } = {}) => {
+export const listCreativeDirectorProjects = ({ limit, offset, sort, statusFilter, view, ...options } = {}) => {
   const params = new URLSearchParams();
   if (limit != null) params.set('limit', String(limit));
   if (offset != null) params.set('offset', String(offset));
   if (sort) params.set('sort', sort);
+  if (statusFilter) params.set('statusFilter', statusFilter);
   if (view) params.set('view', view);
   const query = params.toString();
   return request(`/creative-director${query ? `?${query}` : ''}`, options);

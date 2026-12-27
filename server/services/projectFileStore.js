@@ -67,22 +67,33 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     return { all, idx };
   }
 
-  async function readLiveProjects({ includeDeleted = false } = {}, summary = false) {
+  function resolveExcludedStatuses(excludeStatuses, statusFilter) {
+    if (excludeStatuses?.length) return excludeStatuses;
+    if (statusFilter && typeof logic.excludedStatusesForFilter === 'function') {
+      return logic.excludedStatusesForFilter(statusFilter);
+    }
+    return null;
+  }
+
+  async function readLiveProjects({ includeDeleted = false, statusFilter, excludeStatuses } = {}, summary = false) {
+    const excluded = resolveExcludedStatuses(excludeStatuses, statusFilter);
+    const excludedSet = excluded?.length ? new Set(excluded) : null;
     const raw = await loadStoredProjects();
     const live = includeDeleted ? raw : raw.filter((project) => !project.deleted);
+    const eligible = excludedSet ? live.filter((project) => !excludedSet.has(project.status)) : live;
     if (summary && summarizeProject) {
-      const loaded = logic.afterLoad ? live.map((project) => logic.afterLoad(project)) : live;
+      const loaded = logic.afterLoad ? eligible.map((project) => logic.afterLoad(project)) : eligible;
       return loaded.map(summarizeProject);
     }
-    const projects = summary ? live.map(omitSummaryFields) : live;
+    const projects = summary ? eligible.map(omitSummaryFields) : eligible;
     return logic.afterLoad ? projects.map((project) => logic.afterLoad(project)) : projects;
   }
 
   const listProjects = (options) => readLiveProjects(options);
   const listProjectSummaries = (options) => readLiveProjects(options, true);
 
-  async function listProjectPage({ includeDeleted = false, limit = 50, offset = 0, compare, filter, sort, summary = false } = {}) {
-    const all = await readLiveProjects({ includeDeleted }, summary);
+  async function listProjectPage({ includeDeleted = false, limit = 50, offset = 0, compare, filter, sort, statusFilter, excludeStatuses, summary = false } = {}) {
+    const all = await readLiveProjects({ includeDeleted, statusFilter, excludeStatuses }, summary);
     const projects = filter ? all.filter(filter) : all;
     const comparator = compare || (sort === 'updated' ? compareProjectsByUpdatedDesc : null);
     if (comparator) projects.sort(comparator);

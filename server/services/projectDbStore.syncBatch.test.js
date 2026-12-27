@@ -292,4 +292,24 @@ describe('projectDbStore SQL summary projection and sort=updated', () => {
     expect(testState.queries.length).toBeGreaterThanOrEqual(1);
     expect(testState.queries[0].sql).toContain('ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT $1 OFFSET $2');
   });
+
+  it('listProjectPage and listProjectSummaries apply statusFilter=in-progress in SQL before ordering and pagination', async () => {
+    await store.listProjectPage({ limit: 10, offset: 0, summary: true, sort: 'updated', statusFilter: 'in-progress' }).catch(() => {});
+    expect(testState.queries.length).toBeGreaterThanOrEqual(1);
+    expect(testState.queries[0].sql).toContain(
+      `WHERE deleted = FALSE AND COALESCE(page_status, '') <> ALL($3::text[]) ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT $1 OFFSET $2`,
+    );
+    expect(testState.queries[0].sql).toContain(
+      `SELECT COUNT(*)::int FROM creative_director_projects WHERE deleted = FALSE AND COALESCE(page_status, '') <> ALL($3::text[])`,
+    );
+    expect(testState.queries[0].params).toEqual([10, 0, ['complete', 'archived']]);
+
+    testState.queries.length = 0;
+    await store.listProjectSummaries({ statusFilter: 'in-progress' });
+    expect(testState.queries).toHaveLength(1);
+    expect(testState.queries[0].sql).toContain(
+      `WHERE deleted = FALSE AND COALESCE(page_status, '') <> ALL($1::text[]) ORDER BY created_at ASC, id ASC`,
+    );
+    expect(testState.queries[0].params).toEqual([['complete', 'archived']]);
+  });
 });

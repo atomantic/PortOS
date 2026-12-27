@@ -370,3 +370,44 @@ describe('getProjectStatusesByIds', () => {
     ]);
   });
 });
+
+describe('listProjectPage statusFilter=in-progress', () => {
+  it('filters out complete and archived projects before ordering and slicing so newer completed projects never hide older active ones', async () => {
+    const completed = Array.from({ length: 10 }, (_, i) => project(`cd-done-${i}`, {
+      status: 'complete',
+      updatedAt: `2026-07-10T${String(20 - i).padStart(2, '0')}:00:00.000Z`,
+    }));
+    const archived = project('cd-archived', {
+      status: 'archived',
+      updatedAt: '2026-07-11T00:00:00.000Z',
+    });
+    const rendering = project('cd-rendering', {
+      status: 'rendering',
+      updatedAt: '2026-07-01T12:00:00.000Z',
+    });
+    const paused = project('cd-paused', {
+      status: 'paused',
+      updatedAt: '2026-07-01T10:00:00.000Z',
+    });
+    const noStatus = project('cd-legacy-no-status', {
+      status: undefined,
+      updatedAt: '2026-07-01T08:00:00.000Z',
+    });
+    delete noStatus.status;
+
+    await file.mergeProjectsFromSync([...completed, archived, rendering, paused, noStatus]);
+
+    const page = await file.listProjectPage({
+      limit: 10,
+      offset: 0,
+      summary: true,
+      sort: 'updated',
+      statusFilter: 'in-progress',
+    });
+    expect(page.total).toBe(3);
+    expect(page.items.map((p) => p.id)).toEqual(['cd-rendering', 'cd-paused', 'cd-legacy-no-status']);
+
+    const summaries = await file.listProjectSummaries({ statusFilter: 'in-progress' });
+    expect(summaries.map((p) => p.id)).toEqual(['cd-rendering', 'cd-paused', 'cd-legacy-no-status']);
+  });
+});

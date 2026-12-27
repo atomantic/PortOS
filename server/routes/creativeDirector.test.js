@@ -379,7 +379,15 @@ describe('creativeDirector routes', () => {
       expect(sorted.status).toBe(200);
       expect(cdService.listProjectPage).toHaveBeenLastCalledWith({ limit: 10, offset: 0, summary: true, sort: 'updated' });
 
+      cdService.listProjectPage.mockResolvedValueOnce({ items: [{ id: 'cd-active' }], total: 1, limit: 10, offset: 0 });
+      const inProgress = await request(app).get('/api/creative-director?limit=10&sort=updated&statusFilter=in-progress');
+      expect(inProgress.status).toBe(200);
+      expect(cdService.listProjectPage).toHaveBeenLastCalledWith({
+        limit: 10, offset: 0, summary: true, sort: 'updated', statusFilter: 'in-progress',
+      });
+
       expect((await request(app).get('/api/creative-director?sort=invalid')).status).toBe(400);
+      expect((await request(app).get('/api/creative-director?statusFilter=unknown')).status).toBe(400);
     });
 
     // #4148 — batch-by-id so a caller referencing a handful of projects doesn't

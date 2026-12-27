@@ -96,7 +96,7 @@ function sortProjectsByUpdatedDesc(projects) {
 
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(creativeDirectorProjectQuerySchema, req.query);
-  const { ids, view, sort } = query;
+  const { ids, view, sort, statusFilter } = query;
   // A caller naming ids gets those records in full unless it asks for cards.
   const summary = view ? view === 'summary' : !ids;
   const paginated = isPaginationRequested(query);
@@ -107,13 +107,18 @@ router.get('/', asyncHandler(async (req, res) => {
       ...parsePagination(query, { defaultLimit: 50, maxLimit: 500 }),
       summary,
       ...(sort ? { sort } : {}),
+      ...(statusFilter ? { statusFilter } : {}),
     });
     return res.json({ ...page, items: page.items.map(present) });
   }
+  const listOptions = statusFilter ? { statusFilter } : undefined;
   const found = summary
-    ? await listProjectSummaries(ids)
-    : await (ids ? getProjectsByIds(ids) : listProjects());
-  const ordered = sort === 'updated' ? sortProjectsByUpdatedDesc(found) : found;
+    ? (listOptions ? await listProjectSummaries(ids, listOptions) : await listProjectSummaries(ids))
+    : await (ids ? getProjectsByIds(ids) : (listOptions ? listProjects(listOptions) : listProjects()));
+  const filtered = ids && statusFilter === 'in-progress'
+    ? found.filter((project) => project?.status !== 'complete' && project?.status !== 'archived')
+    : found;
+  const ordered = sort === 'updated' ? sortProjectsByUpdatedDesc(filtered) : filtered;
   const projects = ordered.map(present);
   res.json(paginated ? paginateArray(projects, query, { defaultLimit: 50, maxLimit: 500 }) : projects);
 }));
