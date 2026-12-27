@@ -163,3 +163,7 @@ export const fetchSynthLibrarySample = ({ filename, sha256 }, options = {}) => r
   `/music/code/samples/${encodeURIComponent(filename)}${sha256 ? '?' + new URLSearchParams({ sha256 }) : ''}`,
   { responseType: 'arraybuffer', silent: true, ...options },
 );
+
+export const liveMusic = command => request('/music/mrt3', {
+  method: 'POST', body: JSON.stringify(command), silent: true,
+});

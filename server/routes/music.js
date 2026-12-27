@@ -29,7 +29,7 @@
  * lane, so a long render never holds the HTTP request open.
  */
 
-import { runtimeQuerySchema, installSchema, describeSchema, lyricsSchema, codeShape, codeSchema, synthReferenceSchema, synthSampleParamsSchema, synthSampleQuerySchema, generateSchema } from '../lib/musicValidation.js';
+import { mrtSchema, runtimeQuerySchema, installSchema, describeSchema, lyricsSchema, codeShape, codeSchema, synthReferenceSchema, synthSampleParamsSchema, synthSampleQuerySchema, generateSchema } from '../lib/musicValidation.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { Router } from '../lib/http/index.js';
 import { failValidation, asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -53,6 +53,13 @@ import { composeMusicPrompt, queueMusicGeneration } from '../services/musicGener
 import sunoMcp from './sunoMcp.js';
 
 const router = Router();
+
+router.post('/mrt3', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const command = validateRequest(mrtSchema, req.body);
+  const { liveMusic } = await import('../services/music/mrt3.js');
+  res.json(await liveMusic(command));
+}));
 router.use('/suno', sunoMcp);
 
 // Only one library decode per process, including the time spent sending its

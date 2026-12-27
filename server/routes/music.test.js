@@ -1453,3 +1453,21 @@ describe('music routes', () => {
     });
   });
 });
+
+describe('MRT3 operator stream', () => {
+  it('gates even audio frames and rejects invalid commands before spawning', async () => {
+    const { isHostControlRoute } = await import('../lib/hostControlRoutes.js');
+    const path = '/api/music/mrt3';
+    expect(isHostControlRoute('POST', path)).toBe(true);
+    const app = makeApp();
+    for (const body of [
+      { action: 'install', url: 'untrusted' },
+      { action: 'frame', session: 'x'.repeat(36), pcm: 'short' },
+      { action: 'start', role: 'unknown', style: 'test' },
+    ]) {
+      expect((await request(app).post(path).send(body)).status).toBe(400);
+    }
+    const response = await request(app).post(path).send({ action: 'status' });
+    expect(response.body.supported).toBe(process.platform === 'darwin' && process.arch === 'arm64');
+  });
+});

@@ -129,3 +129,18 @@ export const generateSchema = z.object({
   // build accepts them on the wire — neither of which this schema can see.
   // The check moved into the handler, below the capability resolve.
 });
+
+const liveSession = z.string().min(36).max(36);
+export const mrtSchema = z.union([
+  z.object({ action: z.enum(['status', 'install', 'remove']) }).strict(),
+  z.object({
+    action: z.literal('start'),
+    role: z.enum(['bass', 'drums', 'other', 'bass+drums', 'bass+other', 'drums+other', 'bass+drums+other']),
+    style: z.string().min(1).max(256).refine(value => Boolean(value.trim()), 'Enter a style'),
+  }).strict(),
+  z.object({ action: z.literal('stop'), session: liveSession }).strict(),
+  z.object({
+    action: z.literal('frame'), session: liveSession,
+    pcm: z.string().min(5120).max(5120).refine(value => /^[A-Za-z0-9+/]+$/.test(value), 'Expected 40 ms PCM'),
+  }).strict(),
+]);
