@@ -47,6 +47,7 @@ vi.mock('../services/apiSystem.js', () => ({
   dismissHealthWarning: vi.fn(() => Promise.resolve({ message: 'x', dismissedAt: '2026-01-01T00:00:00.000Z' })),
   undismissHealthWarning: vi.fn(() => Promise.resolve({ success: true })),
   getSystemHealth: vi.fn(),
+  getFileDescriptorPressureDetails: vi.fn(),
   updateHealthThresholds: vi.fn(() => Promise.resolve({})),
   runSystemResourceReport: vi.fn(),
   triageSystemResources: vi.fn(),
@@ -79,6 +80,7 @@ import { getCosHealth, forceHealthCheck } from '../services/apiAgents.js';
 import {
   dismissHealthWarning,
   getSystemHealth,
+  getFileDescriptorPressureDetails,
   updateHealthThresholds,
   runSystemResourceReport,
   purgeDataCategory,
@@ -487,4 +489,25 @@ describe('SystemHealthPage free up space', () => {
     expect(await screen.findByRole('heading', { name: 'Free up space' })).toBeInTheDocument();
     expect(await screen.findByText('macOS purgeable space')).toBeInTheDocument();
   });
+});
+
+
+it('shows measured descriptor pressure and opens local historical counts only on request', async () => {
+  const sample = { status: 'ok', used: '80000', limit: '100000', usagePercent: 80, severity: 'warning', observedAt: Date.now(), thresholds: { warn: 75, critical: 90 } };
+  getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } });
+  getFileDescriptorPressureDetails.mockResolvedValue({ observations: [sample], lastCensus: { observedAt: Date.now(), rows: [{ pid: 123, name: 'worker', count: 1500 }], scanned: 1, skipped: 0, partial: false } });
+  renderPage();
+  expect(await screen.findByText('Host file table')).toBeInTheDocument();
+  expect(screen.getByText('80,000 / 100,000 allocated file handles / system limit')).toBeInTheDocument();
+  expect(getFileDescriptorPressureDetails).not.toHaveBeenCalled();
+  const summary = screen.getByText('Descriptor pressure history and process counts');
+  const details = summary.closest('details');
+  await act(async () => {
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(await screen.findByText('worker')).toBeInTheDocument();
+  await act(async () => {});
+  expect(getFileDescriptorPressureDetails).toHaveBeenCalled();
 });

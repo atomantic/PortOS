@@ -18,6 +18,15 @@ import { PATHS } from '../lib/paths.js';
 import { buildIdentityResponse, systemHealthResponse } from '../lib/apiContracts/responseSchemas.js';
 import { getVaults } from '../services/obsidian.js';
 import { getAppStatusSummary } from '../services/appProcessStatus.js';
+import { getFileDescriptorPressure, getFileDescriptorPressureDetails } from '../services/fileDescriptorPressure.js';
+import { isHostControlRoute } from '../lib/hostControlRoutes.js';
+import { isPeerApiRequestAllowed } from '../lib/apiAccessPolicy.js';
+import { fileDescriptorPressureDetailsSchema } from '../lib/fileDescriptorPressureValidation.js';
+
+vi.mock('../services/fileDescriptorPressure.js', () => ({
+  getFileDescriptorPressure: vi.fn().mockResolvedValue({ status: 'ok', used: '30', limit: '100', usagePercent: 30, severity: 'normal', reason: null, observedAt: 1, thresholds: { warn: 75, critical: 90 } }),
+  getFileDescriptorPressureDetails: vi.fn(),
+}));
 
 vi.mock('../services/activeProcessing.js', () => ({
   getActiveProcessing: async () => ({ agents: { active: 2, queued: 1 }, activity: { idle: false } })
@@ -36,6 +45,13 @@ vi.mock('node:fs/promises', async (importOriginal) => ({
   opendir: vi.fn(),
   stat: vi.fn(async path => ({ dev: path === '/' ? 1 : 2 })),
   statfs: vi.fn().mockResolvedValue({ blocks: 100, bavail: 50, bsize: 1 })
+}));
+
+// These cases use synthetic statfs blocks. The newer Finder-capacity probe
+// otherwise reads the real Mac volume and mixes its bytes into fake stats.
+vi.mock('../lib/volumeCapacity.js', async original => ({
+  ...(await original()),
+  readMacAvailableCapacity: vi.fn(async paths => paths.map(() => null)),
 }));
 
 vi.mock('../services/obsidian.js', () => ({
@@ -236,6 +252,28 @@ describe('System Health Routes', () => {
       finish({ close });
       await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
     });
+  });
+
+
+  it('keeps count-only diagnostic history operator-local while exposing aggregate host pressure to peer health', async () => {
+    const sample = { status: 'ok', used: '95000', limit: '100000', usagePercent: 95, severity: 'critical', reason: null, observedAt: 2 };
+    const current = { ...sample, thresholds: { warn: 75, critical: 90 }, episodeAt: 2 };
+    getFileDescriptorPressure.mockResolvedValueOnce(current);
+    getFileDescriptorPressureDetails.mockResolvedValueOnce({
+      current, observations: [sample], lastCensus: { observedAt: 1, rows: [{ pid: 12, name: 'diagnostic-worker', count: 100 }], scanned: 1, skipped: 0, partial: false }, persistenceAvailable: true,
+    });
+    const details = await request(app).get('/api/system/health/details');
+    expect(details.body.system.fileDescriptors).toEqual(current);
+    expect(details.body.warnings).toContainEqual(expect.objectContaining({ type: 'file-descriptors', severity: 'critical', dismissible: false }));
+    expect(JSON.stringify(details.body)).not.toContain('diagnostic-worker');
+    expect(getFileDescriptorPressureDetails).not.toHaveBeenCalled();
+    const path = '/api/system/health/file-descriptors';
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isPeerApiRequestAllowed('GET', path)).toBe(false);
+    const response = await request(app).get(path);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(fileDescriptorPressureDetailsSchema.safeParse(response.body).success).toBe(true);
+    expect(response.body.lastCensus.rows).toEqual([{ pid: 12, name: 'diagnostic-worker', count: 100 }]);
   });
 
   it('should return health status', async () => {

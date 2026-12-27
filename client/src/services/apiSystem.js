@@ -39,6 +39,7 @@ export const rectifyModelDuplicates = (payload, options = {}) => request('/syste
 // Health
 export const checkHealth = (options) => request('/system/health', options);
 export const getSystemHealth = (options) => request('/system/health/details', options);
+export const getFileDescriptorPressureDetails = (options = {}) => request('/system/health/file-descriptors', { silent: true, hostControlOptional: true, ...options });
 export const recheckFolderAccessHealth = (options) => request('/system/health/folder-access/recheck', {
   method: 'POST', ...options,
 });

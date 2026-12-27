@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const mock = vi.hoisted(() => ({
   daemonRunning: true,
+  descriptors: { status: 'ok', severity: 'normal' },
   state: null,
   savedState: null,
   // `null` = PM2 read failed (issue #8164 absent-vs-empty contract); an array
@@ -46,6 +47,7 @@ vi.mock('../pm2.js', () => ({
   })
 }));
 
+vi.mock('../fileDescriptorPressure.js', () => ({ getFileDescriptorPressure: vi.fn(async () => mock.descriptors) }));
 vi.mock('../../lib/memoryStats.js', () => ({
   getMemoryStats: vi.fn(async () => ({ usedMb: 100 }))
 }));
@@ -77,6 +79,7 @@ const baseState = () => ({
 describe('cosHealthMonitor.runHealthCheck', () => {
   beforeEach(() => {
     mock.daemonRunning = true;
+    mock.descriptors = { status: 'ok', severity: 'normal' };
     mock.state = baseState();
     mock.savedState = null;
     mock.pm2Processes = [];
@@ -93,6 +96,15 @@ describe('cosHealthMonitor.runHealthCheck', () => {
     mock.restartImpl = async () => ({ success: true });
     resetAutoRestartedProcessesForTests();
     checkHostResources.mockReset().mockResolvedValue({ issues: [], disk: null, performance: null });
+  });
+
+  it('reports critical file-table pressure without restarting any process', async () => {
+    mock.descriptors = { status: 'ok', severity: 'critical', used: '95', limit: '100' };
+    const { metrics, issues } = await runHealthCheck();
+    expect(metrics.fileDescriptors).toEqual(mock.descriptors);
+    expect(issues).toContainEqual(expect.objectContaining({ type: 'error', category: 'file-descriptors' }));
+    expect(mock.events.some(event => event.name === 'health:critical')).toBe(true);
+    expect(mock.restartIssued).toBe(false);
   });
 
   it('records low disk space as an issue with its metrics', async () => {

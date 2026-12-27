@@ -1,5 +1,6 @@
 /** Auth, system health, settings, notifications, logs, review queue, API docs and agent-context HTTP operation contracts. */
 
+import { fileDescriptorPressureDetailsSchema } from '../fileDescriptorPressureValidation.js';
 import { zodToOpenApiSchema } from '../apiContractSchemas.js';
 import { agentContextMcpInboundSchema } from '../agent/agentContextValidation.js';
 import { reviewQueueQuerySchema } from '../reviewValidation.js';
@@ -72,6 +73,9 @@ export const SYSTEM_API_CONTRACTS = {
   },
   '/api/system/health': {
     get: summarized('Read instance identity and liveness', 'Status, uptime, version, host and instance identity, and whether a password is required; reachable without credentials', { schema: systemHealthResponse }),
+  },
+  '/api/system/health/file-descriptors': {
+    get: summarized('Read local file-table pressure diagnostics', 'Bounded aggregate history and last count-only process census; operator only, never federated', { schema: fileDescriptorPressureDetailsSchema }),
   },
   '/api/system/build': {
     get: summarized('Read the running build identity', 'Commit, branch and dirty flag of the checkout this process started from; local-only and never part of a sync payload', { schema: buildIdentityResponse }),

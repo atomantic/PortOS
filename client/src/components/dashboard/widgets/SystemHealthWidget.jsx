@@ -19,6 +19,7 @@ import {
 import { GreebleRings, GreebleRelayBank } from '../../greebles';
 import { useHealthWarningDismiss } from '../../../hooks/useHealthWarningDismiss.jsx';
 import { HEALTH_STYLE, pctTone, healthMeterTone, resolveHealthThresholds } from '../../../lib/healthStyle.js';
+import { fileDescriptorRatio, fileDescriptorCountLabel } from '../../../lib/fileDescriptorHealth.js';
 
 /**
  * SystemHealthWidget - Compact system health overview for the Dashboard
@@ -361,6 +362,18 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
           </div>
         ) : null
         ))}
+        {system.fileDescriptors && system.fileDescriptors.status !== 'unsupported' && (
+          <Link to="/system-resources/overview#file-descriptor-pressure" aria-label="Open descriptor pressure history" className="block rounded-lg bg-port-bg/50 p-3">
+            <div className="text-xs text-port-text-muted">Host file table</div>
+            <div className={`text-lg @sm:text-xl font-bold ${system.fileDescriptors.severity === 'critical' ? 'text-port-error' : system.fileDescriptors.severity === 'warning' ? 'text-port-warning' : 'text-port-text'}`}>
+              {fileDescriptorRatio(system.fileDescriptors)}
+            </div>
+            <div className="text-xs text-port-text-muted break-words">{fileDescriptorCountLabel(system.fileDescriptors)}</div>
+            {system.fileDescriptors.status === 'ok' && <ProgressBar percent={Math.min(100, system.fileDescriptors.usagePercent)}
+              label="Host file table pressure" role="meter" track="border" className="mt-2"
+              tone={healthMeterTone(system.fileDescriptors.usagePercent, system.fileDescriptors.thresholds.warn, system.fileDescriptors.thresholds.critical)} />}
+          </Link>
+        )}
       </div>
 
       {/* CoS Status (if running) */}

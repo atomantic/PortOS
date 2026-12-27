@@ -20,6 +20,7 @@ import StoragePanel from '../components/system-resources/StoragePanel.jsx';
 import QueuesPanel from '../components/system-resources/QueuesPanel.jsx';
 import MediaCapacityPanel from '../components/system-resources/MediaCapacityPanel.jsx';
 import BuildStampPanel from '../components/system-resources/BuildStampPanel.jsx';
+import FileDescriptorPressurePanel from '../components/system-resources/FileDescriptorPressurePanel.jsx';
 import SupervisorPanel from '../components/system-resources/SupervisorPanel.jsx';
 import SpotlightPanel from '../components/system-resources/SpotlightPanel.jsx';
 import TimeMachinePanel from '../components/system-resources/TimeMachinePanel.jsx';
@@ -42,6 +43,7 @@ const REMEDIATION = {
   'data-disk': { to: '/system-resources/storage', label: 'Runtime data disk usage breakdown' },
   disk: { to: '/system-resources/storage', label: 'Disk usage breakdown' },
   memory: { to: '/devtools/processes', label: 'All processes' },
+  'file-descriptors': { to: '/system-resources/overview#file-descriptor-pressure', label: 'Descriptor pressure history' },
   cpu: { to: '/devtools/processes', label: 'All processes' },
   process: { to: '/devtools/processes', label: 'All processes' },
   restarts: { to: '/devtools/processes', label: 'All processes' },
@@ -323,6 +325,8 @@ function SystemHealthOverview() {
         </section>
 
         {error && <p role="status" className="text-port-warning">Health refresh failed. Showing the last available reading.</p>}
+
+        <FileDescriptorPressurePanel sample={health.system.fileDescriptors} />
 
         <FreeUpSpacePanel onChanged={refetch} focusSignal={freeUpRequests} />
 
