@@ -52,13 +52,76 @@ export function selectProjectRenderPreview(scenes, plan) {
   return imageId ? { kind: 'image', jobId: imageId, label: 'Produced image' } : null;
 }
 
-export function summarizeCreativeDirectorProject({ treatment, plan, runs: _runs, ...project }) {
-  const scenes = Array.isArray(treatment?.scenes) ? treatment.scenes : [];
+function summarizeRenderBackend(renderBackend) {
+  const video = renderBackend?.video;
+  if (!video || typeof video !== 'object' || Array.isArray(video)) return null;
+  const mode = nonEmptyString(video.mode);
+  const modelId = nonEmptyString(video.modelId);
+  if (!mode && !modelId) return null;
+  return { video: { ...(mode ? { mode } : {}), ...(modelId ? { modelId } : {}) } };
+}
+
+function summarizeMusicBed(musicBed) {
+  if (!musicBed || typeof musicBed !== 'object' || Array.isArray(musicBed)) return null;
+  const filename = nonEmptyString(musicBed.filename);
+  if (!filename) return null;
   return {
-    ...project,
-    hasTreatment: Boolean(treatment),
-    sceneCount: scenes.length,
-    acceptedSceneCount: scenes.filter(scene => scene?.status === 'accepted').length,
-    renderPreview: selectProjectRenderPreview(scenes, plan),
+    filename,
+    durationSec: Number.isFinite(musicBed.durationSec) ? musicBed.durationSec : null,
+  };
+}
+
+export function summarizeCreativeDirectorProject(project) {
+  if (!project || typeof project !== 'object') return null;
+  const { treatment, plan } = project;
+  const scenes = Array.isArray(treatment?.scenes) ? treatment.scenes : [];
+  const hasTreatment = treatment !== undefined ? Boolean(treatment) : Boolean(project.hasTreatment);
+  const sceneCount = treatment !== undefined
+    ? scenes.length
+    : (Number.isInteger(project.sceneCount) ? project.sceneCount : 0);
+  const acceptedSceneCount = treatment !== undefined
+    ? scenes.filter(scene => scene?.status === 'accepted').length
+    : (Number.isInteger(project.acceptedSceneCount) ? project.acceptedSceneCount : 0);
+  const renderPreview = project.renderPreview !== undefined
+    ? project.renderPreview
+    : selectProjectRenderPreview(scenes, plan);
+  const hasVideoCut = project.hasVideoCut !== undefined
+    ? Boolean(project.hasVideoCut)
+    : Boolean(nonEmptyString(project.videoFinalCut?.filename) || nonEmptyString(project.videoRoughCut?.filename));
+  const hasVideoComposition = project.hasVideoComposition !== undefined
+    ? Boolean(project.hasVideoComposition)
+    : Boolean(project.videoDraft?.composition);
+  const videoCompositionAccepted = project.videoCompositionAccepted !== undefined
+    ? Boolean(project.videoCompositionAccepted)
+    : Boolean(project.videoComposition?.accepted);
+  const videoCompositionRunning = project.videoCompositionRunning !== undefined
+    ? Boolean(project.videoCompositionRunning)
+    : Boolean(project.videoComposition?.running);
+
+  return {
+    id: project.id ?? null,
+    name: project.name ?? null,
+    status: project.status ?? null,
+    workspace: nonEmptyString(project.workspace),
+    createdAt: project.createdAt ?? null,
+    updatedAt: project.updatedAt ?? null,
+    aspectRatio: project.aspectRatio ?? null,
+    quality: project.quality ?? null,
+    modelId: project.modelId ?? null,
+    targetDurationSeconds: Number.isFinite(project.targetDurationSeconds) ? project.targetDurationSeconds : null,
+    startingImageFile: project.startingImageFile ?? null,
+    finalVideoId: project.finalVideoId ?? null,
+    failureReason: project.failureReason ?? null,
+    commissionId: project.commissionId ?? null,
+    renderBackend: summarizeRenderBackend(project.renderBackend),
+    musicBed: summarizeMusicBed(project.musicBed),
+    hasTreatment,
+    sceneCount,
+    acceptedSceneCount,
+    renderPreview,
+    hasVideoCut,
+    hasVideoComposition,
+    videoCompositionAccepted,
+    videoCompositionRunning,
   };
 }
