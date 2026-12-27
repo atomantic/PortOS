@@ -205,8 +205,17 @@ let dialingWords = ["calling", "dialing", "ringing", "connecting", "cancel call"
 let connectedWords = ["connected", "mute", "microphone", "add people", "shareplay"]
 let endedWords = ["call ended", "ended"]
 
+// A name counts only when nothing on the same notification says "Maybe".
+func identityNodes(nodes: [Node], matcher: IdentityMatcher) -> [Int] {
+  nodes.indices.filter { index in
+    let text = nodes[index].text
+    return matcher.matchesHandle(text) || (matcher.matches(text)
+      && !saysMaybe(nodes.indices.filter { semanticallyRelated($0, index, nodes: nodes) }.flatMap { nodes[$0].text }))
+  }
+}
+
 func matchingControls(nodes: [Node], matcher: IdentityMatcher, words: [String]) -> [Node] {
-  let identityIndices = nodes.indices.filter { matcher.matches(nodes[$0].text) }
+  let identityIndices = identityNodes(nodes: nodes, matcher: matcher)
   return nodes.enumerated().compactMap { (index, node) -> Node? in
     guard pressable(node), containsAny(node.text, words),
           identityIndices.contains(where: { semanticallyRelated(index, $0, nodes: nodes) }) else { return nil }
@@ -215,8 +224,7 @@ func matchingControls(nodes: [Node], matcher: IdentityMatcher, words: [String]) 
 }
 
 func identitySurfaceTexts(nodes: [Node], matcher: IdentityMatcher) -> [[String]] {
-  let identityIndices = nodes.indices.filter { matcher.matches(nodes[$0].text) }
-  return identityIndices.map { identityIndex in
+  return identityNodes(nodes: nodes, matcher: matcher).map { identityIndex in
     nodes.indices.filter { semanticallyRelated($0, identityIndex, nodes: nodes) }
       .flatMap { nodes[$0].text }
   }
@@ -308,7 +316,7 @@ guard AXIsProcessTrusted() else {
 }
 
 let matcher = IdentityMatcher(handle: target.handle, identity: target.identity)
-guard !matcher.phrases.isEmpty || !matcher.phoneNumbers.isEmpty else {
+guard !matcher.isEmpty else {
   emit(Result(ok: false, command: command, state: .unknown, authorized: true, action: "none", message: "Configured FaceTime identity is invalid", errorCode: "invalid-identity"), exit: 2)
 }
 

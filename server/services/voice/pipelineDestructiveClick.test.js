@@ -37,6 +37,7 @@ vi.mock('./tools.js', async () => {
   return {
     getTurnToolSpecs: () => ({ specs: [{ type: 'function', function: { name: 'ui_click' } }], activeGroups: new Set(['ui']) }),
     resolveTurnIntent: () => ({ activeGroups: new Set(), formFill: false }),
+    isOutsideTextTool: () => false,
     dispatchTool: (name, args, ctx) => UI_TOOLS.find((tool) => tool.name === name).execute(args, ctx),
     getAllToolNames: () => UI_TOOLS.map((tool) => tool.name),
     UI_KINDS,

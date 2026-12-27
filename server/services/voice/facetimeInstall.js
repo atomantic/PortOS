@@ -8,8 +8,8 @@
  * stores or types the Mac password. Because that dialog needs the person at the Mac, the
  * call-audio install runs only from its own button, never from a toggle.
  *
- * The helper path (`~/.portos/voice/facetime-ax-v2`) is PortOS's own; BlackHole is removed
- * only when PortOS's marker says PortOS installed it.
+ * The helper path (`~/.portos/voice/facetime-ax-v3`, and the superseded names) is PortOS's own;
+ * BlackHole is removed only when PortOS's marker says PortOS installed it.
  */
 import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, rm } from 'node:fs/promises';
@@ -26,7 +26,9 @@ import { emitToOperatorsOn } from '../socketIo.js';
 import { voiceHome } from './config.js';
 
 export const FACETIME_SOFTWARE_EVENT = 'software:facetime';
-export const FACETIME_HELPER_NAME = 'facetime-ax-v2';
+export const FACETIME_HELPER_NAME = 'facetime-ax-v3';
+// Earlier builds. Nothing runs them; install and uninstall delete any left behind.
+const SUPERSEDED_HELPER_NAMES = ['facetime-ax', 'facetime-ax-v2'];
 const NATIVE_DIR = join(import.meta.dirname, '../../native/facetime-ax/');
 const HELPER_SOURCES = ['identityMatcher.swift', 'main.swift'].map((name) => join(NATIVE_DIR, name));
 const COMPILE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -42,6 +44,7 @@ export const facetimeSoftwareJobs = createSoftwareJobRunner({
 
 export const facetimeHelperFile = (home = voiceHome()) => join(home, FACETIME_HELPER_NAME);
 export const blackHoleMarkerFile = (home = voiceHome()) => join(home, '.blackhole.portos-installed');
+const supersededHelpers = (home) => SUPERSEDED_HELPER_NAMES.map((name) => join(home, name)).filter(isFile);
 
 const findBrew = (env) => findCommandOnPath('brew', { env })
   || ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].find((p) => existsSync(p)) || null;
@@ -101,6 +104,7 @@ export async function installFaceTimeHelper({ onProgress = () => {}, home = voic
     const compiled = await stream('/usr/bin/swiftc', ['-O', ...HELPER_SOURCES, '-o', staged], onProgress, { timeoutMs: COMPILE_TIMEOUT_MS });
     if (!compiled.success) return { success: false, error: `The FaceTime helper did not compile: ${compiled.error}` };
     await rename(staged, output);
+    for (const old of supersededHelpers(home)) await rm(old, { force: true });
   } finally {
     await rm(staged, { force: true });
   }
@@ -174,10 +178,9 @@ export async function installCallAudio({
 /** Remove the helper, and only the BlackHole devices PortOS's marker proves it installed. */
 export async function uninstallFaceTimeSoftware({ onProgress = () => {}, home = voiceHome(), admin = runAsAdmin } = {}) {
   const removed = [];
-  if (isFile(facetimeHelperFile(home))) {
-    await rm(facetimeHelperFile(home), { force: true });
-    removed.push('the FaceTime helper');
-  }
+  const helpers = [facetimeHelperFile(home), ...supersededHelpers(home)].filter(isFile);
+  for (const helper of helpers) await rm(helper, { force: true });
+  if (helpers.length) removed.push('the FaceTime helper');
   const owned = ownedBlackHoleDrivers(home);
   if (owned.length) {
     // BlackHole ships no uninstaller; its documented removal is deleting the driver and restarting Core Audio.
@@ -220,7 +223,7 @@ function launch({ io, goal, onSettled, kind = goal ? 'facetime-helper-install' :
 
 const needed = async (goal) => (goal
   ? (jobPlatform ?? process.platform) === 'darwin' && !isFile(facetimeHelperFile(home()))
-  : isFile(facetimeHelperFile(home())) || ownedBlackHoleDrivers(home()).length > 0);
+  : isFile(facetimeHelperFile(home())) || supersededHelpers(home()).length > 0 || ownedBlackHoleDrivers(home()).length > 0);
 
 const driver = createFeatureRuntimeDriver({ label: 'FaceTime Audio software', jobs: facetimeSoftwareJobs, needed, launch });
 

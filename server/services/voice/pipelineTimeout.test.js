@@ -22,6 +22,7 @@ vi.mock('./llm.js', () => ({ streamChat: (...args) => mocks.streamChat(...args) 
 vi.mock('./tools.js', () => ({
   getTurnToolSpecs: () => ({ specs: undefined, activeGroups: new Set() }),
   resolveTurnIntent: () => ({ activeGroups: new Set(), formFill: false }),
+  isOutsideTextTool: () => false,
   dispatchTool: vi.fn(),
   getAllToolNames: () => [],
   UI_KINDS: ['tab', 'button', 'link', 'input', 'textarea', 'select', 'checkbox', 'radio'],

@@ -97,6 +97,7 @@ export const SYSTEM_TOOLS = [
 
   {
     name: 'feeds_digest',
+    outsideText: true,
     hostControl: true,
     description:
       'Summarize the user\'s unread RSS feed items. Use when the user asks "what\'s new in my feeds?", "any news?", "read me my headlines". Returns up to 5 of the newest unread items with title and feed name.',
@@ -131,6 +132,7 @@ export const SYSTEM_TOOLS = [
 
   {
     name: 'feeds_mark_read',
+    outsideText: true,
     hostControl: true,
     description:
       'Mark RSS feed items as read. Use when the user says "mark that one read", "mark this read", "I read the second one", or "mark them all read". ' +
