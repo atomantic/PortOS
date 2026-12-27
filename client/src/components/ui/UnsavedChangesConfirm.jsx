@@ -19,7 +19,8 @@ import Modal from './Modal';
 //
 // The question is a row in the editor. When a drawer or dialog covers the
 // editor, that row could be neither seen nor focused, so the same question opens
-// in a dialog above the overlay instead (#26228).
+// in a dialog above the overlay instead (#26228). Long editors and global
+// navigation surfaces can explicitly request that dialog even without an inert ancestor.
 //
 // A page that ALSO defers a non-router exit of its own (SongBookViewer parks
 // its View toggle, which only flips a search param) passes its own
@@ -38,23 +39,27 @@ export default function UnsavedChangesConfirm({ guard, when = true, ...question 
   return <DiscardQuestion onKeep={guard.reset} {...question} />;
 }
 
-function DiscardQuestion({ onKeep, onDiscard, label, autoFocus = true, ...row }) {
+function DiscardQuestion({ onKeep, onDiscard, label, presentation = 'inline', autoFocus = true, ...row }) {
   const markerRef = useRef(null);
   const focusRef = useRef(null);
   // null until measured. An overlay that closes in the same commit lifts its
   // `inert` in an effect cleanup, which has run by the time this effect does.
   const [covered, setCovered] = useState(null);
-  useEffect(() => { setCovered(markerRef.current.closest('[inert]') !== null); }, [onKeep]);
+  const forceDialog = presentation === 'dialog';
+  useEffect(() => {
+    if (!forceDialog) setCovered(markerRef.current.closest('[inert]') !== null);
+  }, [onKeep, forceDialog]);
+  const showDialog = forceDialog || covered === true;
 
   const shared = { tone: 'warning', confirmText: 'Discard', cancelText: 'Keep editing', ...row, onConfirm: onDiscard, onCancel: onKeep };
   return (
     <>
       <span ref={markerRef} hidden />
-      {covered === false && (
+      {!showDialog && covered === false && (
         <InlineConfirmRow className="shrink-0" variant="separator" {...shared} autoFocus={autoFocus} aria-label={label} />
       )}
-      {covered && (
-        <Modal open highPriority size="sm" ariaLabel={label} onClose={onKeep} initialFocusRef={focusRef} panelClassName="port-opaque-surface bg-port-card rounded-lg shadow-2xl">
+      {showDialog && (
+        <Modal open highPriority size="sm" ariaLabel={label || row.question} onClose={onKeep} initialFocusRef={focusRef} panelClassName="port-opaque-surface bg-port-card rounded-lg shadow-2xl">
           <div ref={focusRef} tabIndex={-1} className="focus:outline-hidden">
             <InlineConfirmRow {...shared} className="border-b-0!" variant="separator" stacked />
           </div>

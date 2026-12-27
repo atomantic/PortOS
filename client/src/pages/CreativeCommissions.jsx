@@ -138,7 +138,7 @@ function CreateCommissionForm({ makeForm, onCreated, onCancel }) {
 
   return (
     <>
-      <UnsavedChangesConfirm guard={leaveGuard} question="Discard this new commission?" onDiscard={leaveGuard.proceed} />
+      <UnsavedChangesConfirm guard={leaveGuard} presentation="dialog" question="Discard this new commission?" onDiscard={leaveGuard.proceed} />
       <CommissionConfigForm
         form={form}
         patchForm={patchForm}

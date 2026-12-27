@@ -82,8 +82,10 @@ function CommissionDetail({ id }) {
   useRecordTitle(commission && commission.id === id ? commission.name : null);
   const [form, setForm] = useState(() => toForm({}));
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
   const [running, setRunning] = useState(false);
   const configRef = useRef(null);
+  const configSaveRef = useRef(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   // Last form state the server is known to hold; a differing form is unsaved.
@@ -172,7 +174,8 @@ function CommissionDetail({ id }) {
 
   const handleSave = async () => {
     const err = validateForm(form);
-    if (err) { toast.error(err); return; }
+    if (err) { setSaveError(err); toast.error(err); return; }
+    setSaveError(null);
     setSaving(true);
     const submitted = snapshotForm(form);
     try {
@@ -181,13 +184,16 @@ function CommissionDetail({ id }) {
       setCommission((prev) => ({ ...updated, feedback: prev?.feedback ?? updated.feedback }));
       toast.success('Commission updated');
     } catch (e) {
-      toast.error(e?.message || 'Save failed');
+      const message = e?.message || 'Save failed';
+      setSaveError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
   };
 
   const leaveGuard = useUnsavedChangesGuard(isDirty);
+  useEffect(() => { if (leaveGuard.blocked) setSaveError(null); }, [leaveGuard.blocked]);
   const runBlockedReason = saving ? 'Saving changes…' : isDirty ? 'Save configuration changes before running' : null;
 
   const handleDelete = async () => {
@@ -370,7 +376,17 @@ function CommissionDetail({ id }) {
         {runBlockedReason && (
           <p role="status" className="mt-2 text-xs text-port-warning text-right">{runBlockedReason}</p>
         )}
-        <UnsavedChangesConfirm guard={leaveGuard} when={!saving} question="Discard your unsaved changes to this commission?" onDiscard={leaveGuard.proceed} />
+        <UnsavedChangesConfirm
+          guard={leaveGuard}
+          presentation="dialog"
+          label="Unsaved commission changes"
+          question="You have unsaved changes to this commission."
+          description={saving ? 'Saving your changes…' : saveError ? `Changes were not saved: ${saveError}` : 'Save your edits before leaving, discard them, or keep editing.'}
+          confirmText="Discard and leave"
+          confirmDisabled={saving}
+          onDiscard={leaveGuard.proceed}
+          alternateAction={<button type="button" onClick={() => configSaveRef.current?.save()} disabled={saving} className="port-btn port-btn-primary min-w-0 justify-center text-xs">Save and leave</button>}
+        />
       </div>
 
       {/* Renders + Config — side-by-side on desktop, stacked on mobile. */}
@@ -401,6 +417,8 @@ function CommissionDetail({ id }) {
               patchForm={patchForm}
               saving={saving}
               onSave={handleSave}
+              saveRef={configSaveRef}
+              onValidationError={setSaveError}
               saveLabel="Save changes"
             />
           </div>
