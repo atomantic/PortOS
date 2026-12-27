@@ -8,7 +8,7 @@
  * stores or types the Mac password. Because that dialog needs the person at the Mac, the
  * call-audio install runs only from its own button, never from a toggle.
  *
- * The helper path (`~/.portos/voice/facetime-ax-v3`, and the superseded names) is PortOS's own;
+ * The helper path (`~/.portos/voice/facetime-ax-v4`, and the superseded names) is PortOS's own;
  * BlackHole is removed only when PortOS's marker says PortOS installed it.
  */
 import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
@@ -26,9 +26,9 @@ import { emitToOperatorsOn } from '../socketIo.js';
 import { voiceHome } from './config.js';
 
 export const FACETIME_SOFTWARE_EVENT = 'software:facetime';
-export const FACETIME_HELPER_NAME = 'facetime-ax-v3';
+export const FACETIME_HELPER_NAME = 'facetime-ax-v4';
 // Earlier builds. Nothing runs them; install and uninstall delete any left behind.
-const SUPERSEDED_HELPER_NAMES = ['facetime-ax', 'facetime-ax-v2'];
+const SUPERSEDED_HELPER_NAMES = ['facetime-ax', 'facetime-ax-v2', 'facetime-ax-v3'];
 const NATIVE_DIR = join(import.meta.dirname, '../../native/facetime-ax/');
 const HELPER_SOURCES = ['identityMatcher.swift', 'main.swift'].map((name) => join(NATIVE_DIR, name));
 const COMPILE_TIMEOUT_MS = 10 * 60 * 1000;

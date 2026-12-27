@@ -11,7 +11,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 
 export const FACETIME_COMMANDS = ['probe', 'call', 'answer', 'hangup'];
 // Keep the stdin protocol on a distinct path from the installed argv helper.
-const HELPER_NAME = 'facetime-ax-v3';
+const HELPER_NAME = 'facetime-ax-v4';
 const FACETIME_TIMEOUT_MS = 40_000;
 
 export const facetimeControlResultSchema = z.object({
