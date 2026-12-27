@@ -16,7 +16,7 @@ import { readPostFunnel } from './meatspace/meatspacePostFunnel.js';
 import { getAllTrainingEntries } from './postTrainingLogStore.js';
 import { listCommissions } from './creativeCommissions/store.js';
 import { getProjectsByIds } from './creativeDirector/local.js';
-import { isInstanceFeatureEnabled } from './instanceFeatures.js';
+import { getInstanceFeatureStatus } from './instanceFeatures.js';
 import { computeUnifiedStreak, recordDayKey, ymdShift, ymdToUTC } from '../lib/post/postStreak.js';
 import { todayInTimezone } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
@@ -241,10 +241,11 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
       timezoneReadFailed = true;
       return null;
     });
-  const [timezone, postEnabled] = await Promise.all([
+  const [timezone, postFeatureStatus] = await Promise.all([
     timezoneResult,
-    isInstanceFeatureEnabled('post'),
+    getInstanceFeatureStatus('post'),
   ]);
+  const postEnabled = postFeatureStatus === 'enabled';
   const today = timezone ? todayInTimezone(timezone, nowDate) : null;
 
   let postHistory = null;
@@ -280,7 +281,9 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
 
   const [postData, creativeData] = await Promise.all([postPromise, creativePromise]);
   let post;
-  if (!postEnabled) {
+  if (postFeatureStatus === 'unavailable') {
+    post = unavailableMetrics('settings-read-failed');
+  } else if (postFeatureStatus === 'disabled') {
     post = { status: 'disabled', reason: 'instance-feature-disabled' };
   } else if (timezoneReadFailed || !timezone) {
     post = unavailableMetrics('timezone-read-failed');

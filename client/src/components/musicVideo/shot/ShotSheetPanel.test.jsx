@@ -341,4 +341,15 @@ describe('ShotSheetPanel', () => {
     expect(screen.queryByRole('button', { name: 'Open Shot 1' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open Shot 2' })).toBeInTheDocument();
   });
+
+  it('groups camera default effect selects into four transition categories', () => {
+    render(<ShotSheetPanel board={boardFor()} />);
+    openPanel();
+    const expected = ['VHS and tape', 'Light leaks and film', 'Camera and optics', 'CRT display'];
+    for (const label of ['VHS effect in', 'VHS effect out', 'VHS default glitch']) {
+      const select = screen.getByLabelText(label);
+      expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual(expected);
+      expect(select.querySelectorAll('optgroup option')).toHaveLength(23);
+    }
+  });
 });

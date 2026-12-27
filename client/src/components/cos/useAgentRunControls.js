@@ -6,7 +6,7 @@
 import toast from '../ui/Toast';
 import { killCosAgent, pauseCosAgent } from '../../services/apiAgents.js';
 
-export default function useAgentRunControls(onDone, { pauseReason = 'Paused from CoS agent list' } = {}) {
+export default function useAgentRunControls(onDone, { pauseReason = 'Paused from Chief of Staff agent list' } = {}) {
   const kill = async (agentId) => {
     const result = await killCosAgent(agentId, { silent: true }).catch(err => { toast.error(err.message); return null; });
     if (!result) return;
