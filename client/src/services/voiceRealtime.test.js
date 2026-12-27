@@ -15,6 +15,7 @@ vi.mock('./voicePlayback.js', () => ({
   isVoiceMuted: () => false,
   onVoiceAudioPrefs: (fn) => { fn({ volume: 0.8, muted: false }); return () => {}; },
 }));
+import { sampleVoiceRigSpeech, subscribeVoiceRigSpeech } from './voiceRigAudio.js';
 import { floatToPcm16, pcm16ToFloat, startRealtimeCall } from './voiceRealtime';
 
 describe('realtime PCM helpers', () => {
@@ -254,6 +255,46 @@ describe('startRealtimeCall', () => {
       expect(audioPayloads()[0]).not.toHaveProperty('far');
       handle.stop();
     });
+  });
+
+  it('drives the rig from short scheduled reply packets and keeps newer audio after a targeted interrupt', async () => {
+    const handle = await startRealtimeCall();
+    const output = contexts[1];
+    output.state = 'running';
+    // Exercise the playback-clock path with no optional classifier.
+    output.audioWorklet = undefined;
+    output.createBuffer.mockImplementation((numberOfChannels, length, sampleRate) => {
+      const data = new Float32Array(length);
+      return {
+        numberOfChannels, length, sampleRate, duration: length / sampleRate,
+        copyToChannel: samples => data.set(samples),
+        copyFromChannel: (dest, _channel, start) => dest.set(data.subarray(start, start + dest.length)),
+      };
+    });
+    const off = subscribeVoiceRigSpeech(vi.fn());
+    const reply = (replyId, frequency) => {
+      // 10 ms blocks are shorter than an analysis frame.
+      const pcm = Int16Array.from({ length: 240 }, (_, i) => 7000 * Math.sin(2 * Math.PI * frequency * i / 24000)).buffer;
+      for (let i = 0; i < 10; i++) socketListeners.get('voice:realtime:audio')({ replyId, pcm });
+    };
+    try {
+      output.currentTime = 5;
+      reply('first', 800);
+      reply('next', 2200);
+      expect(scheduledSources[0].start).toHaveBeenCalledWith(5.03);
+      output.currentTime = 5.05;
+      expect(sampleVoiceRigSpeech().jaw_drop).toBeGreaterThan(.4);
+      socketListeners.get('voice:realtime:interrupt')({ replyId: 'first' });
+      expect(sampleVoiceRigSpeech()).toEqual({});
+      output.currentTime = 5.16;
+      scheduledSources[0].onended();
+      expect(sampleVoiceRigSpeech().lip_corner_puller_l).toBeGreaterThan(.1);
+      handle.interrupt();
+      expect(sampleVoiceRigSpeech()).toEqual({});
+    } finally {
+      off();
+      handle.stop();
+    }
   });
 
   it('with the avatar running, renders reply audio in segments before playing each, and drops them on interrupt', async () => {

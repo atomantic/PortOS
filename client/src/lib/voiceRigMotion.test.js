@@ -22,3 +22,25 @@ it('shares a pucker across two aliases and preserves the imported face during sp
   resetVoiceRigPose(weights, dictionary);
   expect(weights).toEqual([0, 0, 0, .04, .68]);
 });
+
+it('reaches lip contact during a brief consonant without removing the authored expression', () => {
+  const weights = [.5, 0, .65];
+  const dictionary = { jaw_drop: 0, lip_pressor_l: 1, browInnerUp: 2 };
+  const closed = { lip_pressor_l: .2 };
+  for (let n = 0; n < 3; n++) interpolateVoiceRigPose(weights, dictionary, closed, 1 / 60);
+  expect(weights[0]).toBeLessThan(.01);
+  expect(weights[1]).toBeGreaterThan(.19);
+  expect(weights[2]).toBe(.65);
+});
+
+it('uses the same eyelid motion through lip contact and the same jaw release through blinks', () => {
+  const dictionary = { jaw_drop: 0, eyes_closed_l: 1 };
+  const at = target => {
+    const weights = [.5, 0];
+    interpolateVoiceRigPose(weights, dictionary, target, 1 / 60);
+    return weights;
+  };
+  const blink = at({ eyes_closed_l: 1 });
+  expect(blink[0]).toBe(at({})[0]);
+  expect(blink[1]).toBe(at({ eyes_closed_l: 1, jaw_drop: .4 })[1]);
+});

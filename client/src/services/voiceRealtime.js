@@ -18,7 +18,7 @@ import { primeWebKitAudioContext } from './voiceAudioContext.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
 import { getVoiceOutputVisualizer, getVoiceVolume, isVoiceMuted, onVoiceAudioPrefs } from './voicePlayback.js';
 import { encodePcmToWav } from '../lib/audioRecorder.js';
-import { registerVoiceRigOutput, resetVoiceRigOutput } from './voiceRigAudio.js';
+import { registerVoiceRigOutput, resetVoiceRigOutput, trackVoiceRigBuffer } from './voiceRigAudio.js';
 import { captureTimeMs, createPlaybackReference, deviceTimeMs, inputLatencyOf, supportsPlaybackReference } from './voicePlaybackReference.js';
 
 const MIC_RATE = 16000;
@@ -259,7 +259,8 @@ export const startRealtimeCall = async (handlers = {}) => {
     nextAt = at + buffer.duration;
     rec.clips.push({ at, duration: buffer.duration });
     rec.sources.add(src);
-    src.onended = () => rec.sources.delete(src);
+    const releaseRig = trackVoiceRigBuffer(outGain, src, at);
+    src.onended = () => { releaseRig(); rec.sources.delete(src); };
     return { at, duration: buffer.duration };
   };
 
@@ -301,7 +302,7 @@ export const startRealtimeCall = async (handlers = {}) => {
   }, 100);
 
   const stopReply = (rec) => {
-    if (isAudible(rec)) resetVoiceRigOutput(outGain);
+    if (isAudible(rec)) resetVoiceRigOutput(outGain, rec.sources);
     if (rec.stopped) return;
     rec.stopped = true;
     rec.release();

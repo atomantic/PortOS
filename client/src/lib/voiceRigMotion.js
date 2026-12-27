@@ -33,13 +33,17 @@ export function resetVoiceRigPose(weights, dictionary) {
 }
 
 export function interpolateVoiceRigPose(weights, dictionary, target, deltaSeconds, scales) {
-  const alpha = 1 - Math.exp(-Math.max(0, deltaSeconds) / .04);
+  // Brief closures must reach contact before the next vowel starts.
+  const dt = Math.max(0, deltaSeconds);
+  const alpha = 1 - Math.exp(-dt / .04);
+  const contact = target.lip_pressor_l > .07 || !target.jaw_drop;
+  const mouthAlpha = contact ? 1 - Math.exp(-dt / .012) : alpha;
   for (const name of RIG_MOUTH_TARGETS) {
     const index = dictionary[name];
     if (index === undefined) continue;
     const value = Number.isFinite(target[name]) ? target[name] : 0;
     const desired = Math.max(0, Math.min(1, value * (scales?.[name] ?? 1)));
-    weights[index] += (desired - weights[index]) * alpha;
+    weights[index] += (desired - weights[index]) * (name.startsWith('eyes_closed_') ? alpha : mouthAlpha);
     if (Math.abs(weights[index] - desired) < .001) weights[index] = desired;
   }
 }

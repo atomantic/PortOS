@@ -5,6 +5,8 @@
  * normal and realtime transports register sinks, never microphone inputs.
  */
 import { NEUTRAL_RIG_POSE, weightsForViseme } from '../lib/voiceRigMotion.js';
+import { createVoiceRigSpectrum } from '../lib/voiceRigSpectrum.js';
+import { deviceTimeMs } from './voicePlaybackReference.js';
 import { rmsLevel } from '../lib/callAudioBridge.js';
 
 const ROOT = '/voice-rig/head-audio';
@@ -51,6 +53,8 @@ function disconnect(record) {
   record.pending = false;
   record.pose = null;
   record.samples = null;
+  record.spectrum = null;
+  record.frames.length = 0;
   if (record.node) {
     if (record.node.port) {
       record.node.port.onmessage = null;
@@ -78,18 +82,97 @@ function attachFallback(record, generation) {
       record.source.connect(analyser);
     }
   } catch { disconnect(record); }
-  if (speaking) emitPose();
+  if (speaking && !record.clips) emitPose();
 }
 
-export function sampleVoiceRigFallback() {
+function sampleLevel(record) {
+  if (!record.samples) return 0;
+  try {
+    record.node.getFloatTimeDomainData(record.samples);
+    return rmsLevel(record.samples);
+  } catch {
+    disconnect(record);
+    return 0;
+  }
+}
+
+// The transports own the sources and release each one on completion. Keep
+// their schedule, never a second copy of an utterance or an audio timer.
+export function trackVoiceRigBuffer(output, source, at) {
+  const buffer = source.buffer;
+  if (!buffer?.copyFromChannel || !Number.isFinite(at)) return noop;
+  for (const record of records) {
+    if (record.source !== output) continue;
+    // Realtime explicitly creates 24 kHz buffers even if the output device
+    // uses a different sample rate. Decoded TTS uses the context rate.
+    if (record.rate !== buffer.sampleRate) {
+      record.rate = buffer.sampleRate;
+      record.spectrum = null;
+    }
+    record.clips ??= new Map();
+    record.clips.set(source, { at, buffer });
+    if (source.element) {
+      record.element = source.element;
+      record.frames.length = 0;
+    }
+    return () => {
+      if (record.clips.delete(source) && source.element) record.element = null;
+    };
+  }
+  return noop;
+}
+
+// The device may present sound well after Web Audio renders it (Bluetooth).
+// Hold only the corresponding poses, including the tail of completed packets.
+// Cap history if an output clock stalls or reports an invalid delay.
+function speakerPose(record, time, pose) {
+  const { context, frames } = record;
+  const when = deviceTimeMs(context, time);
+  const now = performance.now();
+  if (!(when > now) || when - now > 1000) {
+    frames.length = 0;
+    return pose;
+  }
+  if (pose !== NEUTRAL_RIG_POSE || frames.at(-1)?.pose !== NEUTRAL_RIG_POSE) {
+    frames.push({ when, pose });
+  }
+  while (frames.length > 180 || (frames.length > 1 && frames[1].when <= now)) frames.shift();
+  if (frames[0].when > now) return NEUTRAL_RIG_POSE;
+  const current = frames[0].pose;
+  if (current === NEUTRAL_RIG_POSE) frames.shift();
+  return current;
+}
+
+export function sampleVoiceRigSpeech() {
+  if (!listeners.size) return NEUTRAL_RIG_POSE;
+  let active;
   let level = 0;
   for (const record of records) {
-    if (!record.samples || record.context.state !== 'running') continue;
-    try {
-      record.node.getFloatTimeDomainData(record.samples);
-      level = Math.max(level, rmsLevel(record.samples));
-    } catch { disconnect(record); }
+    const { element, context } = record;
+    const silent = element ? element.paused || element.muted || element.volume === 0
+      : context.state !== 'running' || record.source.gain?.value === 0;
+    if (silent) {
+      record.frames.length = 0;
+      continue;
+    }
+    if (record.clips) {
+      if (!record.clips.size && !record.frames.length) continue;
+      try {
+        record.spectrum ??= createVoiceRigSpectrum(record.rate);
+        const time = (element || context).currentTime;
+        const hint = !element && performance.now() - record.updated < 200 ? record.pose : null;
+        const target = record.spectrum(record.clips.values(), time, hint);
+        const pose = element ? target : speakerPose(record, time, target);
+        if (pose !== NEUTRAL_RIG_POSE) return pose;
+        continue;
+      } catch {
+        // A buffer may be unavailable. Use the parallel tap for this clip.
+      }
+    }
+    level = Math.max(level, sampleLevel(record));
+    if (record.pose && (!active || record.updated > active.updated)) active = record;
   }
+  if (active && performance.now() - active.updated < 200) return active.pose;
   // Gate the noise floor and cap opening at the driver's widest vowel.
   return level > .005 ? { jaw_drop: Math.min(.57, (level - .005) * 4) } : NEUTRAL_RIG_POSE;
 }
@@ -128,7 +211,9 @@ async function attach(record) {
         record.updated = performance.now();
       } else if (data?.event === 'ended' || data?.event === 'end') record.pose = null;
       else return;
-      emitPose();
+      // With a playback clock, a late worklet end is only the end of a
+      // consonant hint. It must not reset a vowel already on the screen.
+      if (!record.clips) emitPose();
     };
     record.source.connect(node);
   } catch {
@@ -138,11 +223,12 @@ async function attach(record) {
 
 export function registerVoiceRigOutput(context, source) {
   if (!context || !source) return noop;
-  const record = { context, source, node: null, samples: null, pose: null, updated: 0, generation: 0, pending: false };
+  const record = { context, source, frames: [], node: null, samples: null, pose: null, updated: 0, generation: 0, pending: false };
   records.add(record);
   void attach(record);
   return () => {
     records.delete(record);
+    record.clips?.clear();
     disconnect(record);
     emitPose();
   };
@@ -159,9 +245,15 @@ export function subscribeVoiceRigSpeech(listener) {
 }
 
 /** Invalidation on actual interrupt/hangup; an old callback cannot reopen a mouth. */
-export function resetVoiceRigOutput(source) {
+export function resetVoiceRigOutput(source, stoppedSources) {
   for (const record of records) {
     if (source && record.source !== source) continue;
+    if (stoppedSources) {
+      for (const stopped of stoppedSources) record.clips?.delete(stopped);
+    } else {
+      record.clips?.clear();
+      record.element = null;
+    }
     disconnect(record);
     void attach(record);
   }
