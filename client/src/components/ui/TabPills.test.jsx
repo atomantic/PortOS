@@ -3,7 +3,13 @@ import { render, screen, within, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Users, MapPin, Package } from '../icons';
 
-import TabPills, { EDGE_FADE_CLEARANCE, TabPanel } from './TabPills';
+import TabPills, {
+  CHEVRON_WIDTH,
+  EDGE_FADE_CLEARANCE,
+  FADE_RAMP_WIDTH,
+  TabPanel,
+  computeEdgeFadeGeometry,
+} from './TabPills';
 
 const sampleTabs = [
   { id: 'cast', label: 'Cast', icon: Users, count: 3 },
@@ -614,6 +620,8 @@ describe('TabPills — fade-aware active-tab reveal and variant exclusions', () 
     const scrollBy = vi.spyOn(strip, 'scrollBy').mockImplementation(() => {});
     act(() => { for (const cb of resize) cb(); });
 
+    expect(CHEVRON_WIDTH).toBe(44);
+    expect(FADE_RAMP_WIDTH).toBe(24);
     expect(EDGE_FADE_CLEARANCE).toBe(68);
 
     // Selecting a middle tab whose right edge sits inside the 68px right fade (290 > 300 - 68 = 232)
@@ -622,22 +630,47 @@ describe('TabPills — fade-aware active-tab reveal and variant exclusions', () 
     vi.spyOn(places, 'getBoundingClientRect').mockReturnValue({ left: 210, right: 290 });
     rerender(<TabPills variant="pills" tabs={fourIconTabs} activeTab="places" onChange={() => {}} />);
     expect(scrollBy).toHaveBeenLastCalledWith({ left: 58, behavior: 'instant' });
+    expect(strip.style.getPropertyValue('--tab-fade-transparent')).toBe('44px');
+    expect(strip.style.getPropertyValue('--tab-fade-opaque')).toBe('68px');
 
     // Selecting a middle tab whose left edge sits inside the 68px left fade (10 < 68) while scrolled
     // scrolls left by -58px so the leading fade and chevron never obscure its label.
     strip.scrollLeft = 120;
+    fireEvent.scroll(strip);
     const objects = screen.getByRole('tab', { name: /Objects/ });
     vi.spyOn(objects, 'getBoundingClientRect').mockReturnValue({ left: 10, right: 90 });
     rerender(<TabPills variant="pills" tabs={fourIconTabs} activeTab="objects" onChange={() => {}} />);
     expect(scrollBy).toHaveBeenLastCalledWith({ left: -58, behavior: 'instant' });
+    expect(strip).toHaveClass('tab-strip-fade-both');
+    expect(strip.style.getPropertyValue('--tab-fade-transparent')).toBe('44px');
+    expect(strip.style.getPropertyValue('--tab-fade-opaque')).toBe('68px');
 
-    // On a narrow viewport where 2 * EDGE_FADE_CLEARANCE + tabWidth exceeds clientWidth,
-    // clearance is bounded by maxClearance = floor((clientWidth - tabWidth) / 2).
+    // On a narrow viewport (180px strip, 80px tab) where 2 * EDGE_FADE_CLEARANCE + tabWidth > clientWidth,
+    // both reveal clearance AND the rendered CSS mask ramp shrink together to 50px, leaving the full 80px
+    // center [50, 130] opaque while keeping 44px transparent zones behind both chevrons.
     Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 180 });
     vi.spyOn(places, 'getBoundingClientRect').mockReturnValue({ left: 90, right: 170 });
     rerender(<TabPills variant="pills" tabs={fourIconTabs} activeTab="places" onChange={() => {}} />);
-    // tabWidth = 80, maxClearance = floor((180 - 80) / 2) = 50, safeRight = 180 - 50 = 130, delta = 170 - 130 = 40
+    // tabWidth = 80, perEdgeBudget = floor((180 - 80) / 2) = 50, safeRight = 180 - 50 = 130, delta = 170 - 130 = 40
     expect(scrollBy).toHaveBeenLastCalledWith({ left: 40, behavior: 'instant' });
+    expect(strip).toHaveClass('tab-strip-fade-both');
+    expect(strip.style.getPropertyValue('--tab-fade-transparent')).toBe('44px');
+    expect(strip.style.getPropertyValue('--tab-fade-opaque')).toBe('50px');
+    expect(screen.getByRole('button', { name: 'Scroll tabs left' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Scroll tabs right' })).toBeInTheDocument();
+
+    // Below 2 * CHEVRON_WIDTH + tabWidth (e.g. 120px strip, 80px tab), overlaid 44px chevrons cannot fit:
+    // chevrons are omitted and the fade ramp shrinks to 0..20px so [20, 100] stays 100% opaque without crossing.
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 120 });
+    vi.spyOn(objects, 'getBoundingClientRect').mockReturnValue({ left: 30, right: 110 });
+    rerender(<TabPills variant="pills" tabs={fourIconTabs} activeTab="objects" onChange={() => {}} />);
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 10, behavior: 'instant' });
+    expect(screen.queryByRole('button', { name: 'Scroll tabs left' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Scroll tabs right' })).toBeNull();
+    expect(strip).toHaveClass('tab-strip-fade-both');
+    expect(strip.style.getPropertyValue('--tab-fade-transparent')).toBe('0px');
+    expect(strip.style.getPropertyValue('--tab-fade-opaque')).toBe('20px');
+
     Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 300 });
 
     // Selecting the last tab scrolls flush to the trailing edge (no extra clearance needed once right fade clears).
@@ -646,6 +679,43 @@ describe('TabPills — fade-aware active-tab reveal and variant exclusions', () 
     rerender(<TabPills variant="pills" tabs={fourIconTabs} activeTab="events" onChange={() => {}} />);
     expect(scrollBy).toHaveBeenLastCalledWith({ left: 40, behavior: 'instant' });
     vi.unstubAllGlobals();
+  });
+
+  it('computeEdgeFadeGeometry couples mask stops and chevron eligibility across all container widths', () => {
+    // Wide container: full 44px transparent + 24px ramp = 68px
+    expect(computeEdgeFadeGeometry({
+      clientWidth: 300, activeTabWidth: 80, hasOverflow: true, showLeft: true, showRight: true,
+    })).toEqual({ canOverlayChevrons: true, transparentStop: 44, opaqueStop: 68, clearance: 68 });
+
+    // Medium-narrow (180px strip, 80px tab): fits both 44px chevrons + 6px ramp -> 80px fully opaque center
+    expect(computeEdgeFadeGeometry({
+      clientWidth: 180, activeTabWidth: 80, hasOverflow: true, showLeft: true, showRight: true,
+    })).toEqual({ canOverlayChevrons: true, transparentStop: 44, opaqueStop: 50, clearance: 50 });
+
+    // Exact chevron boundary (168px strip, 80px tab): crisp 44px transparent edge, 0px ramp
+    expect(computeEdgeFadeGeometry({
+      clientWidth: 168, activeTabWidth: 80, hasOverflow: true, showLeft: true, showRight: true,
+    })).toEqual({ canOverlayChevrons: true, transparentStop: 44, opaqueStop: 44, clearance: 44 });
+
+    // Below 136px (120px strip, 80px tab): omits overlaid chevrons, 20px non-crossing ramp -> 80px opaque center
+    expect(computeEdgeFadeGeometry({
+      clientWidth: 120, activeTabWidth: 80, hasOverflow: true, showLeft: true, showRight: true,
+    })).toEqual({ canOverlayChevrons: false, transparentStop: 0, opaqueStop: 20, clearance: 20 });
+
+    // Tab fills entire strip (80px strip, 80px tab): no chevrons, no fade mask
+    expect(computeEdgeFadeGeometry({
+      clientWidth: 80, activeTabWidth: 80, hasOverflow: true, showLeft: true, showRight: true,
+    })).toEqual({ canOverlayChevrons: false, transparentStop: 0, opaqueStop: 0, clearance: 0 });
+
+    // Single active edge on narrow strip (130px strip, 80px tab, right only): fits single 44px chevron + 6px ramp
+    expect(computeEdgeFadeGeometry({
+      clientWidth: 130, activeTabWidth: 80, hasOverflow: true, showLeft: false, showRight: true,
+    })).toEqual({ canOverlayChevrons: true, transparentStop: 44, opaqueStop: 50, clearance: 50 });
+
+    // No overflow: zero stops, no chevrons
+    expect(computeEdgeFadeGeometry({
+      clientWidth: 300, activeTabWidth: 80, hasOverflow: false, showLeft: true, showRight: true,
+    })).toEqual({ canOverlayChevrons: false, transparentStop: 0, opaqueStop: 0, clearance: 0 });
   });
 
   it.each(['underline', 'pills'])('keeps all labels visible on %s bars with 4+ icon or iconless tabs', (variant) => {

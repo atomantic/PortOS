@@ -662,18 +662,62 @@ input[type="color"],
   display: none;
 }
 
-/* Horizontal edge fade masks for scrollable tab strips (clears 44px edge chevrons with a 24px fade ramp to 68px) */
+/* Horizontal edge fade masks for scrollable tab strips.
+   Defaults clear 44px overlaid edge chevrons with a 24px fade ramp to 68px;
+   TabPills overrides --tab-fade-transparent and --tab-fade-opaque dynamically
+   on narrow containers so the ramp stays coupled to the available region and
+   never overlaps the selected tab or crosses at the center. */
 .tab-strip-fade-left {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, transparent 44px, #000 68px, #000 100%);
-  mask-image: linear-gradient(to right, transparent 0, transparent 44px, #000 68px, #000 100%);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    transparent var(--tab-fade-transparent, 44px),
+    #000 var(--tab-fade-opaque, 68px),
+    #000 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    transparent var(--tab-fade-transparent, 44px),
+    #000 var(--tab-fade-opaque, 68px),
+    #000 100%
+  );
 }
 .tab-strip-fade-right {
-  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 68px), transparent calc(100% - 44px), transparent 100%);
-  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 68px), transparent calc(100% - 44px), transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(100% - var(--tab-fade-opaque, 68px)),
+    transparent calc(100% - var(--tab-fade-transparent, 44px)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(100% - var(--tab-fade-opaque, 68px)),
+    transparent calc(100% - var(--tab-fade-transparent, 44px)),
+    transparent 100%
+  );
 }
 .tab-strip-fade-both {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, transparent 44px, #000 68px, #000 calc(100% - 68px), transparent calc(100% - 44px), transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0, transparent 44px, #000 68px, #000 calc(100% - 68px), transparent calc(100% - 44px), transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    transparent var(--tab-fade-transparent, 44px),
+    #000 var(--tab-fade-opaque, 68px),
+    #000 calc(100% - var(--tab-fade-opaque, 68px)),
+    transparent calc(100% - var(--tab-fade-transparent, 44px)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    transparent var(--tab-fade-transparent, 44px),
+    #000 var(--tab-fade-opaque, 68px),
+    #000 calc(100% - var(--tab-fade-opaque, 68px)),
+    transparent calc(100% - var(--tab-fade-transparent, 44px)),
+    transparent 100%
+  );
 }
 
 /* Custom animations */
