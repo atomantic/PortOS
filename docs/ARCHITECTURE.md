@@ -120,8 +120,8 @@ A new endpoint also needs the registrations below. Each one has a guard that
 fails when it is missing. Guards under `server/test/guards/` run through three
 runners: `server/test/guards/modules.guard.test.js`, `repo.guard.test.js` and
 `runtime.guard.test.js`. To run one check, use
-`npx vitest run test/guards/<runner> -t "<test name>"` from `server/`. Tests
-under `server/lib/` run directly with `npx vitest run <file>`.
+`npx --no-install vitest run test/guards/<runner> -t "<test name>"` from `server/`. Tests
+under `server/lib/` run directly with `npx --no-install vitest run <file>`.
 
 1. **Read access.** Every `/api` write is gated by host control by default
    (`server/lib/hostControlRoutes.js`). A write on a non-operator surface must
