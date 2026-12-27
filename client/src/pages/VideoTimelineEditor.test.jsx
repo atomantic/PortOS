@@ -875,7 +875,7 @@ describe('timeline render jobs', () => {
       const name = screen.getByRole('textbox', { name: 'Project name' });
       name.focus();
       fireEvent.change(name, { target: { value: 'Half a na' } });
-      act(() => lastEventSource().emit({ type: 'complete', result: { id: 'rendered-clip' } }));
+      act(() => lastEventSource().emit({ type: 'complete', result: { id: 'rendered-clip', filename: 'timeline-final.mp4' } }));
       expect(router.state.location.pathname).toBe('/media/timeline/p1');
       expect(name).toHaveFocus();
       expect(name).toHaveValue('Half a na');
@@ -883,8 +883,9 @@ describe('timeline render jobs', () => {
       await act(async () => name.blur());
       expect(screen.getByRole('link', { name: 'Open last render (just now)' }))
         .toHaveAttribute('href', '/media/history?preview=' + encodeURIComponent('video:rendered-clip'));
+      expect(screen.getByRole('link', { name: /^Download MP4/ })).toHaveAttribute('href', '/data/videos/timeline-final.mp4?download=1');
 
-      const lastRender = { historyId: 'rendered-clip', at: new Date().toISOString() };
+      const lastRender = { historyId: 'rendered-clip', filename: 'timeline-final.mp4', at: new Date().toISOString() };
       const refused = Object.assign(new Error('Unchanged'), { code: 'RENDER_UNCHANGED', context: { lastRender } });
       api.renderTimelineProject.mockRejectedValueOnce(refused).mockRejectedValueOnce(refused);
       const question = async () => {
@@ -892,6 +893,7 @@ describe('timeline render jobs', () => {
         return screen.findByRole('group', { name: 'This cut has not changed since its last render.' });
       };
       expect(await question()).toHaveFocus();
+      expect(screen.getByRole('link', { name: /^Download MP4/ })).toHaveAttribute('href', '/data/videos/timeline-final.mp4?download=1');
       fireEvent.keyDown(document.activeElement, { key: 'Escape' });
       await waitFor(() => expect(screen.getByRole('button', { name: 'Render' })).toHaveFocus());
       await question();
@@ -930,6 +932,25 @@ describe('timeline render jobs', () => {
 });
 
 describe('pending lane saves', () => {
+  it('offers the stored file on reopen and saves an edit immediately without offering the old cut as current', async () => {
+    const pending = deferred();
+    api.project = project({ segments: [clipSegment], lastRender: {
+      historyId: 'render', filename: 'timeline-name.mp4', at: '2026-01-01T00:00:00.000Z',
+    } });
+    api.updateTimelineProject.mockReturnValueOnce(pending.promise);
+    await renderEditor();
+    expect(await screen.findByRole('link', { name: /^Download MP4/ })).toHaveAttribute('href', '/data/videos/timeline-name.mp4?download=1');
+    expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save now' }));
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce());
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    await act(async () => pending.resolve({ updatedAt: '2026-01-02T00:00:00.000Z' }));
+    expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: /^Download older MP4/ })).toHaveAttribute('href', '/data/videos/timeline-name.mp4?download=1');
+    expect(api.renderTimelineProject).not.toHaveBeenCalled();
+  });
+
   it('flushes the latest edit exactly once when unmounted before the debounce', async () => {
     const view = renderEditorRoute();
     await awaitPageLoaded('Loading timeline project');

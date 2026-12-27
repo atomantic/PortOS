@@ -6,6 +6,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut } from '../../services/apiFilm.js';
 import { renderTimelineProject } from '../../services/apiImageVideo.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
+import RenderDownloads from '../media/RenderDownloads.jsx';
 import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
@@ -28,7 +29,7 @@ const cutRow = project => ({
   createdAt: project.createdAt, updatedAt: project.updatedAt,
 });
 
-export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, onChange, onJump, onHoldShots = null }) {
+export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, onChange, onJump, onHoldShots = null, summaryRef }) {
   const formId = useId();
   const mounted = useMounted();
   // `shortShotIds` are the shots a refusal named; `retry` is the cut to run again once Hold last frame has saved.
@@ -41,7 +42,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
     ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
     { events: CUT_EVENTS, resourceKey: workId, matchesEvent: event => event?.workId === workId },
   );
-  const cutBlocked = !revision?.contentHash || cutDisabled || cut.pending || !!plan.issues.length;
+  const cutBlocked = !revision?.contentHash || cutDisabled || cut.pending || startingRender || !!plan.issues.length;
   const cutInput = chapter => ({
     target: chapter ? 'chapter' : 'film',
     ...(chapter ? { chapterId: chapter.id } : {}),
@@ -175,15 +176,21 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
 
   return (
     <details>
-      <summary className="port-studio-btn cursor-pointer">Chapters</summary>
+      <summary ref={summaryRef} className="port-studio-btn cursor-pointer">Chapters</summary>
       <div className="mt-1.5 space-y-3 rounded border border-port-border bg-port-bg/40 p-2">
         <div className="space-y-1">
+          <h3 className="text-xs font-semibold">Render &amp; export</h3>
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => prepareCut(null)}>Prepare full-film cut</button>
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => exportTimeline(null)}>Export timeline (.otio)</button>
-          <p className="text-xs text-port-text-muted">Creates a new Video Timeline for review and MP4 rendering. Uses first saved takes, soundtrack, Film Look and shot looks. Fades, transitions and glitches render into the MP4; wipes and beat toggles stay preview-only. Export timeline (.otio) downloads a zip with an OpenTimelineIO file and its media for another editor; looks, fades and effects are not included.</p>
+          <p className="text-xs text-port-text-muted">Prepare a cut, then choose Render MP4 beside it. Video Timeline shows progress. Return here to download the finished video.</p>
+          <details className="text-xs text-port-text-muted">
+            <summary className="cursor-pointer">What’s included</summary>
+            The MP4 uses saved takes, soundtrack, Film Look, shot looks, fades, transitions and glitches. Wipes and beat toggles stay preview-only. Export timeline (.otio) downloads a ZIP with an OpenTimelineIO file and its media for another editor. Looks, fades and effects are not included.
+          </details>
           {cutDisabled && <p className="text-xs text-port-warning">Save the script and soundtrack before preparing a cut.</p>}
           {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses each shot's default take.</p>}
           {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
+          {startingRender && <p role="status" className="text-xs">Starting MP4 render…</p>}
           {cut.error && <p role="alert" className="text-xs text-port-error">{cut.error}<FfmpegSettingsLink error={cut.error} /></p>}
           {cut.error && cut.shortShotIds?.length > 0 && onHoldShots && (
             <button type="button" className="port-studio-btn" onClick={holdAndRetry}>
@@ -206,7 +213,8 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                         {stale && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
                         <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open</Link>
                         {item.lastRender && <Link className="port-studio-btn" aria-label={`Open ${item.lastRender.olderCut ? 'older render' : 'render'} of ${item.name}`} title={item.lastRender.olderCut ? 'The cut changed since this was rendered.' : undefined} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>{item.lastRender.olderCut ? 'Open older render' : 'Open render'}</Link>}
-                        {item.lastRender?.olderCut && <button type="button" className="port-studio-btn" disabled={startingRender} aria-label={`Render ${item.name}`} onClick={() => renderCut(item)}>Render</button>}
+                        {(!item.lastRender || item.lastRender.olderCut) && <button type="button" className="port-studio-btn" disabled={startingRender || cut.pending} aria-label={`Render ${item.name}`} onClick={() => renderCut(item)}>Render MP4</button>}
+                        <RenderDownloads name={item.name} lastRender={item.lastRender} stale={stale} />
                         {item.lastRender?.historyId && <ExportReviewButton className="port-studio-btn" historyId={item.lastRender.historyId} title={item.name} badge={item.review ?? null} />}
                       </span>
                     </li>
