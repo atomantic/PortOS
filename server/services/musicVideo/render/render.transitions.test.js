@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { findFfmpeg, findFfprobe } from '../../../lib/ffmpeg.js';
 import { FILTER_GRAPH_ARG_LIMIT, filterFileOptionFor, filterGraphViaFile } from '../../../lib/ffmpegFilterGraph.js';
 import {
-  MUSIC_VIDEO_TRANSITION_STYLES, glitchFrameParams, groupedEffectFrames, mergeGlitchFrames, musicVideoTransitionFilter, sceneTransitions, shotGlitchFrames, shotRewindWindows, transitionFrameAt, transitionGlitchFrames,
+  MUSIC_VIDEO_TRANSITION_STYLES, glitchFrameParams, groupedEffectFrames, indexTransitionFrames, mergeGlitchFrames, musicVideoTransitionFilter, sceneTransitions, shotGlitchFrames, shotRewindWindows, transitionFrameAt, transitionGlitchFrames,
 } from '../../../lib/musicVideo/musicVideoTransitions.js';
 import { buildMusicVideoFfmpegArgs } from './render.js';
 import { applySceneUpdate, varySceneWipes } from '../projects/projectsLogic.js';
@@ -715,6 +715,71 @@ describe('new optical light styles', () => {
     const grouped = groupedEffectFrames(merged);
     const frame24 = grouped.find((e) => e.frame === 24);
     expect(frame24.params.layers).toHaveLength(2);
+  });
+
+  it('indexes glitch frames in a Map with identical single, stacked, null, and invalid-style lookups without mutating entries', () => {
+    expect(indexTransitionFrames(null).size).toBe(0);
+    expect(indexTransitionFrames(undefined).size).toBe(0);
+    expect(indexTransitionFrames([]).size).toBe(0);
+    expect(transitionFrameAt(indexTransitionFrames([]), 0)).toBeNull();
+
+    const single = Object.freeze({ frame: 5, style: 'film-burn', index: 0 });
+    const firstLayer = Object.freeze({ frame: 24, style: 'corner-flare', index: 5, color: 'f9c57b', edge: 'left' });
+    const secondLayer = Object.freeze({ frame: 24, style: 'edge-fog', index: 5, color: 'e83814', edge: 'right' });
+    const invalidSingle = Object.freeze({ frame: 40, style: 'not-a-style', index: 0 });
+    const invalidStackA = Object.freeze({ frame: 41, style: 'not-a-style', index: 0 });
+    const invalidStackB = Object.freeze({ frame: 41, style: 'also-invalid', index: 0 });
+    const list = [single, firstLayer, secondLayer, invalidSingle, invalidStackA, invalidStackB];
+    const indexed = indexTransitionFrames(list);
+
+    expect(indexed).toBeInstanceOf(Map);
+    expect(indexed.size).toBe(4);
+
+    // Single effect matches array lookup and caches resolved object on repeat access.
+    const singleHit = transitionFrameAt(indexed, 5);
+    expect(singleHit).toEqual(transitionFrameAt(list, 5));
+    expect(singleHit.params).toBe(MUSIC_VIDEO_TRANSITION_STYLES['film-burn'].frames[0]);
+    expect(transitionFrameAt(indexed, 5)).toBe(singleHit);
+
+    // Stacked effects preserve layer order and match array lookup.
+    const stackedHit = transitionFrameAt(indexed, 24);
+    expect(stackedHit).toEqual(transitionFrameAt(list, 24));
+    expect(stackedHit.params.layers).toHaveLength(2);
+    expect(stackedHit.params.layers[0].glows[0]).toMatchObject({ shape: 'radial', color: 'f9c57b' });
+    expect(stackedHit.params.layers[1].glows[0]).toMatchObject({ side: 'right', color: 'e83814' });
+    expect(transitionFrameAt(indexed, 24)).toBe(stackedHit);
+
+    // Missing frames and frames where all entries have invalid styles resolve to null.
+    expect(transitionFrameAt(indexed, 999)).toBeNull();
+    expect(transitionFrameAt(indexed, 40)).toBeNull();
+    expect(transitionFrameAt(indexed, 41)).toBeNull();
+    expect(transitionFrameAt(list, 40)).toBeNull();
+    expect(transitionFrameAt(list, 41)).toBeNull();
+  });
+
+  it('keeps indexed transitionFrameAt lookups O(1) across large timelines', () => {
+    const large = [];
+    for (let frame = 0; frame < 60000; frame++) {
+      large.push({ frame, style: 'corner-flare', index: frame % 6, color: 'f9c57b', edge: 'left' });
+      if (frame % 3 === 0) large.push({ frame, style: 'edge-fog', index: frame % 6, color: 'e83814', edge: 'right' });
+    }
+    const indexed = indexTransitionFrames(large);
+    // Warm up a few frames and verify parity before timing.
+    for (const sample of [0, 123, 30000, 59999]) {
+      expect(transitionFrameAt(indexed, sample)).toEqual(transitionFrameAt(large, sample));
+    }
+
+    const t0 = performance.now();
+    let hits = 0;
+    for (let i = 0; i < 600; i++) {
+      const hit = transitionFrameAt(indexed, (i * 97) % 60000);
+      if (hit) hits++;
+    }
+    const indexedMs = performance.now() - t0;
+
+    expect(hits).toBe(600);
+    // 600 O(1) Map lookups should stay well under 50ms even on contended CI runners (vs hundreds of ms for linear scans).
+    expect(indexedMs).toBeLessThan(50);
   });
 });
 

@@ -6,7 +6,7 @@ import { shotImageUrl } from './sceneImageTreatmentUrls.js';
 import { normalizePreMusic } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { sceneImageEffect, scenePhotoSequence } from '../../../../../server/lib/musicVideo/musicVideoImageEffects.js';
 import {
-  mergeGlitchFrames, sceneImageEffectGlitchFrames, sceneShotGlitchFrames, sceneTransitionSections, transitionFrameAt, transitionGlitchFrames,
+  indexTransitionFrames, mergeGlitchFrames, sceneImageEffectGlitchFrames, sceneShotGlitchFrames, sceneTransitionSections, transitionFrameAt, transitionGlitchFrames,
 } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 
 // A shot with no span still previews its effect over this long.
@@ -30,13 +30,13 @@ export default function ScenePicturePreview({ scene, projectId, beats = [], fps 
   const glitches = useMemo(() => {
     const previewScene = { ...scene, startSec: 0, endSec: spanSec };
     const sections = sceneTransitionSections([previewScene], fps, { endSec: spanSec, cameras });
-    return mergeGlitchFrames(
+    return indexTransitionFrames(mergeGlitchFrames(
       transitionGlitchFrames(sections),
       sceneImageEffectGlitchFrames([previewScene], fps, { layered: true, endSec: spanSec, cameras }),
       sceneShotGlitchFrames([previewScene], fps, { endSec: spanSec, cameras }),
-    );
+    ));
   }, [scene, spanSec, fps, cameras]);
-  const hasPreview = Boolean(effect || sequence || glitches.length);
+  const hasPreview = Boolean(effect || sequence || glitches.size);
   const [playing, setPlaying] = useState(true);
   const [pausedAt, setPausedAt] = useState(0);
   const clampedPausedAt = Math.min(pausedAt, spanSec);
@@ -102,7 +102,7 @@ export default function ScenePicturePreview({ scene, projectId, beats = [], fps 
       ) : (
         <img src={src} alt="" onLoad={() => hasPreview && paintAt(playing ? getTime() : clampedPausedAt)} className="h-full w-full object-cover" />
       )}
-      {glitches.length > 0 && (
+      {glitches.size > 0 && (
         <canvas ref={canvasRef} tabIndex={-1} aria-hidden="true" data-testid="picture-preview-glitch" style={{ visibility: 'hidden' }}
           className="pointer-events-none absolute inset-0 h-full w-full" />
       )}
