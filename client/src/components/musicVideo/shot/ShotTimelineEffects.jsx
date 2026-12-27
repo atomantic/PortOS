@@ -4,7 +4,9 @@ import EffectThumb from './EffectThumb.jsx';
 import SceneCutEffect from '../scene/SceneCutEffect.jsx';
 import SceneGlitches from '../scene/SceneGlitches.jsx';
 import SceneTransitions from '../scene/SceneTransitions.jsx';
-import { MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_LABELS } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
+import {
+  MUSIC_VIDEO_TRANSITION_GROUPS, MUSIC_VIDEO_TRANSITION_GROUP_LABELS, MUSIC_VIDEO_TRANSITION_LABELS,
+} from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { effectTimeAt, effectTrimAt, glitchesWithEdit, timelineShotEffects } from '../../../lib/musicVideoTimelineEffects.js';
 
 // An effect at least this wide shows its name.
@@ -199,24 +201,31 @@ export function TimelineInShotEffects({ lanes, pxPerSec, shotName, selectedId = 
 function EffectStyleGrid({ onPick, picture, selected = null, labelFor, dense = false }) {
   const [playing, setPlaying] = useState(null);
   return (
-    <ul className={`grid gap-1.5 ${dense ? 'grid-cols-3' : 'grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]'}`}>
-      {MUSIC_VIDEO_TRANSITIONS.map((style) => {
-        const label = MUSIC_VIDEO_TRANSITION_LABELS[style];
-        const on = () => setPlaying(style);
-        const off = () => setPlaying((current) => (current === style ? null : current));
-        return (
-          <li key={style} className="min-w-0">
-            <button type="button" onClick={() => onPick?.(style)} disabled={!onPick} title={label}
-              aria-label={labelFor(label)} aria-pressed={selected == null ? undefined : selected === style}
-              onPointerEnter={on} onPointerLeave={off} onFocus={on} onBlur={off}
-              className={`w-full space-y-1 rounded border p-1 text-left ${dense ? 'text-[11px]' : 'text-xs'} text-port-text hover:border-port-accent disabled:opacity-50 ${selected === style ? 'border-port-accent bg-port-accent/15' : 'border-port-border bg-port-bg'}`}>
-              <EffectThumb style={style} src={picture} playing={playing === style} />
-              <span className="block break-words px-0.5 leading-tight">{label}</span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <div className={dense ? 'space-y-2' : 'space-y-3'}>
+      {Object.entries(MUSIC_VIDEO_TRANSITION_GROUPS).map(([group, styles]) => (
+        <div key={group} className="space-y-1">
+          <h4 className="px-0.5 text-[11px] font-medium text-port-text-muted">{MUSIC_VIDEO_TRANSITION_GROUP_LABELS[group]}</h4>
+          <ul className={`grid gap-1.5 ${dense ? 'grid-cols-3' : 'grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]'}`}>
+            {styles.map((style) => {
+              const label = MUSIC_VIDEO_TRANSITION_LABELS[style];
+              const on = () => setPlaying(style);
+              const off = () => setPlaying((current) => (current === style ? null : current));
+              return (
+                <li key={style} className="min-w-0">
+                  <button type="button" onClick={() => onPick?.(style)} disabled={!onPick} title={label}
+                    aria-label={labelFor(label)} aria-pressed={selected == null ? undefined : selected === style}
+                    onPointerEnter={on} onPointerLeave={off} onFocus={on} onBlur={off}
+                    className={`w-full space-y-1 rounded border p-1 text-left ${dense ? 'text-[11px]' : 'text-xs'} text-port-text hover:border-port-accent disabled:opacity-50 ${selected === style ? 'border-port-accent bg-port-accent/15' : 'border-port-border bg-port-bg'}`}>
+                    <EffectThumb style={style} src={picture} playing={playing === style} />
+                    <span className="block break-words px-0.5 leading-tight">{label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </div>
   );
 }
 

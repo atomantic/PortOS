@@ -4,10 +4,10 @@ import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { Plus, X } from '../../icons';
 import {
   MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_LENGTHS, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TINTED_GLITCHES,
-  MUSIC_VIDEO_TINTED_GLITCH_DEFAULT_COLORS, MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_LABELS,
+  MUSIC_VIDEO_TINTED_GLITCH_DEFAULT_COLORS, MUSIC_VIDEO_TRANSITION_GROUPS, MUSIC_VIDEO_TRANSITION_GROUP_LABELS, MUSIC_VIDEO_TRANSITION_LABELS,
 } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { normalizePreMusic } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
-import { canRewindFootage } from '../../../../../server/lib/musicVideo/musicVideoLayers.js';
+import { canRewindFootage, rewindFootageUnavailableReason } from '../../../../../server/lib/musicVideo/musicVideoLayers.js';
 import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
 
 // The time slider moves a frame at a time on the render's 24 fps grid.
@@ -20,7 +20,7 @@ const EDGE_LABELS = { left: 'Left edge', right: 'Right edge', top: 'Top edge', b
 export const NEW_GLITCH_STYLE = 'color-block';
 const DEFAULT_LEAK_COLOR = '#ff4f8a';
 /** One glitch: its style, when it hits (a slider over the shot), how long and strong it is, and how often it repeats. */
-function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRemove, disabled, canRewind }) {
+function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRemove, disabled, canRewind, rewindReason }) {
   // The sliders and color keep their own value while dragging and save once let go.
   const at = useFieldDraft(glitch.atSec, (text) => { if (Number(text) !== glitch.atSec) onCommit({ atSec: round3(Number(text)) }); });
   const savedStrength = glitch.strength ?? 1;
@@ -43,7 +43,11 @@ function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRem
         <select id={id('style')} value={glitch.style} disabled={disabled}
           onChange={(e) => onCommit({ style: e.target.value })}
           className={`min-w-0 ${selectCls}`}>
-          {MUSIC_VIDEO_TRANSITIONS.map((style) => <option key={style} value={style}>{MUSIC_VIDEO_TRANSITION_LABELS[style]}</option>)}
+          {Object.entries(MUSIC_VIDEO_TRANSITION_GROUPS).map(([group, styles]) => (
+            <optgroup key={group} label={MUSIC_VIDEO_TRANSITION_GROUP_LABELS[group]}>
+              {styles.map((style) => <option key={style} value={style}>{MUSIC_VIDEO_TRANSITION_LABELS[style]}</option>)}
+            </optgroup>
+          ))}
         </select>
         <span className="flex min-w-[8rem] flex-1 items-center gap-1">
           <label htmlFor={id('at')} className="shrink-0 tabular-nums text-port-text-muted">at {atSec.toFixed(2)}s</label>
@@ -110,11 +114,14 @@ function GlitchRow({ fieldId, index, glitch, spanSec, onCommit, onPreview, onRem
           </>
         )}
       </div>
-      {canRewind && glitch.style === 'vhs-rewind' && (
-        <label htmlFor={id('rewind')} className="flex min-h-[44px] items-center gap-2 pl-2 text-port-text pointer-fine:sm:min-h-0">
-          <input id={id('rewind')} type="checkbox" checked={glitch.rewindFootage === true} disabled={disabled}
+      {glitch.style === 'vhs-rewind' && (
+        <label htmlFor={id('rewind')} className={`flex min-h-[44px] items-center gap-2 pl-2 pointer-fine:sm:min-h-0 ${canRewind ? 'text-port-text' : 'text-port-text-muted'}`}>
+          <input id={id('rewind')} type="checkbox" checked={canRewind && glitch.rewindFootage === true} disabled={disabled || !canRewind}
             onChange={e => onCommit({ rewindFootage: e.target.checked || undefined })} />
-          <span>Rewind footage and catch up <span className="text-port-text-muted">· 4 frames minimum · audio stays in sync</span></span>
+          <span>
+            Rewind footage and catch up{' '}
+            <span className="text-port-text-muted">· {canRewind ? '4 frames minimum · audio stays in sync' : rewindReason}</span>
+          </span>
         </label>
       )}
     </li>
@@ -179,7 +186,9 @@ export default function SceneGlitches({ fieldId, scene, onChange, onPreview = nu
       {glitches.length > 0 && (
         <ul className="space-y-2">
           {glitches.map((glitch, index) => (
-            <GlitchRow key={index} fieldId={fieldId} index={index} glitch={glitch} spanSec={spanSec} disabled={disabled} canRewind={canRewindFootage(scene, renderMode)}
+            <GlitchRow key={index} fieldId={fieldId} index={index} glitch={glitch} spanSec={spanSec} disabled={disabled}
+              canRewind={canRewindFootage(scene, renderMode)}
+              rewindReason={rewindFootageUnavailableReason(scene, renderMode)}
               onCommit={(patch) => save(glitches.map((g, i) => (i === index ? withPatch(g, patch) : g)))}
               onPreview={onPreview ? (patch) => previewRow(index, patch) : null}
               onRemove={() => save(glitches.filter((_, i) => i !== index))} />
