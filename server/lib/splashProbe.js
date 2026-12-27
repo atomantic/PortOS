@@ -6,6 +6,12 @@ import { SPLASH_COMPANION_ORIGIN, SPLASH_MODEL, SPLASH_ORIGIN } from './splashRu
 import { createSingleFlight } from './singleFlight.js';
 
 const splashProbeFlight = createSingleFlight();
+const AMBIGUOUS_READY_STATUSES = new Set([401, 403, 408, 429]);
+
+function isValidModelEntry(item) {
+  return typeof item?.id === 'string' && item.id.trim().length > 0
+    && typeof item?.owned_by === 'string' && item.owned_by.trim().length > 0;
+}
 
 export function isLocalSplashProvider(provider) {
   if (provider?.splashBacked !== true) return false;
@@ -48,7 +54,7 @@ async function probeSplashEndpointOnce(expectedModel, origin) {
     }
     const body = await listing.json().catch(() => null);
     if (!Array.isArray(body?.data)) return { state: 'not-ready' };
-    const models = body.data.filter((item) => item?.owned_by === 'splash' && typeof item.id === 'string' && item.id);
+    const models = body.data.filter((item) => isValidModelEntry(item) && item.owned_by === 'splash');
     const model = models.find((item) => item.id === expectedModel) ?? models[0];
     if (model) {
       const window = [model.max_model_len, model.context_length].find((value) => Number.isSafeInteger(value) && value > 0);
@@ -60,10 +66,11 @@ async function probeSplashEndpointOnce(expectedModel, origin) {
         ...(typeof vision === 'boolean' && { vision }),
       };
     }
-    return { state: 'unrecognized' };
+    if (body.data.length > 0 && body.data.every(isValidModelEntry)) return { state: 'unrecognized' };
+    return { state: 'not-ready' };
   }
   if (ready) {
-    if (ready.status >= 500) return { state: 'not-ready' };
+    if (ready.status >= 500 || AMBIGUOUS_READY_STATUSES.has(ready.status)) return { state: 'not-ready' };
     return { state: 'unrecognized' };
   }
   return { state: 'missing' };
