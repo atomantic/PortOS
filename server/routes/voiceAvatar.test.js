@@ -147,6 +147,8 @@ it('keeps optional Callable status, install and immutable asset reads operator-o
   expect(isHostControlRoute('HEAD', base + '/callable/assets/js/index.js')).toBe(true);
   expect((await request(app).post(base + '/callable/install').send({ url: 'https://example.com/' })).status).toBe(400);
   expect((await request(app).get(base + '/callable/assets/private/credentials.json')).status).toBe(404);
+  // The notices remain installed on disk; the browser has no root asset caller.
+  expect((await request(app).get(base + '/callable/assets/LICENSE')).status).toBe(404);
 });
 
 it('exposes verified availability without an install and performs setup only for an explicit operator request', async () => {

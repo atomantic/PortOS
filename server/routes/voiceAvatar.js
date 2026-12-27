@@ -70,7 +70,6 @@ async function callableAsset(req, res) {
   });
   res.send(data);
 }
-router.get('/callable/assets/:name', asyncHandler(callableAsset));
 router.get('/callable/assets/:dir/:name', asyncHandler(callableAsset));
 router.get('/callable/assets/:dir/:subdir/:name', asyncHandler(callableAsset));
 router.get('/status', asyncHandler(async (_req, res) => { res.json(await getAvatarStatus()); }));

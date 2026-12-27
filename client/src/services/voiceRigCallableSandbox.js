@@ -1,5 +1,5 @@
 /** Privileged parent only fetches and verifies a pinned, data-only bundle. Execution is opaque and network-denied. */
-import { CALLABLE_ASSETS, CALLABLE_ASSET_ROOT, CALLABLE_BROWSER_VERIFIED } from '../../../server/lib/voice/callableAssets.js';
+import { CALLABLE_ASSETS, CALLABLE_BROWSER_VERIFIED } from '../../../server/lib/voice/callableAssets.js';
 import frameSource from './voiceRigCallableFrame.js?raw';
 import workerSource from './voiceRigCallable.worker.js?raw';
 import runtime from './voiceRigCallableRuntime.js?raw';
@@ -11,7 +11,13 @@ import { callableFrameDocument, supportsCallableBrowser } from './voiceRigCallab
 export const fetchVerifiedCallableAsset = async (name, signal) => {
   if (!Object.hasOwn(CALLABLE_ASSETS, name)) throw new Error('Unknown Callable Tiny asset');
   const pin = CALLABLE_ASSETS[name];
-  const response = await fetch(CALLABLE_ASSET_ROOT + name, {
+  // Runtime files have two or three path segments. License texts stay on
+  // the host and are never fetched into the executable inference context.
+  const [first, second, third, extra] = name.split('/');
+  if (!second || extra) throw new Error('Not a Callable Tiny runtime asset');
+  const path = third ? `/api/voice/avatar/callable/assets/${first}/${second}/${third}`
+    : `/api/voice/avatar/callable/assets/${first}/${second}`;
+  const response = await fetch(path, {
     method: 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
   });
   if (!response.ok || !response.body) throw new Error('Callable Tiny is unavailable');

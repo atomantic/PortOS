@@ -3,7 +3,6 @@
 // proof (134/134 finite frames). Any new model or runtime pin must repeat it.
 export const CALLABLE_BROWSER_VERIFIED = true;
 export const CALLABLE_VERSION = "0.9.0";
-export const CALLABLE_ASSET_ROOT = "/api/voice/avatar/callable/assets/";
 export const CALLABLE_ASSETS = Object.freeze({
   "LICENSE": {
     "package": "callable-npm",

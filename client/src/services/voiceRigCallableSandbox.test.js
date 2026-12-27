@@ -25,7 +25,7 @@ it('refuses an integrity failure before inserting an executable iframe', async (
   vi.stubGlobal('fetch', vi.fn(async () => new Response(payload)));
   await expect(fetchVerifiedCallableAsset('js/index.js')).rejects.toThrow('integrity check failed');
   expect(document.querySelector('iframe[title="Isolated local lip-sync runtime"]')).toBeNull();
-  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/voice/avatar/callable/assets/'), expect.objectContaining({
+  expect(fetch).toHaveBeenCalledWith('/api/voice/avatar/callable/assets/js/index.js', expect.objectContaining({
     method: 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
   }));
   expect(() => createCallableSandboxWorker()).toThrow('compatible secure Chromium browser');
@@ -42,4 +42,16 @@ it('limits experimental activation to secure Chromium 156+ without treating the 
   expect(supportsCallableBrowser({ ...chromium('156'), Worker: undefined })).toBe(false);
   expect(supportsCallableBrowser({ ...capabilities, navigator: { userAgent: 'CriOS Safari' } })).toBe(false);
   expect(supportsCallableBrowser({ ...capabilities, navigator: { userAgentData: { brands: [{ brand: 'Safari', version: '156' }] } } })).toBe(false);
+});
+
+it('fetches pinned nested runtime assets at their mounted path without fetching notices or unknown assets', async () => {
+  const fetchMock = vi.fn(async () => new Response(new Uint8Array(1)));
+  vi.stubGlobal('fetch', fetchMock);
+  await expect(fetchVerifiedCallableAsset('models/tiny/aud.onnx')).rejects.toThrow('asset size mismatch');
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/voice/avatar/callable/assets/models/tiny/aud.onnx', expect.objectContaining({
+    method: 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+  }));
+  await expect(fetchVerifiedCallableAsset('LICENSE')).rejects.toThrow('Not a Callable Tiny runtime asset');
+  await expect(fetchVerifiedCallableAsset('../private')).rejects.toThrow('Unknown Callable Tiny asset');
+  expect(fetchMock).toHaveBeenCalledOnce();
 });

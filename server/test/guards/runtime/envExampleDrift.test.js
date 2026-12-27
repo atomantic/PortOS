@@ -82,6 +82,7 @@ const INHERITED_ENV = {
   ProgramData: 'Windows-provided shared application data root',
   ProgramFiles: 'Windows-provided install root',
   SystemDrive: 'Windows-provided system drive letter',
+  SystemRoot: 'Windows-provided system directory, passed to native tar without inheriting application credentials',
   DYLD_LIBRARY_PATH: 'macOS dynamic-loader path, passed through to child processes',
   LD_LIBRARY_PATH: 'Linux dynamic-loader path, passed through to child processes',
   XDG_CACHE_HOME: 'XDG base-directory spec, set by the desktop environment',

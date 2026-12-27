@@ -1,6 +1,6 @@
 /** Explicit optional install; only pinned package bytes are downloaded or served. No npm scripts or executable extraction. */
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/childProcess.js';
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
