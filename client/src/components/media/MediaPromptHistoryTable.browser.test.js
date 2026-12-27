@@ -31,7 +31,7 @@ describe.skipIf(!chrome)('saved examination responsive table', () => {
               "import '/src/index.css';",
               "const row = { id: 'image', source: { sourceKind: 'image', filename: 'a'.repeat(120) + '.png' }, createdAt: '2026-01-01T00:00:00Z', imagePromptPreview: 'A lantern reflected in the rain. '.repeat(12), videoPromptPreview: 'b'.repeat(350) };",
               "const history = { items: [row, {...row, id: 'video', source: { sourceKind: 'video', filename: 'evening train.mp4' }}], hasMore: true };",
-              "createRoot(document.getElementById('root')).render(React.createElement('main', { className: 'p-3 max-w-full' }, React.createElement(MediaPromptHistoryTable, { history, offset: 0, onOpen: id => { window.openedId = id; }, onNewer() {}, onOlder() {} })));",
+              "createRoot(document.getElementById('root')).render(React.createElement('main', { className: 'p-3 max-w-full' }, React.createElement(MediaPromptHistoryTable, { history, offset: 0, onOpen: id => { window.openedId = id; }, onOpenSource: source => { window.openedSource = source.filename; }, onNewer() {}, onOlder() {} })));",
             ].join('\n');
           },
           configureServer(vite) {
@@ -68,6 +68,8 @@ describe.skipIf(!chrome)('saved examination responsive table', () => {
       expect(layout.display).toBe(containerWidth > 900 ? 'table' : 'block');
       expect(layout.scrollWidth).toBeLessThanOrEqual(layout.width + 1);
       expect(layout.rowOverflow).toBe(false);
+      await page.getByRole('button', { name: 'Open source media evening train.mp4' }).click();
+      expect(await page.evaluate(() => window.openedSource)).toBe('evening train.mp4');
       await page.getByRole('button', { name: /Open examination evening train/ }).click();
       expect(await page.evaluate(() => window.openedId)).toBe('video');
     } finally { await page.close(); }

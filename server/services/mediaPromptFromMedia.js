@@ -246,7 +246,7 @@ async function resolveVideoSource(videoId, expectedFilename) {
     throw new ServerError('Video not found', { status: 404, code: 'NOT_FOUND' });
   }
   if (expectedFilename && item.filename !== expectedFilename) {
-    throw new ServerError('The gallery video has changed. Select it again before sending it to OpenAI.', {
+    throw new ServerError('The gallery video has changed. Select it again before analyzing.', {
       status: 409, code: 'NATIVE_VIDEO_SOURCE_CHANGED',
     });
   }
@@ -303,7 +303,7 @@ async function resolveUploadSource(filename) {
 async function resolvePromptFromMediaSource({ sourceKind, filename, videoId }) {
   if (sourceKind === 'image') return resolveImagePath(filename);
   if (sourceKind === 'video') {
-    const { videoPath, extractId } = await (videoId ? resolveVideoSource(videoId) : resolveVideoFilename(filename));
+    const { videoPath, extractId } = await (videoId ? resolveVideoSource(videoId, filename) : resolveVideoFilename(filename));
     return sampleVideoFrames(videoPath, extractId);
   }
   if (sourceKind === 'upload') return resolveUploadSource(filename);

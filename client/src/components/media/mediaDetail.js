@@ -21,6 +21,16 @@ export function mediaRecordRef(item) {
   return null;
 }
 
+// The response identifies the analyzed source, not whichever item the viewer
+// currently has open (the analyzer can select a different source).
+export function savedAnalysisPrompt(result) {
+  const saved = result?.assetPromptSaved;
+  if (!saved || typeof saved.prompt !== 'string' || !saved.prompt.trim()) return null;
+  if (saved.kind === 'image' && saved.filename) return { item: { kind: 'image', filename: saved.filename, key: `image:${saved.filename}` }, prompt: saved.prompt };
+  if (saved.kind === 'video' && saved.id) return { item: { kind: 'video', id: saved.id, filename: saved.filename, key: `video:${saved.id}` }, prompt: saved.prompt };
+  return null;
+}
+
 // Synthetic items can use the preview alone. Board items accept HTTP(S)
 // and single-slash app paths.
 export function resolveMoodBoardPin(item) {
