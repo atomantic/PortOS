@@ -5,11 +5,12 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 import { closeLoopbackServer, startLoopbackServer, waitForAbort } from '../lib/testHelper.js';
 import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp } from '../test/helpers/hostControlTestHarness.js';
 
-const { auth, upstream, save, runStills } = vi.hoisted(() => ({
+const { auth, upstream, save, runStills, updatePrompt } = vi.hoisted(() => ({
   auth: { enabled: false },
   upstream: vi.fn(),
   save: vi.fn(async () => ({ id: 'example-examination' })),
   runStills: vi.fn(),
+  updatePrompt: vi.fn(async (_id, prompt) => ({ prompt })),
 }));
 vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: upstream }));
 // The gallery clip is a stub with no readable tags; `strip` decides what the location check returns.
@@ -30,6 +31,10 @@ vi.mock('../services/promptRunner.js', async original => ({
   runPromptThroughProvider: runStills,
 }));
 vi.mock('../services/mediaPromptHistory.js', () => ({ saveMediaPromptExamination: save }));
+vi.mock('../services/videoGen/historyOps.js', async original => ({
+  ...await original(),
+  updateHistoryItemPrompt: updatePrompt,
+}));
 vi.mock('../services/videoGen/history.js', async original => ({
   ...await original(),
   loadHistory: async () => [{ id: 'upload-00000000', filename: 'clip.mp4' }],
@@ -119,6 +124,7 @@ describe('manual native video Prompt From Media', () => {
       mediaKind: 'video', frameCount: 0, targets: ['video'], providerId: 'openai',
       model: 'gpt-6.3-astra', videoPrompt: 'A blue field interrupted by a yellow square and a chime',
       videoNegativePrompt: '', rationale: '', examinationId: 'example-examination',
+      assetPromptSaved: { kind: 'video', id: 'upload-00000000', filename: FILE, prompt: 'A blue field interrupted by a yellow square and a chime' },
     } });
     expect(calls()).toEqual([['/files', 'POST'], ['/responses', 'POST'], ['/files/' + ID, 'DELETE']]);
     const [upload, analyze, remove] = upstream.mock.calls.map(([, options]) => options);
@@ -136,9 +142,12 @@ describe('manual native video Prompt From Media', () => {
     });
     expect([upload.redirect, analyze.redirect, remove.redirect]).toEqual(['error', 'error', 'error']);
     expect(save).toHaveBeenCalledExactlyOnceWith(
-      { sourceKind: 'video', filename: FILE, videoId: undefined },
+      { sourceKind: 'video', filename: FILE, videoId: 'upload-00000000' },
       expect.objectContaining({ videoPrompt: expect.any(String) }),
     );
+    expect(updatePrompt).toHaveBeenCalledExactlyOnceWith('upload-00000000',
+      'A blue field interrupted by a yellow square and a chime',
+      { onlyIfMissing: true, expectedFilename: FILE });
   });
 
   it('uploads a clip with a filming location as a copy without it', async () => {

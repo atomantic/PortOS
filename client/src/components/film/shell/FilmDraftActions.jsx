@@ -8,7 +8,7 @@ import { FILM_LAYOUT_PRESETS } from '../filmDockLayout.js';
 import FilmProjectMenu from './FilmProjectMenu.jsx';
 import FilmVersionChanges from '../versions/FilmVersionChanges.jsx';
 import {
-  Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, Frame, List, Music, SlidersHorizontal, Sparkles, Type, Users, Zap,
+  Aperture, BookOpen, Box, Camera, Clapperboard, Download, FileText, Film as FilmIcon, FolderOpen, Frame, List, Music, SlidersHorizontal, Sparkles, Type, Users, Zap,
 } from '../../icons';
 
 export const FILM_PANEL_META = [
@@ -80,7 +80,7 @@ export default function FilmDraftActions({
           aria-disabled={busy || undefined}
           onClick={() => { if (!busy) draft.handleSave(); }}
         >
-          {draft.saving ? 'Saving…' : 'Save script'}
+          {draft.saving ? 'Saving…' : <span>Save<span className="max-sm:sr-only"> script</span></span>}
         </button>
       )}
       {script ? (
@@ -101,7 +101,10 @@ export default function FilmDraftActions({
           Read &amp; edit script
         </button>
       )}
-      <button type="button" className="port-studio-btn" onClick={showExports}>Render &amp; export</button>
+      <button type="button" className="port-studio-btn max-sm:min-h-11 max-sm:min-w-11" title="Render &amp; export" onClick={showExports}>
+        <Download size={16} className="sm:hidden" aria-hidden="true" />
+        <span className="max-sm:sr-only">Render &amp; export</span>
+      </button>
       <FilmProjectMenu work={work} draft={draft} renaming={rename} setRenaming={setRename} busy={busy} slotsBusy={slotsBusy}
         revision={revision} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount}
         summaryRef={projectRef} onSwitchVersion={onSwitchVersion}

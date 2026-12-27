@@ -1639,6 +1639,12 @@ ALTER TABLE music_video_projects
 
 CREATE INDEX IF NOT EXISTS idx_music_video_projects_live_created ON music_video_projects (created_at ASC) WHERE deleted = FALSE;
 
+CREATE TABLE IF NOT EXISTS media_releases (
+      id TEXT PRIMARY KEY,
+      data JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
 CREATE TABLE IF NOT EXISTS music_video_cuts (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL REFERENCES music_video_projects(id) ON DELETE CASCADE,
@@ -3119,6 +3125,10 @@ CREATE TRIGGER trg_tribe_touchpoints_audit AFTER UPDATE OR DELETE ON tribe_touch
 DROP TRIGGER IF EXISTS trg_music_video_projects_audit ON music_video_projects;
 
 CREATE TRIGGER trg_music_video_projects_audit AFTER UPDATE OR DELETE ON music_video_projects FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
+DROP TRIGGER IF EXISTS trg_media_releases_audit ON media_releases;
+
+CREATE TRIGGER trg_media_releases_audit AFTER UPDATE OR DELETE ON media_releases FOR EACH ROW EXECUTE FUNCTION record_audit_log();
 
 DROP TRIGGER IF EXISTS trg_music_video_cuts_audit ON music_video_cuts;
 

@@ -94,9 +94,68 @@ export async function insertImageIfAbsent(row, client) {
   }
 }
 
+// Chunk size for multi-row INSERTs on media_assets (bulk import + reconcile).
+const UPSERT_CHUNK = 500;
+
+/** Batch-insert published images into the derived gallery index without changing existing rows. */
+export async function insertImagesIfAbsentBatch(rows, client) {
+  if (!client || !Array.isArray(rows)) throw new Error('A transaction and image rows are required');
+  if (!rows.length) return;
+  const byKey = new Map();
+  for (const row of rows) {
+    if (!row || row.kind !== 'image') throw new Error('A transaction and image row are required');
+    const prior = byKey.get(row.mediaKey);
+    if (prior) {
+      if (prior.kind !== row.kind || prior.ref !== row.ref) {
+        throw new ServerError('Film image conflicts with an existing gallery entry', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+      }
+      continue;
+    }
+    byKey.set(row.mediaKey, row);
+  }
+  const deduped = [...byKey.values()];
+  const missingKeys = [];
+  for (let i = 0; i < deduped.length; i += UPSERT_CHUNK) {
+    const chunk = deduped.slice(i, i + UPSERT_CHUNK);
+    const values = [];
+    const params = [];
+    chunk.forEach((row, j) => {
+      const b = j * 6;
+      values.push(`($${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}::jsonb, $${b + 5}::text[], $${b + 6}, NOW())`);
+      params.push(row.mediaKey, row.kind, row.ref, toPgJson(row.data), row.provenanceRefs ?? [], row.createdAt);
+    });
+    const inserted = await client.query(
+      `INSERT INTO media_assets (media_key, kind, ref, data, provenance_refs, created_at, indexed_at)
+       VALUES ${values.join(', ')}
+       ON CONFLICT (media_key) DO NOTHING
+       RETURNING media_key`,
+      params,
+    );
+    if (inserted.rowCount < chunk.length) {
+      const insertedKeys = new Set(inserted.rows.map((r) => r.media_key));
+      for (const row of chunk) {
+        if (!insertedKeys.has(row.mediaKey)) missingKeys.push(row.mediaKey);
+      }
+    }
+  }
+  if (missingKeys.length) {
+    const existing = await client.query(
+      'SELECT media_key, kind, ref FROM media_assets WHERE media_key = ANY($1::text[]) ORDER BY media_key FOR UPDATE',
+      [missingKeys],
+    );
+    const existingByKey = new Map(existing.rows.map((r) => [r.media_key, r]));
+    for (const mediaKey of missingKeys) {
+      const row = byKey.get(mediaKey);
+      const found = existingByKey.get(mediaKey);
+      if (found?.kind !== row.kind || found?.ref !== row.ref) {
+        throw new ServerError('Film image conflicts with an existing gallery entry', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+      }
+    }
+  }
+}
+
 // Upsert many rows in chunked multi-row INSERTs so reconcile (which runs every
 // boot over the whole gallery) is a handful of round-trips, not one-per-asset.
-const UPSERT_CHUNK = 500;
 async function upsertAssets(rows, runQuery = query) {
   // Collapse duplicate media_keys BEFORE chunking (see `dedupeByKey` for why a
   // multi-row upsert cannot carry a repeated conflict key). Untreated, one throw

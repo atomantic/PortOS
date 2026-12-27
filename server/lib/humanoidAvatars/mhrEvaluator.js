@@ -536,6 +536,8 @@ function collapseSkinWeightsToMixamo(model, mhrToMixamo) {
   const jointsOut = new Uint16Array(n * 4);
   const weightsOut = new Float32Array(n * 4);
   const buckets = new Float32Array(17);
+  const topIdx = new Uint16Array(4);
+  const topW = new Float32Array(4);
 
   for (let v = 0; v < n; v++) {
     buckets.fill(0);
@@ -548,8 +550,8 @@ function collapseSkinWeightsToMixamo(model, mhrToMixamo) {
     }
 
     // Pick top 4 weights
-    const topIdx = [0, 0, 0, 0];
-    const topW = [0, 0, 0, 0];
+    topIdx.fill(0);
+    topW.fill(0);
     for (let j = 0; j < 17; j++) {
       const w = buckets[j];
       if (w <= 1e-6) continue;
@@ -580,6 +582,47 @@ function collapseSkinWeightsToMixamo(model, mhrToMixamo) {
   }
 
   return { joints: jointsOut, weights: weightsOut };
+}
+
+/**
+ * Extract per-vertex MHR jaw weight (joint 114) from 8-influence skinning data.
+ */
+function computeJawWeights(model) {
+  const vCount = model.vertexCount;
+  const jawIdx = MHR_SPECIAL_JOINTS.jaw;
+  const jawWeights = new Float32Array(vCount);
+  const { jointIds, weights } = model;
+  for (let v = 0; v < vCount; v++) {
+    const base8 = v * 8;
+    for (let k = 0; k < 8; k++) {
+      const w = weights[base8 + k];
+      if (w <= 1e-6) break;
+      if (jointIds[base8 + k] === jawIdx) {
+        jawWeights[v] = w;
+        break;
+      }
+    }
+  }
+  return jawWeights;
+}
+
+const mhrStaticTablesCache = new WeakMap();
+
+/**
+ * Lazily compute and cache model-invariant MHR lookup tables keyed by `model`.
+ * Returned typed arrays are shared across builds and must be treated as read-only.
+ */
+export function getMhrStaticTables(model) {
+  let cached = mhrStaticTablesCache.get(model);
+  if (!cached) {
+    const regions = Object.freeze(computeRegionMasks(model));
+    const mhrToMixamo = buildMhrToMixamoTable(model.parents);
+    const skinning = Object.freeze(collapseSkinWeightsToMixamo(model, mhrToMixamo));
+    const jawWeights = computeJawWeights(model);
+    cached = Object.freeze({ regions, mhrToMixamo, skinning, jawWeights });
+    mhrStaticTablesCache.set(model, cached);
+  }
+  return cached;
 }
 
 /**
@@ -650,7 +693,7 @@ export function evaluateMhrBody(model, rawSpec) {
   }
 
   // 2. Apply local anatomical sculpting
-  const regions = computeRegionMasks(model);
+  const { regions, skinning } = getMhrStaticTables(model);
   sculptBindMesh(bindVerts, model.base, regions, u);
 
   // 3. Evaluate 127-joint A-pose FK and skin mesh
@@ -697,8 +740,6 @@ export function evaluateMhrBody(model, rawSpec) {
     rightEye: toMeters(MHR_SPECIAL_JOINTS.rightEye),
   };
 
-  const mhrToMixamo = buildMhrToMixamoTable(model.parents);
-  const skinning = collapseSkinWeightsToMixamo(model, mhrToMixamo);
   const normals = computeSmoothNormals(positions, model.faces);
 
   return {

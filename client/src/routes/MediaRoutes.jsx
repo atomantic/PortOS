@@ -17,6 +17,7 @@ const FootageArchive = lazyWithReload(() => import('../pages/FootageArchive'));
 const MediaCollections = lazyWithReload(() => import('../pages/MediaCollections'));
 const MediaCollectionDetail = lazyWithReload(() => import('../pages/MediaCollectionDetail'));
 const MediaCollectionSyncView = lazyWithReload(() => import('../pages/MediaCollectionSyncView'));
+const MediaPublish = lazyWithReload(() => import('../pages/MediaPublish'));
 const VideoTimeline = lazyWithReload(() => import('../pages/VideoTimeline'));
 const VideoTimelineEditor = lazyWithReload(() => import('../pages/VideoTimelineEditor'));
 
@@ -43,6 +44,8 @@ export default function MediaRoutes() {
           <Route path="collections" element={<MediaCollections />} />
           <Route path="collections/:id" element={<MediaCollectionDetail />} />
           <Route path="collections/:id/sync" element={<MediaCollectionSyncView />} />
+          <Route path="publish" element={<MediaPublish />} />
+          <Route path="publish/:releaseId" element={<MediaPublish />} />
           <Route path="timeline" element={<VideoTimeline />} />
           <Route path="timeline/:projectId" element={<VideoTimelineEditor />} />
           <Route path="universe-builder/:universeId/canon" element={<UniverseRouteRedirect fromPrefix={/^\/media\/universe-builder/} to="/universes" />} />

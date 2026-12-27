@@ -638,6 +638,8 @@ describe('Film', () => {
       expect(link).toHaveAttribute('download', 'Harbor.mp4');
       expect(screen.getByRole('link', { name: 'Share MP4 of Harbor' })).toHaveAttribute('data-share-file');
       expect(screen.getAllByRole('link', { name: /Share MP4/ })).toHaveLength(1);
+      expect(screen.getByRole('link', { name: 'Publish Harbor' })).toHaveAttribute('href', '/media/publish/mp-h1');
+      expect(screen.queryByRole('link', { name: /Publish (River|Lake)/ })).not.toBeInTheDocument();
       expect(screen.getAllByRole('link', { name: /Download older MP4/ })).toHaveLength(2);
       expect(navigator.share).not.toHaveBeenCalled();
     } finally {
