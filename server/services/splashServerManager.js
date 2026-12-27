@@ -3,7 +3,7 @@
 import os from 'node:os';
 import { join } from 'node:path';
 import { lstat, mkdir } from 'node:fs/promises';
-import { splashSlotSchema } from '../lib/schema/splashSlot.js';
+import { splashSlotSaveSchema } from '../lib/schema/splashSlot.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { isLocalSplashModelId, isSplashSlotModelId, isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN,
   SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MEMORY_GIB, SPLASH_COMPANION_MIN_HOST_GIB, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN } from '../lib/splashRuntime.js';
@@ -174,6 +174,58 @@ export async function readSplashLocalCandidates(installedVersion) {
   })));
 }
 
+function describeSlotRecovery({ port, state, endpointState, endpointIndeterminate = false, prepared, localSelected, localModelAvailable }) {
+  if (state === 'port-in-use') {
+    if (endpointState === 'unrecognized' && !endpointIndeterminate) {
+      return {
+        detail: `Another HTTP service is using port ${port}. PortOS will not stop it. Edit this instance to choose a free port (existing provider presets pointing to port ${port} will need to be updated), or remove the saved configuration.`,
+        startBlockedReason: `Port ${port} is in use by another process. Edit to reassign the port before starting.`,
+        canEdit: true,
+        canRemove: true,
+      };
+    }
+    return {
+      detail: `Port ${port} is occupied, but PortOS could not verify whether the listener is a stalled Splash server or another process. PortOS keeps this configuration to protect served model files. Stop the listener or wait for it to respond, then refresh.`,
+      startBlockedReason: `Port ${port} is occupied by an unverified listener. Stop it or refresh once it responds.`,
+      canEdit: false,
+      canRemove: false,
+    };
+  }
+  if (state === 'not-ready') {
+    return {
+      detail: `A server on port ${port} is not ready or its model list could not be verified. PortOS keeps this configuration while it recovers to protect served model files. Wait for it to finish starting or stop it, then refresh.`,
+      startBlockedReason: `A server on port ${port} is not ready.`,
+      canEdit: false,
+      canRemove: false,
+    };
+  }
+  if (state === 'external') {
+    return {
+      detail: `An unmanaged Splash server is running on port ${port}. PortOS does not control it and keeps this configuration while it runs to protect served model files. Stop the external Splash server, then refresh to edit, move, or remove this instance.`,
+      startBlockedReason: `An external server is already running on port ${port}.`,
+      canEdit: false,
+      canRemove: false,
+    };
+  }
+  if (state === 'unknown') {
+    return {
+      detail: 'PortOS could not read PM2 status for this instance. Refresh to retry once PM2 is available.',
+      startBlockedReason: 'PM2 status is unavailable. Refresh to retry.',
+      canEdit: false,
+      canRemove: false,
+    };
+  }
+  if (state === 'stopped') {
+    const startBlockedReason = localSelected && !localModelAvailable
+      ? 'The selected local GGUF is unavailable. Edit this instance to choose an installed model.'
+      : !prepared
+        ? 'Prepare this instance model first before starting.'
+        : null;
+    return { detail: null, startBlockedReason, canEdit: true, canRemove: true };
+  }
+  return { detail: null, startBlockedReason: null, canEdit: false, canRemove: false };
+}
+
 export async function getSplashSlots() {
   const supported = usesInstallSidecars() && await supportsManagedSplash();
   if (!supported) return { supported, slots: [] };
@@ -193,32 +245,89 @@ export async function getSplashSlots() {
       ]);
       const localModel = candidates?.find(model => model.id === slot.model);
       const localSelected = isLocalSplashModelId(slot.model);
+      const localModelAvailable = Boolean(localModel);
+      const state = endpoint.state === 'external' ? (status.owned ? 'running' : 'external')
+        : status.active ? 'starting'
+          : status.app === null ? 'unknown'
+            : endpoint.state === 'not-ready' ? 'not-ready'
+              : listening ? 'port-in-use' : 'stopped';
+      const slotPrepared = localSelected ? Boolean(localModel?.prepared) : prepared.includes(slot.model);
+      const guidance = describeSlotRecovery({
+        port: slot.port,
+        state,
+        endpointState: endpoint.state,
+        endpointIndeterminate: Boolean(endpoint.indeterminate),
+        prepared: slotPrepared,
+        localSelected,
+        localModelAvailable,
+      });
       return {
-        ...slot, ...(localSelected ? { localModelAvailable: Boolean(localModel), modelLabel: localModel?.label || slot.name } : {}),
+        ...slot, ...(localSelected ? { localModelAvailable, modelLabel: localModel?.label || slot.name } : {}),
         endpoint: `http://127.0.0.1:${slot.port}/v1`,
         managed: status.owned, active: Boolean(status.active),
         operation: target.operation(),
-        state: endpoint.state === 'external' ? (status.owned ? 'running' : 'external')
-          : status.active ? 'starting' : status.app === null ? 'unknown' : listening ? 'port-in-use' : 'stopped',
-        servedModel: endpoint.model || null, prepared: localSelected ? Boolean(localModel?.prepared) : prepared.includes(slot.model),
+        state,
+        servedModel: endpoint.model || null, prepared: slotPrepared,
+        ...guidance,
         recentLogs: status.owned && !status.active ? await target.recentLogs(status) : [],
       };
     })),
   };
 }
 
+async function assertNoLiveUnmanagedSplash(target, existingSlot, action) {
+  if (!await target.hasListener()) return;
+  const endpoint = await probeSplashEndpoint(existingSlot.model, { port: existingSlot.port });
+  if (endpoint.state === 'unrecognized' && !endpoint.indeterminate) return;
+  if (endpoint.state === 'external' || endpoint.state === 'not-ready') {
+    throw fail(
+      `An unmanaged Splash server is still running on port ${existingSlot.port}. Stop it before ${action} this instance so PortOS can continue protecting its model files.`,
+    );
+  }
+  throw fail(
+    `Port ${existingSlot.port} is occupied, but PortOS could not verify that the listener is unrelated to Splash. Stop the listener or wait for it to respond before ${action} this instance.`,
+  );
+}
+
 export function saveSplashSlot(input) {
-  const slot = splashSlotSchema.parse(input);
-  return withInstanceOperation(slotDaemon(slot.port), 'slot-save', async () => {
+  const { previousPort, ...slot } = splashSlotSaveSchema.parse(input);
+  const moving = previousPort !== undefined && previousPort !== slot.port;
+  const lockedInstances = moving
+    ? [{ port: previousPort, daemon: slotDaemon(previousPort) }, { port: slot.port, daemon: slotDaemon(slot.port) }]
+    : [{ port: slot.port, daemon: slotDaemon(slot.port) }];
+  return withInstanceOperations(lockedInstances, 'slot-save', async () => {
     if (isLocalSplashModelId(slot.model)) await requireSplashLocalModel(slot.model);
     if (slot.maxMemoryGib > Math.floor(os.totalmem() / 2 ** 30)) throw fail('A slot memory budget cannot exceed host memory.', 400);
     const version = await readInstalledSplashVersion();
+    let previousTarget = null;
+    let previousStatus = null;
+    if (moving) {
+      const previousSlot = await requireSlot(previousPort);
+      const existing = await configuredSplashSlots();
+      if (existing.some(item => item.port === slot.port)) {
+        throw fail(`Port ${slot.port} is already assigned to another Splash instance.`, 409, 'SPLASH_PORT_IN_USE');
+      }
+      previousTarget = slotDaemon(previousPort);
+      previousStatus = await previousTarget.requireStatus(version);
+      if (previousStatus.owned && previousStatus.active) {
+        throw fail('Stop this instance before moving it to another port.');
+      }
+      await assertNoLiveUnmanagedSplash(previousTarget, previousSlot, 'moving');
+    }
     const target = slotDaemon(slot.port);
     const status = await target.requireStatus(version);
     target.assertNameAvailable(status);
     if (status.active || await target.hasListener()) throw fail('Stop this instance and free its port before changing its settings.');
+    if (previousStatus?.owned) await previousTarget.remove(previousStatus);
     if (status.owned) await target.remove(status);
-    await writeSlots(slots => [...slots.filter(item => item.port !== slot.port), slot]);
+    await writeSlots(slots => {
+      const matchPort = moving ? previousPort : slot.port;
+      const index = slots.findIndex(item => item.port === matchPort);
+      const next = slots.filter(item => item.port !== slot.port && (!moving || item.port !== previousPort));
+      if (index >= 0) next.splice(Math.min(index, next.length), 0, slot);
+      else next.push(slot);
+      return next;
+    });
     emitToOperators('providers:changed');
     return { slot };
   });
@@ -226,12 +335,13 @@ export function saveSplashSlot(input) {
 
 export function removeSplashSlot(port) {
   return withInstanceOperation(slotDaemon(port), 'slot-remove', async () => {
-    await requireSlot(port);
+    const existingSlot = await requireSlot(port);
     const version = await readInstalledSplashVersion();
     const target = slotDaemon(port);
     const status = await target.requireStatus(version);
-    target.assertNameAvailable(status);
-    if (status.active || await target.hasListener()) throw fail('Stop this instance before removing it.');
+    if (status.owned && status.active) throw fail('Stop this instance before removing it.');
+    await assertNoLiveUnmanagedSplash(target, existingSlot, 'removing');
+    // Only clean up a stopped PM2 entry owned by PortOS; never signal unmanaged processes.
     if (status.owned) await target.remove(status);
     await writeSlots(slots => slots.filter(item => item.port !== port));
     // Retain shared downloaded weights and the slot's recoverable cache.
@@ -366,6 +476,21 @@ async function assertSplashSupported() {
 async function withInstanceOperation(targetDaemon, state, run) {
   await assertSplashSupported();
   return withBundleRead(() => targetDaemon.withOperation(state, run));
+}
+
+async function withInstanceOperations(entries, state, run) {
+  await assertSplashSupported();
+  const ordered = [...new Map(entries.map(item => [item.port, item.daemon])).entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, target]) => target);
+  return withBundleRead(() => {
+    const acquire = (index) => (
+      index >= ordered.length
+        ? run()
+        : ordered[index].withOperation(state, () => acquire(index + 1))
+    );
+    return acquire(0);
+  });
 }
 
 async function withExclusiveBundleOperation(state, run) {
