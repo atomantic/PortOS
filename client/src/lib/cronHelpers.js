@@ -75,7 +75,7 @@ export const RECURRENCE_FREQUENCIES = [
   { value: 'weekly', label: 'Weekly' },
   { value: 'monthly-date', label: 'Day of the month' },
   { value: 'monthly-weekday', label: 'Nth weekday of the month' },
-  { value: 'custom', label: 'Custom cron' },
+  { value: 'custom', label: 'Custom schedule' },
 ];
 
 export const RECURRENCE_ORDINALS = [

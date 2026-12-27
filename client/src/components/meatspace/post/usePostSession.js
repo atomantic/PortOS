@@ -928,7 +928,7 @@ export function usePostSession() {
     // that was actually persisted/toasted whenever weights aren't uniform
     // (issue #2099 codex review).
     setSessionScore(session.score);
-    toast.success(`POST complete — score: ${session.score}`);
+    toast.success(`Brain Training complete — score: ${session.score}`);
     setState(STATES.SAVED);
     return session;
   }, [drillResults, isTraining, conditions, legacyTags, runId, sessionPlan, benchmark]);

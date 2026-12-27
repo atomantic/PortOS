@@ -73,10 +73,10 @@ export function coverageSummary(coverage) {
   const states = coverage?.coverageByState ? Object.keys(coverage.coverageByState) : [];
   const covered = Array.isArray(coverage?.coveredStates) ? coverage.coveredStates.length : 0;
   if (states.length === 0) return 'No animation clips';
-  if (covered >= states.length) return `Covers all ${states.length} CoS states`;
-  if (covered > 0) return `Covers ${covered} of ${states.length} CoS states`;
+  if (covered >= states.length) return `Covers all ${states.length} agent states`;
+  if (covered > 0) return `Covers ${covered} of ${states.length} agent states`;
   const fallback = resolveStateClip(coverage);
-  return fallback ? `No covered CoS state — plays ${fallback} throughout` : 'No animation clips';
+  return fallback ? `No covered agent state — plays ${fallback} throughout` : 'No animation clips';
 }
 
 /**
