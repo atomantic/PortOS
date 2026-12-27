@@ -769,7 +769,7 @@ export default function PublishPostingPanel({ project, publishing, excerpts = nu
       summary={targets.length ? `${done} of ${targets.length} done` : ''} defaultOpen={!targets.length || done < targets.length}>
       <p className="text-port-text-muted">Each platform shows what gets posted. Fill draft opens a tab in the PortOS Browser on the computer running PortOS (sign in there first), fills the post and shows a screenshot here. You press Post there. Then paste the post&apos;s link and press Record, or press Mark done when there is no link yet.</p>
       {publishing.draftsError && <ListLoadError what="the drafts already filled" error={publishing.draftsError} onRetry={publishing.retryDrafts} />}
-      {!targets.length && publishing.enabledTargets && <p className="text-port-text-muted">Turn on the platforms you use under Where you post to prepare drafts. Final publication happens on each platform.</p>}
+      {!targets.length && publishing.enabledTargets && <p className="text-port-text-muted">Turn on the platforms you use under Release destinations to prepare drafts. Final publication happens on each platform.</p>}
       <ul className="space-y-2">
         {targets.map((entry) => <TargetRow key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing} excerpts={excerpts} sourceSongUrl={sourceSongUrl} copySaving={copySaving} />)}
       </ul>

@@ -318,14 +318,14 @@ describe('music-video publish platforms read', () => {
     // A fold the director remembered for this card must not hide the failure.
     window.localStorage.setItem('portos.musicVideo.publishCards', JSON.stringify({ 'project-a': { platforms: false } }));
     render(<PublishPage id="project-a" />);
-    expect(await screen.findByText(/Could not load where you post — Server unavailable/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load release destinations — Server unavailable/)).toBeInTheDocument();
     expect(screen.queryByText(/No platforms yet/)).toBeNull();
     expect(screen.queryByText(/Turn on the platforms you use/)).toBeNull();
 
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
-    expect(screen.queryByText(/Could not load where you post/)).toBeNull();
+    expect(screen.queryByText(/Could not load release destinations/)).toBeNull();
     // The loaded card takes its own fold default (folded once platforms are on), not the error card's open state.
-    expect(screen.getByRole('heading', { name: 'Where you post 2 on' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Release destinations\b/ })).toBeInTheDocument();
     expect(screen.getByText(rowLabel('YouTube'))).toBeInTheDocument();
   });
 

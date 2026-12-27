@@ -303,7 +303,7 @@ const BUILDERS = {
   },
   substack: (project, kit, options = {}) => {
     const publication = substackPublication(options.publication);
-    if (!publication) throw missing('Name your Substack publication (name.substack.com) under Where you post');
+    if (!publication) throw missing('Name your Substack publication (name.substack.com) under Release destinations');
     const videoUrl = fullVideoUrl(kit);
     if (!videoUrl) throw missing('Substack posts embed the full video: publish to YouTube first, or add its URL to the kit');
     const copy = text(kit.copy?.substack?.body);
@@ -354,7 +354,7 @@ const BUILDERS = {
     if (project?.source?.timelineId && !title) throw missing('Choose the soundtrack to distribute under Release destinations first');
     if (!title) throw missing('Name the project first: it is the song title in the stores');
     const artist = text(options.artistName);
-    if (!artist) throw missing('Give the artist name the song is released under (or set it as the DistroKid account under Where you post)');
+    if (!artist) throw missing('Give the artist name the song is released under (or set it as the DistroKid account under Release destinations)');
     const songwriter = { first: text(options.songwriterFirst), last: text(options.songwriterLast) };
     if (!songwriter.first || !songwriter.last) throw missing("DistroKid needs the songwriter's real first and last name");
     const cover = releaseCover(kit);

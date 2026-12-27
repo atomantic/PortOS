@@ -599,7 +599,7 @@ async function composePublishCopyRequest(project, basis, { notes = '', links = {
   // Only where the director posts (#9287), minus any skipped for this release; Suno's caption reuses the YouTube description.
   const skipped = new Set(basis.skippedTargets || []);
   const platforms = PUBLISH_PLATFORMS.filter((p) => !skipped.has(p) && (enabled[p]?.enabled || (p === 'youtube' && enabled.suno?.enabled && !skipped.has('suno'))));
-  if (!platforms.length) throw kitError(409, 'PUBLISH_NO_PLATFORMS', 'Turn on at least one platform under "Where you post" before drafting copy');
+  if (!platforms.length) throw kitError(409, 'PUBLISH_NO_PLATFORMS', 'Turn on at least one platform under "Release destinations" before drafting copy');
   const history = deps.history || await publishHistory().catch(() => ({}));
   const lessons = Object.entries(history).flatMap(([platform, h]) => (h?.notes || []).map((n) => ({ platform, ...n })));
   const options = normalizeCopyOptions({ include, length });

@@ -274,7 +274,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
             className="text-port-text-muted px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">Keep mine</button>
         </div>
       )}
-      {noPlatforms && <p className="text-port-text-muted">Turn on a platform under Where you post to draft its copy.</p>}
+      {noPlatforms && <p className="text-port-text-muted">Turn on a platform under Release destinations to draft its copy.</p>}
       {!noPlatforms && !platformsUnknown && (
         <div className="space-y-3">
           {copyFields.map(({ platform, label, fields }) => (

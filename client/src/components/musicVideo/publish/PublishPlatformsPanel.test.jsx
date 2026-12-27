@@ -1,6 +1,7 @@
 /**
- * Where you post (#9287): every platform is a toggle with an optional account,
- * and each row shows how posts there were received across projects.
+ * Release destinations (#9287): one row per platform you post to, with the
+ * per-release include checkbox, the account, and how posts there were received
+ * across projects. Platforms that are off wait under More platforms.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -24,27 +25,47 @@ const publishing = (over = {}) => ({
   ...over,
 });
 
-describe('PublishPlatformsPanel (#9287)', () => {
-  it('toggles platforms and saves an account on blur', () => {
-    const p = publishing();
+describe('PublishPlatformsPanel: merged release destinations (#9287)', () => {
+  it('lists enabled platforms with a per-release include checkbox and saves an account on blur', () => {
+    const p = publishing({ enabledTargets: ['x'], setTargetSkipped: vi.fn(async () => true) });
     render(<PublishPlatformsPanel publishing={p} />);
-    expandAll();
-    const reddit = screen.getByRole('checkbox', { name: 'Reddit' });
-    expect(reddit).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'X thread' })).toBeChecked();
-    fireEvent.click(reddit);
-    expect(p.setPlatform).toHaveBeenCalledWith('reddit', { enabled: true });
+    expect(screen.getByRole('checkbox', { name: 'Include X thread' })).toBeChecked();
+    // A platform that is off globally has no include checkbox; it waits under More platforms.
+    expect(screen.queryByRole('checkbox', { name: 'Include Reddit' })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include X thread' }));
+    expect(p.setTargetSkipped).toHaveBeenCalledWith('x', true);
+    expect(p.setPlatform).not.toHaveBeenCalled();
     const account = screen.getByLabelText('X thread account');
     expect(account).toHaveValue('antic');
     fireEvent.change(account, { target: { value: 'gof_music' } });
     fireEvent.blur(account);
     expect(p.setPlatform).toHaveBeenCalledWith('x', { account: 'gof_music' });
-    expect(screen.getByLabelText('Reddit account')).toBeDisabled();
+  });
+
+  it('turns a platform off for all releases from its row menu', () => {
+    const p = publishing({ enabledTargets: ['x'] });
+    render(<PublishPlatformsPanel publishing={p} />);
+    fireEvent.click(screen.getByRole('button', { name: 'X thread options' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Turn off X thread for all releases' }));
+    expect(p.setPlatform).toHaveBeenCalledWith('x', { enabled: false });
+  });
+
+  it('turns an off platform on from More platforms', () => {
+    const p = publishing({ enabledTargets: ['x'] });
+    render(<PublishPlatformsPanel publishing={p} />);
+    const more = screen.getByText(/^More platforms \(\d+\)$/).closest('details');
+    expect(more).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on Reddit' }));
+    expect(p.setPlatform).toHaveBeenCalledWith('reddit', { enabled: true });
+  });
+
+  it('opens More platforms when no platform is on', () => {
+    render(<PublishPlatformsPanel publishing={publishing({ platforms: { reddit: { enabled: false } }, enabledTargets: [] })} />);
+    expect(screen.getByText(/^More platforms \(\d+\)$/).closest('details')).toHaveAttribute('open');
   });
 
   it('shows what earlier posts taught', () => {
     render(<PublishPlatformsPanel publishing={publishing()} />);
-    expandAll();
     expect(screen.getByText('2 posts · 2 poor')).toBeInTheDocument();
     expect(screen.getByText('Last note: poorly received')).toBeInTheDocument();
     expect(screen.getAllByText('No posts yet').length).toBeGreaterThan(0);
@@ -83,7 +104,7 @@ describe('PublishKitPanel copy per platform (#9287)', () => {
     render(<PublishKitPanel project={project} publishKit={kitHook} enabledTargets={null} />);
     expandAll();
     expect(screen.queryByText('YouTube', { selector: 'legend' })).toBeNull();
-    expect(screen.queryByText(/Turn on a platform under Where you post/)).toBeNull();
+    expect(screen.queryByText(/Turn on a platform under Release destinations/)).toBeNull();
     expect(screen.getByRole('button', { name: /Redraft copy/ })).toBeDisabled();
   });
 
