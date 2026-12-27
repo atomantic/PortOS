@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { collectPlanInputs } from './ciPlanInputs.js';
+import { collectPathContractTests, collectPlanInputs, TEST_REFERENCE_GREP_MIN } from './ciPlanInputs.js';
 
 const scratchDirs = [];
 afterAll(() => {
@@ -103,4 +103,48 @@ it('compares a push with the last green tree, listing a renamed file under both 
   expect(collectPlanInputs({ ciTier: 'push', gatedBaseSha: green, cwd: root }))
     .toEqual({ changedFiles: [], trackedFiles, gatedChangedFiles: ['server/lib/new.js', 'server/lib/old.js'] });
   expect(collectPlanInputs({ ciTier: 'push', cwd: root })).toEqual({ changedFiles: [], trackedFiles, gatedChangedFiles: null });
+});
+
+it('prefilters local testFiles via git grep above TEST_REFERENCE_GREP_MIN while keeping dirty and untracked contracts', () => {
+  const { root, commit, trace } = createRepo();
+  const filler = Object.fromEntries(
+    Array.from({ length: TEST_REFERENCE_GREP_MIN + 2 }, (_, index) => [`server/lib/filler-${index}.test.js`, 'export {};\n']),
+  );
+  commit({
+    ...filler,
+    'data.reference/providers.json': '{"providers":[]}\n',
+    'server/lib/trackedContract.test.js': "readFileSync('data.reference/providers.json');\n",
+    'server/lib/dirtyContract.test.js': 'export {};\n',
+  });
+  writeFileSync(join(root, 'server/lib/dirtyContract.test.js'), "readFileSync('providers.json');\n");
+  writeFileSync(join(root, 'server/lib/untrackedContract.test.js'), "readFileSync('providers.json');\n");
+  const testFiles = [
+    ...Object.keys(filler),
+    'server/lib/trackedContract.test.js',
+    'server/lib/dirtyContract.test.js',
+    'server/lib/untrackedContract.test.js',
+  ].sort();
+  const presentFiles = ['data.reference/providers.json', ...testFiles];
+  const workingTreeFiles = ['server/lib/dirtyContract.test.js', 'server/lib/untrackedContract.test.js'];
+
+  writeFileSync(trace, '');
+  vi.stubEnv('GIT_TRACE', trace);
+  let found;
+  try {
+    found = collectPathContractTests(['data.reference/providers.json'], presentFiles, {
+      cwd: root, testFiles, workingTreeFiles,
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  const commands = readFileSync(trace, 'utf8');
+  expect(commands.match(/built-in: git grep\b/g)).toHaveLength(1);
+  expect(commands).not.toMatch(/built-in: git ls-files\b/);
+  expect(found).toEqual({
+    'data.reference/providers.json': [
+      'server/lib/dirtyContract.test.js',
+      'server/lib/trackedContract.test.js',
+      'server/lib/untrackedContract.test.js',
+    ],
+  });
 });
