@@ -25,6 +25,7 @@ import LoadFailedState from '../ui/LoadFailedState';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import useInboxPages, { INBOX_PAGE_SIZE } from './useInboxPages';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
+import { isGmailMessage } from '../../lib/aiPrivate';
 
 const ACTION_CONFIG = {
   reply:   { icon: Reply,   color: 'text-port-accent',  bg: 'bg-port-accent/10',  hoverBg: 'hover:bg-port-accent/20',  label: 'Reply' },
@@ -630,6 +631,7 @@ export default function InboxTab({ accounts }) {
           return (
             <div
               key={msg.id}
+              data-ai-private={isGmailMessage(msg, account) || undefined}
               className={`flex flex-col gap-2 p-3 rounded-lg transition-colors hover:bg-port-card group min-w-0 sm:flex-row sm:items-center sm:gap-3 ${
                 readState === 'read' ? 'opacity-70' : ''
               }`}

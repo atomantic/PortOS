@@ -23,6 +23,7 @@ import useCopied from '../../hooks/useCopied';
 import InlineStatus from '../ui/InlineStatus';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
+import { isGmailMessage } from '../../lib/aiPrivate';
 
 // Server invalidations only; the list is re-read rather than patched from the payload.
 const DRAFT_EVENTS = ['messages:draft:created', 'messages:draft:sent', 'messages:changed'];
@@ -366,7 +367,9 @@ export default function DraftsTab({ accounts }) {
   const activeDrafts = drafts.filter(draft => !isFiledSent(draft));
   const sentDrafts = drafts.filter(isFiledSent);
 
-  const renderDraft = (draft) => (
+  const renderDraft = (draft) => {
+    const aiPrivate = isGmailMessage(draft, accounts.find(account => account.id === draft.accountId)) || undefined;
+    return (
     <div
       key={draft.id}
       className="p-4 bg-port-card rounded-lg border border-port-border space-y-2"
@@ -486,14 +489,14 @@ export default function DraftsTab({ accounts }) {
       ))}
       {!isBridgeDraft(draft) && (draft.privacyErased || editingId !== draft.id) && (
         <>
-          <div className="text-sm text-white">{draft.subject || '(no subject)'}</div>
+          <div data-ai-private={aiPrivate} className="text-sm text-white">{draft.subject || '(no subject)'}</div>
           {draft.to?.length > 0 && (
-            <div className="text-xs text-gray-500 break-words">To: {formatRecipientList(draft.to)}</div>
+            <div data-ai-private={aiPrivate} className="text-xs text-gray-500 break-words">To: {formatRecipientList(draft.to)}</div>
           )}
         </>
       )}
       {!isBridgeDraft(draft) && draft.cc?.length > 0 && (editingId !== draft.id || !canEditCc) && (
-        <div className="text-xs text-gray-500 break-words">Cc: {formatRecipientList(draft.cc)}</div>
+        <div data-ai-private={aiPrivate} className="text-xs text-gray-500 break-words">Cc: {formatRecipientList(draft.cc)}</div>
       )}
       {!draft.privacyErased && editingId === draft.id ? (
         <form onSubmit={handleSaveEdit} className="space-y-2">
@@ -502,6 +505,7 @@ export default function DraftsTab({ accounts }) {
               <label htmlFor={`draft-to-${draft.id}`} className="block text-xs text-gray-400 mb-1">To</label>
               <input
                 id={`draft-to-${draft.id}`}
+                data-ai-private={aiPrivate}
                 value={editForm.to}
                 onChange={event => setEditForm(prev => ({ ...prev, to: event.target.value }))}
                 placeholder="one@example.com, two@example.com"
@@ -515,6 +519,7 @@ export default function DraftsTab({ accounts }) {
               <label htmlFor={`draft-cc-${draft.id}`} className="block text-xs text-gray-400 mb-1">Cc</label>
               <input
                 id={`draft-cc-${draft.id}`}
+                data-ai-private={aiPrivate}
                 value={editForm.cc}
                 onChange={event => setEditForm(prev => ({ ...prev, cc: event.target.value }))}
                 placeholder="one@example.com, two@example.com"
@@ -528,6 +533,7 @@ export default function DraftsTab({ accounts }) {
               <label htmlFor={`draft-subject-${draft.id}`} className="block text-xs text-gray-400 mb-1">Subject</label>
               <input
                 id={`draft-subject-${draft.id}`}
+                data-ai-private={aiPrivate}
                 value={isEmailReply ? draft.subject || '' : editForm.subject}
                 onChange={isEmailReply ? undefined : event => setEditForm(prev => ({ ...prev, subject: event.target.value }))}
                 readOnly={isEmailReply}
@@ -559,6 +565,7 @@ export default function DraftsTab({ accounts }) {
             <label htmlFor={`draft-body-${draft.id}`} className="block text-xs text-gray-400 mb-1">Body</label>
             <textarea
               id={`draft-body-${draft.id}`}
+              data-ai-private={aiPrivate}
               value={editForm.body}
               onChange={event => setEditForm(prev => ({ ...prev, body: event.target.value }))}
               rows={6}
@@ -602,6 +609,7 @@ export default function DraftsTab({ accounts }) {
               clamped) — it's the text the user copies into their messaging app. */}
           <div
             id={`draft-body-text-${draft.id}`}
+            data-ai-private={aiPrivate}
             className={`text-sm text-gray-400 whitespace-pre-wrap ${isCopyOnly(draft) || expandedIds.has(draft.id) ? '' : 'line-clamp-3'}`}
           >
             {draft.body}
@@ -638,7 +646,8 @@ export default function DraftsTab({ accounts }) {
         />
       )}
     </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-4">

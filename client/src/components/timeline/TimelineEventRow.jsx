@@ -5,6 +5,7 @@ import {
 } from '../icons';
 import { formatClockTime, formatDurationSec } from '../../lib/formatters';
 import { isHttpUrl } from '../../lib/urlNormalize';
+import { isGoogleActivitySource } from '../../lib/aiPrivate';
 
 const SOURCE_ICON = {
   gmail: Mail,
@@ -62,7 +63,7 @@ export default function TimelineEventRow({ event, timezone }) {
   const textClass = expanded ? 'whitespace-pre-wrap break-words' : 'truncate';
   const hasMetadata = Object.keys(event.metadata || {}).length > 0;
   return (
-    <div className="flex gap-3 rounded border border-port-border bg-port-card p-3 min-w-0">
+    <div data-ai-private={isGoogleActivitySource(event.source) || undefined} className="flex gap-3 rounded border border-port-border bg-port-card p-3 min-w-0">
       <div className="flex flex-col items-center pt-0.5">
         <Icon size={16} className="text-port-accent" />
       </div>

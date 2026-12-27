@@ -18,6 +18,7 @@ import { readVoiceSourceCards } from './VoiceSourceCards';
 import { pushUiIndexAfterAction } from './useVoiceUiSync';
 import { currentRestStage, settleStage } from './voiceStage';
 import toast from '../ui/Toast';
+import { hasAiPrivateContent } from '../../services/domIndex.js';
 
 /**
  * Subscribes `VoiceWidget` to server-pushed `voice:*` events, DOM-action
@@ -211,6 +212,12 @@ export function useVoiceSocketEvents({
       onVoiceEvent('voice:screenshot:request', async (payload) => {
         if (!isLive()) return;
         const requestId = payload && typeof payload === 'object' ? payload.requestId : undefined;
+        // A screenshot the agent asked for, not a frame of a tab the user is
+        // sharing: take none while Gmail or Google Calendar is on screen.
+        if (payload?.refusePrivate && hasAiPrivateContent()) {
+          sendScreenshotResult(requestId, null, { privateOmitted: true });
+          return;
+        }
         if (!isVisionCaptureEnabled()) {
           toast('Voice: click the screen button in the voice controls so I can see your screen.', { icon: '🖥️' });
           setVisionEnabled(false);

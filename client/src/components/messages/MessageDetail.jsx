@@ -18,6 +18,7 @@ import useListResource from '../../hooks/useListResource';
 import ListLoadError from '../ui/ListLoadError';
 import { supportedMessageActions } from './messageActionCapabilities';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
+import { isGmailMessage } from '../../lib/aiPrivate';
 
 // Any src/href/poster/url()/@import that points at a remote http(s) or
 // protocol-relative (`//host/...`) resource — the load vectors a tracking
@@ -305,6 +306,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
   // Show thread or single message
   const hasThread = visibleThread.length > 1;
   const displayMessages = hasThread ? visibleThread : [displayedMessage];
+  const aiPrivate = isGmailMessage(displayedMessage, messageAccount) || undefined;
 
   return (
     <div className="space-y-4">
@@ -313,7 +315,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
         <button onClick={onBack} aria-label="Back" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-400 hover:text-white transition-colors shrink-0">
           <ArrowLeft size={16} />
         </button>
-        <div className="flex-1 min-w-0">
+        <div data-ai-private={aiPrivate} className="flex-1 min-w-0">
           <h2 className="text-sm font-medium text-white truncate">{displayedMessage.subject || '(no subject)'}</h2>
           {hasThread && (
             <span className="text-xs text-gray-500">{formatCount(visibleThread.length)} {visibleThread.length === 1 ? 'message' : 'messages'}</span>
@@ -351,6 +353,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
             </div>
           )}
           <textarea
+            data-ai-private={aiPrivate}
             value={replyBody}
             onChange={(e) => setReplyBody(e.target.value)}
             placeholder="Write your reply..."
@@ -383,7 +386,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
       {threadLoading ? (
         <div className="text-sm text-gray-500 animate-pulse">Loading conversation...</div>
       ) : (
-        <div className="space-y-3">
+        <div data-ai-private={aiPrivate} className="space-y-3">
           {displayMessages.map((msg, i) => (
             <div
               key={msg.id || i}

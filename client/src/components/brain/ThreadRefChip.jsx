@@ -20,8 +20,9 @@ export default function ThreadRefChip({ kind, id, label, url, resolved, reason, 
     </span>
   );
   const external = EXTERNAL_THREAD_REF_KINDS.includes(kind);
+  // A message ref does not say which mail provider it came from, so each is marked.
   return (
-    <span className="inline-flex items-center gap-1">
+    <span data-ai-private={kind === 'message' || undefined} className="inline-flex items-center gap-1">
       {url
         ? (external
           ? <a href={url} target="_blank" rel="noreferrer" className="hover:opacity-80">{body}</a>

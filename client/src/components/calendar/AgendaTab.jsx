@@ -17,6 +17,7 @@ import SearchField from '../ui/SearchField';
 import UrlDateInput from '../ui/UrlDateInput';
 import useUrlParams from '../../hooks/useUrlParams';
 import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
+import { isGoogleEvent } from '../../lib/aiPrivate';
 
 
 function formatDayHeader(dateStr) {
@@ -252,6 +253,7 @@ export default function AgendaTab({ accounts }) {
               <div className="space-y-1">
                 {group.events.map((event) => (
                   <button
+                    data-ai-private={isGoogleEvent(event) || undefined}
                     type="button"
                     key={`${event.accountId}-${event.id}`}
                     onClick={() => updateParams({ event: `${event.accountId}:${event.id}` })}

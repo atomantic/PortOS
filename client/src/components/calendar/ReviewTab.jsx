@@ -10,6 +10,7 @@ import { calendarDateFromParam, eventMinutesOnDay } from './calendarUtils';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import useUrlParams from '../../hooks/useUrlParams';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
+import { isGoogleEvent } from '../../lib/aiPrivate';
 
 const PAGE_SIZE = 200;
 const EMPTY_EDIT_FORM = { durationMinutes: '', note: '', goalId: '' };
@@ -242,6 +243,7 @@ export default function ReviewTab({ accounts = [] }) {
               return (
                 <div
                   key={eventId}
+                  data-ai-private={isGoogleEvent(event) || undefined}
                   className={`p-3 rounded-lg border transition-colors ${
                     isConfirmed
                       ? 'bg-port-success/5 border-port-success/30'

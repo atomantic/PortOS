@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIGEST_MARKERS, dailyLogTextForModels } from './activityDigestSection.js';
+import { DIGEST_MARKERS, dailyLogHasGoogleText, dailyLogTextForModels, joinDigestParts } from './activityDigestSection.js';
 import { replaceMarkedSection } from '../markedSection.js';
 
 // The parts a new digest writes are covered through the digest itself (services/activityDigest.narrative.test.js).
@@ -12,5 +12,16 @@ describe('dailyLogTextForModels', () => {
   it('returns an entry without a digest as it is', () => {
     expect(dailyLogTextForModels('Morning note\n')).toBe('Morning note\n');
     expect(dailyLogTextForModels(undefined)).toBeUndefined();
+  });
+});
+
+describe('dailyLogHasGoogleText (#27283)', () => {
+  const entry = (parts) => replaceMarkedSection('My note', joinDigestParts(parts), DIGEST_MARKERS);
+
+  it('is true only for a digest that shows Google lines or predates the model region', () => {
+    expect(dailyLogHasGoogleText('My note')).toBe(false);
+    expect(dailyLogHasGoogleText(entry({ forModels: 'Meetings', google: null }))).toBe(false);
+    expect(dailyLogHasGoogleText(entry({ forModels: null, google: 'Placeholder event' }))).toBe(true);
+    expect(dailyLogHasGoogleText(replaceMarkedSection('My note', 'Old digest', DIGEST_MARKERS))).toBe(true);
   });
 });

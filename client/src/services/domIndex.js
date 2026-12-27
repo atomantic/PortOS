@@ -11,6 +11,25 @@ import { MAX_UI_TEXT_CHARS, truncateOnWordBoundary } from '../../../server/lib/v
 const MAX_ELEMENTS = 200;
 const MAX_LABEL = 80;
 
+// Content marked `data-ai-private` (Gmail, Google Calendar; see
+// `lib/aiPrivate.js`) never enters a label, title or page text.
+const AI_PRIVATE_SELECTOR = '[data-ai-private]';
+const isAiPrivate = (el) => !!el.closest(AI_PRIVATE_SELECTOR);
+const FORM_CONTROLS = ['input', 'textarea', 'select'];
+
+// `textContent` without the marked subtrees.
+const publicText = (node) => {
+  if (!node || isAiPrivate(node)) return '';
+  if (!node.querySelector(AI_PRIVATE_SELECTOR)) return node.textContent || '';
+  const clone = node.cloneNode(true);
+  clone.querySelectorAll(AI_PRIVATE_SELECTOR).forEach((n) => n.remove());
+  return clone.textContent || '';
+};
+
+// True while any marked content is rendered anywhere, drawers included.
+export const hasAiPrivateContent = () => Array.from(document.querySelectorAll(AI_PRIVATE_SELECTOR))
+  .some((el) => !el.closest('[hidden]') && el.checkVisibility?.() !== false);
+
 const truncate = (s, n = MAX_LABEL) => {
   if (!s) return '';
   const trimmed = s.replace(/\s+/g, ' ').trim();
@@ -60,7 +79,7 @@ const extractLabel = (el) => {
   const labelledBy = el.getAttribute('aria-labelledby');
   if (labelledBy) {
     const parts = labelledBy.split(/\s+/)
-      .map((id) => document.getElementById(id)?.textContent || '')
+      .map((id) => publicText(document.getElementById(id)))
       .filter(Boolean);
     if (parts.length) return truncate(parts.join(' '));
   }
@@ -69,12 +88,13 @@ const extractLabel = (el) => {
   if (tag === 'input' || tag === 'textarea' || tag === 'select') {
     if (el.id) {
       const lab = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-      if (lab?.textContent) return truncate(lab.textContent);
+      const labelText = publicText(lab);
+      if (labelText) return truncate(labelText);
     }
     const wrapping = el.closest('label');
     if (wrapping) {
       const clone = wrapping.cloneNode(true);
-      clone.querySelectorAll('input, textarea, select').forEach((n) => n.remove());
+      clone.querySelectorAll(`input, textarea, select, ${AI_PRIVATE_SELECTOR}`).forEach((n) => n.remove());
       const t = clone.textContent;
       if (t && t.trim()) return truncate(t);
     }
@@ -84,10 +104,10 @@ const extractLabel = (el) => {
     if (name) return truncate(name);
   }
 
-  const text = el.textContent;
+  const text = publicText(el);
   if (text && text.trim()) return truncate(text);
 
-  const title = el.getAttribute('title');
+  const title = isAiPrivate(el) ? null : el.getAttribute('title');
   if (title) return truncate(title);
 
   return null;
@@ -120,7 +140,8 @@ const findTitle = () => {
   // Prefer a visible page heading over the tab title — it's the name the user
   // sees and what they'll naturally reference ("the tasks page").
   const h1 = document.querySelector('main h1, main [role="heading"][aria-level="1"]');
-  if (h1?.textContent) return truncate(h1.textContent, 60);
+  const heading = publicText(h1);
+  if (heading.trim()) return truncate(heading, 60);
   return truncate(document.title, 60);
 };
 
@@ -159,8 +180,9 @@ const TEXT_EXCLUDE_QUERY = TEXT_EXCLUDE_SELECTORS.join(',');
 // we can prune nav/aside/script subtrees without mutating the live DOM, then
 // pull textContent and collapse whitespace.
 const extractText = (node) => {
+  if (isAiPrivate(node)) return '';
   const clone = node.cloneNode(true);
-  clone.querySelectorAll(TEXT_EXCLUDE_QUERY).forEach((n) => n.remove());
+  clone.querySelectorAll(`${TEXT_EXCLUDE_QUERY},${AI_PRIVATE_SELECTOR}`).forEach((n) => n.remove());
   const raw = clone.textContent || '';
   return raw.replace(/\s+/g, ' ').trim();
 };
@@ -211,6 +233,10 @@ export const buildIndex = ({ includeText = false } = {}) => {
     if (guard === 'exclude') continue;
     const kind = classify(el);
     if (!kind) continue;
+    // A marked button or link is content (a message row, an event chip). A
+    // marked field keeps its label and loses its value.
+    const aiPrivate = isAiPrivate(el);
+    if (aiPrivate && !FORM_CONTROLS.includes(el.tagName.toLowerCase())) continue;
     if (!isVisible(el)) continue;
     if (el.disabled) continue;
 
@@ -226,8 +252,8 @@ export const buildIndex = ({ includeText = false } = {}) => {
       if (el.getAttribute('aria-selected') === 'true') entry.active = true;
     } else if (kind === 'input' || kind === 'textarea') {
       entry.type = (el.type || 'text').toLowerCase();
-      if (el.value) entry.value = truncate(el.value, 80);
-    } else if (kind === 'select') {
+      if (el.value && !aiPrivate) entry.value = truncate(el.value, 80);
+    } else if (kind === 'select' && !aiPrivate) {
       entry.value = el.value;
       entry.options = Array.from(el.options)
         .slice(0, 30)
@@ -245,6 +271,7 @@ export const buildIndex = ({ includeText = false } = {}) => {
     title: findTitle(),
     elements,
   };
+  if (hasAiPrivateContent()) index.privateOmitted = true;
   if (includeText) {
     // Legacy/fallback path: embed the text eagerly.
     index.text = extractVisibleText();

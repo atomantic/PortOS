@@ -122,3 +122,26 @@ describe('domIndex buildIndex — data-voice-guard on a container', () => {
     expect(idx.elements.some((e) => e.label === 'Save')).toBe(true);
   });
 });
+
+describe('domIndex — data-ai-private content (#27283)', () => {
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <main>
+        <h1 data-ai-private>Placeholder subject</h1>
+        <button data-ai-private>sam@example.com Placeholder subject</button>
+        <div data-ai-private><button>Archive sam@example.com</button></div>
+        <a href="/calendar">Agenda <span data-ai-private>Placeholder event</span></a>
+        <textarea aria-label="Reply message body" data-ai-private>Placeholder draft</textarea>
+        <button>Refresh</button>
+      </main>
+    `;
+    makeVisible();
+  });
+
+  it('keeps marked content out of labels, title and text, and says so', () => {
+    const idx = buildIndex({ includeText: true });
+    expect(idx.elements.map((e) => e.label)).toEqual(['Agenda', 'Reply message body', 'Refresh']);
+    expect(JSON.stringify(idx)).not.toMatch(/sam@|Placeholder/);
+    expect(idx.privateOmitted).toBe(true);
+  });
+});

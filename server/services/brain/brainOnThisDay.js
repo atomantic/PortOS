@@ -14,6 +14,7 @@ import { isLiveBrainRecord } from './storage/liveRecord.js';
 import { getBrainProjections } from './brainSearchIndex.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { snippetOf } from '../../lib/markdownText.js';
+import { dailyLogHasGoogleText, dailyLogTextForModels } from '../../lib/brain/activityDigestSection.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 
 // Rows within the same year group in narrative order: the day's journal first,
@@ -52,7 +53,10 @@ export function collectOnThisDay({ today, timezone, journals = [], ideas = [], m
     if (!isPriorYearMonthDay(journal?.date, today)) continue;
     const snippet = snippetOf(journal.content);
     if (!snippet) continue;
-    items.push({ type: 'journal', id: journal.date, date: journal.date, yearsAgo: currentYear - yearOf(journal.date), title: null, snippet });
+    // The widget marks a snippet that quotes the digest's Google lines.
+    const aiPrivate = dailyLogHasGoogleText(journal.content)
+      && snippet !== snippetOf(dailyLogTextForModels(journal.content));
+    items.push({ type: 'journal', id: journal.date, date: journal.date, yearsAgo: currentYear - yearOf(journal.date), title: null, snippet, ...(aiPrivate && { aiPrivate }) });
   }
 
   for (const memory of memories) {

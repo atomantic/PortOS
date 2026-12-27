@@ -220,7 +220,7 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   const onUiIndex = (payload) => {
     const parsed = voiceUiIndexSchema.safeParse(payload);
     if (!parsed.success) return;
-    const { path, title, elements, text, textOnDemand } = parsed.data;
+    const { path, title, elements, text, textOnDemand, privateOmitted } = parsed.data;
     // Cap elements at 200 to bound prompt size from a malicious or runaway client.
     const MAX_ELEMENTS = 200;
     const filtered = elements
@@ -244,6 +244,7 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
       elements: filtered,
       text: typeof text === 'string' ? truncateOnWordBoundary(text, MAX_UI_TEXT_CHARS) : null,
       textOnDemand: textOnDemand === true,
+      privateOmitted: privateOmitted === true,
       updatedAt: Date.now(),
     };
     if (state.uiWaiters.length) {
@@ -257,14 +258,15 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   const onScreenshotResult = (payload) => {
     const parsed = voiceScreenshotResultSchema.safeParse(payload);
     if (!parsed.success) return;
-    const { requestId, dataUrl: raw } = parsed.data;
+    const { requestId, dataUrl: raw, privateOmitted } = parsed.data;
     const dataUrl = (typeof raw === 'string' && raw.startsWith('data:image/') && raw.length <= MAX_SCREENSHOT_BYTES)
       ? raw
       : null;
     const resolve = state.screenshotWaiters.get(requestId);
     if (resolve) {
       state.screenshotWaiters.delete(requestId);
-      resolve(dataUrl ? { dataUrl, signature: parsed.data.signature, name: parsed.data.name } : null);
+      if (privateOmitted) resolve({ privateOmitted: true });
+      else resolve(dataUrl ? { dataUrl, signature: parsed.data.signature, name: parsed.data.name } : null);
     }
   };
 
@@ -310,14 +312,14 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   const onUiReadResponse = (payload) => {
     const parsed = voiceUiReadResponseSchema.safeParse(payload);
     if (!parsed.success) return;
-    const { requestId, text } = parsed.data;
+    const { requestId, text, privateOmitted } = parsed.data;
     const capped = typeof text === 'string' ? truncateOnWordBoundary(text, MAX_UI_TEXT_CHARS) : null;
     const resolve = state.uiTextWaiters.get(requestId);
     if (resolve) {
       state.uiTextWaiters.delete(requestId);
       // Resolve only — caching onto state.ui.text happens inside requestUiText
       // (pipeline.js), which checks whether the snapshot is still current.
-      resolve(capped);
+      resolve(capped, privateOmitted);
     }
   };
 

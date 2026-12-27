@@ -3,6 +3,7 @@ import { formatEventDateTime } from '../../lib/formatters';
 import { isHttpUrl } from '../../lib/urlNormalize';
 import Drawer from '../Drawer';
 import { rsvpChip } from './calendarUtils';
+import { isGoogleEvent } from '../../lib/aiPrivate';
 
 export default function EventDetail({ event, onClose }) {
   // Re-check the scheme at render time as well as at sync time: a cached event
@@ -18,7 +19,7 @@ export default function EventDetail({ event, onClose }) {
     isHttpUrl(event.meetingUrl) && !event.isCancelled && event.myStatus !== 'declined';
 
   return (
-    <Drawer open onClose={onClose} title={event.title} closeLabel="Close">
+    <Drawer open onClose={onClose} title={event.title} closeLabel="Close" aiPrivate={isGoogleEvent(event)}>
       <div className="space-y-4">
         {/* Time */}
         <div className="flex items-start gap-3">

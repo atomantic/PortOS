@@ -8,6 +8,7 @@ import useListResource from '../../hooks/useListResource';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import useCopied from '../../hooks/useCopied';
 import InlineStatus from '../ui/InlineStatus';
+import { isGoogleActivitySource } from '../../lib/aiPrivate';
 
 const SOURCE_LABELS = {
   imessage: 'iMessage',
@@ -152,7 +153,7 @@ export default function OutreachQueue() {
                 <span className="ml-auto">{agoLabel(thread.daysAgo)}</span>
               </div>
               {thread.snippet && (
-                <p className="mt-2 text-sm text-gray-300 line-clamp-2">“{thread.snippet}”</p>
+                <p data-ai-private={isGoogleActivitySource(thread.source) || undefined} className="mt-2 text-sm text-gray-300 line-clamp-2">“{thread.snippet}”</p>
               )}
               {thread.canDraft === false ? (
                 <Link to="/messages/inbox" className="port-btn port-btn-secondary mt-3 min-h-[44px]">

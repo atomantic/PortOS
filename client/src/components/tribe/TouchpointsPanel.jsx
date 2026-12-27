@@ -16,6 +16,7 @@ import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { localDateKey } from '../../lib/formatters.js';
 import TouchpointForm, { touchpointInstant } from './TouchpointForm';
+import { isGoogleActivitySource } from '../../lib/aiPrivate';
 
 const FIRST_PAGE = 8;
 const PAGE_STEP = 20;
@@ -54,6 +55,7 @@ const ICON_BUTTON = 'inline-flex min-h-8 min-w-8 pointer-coarse:min-h-11 pointer
 
 function TouchpointRow({ touchpoint, mode, saving, onMode, onSave, onDelete }) {
   const day = dayOf(touchpoint);
+  const aiPrivate = isGoogleActivitySource(touchpoint.source) || undefined;
   return (
     <div className="rounded border border-port-border bg-port-bg p-3">
       <div className="flex items-center justify-between gap-3 text-xs text-port-text-muted">
@@ -69,11 +71,11 @@ function TouchpointRow({ touchpoint, mode, saving, onMode, onSave, onDelete }) {
         </div>
       </div>
       {mode === 'edit' ? (
-        <div className="mt-2">
+        <div data-ai-private={aiPrivate} className="mt-2">
           <TouchpointForm initialNote={touchpoint.summary} initialDate={day} submitLabel="Save" saving={saving} onSubmit={onSave} onCancel={() => onMode(null)} />
         </div>
       ) : (
-        <p className="mt-1 text-sm text-port-text break-words">{touchpoint.summary || touchpoint.channel || 'Touchpoint'}</p>
+        <p data-ai-private={aiPrivate} className="mt-1 text-sm text-port-text break-words">{touchpoint.summary || touchpoint.channel || 'Touchpoint'}</p>
       )}
       {mode === 'delete' && (
         <InlineConfirmRow

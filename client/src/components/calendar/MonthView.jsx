@@ -10,6 +10,7 @@ import EmptyState from '../EmptyState';
 import { useThemeContext } from '../ThemeContext';
 import { formatMonthYear, formatTimeOfDay, formatDateFull, localDateKey } from '../../lib/formatters';
 import useUrlParams from '../../hooks/useUrlParams';
+import { isGoogleEvent } from '../../lib/aiPrivate';
 
 function getMonthGrid(year, month) {
   const firstDay = new Date(year, month, 1);
@@ -165,6 +166,7 @@ export default function MonthView({ accounts }) {
                         const evColor = colorMap.get(event.subcalendarId) || null;
                         return (
                           <button
+                            data-ai-private={isGoogleEvent(event) || undefined}
                             key={`${event.accountId}-${event.id}`}
                             onClick={() => openEvent(event)}
                             className="w-full text-left px-1 py-0.5 rounded text-[10px] pointer-coarse:min-h-11 truncate transition-colors hover:brightness-125"

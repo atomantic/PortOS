@@ -29,6 +29,7 @@ export const voiceUiIndexSchema = z.object({
   elements: z.array(z.unknown()),
   text: z.string().nullish(),
   textOnDemand: z.boolean().nullish(),
+  privateOmitted: z.boolean().optional(),
 });
 
 export const voiceScreenshotResultSchema = z.object({
@@ -36,11 +37,13 @@ export const voiceScreenshotResultSchema = z.object({
   dataUrl: z.string().nullable().optional(),
   signature: z.array(z.unknown()).optional(),
   name: z.string().optional(),
+  privateOmitted: z.boolean().optional(),
 });
 
 export const voiceUiReadResponseSchema = z.object({
   requestId: z.string(),
   text: z.string().nullable(),
+  privateOmitted: z.boolean().optional(),
 });
 
 export const voiceImageAttachSchema = z.object({
