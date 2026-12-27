@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { FilePlus, FolderPlus, Upload } from '../../icons';
+import { FileCode, FilePlus, FolderPlus, Upload } from '../../icons';
 import FilePickerButton from '../../ui/FilePickerButton';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import JobProgress from '../../ui/JobProgress.jsx';
@@ -9,13 +9,45 @@ import { SHOT_CODE_LIMITS, isShotCodePath } from '../../../../../server/lib/musi
 import { formatCount } from '../../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls } from '../blender/blenderStyles.js';
 
+export const STARTER_SCRIPT_CONTENT = `"""Starter Music Video shot script.
+
+PortOS passes the output movie path ({out}) and optional shot times ({start} {end}).
+"""
+import subprocess
+import sys
+
+out_path = sys.argv[1]
+start_sec = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0
+end_sec = float(sys.argv[3]) if len(sys.argv) > 3 else 2.0
+duration = max(0.5, end_sec - start_sec)
+
+subprocess.run(
+    [
+        "ffmpeg",
+        "-y",
+        "-f", "lavfi",
+        "-i", f"color=c=0x111827:s=1280x720:r=24:d={duration:.2f}",
+        "-pix_fmt", "yuv420p",
+        out_path,
+    ],
+    check=True,
+)
+`;
+
+function nextStarterPath(folder, files) {
+  const existing = new Set((files || []).map((file) => file.path.toLowerCase()));
+  let path = `${folder}shot.py`;
+  for (let n = 2; existing.has(path.toLowerCase()); n += 1) path = `${folder}shot-${n}.py`;
+  return path;
+}
+
 /**
- * Adds code to the project: files or a whole folder from this computer, or a new empty file. A file the
- * project already has is only replaced after a question.
+ * Adds code to the project: files or a whole folder from this computer, a new empty file, or an optional
+ * runnable starter script. A file the project already has is only replaced after a question.
  * `target()` names the folder they go to ('' or ending in `/`), read once for each press. `keepFolderName`
- * keeps the name of a picked folder. `onAdded(paths, folder)` follows once they are stored.
+ * keeps the name of a picked folder. `onAdded(paths, folder, meta)` follows once they are stored.
  */
-export default function AddCode({ code, target, keepFolderName = false, onAdded = null, children = null }) {
+export default function AddCode({ code, target, keepFolderName = false, starter = false, onAdded = null, children = null }) {
   const nameId = useId();
   const [name, setName] = useState(null); // the typed name while a new file is being named
   const [creating, setCreating] = useState(false);
@@ -28,7 +60,7 @@ export default function AddCode({ code, target, keepFolderName = false, onAdded 
       const inFolder = file.webkitRelativePath || file.name;
       return folder + (keepFolderName || !file.webkitRelativePath ? inFolder : inFolder.slice(inFolder.indexOf('/') + 1));
     });
-    if (added.length) onAdded?.(added, folder);
+    if (added.length) onAdded?.(added, folder, { starter: false });
   };
   const create = async (event) => {
     event.preventDefault();
@@ -40,7 +72,23 @@ export default function AddCode({ code, target, keepFolderName = false, onAdded 
       setName(null);
       await code.refetch();
       code.setOpenPath(path);
-      onAdded?.([path], folder);
+      onAdded?.([path], folder, { starter: false });
+    } catch (err) {
+      toast.error(err?.message || `Could not create ${path}`);
+    } finally {
+      setCreating(false);
+    }
+  };
+  const createStarter = async () => {
+    const folder = target();
+    const path = nextStarterPath(folder, code.files);
+    setCreating(true);
+    try {
+      await saveMusicVideoShotCodeFile(code.projectId, { path, content: STARTER_SCRIPT_CONTENT, baseRevision: null }, { silent: true });
+      setName(null);
+      await code.refetch();
+      code.setOpenPath(path);
+      onAdded?.([path], folder, { starter: true });
     } catch (err) {
       toast.error(err?.message || `Could not create ${path}`);
     } finally {
@@ -56,6 +104,11 @@ export default function AddCode({ code, target, keepFolderName = false, onAdded 
         <button type="button" className={buttonCls} disabled={busy} aria-expanded={name !== null} onClick={() => setName(name === null ? '' : null)}>
           <FilePlus size={14} aria-hidden="true" /> New file
         </button>
+        {starter && (
+          <button type="button" className={buttonCls} disabled={busy} onClick={createStarter}>
+            <FileCode size={14} aria-hidden="true" /> Starter script
+          </button>
+        )}
         {children}
         {code.adding && <JobProgress label="Adding" detail={`${formatCount(code.adding.done + 1)} of ${formatCount(code.adding.total)}`} className="text-xs text-port-text-muted" />}
       </div>

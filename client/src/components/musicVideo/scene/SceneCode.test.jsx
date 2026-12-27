@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { MemoryRouter } from '../../../lib/router/index.js';
+import { clearCodeLocation, requestCodeLocation } from '../code/codeDrafts.js';
 
 const api = vi.hoisted(() => ({ files: [], jobs: undefined, handlers: new Map() }));
 vi.mock('../../../services/socket', () => ({ default: { on: (event, handler) => api.handlers.set(event, handler), off: (event) => api.handlers.delete(event) } }));
@@ -40,6 +41,7 @@ const open = (scene, saveShot = vi.fn(async () => true), actions = undefined) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearCodeLocation('mv-example');
   api.jobs = undefined;
   api.files = ['engine/draw.py', 'notes.md', 'scenes/s1/data.npz', 'scenes/s1/shot.py', 'scenes/s2/shot.py'].map((path) => file(path));
 });
@@ -169,7 +171,7 @@ describe('the versions of a shot\'s code', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^scenes\/s1\/.*files/ }));
     fireEvent.click(screen.getByRole('button', { name: /^shot\.py/ }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'scenes/s1/shot.py' }), { target: { value: 'seed = 7\n' } });
-    expect(screen.getByText('Save or discard your changes in shot.py first.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save and render' })).toBeEnabled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Fork Version 1' })); });
 
     expect(await screen.findByRole('textbox', { name: copy })).toHaveValue('seed = 7\n');
@@ -244,5 +246,89 @@ describe('the versions of a shot\'s code', () => {
     await push('mv-example', { status: 'done', progress: 1, finishedAt: '2026-01-01T00:00:05.000Z' });
     expect(screen.getByText(/^Drawn in/)).toHaveTextContent('Drawn in 4s');
     expect(screen.getByRole('button', { name: 'Render' })).toBeEnabled();
+  });
+
+  it('guards version switches with unsaved drafts and disarms beforeunload after saving or discarding', async () => {
+    api.files = [...api.files, file(copy)];
+    calls.getMusicVideoShotCodeFile.mockImplementation(async (_id, path) => ({ ...file(path), content: 'seed = 1\n', unreadable: null }));
+    calls.saveMusicVideoShotCodeFile.mockResolvedValue({ file: file(copy, '2') });
+    const removeListenerSpy = vi.spyOn(window, 'removeEventListener');
+    const switchToMock = vi.fn(async () => ({ scene: { sceneId: 's1', code: first } }));
+    open(forked, undefined, (save) => ({ switchTo: vi.fn(async (sceneId, id) => { await switchToMock(sceneId, id); return save({ code: first }); }) }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Files of Version 2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^scenes\/s1\/shot\.py/ }));
+    fireEvent.change(await screen.findByRole('textbox', { name: copy }), { target: { value: 'seed = 9\n' } });
+
+    // Clicking Use Version 1 shows confirmation instead of switching immediately.
+    fireEvent.click(screen.getByRole('button', { name: 'Use Version 1' }));
+    expect(switchToMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/Version 2 has unsaved changes in shot\.py/)).toBeInTheDocument();
+
+    // Cancel keeps editing on Version 2.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(/Version 2 has unsaved changes/)).toBeNull();
+    expect(switchToMock).not.toHaveBeenCalled();
+
+    // Discard and switch clears the draft, disarms beforeunload, and switches.
+    fireEvent.click(screen.getByRole('button', { name: 'Use Version 1' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard and switch' })); });
+    expect(switchToMock).toHaveBeenCalledWith('s1', 'v1');
+    expect(removeListenerSpy).toHaveBeenCalledWith('beforeunload', expect.any(Function));
+    removeListenerSpy.mockRestore();
+  });
+
+  it('saves unsaved drafts before switching when Save and switch is chosen', async () => {
+    api.files = [...api.files, file(copy)];
+    calls.getMusicVideoShotCodeFile.mockImplementation(async (_id, path) => ({ ...file(path), content: 'seed = 1\n', unreadable: null }));
+    calls.saveMusicVideoShotCodeFile.mockResolvedValue({ file: file(copy, '2') });
+    const switchToMock = vi.fn(async () => ({ scene: { sceneId: 's1', code: first } }));
+    open(forked, undefined, (save) => ({ switchTo: vi.fn(async (sceneId, id) => { await switchToMock(sceneId, id); return save({ code: first }); }) }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Files of Version 2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^scenes\/s1\/shot\.py/ }));
+    fireEvent.change(await screen.findByRole('textbox', { name: copy }), { target: { value: 'seed = 11\n' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use Version 1' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save and switch' })); });
+    expect(calls.saveMusicVideoShotCodeFile).toHaveBeenCalledWith('mv-example', { path: copy, content: 'seed = 11\n', baseRevision: '1' }, { silent: true });
+    expect(switchToMock).toHaveBeenCalledWith('s1', 'v1');
+  });
+
+  it('creates a runnable starter script and pre-fills the {out} command automatically', async () => {
+    api.files = [];
+    calls.saveMusicVideoShotCodeFile.mockImplementation(async (_id, { path }) => {
+      api.files = [file(path)];
+      return { file: file(path) };
+    });
+    const saveShot = open({});
+    fireEvent.click(screen.getByRole('button', { name: /Code/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add code' }));
+    const starterButton = await screen.findByRole('button', { name: 'Starter script' });
+    await waitFor(() => expect(starterButton).toBeEnabled());
+    await act(async () => { fireEvent.click(starterButton); });
+
+    expect(calls.saveMusicVideoShotCodeFile).toHaveBeenCalledWith(
+      'mv-example',
+      expect.objectContaining({ path: 'shots/verse-1/shot.py', baseRevision: null, content: expect.stringContaining('ffmpeg') }),
+      { silent: true },
+    );
+    expect(saveShot).toHaveBeenLastCalledWith('s1', {
+      code: { files: ['shots/verse-1/'], run: 'python shots/verse-1/shot.py {out} {start} {end}' },
+    });
+    expect(screen.getByLabelText('How to run it')).toHaveValue('python shots/verse-1/shot.py {out} {start} {end}');
+  });
+
+  it('opens a cited file and selects the cited line when navigated from a code review finding', async () => {
+    calls.getMusicVideoShotCodeFile.mockImplementation(async (_id, path) => ({
+      ...file(path), content: 'line1\nseed = 1\nline3', unreadable: null,
+    }));
+    open({ code });
+    await screen.findByRole('button', { name: /^scenes\/s1\/.*files/ });
+
+    act(() => { requestCodeLocation('mv-example', 'scenes/s1/shot.py', 2); });
+    const editor = await screen.findByRole('textbox', { name: 'scenes/s1/shot.py' });
+    expect(editor.selectionStart).toBe(6);
+    expect(editor.selectionEnd).toBe(14);
   });
 });

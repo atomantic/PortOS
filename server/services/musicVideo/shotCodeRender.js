@@ -72,6 +72,15 @@ function update(entry, change) {
 /** The jobs of a project since PortOS started: active ones and the last finished ones, oldest first. */
 export const listShotCodeRenders = (projectId) => registry.list(ownerOf(projectId));
 
+const EXECUTION_REQUIRED_MESSAGE = 'Shot code commands run locally on this computer with your own rights, so they need Trusted local execution mode. Enable Trusted local in Local Execution Settings.';
+
+/** Local execution readiness for Music Video shot code renders. */
+export async function getShotCodeExecutionStatus() {
+  const { getCodeAnimationExecution } = await import('../codeAnimation/execution.js');
+  const { executionMode } = await getCodeAnimationExecution();
+  return { ready: executionMode === 'trusted-local', executionMode };
+}
+
 /**
  * The shot and the version to draw, `versionId` or else the one in use, as long as it may be drawn with the command
  * `run`. Asked when a job is queued, and again when its turn comes, because all of it can change while the job waits.
@@ -87,9 +96,8 @@ async function requireDrawable(projectId, sceneId, run, versionId = null) {
   if (problem) throw refusal(PROBLEMS[problem], 'MUSIC_VIDEO_CODE_COMMAND', 400);
   if (run !== version.run) throw refusal('The command of this shot changed meanwhile. Look at it again before you run it.', 'MUSIC_VIDEO_CODE_CHANGED');
   if (shotCodeCommandNeedsTime(run) && !(scene.endSec > scene.startSec)) throw refusal('This shot has no place in the song yet, and its command asks for one', 'MUSIC_VIDEO_CODE_COMMAND', 400);
-  const { getCodeAnimationExecution } = await import('../codeAnimation/execution.js');
-  if ((await getCodeAnimationExecution()).executionMode !== 'trusted-local') {
-    throw refusal('This command would run on this computer with your own rights, so it needs the Trusted local mode. Switch to it in Code Animation > Production, under Blender setup.', 'MUSIC_VIDEO_CODE_EXECUTION');
+  if (!(await getShotCodeExecutionStatus()).ready) {
+    throw refusal(EXECUTION_REQUIRED_MESSAGE, 'MUSIC_VIDEO_CODE_EXECUTION');
   }
   await requireShotCodeFiles(projectId, version);
   return { scene, version };

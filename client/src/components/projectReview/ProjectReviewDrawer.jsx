@@ -32,7 +32,7 @@ const MODES = [
     codeHint: 'The agent changes the code itself and lists the shots to draw again. It never runs the code, so the clips stay as they are.' },
 ];
 
-export default function ProjectReviewDrawer({ open, onClose, kind, targetId, title, subjects = null, subject = null, onSubject = null }) {
+export default function ProjectReviewDrawer({ open, onClose, kind, targetId, title, subjects = null, subject = null, onSubject = null, onOpenCodeLocation = null }) {
   const ids = useId();
   const [mode, setMode] = useState('review');
   const [note, setNote] = useState('');
@@ -121,7 +121,7 @@ export default function ProjectReviewDrawer({ open, onClose, kind, targetId, tit
         {error && !data && <p className="text-xs text-port-error" role="status">Could not load reviews: {error.message || String(error)}</p>}
         {data && !shown.length && <p className="text-xs text-port-text-muted">{scope ? 'No reviews of this code yet.' : 'No reviews yet.'}</p>}
         {shown.map((review) => (
-          <ProjectReviewCard key={review.id} review={review} about={aboutOf(review)} onDecide={decide} onApply={apply} onCancel={cancel} />
+          <ProjectReviewCard key={review.id} review={review} about={aboutOf(review)} onDecide={decide} onApply={apply} onCancel={cancel} onOpenCodeLocation={onOpenCodeLocation} />
         ))}
         {others > 0 && (
           <button type="button" className="min-h-[44px] text-xs text-port-accent hover:underline pointer-fine:min-h-0" onClick={() => onSubject(subjects[0].id)}>

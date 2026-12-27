@@ -23,7 +23,7 @@ import {
 } from '../lib/musicVideo/routeValidation/shotCode.js';
 import { musicVideoEvents } from '../services/musicVideo/events.js';
 import { requireProject } from '../services/musicVideo/requireProject.js';
-import { cancelShotCodeRender, listShotCodeRenders, shotCodeRenderLog, startShotCodeRender } from '../services/musicVideo/shotCodeRender.js';
+import { cancelShotCodeRender, getShotCodeExecutionStatus, listShotCodeRenders, shotCodeRenderLog, startShotCodeRender } from '../services/musicVideo/shotCodeRender.js';
 import { changedShotCode } from '../services/musicVideo/shotCodeStamp.js';
 import { deleteShotCode, listShotCode, locateShotCodeFile, placeShotCodeFile, readShotCodeFile, writeShotCodeText } from '../services/musicVideo/shotCodeStore.js';
 import { copyIntoShotCodeVersion, deleteShotCodeVersion, forkShotCodeVersion, switchShotCodeVersion } from '../services/musicVideo/shotCodeVersions.js';
@@ -35,17 +35,17 @@ const announce = (projectId) => musicVideoEvents.emit('shot-code', { projectId }
 
 // Every file, or with `?sceneId=` one shot's `code` and the files it names. `truncated`: the folder holds more than the limit.
 // `jobs`: the shots drawn, being drawn and waiting since PortOS started. `changed`: the versions whose code changed after
-// their clip was drawn, `{ [sceneId]: { [version id]: 'own' | 'shared' } }`, or only that shot's.
+// their clip was drawn, `{ [sceneId]: { [version id]: 'own' | 'shared' } }`, or only that shot's. `execution`: local execution readiness.
 router.get('/:id/shot-code', asyncHandler(async (req, res) => {
   const { sceneId } = validateRequest(musicVideoShotCodeListQuerySchema, req.query);
   const project = await requireProject(req.params.id);
   const scene = sceneId ? project.scenes.find((entry) => entry.sceneId === sceneId) : null;
   if (sceneId && !scene) throw new ServerError('Shot not found', { status: 404, code: 'NOT_FOUND' });
-  const { files, truncated } = await listShotCode(project.id);
+  const [{ files, truncated }, execution] = await Promise.all([listShotCode(project.id), getShotCodeExecutionStatus()]);
   const changed = truncated ? {} : await changedShotCode(project);
   const jobs = listShotCodeRenders(project.id);
-  if (!scene) return res.json({ files, truncated, jobs, changed });
-  return res.json({ code: scene.code || null, files: shotCodeFiles(scene.code, files), truncated, jobs: jobs.filter((job) => job.sceneId === sceneId), changed: changed[sceneId] || {} });
+  if (!scene) return res.json({ files, truncated, jobs, changed, execution });
+  return res.json({ code: scene.code || null, files: shotCodeFiles(scene.code, files), truncated, jobs: jobs.filter((job) => job.sceneId === sceneId), changed: changed[sceneId] || {}, execution });
 }));
 
 router.get('/:id/shot-code/file', asyncHandler(async (req, res) => {

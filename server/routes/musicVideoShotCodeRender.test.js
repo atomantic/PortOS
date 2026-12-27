@@ -353,8 +353,14 @@ describe('drawing a shot from its code', () => {
     expect(await refused('node other.mjs {out}')).toEqual([409, 'MUSIC_VIDEO_CODE_CHANGED']);
     expect(await refused(RUN, 'mvs-gone')).toEqual([404, 'NOT_FOUND']);
     execution.executionMode = 'contained';
-    expect(await refused()).toEqual([409, 'MUSIC_VIDEO_CODE_EXECUTION']);
+    const notReady = await list();
+    expect(notReady.execution).toEqual({ ready: false, executionMode: 'contained' });
+    const refusedExecution = await call('render', { run: RUN });
+    expect([refusedExecution.status, refusedExecution.body.code]).toEqual([409, 'MUSIC_VIDEO_CODE_EXECUTION']);
+    expect(refusedExecution.body.error).toContain('Trusted local');
+    expect(refusedExecution.body.error).not.toMatch(/Blender/i);
     execution.executionMode = 'trusted-local';
+    expect((await list()).execution).toEqual({ ready: true, executionMode: 'trusted-local' });
     await patch({ run: 'node draw.mjs ~/Desktop/shot.mp4' });
     expect(await refused('node draw.mjs ~/Desktop/shot.mp4')).toEqual([400, 'MUSIC_VIDEO_CODE_COMMAND']);
     await patch({ run: null });
