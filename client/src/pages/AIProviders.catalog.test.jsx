@@ -1169,6 +1169,29 @@ describe('compatibility matrix', () => {
     expect(toast.success).toHaveBeenCalledWith('Claude Code · Ollama saved as a preset');
   });
 
+  it('confirms and links both CLI and TUI presets when a paired preset is saved from compose', async () => {
+    api.createProviderPreset.mockResolvedValue({
+      id: 'claude-cli-ollama',
+      name: 'Claude Code · Ollama',
+      companion: { id: 'claude-cli-ollama-tui', name: 'Claude Code · Ollama (TUI)' },
+    });
+    await renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Compatibility matrix/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'New preset: Claude Code on Ollama' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Compose a new preset' });
+    await waitFor(() => expect(within(dialog).getByLabelText('Harness')).toHaveValue('claude'));
+    fireEvent.change(within(dialog).getByLabelText('Method'), { target: { value: 'both' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save as preset…' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm save' }));
+
+    await waitFor(() => expect(api.createProviderPreset).toHaveBeenCalledWith(expect.objectContaining({ compositeId: 'claude.cli@ollama', bothModes: true })));
+    expect(toast.success).toHaveBeenCalledWith('Saved Claude Code · Ollama and Claude Code · Ollama (TUI)');
+    const status = await screen.findByRole('status');
+    expect(within(status).getByRole('link', { name: 'Claude Code · Ollama' })).toHaveAttribute('href', '/ai/presets/claude-cli-ollama');
+    expect(within(status).getByRole('link', { name: 'Claude Code · Ollama (TUI)' })).toHaveAttribute('href', '/ai/presets/claude-cli-ollama-tui');
+  });
+
   it('opens compose from Add Preset, saves a derived preset, and opens the editor on the service-owned fields', async () => {
     const derived = {
       id: 'claude-cli-ollama',

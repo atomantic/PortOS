@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import RuntimeInstance from './RuntimeInstance.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
-import { Link } from '../../lib/router/index.js';
 import { SPLASH_MODELS, SPLASH_CONTEXT_WINDOWS, SPLASH_CACHE_DISK_GIB_OPTIONS, isLocalSplashModelId, splashModelById } from '../../../../server/lib/splashRuntime.js';
 import { saveSplashSlot, removeSplashSlot, controlSplashSlot, cancelSplashSlot } from '../../services/apiLocalLlm.js';
-import SplashPresetAction from './SplashPresetAction.jsx';
+import SplashPresetAction, { SplashLinkedPresets } from './SplashPresetAction.jsx';
 import { formatBytes, formatContextTokens } from '../../lib/formatters.js';
 import { FormField } from '../ui/FormField.jsx';
 import BrailleSpinner from '../BrailleSpinner.jsx';
@@ -122,7 +121,7 @@ export default function SplashSlotsPanel({ resource, blocked }) {
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap justify-between items-center gap-2">
-        <h3 className="text-base font-semibold">Custom instances</h3>
+        <h3 className="text-base font-semibold">Custom Splash instances</h3>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btn} disabled={!!busy} onClick={refresh}>Refresh</button>
           <button type="button" className="port-btn port-btn-primary min-h-10 px-3 text-sm" disabled={bundleLocked || !!busy || editing} onClick={() => { cancelDelete(); setDraft({ ...initial, port: Math.max(8010, ...data.slots.map(slot => slot.port + 1)) }); setEditingPort(null); setEditing(true); }}>Add instance</button>
@@ -263,9 +262,9 @@ export default function SplashSlotsPanel({ resource, blocked }) {
                 disabledReason={presetReason}
                 describedById={presetReasonId}
               />
-              <Link to="/ai" className={btn}>Providers</Link>
             </>}
           >
+            <SplashLinkedPresets port={slot.port} />
             {slotOp?.message && <p role="status" className="text-sm text-port-text-muted">{slotOp.message}…</p>}
             {slotOp?.action === 'prepare' && <button type="button" className={btn} disabled={!!busy} onClick={() => run('Cancelling preparation', () => cancelSplashSlot(slotOp.id))}>Cancel preparation</button>}
             {detail && (

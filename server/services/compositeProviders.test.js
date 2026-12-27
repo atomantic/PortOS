@@ -47,7 +47,10 @@ vi.mock('./provider/providerRuntimeInstaller.js', async (importOriginal) => ({
   ...(await importOriginal()),
   peekProviderRuntimeStatuses: () => runtimeState.current,
 }));
-vi.mock('./provider/providerServices.js', () => ({ listServices: vi.fn(async () => ({ services: [{ slug: 'nvidia-nim' }] })) }));
+vi.mock('./provider/providerServices.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  listServices: vi.fn(async () => ({ services: [{ slug: 'nvidia-nim' }] })),
+}));
 
 const composite = await import('./compositeProviders.js');
 const { instanceForConnection } = await import('../lib/provider/providerServiceInstances.js');

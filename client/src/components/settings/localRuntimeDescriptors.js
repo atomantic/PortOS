@@ -271,7 +271,7 @@ export const LOCAL_RUNTIME_DESCRIPTORS = {
       uninstallDetail: 'Removes the PortOS-managed Splash runtime files. Downloaded models and provider presets are kept for reinstall. Existing providers for this server will not work until a server is available again.',
       requirement: 'Requires macOS 26.4 or later and an Apple M3 or newer.',
       download: 'Downloads the Splash runtime (about 120 MB) and the selected model with its DFlash drafter. Other prepared models keep their cache. Leave additional room for the prepared cache.',
-      provider: `When it is ready, enable an existing Splash preset under ${PROVIDERS_PAGE_BREADCRUMB}.`,
+      provider: 'Use Save as preset to connect this Primary Splash instance to a harness. Derived presets stay synced when you change the model.',
     },
     toRow: bundleRow,
   },
@@ -286,7 +286,7 @@ export const LOCAL_RUNTIME_DESCRIPTORS = {
     copy: {
       requirement: 'An optional second Splash process for Apple Silicon Macs with 96 GiB or more.',
       download: 'Prepare about 23 GB of Glimmer weights and its DFlash2 assistant using the primary Splash installation.',
-      provider: 'Enable the OpenCode Splash Glimmer companion preset after it starts. The primary server and its presets stay unchanged.',
+      provider: 'Use Save as preset to connect this Companion Splash instance to a harness. The Primary instance and its presets stay unchanged.',
     },
     toRow(status, action) {
       const row = bundleRow.call(this, status, action);

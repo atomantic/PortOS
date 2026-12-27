@@ -14,7 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const slots = vi.hoisted(() => vi.fn());
-vi.mock('../splashServerManager.js', () => ({ getSplashSlots: slots }));
+const withSplashTargetMock = vi.hoisted(() => vi.fn());
+vi.mock('../splashServerManager.js', () => ({ getSplashSlots: slots, withSplashPresetTarget: withSplashTargetMock }));
 const graphState = vi.hoisted(() => ({ current: { connections: [], bindings: [], routes: [] }, enabled: true }));
 const settingsState = vi.hoisted(() => ({ current: {} }));
 const settingsMock = vi.hoisted(() => ({
@@ -34,7 +35,16 @@ vi.mock('./providerRuntimeInstaller.js', async (importOriginal) => ({
   ...(await importOriginal()),
   peekProviderRuntimeStatuses: () => ({ pi: { installed: true, version: '1.0.0' }, claude: { installed: true, version: '2.0.0' } }),
 }));
-vi.mock('./providerServices.js', () => ({ listServices: vi.fn(async () => ({ services: [] })) }));
+const syncSplashMock = vi.hoisted(() => vi.fn());
+vi.mock('./providerServices.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    listServices: vi.fn(async () => ({ services: [] })),
+    isManagedSplashConnection: actual.isManagedSplashConnection,
+    managedSplashConnectionId: actual.managedSplashConnectionId,
+    syncSplashServiceInstances: syncSplashMock,
+  };
+});
 const toolkitState = vi.hoisted(() => ({ toolkit: null }));
 vi.mock('../../lib/aiToolkitState.js', () => ({ requireToolkit: () => toolkitState.toolkit }));
 
@@ -42,6 +52,9 @@ const { createProviderService } = await import('../../lib/aiToolkit/providers.js
 const graph = await import('./providerGraph.js');
 const composite = await import('../compositeProviders.js');
 const presets = await import('./providerPresets.js');
+const { managedSplashConnectionId } = await import('./providerServices.js');
+const { splashPresetTargets } = await import('../../lib/splashRuntime.js');
+const { ServerError } = await import('../../lib/errorHandler.js');
 const { buildCliChildEnv } = await import('../../lib/cliChildEnv.js');
 const { buildTuiInvocation } = await import('../../lib/tuiHandshake.js');
 const { providerModeGroups } = await import('../../lib/aiToolkit/internal/providerModes.js');
@@ -61,8 +74,50 @@ const OLLAMA = {
 let dataDir;
 beforeEach(async () => {
   dataDir = await mkdtemp(join(tmpdir(), 'portos-presets-'));
-  toolkitState.toolkit = { services: { providers: createProviderService({ dataDir, providersCacheTtlMs: 0, onProvidersSaved: () => graph.onProvidersSaved(), resolveCompositeProvider: composite.resolveCompositeProvider }) } };
+  toolkitState.toolkit = { services: { providers: createProviderService({ dataDir, providersCacheTtlMs: 0, onProvidersSaved: () => graph.onProvidersSaved(), resolveCompositeProvider: composite.resolveCompositeProvider, resolveProviderAvailability: composite.resolveDerivedProviderAvailability }) } };
   graphState.current = { connections: [structuredClone(NIM), structuredClone(OLLAMA)], bindings: [], routes: [] };
+  withSplashTargetMock.mockReset().mockImplementation(async ({ port, model }, run) => {
+    const status = await slots();
+    const target = splashPresetTargets(status).find((item) => item.port === port);
+    if (!target || target.model !== model || target.unavailable || status?.operation) {
+      throw new ServerError('Splash instance changed or unavailable. Check its configuration and try again.', { status: 409, code: 'SPLASH_PRESET_UNAVAILABLE' });
+    }
+    if (graph.providerGraphEnabled()) await syncSplashMock([target]);
+    return run({ target, status });
+  });
+  syncSplashMock.mockReset().mockImplementation(async (targets = []) => {
+    const synced = [];
+    for (const target of targets) {
+      const slug = `splash-${target.port}`;
+      const origin = `http://127.0.0.1:${target.port}`;
+      const existing = graphState.current.connections.find((conn) => conn.slug === slug);
+      if (existing && existing.id !== managedSplashConnectionId(target.port)) continue;
+      const next = {
+        id: managedSplashConnectionId(target.port),
+        revision: 1,
+        enabled: true,
+        credentialVia: 'stored',
+        kind: 'splash',
+        label: `Splash · ${target.name} (:${target.port})`,
+        slug,
+        definitionId: 'splash',
+        plan: 'local',
+        transports: { openai: { baseUrl: `${origin}/v1` }, anthropic: { baseUrl: origin } },
+        credentials: { apiKey: 'local-only', ANTHROPIC_AUTH_TOKEN: 'splash' },
+        catalog: { state: target.unavailable ? 'error' : 'known', models: target.model ? [target.model] : [] },
+      };
+      const idx = graphState.current.connections.findIndex((conn) => conn.slug === slug);
+      if (idx >= 0) {
+        next.id = graphState.current.connections[idx].id;
+        next.revision = (graphState.current.connections[idx].revision || 1) + 1;
+        graphState.current.connections[idx] = next;
+      } else {
+        graphState.current.connections.push(next);
+      }
+      synced.push(next);
+    }
+    return synced;
+  });
   settingsState.current = {};
   composite.invalidateCompositeCache();
   graph.resetProviderGraphState();
@@ -85,12 +140,101 @@ describe('createPresetFromComposite', () => {
     const cli = await presets.createPresetFromComposite({ ...input, name: 'Drafting', bothModes: true });
     const tui = await providerService().getProviderById(`${cli.id}-tui`);
     expect(cli).toMatchObject({ name: 'Drafting', type: 'cli', args: ['--print'], command: 'claude',
+      serviceId: 'splash-8010', harnessId: 'claude', method: 'cli',
       endpoint: 'http://127.0.0.1:8010/v1', splashBacked: true, harnessContext: { followRuntime: true },
       defaultModel: model, models: [model], envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010', ANTHROPIC_MODEL: model } });
-    expect(cli).not.toHaveProperty('serviceId');
-    expect(tui).toMatchObject({ type: 'tui', command: 'claude', envVars: cli.envVars, defaultModel: model, headlessArgs: [] });
+    expect(cli.companion).toMatchObject({ id: `${cli.id}-tui`, type: 'tui', method: 'tui', serviceId: 'splash-8010', harnessId: 'claude' });
+    expect(tui).toMatchObject({ type: 'tui', command: 'claude', serviceId: 'splash-8010', harnessId: 'claude', method: 'tui', envVars: cli.envVars, defaultModel: model, headlessArgs: [] });
     expect(tui.args).not.toContain('--print');
     expect(providerModeGroups([cli, tui])).toHaveLength(1);
+    expect(syncSplashMock).toHaveBeenCalledWith([expect.objectContaining({ port: 8010, slug: 'splash-8010' })]);
+  });
+  it('re-derives linked Splash presets when the instance model changes without overwriting user name or effort', async () => {
+    slots.mockResolvedValue({ supported: true, installed: true, slots: [custom] });
+    const created = await presets.createPresetFromComposite({ ...input, name: 'My Writing Rig', effort: 'high', bothModes: true });
+    expect(created).toMatchObject({ name: 'My Writing Rig', effort: 'high', serviceId: 'splash-8010', defaultModel: model });
+    // Also store a static legacy Splash preset to ensure it is unaffected by re-derivation.
+    await providerService().createProvider({
+      id: 'legacy-static-splash', name: 'Legacy Static Splash', type: 'cli', command: 'claude', args: ['--print'],
+      endpoint: 'http://127.0.0.1:8010/v1', splashBacked: true, enabled: true, defaultModel: model, models: [model],
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010', ANTHROPIC_MODEL: model, ANTHROPIC_AUTH_TOKEN: 'splash' },
+    });
+
+    const nextModel = 'qwen4-35b-a3b';
+    const [updatedConnection] = await syncSplashMock([{ ...custom, model: nextModel, servedModel: nextModel }]);
+    await graph.rematerializeDerivedPresets(updatedConnection);
+
+    const updatedCli = await providerService().getProviderById(created.id);
+    const updatedTui = await providerService().getProviderById(created.companion.id);
+    const legacy = await providerService().getProviderById('legacy-static-splash');
+    expect(updatedCli).toMatchObject({
+      name: 'My Writing Rig',
+      effort: 'high',
+      defaultModel: nextModel,
+      models: [nextModel],
+      envVars: { ANTHROPIC_MODEL: nextModel, ANTHROPIC_SMALL_FAST_MODEL: nextModel },
+    });
+    expect(updatedTui).toMatchObject({
+      effort: 'high',
+      defaultModel: nextModel,
+      models: [nextModel],
+      envVars: { ANTHROPIC_MODEL: nextModel },
+    });
+    expect(legacy).toMatchObject({ defaultModel: model, envVars: { ANTHROPIC_MODEL: model } });
+  });
+  it('returns an actionable 409 collision error without creating an unguarded legacy preset when splash-<port> is occupied by a non-managed row', async () => {
+    const colliding = {
+      id: uuid(9), revision: 1, enabled: true, credentialVia: 'stored', kind: 'api', label: 'User API',
+      slug: 'splash-8010', definitionId: 'openai', plan: 'paid',
+      transports: { openai: { baseUrl: 'https://api.openai.com/v1' } },
+      credentials: { apiKey: 'sk-unrelated' }, catalog: { state: 'known', models: ['gpt-5'] },
+    };
+    graphState.current.connections.push(structuredClone(colliding));
+    slots.mockResolvedValue({ supported: true, installed: true, slots: [custom] });
+
+    const beforeIds = (await providerService().getAllProviders()).providers.map((p) => p.id);
+    await expect(presets.createPresetFromComposite({ ...input, name: 'Blocked Splash Preset', bothModes: true })).rejects.toMatchObject({
+      status: 409,
+      code: 'SPLASH_SERVICE_SLUG_CONFLICT',
+      message: expect.stringMatching(/splash-8010.*User API/i),
+    });
+    const afterIds = (await providerService().getAllProviders()).providers.map((p) => p.id);
+    expect(afterIds).toEqual(beforeIds);
+    expect(graphState.current.connections.find((conn) => conn.slug === 'splash-8010')).toEqual(colliding);
+
+    // Same refusal when a user-created Splash connection occupies splash-8010 without managed ownership.
+    const userSplash = {
+      id: uuid(8), revision: 1, enabled: true, credentialVia: 'stored', kind: 'splash', label: 'Manual Splash',
+      slug: 'splash-8010', definitionId: 'splash', plan: 'local',
+      transports: { openai: { baseUrl: 'http://127.0.0.1:8010/v1' }, anthropic: { baseUrl: 'http://127.0.0.1:8010' } },
+      credentials: { apiKey: 'custom-secret' }, catalog: { state: 'known', models: [model] },
+    };
+    graphState.current.connections = [structuredClone(NIM), structuredClone(OLLAMA), structuredClone(userSplash)];
+    await expect(presets.createPresetFromComposite({ ...input, name: 'Blocked Manual Splash' })).rejects.toMatchObject({
+      status: 409,
+      code: 'SPLASH_SERVICE_SLUG_CONFLICT',
+      message: expect.stringMatching(/splash-8010.*Manual Splash/i),
+    });
+    expect((await providerService().getAllProviders()).providers.map((p) => p.id)).toEqual(beforeIds);
+  });
+  it('preserves user enabled state and strips transient unavailableReason when editing a derived Splash preset while its service is disabled', async () => {
+    slots.mockResolvedValue({ supported: true, installed: true, slots: [custom] });
+    const created = await presets.createPresetFromComposite({ ...input, name: 'Drafting' });
+    const conn = graphState.current.connections.find((row) => row.slug === 'splash-8010');
+    conn.enabled = false;
+    composite.invalidateCompositeCache();
+
+    const readWhileDisabled = await providerService().getProviderById(created.id);
+    expect(readWhileDisabled.enabled).toBe(false);
+    expect(readWhileDisabled.unavailableReason).toMatch(/splash-8010/);
+
+    const stored = await presets.materializeStoredPreset(
+      { ...readWhileDisabled, name: 'Renamed Drafting' },
+      { updates: { name: 'Renamed Drafting' }, previous: readWhileDisabled },
+    );
+    expect(stored.name).toBe('Renamed Drafting');
+    expect(stored).not.toHaveProperty('unavailableReason');
+    expect(stored).not.toHaveProperty('enabled');
   });
   it('saves the configured primary and independent Glimmer companion without requiring a service record', async () => {
     slots.mockResolvedValue({ supported: true, installed: true, primaryModel: 'inkling2-mini', companionSupported: true, slots: [] });

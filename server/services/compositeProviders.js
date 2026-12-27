@@ -27,6 +27,7 @@
  */
 
 import { parseProviderRef } from '../lib/provider/providerRef.js';
+import { isDerivedPreset } from '../lib/provider/providerGraphRecords.js';
 import { PROVIDER_HARNESSES, harnessById, isCompatible } from '../lib/provider/providerHarnesses.js';
 import { materializeRouteOutcome } from '../lib/provider/providerRouteRecipes.js';
 import { bootstrapInputFor } from '../lib/provider/providerPresets.js';
@@ -36,7 +37,7 @@ import { listCredentialBootstraps, presentCredentialBootstraps } from './credent
 import { harnessEnablementFrom, harnessSettingsRevision, listHarnessEnablement } from './harnessEnablement.js';
 import { findConnectionByRef, providerGraphEnabled } from './provider/providerGraph.js';
 import { readGraph } from './provider/providerGraphStore.js';
-import { listServices } from './provider/providerServices.js';
+import { isManagedSplashConnection, listServices } from './provider/providerServices.js';
 import { peekProviderRuntimeStatuses } from './provider/providerRuntimeInstaller.js';
 import { getSettings } from './settings.js';
 import { createSingleFlight } from '../lib/singleFlight.js';
@@ -202,6 +203,49 @@ export async function describeCompositeProvider(id) {
  */
 export async function resolveCompositeProvider(id) {
   return (await describeCompositeProvider(id)).record;
+}
+
+const SPLASH_SERVICE_SLUG_RE = /^splash-(\d+)$/;
+
+/**
+ * Enforce managed Splash service availability and ownership on a stored
+ * derived preset at read/execution resolution time without mutating
+ * `data/providers.json`.
+ *
+ * When a Splash slot is removed, Splash is uninstalled, or a managed
+ * `splash-<port>` row is edited or replaced by a non-managed connection,
+ * projecting `enabled: false` and `unavailableReason` here ensures direct
+ * preset execution (`getProviderById`, `getActiveProvider`,
+ * `resolveProviderAndModel`, preflight) refuses to run against the stale
+ * loopback endpoint. Unrelated ordinary presets whose service slug happens
+ * to match `splash-<port>` (without `splashBacked: true`) are left untouched.
+ * Once the managed Splash service is re-enabled on that port, the preset is
+ * automatically restored (respecting any manual `enabled: false` saved by
+ * the user on the preset itself).
+ *
+ * @param {object} record
+ * @returns {Promise<object>}
+ */
+export async function resolveDerivedProviderAvailability(record) {
+  if (!record || typeof record !== 'object' || !isDerivedPreset(record)) return record;
+  if (record.splashBacked !== true || !providerGraphEnabled()) return record;
+  const match = typeof record.serviceId === 'string' ? SPLASH_SERVICE_SLUG_RE.exec(record.serviceId) : null;
+  if (!match) return record;
+  const expectedPort = Number(match[1]);
+  if (!Number.isInteger(expectedPort) || expectedPort <= 0) return record;
+  const graph = await graphWithinTtl();
+  const connection = findConnectionByRef(graph, record.serviceId);
+  const isManaged = isManagedSplashConnection(connection, expectedPort);
+  if (isManaged && connection.enabled !== false) return record;
+  const unavailableReason = !connection
+    ? `Splash service "${record.serviceId}" is no longer configured.`
+    : !isManaged
+      ? `Service "${record.serviceId}" is no longer a PortOS-managed Splash instance.`
+      : `Splash service "${record.serviceId}" is disabled or its instance was removed.`;
+  const next = { ...record, enabled: false, unavailableReason };
+  const key = Object.getOwnPropertyDescriptor(record, 'apiKey');
+  if (key && !key.enumerable) Object.defineProperty(next, 'apiKey', key);
+  return next;
 }
 
 /**

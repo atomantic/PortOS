@@ -46,7 +46,7 @@ import { useAsyncAction } from '../../hooks/useAsyncAction.js';
 import { serviceReadinessCopy } from '../../lib/providerManagement.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import { getSplashSlots } from '../../services/apiLocalLlm.js';
-import { splashPresetTargets } from '../../../../server/lib/splashRuntime.js';
+import { splashPresetTargets, splashServiceSlug } from '../../../../server/lib/splashRuntime.js';
 import { isCompatible } from '../../../../server/lib/provider/providerHarnesses.js';
 import { resolveServiceInstance } from '../../../../server/lib/serviceDefinitions.js';
 
@@ -66,18 +66,30 @@ export default function ProviderComposePopover({
   useOnce = true,
 }) {
   const catalog = useProviderCatalog(open);
-  const instances = useSocketResource(
-    ({ signal }) => getSplashSlots({ signal, silent: true, hostControlOptional: true }),
-    { events: EVENTS, enabled: open && !useOnce, coalesceMs: 500 },
-  );
   const fromSplash = Boolean(initial?.splashPort);
   const showSteps = !useOnce && !initial?.serviceSlug;
-  const initialHarness = fromSplash ? 'claude' : initial?.harnessId || '';
-  const initialMethod = fromSplash ? 'cli' : initial?.method || '';
+  const harnesses = useMemo(
+    () => (catalog.harnesses || []).filter((harness) => harness.enabled
+      && (!allowedMethods || harness.modes.some((mode) => allowedMethods.includes(mode)))),
+    [catalog.harnesses, allowedMethods],
+  );
+  const defaultSplashHarness = useMemo(
+    () => harnesses.find((harness) => isCompatible(harness.id, SPLASH)) || null,
+    [harnesses],
+  );
+  const defaultSplashMethod = useMemo(() => {
+    if (!defaultSplashHarness) return '';
+    const allMethods = catalog.methodsFor(defaultSplashHarness.id);
+    const validMethods = allowedMethods ? allMethods.filter((mode) => allowedMethods.includes(mode)) : allMethods;
+    return validMethods[0] || '';
+  }, [catalog, defaultSplashHarness, allowedMethods]);
+  const initialHarness = fromSplash ? (defaultSplashHarness?.id || '') : initial?.harnessId || '';
+  const initialMethod = fromSplash ? defaultSplashMethod : initial?.method || '';
   const initialService = fromSplash ? splashKey(initial.splashPort, initial.model) : initial?.serviceSlug || '';
   const [harnessId, setHarnessId] = useState(() => (open ? initialHarness : ''));
   const [method, setMethod] = useState(() => (open ? initialMethod : ''));
   const [serviceSlug, setServiceSlug] = useState(() => (open && initialHarness && initialMethod ? initialService : ''));
+  const [harnessTouched, setHarnessTouched] = useState(false);
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   const [executionOptions, setExecutionOptions] = useState(undefined);
@@ -94,19 +106,25 @@ export default function ProviderComposePopover({
     setHarnessId(initialHarness);
     setMethod(initialMethod);
     setServiceSlug(initialHarness && initialMethod ? initialService : '');
+    setHarnessTouched(false);
     setModel('');
     setEffort('');
     setExecutionOptions(undefined);
     setBootstrapSlug('');
     setPresetName('');
     setShowPresetField(fromSplash);
-  }, [open, initialHarness, initialMethod, initialService, fromSplash]);
+  }, [open, initial?.harnessId, initial?.method, initialService, fromSplash]);
 
-  const harnesses = useMemo(
-    () => (catalog.harnesses || []).filter((harness) => harness.enabled
-      && (!allowedMethods || harness.modes.some((mode) => allowedMethods.includes(mode)))),
-    [catalog.harnesses, allowedMethods],
-  );
+  // Pre-select the first enabled Splash-compatible harness and its first valid
+  // method when opened from a Splash card once the catalog finishes loading,
+  // without overriding manual edits.
+  useEffect(() => {
+    if (!open || !fromSplash || harnessTouched || harnessId || catalog.loading || !defaultSplashHarness) return;
+    setHarnessId(defaultSplashHarness.id);
+    setMethod(defaultSplashMethod);
+    setServiceSlug(defaultSplashMethod ? initialService : '');
+  }, [open, fromSplash, harnessTouched, harnessId, catalog.loading, defaultSplashHarness?.id, defaultSplashMethod, initialService]);
+
   const methods = useMemo(() => {
     const all = catalog.methodsFor(harnessId);
     return allowedMethods ? all.filter((mode) => allowedMethods.includes(mode)) : all;
@@ -115,10 +133,15 @@ export default function ProviderComposePopover({
     () => catalog.compatiblePairs(harnessId).filter((service) => service.enabled !== false),
     [catalog, harnessId],
   );
-  const localServices = services.filter(service => service.plan === 'local');
-  const otherServices = services.filter(service => service.plan !== 'local');
   const supportsSplash = isCompatible(harnessId, SPLASH);
-  const targets = supportsSplash && !useOnce ? splashPresetTargets(instances.data) : [];
+  const instances = useSocketResource(
+    ({ signal }) => getSplashSlots({ signal, silent: true, hostControlOptional: true }),
+    { events: EVENTS, enabled: open && !catalog.error && (fromSplash || supportsSplash), coalesceMs: 500 },
+  );
+  const targets = supportsSplash ? splashPresetTargets(instances.data) : [];
+  const targetSlugs = useMemo(() => new Set(targets.map((item) => item.slug)), [targets]);
+  const localServices = services.filter(service => service.plan === 'local' && !targetSlugs.has(service.slug));
+  const otherServices = services.filter(service => service.plan !== 'local');
   const splashChoice = serviceSlug.startsWith('splash:');
   const target = targets.find(item => splashKey(item.port, item.model) === serviceSlug);
   const selectedHarness = harnesses.find(harness => harness.id === harnessId);
@@ -132,10 +155,25 @@ export default function ProviderComposePopover({
   const paired = !useOnce && methods.includes('cli') && methods.includes('tui');
   const bootstrapEligible = !!selectedService && (mode === 'cli' || mode === 'tui') && bootstraps.length > 0;
   const bootstrapRequired = selectedService?.credentialVia === 'bootstrap';
-  const compositeId = selectedHarness && mode && selectedService
-    ? `${harnessId}.${mode}@${serviceSlug}${bootstrapSlug ? `+${bootstrapSlug}` : ''}`
+  const resolvedServiceSlug = target ? (target.slug || splashServiceSlug(target.port)) : selectedService?.slug;
+  const compositeId = selectedHarness && mode && resolvedServiceSlug
+    ? `${harnessId}.${mode}@${resolvedServiceSlug}${bootstrapSlug ? `+${bootstrapSlug}` : ''}`
     : null;
-  const validTarget = target && !target.unavailable && !instances.error && !instances.loading && !instances.data?.operation;
+  const validTarget = Boolean(target && !target.unavailable && !instances.error && !instances.loading && !instances.data?.operation);
+  const splashBlockerReason = useMemo(() => {
+    if (!splashChoice || instances.loading || instances.error || validTarget) return null;
+    if (instances.data?.operation) {
+      const action = instances.data.operation.action || 'runtime';
+      const detail = instances.data.operation.message ? ` (${instances.data.operation.message})` : '';
+      return `A Splash ${action} operation is in progress${detail}. Wait for it to finish before continuing.`;
+    }
+    if (!target) {
+      if (instances.data && !instances.data.supported) return 'Splash is not supported on this machine.';
+      if (instances.data && !instances.data.installed) return 'Install the Splash runtime before using a Splash instance.';
+      return 'This Splash instance is no longer configured or its model changed. Select another instance.';
+    }
+    return target.unavailableReason || 'This Splash instance is currently unavailable.';
+  }, [splashChoice, instances.loading, instances.error, instances.data, validTarget, target]);
   const validModel = !model || models.some(item => (typeof item === 'string' ? item : item.id) === model);
   const canCompose = validModel && !catalog.error && !catalog.loading && selectedHarness && methods.includes(mode) && (!bothModes || paired)
     && (splashChoice ? validTarget : compositeId && (!bootstrapRequired || bootstrapSlug));
@@ -156,6 +194,7 @@ export default function ProviderComposePopover({
   }, { errorMessage: 'Could not save this combination as a preset' });
 
   const handleHarnessChange = (value) => {
+    setHarnessTouched(true);
     setHarnessId(value);
     const retainSplash = splashChoice && isCompatible(value, SPLASH);
     const nextMethods = catalog.methodsFor(value);
@@ -216,7 +255,7 @@ export default function ProviderComposePopover({
 
         {!useOnce && (
           <p className="text-sm text-port-text-muted">
-            Use CLI for background tasks, TUI for an interactive terminal, or both for one shared preset.
+            Use CLI for background tasks, TUI for an interactive terminal, or CLI + TUI for a synced pair.
           </p>
         )}
         <div className={useOnce ? 'contents' : 'grid grid-cols-1 gap-3 sm:grid-cols-2'}>
@@ -234,7 +273,6 @@ export default function ProviderComposePopover({
               onChange={(e) => handleHarnessChange(e.target.value)}
             >
               <option value="">{catalog.loading ? 'Loading harnesses…' : 'Choose a harness…'}</option>
-              {fromSplash && harnessId && !selectedHarness && !catalog.loading && <option value={harnessId} disabled>Choose an enabled harness…</option>}
               {harnesses.map((harness) => (
                 <option key={harness.id} value={harness.id} disabled={fromSplash && splashChoice && !isCompatible(harness.id, SPLASH)}>
                   {harness.label}{fromSplash && splashChoice && !isCompatible(harness.id, SPLASH) ? ' · incompatible with Splash' : ''}
@@ -262,6 +300,11 @@ export default function ProviderComposePopover({
           )}
 
         </div>
+        {fromSplash && !catalog.loading && !catalog.error && !defaultSplashHarness && (
+          <p role="status" className="text-sm text-port-warning">
+            No enabled harness is compatible with Splash. Enable a Splash-compatible harness in Harnesses first.
+          </p>
+        )}
         {(showSteps || (harnessId && method)) && (
           <FormField label="Service" className="mb-0">
             <select
@@ -276,7 +319,7 @@ export default function ProviderComposePopover({
               {targets.length > 0 && (
                 <optgroup label="Splash instances">
                   {targets.map(item => <option key={item.port} value={splashKey(item.port, item.model)} disabled={item.unavailable}>
-                    {item.name} · port {item.port}{item.unavailable ? ' · unavailable' : ''}
+                    {item.name} · port {item.port}{item.unavailable ? ' · unavailable' : ' (Synced service)'}
                   </option>)}
                 </optgroup>
               )}
@@ -287,7 +330,6 @@ export default function ProviderComposePopover({
                 {otherServices.map(service => <option key={service.slug} value={service.slug}>{service.label}</option>)}
               </optgroup>}
             </select>
-            {target && <p className="text-xs text-port-text-muted mt-1">Splash serves one model per instance. Change it in Splash settings.</p>}
             {selectedService && (
               <p className="text-xs text-port-text-muted mt-1">
                 {selectedHarness?.detected === false ? `${selectedHarness.label} not detected on this machine — ` : ''}
@@ -297,12 +339,12 @@ export default function ProviderComposePopover({
           </FormField>
         )}
 
-        {!useOnce && supportsSplash && instances.loading && <p role="status" className="text-xs text-port-text-muted">Loading Splash instances…</p>}
-        {!useOnce && supportsSplash && instances.error && instances.error.code !== 'HOST_CONTROL_FORBIDDEN' && (
+        {supportsSplash && instances.loading && <p role="status" className="text-xs text-port-text-muted">Loading Splash instances…</p>}
+        {supportsSplash && instances.error && instances.error.code !== 'HOST_CONTROL_FORBIDDEN' && (
           <p role="status" className="text-xs text-port-warning">Could not load Splash instances. <button type="button" className="underline" onClick={instances.refetch}>Retry</button></p>
         )}
-        {splashChoice && !instances.loading && !instances.error && !validTarget && (
-          <p role="status" className="text-sm text-port-warning">Check the Splash instance or select another service before saving.</p>
+        {splashBlockerReason && (
+          <p role="status" className="text-sm text-port-warning">{splashBlockerReason}</p>
         )}
         {showSteps && !splashChoice && !selectedService && (
           <FormField label="Model" className="mb-0">
@@ -312,6 +354,9 @@ export default function ProviderComposePopover({
         {target && (
           <FormField label="Model" className="mb-0">
             <output className="block rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text">{target.modelLabel}</output>
+            <p className="text-xs text-port-text-muted mt-1">
+              Linked to this Splash instance. Model and port changes update this preset automatically.
+            </p>
           </FormField>
         )}
         {!useOnce && method && selectedHarness && !services.length && !targets.length && (!supportsSplash || (!instances.loading && !instances.error)) && (
@@ -402,7 +447,7 @@ export default function ProviderComposePopover({
               type="button"
               className="port-btn port-btn-secondary flex-1"
               disabled={!canCompose}
-              onClick={() => { onCompose?.(compositeId, { model, effort, executionOptions }); onClose(); }}
+              onClick={() => { onCompose?.(compositeId, { model: chosenModel, effort, executionOptions }); onClose(); }}
             >
               Use once
             </button>
@@ -423,7 +468,7 @@ export default function ProviderComposePopover({
               disabled={!canCompose || saving}
               onClick={saveAsPreset}
             >
-              {saving ? 'Saving…' : fromSplash ? 'Save preset' : 'Confirm save'}
+              {saving ? 'Saving…' : fromSplash ? (bothModes ? 'Save CLI + TUI presets' : 'Save preset') : 'Confirm save'}
             </button>
           )}
         </div>

@@ -114,7 +114,8 @@ export function createAIToolkit(config) {
     getFallbackChain,
     onProvidersSaved,
     cachedModelIds,
-    resolveCompositeProvider
+    resolveCompositeProvider,
+    resolveProviderAvailability
   } = config;
 
   for (const [name, value] of Object.entries({ Router, asyncHandler, ServerError })) {
@@ -128,7 +129,8 @@ export function createAIToolkit(config) {
     sampleFile: sampleProvidersFile,
     onProvidersSaved,
     cachedModelIds,
-    resolveCompositeProvider
+    resolveCompositeProvider,
+    resolveProviderAvailability
   });
 
   let providerStatusService = null;
