@@ -34,7 +34,11 @@ vi.mock('./providerRuntimeInstaller.js', async (importOriginal) => ({
   ...(await importOriginal()),
   peekProviderRuntimeStatuses: () => ({ pi: { installed: true, version: '1.0.0' }, claude: { installed: true, version: '2.0.0' } }),
 }));
-vi.mock('./providerServices.js', () => ({ listServices: vi.fn(async () => ({ services: [] })) }));
+const syncSplashMock = vi.hoisted(() => vi.fn());
+vi.mock('./providerServices.js', () => ({
+  listServices: vi.fn(async () => ({ services: [] })),
+  syncSplashServiceInstances: syncSplashMock,
+}));
 const toolkitState = vi.hoisted(() => ({ toolkit: null }));
 vi.mock('../../lib/aiToolkitState.js', () => ({ requireToolkit: () => toolkitState.toolkit }));
 
@@ -63,6 +67,37 @@ beforeEach(async () => {
   dataDir = await mkdtemp(join(tmpdir(), 'portos-presets-'));
   toolkitState.toolkit = { services: { providers: createProviderService({ dataDir, providersCacheTtlMs: 0, onProvidersSaved: () => graph.onProvidersSaved(), resolveCompositeProvider: composite.resolveCompositeProvider }) } };
   graphState.current = { connections: [structuredClone(NIM), structuredClone(OLLAMA)], bindings: [], routes: [] };
+  syncSplashMock.mockReset().mockImplementation(async (targets = []) => {
+    const synced = [];
+    for (const target of targets) {
+      const slug = `splash-${target.port}`;
+      const origin = `http://127.0.0.1:${target.port}`;
+      const next = {
+        id: uuid(8),
+        revision: 1,
+        enabled: true,
+        credentialVia: 'stored',
+        kind: 'splash',
+        label: `Splash · ${target.name} (:${target.port})`,
+        slug,
+        definitionId: 'splash',
+        plan: 'local',
+        transports: { openai: { baseUrl: `${origin}/v1` }, anthropic: { baseUrl: origin } },
+        credentials: { apiKey: 'local-only', ANTHROPIC_AUTH_TOKEN: 'splash' },
+        catalog: { state: target.unavailable ? 'error' : 'known', models: target.model ? [target.model] : [] },
+      };
+      const idx = graphState.current.connections.findIndex((conn) => conn.slug === slug);
+      if (idx >= 0) {
+        next.id = graphState.current.connections[idx].id;
+        next.revision = (graphState.current.connections[idx].revision || 1) + 1;
+        graphState.current.connections[idx] = next;
+      } else {
+        graphState.current.connections.push(next);
+      }
+      synced.push(next);
+    }
+    return synced;
+  });
   settingsState.current = {};
   composite.invalidateCompositeCache();
   graph.resetProviderGraphState();
@@ -85,12 +120,47 @@ describe('createPresetFromComposite', () => {
     const cli = await presets.createPresetFromComposite({ ...input, name: 'Drafting', bothModes: true });
     const tui = await providerService().getProviderById(`${cli.id}-tui`);
     expect(cli).toMatchObject({ name: 'Drafting', type: 'cli', args: ['--print'], command: 'claude',
+      serviceId: 'splash-8010', harnessId: 'claude', method: 'cli',
       endpoint: 'http://127.0.0.1:8010/v1', splashBacked: true, harnessContext: { followRuntime: true },
       defaultModel: model, models: [model], envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010', ANTHROPIC_MODEL: model } });
-    expect(cli).not.toHaveProperty('serviceId');
-    expect(tui).toMatchObject({ type: 'tui', command: 'claude', envVars: cli.envVars, defaultModel: model, headlessArgs: [] });
+    expect(cli.companion).toMatchObject({ id: `${cli.id}-tui`, type: 'tui', method: 'tui', serviceId: 'splash-8010', harnessId: 'claude' });
+    expect(tui).toMatchObject({ type: 'tui', command: 'claude', serviceId: 'splash-8010', harnessId: 'claude', method: 'tui', envVars: cli.envVars, defaultModel: model, headlessArgs: [] });
     expect(tui.args).not.toContain('--print');
     expect(providerModeGroups([cli, tui])).toHaveLength(1);
+    expect(syncSplashMock).toHaveBeenCalledWith([expect.objectContaining({ port: 8010, slug: 'splash-8010' })]);
+  });
+  it('re-derives linked Splash presets when the instance model changes without overwriting user name or effort', async () => {
+    slots.mockResolvedValue({ supported: true, installed: true, slots: [custom] });
+    const created = await presets.createPresetFromComposite({ ...input, name: 'My Writing Rig', effort: 'high', bothModes: true });
+    expect(created).toMatchObject({ name: 'My Writing Rig', effort: 'high', serviceId: 'splash-8010', defaultModel: model });
+    // Also store a static legacy Splash preset to ensure it is unaffected by re-derivation.
+    await providerService().createProvider({
+      id: 'legacy-static-splash', name: 'Legacy Static Splash', type: 'cli', command: 'claude', args: ['--print'],
+      endpoint: 'http://127.0.0.1:8010/v1', splashBacked: true, enabled: true, defaultModel: model, models: [model],
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010', ANTHROPIC_MODEL: model, ANTHROPIC_AUTH_TOKEN: 'splash' },
+    });
+
+    const nextModel = 'qwen4-35b-a3b';
+    const [updatedConnection] = await syncSplashMock([{ ...custom, model: nextModel, servedModel: nextModel }]);
+    await graph.rematerializeDerivedPresets(updatedConnection);
+
+    const updatedCli = await providerService().getProviderById(created.id);
+    const updatedTui = await providerService().getProviderById(created.companion.id);
+    const legacy = await providerService().getProviderById('legacy-static-splash');
+    expect(updatedCli).toMatchObject({
+      name: 'My Writing Rig',
+      effort: 'high',
+      defaultModel: nextModel,
+      models: [nextModel],
+      envVars: { ANTHROPIC_MODEL: nextModel, ANTHROPIC_SMALL_FAST_MODEL: nextModel },
+    });
+    expect(updatedTui).toMatchObject({
+      effort: 'high',
+      defaultModel: nextModel,
+      models: [nextModel],
+      envVars: { ANTHROPIC_MODEL: nextModel },
+    });
+    expect(legacy).toMatchObject({ defaultModel: model, envVars: { ANTHROPIC_MODEL: model } });
   });
   it('saves the configured primary and independent Glimmer companion without requiring a service record', async () => {
     slots.mockResolvedValue({ supported: true, installed: true, primaryModel: 'inkling2-mini', companionSupported: true, slots: [] });

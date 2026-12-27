@@ -1,6 +1,6 @@
 import { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getInstances } from '../services/apiInstances.js';
-import { useLocation, useNavigate, useParams } from '../lib/router/index.js';
+import { Link, useLocation, useNavigate, useParams } from '../lib/router/index.js';
 import { AlertTriangle, Bot, Cpu, Gauge, Network, Package, Plug, Plus, TerminalSquare } from '../components/icons';
 import toast from '../components/ui/Toast';
 import useCodexAccount from '../components/providers/useCodexAccount';
@@ -205,6 +205,7 @@ export default function AIProviders() {
   // is no selection here to hand a one-off composite to. `null` = closed; an
   // object (possibly empty, or `{ serviceSlug }` from a service card) = open.
   const [composeInitial, setComposeInitial] = useState(null);
+  const [savedPair, setSavedPair] = useState(null);
   const compositionCatalog = useProviderCatalog(activeTab === 'presets');
 
   useEffect(() => {
@@ -787,6 +788,30 @@ export default function AIProviders() {
       {activeTab !== 'harnesses' && Object.values(observationUnavailable).some(Boolean) && (
         <Banner tone="warning" icon={AlertTriangle}>Provider readiness status unavailable. Showing the last known state.</Banner>
       )}
+      {savedPair && (
+        <div
+          role="status"
+          className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-port-success/30 bg-port-success/10 px-3 py-2 text-xs text-port-text"
+        >
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            <span>Saved CLI and TUI presets:</span>
+            <Link to={presetEditPath(savedPair.primary.id)} className="font-medium text-port-accent hover:underline">
+              {savedPair.primary.name}
+            </Link>
+            <span className="text-port-text-muted">and</span>
+            <Link to={presetEditPath(savedPair.companion.id)} className="font-medium text-port-accent hover:underline">
+              {savedPair.companion.name}
+            </Link>
+          </span>
+          <button
+            type="button"
+            onClick={() => setSavedPair(null)}
+            className="text-port-text-muted hover:text-port-text"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className={`min-h-0 min-w-0 flex-1 overflow-auto p-4 ${activeTab === 'presets' ? 'space-y-6' : ''}`}>
       {/* Local boundary rather than the App-level one: a lazy view must not blank
@@ -894,7 +919,13 @@ export default function AIProviders() {
             title="Compose a new preset"
             onClose={() => setComposeInitial(null)}
             onPresetSaved={(preset) => {
-              toast.success(`${preset.name} saved as a preset`);
+              if (preset?.companion) {
+                setSavedPair({ primary: preset, companion: preset.companion });
+                toast.success(`Saved ${preset.name} and ${preset.companion.name}`);
+              } else {
+                setSavedPair(null);
+                toast.success(`${preset.name} saved as a preset`);
+              }
               loadData();
               navigate(presetEditPath(preset.id));
             }}

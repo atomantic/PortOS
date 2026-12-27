@@ -85,3 +85,23 @@ it('offers locally installed GGUFs as candidates and saves only their content-ad
   await waitFor(() => expect(mocks.saveSplashSlot).toHaveBeenCalledWith(expect.objectContaining({ model: model.id })));
   expect(mocks.controlSplashSlot).not.toHaveBeenCalled();
 });
+
+it('uses Custom Splash instances terminology and confirms both CLI and TUI presets when saved as a pair', async () => {
+  mocks.savePreset.mockResolvedValue({
+    id: 'writing-cli',
+    name: 'Writing',
+    companion: { id: 'writing-cli-tui', name: 'Writing (TUI)' },
+  });
+  open();
+  expect(await screen.findByRole('heading', { name: 'Custom Splash instances' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Providers' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Manage in Providers' })).toHaveAttribute('href', '/ai');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save as preset' }));
+  fireEvent.change(await screen.findByLabelText('Method'), { target: { value: 'both' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save CLI + TUI presets' }));
+  await waitFor(() => expect(mocks.savePreset).toHaveBeenCalledWith(expect.objectContaining({ bothModes: true, splashPort: 8010 })));
+  expect(await screen.findByRole('link', { name: 'Writing (CLI)' })).toHaveAttribute('href', '/ai/presets/writing-cli');
+  expect(screen.getByRole('link', { name: 'Writing (TUI) (TUI)' })).toHaveAttribute('href', '/ai/presets/writing-cli-tui');
+});
+

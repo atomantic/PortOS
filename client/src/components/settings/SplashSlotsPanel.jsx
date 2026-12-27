@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import RuntimeInstance from './RuntimeInstance.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
-import { Link } from '../../lib/router/index.js';
 import { SPLASH_MODELS, SPLASH_CONTEXT_WINDOWS, SPLASH_CACHE_DISK_GIB_OPTIONS, isLocalSplashModelId, splashModelById } from '../../../../server/lib/splashRuntime.js';
 import { saveSplashSlot, removeSplashSlot, controlSplashSlot, cancelSplashSlot } from '../../services/apiLocalLlm.js';
-import SplashPresetAction from './SplashPresetAction.jsx';
+import SplashPresetAction, { SplashLinkedPresets } from './SplashPresetAction.jsx';
 import { formatBytes, formatContextTokens } from '../../lib/formatters.js';
 import { FormField } from '../ui/FormField.jsx';
 
@@ -49,7 +48,7 @@ export default function SplashSlotsPanel({ resource, blocked }) {
     finally { setBusy(''); }
   };
   const change = (key, value) => setDraft(current => ({ ...current, [key]: value }));
-  if (!data) return <div>{loadError ? <button className={btn} onClick={refresh}>Retry extra Splash instances</button> : 'Loading extra Splash instances…'}</div>;
+  if (!data) return <div>{loadError ? <button className={btn} onClick={refresh}>Retry Custom Splash instances</button> : 'Loading Custom Splash instances…'}</div>;
   if (!data.supported) return null;
   const locked = blocked || !!busy || !data.installed || !!data.operation;
   const localModels = data.localModels ?? [];
@@ -58,7 +57,7 @@ export default function SplashSlotsPanel({ resource, blocked }) {
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap justify-between items-center gap-2">
-        <h3 className="text-base font-semibold">Custom instances</h3>
+        <h3 className="text-base font-semibold">Custom Splash instances</h3>
         <div className="flex flex-wrap gap-2">
           <button className={btn} disabled={!!busy} onClick={refresh}>Refresh</button>
           <button className="port-btn port-btn-primary min-h-10 px-3 text-sm" disabled={locked || editing} onClick={() => { setDraft({ ...initial, port: Math.max(8010, ...data.slots.map(slot => slot.port + 1)) }); setEditingPort(null); setEditing(true); }}>Add instance</button>
@@ -113,9 +112,9 @@ export default function SplashSlotsPanel({ resource, blocked }) {
             <SplashPresetAction key={slot.model} port={slot.port} model={slot.model}
               disabled={locked || editingPort === slot.port || slot.localModelAvailable === false ||
                 !(slot.state === 'stopped' || (slot.state === 'running' && slot.servedModel === slot.model))} />
-            <Link to="/ai" className={btn}>Providers</Link>
           </>}
         >
+          <SplashLinkedPresets port={slot.port} />
           {data.lastErrorPort === slot.port && data.lastError && <p role="alert" className="text-sm text-port-error">{data.lastError}</p>}
           <RuntimeLogDisclosure logs={slot.recentLogs} />
           {slot.localModelAvailable === false && <p className="text-xs text-port-warning">The original local GGUF is missing or has changed. Edit to select the installed replacement.</p>}

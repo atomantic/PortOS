@@ -39,12 +39,14 @@ import { resolveServiceInstance, serviceDefinitionById } from '../../lib/service
 import {
   connectionFanout,
   findConnectionByRef,
+  providerGraphEnabled,
   rematerializeDerivedPresets,
   requireProviderGraph,
   serializeProviderGraph,
   updateConnectionSettings,
 } from './providerGraph.js';
 import { readGraph, saveConnectionSettings, writeGraph } from './providerGraphStore.js';
+import { splashServiceSlug } from '../../lib/splashRuntime.js';
 
 /** Hosted APIs answer `/models` slower than a loopback daemon; the probe default is tuned for the latter. */
 const CATALOG_PROBE_TIMEOUT_MS = 10_000;
@@ -263,6 +265,93 @@ export function createService({
 export async function updateService(ref, input) {
   await updateConnectionSettings({ connectionId: ref, ...input });
   return getService(ref);
+}
+
+/**
+ * Register or update Splash instances (Primary, Companion, Custom) as derived
+ * services in the provider graph (`ai_connections`).
+ *
+ * Stopped or temporarily unavailable Splash instances remain in the graph
+ * rather than being deleted, so derived presets linked to them are never
+ * orphaned. When an existing instance's model or endpoint changes, every
+ * derived preset referencing `serviceId === splash-<port>` is re-materialized
+ * automatically while preserving user-chosen preset names and thinking effort.
+ *
+ * @param {Array<{port: number, name: string, model: string}>} targets
+ * @returns {Promise<string[]>} slugs created or updated
+ */
+export function syncSplashServiceInstances(targets) {
+  if (!providerGraphEnabled() || !Array.isArray(targets) || targets.length === 0) return Promise.resolve([]);
+  return serializeProviderGraph(async () => {
+    if (!providerGraphEnabled()) return [];
+    const graph = await readGraph();
+    const changedSlugs = [];
+    for (const target of targets) {
+      if (!target?.port || !target?.model) continue;
+      const slug = splashServiceSlug(target.port);
+      const origin = `http://127.0.0.1:${target.port}`;
+      const transports = { openai: { baseUrl: `${origin}/v1` }, anthropic: { baseUrl: origin } };
+      const catalog = { state: 'known', models: [target.model] };
+      const label = target.name || `Splash · port ${target.port}`;
+      const existing = findConnectionByRef(graph, slug);
+      if (!existing) {
+        const connection = {
+          id: randomUUID(),
+          revision: 1,
+          kind: 'splash',
+          label,
+          transports,
+          credentials: { apiKey: 'local-only', ANTHROPIC_AUTH_TOKEN: 'splash' },
+          catalog,
+          slug,
+          definitionId: 'splash',
+          plan: 'local',
+          enabled: true,
+          credentialVia: 'stored',
+        };
+        await writeGraph({ connections: [connection], bindings: [], routes: [] });
+        graph.connections.push(connection);
+        changedSlugs.push(slug);
+        console.log(`🔗 Registered Splash service instance ${slug} (${target.model})`);
+        continue;
+      }
+      const credentials = {
+        apiKey: 'local-only',
+        ANTHROPIC_AUTH_TOKEN: 'splash',
+        ...(existing.credentials && typeof existing.credentials === 'object' ? existing.credentials : {}),
+      };
+      const needsUpdate = existing.label !== label
+        || existing.definitionId !== 'splash'
+        || existing.kind !== 'splash'
+        || existing.plan !== 'local'
+        || !isDeepStrictEqual(existing.transports, transports)
+        || !isDeepStrictEqual(existing.credentials, credentials)
+        || existing.catalog?.state !== 'known'
+        || !isDeepStrictEqual(existing.catalog?.models, catalog.models);
+      if (!needsUpdate) continue;
+      const next = {
+        ...existing,
+        kind: 'splash',
+        definitionId: 'splash',
+        plan: 'local',
+        label,
+        transports,
+        credentials,
+        catalog,
+      };
+      const revision = await saveConnectionSettings(next);
+      const updated = { ...next, revision: revision ?? existing.revision };
+      await rematerializeDerivedPresets(updated);
+      changedSlugs.push(slug);
+      console.log(`🔗 Synced Splash service instance ${slug} (${target.model})`);
+    }
+    if (changedSlugs.length > 0) {
+      await import('../compositeProviders.js')
+        .then(({ invalidateCompositeCache }) => invalidateCompositeCache())
+        .catch(() => {});
+    }
+    return changedSlugs;
+  });
 }
 
 // Keep the manager imports lazy so other service operations don't load the

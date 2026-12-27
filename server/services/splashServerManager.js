@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { splashSlotSchema } from '../lib/schema/splashSlot.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
-import { isLocalSplashModelId, isSplashSlotModelId, isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN,
+import { isLocalSplashModelId, isSplashSlotModelId, isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, splashPresetTargets, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN,
   SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MEMORY_GIB, SPLASH_COMPANION_MIN_HOST_GIB, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN } from '../lib/splashRuntime.js';
 import { MANAGED_RUNTIME_APPS, SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { createBundleDaemon } from '../lib/managedDaemon.js';
@@ -135,6 +135,16 @@ export async function readSplashLocalCandidates(installedVersion) {
   })));
 }
 
+async function syncSplashTargetsToGraph(targets) {
+  if (!Array.isArray(targets) || targets.length === 0) return;
+  try {
+    const { syncSplashServiceInstances } = await import('./provider/providerServices.js');
+    await syncSplashServiceInstances(targets);
+  } catch (err) {
+    console.log(`ℹ️ Splash: skipped provider graph sync (${err.message})`);
+  }
+}
+
 export async function getSplashSlots() {
   const supported = usesInstallSidecars() && await supportsManagedSplash();
   if (!supported) return { supported, slots: [] };
@@ -143,7 +153,7 @@ export async function getSplashSlots() {
   const prepared = version ? await readPreparedSplashModels(version) : [];
   const candidates = await readSplashLocalCandidates(version);
   const primary = await configuredSplashModel({ forStart: true });
-  return {
+  const result = {
     primaryModel: primary, companionSupported: os.totalmem() / 2 ** 30 >= SPLASH_COMPANION_MIN_HOST_GIB,
     localModels: candidates,
     supported, installed: version === SPLASH_VERSION, prepared, operation: daemon.operation(),
@@ -165,13 +175,15 @@ export async function getSplashSlots() {
       };
     })),
   };
+  if (result.installed) await syncSplashTargetsToGraph(splashPresetTargets(result));
+  return result;
 }
 
 export function saveSplashSlot(input) {
   const slot = splashSlotSchema.parse(input);
   return withSplashOperation('slot-save', async () => {
     if (isLocalSplashModelId(slot.model)) await requireSplashLocalModel(slot.model);
-    if (slot.maxMemoryGib > Math.floor(os.totalmem() / 2 ** 30)) throw fail('A slot memory budget cannot exceed host memory.', 400);
+    if (slot.maxMemoryGib > Math.floor(os.totalmem() / 2 ** 30)) throw fail('A Splash instance memory budget cannot exceed host memory.', 400);
     const version = await readInstalledSplashVersion();
     const target = slotDaemon(slot.port);
     const status = await target.requireStatus(version);
@@ -179,6 +191,7 @@ export function saveSplashSlot(input) {
     if (status.active || await target.hasListener()) throw fail('Stop this instance and free its port before changing its settings.');
     if (status.owned) await target.remove(status);
     await writeSlots(slots => [...slots.filter(item => item.port !== slot.port), slot]);
+    await syncSplashTargetsToGraph([{ port: slot.port, name: slot.name, model: slot.model }]);
     emitToOperators('providers:changed');
     return { slot };
   });
@@ -544,6 +557,8 @@ export function saveSplashModel(modelId) {
         splash: { ...settings.localLlm?.splash, model: model.id },
       },
     }), { actor: 'user' });
+    await syncSplashTargetsToGraph([{ port: PORT, name: 'Splash (primary)', model: model.id }]);
+    emitToOperators('providers:changed');
     const version = await readInstalledSplashVersion();
     return primaryPreparation(version, model.id);
   });
@@ -706,7 +721,7 @@ async function launchCompanionSplashUnlocked(version) {
   if (status.active) throw fail('The Splash companion already runs.');
   await companionDaemon.assertPortFree();
   const primary = await probeSplashEndpoint(SPLASH_COMPANION_MODEL);
-  if (primary.model === SPLASH_COMPANION_MODEL) throw fail('Primary Splash already serves Glimmer. Select another model there before using both slots.');
+  if (primary.model === SPLASH_COMPANION_MODEL) throw fail('Primary Splash already serves Glimmer. Select another model there before using both instances.');
   if (status.owned) await companionDaemon.remove(status);
   await companionDaemon.launch([
     ...splashLaunchArgs(version, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_CONTEXT, COMPANION_PORT),
