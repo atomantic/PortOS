@@ -294,7 +294,12 @@ smallest change that turns `main` green, and for other faults in a second pull r
 When the only blocking jobs were cancelled before GitHub assigned a runner,
 CI Gate names those jobs and remains red. `main-health.yml` requests a
 failed-job rerun on attempts 1 and 2 without changing the alert. On attempt 3
-it opens or updates the alert with the runner-capacity reason.
+it opens or updates the alert with the runner-capacity reason. When a run has
+both genuine failed jobs and unacquired runner cancellations, `main-health.yml`
+still opens or updates `main is red` immediately for the genuine failures,
+lists the unacquired runner cancellations separately in both the job summary
+and the issue body, and requests a failed-job rerun on attempts 1 and 2 (when
+no newer run supersedes it) so unacquired jobs can run before attempt 3.
 
 ### Release Dependabot CI after review
 
