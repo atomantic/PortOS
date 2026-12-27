@@ -1871,4 +1871,44 @@ describe('benchmark cadence recommendations', () => {
     expect(recommendations[3]).toMatchObject({ kind: 'benchmark-due', id: 'benchmark:foundation' });
     expect(recommendations[4].kind).toBe('daily-mix');
   });
+
+  it('omits learn-due once no Learn cards remain due even after practicing learn-cards today', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-26T12:00:00.000Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive', 'learn'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+    };
+    state.learnDecks = [{
+      id: 'deck-1',
+      title: 'Example Deck',
+      createdAt: '2026-12-20T00:00:00Z',
+      cards: [{
+        id: 'card-1',
+        prompt: 'Example prompt',
+        answer: 'Example answer',
+        addedAt: '2026-12-20T00:00:00Z',
+        firstPracticedAt: '2026-12-20T00:00:00Z',
+        weekCheck: null,
+        review: { reviewStage: 0, status: 'scheduled', nextReviewAt: '2026-12-25T00:00:00Z', verificationPasses: 0, reviewHistory: [] },
+      }],
+    }];
+
+    const before = await getPostRecommendations({ limit: 20 });
+    expect(before.recommendations.filter(r => r.kind === 'learn-due')).toEqual([
+      expect.objectContaining({
+        id: 'learn-due',
+        deepLink: '/post/learn',
+        detail: '1 card due for recall',
+        practicedToday: false,
+      }),
+    ]);
+
+    state.learnDecks[0].cards[0].review.nextReviewAt = '2026-12-29T00:00:00Z';
+    state.training.push({ date: '2026-12-26', drillType: 'learn-cards' });
+
+    const after = await getPostRecommendations({ limit: 20 });
+    expect(after.recommendations.filter(r => r.kind === 'learn-due')).toEqual([]);
+    expect(after.dailyRecommendations.filter(r => r.kind === 'learn-due')).toEqual([]);
+  });
 });

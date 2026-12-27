@@ -213,14 +213,12 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       }))
     : [];
 
-  const reservedLearn = (dueLearnCards > 0 || (learnEnabled && learnDecksLoaded && learnDecks.length > 0 && practicedToday.drillTypes.has('learn-cards')))
+  const reservedLearn = dueLearnCards > 0
     ? [{
       id: 'learn-due',
       kind: 'learn-due',
       title: 'Practice your Learn cards',
-      detail: dueLearnCards > 0
-        ? `${dueLearnCards} card${dueLearnCards === 1 ? '' : 's'} due for recall`
-        : 'Recall practice on your own cards',
+      detail: `${dueLearnCards} card${dueLearnCards === 1 ? '' : 's'} due for recall`,
       drillType: 'learn-cards',
       deepLink: '/post/learn',
       practicedToday: practicedToday.drillTypes.has('learn-cards'),
