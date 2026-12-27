@@ -189,22 +189,29 @@ export async function updateEidoverseWorldsSource(worldsRepoUrl, worldsBranch) {
 
 // The same precedence ladder as `resolveInstanceFeatures`, but probing only this
 // feature's detector — the single-feature callers (reminders, metrics, signal
-// readers) must not pay for the others' disk reads.
-export async function isInstanceFeatureEnabled(featureId) {
+// readers) must not pay for the others' disk reads. Returns `'unavailable'` when
+// settings.json is corrupt so telemetry can separate unreadable settings from an
+// intentional opt-out.
+export async function getInstanceFeatureStatus(featureId) {
   const feature = FEATURE_BY_ID.get(featureId);
-  if (!feature) return false;
+  if (!feature) return 'disabled';
   const { corrupt, settings } = await getSettingsWithStatus();
-  if (corrupt) return false;
+  if (corrupt) return 'unavailable';
 
   const override = storedInstanceFeatureOverride(feature, settings);
-  if (override !== null) return override;
+  if (override !== null) return override ? 'enabled' : 'disabled';
   // Same short-circuit as the override check above: a grouped feature whose
   // group is off never needs the detector run either.
-  if (feature.group && !storedInstanceFeatureGroupEnabled(feature.group, settings)) return false;
-  return resolveInstanceFeature(featureId, settings, {
+  if (feature.group && !storedInstanceFeatureGroupEnabled(feature.group, settings)) return 'disabled';
+  const { enabled } = resolveInstanceFeature(featureId, settings, {
     detected: { [featureId]: await runDetector(featureId) },
     hasDetector: DETECTOR_IDS.has(featureId),
-  }).enabled;
+  });
+  return enabled ? 'enabled' : 'disabled';
+}
+
+export async function isInstanceFeatureEnabled(featureId) {
+  return (await getInstanceFeatureStatus(featureId)) === 'enabled';
 }
 
 async function recordFeatureToggle(id, enabled, { group = false } = {}) {

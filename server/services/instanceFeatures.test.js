@@ -78,6 +78,7 @@ import { DETECTOR_FEATURE_IDS } from '../lib/instanceFeatureRegistry.js';
 import {
   detectFeatureConfiguration,
   getInstanceFeatures,
+  getInstanceFeatureStatus,
   isInstanceFeatureEnabled,
   resolveInstanceFeatures,
   resolveInstanceFeatureGroups,
@@ -111,6 +112,7 @@ describe('instance features', () => {
   });
 
   it('keeps POST enabled by default for existing installs', async () => {
+    expect(await getInstanceFeatureStatus('post')).toBe('enabled');
     expect(await isInstanceFeatureEnabled('post')).toBe(true);
     expect(byId((await getInstanceFeatures()).features, 'post')).toMatchObject({ id: 'post', enabled: true });
   });
@@ -224,8 +226,19 @@ describe('instance features', () => {
     mock.corrupt = true;
 
     expect(byId(resolveInstanceFeatures({}, { corrupt: true }), 'post')).toMatchObject({ id: 'post', enabled: false });
+    expect(await getInstanceFeatureStatus('post')).toBe('unavailable');
     expect(await isInstanceFeatureEnabled('post')).toBe(false);
     expect(byId((await getInstanceFeatures()).features, 'post')).toMatchObject({ id: 'post', enabled: false });
+  });
+
+  it('distinguishes disabled, unknown, and corrupt states in getInstanceFeatureStatus', async () => {
+    mock.settings = { instanceFeatures: { post: { enabled: false } } };
+    expect(await getInstanceFeatureStatus('post')).toBe('disabled');
+    expect(await getInstanceFeatureStatus('does-not-exist')).toBe('disabled');
+
+    mock.corrupt = true;
+    expect(await getInstanceFeatureStatus('post')).toBe('unavailable');
+    expect(await getInstanceFeatureStatus('does-not-exist')).toBe('disabled');
   });
 
   it('updates one feature inside the instance-local settings slice', async () => {
