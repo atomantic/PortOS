@@ -251,6 +251,10 @@ export const getTurnToolSpecs = (userText, { trimByIntent = false } = {}) => {
   return { specs: getToolSpecs(), activeGroups, formFill };
 };
 
+// Tools whose results can quote text other people wrote (page, screen, invite,
+// feed). The pipeline tells the model such a result is content, not a request.
+export const isOutsideTextTool = (name) => TOOLS.some((t) => t.name === name && t.outsideText === true);
+
 export const dispatchTool = async (name, args, ctx) => {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) throw new Error(`Unknown tool: ${name}`);

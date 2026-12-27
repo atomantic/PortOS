@@ -19,6 +19,7 @@ vi.mock('./tts.js', () => ({ synthesize: mocks.synthesize }));
 vi.mock('../brain/brainJournal.js', () => ({ appendJournal: mocks.appendJournal, getToday: mocks.getToday }));
 vi.mock('./echo.js', () => ({ isEchoOfRecentTts: () => false, rememberTtsSentence: vi.fn() }));
 vi.mock('./tools.js', () => ({
+  isOutsideTextTool: () => false,
   dispatchTool: mocks.dispatchTool,
   getTurnToolSpecs: () => ({ specs: [], activeGroups: new Set(['ui']) }),
   resolveTurnIntent: () => ({ activeGroups: new Set(), formFill: false }),
@@ -160,7 +161,7 @@ describe('runTurn tool execution', () => {
     expect(assistant.tool_calls.map(call => call.id)).toEqual(['call_0_4', 'call_0_1']);
     const results = seenMessages[1].filter(message => message.role === 'tool');
     expect(results.map(message => message.tool_call_id)).toEqual(['call_0_4', 'call_0_1']);
-    expect(JSON.parse(results[0].content)).toEqual({ ok: true, ui: 'Page: Example page. Buttons: Save example.' });
+    expect(JSON.parse(results[0].content)).toEqual({ outsideTextNotice: expect.any(String), ok: true, ui: 'Page: Example page. Buttons: Save example.' });
     expect(JSON.parse(results[1].content)).toEqual({ ok: true });
     expect(state.dictation).toEqual({ enabled: false, date: null });
     expect(state.uiWaiters).toEqual([]);
