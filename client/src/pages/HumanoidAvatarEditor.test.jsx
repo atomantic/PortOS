@@ -211,7 +211,10 @@ describe('HumanoidAvatarEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Smile' }));
     expect(mockApi.createHumanoidAvatar).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Create avatar' }));
-    expect(mockApi.createHumanoidAvatar).toHaveBeenCalledWith({ spec: SAMPLE_AVATAR.spec, backend: 'procedural' }, { silent: true });
+    expect(mockApi.createHumanoidAvatar).toHaveBeenCalledWith(
+      { spec: SAMPLE_AVATAR.spec, backend: 'procedural' },
+      expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }),
+    );
     expect(await screen.findByLabelText('Select avatar')).toHaveValue(SAMPLE_AVATAR.id);
   });
 
@@ -231,22 +234,31 @@ describe('HumanoidAvatarEditor', () => {
     await screen.findByTestId('metahuman-details-card');
     expect(selector).toHaveValue(SAMPLE_METAHUMAN.id);
     expect(Array.from(selector.options, option => option.textContent)).toEqual([
-      'Elena (Stylized · Procedural)', 'Nova MetaHuman (MetaHuman · Cast only)', 'Nova MetaHuman (MetaHuman · Voice ready)',
+      'Elena (Stylized)', 'Nova MetaHuman (MetaHuman · Cast only)', 'Nova MetaHuman (MetaHuman · Voice ready)',
     ]);
     expect(mockApi.createHumanoidAvatar).not.toHaveBeenCalled();
     expect(patchAvatarChannel).not.toHaveBeenCalled();
   });
 
-  it('regenerates a saved procedural model on request without changing backend preferences', async () => {
+  it('regenerates a legacy procedural model lacking voice-ready morphs and hides the button when up to date', async () => {
+    const legacy = {
+      ...SAMPLE_AVATAR,
+      build: { ...SAMPLE_AVATAR.build, voiceLipSyncReady: false, lipSyncStatus: 'none' },
+    };
     const rebuilt = { ...SAMPLE_AVATAR, modelUrl: '/api/humanoid-avatars/avatar-test1/model.glb?v=2' };
+    mockApi.listHumanoidAvatars.mockResolvedValueOnce({ avatars: [legacy] });
     mockApi.updateHumanoidAvatar.mockResolvedValueOnce({ avatar: rebuilt });
     mountEditor();
     const button = await screen.findByRole('button', { name: 'Rebuild saved face' });
     expect(mockApi.updateHumanoidAvatar).not.toHaveBeenCalled();
     fireEvent.click(button);
     expect(await screen.findByText(rebuilt.modelUrl)).toBeInTheDocument();
-    expect(mockApi.updateHumanoidAvatar).toHaveBeenCalledWith(SAMPLE_AVATAR.id, { rebuild: true }, { silent: true });
-    fireEvent.change(screen.getByLabelText('Age'), { target: { value: '51' } });
+    expect(mockApi.updateHumanoidAvatar).toHaveBeenCalledWith(
+      SAMPLE_AVATAR.id,
+      { rebuild: true },
+      expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }),
+    );
+    // Once rebuilt with full voice-ready face morphs, the legacy migration button stays hidden.
     expect(screen.queryByRole('button', { name: 'Rebuild saved face' })).toBeNull();
   });
 
@@ -316,7 +328,10 @@ describe('HumanoidAvatarEditor', () => {
     expect(mockApi.deleteHumanoidAvatar).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await screen.findByLabelText(/Height/);
-    expect(mockApi.deleteHumanoidAvatar).toHaveBeenCalledWith(SAMPLE_METAHUMAN.id, { silent: true });
+    expect(mockApi.deleteHumanoidAvatar).toHaveBeenCalledWith(
+      SAMPLE_METAHUMAN.id,
+      expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }),
+    );
     expect(mockApi.updateHumanoidAvatar).not.toHaveBeenCalled();
   });
 
@@ -356,7 +371,7 @@ describe('HumanoidAvatarEditor', () => {
       expect(mockApi.instructHumanoidAvatar).toHaveBeenCalledWith(
         'avatar-test1',
         { spec: SAMPLE_AVATAR.spec, instructions: 'switch to a red hoodie', backend: 'procedural' },
-        { silent: true },
+        expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }),
       );
     });
     expect(await screen.findByTestId('instruction-feedback')).toHaveTextContent('top: hoodie');
@@ -388,15 +403,20 @@ describe('HumanoidAvatarEditor', () => {
     expect(savedSpec.body.heightCm).toBe(195);
     expect(mockApi.updateHumanoidAvatar.mock.invocationCallOrder[0])
       .toBeLessThan(mockApi.attachHumanoidAvatarToCast.mock.invocationCallOrder[0]);
-    expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalledWith('avatar-test1', { castIngredientId: 'cast-elena' }, { silent: true });
+    expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalledWith(
+      'avatar-test1',
+      { castIngredientId: 'cast-elena' },
+      expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }),
+    );
     await waitFor(() => expect(screen.getByRole('button', { name: '3D Model Up to Date' })).toBeDisabled());
     expect(screen.getByLabelText(/Height/i)).toHaveValue('195');
   });
 
   const deferred = () => {
     let resolve;
-    const promise = new Promise((r) => { resolve = r; });
-    return { promise, resolve };
+    let reject;
+    const promise = new Promise((r, j) => { resolve = r; reject = j; });
+    return { promise, resolve, reject };
   };
 
   it('preserves a second crop made while the first channel update is in flight', async () => {
@@ -442,7 +462,11 @@ describe('HumanoidAvatarEditor', () => {
     expect(screen.getByLabelText('Cast catalog entry')).toHaveValue('older');
     fireEvent.click(screen.getByRole('button', { name: 'Attach to Cast' }));
     await screen.findByText('Attached');
-    expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalledWith(older.id, { castIngredientId: 'older' }, { silent: true });
+    expect(mockApi.attachHumanoidAvatarToCast).toHaveBeenCalledWith(
+      older.id,
+      { castIngredientId: 'older' },
+      expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }),
+    );
     fireEvent.change(screen.getByLabelText('Select avatar'), { target: { value: missing.id } });
     await screen.findByRole('option', { name: 'Character unavailable' });
     expect(screen.getByRole('button', { name: 'Attach to Cast' })).toBeDisabled();
@@ -562,11 +586,13 @@ describe('HumanoidAvatarEditor', () => {
     await waitFor(() => {
       expect(mockApi.importMetaHumanAvatar).toHaveBeenCalledWith(
         { name: 'Nova MetaHuman', sourcePath: '/fixtures/exports/nova.glb' },
-        { silent: true },
+        expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }),
       );
     });
 
     const detailsCard = await screen.findByTestId('metahuman-details-card');
+    const mhDiagnostics = screen.getByTestId('metahuman-engine-diagnostics');
+    expect(mhDiagnostics).not.toHaveAttribute('open');
     expect(detailsCard).toHaveTextContent(LICENSE_NOTE);
     expect(detailsCard).toHaveTextContent(/Voice lip sync & visemes wired/i);
     expect(screen.getByRole('tab', { name: 'Call preview' })).toHaveAttribute('aria-selected', 'true');
@@ -625,12 +651,12 @@ describe('HumanoidAvatarEditor', () => {
       expect(mockApi.instructHumanoidAvatar).toHaveBeenCalledWith(
         'avatar-proc',
         { spec: avatarProc.spec, instructions: 'wear a hoodie', backend: 'procedural' },
-        { silent: true },
+        expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }),
       );
     });
   });
 
-  it('displays the fallback reason notice when a cached-only auto seed uses procedural fallback', async () => {
+  it('reconciles realistic fallback style labels and shows plain-language fallback guidance with raw details in Engine & diagnostics', async () => {
     const fallbackAvatar = {
       id: 'avatar-fb',
       spec: {
@@ -659,11 +685,21 @@ describe('HumanoidAvatarEditor', () => {
     mockApi.listHumanoidAvatars.mockResolvedValueOnce({ avatars: [fallbackAvatar] });
     mountEditor();
     const notice = await screen.findByTestId('backend-fallback-notice');
-    expect(notice.textContent).toContain('MHR assets not cached locally');
-    expect(notice.textContent).toContain('procedural');
+    expect(notice.textContent).toContain('Realistic body assets are not downloaded yet');
+    expect(notice.textContent).not.toMatch(/\bMHR\b|\bprocedural\b|\bbpy\b/i);
+    expect(screen.getByRole('button', { name: 'Download realistic assets & rebuild' })).toBeInTheDocument();
+
+    const selector = screen.getByLabelText('Select avatar');
+    expect(selector.options[0].textContent).toBe('Indie Vocalist (Realistic · Stylized fallback)');
+    expect(screen.getByRole('button', { name: 'realistic' })).toHaveAttribute('aria-pressed', 'true');
+
+    const engineDisclosure = screen.getByTestId('engine-diagnostics-disclosure');
+    expect(engineDisclosure).not.toHaveAttribute('open');
+    expect(screen.getByTestId('fallback-technical-details')).toHaveTextContent('MHR assets not cached locally');
+    expect(screen.getByTestId('preview-technical-details')).not.toHaveAttribute('open');
   });
 
-  it('exposes the MPFB2 backend option and triggers on-demand install from the status banner', async () => {
+  it('exposes the MPFB2 backend option inside Engine & diagnostics with plain-language guidance and triggers on-demand install', async () => {
     mockApi.installMpfb2.mockResolvedValue({
       installed: true,
       status: { ready: true, reason: null, detail: 'MPFB2 v2.0.18 ready with Blender 5.2.3.' },
@@ -671,16 +707,88 @@ describe('HumanoidAvatarEditor', () => {
     mountEditor();
     await screen.findByTestId('mock-glb-viewer');
 
+    const engineDisclosure = screen.getByTestId('engine-diagnostics-disclosure');
+    expect(engineDisclosure).not.toHaveAttribute('open');
+
     const backendSelect = screen.getByLabelText('Body backend');
     fireEvent.change(backendSelect, { target: { value: 'mpfb2' } });
 
     const banner = await screen.findByTestId('mpfb2-status-banner');
-    expect(banner.textContent).toContain('MPFB2 v2.0.18 addon is not installed yet');
+    expect(banner.textContent).toContain('MakeHuman realistic body assets are not installed yet');
+    const techDetails = screen.getByTestId('mpfb2-technical-details');
+    expect(techDetails).not.toHaveAttribute('open');
+    expect(techDetails.textContent).toContain('MPFB2 v2.0.18 addon is not installed yet');
 
-    fireEvent.click(screen.getByRole('button', { name: /Install MPFB2/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Install MakeHuman assets' }));
     await waitFor(() => {
-      expect(mockApi.installMpfb2).toHaveBeenCalledWith({ includeStarterPacks: true }, { silent: true });
+      expect(mockApi.installMpfb2).toHaveBeenCalledWith(
+        { includeStarterPacks: true },
+        expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }),
+      );
     });
-    expect((await screen.findByTestId('mpfb2-status-banner')).textContent).toContain('ready with Blender 5.2.3');
+    expect((await screen.findByTestId('mpfb2-status-banner')).textContent).toContain('MakeHuman realistic body support is ready.');
+  });
+
+  it('shows a staged status banner during rebuild, keeps preview tabs interactive, and cancels without losing unsaved edits', async () => {
+    const pending = deferred();
+    let capturedSignal = null;
+    mockApi.updateHumanoidAvatar.mockImplementationOnce((_id, _payload, options) => {
+      capturedSignal = options?.signal ?? null;
+      return pending.promise;
+    });
+    mountEditor();
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText(/Height/i), { target: { value: '194' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rebuild 3D Model' }));
+
+    const statusBanner = await screen.findByTestId('build-status-banner');
+    expect(statusBanner).toHaveTextContent('Building 3D model: applying appearance updates');
+    expect(capturedSignal).toBeInstanceOf(AbortSignal);
+    expect(capturedSignal.aborted).toBe(false);
+
+    // Non-mutating preview view tabs stay interactive while the rebuild is in flight.
+    const callPreviewTab = screen.getByRole('tab', { name: 'Call preview' });
+    expect(callPreviewTab).not.toBeDisabled();
+    fireEvent.click(callPreviewTab);
+    expect(callPreviewTab).toHaveAttribute('aria-selected', 'true');
+
+    // Cancel aborts the request, clears the banner, restores editing controls, and keeps unsaved edits.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(capturedSignal.aborted).toBe(true);
+    expect(screen.queryByTestId('build-status-banner')).toBeNull();
+    expect(screen.getByLabelText(/Height/i)).toBeEnabled();
+    expect(screen.getByLabelText(/Height/i)).toHaveValue('194');
+    expect(screen.getByRole('button', { name: 'Rebuild 3D Model' })).toBeEnabled();
+
+    // Even if the cancelled promise resolves later, it must not clobber the draft.
+    pending.resolve({ avatar: SAMPLE_AVATAR });
+    await waitFor(() => expect(screen.getByLabelText(/Height/i)).toHaveValue('194'));
+  });
+
+  it('shows an inline Retry action in the status banner when a rebuild fails and blocks concurrent mutations during MPFB2 install', async () => {
+    const installPending = deferred();
+    mockApi.installMpfb2.mockReturnValueOnce(installPending.promise);
+    mountEditor();
+    await screen.findByTestId('mock-glb-viewer');
+
+    fireEvent.change(screen.getByLabelText('Body backend'), { target: { value: 'mpfb2' } });
+    await screen.findByTestId('mpfb2-status-banner');
+    fireEvent.click(screen.getByRole('button', { name: 'Install MakeHuman assets' }));
+
+    expect(await screen.findByTestId('build-status-banner')).toHaveTextContent('Installing MakeHuman assets…');
+    expect(screen.getByRole('button', { name: 'Rebuild 3D Model' })).toBeDisabled();
+
+    installPending.reject(new Error('Network interrupted'));
+    const errorBanner = await screen.findByRole('alert');
+    expect(errorBanner).toHaveTextContent('Network interrupted');
+
+    mockApi.installMpfb2.mockResolvedValueOnce({
+      installed: true,
+      status: { ready: true, reason: null, detail: 'MPFB2 ready.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(mockApi.installMpfb2).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId('build-status-banner')).toBeNull());
   });
 });
