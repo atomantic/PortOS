@@ -1,5 +1,6 @@
 import { useVivixCatalog } from '../../hooks/useVivixCatalog.js';
 import { formatCount } from '../../lib/formatters';
+import { Link } from '../../lib/router/index.js';
 
 const LEDGER_LABELS = Object.freeze({ A: 'A credits (avatar)', W: 'W credits (W1.2 video)' });
 
@@ -11,6 +12,7 @@ export default function VivixCatalogStatus({ className = '' }) {
   const { catalog, refresh, refreshing } = useVivixCatalog();
   const balances = catalog?.balances || [];
   const live = catalog && !catalog.bundled;
+  const missingKey = catalog?.keyConfigured === false;
   return (
     <div className={`text-[11px] text-gray-500 leading-snug space-y-1 ${className}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -28,7 +30,14 @@ export default function VivixCatalogStatus({ className = '' }) {
           {refreshing ? 'Refreshing…' : 'Refresh models'}
         </button>
       </div>
-      {catalog?.error && <p role="status" className="text-port-warning">{catalog.error}</p>}
+      {missingKey ? (
+        <p role="status" className="text-port-warning">
+          No Vivix API key is configured.{' '}
+          <Link to="/settings/credentials" className="underline text-port-accent">Open Settings → Credentials</Link>
+        </p>
+      ) : (
+        catalog?.error && <p role="status" className="text-port-warning">{catalog.error}</p>
+      )}
       {live && catalog.models?.length > 0 && (
         <p>{`Enabled for this key: ${[...new Set(catalog.models.map((m) => (m.tag ? `${m.name}:${m.tag}` : m.name)))].join(', ')}`}</p>
       )}

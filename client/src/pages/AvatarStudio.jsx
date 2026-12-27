@@ -49,7 +49,19 @@ export default function AvatarStudio() {
   const [saved, setSaved] = useState(null);
   const [notice, setNotice] = useState(null);
 
+  const catalogLoaded = catalog != null;
+  const missingKey = catalog?.keyConfigured === false;
+
   useEffect(() => {
+    if (!catalogLoaded) return undefined;
+    if (missingKey) {
+      voicesRequestIdRef.current += 1;
+      setVoices(null);
+      setVoiceId('');
+      setVoicesError(null);
+      setVoicesRetrying(false);
+      return undefined;
+    }
     let current = true;
     const requestId = ++voicesRequestIdRef.current;
     listVivixLiveVoices(QUIET)
@@ -66,7 +78,7 @@ export default function AvatarStudio() {
         setVoicesRetrying(false);
       });
     return () => { current = false; };
-  }, [voicesRetryCount]);
+  }, [catalogLoaded, missingKey, voicesRetryCount]);
 
   const retryVoices = () => {
     if (voicesRetrying) return;
@@ -190,7 +202,7 @@ export default function AvatarStudio() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <label htmlFor="vivix-live-voice" className="col-span-2 space-y-1 text-sm">Voice
               <select id="vivix-live-voice" className={field} value={voiceId} onChange={(e) => setVoiceId(e.target.value)} disabled={!voices?.length}>
-                {!voices && <option value="">{voicesError ? 'Voices unavailable' : 'Loading voices…'}</option>}
+                {!voices && <option value="">{missingKey ? 'Add a Vivix API key first' : voicesError ? 'Voices unavailable' : 'Loading voices…'}</option>}
                 {voices?.map((voice) => <option key={voice.id} value={voice.id}>{voice.language ? `${voice.name} · ${voice.language}` : voice.name}</option>)}
               </select>
             </label>
