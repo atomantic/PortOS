@@ -74,3 +74,33 @@ it('designs a title for a saved shot and files it beside the shot\'s other setti
   expect(resaved.status).toBe(200);
   expect(resaved.body.shots).toEqual(finishing.shots);
 });
+
+it('cancels an active title design run, allows immediate restart, and is idempotent when idle', async () => {
+  const work = await film();
+  const input = { shotId: 'pier', text: 'Harbor Days', brief: 'Slow' };
+
+  // Idempotent no-op when no run is active.
+  const idle = await request(app).post(`${work.version}/title-design/cancel`).send({ shotId: 'pier' });
+  expect(idle.status).toBe(200);
+  expect(idle.body).toEqual({ runs: [] });
+
+  let finishFirst;
+  h.run.mockReturnValueOnce(new Promise((resolve) => { finishFirst = resolve; }));
+  const started = await request(app).post(`${work.version}/title-design`).send(input);
+  expect(started.status).toBe(202);
+  expect(started.body.runs).toMatchObject([{ shotId: 'pier', status: 'running' }]);
+
+  const cancelled = await request(app).post(`${work.version}/title-design/cancel`).send({ shotId: 'pier' });
+  expect(cancelled.status).toBe(200);
+  expect(cancelled.body).toEqual({ runs: [] });
+
+  // Starting a new design immediately after cancellation succeeds without 409 FILM_TITLE_RUNNING.
+  h.run.mockResolvedValueOnce({ text: code, model: 'model-1' });
+  const restarted = await request(app).post(`${work.version}/title-design`).send(input);
+  expect(restarted.status).toBe(202);
+
+  // Late resolution of the cancelled run does not record a failure or overwrite.
+  finishFirst({ text: code, model: 'model-1' });
+  await vi.waitFor(async () => expect((await request(app).get(`${work.base}/film/title-designs`)).body).toEqual({ runs: [] }));
+  expect((await work.finishing()).shots.pier.textEffect.design.versions).toHaveLength(1);
+});

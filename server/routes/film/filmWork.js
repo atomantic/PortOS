@@ -348,6 +348,12 @@ router.post('/works/:id/versions/:draftId/title-design', asyncHandler(async (req
   res.status(202).json({ runs: await startTitleDesign(req.params.id, req.params.draftId, input) });
 }));
 
+router.post('/works/:id/versions/:draftId/title-design/cancel', asyncHandler(async (req, res) => {
+  const { shotId } = validateRequest(filmTitleShotSchema, req.body ?? {});
+  const { cancelTitleDesign } = await import('../../services/writersRoom/filmTitle/designs.js');
+  res.json({ runs: cancelTitleDesign(req.params.id, req.params.draftId, shotId) });
+}));
+
 router.post('/works/:id/versions/:draftId/title-design/dismiss', asyncHandler(async (req, res) => {
   const { shotId } = validateRequest(filmTitleShotSchema, req.body ?? {});
   const { dismissTitleDesignFailure } = await import('../../services/writersRoom/filmTitle/designs.js');
