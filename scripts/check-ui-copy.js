@@ -325,8 +325,9 @@ function stripComments(source) {
 
 /**
  * Parse a backtick template literal starting at `start` (1-based `startLine`, 0-based `startCol`).
- * Collects per-line text chunks, full `routeText`/`copyText`, and any nested template tokens
- * inside `${...}` expressions. Returns `{ closed: false }` if unclosed before EOF.
+ * Collects per-line text chunks, full `routeText`/`copyText`, `${...}` expression spans,
+ * and any nested template tokens inside `${...}` expressions.
+ * Returns `{ closed: false }` if unclosed before EOF.
  */
 function parseTemplateLiteral(source, start, startLine, startCol) {
   const n = source.length;
@@ -337,6 +338,7 @@ function parseTemplateLiteral(source, start, startLine, startCol) {
   let copyText = '';
   let currentChunk = '';
   const chunks = [];
+  const expressions = [];
   const nested = [];
 
   const flushChunk = () => {
@@ -368,6 +370,8 @@ function parseTemplateLiteral(source, start, startLine, startCol) {
       const exprStartLine = line;
       i += 2;
       col += 2;
+      const exprStart = i;
+      let exprEnd = i;
       let depth = 1;
       while (i < n && depth > 0) {
         const c = source[i];
@@ -409,12 +413,17 @@ function parseTemplateLiteral(source, start, startLine, startCol) {
           i += 1;
           continue;
         }
-        if (c === '{') depth += 1;
-        else if (c === '}') depth -= 1;
+        if (c === '{') {
+          depth += 1;
+        } else if (c === '}') {
+          depth -= 1;
+          if (depth === 0) exprEnd = i;
+        }
         i += 1;
         col += 1;
       }
       if (depth !== 0) return { closed: false };
+      expressions.push({ start: exprStart, end: exprEnd });
       routeText += '_';
       copyText += ' ';
       if (line > exprStartLine) {
@@ -444,6 +453,8 @@ function parseTemplateLiteral(source, start, startLine, startCol) {
         endLine: line,
         endCol,
         token: {
+          start,
+          end,
           startLine,
           startCol,
           endLine: line,
@@ -451,6 +462,7 @@ function parseTemplateLiteral(source, start, startLine, startCol) {
           routeText,
           copyText,
           chunks,
+          expressions,
           nested,
         },
       };
@@ -467,15 +479,11 @@ function parseTemplateLiteral(source, start, startLine, startCol) {
 
 /**
  * Scan closed backtick template literals across the comment-stripped source,
- * returning parsed template tokens, a masked copy of the source where closed
- * template spans are replaced with spaces (preserving newlines), and the set
- * of 1-based line numbers touched by closed template literals.
+ * returning top-level parsed template tokens (with nested templates attached).
  */
 function scanTemplateLiterals(source) {
   const tokens = [];
-  const linesWithTemplates = new Set();
   const n = source.length;
-  let masked = '';
   let i = 0;
   let line = 1;
   let col = 0;
@@ -485,12 +493,10 @@ function scanTemplateLiterals(source) {
     if (ch === "'" || ch === '"') {
       const end = findClosedQuoteEnd(source, i);
       if (end !== -1) {
-        masked += source.slice(i, end);
         col += end - i;
         i = end;
         continue;
       }
-      masked += ch;
       i += 1;
       col += 1;
       continue;
@@ -498,7 +504,6 @@ function scanTemplateLiterals(source) {
     if (ch === '/') {
       const end = findClosedRegexEnd(source, i);
       if (end !== -1) {
-        masked += source.slice(i, end);
         col += end - i;
         i = end;
         continue;
@@ -508,23 +513,15 @@ function scanTemplateLiterals(source) {
       const parsed = parseTemplateLiteral(source, i, line, col);
       if (parsed.closed) {
         tokens.push(parsed.token);
-        for (let ln = line; ln <= parsed.endLine; ln += 1) {
-          linesWithTemplates.add(ln);
-        }
-        for (let k = i; k < parsed.end; k += 1) {
-          masked += source[k] === '\n' ? '\n' : ' ';
-        }
         i = parsed.end;
         line = parsed.endLine;
         col = parsed.endCol;
         continue;
       }
-      masked += ch;
       i += 1;
       col += 1;
       continue;
     }
-    masked += ch;
     if (ch === '\n') {
       line += 1;
       col = 0;
@@ -534,38 +531,114 @@ function scanTemplateLiterals(source) {
     i += 1;
   }
 
-  return { tokens, masked, linesWithTemplates };
+  return tokens;
+}
+
+/**
+ * Check whether a parsed template token sits in an excluded non-copy context
+ * (import/export, non-copy JSX prop, comparison, dynamic import, HTTP verb,
+ * route/code path, or object property key).
+ */
+function isExcludedTemplateToken(token, lines) {
+  const startLineText = lines[token.startLine - 1];
+  if (IMPORT_EXPORT_RE.test(startLineText.trim())) return true;
+  const before = startLineText.slice(0, token.startCol);
+  const after = lines[token.endLine - 1].slice(token.endCol).trimStart();
+  const trimmedRoute = token.routeText.trim();
+  const trimmedCopy = token.copyText.trim();
+
+  if (NON_COPY_ATTR_RE.test(before)) return true;
+  if (COMPARISON_RE.test(before)) return true;
+  if (DYNAMIC_IMPORT_RE.test(before)) return true;
+  if (HTTP_METHOD_STRING_RE.test(trimmedCopy)) return true;
+  if (ROUTE_OR_CODE_STRING_RE.test(trimmedRoute)) return true;
+  // Ignore object property keys like `cron: { ... }` or `{ cron: value }`
+  if (after.startsWith(':') && !before.trimEnd().endsWith('?')) return true;
+  return false;
 }
 
 /**
  * Filter parsed template tokens (and their nested templates) using opening-line
- * prefix and closing-line suffix context checks, emitting each line chunk with
- * its exact 1-based line number.
+ * prefix and closing-line suffix context checks:
+ * - Excluded templates are masked in full (including their `${...}` expressions).
+ * - Non-excluded templates emit their literal text chunks, mask only their own
+ *   literal spans and `${`/`}` delimiters so interpolated normal strings and JSX
+ *   remain visible to the line scanner, and recurse into nested templates.
  */
-function collectTemplateSegments(tokens, lines, segments) {
+function collectTemplateSegments(tokens, lines, segments, maskIntervals) {
   for (const token of tokens) {
-    const startLineText = lines[token.startLine - 1];
-    if (IMPORT_EXPORT_RE.test(startLineText.trim())) continue;
-    const before = startLineText.slice(0, token.startCol);
-    const after = lines[token.endLine - 1].slice(token.endCol).trimStart();
-    const trimmedRoute = token.routeText.trim();
-    const trimmedCopy = token.copyText.trim();
-
-    if (NON_COPY_ATTR_RE.test(before)) continue;
-    if (COMPARISON_RE.test(before)) continue;
-    if (DYNAMIC_IMPORT_RE.test(before)) continue;
-    if (HTTP_METHOD_STRING_RE.test(trimmedCopy)) continue;
-    if (ROUTE_OR_CODE_STRING_RE.test(trimmedRoute)) continue;
-    // Ignore object property keys like `cron: { ... }` or `{ cron: value }`
-    if (after.startsWith(':') && !before.trimEnd().endsWith('?')) continue;
+    if (isExcludedTemplateToken(token, lines)) {
+      maskIntervals.push({ start: token.start, end: token.end });
+      continue;
+    }
 
     for (const chunk of token.chunks) {
       if (chunk.text.trim()) segments.push({ line: chunk.line, text: chunk.text });
     }
+
+    let cursor = token.start;
+    for (const expr of token.expressions) {
+      if (expr.start > cursor) {
+        maskIntervals.push({ start: cursor, end: expr.start });
+      }
+      cursor = expr.end;
+    }
+    if (token.end > cursor) {
+      maskIntervals.push({ start: cursor, end: token.end });
+    }
+
     if (token.nested.length > 0) {
-      collectTemplateSegments(token.nested, lines, segments);
+      collectTemplateSegments(token.nested, lines, segments, maskIntervals);
     }
   }
+}
+
+/**
+ * Replace each `[start, end)` span in `intervals` with spaces while preserving
+ * newlines, returning the masked source and the set of 1-based line numbers
+ * where at least one non-newline character was masked.
+ */
+function applyMaskIntervals(source, intervals) {
+  if (intervals.length === 0) {
+    return { masked: source, linesWithTemplates: new Set() };
+  }
+
+  const sorted = [...intervals].sort((a, b) => a.start - b.start);
+  const linesWithTemplates = new Set();
+  let masked = '';
+  let pos = 0;
+  let line = 1;
+
+  const advanceRaw = (until) => {
+    if (until <= pos) return;
+    const segment = source.slice(pos, until);
+    masked += segment;
+    for (let k = 0; k < segment.length; k += 1) {
+      if (segment[k] === '\n') line += 1;
+    }
+    pos = until;
+  };
+
+  for (const interval of sorted) {
+    if (interval.start > pos) {
+      advanceRaw(interval.start);
+    }
+    const end = Math.max(pos, interval.end);
+    while (pos < end) {
+      const ch = source[pos];
+      if (ch === '\n') {
+        masked += '\n';
+        line += 1;
+      } else {
+        masked += ' ';
+        linesWithTemplates.add(line);
+      }
+      pos += 1;
+    }
+  }
+
+  advanceRaw(source.length);
+  return { masked, linesWithTemplates };
 }
 
 /**
@@ -605,11 +678,14 @@ function scanLineStrings(line) {
 function extractUserCopySegments(source) {
   const cleaned = stripComments(source).replace(/\r\n/g, '\n');
   const rawLines = cleaned.split('\n');
-  const { tokens: templateTokens, masked, linesWithTemplates } = scanTemplateLiterals(cleaned);
-  const lines = masked.split('\n');
+  const templateTokens = scanTemplateLiterals(cleaned);
   const segments = [];
+  const maskIntervals = [];
 
-  collectTemplateSegments(templateTokens, rawLines, segments);
+  collectTemplateSegments(templateTokens, rawLines, segments, maskIntervals);
+
+  const { masked, linesWithTemplates } = applyMaskIntervals(cleaned, maskIntervals);
+  const lines = masked.split('\n');
 
   for (let idx = 0; idx < lines.length; idx += 1) {
     const line = lines[idx];

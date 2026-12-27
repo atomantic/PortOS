@@ -280,21 +280,66 @@ describe('UI copy guardrail (check-ui-copy.js)', () => {
     ]);
   });
 
+  it('scans interpolated single/double-quoted strings and JSX inside single-line and multiline templates', () => {
+    const source = [
+      'export function render(state, mode, ok) {',
+      '  const multilineStrings = `Ready ${',
+      "    state ? 'CoS' : 'MeatSpace'",
+      '  } now`;',
+      "  const inlineStrings = `Status: ${state ? 'PM2' : 'TUI'}`;",
+      '  const multilineJsx = `Header ${',
+      '    <p>CoS</p>',
+      '  } footer`;',
+      '  const multilineStandaloneJsx = `Body ${',
+      '    <p>',
+      '      Check MeatSpace settings',
+      '    </p>',
+      '  } end`;',
+      '  const inlineJsx = `Inline ${<span>Agent Ops</span>}`;',
+      '  const nestedInterpolated = `Outer ${',
+      '    ok ? `Inner ${',
+      "      state ? 'Jev' : 'Laya-MLX'",
+      "    }` : 'ok'",
+      '  } done`;',
+      '  const innerExclusions = `Safe ${',
+      "    mode === 'CoS' ? 'Chief of Staff' : 'Health'",
+      '  } and ${',
+      "    <div className={`cron-box ${ok ? 'MeatSpace' : ''}`}>Ready</div>",
+      '  }`;',
+      '  return [multilineStrings, inlineStrings, multilineJsx, multilineStandaloneJsx, inlineJsx, nestedInterpolated, innerExclusions];',
+      '}',
+    ].join('\n');
+    const violations = checkUiCopySource('client/src/components/example/Example.jsx', source);
+    expect(violations).toEqual([
+      expect.objectContaining({ line: 3, term: 'CoS' }),
+      expect.objectContaining({ line: 3, term: 'MeatSpace' }),
+      expect.objectContaining({ line: 5, term: 'PM2' }),
+      expect.objectContaining({ line: 5, term: 'TUI' }),
+      expect.objectContaining({ line: 7, term: 'CoS' }),
+      expect.objectContaining({ line: 11, term: 'MeatSpace' }),
+      expect.objectContaining({ line: 14, term: 'Agent Ops' }),
+      expect.objectContaining({ line: 17, term: 'Jev' }),
+      expect.objectContaining({ line: 17, term: 'Laya-MLX' }),
+    ]);
+  });
+
   it('ignores multiline templates inside excluded contexts without stray quote or JSX prose false positives', () => {
     const source = [
-      'export function Example({ reason, id }) {',
+      'export function Example({ reason, id, state }) {',
       '  const isWait = reason === `waiting for',
       '    the CoS daemon',
+      "    ${state ? 'CoS' : 'MeatSpace'}",
       '    "with an unmatched quote and <tag>MeatSpace</tag>`;',
       '  const lazy = () => import(`./pages/',
-      '    MeatSpace`);',
+      "    ${state ? 'CoS' : 'MeatSpace'}`);",
       '  const route = `/meatspace/genome/markers/${',
-      '    encodeURIComponent(id)',
+      "    state ? 'CoS' : encodeURIComponent(id)",
       '  }/notes`;',
       '  return (',
       '    <div className={`',
       '      cron-box',
       '      meatspace-panel',
+      "      ${state ? 'CoS' : 'MeatSpace'}",
       '      ${reason ? `CoS` : ""}',
       '    `}>',
       '      <span>{isWait ? route : lazy}</span>',
