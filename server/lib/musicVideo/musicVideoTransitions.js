@@ -21,8 +21,21 @@ import { IMAGE_EFFECT_GLITCH_STYLE, imageEffectChangeFrame, sceneImageEffect } f
 import { sceneWipe, wipeCuts } from './musicVideoWipes.js';
 import { sceneCutEffect } from './musicVideoCutEffects.js';
 
-export const MUSIC_VIDEO_TRANSITIONS = Object.freeze(['vhs-glitch', 'channel-change', 'vhs-tracking', 'vhs-tear', 'vhs-dropout', 'vhs-color-loss', 'focus-smear', 'camera-flash', 'color-block', 'vhs-rewind',
-  'film-burn', 'light-leak', 'light-bleed', 'corner-flare', 'edge-fog', 'light-streak', 'overexpose', 'gate-jump', 'shutter', 'film-scratches', 'color-split', 'crt-on', 'crt-off']);
+export const MUSIC_VIDEO_TRANSITION_GROUPS = Object.freeze({
+  vhs: Object.freeze(['vhs-glitch', 'channel-change', 'vhs-tracking', 'vhs-tear', 'vhs-dropout', 'vhs-color-loss', 'vhs-rewind', 'color-block']),
+  film: Object.freeze(['film-burn', 'light-leak', 'light-bleed', 'corner-flare', 'edge-fog', 'light-streak', 'overexpose', 'gate-jump', 'film-scratches']),
+  optics: Object.freeze(['focus-smear', 'camera-flash', 'shutter', 'color-split']),
+  crt: Object.freeze(['crt-on', 'crt-off']),
+});
+
+export const MUSIC_VIDEO_TRANSITION_GROUP_LABELS = Object.freeze({
+  vhs: 'VHS and tape',
+  film: 'Light leaks and film',
+  optics: 'Camera and optics',
+  crt: 'CRT display',
+});
+
+export const MUSIC_VIDEO_TRANSITIONS = Object.freeze(Object.values(MUSIC_VIDEO_TRANSITION_GROUPS).flat());
 
 export const MUSIC_VIDEO_TRANSITION_LABELS = Object.freeze({
   'vhs-glitch': 'VHS glitch',

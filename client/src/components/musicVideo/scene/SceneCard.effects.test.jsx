@@ -133,6 +133,12 @@ describe('VHS glitch transitions', () => {
     render(<Harness />);
     const out = screen.getByLabelText('Effect out');
     const mid = screen.getByLabelText('Effect 1 style');
+    expect([...out.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
+      'VHS and tape', 'Light leaks and film', 'Camera and optics', 'CRT display', 'Shape wipes', 'Pattern wipes', 'Move wipes',
+    ]);
+    expect([...mid.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
+      'VHS and tape', 'Light leaks and film', 'Camera and optics', 'CRT display',
+    ]);
     for (const field of [out, mid]) {
       expect(within(field).getByText('Tracking tear').value).toBe('vhs-tear');
       expect(within(field).getByText('Focus smear').value).toBe('focus-smear');
@@ -204,17 +210,30 @@ describe('In-shot glitches', () => {
     const option = /Rewind footage and catch up/;
     const { rerender } = render(<Harness mode="composed" layer="footage" />);
     const control = screen.getByRole('checkbox', { name: option });
+    expect(control).toBeEnabled();
     expect(control.checked).toBe(false);
     fireEvent.click(control);
     expect(onSave).toHaveBeenLastCalledWith('s1', { glitches: [{ ...glitch, rewindFootage: true }] });
     fireEvent.click(control);
     expect(onSave).toHaveBeenLastCalledWith('s1', { glitches: [glitch] });
+
     rerender(<Harness mode="composed" layer="still" />);
-    expect(screen.queryByLabelText(option)).toBeNull();
+    const stillControl = screen.getByRole('checkbox', { name: option });
+    expect(stillControl).toBeDisabled();
+    expect(stillControl).not.toBeChecked();
+    expect(screen.getByText(/Unavailable on still shots/)).toBeInTheDocument();
+
     rerender(<Harness mode="concat" shotMode="performance" />);
-    expect(screen.queryByLabelText(option)).toBeNull();
+    const perfControl = screen.getByRole('checkbox', { name: option });
+    expect(perfControl).toBeDisabled();
+    expect(perfControl).not.toBeChecked();
+    expect(screen.getByText(/Unavailable on lip-sync performance shots/)).toBeInTheDocument();
+
     rerender(<Harness mode="document" layer="footage" />);
-    expect(screen.queryByLabelText(option)).toBeNull();
+    const docControl = screen.getByRole('checkbox', { name: option });
+    expect(docControl).toBeDisabled();
+    expect(docControl).not.toBeChecked();
+    expect(screen.getByText(/Unavailable in this render mode/)).toBeInTheDocument();
   });
 
   it('adds a color block glitch halfway through, moves it on release and removes it', () => {
