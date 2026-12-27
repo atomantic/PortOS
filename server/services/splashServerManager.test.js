@@ -732,17 +732,19 @@ it('allows removing or reassigning a positively identified unrelated HTTP listen
 
   // Occupied port + /ready timeout/fetch failure (missing) is indeterminate and must fail closed.
   mocks.portUsed.mockImplementation(async port => port === 8012);
-  mocks.probe.mockResolvedValue({ state: 'missing' });
-  const indeterminateStatus = await getSplashSlots();
-  expect(indeterminateStatus.slots[0]).toMatchObject({
-    port: 8012,
-    state: 'port-in-use',
-    canEdit: false,
-    canRemove: false,
-    detail: expect.stringContaining('could not verify'),
-  });
-  await expect(removeSplashSlot(8012)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
-  await expect(saveSplashSlot({ ...slot, port: 8014, previousPort: 8012 })).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+  for (const probeState of [{ state: 'missing' }, { state: 'unrecognized', indeterminate: true }]) {
+    mocks.probe.mockResolvedValue(probeState);
+    const indeterminateStatus = await getSplashSlots();
+    expect(indeterminateStatus.slots[0]).toMatchObject({
+      port: 8012,
+      state: 'port-in-use',
+      canEdit: false,
+      canRemove: false,
+      detail: expect.stringContaining('could not verify'),
+    });
+    await expect(removeSplashSlot(8012)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+    await expect(saveSplashSlot({ ...slot, port: 8014, previousPort: 8012 })).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
+  }
   expect(mocks.pm2Command).not.toHaveBeenCalled();
   expect(mocks.settings.localLlm.splash.slots.map(item => item.port)).toEqual([8012, 8011]);
 
@@ -893,10 +895,10 @@ it('preserves Ollama GGUF deletion safety by refusing to forget a slot with a li
   await expect(removeSplashSlot(8010)).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
   await expect(saveSplashSlot({ ...slot, port: 8012, previousPort: 8010 })).rejects.toMatchObject({ status: 409, code: 'SPLASH_CONFLICT' });
 
-  // During a transient /ready timeout (missing) or /v1/models failure (not-ready), the slot still cannot be forgotten and GGUF deletion remains blocked.
+  // During a transient /ready timeout (missing), ambiguous HTTP error (indeterminate unrecognized), or /v1/models failure (not-ready), the slot still cannot be forgotten and GGUF deletion remains blocked.
   const remove = vi.fn().mockResolvedValue({ success: true });
   const { deleteOllamaModelWithSplashCleanup } = await import('./splashServerManager.js');
-  for (const probeState of [{ state: 'missing' }, { state: 'not-ready' }, { state: 'external', model }]) {
+  for (const probeState of [{ state: 'missing' }, { state: 'unrecognized', indeterminate: true }, { state: 'not-ready' }, { state: 'external', model }]) {
     mocks.probe.mockImplementation(async (_expected, options) => options?.port === 8010
       ? probeState
       : { state: 'missing' });

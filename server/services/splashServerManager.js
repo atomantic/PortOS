@@ -174,9 +174,9 @@ export async function readSplashLocalCandidates(installedVersion) {
   })));
 }
 
-function describeSlotRecovery({ port, state, endpointState, prepared, localSelected, localModelAvailable }) {
+function describeSlotRecovery({ port, state, endpointState, endpointIndeterminate = false, prepared, localSelected, localModelAvailable }) {
   if (state === 'port-in-use') {
-    if (endpointState === 'unrecognized') {
+    if (endpointState === 'unrecognized' && !endpointIndeterminate) {
       return {
         detail: `Another HTTP service is using port ${port}. PortOS will not stop it. Edit this instance to choose a free port (existing provider presets pointing to port ${port} will need to be updated), or remove the saved configuration.`,
         startBlockedReason: `Port ${port} is in use by another process. Edit to reassign the port before starting.`,
@@ -256,6 +256,7 @@ export async function getSplashSlots() {
         port: slot.port,
         state,
         endpointState: endpoint.state,
+        endpointIndeterminate: Boolean(endpoint.indeterminate),
         prepared: slotPrepared,
         localSelected,
         localModelAvailable,
@@ -277,7 +278,7 @@ export async function getSplashSlots() {
 async function assertNoLiveUnmanagedSplash(target, existingSlot, action) {
   if (!await target.hasListener()) return;
   const endpoint = await probeSplashEndpoint(existingSlot.model, { port: existingSlot.port });
-  if (endpoint.state === 'unrecognized') return;
+  if (endpoint.state === 'unrecognized' && !endpoint.indeterminate) return;
   if (endpoint.state === 'external' || endpoint.state === 'not-ready') {
     throw fail(
       `An unmanaged Splash server is still running on port ${existingSlot.port}. Stop it before ${action} this instance so PortOS can continue protecting its model files.`,

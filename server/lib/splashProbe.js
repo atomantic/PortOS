@@ -70,7 +70,7 @@ async function probeSplashEndpointOnce(expectedModel, origin) {
     return { state: 'not-ready' };
   }
   if (ready) {
-    if (ready.status >= 500 || AMBIGUOUS_READY_STATUSES.has(ready.status)) return { state: 'not-ready' };
+    if (ready.status >= 500 || AMBIGUOUS_READY_STATUSES.has(ready.status)) return { state: 'unrecognized', indeterminate: true };
     return { state: 'unrecognized' };
   }
   return { state: 'missing' };
