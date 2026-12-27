@@ -38,6 +38,10 @@ Instance password authentication is off by default. When enabled it normally gat
 
 Host-control operations include API writes, commands, designated sensitive reads and corresponding realtime events. They require an operator session or, with authentication off, a genuine local connection. Other callers receive `403 HOST_CONTROL_FORBIDDEN`. Public auth and health routes, peer federation, the managed visitor broker and opt-in exposed APIs have their own admission rules. For remote operator work over the private network, set an instance password and sign in. See the [host-control security model](./SECURITY_RISK_ASSESSMENT.md#host-control-security-model).
 
+## Local host diagnostics
+
+`GET /api/system/health/file-descriptors` returns operator-only, machine-local bounded file-table pressure observations and the last count-only process census. Responses are not cached. Process attribution and history are never attached to the peer health summary.
+
 ## Federated peer-probe contract
 
 PortOS peers running independently upgraded installs use the following existing
@@ -58,7 +62,6 @@ credentials, local paths, or build identity to these responses.
 | Method | Endpoint | Stable request and response contract |
 |--------|----------|--------------------------------------|
 | GET | `/system/health/details` | Returns an object containing `instanceId` and `version` (each may be `null`) for peer identity and compatibility display. Newer installs add `peerAuth: { version, accepted }`; `accepted` is true only when this request authenticated with the prober's pair token. A missing field means the prober keeps sending Basic. The health summary remains an object so an older prober can retain it as its last-known health snapshot. |
-| GET | `/system/health/file-descriptors` | Operator-only local bounded file-table pressure observations and last count-only process census. Process attribution/history are never attached to the peer health summary. |
 | GET | `/apps?view=probe` | The periodic probe requests `view=probe`; returns either the legacy app array or `{ apps: [...] }`. Each app entry used by peers retains `id`, `name`, `icon`, `overallStatus`, `uiPort`, `apiPort`, and `type`; fields may be absent or `null` when unknown. Older peers may ignore the query and return the legacy enriched list, which remains compatible with the same field mapping. |
 | GET | `/instances/sync-status?forPeer=<instance-id>` | `forPeer` is optional and remains lenient: an unknown or legacy identifier, blank value, or omitted value must degrade to the unscoped status response rather than fail the probe. A recognized peer receives its `cursorForYou` alongside the normal sync status — with this install's own `lastSyncError` / `lastSyncSucceeded` stripped, since those carry local diagnostics and the endpoint is reachable by any tailnet machine. |
 
