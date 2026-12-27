@@ -88,7 +88,7 @@ export async function updatePublishPlatforms(patch = {}) {
 /** Refuse a platform the director has not turned on. */
 export function assertPlatformEnabled(platforms, target) {
   if (!platforms?.[target]?.enabled) {
-    throw new ServerError(`${target} is not one of your publishing platforms — turn it on under "Where you post" first`, { status: 409, code: 'PUBLISH_PLATFORM_DISABLED', context: { target } });
+    throw new ServerError(`${target} is not one of your publishing platforms — turn it on under "Release destinations" first`, { status: 409, code: 'PUBLISH_PLATFORM_DISABLED', context: { target } });
   }
 }
 

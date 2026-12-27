@@ -26,8 +26,11 @@ also lists finished cuts and saved releases. The preview shows the exact file
 used for YouTube and for the full-length social encode. When a cold open and
 a music video share a timeline, choose that timeline's render to include both.
 
-**Release destinations** controls just this release. Turn destinations on or
-off as needed. **Where you post** sets account defaults across projects.
+**Release destinations** lists the platforms you post to, one row each. Check
+the ones to prepare drafts for on this release; the account name on a row is
+a default across projects. Platforms you turned off wait under **More
+platforms**, where **Turn on** adds one back, and a row's options menu turns
+it off for all releases.
 Film and Timeline skip Suno, Suno Hook and DistroKid initially. To distribute
 a soundtrack, select its library track separately. This keeps the movie mix
 intact. Drafting, building assets, and recording links are separate actions.
