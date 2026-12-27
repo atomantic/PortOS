@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { CheckCircle, XCircle } from '../../icons';
 
 import { LEARN_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_LABELS } from './constants';
+import { formatSequenceFirstLetterHint, normalizeRecall, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
 import { powersBreakdownFromPrompt } from '../../../lib/powersBreakdown.js';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import EstimationPrecision from './EstimationPrecision';
@@ -42,6 +43,35 @@ function AppliedNumeracyLesson({ method }) {
   );
 }
 
+function SequenceExpectedFeedback({ expected, missedWords, className }) {
+  const tokens = String(expected ?? '').split(/\s+/).filter(Boolean);
+  if (!tokens.length || !missedWords?.length) {
+    return <div className={`${className} text-port-success`}>{expected}</div>;
+  }
+  const remainingMissed = new Map();
+  for (const word of missedWords) {
+    remainingMissed.set(word, (remainingMissed.get(word) || 0) + 1);
+  }
+  return (
+    <div className={className}>
+      {tokens.map((token, idx) => {
+        const norm = normalizeRecall(token);
+        const missedCount = norm ? (remainingMissed.get(norm) || 0) : 0;
+        const isMissed = missedCount > 0;
+        if (isMissed) remainingMissed.set(norm, missedCount - 1);
+        return (
+          <span key={`${idx}-${token}`}>
+            {idx > 0 ? ' ' : ''}
+            <span className={isMissed ? 'text-port-warning underline decoration-port-warning' : 'text-port-success'}>
+              {token}
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function PostDrillRunner({ session }) {
   const {
     currentDrill,
@@ -63,6 +93,7 @@ export default function PostDrillRunner({ session }) {
 
   const [inputValue, setInputValue] = useState('');
   const [blankValues, setBlankValues] = useState({});
+  const [hintRevealed, setHintRevealed] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0);
   const inputRef = useRef(null);
   const verdictRef = useRef(null);
@@ -77,6 +108,7 @@ export default function PostDrillRunner({ session }) {
   const isFillBlankQuestion = currentDrill?.type === 'memory-fill-blank'
     && Array.isArray(question?.answers)
     && question.answers.length > 0;
+  const isSequenceDrill = currentDrill?.type === 'memory-sequence';
 
   // Keep ref current to avoid stale closure in timer
   useEffect(() => {
@@ -116,8 +148,9 @@ export default function PostDrillRunner({ session }) {
     return () => clearInterval(timerRef.current);
   }, [state, currentDrill, currentDrillIndex, selfPaced, drillStartedAt]);
 
-  // Auto-focus input on question change
+  // Auto-focus input and reset per-question hint state on question change
   useEffect(() => {
+    setHintRevealed(false);
     inputRef.current?.focus();
   }, [currentQuestionIndex, currentDrillIndex]);
 
@@ -148,6 +181,7 @@ export default function PostDrillRunner({ session }) {
   const clearAnswer = useCallback(() => {
     setInputValue('');
     setBlankValues({});
+    setHintRevealed(false);
   }, []);
 
   const handleSubmit = useCallback((e) => {
@@ -163,9 +197,13 @@ export default function PostDrillRunner({ session }) {
       return;
     }
     if (inputValue.trim() === '') return;
-    submitAnswer(inputValue.trim());
+    if (isSequenceDrill && hintRevealed) {
+      submitAnswer(inputValue.trim(), { hintUsed: true });
+    } else {
+      submitAnswer(inputValue.trim());
+    }
     clearAnswer();
-  }, [clearAnswer, blankValues, inputValue, isFillBlankQuestion, question, submitAnswer]);
+  }, [clearAnswer, blankValues, hintRevealed, inputValue, isFillBlankQuestion, isSequenceDrill, question, submitAnswer]);
 
   if (state === 'loading') {
     return (
@@ -181,11 +219,12 @@ export default function PostDrillRunner({ session }) {
   // so the explicit extra check this used to need is gone.
   const isLearnDrill = LEARN_DRILL_TYPES.includes(currentDrill.type);
   const isTextDrill = isLearnDrill || MEMORY_DRILL_TYPES.includes(currentDrill.type);
+  const usesReadingTypography = isLearnDrill || isSequenceDrill;
   const music = isLearnDrill ? musicLearnCard(lastAnswer || question) : null;
-  // Card text can be a sentence, so it wraps at a reading size instead of the
-  // display size a sum or a single word gets.
-  const promptClass = isLearnDrill ? 'text-xl font-semibold break-words whitespace-pre-wrap' : 'text-4xl font-mono font-bold';
-  const answerClass = isLearnDrill ? 'max-w-full text-xl font-semibold break-words' : 'text-3xl font-mono font-bold';
+  // Card and lyric lines can be full sentences, so they wrap at a reading size
+  // instead of the display size a sum or single word gets.
+  const promptClass = usesReadingTypography ? 'text-xl font-semibold break-words whitespace-pre-wrap' : 'text-4xl font-mono font-bold';
+  const answerClass = usesReadingTypography ? 'max-w-full text-xl font-semibold break-words whitespace-pre-wrap' : 'text-3xl font-mono font-bold';
   const isAppliedNumeracy = currentDrill.type === 'applied-numeracy';
   const isEstimation = currentDrill.type === 'estimation';
   const canFinishEarly = !benchmark && answers.length > 0;
@@ -202,6 +241,10 @@ export default function PostDrillRunner({ session }) {
   if (selfPaced && lastAnswer) {
     const structuredAnswers = Array.isArray(lastAnswer.answered) ? lastAnswer.answered : null;
     const structuredCorrect = structuredAnswers?.filter(answer => answer.correct).length;
+    const sequenceEval = isSequenceDrill && typeof lastAnswer.expected === 'string'
+      ? scoreSequenceRecall(lastAnswer.answered, lastAnswer.expected, { hintUsed: lastAnswer.hintUsed === true })
+      : null;
+    const sequenceCreditPct = sequenceEval ? Math.round(sequenceEval.credit * 100) : null;
     return (
       <div className="max-w-lg mx-auto space-y-6">
         <div className="flex items-center justify-between text-sm text-port-text-muted">
@@ -211,7 +254,7 @@ export default function PostDrillRunner({ session }) {
 
         {/* Focus lands here on submit (a non-button, so the still-down Enter cannot activate Next) and the polite region announces the verdict. */}
         <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="text-center py-8 outline-none">
-          <div className={`${isLearnDrill ? 'text-lg break-words whitespace-pre-wrap' : 'text-2xl font-mono'} text-port-text-muted mb-4`}>{lastAnswer.prompt}</div>
+          <div className={`${usesReadingTypography ? 'text-lg break-words whitespace-pre-wrap' : 'text-2xl font-mono'} text-port-text-muted mb-4`}>{lastAnswer.prompt}</div>
           {lastAnswer.color && <ColorSwatch color={lastAnswer.color} className="mb-4 h-24 w-48" />}
           <MusicLearnStaff staff={music?.staff} />
           {lastAnswer.correct ? (
@@ -239,22 +282,37 @@ export default function PostDrillRunner({ session }) {
                   ))}
                 </div>
               ) : lastAnswer.answered != null ? (
-                <div className={`${isLearnDrill ? 'max-w-full text-lg break-words' : 'text-2xl font-mono'} text-port-error line-through`}>{lastAnswer.answered}</div>
+                <div className={`${usesReadingTypography ? 'max-w-full text-lg break-words whitespace-pre-wrap' : 'text-2xl font-mono'} text-port-error line-through`}>{lastAnswer.answered}</div>
               ) : (
                 <div className="text-sm text-port-text-muted">Skipped</div>
+              )}
+              {sequenceEval && (
+                <div className="text-sm text-port-text-muted">
+                  {lastAnswer.hintUsed
+                    ? `${sequenceCreditPct}% word credit (capped — hint used)`
+                    : `${sequenceCreditPct}% word credit (${sequenceEval.matchedWords} of ${sequenceEval.totalWords} words)`}
+                </div>
               )}
               {structuredAnswers ? (
                 <div className="text-sm text-port-text-muted">{structuredCorrect} of {structuredAnswers.length} blanks correct</div>
               ) : (
                 <>
                   <div className="text-sm text-port-text-muted">Expected</div>
-                  <div className={`${answerClass} text-port-success`}>{lastAnswer.expected}</div>
+                  {sequenceEval ? (
+                    <SequenceExpectedFeedback
+                      expected={lastAnswer.expected}
+                      missedWords={sequenceEval.missedWords}
+                      className={answerClass}
+                    />
+                  ) : (
+                    <div className={`${answerClass} text-port-success`}>{lastAnswer.expected}</div>
+                  )}
                   {isEstimation && <EstimationPrecision tolerancePct={currentDrill.config?.tolerancePct} />}
                 </>
               )}
               <PowersLesson prompt={lastAnswer.prompt} />
               {/* Hint: break down the calculation */}
-              {!isLearnDrill && lastAnswer.prompt && powersBreakdownFromPrompt(lastAnswer.prompt)?.fallback !== false && (
+              {!usesReadingTypography && lastAnswer.prompt && powersBreakdownFromPrompt(lastAnswer.prompt)?.fallback !== false && (
                 <div className="text-xs text-port-text-muted mt-2 bg-port-bg border border-port-border rounded px-3 py-2">
                   {formatHint(lastAnswer.prompt, lastAnswer.expected)}
                 </div>
@@ -343,6 +401,16 @@ export default function PostDrillRunner({ session }) {
         <div className={`${promptClass} text-port-text`}>
           {question?.prompt}
         </div>
+        {isSequenceDrill && hintRevealed && question?.expected && (
+          <div className="mt-4 rounded-lg border border-port-accent/30 bg-port-bg px-4 py-3 text-left">
+            <div className="text-xs font-semibold text-port-accent mb-1">
+              First-letter hint · credit capped at 50%
+            </div>
+            <div className="text-base font-mono break-words whitespace-pre-wrap text-port-text">
+              {formatSequenceFirstLetterHint(question.expected)}
+            </div>
+          </div>
+        )}
         {question?.color && <ColorSwatch color={question.color} className="mt-4 h-32 w-64 max-w-full" />}
         <MusicLearnStaff staff={music?.staff} />
         {isEstimation && (
@@ -410,12 +478,21 @@ export default function PostDrillRunner({ session }) {
       </form>
       )}
 
-      {/* Skip / Finish early */}
+      {/* Skip / Hint / Finish early */}
       <div className="flex flex-wrap items-center justify-center gap-3">
+        {isSequenceDrill && question?.expected && !hintRevealed && (
+          <button
+            type="button"
+            onClick={() => { setHintRevealed(true); inputRef.current?.focus(); }}
+            className="port-btn port-btn-secondary min-h-11 px-4 text-sm"
+          >
+            Show hint
+          </button>
+        )}
         <button
           type="button"
           onClick={() => { skipQuestion(); clearAnswer(); }}
-          className={`text-sm text-port-text-muted hover:text-port-text transition-colors ${isLearnDrill ? 'min-h-11 px-4' : ''}`}
+          className={`text-sm text-port-text-muted hover:text-port-text transition-colors ${usesReadingTypography ? 'min-h-11 px-4' : ''}`}
         >
           {isLearnDrill ? 'Show the answer' : 'Skip'}
         </button>

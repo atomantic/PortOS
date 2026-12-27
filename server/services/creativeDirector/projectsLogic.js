@@ -23,6 +23,7 @@ import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { pickLlmRoutePinLayer } from '../../lib/llmRoutePin.js';
 import { localImageFilename } from '../../lib/localImageFilename.js';
 import { sanitizeProjectForSync } from '../../lib/projectStoreKit.js';
+import { summarizeCreativeDirectorProject } from '../../lib/creative/creativeDirectorProjectSummary.js';
 import { isStr } from '../../lib/textUtils.js';
 import { interruptedScenePatch } from './sceneRetryPolicy.js';
 
@@ -841,4 +842,137 @@ export function applyRunUpdate(project, runId, patch) {
     updatedAt: new Date().toISOString(),
   };
   return { project: next, updated };
+}
+
+export const summarizeProject = summarizeCreativeDirectorProject;
+
+// Single-unpack PostgreSQL JSONB summary projection matching `summarizeCreativeDirectorProject`
+// so list/card reads never fetch full `data` blobs (treatment, plan, runs, videoDraft, etc.).
+const SQL_SCENES_ARRAY = `CASE WHEN jsonb_typeof(p.treatment) = 'object' AND jsonb_typeof(p.treatment->'scenes') = 'array' THEN p.treatment->'scenes' ELSE '[]'::jsonb END`;
+const SQL_PLAN_STEPS_ARRAY = `CASE WHEN jsonb_typeof(p.plan) = 'object' AND jsonb_typeof(p.plan->'steps') = 'array' THEN p.plan->'steps' ELSE '[]'::jsonb END`;
+const sqlJsonbTruthy = (expr) => `(${expr} IS NOT NULL AND ${expr} NOT IN ('null'::jsonb, 'false'::jsonb, '""'::jsonb, '0'::jsonb))`;
+const sqlLastDoneStepPreview = (toolName, kind, label) => `(
+  SELECT jsonb_build_object('kind', '${kind}', 'jobId', btrim(st.elem->'result'->>'jobId'), 'label', '${label}')
+  FROM jsonb_array_elements(${SQL_PLAN_STEPS_ARRAY}) WITH ORDINALITY AS st(elem, ord)
+  WHERE jsonb_typeof(st.elem) = 'object'
+    AND st.elem->>'toolName' = '${toolName}'
+    AND st.elem->>'status' = 'done'
+    AND jsonb_typeof(st.elem->'result') = 'object'
+    AND jsonb_typeof(st.elem->'result'->'jobId') = 'string'
+    AND btrim(st.elem->'result'->>'jobId') <> ''
+  ORDER BY st.ord DESC
+  LIMIT 1
+)`;
+
+export const summaryProjectionSql = `SELECT jsonb_build_object(
+  'id', id,
+  'name', p.name,
+  'status', p.status,
+  'workspace', NULLIF(btrim(p.workspace), ''),
+  'createdAt', p."createdAt",
+  'updatedAt', p."updatedAt",
+  'aspectRatio', p."aspectRatio",
+  'quality', p.quality,
+  'modelId', p."modelId",
+  'targetDurationSeconds', CASE WHEN jsonb_typeof(p."targetDurationSeconds") = 'number' THEN p."targetDurationSeconds" ELSE 'null'::jsonb END,
+  'startingImageFile', p."startingImageFile",
+  'finalVideoId', p."finalVideoId",
+  'failureReason', p."failureReason",
+  'commissionId', p."commissionId",
+  'renderBackend', CASE
+    WHEN jsonb_typeof(p."renderBackend") = 'object'
+      AND jsonb_typeof(p."renderBackend"->'video') = 'object'
+      AND (
+        (jsonb_typeof(p."renderBackend"->'video'->'mode') = 'string' AND btrim(p."renderBackend"->'video'->>'mode') <> '')
+        OR (jsonb_typeof(p."renderBackend"->'video'->'modelId') = 'string' AND btrim(p."renderBackend"->'video'->>'modelId') <> '')
+      )
+    THEN jsonb_build_object(
+      'video',
+      jsonb_strip_nulls(jsonb_build_object(
+        'mode', CASE WHEN jsonb_typeof(p."renderBackend"->'video'->'mode') = 'string' THEN NULLIF(btrim(p."renderBackend"->'video'->>'mode'), '') END,
+        'modelId', CASE WHEN jsonb_typeof(p."renderBackend"->'video'->'modelId') = 'string' THEN NULLIF(btrim(p."renderBackend"->'video'->>'modelId'), '') END
+      ))
+    )
+    ELSE NULL
+  END,
+  'musicBed', CASE
+    WHEN jsonb_typeof(p."musicBed") = 'object'
+      AND jsonb_typeof(p."musicBed"->'filename') = 'string'
+      AND btrim(p."musicBed"->>'filename') <> ''
+    THEN jsonb_build_object(
+      'filename', btrim(p."musicBed"->>'filename'),
+      'durationSec', CASE WHEN jsonb_typeof(p."musicBed"->'durationSec') = 'number' THEN p."musicBed"->'durationSec' ELSE 'null'::jsonb END
+    )
+    ELSE NULL
+  END,
+  'hasTreatment', ${sqlJsonbTruthy('p.treatment')},
+  'sceneCount', jsonb_array_length(${SQL_SCENES_ARRAY}),
+  'acceptedSceneCount', (
+    SELECT COUNT(*)::int
+    FROM jsonb_array_elements(${SQL_SCENES_ARRAY}) AS s(elem)
+    WHERE jsonb_typeof(s.elem) = 'object' AND s.elem->>'status' = 'accepted'
+  ),
+  'renderPreview', COALESCE(
+    (
+      SELECT jsonb_build_object(
+        'kind', 'video',
+        'jobId', btrim(s.elem->>'renderedJobId'),
+        'label', 'Scene ' || (
+          CASE
+            WHEN jsonb_typeof(s.elem->'order') = 'number' AND (s.elem->>'order') ~ '^-?[0-9]+$'
+              THEN (s.elem->>'order')::int
+            ELSE (s.ord - 1)::int
+          END + 1
+        )
+      )
+      FROM jsonb_array_elements(${SQL_SCENES_ARRAY}) WITH ORDINALITY AS s(elem, ord)
+      WHERE jsonb_typeof(s.elem) = 'object'
+        AND jsonb_typeof(s.elem->'renderedJobId') = 'string'
+        AND btrim(s.elem->>'renderedJobId') <> ''
+      ORDER BY s.ord DESC
+      LIMIT 1
+    ),
+    ${sqlLastDoneStepPreview('media_enqueueVideoJob', 'video', 'Latest render')},
+    ${sqlLastDoneStepPreview('media_enqueueImageJob', 'image', 'Produced image')}
+  ),
+  'hasVideoCut', COALESCE(
+    (jsonb_typeof(p."videoFinalCut") = 'object' AND jsonb_typeof(p."videoFinalCut"->'filename') = 'string' AND btrim(p."videoFinalCut"->>'filename') <> '')
+    OR (jsonb_typeof(p."videoRoughCut") = 'object' AND jsonb_typeof(p."videoRoughCut"->'filename') = 'string' AND btrim(p."videoRoughCut"->>'filename') <> ''),
+    FALSE
+  ),
+  'hasVideoComposition', COALESCE(jsonb_typeof(p."videoDraft") = 'object' AND ${sqlJsonbTruthy(`p."videoDraft"->'composition'`)}, FALSE),
+  'videoCompositionAccepted', COALESCE(jsonb_typeof(p."videoComposition") = 'object' AND ${sqlJsonbTruthy(`p."videoComposition"->'accepted'`)}, FALSE),
+  'videoCompositionRunning', COALESCE(jsonb_typeof(p."videoComposition") = 'object' AND ${sqlJsonbTruthy(`p."videoComposition"->'running'`)}, FALSE)
+)
+FROM jsonb_to_record(data) AS p(
+  name text,
+  status text,
+  workspace text,
+  "createdAt" text,
+  "updatedAt" text,
+  "aspectRatio" text,
+  quality text,
+  "modelId" text,
+  "targetDurationSeconds" jsonb,
+  "startingImageFile" text,
+  "finalVideoId" text,
+  "failureReason" text,
+  "commissionId" text,
+  "renderBackend" jsonb,
+  "musicBed" jsonb,
+  "videoDraft" jsonb,
+  "videoComposition" jsonb,
+  "videoRoughCut" jsonb,
+  "videoFinalCut" jsonb,
+  treatment jsonb,
+  plan jsonb
+)`;
+
+// Matches `creativeProjectPhase` in the client: done (`complete`) and parked
+// (`archived`) projects are excluded from the Dashboard's in-progress feed,
+// while active and waiting-on-you (`paused`, `failed`, etc.) statuses remain.
+export const IN_PROGRESS_EXCLUDED_STATUSES = Object.freeze(['complete', 'archived']);
+
+export function excludedStatusesForFilter(statusFilter) {
+  return statusFilter === 'in-progress' ? IN_PROGRESS_EXCLUDED_STATUSES : null;
 }

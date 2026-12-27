@@ -69,6 +69,223 @@ describe('postQuickSession', () => {
     expect(plan.withinBudget).toBe(true);
   });
 
+  it('deduplicates a skill-review recommendation already covered by a selected matching review rep so other domains fit', () => {
+    const plan = composeQuickSession({
+      durationMinutes: 3,
+      toleranceSec: 0,
+      domainEntries: [
+        {
+          domain: 'math',
+          drills: [
+            { type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } },
+            { type: 'powers', source: 'math', cfg: { count: 5 } },
+          ],
+        },
+        { domain: 'cognitive', drills: [{ type: 'n-back', source: 'cognitive', cfg: { length: 20 } }] },
+        { domain: 'memory', drills: [{ type: 'memory-sequence', source: 'memory', cfg: { count: 3 }, memoryItemId: 'example-memory' }] },
+      ],
+      recommendation: { id: 'skill-review:powers:L1', kind: 'skill-review', drillType: 'powers' },
+      reviewReps: [{
+        skillId: 'powers:L1',
+        type: 'powers',
+        module: 'mental-math',
+        domain: 'math',
+        label: 'Due powers L1',
+        config: { count: 5, review: true, reviewSkillId: 'powers:L1' },
+      }],
+      observedDurations: {
+        powers: [60, 60, 60],
+        multiplication: [60, 60, 60],
+        'n-back': [60, 60, 60],
+        'memory-sequence': [60, 60, 60],
+      },
+    });
+
+    // The due review rep leads once without a back-to-back regular powers duplicate,
+    // leaving budget for memory (spaced-repetition due priority) and cognitive.
+    expect(plan.selected.map(candidate => ({ kind: candidate.kind, type: candidate.type }))).toEqual([
+      { kind: 'review', type: 'powers' },
+      { kind: 'drill', type: 'memory-sequence' },
+      { kind: 'drill', type: 'n-back' },
+    ]);
+    expect(plan.selected[0].skillId).toBe('powers:L1');
+    expect(plan.selected.filter(candidate => candidate.type === 'powers')).toHaveLength(1);
+    expect(plan.omittedDomains).toEqual(['math']);
+    expect(plan.withinBudget).toBe(true);
+  });
+
+  it('does not pin the reviewed drill in candidateForDomain and falls back when a skill-review target is not in reviews', () => {
+    // When budget allows a regular math drill after the review rep, math picks its
+    // normal candidate (multiplication) instead of pinning the reviewed drill (powers).
+    const withRoom = composeQuickSession({
+      durationMinutes: 10,
+      domainEntries: [
+        {
+          domain: 'math',
+          drills: [
+            { type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } },
+            { type: 'powers', source: 'math', cfg: { count: 5 } },
+          ],
+        },
+        { domain: 'cognitive', drills: [{ type: 'n-back', source: 'cognitive', cfg: { length: 20 } }] },
+      ],
+      recommendation: { id: 'skill-review:powers:L1', kind: 'skill-review', drillType: 'powers' },
+      reviewReps: [{ skillId: 'powers:L1', type: 'powers', module: 'mental-math', domain: 'math', label: 'Due powers L1', config: { count: 5 } }],
+    });
+    expect(withRoom.selected.map(candidate => ({ kind: candidate.kind, type: candidate.type }))).toEqual([
+      { kind: 'review', type: 'powers' },
+      { kind: 'drill', type: 'n-back' },
+      { kind: 'drill', type: 'multiplication' },
+    ]);
+
+    // When reviewReps is capped at 2 and does not include the recommended skillId,
+    // fall back to recommendationCandidate so the recommendation is not dropped.
+    const capped = composeQuickSession({
+      durationMinutes: 10,
+      domainEntries: [
+        {
+          domain: 'math',
+          drills: [
+            { type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } },
+            { type: 'powers', source: 'math', cfg: { count: 5 } },
+          ],
+        },
+        { domain: 'cognitive', drills: [{ type: 'n-back', source: 'cognitive', cfg: { length: 20 } }] },
+      ],
+      recommendation: { id: 'skill-review:powers:L1', kind: 'skill-review', drillType: 'powers' },
+      reviewReps: [
+        { skillId: 'multiplication:L1', type: 'multiplication', module: 'mental-math', domain: 'math', label: 'Due multiplication L1', config: { count: 5 } },
+        { skillId: 'cognitive:n-back:L0', type: 'n-back', module: 'cognitive', domain: 'cognitive', label: 'Due n-back L0', config: { length: 10 } },
+        { skillId: 'powers:L1', type: 'powers', module: 'mental-math', domain: 'math', label: 'Due powers L1', config: { count: 5 } },
+      ],
+    });
+    expect(capped.selected[0]).toMatchObject({ kind: 'drill', type: 'powers' });
+  });
+
+  it('compares exact skill identity so a different-level review rep does not suppress a skill-review recommendation', () => {
+    const plan = composeQuickSession({
+      durationMinutes: 10,
+      domainEntries: [
+        {
+          domain: 'math',
+          drills: [
+            { type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } },
+            { type: 'powers', source: 'math', cfg: { count: 5 } },
+          ],
+        },
+        { domain: 'cognitive', drills: [{ type: 'n-back', source: 'cognitive', cfg: { length: 20 } }] },
+      ],
+      recommendation: { id: 'skill-review:multiplication:L1', kind: 'skill-review', drillType: 'multiplication' },
+      reviewReps: [{
+        skillId: 'multiplication:L2',
+        type: 'multiplication',
+        module: 'mental-math',
+        domain: 'math',
+        label: 'Due multiplication L2',
+        config: { count: 5, review: true, reviewSkillId: 'multiplication:L2' },
+      }],
+    });
+
+    // multiplication:L2 does NOT cover skill-review:multiplication:L1, so the regular
+    // recommendation candidate is preserved alongside the L2 review rep.
+    expect(plan.selected.map(candidate => ({ kind: candidate.kind, type: candidate.type, skillId: candidate.skillId }))).toEqual([
+      { kind: 'drill', type: 'multiplication', skillId: undefined },
+      { kind: 'review', type: 'multiplication', skillId: 'multiplication:L2' },
+      { kind: 'drill', type: 'n-back', skillId: undefined },
+    ]);
+  });
+
+  it('does not suppress the recommendation candidate when the matching review rep does not fit in budget', () => {
+    // 3-minute budget with 0 tolerance (180s):
+    // - n-back review estimates at 145s (observed median)
+    // - multiplication:L1 review estimates at 45s (default review estimate) -> 145 + 45 = 190s > 180s (does not fit)
+    // - regular multiplication drill estimates at 30s (default math estimate) -> 30 + 145 = 175s <= 180s (fits)
+    const plan = composeQuickSession({
+      durationMinutes: 3,
+      toleranceSec: 0,
+      domainEntries: [
+        {
+          domain: 'math',
+          drills: [
+            { type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } },
+            { type: 'powers', source: 'math', cfg: { count: 5 } },
+          ],
+        },
+        { domain: 'cognitive', drills: [{ type: 'n-back', source: 'cognitive', cfg: { length: 20 } }] },
+      ],
+      recommendation: { id: 'skill-review:multiplication:L1', kind: 'skill-review', drillType: 'multiplication' },
+      reviewReps: [
+        { skillId: 'cognitive:n-back:L0', type: 'n-back', module: 'cognitive', domain: 'cognitive', label: 'Due n-back L0', config: { length: 10 } },
+        { skillId: 'multiplication:L1', type: 'multiplication', module: 'mental-math', domain: 'math', label: 'Due multiplication L1', config: { count: 5 } },
+      ],
+      observedDurations: {
+        'n-back': [145, 145, 145],
+      },
+    });
+
+    expect(plan.selected.map(candidate => ({ kind: candidate.kind, type: candidate.type }))).toEqual([
+      { kind: 'drill', type: 'multiplication' },
+      { kind: 'review', type: 'n-back' },
+    ]);
+    expect(plan.omittedReviews).toEqual(['Due multiplication L1']);
+    expect(plan.withinBudget).toBe(true);
+  });
+
+  it('filters selected review drill types out of ordinary domain rotation so reviewed drills do not immediately recur', () => {
+    // Multi-drill domain: normal rotation would pick multiplication (list[0]),
+    // so filtering out the selected multiplication review rep picks powers instead.
+    const multiDrill = composeQuickSession({
+      durationMinutes: 10,
+      domainEntries: [
+        {
+          domain: 'math',
+          drills: [
+            { type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } },
+            { type: 'powers', source: 'math', cfg: { count: 5 } },
+          ],
+        },
+        { domain: 'cognitive', drills: [{ type: 'n-back', source: 'cognitive', cfg: { length: 20 } }] },
+      ],
+      reviewReps: [{
+        skillId: 'multiplication:L1',
+        type: 'multiplication',
+        module: 'mental-math',
+        domain: 'math',
+        label: 'Due multiplication L1',
+        config: { count: 5 },
+      }],
+    });
+    expect(multiDrill.selected.map(candidate => ({ kind: candidate.kind, type: candidate.type }))).toEqual([
+      { kind: 'review', type: 'multiplication' },
+      { kind: 'drill', type: 'n-back' },
+      { kind: 'drill', type: 'powers' },
+    ]);
+    expect(multiDrill.selected.filter(candidate => candidate.type === 'multiplication')).toHaveLength(1);
+
+    // Single-drill domain: when the domain's only drill is already served as a
+    // review rep, it does not recur as an ordinary drill in the same session.
+    const singleDrill = composeQuickSession({
+      durationMinutes: 10,
+      domainEntries: [
+        { domain: 'math', drills: [{ type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } }] },
+        { domain: 'cognitive', drills: [{ type: 'n-back', source: 'cognitive', cfg: { length: 20 } }] },
+      ],
+      reviewReps: [{
+        skillId: 'multiplication:L1',
+        type: 'multiplication',
+        module: 'mental-math',
+        domain: 'math',
+        label: 'Due multiplication L1',
+        config: { count: 5 },
+      }],
+    });
+    expect(singleDrill.selected.map(candidate => ({ kind: candidate.kind, type: candidate.type }))).toEqual([
+      { kind: 'review', type: 'multiplication' },
+      { kind: 'drill', type: 'n-back' },
+    ]);
+    expect(singleDrill.omittedDomains).toEqual([]);
+  });
+
   it('admits due spaced-repetition learn-cards ahead of non-due domains in 3-minute and 5-minute Quick sessions', () => {
     const domainEntries = [
       { domain: 'math', drills: [{ type: 'multiplication', source: 'math', cfg: { count: 5, steps: 2 } }] },

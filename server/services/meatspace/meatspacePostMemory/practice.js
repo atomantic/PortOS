@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { getUserTimezone, userLocalToday } from '../../userTimezone.js';
 import { advanceSchedule, mergeScheduleAdvance } from '../../../lib/spacedRepetition.js';
+import { normalizeRecall } from '../../../lib/post/postMemoryText.js';
 import { saveStoredTrainingRun } from '../../postRunStore.js';
 import { loadMemoryItems, saveMemoryItems, getMemoryItem, queueMemoryWrite } from './store.js';
 import {
@@ -33,10 +34,61 @@ function recordChunkResults(item, chunkId, results, nowIso) {
   }
   const chunk = item.mastery.chunks[chunkId];
   chunk.attempts += results.length;
-  chunk.correct += results.filter(r => r.correct).length;
+  chunk.correct += results.filter(r => r.correct && r.hintUsed !== true).length;
   chunk.lastPracticed = nowIso;
-  for (const result of results) pushRecent(chunk, result.correct);
+  for (const result of results) pushRecent(chunk, Boolean(result.correct && result.hintUsed !== true));
   preserveStatMastery(chunk, nowIso);
+}
+
+function recordElementOutcome(item, symbol, correct, nowIso) {
+  if (!item.mastery.elements[symbol]) {
+    item.mastery.elements[symbol] = { correct: 0, attempts: 0, lastPracticed: null };
+  }
+  const el = item.mastery.elements[symbol];
+  el.attempts += 1;
+  if (correct) el.correct += 1;
+  el.lastPracticed = nowIso;
+  pushRecent(el, correct);
+  preserveStatMastery(el, nowIso);
+}
+
+/**
+ * Resolve per-element mastery outcomes for a single question/practice result.
+ * Hinted answers never promote element mastery. For multi-element sequence
+ * lines, each target element is credited individually when its normalized
+ * element name appears in the user's recalled text.
+ */
+function resolveElementOutcomes(item, result) {
+  if (!result || result.hintUsed === true) return [];
+
+  const outcomes = new Map();
+  if (result.element) {
+    outcomes.set(result.element, Boolean(result.correct));
+  }
+
+  if (Array.isArray(result.elements) && result.elements.length > 0) {
+    const elementMap = item?.content?.elementMap;
+    const hasAnsweredText = typeof result.answered === 'string';
+    const givenWords = hasAnsweredText
+      ? new Set(normalizeRecall(result.answered).split(' ').filter(Boolean))
+      : null;
+
+    for (const sym of result.elements) {
+      if (!sym || outcomes.has(sym)) continue;
+      if (givenWords && elementMap?.[sym]?.name) {
+        const elementNameNorm = normalizeRecall(elementMap[sym].name);
+        const recalled = elementNameNorm
+          ? elementNameNorm.split(' ').every(word => givenWords.has(word))
+          : Boolean(result.correct);
+        outcomes.set(sym, recalled);
+      } else {
+        const recalled = result.answered === null && result.correct !== true ? false : Boolean(result.correct);
+        outcomes.set(sym, recalled);
+      }
+    }
+  }
+
+  return [...outcomes.entries()];
 }
 
 async function saveMemoryPracticeRun({ memoryItemId, mode, chunkId, results, totalMs, date, timestamp, exposure = false }) {
@@ -188,16 +240,8 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
   // Update element-level mastery (for elements song)
   if (results) {
     for (const r of results) {
-      if (r.element) {
-        if (!item.mastery.elements[r.element]) {
-          item.mastery.elements[r.element] = { correct: 0, attempts: 0, lastPracticed: null };
-        }
-        const el = item.mastery.elements[r.element];
-        el.attempts++;
-        if (r.correct) el.correct++;
-        el.lastPracticed = now;
-        pushRecent(el, r.correct);
-        preserveStatMastery(el, now);
+      for (const [symbol, recalled] of resolveElementOutcomes(item, r)) {
+        recordElementOutcome(item, symbol, recalled, now);
       }
     }
   }
@@ -289,27 +333,20 @@ function applyMasteryMergeToItem(item, questions, now) {
     resumeTrainingAfterFailedSpotCheck(item, now);
   }
   for (const q of questions) {
+    const unhintedCorrect = Boolean(q.correct && q.hintUsed !== true);
     if (q.chunkId) {
       if (!item.mastery.chunks[q.chunkId]) {
         item.mastery.chunks[q.chunkId] = { correct: 0, attempts: 0, lastPracticed: null };
       }
       const chunk = item.mastery.chunks[q.chunkId];
       chunk.attempts += 1;
-      if (q.correct) chunk.correct += 1;
+      if (unhintedCorrect) chunk.correct += 1;
       chunk.lastPracticed = nowIso;
-      pushRecent(chunk, q.correct);
+      pushRecent(chunk, unhintedCorrect);
       preserveStatMastery(chunk, nowIso);
     }
-    if (q.element) {
-      if (!item.mastery.elements[q.element]) {
-        item.mastery.elements[q.element] = { correct: 0, attempts: 0, lastPracticed: null };
-      }
-      const el = item.mastery.elements[q.element];
-      el.attempts += 1;
-      if (q.correct) el.correct += 1;
-      el.lastPracticed = nowIso;
-      pushRecent(el, q.correct);
-      preserveStatMastery(el, nowIso);
+    for (const [symbol, recalled] of resolveElementOutcomes(item, q)) {
+      recordElementOutcome(item, symbol, recalled, nowIso);
     }
   }
 

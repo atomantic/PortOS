@@ -1,6 +1,6 @@
 /** The code files kept with a Music Video and the renders made from them, current through their events, and changing the files. */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSocketEvent } from '../../../hooks/useSocketEvent.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
 import { deleteMusicVideoShotCode, listMusicVideoShotCode, uploadMusicVideoShotCodeFile } from '../../../services/apiMusicVideo.js';
@@ -8,7 +8,7 @@ import { SHOT_CODE_LIMITS, isShotCodePath, shotCodeRefCovers } from '../../../..
 import { formatCount } from '../../../lib/formatters.js';
 import { pluralize } from '../../../lib/textUtils.js';
 import toast from '../../ui/Toast';
-import { setCodeDraft } from './codeDrafts.js';
+import { setCodeDraft, useCodeLocation } from './codeDrafts.js';
 
 const EVENTS = ['music-video:shot-code'];
 
@@ -45,6 +45,17 @@ export default function useProjectCode(projectId, { enabled = true } = {}) {
   const [adding, setAdding] = useState(null); // { done, total } while files upload
   const [asking, setAsking] = useState(null);
   const [openPath, setOpenPath] = useState(null);
+  const [openLine, setOpenLine] = useState(null); // { path, line, seq }
+  const location = useCodeLocation(active ? projectId : null);
+  const handledLocationSeq = useRef(0);
+
+  useEffect(() => {
+    if (!active || !location || location.seq === handledLocationSeq.current) return;
+    if (!files?.some((file) => file.path === location.path)) return;
+    handledLocationSeq.current = location.seq;
+    setOpenPath(location.path);
+    setOpenLine(location.line ? { path: location.path, line: location.line, seq: location.seq } : null);
+  }, [active, location, files]);
 
   const add = async (picked, pathOf) => {
     const entries = [...picked].map((file) => ({ file, path: pathOf(file) }));
@@ -88,7 +99,7 @@ export default function useProjectCode(projectId, { enabled = true } = {}) {
   const remove = async (path) => {
     try {
       const { keptUnlisted } = await deleteMusicVideoShotCode(projectId, path, { silent: true });
-      if (keptUnlisted) toast.info(`Hidden files or caches are still in data/music-video/${projectId}/code/${path}`);
+      if (keptUnlisted) toast.info(`Hidden files or caches remain in the project's local code folder (${path}).`);
       for (const file of files) if (shotCodeRefCovers(path, file.path)) setCodeDraft(projectId, file.path, null);
       await refetch();
       return true;
@@ -98,5 +109,8 @@ export default function useProjectCode(projectId, { enabled = true } = {}) {
     }
   };
 
-  return { projectId, files, truncated: !!data?.truncated, jobs, changed: data?.changed || {}, hearJob, error, refetch, adding, asking, add, remove, openPath, setOpenPath };
+  return {
+    projectId, files, truncated: !!data?.truncated, jobs, changed: data?.changed || {}, execution: data?.execution || null,
+    hearJob, error, refetch, adding, asking, add, remove, openPath, setOpenPath, openLine,
+  };
 }

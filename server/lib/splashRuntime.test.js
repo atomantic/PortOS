@@ -5,7 +5,7 @@ import { localRuntimeForProvider } from './localProviderRuntime.js';
 import { providerConnectionProfile } from './provider/providerConnections.js';
 import { prefixOpencodeModel } from './provider/providerModels.js';
 import { materializeRoute, routeDescribesService } from './provider/providerRouteRecipes.js';
-import { collapseSplashModelAliases, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN } from './splashRuntime.js';
+import { collapseSplashModelAliases, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN, splashPresetTargets, splashServiceSlug } from './splashRuntime.js';
 
 const reference = JSON.parse(readFileSync(new URL('../../data.reference/providers.json', import.meta.url), 'utf8')).providers;
 const instance = {
@@ -69,3 +69,33 @@ it('points every Claude model slot at the chosen Splash model, not the preset de
   }
   expect(buildCliChildEnv({ provider: { ...provider, defaultModel: 'qwen4-35b-a3b' }, baseEnv: {} }).ANTHROPIC_MODEL).toBe('qwen4-35b-a3b');
 });
+
+it('builds stable Splash service slugs and specific unavailable reasons for blocked targets', () => {
+  expect(splashServiceSlug(8001)).toBe('splash-8001');
+  expect(splashServiceSlug(8004)).toBe('splash-8004');
+  expect(splashServiceSlug(8010)).toBe('splash-8010');
+
+  const targets = splashPresetTargets({
+    supported: true,
+    installed: true,
+    primaryModel: 'inkling2-mini',
+    companionSupported: true,
+    slots: [
+      { name: 'Missing GGUF', port: 8010, model: `local-gguf-${'a'.repeat(64)}`, localModelAvailable: false, state: 'stopped' },
+      { name: 'Booting', port: 8011, model: 'qwen4-35b-a3b', state: 'starting' },
+      { name: 'Busy Port', port: 8012, model: 'qwen4-35b-a3b', state: 'port-in-use' },
+      { name: 'External', port: 8013, model: 'qwen4-35b-a3b', state: 'external' },
+      { name: 'Mismatched', port: 8014, model: 'qwen4-35b-a3b', state: 'running', servedModel: 'other-model' },
+    ],
+  });
+  const byPort = Object.fromEntries(targets.map((t) => [t.port, t]));
+  expect(byPort[8001]).toMatchObject({ slug: 'splash-8001', unavailable: false, unavailableReason: null });
+  expect(byPort[8004]).toMatchObject({ slug: 'splash-8004', unavailable: false, unavailableReason: null });
+  expect(byPort[8010]).toMatchObject({ slug: 'splash-8010', unavailable: true });
+  expect(byPort[8010].unavailableReason).toMatch(/local GGUF model/i);
+  expect(byPort[8011].unavailableReason).toMatch(/starting/i);
+  expect(byPort[8012].unavailableReason).toMatch(/already in use/i);
+  expect(byPort[8013].unavailableReason).toMatch(/external server/i);
+  expect(byPort[8014].unavailableReason).toMatch(/other-model/);
+});
+

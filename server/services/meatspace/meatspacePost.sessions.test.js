@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import { submitPostSession, updatePostConfig, generateDrill, getSessionSkillContext, getPostReviewReps, deriveTaskCompletion, getPostProgress, benchmarkCompatibility } from './meatspacePost.js';
 import { getPostStats } from './meatspacePostStats.js';
+import { createMemoryItem, generateMemoryDrill, submitPractice } from './meatspacePostMemory.js';
+import { memoryItemCreateSchema, memoryPracticeSchema, postSessionSubmitSchema } from '../../lib/post/postValidation.js';
 import { resolveDrillConfig } from './meatspacePostAdaptive.js';
 import { generateCognitiveDrill } from './meatspacePostCognitive.js';
 
@@ -128,6 +130,53 @@ describe('submitPostSession — memory post-processing never 500s a saved sessio
     const sessionWrite = atomicWrite.mock.calls.find(([p]) => String(p).includes('post-sessions'));
     expect(sessionWrite).toBeTruthy();
     expect(sessionWrite[1].sessions.length).toBe(1);
+  });
+
+  it('rescores memory-sequence deterministically with word-level partial credit and hint capping', async () => {
+    const session = await submitPostSession({
+      cadence: 'daily',
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        config: { timeLimitSec: 90 },
+        questions: [
+          {
+            prompt: "There's antimony, arsenic, aluminum, selenium,",
+            expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+            answered: 'And hydrogen and oxygen and nitrogen and',
+            correct: false,
+            responseMs: 10000,
+            chunkId: 'verse-1',
+            elements: ['H', 'O', 'N', 'Re'],
+          },
+          {
+            prompt: 'And hydrogen and oxygen and nitrogen and rhenium,',
+            expected: 'And nickel, neodymium, neptunium, germanium,',
+            answered: 'And nickel, neodymium, neptunium, germanium,',
+            correct: true,
+            hintUsed: true,
+            responseMs: 10000,
+            chunkId: 'verse-1',
+            elements: ['Ni', 'Nd', 'Np', 'Ge'],
+          },
+        ],
+        // Client sends stale score; server must recompute deterministically.
+        score: 0,
+        totalMs: 20000,
+      }],
+      tags: {},
+    });
+
+    const task = session.tasks[0];
+    expect(task.scorerProvenance).toBe('server-deterministic');
+    expect(task.questions[0].wordCredit).toBeCloseTo(0.875, 4);
+    expect(task.questions[0].correct).toBe(false);
+    expect(task.questions[1].wordCredit).toBe(0.5);
+    expect(task.questions[1].correct).toBe(false);
+    expect(task.accuracy).toBeCloseTo(0.6875, 4);
+    expect(task.score).toBe(67);
   });
 });
 
@@ -633,5 +682,115 @@ describe('submitPostSession — explicit lapsed status and server evidence seman
         formId: 'a',
       },
     })).toBe('lapsed');
+  });
+});
+
+describe('memory-sequence end-to-end generated long-line submission', () => {
+  it('validates and scores a generated 201-word (>2,000-char) sequence drill through session and practice submit', async () => {
+    vi.clearAllMocks();
+    let sessionsStore = { sessions: [] };
+    let memoryStore = { items: [] };
+    let trainingStore = { entries: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve(sessionsStore);
+      if (p.includes('post-memory-items')) return Promise.resolve(memoryStore);
+      if (p.includes('post-training-log')) return Promise.resolve(trainingStore);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) sessionsStore = data;
+      if (p.includes('post-memory-items')) memoryStore = data;
+      if (p.includes('post-training-log')) trainingStore = data;
+      return Promise.resolve(undefined);
+    });
+
+    const longPassage = Array.from({ length: 201 }, (_, i) => `passageword${i}`).join(' ');
+    expect(longPassage.length).toBeGreaterThan(2000);
+
+    const createPayload = memoryItemCreateSchema.parse({
+      title: 'Long Passage Memory Item',
+      type: 'speech',
+      lines: ['Opening prompt line before the long passage', longPassage],
+    });
+    const item = await createMemoryItem(createPayload);
+
+    const drill = await generateMemoryDrill({ mode: 'sequence', count: 1, memoryItemId: item.id });
+    expect(drill).toBeTruthy();
+    expect(drill.questions).toHaveLength(1);
+    expect(drill.questions[0].expected).toBe(longPassage);
+
+    const exactSessionPayload = postSessionSubmitSchema.parse({
+      id: '44444444-4444-4444-8444-444444444444',
+      cadence: 'daily',
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-sequence',
+        memoryItemId: item.id,
+        config: { count: 1, timeLimitSec: 120 },
+        questions: [{
+          prompt: drill.questions[0].prompt,
+          expected: drill.questions[0].expected,
+          answered: drill.questions[0].expected,
+          chunkId: drill.questions[0].chunkId,
+          responseMs: 0,
+        }],
+        totalMs: 5000,
+      }],
+    });
+    const savedExact = await submitPostSession(exactSessionPayload);
+    expect(savedExact.tasks[0]).toMatchObject({
+      score: 100,
+      accuracy: 1,
+      completion: 1,
+      scorerProvenance: 'server-deterministic',
+    });
+    expect(savedExact.tasks[0].questions[0]).toMatchObject({
+      correct: true,
+      wordCredit: 1,
+    });
+
+    // Partial recall over >200 words exercises the nonquadratic greedy alignment fallback.
+    const partialAnswer = Array.from({ length: 100 }, (_, i) => `passageword${i}`).join(' ');
+    const partialSessionPayload = postSessionSubmitSchema.parse({
+      id: '55555555-5555-4555-8555-555555555555',
+      cadence: 'daily',
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-sequence',
+        memoryItemId: item.id,
+        config: { count: 1, timeLimitSec: 120 },
+        questions: [{
+          prompt: drill.questions[0].prompt,
+          expected: drill.questions[0].expected,
+          answered: partialAnswer,
+          chunkId: drill.questions[0].chunkId,
+          responseMs: 10000,
+        }],
+        totalMs: 10000,
+      }],
+    });
+    const savedPartial = await submitPostSession(partialSessionPayload);
+    expect(savedPartial.tasks[0].questions[0].correct).toBe(false);
+    expect(savedPartial.tasks[0].questions[0].wordCredit).toBeCloseTo(100 / 201, 4);
+    expect(savedPartial.tasks[0].accuracy).toBeCloseTo(100 / 201, 4);
+
+    // Practice endpoint also accepts the generated long line.
+    const practicePayload = memoryPracticeSchema.parse({
+      mode: 'sequence',
+      chunkId: drill.questions[0].chunkId,
+      results: [{
+        correct: true,
+        chunkId: drill.questions[0].chunkId,
+        expected: drill.questions[0].expected,
+        answered: drill.questions[0].expected,
+      }],
+      totalMs: 5000,
+    });
+    const practiced = await submitPractice(item.id, practicePayload);
+    expect(practiced).toBeTruthy();
   });
 });

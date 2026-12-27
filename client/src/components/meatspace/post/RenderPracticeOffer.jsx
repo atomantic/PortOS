@@ -1,43 +1,82 @@
-// Quiet "One-minute drill" text link beside a running render's progress. It waits
-// until POST is known to be on and not done today, and hiding it lasts for the day.
-import { useEffect, useState } from 'react';
-import { X } from '../../icons';
-import { Link, useLocation } from '../../../lib/router/index.js';
+// Quiet "One-minute drill" pill beside an active render or agent wait state.
+// Caches daily POST completion across mounts, reconciles on completion or tab return,
+// and syncs daily dismissal across surfaces.
+import { useEffect, useSyncExternalStore } from 'react';
+import { ExternalLink, X } from '../../icons';
+import { Link, useInRouterContext, useLocation } from '../../../lib/router/index.js';
 import { getPostStats } from '../../../services/apiMeatspace.js';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
-import { safeReadStorage, safeWriteStorage } from '../../../lib/safeStorage.js';
+import {
+  __resetRenderPracticeOfferCache,
+  ensurePostStatus,
+  getPostOfferSnapshot,
+  hideRenderOfferForToday,
+  isRenderOfferHidden,
+  readCachedPostStatus,
+  subscribeActiveOfferRevalidation,
+  subscribePostOffer,
+} from '../../../lib/postCompletionCache.js';
 import PostPromptShown from './PostPromptShown';
 
-const HIDDEN_DAY_KEY = 'portos.post.renderOfferHidden';
-const today = () => new Date().toDateString();
+const fetchPostStats = () => getPostStats(undefined, { silent: true });
+
+export { __resetRenderPracticeOfferCache };
 
 export default function RenderPracticeOffer() {
   const { features } = useInstanceFeatures();
-  const [hidden, setHidden] = useState(() => safeReadStorage(HIDDEN_DAY_KEY) === today());
+  useSyncExternalStore(subscribePostOffer, getPostOfferSnapshot);
+  const currentDay = new Date().toDateString();
+  const hidden = isRenderOfferHidden(currentDay);
   if (hidden || features?.find((feature) => feature.id === 'post')?.enabled !== true) return null;
-  return <Offer onHide={() => { safeWriteStorage(HIDDEN_DAY_KEY, today()); setHidden(true); }} />;
+  const completedToday = readCachedPostStatus(currentDay);
+  return <Offer completedToday={completedToday} onHide={hideRenderOfferForToday} />;
 }
 
-function Offer({ onHide }) {
-  const { pathname, search } = useLocation();
-  const [open, setOpen] = useState(false);
+function Offer({ completedToday, onHide }) {
+  const inRouter = useInRouterContext();
+  useEffect(() => subscribeActiveOfferRevalidation(fetchPostStats), []);
   useEffect(() => {
-    let current = true;
-    getPostStats(undefined, { silent: true })
-      .then((stats) => { if (current) setOpen(stats?.completedToday === false); })
-      .catch(() => {});
-    return () => { current = false; };
-  }, []);
-  if (!open) return null;
+    if (completedToday === null) ensurePostStatus(fetchPostStats);
+  }, [completedToday]);
+  if (completedToday !== false) return null;
+  return inRouter
+    ? <RoutedOfferPill onHide={onHide} />
+    : <OfferPill returnTo={typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/'} inRouter={false} onHide={onHide} />;
+}
+
+function RoutedOfferPill({ onHide }) {
+  const { pathname, search } = useLocation();
+  return <OfferPill returnTo={`${pathname}${search}`} inRouter onHide={onHide} />;
+}
+
+function OfferPill({ returnTo, inRouter, onHide }) {
+  const href = `/post/launcher?${new URLSearchParams({ start: 'one', from: 'render', returnTo })}`;
+  const linkClass = 'inline-flex min-h-[28px] items-center gap-1 py-0.5 text-port-text hover:text-port-accent pointer-coarse:min-h-11';
+  const linkContent = (
+    <>
+      <span>One-minute drill</span>
+      <ExternalLink size={11} aria-hidden="true" className="shrink-0 opacity-75" />
+    </>
+  );
   return (
-    <span className="ml-auto flex shrink-0 items-center text-xs text-port-text-muted">
+    <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded-full border border-port-accent/30 bg-port-accent/10 pl-2.5 pr-1 text-xs font-medium text-port-text transition-colors hover:border-port-accent/50">
       <PostPromptShown surface="render" />
-      <Link to={`/post/launcher?${new URLSearchParams({ start: 'one', from: 'render', returnTo: `${pathname}${search}` })}`}
-        className="inline-flex min-h-[44px] items-center hover:text-port-text hover:underline pointer-fine:sm:min-h-[24px]">
-        One-minute drill
-      </Link>
-      <button type="button" onClick={onHide} aria-label="Hide the one-minute drill for today" title="Hide for today"
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded hover:text-port-text pointer-fine:sm:min-h-[24px] pointer-fine:sm:min-w-[24px]">
+      {inRouter ? (
+        <Link to={href} target="_blank" rel="noopener noreferrer" className={linkClass}>
+          {linkContent}
+        </Link>
+      ) : (
+        <a href={href} target="_blank" rel="noopener noreferrer" className={linkClass}>
+          {linkContent}
+        </a>
+      )}
+      <button
+        type="button"
+        onClick={onHide}
+        aria-label="Hide the one-minute drill for today"
+        title="Hide for today"
+        className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-full text-port-text-muted transition-colors hover:bg-port-border/40 hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+      >
         <X size={12} aria-hidden="true" />
       </button>
     </span>

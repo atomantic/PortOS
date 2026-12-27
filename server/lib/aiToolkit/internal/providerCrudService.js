@@ -11,6 +11,7 @@ export function createProviderCrudService({
   withGatewayModelAccess,
   readProvider,
   resolveCompositeProvider = null,
+  resolveProviderAvailability = null,
   expandModePair,
   modeSiblingPayload,
   providerModeGroups,
@@ -26,16 +27,24 @@ export function createProviderCrudService({
     }
   };
 
+  async function applyAvailability(record) {
+    if (!record || typeof resolveProviderAvailability !== 'function') return record;
+    return resolveProviderAvailability(record);
+  }
+
   async function executionSelection(record, providers) {
-    if (!record?.executionSourceProviderId) return record;
+    if (!record?.executionSourceProviderId) return applyAvailability(record);
     const id = record.executionSourceProviderId;
-    const source = providers[id] || (typeof resolveCompositeProvider === 'function' && isCompositeProviderId(id)
-      ? await resolveCompositeProvider(id) : null);
+    const source = providers[id]
+      ? await applyAvailability(providers[id])
+      : (typeof resolveCompositeProvider === 'function' && isCompositeProviderId(id)
+        ? await resolveCompositeProvider(id) : null);
     if (!source || source.executionSourceProviderId) {
       return { ...record, enabled: false, unavailableReason: 'Execution selection source is unavailable' };
     }
     const resolved = { ...source, id: record.id, name: record.name,
       enabled: source.enabled !== false && record.enabled !== false,
+      ...(source.enabled === false && source.unavailableReason ? { unavailableReason: source.unavailableReason } : {}),
       executionSourceProviderId: id,
       executionSelectionDefaults: source.executionOptions,
       executionSelectionOptions: record.executionOptions,

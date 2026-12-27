@@ -45,6 +45,9 @@ describe('the code of a project', () => {
     expect(await screen.findByRole('button', { name: /^ink\.py.*Shot 2/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^water\.py.*all shots/ })).toBeInTheDocument();
     expect(screen.getByText(/3 files · 12 B/)).toBeInTheDocument();
+    expect(screen.getByText(/Stored in this project's local code folder/)).toBeInTheDocument();
+    expect(screen.queryByText(/data\/music-video\/mv-example\/code/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy folder path' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Review all code' })).toHaveAttribute('href', '/music-video/mv-example/board?mvPanel=code&review=code');
     const fall = screen.getByRole('button', { name: 'scenes/fall/' });
     fireEvent.click(fall);
@@ -75,7 +78,7 @@ describe('the code of a project', () => {
     await act(async () => { fireEvent.click(within(screen.getByLabelText('Confirm deleting scenes/fall/')).getByRole('button', { name: 'Delete' })); });
     expect(calls.deleteMusicVideoShotCode).toHaveBeenCalledWith('mv-example', 'scenes/fall/', { silent: true });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'scenes/fall/' })).toBeNull());
-    expect(toast.info).toHaveBeenCalledWith('Hidden files or caches are still in data/music-video/mv-example/code/scenes/fall/');
+    expect(toast.info).toHaveBeenCalledWith('Hidden files or caches remain in the project\'s local code folder (scenes/fall/).');
   });
 
   it('lists what a version keeps as one entry under its name, which only its shot deletes, and what no shot has left', async () => {

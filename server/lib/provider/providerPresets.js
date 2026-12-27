@@ -219,6 +219,19 @@ export function materializeDerivedPreset({ record, harness, instance, catalog = 
 
   const envVars = mergeDerivedEnv(record, owned, materialized);
   const secretEnvVars = [...new Set([...materialized.secretEnvVars, ...liveSecretNames(record, envVars)])];
+  const listed = listedModels(instance, catalog);
+  const splashSingleModel = instance.definition.id === 'splash' && listed.length === 1 ? listed[0] : null;
+  const models = splashSingleModel ? [splashSingleModel] : derivedPresetModels(record, instance, catalog);
+  if (splashSingleModel && harness.id === 'claude') {
+    Object.assign(envVars, {
+      ANTHROPIC_MODEL: splashSingleModel,
+      ANTHROPIC_DEFAULT_OPUS_MODEL: splashSingleModel,
+      ANTHROPIC_DEFAULT_SONNET_MODEL: splashSingleModel,
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: splashSingleModel,
+      ANTHROPIC_SMALL_FAST_MODEL: splashSingleModel,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    });
+  }
 
   const derived = {
     ...record,
@@ -233,7 +246,11 @@ export function materializeDerivedPreset({ record, harness, instance, catalog = 
     apiKey: materialized.apiKey ?? '',
     envVars,
     secretEnvVars,
-    models: derivedPresetModels(record, instance, catalog),
+    models,
+    ...(splashSingleModel ? { defaultModel: splashSingleModel } : {}),
+    ...(instance.definition.id === 'splash' && (harness.id === 'claude' || harness.id === 'opencode')
+      ? { harnessContext: record.harnessContext ?? { followRuntime: true } }
+      : {}),
     timeout: record.timeout ?? materialized.timeout,
   };
   for (const key of BACKEND_MARKER_KEYS) {

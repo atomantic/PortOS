@@ -27,6 +27,7 @@ import useListResource from '../hooks/useListResource';
 import useCoalescedRead from '../hooks/useCoalescedRead';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import Pill from '../components/ui/Pill';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import { createDeck, deleteDeck, listDecks } from '../services/apiDecks.js';
 import { listUniverseSummaries } from '../services/apiUniverseBuilder.js';
 
@@ -81,6 +82,7 @@ export default function Decks() {
   };
 
   const universeName = (id) => universes.find((u) => u.id === id)?.name || null;
+  const hasInFlightRenders = decks.some((deck) => (deck.completion?.inFlight || 0) > 0);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -88,6 +90,7 @@ export default function Decks() {
         icon={Spade}
         title="Decks"
         subtitle="Design a deck of playing cards or tarot cards: analyze a sample design into a style guide, write or generate a prompt per card, and render single cards or the whole deck with any image backend."
+        actions={hasInFlightRenders ? <RenderPracticeOffer /> : null}
       />
       <div className="flex-1 min-h-0 overflow-auto p-4">
         <form onSubmit={handleCreate} className="bg-port-card border border-port-border rounded-md p-3 mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_160px_1fr_auto] lg:items-end">

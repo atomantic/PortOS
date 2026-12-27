@@ -1,7 +1,7 @@
 import { firstCompatibleBinding, harnessById } from '../../lib/provider/providerHarnesses.js';
 import { materializeRouteOutcome } from '../../lib/provider/providerRouteRecipes.js';
 import { resolveServiceInstance } from '../../lib/serviceDefinitions.js';
-import { splashPresetTargets } from '../../lib/splashRuntime.js';
+import { splashServiceSlug } from '../../lib/splashRuntime.js';
 import { listHarnessEnablement } from '../harnessEnablement.js';
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -13,8 +13,9 @@ import { isCompositeProviderId, PRESET_ONLY_MESSAGE } from '../../lib/provider/p
 import { allocateServiceSlug } from '../../lib/provider/providerServiceInstances.js';
 import { listCredentialBootstraps } from '../credentialBootstrapApps.js';
 import { describeCompositeProvider, resolveCompositeParts } from '../compositeProviders.js';
-import { providerGraphEnabled, reconcileProviderGraph, requireProviderGraph } from './providerGraph.js';
+import { findConnectionByRef, providerGraphEnabled, reconcileProviderGraph, requireProviderGraph } from './providerGraph.js';
 import { readGraph } from './providerGraphStore.js';
+import { isManagedSplashConnection } from './providerServices.js';
 
 /**
  * PRESET orchestration (#7565, epic #7561): the store-backed half of
@@ -94,6 +95,11 @@ export async function materializeStoredPreset(candidate, { updates = {}, previou
       { status: 400, code: 'PRESET_FIELD_DERIVED', context: { fields: refused, serviceId: record.serviceId } },
     );
   }
+  // Never persist transient read-only availability projections back to providers.json.
+  delete derived.unavailableReason;
+  if (!Object.hasOwn(updates, 'enabled') && previous?.unavailableReason) {
+    delete derived.enabled;
+  }
   return derived;
 }
 
@@ -101,19 +107,38 @@ export async function materializeStoredPreset(candidate, { updates = {}, previou
 const mintPresetId = (parts, taken) =>
   allocateServiceSlug([parts.harnessId, parts.method, parts.serviceSlug, parts.bootstrapSlug].filter(Boolean).join('-'), taken);
 
-// A configured runtime may have no service row yet. Build its standalone preset
-// with the same harness recipes as a service, using only the saved loopback port.
-async function splashPreset({ splashPort, harnessId, method, model }) {
-  const { getSplashSlots } = await import('../splashServerManager.js');
-  const [status, harnesses] = await Promise.all([getSplashSlots(), listHarnessEnablement()]);
-  const target = splashPresetTargets(status).find(item => item.port === splashPort);
-  if (!target || target.model !== model || target.unavailable || status.operation) {
-    throw new ServerError('Splash instance changed or unavailable. Check its configuration and try again.', { status: 409, code: 'SPLASH_PRESET_UNAVAILABLE' });
-  }
+// Build the preset record from an authoritative, lock-held Splash target whose
+// derived service has already been synced under the config generation guard.
+async function buildSplashPresetVerdict(target, { harnessId, method, model }) {
+  const harnesses = await listHarnessEnablement();
   const harness = harnesses.find(item => item.id === harnessId);
   if (!harness?.enabled) throw new ServerError('Enable this harness before saving a preset.', { status: 400, code: 'harness-disabled' });
   const origin = `http://127.0.0.1:${target.port}`;
-  const serviceSlug = `splash-${target.port}`;
+  const serviceSlug = splashServiceSlug(target.port);
+  let linkedToGraph = false;
+  if (providerGraphEnabled()) {
+    const graph = await readGraph();
+    const existing = findConnectionByRef(graph, serviceSlug);
+    if (!isManagedSplashConnection(existing, target.port)) {
+      if (existing) {
+        throw new ServerError(
+          `Cannot save a Splash preset for port ${target.port} because service "${serviceSlug}" is already used by another connection ("${existing.label || existing.id}"). Rename or remove that service, or move this Splash instance to a different port.`,
+          { status: 409, code: 'SPLASH_SERVICE_SLUG_CONFLICT', context: { serviceSlug, port: target.port, conflictingServiceId: existing.id } },
+        );
+      }
+      throw new ServerError(
+        `Managed Splash service "${serviceSlug}" is unavailable in the provider graph. Check the Splash instance configuration and try again.`,
+        { status: 409, code: 'SPLASH_SERVICE_UNAVAILABLE', context: { serviceSlug, port: target.port } },
+      );
+    }
+    if (existing.enabled === false) {
+      throw new ServerError(
+        `Managed Splash service "${serviceSlug}" is disabled in the provider graph. Check the Splash instance configuration and try again.`,
+        { status: 409, code: 'SPLASH_SERVICE_UNAVAILABLE', context: { serviceSlug, port: target.port } },
+      );
+    }
+    linkedToGraph = true;
+  }
   const binding = firstCompatibleBinding(harnessId, resolveServiceInstance('splash'));
   const { record, error } = materializeRouteOutcome({
     harness: harnessId, method, name: `${target.name} · ${harness.label}`,
@@ -125,10 +150,11 @@ async function splashPreset({ splashPort, harnessId, method, model }) {
     selection: { model }, overrides: { models: [model], timeout: 900000 },
   });
   if (error) throw new ServerError(error.message, { status: 400, code: error.code });
-  // There is no graph service to re-derive from on edit.
-  delete record.serviceId;
-  delete record.harnessId;
-  delete record.method;
+  if (!linkedToGraph) {
+    delete record.serviceId;
+    delete record.harnessId;
+    delete record.method;
+  }
   if (harnessId === 'claude' || harnessId === 'opencode') record.harnessContext = { followRuntime: true };
   if (harnessId === 'claude') Object.assign(record.envVars, {
     ANTHROPIC_MODEL: model, ANTHROPIC_DEFAULT_OPUS_MODEL: model, ANTHROPIC_DEFAULT_SONNET_MODEL: model,
@@ -137,22 +163,8 @@ async function splashPreset({ splashPort, harnessId, method, model }) {
   return { eligible: true, record, parts: { harnessId, method, serviceSlug } };
 }
 
-/**
- * "Save as preset": store the record a composite id resolves to.
- *
- * The resolver's verdict is the gate — an ineligible composite is a 400 with
- * the same code and reason a picker shows beside it, never a stored record
- * that cannot run. The stored record is the composite's materialization
- * (so it spawns with the identical argv and env) plus the caller's model and
- * effort as its defaults and the `+<bootstrap>` suffix as its
- * `credentialBootstrapId`; a later save re-derives it like any derived preset.
- *
- * @param {object} input - Validated composite or saved Splash target, optionally paired across CLI and TUI.
- * @returns {Promise<object>} the created record
- */
-export async function createPresetFromComposite(input) {
+async function persistPresetFromVerdict(verdict, input) {
   const { compositeId, id, name, model, effort, executionOptions, bothModes } = input;
-  const verdict = input.splashPort ? await splashPreset(input) : await describeCompositeProvider(compositeId);
   if (!verdict.eligible) throw new ServerError(verdict.reason, { status: 400, code: verdict.code });
   const { record, parts } = verdict;
   const { providers } = await providerService().getAllProviders();
@@ -196,12 +208,38 @@ export async function createPresetFromComposite(input) {
     // Keep endpoint arguments (for example Pi's --provider) after the interactive argv.
     const tui = recipe.modes.tui;
     const args = [...tui.args, ...record.args.slice(recipe.modes.cli.args.length)];
-    const [primary] = await providerService().createProviderModes({ ...body, modes: { cli: {}, tui: { ...tui, args } } });
-    return primary;
+    const [primary, companion] = await providerService().createProviderModes({ ...body, modes: { cli: {}, tui: { ...tui, args } } });
+    console.log(`🔗 Saved ${compositeId || parts.serviceSlug} as paired presets ${primary.id}, ${companion?.id ?? 'none'}`);
+    return companion ? { ...primary, companion } : primary;
   }
   const created = await providerService().createProvider(body);
   console.log(`🔗 Saved ${compositeId || parts.serviceSlug} as preset ${created.id}`);
   return created;
+}
+
+/**
+ * "Save as preset": store the record a composite id resolves to.
+ *
+ * The resolver's verdict is the gate — an ineligible composite is a 400 with
+ * the same code and reason a picker shows beside it, never a stored record
+ * that cannot run. The stored record is the composite's materialization
+ * (so it spawns with the identical argv and env) plus the caller's model and
+ * effort as its defaults and the `+<bootstrap>` suffix as its
+ * `credentialBootstrapId`; a later save re-derives it like any derived preset.
+ *
+ * @param {object} input - Validated composite or saved Splash target, optionally paired across CLI and TUI.
+ * @returns {Promise<object>} the created record
+ */
+export async function createPresetFromComposite(input) {
+  if (input.splashPort) {
+    const { withSplashPresetTarget } = await import('../splashServerManager.js');
+    return withSplashPresetTarget({ port: input.splashPort, model: input.model }, async ({ target }) => {
+      const verdict = await buildSplashPresetVerdict(target, input);
+      return persistPresetFromVerdict(verdict, input);
+    });
+  }
+  const verdict = await describeCompositeProvider(input.compositeId);
+  return persistPresetFromVerdict(verdict, input);
 }
 
 /**

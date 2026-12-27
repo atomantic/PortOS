@@ -10,6 +10,7 @@ export default function PostStartCard({
   primaryAction, compositionExcludesAll, domainCount, quickPlan,
   quickDurationMin, quickDurationSaveState, handleQuickDurationChange,
   handleQuickSession, hasSessionDrills, handleStart, mode, setMode,
+  benchmarkDue = false, benchmarkRecommendation = null,
   benchmarkState, benchmarkError, handleBenchmarkSession,
   conditions, setConditions, showConditions, setShowConditions,
 }) {
@@ -166,7 +167,7 @@ export default function PostStartCard({
         </button>
       </div>
 
-      {mode === 'test' && (
+      {(mode === 'test' || benchmarkDue || benchmarkState === 'loading' || Boolean(benchmarkError)) && (
         <div className="border-t border-port-border pt-3 space-y-2">
           <button
             type="button"
@@ -178,7 +179,12 @@ export default function PostStartCard({
             {benchmarkState === 'loading' ? 'Loading Benchmark...' : 'Fixed Benchmark'}
           </button>
           <p className="text-xs text-port-text-muted">
-            Versioned two-drill battery with alternating forms for comparable progress.
+            {(() => {
+              const description = benchmarkRecommendation?.detail
+                || 'Versioned two-drill battery with alternating forms for comparable progress.';
+              if (mode !== 'train') return description;
+              return `${description.endsWith('.') ? description : `${description}.`} Runs as a scored benchmark.`;
+            })()}
           </p>
           {benchmarkError && <p role="alert" className="text-xs text-port-error">{benchmarkError}</p>}
         </div>

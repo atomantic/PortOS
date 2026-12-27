@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { lstat, mkdir } from 'node:fs/promises';
 import { splashSlotSaveSchema } from '../lib/schema/splashSlot.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
-import { isLocalSplashModelId, isSplashSlotModelId, isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN,
+import { isLocalSplashModelId, isSplashSlotModelId, isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, splashPresetTargets, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN,
   SPLASH_COMPANION_CONTEXT, SPLASH_COMPANION_MEMORY_GIB, SPLASH_COMPANION_MIN_HOST_GIB, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_ORIGIN } from '../lib/splashRuntime.js';
 import { MANAGED_RUNTIME_APPS, SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { createBundleDaemon } from '../lib/managedDaemon.js';
@@ -174,6 +174,21 @@ export async function readSplashLocalCandidates(installedVersion) {
   })));
 }
 
+// Monotonic generation bumped after Splash config/install mutations so a slow
+// status GET snapshot can never revert a concurrent save, removal, or uninstall.
+let splashConfigGeneration = 0;
+
+async function syncSplashTargetsToGraph(targets, options = {}) {
+  const list = Array.isArray(targets) ? targets : [];
+  if (list.length === 0 && !options.reconcileAbsent && !(options.disablePorts?.length > 0)) return;
+  try {
+    const { syncSplashServiceInstances } = await import('./provider/providerServices.js');
+    await syncSplashServiceInstances(list, options);
+  } catch (err) {
+    console.log(`ℹ️ Splash: skipped provider graph sync (${err.message})`);
+  }
+}
+
 function describeSlotRecovery({ port, state, endpointState, endpointIndeterminate = false, prepared, localSelected, localModelAvailable }) {
   if (state === 'port-in-use') {
     if (endpointState === 'unrecognized' && !endpointIndeterminate) {
@@ -226,9 +241,7 @@ function describeSlotRecovery({ port, state, endpointState, endpointIndeterminat
   return { detail: null, startBlockedReason: null, canEdit: false, canRemove: false };
 }
 
-export async function getSplashSlots() {
-  const supported = usesInstallSidecars() && await supportsManagedSplash();
-  if (!supported) return { supported, slots: [] };
+async function readSplashSlotsSnapshot() {
   const version = await readInstalledSplashVersion();
   const slots = await configuredSplashSlots();
   const prepared = version ? await readPreparedSplashModels(version) : [];
@@ -237,7 +250,7 @@ export async function getSplashSlots() {
   return {
     primaryModel: primary, companionSupported: os.totalmem() / 2 ** 30 >= SPLASH_COMPANION_MIN_HOST_GIB,
     localModels: candidates,
-    supported, installed: version === SPLASH_VERSION, prepared, operation: bundleWriteOperation,
+    supported: true, installed: version === SPLASH_VERSION, prepared, operation: bundleWriteOperation,
     slots: await Promise.all(slots.map(async slot => {
       const target = slotDaemon(slot.port);
       const [status, endpoint, listening] = await Promise.all([
@@ -275,6 +288,78 @@ export async function getSplashSlots() {
   };
 }
 
+export async function getSplashSlots() {
+  const supported = usesInstallSidecars() && await supportsManagedSplash();
+  if (!supported) return { supported, slots: [] };
+  const generation = splashConfigGeneration;
+  const result = await readSplashSlotsSnapshot();
+  await syncSplashTargetsToGraph(result.installed ? splashPresetTargets(result) : [], {
+    reconcileAbsent: true,
+    shouldApply: () => generation === splashConfigGeneration,
+  });
+  return result;
+}
+
+const splashPresetUnavailable = () => new ServerError(
+  'Splash instance changed or unavailable. Check its configuration and try again.',
+  { status: 409, code: 'SPLASH_PRESET_UNAVAILABLE' },
+);
+
+/**
+ * Hold the Splash bundle read lock and per-instance lock across authoritative
+ * target validation, guarded provider-graph sync, and preset creation so a
+ * concurrent slot removal, model edit, or uninstall cannot race with or be
+ * undone by a stale preset-creation snapshot.
+ *
+ * @param {{port: number, model: string}} selection
+ * @param {(context: {target: object, status: object}) => Promise<T>} run
+ * @returns {Promise<T>}
+ * @template T
+ */
+export async function withSplashPresetTarget({ port, model }, run) {
+  const portNumber = Number(port);
+  if (!Number.isInteger(portNumber) || portNumber <= 0) throw splashPresetUnavailable();
+  const supported = usesInstallSidecars() && await supportsManagedSplash();
+  if (!supported) throw splashPresetUnavailable();
+
+  const runUnderLock = async () => {
+    let targetDaemon = null;
+    if (portNumber === PORT) targetDaemon = daemon;
+    else if (portNumber === COMPANION_PORT) targetDaemon = companionDaemon;
+    else {
+      const configured = await configuredSplashSlots();
+      if (!configured.some(item => item.port === portNumber)) throw splashPresetUnavailable();
+      targetDaemon = slotDaemon(portNumber);
+    }
+
+    try {
+      return await targetDaemon.withOperation('preset', async () => {
+        const generation = splashConfigGeneration;
+        const status = await readSplashSlotsSnapshot();
+        const target = splashPresetTargets(status).find(item => item.port === portNumber);
+        if (!target || target.model !== model || target.unavailable || status.operation) {
+          throw splashPresetUnavailable();
+        }
+        await syncSplashTargetsToGraph([target], {
+          shouldApply: () => generation === splashConfigGeneration,
+        });
+        if (generation !== splashConfigGeneration) throw splashPresetUnavailable();
+        return run({ target, status });
+      });
+    } catch (err) {
+      if (err instanceof ServerError && err.code === 'SPLASH_CONFLICT') throw splashPresetUnavailable();
+      throw err;
+    }
+  };
+
+  try {
+    return await withBundleRead(runUnderLock);
+  } catch (err) {
+    if (err instanceof ServerError && err.code === 'SPLASH_CONFLICT') throw splashPresetUnavailable();
+    throw err;
+  }
+}
+
 async function assertNoLiveUnmanagedSplash(target, existingSlot, action) {
   if (!await target.hasListener()) return;
   const endpoint = await probeSplashEndpoint(existingSlot.model, { port: existingSlot.port });
@@ -297,7 +382,7 @@ export function saveSplashSlot(input) {
     : [{ port: slot.port, daemon: slotDaemon(slot.port) }];
   return withInstanceOperations(lockedInstances, 'slot-save', async () => {
     if (isLocalSplashModelId(slot.model)) await requireSplashLocalModel(slot.model);
-    if (slot.maxMemoryGib > Math.floor(os.totalmem() / 2 ** 30)) throw fail('A slot memory budget cannot exceed host memory.', 400);
+    if (slot.maxMemoryGib > Math.floor(os.totalmem() / 2 ** 30)) throw fail('A Splash instance memory budget cannot exceed host memory.', 400);
     const version = await readInstalledSplashVersion();
     let previousTarget = null;
     let previousStatus = null;
@@ -328,6 +413,11 @@ export function saveSplashSlot(input) {
       else next.push(slot);
       return next;
     });
+    splashConfigGeneration += 1;
+    await syncSplashTargetsToGraph(
+      [{ port: slot.port, name: slot.name, model: slot.model }],
+      moving ? { disablePorts: [previousPort] } : {},
+    );
     emitToOperators('providers:changed');
     return { slot };
   });
@@ -344,6 +434,8 @@ export function removeSplashSlot(port) {
     // Only clean up a stopped PM2 entry owned by PortOS; never signal unmanaged processes.
     if (status.owned) await target.remove(status);
     await writeSlots(slots => slots.filter(item => item.port !== port));
+    splashConfigGeneration += 1;
+    await syncSplashTargetsToGraph([], { disablePorts: [port] });
     // Retain shared downloaded weights and the slot's recoverable cache.
     emitToOperators('providers:changed');
     return { removed: true };
@@ -576,6 +668,7 @@ export async function installSplashRuntime({ onProgress = () => {}, signal, expe
         if (status.owned) await daemon.remove(status);
       }
       await installPinnedSplash({ previousVersion: version, modelId: model.id, emit: guardedProgress(onProgress), signal });
+      splashConfigGeneration += 1;
       return { success: true, message: `Splash ${SPLASH_VERSION} and ${model.label} are installed. Start Splash when ready.` };
     };
     return version === SPLASH_VERSION ? withBundleRead(runInstall) : withBundleWrite('install', runInstall);
@@ -645,6 +738,7 @@ export function upgradeSplashRuntime({ onProgress = () => {}, signal, expectedMo
     }
     try {
       await installPinnedSplash({ previousVersion: version, modelId: model.id, emit, signal });
+      splashConfigGeneration += 1;
     } catch (err) {
       if ((primaryWasRunning || companionWasRunning) && !signal?.aborted) {
         await restorePreviousSplashAfterFailedUpgrade({ version, model, primaryWasRunning, companionWasRunning, emit });
@@ -764,6 +858,9 @@ export function saveSplashModel(modelId) {
         splash: { ...settings.localLlm?.splash, model: model.id },
       },
     }), { actor: 'user' });
+    splashConfigGeneration += 1;
+    await syncSplashTargetsToGraph([{ port: PORT, name: 'Splash (primary)', model: model.id }]);
+    emitToOperators('providers:changed');
     const version = await readInstalledSplashVersion();
     return primaryPreparation(version, model.id);
   });
@@ -860,6 +957,9 @@ export function uninstallSplashRuntime() {
     if (stoppedOwned) await daemon.remove(status);
     await removeSplashRelease(version);
     startTimedOut = false;
+    splashConfigGeneration += 1;
+    await syncSplashTargetsToGraph([], { reconcileAbsent: true });
+    emitToOperators('providers:changed');
     return { success: true, message: 'Splash uninstalled. Model files were kept.' };
   });
 }
@@ -927,7 +1027,7 @@ async function launchCompanionSplashUnlocked(version) {
   if (status.active) throw fail('The Splash companion already runs.');
   await companionDaemon.assertPortFree();
   const primary = await probeSplashEndpoint(SPLASH_COMPANION_MODEL);
-  if (primary.model === SPLASH_COMPANION_MODEL) throw fail('Primary Splash already serves Glimmer. Select another model there before using both slots.');
+  if (primary.model === SPLASH_COMPANION_MODEL) throw fail('Primary Splash already serves Glimmer. Select another model there before using both instances.');
   if (status.owned) await companionDaemon.remove(status);
   await companionDaemon.launch([
     ...splashLaunchArgs(version, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_CONTEXT, COMPANION_PORT),

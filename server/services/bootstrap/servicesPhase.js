@@ -194,7 +194,10 @@ export const bootstrapServices = async ({ io, dataDir, dataReferenceDir, serverD
       // from the harness registry, the service instance and settings. Imported
       // lazily so the graph store's subtree stays off the boot closure until a
       // composite is actually asked for.
-      resolveCompositeProvider: async (id) => (await import('../compositeProviders.js')).resolveCompositeProvider(id)
+      resolveCompositeProvider: async (id) => (await import('../compositeProviders.js')).resolveCompositeProvider(id),
+      // Enforce disabled/missing managed Splash services on saved derived presets
+      // at execution resolution time without mutating data/providers.json.
+      resolveProviderAvailability: async (record) => (await import('../compositeProviders.js')).resolveDerivedProviderAvailability(record)
     }),
 
     // Compatibility shims for services that import from the old service files.

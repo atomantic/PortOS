@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useSearchParams } from '../../../lib/router/index.js';
 import { ClipboardCheck, Link2, Plus, Trash2, X } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
@@ -11,7 +12,7 @@ import { formatCount } from '../../../lib/formatters.js';
 import { kebabCase, pluralize } from '../../../lib/textUtils.js';
 import AddCode from '../code/AddCode.jsx';
 import CodeFileRows, { CodeFolder } from '../code/CodeFileRows.jsx';
-import { codeDraft, setCodeDraft, useUnsavedCode } from '../code/codeDrafts.js';
+import { codeDraft, requestCodeLocation, saveCodeDrafts, setCodeDraft, useUnsavedCode } from '../code/codeDrafts.js';
 import PanelLink from '../code/PanelLink.jsx';
 import PickProjectCode from '../code/PickProjectCode.jsx';
 import ShotCodeRender from '../code/ShotCodeRender.jsx';
@@ -58,9 +59,11 @@ const EMPTY_FILES = [];
  */
 export default function SceneCode({ project, scene, shotName, fieldId, onEditLocal, saveShot, actions = null, onOpenPreview = null, shown = true }) {
   const held = scene.code?.files || EMPTY_FILES;
+  const [, setSearchParams] = useSearchParams();
   const [started, setStarted] = useState(false);
   const [picking, setPicking] = useState(false);
   const [pending, setPending] = useState(null); // the action on a version that is on its way
+  const [pendingSwitch, setPendingSwitch] = useState(null); // { targetId, paths } when outgoing version has unsaved drafts
   const [removing, setRemoving] = useState(null); // the path of a fork's file the question is about
   const code = useProjectCode(project?.id, { enabled: shown && (started || !!scene.code) });
   const unsaved = useUnsavedCode(project?.id);
@@ -78,6 +81,7 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
   const uses = useMemo(() => shotCodeUses(project?.scenes, fileIndex), [project?.scenes, fileIndex]);
   const shared = useMemo(() => sharedShotCodeFiles(files, uses), [files, uses]);
   const versionFiles = useMemo(() => (version ? shotCodeFiles(version, fileIndex) : EMPTY_FILES), [version, fileIndex]);
+  const versionFilePaths = useMemo(() => new Set(versionFiles.map((file) => file.path)), [versionFiles]);
   const read = useMemo(() => (version ? new Set([...versionFiles, ...shared].map((file) => file.path)) : null), [version, versionFiles, shared]);
   const projectFiles = useMemo(() => files.filter((file) => !shotCodeOriginalPath(file.path)), [files]);
   const forkHeld = useMemo(() => (fork ? versionFiles.map((file) => shotCodeOriginalPath(file.path)).filter(Boolean) : held), [fork, versionFiles, held]);
@@ -88,9 +92,11 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
     onEditLocal(scene.sceneId, { code: normalizeShotCode({ ...latest.current.code, ...patch }) });
     void Promise.resolve(saveShot(scene.sceneId, { code: patch })).catch(() => {});
   };
-  const link = (ref) => {
+  const link = (ref, extra = null) => {
     const now = latest.current.code?.files || [];
-    if (!now.includes(ref)) change({ files: [...now, ref] });
+    const filesPatch = now.includes(ref) ? null : { files: [...now, ref] };
+    const patch = { ...filesPatch, ...extra };
+    if (Object.keys(patch).length) change(patch);
   };
   const unlink = (ref) => change({ files: (latest.current.code?.files || []).filter((entry) => entry !== ref) });
   /** The folder for files added here. In Version 1 that is the first one only this shot names, or a new one called after the shot. */
@@ -131,7 +137,48 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
       if (code.openPath === path) code.setOpenPath(copy);
     }
   }, 'Could not fork the code');
-  const switchTo = (id) => perform(`use:${id}`, () => actions.switchTo(scene.sceneId, id), 'Could not switch the version');
+  const finishSwitch = (id) => perform(`use:${id}`, async () => {
+    await actions.switchTo(scene.sceneId, id);
+    if (code.openPath && versionFilePaths.has(code.openPath)) code.setOpenPath(null);
+  }, 'Could not switch the version');
+  const switchTo = (id) => {
+    const outgoingUnsaved = id !== version?.id ? unsaved.filter((path) => versionFilePaths.has(path)) : [];
+    if (outgoingUnsaved.length > 0) {
+      setPendingSwitch({ targetId: id, paths: outgoingUnsaved });
+      return;
+    }
+    setPendingSwitch(null);
+    void finishSwitch(id);
+  };
+  const saveAndSwitch = () => {
+    if (!pendingSwitch) return;
+    const { targetId, paths } = pendingSwitch;
+    void perform(`use:${targetId}`, async () => {
+      let remaining = [];
+      try {
+        ({ remaining } = await saveCodeDrafts(project.id, paths));
+      } catch (err) {
+        if (err?.failedPath) code.setOpenPath(err.failedPath);
+        throw err;
+      }
+      if (remaining.length > 0) {
+        setPendingSwitch({ targetId, paths: remaining });
+        code.setOpenPath(remaining[0]);
+        toast.error('Newer unsaved edits remain. Save or discard them before switching.');
+        return;
+      }
+      setPendingSwitch(null);
+      await actions.switchTo(scene.sceneId, targetId);
+      if (code.openPath && versionFilePaths.has(code.openPath)) code.setOpenPath(null);
+    }, 'Could not save and switch the version');
+  };
+  const discardAndSwitch = () => {
+    if (!pendingSwitch) return;
+    const { targetId, paths } = pendingSwitch;
+    for (const path of paths) setCodeDraft(project.id, path, null);
+    setPendingSwitch(null);
+    void finishSwitch(targetId);
+  };
   const deleteVersion = (id) => perform(`delete:${id}`, async () => {
     await actions.remove(scene.sceneId, id);
     // The other half of a shot that was cut in two may still have it.
@@ -146,6 +193,24 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
       if (copied.length === 1) code.setOpenPath(copied[0]);
       toast.success(copied.length ? `Copied ${pluralize(copied.length, 'file', undefined, formatCount)} into ${name}` : `${name} has its own copy already`);
     }, 'Could not copy it');
+  };
+  const openDirtyFile = (filePath) => {
+    if (versionFilePaths.has(filePath)) {
+      code.setOpenPath(filePath);
+      return;
+    }
+    requestCodeLocation(project.id, filePath, null);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('mvPanel', 'code');
+      return next;
+    });
+  };
+  const handleAdded = (addedPaths, folder, meta) => {
+    const starterRun = meta?.starter && addedPaths[0] && !latest.current.code?.run
+      ? { run: `python ${shotCodeOriginalPath(addedPaths[0]) || addedPaths[0]} {out} {start} {end}` }
+      : null;
+    link(fork || folder, starterRun);
   };
   /** Deletes a file of the fork. Where it stood in for one of the project's, the version names that one from now on. */
   const removeOwn = async (path) => {
@@ -184,6 +249,30 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
             <ShotCodeVersions scene={scene} versions={versions} jobs={code.jobs} changed={code.changed[scene.sceneId]} pending={pending}
               onFork={forkVersion} onUse={switchTo} onDelete={deleteVersion} onOpenPreview={onOpenPreview} />
           )}
+          {pendingSwitch && version && (
+            <InlineConfirmRow
+              autoFocus
+              tone="warning"
+              confirmText="Save and switch"
+              confirmDisabled={!!pending}
+              cancelText="Cancel"
+              cancelDisabled={!!pending}
+              onConfirm={saveAndSwitch}
+              onCancel={() => setPendingSwitch(null)}
+              alternateAction={(
+                <button
+                  type="button"
+                  disabled={!!pending}
+                  onClick={discardAndSwitch}
+                  className="min-w-0 min-h-9 pointer-coarse:min-h-11 rounded border border-port-border px-2 py-1 text-xs text-port-text hover:bg-port-card disabled:opacity-50"
+                >
+                  Discard and switch
+                </button>
+              )}
+              question={`${name} has unsaved changes in ${pendingSwitch.paths.length === 1 ? pendingSwitch.paths[0].split('/').at(-1) : `${formatCount(pendingSwitch.paths.length)} files`}.`}
+              description="Save or discard them before switching versions so no hidden drafts remain."
+            />
+          )}
           {code.error && !code.files && <ListLoadError what="the code files" error={code.error} onRetry={code.refetch} />}
           {!code.files && !code.error && <p role="status" className="text-xs text-port-text-muted">Loading the code files…</p>}
           {found.filter(({ ref, files: inside }) => ref.endsWith('/') && inside.length).map(({ ref, files: inside }) => (ref === fork
@@ -199,7 +288,7 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
               <UnlinkButton name={ref} onClick={() => unlink(ref)} />
             </div>
           ))}
-          <AddCode code={code} target={ownFolder} onAdded={(_paths, folder) => link(fork || folder)}>
+          <AddCode code={code} target={ownFolder} starter onAdded={handleAdded}>
             {files.length > 0 && (
               <button type="button" className={buttonCls} disabled={!!pending} aria-expanded={picking} onClick={() => setPicking(!picking)}><Link2 size={14} aria-hidden="true" /> From the project</button>
             )}
@@ -215,7 +304,7 @@ export default function SceneCode({ project, scene, shotName, fieldId, onEditLoc
           </p>
           {actions && version && (
             <ShotCodeRender code={code} scene={scene} version={version} incomplete={missing.length > 0} unsaved={unsaved.filter((path) => read.has(path))}
-              onRender={(run) => actions.render(project.id, scene.sceneId, run)} />
+              onRender={(run) => actions.render(project.id, scene.sceneId, run)} onOpenFile={openDirtyFile} />
           )}
           <CodeText id={fieldId('code-note')} label="Note" value={scene.code?.note} placeholder="What to change, and where" limit={SHOT_CODE_LIMITS.noteChars} onCommit={(note) => change({ note })} />
           {found.some((entry) => entry.files.length) && (

@@ -28,6 +28,8 @@ import {
   getTrainingStats,
 } from './meatspacePostTraining.js';
 import { generateFlanker } from './meatspacePostCognitive.js';
+import { createMemoryItem, generateMemoryDrill } from './meatspacePostMemory.js';
+import { memoryItemCreateSchema, trainingRunSubmitSchema } from '../../lib/post/postValidation.js';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -441,5 +443,71 @@ describe('submitTrainingRun — explicit lapsed status', () => {
     expect(stats.totalEntries).toBe(0);
     expect(stats.activeDays).toBe(0);
     expect(stats.byDrill).toEqual({});
+  });
+});
+
+describe('submitTrainingRun — memory-sequence generated long-line round-trip', () => {
+  it('validates and rescores a generated 201-word (>2,000-char) sequence drill', async () => {
+    let memoryStore = { items: [] };
+    let trainingStore = { entries: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-memory-items')) return Promise.resolve(memoryStore);
+      if (p.includes('post-training-log')) return Promise.resolve(trainingStore);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      const p = String(path);
+      if (p.includes('post-memory-items')) memoryStore = data;
+      if (p.includes('post-training-log')) trainingStore = data;
+      return Promise.resolve(undefined);
+    });
+
+    const longPassage = Array.from({ length: 201 }, (_, i) => `passageword${i}`).join(' ');
+    expect(longPassage.length).toBeGreaterThan(2000);
+
+    const item = await createMemoryItem(memoryItemCreateSchema.parse({
+      title: 'Long Passage Training Item',
+      type: 'speech',
+      lines: ['Opening prompt line before the long passage', longPassage],
+    }));
+
+    const drill = await generateMemoryDrill({ mode: 'sequence', count: 1, memoryItemId: item.id });
+    expect(drill).toBeTruthy();
+    expect(drill.questions).toHaveLength(1);
+    expect(drill.questions[0].expected).toBe(longPassage);
+
+    const runPayload = trainingRunSubmitSchema.parse({
+      id: '66666666-6666-4666-8666-666666666666',
+      attempts: [{
+        id: 'attempt-long-seq',
+        module: 'memory',
+        drillType: 'memory-sequence',
+        memoryItemId: item.id,
+        questionCount: 1,
+        correctCount: 1,
+        latencyMs: 5000,
+        questions: [{
+          prompt: drill.questions[0].prompt,
+          expected: drill.questions[0].expected,
+          answered: drill.questions[0].expected,
+          chunkId: drill.questions[0].chunkId,
+          responseMs: 0,
+        }],
+      }],
+    });
+
+    const result = await submitTrainingRun(runPayload);
+    expect(result.attempts).toHaveLength(1);
+    expect(result.attempts[0]).toMatchObject({
+      drillType: 'memory-sequence',
+      score: 100,
+      accuracy: 1,
+      correctCount: 1,
+    });
+    expect(result.attempts[0].questions[0]).toMatchObject({
+      correct: true,
+      wordCredit: 1,
+    });
   });
 });

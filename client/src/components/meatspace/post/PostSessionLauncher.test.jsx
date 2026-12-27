@@ -988,6 +988,47 @@ describe('buildOneDrill and buildFullSessionDrills — rotation and Full POST re
     expect(onStartOne.mock.calls[0][0].type).toBe('powers');
   });
 
+  it('launches the runnable startOne drill even when recommendations[0] is a different drill', async () => {
+    const onStartOne = vi.fn();
+    getPostRecommendations.mockResolvedValue({
+      recommendations: [
+        {
+          id: 'benchmark:foundation',
+          kind: 'benchmark-due',
+          title: 'Run baseline benchmark',
+          deepLink: '/post/launcher?start=benchmark',
+          drillType: null,
+        },
+      ],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: ['multiplication'], memoryItemIds: [] },
+    });
+    getPostReviewReps.mockResolvedValue({ reps: [] });
+    getMemoryItems.mockResolvedValue([]);
+    getLearnDecks.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter>
+        <PostSessionLauncher
+          config={{
+            mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true, count: 10 }, powers: { enabled: true, count: 8 } } },
+            cognitive: { enabled: false, drillTypes: {} },
+            llmDrills: { enabled: false, drillTypes: {} },
+            sessionModules: ['mental-math'],
+          }}
+          recentSessions={[{ startedAt: '2026-12-22T10:00:00.000Z', tasks: [{ type: 'multiplication' }] }]}
+          stats={null}
+          statsWeek={null}
+          onStart={vi.fn()}
+          startOne
+          onStartOne={onStartOne}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onStartOne).toHaveBeenCalledTimes(1));
+    expect(onStartOne.mock.calls[0][0].type).toBe('powers');
+  });
+
   it('interleaves due review reps in buildFullSessionDrills and preserves config.reviewSkillId', () => {
     const catalog = collectLauncherDrills(
       multiDomainConfig,
@@ -1917,6 +1958,38 @@ describe('PostSessionLauncher — benchmark recommendation dispatch & ?start=ben
       resolveProtocol(protocolFormB);
     });
     expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('renders a stalled progression as the runnable primary action and keeps Fixed Benchmark visible in train mode when due', async () => {
+    const stalledRec = {
+      id: 'stalled:multiplication',
+      kind: 'stalled-progression',
+      title: 'Multiplication: keep climbing',
+      detail: '1 more clean rep to reach 1×2-digit',
+      deepLink: '/post/launcher',
+      drillType: 'multiplication',
+      priority: 0,
+      practicedToday: false,
+    };
+    getPostRecommendations.mockResolvedValue({
+      recommendations: [stalledRec, benchmarkRec],
+      benchmark: { compatibleCount: 0, due: true, ranToday: false },
+    });
+    const onStart = vi.fn();
+    renderLauncher({ onStart });
+
+    const primaryBtn = await screen.findByRole('button', { name: /Start: Multiplication: keep climbing/ });
+    expect(primaryBtn).toBeInTheDocument();
+
+    // Switch to Train mode: Fixed Benchmark stays available because benchmark is due.
+    fireEvent.click(screen.getByRole('button', { name: 'Train' }));
+    expect(screen.getByRole('button', { name: 'Fixed Benchmark' })).toBeInTheDocument();
+
+    // Clicking the primary CTA starts the stalled multiplication drill in training mode.
+    fireEvent.click(primaryBtn);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0].drills.map(d => d.type)).toEqual(['multiplication']);
+    expect(onStart.mock.calls[0][0].training).toBe(true);
   });
 });
 

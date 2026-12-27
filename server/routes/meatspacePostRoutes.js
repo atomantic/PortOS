@@ -38,6 +38,7 @@ import * as postService from '../services/meatspace/meatspacePost.js';
 import { recordPostFunnelStep } from '../services/meatspace/meatspacePostFunnel.js';
 import { completeNotificationActions, NOTIFICATION_TYPES } from '../services/notifications.js';
 import { reviewEvents } from '../services/review.js';
+import { emitToOperators } from '../services/socketIo.js';
 // Named at their declaring modules, not through a re-export off meatspacePost.js
 // (that convenience re-export closed a static import cycle — issue #5690).
 import { getPostStats } from '../services/meatspace/meatspacePostStats.js';
@@ -67,6 +68,7 @@ async function noteCompleted() {
   await completeNotificationActions(({ type }) => type === NOTIFICATION_TYPES.DAILY_POST_REMINDER)
     .catch((err) => console.error(`❌ POST reminder could not be cleared from the bell: ${err.message}`));
   reviewEvents.emit('queue:changed');
+  emitToOperators('post:completed');
 }
 
 // =============================================================================

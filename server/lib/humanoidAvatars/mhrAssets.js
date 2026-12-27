@@ -54,25 +54,61 @@ async function fileExists(path) {
   }
 }
 
-async function downloadAndVerify(url, destPath, expectedSha256, fetchFn = fetch) {
+async function downloadAndVerify(url, destPath, expectedSha256, fetchFn = fetch, signal) {
+  signal?.throwIfAborted();
   const res = await fetchFn(url, {
     headers: { 'User-Agent': 'PortOS-HumanoidAvatars/1.0' },
     redirect: 'follow',
+    ...(signal ? { signal } : {}),
   });
   if (!res.ok) {
     throw new Error(`Failed to download MHR asset from ${url} (HTTP ${res.status})`);
   }
   const buf = Buffer.from(await res.arrayBuffer());
+  signal?.throwIfAborted();
   if (expectedSha256) {
     const actual = createHash('sha256').update(buf).digest('hex');
     if (actual !== expectedSha256) {
       throw new Error(`SHA-256 mismatch for ${url}: expected ${expectedSha256}, got ${actual}`);
     }
   }
+  signal?.throwIfAborted();
   const tmpPath = `${destPath}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(tmpPath, buf);
   await rename(tmpPath, destPath);
   return destPath;
+}
+
+function awaitSharedJob(entry, signal) {
+  signal?.throwIfAborted();
+  entry.waiters += 1;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      entry.waiters = Math.max(0, entry.waiters - 1);
+      if (entry.waiters === 0) entry.controller.abort();
+      reject(signal.reason);
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    entry.job.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        resolve(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        entry.waiters = Math.max(0, entry.waiters - 1);
+        reject(err);
+      },
+    );
+  });
 }
 
 /**
@@ -83,7 +119,9 @@ async function ensureMhrAssets({
   assetsDir = defaultMhrAssetsDir(),
   allowDownload = true,
   fetchFn = fetch,
+  signal,
 } = {}) {
+  signal?.throwIfAborted();
   const rigPath = join(assetsDir, 'rig.npz');
   const lodPath = join(assetsDir, `lod${MHR_LOD}.npz`);
   const licensePath = join(assetsDir, 'LICENSE.txt');
@@ -95,11 +133,20 @@ async function ensureMhrAssets({
     throw new Error(MHR_DOWNLOAD_DISABLED);
   }
 
-  if (downloadLocks.has(assetsDir)) {
-    return downloadLocks.get(assetsDir);
+  while (downloadLocks.has(assetsDir)) {
+    const existing = downloadLocks.get(assetsDir);
+    if (!existing.controller.signal.aborted) {
+      return awaitSharedJob(existing, signal);
+    }
+    await existing.job.catch(() => {});
+    signal?.throwIfAborted();
   }
 
-  const job = (async () => {
+  const controller = new AbortController();
+  const jobSignal = controller.signal;
+  const entry = { controller, waiters: 0, job: null };
+  entry.job = (async () => {
+    jobSignal.throwIfAborted();
     await ensureDir(assetsDir);
     const commonZip = join(assetsDir, MHR_RELEASE_ASSETS.common.filename);
     const lodZip = join(assetsDir, MHR_RELEASE_ASSETS.lod2.filename);
@@ -111,8 +158,11 @@ async function ensureMhrAssets({
           commonZip,
           MHR_RELEASE_ASSETS.common.sha256,
           fetchFn,
+          jobSignal,
         );
+        jobSignal.throwIfAborted();
         const rigBuf = await readZipEntry(commonZip, 'rig.npz');
+        jobSignal.throwIfAborted();
         await writeFile(`${rigPath}.tmp`, rigBuf);
         await rename(`${rigPath}.tmp`, rigPath);
         if (!(await fileExists(licensePath))) {
@@ -129,8 +179,11 @@ async function ensureMhrAssets({
           lodZip,
           MHR_RELEASE_ASSETS.lod2.sha256,
           fetchFn,
+          jobSignal,
         );
+        jobSignal.throwIfAborted();
         const lodBuf = await readZipEntry(lodZip, `lod${MHR_LOD}.npz`);
+        jobSignal.throwIfAborted();
         await writeFile(`${lodPath}.tmp`, lodBuf);
         await rename(`${lodPath}.tmp`, lodPath);
         await rm(lodZip, { force: true });
@@ -142,25 +195,27 @@ async function ensureMhrAssets({
       await rm(lodZip, { force: true }).catch(() => {});
       throw err;
     }
-  })();
+  })().finally(() => {
+    if (downloadLocks.get(assetsDir) === entry) {
+      downloadLocks.delete(assetsDir);
+    }
+  });
 
-  downloadLocks.set(assetsDir, job);
-  try {
-    return await job;
-  } finally {
-    downloadLocks.delete(assetsDir);
-  }
+  downloadLocks.set(assetsDir, entry);
+  return awaitSharedJob(entry, signal);
 }
 
 /**
  * Load and cache the parsed MHR rig + LOD 2 mesh arrays in memory (~18 MB).
  */
 export async function loadMhrModel(options = {}) {
+  options.signal?.throwIfAborted();
   const assetsDir = options.assetsDir || defaultMhrAssetsDir();
   if (modelCache.has(assetsDir)) return modelCache.get(assetsDir);
 
   const loadPromise = (async () => {
     const { rigPath, lodPath } = await ensureMhrAssets({ ...options, assetsDir });
+    options.signal?.throwIfAborted();
 
     const [rig, mesh] = await Promise.all([
       readNpzArrays(rigPath, [

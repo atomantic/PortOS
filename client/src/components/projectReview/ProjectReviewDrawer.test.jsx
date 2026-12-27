@@ -137,9 +137,12 @@ describe('ProjectReviewDrawer', () => {
 
     it('shows a change to a file before and after, and that the clip needs drawing again', async () => {
       const edit = { type: 'code-replace', path: 'scenes/s1/shot.py', find: 'seed = 1', replace: 'seed = 7' };
+      const onOpenCodeLocation = vi.fn();
       api.getProjectReviews.mockResolvedValue({ reviews: [about('prv-8', one, { findings: [{ ...reported.findings[0], area: 'code', title: 'Same waves twice', where: 'scenes/s1/shot.py:4', edit }] })] });
-      renderDrawer({ subjects, subject: 's1' });
-      expect(await screen.findByText('scenes/s1/shot.py:4')).toBeInTheDocument();
+      renderDrawer({ subjects, subject: 's1', onOpenCodeLocation });
+      const locationButton = await screen.findByRole('button', { name: 'scenes/s1/shot.py:4' });
+      fireEvent.click(locationButton);
+      expect(onOpenCodeLocation).toHaveBeenCalledWith({ path: 'scenes/s1/shot.py', line: 4 });
       expect(screen.getByText('Change in scenes/s1/shot.py. The clip stays as it is until the shot is drawn again.')).toBeInTheDocument();
       expect(screen.getByText('seed = 1')).toHaveClass('line-through', 'font-mono');
       expect(screen.getByText('seed = 7')).toHaveClass('font-mono');

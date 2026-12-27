@@ -17,6 +17,7 @@ import { commitOnEnterToGroup, focusGroup, passPointerFocusProps } from '../lib/
 import { canvasAspectRatio, bedAssetId, historySourceDuration, renderOnlyEffects, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import { useTimelineProjectData } from './useTimelineProjectData';
 import { useTimelineRenderJob } from './useTimelineRenderJob';
 import useRecordTitle from '../hooks/useRecordTitle.js';
@@ -316,6 +317,7 @@ function TimelineProjectEditor({ projectId }) {
                     {canceling ? 'Canceling…' : 'Cancel render'}
                   </button>
                 )}
+                {(renderJobId || starting) && <RenderPracticeOffer />}
               </div>
               {!renderJobId && !starting && (lastRender ? (
                 <div className="flex min-w-0 flex-wrap items-center gap-2" role="group" aria-label="Last rendered MP4">

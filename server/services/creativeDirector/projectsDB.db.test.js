@@ -259,4 +259,166 @@ describe.skipIf(!runDb)('projectsDB round-trip', () => {
     expect(reread.runs).toHaveLength(10);
     expect(new Set(reread.runs.map((r) => r.runId)).size).toBe(10);
   });
+
+  it('projects SQL summaries matching summarizeCreativeDirectorProject and sorts pages by updated', async () => {
+    const { summarizeCreativeDirectorProject } = await import('../../lib/creative/creativeDirectorProjectSummary.js');
+    const idA = 'cd-summary-parity-a';
+    const idB = 'cd-summary-parity-b';
+    const idC = 'cd-summary-parity-c';
+    created.push(idA, idB, idC);
+
+    const rawA = {
+      id: idA,
+      name: 'Video Summary Parity',
+      status: 'stitching',
+      workspace: 'video',
+      createdAt: '2026-09-01T00:00:00.000Z',
+      updatedAt: '2026-09-01T00:00:00.000Z',
+      aspectRatio: '16:9',
+      quality: 'high',
+      modelId: 'wan-2.1',
+      targetDurationSeconds: 45,
+      startingImageFile: 'start.png',
+      finalVideoId: null,
+      failureReason: null,
+      commissionId: 'comm-1',
+      renderBackend: { video: { mode: 'grok', modelId: 'grok-v1' } },
+      musicBed: { filename: 'bed.wav', durationSec: 32.5, engine: 'musicgen' },
+      treatment: {
+        logline: 'Heavy logline',
+        scenes: [
+          { sceneId: 's1', order: 0, status: 'accepted', renderedJobId: 'job-s1' },
+          { sceneId: 's2', order: 2, status: 'pending', renderedJobId: '  job-s2  ' },
+          'non-object-legacy-entry',
+        ],
+      },
+      plan: { steps: [{ stepId: 'p1', toolName: 'media_enqueueVideoJob', status: 'done', result: { jobId: 'job-plan' } }] },
+      runs: [{ runId: 'r1', status: 'completed' }],
+      videoDraft: { composition: { snapToBeats: true }, sources: [] },
+      videoComposition: { accepted: null, running: { jobId: 'comp-1' } },
+      videoRoughCut: { filename: 'rough.mp4' },
+      directive: { goal: 'Secret' },
+      userStory: 'Long story',
+      styleSpec: 'Long style',
+      cast: [{ ingredientId: 'c1', name: 'Hero' }],
+    };
+    const rawB = {
+      id: idB,
+      name: 'Plan Image Parity',
+      status: 'complete',
+      createdAt: '2026-09-01T01:00:00.000Z',
+      updatedAt: '2026-09-05T00:00:00.000Z',
+      aspectRatio: '1:1',
+      quality: 'standard',
+      modelId: 'local-1',
+      targetDurationSeconds: 15,
+      plan: {
+        steps: [
+          { stepId: 'i1', toolName: 'media_enqueueImageJob', status: 'done', result: { jobId: 'img-1' } },
+          { stepId: 'i2', toolName: 'media_enqueueImageJob', status: 'done', result: { jobId: 'img-2' } },
+        ],
+      },
+    };
+    const rawC = {
+      id: idC,
+      name: 'Edge Case Parity',
+      status: 'draft',
+      createdAt: '2026-09-01T02:00:00.000Z',
+      updatedAt: '2026-09-02T00:00:00.000Z',
+      renderBackend: { video: { mode: '   ' } },
+      musicBed: { filename: '  ', durationSec: 10 },
+      videoFinalCut: { filename: '   ' },
+      videoDraft: { composition: null },
+      videoComposition: { accepted: false, running: null },
+    };
+    await query(
+      `INSERT INTO creative_director_projects (id, status, data, created_at, updated_at, deleted)
+       VALUES ($1, $2, $3::jsonb, $4, $5, FALSE), ($6, $7, $8::jsonb, $9, $10, FALSE), ($11, $12, $13::jsonb, $14, $15, FALSE)`,
+      [
+        idA, rawA.status, JSON.stringify(rawA), rawA.createdAt, rawA.updatedAt,
+        idB, rawB.status, JSON.stringify(rawB), rawB.createdAt, rawB.updatedAt,
+        idC, rawC.status, JSON.stringify(rawC), rawC.createdAt, rawC.updatedAt,
+      ],
+    );
+
+    const byIds = await db.getProjectSummariesByIds([idA, idB, idC]);
+    expect(byIds.find((p) => p.id === idA)).toEqual(summarizeCreativeDirectorProject(rawA));
+    expect(byIds.find((p) => p.id === idB)).toEqual(summarizeCreativeDirectorProject(rawB));
+    expect(byIds.find((p) => p.id === idC)).toEqual(summarizeCreativeDirectorProject(rawC));
+
+    const allSummaries = await db.listProjectSummaries();
+    expect(allSummaries.find((p) => p.id === idA)).toEqual(summarizeCreativeDirectorProject(rawA));
+
+    const page = await db.listProjectPage({ limit: 50, offset: 0, summary: true, sort: 'updated' });
+    const idxA = page.items.findIndex((p) => p.id === idA);
+    const idxB = page.items.findIndex((p) => p.id === idB);
+    expect(idxB).toBeGreaterThanOrEqual(0);
+    expect(idxA).toBeGreaterThan(idxB);
+    expect(page.items[idxA]).toEqual(summarizeCreativeDirectorProject(rawA));
+  });
+
+  it('filters complete and archived projects in SQL before ordering/pagination when statusFilter=in-progress', async () => {
+    const doneIds = Array.from({ length: 10 }, (_, i) => `cd-inprog-done-${i}`);
+    const archivedId = 'cd-inprog-archived';
+    const renderingId = 'cd-inprog-rendering';
+    const pausedId = 'cd-inprog-paused';
+    const nullStatusId = 'cd-inprog-null-status';
+    created.push(...doneIds, archivedId, renderingId, pausedId, nullStatusId);
+
+    const rows = [
+      ...doneIds.map((id, i) => ({
+        id,
+        status: 'complete',
+        data: { id, name: `Done ${i}`, status: 'complete', updatedAt: `2029-12-20T${String(20 - i).padStart(2, '0')}:00:00.000Z` },
+        updatedAt: `2029-12-20T${String(20 - i).padStart(2, '0')}:00:00.000Z`,
+      })),
+      {
+        id: archivedId,
+        status: 'archived',
+        data: { id: archivedId, name: 'Archived', status: 'archived', updatedAt: '2029-12-21T00:00:00.000Z' },
+        updatedAt: '2029-12-21T00:00:00.000Z',
+      },
+      {
+        id: renderingId,
+        status: 'rendering',
+        data: { id: renderingId, name: 'Older Rendering', status: 'rendering', updatedAt: '2029-12-10T12:00:00.000Z' },
+        updatedAt: '2029-12-10T12:00:00.000Z',
+      },
+      {
+        id: pausedId,
+        status: 'paused',
+        data: { id: pausedId, name: 'Older Paused', status: 'paused', updatedAt: '2029-12-10T11:00:00.000Z' },
+        updatedAt: '2029-12-10T11:00:00.000Z',
+      },
+      {
+        id: nullStatusId,
+        status: 'draft',
+        data: { id: nullStatusId, name: 'Legacy No Status', updatedAt: '2029-12-10T10:00:00.000Z' },
+        updatedAt: '2029-12-10T10:00:00.000Z',
+      },
+    ];
+
+    for (const row of rows) {
+      await query(
+        `INSERT INTO creative_director_projects (id, status, data, created_at, updated_at, deleted)
+         VALUES ($1, $2, $3::jsonb, $4, $4, FALSE)`,
+        [row.id, row.status, JSON.stringify(row.data), row.updatedAt],
+      );
+    }
+
+    const page = await db.listProjectPage({
+      limit: 10,
+      offset: 0,
+      summary: true,
+      sort: 'updated',
+      statusFilter: 'in-progress',
+    });
+    const ids = page.items.map((p) => p.id);
+    expect(ids.slice(0, 3)).toEqual([renderingId, pausedId, nullStatusId]);
+    for (const excludedId of [...doneIds, archivedId]) {
+      expect(ids).not.toContain(excludedId);
+    }
+    const allInProgress = await db.listProjectSummaries({ statusFilter: 'in-progress' });
+    expect(page.total).toBe(allInProgress.length);
+  });
 });

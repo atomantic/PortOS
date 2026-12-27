@@ -26,7 +26,7 @@ function planQuestion({ panelCount, allCount, steps }, redraw) {
  * `storyboard:make-batch` (the panels' own frames still arrive on
  * `storyboard:make`, which the page already follows).
  */
-export default function MakeEmptyPanels({ boardId }) {
+export default function MakeEmptyPanels({ boardId, onBatchActive }) {
   const [batch, setBatch] = useState(null);
   const [plan, setPlan] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -37,6 +37,11 @@ export default function MakeEmptyPanels({ boardId }) {
   // applies only while nothing newer has been heard or asked since it was sent.
   const epoch = useRef(0);
   const mounted = useMounted();
+  const isBatchActive = Boolean(batch);
+  useEffect(() => {
+    onBatchActive?.(isBatchActive);
+    return () => { onBatchActive?.(false); };
+  }, [isBatchActive, onBatchActive]);
 
   useEffect(() => {
     let active = true;

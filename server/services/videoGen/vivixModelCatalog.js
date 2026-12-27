@@ -10,7 +10,7 @@
  * live read the picker offers the shipped W1.2 list (entitlement unknown).
  */
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { PATHS } from '../../lib/paths.js';
 import { createCachedRemoteCatalog } from '../../lib/mediaModels/cachedRemoteCatalog.js';
 import { VIVIX_AVATAR_MODEL, VIVIX_LIVE_MODEL_ID, VIVIX_VIDEO_MODEL_IDS } from '../../lib/video/vivixVideoModels.js';
@@ -73,6 +73,9 @@ export function _createVivixModelCatalog({
   cachePath = join(PATHS.installRoot, '.cache', 'vivix-model-catalog.json'), now = Date.now,
 } = {}) {
   let liveKeyHash = null;
+  let lastGetKeyHash = undefined;
+  const idSecret = randomBytes(16);
+  const credentialIdentity = (hash) => (hash ? createHmac('sha256', idSecret).update(hash).digest('hex').slice(0, 16) : null);
   const catalog = createCachedRemoteCatalog({
     label: 'Vivix models',
     source: `${VIVIX_API_BASE}/v1/models`,
@@ -91,15 +94,19 @@ export function _createVivixModelCatalog({
     const { keyHash: hash, ...rest } = view;
     // A list read with another key says nothing about this one.
     const otherKey = view.fetchedAt != null && hash !== liveKeyHash;
+    const identity = { keyConfigured: !!liveKeyHash, credentialId: credentialIdentity(liveKeyHash) };
     return otherKey
-      ? { ...rest, available: [...OFFERED_IDS], models: [], unsupported: [], balances: [], stale: true, bundled: true, keyConfigured: !!liveKeyHash }
-      : { ...rest, keyConfigured: !!liveKeyHash };
+      ? { ...rest, available: [...OFFERED_IDS], models: [], unsupported: [], balances: [], stale: true, bundled: true, ...identity }
+      : { ...rest, ...identity };
   };
   return {
     async get({ refresh = false } = {}) {
-      liveKeyHash = keyHash(await resolveKey());
+      const nextKeyHash = keyHash(await resolveKey());
       await catalog.ready();
-      const keyChanged = catalog.current().fetchedAt != null && catalog.current().keyHash !== liveKeyHash;
+      const keyChanged = (catalog.current().fetchedAt != null && catalog.current().keyHash !== nextKeyHash)
+        || (lastGetKeyHash !== undefined && lastGetKeyHash !== nextKeyHash);
+      liveKeyHash = nextKeyHash;
+      lastGetKeyHash = nextKeyHash;
       return present(await catalog.get({ refresh: refresh || keyChanged }));
     },
     /** The cached view for a submit check; never fetches. */

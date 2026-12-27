@@ -86,18 +86,40 @@ describe('apiMeatspace double-toast wrappers forward options', () => {
 // @vitest-environment node
 
 
-it('uses the daily mix for every recommendation consumer and falls back on older servers', async () => {
+it('returns the unified server recommendations without overwriting with dailyRecommendations', async () => {
   const { getPostRecommendations } = await import('./apiMeatspace.js');
-  const legacy = [{ id: 'memory-due:example' }];
-  const daily = [{ id: 'daily:n-back' }];
-  request.mockResolvedValue({ recommendations: legacy, dailyRecommendations: daily });
-  expect((await getPostRecommendations(1)).recommendations).toEqual(daily);
-  request.mockResolvedValue({ recommendations: legacy, dailyRecommendations: [] });
-  expect((await getPostRecommendations()).recommendations).toEqual([]);
-  request.mockResolvedValue({ recommendations: legacy });
-  expect((await getPostRecommendations()).recommendations).toEqual(legacy);
+  const unified = [
+    { id: 'stalled:doubling-chain', kind: 'stalled-progression' },
+    { id: 'benchmark:foundation', kind: 'benchmark-due' },
+  ];
+  const daily = [{ id: 'daily:n-back', kind: 'daily-mix' }];
+  request.mockResolvedValue({ recommendations: unified, dailyRecommendations: daily, benchmark: { due: true } });
+  const result = await getPostRecommendations(5);
+  expect(result.recommendations).toEqual(unified);
+  expect(result.benchmark).toEqual({ due: true });
 });
 
+
+describe('POST completion cache invalidation', () => {
+  it.each([
+    ['submitPostSession', (api) => api.submitPostSession({ id: 's1' })],
+    ['submitTrainingEntry', (api) => api.submitTrainingEntry({ module: 'morse' })],
+    ['submitTrainingRun', (api) => api.submitTrainingRun({ id: 'r1', attempts: [] })],
+    ['submitMemoryPractice', (api) => api.submitMemoryPractice('item-1', { score: 100 })],
+  ])('%s marks POST completed today on success and not on failure', async (_name, invoke) => {
+    const api = await import('./apiMeatspace.js');
+    const { __resetRenderPracticeOfferCache, readCachedPostStatus } = await import('../lib/postCompletionCache.js');
+    __resetRenderPracticeOfferCache();
+
+    request.mockRejectedValueOnce(new Error('offline'));
+    await expect(invoke(api)).rejects.toThrow('offline');
+    expect(readCachedPostStatus()).toBeNull();
+
+    request.mockResolvedValueOnce({ ok: true });
+    await invoke(api);
+    expect(readCachedPostStatus()).toBe(true);
+  });
+});
 
 describe('substance event identity', () => {
   it.each([

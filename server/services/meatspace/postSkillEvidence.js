@@ -25,6 +25,9 @@ export function deriveTaskAccuracy(task) {
     const attempts = expandMemoryQuestionResults(qs);
     return attempts.length ? attempts.filter(q => q?.correct).length / attempts.length : null;
   }
+  if (task?.type === 'memory-sequence' && qs.some(q => typeof q?.wordCredit === 'number')) {
+    return qs.reduce((sum, q) => sum + (typeof q?.wordCredit === 'number' ? q.wordCredit : (q?.correct ? 1 : 0)), 0) / qs.length;
+  }
   const answered = qs.filter(q => q?.answered != null);
   if (!answered.length) return null;
   return answered.filter(q => q?.correct).length / answered.length;

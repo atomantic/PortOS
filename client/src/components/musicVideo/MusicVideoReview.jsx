@@ -1,5 +1,7 @@
 import { useSearchParams } from '../../lib/router/index.js';
+import { shotCodeRefCovers } from '../../../../server/lib/musicVideo/musicVideoShotCode.js';
 import { LazyProjectReviewDrawer } from '../projectReview/ProjectReviewButton.jsx';
+import { requestCodeLocation } from './code/codeDrafts.js';
 import { shotNamer } from './shot/shotCardHelpers.js';
 
 /**
@@ -15,6 +17,19 @@ export default function MusicVideoReview({ project, ready }) {
     if (id) next.set('review', id); else next.delete('review');
     return next;
   }, { replace: !!id });
+  const openCodeLocation = ({ path, line }) => {
+    requestCodeLocation(project.id, path, line);
+    const activeScene = subject && subject !== 'video' && subject !== 'code'
+      ? (project.scenes || []).find((scene) => scene.sceneId === subject)
+      : null;
+    const inActiveScene = !!activeScene?.code?.files?.some((ref) => shotCodeRefCovers(ref, path));
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('review');
+      if (!inActiveScene) next.set('mvPanel', 'code');
+      return next;
+    });
+  };
   const { shotName, playOrder } = shotNamer(project);
   const coded = (project.scenes || []).filter((scene) => scene.code?.files?.length).sort((a, b) => playOrder(a) - playOrder(b));
   const subjects = coded.length || subject === 'code' ? [
@@ -24,6 +39,6 @@ export default function MusicVideoReview({ project, ready }) {
   ] : null;
   return (
     <LazyProjectReviewDrawer open={ready && subject !== null} onClose={() => lookAt(null)} kind="music-video" targetId={project.id} title={project.name}
-      subjects={subjects} subject={subject} onSubject={lookAt} />
+      subjects={subjects} subject={subject} onSubject={lookAt} onOpenCodeLocation={openCodeLocation} />
   );
 }

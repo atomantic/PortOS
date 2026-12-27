@@ -1042,4 +1042,29 @@ describe('ChiefOfStaff dashboard decisions', () => {
     expect(shell?.className).toContain('cos-wide:grid-cols-[320px_1fr]');
     localStorage.removeItem('cos-panel-collapsed');
   });
+
+  it('shows RenderPracticeOffer in a new tab while an agent is running and hides it when idle', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    api.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    api.getPostStats.mockResolvedValue({ completedToday: false });
+
+    try {
+      const idleView = await renderSettledAt('dashboard');
+      expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+      idleView.unmount();
+
+      api.getCosAgents.mockResolvedValue([{ id: 'agent-1', status: 'running', taskId: 'task-1', startedAt: '2026-12-26T10:00:00.000Z' }]);
+      await renderSettledAt('dashboard');
+      const offerLink = await screen.findByRole('link', { name: 'One-minute drill' });
+      expect(offerLink).toHaveAttribute('target', '_blank');
+      expect(offerLink).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(api.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

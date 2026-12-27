@@ -197,8 +197,14 @@ function recentPracticeMatcher({ drillTypes = [], memoryItemIds = [] } = {}) {
 export const SCHEDULED_RECOMMENDATION_KINDS = new Set(['memory-due', 'learn-due', 'skill-review']);
 const SPACED_REPETITION_SOURCES = new Set(['learn', 'memory']);
 
-function candidateForDomain(domain, drills, recommendation, memoryItemIds = {}, { dayKey = null, isRecent = () => false } = {}) {
-  const list = drills || [];
+function candidateForDomain(
+  domain,
+  drills,
+  recommendation,
+  memoryItemIds = {},
+  { dayKey = null, isRecent = () => false, excludeTypes = null } = {},
+) {
+  const list = (drills || []).filter(drill => !excludeTypes?.has(drill.type));
   if (!list.length) return null;
   // A memory recommendation names the ITEM it wants practiced; honor that over
   // the domain drill's configured default, or Quick "satisfies" a due rec by
@@ -239,10 +245,12 @@ function candidateForDomain(domain, drills, recommendation, memoryItemIds = {}, 
 
 function reviewCandidate(rep) {
   if (!rep?.type) return null;
+  const skillId = rep.skillId || rep.config?.reviewSkillId || null;
   return {
     kind: 'review',
     domain: rep.domain || rep.domainKey,
     type: rep.type,
+    ...(skillId ? { skillId } : {}),
     config: rep.config || {},
     source: inferSource(rep),
     isReview: true,
@@ -250,6 +258,24 @@ function reviewCandidate(rep) {
     providerId: rep.providerId,
     model: rep.model,
   };
+}
+
+function recommendationSkillId(recommendation) {
+  if (recommendation?.kind !== 'skill-review') return null;
+  if (typeof recommendation.skillId === 'string' && recommendation.skillId) return recommendation.skillId;
+  if (typeof recommendation.id === 'string' && recommendation.id.startsWith('skill-review:')) {
+    return recommendation.id.slice('skill-review:'.length) || null;
+  }
+  return null;
+}
+
+function reviewMatchesRecommendation(review, recommendation) {
+  if (recommendation?.kind !== 'skill-review' || !review) return false;
+  const targetSkillId = recommendationSkillId(recommendation);
+  if (targetSkillId) {
+    return review.skillId === targetSkillId;
+  }
+  return Boolean(recommendation?.drillType) && review.type === recommendation.drillType;
 }
 
 /**
@@ -280,30 +306,101 @@ export function composeQuickSession({
     dayKey: recentPractice?.dayKey || null,
     isRecent: recentPracticeMatcher(recentPractice || {}),
   };
-  const domains = domainEntries
+  const reviews = reviewReps.map(reviewCandidate).filter(Boolean).slice(0, 2);
+  const matchingReview = reviews.find(review => reviewMatchesRecommendation(review, recommendation)) || null;
+
+  const admitReviews = (startingDurationSec, skipReview = null) => {
+    const admitted = [];
+    const omitted = [];
+    let durationSec = startingDurationSec;
+    for (const review of reviews) {
+      if (skipReview && review === skipReview) {
+        omitted.push(review.reviewLabel || review.type);
+        continue;
+      }
+      const estimateSec = estimateQuickDrillDurationSec(review, observedDurations);
+      if (durationSec + estimateSec <= budgetSec) {
+        admitted.push({ ...review, estimateSec });
+        durationSec += estimateSec;
+      } else {
+        omitted.push(review.reviewLabel || review.type);
+      }
+    }
+    return { admitted, omitted, durationSec };
+  };
+
+  // Only suppress a skill-review recommendation candidate if the exact matching
+  // review rep actually fits within the session budget.
+  const reviewsOnly = matchingReview ? admitReviews(0) : null;
+  const reviewCoversRecommendation = Boolean(
+    matchingReview
+    && reviewsOnly?.admitted.some(review => reviewMatchesRecommendation(review, recommendation)),
+  );
+
+  const selected = [];
+  let omittedReviews = [];
+  let estimatedDurationSec = 0;
+  let recommendationDomain = null;
+  let recommendationCandidate = null;
+  let admittedReviews = [];
+
+  if (reviewCoversRecommendation) {
+    admittedReviews = reviewsOnly.admitted;
+    selected.push(...admittedReviews);
+    omittedReviews = reviewsOnly.omitted;
+    estimatedDurationSec = reviewsOnly.durationSec;
+  } else {
+    const initialDomains = domainEntries
+      .map(entry => ({
+        domain: entry.domain,
+        due: entry.due,
+        candidate: candidateForDomain(entry.domain, entry.drills, recommendation, memoryItemIds, rotation),
+      }))
+      .filter(entry => entry.candidate);
+    recommendationDomain = recommendation?.drillType
+      ? initialDomains.find(entry => entry.candidate.type === recommendation.drillType)?.domain || null
+      : null;
+    recommendationCandidate = recommendationDomain
+      ? initialDomains.find(entry => entry.domain === recommendationDomain)?.candidate || null
+      : null;
+
+    let recommendationAdmitted = false;
+    if (recommendationCandidate) {
+      const estimateSec = estimateQuickDrillDurationSec(recommendationCandidate, observedDurations);
+      if (estimatedDurationSec + estimateSec <= budgetSec) {
+        selected.push({ ...recommendationCandidate, estimateSec });
+        estimatedDurationSec += estimateSec;
+        recommendationAdmitted = true;
+      }
+    }
+
+    const reviewPass = admitReviews(estimatedDurationSec, recommendationAdmitted ? matchingReview : null);
+    admittedReviews = reviewPass.admitted;
+    selected.push(...admittedReviews);
+    omittedReviews = reviewPass.omitted;
+    estimatedDurationSec = reviewPass.durationSec;
+  }
+
+  // Filter selected review drill types out of ordinary domain rotation so a
+  // reviewed drill does not immediately recur as a regular drill in the same session.
+  const selectedReviewTypes = new Set(admittedReviews.map(review => review.type));
+  const ordinaryRotation = { ...rotation, excludeTypes: selectedReviewTypes };
+  const otherDomainEntries = domainEntries
+    .filter(entry => entry.domain !== recommendationDomain)
     .map(entry => ({
       domain: entry.domain,
       due: entry.due,
-      candidate: candidateForDomain(entry.domain, entry.drills, recommendation, memoryItemIds, rotation),
+      candidate: candidateForDomain(entry.domain, entry.drills, null, memoryItemIds, ordinaryRotation),
     }))
     .filter(entry => entry.candidate);
 
-  const recommendationDomain = recommendation?.drillType
-    ? domains.find(entry => entry.candidate.type === recommendation.drillType)?.domain
-    : null;
-  const recommendationCandidate = recommendationDomain
-    ? domains.find(entry => entry.domain === recommendationDomain)?.candidate
-    : null;
-  const reviews = reviewReps.map(reviewCandidate).filter(Boolean).slice(0, 2);
-  const occupiedReviewDomains = new Set(reviews.map(review => review.domain).filter(Boolean));
+  const occupiedReviewDomains = new Set(admittedReviews.map(review => review.domain).filter(Boolean));
   const dueSpacedRepetitionDomains = new Set(
-    domains
+    otherDomainEntries
       .filter(entry => entry.due ?? SPACED_REPETITION_SOURCES.has(entry.candidate.source))
       .map(entry => entry.domain),
   );
-  const otherDomains = domains
-    .filter(entry => entry.candidate !== recommendationCandidate)
-    .map(entry => entry.candidate);
+  const otherDomains = otherDomainEntries.map(entry => entry.candidate);
   otherDomains.sort((a, b) => {
     const aDue = dueSpacedRepetitionDomains.has(a.domain) ? 0 : 1;
     const bDue = dueSpacedRepetitionDomains.has(b.domain) ? 0 : 1;
@@ -312,29 +409,22 @@ export function composeQuickSession({
     const bSeen = occupiedReviewDomains.has(b.domain) ? 1 : 0;
     return aSeen - bSeen;
   });
-  const candidates = [
-    ...(recommendationCandidate ? [recommendationCandidate] : []),
-    ...reviews,
-    ...otherDomains,
-  ];
 
-  const selected = [];
-  const omittedReviews = [];
-  let estimatedDurationSec = 0;
-  for (const candidate of candidates) {
+  for (const candidate of otherDomains) {
     const estimateSec = estimateQuickDrillDurationSec(candidate, observedDurations);
-    const fits = estimatedDurationSec + estimateSec <= budgetSec;
-    if (fits) {
+    if (estimatedDurationSec + estimateSec <= budgetSec) {
       selected.push({ ...candidate, estimateSec });
       estimatedDurationSec += estimateSec;
-    } else if (candidate.kind === 'review') {
-      omittedReviews.push(candidate.reviewLabel || candidate.type);
     }
   }
 
+  const eligibleDomains = new Set([
+    ...(recommendationDomain ? [recommendationDomain] : []),
+    ...otherDomainEntries.map(entry => entry.domain),
+  ]);
   const selectedDomains = new Set(selected.filter(c => c.kind === 'drill').map(c => c.domain));
-  const omittedDomains = domains
-    .filter(entry => !selectedDomains.has(entry.domain))
+  const omittedDomains = domainEntries
+    .filter(entry => eligibleDomains.has(entry.domain) && !selectedDomains.has(entry.domain))
     .map(entry => entry.domain);
 
   return {

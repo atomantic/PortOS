@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useParams, useNavigate, useLocation } from '../../lib/router/index.js';
 import { deleteLocalLlmModel, getLocalLlmStatus, getLocalLlmCatalog, getManagedInklingRuntimeStatus, installLocalLlmBackend, getMtplxServerStatus } from '../../services/apiLocalLlm.js';
 import { getSystemCapabilities, patchSettingsSlice } from '../../services/apiSystem.js';
+import { __resetProviderCatalogCache } from '../../hooks/useProviderCatalog.js';
 import LocalLlmRuntimesView from './LocalLlmRuntimesView.jsx';
 
 vi.mock('../../services/apiLocalLlm.js', () => ({
@@ -76,6 +77,9 @@ vi.mock('../../services/apiMusic.js', () => ({
 vi.mock('../../services/apiProviders', () => ({
   getFleetLlmHost: vi.fn().mockResolvedValue({ enabled: false, listening: false, runtimeReachable: false, stoppable: false, recommendation: { supported: true } }),
   stopFleetLlmHost: vi.fn().mockResolvedValue({ success: true, containerStopped: true }),
+  getProviderCatalog: vi.fn().mockResolvedValue({
+    harnesses: [], services: [], bootstraps: [], compatibility: {}, effortLevels: {}, effortLevelsByModel: {}, presets: [],
+  }),
 }));
 
 vi.mock('../../services/socket', () => ({
@@ -113,6 +117,7 @@ const renderRuntimes = async (runtimeId = 'llama') => {
 function installTestHooks() {
   beforeEach(() => {
     vi.clearAllMocks();
+    __resetProviderCatalogCache();
     window.matchMedia = vi.fn(() => ({
       matches: false,
       addEventListener: vi.fn(),

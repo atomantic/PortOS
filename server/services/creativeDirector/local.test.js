@@ -360,12 +360,34 @@ describe('listProjectPage', () => {
     expect((await listProjectPage({ limit: 2, offset: 9 })).items).toEqual([]);
   });
 
-  it('summarizes the page rows when asked', async () => {
-    mockReadJSONFile.mockResolvedValue(stored);
+  it('summarizes the page rows when asked and excludes heavy fields while supporting sort=updated', async () => {
+    const rich = [
+      {
+        id: 'cd-1', name: 'One', updatedAt: '2026-09-01T00:00:00.000Z',
+        treatment: { scenes: [{ status: 'accepted' }, {}] }, runs: [{ runId: 'r' }],
+        videoDraft: { composition: { snapToBeats: true } },
+        videoComposition: { accepted: null, running: { jobId: 'comp-1' } },
+        videoRoughCut: { filename: 'rough.mp4' },
+        directive: { goal: 'Secret goal' }, userStory: 'Long story', styleSpec: 'Long style',
+        cast: [{ ingredientId: 'c1', name: 'Cast' }], planningContext: { notes: 'ctx' },
+      },
+      { id: 'cd-2', name: 'Gone', deleted: true, updatedAt: '2026-09-05T00:00:00.000Z' },
+      { id: 'cd-3', name: 'Three', updatedAt: '2026-09-03T00:00:00.000Z' },
+      { id: 'cd-4', name: 'Four', updatedAt: '2026-09-02T00:00:00.000Z' },
+    ];
+    mockReadJSONFile.mockResolvedValue(rich);
     const { items } = await listProjectPage({ limit: 1, summary: true });
-    expect(items[0]).toMatchObject({ id: 'cd-1', hasTreatment: true, sceneCount: 2, acceptedSceneCount: 1 });
-    expect(items[0]).not.toHaveProperty('treatment');
-    expect(items[0]).not.toHaveProperty('runs');
+    expect(items[0]).toMatchObject({
+      id: 'cd-1', hasTreatment: true, sceneCount: 2, acceptedSceneCount: 1,
+      hasVideoCut: true, hasVideoComposition: true, videoCompositionAccepted: false, videoCompositionRunning: true,
+    });
+    for (const heavy of ['treatment', 'plan', 'runs', 'videoDraft', 'videoComposition', 'videoRoughCut', 'directive', 'userStory', 'styleSpec', 'cast', 'planningContext']) {
+      expect(items[0]).not.toHaveProperty(heavy);
+    }
+
+    const newest = await listProjectPage({ limit: 2, summary: true, sort: 'updated' });
+    expect(newest.items.map((p) => p.id)).toEqual(['cd-3', 'cd-4']);
+    expect(newest.total).toBe(3);
   });
 });
 

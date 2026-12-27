@@ -520,9 +520,10 @@ describe('submitPostSession — memory drill schedule advance', () => {
 // slice existed but were never read anywhere — computeSessionScore was a
 // plain unweighted mean. Wired here: uniform (default) weights must reproduce
 // the exact old unweighted-mean score; skewed weights must shift the blend
-// toward the higher-weighted module's score. LLM/memory tasks trust the
-// client-supplied `score` verbatim (no server-side rescoring), which makes
-// them the simplest fixture for asserting exact blended-score math.
+// toward the higher-weighted module's score. LLM and client-scored memory
+// tasks (e.g. memory-fill-blank) trust the client-supplied `score` verbatim
+// (no server-side rescoring), which makes them the simplest fixture for
+// asserting exact blended-score math.
 // =============================================================================
 
 describe('submitPostSession — weighted scoring (issue #2099)', () => {
@@ -532,7 +533,7 @@ describe('submitPostSession — weighted scoring (issue #2099)', () => {
 
   const llmTask = (score) => llmTaskResult(score);
   const memoryTask = (score) => ({
-    module: 'memory', type: 'memory-sequence', questions: [], score, totalMs: 500,
+    module: 'memory', type: 'memory-fill-blank', questions: [], score, totalMs: 500,
   });
 
   it('uniform default weights reproduce the plain unweighted mean', async () => {
