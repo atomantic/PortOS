@@ -35,8 +35,8 @@ beforeAll(async () => {
   await sharp({ text: { text: 'Example Song', rgba: true } }).png().toBuffer();
 }, 120_000);
 
-async function projectWithFrame() {
-  const { id } = await projects.createProject({ name: 'Example Song' });
+async function projectWithFrame(name = 'Example Song') {
+  const { id } = await projects.createProject({ name });
   await mkdir(PATHS.videoThumbnails, { recursive: true });
   const frame = `frame-${id.slice(3, 11)}.jpg`;
   // A square frame, so the 16:9 crop has height to spare and focusY moves it.
@@ -47,6 +47,16 @@ async function projectWithFrame() {
 const kitOf = async (id) => (await projects.getProject(id)).publishKit;
 
 describe('YouTube thumbnail', () => {
+  it('bounds default thumbnail lettering without renaming the release', async () => {
+    const name = 'Example show · S01E01 — Example episode · Opening titles · Final';
+    const { id, frame } = await projectWithFrame(name);
+    await thumbs.composeProjectYoutubeThumbnail(id, { source: { kind: 'thumbnail', filename: frame } });
+    const project = await projects.getProject(id);
+    expect(project.name).toBe(name);
+    expect(project.publishKit.youtubeThumbnail.title.length).toBeLessThanOrEqual(60);
+    expect(project.publishKit.youtubeThumbnail.title).toBeTruthy();
+  });
+
   it('composes a 1280x720 thumbnail with the title, which the YouTube post uploads over the bare frame', async () => {
     const { id, frame } = await projectWithFrame();
     await thumbs.composeProjectYoutubeThumbnail(id, { source: { kind: 'thumbnail', filename: frame }, focusY: 0.2 });

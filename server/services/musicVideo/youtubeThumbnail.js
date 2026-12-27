@@ -29,6 +29,7 @@
  * up to three thumbnails on a published video. Adding one keeps the made
  * thumbnail as it is now; making the next one leaves it in place.
  */
+import { defaultArtworkTitle } from '../../lib/musicVideo/artworkTitle.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -107,7 +108,7 @@ export async function composeProjectYoutubeThumbnail(projectId, { source = null,
   const path = thumbnailSourcePath(project, from, thumb);
   const next = {
     source: { kind: from.kind, filename: String(from.filename).split(/[\\/]/).pop() },
-    title: typeof title === 'string' ? title.trim() : (thumb.title ?? art.title ?? project.name ?? ''),
+    title: typeof title === 'string' ? title.trim() : defaultArtworkTitle(thumb.title ?? art.title ?? project.name ?? '').text,
     focusX: unitOr(focusX, thumb.focusX),
     focusY: unitOr(focusY, thumb.focusY),
     lettering: typeof lettering === 'boolean' ? lettering : thumb.lettering !== false,

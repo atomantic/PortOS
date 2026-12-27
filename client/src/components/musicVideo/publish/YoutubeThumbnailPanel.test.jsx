@@ -39,6 +39,34 @@ describe('YoutubeThumbnailPanel', () => {
     expect(k.composeThumbnail).toHaveBeenCalledWith(expect.objectContaining({ source: { kind: 'image', filename: 'still-1.png' }, title: 'Example Song', lettering: true }));
   });
 
+  it('uses bounded lettering for composition and painting without changing the release name', async () => {
+    const k = hook();
+    const name = 'Example show · S01E01 — Example episode · Opening titles · Final';
+    const made = { filename: 'yt-1.jpg', source: { kind: 'thumbnail', filename: 'best.jpg' }, lettering: true };
+    const release = { ...project({ youtubeThumbnail: made }), name };
+    render(<YoutubeThumbnailPanel project={release} publishKit={k} />);
+    fireEvent.click(screen.getByRole('button', { name: /YouTube thumbnail/ }));
+    const title = screen.getByLabelText(/Title on the thumbnail/).value;
+    expect(name.length).toBeGreaterThan(60);
+    expect(title.length).toBeLessThanOrEqual(60);
+    fireEvent.click(screen.getByRole('button', { name: /Make the thumbnail from Shot 1/ }));
+    expect(k.composeThumbnail).toHaveBeenCalledWith(expect.objectContaining({ title, lettering: true }));
+    fireEvent.click(screen.getByText('Paint the title with the image model'));
+    await waitFor(() => expect(screen.getByRole('button', { name: '+ YouTube thumbnail brief' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /Paint the title into this image/ }));
+    expect(k.paintThumbnail).toHaveBeenCalledWith(expect.objectContaining({ title }));
+    expect(release.name).toBe(name);
+  });
+
+  it('omits hidden title when composing an already lettered thumbnail', () => {
+    const k = hook();
+    render(<YoutubeThumbnailPanel project={{ ...project({ youtubeThumbnail: { title: 'x'.repeat(62), lettering: false } }), name: 'y'.repeat(62) }} publishKit={k} />);
+    fireEvent.click(screen.getByRole('button', { name: /Make the thumbnail from Shot 1/ }));
+    expect(k.composeThumbnail).toHaveBeenCalledWith({
+      source: { kind: 'image', filename: 'still-1.png' }, focusX: 0.5, focusY: 0.5, lettering: false,
+    });
+  });
+
   it('adds the made thumbnail to the A/B test until it holds three', () => {
     const k = hook();
     const made = { filename: 'yt-2.jpg', source: { kind: 'thumbnail', filename: 'best.jpg' }, title: 'Example Song', focusX: 0.5, focusY: 0.5, lettering: true };

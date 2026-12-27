@@ -1,3 +1,4 @@
+import { ARTWORK_TITLE_MAX, defaultArtworkTitle } from '../../../../../server/lib/musicVideo/artworkTitle.js';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import PublishFramePicker from './PublishFramePicker.jsx';
 import { useEffect, useMemo, useState } from 'react';
@@ -66,7 +67,8 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
   const sources = thumbnailSources(project);
   const idFor = (s) => `mv-ytthumb-${project?.id}-${s}`;
   const savedTitle = thumb.title ?? art.title ?? project?.name ?? '';
-  const [title, setTitle] = useState(savedTitle);
+  const initialTitle = defaultArtworkTitle(savedTitle);
+  const [title, setTitle] = useState(initialTitle.text);
   const [focusX, setFocusX] = useState(Number.isFinite(thumb.focusX) ? thumb.focusX : 0.5);
   const [focusY, setFocusY] = useState(Number.isFinite(thumb.focusY) ? thumb.focusY : 0.5);
   const [lettering, setLettering] = useState(thumb.lettering !== false);
@@ -95,8 +97,8 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
 
   const source = picked || (thumb.source ? { ...thumb.source, src: srcFor(thumb.source.kind, thumb.source.filename) } : null);
   const chosen = source ? `${source.kind}:${source.filename}` : null;
-  const needsTitle = lettering && !title.trim();
-  const look = () => ({ title: title.trim(), focusX, focusY, lettering });
+  const needsTitle = lettering && (!title.trim() || title.trim().length > ARTWORK_TITLE_MAX);
+  const look = () => ({ ...(lettering ? { title: title.trim() } : {}), focusX, focusY, lettering });
   const dirty = Boolean(thumb.filename) && (title.trim() !== savedTitle || focusX !== (thumb.focusX ?? 0.5) || focusY !== (thumb.focusY ?? 0.5) || lettering !== (thumb.lettering !== false));
   const make = (s) => {
     setPicked(s);
@@ -120,7 +122,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
   const paintTitle = title.trim();
   // The exact prompt the paint would send, from the server's own builder, refreshed as the title or the committed notes change.
   useEffect(() => {
-    if (!paintOpen || !project?.id || !paintTitle) { setPaintPreview(null); return undefined; }
+    if (!paintOpen || !project?.id || (!paintTitle || paintTitle.length > ARTWORK_TITLE_MAX)) { setPaintPreview(null); return undefined; }
     let active = true;
     previewMusicVideoThumbnailPaint(project.id, { title: paintTitle, ...(sentNotes ? { notes: sentNotes } : {}) }, { silent: true })
       .then((res) => { if (active) setPaintPreview(res || null); })
@@ -169,8 +171,9 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
           {lettering && (
             <div>
               <label htmlFor={idFor('title')} className="block text-[11px] text-port-text-muted">Title on the thumbnail (short reads best)</label>
-              <input id={idFor('title')} value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)}
+              <input id={idFor('title')} value={title} maxLength={ARTWORK_TITLE_MAX} onChange={(e) => setTitle(e.target.value)}
                 className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
+              {initialTitle.truncated && <p className="text-xs text-port-text-muted">Artwork title shortened to fit; release name unchanged.</p>}
             </div>
           )}
           {source && (
@@ -224,7 +227,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
           onBlur={() => setSentNotes(paintNotes.trim())} placeholder="Chrome 80s movie-poster letters with a hot pink glow"
           className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs" />
         {paintPreview && <SentPromptPanel prompt={sentNotes} sentPrompt={paintPreview.prompt} additions={paintPreview.promptAdditions || []} />}
-        <button type="button" onClick={paint} disabled={!source || busy || painting || !paintTitle || isTextOverLimit(paintNotes, PAINT_NOTE_LIMIT)} className={button}>
+        <button type="button" onClick={paint} disabled={!source || busy || painting || !paintTitle || paintTitle.length > ARTWORK_TITLE_MAX || isTextOverLimit(paintNotes, PAINT_NOTE_LIMIT)} className={button}>
           <Brush size={13} /> {publishKit.paintingThumbnail ? 'Queuing…' : thumb.pending ? 'Painting…' : 'Paint the title into this image'}
         </button>
         {!source && <p className="text-port-text-muted">Pick an image above first.</p>}

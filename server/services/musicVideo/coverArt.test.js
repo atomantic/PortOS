@@ -66,6 +66,15 @@ async function projectWithThumbnail(name = 'Example Song') {
 }
 
 describe('release cover art', () => {
+  it('bounds implicit cover lettering without renaming the project', async () => {
+    const name = 'Example show · S01E01 — Example episode · Opening titles · Final';
+    const { id, thumb } = await projectWithThumbnail(name);
+    const { project } = await cover.composeProjectCoverArt(id, { source: { kind: 'thumbnail', filename: thumb } });
+    expect(project.name).toBe(name);
+    expect(project.publishKit.coverArt.title.length).toBeLessThanOrEqual(60);
+    expect(project.publishKit.coverArt.title).toBeTruthy();
+  });
+
   it('composes a cover from a kit thumbnail with the project title and the DistroKid artist, and frees the one it replaces', async () => {
     const { id, thumb } = await projectWithThumbnail();
     const events = [];
