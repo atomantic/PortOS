@@ -92,20 +92,34 @@ Web SDK only when a live avatar session has started. Existing sessions and snaps
 
 ## Runtime-loaded third-party code
 
-These bundles are fetched at runtime: Strudel and Tone.js from cdn.jsdelivr.net, and the Callable Tiny packages from the npm registry when a user installs them. No manifest lists them, so Dependabot never sees them and dependency reviews have to read them here. The Strudel and Tone.js constants live in [`strudelFrame.js`](../client/src/components/music/strudelFrame.js), which plays the generated code for the Music Designer's "Code" engine.
+No manifest lists the code in this section, so Dependabot never sees it and dependency reviews have to read it here.
+
+### Strudel and Tone.js
+
+These bundles are fetched from cdn.jsdelivr.net at runtime. Their constants live in [`strudelFrame.js`](../client/src/components/music/strudelFrame.js), which plays the generated code for the Music Designer's "Code" engine.
 
 | Bundle | License | Version constant | Integrity constant |
 |--------|---------|------------------|--------------------|
 | `@strudel/web` | AGPL-3.0 | `STRUDEL_VERSION` = `1.3.0` | `STRUDEL_BUNDLE_INTEGRITY` (sha384) |
 | `tone` | MIT | `TONE_VERSION` = `15.5.42` | `TONE_BUNDLE_INTEGRITY` (sha384) |
 
-- **Callable Tiny (npm registry, installed on request):**
-  - `callable-lipsync` 0.9.0, Apache-2.0. Pinned by `ARCHIVES['callable-npm']` in [`callableRuntime.js`](../server/services/voice/callableRuntime.js) (tarball size and SHA-256), with per-file sizes and hashes in `CALLABLE_ASSETS` in [`callableAssets.js`](../server/lib/voice/callableAssets.js).
-  - `onnxruntime-web` 1.31.1, MIT. Pinned by `ARCHIVES['ort-npm']` in the same file, with its WASM and JS assets in `CALLABLE_ASSETS`. Its license and third-party notices ship in [`callableNotices/`](../server/lib/voice/callableNotices/).
-  - **Boundary:** a worker runs inside an opaque-origin sandboxed iframe with no network access. See [voice](features/voice.md) (Callable Tiny lip sync).
-- **Boundary (Strudel and Tone.js):** each bundle loads only inside an `<iframe sandbox="allow-scripts">` without `allow-same-origin`, so the frame has an opaque origin with no PortOS cookies, storage or DOM. The frame's CSP starts from `default-src 'none'`, sets `connect-src 'none'`, `form-action 'none'` and `base-uri 'none'`, and allows as its only remote script that language's pinned bundle URL, checked against its SRI hash. Inline script, `eval` and `data:` scripts are allowed because the generated code and Strudel's AudioWorklet modules need them.
+- **Boundary:** each bundle loads only inside an `<iframe sandbox="allow-scripts">` without `allow-same-origin`, so the frame has an opaque origin with no PortOS cookies, storage or DOM. The frame's CSP starts from `default-src 'none'`, sets `connect-src 'none'`, `form-action 'none'` and `base-uri 'none'`, and allows as its only remote script that language's pinned bundle URL, checked against its SRI hash. Inline script, `eval` and `data:` scripts are allowed because the generated code and Strudel's AudioWorklet modules need them.
 - **Why fetched rather than vendored:** Strudel is AGPL-3.0, so it stays out of this repository. Tone.js uses the same path for one consistent, auditable route.
 - **Upgrading:** change the version constant and its SRI hash together.
+
+### Callable Tiny lip sync
+
+A user's explicit install downloads these two archives from registry.npmjs.org. PortOS extracts only the allowlisted files and runs no npm lifecycle scripts.
+
+| Package | License | Version | Archive pin | File pins |
+|---------|---------|---------|-------------|-----------|
+| `callable-lipsync` | Apache-2.0 | `0.9.0` | `ARCHIVES['callable-npm']` (size and SHA-256) | `CALLABLE_ASSETS` |
+| `onnxruntime-web` | MIT | `1.31.1` | `ARCHIVES['ort-npm']` (size and SHA-256) | `CALLABLE_ASSETS` |
+
+`ARCHIVES` is in [`callableRuntime.js`](../server/services/voice/callableRuntime.js) and `CALLABLE_ASSETS` in [`callableAssets.js`](../server/lib/voice/callableAssets.js).
+
+- **Boundary:** the code runs only in a dedicated network-denied worker inside an opaque-origin sandboxed iframe. See [voice](./features/voice.md).
+- **Upgrading:** change the archive and file pins together, along with the versions in the install directory name and `CALLABLE_VERSION`. A new model or runtime pin must repeat the browser isolation proof recorded in `callableAssets.js`.
 
 The Signal bridge installs upstream [signal-cli](https://github.com/AsamK/signal-cli) (GPL-3.0) as an unmodified runtime. [Its installer](../server/services/messageBridges/signalDaemon.js) pins the release and SHA-256 together. Java-backed hosts use a user-private Unix socket; the Java-free option uses the native Linux build in a local Docker container with private subprocess pipes.
 

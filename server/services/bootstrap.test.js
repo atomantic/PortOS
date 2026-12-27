@@ -56,7 +56,7 @@ const { asyncNoop, noop, steps, providerCalls, collectionStore } = vi.hoisted(()
       fillConversationText: vi.fn(),
       initGoalDateAlerts: vi.fn(async () => {}),
       startHostedSessions: vi.fn(),
-      startDescriptorMonitor: vi.fn(asyncNoop),
+      startFileDescriptorMonitor: vi.fn(asyncNoop),
       stopHostedSessions: vi.fn(),
       stopHarnessRecovery: vi.fn(),
       stopUpdateRecovery: vi.fn(),
@@ -174,7 +174,7 @@ vi.mock('./eidoverse/eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime: a
 vi.mock('./dockerContainment.js', () => ({ reconcileDockerContainment: asyncNoop }));
 vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: async () => false }));
 vi.mock('./codeAnimation/execution.js', () => ({ rearmCodeAnimationExecution: asyncNoop }));
-vi.mock('./fileDescriptorPressure.js', () => ({ startFileDescriptorPressureMonitor: steps.startDescriptorMonitor }));
+vi.mock('./fileDescriptorPressure.js', () => ({ startFileDescriptorPressureMonitor: steps.startFileDescriptorMonitor }));
 vi.mock('./eventScheduler.js', () => ({ quiesce: steps.quiesceScheduled, drain: steps.drainScheduled }));
 vi.mock('./settings.js', () => ({
   getSettings: async () => ({}),
@@ -510,7 +510,7 @@ describe('boot wiring', () => {
     const gated = [
       steps.initLocalProvider, steps.initAutoFixer, steps.initSpawner, steps.initCos, steps.startHostedSessions,
       steps.initImageQuotaHook, steps.recoverClones, steps.initSharing, steps.relayBrain, steps.startPolling, steps.initSyncOrchestrator, steps.startBrainScheduler,
-      steps.fillConversationText, steps.initGoalDateAlerts, steps.startDescriptorMonitor,
+      steps.fillConversationText, steps.initGoalDateAlerts, steps.startFileDescriptorMonitor,
     ];
     if (smokeBoot) {
       for (const step of gated) expect(step).not.toHaveBeenCalled();
