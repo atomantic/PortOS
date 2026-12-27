@@ -1,7 +1,7 @@
 import { StrictMode, useLayoutEffect } from 'react';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { awaitPageLoaded } from '../test/pageLoadBarrier';
 import { MockEventSource, lastEventSource } from '../test/mockEventSource';
@@ -845,90 +845,90 @@ describe('route and refresh ownership', () => {
 });
 
 describe('timeline render jobs', () => {
+  beforeEach(() => {
+    MockEventSource.reset();
+    vi.stubGlobal('EventSource', MockEventSource);
+  });
+  afterEach(() => {
+    // Unmount first: a mounted editor can still open a stream when a render request settles.
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
   it('shows progress, returns to Render after cancellation, and stays in the editor when a render finishes', async () => {
     api.project = project({ segments: [clipSegment] });
     api.renderTimelineProject.mockResolvedValueOnce({ jobId: 'j1' }).mockResolvedValueOnce({ jobId: 'j2' });
-    MockEventSource.reset();
-    vi.stubGlobal('EventSource', MockEventSource);
-    try {
-      const { router } = renderEditorRoute();
-      await awaitPageLoaded('Loading timeline project');
+    const { router } = renderEditorRoute();
+    await awaitPageLoaded('Loading timeline project');
 
+    fireEvent.click(screen.getByRole('button', { name: 'Render' }));
+    await waitFor(() => expect(lastEventSource()?.url).toBe('/api/video-timeline/j1/events'));
+    act(() => lastEventSource().emit({ type: 'progress', progress: 0.42 }));
+    expect(screen.getByRole('button', { name: 'Rendering 42%' })).toBeDisabled();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel render' })); });
+    expect(api.cancelTimelineRender).toHaveBeenCalledWith('j1', expect.objectContaining({ silent: true }));
+    expect(screen.getByRole('button', { name: 'Canceling…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Rendering 42%' })).toBeDisabled();
+
+    act(() => lastEventSource().emit({ type: 'canceled' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render' }));
+    await waitFor(() => expect(lastEventSource()?.url).toBe('/api/video-timeline/j2/events'));
+    expect(screen.getByRole('button', { name: 'Rendering 0%' })).toBeDisabled();
+
+    api.cancelTimelineRender.mockRejectedValueOnce(Object.assign(new Error('Already finishing'), { code: 'ALREADY_TERMINAL' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel render' })); });
+    await waitFor(() => expect(api.cancelTimelineRender).toHaveBeenLastCalledWith('j2', expect.anything()));
+
+    const name = screen.getByRole('textbox', { name: 'Project name' });
+    name.focus();
+    fireEvent.change(name, { target: { value: 'Half a na' } });
+    act(() => lastEventSource().emit({ type: 'complete', result: { id: 'rendered-clip', filename: 'timeline-final.mp4' } }));
+    expect(router.state.location.pathname).toBe('/media/timeline/p1');
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue('Half a na');
+    // A press on Render takes the focus from the field, which saves the name first.
+    await act(async () => name.blur());
+    expect(screen.getByRole('link', { name: 'Open last render (just now)' }))
+      .toHaveAttribute('href', '/media/history?preview=' + encodeURIComponent('video:rendered-clip'));
+    expect(screen.getByRole('link', { name: /^Download MP4/ })).toHaveAttribute('href', '/data/videos/timeline-final.mp4?download=1');
+
+    const lastRender = { historyId: 'rendered-clip', filename: 'timeline-final.mp4', at: new Date().toISOString() };
+    const refused = Object.assign(new Error('Unchanged'), { code: 'RENDER_UNCHANGED', context: { lastRender } });
+    api.renderTimelineProject.mockRejectedValueOnce(refused).mockRejectedValueOnce(refused)
+      .mockResolvedValueOnce({ jobId: 'j3' });
+    const question = async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Render' }));
-      await waitFor(() => expect(lastEventSource()?.url).toBe('/api/video-timeline/j1/events'));
-      act(() => lastEventSource().emit({ type: 'progress', progress: 0.42 }));
-      expect(screen.getByRole('button', { name: 'Rendering 42%' })).toBeDisabled();
-
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel render' })); });
-      expect(api.cancelTimelineRender).toHaveBeenCalledWith('j1', expect.objectContaining({ silent: true }));
-      expect(screen.getByRole('button', { name: 'Canceling…' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Rendering 42%' })).toBeDisabled();
-
-      act(() => lastEventSource().emit({ type: 'canceled' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Render' }));
-      await waitFor(() => expect(lastEventSource()?.url).toBe('/api/video-timeline/j2/events'));
-      expect(screen.getByRole('button', { name: 'Rendering 0%' })).toBeDisabled();
-
-      api.cancelTimelineRender.mockRejectedValueOnce(Object.assign(new Error('Already finishing'), { code: 'ALREADY_TERMINAL' }));
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel render' })); });
-      await waitFor(() => expect(api.cancelTimelineRender).toHaveBeenLastCalledWith('j2', expect.anything()));
-
-      const name = screen.getByRole('textbox', { name: 'Project name' });
-      name.focus();
-      fireEvent.change(name, { target: { value: 'Half a na' } });
-      act(() => lastEventSource().emit({ type: 'complete', result: { id: 'rendered-clip', filename: 'timeline-final.mp4' } }));
-      expect(router.state.location.pathname).toBe('/media/timeline/p1');
-      expect(name).toHaveFocus();
-      expect(name).toHaveValue('Half a na');
-      // A press on Render takes the focus from the field, which saves the name first.
-      await act(async () => name.blur());
-      expect(screen.getByRole('link', { name: 'Open last render (just now)' }))
-        .toHaveAttribute('href', '/media/history?preview=' + encodeURIComponent('video:rendered-clip'));
-      expect(screen.getByRole('link', { name: /^Download MP4/ })).toHaveAttribute('href', '/data/videos/timeline-final.mp4?download=1');
-
-      const lastRender = { historyId: 'rendered-clip', filename: 'timeline-final.mp4', at: new Date().toISOString() };
-      const refused = Object.assign(new Error('Unchanged'), { code: 'RENDER_UNCHANGED', context: { lastRender } });
-      api.renderTimelineProject.mockRejectedValueOnce(refused).mockRejectedValueOnce(refused);
-      const question = async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Render' }));
-        return screen.findByRole('group', { name: 'This cut has not changed since its last render.' });
-      };
-      expect(await question()).toHaveFocus();
-      expect(screen.getByRole('link', { name: /^Download MP4/ })).toHaveAttribute('href', '/data/videos/timeline-final.mp4?download=1');
-      fireEvent.keyDown(document.activeElement, { key: 'Escape' });
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Render' })).toHaveFocus());
-      await question();
-      fireEvent.click(screen.getByRole('button', { name: 'Render again' }));
-      await waitFor(() => expect(api.renderTimelineProject).toHaveBeenLastCalledWith('p1', { again: true }, { silent: true }));
-      expect(toastError).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+      return screen.findByRole('group', { name: 'This cut has not changed since its last render.' });
+    };
+    expect(await question()).toHaveFocus();
+    expect(screen.getByRole('link', { name: /^Download MP4/ })).toHaveAttribute('href', '/data/videos/timeline-final.mp4?download=1');
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Render' })).toHaveFocus());
+    await question();
+    fireEvent.click(screen.getByRole('button', { name: 'Render again' }));
+    await waitFor(() => expect(api.renderTimelineProject).toHaveBeenLastCalledWith('p1', { again: true }, { silent: true }));
+    await waitFor(() => expect(lastEventSource()?.url).toBe('/api/video-timeline/j3/events'));
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it('returns the keyboard to Render when a render is cancelled or ends', async () => {
     api.project = project({ segments: [clipSegment], activeRenderJobId: 'j1' });
-    MockEventSource.reset();
-    vi.stubGlobal('EventSource', MockEventSource);
-    try {
-      const user = userEvent.setup();
-      await renderEditor();
-      const button = (name) => screen.getByRole('button', { name });
+    const user = userEvent.setup();
+    await renderEditor();
+    const button = (name) => screen.getByRole('button', { name });
 
-      const cancel = await screen.findByRole('button', { name: 'Cancel render' });
-      act(() => cancel.focus());
-      await user.keyboard('{Enter}');
-      expect(api.cancelTimelineRender).toHaveBeenCalledWith('j1', expect.anything());
-      act(() => lastEventSource().emit({ type: 'canceled' }));
-      expect(button('Render')).toHaveFocus();
+    const cancel = await screen.findByRole('button', { name: 'Cancel render' });
+    act(() => cancel.focus());
+    await user.keyboard('{Enter}');
+    expect(api.cancelTimelineRender).toHaveBeenCalledWith('j1', expect.anything());
+    act(() => lastEventSource().emit({ type: 'canceled' }));
+    expect(button('Render')).toHaveFocus();
 
-      await user.keyboard('{Enter}');
-      act(() => button('Cancel render').focus());
-      act(() => lastEventSource().emit({ type: 'complete', result: { id: 'rendered-clip' } }));
-      expect(button('Render')).toHaveFocus();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    await user.keyboard('{Enter}');
+    act(() => button('Cancel render').focus());
+    act(() => lastEventSource().emit({ type: 'complete', result: { id: 'rendered-clip' } }));
+    expect(button('Render')).toHaveFocus();
   });
 });
 
