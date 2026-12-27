@@ -21,6 +21,10 @@ PRIMARY_BUDGET="${APT_PRIMARY_BUDGET_SECONDS:-15}"
 TOTAL_BUDGET="${APT_TOTAL_BUDGET_SECONDS:-390}"
 # The HTTP archive can trickle while the same index is reachable over HTTPS.
 OFFICIAL_ARCHIVE='https://archive.ubuntu.com/ubuntu/'
+# PGDG APT signing key ACCC4CF8 (B97B 0AFC AA1A 47F0 44F2 44A0 7FCC 7D46 ACCC 4CF8),
+# verified 2026-12-27 against https://www.postgresql.org/media/keys/ACCC4CF8.asc.
+PGDG_KEY_URL='https://www.postgresql.org/media/keys/ACCC4CF8.asc'
+PGDG_KEY_SHA256='0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76'
 SOURCE_URI_LINE='^[[:space:]]*(deb(-src)?[[:space:]]|URIs:[[:space:]])'
 # The runner's Azure mirror, by URL or through its mirror list.
 RUNNER_MIRROR='(mirror\+file:/etc/apt/apt-mirrors\.txt|https?://[a-z0-9.-]+\.archive\.ubuntu\.com/ubuntu/?)'
@@ -197,9 +201,15 @@ if [[ "$INCLUDE_POSTGRES" == true ]]; then
   # Ubuntu's default repository only supplies its bundled PostgreSQL major.
   # Use PostgreSQL's signed repository for the service's major.
   keyring="${ROOT}/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc"
-  sudo install -d "$(dirname "$keyring")"
+  staged_key="${APT_SOURCEPARTS_DIR}/.pgdg-key.asc"
   # Retry connection stalls; --retry-max-time caps the total so the apt budgets below still hold.
-  sudo curl --fail --silent --show-error --connect-timeout 15 --max-time 30 --retry 4 --retry-all-errors --retry-delay 3 --retry-max-time 100 -o "$keyring" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+  curl --fail --silent --show-error --connect-timeout 15 --max-time 30 --retry 4 --retry-all-errors --retry-delay 3 --retry-max-time 100 -o "$staged_key" "$PGDG_KEY_URL" ||
+    fail "Failed to download the PostgreSQL APT signing key (${PGDG_KEY_URL})."
+  printf '%s  %s\n' "$PGDG_KEY_SHA256" "$staged_key" | LC_ALL=C sha256sum --check >/dev/null 2>&1 ||
+    fail "PostgreSQL APT signing key checksum mismatch (expected ${PGDG_KEY_SHA256})."
+  sudo install -d "$(dirname "$keyring")"
+  sudo install -m 644 "$staged_key" "$keyring"
+  rm -f -- "$staged_key"
   # shellcheck source=/dev/null
   . "${ROOT}/etc/os-release"
   echo "deb [signed-by=${keyring#"$ROOT"}] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > "${APT_SOURCEPARTS_DIR}/pgdg.list"
