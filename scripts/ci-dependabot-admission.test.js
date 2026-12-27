@@ -1,13 +1,14 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   TRUSTED_REBUILD_PACKAGES,
   classifyVersionBump,
   evaluateSafeDependabotUpdate,
   hasIgnoreScripts,
+  parseAdmissionArgs,
   parseDependabotNpmDirs,
   parseRawDiffEntries,
   requireDependabotAdmission,
@@ -353,8 +354,35 @@ describe('Dependabot safe auto-admission policy', () => {
   });
 });
 
+const ADMISSION_SCRIPT = join(import.meta.dirname, 'ci-dependabot-admission.js');
+
 describe('Dependabot maintainer release and auto-admission integration', () => {
   const rejectAuto = () => ({ safe: false, reason: 'major version change for vite (8.4.2 -> 9.0.0)' });
+
+  it('holds qualifying safe Dependabot diffs by default (hold-all) and admits on maintainer rerun', () => {
+    const spyEvaluator = vi.fn(() => ({ safe: true, summary: 'client: vite 8.4.2->8.4.4' }));
+    expect(() => requireDependabotAdmission({
+      ...held,
+      event: heldEvent,
+      evaluateAutoAdmission: spyEvaluator,
+    })).toThrow('Dependabot CI is held for maintainer review (auto-admission disabled for this workflow)');
+    expect(() => requireDependabotAdmission({
+      ...held,
+      event: heldEvent,
+      allowAutoAdmit: false,
+      evaluateAutoAdmission: spyEvaluator,
+    })).toThrow('Dependabot CI is held for maintainer review (auto-admission disabled for this workflow)');
+    expect(spyEvaluator).not.toHaveBeenCalled();
+
+    expect(requireDependabotAdmission({
+      ...held,
+      event: heldEvent,
+      attempt: '2',
+      triggeringActor: 'maintainer',
+      evaluateAutoAdmission: spyEvaluator,
+    })).toEqual({ admitted: true, mode: 'maintainer-rerun' });
+    expect(spyEvaluator).not.toHaveBeenCalled();
+  });
 
   it('holds non-qualifying opened, synchronized and rebased updates even when a writer pushed the change', () => {
     for (const action of ['opened', 'synchronize', 'reopened']) {
@@ -362,17 +390,32 @@ describe('Dependabot maintainer release and auto-admission integration', () => {
         ...held,
         triggeringActor: 'maintainer',
         event: { ...held.event, action },
+        allowAutoAdmit: true,
         evaluateAutoAdmission: rejectAuto,
       })).toThrow('Dependabot CI is held for maintainer review');
     }
   });
 
-  it('auto-admits attempt 1 when the safety evaluator approves the PR', () => {
+  it('auto-admits attempt 1 when allowAutoAdmit is true and the safety evaluator approves the PR', () => {
     expect(requireDependabotAdmission({
       ...held,
       event: heldEvent,
+      allowAutoAdmit: true,
       evaluateAutoAdmission: () => ({ safe: true, summary: 'client: vite 8.4.2->8.4.4' }),
     })).toEqual({ admitted: true, mode: 'auto', summary: 'client: vite 8.4.2->8.4.4' });
+  });
+
+  it('parses CLI flags strictly and fails closed on unknown flags or positional arguments', () => {
+    expect(parseAdmissionArgs([])).toEqual({ allowAutoAdmit: false });
+    expect(parseAdmissionArgs(['--allow-auto-admit'])).toEqual({ allowAutoAdmit: true });
+    for (const badArgs of [['--unknown'], ['--allow-auto-admit=true'], ['positional'], ['--allow-auto-admit', '--typo']]) {
+      expect(() => parseAdmissionArgs(badArgs)).toThrow('Unknown argument for ci-dependabot-admission');
+    }
+    for (const badArgs of [['--unknown'], ['positional']]) {
+      const res = spawnSync(process.execPath, [ADMISSION_SCRIPT, ...badArgs], { encoding: 'utf8' });
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain('Unknown argument for ci-dependabot-admission');
+    }
   });
 
   it('admits writer-triggered reruns of a held run, but never automatic bot recovery', () => {
@@ -456,6 +499,34 @@ describe('Dependabot maintainer release and auto-admission integration', () => {
         safe: true,
         summary: 'client: vite 8.4.2->8.4.4',
       });
+
+      const eventPath = join(repo, 'event.json');
+      writeFileSync(eventPath, JSON.stringify(heldEvent));
+      const baseEnv = {
+        ...process.env,
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_EVENT_PATH: eventPath,
+        GITHUB_RUN_ATTEMPT: '1',
+        GITHUB_TRIGGERING_ACTOR: 'dependabot[bot]',
+      };
+      // Default CLI invocation holds even a qualifying safe npm Dependabot PR on attempt 1.
+      const heldCli = spawnSync(process.execPath, [ADMISSION_SCRIPT], { cwd: repo, env: baseEnv, encoding: 'utf8' });
+      expect(heldCli.status).toBe(1);
+      expect(heldCli.stderr).toContain('auto-admission disabled for this workflow');
+
+      // Explicit --allow-auto-admit opt-in auto-admits the qualifying safe npm Dependabot PR on attempt 1.
+      const autoCli = spawnSync(process.execPath, [ADMISSION_SCRIPT, '--allow-auto-admit'], { cwd: repo, env: baseEnv, encoding: 'utf8' });
+      expect(autoCli.status).toBe(0);
+      expect(autoCli.stdout).toContain('Dependabot CI auto-admitted (client: vite 8.4.2->8.4.4).');
+
+      // Maintainer rerun (attempt 2, human actor) releases a hold-all workflow without --allow-auto-admit.
+      const rerunCli = spawnSync(process.execPath, [ADMISSION_SCRIPT], {
+        cwd: repo,
+        env: { ...baseEnv, GITHUB_RUN_ATTEMPT: '2', GITHUB_TRIGGERING_ACTOR: 'maintainer' },
+        encoding: 'utf8',
+      });
+      expect(rerunCli.status).toBe(0);
+      expect(rerunCli.stdout).toContain('Dependabot CI admitted by maintainer rerun.');
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
@@ -463,8 +534,14 @@ describe('Dependabot maintainer release and auto-admission integration', () => {
 
   it('runs admission before planning/installing and keeps the required gate red on refusal', () => {
     const ci = workflowJobs(workflow('ci'));
-    expect(ci.impact.indexOf('node scripts/ci-dependabot-admission.js'))
+    expect(ci.impact).toContain('run: node scripts/ci-dependabot-admission.js --allow-auto-admit');
+    expect(ci.impact.indexOf('node scripts/ci-dependabot-admission.js --allow-auto-admit'))
       .toBeLessThan(ci.impact.indexOf('node scripts/ci-base-sha.js'));
+
+    const runtimeSecurityWorkflow = workflow('runtime-image-security');
+    const runtimeSecurity = workflowJobs(runtimeSecurityWorkflow);
+    expect(runtimeSecurity.plan).toMatch(/^\s+run:\s+node scripts\/ci-dependabot-admission\.js$/m);
+    expect(runtimeSecurityWorkflow).not.toContain('--allow-auto-admit');
     // Admission, base resolution, the scans and planning, and the entry-point check stay failure-intolerant. Only two
     // optional steps may continue on error: the cached-repository seed before the checkout (#25504; its fallback is an
     // ordinary checkout) and the browser shard pre-filter (#24522; its fallback is the planner's output).

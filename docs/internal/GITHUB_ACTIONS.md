@@ -299,9 +299,15 @@ it opens or updates the alert with the runner-capacity reason.
 ### Release Dependabot CI after review
 
 Dependabot PRs run admission (`scripts/ci-dependabot-admission.js`) before
-dependency installation or test planning. Same-repository `dependabot[bot]`
-updates that pass every static safety check on the exact PR merge diff
-(`HEAD^1..HEAD`) auto-admit on attempt 1:
+dependency installation or test planning. By default the script is fail-closed
+(**hold-all**): every Dependabot PR stays held on attempt 1 until a repository
+writer triggers a rerun. Workflows that want attempt-1 safe npm auto-admission
+must explicitly pass `--allow-auto-admit` (unknown CLI flags or unexpected
+positional arguments fail closed with a non-zero exit code).
+
+`.github/workflows/ci.yml` opts in with `--allow-auto-admit`, so same-repository
+`dependabot[bot]` updates that pass every static safety check on the exact PR
+merge diff (`HEAD^1..HEAD`) auto-admit on attempt 1:
 
 - only modified `package.json` / `package-lock.json` files (mode `100644`) in
   npm directories listed in base `.github/dependabot.yml` whose base `.npmrc`
@@ -318,13 +324,14 @@ updates that pass every static safety check on the exact PR merge diff
 `.github/dependabot.yml` also enforces release cooldowns on version updates
 (security updates still open immediately). Any PR outside this safe allowlist —
 including major bumps, `0.x` minors, trusted-rebuild packages, workflow/action
-or Docker image updates, and `runtime-image-security.yml` runs — stays held on
-attempt 1 with the reason printed in the log. Review the diff, then choose
-**Re-run all jobs** on the current SHA or use `gh run rerun RUN_ID`. Repository
-writers can release a held run this way. A GitHub rerun preserves the original
-SHA and ref. A new commit requires fresh review and release of its own run. Bot
-reruns, labels, PR review state and rerunning only the gate do not release a
-held update. Tests must pass before merging.
+or Docker image updates — and any workflow that omits `--allow-auto-admit`
+(including `runtime-image-security.yml`) stays held on attempt 1 with the reason
+printed in the log. Review the diff, then choose **Re-run all jobs** on the
+current SHA or use `gh run rerun RUN_ID`. Repository writers can release a held
+run this way. A GitHub rerun preserves the original SHA and ref. A new commit
+requires fresh review and release of its own run. Bot reruns, labels, PR review
+state and rerunning only the gate do not release a held update. Tests must pass
+before merging.
 
 ## Reviewer request workflow (`auto-reviewer.yml`)
 
