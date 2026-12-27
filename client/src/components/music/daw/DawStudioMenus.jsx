@@ -143,45 +143,14 @@ export function DawToolsMenu({
           <ChevronDown className="h-3 w-3 opacity-75" aria-hidden="true" />
         </>
       )}
-      renderLeadingSection={({ closeAfter, itemCls }) => (
-        <div className="mb-1 border-b border-port-border/60 pb-1">
-          <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-port-text-muted">
-            Export &amp; Tools
-          </div>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={!canExport}
-            className={itemCls}
-            onClick={(event) => { closeAfter(event); onBounce?.(); }}
-          >
-            <span className="flex items-center gap-2">
-              <Disc3 className="h-3.5 w-3.5 opacity-80" aria-hidden="true" /> Bounce
-            </span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={itemCls}
-            onClick={(event) => { closeAfter(event); onSuno?.(); }}
-          >
-            <span className="flex items-center gap-2">
-              <AudioLines className="h-3.5 w-3.5 opacity-80" aria-hidden="true" /> Suno
-            </span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={!canExport}
-            className={itemCls}
-            onClick={(event) => { closeAfter(event); onVisualizer?.(); }}
-          >
-            <span className="flex items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 opacity-80" aria-hidden="true" /> Visualizer
-            </span>
-          </button>
-        </div>
-      )}
+      leadingSection={{
+        label: 'Export & Tools',
+        items: [
+          { id: 'bounce', label: 'Bounce', icon: Disc3, disabled: !canExport, onSelect: onBounce },
+          { id: 'suno', label: 'Suno', icon: AudioLines, onSelect: onSuno },
+          { id: 'visualizer', label: 'Visualizer', icon: Sparkles, disabled: !canExport, onSelect: onVisualizer },
+        ],
+      }}
     />
   );
 }

@@ -22,7 +22,7 @@ export default function DockLayoutMenu({
   minBottomSpace = 280,
   triggerClassName,
   triggerContent,
-  renderLeadingSection,
+  leadingSection,
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef(null);
@@ -82,7 +82,33 @@ export default function DockLayoutMenu({
           className={`port-opaque-surface fixed z-[9980] ${menuClassName} max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border p-1.5 shadow-xl`}
           style={{ top: pos.top, left: pos.left, maxHeight: `calc(100dvh - ${pos.top + 8}px)` }}
         >
-          {renderLeadingSection?.({ close, closeAfter, itemCls })}
+          {leadingSection?.items?.length > 0 && (
+            <div className="mb-1 border-b border-port-border/60 pb-1">
+              {leadingSection.label && (
+                <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-port-text-muted">
+                  {leadingSection.label}
+                </div>
+              )}
+              {leadingSection.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitem"
+                    disabled={item.disabled}
+                    className={itemCls}
+                    onClick={(event) => { closeAfter(event); item.onSelect?.(); }}
+                  >
+                    <span className="flex items-center gap-2">
+                      {Icon && <Icon className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />}
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {presets.length > 0 && (
             <div className="mb-1 border-b border-port-border/60 pb-1">

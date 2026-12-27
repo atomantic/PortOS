@@ -364,10 +364,11 @@ describe('dock menus', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('supports custom trigger props, menu sizing, presetsLabel, and renderLeadingSection', async () => {
+  it('supports custom trigger props, menu sizing, presetsLabel, and leadingSection', async () => {
     const user = userEvent.setup();
     const onBounce = vi.fn();
     const onSuno = vi.fn();
+    const DummyIcon = ({ className }) => <svg data-testid="leading-icon" className={className} />;
     render(
       <DockLayoutMenu
         presets={[{ id: 'arrange', label: 'Arrange' }]}
@@ -380,20 +381,13 @@ describe('dock menus', () => {
         minBottomSpace={320}
         triggerClassName="port-studio-btn custom-trigger"
         triggerContent={<span>Tools</span>}
-        renderLeadingSection={({ close, closeAfter, itemCls }) => (
-          <div>
-            <div>Export &amp; Tools</div>
-            <button type="button" role="menuitem" disabled className={itemCls} onClick={onBounce}>
-              Bounce
-            </button>
-            <button type="button" role="menuitem" className={itemCls} onClick={(event) => { closeAfter(event); onSuno(); }}>
-              Suno
-            </button>
-            <button type="button" role="menuitem" className={itemCls} onClick={() => close()}>
-              Dismiss silently
-            </button>
-          </div>
-        )}
+        leadingSection={{
+          label: 'Export & Tools',
+          items: [
+            { id: 'bounce', label: 'Bounce', disabled: true, onSelect: onBounce },
+            { id: 'suno', label: 'Suno', icon: DummyIcon, onSelect: onSuno },
+          ],
+        }}
       />,
     );
 
@@ -412,6 +406,7 @@ describe('dock menus', () => {
     expect(parseFloat(menu.style.left)).toBe(600 - 240);
     expect(screen.getByText('Export & Tools')).toBeInTheDocument();
     expect(screen.getByText('Layout Presets')).toBeInTheDocument();
+    expect(screen.getByTestId('leading-icon')).toBeInTheDocument();
 
     const bounceItem = screen.getByRole('menuitem', { name: 'Bounce' });
     const sunoItem = screen.getByRole('menuitem', { name: 'Suno' });
@@ -419,15 +414,16 @@ describe('dock menus', () => {
     expect(bounceItem).toHaveClass('disabled:opacity-40');
     expect(sunoItem).toHaveFocus();
 
-    // Keyboard activation of Suno calls closeAfter(event), closing menu and returning focus to trigger.
+    // Keyboard activation of Suno closes menu, invokes onSelect, and returns focus to trigger.
     await user.keyboard('{Enter}');
     expect(onSuno).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(trigger).toHaveFocus();
 
-    // Pointer click on Dismiss silently calls close() without refocusing trigger.
+    // Pointer click on Suno closes menu and invokes onSelect without refocusing trigger.
     await user.click(trigger);
-    await user.click(screen.getByRole('menuitem', { name: 'Dismiss silently' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Suno' }));
+    expect(onSuno).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(trigger).not.toHaveFocus();
   });
