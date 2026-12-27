@@ -17,9 +17,11 @@ export const SHELLCHECK_TOOLING_FILES = Object.freeze([
   'scripts/lib/shellcheck.js',
   'scripts/lib/compositeActions.js',
   'scripts/run-shellcheck.js',
+  'scripts/fixtures/shellcheck/unquoted-expansion.sh',
+  'scripts/fixtures/shellcheck/unquoted-composite-action.yml',
 ]);
 
-/** True when a changed-file list touches shellcheck's own helper, extractor, or runner scripts. */
+/** True when a changed-file list touches shellcheck's own helper, extractor, runner, or proof fixtures. */
 export function touchesShellcheckTooling(repoFiles) {
   return repoFiles.some((path) => SHELLCHECK_TOOLING_FILES.includes(path));
 }

@@ -168,7 +168,13 @@ describe('shell file selection', () => {
   });
 
   it('expands files mode to every tracked eligible shell file when shellcheck tooling changes', () => {
-    const toolingFiles = ['scripts/lib/shellcheck.js', 'scripts/lib/compositeActions.js', 'scripts/run-shellcheck.js'];
+    const toolingFiles = [
+      'scripts/lib/shellcheck.js',
+      'scripts/lib/compositeActions.js',
+      'scripts/run-shellcheck.js',
+      'scripts/fixtures/shellcheck/unquoted-expansion.sh',
+      'scripts/fixtures/shellcheck/unquoted-composite-action.yml',
+    ];
     for (const file of toolingFiles) {
       expect(touchesShellcheckTooling([file]), file).toBe(true);
       expect(resolveTargets({ env: { CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify([file]) } }), file)

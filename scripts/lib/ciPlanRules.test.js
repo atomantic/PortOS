@@ -184,6 +184,10 @@ describe('lint', () => {
     'server/lib/sample.js', 'client/src/pages/Sample.jsx', 'client/src/pages/Sample.test.jsx', 'scripts/lib/sample.js', 'lib/portosAuthCore.js',
     'autofixer/server.js', 'client/vite.chunkGroups.js', 'client/public/sw.js', 'client/public/voice-rig/head-audio/headworklet.mjs', 'client/test/fixtures/realtimeServer.js',
     'client/test/helpers/Harness.jsx', 'scripts/db.sh', 'scripts/ml/_runner_common.py', '.github/workflows/release.yml',
+    'scripts/fixtures/actionlint/runner-context-in-job-env.yml',
+    'scripts/fixtures/shellcheck/unquoted-expansion.sh',
+    'scripts/fixtures/shellcheck/unquoted-composite-action.yml',
+    'scripts/fixtures/ruff/undefined-name.py',
   ])('lints a changed %s', (path) => {
     expect(planFor([path, 'docs/README.md']).lint).toEqual({ mode: 'files', files: [path] });
   });
