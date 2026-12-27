@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { LEARN_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from '../../lib/post/postDrillTypes.js';
+import { scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
 import { normalizePostLlmEvaluation } from '../../lib/post/postLlmContracts.js';
 import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCognitive.js';
 import { applySessionToLearnCards, scoreLearnTasks } from './meatspacePostLearn.js';
@@ -72,8 +73,20 @@ export async function submitPostSession(sessionData) {
       };
     }
 
-    // Memory drills: trust client-side scoring only for supported types
+    // Memory drills: rescore sequence recall deterministically on the server;
+    // normalize fill-blank/element-flash for supported types.
     if (POST_SUPPORTED_MEMORY_TYPES.includes(rest.type)) {
+      if (rest.type === 'memory-sequence') {
+        const sequenceTimeLimitSec = rest.config?.timeLimitSec
+          ?? config.memory?.drillTypes?.['memory-sequence']?.timeLimitSec
+          ?? 120;
+        const scored = scoreMemorySequenceDrill(rest.questions || [], sequenceTimeLimitSec * 1000);
+        return {
+          ...rest,
+          ...scored,
+          scorerProvenance: 'server-deterministic',
+        };
+      }
       return {
         ...rest,
         // Multi-blank fill-in-the-blank results carry one indexed response per

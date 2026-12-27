@@ -94,6 +94,8 @@ const questionResultSchema = z.object({
   // Absent for math/LLM/cognitive drills.
   chunkId: masteryKeySchema.nullable().optional(),
   element: masteryKeySchema.nullable().optional(),
+  elements: z.array(masteryKeySchema).max(50).optional(),
+  wordCredit: z.number().min(0).max(1).optional(),
   // Learn drill questions only: the card this answer belongs to.
   cardId: z.string().min(1).max(200).optional(),
   // The swatch shown with the prompt, so a result can show it again.
@@ -242,7 +244,7 @@ const taskResultSchema = z.object({
   module: z.enum(POST_MODULES),
   type: z.enum(DRILL_TYPES),
   config: drillTypeConfigSchema.optional().default({}),
-  questions: z.array(questionResultSchema).optional().default([]),
+  questions: z.array(questionResultSchema).max(500).optional().default([]),
   responses: z.array(llmResponseSchema).max(50).optional().default([]),
   drillData: z.any().optional(),
   // Memory drills: which memory item this task drilled, so the session-submit
@@ -658,6 +660,7 @@ const practiceResultSchema = z.object({
   correct: z.boolean(),
   word: z.string().optional(),
   element: masteryKeySchema.nullable().optional(),
+  elements: z.array(masteryKeySchema).max(50).optional(),
   expected: z.string().optional(),
   answered: z.string().optional(),
   chunkId: masteryKeySchema.optional(),

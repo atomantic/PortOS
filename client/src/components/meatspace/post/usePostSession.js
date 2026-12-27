@@ -16,7 +16,7 @@ import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '..
 import { markPostCompletedToday } from '../../../lib/postCompletionCache.js';
 import { uuidv4 } from '../../../lib/uuid.js';
 import { isLearnAnswerCorrect } from '../../../../../server/lib/post/postLearnCards.js';
-import { isRecallMatch } from '../../../../../server/lib/post/postMemoryText.js';
+import { isRecallMatch, scoreMemorySequenceDrill, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
 import { resolveEstimationTolerancePct } from '../../../../../server/lib/post/postScoring.js';
 import {
   LLM_DRILL_TYPES, LEARN_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_TO_DOMAIN, countLlmCorrect,
@@ -132,6 +132,7 @@ function questionAttribution(q) {
   const attrs = {};
   if (q?.chunkId != null) attrs.chunkId = q.chunkId;
   if (q?.element != null) attrs.element = q.element;
+  if (Array.isArray(q?.elements) && q.elements.length > 0) attrs.elements = [...q.elements];
   if (q?.cardId != null) attrs.cardId = q.cardId;
   if (q?.color != null) attrs.color = q.color;
   return attrs;
@@ -187,6 +188,7 @@ function buildFillBlankAnswerEntries(question, value) {
 
 function hasAnsweredValue(value) {
   if (Array.isArray(value)) return value.some(entry => entry?.value != null && String(entry.value).trim() !== '');
+  if (typeof value === 'string') return value.trim() !== '';
   return value !== null && value !== undefined;
 }
 
@@ -481,8 +483,32 @@ export function usePostSession() {
     const timeLimitMs = (drill?.timeLimitSec || 120) * 1000;
 
     // Compute score. Multi-blank recall earns one unit per generated blank;
-    // question-level correctness remains an all-blanks pass/fail flag for
-    // review display and legacy readers.
+    // sequence recall uses the shared word-level scorer so client and server
+    // rescoring always match.
+    const isMemoryDrill = MEMORY_DRILL_TYPES.includes(drill.type);
+    const isLearnDrill = LEARN_DRILL_TYPES.includes(drill.type);
+    if (drill.type === 'memory-sequence') {
+      const scoredSequence = scoreMemorySequenceDrill(finalAnswers, timeLimitMs);
+      const effectiveConfig = drill.timeLimitSec && !drill.config?.timeLimitSec
+        ? { ...(drill.config || {}), timeLimitSec: drill.timeLimitSec }
+        : drill.config;
+      return {
+        id: newRunId(),
+        module: 'memory',
+        type: drill.type,
+        config: effectiveConfig,
+        questions: scoredSequence.questions,
+        ...(drill.memoryItemId ? { memoryItemId: drill.memoryItemId } : {}),
+        score: scoredSequence.score,
+        accuracy: scoredSequence.accuracy,
+        completion: scoredSequence.completion,
+        avgResponseMs: scoredSequence.avgResponseMs,
+        answeredCount: scoredSequence.answeredCount,
+        totalCount: scoredSequence.totalCount,
+        totalMs,
+      };
+    }
+
     const isFillBlank = drill.type === 'memory-fill-blank';
     const scored = isFillBlank
       ? countFillBlankAnswers(finalAnswers)
@@ -493,8 +519,6 @@ export function usePostSession() {
     const totalResponseMs = answered.reduce((sum, a) => sum + a.responseMs, 0);
     const avgResponseMs = answered.length > 0 ? totalResponseMs / answered.length : timeLimitMs;
     const speedBonus = Math.max(0, 1 - avgResponseMs / timeLimitMs);
-    const isLearnDrill = LEARN_DRILL_TYPES.includes(drill.type);
-    const isMemoryDrill = MEMORY_DRILL_TYPES.includes(drill.type);
     const isSelfPacedMemory = isMemoryDrill && drill.selfPaced === true;
     // Learn and self-paced memory drills are untimed recall, so their score is
     // pure accuracy. Timed memory drills scale speed bonus by accuracy so 0%
@@ -540,7 +564,7 @@ export function usePostSession() {
   // Keep ref current so submitAnswer and timeExpired always call the latest finishDrill
   finishDrillRef.current = finishDrill;
 
-  const submitAnswer = useCallback((value) => {
+  const submitAnswer = useCallback((value, options = {}) => {
     if (state !== STATES.DRILLING || !currentDrill) return;
 
     const q = currentDrill.questions?.[currentQuestionIndex];
@@ -549,10 +573,12 @@ export function usePostSession() {
     const hasFillBlankAnswers = Array.isArray(q.answers) && q.answers.length > 0;
     const isAppliedNumeracy = currentDrill.type === 'applied-numeracy';
     const isTextAnswer = typeof q.expected === 'string' || hasFillBlankAnswers || isAppliedNumeracy;
+    const hintUsed = options?.hintUsed === true;
 
     // For estimation drills, check within tolerance
     let correct;
     let answered;
+    let wordCredit;
     if (hasFillBlankAnswers) {
       const entries = buildFillBlankAnswerEntries(q, value);
       answered = entries;
@@ -561,8 +587,10 @@ export function usePostSession() {
       answered = value;
       correct = isLearnAnswerCorrect(value, q.expected, q.accept);
     } else if (currentDrill.type === 'memory-sequence') {
-      answered = value;
-      correct = isRecallMatch(value, q.expected);
+      answered = typeof value === 'string' && value.trim() === '' ? null : value;
+      const scored = scoreSequenceRecall(answered, q.expected, { hintUsed });
+      correct = scored.correct;
+      wordCredit = Math.round(scored.credit * 10000) / 10000;
     } else if (isTextAnswer) {
       answered = value;
       correct = isAppliedNumeracy
@@ -587,6 +615,8 @@ export function usePostSession() {
       answered,
       correct,
       responseMs,
+      ...(wordCredit !== undefined ? { wordCredit } : {}),
+      ...(hintUsed ? { hintUsed: true } : {}),
       ...(q.method ? { method: q.method } : {}),
       ...questionAttribution(q),
     };

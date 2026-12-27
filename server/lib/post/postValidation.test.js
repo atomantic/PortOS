@@ -1087,3 +1087,74 @@ describe('postConfigUpdateSchema cognitive pair constraints (#9460)', () => {
     expect(issues(patch('go-no-go', { stimulusMs: 2000, responseDeadlineMs: 500 }))).toEqual([]);
   });
 });
+
+describe('memory-sequence and general question long-line acceptance', () => {
+  const longPassage = Array.from({ length: 201 }, (_, i) => `passageword${i}`).join(' '); // >200 words and >2,000 chars
+
+  it('accepts generated long-line memory-sequence submissions on session, training, and practice schemas', () => {
+    expect(longPassage.length).toBeGreaterThan(2000);
+
+    const sessionParsed = postSessionSubmitSchema.safeParse({
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-sequence',
+        memoryItemId: 'long-passage-item',
+        questions: [{
+          prompt: 'Opening line before the long passage',
+          expected: longPassage,
+          answered: longPassage,
+          responseMs: 12000,
+        }],
+        totalMs: 12000,
+      }],
+    });
+    expect(sessionParsed.success).toBe(true);
+    expect(sessionParsed.data.tasks[0].questions[0].expected).toBe(longPassage);
+
+    const trainingParsed = trainingRunSubmitSchema.safeParse({
+      id: '33333333-3333-4333-8333-333333333333',
+      attempts: [{
+        id: 'attempt-seq-long',
+        module: 'memory',
+        drillType: 'memory-sequence',
+        memoryItemId: 'long-passage-item',
+        questionCount: 1,
+        correctCount: 1,
+        latencyMs: 12000,
+        questions: [{
+          prompt: 'Opening line before the long passage',
+          expected: longPassage,
+          answered: longPassage,
+          responseMs: 12000,
+        }],
+      }],
+    });
+    expect(trainingParsed.success).toBe(true);
+    expect(trainingParsed.data.attempts[0].questions[0].answered).toBe(longPassage);
+
+    expect(memoryPracticeSchema.safeParse({
+      mode: 'sequence',
+      results: [{ correct: true, expected: longPassage, answered: longPassage }],
+    }).success).toBe(true);
+  });
+
+  it('does not impose sequence-specific character caps on unrelated fill-blank or general questions', () => {
+    const longFillBlank = postSessionSubmitSchema.safeParse({
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-fill-blank',
+        memoryItemId: 'long-passage-item',
+        questions: [{
+          prompt: `${longPassage} ____`,
+          expected: longPassage,
+          answered: [{ index: 0, value: longPassage, expected: longPassage, correct: true }],
+          responseMs: 2500,
+        }],
+        totalMs: 2500,
+      }],
+    });
+    expect(longFillBlank.success).toBe(true);
+  });
+});
