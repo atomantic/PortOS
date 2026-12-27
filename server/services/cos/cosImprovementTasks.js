@@ -324,7 +324,7 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   prepareTask = prepareManagedAppImprovementTask, persistTask = addTask
 } = {}) {
   const taskSchedule = await import('../taskSchedule.js');
-  const { getDueTasks, getNextTaskType, recordExecution } = taskSchedule;
+  const { getDueTasks, getNextTaskType, loadSchedule, recordExecution } = taskSchedule;
 
   if (!isImprovementEnabled(state)) return;
 
@@ -341,8 +341,11 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   const hasActiveTask = createActiveTypeCheck(existingTasks, { ignoreTaskId, continuation: perpetualContinuation });
   const blockedSlots = [];
   const onBlockedSlot = slot => blockedSlots.push(slot);
+  // Load one schedule snapshot for the tick so install-wide and per-app due
+  // checks stay consistent and avoid N+1 uncached reads of task-schedule.json.
+  const schedule = await loadSchedule();
   const installDueTasks = await getDueTasks(null, {
-    now: tickNow, hasActiveTask,
+    now: tickNow, hasActiveTask, schedule,
     // An app-scoped type never dispatches from the global scope.
     onBlockedSlot: slot => {
       if (taskSchedule.INSTALL_WIDE_TASK_TYPES.has(slot.taskType) || taskSchedule.isProgrammaticScheduledTaskType(slot.taskType)) onBlockedSlot(slot);
@@ -352,7 +355,7 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   const appDueSnapshots = [];
   for (const app of apps) {
     const continuingTaskType = perpetualContinuation?.appId === app.id ? perpetualContinuation.taskType : null;
-    const dueTasks = await getDueTasks(app.id, { continuingTaskType, now: tickNow, hasActiveTask, onBlockedSlot });
+    const dueTasks = await getDueTasks(app.id, { continuingTaskType, now: tickNow, hasActiveTask, schedule, onBlockedSlot });
     appDueSnapshots.push({ app, continuingTaskType, dueTasks });
   }
   // Store the refused slots before any dispatch: they stop being due after this minute.
@@ -524,9 +527,12 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   // start its dependents, so queue them now.
   if (blockedSlots.length === 0) return;
   const latest = await getCosTasks();
+  // Reload after holdBlockedSlots / settleCheckedSlots so the re-check sees
+  // updated heldSlotAt and lastSkipAt values written during this pass.
+  const postSettlementSchedule = await loadSchedule();
   const stillActive = createActiveTypeCheck(latest.tasks || [], { ignoreTaskId });
   for (const { taskType, appId } of blockedSlots) {
-    if (!(await taskSchedule.shouldRunTask(taskType, appId, { hasActiveTask: stillActive })).shouldRun) continue;
+    if (!(await taskSchedule.shouldRunTask(taskType, appId, { hasActiveTask: stillActive, schedule: postSettlementSchedule })).shouldRun) continue;
     await queueEligibleImprovementTasks(state, latest, { ignoreTaskId, wakeAfterRecord, prepareTask, persistTask });
     return;
   }

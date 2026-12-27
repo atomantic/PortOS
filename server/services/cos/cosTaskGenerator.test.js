@@ -999,6 +999,7 @@ describe('ignoreTaskId reaches the in-flight-counting gates (#3179)', () => {
     const prepareTask = vi.fn(async () => ({ task: null, pendingPerpetualDispatch: null, skip: 'test' }));
     vi.spyOn(apps, 'getActiveApps').mockResolvedValue([{ id: 'app-1', name: 'App One' }]);
     vi.spyOn(appActivity, 'loadAppActivity').mockResolvedValue({ apps: {} });
+    vi.spyOn(taskSchedule, 'loadSchedule').mockResolvedValue({ tasks: {}, executions: {} });
     vi.spyOn(taskSchedule, 'getDueTasks').mockImplementation(async appId => appId ? [{ taskType: 'do-release', reason: 'cron-due' }] : []);
     vi.spyOn(taskSchedule, 'recordExecution').mockResolvedValue();
     try {

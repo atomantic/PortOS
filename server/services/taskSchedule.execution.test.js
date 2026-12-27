@@ -817,9 +817,60 @@ describe('taskSchedule', () => {
       expect(due.length).toBe(1)
       expect(due[0].taskType).toBe('architecture-maintainability')
     })
+
+    it('reads the schedule once across all enabled tasks when schedule is omitted', async () => {
+      parseCronToNextRun.mockReturnValue(new Date(Date.now() - 60_000))
+      mockSchedule({
+        tasks: {
+          ...PAUSED_SHIPPED_DRAINS,
+          'architecture-maintainability': { type: 'cron', cronExpression: '0 7 * * *', enabled: true, providerId: null, model: null, prompt: null },
+          'security': { type: 'cron', cronExpression: '0 7 * * 1', enabled: true, providerId: null, model: null, prompt: null },
+          'error-handling': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null },
+        }
+      })
+      const normalized = await loadSchedule()
+      readJSONFile.mockResolvedValue(normalized)
+      readJSONFile.mockClear()
+
+      const due = await getDueTasks(null, idle)
+      expect(due.map(d => d.taskType)).toEqual(['architecture-maintainability', 'security'])
+      expect(readJSONFile).toHaveBeenCalledTimes(1)
+    })
+
+    it('reads the schedule zero times when a schedule snapshot is passed', async () => {
+      parseCronToNextRun.mockReturnValue(new Date(Date.now() - 60_000))
+      mockSchedule({
+        tasks: {
+          ...PAUSED_SHIPPED_DRAINS,
+          'architecture-maintainability': { type: 'cron', cronExpression: '0 7 * * *', enabled: true, providerId: null, model: null, prompt: null },
+          'security': { type: 'cron', cronExpression: '0 7 * * 1', enabled: true, providerId: null, model: null, prompt: null },
+        }
+      })
+      const snapshot = await loadSchedule()
+      readJSONFile.mockClear()
+
+      const due = await getDueTasks(null, { ...idle, schedule: snapshot })
+      expect(due.map(d => d.taskType)).toEqual(['architecture-maintainability', 'security'])
+      expect(readJSONFile).not.toHaveBeenCalled()
+    })
   })
 
   describe('getNextTaskType', () => {
+    it('forwards a preloaded schedule snapshot without reading disk', async () => {
+      parseCronToNextRun.mockReturnValue(new Date(Date.now() - 60_000))
+      mockSchedule({
+        tasks: {
+          ...PAUSED_SHIPPED_DRAINS,
+          'architecture-maintainability': { type: 'cron', cronExpression: '0 7 * * *', enabled: true, providerId: null, model: null, prompt: null },
+        }
+      })
+      const snapshot = await loadSchedule()
+      readJSONFile.mockClear()
+
+      expect(await getNextTaskType(null, { ...idle, schedule: snapshot }))
+        .toEqual({ taskType: 'architecture-maintainability', reason: 'cron-due' })
+      expect(readJSONFile).not.toHaveBeenCalled()
+    })
     it('ranks an app cron on a globally on-demand task above a drain', async () => {
       cronDueNow()
       isTaskTypeEnabledForApp.mockResolvedValue(true)
