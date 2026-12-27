@@ -8,7 +8,7 @@ import { useCodeDraft } from './codeDrafts.js';
 
 const FIRST_ROWS = 200;
 
-function CodeFileRow({ projectId, file, name, note, actions, aside, open, onToggle }) {
+function CodeFileRow({ projectId, file, name, note, actions, aside, open, targetLine, onToggle }) {
   const unsaved = useCodeDraft(projectId, file.path) !== null;
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
@@ -27,7 +27,7 @@ function CodeFileRow({ projectId, file, name, note, actions, aside, open, onTogg
         </button>
         {aside}
       </div>
-      {open && <div className="p-2 pt-1"><CodeFileEditor projectId={projectId} file={file} actions={actions} /></div>}
+      {open && <div className="p-2 pt-1"><CodeFileEditor projectId={projectId} file={file} actions={actions} targetLine={targetLine} /></div>}
     </li>
   );
 }
@@ -38,14 +38,15 @@ function CodeFileRow({ projectId, file, name, note, actions, aside, open, onTogg
  */
 export default function CodeFileRows({ code, files, label, folder = '', noteOf = null, actionsOf = null, asideOf = null }) {
   const [all, setAll] = useState(false);
-  const { projectId, openPath, setOpenPath } = code;
+  const { projectId, openPath, setOpenPath, openLine } = code;
   return (
     <>
       <ul aria-label={label} className="min-w-0 divide-y divide-port-border rounded border border-port-border">
         {(all ? files : files.slice(0, FIRST_ROWS)).map((file) => (
           <CodeFileRow key={file.path} projectId={projectId} file={file} name={file.path.slice(folder.length)}
             note={noteOf?.(file)} actions={actionsOf?.(file)} aside={asideOf?.(file)}
-            open={openPath === file.path} onToggle={() => setOpenPath(openPath === file.path ? null : file.path)} />
+            open={openPath === file.path} targetLine={openLine?.path === file.path ? openLine : null}
+            onToggle={() => setOpenPath(openPath === file.path ? null : file.path)} />
         ))}
       </ul>
       {!all && files.length > FIRST_ROWS && (

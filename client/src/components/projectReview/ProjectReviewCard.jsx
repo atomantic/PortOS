@@ -6,7 +6,30 @@ import Pill from '../ui/Pill';
 import { Link } from '../../lib/router/index.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { formatDateTime } from '../../lib/formatters.js';
+import { isShotCodePath } from '../../../../server/lib/musicVideo/musicVideoShotCode.js';
 import { Bot, Copy, ExternalLink } from '../icons';
+
+const CODE_WHERE_RE = /^([^\s:]+?)(?::(\d+)(?:[-:]\d+)?)?$/;
+
+/** Extract `{ path, line }` from a review finding's `where` (e.g. `scenes/s1/shot.py:4`) or `code-replace` edit. */
+export function parseCodeLocation(where, edit = null) {
+  if (typeof where === 'string') {
+    const match = where.trim().match(CODE_WHERE_RE);
+    if (match) {
+      const [, candidate, lineText] = match;
+      const hasLine = !!lineText;
+      const looksLikeFile = candidate.includes('/') || /\.[a-z0-9]{1,8}$/i.test(candidate);
+      if (isShotCodePath(candidate) && (hasLine || looksLikeFile || edit?.type === 'code-replace')) {
+        const line = hasLine ? Number.parseInt(lineText, 10) : null;
+        return { path: candidate, line: Number.isFinite(line) && line > 0 ? line : null };
+      }
+    }
+  }
+  if (edit?.type === 'code-replace' && isShotCodePath(edit.path)) {
+    return { path: edit.path, line: null };
+  }
+  return null;
+}
 
 const STATUS = {
   queued: { label: 'Queued', tone: 'muted' },
@@ -32,8 +55,9 @@ export function describeEdit(edit) {
   return null;
 }
 
-function Finding({ finding, canAct, selected, onSelect, onDecide, busy }) {
+function Finding({ finding, canAct, selected, onSelect, onDecide, onOpenCodeLocation, busy }) {
   const edit = describeEdit(finding.edit);
+  const codeLocation = onOpenCodeLocation ? parseCodeLocation(finding.where, finding.edit) : null;
   const open = finding.status === 'open';
   const checkboxId = `finding-${finding.id}`;
   return (
@@ -47,7 +71,27 @@ function Finding({ finding, canAct, selected, onSelect, onDecide, busy }) {
           <div className="flex flex-wrap items-center gap-1.5">
             <Pill size="xs" tone={SEVERITY_TONE[finding.severity]}>{finding.severity}</Pill>
             <Pill size="xs" tone="context">{finding.area}</Pill>
-            {finding.where && <span className="min-w-0 break-all text-[11px] text-port-text-muted">{finding.where}</span>}
+            {finding.where && (codeLocation ? (
+              <button
+                type="button"
+                onClick={() => onOpenCodeLocation(codeLocation)}
+                title={`Open ${codeLocation.path}${codeLocation.line ? ` at line ${codeLocation.line}` : ''}`}
+                className="min-w-0 break-all font-mono text-[11px] text-port-accent hover:underline"
+              >
+                {finding.where}
+              </button>
+            ) : (
+              <span className="min-w-0 break-all text-[11px] text-port-text-muted">{finding.where}</span>
+            ))}
+            {!finding.where && codeLocation && (
+              <button
+                type="button"
+                onClick={() => onOpenCodeLocation(codeLocation)}
+                className="min-w-0 break-all font-mono text-[11px] text-port-accent hover:underline"
+              >
+                Open {codeLocation.path}
+              </button>
+            )}
             {!open && <Pill size="xs" tone={finding.status === 'applied' ? 'success' : 'note'}>{FINDING_STATUS[finding.status]}</Pill>}
           </div>
           <p className="mt-1 text-sm font-medium text-port-text">{finding.title}</p>
@@ -85,7 +129,7 @@ function Finding({ finding, canAct, selected, onSelect, onDecide, busy }) {
  * `onCancel(review)` return promises; the card disables its controls meanwhile.
  * `about` names what a run looked at when that was less than the whole project.
  */
-export default function ProjectReviewCard({ review, about = null, onDecide, onApply, onCancel }) {
+export default function ProjectReviewCard({ review, about = null, onDecide, onApply, onCancel, onOpenCodeLocation = null }) {
   const [selected, setSelected] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
   const status = STATUS[review.status] || STATUS.queued;
@@ -123,7 +167,8 @@ export default function ProjectReviewCard({ review, about = null, onDecide, onAp
           {review.findings.map((finding) => (
             <Finding key={finding.id} finding={finding} canAct={review.status === 'reported'} busy={busy}
               selected={selected.has(finding.id)} onSelect={(on) => toggle(finding.id, on)}
-              onDecide={(decision) => run(() => onDecide(review, finding.id, decision))} />
+              onDecide={(decision) => run(() => onDecide(review, finding.id, decision))}
+              onOpenCodeLocation={onOpenCodeLocation} />
           ))}
         </ul>
       )}

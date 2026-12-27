@@ -110,10 +110,11 @@ export default function ProjectCodePanel({ project }) {
       {code.files && files.length === 0 && <p className="text-xs text-port-text-muted">No code yet.</p>}
       {files.length > 0 && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-port-text-muted">
-          <span>{pluralize(files.length, 'file', undefined, formatCount)} · {formatBytes(files.reduce((sum, file) => sum + file.bytes, 0))}, on this machine in</span>
-          <button type="button" onClick={() => copy(folderOnDisk)} title="Copy the folder, relative to the PortOS folder"
-            className="inline-flex min-h-[44px] min-w-0 items-center gap-1 break-all text-left font-mono text-port-accent hover:underline pointer-fine:sm:min-h-0">
-            {folderOnDisk} {copied ? <Check size={12} aria-label="Copied" /> : <Copy size={12} aria-hidden="true" />}
+          <span>{pluralize(files.length, 'file', undefined, formatCount)} · {formatBytes(files.reduce((sum, file) => sum + file.bytes, 0))} · Stored in this project&apos;s local code folder</span>
+          <button type="button" onClick={() => copy(folderOnDisk)} title="Copy local code folder path"
+            className="inline-flex min-h-[44px] min-w-0 items-center gap-1 text-left text-port-accent hover:underline pointer-fine:sm:min-h-0">
+            {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+            {copied ? 'Copied folder path' : 'Copy folder path'}
           </button>
         </div>
       )}
