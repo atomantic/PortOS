@@ -1,7 +1,7 @@
 /** Bounded Linux process descriptor counts, run only in a short-lived diagnostic child. */
 import { opendirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isDirectlyInvoked } from '../../scripts/lib/directInvocation.js';
 
 const MAX_PROCESSES = 4096;
 const MAX_PER_PROCESS = 100_000;
@@ -55,7 +55,7 @@ export function countLinuxFileDescriptors({ root = '/proc', now = () => performa
   return { rows, scanned, skipped, partial };
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (isDirectlyInvoked(import.meta.url)) {
   try { process.stdout.write(JSON.stringify(countLinuxFileDescriptors())); }
   catch { process.exitCode = 1; }
 }
