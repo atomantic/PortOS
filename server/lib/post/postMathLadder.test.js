@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { ADAPTIVE_SPECS } from './postAdaptive.js';
 import {
+  MATH_LADDERS,
   MATH_LADDER_TYPES,
   MATH_LADDER_MASTERY_DEFAULTS,
   isMathLadderType,
@@ -33,6 +34,35 @@ describe('postMathLadder', () => {
     expect(estimation).toEqual([20, 17, 14, 11, 8, 5, 3]);
   });
 
+  it('exposes composite serial-subtraction rungs with varied subtrahends, safe start ranges, and descriptive labels', () => {
+    const ladder = MATH_LADDERS['serial-subtraction'];
+    expect(ladder.levels).toHaveLength(9);
+
+    const subtrahends = new Set();
+    for (let i = 0; i < ladder.levels.length; i++) {
+      const rung = ladder.levels[i];
+      expect(rung).toEqual({
+        steps: expect.any(Number),
+        subtrahend: expect.any(Number),
+        startRange: [expect.any(Number), expect.any(Number)],
+      });
+      expect(rung.startRange[0]).toBeGreaterThanOrEqual(rung.steps * rung.subtrahend);
+      expect(rung.startRange[1]).toBeGreaterThan(rung.startRange[0]);
+      subtrahends.add(rung.subtrahend);
+    }
+    expect(subtrahends.size).toBeGreaterThanOrEqual(4);
+
+    const resolved = resolveMathLadderLevel('serial-subtraction', {});
+    for (const rung of resolved.levels) {
+      expect(rung.label).toBe(`${rung.config.steps} steps (-${rung.config.subtrahend})`);
+    }
+
+    // mathLadderLevelConfig returns a fresh clone so callers cannot mutate MATH_LADDERS.
+    const cfg = mathLadderLevelConfig('serial-subtraction', 0);
+    cfg.startRange[0] = 9999;
+    expect(MATH_LADDERS['serial-subtraction'].levels[0].startRange[0]).not.toBe(9999);
+  });
+
   it('advances each ladder rung by rung up to the hardest ADAPTIVE_SPECS bound', () => {
     for (const type of MATH_LADDER_TYPES) {
       const values = resolveMathLadderLevel(type, {}).levels.map(rung => rung.value);
@@ -42,7 +72,11 @@ describe('postMathLadder', () => {
         const res = resolveMathLadderLevel(type, stats);
         expect(res.level).toBe(level);
         expect(res.value).toBe(values[level]);
-        expect(res.config).toEqual({ [spec.field]: values[level] });
+        if (type === 'serial-subtraction') {
+          expect(res.config).toEqual(MATH_LADDERS['serial-subtraction'].levels[level]);
+        } else {
+          expect(res.config).toEqual({ [spec.field]: values[level] });
+        }
         expect(res.atHardest).toBe(level === values.length - 1);
         stats[level] = {
           samples: MATH_LADDER_MASTERY_DEFAULTS.minSamples,
@@ -62,9 +96,11 @@ describe('postMathLadder', () => {
     expect(mathLadderLevelForConfig('doubling-chain', { steps: 8 })).toBe(2);
     expect(mathLadderLevelForConfig('doubling-chain', { steps: 16 })).toBe(6);
     expect(mathLadderLevelForConfig('serial-subtraction', { steps: 20 })).toBe(8);
+    expect(mathLadderLevelForConfig('serial-subtraction', { steps: 11, subtrahend: 7 })).toBe(3);
     expect(mathLadderLevelForConfig('estimation', { tolerancePct: 3 })).toBe(6);
     // Legacy defaults that sit between grid rungs attribute to nearest in-bounds rung.
     expect(mathLadderLevelForConfig('serial-subtraction', { steps: 10 })).toBe(2);
+    expect(mathLadderLevelForConfig('serial-subtraction', { steps: 10, subtrahend: 7, startRange: [100, 200] })).toBe(2);
     expect(mathLadderLevelForConfig('estimation', { tolerancePct: 10 })).toBe(3);
     // Out-of-bounds values still return null.
     expect(mathLadderLevelForConfig('estimation', { tolerancePct: 99 })).toBeNull();
