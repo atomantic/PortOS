@@ -31,6 +31,7 @@ const startServer = async (root, toDevice, seen = []) => {
   const sent = {
     '/api/settings': read('settings.json'), '/api/tools': [read('tools/example.json')], '/api/apps': read('apps.json').apps,
     '/api/music-video/example-id/blender': { workspace: { path: root } },
+    '/api/voice/avatar/library': read('settings.json').voiceAvatarChannels,
     '/api/catalog/ingredients/example-place/photoreal': { files: { blend: root } },
     '/api/cos/learning/dashboard': { tasks: [{ lastFailure: { message: root } }] },
     '/api/cos/schedule/branch-reconcile': read('cos/task-schedule.json'),

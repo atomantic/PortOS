@@ -5,6 +5,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';
+import { hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
 import { defaultRequestBody } from '../lib/defaultRequestBody.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { isHostControlRoute } from '../lib/hostControlRoutes.js';
@@ -338,4 +339,15 @@ it('rejects padded partial MetaHuman controls and derives the portrait from the 
   expect(assigned.status).toBe(200);
   expect(assigned.body.channels[0].rig).toMatchObject({ ...rig, portraitCamera });
   expect((await getSettings()).voiceAvatarChannels.channels[0].rig).toEqual(rig);
+});
+
+it('gives a channel custom prompt to callers with host control only', async () => {
+  const agent = { name: 'Scout', speechStyle: 'brief', customPrompt: 'Synthetic note' };
+  expect((await request(app).patch(base + '/channels/0').send({ agent })).status).toBe(200);
+  const readFrom = async (address) => request(await hostControlApp(address, [[base, router]])).get(base + '/library');
+  expect((await readFrom('127.0.0.1')).body.channels[0].agent).toEqual(agent);
+  const remote = await readFrom(REMOTE_ADDRESS);
+  expect(remote.status).toBe(200);
+  expect(remote.headers['cache-control']).toBe('private, no-store');
+  expect(remote.body.channels[0].agent).toEqual({ name: 'Scout', speechStyle: 'brief' });
 });

@@ -107,7 +107,7 @@ const storedVoice = {
       role: 'Chief of Staff',
       traits: ['concise', 'warm'],
       speechStyle: 'casual and brief',
-      customPrompt: '',
+      customPrompt: 'Synthetic custom prompt',
     },
     tools: { enabled: false, maxIterations: 3 },
     codeAgent: { enabled: false, provider: '', model: '', announceOnComplete: true },
@@ -150,7 +150,10 @@ describe('voice config behind the default-deny gate (#10990, #13055, #16114)', (
       stt: { engine: 'whisper', language: 'en' },
       tts: { engine: 'piper', voice: 'example-voice', rate: 1 },
       vad: storedVoice.vad,
-      llm: { provider: 'ollama', model: 'auto', fastPath: null, personality: storedVoice.llm.personality },
+      llm: {
+        provider: 'ollama', model: 'auto', fastPath: null,
+        personality: { name: 'Alfred', role: 'Chief of Staff', traits: ['concise', 'warm'], speechStyle: 'casual and brief' },
+      },
     });
   });
 
