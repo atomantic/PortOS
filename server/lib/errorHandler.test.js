@@ -12,16 +12,27 @@ import {
   asyncHandler,
   buildErrorEnvelope,
   sendErrorResponse,
-  sanitizeContext
+  sanitizeContext,
+  isSilentRequest,
+  SILENT_REQUEST_HEADER,
 } from './errorHandler.js';
 import { registerEphemeralSecret, clearEphemeralSecrets } from './secretText.js';
 
 // Build a fake Express req/res pair. `res.status()` and `res.json()` are
 // chainable (they return `res`) to mirror Express, and `req.app.get('io')`
 // resolves to whatever io stub the test supplies (or null for the no-io path).
-function makeReqRes(io) {
+function makeReqRes(io, headers = {}) {
   const res = { status: vi.fn(() => res), json: vi.fn(() => res) };
-  const req = { method: 'GET', originalUrl: '/api/thing', app: { get: vi.fn(() => io) } };
+  const normalizedHeaders = Object.fromEntries(
+    Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]),
+  );
+  const req = {
+    method: 'GET',
+    originalUrl: '/api/thing',
+    headers: normalizedHeaders,
+    get: (name) => normalizedHeaders[name.toLowerCase()],
+    app: { get: vi.fn(() => io) },
+  };
   return { req, res };
 }
 
@@ -356,6 +367,52 @@ describe('errorHandler.js', () => {
 
       expect(res.json).toHaveBeenCalled();
       expect(next).not.toHaveBeenCalled();
+    });
+
+    it('skips socket broadcasting for non-critical silent requests while still publishing internal errorEvents, logging, and returning the HTTP envelope', () => {
+      const io = recordingOperatorIo();
+      const { req, res } = makeReqRes(io, { [SILENT_REQUEST_HEADER]: '1' });
+      const listener = vi.fn();
+      errorEvents.on('error', listener);
+      const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        errorMiddleware(new ServerError('db status down', { status: 503, code: 'DATABASE_STATUS_UNAVAILABLE', severity: 'warning' }), req, res, vi.fn());
+        expect(res.status).toHaveBeenCalledWith(503);
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+          code: 'DATABASE_STATUS_UNAVAILABLE',
+          error: 'db status down',
+        }));
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(listener).toHaveBeenCalledWith(
+          expect.objectContaining({ code: 'DATABASE_STATUS_UNAVAILABLE' }),
+          {},
+          { silent: true },
+        );
+        expect(io.emit).not.toHaveBeenCalled();
+        expect(errorLog).toHaveBeenCalledWith(expect.stringMatching(/^🗄️ Database unavailable \[GET \/api\/thing\]: db status down$/));
+      } finally {
+        errorEvents.off('error', listener);
+        errorLog.mockRestore();
+      }
+    });
+
+    it('still broadcasts critical errors over sockets even when X-PortOS-Silent is set', () => {
+      const io = recordingOperatorIo();
+      const { req, res } = makeReqRes(io, { [SILENT_REQUEST_HEADER]: '1' });
+      const listener = vi.fn();
+      errorEvents.on('error', listener);
+      const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        errorMiddleware(new ServerError('critical failure', { status: 500, severity: 'critical' }), req, res, vi.fn());
+        expect(res.status).toHaveBeenCalledWith(500);
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(io.emit).toHaveBeenCalledWith('error:occurred', expect.objectContaining({ severity: 'critical', message: 'critical failure' }));
+        expect(io.emit).toHaveBeenCalledWith('system:critical-error', expect.objectContaining({ message: 'critical failure' }));
+        expect(errorLog).toHaveBeenCalled();
+      } finally {
+        errorEvents.off('error', listener);
+        errorLog.mockRestore();
+      }
     });
   });
 
@@ -785,6 +842,92 @@ describe('errorHandler.js', () => {
       const line = logSpy.mock.calls[0][0];
       expect(line).toContain('bad=[unserializable]');
     });
+
+    it('skips socket broadcasting on silent requests for non-critical errors while preserving internal errorEvents, HTTP envelope, and logs', async () => {
+      const io = recordingOperatorIo();
+      const { req, res } = makeReqRes(io, { [SILENT_REQUEST_HEADER]: '1' });
+      const events = [];
+      trackListener((err, ctx, meta) => events.push({ err, ctx, meta }));
+
+      await asyncHandler(async () => {
+        throw new ServerError('Provider connection graph is unavailable on this install', {
+          status: 503,
+          code: 'PROVIDER_GRAPH_UNAVAILABLE',
+          severity: 'warning',
+        });
+      })(req, res, vi.fn());
+      await flushMicrotasks();
+
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+        code: 'PROVIDER_GRAPH_UNAVAILABLE',
+        error: 'Provider connection graph is unavailable on this install',
+      }));
+      expect(events).toHaveLength(1);
+      expect(events[0].err.code).toBe('PROVIDER_GRAPH_UNAVAILABLE');
+      expect(events[0].meta).toEqual({ silent: true });
+      expect(io.emit).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(logSpy).toHaveBeenCalledWith(
+        '🔌 Provider graph unavailable [GET /api/thing]: Provider connection graph is unavailable on this install',
+      );
+    });
+
+    it('logs DATABASE_STATUS_UNAVAILABLE as a single-line outage without stack trace and skips broadcast when silent', async () => {
+      const io = recordingOperatorIo();
+      const { req, res } = makeReqRes(io, { [SILENT_REQUEST_HEADER]: '1' });
+      const events = [];
+      trackListener((err, ctx, meta) => events.push({ err, ctx, meta }));
+
+      await asyncHandler(async () => {
+        throw new ServerError('Database status could not be read. Retry in Settings.', {
+          status: 503,
+          code: 'DATABASE_STATUS_UNAVAILABLE',
+          severity: 'warning',
+        });
+      })(req, res, vi.fn());
+      await flushMicrotasks();
+
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'DATABASE_STATUS_UNAVAILABLE' }));
+      expect(events).toHaveLength(1);
+      expect(events[0].err.code).toBe('DATABASE_STATUS_UNAVAILABLE');
+      expect(events[0].meta).toEqual({ silent: true });
+      expect(io.emit).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0]).toEqual([
+        '🗄️ Database unavailable [GET /api/thing]: Database status could not be read. Retry in Settings.',
+      ]);
+    });
+
+    it('still broadcasts critical errors on silent requests', async () => {
+      const io = recordingOperatorIo();
+      const { req, res } = makeReqRes(io, { [SILENT_REQUEST_HEADER]: '1' });
+      const events = [];
+      trackListener((err) => events.push(err));
+
+      await asyncHandler(async () => {
+        throw new ServerError('fatal crash', { status: 500, severity: 'critical' });
+      })(req, res, vi.fn());
+      await flushMicrotasks();
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(events).toHaveLength(1);
+      expect(io.emit).toHaveBeenCalledWith('error:occurred', expect.objectContaining({ severity: 'critical', message: 'fatal crash' }));
+      expect(io.emit).toHaveBeenCalledWith('system:critical-error', expect.objectContaining({ message: 'fatal crash' }));
+    });
+  });
+
+  describe('isSilentRequest', () => {
+    it('recognizes X-PortOS-Silent truthy values case-insensitively and ignores falsey or absent values', () => {
+      expect(isSilentRequest({ get: () => '1' })).toBe(true);
+      expect(isSilentRequest({ headers: { 'x-portos-silent': '1' } })).toBe(true);
+      expect(isSilentRequest({ headers: { 'X-PortOS-Silent': 'true' } })).toBe(true);
+      expect(isSilentRequest({ headers: { 'x-portos-silent': '0' } })).toBe(false);
+      expect(isSilentRequest({ headers: { 'x-portos-silent': 'false' } })).toBe(false);
+      expect(isSilentRequest({ headers: {} })).toBe(false);
+      expect(isSilentRequest(null)).toBe(false);
+    });
   });
 
   describe('sendErrorResponse', () => {
@@ -872,6 +1015,39 @@ describe('errorHandler.js', () => {
       expect(res.json.mock.calls[0][0].error).toBe('Request failed');
       expect(res.json.mock.calls[0][0].context).toEqual({ modelId: 'm' });
       errorEvents.off('error', listener);
+    });
+
+    it('publishes internal errorEvents with sanitized context on silent non-critical errors while suppressing socket emission, and still broadcasts critical errors', () => {
+      const res = makeRes();
+      const io = recordingOperatorIo();
+      const listener = vi.fn();
+      errorEvents.on('error', listener);
+      try {
+        sendErrorResponse(
+          res,
+          new ServerError('Provider execution failed', {
+            status: 500,
+            code: 'AI_PROVIDER_EXECUTION_FAILED',
+            context: { provider: 'claude', model: 'opus', apiKey: 'sk-secret' },
+          }),
+          { io, silent: true },
+        );
+        expect(res.status).toHaveBeenCalledWith(500);
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(listener).toHaveBeenCalledWith(
+          expect.objectContaining({ code: 'AI_PROVIDER_EXECUTION_FAILED' }),
+          { provider: 'claude', model: 'opus' },
+          { silent: true },
+        );
+        expect(io.emit).not.toHaveBeenCalled();
+
+        sendErrorResponse(makeRes(), new ServerError('critical failure', { status: 500, severity: 'critical' }), { io, silent: true });
+        expect(listener).toHaveBeenCalledTimes(2);
+        expect(io.emit).toHaveBeenCalledWith('error:occurred', expect.objectContaining({ severity: 'critical' }));
+        expect(io.emit).toHaveBeenCalledWith('system:critical-error', expect.objectContaining({ message: 'critical failure' }));
+      } finally {
+        errorEvents.off('error', listener);
+      }
     });
   });
 

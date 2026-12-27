@@ -2,7 +2,7 @@
 
 import os from 'node:os';
 import { join } from 'node:path';
-import { mkdir } from 'node:fs/promises';
+import { lstat, mkdir } from 'node:fs/promises';
 import { splashSlotSchema } from '../lib/schema/splashSlot.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { isLocalSplashModelId, isSplashSlotModelId, isSplashCacheDiskGib, isSplashContextWindow, recommendedSplashContext, splashPresetTargets, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN,
@@ -14,7 +14,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isPortInUse } from '../lib/platform.js';
 import { clearJlistCache, execPm2, getAppStatusStrict } from './pm2.js';
 import { emitToOperators } from './socketIo.js';
-import { isPreparedSplashLocalModel, listSplashLocalModels, presentSplashLocalModel, requireSplashLocalModel } from './splashLocalModels.js';
+import { isPreparedSplashLocalModel, listSplashLocalModels, presentSplashLocalModel, readSplashLocalCandidate, requireSplashLocalModel } from './splashLocalModels.js';
+import { pruneSplashLocalArtifacts } from './splashLocalCleanup.js';
 import {
   installPinnedSplash, probeSplashEndpoint, readInstalledSplashVersion, readPreparedSplashModels, removeSplashRelease, requireSplashModel,
   splashLaunchArgs, splashLaunchPrefix, splashRoot, SPLASH_UNSUPPORTED_REASON, SPLASH_VERSION, supportsManagedSplash,
@@ -83,9 +84,47 @@ const daemon = bundleDaemon(SPLASH_APP, PORT);
 const companionDaemon = bundleDaemon(SPLASH_COMPANION_APP, COMPANION_PORT);
 
 // Extra slots have stable PM2 identities and separate persistent KV caches.
-// The existing shared install lock serializes all prepare/start/stop/config
-// operations with primary and legacy companion lifecycle actions.
-const slotDaemon = port => bundleDaemon(`portos-splash-slot-${port}`, port);
+// Cache each port's daemon handle so per-instance operations share one lock.
+const slotDaemons = new Map();
+const slotDaemon = (port) => {
+  const key = Number(port);
+  let target = slotDaemons.get(key);
+  if (!target) {
+    target = bundleDaemon(`portos-splash-slot-${key}`, key);
+    slotDaemons.set(key, target);
+  }
+  return target;
+};
+
+// Two-tier bundle reader-writer lock:
+// - Exclusive write lock for shared bundle mutations (version-changing install,
+//   upgrade, uninstall) rejects when any bundle write or instance read is active.
+// - Shared read lock for instance-scoped operations (primary, companion, extra
+//   slots) allows concurrent independent instances while excluding bundle writes.
+let bundleWriteOperation = null;
+let bundleReaders = 0;
+
+export const getSplashBundleOperation = () => bundleWriteOperation;
+
+async function withBundleRead(run) {
+  if (bundleWriteOperation) throw fail('Another Splash operation is in progress.');
+  bundleReaders += 1;
+  try {
+    return await run();
+  } finally {
+    bundleReaders -= 1;
+  }
+}
+
+async function withBundleWrite(state, run) {
+  if (bundleWriteOperation || bundleReaders > 0) throw fail('Another Splash operation is in progress.');
+  bundleWriteOperation = state;
+  try {
+    return await run();
+  } finally {
+    bundleWriteOperation = null;
+  }
+}
 
 async function configuredSplashSlots() {
   const { readSettingsStrict } = await settingsService();
@@ -156,7 +195,7 @@ export async function getSplashSlots() {
   const result = {
     primaryModel: primary, companionSupported: os.totalmem() / 2 ** 30 >= SPLASH_COMPANION_MIN_HOST_GIB,
     localModels: candidates,
-    supported, installed: version === SPLASH_VERSION, prepared, operation: daemon.operation(),
+    supported, installed: version === SPLASH_VERSION, prepared, operation: bundleWriteOperation,
     slots: await Promise.all(slots.map(async slot => {
       const target = slotDaemon(slot.port);
       const [status, endpoint, listening] = await Promise.all([
@@ -168,6 +207,7 @@ export async function getSplashSlots() {
         ...slot, ...(localSelected ? { localModelAvailable: Boolean(localModel), modelLabel: localModel?.label || slot.name } : {}),
         endpoint: `http://127.0.0.1:${slot.port}/v1`,
         managed: status.owned, active: Boolean(status.active),
+        operation: target.operation(),
         state: endpoint.state === 'external' ? (status.owned ? 'running' : 'external')
           : status.active ? 'starting' : status.app === null ? 'unknown' : listening ? 'port-in-use' : 'stopped',
         servedModel: endpoint.model || null, prepared: localSelected ? Boolean(localModel?.prepared) : prepared.includes(slot.model),
@@ -181,7 +221,7 @@ export async function getSplashSlots() {
 
 export function saveSplashSlot(input) {
   const slot = splashSlotSchema.parse(input);
-  return withSplashOperation('slot-save', async () => {
+  return withInstanceOperation(slotDaemon(slot.port), 'slot-save', async () => {
     if (isLocalSplashModelId(slot.model)) await requireSplashLocalModel(slot.model);
     if (slot.maxMemoryGib > Math.floor(os.totalmem() / 2 ** 30)) throw fail('A Splash instance memory budget cannot exceed host memory.', 400);
     const version = await readInstalledSplashVersion();
@@ -198,7 +238,7 @@ export function saveSplashSlot(input) {
 }
 
 export function removeSplashSlot(port) {
-  return withSplashOperation('slot-remove', async () => {
+  return withInstanceOperation(slotDaemon(port), 'slot-remove', async () => {
     await requireSlot(port);
     const version = await readInstalledSplashVersion();
     const target = slotDaemon(port);
@@ -214,7 +254,7 @@ export function removeSplashSlot(port) {
 }
 
 export function prepareSplashSlot(port, { onProgress = () => {}, signal } = {}) {
-  return withSplashOperation('slot-prepare', async () => {
+  return withInstanceOperation(slotDaemon(port), 'slot-prepare', async () => {
     const slot = await requireSlot(port);
     const version = await readInstalledSplashVersion();
     if (version !== SPLASH_VERSION) throw fail('Install or update primary Splash before preparing an instance.', 400);
@@ -226,7 +266,7 @@ export function prepareSplashSlot(port, { onProgress = () => {}, signal } = {}) 
 }
 
 export function startSplashSlot(port) {
-  return withSplashOperation('slot-start', async () => {
+  return withInstanceOperation(slotDaemon(port), 'slot-start', async () => {
     const slot = await requireSlot(port);
     const version = await readInstalledSplashVersion();
     if (version !== SPLASH_VERSION) throw fail('Install or update primary Splash before starting an instance.', 400);
@@ -263,7 +303,7 @@ export function startSplashSlot(port) {
 }
 
 export function stopSplashSlot(port) {
-  return withSplashOperation('slot-stop', async () => {
+  return withInstanceOperation(slotDaemon(port), 'slot-stop', async () => {
     await requireSlot(port);
     const target = slotDaemon(port);
     await target.remove(await target.requireStatus(await readInstalledSplashVersion()));
@@ -314,7 +354,7 @@ export async function getSplashManagedState({ includeLogs = false } = {}) {
   const repairRecommended = owned && ['errored', 'stopped'].includes(app.status);
   return {
     installed: Boolean(version),
-    canUninstall: Boolean(version && !daemon.operation() && (app?.status === 'not_found' || repairRecommended)),
+    canUninstall: Boolean(version && !daemon.operation() && !bundleWriteOperation && bundleReaders === 0 && (app?.status === 'not_found' || repairRecommended)),
     requestedContextWindow,
     requestedCacheDiskGib,
     ...preparation,
@@ -331,10 +371,61 @@ export async function getSplashManagedState({ includeLogs = false } = {}) {
   };
 }
 
-async function withSplashOperation(state, run) {
+async function assertSplashSupported() {
   if (!usesInstallSidecars()) throw fail(ISOLATED_SIDECARS_REASON, 503, 'SIDECAR_UNAVAILABLE');
   if (!await supportsManagedSplash()) throw fail(SPLASH_UNSUPPORTED_REASON, 400, 'SPLASH_UNSUPPORTED');
-  return daemon.withOperation(state, run);
+}
+
+async function withInstanceOperation(targetDaemon, state, run) {
+  await assertSplashSupported();
+  return withBundleRead(() => targetDaemon.withOperation(state, run));
+}
+
+async function withExclusiveBundleOperation(state, run) {
+  await assertSplashSupported();
+  return withBundleWrite(state, () => daemon.withOperation(state, run));
+}
+
+/** Coordinate Ollama deletion with preparation/launch so a served GGUF cannot disappear. */
+export async function deleteOllamaModelWithSplashCleanup(name, remove) {
+  if (!usesInstallSidecars() || !await supportsManagedSplash()) return remove();
+  const root = splashRoot();
+  const exists = await lstat(root).then(info => info.isDirectory(), error => {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  });
+  if (!exists || !await readSplashLocalCandidate(name)) return remove();
+  return withExclusiveBundleOperation('model-delete', async () => {
+    const model = await readSplashLocalCandidate(name);
+    if (!model) return remove();
+    const slots = await configuredSplashSlots();
+    const primary = await configuredSplashModel({ forStart: true });
+    if (primary === model.id || slots.some(slot => slot.model === model.id)) {
+      throw fail('This model is configured in Splash. Stop that instance and select another model before deleting.', 409, 'SPLASH_MODEL_IN_USE');
+    }
+    // A running process can temporarily differ from its saved selection. Verify
+    // reachable listeners before removing the source or a model-specific cache.
+    for (const port of [PORT, COMPANION_PORT, ...slots.map(slot => slot.port)]) {
+      if (!await isPortInUse(port)) continue;
+      const endpoint = await probeSplashEndpoint(model.id, { port });
+      if (endpoint.state !== 'external' || [model.id, `local/${model.id}`].includes(endpoint.model)) {
+        throw fail('Could not verify that Splash has released this model. Stop the instance or retry when it is ready.', 409, 'SPLASH_MODEL_IN_USE');
+      }
+    }
+    const result = await remove();
+    if (!result.success) return result;
+    emitToOperators('splash:slots:changed');
+    try {
+      // Aliases with identical weight/projector digests share one staging path.
+      if (!(await listSplashLocalModels()).some(candidate => candidate.id === model.id)) {
+        await pruneSplashLocalArtifacts(root, model.id);
+      }
+    } catch (error) {
+      console.warn(`⚠️ Splash cache cleanup after model deletion failed: ${error.message}`);
+      return { ...result, cleanupWarning: 'Model deleted, but Splash cache cleanup could not be verified.' };
+    }
+    return result;
+  });
 }
 
 function guardedProgress(onProgress) {
@@ -358,20 +449,24 @@ async function selectedSplashModelForSetup(expectedModel) {
   return resolveSplashModel(id);
 }
 
-export function installSplashRuntime({ onProgress = () => {}, signal, expectedModel } = {}) {
-  return withSplashOperation('install', async () => {
-    const model = await selectedSplashModelForSetup(expectedModel);
+export async function installSplashRuntime({ onProgress = () => {}, signal, expectedModel } = {}) {
+  await assertSplashSupported();
+  return daemon.withOperation('install', async () => {
     const version = await readInstalledSplashVersion();
-    signal?.throwIfAborted();
-    if (version) {
-      const status = await daemon.requireStatus(version);
+    const runInstall = async () => {
+      const model = await selectedSplashModelForSetup(expectedModel);
       signal?.throwIfAborted();
-      if (status.owned && status.active) throw fail('Stop the PortOS-managed Splash server before updating it.');
-      if (version !== SPLASH_VERSION) await assertCompanionStoppedForBundleChange(version);
-      if (status.owned) await daemon.remove(status);
-    }
-    await installPinnedSplash({ previousVersion: version, modelId: model.id, emit: guardedProgress(onProgress), signal });
-    return { success: true, message: `Splash ${SPLASH_VERSION} and ${model.label} are installed. Start Splash when ready.` };
+      if (version) {
+        const status = await daemon.requireStatus(version);
+        signal?.throwIfAborted();
+        if (status.owned && status.active) throw fail('Stop the PortOS-managed Splash server before updating it.');
+        if (version !== SPLASH_VERSION) await assertCompanionStoppedForBundleChange(version);
+        if (status.owned) await daemon.remove(status);
+      }
+      await installPinnedSplash({ previousVersion: version, modelId: model.id, emit: guardedProgress(onProgress), signal });
+      return { success: true, message: `Splash ${SPLASH_VERSION} and ${model.label} are installed. Start Splash when ready.` };
+    };
+    return version === SPLASH_VERSION ? withBundleRead(runInstall) : withBundleWrite('install', runInstall);
   });
 }
 
@@ -398,7 +493,7 @@ async function restorePreviousSplashAfterFailedUpgrade({ version, model, primary
  * the port are never stopped or replaced.
  */
 export function upgradeSplashRuntime({ onProgress = () => {}, signal, expectedModel } = {}) {
-  return withSplashOperation('upgrade', async () => {
+  return withExclusiveBundleOperation('upgrade', async () => {
     const emit = guardedProgress(onProgress);
     const model = await selectedSplashModelForSetup(expectedModel);
     const version = await readInstalledSplashVersion();
@@ -505,7 +600,7 @@ export function upgradeSplashRuntime({ onProgress = () => {}, signal, expectedMo
 }
 
 export function saveSplashContextWindow(contextWindow) {
-  return withSplashOperation('context', async () => {
+  return withInstanceOperation(daemon, 'context', async () => {
     if (!isSplashContextWindow(contextWindow)) throw fail('Choose a supported Splash context window.', 400, 'SPLASH_INVALID_CONTEXT');
     const { active } = await daemon.requireStatus();
     if (active || await daemon.hasListener()) {
@@ -524,7 +619,7 @@ export function saveSplashContextWindow(contextWindow) {
 }
 
 export function saveSplashCacheDisk(cacheDiskGib) {
-  return withSplashOperation('cache-disk', async () => {
+  return withInstanceOperation(daemon, 'cache-disk', async () => {
     if (!isSplashCacheDiskGib(cacheDiskGib)) throw fail('Choose a supported Splash SSD cache quota.', 400, 'SPLASH_INVALID_CACHE_DISK');
     const { active } = await daemon.requireStatus();
     if (active || await daemon.hasListener()) {
@@ -543,7 +638,7 @@ export function saveSplashCacheDisk(cacheDiskGib) {
 }
 
 export function saveSplashModel(modelId) {
-  return withSplashOperation('model', async () => {
+  return withInstanceOperation(daemon, 'model', async () => {
     const model = await resolveSplashModel(modelId);
     const { active } = await daemon.requireStatus();
     if (active || await daemon.hasListener()) {
@@ -632,7 +727,7 @@ async function launchPrimarySplashUnlocked(version, model, emit) {
 }
 
 export function startSplashServer({ onProgress = () => {}, expectedModel } = {}) {
-  return withSplashOperation('start', async () => {
+  return withInstanceOperation(daemon, 'start', async () => {
     const version = await readInstalledSplashVersion();
     if (!version) throw fail('Install Splash and a model before starting.', 400, 'SPLASH_NOT_INSTALLED');
     const model = await selectedSplashModelForSetup(expectedModel);
@@ -643,7 +738,7 @@ export function startSplashServer({ onProgress = () => {}, expectedModel } = {})
 }
 
 export function uninstallSplashRuntime() {
-  return withSplashOperation('uninstall', async () => {
+  return withExclusiveBundleOperation('uninstall', async () => {
     const version = await readInstalledSplashVersion();
     if (!version) throw fail('There is no PortOS-managed Splash release to uninstall.');
     const status = await daemon.requireStatus(version);
@@ -660,7 +755,7 @@ export function uninstallSplashRuntime() {
 }
 
 export function stopSplashServer() {
-  return withSplashOperation('stop', async () => {
+  return withInstanceOperation(daemon, 'stop', async () => {
     const version = await readInstalledSplashVersion();
     await daemon.remove(await daemon.requireStatus(version));
     emitToOperators('providers:changed');
@@ -685,12 +780,13 @@ export async function getSplashCompanionStatus({ includeLogs = false } = {}) {
   const prepared = models.includes(SPLASH_COMPANION_MODEL);
   const managed = pm2.owned && pm2.active;
   const answer = probe.state !== 'missing' && probe.state !== 'unavailable';
+  const busy = Boolean(companionDaemon.operation() || bundleWriteOperation);
   return {
     supported, installed, version, managed, prepared, model: SPLASH_COMPANION_MODEL,
     state: managed ? (probe.state === 'external' ? 'running' : 'starting') : answer ? 'external' : 'stopped',
     endpoint: `${SPLASH_COMPANION_ORIGIN}/v1`,
-    canStart: prepared && !managed && !answer && !daemon.operation(),
-    canInstall: !prepared && !managed && !answer && !daemon.operation(),
+    canStart: prepared && !managed && !answer && !busy,
+    canInstall: !prepared && !managed && !answer && !busy,
     recentLogs: includeLogs ? await companionDaemon.recentLogs(pm2) : [],
   };
 }
@@ -704,7 +800,7 @@ async function requireCompanionVersion() {
 }
 
 export function prepareSplashCompanion({ onProgress = () => {}, signal } = {}) {
-  return withSplashOperation('companion-prepare', async () => {
+  return withInstanceOperation(companionDaemon, 'companion-prepare', async () => {
     const version = await requireCompanionVersion();
     const status = await companionDaemon.requireStatus(version);
     if (status.active) throw fail('Stop the Splash companion before preparing its model.');
@@ -740,7 +836,7 @@ async function launchCompanionSplashUnlocked(version) {
 }
 
 export function startSplashCompanion() {
-  return withSplashOperation('companion-start', async () => {
+  return withInstanceOperation(companionDaemon, 'companion-start', async () => {
     const version = await requireCompanionVersion();
     await launchCompanionSplashUnlocked(version);
     emitToOperators('providers:changed');
@@ -748,7 +844,7 @@ export function startSplashCompanion() {
 }
 
 export function stopSplashCompanion() {
-  return withSplashOperation('companion-stop', async () => {
+  return withInstanceOperation(companionDaemon, 'companion-stop', async () => {
     const version = await readInstalledSplashVersion();
     await companionDaemon.remove(await companionDaemon.requireStatus(version));
     emitToOperators('providers:changed');

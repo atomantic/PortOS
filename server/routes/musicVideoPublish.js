@@ -36,7 +36,7 @@ import {
   musicVideoYoutubeThumbnailPaintSchema,
 } from '../lib/musicVideo/routeValidation/publish.js';
 import { uploadSingle } from '../lib/multipart.js';
-import { requireProject } from '../services/musicVideo/requireProject.js';
+import { requireProject } from '../services/mediaPublish/owners.js';
 import { previewPublishKitCopy, startPublishKitBuild, getPublishKitCropPreview, attachPublishKitSseClient, cancelPublishKitBuild, draftPublishKitCopy, updatePublishKitCopy, finalRenderFile, capturePublishKitFrame, describePublishFrameSource } from '../services/musicVideo/publishKit.js';
 import { preparePublishDraft, previewPublishPost, discardPublishDraft, listPublishDrafts, recordPublishPost, removePublishPost, prepareCrossLinkEdit, setPublishCrossLinks } from '../services/musicVideo/publish/index.js';
 import { getPublishPlatforms, updatePublishPlatforms, publishHistory } from '../services/musicVideo/publish/platforms.js';

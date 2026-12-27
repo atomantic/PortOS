@@ -327,7 +327,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       title: 'Enable executive-control drills',
       detail: 'Add Task Switching, Go / No-Go, and Flanker to cognitive practice',
       drillType: null,
-      deepLink: '/post/config',
+      deepLink: '/post/config?tab=cognitive',
       practicedToday: false,
     });
   }

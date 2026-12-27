@@ -329,3 +329,74 @@ describe('getSuggestions', () => {
     expect(card.runnerFamilies).toContain('flux2');
   });
 });
+
+describe('Discover "Show mature" (nsfw)', () => {
+  const withImages = (model) => ({
+    ...model,
+    modelVersions: model.modelVersions.map((v) => ({
+      ...v,
+      images: [
+        { url: `https://civitai.com/${model.id}-first.jpg`, nsfwLevel: 8 },
+        { url: `https://civitai.com/${model.id}-tame.jpg`, nsfwLevel: 1 },
+      ],
+    })),
+  });
+  const makeFetch = (urls) => async (url) => {
+    urls.push(url);
+    const m = url.match(/api\/v1\/models\/(\d+)$/);
+    if (m) return mockJsonResponse(withImages(buildModel(Number(m[1]), `Curated-${m[1]}`, 'Flux.1 D')));
+    const search = new URL(url);
+    const bm = search.searchParams.getAll('baseModels')[0];
+    return mockJsonResponse({ items: [withImages(buildModel(7000, `Top-${bm}`, bm))] });
+  };
+  const searchUrls = (urls) => urls.filter((u) => u.includes('/models?'));
+
+  it('getSuggestions sends nsfw=true to Civitai and uses the first preview image', async () => {
+    const urls = [];
+    const out = await svc.getSuggestions({ fetchImpl: makeFetch(urls), nsfw: true });
+    expect(searchUrls(urls).length).toBeGreaterThan(0);
+    for (const u of searchUrls(urls)) expect(new URL(u).searchParams.get('nsfw')).toBe('true');
+    expect(out.runners.mflux[0].previewImageUrl).toContain('7000-first.jpg');
+    expect(out.curated[0].previewImageUrl).toContain('-first.jpg');
+  });
+
+  it('getSuggestions defaults to nsfw=false and the tamest preview image', async () => {
+    const urls = [];
+    const out = await svc.getSuggestions({ fetchImpl: makeFetch(urls) });
+    for (const u of searchUrls(urls)) expect(new URL(u).searchParams.get('nsfw')).toBe('false');
+    expect(out.runners.mflux[0].previewImageUrl).toContain('7000-tame.jpg');
+    expect(out.curated[0].previewImageUrl).toContain('-tame.jpg');
+  });
+
+  it('caches the SFW and mature top-N separately', async () => {
+    const urls = [];
+    const fetchImpl = makeFetch(urls);
+    const sfw = await svc.getSuggestions({ fetchImpl });
+    const afterSfw = searchUrls(urls).length;
+    const mature = await svc.getSuggestions({ fetchImpl, nsfw: true });
+    // Mature must not be served from the SFW cache entry.
+    expect(searchUrls(urls).length).toBeGreaterThan(afterSfw);
+    expect(sfw.runners.mflux[0].previewImageUrl).toContain('tame');
+    expect(mature.runners.mflux[0].previewImageUrl).toContain('first');
+    const afterMature = urls.length;
+    // Both flags are now cached independently.
+    const sfwAgain = await svc.getSuggestions({ fetchImpl });
+    const matureAgain = await svc.getSuggestions({ fetchImpl, nsfw: true });
+    expect(urls.length).toBe(afterMature);
+    expect(sfwAgain.runners.mflux[0].previewImageUrl).toContain('tame');
+    expect(matureAgain.runners.mflux[0].previewImageUrl).toContain('first');
+    expect(sfwAgain.curated[0].previewImageUrl).toContain('tame');
+    expect(matureAgain.curated[0].previewImageUrl).toContain('first');
+  });
+
+  it('searchLorasInFamily forwards nsfw and picks the matching preview', async () => {
+    const urls = [];
+    const fetchImpl = makeFetch(urls);
+    const mature = await svc.searchLorasInFamily({ runnerFamily: 'mflux', query: 'a', nsfw: true, fetchImpl });
+    expect(new URL(urls.at(-1)).searchParams.get('nsfw')).toBe('true');
+    expect(mature.items[0].previewImageUrl).toContain('first');
+    const sfw = await svc.searchLorasInFamily({ runnerFamily: 'mflux', query: 'a', fetchImpl });
+    expect(new URL(urls.at(-1)).searchParams.get('nsfw')).toBe('false');
+    expect(sfw.items[0].previewImageUrl).toContain('tame');
+  });
+});

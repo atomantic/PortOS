@@ -220,7 +220,7 @@ export function buildPublishCopyPrompt(project, { notes = '', spentUsd = null, l
     links.youtube ? `Full video URL: ${links.youtube}` : null,
     links.song ? `Song URL: ${links.song}` : null,
   ].filter(Boolean).join('\n');
-  const facts = [inc.title && project?.name ? `Song title: ${project.name}` : null, spend || null, linkLines || null].filter(Boolean).join('\n');
+  const facts = [inc.title && project?.name ? `${project.source?.timelineId ? 'Video' : 'Song'} title: ${project.name}` : null, spend || null, linkLines || null].filter(Boolean).join('\n');
   const wanted = PUBLISH_PLATFORMS.filter((p) => platforms.includes(p));
   const lessonText = lessons
     .filter((l) => wanted.includes(l.platform) && (l.reception || l.notes))
@@ -231,7 +231,7 @@ export function buildPublishCopyPrompt(project, { notes = '', spentUsd = null, l
   const chaptersBlock = fenceBlockReport('Chapters', chapters, PUBLISH_COPY_CHAPTERS_MAX);
   const lessonsBlock = fenceBlockReport('How the artist rated earlier posts (lean toward what landed, avoid what did not)', lessonText, PUBLISH_COPY_LESSONS_MAX);
   const prompt = [
-    `You write release copy for a music video the user made. Write in the first person as the artist: plain, specific, no hype words, no emoji, ${inc.hashtags ? 'no hashtags except where a field asks for them' : 'no hashtags anywhere'}.`,
+    `You write release copy for a ${project?.source?.timelineId ? 'video' : 'music video'} the user made. Write in the first person as the artist: plain, specific, no hype words, no emoji, ${inc.hashtags ? 'no hashtags except where a field asks for them' : 'no hashtags anywhere'}.`,
     options.length === 'short' ? 'Keep every post to a sentence or two. Leave out anything not needed.' : '',
     'Use ONLY facts given below. Never invent costs, tools, durations, lyrics, song titles or events, and do not mention anything the artist did not give you.',
     facts,

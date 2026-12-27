@@ -1,5 +1,5 @@
 // `installStandaloneDownloadHandler(onDownload)` delegates same-origin download links on share-capable
-// touch browsers / Home Screen apps to `DownloadManager`.
+// touch browsers / Home Screen apps to `DownloadManager`. Desktop opts in per Share link.
 //
 // `prepareDownload` fetches a File for a fresh Save tap, `assetDownloadUrl` requests an attachment
 // from static mounts, and `isStandalonePwa` detects Home Screen mode.
@@ -81,19 +81,23 @@ export async function prepareDownload({ url, filename }, signal, onProgress) {
   return file;
 }
 
+export const supportsFileSharing = () => typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+
 // Returns an uninstall function. Capture phase so it runs before the browser's
 // default download navigation.
 export function installStandaloneDownloadHandler(onDownload) {
   const mobile = isStandalonePwa() || window.matchMedia?.('(pointer: coarse)')?.matches;
-  if (!mobile || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return () => {};
+  if (!supportsFileSharing()) return () => {};
   const onClick = (event) => {
     if (event.defaultPrevented || event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const anchor = event.target?.closest?.('a[download][href]');
     if (!anchor || anchor.hasAttribute('data-native-download')) return;
+    const share = anchor.hasAttribute('data-share-file');
+    if (!mobile && !share) return;
     const url = new URL(anchor.href, window.location.href);
     if (url.origin !== window.location.origin) return;
     event.preventDefault();
-    onDownload({ url: url.href, filename: filenameFor(anchor, url) });
+    onDownload({ url: url.href, filename: filenameFor(anchor, url), share });
   };
   document.addEventListener('click', onClick, true);
   return () => document.removeEventListener('click', onClick, true);

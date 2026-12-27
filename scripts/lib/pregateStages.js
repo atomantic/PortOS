@@ -3,9 +3,9 @@ import { constants } from 'node:os';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import { MACOS_NATIVE_TESTS } from './ciPlanRules.js';
 import { needsBrowserFidelity } from './browserFidelity.js';
-import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles } from './actionlint.js';
-import { probeShellcheck, selectShellFiles } from './shellcheck.js';
-import { RUFF_VERSION, probeRuff, selectPythonFiles, touchesRuffConfig } from './ruff.js';
+import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles, touchesActionlintTooling } from './actionlint.js';
+import { probeShellcheck, selectShellFiles, touchesShellcheckTooling } from './shellcheck.js';
+import { RUFF_VERSION, probeRuff, selectPythonFiles, touchesRuffConfig, touchesRuffTooling } from './ruff.js';
 import { resolveTestChrome } from './testChrome.js';
 import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './nearestTests.js';
 import { runStage } from './pregateProcessGroup.js';
@@ -85,21 +85,22 @@ function suiteSelected(plan, suite) {
   return suite === 'browser' ? (plan.browser?.files?.length ?? 0) > 0 : Boolean(plan[suite]);
 }
 
-/** Does the plan lint any workflow file? A full plan lints them all. */
+/** Does the plan lint any workflow file or actionlint tooling? A full plan lints them all. */
 export function workflowLintSelected(plan) {
-  return plan.lint.mode === 'full' || (plan.lint.mode === 'files' && selectWorkflowFiles(plan.lint.files).length > 0);
+  return plan.lint.mode === 'full'
+    || (plan.lint.mode === 'files' && (selectWorkflowFiles(plan.lint.files).length > 0 || touchesActionlintTooling(plan.lint.files)));
 }
 
-/** Does the plan lint any eligible shell script? A full plan lints them all. */
+/** Does the plan lint any eligible shell script or shellcheck tooling? A full plan lints them all. */
 export function shellLintSelected(plan) {
   return plan.lint.mode === 'full'
-    || (plan.lint.mode === 'files' && (Boolean(plan.shellLint) || selectShellFiles(plan.lint.files).length > 0));
+    || (plan.lint.mode === 'files' && (Boolean(plan.shellLint) || selectShellFiles(plan.lint.files).length > 0 || touchesShellcheckTooling(plan.lint.files)));
 }
 
-/** Does the plan lint any eligible Python file or Ruff config? A full plan lints them all. */
+/** Does the plan lint any eligible Python file, Ruff config, or Ruff tooling? A full plan lints them all. */
 export function pythonLintSelected(plan) {
   return plan.lint.mode === 'full'
-    || (plan.lint.mode === 'files' && (selectPythonFiles(plan.lint.files).length > 0 || touchesRuffConfig(plan.lint.files)));
+    || (plan.lint.mode === 'files' && (selectPythonFiles(plan.lint.files).length > 0 || touchesRuffConfig(plan.lint.files) || touchesRuffTooling(plan.lint.files)));
 }
 
 /** The command that runs exactly these client suites from the client workspace. */

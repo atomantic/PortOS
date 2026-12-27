@@ -3,7 +3,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useNavigate, useParams } from '../../lib/router/index.js';
 import { ScanEye, ChevronDown, ChevronUp, Image as ImageIcon, Film, X, Copy } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
-import { formatDateTime } from '../../lib/formatters';
+import { summarizeMediaPromptExamination } from '../../../../lib/mediaPromptHistorySummary.js';
+import MediaPromptHistoryTable, { ExaminationThumbnail } from './MediaPromptHistoryTable';
 import useProviderModels from '../../hooks/useProviderModels';
 import { isCompositeProviderId } from '../../lib/providers/providerRef.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -29,7 +30,7 @@ const HISTORY_EVENTS = ['media-prompt-history:changed'];
 const LS_KEY_PROVIDER = 'portos_prompt_from_media_provider';
 const LS_KEY_MODEL = 'portos_prompt_from_media_model';
 const LS_KEY_EFFORT = 'portos_prompt_from_media_effort';
-const secondaryAction = 'min-h-[36px] rounded-lg border border-port-border px-3 py-1.5 text-xs text-gray-300 hover:bg-port-border/50 focus-visible:outline-port-accent disabled:opacity-50';
+const secondaryAction = 'min-h-[36px] rounded-lg border border-port-border px-3 py-1.5 text-xs text-port-text-muted hover:bg-port-border/50 focus-visible:outline-port-accent disabled:opacity-50';
 const primaryAction = 'port-studio-btn port-studio-btn-primary gap-1.5 min-h-[36px]';
 
 const visionProviderFilter = (p) => p.enabled && (p.type === 'api' || isVisionCapableCliProvider(p));
@@ -50,11 +51,7 @@ function SourceThumb({ source }) {
   if (source.previewUrl) {
     return <img src={source.previewUrl} alt="" className="w-16 h-16 rounded object-cover bg-port-bg" />;
   }
-  return (
-    <div className="w-16 h-16 rounded bg-port-bg border border-port-border flex items-center justify-center text-gray-500">
-      {source.sourceKind === 'image' ? <ImageIcon className="w-6 h-6" /> : <Film className="w-6 h-6" />}
-    </div>
-  );
+  return <ExaminationThumbnail source={source} />;
 }
 
 /**
@@ -95,6 +92,7 @@ export default function PromptFromMedia({
   const [nativeConsentSource, setNativeConsentSource] = useState(null);
   const [nativeRunning, setNativeRunning] = useState(false);
   const mediaRequest = useRef(null);
+  const formRef = useRef(null);
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
   const [videoPickerOpen, setVideoPickerOpen] = useState(false);
   const [wantImage, setWantImage] = useState(kindDefault !== 'video');
@@ -102,6 +100,13 @@ export default function PromptFromMedia({
   const [effort, setEffort] = useState(() => (preferLocal ? '' : safeReadStorage(LS_KEY_EFFORT) || ''));
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState(null);
+  const [analysisError, setAnalysisError] = useState('');
+  // Asset identity, not the host item's object identity, owns an analysis.
+  // A socket/refetch can re-create the same item's metadata while it is running.
+  const hostSource = sourceFromItem(initialSource);
+  const hostSourceKey = hostSource ? JSON.stringify([hostSource.sourceKind, hostSource.filename, hostSource.videoId]) : null;
+  const latestHostSource = useRef(hostSource);
+  useLayoutEffect(() => { latestHostSource.current = hostSource; });
   const { idsByProvider: visionIds, defaultBackend } = useVisionModelIds(isOpen);
   const modelFilter = useCallback(
     (id, provider) => visionLocalModelFilter(id, provider, visionIds),
@@ -143,7 +148,7 @@ export default function PromptFromMedia({
     }
   }, [preferLocal, providers, providersLoading, setSelectedProviderId, setSelectedModel]);
 
-  const { data: history, error: historyError, updateData: setHistory } = useSocketResource(
+  const { data: history, error: historyError, loading: historyLoading, refetch: retryHistory, updateData: setHistory } = useSocketResource(
     ({ signal }) => listMediaPromptExaminations(historyOffset, { silent: true, signal }),
     { events: HISTORY_EVENTS, resourceKey: historyOffset, enabled: isOpen && showHistory },
   );
@@ -155,12 +160,13 @@ export default function PromptFromMedia({
     setNativeRunning(false);
     setNativeConsentSource(null);
     setResult(null);
+    setAnalysisError('');
   }, []);
 
   // Invalidate the old request as the new route or host source commits.
   useLayoutEffect(() => {
     resetAnalysis();
-    setSource(examinationId ? null : sourceFromItem(initialSource));
+    setSource(examinationId ? null : latestHostSource.current);
     setDetailError('');
     if (examinationId) {
       const controller = new AbortController();
@@ -179,7 +185,7 @@ export default function PromptFromMedia({
       mediaRequest.current?.abort();
       mediaRequest.current = null;
     };
-  }, [examinationId, initialSource, resetAnalysis]);
+  }, [examinationId, hostSourceKey, resetAnalysis]);
 
   const selectMedia = (item) => {
     resetAnalysis();
@@ -245,6 +251,7 @@ export default function PromptFromMedia({
     setNativeRunning(useNative);
     setNativeConsentSource(null);
     setResult(null);
+    setAnalysisError('');
     const payload = {
       sourceKind: source.sourceKind,
       filename: source.filename,
@@ -253,16 +260,27 @@ export default function PromptFromMedia({
       maxVideoPromptLength: maxVideoPromptLength > 0 ? maxVideoPromptLength : undefined,
     };
     const options = { signal: controller.signal };
-    const data = await (useNative
-      ? promptFromNativeVideo({ ...payload, cloudMediaConsent: true }, options)
-      : promptFromMedia({
-        ...payload, providerId: selectedProviderId, model: selectedModel || undefined, effort: effort || undefined,
-      }, options)).catch(() => null);
+    let data;
+    try {
+      data = await (useNative
+        ? promptFromNativeVideo({ ...payload, cloudMediaConsent: true }, options)
+        : promptFromMedia({
+          ...payload, providerId: selectedProviderId, model: selectedModel || undefined, effort: effort || undefined,
+        }, options));
+    } catch (error) {
+      if (mediaRequest.current === controller && !controller.signal.aborted) {
+        setAnalysisError(error?.message || 'Analysis failed. Check your provider and try again.');
+      }
+    }
     if (mediaRequest.current !== controller) return;
     mediaRequest.current = null;
     setRunning(false);
     setNativeRunning(false);
-    if (!data || controller.signal.aborted) return;
+    if (controller.signal.aborted) return;
+    if (!data) {
+      setAnalysisError(previous => previous || 'No analysis result was returned. Check your provider or examination history before trying again.');
+      return;
+    }
     setResult(data);
     // Name the trim rather than letting a cut prompt read as a thin analysis.
     if (data.videoPromptTruncated) {
@@ -275,7 +293,7 @@ export default function PromptFromMedia({
       if (showHistory) {
         setHistoryOffset(0);
         setHistory((previous) => ({
-          items: [{ id: data.examinationId, createdAt: new Date().toISOString(), source }, ...(previous?.items || []).filter((entry) => entry.id !== data.examinationId)].slice(0, 20),
+          items: [summarizeMediaPromptExamination({ id: data.examinationId, createdAt: new Date().toISOString(), source, result: data }), ...(previous?.items || []).filter((entry) => entry.id !== data.examinationId)].slice(0, 20),
           hasMore: previous?.hasMore || previous?.items.length >= 20,
         }));
       }
@@ -324,32 +342,14 @@ export default function PromptFromMedia({
       )}
 
       {isOpen && (
-        <div className={alwaysOpen ? 'space-y-3' : 'p-3 bg-port-bg/70 border border-port-border rounded-lg space-y-3'}>
-          {showHistory && (
-            <details className="space-y-2">
-              <summary className="text-sm text-white cursor-pointer min-h-[36px]">Saved examinations</summary>
-              <p className="text-xs text-gray-400">Each analysis saves both requested prompts. Reopen a reference to render either without analyzing again.</p>
-              {historyError && <p role="alert" className="text-xs text-port-warning">Could not load examination history.</p>}
-              {history?.items.map((entry) => (
-                <button key={entry.id} type="button" disabled={running} onClick={() => navigate(`/media/prompt/${entry.id}`)}
-                  className="block text-left text-xs text-port-accent break-all min-h-[36px]">
-                  {entry.source.filename || entry.source.videoId} · {formatDateTime(entry.createdAt)}
-                </button>
-              ))}
-              {history && !history.items.length && <p className="text-xs text-gray-400">No saved examinations yet.</p>}
-              <div className="flex gap-3 text-xs text-port-accent">
-                {historyOffset > 0 && <button type="button" onClick={() => setHistoryOffset((value) => Math.max(0, value - 20))}>Previous examinations</button>}
-                {history?.hasMore && <button type="button" onClick={() => setHistoryOffset((value) => value + 20)}>Older examinations</button>}
-              </div>
-            </details>
-          )}
+        <div ref={formRef} className={alwaysOpen ? 'space-y-3' : 'p-3 bg-port-bg/70 border border-port-border rounded-lg space-y-3'}>
           {detailError && <p role="alert" className="text-xs text-port-warning">{detailError}</p>}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setImagePickerOpen(true)}
               disabled={disabled}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-port-border text-xs text-gray-200 hover:border-port-accent hover:text-white disabled:opacity-50 min-h-[36px]"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-port-border text-xs text-port-text hover:border-port-accent hover:text-port-text disabled:opacity-50 min-h-[36px]"
             >
               <ImageIcon className="w-3.5 h-3.5" /> Pick image
             </button>
@@ -357,7 +357,7 @@ export default function PromptFromMedia({
               type="button"
               onClick={() => setVideoPickerOpen(true)}
               disabled={disabled}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-port-border text-xs text-gray-200 hover:border-port-accent hover:text-white disabled:opacity-50 min-h-[36px]"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-port-border text-xs text-port-text hover:border-port-accent hover:text-port-text disabled:opacity-50 min-h-[36px]"
             >
               <Film className="w-3.5 h-3.5" /> Pick video
             </button>
@@ -367,15 +367,15 @@ export default function PromptFromMedia({
             <div className="flex items-center gap-3">
               <SourceThumb source={source} />
               <div className="min-w-0 flex-1">
-                <div className="text-xs text-gray-300 truncate">{source.label || source.filename || source.videoId}</div>
-                <div className="text-[10px] uppercase tracking-wide text-gray-500">
+                <div className="text-xs text-port-text-muted truncate">{source.label || source.filename || source.videoId}</div>
+                <div className="text-[10px] uppercase tracking-wide text-port-text-subtle">
                   {source.sourceKind === 'video' ? 'Gallery video' : source.sourceKind === 'upload' ? 'Upload' : 'Gallery image'}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={clearMedia}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1.5 text-gray-400 hover:text-white"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1.5 text-port-text-muted hover:text-port-text"
                 aria-label="Clear selected media"
               >
                 <X className="w-3.5 h-3.5" />
@@ -384,7 +384,7 @@ export default function PromptFromMedia({
           )}
 
           <div className="flex flex-wrap gap-4">
-            <label htmlFor={`${idPrefix}-want-image`} className="inline-flex items-center gap-2 text-xs text-gray-300 min-h-[36px]">
+            <label htmlFor={`${idPrefix}-want-image`} className="inline-flex items-center gap-2 text-xs text-port-text-muted min-h-[36px]">
               <input
                 id={`${idPrefix}-want-image`}
                 type="checkbox"
@@ -395,7 +395,7 @@ export default function PromptFromMedia({
               />
               Image prompt
             </label>
-            <label htmlFor={`${idPrefix}-want-video`} className="inline-flex items-center gap-2 text-xs text-gray-300 min-h-[36px]">
+            <label htmlFor={`${idPrefix}-want-video`} className="inline-flex items-center gap-2 text-xs text-port-text-muted min-h-[36px]">
               <input
                 id={`${idPrefix}-want-video`}
                 type="checkbox"
@@ -429,7 +429,7 @@ export default function PromptFromMedia({
           )}
 
           {canOfferNative && nativeConsentSource === source && (
-            <div className="space-y-2 rounded-lg border border-port-border p-3 text-xs text-gray-300">
+            <div className="space-y-2 rounded-lg border border-port-border p-3 text-xs text-port-text-muted">
               <p>Send this full clip and its audio to OpenAI (api.openai.com) for GPT-6.3 Astra analysis. Your OpenAI project may incur charges.</p>
               <p>PortOS requests deletion of the uploaded file after the run. OpenAI may retain processing copies under its data controls.</p>
               <div className="flex flex-wrap gap-2">
@@ -464,10 +464,11 @@ export default function PromptFromMedia({
             </button>
           </div>
 
+          {analysisError && <p role="alert" className="text-xs text-port-warning">{analysisError}</p>}
           {result && (
             <div className="space-y-3 pt-1">
               {result.rationale && (
-                <p className="text-xs text-gray-300 bg-port-bg border border-port-border rounded-lg p-2">{result.rationale}</p>
+                <p className="text-xs text-port-text-muted bg-port-bg border border-port-border rounded-lg p-2">{result.rationale}</p>
               )}
               {result.imagePrompt != null && (
                 <PromptResultField
@@ -490,6 +491,16 @@ export default function PromptFromMedia({
                 />
               )}
             </div>
+          )}
+          {showHistory && (
+            <MediaPromptHistoryTable history={history} error={historyError} loading={historyLoading} retry={retryHistory}
+              offset={historyOffset} selectedId={examinationId} running={running}
+              onNewer={() => setHistoryOffset(value => Math.max(0, value - 20))}
+              onOlder={() => setHistoryOffset(value => value + 20)}
+              onOpen={id => {
+                navigate(`/media/prompt/${id}`);
+                formRef.current?.scrollIntoView?.({ block: 'start' });
+              }} />
           )}
         </div>
       )}
@@ -515,9 +526,9 @@ function PromptResultField({ label, value, negative, onCopy, onApply, applyLabel
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] uppercase tracking-wide text-gray-500">{label}</span>
+        <span className="text-[11px] uppercase tracking-wide text-port-text-subtle">{label}</span>
         <div className="flex items-center gap-1">
-          <button type="button" onClick={onCopy} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded text-gray-400 hover:text-white hover:bg-port-border/50" aria-label={`Copy ${label}`}>
+          <button type="button" onClick={onCopy} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 rounded text-port-text-muted hover:text-port-text hover:bg-port-border/50" aria-label={`Copy ${label}`}>
             <Copy className="w-3.5 h-3.5" />
           </button>
           <button
@@ -534,11 +545,11 @@ function PromptResultField({ label, value, negative, onCopy, onApply, applyLabel
         readOnly
         value={value}
         rows={4}
-        className="w-full bg-port-bg border border-port-border rounded-lg p-2 text-xs text-white resize-y"
+        className="w-full bg-port-bg border border-port-border rounded-lg p-2 text-xs text-port-text resize-y"
       />
       {negative ? (
-        <FormField label={`${label} negative`} labelClassName="block text-[11px] uppercase tracking-wide text-gray-500 mb-1">
-          <textarea readOnly value={negative} rows={2} className="w-full bg-port-bg border border-port-border rounded-lg p-2 text-xs text-gray-300 resize-y" />
+        <FormField label={`${label} negative`} labelClassName="block text-[11px] uppercase tracking-wide text-port-text-subtle mb-1">
+          <textarea readOnly value={negative} rows={2} className="w-full bg-port-bg border border-port-border rounded-lg p-2 text-xs text-port-text-muted resize-y" />
         </FormField>
       ) : null}
     </div>
@@ -563,12 +574,12 @@ export function PromptFromMediaModal({ item, open, onClose, kindDefault = 'both'
       <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-port-border">
         <div className="flex items-center gap-2 min-w-0">
           <ScanEye className="w-4 h-4 text-port-accent shrink-0" />
-          <h2 id="prompt-from-media-title" className="text-sm font-semibold text-white">Prompt from this</h2>
+          <h2 id="prompt-from-media-title" className="text-sm font-semibold text-port-text">Prompt from this</h2>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="p-1.5 rounded text-gray-400 hover:text-white hover:bg-port-border/50 min-h-[44px] min-w-[44px] flex items-center justify-center"
+          className="p-1.5 rounded text-port-text-muted hover:text-port-text hover:bg-port-border/50 min-h-[44px] min-w-[44px] flex items-center justify-center"
           aria-label="Close"
         >
           <X className="w-4 h-4" />

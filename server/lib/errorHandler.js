@@ -34,6 +34,26 @@ const DATABASE_CONSTRAINT_ERRORS = {
 };
 const DATABASE_INTERNAL_ERROR = [500, 'INTERNAL_ERROR', 'Database operation failed.'];
 
+// Request header sent by client `request(..., { silent: true })` to signal that
+// the caller owns error presentation (or is a background poll) and non-critical
+// route errors should not broadcast global Socket.IO toast notifications.
+export const SILENT_REQUEST_HEADER = 'X-PortOS-Silent';
+
+export function isSilentRequest(req) {
+  const raw = req?.get?.(SILENT_REQUEST_HEADER)
+    ?? req?.headers?.['x-portos-silent']
+    ?? req?.headers?.[SILENT_REQUEST_HEADER];
+  if (Array.isArray(raw)) {
+    return raw.some((v) => {
+      const normalized = String(v).trim().toLowerCase();
+      return normalized === '1' || normalized === 'true';
+    });
+  }
+  if (typeof raw !== 'string') return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === '1' || normalized === 'true';
+}
+
 // `scheme://user:pass@host` userinfo and credential-bearing query/fragment params
 // that the token-SHAPE patterns in secretText.js cannot see (opaque values).
 const URL_USERINFO_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi;
@@ -316,13 +336,19 @@ const summarizeDetails = (details) => {
   return clampLogText(details);
 };
 
+const DEGRADED_AVAILABILITY_CODES = new Set([
+  'SIDECAR_UNAVAILABLE',
+  'DATABASE_STATUS_UNAVAILABLE',
+  'PROVIDER_GRAPH_UNAVAILABLE',
+]);
+
 /**
- * stderr means "investigate" (root AGENTS.md). Client errors and isolated
- * sidecar refusals are answered requests. Other 5xx and critical errors
- * reach stderr.
+ * stderr means "investigate" (root AGENTS.md). Client errors and expected
+ * degraded-availability 503s are answered requests. Other 5xx and critical
+ * errors reach stderr.
  */
 const isServerFault = (error) => error.severity === 'critical'
-  || (error.status >= 500 && !(error.status === 503 && error.code === 'SIDECAR_UNAVAILABLE'));
+  || (error.status >= 500 && !(error.status === 503 && DEGRADED_AVAILABILITY_CODES.has(error.code)));
 
 function logDatabaseUnavailable(error, route) {
   const reason = error.originalMessage ? ` ← ${scrubErrorText(error.originalMessage)}` : '';
@@ -364,8 +390,10 @@ export function asyncHandler(fn) {
       if (error.code === 'PLATFORM_UNAVAILABLE') {
         // An upstream outage, not a defect here — the response already says so.
         console.log(`🌩️ Platform unavailable [${route}]: ${scrubErrorText(error.message)}${suffix}`);
-      } else if (error.code === 'DATABASE_UNAVAILABLE') {
+      } else if (error.code === 'DATABASE_UNAVAILABLE' || error.code === 'DATABASE_STATUS_UNAVAILABLE') {
         logDatabaseUnavailable(error, route);
+      } else if (error.code === 'PROVIDER_GRAPH_UNAVAILABLE') {
+        console.log(`🔌 Provider graph unavailable [${route}]: ${scrubErrorText(error.message)}${suffix}`);
       } else if (error.code === SERVER_RESTART_REQUIRED) {
         logServerRestartRequired(error);
       } else if (error.code === 'DB_EXTENSION_UNAVAILABLE') {
@@ -388,7 +416,7 @@ export function asyncHandler(fn) {
         console.log(summary ? `${logMsg}: ${summary}` : logMsg);
       }
 
-      return sendErrorResponse(res, error, { io });
+      return sendErrorResponse(res, error, { io, silent: isSilentRequest(req) });
     });
   };
 }
@@ -420,11 +448,11 @@ export function buildErrorEnvelope(error, safeContext) {
  *
  * @returns {ServerError} the normalized error, for callers that want to log it.
  */
-export function sendErrorResponse(res, err, { io } = {}) {
+export function sendErrorResponse(res, err, { io, silent = false } = {}) {
   const error = normalizeError(err);
   const safeContext = sanitizeContext(error.context);
   if (io) {
-    emitErrorEvent(io, error, safeContext);
+    emitErrorEvent(io, error, safeContext, { silent });
   }
   if (!res.headersSent) {
     if (res.getHeader?.('Content-Type')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -609,21 +637,28 @@ export function socketErrorFields(error, safeContext) {
 }
 
 /**
- * Emit error event via Socket.IO to alert UI.
+ * Emit error event to internal listeners and via Socket.IO to alert UI.
  * `precomputedSafeContext` lets callers sanitize once and share with the HTTP
  * response so the two channels can't drift on what's stripped.
  *
- * `errorEvents` listeners receive `(error, safeContext)` — server-side
- * subscribers (e.g. autoFixer) can read full `error.context` for diagnostics,
- * but any subscriber that re-broadcasts to clients (e.g. `socket.js`) MUST
- * use `safeContext` to avoid leaking sensitive fields.
+ * `errorEvents` listeners receive `(error, safeContext)` (plus `{ silent: true }`
+ * as a 3rd argument when `silent` is set) — server-side subscribers (e.g.
+ * autoFixer) always receive internal error events with sanitized context,
+ * while Socket.IO broadcasts (`error:occurred` here and `error:notified` in
+ * `domainBridges.js`) are suppressed for silent non-critical requests.
  */
-export function emitErrorEvent(io, error, precomputedSafeContext) {
+export function emitErrorEvent(io, error, precomputedSafeContext, { silent = false } = {}) {
   const safeContext = precomputedSafeContext !== undefined
     ? precomputedSafeContext
     : sanitizeContext(error.context);
 
-  errorEvents.emit('error', error, safeContext);
+  if (silent) {
+    errorEvents.emit('error', error, safeContext, { silent: true });
+  } else {
+    errorEvents.emit('error', error, safeContext);
+  }
+
+  if (silent && error.severity !== 'critical') return;
 
   const fields = socketErrorFields(error, safeContext);
   // Display the error to operators.
@@ -654,8 +689,10 @@ export function errorMiddleware(err, req, res, next) {
 
   // Log the error
   const route = `${req.method} ${routePath(req)}`;
-  if (error.code === 'DATABASE_UNAVAILABLE') {
+  if (error.code === 'DATABASE_UNAVAILABLE' || error.code === 'DATABASE_STATUS_UNAVAILABLE') {
     logDatabaseUnavailable(error, route);
+  } else if (error.code === 'PROVIDER_GRAPH_UNAVAILABLE') {
+    console.log(`🔌 Provider graph unavailable [${route}]: ${scrubErrorText(error.message)}${causeSuffix(error)}`);
   } else if (error.code === SERVER_RESTART_REQUIRED) {
     logServerRestartRequired(error);
   } else if (isServerFault(error)) {
@@ -677,7 +714,7 @@ export function errorMiddleware(err, req, res, next) {
   // socket. Without this the request hangs open until a timeout. Read the flag
   // BEFORE sending: a successful write flips it to true.
   const alreadyStreaming = res.headersSent;
-  sendErrorResponse(res, error, { io });
+  sendErrorResponse(res, error, { io, silent: isSilentRequest(req) });
   if (alreadyStreaming) next(error);
 }
 

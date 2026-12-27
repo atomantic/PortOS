@@ -110,8 +110,34 @@ describe('PromptFromMedia', () => {
     });
 
     expect(api.promptFromMedia).toHaveBeenCalledTimes(1);
-    await act(() => request.resolve({ imagePrompt: 'Finished prompt' }));
+    await act(async () => { request.resolve({ imagePrompt: 'Finished prompt' }); await request.promise; });
     expect(screen.getByRole('textbox', { name: 'Image prompt' })).toHaveValue('Finished prompt');
+  });
+
+  it('retains the active analysis across host metadata refresh for the same asset', async () => {
+    const request = Promise.withResolvers();
+    const onResult = vi.fn();
+    vi.mocked(api.promptFromMedia).mockReturnValueOnce(request.promise);
+    const { rerender } = renderPanel({ onResult });
+    fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
+    const [, options] = vi.mocked(api.promptFromMedia).mock.lastCall;
+    rerender(<MemoryRouter>
+      <PromptFromMedia kindDefault="image" initialSource={{ ...INITIAL, prompt: 'resynced metadata' }} onResult={onResult} />
+    </MemoryRouter>);
+    expect(options.signal.aborted).toBe(false);
+    expect(screen.getByRole('button', { name: /reading media/i })).toBeDisabled();
+    expect(api.promptFromMedia).toHaveBeenCalledTimes(1);
+    await act(async () => { request.resolve({ imagePrompt: 'Result after refresh' }); await request.promise; });
+    expect(screen.getByRole('textbox', { name: 'Image prompt' })).toHaveValue('Result after refresh');
+    expect(onResult).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a request failure visible in the panel after the spinner ends', async () => {
+    vi.mocked(api.promptFromMedia).mockRejectedValueOnce(new Error('Connection interrupted'));
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Connection interrupted');
+    expect(screen.getByRole('button', { name: 'Create prompt' })).toBeEnabled();
   });
 
   it('discards a late response when the source is cleared', async () => {
@@ -155,7 +181,7 @@ describe('PromptFromMedia', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Choose replacement image' }));
     }
     fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
-    await act(() => previous.resolve({ imagePrompt: 'Stale prompt' }));
+    await act(async () => { previous.resolve({ imagePrompt: 'Stale prompt' }); await previous.promise; });
 
     expect(screen.queryByRole('textbox', { name: 'Image prompt' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /reading media/i })).toBeDisabled();
@@ -167,7 +193,7 @@ describe('PromptFromMedia', () => {
     );
 
     const result = { imagePrompt: 'Replacement prompt' };
-    await act(() => current.resolve(result));
+    await act(async () => { current.resolve(result); await current.promise; });
     expect(screen.getByRole('textbox', { name: 'Image prompt' })).toHaveValue(result.imagePrompt);
     expect(onResult).toHaveBeenCalledExactlyOnceWith(result);
   });
@@ -287,10 +313,35 @@ it('does not duplicate a saved examination already received through history refr
   });
   api.promptFromMedia.mockResolvedValueOnce({ imagePrompt: 'Mountains', examinationId: 'saved' });
   renderPanel({ showHistory: true });
-  await screen.findByText(/still.png ·/);
+  await screen.findByRole('button', { name: /Open examination still.png/ });
   fireEvent.click(screen.getByRole('button', { name: 'Create prompt' }));
   await screen.findByDisplayValue('Mountains');
-  expect(screen.getAllByText(/still.png ·/)).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: /Open examination still.png/ })).toHaveLength(1);
+});
+
+it('shows thumbnail and prompt previews in a history table below the analysis form and reopens a row', async () => {
+  api.listMediaPromptExaminations.mockResolvedValueOnce({ items: [{
+    id: 'saved', source: { sourceKind: 'image', filename: 'still.png' }, createdAt: '2026-01-01T00:00:00Z',
+    imagePromptPreview: 'Moonlit mountains', videoPromptPreview: 'Clouds drift',
+  }, {
+    id: 'clip', source: { sourceKind: 'video', filename: 'my clip.mp4' }, createdAt: '2026-01-02T00:00:00Z',
+    videoPromptPreview: 'A moving train',
+  }], hasMore: true });
+  api.getMediaPromptExamination.mockResolvedValueOnce({ id: 'saved', source: { sourceKind: 'image', filename: 'still.png' }, result: { imagePrompt: 'Full moonlit mountain prompt' } });
+  render(<MemoryRouter initialEntries={['/media/prompt']}><Routes>
+    <Route path="/media/prompt/:examinationId?" element={<PromptFromMedia alwaysOpen showHistory />} />
+  </Routes></MemoryRouter>);
+  const table = await screen.findByRole('table', { name: 'Saved media prompt analyses' });
+  expect(screen.getByRole('button', { name: 'Create prompt' }).compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('Moonlit mountains')).toBeTruthy();
+  expect(screen.getByText('Clouds drift')).toBeTruthy();
+  expect(screen.getByText('Not generated')).toBeTruthy();
+  const thumbs = screen.getAllByRole('img', { name: 'Examination source' });
+  expect(thumbs[0]).toHaveAttribute('src', '/data/image-thumbnails/still.webp');
+  expect(thumbs[1]).toHaveAttribute('src', '/data/video-thumbnails/my%20clip.jpg');
+  fireEvent.click(screen.getByRole('button', { name: /Open examination still.png/ }));
+  expect(await screen.findByDisplayValue('Full moonlit mountain prompt')).toBeTruthy();
+  expect(api.promptFromMedia).not.toHaveBeenCalled();
 });
 
 it('clears the saved examination when returning to the analyzer index', async () => {

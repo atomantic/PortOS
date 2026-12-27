@@ -9,7 +9,7 @@ import { execFile } from '../../lib/childProcess.js';
 import { findFfprobe, safeUnder } from '../../lib/ffmpeg.js';
 import { safeChildProcessOptions, whichFirst } from '../../lib/processEnv.js';
 import { PATHS } from '../../lib/paths.js';
-import { requireProject } from './requireProject.js';
+import { requireProject } from '../mediaPublish/owners.js';
 
 const exec = promisify(execFile);
 const executable = async path => access(path, constants.X_OK).then(() => path).catch(() => null);

@@ -213,9 +213,15 @@ function ServerRow({ row, busy, actionInProgress, selected, children }) {
           </span>
         )}
         {row.slotsError && <span role="status" className="text-xs text-port-warning">Custom instance status unavailable</span>}
-        {row.slots?.length > 0 && (
-          <span className="text-xs text-port-text-muted">{formatCount(row.slots.filter(isRunning).length)} of {formatCount(row.slots.length)} custom {row.slots.length === 1 ? 'instance' : 'instances'} running</span>
-        )}
+        {row.slots?.map(slot => (
+          <div key={slot.port} role="group" aria-label={slot.name} className="flex basis-full flex-wrap items-center gap-1.5 min-w-0 text-xs text-port-text-muted">
+            <span className="break-words font-medium text-port-text">{slot.name}</span>
+            <RuntimeState state={slot.state} />
+            {slot.endpoint && <code className="break-all max-w-full">{slot.endpoint}</code>}
+            <span className="break-all">Model: {slot.modelLabel || splashModelById(slot.model)?.label || slot.model}</span>
+            {slot.localModelAvailable === false && <span className="text-port-warning">Source model missing</span>}
+          </div>
+        ))}
         {row.detail && <span className="text-xs text-port-text-muted">{row.detail}</span>}
         {row.progress && <JobStage icon={null} className="text-xs text-port-accent" label={row.progress} />}
         {row.error && <span role="alert" className="text-xs text-port-error break-words">{row.error}</span>}

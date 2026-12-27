@@ -17,12 +17,16 @@ describe('saved media examination workflow', () => {
     expect(await getMediaPromptExamination(records[0].id)).toMatchObject({ source, result });
     expect(await getMediaPromptExamination('missing')).toBeUndefined();
   });
-  it('pages summaries without returning full prompt bodies', async () => {
-    for (let i = 0; i < 22; i++) await saveMediaPromptExamination({ filename: 'example.png' }, { imagePrompt: 'Mountains' });
+  it('pages bounded prompt previews without returning full examination results', async () => {
+    const prompt = 'a'.repeat(600);
+    for (let i = 0; i < 22; i++) await saveMediaPromptExamination({ filename: `${i}.png` }, { imagePrompt: prompt, videoPrompt: 'Cloud movement', imageNegativePrompt: 'blur' });
     const first = await listMediaPromptExaminations();
     expect(first.items).toHaveLength(20);
     expect(first.hasMore).toBe(true);
     expect(first.items[0]).not.toHaveProperty('result');
+    expect(first.items[0].imagePromptPreview).toBe(`${prompt.slice(0, 420)}…`);
+    expect(first.items[0].videoPromptPreview).toBe('Cloud movement');
+    expect((await getMediaPromptExamination(first.items[0].id)).result.imagePrompt).toBe(prompt);
     expect((await listMediaPromptExaminations(20)).items).toHaveLength(2);
   });
 });

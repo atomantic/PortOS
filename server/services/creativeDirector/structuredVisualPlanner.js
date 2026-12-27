@@ -9,6 +9,7 @@ import { creativeDirectorPlanSchema } from '../../lib/creative/creativeDirectorV
 import { getProject, recordRun, setPlan, updateProject, updateRun } from './local.js';
 import { buildVisualCommissionPlanPrompt } from '../creativeDirectorPrompts.js';
 import { resolveSketchWriter } from '../creativeSketches/sketchWriter.js';
+import { trackVisualPlanner } from './visualPlannerRuns.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 
 export async function resolveVisualCommissionWriter(assignment) {
@@ -78,10 +79,11 @@ async function retireStaleRun(project, runId) {
 export async function runStructuredVisualPlanner(project, assignment, { videoBackend = null, videoModelId = null } = {}) {
   const { id } = project;
   const runId = randomUUID();
-  await recordRun(id, { kind: 'plan', runId, status: 'running' });
+  const tracked = trackVisualPlanner(id, runId);
   try {
+    await recordRun(id, { kind: 'plan', runId, status: 'running' });
     const fresh = await getProject(id);
-    if (!isCurrentPlanningRun(fresh, runId)) return retireStaleRun(fresh, runId);
+    if (tracked.canceled || !isCurrentPlanningRun(fresh, runId)) return retireStaleRun(fresh, runId);
     const [{ runPromptThroughProvider }, { assertTextFitsKnownWindow }, { getActiveTwinBriefing }, { getDomainBudgetStatus, recordDomainUsage }] = await Promise.all([
       import('../promptRunner.js'), import('../promptRunner/windowCheck.js'), import('../digitalTwin/digital-twin-context.js'), import('../domainUsage.js'),
     ]);
@@ -98,15 +100,23 @@ export async function runStructuredVisualPlanner(project, assignment, { videoBac
       throw new ServerError('The daily creative action budget is exhausted. Resume when the budget resets.', { status: 409, code: 'COMMISSION_PLAN_BUDGET' });
     }
     const beforeCall = await getProject(id);
-    if (!isCurrentPlanningRun(beforeCall, runId)) return retireStaleRun(beforeCall, runId);
+    if (tracked.canceled || !isCurrentPlanningRun(beforeCall, runId)) return retireStaleRun(beforeCall, runId);
     await recordDomainUsage('cos', { actions: 1 });
     const { text } = await runPromptThroughProvider({
       provider: writer.provider, model: writer.model, effort: writer.effort, prompt: sentPrompt,
       source: 'creative-visual-commission-plan', toolFree: true, allowFallback: false,
+      onRunCreated: tracked.onRunCreated,
+      beforeExecute: async () => {
+        const current = await getProject(id);
+        if (tracked.canceled || !isCurrentPlanningRun(current, runId)) {
+          throw new ServerError('Visual commission planning was stopped or replaced.', { status: 409, code: 'COMMISSION_PLAN_STOPPED' });
+        }
+        tracked.admit();
+      },
       ...(isLocalOnlyModel(writer.provider, writer.model) ? LOCAL_ONLY_RUN : {}),
     });
     const afterCall = await getProject(id);
-    if (!isCurrentPlanningRun(afterCall, runId)) return retireStaleRun(afterCall, runId);
+    if (tracked.canceled || !isCurrentPlanningRun(afterCall, runId)) return retireStaleRun(afterCall, runId);
     const plan = parseVisualCommissionPlan(text, fresh, { supportsNegativePrompt });
     // Revalidate the commission shape and keep the registry's output/count gate
     // identical to HTTP-authored plans.
@@ -119,12 +129,14 @@ export async function runStructuredVisualPlanner(project, assignment, { videoBac
     return true;
   } catch (error) {
     const current = await getProject(id).catch(() => null);
-    if (!isCurrentPlanningRun(current, runId)) return retireStaleRun(current, runId);
+    if (tracked.canceled || !isCurrentPlanningRun(current, runId)) return retireStaleRun(current, runId);
     const reason = error?.message || 'The visual planner returned an invalid response.';
     await updateRun(id, runId, { status: 'failed', completedAt: new Date().toISOString(), failureReason: reason })
       .catch(error => console.log(`⚠️ CD visual planner run settlement failed: ${error.message}`));
     // No model output is executed, and no invisible fallback or retry spends another call.
     await updateProject(id, { status: 'paused', failureReason: `${reason} Review the provider or brief, then Resume.` });
     return false;
+  } finally {
+    tracked.settle();
   }
 }

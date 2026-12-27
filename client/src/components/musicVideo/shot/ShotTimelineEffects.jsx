@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ChevronLeft, X, Zap } from '../../icons';
 import EffectThumb from './EffectThumb.jsx';
 import SceneCutEffect from '../scene/SceneCutEffect.jsx';
@@ -262,6 +262,20 @@ function EffectStyleSwap({ glitch, index, onSwap, picture }) {
   );
 }
 
+export function ShotEffectFields({ scene, isLast, onChange, options = {} }) {
+  // The Film drawer and timeline can edit the same shot at the same time.
+  const id = useId();
+  const fieldId = (field) => `${id}-${field}`;
+  const camera = options.cameras?.find((entry) => entry?.id && entry.id === scene.shotSheet?.cameraId);
+  return (
+    <>
+      <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
+      <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} disabled={!onChange} />
+      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} disabled={!onChange} renderMode={options.renderMode} />
+    </>
+  );
+}
+
 /**
  * One shot's effects, configured under the timeline with the shot card's own
  * controls: the effect over each cut, how it hands over to the next shot, and
@@ -273,9 +287,6 @@ function EffectStyleSwap({ glitch, index, onSwap, picture }) {
 export function TimelineEffectsPanel({ scene, name, options, isLast, onChange, onClose, selectedIndex = null, onPreview = null, picture = null, inPanel = false }) {
   const glitches = Array.isArray(scene.glitches) ? scene.glitches : [];
   const selected = selectedIndex != null ? glitches[selectedIndex] : null;
-  // The shot card may be open on the same shot in the drawer: its field ids stay its own.
-  const fieldId = (field) => `mv-timeline-${scene.sceneId}-${field}`;
-  const camera = (options.cameras || []).find((entry) => entry?.id && entry.id === scene.shotSheet?.cameraId) || null;
   return (
     <section aria-label={`Effects of ${name}`} className={`space-y-2 px-2 py-2 ${inPanel ? '' : 'border-t border-port-border'}`}>
       <div className="flex items-center justify-between gap-2">
@@ -291,9 +302,7 @@ export function TimelineEffectsPanel({ scene, name, options, isLast, onChange, o
         <EffectStyleSwap glitch={selected} index={selectedIndex} picture={picture}
           onSwap={onChange ? (style) => { onChange({ glitches: glitchesWithEdit(glitches, selectedIndex, { style }) }); onPreview?.(); } : null} />
       )}
-      <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
-      <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} disabled={!onChange} />
-      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} disabled={!onChange} renderMode={options.renderMode} />
+      <ShotEffectFields scene={scene} isLast={isLast} onChange={onChange} options={options} />
     </section>
   );
 }
