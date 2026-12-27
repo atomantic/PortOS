@@ -2,7 +2,7 @@ import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { reduceBoneMapping, SKELETON_BONE_MAPPINGS } from '../rigging/skeletonMapping.js';
-import { inspectVoiceRigGlb } from '../voice/riggedAvatar.js';
+import { inspectVoiceRigGlb, RIG_MOUTH_TARGETS } from '../voice/riggedAvatar.js';
 import {
   buildHumanoidAvatarGlb,
   listAvatarBackends,
@@ -10,7 +10,12 @@ import {
 } from './avatarBackendRegistry.js';
 import { AVATAR_PRESETS, normalizeAvatarSpec } from './humanoidAvatarSpec.js';
 import { buildMhrHumanoidGlb } from './mhrHumanoidGlb.js';
-import { mapSpecToMhrControls } from './mhrEvaluator.js';
+import {
+  evaluateMhrBody,
+  getMhrStaticTables,
+  mapSpecToMhrControls,
+  MHR_SPECIAL_JOINTS,
+} from './mhrEvaluator.js';
 
 function parseGlb(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -251,6 +256,219 @@ describe('avatarBackendRegistry & mhrHumanoidGlb', () => {
         blender: { ready: false, python: null },
       }),
     })).rejects.toMatchObject({ code: 'AVATAR_BACKEND_UNAVAILABLE', status: 503 });
+  });
+
+  it('caches and reuses static MHR tables per model without mutating model and isolates distinct models', async () => {
+    const modelA = Object.freeze(createSyntheticMhrModel());
+    const modelB = createSyntheticMhrModel();
+    // Differentiate modelB skinning: assign jaw weight and arm weight to vertex 0
+    modelB.jointIds[0] = MHR_SPECIAL_JOINTS.jaw;
+    modelB.weights[0] = 0.6;
+    modelB.jointIds[1] = 75; // l_uparm
+    modelB.weights[1] = 0.4;
+    Object.freeze(modelB);
+
+    const tablesA1 = getMhrStaticTables(modelA);
+    const tablesA2 = getMhrStaticTables(modelA);
+    expect(tablesA2).toBe(tablesA1);
+    expect(tablesA2.regions).toBe(tablesA1.regions);
+    expect(tablesA2.mhrToMixamo).toBe(tablesA1.mhrToMixamo);
+    expect(tablesA2.skinning).toBe(tablesA1.skinning);
+    expect(tablesA2.jawWeights).toBe(tablesA1.jawWeights);
+
+    const specShort = normalizeAvatarSpec({ ...AVATAR_PRESETS[1].spec, body: { ...AVATAR_PRESETS[1].spec.body, heightCm: 162 } });
+    const specTall = normalizeAvatarSpec({ ...AVATAR_PRESETS[1].spec, body: { ...AVATAR_PRESETS[1].spec.body, heightCm: 188 } });
+
+    const evalA1 = evaluateMhrBody(modelA, specShort);
+    const evalA2 = evaluateMhrBody(modelA, specTall);
+    expect(evalA1.regions).toBe(tablesA1.regions);
+    expect(evalA2.regions).toBe(tablesA1.regions);
+    expect(evalA1.joints).toBe(tablesA1.skinning.joints);
+    expect(evalA2.joints).toBe(tablesA1.skinning.joints);
+    expect(evalA1.weights).toBe(tablesA1.skinning.weights);
+    expect(evalA2.weights).toBe(tablesA1.skinning.weights);
+    expect(evalA1.positions).not.toBe(evalA2.positions);
+
+    // Distinct models receive isolated cache entries reflecting their own skinning
+    const tablesB = getMhrStaticTables(modelB);
+    expect(tablesB).not.toBe(tablesA1);
+    expect(tablesB.regions).not.toBe(tablesA1.regions);
+    expect(tablesB.skinning).not.toBe(tablesA1.skinning);
+    expect(tablesB.jawWeights).not.toBe(tablesA1.jawWeights);
+    expect(tablesA1.jawWeights[0]).toBe(0);
+    expect(tablesB.jawWeights[0]).toBeCloseTo(0.6, 6);
+    expect(tablesA1.regions.arms[0]).toBe(0);
+    expect(tablesB.regions.arms[0]).toBeCloseTo(0.4, 6);
+
+    // Repeated GLB builds on the same frozen model reuse cached tables cleanly
+    const glb1 = await buildMhrHumanoidGlb(specShort, { model: modelA });
+    const glb2 = await buildMhrHumanoidGlb(specTall, { model: modelA });
+    expect(glb1.morphCount).toBe(19);
+    expect(glb2.morphCount).toBe(19);
+    expect(getMhrStaticTables(modelA)).toBe(tablesA1);
+  });
+
+  it('produces bit-identical face morph buffers across all 19 RIG_MOUTH_TARGETS in single-pass evaluation', async () => {
+    const model = createSyntheticMhrModel();
+    // Populate a dense face grid covering lips, tongue, jaw, and both eyelids so every target is non-zero
+    const faceVerts = [];
+    const faceJointIds = [];
+    const faceWeights = [];
+    for (let xi = -6; xi <= 6; xi++) {
+      for (let yi = 0; yi <= 16; yi++) {
+        const x = xi * 0.9; // -5.4 .. 5.4 cm
+        const y = -2 + yi * 1.0; // skins via head joint (y=154) to 152..168 cm (jaw, mouth, eyes)
+        const z = 6.5; // skins via head joint (z=2) to z=8.5 cm (front of face)
+        faceVerts.push(x, y, z);
+        const isJaw = y < 4;
+        faceJointIds.push(113, isJaw ? MHR_SPECIAL_JOINTS.jaw : 0, 0, 0, 0, 0, 0, 0);
+        faceWeights.push(isJaw ? 0.65 : 1.0, isJaw ? 0.35 : 0, 0, 0, 0, 0, 0, 0);
+      }
+    }
+    const extraCount = faceVerts.length / 3;
+    const totalVerts = model.vertexCount + extraCount;
+    const base = new Float32Array(totalVerts * 3);
+    base.set(model.base, 0);
+    base.set(faceVerts, model.base.length);
+    const jointIds = new Uint8Array(totalVerts * 8);
+    jointIds.set(model.jointIds, 0);
+    jointIds.set(faceJointIds, model.jointIds.length);
+    const weights = new Float32Array(totalVerts * 8);
+    weights.set(model.weights, 0);
+    weights.set(faceWeights, model.weights.length);
+
+    const richModel = {
+      ...model,
+      vertexCount: totalVerts,
+      base,
+      jointIds,
+      weights,
+      texcoords: new Float32Array(totalVerts * 2),
+      shapeVectors: new Float32Array(45 * totalVerts * 3),
+    };
+
+    const spec = normalizeAvatarSpec(AVATAR_PRESETS[1].spec);
+    const evaluated = evaluateMhrBody(richModel, spec);
+    const result = await buildMhrHumanoidGlb(spec, { model: richModel });
+    const { doc, bin } = parseGlb(result.glb);
+    const bodyMesh = doc.meshes.find((m) => m.name === 'MhrBody');
+    expect(bodyMesh.extras.targetNames).toEqual([...RIG_MOUTH_TARGETS]);
+
+    // Reference 19-pass calculation matching the pre-optimization algorithm
+    const { positions, specialJoints, scaleToMeters } = evaluated;
+    const vCount = positions.length / 3;
+    const jawWeights = new Float32Array(vCount);
+    for (let v = 0; v < vCount; v++) {
+      const base8 = v * 8;
+      for (let k = 0; k < 8; k++) {
+        const w = richModel.weights[base8 + k];
+        if (w <= 1e-6) break;
+        if (richModel.jointIds[base8 + k] === MHR_SPECIAL_JOINTS.jaw) {
+          jawWeights[v] = w;
+          break;
+        }
+      }
+    }
+    const { leftEye, rightEye, head } = specialJoints;
+    const eyeY = (leftEye[1] + rightEye[1]) * 0.5;
+    const eyeSpan = Math.max(0.04, Math.abs(leftEye[0] - rightEye[0]));
+    const mouthY = head[1] + (eyeY - head[1]) * 0.28;
+    const mouthHalfW = eyeSpan * 0.45;
+    const deltaScale = scaleToMeters * 100;
+
+    for (let t = 0; t < RIG_MOUTH_TARGETS.length; t++) {
+      const name = RIG_MOUTH_TARGETS[t];
+      const expected = new Float32Array(vCount * 3);
+      for (let v = 0; v < vCount; v++) {
+        const i = v * 3;
+        const x = positions[i];
+        const y = positions[i + 1];
+        const z = positions[i + 2];
+        if (y < head[1] - 0.1) continue;
+        const jw = jawWeights[v];
+        const frontMask = z > head[2] + 0.02 ? 1 : 0;
+        const mouthDist = Math.hypot(x / (mouthHalfW * 1.4), (y - mouthY) / 0.032);
+        const lipMask = frontMask * Math.max(0, 1 - mouthDist);
+        const upperLip = lipMask * (y >= mouthY ? 1 : 0);
+        const lowerLip = lipMask * (y < mouthY ? 1 : 0);
+        const leftMask = x > 0 ? Math.min(1, x / (mouthHalfW * 0.6)) : 0;
+        const rightMask = x < 0 ? Math.min(1, -x / (mouthHalfW * 0.6)) : 0;
+        let dx = 0;
+        let dy = 0;
+        let dz = 0;
+        if (name === 'jaw_drop') {
+          const w = Math.max(jw, lowerLip * 0.85);
+          dy = -0.022 * w * deltaScale;
+          dz = -0.005 * w * deltaScale;
+        } else if (name === 'lip_pressor_l') {
+          dy = (y >= mouthY ? -0.004 : 0.004) * lipMask * leftMask * deltaScale;
+        } else if (name === 'lip_pressor_r') {
+          dy = (y >= mouthY ? -0.004 : 0.004) * lipMask * rightMask * deltaScale;
+        } else if (name === 'lip_pucker_l') {
+          dx = -0.008 * lipMask * leftMask * deltaScale;
+          dz = 0.011 * lipMask * leftMask * deltaScale;
+        } else if (name === 'lip_pucker_r') {
+          dx = 0.008 * lipMask * rightMask * deltaScale;
+          dz = 0.011 * lipMask * rightMask * deltaScale;
+        } else if (name === 'lip_stretcher_l') {
+          dx = 0.01 * lipMask * leftMask * deltaScale;
+        } else if (name === 'lip_stretcher_r') {
+          dx = -0.01 * lipMask * rightMask * deltaScale;
+        } else if (name === 'lip_funneler_lb') {
+          dz = 0.01 * lowerLip * leftMask * deltaScale;
+          dy = -0.005 * lowerLip * leftMask * deltaScale;
+        } else if (name === 'lip_funneler_rb') {
+          dz = 0.01 * lowerLip * rightMask * deltaScale;
+          dy = -0.005 * lowerLip * rightMask * deltaScale;
+        } else if (name === 'lip_funneler_lt') {
+          dz = 0.01 * upperLip * leftMask * deltaScale;
+          dy = 0.005 * upperLip * leftMask * deltaScale;
+        } else if (name === 'lip_funneler_rt') {
+          dz = 0.01 * upperLip * rightMask * deltaScale;
+          dy = 0.005 * upperLip * rightMask * deltaScale;
+        } else if (name === 'lip_corner_puller_l') {
+          dx = 0.008 * lipMask * leftMask * deltaScale;
+          dy = 0.009 * lipMask * leftMask * deltaScale;
+        } else if (name === 'lip_corner_puller_r') {
+          dx = -0.008 * lipMask * rightMask * deltaScale;
+          dy = 0.009 * lipMask * rightMask * deltaScale;
+        } else if (name === 'lip_suck_lb') {
+          dz = -0.008 * lowerLip * leftMask * deltaScale;
+          dy = 0.004 * lowerLip * leftMask * deltaScale;
+        } else if (name === 'lip_suck_rb') {
+          dz = -0.008 * lowerLip * rightMask * deltaScale;
+          dy = 0.004 * lowerLip * rightMask * deltaScale;
+        } else if (name === 'tongue_out') {
+          const inner = frontMask * Math.max(0, 1 - Math.hypot(x / 0.02, (y - mouthY) / 0.015));
+          dz = 0.012 * inner * deltaScale;
+        } else if (name === 'tongue_up') {
+          const inner = frontMask * Math.max(0, 1 - Math.hypot(x / 0.02, (y - mouthY) / 0.015));
+          dy = 0.007 * inner * deltaScale;
+        } else if (name === 'eyes_closed_l' || name === 'eyes_closed_r') {
+          const eye = name === 'eyes_closed_l' ? leftEye : rightEye;
+          const d = Math.hypot((x - eye[0]) / 0.022, (y - (eye[1] + 0.006)) / 0.014);
+          if (d < 1 && z > eye[2] - 0.015) {
+            dy = -0.011 * (1 - d) * deltaScale;
+          }
+        }
+        if (dx || dy || dz) {
+          expected[i] = dx;
+          expected[i + 1] = dy;
+          expected[i + 2] = dz;
+        }
+      }
+
+      const actual = readVec3Accessor(doc, bin, bodyMesh.primitives[0].targets[t].POSITION);
+      let maxDiff = 0;
+      let nonZeroCount = 0;
+      for (let i = 0; i < expected.length; i++) {
+        const diff = Math.abs(actual[i] - expected[i]);
+        if (diff > maxDiff) maxDiff = diff;
+        if (actual[i] !== 0) nonZeroCount++;
+      }
+      expect(maxDiff, `morph target ${name} should have 0.000e+0 max float diff`).toBe(0);
+      expect(nonZeroCount, `morph target ${name} should exercise non-zero deltas`).toBeGreaterThan(0);
+    }
   });
 
   it('builds all realistic presets cleanly with real MHR v1.2.2 assets when cached', async () => {
