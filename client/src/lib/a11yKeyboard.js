@@ -155,6 +155,37 @@ export function onRovingListKeyDown(event) {
   buttons[next]?.focus();
 }
 
+/**
+ * `onRovingListKeyDown` for buttons laid out in rows: Left and Right move by one button, Up and Down by one row, Home and End
+ * go to the ends; none wraps. Rows are told apart by `offsetTop`, so the column count may change with the width.
+ * Pair with a roving `tabIndex` and a list label that names the arrow keys.
+ * @param {KeyboardEvent} event - keydown on the grid container (`onKeyDown={onRovingGridKeyDown}`)
+ */
+export function onRovingGridKeyDown(event) {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const buttons = [...event.currentTarget.querySelectorAll('button:not(:disabled)')];
+  const current = buttons.indexOf(event.target);
+  if (current < 0) return;
+  let next;
+  if (event.key === 'ArrowLeft') next = current - 1;
+  else if (event.key === 'ArrowRight') next = current + 1;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = buttons.length - 1;
+  else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    const rows = [];
+    for (const button of buttons) {
+      if (rows.at(-1)?.[0].offsetTop === button.offsetTop) rows.at(-1).push(button);
+      else rows.push([button]);
+    }
+    const row = rows.findIndex((cells) => cells.includes(event.target));
+    const cells = rows[row + (event.key === 'ArrowDown' ? 1 : -1)];
+    // A shorter last row gives its last button.
+    if (cells) next = buttons.indexOf(cells[Math.min(rows[row].indexOf(event.target), cells.length - 1)]);
+  } else return;
+  event.preventDefault();
+  buttons[next]?.focus();
+}
+
 export function onActivateKeyDown(handler) {
   if (typeof handler !== 'function') return undefined;
   return (event) => {
