@@ -269,7 +269,7 @@ function TimelineRow({ node, occurrences, windows, timeline, hours, timezone, se
               return (
                 <span
                   key={bar.id}
-                  className={`absolute inset-y-2 z-10 flex items-center gap-1 overflow-hidden rounded border px-1 ${live ? 'border-amber-400/50 bg-gradient-to-r from-amber-500/35 to-amber-500/10' : 'border-dashed border-amber-400/35 bg-amber-500/10'}`}
+                  className={`absolute inset-y-2 z-10 flex items-center gap-1 overflow-hidden rounded border px-1 ${live ? 'border-amber-400/50 bg-linear-to-r from-amber-500/35 to-amber-500/10' : 'border-dashed border-amber-400/35 bg-amber-500/10'}`}
                   // `minWidth` over-constrains left/right so the box grows right
                   // from its start: an hour is ~4% of a 24h track and under 1% of
                   // a 7-day one, which would otherwise render as a hairline.

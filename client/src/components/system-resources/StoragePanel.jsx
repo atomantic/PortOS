@@ -114,7 +114,7 @@ function StorageAreas({ areas }) {
               <ProgressBar
                 className="mt-2"
                 track="borderMuted"
-                fillClassName="bg-gradient-to-r from-port-accent to-cyan-400"
+                fillClassName="bg-linear-to-r from-port-accent to-cyan-400"
                 percent={(area.sizeBytes / max) * 100}
                 label={`${area.label} storage area size relative to largest known area`}
                 role="meter"
@@ -213,7 +213,7 @@ function AiTriage({ report, onReport }) {
   };
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-purple-500/30 bg-gradient-to-br from-purple-500/10 via-port-card to-port-card p-4 sm:p-5">
+    <section className="overflow-hidden rounded-2xl border border-purple-500/30 bg-linear-to-br from-purple-500/10 via-port-card to-port-card p-4 sm:p-5">
       <div className="flex items-start gap-3">
         <div className="rounded-lg bg-purple-500/15 p-2 text-purple-300"><Bot size={19} /></div>
         <div className="min-w-0 flex-1">

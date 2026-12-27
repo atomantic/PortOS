@@ -138,7 +138,7 @@ export default function IntakeForm({
         </div>
         {classifyHint && classifyHint.contentType && (
           <p className="text-xs text-port-text-muted mt-2 flex items-start gap-1">
-            <Wand2 className="w-3 h-3 mt-0.5 flex-shrink-0" />
+            <Wand2 className="w-3 h-3 mt-0.5 shrink-0" />
             <span>
               Auto-detected <strong>{CONTENT_TYPE_LABELS[classifyHint.contentType] || classifyHint.contentType}</strong>
               {classifyHint.confidence && <> ({classifyHint.confidence} confidence)</>}

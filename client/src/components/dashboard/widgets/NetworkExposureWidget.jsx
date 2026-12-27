@@ -144,7 +144,7 @@ const NetworkExposureWidget = memo(function NetworkExposureWidget() {
 
       {exposedOverInsecureWan && (
         <div className="mb-4 flex items-start gap-2 px-3 py-2 rounded-lg bg-port-warning/10 text-port-warning text-sm">
-          <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
           <span>
             Bound on all interfaces over plain HTTP — anyone on this LAN/Tailnet
             can reach PortOS unencrypted. Complete the secure-access step below to enable trusted HTTPS.

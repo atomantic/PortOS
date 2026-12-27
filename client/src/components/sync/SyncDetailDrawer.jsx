@@ -95,7 +95,7 @@ function StatusPill({ status, reason }) {
   const { label, className, Icon } = config;
   return (
     <span className={`inline-flex items-center gap-1 text-xs font-medium ${className}`}>
-      <Icon className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+      <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
       {label}
     </span>
   );
@@ -259,7 +259,7 @@ function PeerRow({ entry, kind, recordId, onRefresh }) {
             <p className="text-gray-400 text-xs">Timestamps compare equal at millisecond precision. Contents may differ, and syncing may not replace either copy while the times tie.</p>
           )}
         </div>
-        <div className="flex-shrink-0 flex items-center gap-1.5">
+        <div className="shrink-0 flex items-center gap-1.5">
           {canPull && (
             <button
               type="button"

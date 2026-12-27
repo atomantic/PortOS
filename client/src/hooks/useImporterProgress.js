@@ -15,10 +15,10 @@ import { subscribeSocketEvent } from './useSocketEvent';
 // JSX props: `<Icon className={className} />`. Falls back to the `pending`
 // row for unknown statuses (a future server status won't crash the list).
 const STAGE_STATUS_ICON = {
-  done: { Icon: CheckCircle2, className: 'w-4 h-4 text-port-success flex-shrink-0' },
-  error: { Icon: AlertTriangle, className: 'w-4 h-4 text-port-warning flex-shrink-0' },
-  running: { Icon: Loader2, className: 'w-4 h-4 text-port-accent animate-spin flex-shrink-0' },
-  pending: { Icon: Circle, className: 'w-4 h-4 text-port-text-muted/40 flex-shrink-0' },
+  done: { Icon: CheckCircle2, className: 'w-4 h-4 text-port-success shrink-0' },
+  error: { Icon: AlertTriangle, className: 'w-4 h-4 text-port-warning shrink-0' },
+  running: { Icon: Loader2, className: 'w-4 h-4 text-port-accent animate-spin shrink-0' },
+  pending: { Icon: Circle, className: 'w-4 h-4 text-port-text-muted/40 shrink-0' },
 };
 
 export function stageStatusIcon(status) {

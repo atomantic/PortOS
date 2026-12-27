@@ -7,6 +7,8 @@ import { expect, it } from 'vitest';
 
 const CLIENT_ROOT = resolve(import.meta.dirname, '../..');
 const LEGACY_THREE = ['three', 'examples', 'jsm'].join('/');
+const LEGACY_FLEX_SHRINK = ['flex', 'shrink-0'].join('-');
+const LEGACY_BG_GRADIENT = ['bg', 'gradient-to'].join('-');
 const BIOME_CONFIG_FILES = [
   'biome.jsonc',
   'lint-no-global-shadow.grit',
@@ -15,6 +17,7 @@ const BIOME_CONFIG_FILES = [
   'lint-no-raw-react-lazy.grit',
   'lint-no-raw-tabpanel.grit',
   'lint-no-raw-web-storage.grit',
+  'lint-no-tailwind-v3-utilities.grit',
   'lint-no-textarea-max-length.grit',
   'lint-no-view-interval.grit',
   'lint-no-webkit-audio-context.grit',
@@ -93,6 +96,13 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       `const legacyUsdz = import('${LEGACY_THREE}/exporters/USDZExporter.js');`,
       `const legacyHdr = import("${LEGACY_THREE}/loaders/HDRLoader.js", { with: {} });`,
       `const legacyEnv = import(\`${LEGACY_THREE}/environments/RoomEnvironment.js\`);`,
+      `<div className="w-4 h-4 ${LEGACY_FLEX_SHRINK}" />;`,
+      `<div className={\`${LEGACY_FLEX_SHRINK} \${sizeClass}\`} />;`,
+      `const iconClass = 'mt-0.5 sm:${LEGACY_FLEX_SHRINK}';`,
+      `<div className="${LEGACY_BG_GRADIENT}-r from-port-accent to-cyan-400" />;`,
+      `<div className={\`rounded-lg hover:${LEGACY_BG_GRADIENT}-br \${tone}\`} />;`,
+      `const gradClass = '${LEGACY_BG_GRADIENT}-t from-black to-transparent';`,
+      `const gradTl = \`${LEGACY_BG_GRADIENT}-tl from-black to-transparent\`;`,
     ];
 
     const source = [
@@ -149,6 +159,12 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       "const canonicalUsdz = import('three/addons/exporters/USDZExporter.js');",
       `'/app/node_modules/${LEGACY_THREE}/loaders/GLTFLoader.js';`,
       `// import { GLTFLoader } from '${LEGACY_THREE}/loaders/GLTFLoader.js';`,
+      '<div className="w-4 h-4 shrink-0" />;',
+      '<div className="bg-linear-to-r from-port-accent to-cyan-400" />;',
+      '<div className={`shrink-0 bg-linear-to-br ${tone}`} />;',
+      `const nonBoundaryShrink = 'my-${LEGACY_FLEX_SHRINK} ${LEGACY_FLEX_SHRINK}0 ${LEGACY_FLEX_SHRINK}-custom';`,
+      `const nonBoundaryGrad = 'custom-${LEGACY_BG_GRADIENT}-r ${LEGACY_BG_GRADIENT}-right ${LEGACY_BG_GRADIENT}-top';`,
+      `// ${LEGACY_FLEX_SHRINK} ${LEGACY_BG_GRADIENT}-r`,
     ];
 
     const fixtureDir = join(root, 'src', 'components');
@@ -211,10 +227,35 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       ], { cwd: root, encoding: 'utf8' });
       expect(legacyThreeResult.error).toBeUndefined();
       expect(legacyThreeResult.status, legacyThreeResult.stderr).toBe(1);
-      const { diagnostics: legacyThreeDiagnostics } = JSON.parse(legacyThreeResult.stdout);
+      const legacyThreeDiagnostics = JSON.parse(legacyThreeResult.stdout).diagnostics;
       expect(legacyThreeDiagnostics.map(({ category, severity, location }) => [
         category, severity, location?.start?.line,
       ])).toEqual([['plugin', 'error', 1], ['plugin', 'error', 2], ['plugin', 'error', 3]]);
+
+      const twTestFile = `tailwindV3.test.${extension}`;
+      writeFileSync(
+        join(fixtureDir, twTestFile),
+        [
+          `const a = '${LEGACY_FLEX_SHRINK}';`,
+          `const b = '${LEGACY_BG_GRADIENT}-r from-port-accent to-cyan-400';`,
+          `const c = \`${LEGACY_BG_GRADIENT}-bl from-black to-transparent\`;`,
+          "const ok1 = 'shrink-0 bg-linear-to-r from-port-accent to-cyan-400';",
+          `const ok2 = 'my-${LEGACY_FLEX_SHRINK} ${LEGACY_BG_GRADIENT}-right';`,
+        ].join('\n'),
+      );
+      const twResult = spawnSync(process.execPath, [
+        biome, 'lint', '--only=plugin', '--reporter=json', `src/components/${twTestFile}`,
+      ], { cwd: root, encoding: 'utf8' });
+      expect(twResult.error).toBeUndefined();
+      expect(twResult.status, twResult.stderr).toBe(1);
+      const { diagnostics: twDiagnostics } = JSON.parse(twResult.stdout);
+      expect(twDiagnostics.map(({ category, severity, location }) => [
+        category, severity, location?.start?.line,
+      ])).toEqual([['plugin', 'error', 1], ['plugin', 'error', 2], ['plugin', 'error', 3]]);
+      const diagnosticText = (d) => (Array.isArray(d.message) ? d.message.map((part) => part.content ?? '').join('') : String(d.description ?? d.message ?? ''));
+      expect(diagnosticText(twDiagnostics[0])).toContain('shrink-0');
+      expect(diagnosticText(twDiagnostics[1])).toContain('bg-linear-to-*');
+      expect(diagnosticText(twDiagnostics[2])).toContain('bg-linear-to-*');
     }
   } finally {
     rmSync(fixture, { recursive: true, force: true });

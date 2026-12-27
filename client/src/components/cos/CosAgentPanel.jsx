@@ -179,7 +179,7 @@ function CollapsedPanel({ cos, mobileCollapsed, onToggleMobile }) {
   return (
     <>
       <div className="hidden cos-wide:block overflow-hidden min-w-0" />
-      <div className="cos-wide:hidden border-b border-port-accent-2/20 bg-gradient-to-b from-port-card/80 to-port-card/40">
+      <div className="cos-wide:hidden border-b border-port-accent-2/20 bg-linear-to-b from-port-card/80 to-port-card/40">
         <MobilePanelToggle status={cos.status} agentState={cos.agentState} collapsed={mobileCollapsed} onToggle={onToggleMobile} controls={mobileCollapsed ? undefined : 'cos-agent-panel'} />
         {!mobileCollapsed && (
           <div id="cos-agent-panel" className="flex flex-1 min-w-0 p-2">
@@ -201,7 +201,7 @@ function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobi
     <Avatar avatarStyle={avatarStyle} agentState={agentState} speaking={speaking} riggedAvatars={riggedAvatars} background={background} />
   );
   return (
-    <div className="relative flex flex-col border-b cos-wide:border-b-0 cos-wide:border-r border-port-accent-2/20 bg-gradient-to-b from-port-card/80 to-port-card/40 shrink-0 w-full max-w-full min-w-0 cos-wide:w-[320px] cos-wide:max-w-[320px] overflow-x-hidden cos-wide:h-full cos-wide:overflow-y-auto scrollbar-hide">
+    <div className="relative flex flex-col border-b cos-wide:border-b-0 cos-wide:border-r border-port-accent-2/20 bg-linear-to-b from-port-card/80 to-port-card/40 shrink-0 w-full max-w-full min-w-0 cos-wide:w-[320px] cos-wide:max-w-[320px] overflow-x-hidden cos-wide:h-full cos-wide:overflow-y-auto scrollbar-hide">
       {/* Desktop Collapse Button */}
       <button
         ref={desktopToggleRef}

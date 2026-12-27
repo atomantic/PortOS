@@ -100,7 +100,7 @@ export default function CatalogPickerPane({ excluded, onPick, onPickIngredient, 
                   className="w-full text-left p-3 rounded border border-port-border bg-port-bg/40 hover:border-port-accent transition-colors disabled:opacity-50 disabled:hover:border-port-border">
                   <span className="flex items-start justify-between gap-2">
                     <span className="text-sm font-medium text-white truncate">{it.name || '(untitled)'}</span>
-                    <span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border ${badge} flex-shrink-0`}>{it.type}</span>
+                    <span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border ${badge} shrink-0`}>{it.type}</span>
                   </span>
                   {snippet && <span className="block text-xs text-gray-400 line-clamp-2">{snippet}</span>}
                   {linked && <span className="block text-xs text-port-text-muted">Already linked to this image</span>}

@@ -144,7 +144,7 @@ export default function SyncCategoriesPanel({ peer, onRefresh }) {
               fullSync ? 'border-port-accent/60 bg-port-accent/10' : 'border-port-border hover:bg-port-bg/50'
             }`}
           >
-            <div className={`w-3 h-3 mt-0.5 rounded-sm border flex-shrink-0 flex items-center justify-center transition-colors ${
+            <div className={`w-3 h-3 mt-0.5 rounded-sm border shrink-0 flex items-center justify-center transition-colors ${
               fullSync ? 'bg-port-accent border-port-accent' : 'border-gray-600 bg-transparent'
             }`}>
               {fullSync && <Check size={8} className="text-white" />}
@@ -249,7 +249,7 @@ export default function SyncCategoriesPanel({ peer, onRefresh }) {
               title={fullSync ? 'Locked on by full mirror' : undefined}
               className={`flex items-center gap-2 w-full px-2 py-1.5 rounded text-left transition-colors ${fullSync ? 'opacity-70 cursor-default' : 'hover:bg-port-bg/50'}`}
             >
-              <div className={`w-3 h-3 rounded-sm border flex-shrink-0 flex items-center justify-center transition-colors ${
+              <div className={`w-3 h-3 rounded-sm border shrink-0 flex items-center justify-center transition-colors ${
                 on
                   ? 'bg-port-accent border-port-accent'
                   : 'border-gray-600 bg-transparent'
