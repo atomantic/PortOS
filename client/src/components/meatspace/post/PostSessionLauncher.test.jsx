@@ -1918,6 +1918,38 @@ describe('PostSessionLauncher — benchmark recommendation dispatch & ?start=ben
     });
     expect(onStart).not.toHaveBeenCalled();
   });
+
+  it('renders a stalled progression as the runnable primary action and keeps Fixed Benchmark visible in train mode when due', async () => {
+    const stalledRec = {
+      id: 'stalled:multiplication',
+      kind: 'stalled-progression',
+      title: 'Multiplication: keep climbing',
+      detail: '1 more clean rep to reach 1×2-digit',
+      deepLink: '/post/launcher',
+      drillType: 'multiplication',
+      priority: 0,
+      practicedToday: false,
+    };
+    getPostRecommendations.mockResolvedValue({
+      recommendations: [stalledRec, benchmarkRec],
+      benchmark: { compatibleCount: 0, due: true, ranToday: false },
+    });
+    const onStart = vi.fn();
+    renderLauncher({ onStart });
+
+    const primaryBtn = await screen.findByRole('button', { name: /Start: Multiplication: keep climbing/ });
+    expect(primaryBtn).toBeInTheDocument();
+
+    // Switch to Train mode: Fixed Benchmark stays available because benchmark is due.
+    fireEvent.click(screen.getByRole('button', { name: 'Train' }));
+    expect(screen.getByRole('button', { name: 'Fixed Benchmark' })).toBeInTheDocument();
+
+    // Clicking the primary CTA starts the stalled multiplication drill in training mode.
+    fireEvent.click(primaryBtn);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0].drills.map(d => d.type)).toEqual(['multiplication']);
+    expect(onStart.mock.calls[0][0].training).toBe(true);
+  });
 });
 
 describe('learn-due direct launcher routing', () => {
