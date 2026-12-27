@@ -187,10 +187,13 @@ export const stillPreviewUrl = (url) => (isVideoUrl(url) ? null : url);
 //
 // Video entries are skipped entirely — a version whose only media are videos
 // yields null, so the card shows its placeholder instead of a broken image.
-export const pickPreviewImage = (version) => {
+// `includeMature` (the Discover "Show mature" toggle) keeps Civitai's own
+// ordering and uses the first still instead of the tamest one.
+export const pickPreviewImage = (version, { includeMature = false } = {}) => {
   const images = Array.isArray(version?.images) ? version.images : [];
   const stills = images.filter((media) => !isVideoMedia(media));
   if (!stills.length) return null;
+  if (includeMature) return stills[0] || null;
   const sorted = [...stills].sort((a, b) => (a.nsfwLevel ?? 0) - (b.nsfwLevel ?? 0));
   return sorted[0] || null;
 };
