@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from '../../../lib/router/index.js';
 import { ArrowLeft, Save, Settings, Calculator, Brain, Sparkles, Search, X } from '../../icons';
 import {
   updatePostConfig,
@@ -38,8 +39,23 @@ import PostDrillCognitiveTab from './PostDrillCognitiveTab';
 import PostDrillAiTab from './PostDrillAiTab';
 import PostDrillSearchResults from './PostDrillSearchResults';
 
+const VALID_CONFIG_TABS = new Set(['general', 'mental-math', 'cognitive', 'ai-drills']);
+
+function resolveConfigTab(searchParams) {
+  const tab = searchParams.get('tab');
+  return VALID_CONFIG_TABS.has(tab) ? tab : 'general';
+}
+
 export default function PostDrillConfig({ config, onSaved, onBack }) {
-  const [activeTab, setActiveTab] = useState('general');
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(() => resolveConfigTab(searchParams));
+  const prevSearchRef = useRef(searchParams.toString());
+  useEffect(() => {
+    const nextSearch = searchParams.toString();
+    if (nextSearch === prevSearchRef.current) return;
+    prevSearchRef.current = nextSearch;
+    setActiveTab(resolveConfigTab(searchParams));
+  }, [searchParams]);
   const [searchQuery, setSearchQuery] = useState('');
   const [drillTypes, setDrillTypes] = useState(
     () => config?.mentalMath?.drillTypes || {}

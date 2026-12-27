@@ -57,6 +57,14 @@ const post = (app, overrides = {}) =>
     .send({ providerId: 'p1', model: REQUEST_MODEL, prompt: 'hello', workspaceName: 'ws', workspacePath: '/srv/repos/ws', ...overrides });
 
 describe('POST /api/runs — model execution', () => {
+  it('uses a no-progress bound for a local CLI run when no explicit deadline was requested', async () => {
+    const run = runData({ providerType: 'cli' });
+    run.provider = { ...run.provider, splashBacked: true, timeout: 900000 };
+    const { app, runnerService } = makeApp(run);
+    expect((await post(app)).status).toBe(202);
+    expect(runnerService.executeCliRun).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0, stallTimeoutMs: 900000 }));
+  });
+
   it('rejects a repeated query key with 400 (list, #16428)', async () => {
     const res = await request(makeApp(runData({ providerType: 'api' })).app).get('/api/runs?limit=1&limit=2');
     expect(res.status).toBe(400);

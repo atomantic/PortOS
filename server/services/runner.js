@@ -676,7 +676,7 @@ async function executeAdmittedCliRun({
       if (activityAdvanced(stallSample, sample)) noteProgress();
       stallSample = sample;
       if (Date.now() - lastProgressAt >= stallMs) {
-        killForClock(`CLI run stalled after ${stallMs}ms with no output or process activity`);
+        killForClock(`CLI run timed out after ${stallMs}ms with no output or process activity (stalled)`);
       }
     }).catch(() => { /* a failed probe is not a stall */ });
   }, Math.min(30_000, stallMs)) : null;

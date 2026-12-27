@@ -446,6 +446,24 @@ describe('Film', () => {
     expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream?locations=omit');
   });
 
+  it('opens the cut controls from the header and starts the first MP4 render without creating another timeline', async () => {
+    listFilmCuts.mockResolvedValueOnce([{
+      projectId: 'harbor', name: 'Harbor', draftId: 'one', contentHash: 'current', createdAt: '2026-01-02T00:00:00.000Z',
+    }]);
+    renderTimelineProject.mockRejectedValueOnce(new Error('No video source'));
+    open('/film/example/script', savedWork({ contentHash: 'current' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Render & export' }));
+    const chapters = screen.getByText('Chapters', { selector: 'summary' });
+    expect(projectSummary().parentElement.open).toBe(true);
+    expect(chapters.parentElement.open).toBe(true);
+    expect(chapters).toHaveFocus();
+    expect(screen.queryByRole('link', { name: /Download MP4/ })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Render Harbor' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No video source');
+    expect(renderTimelineProject).toHaveBeenCalledWith('harbor', {}, { silent: true });
+    expect(createFilmChapterCut).not.toHaveBeenCalled();
+  });
+
   it('adds a chapter at a scene boundary and only prepares a cut from a saved revision', async () => {
     const active = savedWork({ id: 'wr-draft-1', contentHash: 'hash-before' });
     saveWritersRoomDraft.mockImplementationOnce(async (_id, body) => ({
@@ -605,6 +623,28 @@ describe('Film', () => {
     expect(saveScriptButton()).toBeEnabled();
   });
 
+  it('downloads the actual stored MP4, labels old files and shares only the current render', async () => {
+    const base = { draftId: 'one', contentHash: 'current', createdAt: '2026-01-02T00:00:00.000Z' };
+    listFilmCuts.mockResolvedValueOnce([
+      { ...base, name: 'Harbor', projectId: 'a', lastRender: { historyId: 'h1', filename: 'timeline-harbor 2.mp4' } },
+      { ...base, name: 'River', projectId: 'b', lastRender: { historyId: 'h2', filename: 'timeline-river.mp4', olderCut: true } },
+      { ...base, name: 'Lake', projectId: 'c', contentHash: 'old', lastRender: { historyId: 'h3', filename: 'timeline-lake.mp4' } },
+    ]);
+    vi.stubGlobal('navigator', { ...navigator, share: vi.fn(), canShare: () => true });
+    try {
+      await openChapters(savedWork({ contentHash: 'current' }));
+      const link = await screen.findByRole('link', { name: 'Download MP4 of Harbor' });
+      expect(link).toHaveAttribute('href', '/data/videos/timeline-harbor%202.mp4?download=1');
+      expect(link).toHaveAttribute('download', 'Harbor.mp4');
+      expect(screen.getByRole('link', { name: 'Share MP4 of Harbor' })).toHaveAttribute('data-share-file');
+      expect(screen.getAllByRole('link', { name: /Share MP4/ })).toHaveLength(1);
+      expect(screen.getAllByRole('link', { name: /Download older MP4/ })).toHaveLength(2);
+      expect(navigator.share).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('lists the cuts already prepared from the film after a reload and flags one the script has moved past', async () => {
     const base = { chapterId: null, createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z' };
     listFilmCuts.mockResolvedValueOnce([
@@ -614,6 +654,7 @@ describe('Film', () => {
     await openChapters(savedWork({ id: 'wr-draft-2', contentHash: 'hash-now' }));
     expect(await waitFor(() => cutLink('Fresh cut'))).toHaveAttribute('href', '/media/timeline/fresh');
     expect(screen.getByRole('link', { name: 'Open render of Fresh cut' })).toHaveAttribute('href', '/media/history?preview=video%3Ah1');
+    expect(screen.queryByRole('link', { name: /Download MP4/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open render of Old cut' })).not.toBeInTheDocument();
     const stale = staleBadges();
     expect(stale).toHaveLength(1);

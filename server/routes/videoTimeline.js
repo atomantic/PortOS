@@ -46,7 +46,7 @@ router.post('/projects', asyncHandler(async (req, res) => {
 router.get('/projects/:id', asyncHandler(async (req, res) => {
   const project = await getProject(req.params.id);
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  res.json({ ...project, ...await projectRenderState(project.id) });
+  res.json({ ...project, ...await projectRenderState(project.id, project) });
 }));
 
 router.patch('/projects/:id', asyncHandler(async (req, res) => {
