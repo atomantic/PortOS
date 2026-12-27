@@ -9,7 +9,16 @@ import { searchCivitaiLoras } from '../../services/apiImageVideo.js';
 import VideoSuggestionsSection from './VideoLoraSuggestions';
 import { RUNNER_BADGE_CLASS, RUNNER_LABEL, cardKey, suggestionKey } from './loraDisplay';
 
-export default function SuggestionsPanel({ suggestions, loading, error, mediaFilter = 'all', installedFilenames, installedHfKeys, installingSuggestionKey, installingVideoKey, installingVideoProgress, videoInstallBusy, onRefresh, onInstall, onInstallVideo }) {
+// civitai.com hides mature models in its web UI since the April 2026 split, so
+// with "Show mature" on the model page link opens on civitai.red instead (same
+// database, same model ids). Only the page link changes — installUrl stays on
+// civitai.com, which the install endpoint accepts either way.
+export function civitaiPageUrl(url, showMature) {
+  if (!showMature || typeof url !== 'string') return url;
+  return url.replace(/^https:\/\/(www\.)?civitai\.com\//i, 'https://civitai.red/');
+}
+
+export default function SuggestionsPanel({ suggestions, loading, error, mediaFilter = 'all', showMature = false, onToggleMature, civitaiHasKey = true, onManageCivitaiKey, installedFilenames, installedHfKeys, installingSuggestionKey, installingVideoKey, installingVideoProgress, videoInstallBusy, onRefresh, onInstall, onInstallVideo }) {
   const curated = suggestions?.curated || [];
   const runners = suggestions?.runners || {};
   const video = suggestions?.video || [];
@@ -36,18 +45,39 @@ export default function SuggestionsPanel({ suggestions, loading, error, mediaFil
           <Wand2 size={18} className="text-port-accent" />
           Suggested LoRAs
         </h2>
-        {!error && (
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            className="text-xs text-gray-400 hover:text-gray-200 flex items-center gap-1 disabled:opacity-50"
-            title="Re-fetch from Civitai (busts the 1-hour cache)"
-          >
-            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
-            Refresh
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {onToggleMature && (
+            <label className="flex items-center gap-1.5 text-xs text-port-text-muted cursor-pointer select-none" title="Include mature LoRAs from Civitai in the suggestions, search, and Load more">
+              <input
+                type="checkbox"
+                checked={showMature}
+                onChange={(e) => onToggleMature(e.target.checked)}
+                className="accent-port-accent"
+              />
+              Show mature
+            </label>
+          )}
+          {onToggleMature && showMature && !civitaiHasKey && (
+            <span className="text-xs text-port-warning">
+              Mature LoRAs usually need a Civitai API key.{' '}
+              <button type="button" onClick={onManageCivitaiKey} className="underline hover:text-port-text">
+                Add API key
+              </button>
+            </span>
+          )}
+          {!error && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              className="text-xs text-gray-400 hover:text-gray-200 flex items-center gap-1 disabled:opacity-50"
+              title="Re-fetch from Civitai (busts the 1-hour cache)"
+            >
+              <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+              Refresh
+            </button>
+          )}
+        </div>
       </div>
       {loading && !suggestions && (
         <div className="text-sm text-gray-500">Loading suggestions…</div>
@@ -64,6 +94,7 @@ export default function SuggestionsPanel({ suggestions, loading, error, mediaFil
           // "Load more" pagination; the curated section has none and stays static.
           runner={section.runner || null}
           resetSignal={suggestions?.fetchedAt}
+          showMature={showMature}
           installedFilenames={installedFilenames}
           installingSuggestionKey={installingSuggestionKey}
           onInstall={onInstall}
@@ -83,7 +114,7 @@ export default function SuggestionsPanel({ suggestions, loading, error, mediaFil
   );
 }
 
-function SuggestionsSection({ label, hint, cards, alwaysShow = false, runner = null, resetSignal, installedFilenames, installingSuggestionKey, onInstall }) {
+function SuggestionsSection({ label, hint, cards, alwaysShow = false, runner = null, resetSignal, showMature = false, installedFilenames, installingSuggestionKey, onInstall }) {
   const baseCards = cards || [];
   const searchable = !!runner;
 
@@ -110,13 +141,15 @@ function SuggestionsSection({ label, hint, cards, alwaysShow = false, runner = n
   // A global Refresh (new fetchedAt) re-seeds the cached top-N — drop live
   // results so the section doesn't show stale ones under the new header. Also
   // fires once harmlessly on mount (all setters are no-ops at their defaults).
-  useEffect(() => { setQuery(''); resetToCached(); }, [resetSignal, resetToCached]);
+  // Flipping "Show mature" also drops live results: they were fetched under the
+  // other flag, and the cached top-N has already been re-fetched for the new one.
+  useEffect(() => { setQuery(''); resetToCached(); }, [resetSignal, showMature, resetToCached]);
 
   const fetchPage = useCallback(async (q, { append, useCursor }) => {
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     setLoading(true);
-    await searchCivitaiLoras({ runner, query: q, cursor: useCursor, limit: 12 })
+    await searchCivitaiLoras({ runner, query: q, cursor: useCursor, limit: 12, nsfw: showMature })
       .then((res) => {
         if (requestIdRef.current !== requestId) return;
         const items = res?.items || [];
@@ -135,7 +168,7 @@ function SuggestionsSection({ label, hint, cards, alwaysShow = false, runner = n
       .finally(() => {
         if (requestIdRef.current === requestId) setLoading(false);
       });
-  }, [runner]);
+  }, [runner, showMature]);
 
   const handleSearch = (e) => {
     e?.preventDefault?.();
@@ -217,6 +250,7 @@ function SuggestionsSection({ label, hint, cards, alwaysShow = false, runner = n
               card={card}
               installedFilenames={installedFilenames}
               installingSuggestionKey={installingSuggestionKey}
+              showMature={showMature}
               onInstall={onInstall}
             />
           ))}
@@ -243,7 +277,7 @@ function SuggestionsSection({ label, hint, cards, alwaysShow = false, runner = n
   );
 }
 
-function SuggestionCard({ card, installedFilenames, installingSuggestionKey, onInstall }) {
+function SuggestionCard({ card, installedFilenames, installingSuggestionKey, showMature = false, onInstall }) {
   const installs = card.curated && card.installs && Object.keys(card.installs).length > 0 ? card.installs : null;
   // Badges: prefer the installs map's keys (per-family with versions), else
   // the runnerFamilies array, else the single primary-version family.
@@ -336,7 +370,7 @@ function SuggestionCard({ card, installedFilenames, installingSuggestionKey, onI
           </div>
         )}
         {card.civitaiUrl && (
-          <a href={card.civitaiUrl} target="_blank" rel="noopener noreferrer" className="text-[10px] text-gray-500 hover:text-gray-300 inline-flex items-center gap-1 self-start" title="Open on Civitai">
+          <a href={civitaiPageUrl(card.civitaiUrl, showMature)} target="_blank" rel="noopener noreferrer" className="text-[10px] text-gray-500 hover:text-gray-300 inline-flex items-center gap-1 self-start" title="Open on Civitai">
             <ExternalLink size={11} /> View on Civitai
           </a>
         )}

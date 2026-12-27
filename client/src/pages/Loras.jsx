@@ -19,6 +19,7 @@ import DownloadPreflightConfirm from '../components/models/DownloadPreflightConf
 import RetiredTrainingData from '../components/models/RetiredTrainingData';
 import Banner from '../components/ui/Banner';
 import useMounted from '../hooks/useMounted';
+import { useLocalStorageBool } from '../hooks/useLocalStorageBool';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import { useSingleFlight } from '../hooks/useSingleFlight';
 import { isVideoLoraFamily } from '../lib/runnerFamilies';
@@ -49,6 +50,8 @@ const VIEW_PANEL_PREFIX = 'lorapanel';
 
 // Image/Video filter applied to BOTH the suggestion panel and the installed
 // list (see the user request: filter suggestions + installed by media type).
+const SHOW_MATURE_KEY = 'portos.loras.discoverShowMature';
+
 const MEDIA_FILTERS = [
   { id: 'all', label: 'All' },
   { id: 'image', label: 'Image' },
@@ -92,6 +95,10 @@ export default function Loras() {
   const [loadingSuggestions, setLoadingSuggestions] = useState(true);
   // Image/Video media-type filter for both panels. 'all' | 'image' | 'video'.
   const [mediaFilter, setMediaFilter] = useState('all');
+  // Discover "Show mature": include mature Civitai LoRAs (nsfw=true) in the
+  // cached suggestions, keyword search, and Load more. Off by default and
+  // remembered per browser.
+  const [showMature, setShowMature] = useLocalStorageBool(SHOW_MATURE_KEY, false);
 
   // The install endpoints return the raw sidecar, not the library row: the row
   // adds server-derived fields (filename, sizeBytes, loraCompatKey, normalized
@@ -119,22 +126,33 @@ export default function Loras() {
   const installs = useLoraInstalls({ refresh, setView, discoverView: VIEW_DISCOVER });
   const { hfInstalling, hfProgress, installingVideoKey, lastInstalled, setLastInstalled, authPrompt, setAuthPrompt, downloadConfirm } = installs;
 
+  // Which mature flag the in-flight / loaded suggestions were fetched with, so
+  // flipping the toggle refetches while a plain re-open of Discover does not.
+  const suggestionsNsfw = useRef(null);
+  const suggestionsSeq = useRef(0);
   const refreshSuggestions = useCallback(({ force = false } = {}) => {
-    if (suggestionsStatus.current === 'loading' || (!force && suggestionsStatus.current === 'loaded')) return;
+    const sameFlag = suggestionsNsfw.current === showMature;
+    if (sameFlag && (suggestionsStatus.current === 'loading' || (!force && suggestionsStatus.current === 'loaded'))) return;
     suggestionsStatus.current = 'loading';
+    suggestionsNsfw.current = showMature;
+    const seq = ++suggestionsSeq.current;
     setSuggestionsError(null);
     setLoadingSuggestions(true);
-    getCivitaiSuggestions({ force }, { silent: true })
+    getCivitaiSuggestions({ force, nsfw: showMature }, { silent: true })
       .then((result) => {
+        if (seq !== suggestionsSeq.current) return; // superseded by a toggle flip
         suggestionsStatus.current = 'loaded';
         setSuggestions(result);
       })
       .catch((err) => {
+        if (seq !== suggestionsSeq.current) return;
         suggestionsStatus.current = 'idle';
         setSuggestionsError(err);
       })
-      .finally(() => setLoadingSuggestions(false));
-  }, []);
+      .finally(() => {
+        if (seq === suggestionsSeq.current) setLoadingSuggestions(false);
+      });
+  }, [showMature]);
 
   useEffect(() => {
     let active = true;
@@ -274,6 +292,10 @@ export default function Loras() {
             error={suggestionsError}
             loading={loadingSuggestions}
             mediaFilter={mediaFilter}
+            showMature={showMature}
+            onToggleMature={setShowMature}
+            civitaiHasKey={!!auth?.hasKey}
+            onManageCivitaiKey={() => setAuthPrompt({ url: null, message: '' })}
             installedFilenames={new Set(loras.map((l) => l.filename))}
             installedHfKeys={new Set(loras.filter((l) => l.huggingface?.repo).map(installedHfKey))}
             installingSuggestionKey={installs.installingSuggestion}
