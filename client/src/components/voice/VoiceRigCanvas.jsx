@@ -6,7 +6,7 @@ import { ThreeCanvas } from '../../lib/three/canvas.jsx';
 import { useFrame, useThree } from '../../lib/three/sceneContext.jsx';
 import { useSceneAttachment, useSceneObject } from '../../lib/three/sceneObject.js';
 import { interpolateVoiceRigPose, NEUTRAL_RIG_POSE, resetVoiceRigPose, weightsForViseme } from '../../lib/voiceRigMotion.js';
-import { sampleVoiceRigFallback, subscribeVoiceRigSpeech } from '../../services/voiceRigAudio.js';
+import { sampleVoiceRigSpeech, subscribeVoiceRigSpeech } from '../../services/voiceRigAudio.js';
 import { frameVoiceRig } from './voiceRigModel.js';
 import { mountPortraitFit } from './portraitFit.js';
 import { createPortraitMaterials } from './metaHumanPortrait.js';
@@ -79,8 +79,6 @@ function DefaultLights() {
 }
 
 function RigScene({ model, camera, framing, onReady, idleEnabled, expression, stage, angle }) {
-  const pose = useRef(NEUTRAL_RIG_POSE);
-  const lastPose = useRef(0);
   const started = useRef(false);
   useSceneAttachment(model.scene);
   const aspect = useThree(({ size }) => size.width / size.height);
@@ -93,17 +91,13 @@ function RigScene({ model, camera, framing, onReady, idleEnabled, expression, st
       for (const { weights, dictionary } of model.parts) resetVoiceRigPose(weights, dictionary);
     };
     const off = subscribeVoiceRigSpeech(value => {
-      pose.current = value;
-      lastPose.current = performance.now();
       if (value === NEUTRAL_RIG_POSE) reset();
     });
     return () => { off(); reset(); };
   }, [model, preview]);
   useFrame(({ clock }, dt) => {
     const time = clock.elapsedTime;
-    // Release the last phoneme if analysis pauses, even mid-word.
-    const fresh = performance.now() - lastPose.current < 200 && pose.current !== NEUTRAL_RIG_POSE;
-    const speech = preview ? rehearsalPose(expression, time) : fresh ? pose.current : sampleVoiceRigFallback();
+    const speech = preview ? rehearsalPose(expression, time) : sampleVoiceRigSpeech();
     const blink = idle ? Math.max(0, 1 - Math.abs((time % 5.1) - 4.7) / .11) : 0;
     const target = blink ? { ...speech, eyes_closed_l: blink, eyes_closed_r: blink } : speech;
     for (const { weights, dictionary, scales } of model.parts) {

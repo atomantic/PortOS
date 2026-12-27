@@ -27,7 +27,7 @@ const config = {
   llm: { provider: 'fixture', model: 'fixture-model', fastPath: { enabled: true, triggers: true } },
   tts: { engine: 'piper', piper: { voice: 'fixture-voice' } },
 };
-function sampleWave() {
+function sampleWave({ articulation = false } = {}) {
   const rate = 16_000;
   // 4s keeps playback active long enough for slower CI runners to assert
   // speaking state and click Interrupt before natural audio drain.
@@ -45,7 +45,12 @@ function sampleWave() {
   wave.writeUInt16LE(16, 34);
   wave.write('data', 36);
   wave.writeUInt32LE(count * 2, 40);
-  for (let i = 0; i < count; i++) wave.writeInt16LE(Math.round(Math.sin(i * 2 * Math.PI * 220 / rate) * 8192), 44 + i * 2);
+  // Alternate equal-level tones so an amplitude-only driver cannot pass
+  // the rendered lip-contact and open-vowel checks.
+  for (let i = 0; i < count; i++) {
+    const frequency = articulation && i % rate < rate / 2 ? 740 : 220;
+    wave.writeInt16LE(Math.round(Math.sin(i * 2 * Math.PI * frequency / rate) * 8192), 44 + i * 2);
+  }
   return wave;
 }
 
@@ -247,14 +252,18 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
               import { ThemeProvider } from '/src/components/ThemeContext.jsx';
               import '/src/index.css';
               if (new URLSearchParams(location.search).has('measureRig')) {
-                const metrics = window.fixtureRigMetrics = { blink: 0, jaw: 0, tongue: 0, height: 0 };
+                const metrics = window.fixtureRigMetrics = { blink: 0, jaw: 0, contact: false, tongue: 0, height: 0 };
                 SkinnedMesh.prototype.onBeforeRender = function(_renderer, _scene, camera) {
                   const indices = this.morphTargetDictionary;
                   const weights = this.morphTargetInfluences;
                   if (!indices || !weights) return;
                   metrics.height = camera.top - camera.bottom;
                   if (this.name === 'EyeIris') metrics.blink = Math.max(metrics.blink, Math.min(weights[indices.eyes_closed_l], weights[indices.eyes_closed_r]));
-                  if (this.name === 'Lips') metrics.jaw = Math.max(metrics.jaw, weights[indices.jaw_drop]);
+                  if (this.name === 'Lips') {
+                    const jaw = weights[indices.jaw_drop];
+                    metrics.jaw = Math.max(metrics.jaw, jaw);
+                    if (jaw < .03 && weights[indices.lip_pressor_l] > .15) metrics.contact = true;
+                  }
                   if (this.name === 'Tongue') metrics.tongue = Math.max(metrics.tongue, weights[indices.tongue_out], weights[indices.tongue_up]);
                 };
               }
@@ -959,7 +968,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
     const audioFixture = process.env.PORTOS_TEST_VOICE_RIG_WAV;
     let available = true;
     try {
-      await stubApi(page, true, { channels, ...(audioFixture && { wav: readFileSync(audioFixture) }) });
+      await stubApi(page, true, { channels, wav: audioFixture ? readFileSync(audioFixture) : sampleWave({ articulation: true }) });
       await page.route('**/api/humanoid-avatars/fixture-avatar/model.glb', route => available
         ? route.fulfill({ body: Buffer.from(model.glb), contentType: 'model/gltf-binary' })
         : route.fulfill({ status: 404 }));
@@ -986,6 +995,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
         if (audioFixture) await page.waitForFunction(() => (
           window.fixtureRigMetrics.jaw > .02 && window.fixtureRigMetrics.tongue > .02
         ));
+        else await page.waitForFunction(() => window.fixtureRigMetrics.jaw > .35 && window.fixtureRigMetrics.contact);
         await page.getByRole('button', { name: /interrupt/i }).click();
       });
       available = false;

@@ -14,7 +14,7 @@ import {
 } from './voiceAudioContext.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
-import { registerVoiceRigOutput, resetVoiceRigOutput } from './voiceRigAudio.js';
+import { registerVoiceRigOutput, resetVoiceRigOutput, trackVoiceRigBuffer } from './voiceRigAudio.js';
 import { beginClientVoiceTurn, beginUntaggedServerVoiceTurn, claimVoiceTurnEvent, getVoiceTurn } from './voiceTurn.js';
 import { ECHO_WINDOW_MS, MIN_TOKENS_FOR_ECHO_CHECK, MIN_SHARED_TRIGRAMS, tokenize, trigramsOf } from '../../../server/lib/voice/echo.js';
 
@@ -178,7 +178,7 @@ const FALLBACK_UNKNOWN_DURATION_WATCHDOG_MS = 30_000;
 // when Web Audio stays suspended, interrupted, or clock-stalled: an unmuted
 // gesture-unlocked HTMLAudioElement routes through Apple's AVFoundation media
 // playback pipeline and keeps playing asynchronously after the gesture ends.
-const playWithAudioElement = async (bytes, generation, animation, durationSeconds = 0) => {
+const playWithAudioElement = async (bytes, generation, animation, buffer) => {
   const el = getVoiceAudioElement();
   if (!isVoiceAudioElementUnlocked() || !el || !bytes) return false;
   if (typeof Blob !== 'function' || typeof URL?.createObjectURL !== 'function') return false;
@@ -218,6 +218,8 @@ const playWithAudioElement = async (bytes, generation, animation, durationSecond
   }
 
   animation?.start(() => el.currentTime || 0);
+  const releaseRig = trackVoiceRigBuffer(outputGain, { buffer, element: el }, 0);
+  const durationSeconds = buffer?.duration || 0;
   const maxMs = durationSeconds > 0
     ? Math.max(PLAYBACK_WATCHDOG_PAD_MS, Math.ceil(durationSeconds * 1000) + PLAYBACK_WATCHDOG_PAD_MS)
     : FALLBACK_UNKNOWN_DURATION_WATCHDOG_MS;
@@ -225,6 +227,7 @@ const playWithAudioElement = async (bytes, generation, animation, durationSecond
   try {
     await done;
   } finally {
+    releaseRig();
     clearTimeout(watchdog);
     el.removeEventListener?.('ended', onDone);
     el.removeEventListener?.('error', onDone);
@@ -398,7 +401,7 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   const running = buffer ? await ensureContextRunning(ctx) : false;
   if (generation !== playback.decodeGeneration) return;
   if (!running) {
-    const played = await playWithAudioElement(bytes, generation, animation, buffer?.duration || 0);
+    const played = await playWithAudioElement(bytes, generation, animation, buffer);
     if (generation === playback.decodeGeneration) {
       if (played) {
         markVoiceTiming(`tts.play html-audio (ctx=${ctx.state} muted=${voiceMuted})`);
@@ -423,6 +426,7 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   let watchdog;
   let stallTimer;
   let stalled = false;
+  let releaseRig;
   let finish;
   try {
     await new Promise((resolve, reject) => {
@@ -445,18 +449,20 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
           }
         }, STALL_CHECK_MS);
       }
-      try { src.start(); } catch (error) { reject(error); }
+      try { src.start(); } catch (error) { reject(error); return; }
+      releaseRig = trackVoiceRigBuffer(sink, src, startTime);
     });
   } catch (error) {
     console.warn('[voice] could not start playback:', error);
   } finally {
+    releaseRig?.();
     clearTimeout(watchdog);
     clearTimeout(stallTimer);
     if (playback.finishActive === finish) playback.finishActive = null;
   }
 
   if (stalled && generation === playback.decodeGeneration) {
-    const played = await playWithAudioElement(bytes, generation, animation, buffer.duration || 0);
+    const played = await playWithAudioElement(bytes, generation, animation, buffer);
     if (generation === playback.decodeGeneration) {
       markVoiceTiming(played ? 'tts.play html-audio (after-stall)' : 'tts.skip stalled-fallback-failed');
       if (!played) console.warn('[voice] stalled Web Audio fallback could not start');

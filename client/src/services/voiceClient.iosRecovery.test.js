@@ -300,13 +300,22 @@ describe('iOS audio session and interrupted-context playback recovery', () => {
     globalThis.Audio = vi.fn(function FakeAudio() { return fakeEl; });
     URL.createObjectURL = vi.fn(() => 'blob:stalled-fallback-wav');
     URL.revokeObjectURL = vi.fn();
-    audio.decodeImpl = () => Promise.resolve({ duration: 1.5 });
+    const sampleRate = 16000;
+    const pcm = new Float32Array(sampleRate * 1.5);
+    for (let i = sampleRate / 2; i < sampleRate; i++) pcm[i] = .2 * Math.sin(2 * Math.PI * 800 * i / sampleRate);
+    audio.decodeImpl = () => Promise.resolve({
+      duration: 1.5, sampleRate, numberOfChannels: 1, length: pcm.length,
+      copyFromChannel: (out, _channel, start) => out.set(pcm.subarray(start, start + out.length)),
+    });
 
     vi.resetModules();
     const freshVoiceAudioContext = await import('./voiceAudioContext.js');
     const freshVoiceClient = await import('./voiceClient.js');
     const ctx = freshVoiceAudioContext.getVoiceAudioContext();
     ctx.state = 'running';
+    ctx.audioWorklet = undefined;
+    const { sampleVoiceRigSpeech, subscribeVoiceRigSpeech } = await import('./voiceRigAudio.js');
+    const off = subscribeVoiceRigSpeech(vi.fn());
 
     try {
       freshVoiceClient.prepareVoicePlayback();
@@ -324,10 +333,18 @@ describe('iOS audio session and interrupted-context playback recovery', () => {
       expect(fakeEl.src).toBe('blob:stalled-fallback-wav');
       expect(fakeEl.play).toHaveBeenCalledOnce();
 
+      expect(sampleVoiceRigSpeech()).toEqual({});
+      fakeEl.currentTime = .7;
+      expect(sampleVoiceRigSpeech().jaw_drop).toBeGreaterThan(.4);
+      fakeEl.muted = true;
+      expect(sampleVoiceRigSpeech()).toEqual({});
+      fakeEl.muted = false;
       elListeners.get('ended')?.();
       await freshVoiceClient.whenPlaybackDrained();
+      expect(sampleVoiceRigSpeech()).toEqual({});
       expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:stalled-fallback-wav');
     } finally {
+      off();
       freshVoiceClient.interrupt();
       audio.decodeImpl = prevDecodeImpl;
       globalThis.Audio = origAudio;
