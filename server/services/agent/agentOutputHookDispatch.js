@@ -107,7 +107,8 @@ export function dispatchTaskOutputHookOnce({
     // retryable on recovery rather than being mistaken for a successful report.
     const savedAssessment = [agent?.metadata?.auditAssessment, agent?.result?.auditAssessment]
       .find(assessment => assessment?.status === 'recorded');
-    if (!isLegacyDeepAudit(task.metadata) && isAuditTaskType(resolveTaskHookType(task)) && savedAssessment?.status === 'recorded'
+    // An orphan may outlive its task record; without it there is no audit to dispatch.
+    if (task && !isLegacyDeepAudit(task.metadata) && isAuditTaskType(resolveTaskHookType(task)) && savedAssessment?.status === 'recorded'
       && (Number(task.metadata?.auditDispositionVersion) !== 1 || agent?.metadata?.auditFindings?.status === 'complete')) {
       return { ran: false, auditAssessment: savedAssessment,
         ...(Number(task.metadata?.auditDispositionVersion) === 1 ? { auditDisposition: { status: 'complete' } } : {}) };

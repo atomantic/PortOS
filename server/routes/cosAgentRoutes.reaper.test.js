@@ -203,6 +203,27 @@ describe('GET /api/cos/agents retires a dead agent through the one reaper', () =
     expect(completedEvents).toHaveLength(1);
   });
 
+  it('continues the recovery sweep when a dead runner agent has no task record', async () => {
+    const runnerOwned = { useRunner: true, executionMode: 'runner-tui' };
+    const missing = await runningAgent('agent-missing-task', 'task-missing', { metadata: runnerOwned });
+    const receipt = await dispatchTask('task-next-orphan');
+    const next = await runningAgent('agent-next-orphan', 'task-next-orphan', { metadata: { ...runnerOwned, ...receipt } });
+
+    expect(await getTaskById('task-missing')).toBeNull();
+    await listAgentsAndSettleItsSweep();
+
+    expect((await getAgentRecord(missing.id)).result).toMatchObject({ success: false, orphaned: true });
+    expect((await getAgentRecord(next.id)).result).toMatchObject({ success: false, orphaned: true });
+    expect(await getTaskById('task-missing')).toBeNull();
+    expect(await getTaskById('task-next-orphan')).toMatchObject({
+      status: 'pending', metadata: { orphanRetryCount: 1 },
+    });
+    expect(completedEvents.map(event => event.id)).toEqual(expect.arrayContaining([missing.id, next.id]));
+
+    await listAgentsAndSettleItsSweep();
+    expect(completedEvents.map(event => event.id)).toHaveLength(2);
+  });
+
   // The other order: the completion event is already being handled when the
   // list is read. Whichever finishes first, the run keeps the verdict it
   // reported and is finalized once.

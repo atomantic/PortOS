@@ -119,6 +119,25 @@ describe('retireDeadAgent (#8440)', () => {
     });
   });
 
+  it('retires a dead agent whose task record no longer exists without dispatching an output hook', async () => {
+    const result = await retireDeadAgent({
+      agent: { ...AGENT, taskId: 'task-missing', metadata: { runId: 'run-missing-task' } },
+      task: null,
+      success: false,
+      exitCode: 1,
+      duration: 500,
+      errorMessage: 'Agent process terminated unexpectedly',
+      category: 'orphaned',
+    });
+    expect(result).toEqual({ success: false, taskOutcome: null, deliveryHeld: false });
+    expect(completeAgentRun).toHaveBeenCalledWith('run-missing-task', '', 1, 500,
+      expect.objectContaining({ category: 'orphaned' }), false, { executionSuccess: false, taskOutcome: null });
+    expect(completeAgent).toHaveBeenCalledWith(AGENT.id, expect.objectContaining({ success: false, orphaned: true }));
+    expect(getTaskOutputHook).not.toHaveBeenCalled();
+    expect(updateTask).not.toHaveBeenCalled();
+    expect(removeCompletionSentinel).toHaveBeenCalledWith(expect.objectContaining({ agentId: AGENT.id, task: null }));
+  });
+
   it.each(['blocked', 'incomplete'])('preserves a recovered %s sentinel and holds its retry until evidence is removed', async status => {
     const workspacePath = await mkdtemp(join(tmpdir(), 'recovered-outcome-'));
     const taskOutcome = { status, reason: 'Invented prerequisite remains unmet.' };
