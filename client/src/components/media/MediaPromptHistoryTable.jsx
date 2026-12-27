@@ -70,7 +70,7 @@ export default function MediaPromptHistoryTable({ history, error, loading, retry
                       <div className="flex gap-2 min-w-0 items-start">
                         {onOpenSource && ((entry.source?.sourceKind === 'image' && entry.source.filename) || (entry.source?.sourceKind === 'video' && (entry.source.videoId || entry.source.filename))) ? (
                           <button type="button" onClick={() => onOpenSource(entry.source)} aria-label={`Open source media ${label}`}
-                            title="Open source media" className="shrink-0 rounded-lg hover:ring-2 hover:ring-port-accent focus-visible:ring-2 focus-visible:ring-port-accent">
+                            title="Open source media" className="shrink-0 min-h-[44px] min-w-[44px] rounded-lg hover:ring-2 hover:ring-port-accent focus-visible:ring-2 focus-visible:ring-port-accent">
                             <ExaminationThumbnail source={entry.source} />
                           </button>
                         ) : <ExaminationThumbnail source={entry.source} />}
