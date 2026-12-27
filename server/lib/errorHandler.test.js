@@ -369,7 +369,7 @@ describe('errorHandler.js', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
-    it('skips socket broadcasting for non-critical silent requests while still logging and returning the HTTP envelope', () => {
+    it('skips socket broadcasting for non-critical silent requests while still publishing internal errorEvents, logging, and returning the HTTP envelope', () => {
       const io = recordingOperatorIo();
       const { req, res } = makeReqRes(io, { [SILENT_REQUEST_HEADER]: '1' });
       const listener = vi.fn();
@@ -382,7 +382,12 @@ describe('errorHandler.js', () => {
           code: 'DATABASE_STATUS_UNAVAILABLE',
           error: 'db status down',
         }));
-        expect(listener).not.toHaveBeenCalled();
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(listener).toHaveBeenCalledWith(
+          expect.objectContaining({ code: 'DATABASE_STATUS_UNAVAILABLE' }),
+          {},
+          { silent: true },
+        );
         expect(io.emit).not.toHaveBeenCalled();
         expect(errorLog).toHaveBeenCalledWith(expect.stringMatching(/^🗄️ Database unavailable \[GET \/api\/thing\]: db status down$/));
       } finally {
@@ -838,11 +843,11 @@ describe('errorHandler.js', () => {
       expect(line).toContain('bad=[unserializable]');
     });
 
-    it('skips socket broadcasting on silent requests for non-critical errors while preserving HTTP envelope and logs', async () => {
+    it('skips socket broadcasting on silent requests for non-critical errors while preserving internal errorEvents, HTTP envelope, and logs', async () => {
       const io = recordingOperatorIo();
       const { req, res } = makeReqRes(io, { [SILENT_REQUEST_HEADER]: '1' });
       const events = [];
-      trackListener((err, ctx) => events.push({ err, ctx }));
+      trackListener((err, ctx, meta) => events.push({ err, ctx, meta }));
 
       await asyncHandler(async () => {
         throw new ServerError('Provider connection graph is unavailable on this install', {
@@ -858,7 +863,9 @@ describe('errorHandler.js', () => {
         code: 'PROVIDER_GRAPH_UNAVAILABLE',
         error: 'Provider connection graph is unavailable on this install',
       }));
-      expect(events).toHaveLength(0);
+      expect(events).toHaveLength(1);
+      expect(events[0].err.code).toBe('PROVIDER_GRAPH_UNAVAILABLE');
+      expect(events[0].meta).toEqual({ silent: true });
       expect(io.emit).not.toHaveBeenCalled();
       expect(errorSpy).not.toHaveBeenCalled();
       expect(logSpy).toHaveBeenCalledWith(
@@ -870,7 +877,7 @@ describe('errorHandler.js', () => {
       const io = recordingOperatorIo();
       const { req, res } = makeReqRes(io, { [SILENT_REQUEST_HEADER]: '1' });
       const events = [];
-      trackListener((err) => events.push(err));
+      trackListener((err, ctx, meta) => events.push({ err, ctx, meta }));
 
       await asyncHandler(async () => {
         throw new ServerError('Database status could not be read. Retry in Settings.', {
@@ -883,7 +890,9 @@ describe('errorHandler.js', () => {
 
       expect(res.status).toHaveBeenCalledWith(503);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'DATABASE_STATUS_UNAVAILABLE' }));
-      expect(events).toHaveLength(0);
+      expect(events).toHaveLength(1);
+      expect(events[0].err.code).toBe('DATABASE_STATUS_UNAVAILABLE');
+      expect(events[0].meta).toEqual({ silent: true });
       expect(io.emit).not.toHaveBeenCalled();
       expect(errorSpy).toHaveBeenCalledTimes(1);
       expect(errorSpy.mock.calls[0]).toEqual([
@@ -1008,19 +1017,32 @@ describe('errorHandler.js', () => {
       errorEvents.off('error', listener);
     });
 
-    it('skips socket emission for non-critical errors when silent is true, but emits critical errors', () => {
+    it('publishes internal errorEvents with sanitized context on silent non-critical errors while suppressing socket emission, and still broadcasts critical errors', () => {
       const res = makeRes();
       const io = recordingOperatorIo();
       const listener = vi.fn();
       errorEvents.on('error', listener);
       try {
-        sendErrorResponse(res, new ServerError('quiet failure', { status: 503 }), { io, silent: true });
-        expect(res.status).toHaveBeenCalledWith(503);
-        expect(listener).not.toHaveBeenCalled();
+        sendErrorResponse(
+          res,
+          new ServerError('Provider execution failed', {
+            status: 500,
+            code: 'AI_PROVIDER_EXECUTION_FAILED',
+            context: { provider: 'claude', model: 'opus', apiKey: 'sk-secret' },
+          }),
+          { io, silent: true },
+        );
+        expect(res.status).toHaveBeenCalledWith(500);
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(listener).toHaveBeenCalledWith(
+          expect.objectContaining({ code: 'AI_PROVIDER_EXECUTION_FAILED' }),
+          { provider: 'claude', model: 'opus' },
+          { silent: true },
+        );
         expect(io.emit).not.toHaveBeenCalled();
 
         sendErrorResponse(makeRes(), new ServerError('critical failure', { status: 500, severity: 'critical' }), { io, silent: true });
-        expect(listener).toHaveBeenCalledTimes(1);
+        expect(listener).toHaveBeenCalledTimes(2);
         expect(io.emit).toHaveBeenCalledWith('error:occurred', expect.objectContaining({ severity: 'critical' }));
         expect(io.emit).toHaveBeenCalledWith('system:critical-error', expect.objectContaining({ message: 'critical failure' }));
       } finally {

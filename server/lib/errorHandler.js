@@ -451,8 +451,8 @@ export function buildErrorEnvelope(error, safeContext) {
 export function sendErrorResponse(res, err, { io, silent = false } = {}) {
   const error = normalizeError(err);
   const safeContext = sanitizeContext(error.context);
-  if (io && (!silent || error.severity === 'critical')) {
-    emitErrorEvent(io, error, safeContext);
+  if (io) {
+    emitErrorEvent(io, error, safeContext, { silent });
   }
   if (!res.headersSent) {
     if (res.getHeader?.('Content-Type')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -637,21 +637,28 @@ export function socketErrorFields(error, safeContext) {
 }
 
 /**
- * Emit error event via Socket.IO to alert UI.
+ * Emit error event to internal listeners and via Socket.IO to alert UI.
  * `precomputedSafeContext` lets callers sanitize once and share with the HTTP
  * response so the two channels can't drift on what's stripped.
  *
- * `errorEvents` listeners receive `(error, safeContext)` — server-side
- * subscribers (e.g. autoFixer) can read full `error.context` for diagnostics,
- * but any subscriber that re-broadcasts to clients (e.g. `socket.js`) MUST
- * use `safeContext` to avoid leaking sensitive fields.
+ * `errorEvents` listeners receive `(error, safeContext)` (plus `{ silent: true }`
+ * as a 3rd argument when `silent` is set) — server-side subscribers (e.g.
+ * autoFixer) always receive internal error events with sanitized context,
+ * while Socket.IO broadcasts (`error:occurred` here and `error:notified` in
+ * `domainBridges.js`) are suppressed for silent non-critical requests.
  */
-export function emitErrorEvent(io, error, precomputedSafeContext) {
+export function emitErrorEvent(io, error, precomputedSafeContext, { silent = false } = {}) {
   const safeContext = precomputedSafeContext !== undefined
     ? precomputedSafeContext
     : sanitizeContext(error.context);
 
-  errorEvents.emit('error', error, safeContext);
+  if (silent) {
+    errorEvents.emit('error', error, safeContext, { silent: true });
+  } else {
+    errorEvents.emit('error', error, safeContext);
+  }
+
+  if (silent && error.severity !== 'critical') return;
 
   const fields = socketErrorFields(error, safeContext);
   // Display the error to operators.
