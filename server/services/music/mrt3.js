@@ -2,7 +2,9 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn } from '../../lib/childProcess.js';
+import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
+import { isAppleSilicon } from '../../lib/platform.js';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -25,11 +27,11 @@ let changing = false;
 function options(offline) {
   return safeChildProcessOptions({
     cwd: root,
-    env: {
+    env: withSpawnCwdEnv({
       HOME: root, PATH: '/usr/bin:/bin', MAGENTA_HOME: root, HF_HOME: join(root, 'hf'),
       UV_PYTHON_INSTALL_DIR: join(root, 'python'), HF_HUB_OFFLINE: offline ? '1' : '0',
       HF_HUB_DISABLE_TELEMETRY: '1', HF_HUB_DISABLE_PROGRESS_BARS: '1',
-    },
+    }, root),
   });
 }
 
@@ -89,7 +91,7 @@ function connect() {
 }
 
 export async function liveMusic({ action, role, style, session, pcm }) {
-  const supported = process.platform === 'darwin' && process.arch === 'arm64';
+  const supported = isAppleSilicon();
   const status = () => ({
     supported, installed: supported && existsSync(root),
     ready: supported && !changing && [marker, python, model].every(path => existsSync(path)),

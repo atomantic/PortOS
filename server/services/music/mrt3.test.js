@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { liveMusic } from './mrt3.js';
 
 const mock = vi.hoisted(() => ({ spawn: vi.fn(), exists: vi.fn() }));
-vi.mock('node:child_process', async original => ({ ...await original(), spawn: mock.spawn }));
+vi.mock('../../lib/childProcess.js', async original => ({ ...await original(), spawn: mock.spawn }));
 vi.mock('node:fs', async original => ({ ...await original(), existsSync: mock.exists }));
 
 it('keeps the model exclusive, orders frames and refuses unrelated stop requests', async () => {
@@ -15,6 +15,9 @@ it('keeps the model exclusive, orders frames and refuses unrelated stop requests
   vi.spyOn(process, 'arch', 'get').mockReturnValue('arm64');
   try {
     const start = liveMusic({ action: 'start', role: 'bass', style: 'upright' });
+    const options = mock.spawn.mock.calls[0][2];
+    expect(options.env.PWD).toBe(options.cwd);
+    expect(options.env.HF_HUB_OFFLINE).toBe('1');
     expect(JSON.parse(child.stdin.read().toString())).toEqual({ role: 'bass', style: 'upright' });
     child.stdout.write('ready\n');
     const { session } = await start;

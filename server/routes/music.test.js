@@ -1468,6 +1468,7 @@ describe('MRT3 operator stream', () => {
       expect((await request(app).post(path).send(body)).status).toBe(400);
     }
     const response = await request(app).post(path).send({ action: 'status' });
-    expect(response.body.supported).toBe(process.platform === 'darwin' && process.arch === 'arm64');
+    const { isAppleSilicon } = await import('../lib/platform.js');
+    expect(response.body.supported).toBe(isAppleSilicon());
   });
 });

@@ -29,6 +29,10 @@ def main():
         return
     settings = json.loads(sys.stdin.readline())
     style = model.embed_style(settings["style"], use_mapper=True)
+    # Compile the encoder and decoder before opening the live input. Discard
+    # the warm-up state so silence does not become part of the performance.
+    silent = audio.Waveform(np.zeros((3840, 2), dtype=np.float32), 48000)
+    model.generate(silent, style=style, role=settings["role"], state=None)
     state = None
     print("ready", flush=True)
     for line in sys.stdin:
