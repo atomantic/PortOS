@@ -3,7 +3,7 @@ import { render, screen, within, fireEvent, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Users, MapPin, Package } from '../icons';
 
-import TabPills, { TabPanel } from './TabPills';
+import TabPills, { EDGE_FADE_CLEARANCE, TabPanel } from './TabPills';
 
 const sampleTabs = [
   { id: 'cast', label: 'Cast', icon: Users, count: 3 },
@@ -255,7 +255,8 @@ describe('TabPills — mobile labeled strip & opt-in mobileSelect', () => {
     expect(strip).toHaveClass('tab-strip-fade-right');
 
     const rightArrow = screen.getByRole('button', { name: 'Scroll tabs right' });
-    expect(rightArrow).toHaveClass('min-w-[44px]', 'min-h-[44px]');
+    expect(rightArrow).toHaveClass('min-w-[44px]', 'min-h-[44px]', 'hover:bg-port-border/40');
+    expect(rightArrow.className).not.toMatch(/(?:^|\s)bg-/);
     expect(rightArrow).not.toHaveClass('sm:hidden');
     expect(rightArrow).not.toHaveClass('invisible');
     expect(rightArrow).toHaveAttribute('tabindex', '-1');
@@ -613,20 +614,31 @@ describe('TabPills — fade-aware active-tab reveal and variant exclusions', () 
     const scrollBy = vi.spyOn(strip, 'scrollBy').mockImplementation(() => {});
     act(() => { for (const cb of resize) cb(); });
 
-    // Selecting a middle tab whose right edge sits inside the 48px right fade (290 > 300 - 48 = 252)
-    // scrolls by 38px so the fade and chevron never obscure its label.
+    expect(EDGE_FADE_CLEARANCE).toBe(68);
+
+    // Selecting a middle tab whose right edge sits inside the 68px right fade (290 > 300 - 68 = 232)
+    // scrolls by 58px so the fade and chevron never obscure its label.
     const places = screen.getByRole('tab', { name: /Places/ });
     vi.spyOn(places, 'getBoundingClientRect').mockReturnValue({ left: 210, right: 290 });
     rerender(<TabPills variant="pills" tabs={fourIconTabs} activeTab="places" onChange={() => {}} />);
-    expect(scrollBy).toHaveBeenLastCalledWith({ left: 38, behavior: 'instant' });
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 58, behavior: 'instant' });
 
-    // Selecting a middle tab whose left edge sits inside the 48px left fade (10 < 48) while scrolled
-    // scrolls left by -38px so the leading fade and chevron never obscure its label.
+    // Selecting a middle tab whose left edge sits inside the 68px left fade (10 < 68) while scrolled
+    // scrolls left by -58px so the leading fade and chevron never obscure its label.
     strip.scrollLeft = 120;
     const objects = screen.getByRole('tab', { name: /Objects/ });
     vi.spyOn(objects, 'getBoundingClientRect').mockReturnValue({ left: 10, right: 90 });
     rerender(<TabPills variant="pills" tabs={fourIconTabs} activeTab="objects" onChange={() => {}} />);
-    expect(scrollBy).toHaveBeenLastCalledWith({ left: -38, behavior: 'instant' });
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: -58, behavior: 'instant' });
+
+    // On a narrow viewport where 2 * EDGE_FADE_CLEARANCE + tabWidth exceeds clientWidth,
+    // clearance is bounded by maxClearance = floor((clientWidth - tabWidth) / 2).
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 180 });
+    vi.spyOn(places, 'getBoundingClientRect').mockReturnValue({ left: 90, right: 170 });
+    rerender(<TabPills variant="pills" tabs={fourIconTabs} activeTab="places" onChange={() => {}} />);
+    // tabWidth = 80, maxClearance = floor((180 - 80) / 2) = 50, safeRight = 180 - 50 = 130, delta = 170 - 130 = 40
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 40, behavior: 'instant' });
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 300 });
 
     // Selecting the last tab scrolls flush to the trailing edge (no extra clearance needed once right fade clears).
     const events = screen.getByRole('tab', { name: /Events/ });

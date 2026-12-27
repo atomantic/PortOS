@@ -42,11 +42,11 @@ const SIZE = {
 
 // 44px minimum touch target for conditional scroll chevrons overlaid on active fade edges
 // so mounting/unmounting a chevron never shifts strip width or cuts smooth scroll short.
-const ARROW_CLASS = 'absolute inset-y-0 z-10 flex min-w-[44px] min-h-[44px] items-center justify-center px-1 text-gray-400 hover:text-white';
+const ARROW_CLASS = 'absolute inset-y-0 z-10 flex min-w-[44px] min-h-[44px] items-center justify-center rounded px-1 text-port-text-muted transition-colors hover:bg-port-border/40 hover:text-port-text';
 
-// Clears the 44px edge chevron + fade ramp in index.css so active-tab reveal keeps
+// Clears the 44px edge chevron + 24px fade ramp in index.css so active-tab reveal keeps
 // the selected label unobscured on leading and trailing edges.
-export const EDGE_FADE_CLEARANCE = 48;
+export const EDGE_FADE_CLEARANCE = 68;
 
 export const tabButtonId = (prefix, id) => `${prefix}-tab-${id}`;
 export const tabPanelId = (prefix, id) => `${prefix}-${id}`;
