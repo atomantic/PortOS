@@ -113,8 +113,9 @@ jobs:
 
       # A red impact job keeps CI Gate red; skipped test jobs are not evidence.
       # Re-running this run is GitHub's writer-only, exact-SHA release control.
+      # Explicit --allow-auto-admit opts ci.yml into attempt-1 safe npm auto-admission.
       - name: Require maintainer release for Dependabot
-        run: node scripts/ci-dependabot-admission.js
+        run: node scripts/ci-dependabot-admission.js --allow-auto-admit
 
       # Reads the base commit off HEAD^1 rather than the event payload, so a
       # depth-2 clone is enough for every three-dot diff downstream. Exports
