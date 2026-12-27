@@ -70,6 +70,19 @@ same amount. Undo reverses it, and **Save draft** keeps it.
 When a shot's clip runs out before the shot ends, **Shorten shot to …** under
 the clip timing makes the shot as long as the clip, with the same choice.
 
+### Shot effects
+
+In **Shots**, press the lightning bolt beside a shot, or expand **Shot effects**
+under its preview in the shot editor. Choose **Effect in** and **Effect out** at
+the cuts. **Add effect** starts halfway through the shot. Drag its time slider,
+pick a style and adjust length, strength and repeats. **Into next shot** sets
+the handoff. The last shot has **At the end** instead.
+
+These settings save automatically with the shot and stay when you switch takes.
+Preview them on **Stage** or fine-tune them in **Effects**. Wipes and beat
+toggles play only in the preview. Update a prepared cut and render it again to
+include changes in its MP4.
+
 ### Shot text and credits
 
 Open the **Text** panel, or choose **Add text** in the Timeline toolbar, the
