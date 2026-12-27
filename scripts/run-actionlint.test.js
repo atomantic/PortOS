@@ -64,10 +64,15 @@ describe('pinned actionlint', () => {
     });
   });
 
-  it('keeps the pins out of the CI workflow', () => {
+  it('keeps the pins out of the CI workflow and invalidates the binary cache on installer edits', () => {
     const ci = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
     expect(ci).not.toContain(ACTIONLINT_SHA256_LINUX_AMD64);
     expect(ci).toContain('node scripts/install-actionlint.js');
+    const cacheKeys = ci.match(/key: actionlint-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-[^\n]+/g) ?? [];
+    expect(cacheKeys).toHaveLength(2);
+    for (const key of cacheKeys) {
+      expect(key).toContain("hashFiles('scripts/lib/actionlint.js', 'scripts/install-actionlint.js')");
+    }
   });
 
   it('parses the bare version from the first line of `actionlint -version`', () => {
