@@ -181,6 +181,16 @@ describe('ShotTimeline', () => {
     expect(onPreview).toHaveBeenLastCalledWith(9, true);
   });
 
+  // A status row that waits for the next frame moves the range handles under a pointer.
+  it('reports the missing song preview in the same render a range becomes valid', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    const props = { project, onRangeChange: () => {} };
+    const { rerender } = render(<MemoryRouter><ShotTimeline {...props} range={{ start: 6, end: 6 }} /></MemoryRouter>);
+    act(() => { vi.advanceTimersToNextFrame(); });
+    rerender(<MemoryRouter><ShotTimeline {...props} range={{ start: 6, end: 6.2 }} /></MemoryRouter>);
+    expect(screen.getByText('Open a song preview to loop the range.')).toBeInTheDocument();
+  });
+
   // Uniquely catches a dragged cut saving the wrong shot, edge or time, or snapping back before its save lands.
   it('drags a cut to a frame, shows both shots meeting there, and saves it', async () => {
     let settle;
