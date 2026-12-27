@@ -325,6 +325,41 @@ describe('MusicVideo project status filter', () => {
     expect(within(picker).getByRole('option', { name: PROJECT_NO_CLIP.name })).toBeInTheDocument();
   });
 
+  it('groups the full project picker by status and alphabetizes displayed labels across pages', async () => {
+    const project = (id, name, fields = {}) => ({
+      ...PROJECT_WITH_CLIP, id, name, rootProjectId: id, version: 1, ...fields,
+    });
+    const working = project('mv-working', 'zulu');
+    const stale = project('mv-stale', 'Alpha', { status: 'complete', renderDependencyState: { status: 'stale' } });
+    const completed = project('mv-completed', 'Zulu Done', { status: 'complete' });
+    const marked = project('mv-marked', 'alpha Done', { isCompleted: true, status: 'ready' });
+    const archived = project('mv-archived', 'Zulu Archive', { libraryArchived: true, status: 'complete' });
+    const archivedWorking = project('mv-archived-working', 'Alpha Archive', { libraryArchived: true });
+    const all = [archived, completed, working, marked, stale, archivedWorking];
+    listMusicVideoProjectSummaries.mockImplementation(async ({ cursor, statusFilter }) => statusFilter
+      ? { items: [working], total: 1, nextCursor: null }
+      : { items: all.slice(Number(cursor ?? 0), Number(cursor ?? 0) + 2), total: all.length,
+        nextCursor: Number(cursor ?? 0) + 2 < all.length ? String(Number(cursor ?? 0) + 2) : null });
+    getMusicVideoProject.mockImplementation(async id => all.find(item => item.id === id));
+    renderMV('/music-video', <LocationProbe />);
+    await screen.findByRole('heading', { name: working.name });
+    const picker = projectSwitcher.get();
+    expect(listMusicVideoProjectSummaries.mock.calls.every(([args]) => args.statusFilter)).toBe(true);
+    fireEvent.focus(picker);
+    await within(picker).findByRole('option', { name: 'Alpha Archive (v1)' });
+    const groups = [...picker.querySelectorAll('optgroup')];
+    expect(groups.map(group => group.label)).toEqual(['In Progress', 'Completed', 'Archived']);
+    expect(groups.map(group => [...group.querySelectorAll('option')].map(option => option.textContent))).toEqual([
+      ['Alpha (v1)', 'zulu (v1)'],
+      ['alpha Done (v1)', 'Zulu Done (v1)'],
+      ['Alpha Archive (v1)', 'Zulu Archive (v1)'],
+    ]);
+    expect(listMusicVideoProjectSummaries).toHaveBeenCalledWith(expect.objectContaining({ cursor: '4' }), expect.anything());
+    fireEvent.change(picker, { target: { value: archivedWorking.id } });
+    await waitFor(() => expect(locationReadout.get()).toHaveTextContent(`/music-video/${archivedWorking.id}`));
+    expect(await projectSwitcher.find()).toHaveValue(archivedWorking.id);
+  });
+
   it('filters before paging, switches accessible controls, and opens the selected project', async () => {
     const projects = [
       { ...PROJECT_WITH_CLIP, name: 'Working', status: 'ready' },
@@ -474,7 +509,7 @@ describe('MusicVideo index follows projects changed elsewhere (#15724)', () => {
     const other = summary('mv-other', 'Other Project');
     getMusicVideoProject.mockImplementation(async (id) => {
       if (id === PROJECT_WITH_CLIP.id) return PROJECT_WITH_CLIP;
-      if (id === other.id) return { ...other, name: 'Renamed Other' };
+      if (id === other.id) return { ...other, name: 'Renamed Other', status: 'complete' };
       return null;
     });
     listMusicVideoProjectSummaries.mockResolvedValue({
@@ -491,6 +526,7 @@ describe('MusicVideo index follows projects changed elsewhere (#15724)', () => {
     await pushSocket('music-video:project:changed', { id: 'mv-other' });
     await waitFor(() => expect(screen.getByRole('option', { name: 'Renamed Other (v1)' })).toBeInTheDocument());
     expect(screen.queryByRole('option', { name: 'Other Project (v1)' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Renamed Other (v1)' }).closest('optgroup')).toHaveAttribute('label', 'Completed');
     expect(getMusicVideoProject).toHaveBeenCalledWith('mv-other', { silent: true });
     expect(listMusicVideoProjectSummaries).toHaveBeenCalledTimes(summaryCalls);
   });

@@ -394,7 +394,9 @@ describe('MusicVideo project versions', () => {
     const other = { ...PROJECT_WITH_CLIP, id: 'mv-other', name: 'Unrelated Project', version: 1 };
     getMusicVideoProject.mockImplementation(async id => [v1, v2, other].find(project => project.id === id));
     listMusicVideoProjectVersions.mockResolvedValue([v2, v1]);
-    listMusicVideoProjectSummaries.mockResolvedValue({ items: [other, v2], total: 3, nextCursor: '2' });
+    listMusicVideoProjectSummaries.mockImplementation(async ({ cursor }) => cursor
+      ? { items: [v1], total: 3, nextCursor: null }
+      : { items: [other, v2], total: 3, nextCursor: '2' });
     render(
       <MemoryRouter initialEntries={[ `/music-video/${v2.id}/board?q=Night` ]}>
         <LocationProbe />
