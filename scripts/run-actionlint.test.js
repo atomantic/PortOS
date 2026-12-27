@@ -131,7 +131,12 @@ describe('workflow file selection', () => {
   });
 
   it('expands files mode to every committed workflow when actionlint tooling changes', () => {
-    const toolingFiles = ['scripts/lib/actionlint.js', 'scripts/install-actionlint.js', 'scripts/run-actionlint.js'];
+    const toolingFiles = [
+      'scripts/lib/actionlint.js',
+      'scripts/install-actionlint.js',
+      'scripts/run-actionlint.js',
+      'scripts/fixtures/actionlint/runner-context-in-job-env.yml',
+    ];
     for (const file of toolingFiles) {
       expect(touchesActionlintTooling([file]), file).toBe(true);
       expect(resolveTargets({ env: { CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify([file]) } }), file)

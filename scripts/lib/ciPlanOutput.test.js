@@ -87,12 +87,16 @@ describe('githubPlanOutput linter tooling predicates', () => {
     ['scripts/lib/actionlint.js', { workflow_lint: true, shell_lint: false, python_lint: false }],
     ['scripts/install-actionlint.js', { workflow_lint: true, shell_lint: false, python_lint: false }],
     ['scripts/run-actionlint.js', { workflow_lint: true, shell_lint: false, python_lint: false }],
+    ['scripts/fixtures/actionlint/runner-context-in-job-env.yml', { workflow_lint: true, shell_lint: false, python_lint: false }],
     ['scripts/lib/shellcheck.js', { workflow_lint: false, shell_lint: true, python_lint: false }],
     ['scripts/lib/compositeActions.js', { workflow_lint: false, shell_lint: true, python_lint: false }],
     ['scripts/run-shellcheck.js', { workflow_lint: false, shell_lint: true, python_lint: false }],
+    ['scripts/fixtures/shellcheck/unquoted-expansion.sh', { workflow_lint: false, shell_lint: true, python_lint: false }],
+    ['scripts/fixtures/shellcheck/unquoted-composite-action.yml', { workflow_lint: false, shell_lint: true, python_lint: false }],
     ['scripts/lib/ruff.js', { workflow_lint: false, shell_lint: false, python_lint: true }],
     ['scripts/install-ruff.js', { workflow_lint: false, shell_lint: false, python_lint: true }],
     ['scripts/run-ruff.js', { workflow_lint: false, shell_lint: false, python_lint: true }],
+    ['scripts/fixtures/ruff/undefined-name.py', { workflow_lint: false, shell_lint: false, python_lint: true }],
   ])('enables only the matching linter flag in PR files mode when %s changes', (file, expectedFlags) => {
     const plan = buildCiTestPlan([file], { trackedFiles: [file] });
     expect(githubPlanOutput(plan)).toMatchObject({

@@ -18,6 +18,7 @@ export const ACTIONLINT_TOOLING_FILES = Object.freeze([
   'scripts/lib/actionlint.js',
   'scripts/install-actionlint.js',
   'scripts/run-actionlint.js',
+  'scripts/fixtures/actionlint/runner-context-in-job-env.yml',
 ]);
 
 /** Repo-relative workflow files among a changed-file list. */
@@ -25,7 +26,7 @@ export function selectWorkflowFiles(repoFiles) {
   return repoFiles.filter((path) => WORKFLOW_FILE_RE.test(path));
 }
 
-/** True when a changed-file list touches actionlint's own pin, installer, or runner scripts. */
+/** True when a changed-file list touches actionlint's own pin, installer, runner, or proof fixture. */
 export function touchesActionlintTooling(repoFiles) {
   return repoFiles.some((path) => ACTIONLINT_TOOLING_FILES.includes(path));
 }

@@ -525,7 +525,7 @@ describe('ci.yml', () => {
       ['Install pinned actionlint', 'Lint workflows with actionlint', 'Prove actionlint rejects the known-bad fixture']],
     ['shell_lint', 'scripts/db.sh', 'shell/ghostty.sh',
       ['Lint shell scripts with shellcheck', 'Prove shellcheck rejects the known-bad fixture']],
-    ['python_lint', 'server/lib/darwinAgentSupervisor.py', 'scripts/fixtures/ruff/undefined-name.py',
+    ['python_lint', 'server/lib/darwinAgentSupervisor.py', 'client/src/App.test.jsx',
       ['Install pinned ruff', 'Lint Python scripts with ruff', 'Prove ruff rejects the known-bad fixture']],
   ])('gates the steps of %s on a change such as %s, not %s', (key, linted, other, steps) => {
     const decision = (path) => githubPlanOutput(buildCiTestPlan([path], { trackedFiles: [path] }))[key];

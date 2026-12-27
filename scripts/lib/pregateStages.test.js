@@ -477,7 +477,12 @@ describe('workflow lint (actionlint) stage', () => {
 
   it('selects the stage only when the plan lints a workflow file or actionlint tooling', () => {
     expect(workflowLintSelected(workflowPlan)).toBe(true);
-    for (const file of ['scripts/lib/actionlint.js', 'scripts/install-actionlint.js', 'scripts/run-actionlint.js']) {
+    for (const file of [
+      'scripts/lib/actionlint.js',
+      'scripts/install-actionlint.js',
+      'scripts/run-actionlint.js',
+      'scripts/fixtures/actionlint/runner-context-in-job-env.yml',
+    ]) {
       const toolingPlan = planWith({ lint: { mode: 'files', files: [file] } });
       expect(workflowLintSelected(toolingPlan), file).toBe(true);
       expect(shellLintSelected(toolingPlan), file).toBe(false);
@@ -523,7 +528,13 @@ describe('shell lint (shellcheck) stage', () => {
 
   it('selects the stage only when the plan lints an eligible shell script or shellcheck tooling', () => {
     expect(shellLintSelected(shellPlan)).toBe(true);
-    for (const file of ['scripts/lib/shellcheck.js', 'scripts/lib/compositeActions.js', 'scripts/run-shellcheck.js']) {
+    for (const file of [
+      'scripts/lib/shellcheck.js',
+      'scripts/lib/compositeActions.js',
+      'scripts/run-shellcheck.js',
+      'scripts/fixtures/shellcheck/unquoted-expansion.sh',
+      'scripts/fixtures/shellcheck/unquoted-composite-action.yml',
+    ]) {
       const toolingPlan = planWith({ lint: { mode: 'files', files: [file] } });
       expect(shellLintSelected(toolingPlan), file).toBe(true);
       expect(workflowLintSelected(toolingPlan), file).toBe(false);
@@ -590,7 +601,12 @@ describe('python lint (ruff) stage', () => {
   it('selects the stage only when the plan lints an eligible Python file, ruff.toml, or ruff tooling', () => {
     expect(pythonLintSelected(pythonPlan)).toBe(true);
     expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['ruff.toml'] } }))).toBe(true);
-    for (const file of ['scripts/lib/ruff.js', 'scripts/install-ruff.js', 'scripts/run-ruff.js']) {
+    for (const file of [
+      'scripts/lib/ruff.js',
+      'scripts/install-ruff.js',
+      'scripts/run-ruff.js',
+      'scripts/fixtures/ruff/undefined-name.py',
+    ]) {
       const toolingPlan = planWith({ lint: { mode: 'files', files: [file] } });
       expect(pythonLintSelected(toolingPlan), file).toBe(true);
       expect(workflowLintSelected(toolingPlan), file).toBe(false);
@@ -599,7 +615,6 @@ describe('python lint (ruff) stage', () => {
         suite: 'ruff', reason: 'prerequisite missing: no ruff at PATH (need 0.17.6)', remedy: UNCOVERED_SUITES.ruff,
       }]);
     }
-    expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['scripts/fixtures/ruff/undefined-name.py'] } }))).toBe(false);
     expect(pythonLintSelected(planWith({ lint: { mode: 'files', files: ['client/src/App.jsx'] } }))).toBe(false);
     expect(pythonLintSelected(planWith({ lint: { mode: 'full', files: [] } }))).toBe(true);
   });

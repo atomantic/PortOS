@@ -6,9 +6,9 @@
 
 import { join } from 'node:path';
 import { CLIENT_LINT_CONFIG_RE, CLIENT_LINT_RE, SERVER_LINT_CONFIG_RE, SERVER_LINT_RE } from './serverLintSurface.js';
-import { selectWorkflowFiles } from './actionlint.js';
-import { selectShellFiles } from './shellcheck.js';
-import { RUFF_CONFIG_RE, selectPythonFiles } from './ruff.js';
+import { selectWorkflowFiles, touchesActionlintTooling } from './actionlint.js';
+import { selectShellFiles, touchesShellcheckTooling } from './shellcheck.js';
+import { RUFF_CONFIG_RE, selectPythonFiles, touchesRuffTooling } from './ruff.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardTestFiles, isGuardTest } from './guardScanners.js';
 import { escapeRegExp } from '../../server/lib/textUtils.js';
@@ -42,7 +42,10 @@ export const isLintSurface = (path, { shellFiles = null } = {}) => CLIENT_LINT_R
   || isLintConfig(path)
   || (shellFiles ? hasShellFile(shellFiles, path) : selectShellFiles([path]).length > 0)
   || selectWorkflowFiles([path]).length > 0
-  || selectPythonFiles([path]).length > 0;
+  || selectPythonFiles([path]).length > 0
+  || touchesActionlintTooling([path])
+  || touchesShellcheckTooling([path])
+  || touchesRuffTooling([path]);
 const EXECUTABLE_RE = /\.(?:cjs|css|html|js|jsx|json|mjs|sql|ts|tsx|ya?ml)$/i;
 
 // Files known only by name: Python sidecars, shell scripts, git hooks and `.env.example`.

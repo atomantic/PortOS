@@ -20,6 +20,7 @@ export const RUFF_TOOLING_FILES = Object.freeze([
   'scripts/lib/ruff.js',
   'scripts/install-ruff.js',
   'scripts/run-ruff.js',
+  'scripts/fixtures/ruff/undefined-name.py',
 ]);
 
 // Known-bad fixtures are only linted when passed explicitly as positional paths.
@@ -35,7 +36,7 @@ export function touchesRuffConfig(repoFiles) {
   return repoFiles.some((path) => RUFF_CONFIG_RE.test(path));
 }
 
-/** True when a changed-file list touches ruff's own pin, installer, or runner scripts. */
+/** True when a changed-file list touches ruff's own pin, installer, runner, or proof fixture. */
 export function touchesRuffTooling(repoFiles) {
   return repoFiles.some((path) => RUFF_TOOLING_FILES.includes(path));
 }

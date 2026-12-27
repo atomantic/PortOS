@@ -183,7 +183,6 @@ describe('Python file selection', () => {
         CI_LINT_FILES: JSON.stringify([
           'client/src/App.jsx',
           'server/services/rigging/autoSkinWorker.py',
-          'scripts/fixtures/ruff/undefined-name.py',
         ]),
       },
     })).toEqual(['server/services/rigging/autoSkinWorker.py']);
@@ -212,11 +211,18 @@ describe('Python file selection', () => {
       },
     })).toEqual([...new Set([...allPythonFiles(), untracked])].sort());
 
-    for (const file of ['scripts/lib/ruff.js', 'scripts/install-ruff.js', 'scripts/run-ruff.js']) {
+    for (const file of [
+      'scripts/lib/ruff.js',
+      'scripts/install-ruff.js',
+      'scripts/run-ruff.js',
+      'scripts/fixtures/ruff/undefined-name.py',
+    ]) {
       expect(touchesRuffTooling([file]), file).toBe(true);
-      expect(resolveTargets({
+      const targets = resolveTargets({
         env: { CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify([file]) },
-      }), file).toEqual(allPythonFiles());
+      });
+      expect(targets, file).toEqual(allPythonFiles());
+      expect(targets, file).not.toContain('scripts/fixtures/ruff/undefined-name.py');
     }
     expect(touchesRuffTooling(['scripts/run-shellcheck.js', 'ruff.toml'])).toBe(false);
     expect(resolveTargets({
