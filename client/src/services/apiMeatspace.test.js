@@ -99,6 +99,27 @@ it('uses the daily mix for every recommendation consumer and falls back on older
 });
 
 
+describe('POST completion cache invalidation', () => {
+  it.each([
+    ['submitPostSession', (api) => api.submitPostSession({ id: 's1' })],
+    ['submitTrainingEntry', (api) => api.submitTrainingEntry({ module: 'morse' })],
+    ['submitTrainingRun', (api) => api.submitTrainingRun({ id: 'r1', attempts: [] })],
+    ['submitMemoryPractice', (api) => api.submitMemoryPractice('item-1', { score: 100 })],
+  ])('%s marks POST completed today on success and not on failure', async (_name, invoke) => {
+    const api = await import('./apiMeatspace.js');
+    const { __resetRenderPracticeOfferCache, readCachedPostStatus } = await import('../lib/postCompletionCache.js');
+    __resetRenderPracticeOfferCache();
+
+    request.mockRejectedValueOnce(new Error('offline'));
+    await expect(invoke(api)).rejects.toThrow('offline');
+    expect(readCachedPostStatus()).toBeNull();
+
+    request.mockResolvedValueOnce({ ok: true });
+    await invoke(api);
+    expect(readCachedPostStatus()).toBe(true);
+  });
+});
+
 describe('substance event identity', () => {
   it.each([
     ['alcohol', 'updateAlcoholDrink', 'removeAlcoholDrink'],

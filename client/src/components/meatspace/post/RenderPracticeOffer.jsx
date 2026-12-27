@@ -1,121 +1,42 @@
 // Quiet "One-minute drill" pill beside an active render or agent wait state.
-// Caches daily POST completion across mounts and syncs daily dismissal across surfaces.
+// Caches daily POST completion across mounts, reconciles on completion or tab return,
+// and syncs daily dismissal across surfaces.
 import { useEffect, useSyncExternalStore } from 'react';
 import { ExternalLink, X } from '../../icons';
 import { Link, useInRouterContext, useLocation } from '../../../lib/router/index.js';
 import { getPostStats } from '../../../services/apiMeatspace.js';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
-import { safeReadJsonStorage, safeReadStorage, safeRemoveStorage, safeWriteJsonStorage, safeWriteStorage } from '../../../lib/safeStorage.js';
+import {
+  __resetRenderPracticeOfferCache,
+  ensurePostStatus,
+  getPostOfferSnapshot,
+  hideRenderOfferForToday,
+  isRenderOfferHidden,
+  readCachedPostStatus,
+  subscribeActiveOfferRevalidation,
+  subscribePostOffer,
+} from '../../../lib/postCompletionCache.js';
 import PostPromptShown from './PostPromptShown';
 
-const HIDDEN_DAY_KEY = 'portos.post.renderOfferHidden';
-const STATUS_CACHE_KEY = 'portos.post.renderOfferStatus';
-const today = () => new Date().toDateString();
+const fetchPostStats = () => getPostStats(undefined, { silent: true });
 
-// Shared module-level store backed by localStorage (with in-memory fallback if
-// storage is unavailable) so repeated mounts render from cache without a
-// per-mount getPostStats round-trip and "Hide for today" dismisses every
-// mounted offer immediately across surfaces and tabs.
-let version = 0;
-let memoryFallback = null;
-let inFlight = null;
-let generation = 0;
-const subscribers = new Set();
-
-const commitVersion = () => {
-  version += 1;
-  subscribers.forEach((listener) => listener());
-};
-
-const readCachedStatus = (currentDay) => {
-  if (memoryFallback && memoryFallback.day === currentDay) {
-    return memoryFallback.completedToday;
-  }
-  const cached = safeReadJsonStorage(STATUS_CACHE_KEY);
-  if (cached && cached.day === currentDay && typeof cached.completedToday === 'boolean') {
-    return cached.completedToday;
-  }
-  return null;
-};
-
-const writeCachedStatus = (currentDay, completedToday) => {
-  const persisted = safeWriteJsonStorage(STATUS_CACHE_KEY, { day: currentDay, completedToday });
-  memoryFallback = persisted ? null : { day: currentDay, completedToday };
-  commitVersion();
-};
-
-const onStorage = (event) => {
-  if (!event || event.key === null || event.key === HIDDEN_DAY_KEY || event.key === STATUS_CACHE_KEY) {
-    commitVersion();
-  }
-};
-
-const subscribe = (listener) => {
-  if (subscribers.size === 0 && typeof window !== 'undefined') {
-    window.addEventListener('storage', onStorage);
-  }
-  subscribers.add(listener);
-  return () => {
-    subscribers.delete(listener);
-    if (subscribers.size === 0 && typeof window !== 'undefined') {
-      window.removeEventListener('storage', onStorage);
-    }
-  };
-};
-
-const getSnapshot = () => version;
-
-const ensurePostStatus = () => {
-  const currentDay = today();
-  if (readCachedStatus(currentDay) !== null) {
-    return;
-  }
-  if (inFlight && inFlight.day === currentDay) {
-    return;
-  }
-  const requested = generation;
-  const request = Promise.resolve()
-    .then(() => getPostStats(undefined, { silent: true }))
-    .then((stats) => {
-      if (inFlight?.promise === request) inFlight = null;
-      if (requested !== generation) return;
-      if (typeof stats?.completedToday === 'boolean') {
-        writeCachedStatus(currentDay, stats.completedToday);
-      }
-    })
-    .catch(() => {
-      if (inFlight?.promise === request) inFlight = null;
-    });
-  inFlight = { day: currentDay, promise: request };
-};
-
-const hideForToday = () => {
-  safeWriteStorage(HIDDEN_DAY_KEY, today());
-  commitVersion();
-};
-
-// Test-only: reset cached daily POST completion status between tests.
-export const __resetRenderPracticeOfferCache = () => {
-  memoryFallback = null;
-  safeRemoveStorage(STATUS_CACHE_KEY);
-  inFlight = null;
-  generation += 1;
-};
+export { __resetRenderPracticeOfferCache };
 
 export default function RenderPracticeOffer() {
   const { features } = useInstanceFeatures();
-  useSyncExternalStore(subscribe, getSnapshot);
-  const currentDay = today();
-  const hidden = safeReadStorage(HIDDEN_DAY_KEY) === currentDay;
+  useSyncExternalStore(subscribePostOffer, getPostOfferSnapshot);
+  const currentDay = new Date().toDateString();
+  const hidden = isRenderOfferHidden(currentDay);
   if (hidden || features?.find((feature) => feature.id === 'post')?.enabled !== true) return null;
-  const completedToday = readCachedStatus(currentDay);
-  return <Offer completedToday={completedToday} onHide={hideForToday} />;
+  const completedToday = readCachedPostStatus(currentDay);
+  return <Offer completedToday={completedToday} onHide={hideRenderOfferForToday} />;
 }
 
 function Offer({ completedToday, onHide }) {
   const inRouter = useInRouterContext();
+  useEffect(() => subscribeActiveOfferRevalidation(fetchPostStats), []);
   useEffect(() => {
-    if (completedToday === null) ensurePostStatus();
+    if (completedToday === null) ensurePostStatus(fetchPostStats);
   }, [completedToday]);
   if (completedToday !== false) return null;
   return inRouter

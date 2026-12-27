@@ -13,6 +13,7 @@ import {
 } from '../../../services/apiMeatspace.js';
 import toast from '../../ui/Toast';
 import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../../../lib/safeStorage.js';
+import { markPostCompletedToday } from '../../../lib/postCompletionCache.js';
 import { uuidv4 } from '../../../lib/uuid.js';
 import { isLearnAnswerCorrect } from '../../../../../server/lib/post/postLearnCards.js';
 import { isRecallMatch } from '../../../../../server/lib/post/postMemoryText.js';
@@ -891,6 +892,7 @@ export function usePostSession() {
             config: attempt.difficulty,
           })));
       }
+      markPostCompletedToday();
       setSavedSession(training);
       toast.success('Training session logged');
       setState(STATES.SAVED);
@@ -919,6 +921,7 @@ export function usePostSession() {
     });
     if (!session || !isCurrent()) return null;
     if (Array.isArray(session.tasks)) setDrillResults(session.tasks);
+    markPostCompletedToday();
     setSavedSession(session);
     // Replace the pre-save estimate (computeSessionScoreFromResults, a plain
     // per-domain average) with the server's authoritative score — which now

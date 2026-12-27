@@ -9,6 +9,11 @@ vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({ ...(awa
 vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: mock.reportPostFunnelStep }));
 
 import RenderPracticeOffer, { __resetRenderPracticeOfferCache } from './RenderPracticeOffer';
+import {
+  STATUS_CACHE_KEY,
+  markPostCompletedToday,
+  readCachedPostStatus,
+} from '../../../lib/postCompletionCache.js';
 
 const PAGE = '/music-video/example/shots?shot=3';
 const show = async () => {
@@ -96,5 +101,92 @@ describe('RenderPracticeOffer', () => {
     vi.setSystemTime(new Date(2026, 4, 7, 9));
     await show();
     expect(link()).toBeInTheDocument();
+  });
+
+  it('hides mounted offers and suppresses new mounts when POST completes after a cached false', async () => {
+    const view = render(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <RenderPracticeOffer />
+        <RenderPracticeOffer />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(2);
+    expect(mock.getPostStats).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      markPostCompletedToday();
+    });
+    expect(screen.queryAllByRole('link', { name: 'One-minute drill' })).toHaveLength(0);
+    expect(readCachedPostStatus()).toBe(true);
+    view.unmount();
+
+    // Opening another render surface the same day stays hidden without refetching.
+    const next = await show();
+    expect(link()).toBeNull();
+    expect(mock.getPostStats).toHaveBeenCalledTimes(1);
+    next.unmount();
+  });
+
+  it('reconciles cross-tab completion via storage events after a cached false', async () => {
+    const view = await show();
+    expect(link()).toBeInTheDocument();
+
+    localStorage.setItem(STATUS_CACHE_KEY, JSON.stringify({ day: new Date().toDateString(), completedToday: true }));
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: STATUS_CACHE_KEY }));
+    });
+    expect(link()).toBeNull();
+    expect(mock.getPostStats).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('revalidates cached false on focus/visibility return with a single shared request across mounts', async () => {
+    const view = render(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <RenderPracticeOffer />
+        <RenderPracticeOffer />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(2);
+    expect(mock.getPostStats).toHaveBeenCalledTimes(1);
+
+    mock.getPostStats.mockResolvedValue({ completedToday: true });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(mock.getPostStats).toHaveBeenCalledTimes(2);
+    expect(screen.queryAllByRole('link', { name: 'One-minute drill' })).toHaveLength(0);
+
+    // Once completedToday is true, further tab returns do not refetch.
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(mock.getPostStats).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
+  it('ignores stale false responses that resolve after completion or a newer refresh', async () => {
+    let resolveStale;
+    mock.getPostStats.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveStale = resolve;
+    }));
+
+    const view = await show();
+    expect(link()).toBeNull();
+
+    act(() => {
+      markPostCompletedToday();
+    });
+    await act(async () => {
+      resolveStale({ completedToday: false });
+    });
+
+    expect(readCachedPostStatus()).toBe(true);
+    expect(link()).toBeNull();
+    view.unmount();
   });
 });
