@@ -565,6 +565,9 @@ function AppClaimExcludeLabels({ taskType, override, globalList, saving, onSave 
   useEffect(() => { setDraft(stored); }, [stored]);
   const commit = () => {
     const text = draft.trim();
+    // An untouched blur must not change state: a persisted explicit-empty
+    // override ([]) shows a blank box, same as inheriting.
+    if (text === stored) return;
     if (text === '') {
       if (custom) onSave('');
       return;

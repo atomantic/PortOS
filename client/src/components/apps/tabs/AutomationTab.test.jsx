@@ -576,6 +576,27 @@ describe('AutomationTab per-app claim exclude labels', () => {
     ));
   });
 
+  it('keeps a persisted explicit-empty override when the blank field is blurred untouched', async () => {
+    const row = await open({ 'claim-issue': { taskMetadata: { issueExcludeLabels: [] } } });
+    const input = within(row).getByLabelText(/Labels to skip when claiming/);
+    expect(input).toHaveValue('');
+    expect(within(row).getByLabelText('Custom: skip only in-progress')).toBeChecked();
+    fireEvent.focus(input);
+    fireEvent.blur(input);
+    await act(async () => {});
+    expect(api.updateAppTaskTypeOverride).not.toHaveBeenCalled();
+  });
+
+  it('returns to inheritance when a nonempty custom list is cleared', async () => {
+    const row = await open({ 'claim-issue': { taskMetadata: { issueExcludeLabels: ['hold'] } } });
+    const input = within(row).getByLabelText(/Labels to skip when claiming/);
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(api.updateAppTaskTypeOverride).toHaveBeenCalledWith(
+      'app-1', 'claim-issue', { taskMetadata: null }, { silent: true }
+    ));
+  });
+
   it('keeps other override metadata when returning to inheritance', async () => {
     const row = await open({ 'claim-issue': { taskMetadata: { issueExcludeLabels: ['hold'], simplify: true } } });
     fireEvent.click(within(row).getByRole('button', { name: 'Inherit from default' }));
