@@ -85,10 +85,11 @@ describe.skipIf(!ready)('Film Catalog identity linking on PostgreSQL', () => {
     const commitQueries = [];
     await withTransaction(async (client) => {
       let currentLog = dryQueries;
-      const originalQuery = client.query.bind(client);
-      const spy = vi.spyOn(client, 'query').mockImplementation((sql, params) => {
-        currentLog.push(String(sql).trim());
-        return originalQuery(sql, params);
+      const clientProto = Object.getPrototypeOf(client);
+      const originalQuery = clientProto.query;
+      const spy = vi.spyOn(clientProto, 'query').mockImplementation(function (sql, ...rest) {
+        currentLog.push(String(typeof sql === 'string' ? sql : sql?.text ?? sql).trim());
+        return originalQuery.call(this, sql, ...rest);
       });
       try {
         await linkFilmBundleCatalog(batchWorkId, items, { dryRun: true, client });
