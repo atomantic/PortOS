@@ -14,7 +14,15 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 
 const ROOT = () => lazyTempDataRoot('mv-shot-code-render-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
-vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+vi.mock('../services/auth.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isAuthEnabled: vi.fn(async () => false),
+}));
+vi.mock('../services/settings.js', () => ({
+  settingsEvents: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
+  getSettings: vi.fn(async () => ({})),
+  updateSettingsWith: vi.fn(async (mutate) => mutate({})),
+}));
 const execution = vi.hoisted(() => ({ executionMode: 'trusted-local' }));
 vi.mock('../services/codeAnimation/execution.js', () => ({ getCodeAnimationExecution: async () => execution }));
 // The movies here are only a container's first bytes and some text, which ffprobe cannot read frames from.
@@ -24,14 +32,23 @@ vi.mock('../lib/ffmpeg/probe.js', async (importOriginal) => ({
 const trashed = vi.hoisted(() => vi.fn(async (files) => { for (const file of files) if (file) rmSync(file, { force: true }); }));
 vi.mock('../lib/trashFiles.js', async (importOriginal) => ({ ...(await importOriginal()), trashFiles: trashed }));
 
+const { authGate, hostControlRouteGate } = await import('../services/authGate.js');
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects/projects.js');
 const { musicVideoEvents } = await import('../services/musicVideo/events.js');
 
-const app = express();
-app.use(express.json());
-app.use('/api/music-video', musicVideoRoutes);
-app.use(errorMiddleware);
+const appFor = (address) => {
+  const instance = express();
+  instance.use((req, _res, next) => {
+    Object.defineProperty(req.socket, 'remoteAddress', { value: address });
+    next();
+  });
+  instance.use(authGate, hostControlRouteGate, express.json());
+  instance.use('/api/music-video', musicVideoRoutes);
+  instance.use(errorMiddleware);
+  return instance;
+};
+const app = appFor('127.0.0.1');
 
 const DRAW = `import { readFileSync, writeFileSync } from 'node:fs';
 import { ink } from './engine/ink.mjs';
@@ -371,5 +388,45 @@ describe('drawing a shot from its code', () => {
     await projects.mutateProjectRecord(project.id, (current) => ({ project: { ...current, importedCodeInert: true } }));
     expect(await refused()).toEqual([409, 'MUSIC_VIDEO_IMPORTED_SOURCE_INERT']);
     expect(jobs).toEqual([]);
+  });
+
+  it('refuses remote render logs and omits job output for remote callers in password-free mode', async () => {
+    put('scenes/s1/shape.txt', 'broken');
+    const failed = await draw();
+    expect(failed.error).toContain('The shape is broken');
+
+    const remoteApp = appFor('192.0.2.10');
+    const remoteLogGet = await request(remoteApp).get(`${base}/shot-code/jobs/${failed.id}/log`);
+    expect([remoteLogGet.status, remoteLogGet.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+    const remoteLogHead = await request(remoteApp).head(`${base}/shot-code/jobs/${failed.id}/log`);
+    expect(remoteLogHead.status).toBe(403);
+
+    const remoteProjectList = await request(remoteApp).get(`${base}/shot-code`);
+    expect(remoteProjectList.status).toBe(200);
+    expect(remoteProjectList.body.jobs).toEqual([]);
+    expect(remoteProjectList.body.files.map((file) => file.path)).toContain('draw.mjs');
+    expect(JSON.stringify(remoteProjectList.body)).not.toContain('The shape is broken');
+
+    const remoteSceneList = await request(remoteApp).get(`${base}/shot-code?sceneId=${shot.sceneId}`);
+    expect(remoteSceneList.status).toBe(200);
+    expect(remoteSceneList.body.jobs).toEqual([]);
+    expect(remoteSceneList.body.files.map((file) => file.path)).toContain('scenes/s1/shape.txt');
+    expect(JSON.stringify(remoteSceneList.body)).not.toContain('The shape is broken');
+
+    const localLog = await request(app).get(`${base}/shot-code/jobs/${failed.id}/log`);
+    expect(localLog.status).toBe(200);
+    expect(localLog.text).toContain('The shape is broken');
+
+    const localProjectList = await request(app).get(`${base}/shot-code`);
+    expect(localProjectList.status).toBe(200);
+    expect(localProjectList.body.jobs).toEqual([
+      expect.objectContaining({ id: failed.id, status: 'error', error: expect.stringContaining('The shape is broken') }),
+    ]);
+
+    const localSceneList = await request(app).get(`${base}/shot-code?sceneId=${shot.sceneId}`);
+    expect(localSceneList.status).toBe(200);
+    expect(localSceneList.body.jobs).toEqual([
+      expect.objectContaining({ id: failed.id, status: 'error', error: expect.stringContaining('The shape is broken') }),
+    ]);
   });
 });

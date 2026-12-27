@@ -339,4 +339,13 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('GET', '/api/memory/sync/extra')).toBe(true);
     expect(isHostControlRoute('GET', '/api/brain/sync/extra')).toBe(true);
   });
+
+  it('gates Music Video shot-code render logs on GET and HEAD while keeping shot-code metadata open', () => {
+    const path = '/api/music-video/mv-example/shot-code/jobs/scr-1/log';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/music-video/:id/shot-code/jobs/:jobId/log');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/music-video/mv-example/shot-code')).toBe(false);
+  });
 });
