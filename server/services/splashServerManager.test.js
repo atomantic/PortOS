@@ -694,3 +694,47 @@ it('prepares and serves the same local GGUF on either primary or custom ports wi
   await expect(saveSplashModel(model)).rejects.toThrow('no longer installed');
   await expect(startSplashSlot(8010)).rejects.toThrow('no longer installed');
 });
+
+it('protects configured local GGUFs and removes private stage/cache only after their last source alias is deleted', async () => {
+  await installSplashRuntime();
+  const store = join(mocks.data, 'ollama');
+  const directory = join(store, 'manifests', 'registry.ollama.ai', 'library', 'candidate');
+  await mkdir(directory, { recursive: true });
+  await mkdir(join(store, 'blobs'), { recursive: true });
+  const contents = 'GGUFfixture';
+  const digest = createHash('sha256').update(contents).digest('hex');
+  await writeFile(join(store, 'blobs', `sha256-${digest}`), contents);
+  const manifest = JSON.stringify({ layers: [{
+    mediaType: 'application/vnd.ollama.image.model', digest: `sha256:${digest}`, size: contents.length,
+  }] });
+  await writeFile(join(directory, 'latest'), manifest);
+  await writeFile(join(directory, 'alias'), manifest);
+  mocks.storedModels = [{ id: 'candidate:latest' }, { id: 'candidate:alias' }];
+  const model = (await getSplashSlots()).localModels[0].id;
+  const slot = { port: 8010, name: 'Local candidate', model, contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await saveSplashSlot(slot);
+  const remove = vi.fn(async () => ({ success: true }));
+  const { deleteOllamaModelWithSplashCleanup } = await import('./splashServerManager.js');
+  await expect(deleteOllamaModelWithSplashCleanup('candidate:latest', remove)).rejects.toThrow('configured in Splash');
+  expect(remove).not.toHaveBeenCalled();
+  await removeSplashSlot(8010);
+  const cache = join(splashRoot(), 'slot-cache', '8010', model);
+  await mkdir(cache, { recursive: true });
+  await writeFile(join(cache, 'fixture'), 'kv');
+  const removeLatest = vi.fn(async () => {
+    await rm(join(directory, 'latest'));
+    mocks.storedModels = [{ id: 'candidate:alias' }];
+    return { success: true };
+  });
+  await expect(deleteOllamaModelWithSplashCleanup('candidate:latest', removeLatest)).resolves.toEqual({ success: true });
+  expect(await readFile(join(cache, 'fixture'), 'utf8')).toBe('kv');
+  const removeAlias = vi.fn(async () => {
+    await rm(join(directory, 'alias'));
+    mocks.storedModels = [];
+    return { success: true };
+  });
+  await expect(deleteOllamaModelWithSplashCleanup('candidate:alias', removeAlias)).resolves.toEqual({ success: true });
+  await expect(readFile(join(cache, 'fixture'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await readFile(join(store, 'blobs', `sha256-${digest}`), 'utf8')).toBe(contents);
+});
