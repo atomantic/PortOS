@@ -23,13 +23,13 @@ export const AGENT_CONTEXT_SUPPORTED_PROTOCOL_VERSIONS = Object.freeze([
 ]);
 
 export const AGENT_CONTEXT_SCOPES = Object.freeze(['navigation', 'workspaces', 'brain', 'identity']);
-export const AGENT_CONTEXT_PROFILES = Object.freeze(['metadata', 'summary']);
+const AGENT_CONTEXT_PROFILES = Object.freeze(['metadata', 'summary']);
 export const AGENT_CONTEXT_DEFAULT_SCOPES = Object.freeze(['navigation', 'workspaces']);
 // `browserVaultFill` (#17397) lets a CoS agent list website-login metadata and
 // have the host fill a saved credential into a managed-browser tab whose live
 // origin exactly matches; the agent never receives the secret. Agent-only: the
 // Persistent Mind has no browser controls.
-export const agentContextActionGrantsSchema = portosSemanticToolGrantsSchema.extend({
+const agentContextActionGrantsSchema = portosSemanticToolGrantsSchema.extend({
   callToolRecipes: z.boolean().optional(),
   browserVaultFill: z.boolean().optional(),
 }).strict();
@@ -74,29 +74,29 @@ const requestedScopesSchema = z.array(z.enum(AGENT_CONTEXT_SCOPES))
   .refine(uniqueScopes, 'Scopes must be unique')
   .optional();
 
-export const agentContextSearchInputSchema = z.object({
+const agentContextSearchInputSchema = z.object({
   query: z.string().trim().min(1).max(AGENT_CONTEXT_LIMITS.maxQueryChars),
   scopes: requestedScopesSchema,
   limit: z.number().int().min(1).max(AGENT_CONTEXT_LIMITS.maxResults).optional(),
 }).strict();
 
-export const agentContextGetInputSchema = z.object({
+const agentContextGetInputSchema = z.object({
   ref: z.string().trim().min(1).max(AGENT_CONTEXT_LIMITS.maxRefChars),
 }).strict();
 
-export const agentContextListInputSchema = z.object({
+const agentContextListInputSchema = z.object({
   scope: z.enum(AGENT_CONTEXT_SCOPES),
   cursor: z.number().int().min(0).optional(),
   limit: z.number().int().min(1).max(AGENT_CONTEXT_LIMITS.maxResults).optional(),
 }).strict();
 
-export const agentContextNavigationInputSchema = z.object({
+const agentContextNavigationInputSchema = z.object({
   query: z.string().trim().min(1).max(AGENT_CONTEXT_LIMITS.maxQueryChars),
 }).strict();
 
-export const agentContextProfileInputSchema = z.object({}).strict();
+const agentContextProfileInputSchema = z.object({}).strict();
 
-export const agentContextItemSchema = z.object({
+const agentContextItemSchema = z.object({
   ref: z.string().max(AGENT_CONTEXT_LIMITS.maxRefChars),
   scope: z.enum(AGENT_CONTEXT_SCOPES),
   kind: z.string().max(80),
@@ -105,7 +105,7 @@ export const agentContextItemSchema = z.object({
   path: z.string().max(300).optional(),
 }).strict();
 
-export const agentContextSearchOutputSchema = z.object({
+const agentContextSearchOutputSchema = z.object({
   items: z.array(agentContextItemSchema).max(AGENT_CONTEXT_LIMITS.maxResults),
   total: z.number().int().min(0),
   truncated: z.boolean(),
@@ -113,13 +113,13 @@ export const agentContextSearchOutputSchema = z.object({
   sourceStatus: z.enum(['fresh', 'stale']),
 }).strict();
 
-export const agentContextGetOutputSchema = z.object({
+const agentContextGetOutputSchema = z.object({
   item: agentContextItemSchema.nullable(),
   sourceTruncated: z.boolean(),
   sourceStatus: z.enum(['fresh', 'stale']),
 }).strict();
 
-export const agentContextListOutputSchema = z.object({
+const agentContextListOutputSchema = z.object({
   items: z.array(agentContextItemSchema).max(AGENT_CONTEXT_LIMITS.maxResults),
   total: z.number().int().min(0),
   nextCursor: z.number().int().min(0).nullable(),
@@ -128,12 +128,12 @@ export const agentContextListOutputSchema = z.object({
   sourceStatus: z.enum(['fresh', 'stale']),
 }).strict();
 
-export const agentContextNavigationOutputSchema = z.object({
+const agentContextNavigationOutputSchema = z.object({
   match: agentContextItemSchema.nullable(),
   sourceStatus: z.enum(['fresh', 'stale']),
 }).strict();
 
-export const agentContextProfileOutputSchema = z.object({
+const agentContextProfileOutputSchema = z.object({
   profile: z.enum(AGENT_CONTEXT_PROFILES),
   scopes: z.array(z.enum(AGENT_CONTEXT_SCOPES)),
   actions: agentContextActionGrantsSchema,
@@ -148,7 +148,7 @@ export const agentContextProfileOutputSchema = z.object({
   exclusions: z.array(z.string()),
 }).strict();
 
-export const agentContextMcpRequestSchema = z.object({
+const agentContextMcpRequestSchema = z.object({
   jsonrpc: z.literal('2.0'),
   id: z.union([z.string().max(200), z.number().finite()]),
   method: z.string().min(1).max(120),

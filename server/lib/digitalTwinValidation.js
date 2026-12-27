@@ -36,7 +36,7 @@ const blankAsAbsent = (schema) => z.preprocess(v => (v == null || v === '') ? un
 export const optionalModelSchema = blankAsAbsent(z.string().min(1));
 
 // Absent means the provider's saved effort.
-export const optionalEffortSchema = blankAsAbsent(z.string().max(40));
+const optionalEffortSchema = blankAsAbsent(z.string().max(40));
 
 // --- Input schemas for API endpoints ---
 
@@ -142,7 +142,7 @@ export const exportInputSchema = z.object({
 
 // Live Avatar Bio — length preset shared by the deterministic build and the
 // optional LLM polish. Kept in sync with AVATAR_BIO_LENGTHS in the service.
-export const avatarBioLengthEnum = z.enum(['blurb', 'persona', 'knowledge']);
+const avatarBioLengthEnum = z.enum(['blurb', 'persona', 'knowledge']);
 
 // Optional length query for the deterministic GET (defaults to 'persona').
 export const avatarBioQuerySchema = z.object({
@@ -284,7 +284,7 @@ export const calculateConfidenceInputSchema = z.object({
 // --- Phase 4: External Data Import Schemas ---
 
 // Import source enum
-export const importSourceEnum = z.enum([
+const importSourceEnum = z.enum([
   'goodreads',
   'spotify',
   'letterboxd',

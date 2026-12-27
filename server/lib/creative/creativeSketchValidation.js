@@ -5,9 +5,9 @@ import { SKETCH_SET_KINDS } from './creativeCommissionSpec.js';
 import { commissionFeedbackTagsSchema } from './creativeCommissionValidation.js';
 
 // The pieces a sketch set makes, then the Idea Workbench's text drafts.
-export const SKETCH_KINDS = Object.freeze([...SKETCH_SET_KINDS, 'story', 'visual', 'research', 'plan']);
-export const SKETCH_SOURCES = Object.freeze(['idea', 'commission', 'mind']);
-export const SKETCH_STATUSES = Object.freeze(['queued', 'running', 'ready', 'failed', 'kept', 'parked', 'superseded']);
+const SKETCH_KINDS = Object.freeze([...SKETCH_SET_KINDS, 'story', 'visual', 'research', 'plan']);
+const SKETCH_SOURCES = Object.freeze(['idea', 'commission', 'mind']);
+const SKETCH_STATUSES = Object.freeze(['queued', 'running', 'ready', 'failed', 'kept', 'parked', 'superseded']);
 
 export const creativeSketchIdSchema = z.object({ sketchId: z.string().uuid() }).strict();
 

@@ -137,7 +137,7 @@ export const valuesTestHistoryEntrySchema = z.object({
 });
 
 // Adversarial-boundary run history entry (M34 P6). Same persona fields as above.
-export const adversarialTestHistoryEntrySchema = z.object({
+const adversarialTestHistoryEntrySchema = z.object({
   runId: z.string().guid(),
   providerId: z.string(),
   model: z.string(),
@@ -153,7 +153,7 @@ export const adversarialTestHistoryEntrySchema = z.object({
 });
 
 // Multi-turn conversation run history entry (M34 P6). Same persona fields as above.
-export const multiTurnTestHistoryEntrySchema = z.object({
+const multiTurnTestHistoryEntrySchema = z.object({
   runId: z.string().guid(),
   providerId: z.string(),
   model: z.string(),
@@ -175,7 +175,7 @@ export const listItemSchema = z.object({
 });
 
 // Enrichment progress schema
-export const enrichmentProgressSchema = z.object({
+const enrichmentProgressSchema = z.object({
   completedCategories: z.array(enrichmentCategoryEnum).default([]),
   lastSession: z.string().datetime().nullable().optional(),
   questionsAnswered: z.partialRecord(enrichmentCategoryEnum, z.number().int().min(0)).optional(),
@@ -301,7 +301,7 @@ export const valuedTraitSchema = z.object({
 });
 
 // Full traits schema
-export const traitsSchema = z.object({
+const traitsSchema = z.object({
   bigFive: bigFiveSchema.partial().optional(),
   valuesHierarchy: z.array(valuedTraitSchema).max(20).optional(),
   communicationProfile: partialWithoutDefaults(communicationProfileSchema).optional(),
@@ -318,7 +318,7 @@ export const confidenceDimensionEnum = z.enum([
 ]);
 
 // Gap recommendation
-export const gapRecommendationSchema = z.object({
+const gapRecommendationSchema = z.object({
   dimension: confidenceDimensionEnum,
   confidence: z.number().min(0).max(1),
   evidenceCount: z.number().int().min(0),

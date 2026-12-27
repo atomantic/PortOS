@@ -3,7 +3,7 @@ import { z } from '../schema/index.js';
 import { SKELETON_BONE_MAPPINGS } from './skeletonMapping.js';
 
 /** Advanced-override bounds, enforced by `rigRequestSchema` below. */
-export const AUTO_SKIN_LIMITS = Object.freeze({
+const AUTO_SKIN_LIMITS = Object.freeze({
   weldDistanceMin: 1e-9,
   weldDistanceMax: 1e-3,
   unweightedCeilingMin: 0,
@@ -19,11 +19,11 @@ export const AUTO_SKIN_LIMITS = Object.freeze({
  *
  * `write` applies the same proposal, and may not exceed the cap.
  */
-export const RETARGET_MODES = Object.freeze(['diagnostic', 'write']);
+const RETARGET_MODES = Object.freeze(['diagnostic', 'write']);
 export const DEFAULT_RETARGET_MODE = 'diagnostic';
 
 /** Advanced-override bounds, enforced by `retargetRequestSchema` below. */
-export const RETARGET_LIMITS = Object.freeze({
+const RETARGET_LIMITS = Object.freeze({
   headCleanupFractionMin: 0,
   headCleanupFractionMax: 0.1,
 });

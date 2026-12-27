@@ -10,7 +10,7 @@ import { isPlainObject } from './objects.js';
 // passthrough for mixed-version peers/settings UIs: a rolled-back install must
 // preserve fields introduced by a newer build while still validating every
 // field this build understands.
-export const federatedMediaModelSchema = z.object({
+const federatedMediaModelSchema = z.object({
   engine: z.string().trim().min(1).max(80),
   modelId: z.string().trim().min(1).max(256),
 }).passthrough();
@@ -28,7 +28,7 @@ const federatedMediaModelListSchema = z.array(federatedMediaModelSchema).max(100
 // account quota rather than sharing this machine's GPU. A peer that
 // configures a non-local engine simply reports 'unknown-engine' and never
 // admits a job, so this schema doesn't need to special-case it.
-export const federatedMediaProviderSettingsSchema = z.object({
+const federatedMediaProviderSettingsSchema = z.object({
   enabled: z.boolean().optional(),
   maxQueuedJobs: z.number().int().min(1).max(20).optional(),
   audioModels: federatedMediaModelListSchema.optional(),
@@ -51,13 +51,13 @@ export const federatedMediaPeerSettingsSchema = z.object({
 // stored server-side, so an LLM planner never names a peer. Nullable because
 // clearing a kind is how routing is turned back off — an absent key means
 // "unchanged", an explicit null means "render locally again".
-export const federatedMediaRouteSchema = z.object({
+const federatedMediaRouteSchema = z.object({
   peerId: z.string().trim().min(1).max(200),
   engine: z.string().trim().min(1).max(80),
   modelId: z.string().trim().min(1).max(256),
 }).strict();
 
-export const federatedMediaRoutingSchema = z.object({
+const federatedMediaRoutingSchema = z.object({
   image: federatedMediaRouteSchema.nullable().optional(),
   video: federatedMediaRouteSchema.nullable().optional(),
 }).passthrough();
@@ -225,7 +225,7 @@ export const peerMediaDeleteSchema = z.object({
   key: z.string().min(1).max(512),
 }).strict();
 
-export const mediaSha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
+const mediaSha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 
 export const peerMediaCopySchema = z.object({
   kind: z.enum(['video', 'image']),

@@ -10,7 +10,7 @@ import { FEATURE_PRIORITY_TIERS } from './featurePriorityScoring.js';
 
 const AREA_IDS = FEATURE_AREAS.map((entry) => entry.id);
 
-export const featurePriorityTierSchema = z.enum([...FEATURE_PRIORITY_TIERS]);
+const featurePriorityTierSchema = z.enum([...FEATURE_PRIORITY_TIERS]);
 
 export const featurePriorityAreaIdSchema = z.enum([...AREA_IDS]);
 

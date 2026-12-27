@@ -16,7 +16,7 @@ import { z } from '../schema/index.js';
 // Ids are also embedded in derived filenames (`anchor-${id}.png`), so the
 // shape is filename-safe and traversal-free: no leading dot, no `..`, no
 // trailing dot (Windows strips it).
-export const VIDEO_HISTORY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+const VIDEO_HISTORY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 
 export const isValidVideoHistoryId = (id) =>
   typeof id === 'string' && VIDEO_HISTORY_ID_RE.test(id) && !id.includes('..') && !id.endsWith('.');

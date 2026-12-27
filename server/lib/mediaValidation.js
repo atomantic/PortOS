@@ -57,7 +57,7 @@ export const youtubeConfigSchema = z.object({
 });
 
 // === Local LLM backends (Ollama / LM Studio) ===
-export const localLlmBackendSchema = z.enum(['ollama', 'lmstudio']);
+const localLlmBackendSchema = z.enum(['ollama', 'lmstudio']);
 // modelId is passed positionally to the `lms` CLI (execFile, no shell) — reject
 // a leading dash (would be parsed as a flag) and control chars (NUL / newline).
 export const localLlmModelIdSchema = z.string().min(1).max(256)
@@ -264,7 +264,7 @@ export const localLlmHuggingFaceSearchSchema = z.object({
   category: z.string().max(40).optional().default('all'),
   limit: z.coerce.number().int().min(1).max(30).optional().default(12),
 });
-export const localLlmPlaygroundOptionsSchema = z.object({
+const localLlmPlaygroundOptionsSchema = z.object({
   systemPrompt: z.string().max(8000).optional().default(''),
   temperature: z.coerce.number().min(0).max(2).optional().default(0.3),
   maxTokens: z.coerce.number().int().min(1).max(8192).optional().default(1000),
@@ -286,7 +286,7 @@ export const localLlmTestSchema = localLlmPlaygroundOptionsSchema.extend({
 // catalog, applied by `normalizeTuning`, rather than a Zod copy that would drift
 // from it. Unknown keys are dropped there, so a bogus key cannot reach a launch
 // line.
-export const localLlmTuningSchema = z.record(
+const localLlmTuningSchema = z.record(
   z.string().max(64),
   z.union([z.number(), z.boolean(), z.string().max(64)])
 ).optional();

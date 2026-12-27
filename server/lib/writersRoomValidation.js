@@ -36,8 +36,8 @@ import { IMAGE_GEN_MODES } from './generationModes.js';
 import { FILM_CLIP_LANES } from './film/filmClipLanes.js';
 import { httpUrlSchema, nullishString } from './sharedSchemas.js';
 
-export const writersRoomWorkKindSchema = z.enum(WORK_KINDS);
-export const writersRoomWorkStatusSchema = z.enum(WORK_STATUSES);
+const writersRoomWorkKindSchema = z.enum(WORK_KINDS);
+const writersRoomWorkStatusSchema = z.enum(WORK_STATUSES);
 
 // IDs are either null (unfiled / unattached) or a non-empty trimmed string.
 // Zod runs chain steps in declared order, so .trim() MUST come before .min(1)
@@ -59,7 +59,7 @@ export const writersRoomWorkCreateSchema = z.object({
   universeId: wrIdNullable.optional(),
 }).strict();
 
-export const writersRoomImageStyleSchema = z.object({
+const writersRoomImageStyleSchema = z.object({
   // 'none' (no style applied), 'custom' (user-authored prompt with no preset),
   // or one of the curated preset ids. The resolved prompt text lives on the
   // work — picking a preset later doesn't retroactively change historical
@@ -79,7 +79,7 @@ export const writersRoomImageStyleSchema = z.object({
 // the suggest / render-reserve paths and reset on a new day — so they live
 // outside this update schema (mirrors how `pipelineSeriesId` is set by
 // linkToPipeline, not updateWork).
-export const writersRoomLiveModeSchema = z.object({
+const writersRoomLiveModeSchema = z.object({
   enabled: z.boolean().default(false),
   debounceMs: z.number().int().min(800).max(30_000).default(2500),
   dailyCallBudget: z.number().int().min(0).max(10_000).default(100),
@@ -254,7 +254,7 @@ const soundtrackTrack = z.object({
 }).strict();
 
 // Speaker (parentheticals stripped) → catalog voice for the rendered Dialogue stem.
-export const filmSoundtrackVoicesSchema = z.record(z.string().min(1).max(80), voiceOverLineSchema.shape.voice)
+const filmSoundtrackVoicesSchema = z.record(z.string().min(1).max(80), voiceOverLineSchema.shape.voice)
   .refine((voices) => Object.keys(voices).length <= 200, 'At most 200 speakers');
 
 export const writersRoomSoundtrackSchema = z.object({
@@ -291,7 +291,7 @@ export const writersRoomSoundtrackSchema = z.object({
   }),
 }).strict();
 
-export const filmFrameSchema = z.object({
+const filmFrameSchema = z.object({
   aspect: z.enum(FRAME_ASPECTS),
   height: z.number().int().refine((height) => FRAME_HEIGHTS.includes(height), 'Unsupported frame height'),
 }).strict();
@@ -621,7 +621,7 @@ export const writersRoomWorksQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   cursor: z.string().regex(/^[0-9a-f-]{36}\.[0-9]+$/).max(80).optional(),
 });
-export const writersRoomWorkSummarySchema = z.object({
+const writersRoomWorkSummarySchema = z.object({
   id: z.string(), folderId: z.string().nullable().optional(), title: z.string(),
   kind: z.string(), status: z.string(), activeDraftVersionId: z.string().nullable().optional(),
   wordCount: z.number(), draftCount: z.number(),

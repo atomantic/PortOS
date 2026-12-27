@@ -36,18 +36,18 @@ import {
 // Absent/null is pre-existing state and is treated as 'legacy-inferred', so an
 // install upgrading into this keeps today's self-heal behavior. Additive and
 // absent-tolerant, so no migration is required.
-export const PROMPT_SOURCES = ['user', 'legacy-inferred'];
+const PROMPT_SOURCES = ['user', 'legacy-inferred'];
 
 // Empty string from a client clears the provenance rather than 400ing, matching
 // the clearable-null convention the other schedule overrides use.
-export const promptSourceSchema = z.preprocess(emptyToNull, z.enum(PROMPT_SOURCES).nullable().optional());
+const promptSourceSchema = z.preprocess(emptyToNull, z.enum(PROMPT_SOURCES).nullable().optional());
 
-export const scheduleLabelsSchema = z.array(z.string().trim().min(1).max(40)).max(20)
+const scheduleLabelsSchema = z.array(z.string().trim().min(1).max(40)).max(20)
   .transform(labels => [...new Set(labels.map(label => label.toLowerCase()))]);
 
 // Shape only — normalizeSuggestedAfter does the trimming, self-drop and dedupe
 // so the storage rules live with the field's own helper, not in the route.
-export const suggestedAfterSchema = z.array(z.string()).max(SUGGESTED_AFTER_MAX);
+const suggestedAfterSchema = z.array(z.string()).max(SUGGESTED_AFTER_MAX);
 
 const recheckCronSchema = z.string().trim().superRefine((value, ctx) => {
   const error = value && findCronExpressionError(value);

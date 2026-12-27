@@ -14,7 +14,7 @@ const label = z.string().trim().max(200);
 const field = z.string().max(500).nullable().optional();
 
 // Every field is optional or null: a field the pinned take never recorded stays unknown.
-export const takeRepairRequestSchema = z.object({
+const takeRepairRequestSchema = z.object({
   prompt: z.string().max(TAKE_REPAIR_PROMPT_MAX).nullable().optional(),
   // The sender read the take without its prompt (#25799); a Music Video pin takes it from the stored take.
   promptOmitted: z.boolean().optional(),
@@ -31,7 +31,7 @@ export const takeRepairRequestSchema = z.object({
 
 const detail = z.string().trim().min(1).max(TAKE_REPAIR_DETAIL_MAX);
 
-export const takeRepairPinInputSchema = z.object({
+const takeRepairPinInputSchema = z.object({
   media: z.object({ kind: z.enum(TAKE_REPAIR_MEDIA_KINDS), id, takeId: id.nullable().optional(), label }).strict(),
   // The draft version (Film) or project revision the take was pinned from; null when not tracked.
   version: z.string().trim().max(128).nullable().optional(),

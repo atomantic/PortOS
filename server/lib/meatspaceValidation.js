@@ -52,11 +52,11 @@ export const lifeEventUpdateSchema = partialWithoutDefaults(lifeEventSchema);
 // MEATSPACE CONFIG & LIFESTYLE
 // =============================================================================
 
-export const smokingStatusSchema = z.enum(['never', 'former', 'current']);
-export const dietQualitySchema = z.enum(['excellent', 'good', 'fair', 'poor']);
-export const stressLevelSchema = z.enum(['low', 'moderate', 'high']);
+const smokingStatusSchema = z.enum(['never', 'former', 'current']);
+const dietQualitySchema = z.enum(['excellent', 'good', 'fair', 'poor']);
+const stressLevelSchema = z.enum(['low', 'moderate', 'high']);
 
-export const lifestyleSchema = z.object({
+const lifestyleSchema = z.object({
   smokingStatus: smokingStatusSchema.optional().default('never'),
   alcoholDrinksPerDay: z.number().min(0).max(50).optional(),
   exerciseMinutesPerWeek: z.number().min(0).max(2000).optional().default(150),

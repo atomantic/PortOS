@@ -36,7 +36,7 @@ export const voiceAvatarIdleSchema = z.object({
  * global voice config; `voiceAvatarChannels` normalization drops anything invalid.
  */
 const L = CHANNEL_AGENT_LIMITS;
-export const voiceChannelAgentSchema = z.object({
+const voiceChannelAgentSchema = z.object({
   voiceId: z.string().trim().max(L.voiceId).optional(),
   provider: z.string().trim().max(L.provider).optional(),
   model: z.string().trim().max(L.model).optional(),

@@ -13,8 +13,8 @@ const snapshot = {
   contentHash: z.string().regex(/^[a-f0-9]{64}$/), finishingRevision: revision, soundtrackRevision: revision,
 };
 /** `seed` keeps the picture-synced Seed Audio pass; `effects` and `music` are the dedicated Creative tools; `voice` speaks the prompt. */
-export const FILM_CUE_SOURCES = ['seed', 'effects', 'music', 'voice'];
-export const FILM_CUE_TOOLS = ['generate_speech', 'generate_sound_effect', 'generate_music'];
+const FILM_CUE_SOURCES = ['seed', 'effects', 'music', 'voice'];
+const FILM_CUE_TOOLS = ['generate_speech', 'generate_sound_effect', 'generate_music'];
 export const filmCuePreviewSchema = z.object({
   ...snapshot, startShotId: shotId, endShotId: shotId, role: z.enum(['score', 'effects', 'voiceover']),
   model: runwayCreativeModelIdSchema, prompt, includeSoundNotes: z.boolean(),

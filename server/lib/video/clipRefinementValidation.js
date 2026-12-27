@@ -15,7 +15,7 @@ const rangeSchema = z.object({
   endSec: z.number().positive().max(3600),
 }).strict().refine((range) => range.endSec > range.startSec, 'The range must end after it starts.');
 
-export const clipRefinementRequestFields = {
+const clipRefinementRequestFields = {
   backend: z.enum(CLIP_REFINEMENT_BACKENDS),
   // Absent means free-form, so a body written before lighting-only edits existed reads as it did.
   intent: z.enum(CLIP_REFINEMENT_INTENTS).default('free'),
@@ -30,7 +30,7 @@ export const clipRefinementRequestFields = {
 };
 
 /** A free-form edit needs its prompt; a lighting-only edit takes its fields instead and composes the prompt. */
-export const refineClipRefinementIntent = (body, ctx) => {
+const refineClipRefinementIntent = (body, ctx) => {
   if (body.intent === 'lighting') {
     if (!body.lighting) ctx.addIssue({ code: 'custom', path: ['lighting'], message: 'Describe the light change.' });
     if (body.prompt !== undefined) ctx.addIssue({ code: 'custom', path: ['prompt'], message: 'A lighting-only edit composes its prompt from lighting.' });

@@ -130,7 +130,7 @@ const orchestrationRoleSchema = z.object({
   executionOptions: executionOptionsSchema.optional(),
 }).strict();
 
-export const orchestrationProfileSchema = z.object(
+const orchestrationProfileSchema = z.object(
   Object.fromEntries(ORCHESTRATION_ROLES.map(role => [role, orchestrationRoleSchema.optional()]))
 ).strict();
 
@@ -351,7 +351,7 @@ export const challengeTaskSchema = z.object({
 // in-process local reviewers are supported here; CLI reviewers (claude/codex) are
 // re-run by the follow-up agent itself, which then resolves with an explicit
 // `outcome`.
-export const challengeRecheckSchema = z.object({
+const challengeRecheckSchema = z.object({
   backend: z.string().refine(isToolFreeReviewer),
   model: z.string().trim().min(1).optional(),
   diff: z.string().min(1).max(500_000),

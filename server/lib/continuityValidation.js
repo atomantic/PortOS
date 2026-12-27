@@ -3,7 +3,7 @@
 import { z } from './schema/index.js';
 
 const recordId = z.string().min(1).max(120).regex(/^[^\u0000-\u001f\u007f/\\]+$/);
-export const continuityProjectKind = z.enum(['creative-director', 'music-video', 'film']);
+const continuityProjectKind = z.enum(['creative-director', 'music-video', 'film']);
 const scopeKind = z.enum([...continuityProjectKind.options, 'universe']);
 export const continuityScopeSchema = z.object({ kind: scopeKind, id: recordId }).strict();
 // A Film shot belongs to one saved draft version of the work; absent means the active draft.
@@ -59,14 +59,14 @@ export const continuityBindingInputSchema = z.object({
 }).strict();
 
 export const continuityBindingSchema = continuityBindingInputSchema.extend({ shotId: recordId, entityId: z.string().uuid() });
-export const continuityRangeIssueSchema = z.object({
+const continuityRangeIssueSchema = z.object({
   entityId: z.string().uuid(),
   shotId: recordId,
   endShotId: recordId.optional(),
   reason: z.enum(['start-missing', 'end-missing', 'end-before-start']),
 }).strict();
 // Advisory only: every binding named here still applies, and nothing is blocked by it.
-export const continuityCoverageGapSchema = z.object({
+const continuityCoverageGapSchema = z.object({
   entityId: z.string().uuid(),
   shotId: recordId,
   endShotId: recordId,
@@ -90,7 +90,7 @@ export const continuityAuditSettingsSchema = z.object({
   usePreviousFrame: z.boolean(),
 }).strict();
 
-export const continuityAuditFindingSchema = z.object({
+const continuityAuditFindingSchema = z.object({
   invariantId: z.string().uuid(),
   severity: z.enum(['warn', 'fail']),
   note: z.string().trim().min(1).max(1000),

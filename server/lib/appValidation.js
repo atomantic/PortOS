@@ -26,7 +26,7 @@ const promptSafeText = (max) => z.string().trim().min(1).max(max)
   .refine((value) => !hasUnsafePromptChar(value), { message: 'must not contain control characters, quotes or backticks' });
 
 // Hand-written path priority for one slice of a managed app. P1 is the default for every path no entry names.
-export const appFeaturePrioritySchema = z.object({
+const appFeaturePrioritySchema = z.object({
   id: z.string().trim().min(1).max(64),
   label: promptSafeText(FEATURE_PRIORITY_MAX_LABEL),
   paths: z.array(promptSafeText(FEATURE_PRIORITY_MAX_PATH)).min(1).max(FEATURE_PRIORITY_MAX_PATHS),
@@ -34,7 +34,7 @@ export const appFeaturePrioritySchema = z.object({
   note: z.string().trim().max(FEATURE_PRIORITY_MAX_NOTE).optional(),
 });
 
-export const appFeaturePrioritiesSchema = z.array(appFeaturePrioritySchema).max(FEATURE_PRIORITY_MAX_ENTRIES)
+const appFeaturePrioritiesSchema = z.array(appFeaturePrioritySchema).max(FEATURE_PRIORITY_MAX_ENTRIES)
   .refine((entries) => new Set(entries.map((entry) => entry.id)).size === entries.length, { message: 'Feature priority ids must be unique' })
   .superRefine((entries, ctx) => {
     const message = auditPathConflict(entries);
@@ -146,7 +146,7 @@ export const appLifecycleSchema = z.object({
 // custom) are rewritten onto that model. Bare 'cron' and unknown strings are
 // rejected (silently reading them as null/on-demand would drop the override).
 // The cron walker returns null for a leap-day cron, which is still valid syntax (#6634).
-export function normalizeAppTaskInterval(interval, intervalMs) {
+function normalizeAppTaskInterval(interval, intervalMs) {
   if (isCronExpression(interval)) {
     const cronError = findCronExpressionError(interval);
     return cronError ? { error: `interval is invalid: ${cronError}` } : { value: interval.trim() };

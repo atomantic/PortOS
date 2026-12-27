@@ -68,7 +68,7 @@ export const htmlPagesPageParamsSchema = z.object({
 
 // A custom benchmark task: its title, a locked brief (`fixed`) or a seed each model directs from (`director`), and its length.
 // A seed is sent as a page brief, so it keeps the page-brief cap; a locked brief may be a full timed production brief.
-export const HTML_STORY_TASK_BRIEF_MAX_CHARS = 20_000;
+const HTML_STORY_TASK_BRIEF_MAX_CHARS = 20_000;
 export const htmlStoryTaskSchema = z.object({
   title: z.string().trim().min(1, 'give the task a title').max(80),
   mode: z.enum(['fixed', 'director']),

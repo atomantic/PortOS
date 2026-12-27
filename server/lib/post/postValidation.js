@@ -473,7 +473,7 @@ export const postConfigUpdateSchema = z.object({
 // Benchmark drill generation descriptor: selects a fixed task from a registered
 // benchmark form so the server resolves protocol parameters directly instead of
 // applying adaptive or progressive ladder overrides.
-export const postBenchmarkDrillSchema = z.object({
+const postBenchmarkDrillSchema = z.object({
   protocolId: z.string().trim().min(1).max(100),
   protocolVersion: z.number().int().min(1).max(100),
   formId: z.string().trim().min(1).max(100),
