@@ -37,13 +37,13 @@ const OVERVIEW_DEFAULT_LIMIT = 100;
 const NEIGHBORHOOD_DEFAULT_LIMIT = 80;
 const MAX_LIMIT = 250;
 
-function jaccardSimilarity(tagsA, tagsB) {
-  if (!tagsA?.length || !tagsB?.length) return 0;
-  const setA = new Set(tagsA);
+function jaccardFromSet(setA, tagsB) {
+  if (!setA.size || !tagsB?.length) return 0;
   const setB = new Set(tagsB);
   let intersection = 0;
-  for (const t of setA) {
-    if (setB.has(t)) intersection++;
+  const [smaller, larger] = setA.size <= setB.size ? [setA, setB] : [setB, setA];
+  for (const t of smaller) {
+    if (larger.has(t)) intersection++;
   }
   const union = setA.size + setB.size - intersection;
   return union === 0 ? 0 : intersection / union;
@@ -240,9 +240,14 @@ async function loadGraphContext() {
     participating.add(brainId);
   }
 
-  // Remap CoS similar/linked edges to brain ids. ~3 similar/node + links — not
-  // the explosion (that's shared_tag, computed per bounded set below).
-  const remappedEdges = [];
+  // Remap CoS similar/linked edges to brain ids and index into adjacency.
+  // ~3 similar/node + links — not the explosion (that's shared_tag, computed per bounded set below).
+  // adjacency: id → array of { otherId, type, weight }
+  const adjacency = new Map();
+  const addAdj = (a, b, type, weight) => {
+    if (!adjacency.has(a)) adjacency.set(a, []);
+    adjacency.get(a).push({ otherId: b, type, weight });
+  };
   const seen = new Set();
   let hasEmbeddings = false;
   let edgesUnavailable = false;
@@ -259,84 +264,126 @@ async function loadGraphContext() {
       const target = reverseBridge[edge.target];
       if (!source || !target || source === target) continue;
       if (!brainIdSet.has(source) || !brainIdSet.has(target)) continue;
-      const key = [source, target].sort().join('-');
+      const key = source < target ? `${source}-${target}` : `${target}-${source}`;
       if (seen.has(key)) continue;
       seen.add(key);
       const type = edge.type === 'linked' ? 'linked' : 'similar';
       if (type === 'similar') hasEmbeddings = true;
-      remappedEdges.push({ source, target, type, weight: edge.weight });
+      addAdj(source, target, type, edge.weight);
+      addAdj(target, source, type, edge.weight);
     }
   }
 
-  // adjacency: id → array of { otherId, type, weight }
-  const adjacency = new Map();
-  const addAdj = (a, b, type, weight) => {
-    if (!adjacency.has(a)) adjacency.set(a, []);
-    adjacency.get(a).push({ otherId: b, type, weight });
-  };
-  for (const e of remappedEdges) {
-    addAdj(e.source, e.target, e.type, e.weight);
-    addAdj(e.target, e.source, e.type, e.weight);
-  }
-
   const availability = { ...nodeAvailability, ...(edgesUnavailable ? { edgesUnavailable } : { hasEmbeddings }) };
-  return { nodes, nodeById, tagIndex, remappedEdges, adjacency, availability };
+  return { nodes, nodeById, tagIndex, adjacency, availability };
 }
 
 // Shared-tag edges among a bounded set of node ids, Jaccard-gated and capped per
 // node (union of each endpoint's top-K) so a hub can't dominate the view.
+// Uses a local inverted tag index so only pairs sharing at least one tag are scored.
 function sharedTagEdgesAmong(ids, nodeById) {
-  const idSet = new Set(ids);
-  // Collect candidate weighted pairs.
-  const perNode = new Map(); // id → array of { other, weight }
-  for (let i = 0; i < ids.length; i++) {
-    const a = nodeById.get(ids[i]);
-    if (!a?.tags?.length) continue;
-    for (let j = i + 1; j < ids.length; j++) {
-      const b = nodeById.get(ids[j]);
-      if (!b?.tags?.length) continue;
-      const w = jaccardSimilarity(a.tags, b.tags);
-      if (w < SHARED_TAG_MIN_JACCARD) continue;
-      if (!perNode.has(a.id)) perNode.set(a.id, []);
-      if (!perNode.has(b.id)) perNode.set(b.id, []);
-      perNode.get(a.id).push({ other: b.id, weight: w });
-      perNode.get(b.id).push({ other: a.id, weight: w });
+  const n = ids.length;
+  const tagCounts = new Int32Array(n);
+  const localTagIndex = new Map(); // tag → array of node indices in `ids`
+  for (let i = 0; i < n; i++) {
+    const node = nodeById.get(ids[i]);
+    if (!node?.tags?.length) continue;
+    const uniqueTags = new Set(node.tags);
+    tagCounts[i] = uniqueTags.size;
+    for (const tag of uniqueTags) {
+      let bucket = localTagIndex.get(tag);
+      if (!bucket) {
+        bucket = [];
+        localTagIndex.set(tag, bucket);
+      }
+      bucket.push(i);
     }
   }
-  // Keep an edge if it survives the top-K cap on *either* endpoint.
-  const kept = new Set();
-  for (const [, list] of perNode) {
-    list.sort((x, y) => y.weight - x.weight);
+
+  // Count shared tags only for pairs co-occurring in a tag bucket.
+  const sharedCounts = new Map(); // (a * n + b) for a < b → shared tag count
+  for (const bucket of localTagIndex.values()) {
+    const len = bucket.length;
+    if (len < 2) continue;
+    for (let x = 0; x < len; x++) {
+      const a = bucket[x];
+      const rowOffset = a * n;
+      for (let y = x + 1; y < len; y++) {
+        const key = rowOffset + bucket[y];
+        sharedCounts.set(key, (sharedCounts.get(key) || 0) + 1);
+      }
+    }
   }
+
+  // Score candidate pairs against SHARED_TAG_MIN_JACCARD.
+  const perNode = new Map(); // id → array of { other, weight }
+  for (const [pairKey, intersection] of sharedCounts) {
+    const bIdx = pairKey % n;
+    const aIdx = (pairKey - bIdx) / n;
+    const union = tagCounts[aIdx] + tagCounts[bIdx] - intersection;
+    const weight = union === 0 ? 0 : intersection / union;
+    if (weight < SHARED_TAG_MIN_JACCARD) continue;
+    const aId = ids[aIdx];
+    const bId = ids[bIdx];
+    let listA = perNode.get(aId);
+    if (!listA) {
+      listA = [];
+      perNode.set(aId, listA);
+    }
+    listA.push({ other: bId, weight });
+    let listB = perNode.get(bId);
+    if (!listB) {
+      listB = [];
+      perNode.set(bId, listB);
+    }
+    listB.push({ other: aId, weight });
+  }
+
+  // Keep an edge if it survives the top-K cap on *either* endpoint.
+  // Tie-break on neighbor id so top-K truncation is deterministic across identical scores.
+  for (const [, list] of perNode) {
+    list.sort((x, y) => (y.weight - x.weight) || x.other.localeCompare(y.other));
+  }
+  const kept = new Set();
   const edges = [];
-  for (const [id, list] of perNode) {
-    for (const { other, weight } of list.slice(0, SHARED_TAG_CAP_PER_NODE)) {
-      if (!idSet.has(other)) continue;
-      const key = [id, other].sort().join('-');
+  for (const id of ids) {
+    const list = perNode.get(id);
+    if (!list) continue;
+    const limit = Math.min(list.length, SHARED_TAG_CAP_PER_NODE);
+    for (let k = 0; k < limit; k++) {
+      const { other, weight } = list[k];
+      const source = id < other ? id : other;
+      const target = id < other ? other : id;
+      const key = `${source}-${target}`;
       if (kept.has(key)) continue;
       kept.add(key);
-      const [source, target] = [id, other].sort();
       edges.push({ source, target, type: 'shared_tag', weight });
     }
   }
   return edges;
 }
 
-// Edges induced among a bounded node set: explicit/semantic first, then capped
-// shared-tag for pairs not already connected.
+// Edges induced among a bounded node set: explicit/semantic first (via adjacency),
+// then capped shared-tag for pairs not already connected.
 function inducedEdges(idSet, ctx) {
   const ids = [...idSet];
   const edges = [];
   const seen = new Set();
-  for (const e of ctx.remappedEdges) {
-    if (!idSet.has(e.source) || !idSet.has(e.target)) continue;
-    const key = [e.source, e.target].sort().join('-');
-    if (seen.has(key)) continue;
-    seen.add(key);
-    edges.push(e);
+  for (const id of ids) {
+    const neighbors = ctx.adjacency.get(id);
+    if (!neighbors) continue;
+    for (const { otherId, type, weight } of neighbors) {
+      if (!idSet.has(otherId)) continue;
+      const source = id < otherId ? id : otherId;
+      const target = id < otherId ? otherId : id;
+      const key = `${source}-${target}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push({ source, target, type, weight });
+    }
   }
   for (const e of sharedTagEdgesAmong(ids, ctx.nodeById)) {
-    const key = [e.source, e.target].sort().join('-');
+    const key = `${e.source}-${e.target}`;
     if (seen.has(key)) continue; // an explicit/semantic edge already connects them
     seen.add(key);
     edges.push(e);
@@ -400,14 +447,17 @@ export async function getBrainGraphNeighborhood({ focusId, limit } = {}) {
     consider(otherId, type, weight);
   }
   // Shared-tag neighbors of the focus (bounded by the focus's own tag buckets).
-  const tagCandidateIds = new Set();
-  for (const tag of focus.tags || []) {
-    for (const id of ctx.tagIndex.get(tag) || []) tagCandidateIds.add(id);
-  }
-  for (const id of tagCandidateIds) {
-    if (id === focusId) continue;
-    const w = jaccardSimilarity(focus.tags, ctx.nodeById.get(id)?.tags);
-    if (w >= SHARED_TAG_MIN_JACCARD) consider(id, 'shared_tag', w);
+  const focusTags = new Set(focus.tags || []);
+  if (focusTags.size) {
+    const tagCandidateIds = new Set();
+    for (const tag of focusTags) {
+      for (const id of ctx.tagIndex.get(tag) || []) tagCandidateIds.add(id);
+    }
+    for (const id of tagCandidateIds) {
+      if (id === focusId) continue;
+      const w = jaccardFromSet(focusTags, ctx.nodeById.get(id)?.tags);
+      if (w >= SHARED_TAG_MIN_JACCARD) consider(id, 'shared_tag', w);
+    }
   }
 
   // Rank candidates and take the top `cap` neighbors. Final tiebreak on id keeps
@@ -432,7 +482,7 @@ export async function getBrainGraphNeighborhood({ focusId, limit } = {}) {
     edges.push({ source, target, type: c.type, weight: c.weight });
   }
   for (const e of inducedEdges(idSet, ctx)) {
-    const key = [e.source, e.target].sort().join('-');
+    const key = `${e.source}-${e.target}`;
     if (seen.has(key)) continue;
     seen.add(key);
     edges.push(e);
