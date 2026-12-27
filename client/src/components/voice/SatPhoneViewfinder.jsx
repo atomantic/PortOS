@@ -141,7 +141,7 @@ export default function SatPhoneViewfinder({
       {channel?.renderer === 'rigged' && rigUrl ? (
         <ErrorBoundary resetKey={rigUrl} fallback={<VoiceCallGenerativePortrait running={false} avatarFilename={avatarFilename} fill />}>
           <Suspense fallback={<VoiceCallGenerativePortrait running={false} avatarFilename={avatarFilename} fill />}>
-            <RiggedVoicePortrait key={`${channel.index}:${rigUrl}`} rig={channel.rig} stage={shownStage} avatarFilename={avatarFilename} idleEnabled={!avatarIdlePaused} />
+            <RiggedVoicePortrait key={`${channel.index}:${rigUrl}`} rig={channel.rig} stage={shownStage} avatarFilename={avatarFilename} idleEnabled={!avatarIdlePaused} lipSyncDriver={channel.lipSyncDriver} />
           </Suspense>
         </ErrorBoundary>
       ) : (

@@ -6,6 +6,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { isHostControlRoute } from '../lib/hostControlRoutes.js';
 import router from './voiceAvatar.js';
 import { getAvatarStatus, manageAvatar, renderAvatar, renderAvatarIdle } from '../services/voice/avatarRuntime.js';
+import * as callableRuntime from '../services/voice/callableRuntime.js';
 import { avatarError } from '../services/voice/avatarWorker.js';
 
 vi.mock('../services/voice/avatarRuntime.js', () => ({
@@ -137,4 +138,42 @@ it('propagates pre-header stream errors as JSON and closes cleanly on mid-stream
   const midStream = await request(app).post(base + '/idle').send({ stage: 'idle' });
   expect(midStream.status).toBe(200);
   expect(midStream.text).toBe(JSON.stringify(frame) + '\n');
+});
+
+it('keeps optional Callable status, install and immutable asset reads operator-only', async () => {
+  expect(isHostControlRoute('GET', base + '/callable/status')).toBe(true);
+  expect(isHostControlRoute('POST', base + '/callable/install')).toBe(true);
+  expect(isHostControlRoute('GET', base + '/callable/assets/models/tiny/fe.onnx')).toBe(true);
+  expect(isHostControlRoute('HEAD', base + '/callable/assets/js/index.js')).toBe(true);
+  expect((await request(app).post(base + '/callable/install').send({ url: 'https://example.com/' })).status).toBe(400);
+  expect((await request(app).get(base + '/callable/assets/private/credentials.json')).status).toBe(404);
+  // The notices remain installed on disk; the browser has no root asset caller.
+  expect((await request(app).get(base + '/callable/assets/LICENSE')).status).toBe(404);
+});
+
+it('exposes verified availability without an install and performs setup only for an explicit operator request', async () => {
+  const status = vi.spyOn(callableRuntime, 'callableRuntimeStatus').mockResolvedValue({ available: true, installed: false });
+  const install = vi.spyOn(callableRuntime, 'installCallableRuntime').mockResolvedValue({ available: true, installed: true });
+  try {
+    expect((await request(app).get(base + '/callable/status')).body).toMatchObject({ available: true, installed: false });
+    expect(install).not.toHaveBeenCalled();
+    expect((await request(app).post(base + '/callable/install').send({})).body).toMatchObject({ available: true, installed: true });
+    expect(install).toHaveBeenCalledOnce();
+  } finally { status.mockRestore(); install.mockRestore(); }
+});
+
+
+it('serves even pinned JS and WASM as non-executable same-origin bytes', async () => {
+  const read = vi.spyOn(callableRuntime, 'readCallableAsset').mockResolvedValue(Buffer.from([1, 2, 3]));
+  try {
+    for (const name of ['js/index.js', 'dist/ort-wasm-simd-threaded.wasm']) {
+      const res = await request(app).get(base + '/callable/assets/' + name);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toBe('application/octet-stream');
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['cross-origin-resource-policy']).toBe('same-origin');
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(read).toHaveBeenLastCalledWith(name);
+    }
+  } finally { read.mockRestore(); }
 });

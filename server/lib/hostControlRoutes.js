@@ -458,6 +458,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/voice/facetime/status',
   'GET /api/voice/facetime/software',
   'GET /api/voice/avatar/status',
+  'GET /api/voice/avatar/callable/status',
+  'GET /api/voice/avatar/callable/assets/*path',
   'GET /api/voice/realtime/status',
   'GET /api/voice/qwen3/status',
   // Nine host filesystem checks under the Auk runtime home (#24422).

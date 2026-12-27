@@ -6,7 +6,8 @@ import { ThreeCanvas } from '../../lib/three/canvas.jsx';
 import { useFrame, useThree } from '../../lib/three/sceneContext.jsx';
 import { useSceneAttachment, useSceneObject } from '../../lib/three/sceneObject.js';
 import { interpolateVoiceRigPose, NEUTRAL_RIG_POSE, resetVoiceRigPose, weightsForViseme } from '../../lib/voiceRigMotion.js';
-import { sampleVoiceRigSpeech, subscribeVoiceRigSpeech } from '../../services/voiceRigAudio.js';
+import { blendCallableMouthPose } from '../../lib/voiceRigCallablePose.js';
+import { sampleVoiceRigCallableSpeech, sampleVoiceRigSpeech, subscribeVoiceRigSpeech } from '../../services/voiceRigAudio.js';
 import { frameVoiceRig } from './voiceRigModel.js';
 import { mountPortraitFit } from './portraitFit.js';
 import { createPortraitMaterials } from './metaHumanPortrait.js';
@@ -78,7 +79,7 @@ function DefaultLights() {
   return null;
 }
 
-function RigScene({ model, camera, framing, onReady, idleEnabled, expression, stage, angle }) {
+function RigScene({ model, camera, framing, onReady, idleEnabled, expression, stage, angle, lipSyncDriver }) {
   const started = useRef(false);
   useSceneAttachment(model.scene);
   const aspect = useThree(({ size }) => size.width / size.height);
@@ -92,14 +93,16 @@ function RigScene({ model, camera, framing, onReady, idleEnabled, expression, st
     };
     const off = subscribeVoiceRigSpeech(value => {
       if (value === NEUTRAL_RIG_POSE) reset();
-    });
+    }, { driver: lipSyncDriver });
     return () => { off(); reset(); };
-  }, [model, preview]);
+  }, [model, preview, lipSyncDriver]);
   useFrame(({ clock }, dt) => {
     const time = clock.elapsedTime;
     const speech = preview ? rehearsalPose(expression, time) : sampleVoiceRigSpeech();
+    const learned = !preview && lipSyncDriver === 'callable-tiny' ? sampleVoiceRigCallableSpeech() : null;
+    const mouth = blendCallableMouthPose(speech, learned);
     const blink = idle ? Math.max(0, 1 - Math.abs((time % 5.1) - 4.7) / .11) : 0;
-    const target = blink ? { ...speech, eyes_closed_l: blink, eyes_closed_r: blink } : speech;
+    const target = blink ? { ...mouth, eyes_closed_l: blink, eyes_closed_r: blink } : mouth;
     for (const { weights, dictionary, scales } of model.parts) {
       interpolateVoiceRigPose(weights, dictionary, target, dt, scales);
     }
@@ -116,7 +119,7 @@ function RigScene({ model, camera, framing, onReady, idleEnabled, expression, st
   return null;
 }
 
-export default function VoiceRigCanvas({ model, framing, onReady, idleEnabled, expression, stage, portraitLook, angle }) {
+export default function VoiceRigCanvas({ model, framing, onReady, idleEnabled, expression, stage, portraitLook, angle, lipSyncDriver }) {
   // ThreeCanvas takes its camera only on mount. Pan and zoom the existing
   // camera in place, without fetching or parsing the model again.
   const camera = useMemo(() => new OrthographicCamera(), []);
@@ -138,7 +141,7 @@ export default function VoiceRigCanvas({ model, framing, onReady, idleEnabled, e
       ariaLabel="3D call portrait">
       {studio ? <StudioLights portrait={model.portrait} look={look} /> : <DefaultLights />}
       <RigScene model={model} camera={camera} framing={framing} angle={angle} onReady={onReady}
-        idleEnabled={idleEnabled} expression={expression} stage={stage} />
+        idleEnabled={idleEnabled} expression={expression} stage={stage} lipSyncDriver={lipSyncDriver} />
     </ThreeCanvas>
   );
 }

@@ -1,6 +1,54 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { decodeHeadAudioModel, registerVoiceRigOutput, resetVoiceRigOutput, sampleVoiceRigSpeech, subscribeVoiceRigSpeech, trackVoiceRigBuffer } from './voiceRigAudio.js';
+import { decodeHeadAudioModel, registerVoiceRigOutput, resetVoiceRigOutput, sampleVoiceRigCallableSpeech, sampleVoiceRigSpeech, subscribeVoiceRigSpeech, trackVoiceRigBuffer } from './voiceRigAudio.js';
 import { NEUTRAL_RIG_POSE } from '../lib/voiceRigMotion.js';
+
+vi.mock('./voiceRigCallableSandbox.js', () => ({ createCallableSandboxWorker: () => new Worker() }));
+
+it('opts into learned mouth-only frames after scheduled playback and discards stale replies on cut', () => {
+  const workers = [];
+  vi.stubGlobal('Worker', class {
+    constructor() { workers.push(this); }
+    postMessage = vi.fn();
+    terminate = vi.fn();
+  });
+  const { context, source, unregister } = outputWithAnalyser();
+  context.currentTime = 1;
+  const ordinary = subscribeVoiceRigSpeech(vi.fn());
+  expect(workers).toHaveLength(0);
+  ordinary();
+  const off = subscribeVoiceRigSpeech(vi.fn(), { driver: 'callable-tiny' });
+  const worker = workers[0];
+  worker.onmessage({ data: { event: 'ready' } });
+  const samples = new Float32Array(2400).fill(.1);
+  const buffer = { sampleRate: 24000, duration: .1, length: samples.length, numberOfChannels: 1,
+    copyFromChannel: (destination, _channel, first) => destination.set(samples.subarray(first, first + destination.length)) };
+  const first = { buffer };
+  const release = trackVoiceRigBuffer(source, first, 1.03, 'first');
+  const packet = worker.postMessage.mock.calls[0][0];
+  expect(packet.samples.length).toBeLessThanOrEqual(1920);
+  expect(sampleVoiceRigCallableSpeech()).toBeNull();
+  const weights = new Float32Array(51);
+  weights[24] = .7; weights[26] = 1;
+  worker.onmessage({ data: { event: 'result', epoch: packet.epoch, frames: [{ at: 1.03, weights }] } });
+  context.currentTime = 1.04;
+  expect(sampleVoiceRigCallableSpeech()).toMatchObject({ jaw_drop: 0, lip_pressor_l: 1, lip_pressor_r: 1 });
+  const inFlight = worker.postMessage.mock.calls.at(-1)[0];
+  resetVoiceRigOutput(source, [first]);
+  release();
+  worker.onmessage({ data: { event: 'result', epoch: inFlight.epoch, frames: [{ at: 1.07, weights }] } });
+  context.currentTime = 1.08;
+  expect(sampleVoiceRigCallableSpeech()).toBeNull();
+  const next = { buffer };
+  trackVoiceRigBuffer(source, next, 1.11, 'second');
+  const second = worker.postMessage.mock.calls.at(-1)[0];
+  expect(second.epoch).not.toBe(packet.epoch);
+  worker.onmessage({ data: { event: 'result', epoch: second.epoch, frames: [{ at: 1.11, weights: new Float32Array(50) }] } });
+  context.currentTime = 1.12;
+  expect(sampleVoiceRigCallableSpeech()).toBeNull();
+  off();
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  unregister();
+});
 
 const model = () => Array.from({ length: 39 }, () => ({ group: 0, viseme: 0, mu: Array(12).fill(0), sigmaInvLower: Array(78).fill(0) }));
 let nodes;

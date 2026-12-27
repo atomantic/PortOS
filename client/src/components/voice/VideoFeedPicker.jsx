@@ -10,6 +10,7 @@ import { patchAvatarChannel } from '../../services/apiVoiceAvatar';
 import { Box, ImageIcon, Video } from '../icons';
 import { editorPath, SavedHumanoids } from './ChannelHumanoidPicker';
 import { describeRigValidationError } from './riggedAvatarAuthoring';
+import VoiceLipSyncDriverSelector from './VoiceLipSyncDriverSelector.jsx';
 
 const modes = [
   { id: 'auto', label: 'AvatarForcing', Icon: Video },
@@ -118,6 +119,8 @@ export default function VideoFeedPicker({ library, channel, onManage }) {
           </div>
         </div>
       ) : renderer === 'still' && <p className="text-xs text-port-text-muted">The channel portrait stays still during calls.</p>}
+      {!choosing && renderer === 'rigged' && available && <VoiceLipSyncDriverSelector value={channel.lipSyncDriver} disabled={saving}
+        onChange={lipSyncDriver => save({ lipSyncDriver }).catch(() => setFailure('Could not change the lip-sync driver. Try again.'))} />}
     </section>
   );
 }

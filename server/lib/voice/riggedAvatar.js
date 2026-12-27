@@ -8,6 +8,7 @@ import { isHumanoidAvatarId } from '../humanoidAvatars/humanoidAvatarSpec.js';
 import { normalizePortraitLook } from '../humanoidAvatars/portraitLook.js';
 
 export const VOICE_AVATAR_RENDERERS = Object.freeze(['auto', 'still', 'rigged']);
+export const VOICE_RIG_LIP_SYNC_DRIVERS = Object.freeze(['baseline', 'callable-tiny']);
 export const MAX_VOICE_RIG_BYTES = 128 * 1024 * 1024;
 export const RIG_MOUTH_TARGETS = Object.freeze([
   'jaw_drop', 'lip_pressor_l', 'lip_pressor_r', 'lip_pucker_l', 'lip_pucker_r',

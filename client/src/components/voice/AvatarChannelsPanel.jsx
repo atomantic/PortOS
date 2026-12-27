@@ -293,6 +293,7 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null,
         initialNeedsRigPrompt={Boolean(appearanceState?.needsRigPrompt)}
         promptSeq={appearanceState?.seq ?? 0}
         onRenderer={(renderer) => appearanceState !== null && editChannel(appearanceState.index, { renderer })}
+        onLipSyncDriver={(lipSyncDriver) => appearanceState !== null && editChannel(appearanceState.index, { lipSyncDriver })}
         onAvatar={(avatar) => appearanceState !== null && editChannel(appearanceState.index, { avatar })}
         onSelectRig={(rig, opts) => (appearanceState !== null ? selectRig(appearanceState.index, rig, opts) : Promise.resolve())}
         onDetachRig={() => appearanceState !== null && editChannel(appearanceState.index, { rig: null })}
