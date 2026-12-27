@@ -61,6 +61,7 @@ struct Node {
   let element: AXUIElement
   let parent: Int?
   let role: String
+  let subrole: String?
   let text: [String]
   let actions: Set<String>
 }
@@ -137,10 +138,12 @@ func snapshot(_ application: NSRunningApplication) -> Snapshot? {
         .filter { !$0.isEmpty }
       guard let role = try stringAttribute(element, kAXRoleAttribute as CFString), !role.isEmpty else { return nil }
       let interactiveRoles = [kAXButtonRole as String, kAXMenuButtonRole as String, "AXLink"]
+      let subrole = try stringAttribute(element, kAXSubroleAttribute as CFString)
       nodes.append(Node(
         element: element,
         parent: parent,
         role: role,
+        subrole: subrole,
         text: values,
         actions: interactiveRoles.contains(role) ? try actionNames(element) : []
       ))
@@ -195,6 +198,31 @@ func semanticallyRelated(_ first: Int, _ second: Int, nodes: [Node]) -> Bool {
   }
 }
 
+// The subroles Notification Center gives one notification and a collapsed pile
+// of them. Stacked notifications share ancestors, so a shared ancestor alone
+// cannot prove that a caller's name and an Answer button belong together.
+let bannerSubroles: Set = ["AXNotificationCenterBanner", "AXNotificationCenterAlert"]
+let stackSubroles: Set = ["AXNotificationCenterBannerStack", "AXNotificationCenterAlertStack"]
+
+func banner(_ index: Int, nodes: [Node]) -> Int? {
+  var current: Int? = index
+  while let candidate = current {
+    let subrole = nodes[candidate].subrole ?? ""
+    if bannerSubroles.contains(subrole) { return candidate }
+    if stackSubroles.contains(subrole) { return nil }
+    current = nodes[candidate].parent
+  }
+  return nil
+}
+
+// Fails closed: with no banner boundary, two nodes are unrelated.
+func sameBanner(_ first: Int, _ second: Int, nodes: [Node]) -> Bool {
+  guard let bound = banner(first, nodes: nodes) else { return false }
+  return banner(second, nodes: nodes) == bound
+}
+
+typealias Relation = (Int, Int, [Node]) -> Bool
+
 func pressable(_ node: Node) -> Bool {
   node.actions.contains(kAXPressAction as String)
 }
@@ -206,25 +234,25 @@ let connectedWords = ["connected", "mute", "microphone", "add people", "sharepla
 let endedWords = ["call ended", "ended"]
 
 // A name counts only when nothing on the same notification says "Maybe".
-func identityNodes(nodes: [Node], matcher: IdentityMatcher) -> [Int] {
+func identityNodes(nodes: [Node], matcher: IdentityMatcher, related: Relation) -> [Int] {
   nodes.indices.filter { index in
     let text = nodes[index].text
     return matcher.matchesHandle(text) || (matcher.matches(text)
-      && !saysMaybe(nodes.indices.filter { semanticallyRelated($0, index, nodes: nodes) }.flatMap { nodes[$0].text }))
+      && !saysMaybe(nodes.indices.filter { related($0, index, nodes) }.flatMap { nodes[$0].text }))
   }
 }
 
-func matchingControls(nodes: [Node], matcher: IdentityMatcher, words: [String]) -> [Node] {
-  let identityIndices = identityNodes(nodes: nodes, matcher: matcher)
+func matchingControls(nodes: [Node], matcher: IdentityMatcher, words: [String], related: Relation) -> [Node] {
+  let identityIndices = identityNodes(nodes: nodes, matcher: matcher, related: related)
   return nodes.enumerated().compactMap { (index, node) -> Node? in
     guard pressable(node), containsAny(node.text, words),
-          identityIndices.contains(where: { semanticallyRelated(index, $0, nodes: nodes) }) else { return nil }
+          identityIndices.contains(where: { related(index, $0, nodes) }) else { return nil }
     return node
   }
 }
 
 func identitySurfaceTexts(nodes: [Node], matcher: IdentityMatcher) -> [[String]] {
-  return identityNodes(nodes: nodes, matcher: matcher).map { identityIndex in
+  return identityNodes(nodes: nodes, matcher: matcher, related: semanticallyRelated).map { identityIndex in
     nodes.indices.filter { semanticallyRelated($0, identityIndex, nodes: nodes) }
       .flatMap { nodes[$0].text }
   }
@@ -241,7 +269,7 @@ func classifyFaceTime(nodes: [Node], matcher: IdentityMatcher) -> State {
   }
   if states.contains(.connected) { return .connected }
   if states.contains(.dialing) { return .dialing }
-  if !matchingControls(nodes: nodes, matcher: matcher, words: hangupWords).isEmpty { return .connected }
+  if !matchingControls(nodes: nodes, matcher: matcher, words: hangupWords, related: semanticallyRelated).isEmpty { return .connected }
   if states.contains(.ended) { return .ended }
   // The configured identity can appear in recents while FaceTime is idle.
   // Identity text alone is not call-state evidence.
@@ -268,7 +296,7 @@ func incomingAnswerControls(matcher: IdentityMatcher) -> (controls: [Node], inco
       incomplete = true
       continue
     }
-    controls.append(contentsOf: matchingControls(nodes: result.nodes, matcher: matcher, words: answerWords))
+    controls.append(contentsOf: matchingControls(nodes: result.nodes, matcher: matcher, words: answerWords, related: sameBanner))
   }
   return (controls, incomplete)
 }
@@ -351,7 +379,7 @@ if command == "answer" {
 let applications = faceTimeApplications()
 let controls = applications.flatMap { application -> [Node] in
   guard let result = snapshot(application), !result.truncated else { return [] }
-  return matchingControls(nodes: result.nodes, matcher: matcher, words: hangupWords)
+  return matchingControls(nodes: result.nodes, matcher: matcher, words: hangupWords, related: semanticallyRelated)
 }
 guard controls.count == 1 else { ambiguous(command, state: faceTimeState(matcher: matcher)) }
 guard AXUIElementPerformAction(controls[0].element, kAXPressAction as CFString) == .success else {

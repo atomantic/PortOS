@@ -58,7 +58,7 @@ describe('FaceTime helper install', () => {
     expect(result).toMatchObject({ success: true });
     expect(existsSync(facetimeHelperFile(home))).toBe(true);
     const [{ args }] = mock.runs;
-    expect(args.at(-1)).toMatch(/facetime-ax-v3\..+\.tmp$/);
+    expect(args.at(-1)).toMatch(/facetime-ax-v4\..+\.tmp$/);
   });
 
   it('creates a voice home that does not exist yet', async () => {
@@ -214,7 +214,7 @@ describe('FaceTime software removal', () => {
 
   it('removes superseded helpers, both when the new one is installed and when the feature is removed', async () => {
     const home = tempDir();
-    const superseded = ['facetime-ax', 'facetime-ax-v2'].map((name) => join(home, name));
+    const superseded = ['facetime-ax', 'facetime-ax-v2', 'facetime-ax-v3'].map((name) => join(home, name));
     const writeSuperseded = () => superseded.forEach((path) => writeFileSync(path, 'binary'));
 
     writeSuperseded();

@@ -200,8 +200,10 @@ struct NSWorkspace {
   }
 }
 let scenario = CommandLine.arguments[1]
-// "incoming <caller line> [<group title>]" presents a Notification Center banner.
-var incoming: Bool { CommandLine.arguments[1] == "incoming" }
+// "<layout> <caller line> [<group title>]" presents Notification Center.
+// incoming: one banner. split: the name and Answer on two banners under one
+// group. collapsed: a stack. unbounded: a group with no banner subrole.
+var incoming: Bool { ["incoming", "split", "collapsed", "unbounded"].contains(CommandLine.arguments[1]) }
 func AXUIElementCopyAttributeNames(_ element: AXUIElement, _ names: UnsafeMutablePointer<CFArray?>) -> AXError {
   names.pointee = [] as CFArray
   return .success
@@ -221,7 +223,12 @@ func AXUIElementCopyAttributeValue(_ element: AXUIElement, _ attr: CFString, _ o
       if scenario == "children-error" { return .cannotComplete }
       if scenario == "children-malformed" { output.pointee = ["wrong"] as CFArray; return .success }
       if scenario == "children-not-array" { output.pointee = "wrong" as CFString; return .success }
-      output.pointee = [AXUIElementCreateApplication(102), AXUIElementCreateApplication(103)] as CFArray
+      let ids: [pid_t] = scenario == "split" ? [104, 105] : [102, 103]
+      output.pointee = ids.map { AXUIElementCreateApplication($0) } as CFArray
+      return .success
+    }
+    if pid == 104 || pid == 105 {
+      output.pointee = [AXUIElementCreateApplication(pid - 2)] as CFArray
       return .success
     }
     return scenario == "leaf-no-value" ? .noValue : .attributeUnsupported
@@ -229,9 +236,15 @@ func AXUIElementCopyAttributeValue(_ element: AXUIElement, _ attr: CFString, _ o
   if name == kAXRoleAttribute as String {
     if scenario == "role-error" && pid == 102 { return .cannotComplete }
     if scenario == "role-missing" && pid == 102 { return .noValue }
-    let roles: [pid_t: String] = [100: kAXApplicationRole as String, 101: kAXGroupRole as String, 102: kAXStaticTextRole as String, 103: kAXButtonRole as String]
+    let roles: [pid_t: String] = [104: kAXGroupRole as String, 105: kAXGroupRole as String, 100: kAXApplicationRole as String, 101: kAXGroupRole as String, 102: kAXStaticTextRole as String, 103: kAXButtonRole as String]
     output.pointee = roles[pid]! as CFString
     return .success
+  }
+  if name == kAXSubroleAttribute as String {
+    let bannerNode = pid == 104 || pid == 105 || (pid == 101 && scenario == "incoming")
+    if bannerNode { output.pointee = "AXNotificationCenterBanner" as CFString; return .success }
+    if pid == 101 && scenario == "collapsed" { output.pointee = "AXNotificationCenterAlertStack" as CFString; return .success }
+    return .noValue
   }
   if name == kAXTitleAttribute as String && pid == 101 && CommandLine.arguments.count > 3 { output.pointee = CommandLine.arguments[3] as CFString; return .success }
   if name == kAXTitleAttribute as String && pid == 102 { output.pointee = (incoming ? CommandLine.arguments[2] : "Example Caller") as CFString; return .success }
@@ -245,14 +258,17 @@ emit(Result(ok: true, command: "probe", state: observed, authorized: true, actio
       const compiled = spawnSync('swiftc', ['-warnings-as-errors', join(sourceDir, 'identityMatcher.swift'), runner, '-o', binary], { encoding: 'utf8' });
       expect(compiled.status, compiled.stderr).toBe(0);
       for (const [args, state] of [
-        [['alex@example.com'], 'dialing'],
-        [['Example Caller'], 'dialing'],
-        [['x.alex@example.com'], 'idle'],
-        [['alex@example.com.attacker.test'], 'idle'],
-        [['Example Caller-Smith'], 'idle'],
-        [['Example Caller', 'Maybe: Example Caller'], 'idle'],
+        [['incoming', 'alex@example.com'], 'dialing'],
+        [['incoming', 'Example Caller'], 'dialing'],
+        [['incoming', 'x.alex@example.com'], 'idle'],
+        [['incoming', 'alex@example.com.attacker.test'], 'idle'],
+        [['incoming', 'Example Caller-Smith'], 'idle'],
+        [['incoming', 'Example Caller', 'Maybe: Example Caller'], 'idle'],
+        [['split', 'alex@example.com'], 'idle'],
+        [['collapsed', 'alex@example.com'], 'idle'],
+        [['unbounded', 'alex@example.com'], 'idle'],
       ]) {
-        const result = spawnSync(binary, ['incoming', ...args], { encoding: 'utf8' });
+        const result = spawnSync(binary, args, { encoding: 'utf8' });
         expect(result.status, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout), args.join(' | ')).toMatchObject({ ok: true, state });
       }
@@ -415,7 +431,7 @@ emit(Result(ok: true, command: "probe", state: observed, authorized: true, actio
       action: 'probe', message: 'ready', errorCode: null,
     };
 
-    async function withReadyHelper(helperResult, body, helperName = 'facetime-ax-v3') {
+    async function withReadyHelper(helperResult, body, helperName = 'facetime-ax-v4') {
       const tempDir = mkdtempSync(join(process.env.PORTOS_TEST_TMPDIR || tmpdir(), 'portos-facetime-run-'));
       const helperPath = join(tempDir, helperName);
       writeFileSync(helperPath, '');
@@ -454,7 +470,7 @@ emit(Result(ok: true, command: "probe", state: observed, authorized: true, actio
       );
     });
 
-    it.each(['facetime-ax', 'facetime-ax-v2'])('reports the helper as missing when only %s is installed', async (superseded) => {
+    it.each(['facetime-ax', 'facetime-ax-v2', 'facetime-ax-v3'])('reports the helper as missing when only %s is installed', async (superseded) => {
       await withReadyHelper(null, async (spawn) => {
         await expect(checkLocalSetup(readyConfig)).resolves.toMatchObject({
           helper: { ok: 'missing', message: expect.stringContaining('Install helper') },
