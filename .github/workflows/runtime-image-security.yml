@@ -225,16 +225,17 @@ jobs:
           key: ${{ steps.grype-db-cache.outputs.cache-primary-key }}
 
       # A finding only counts as actionable when the newest digest of the pinned
-      # tag no longer carries it, so scan that digest too (skipped when the pin
-      # already is the newest). Runs after the pinned image is inventoried.
+      # tag (or base image for built targets) no longer carries it, so scan that
+      # digest too (skipped for direct images when the pin already is the newest).
+      # Runs after the target image is inventoried.
       - name: Scan the newest digest of the pinned tag
-        if: matrix.target == 'pgvector'
+        if: env.TARGET_LATEST_IMAGE_REF != ''
         run: |
           docker pull "$TARGET_LATEST_IMAGE_REF"
           latest_digests=$(docker image inspect --format '{{join .RepoDigests ","}}' "$TARGET_LATEST_IMAGE_REF")
           test -n "$latest_digests"
           echo "LATEST_REPO_DIGESTS=$latest_digests" >> "$GITHUB_ENV"
-          if [[ ",$latest_digests," == *"@${TARGET_IMAGE_REF##*@},"* ]]; then
+          if [ -z "${TARGET_BASE_IMAGE_REF:-}" ] && [[ ",$latest_digests," == *"@${TARGET_IMAGE_REF##*@},"* ]]; then
             echo "The pin is already the newest digest of $TARGET_LATEST_IMAGE_REF; nothing to compare."
           else
             syft scan "docker:$TARGET_LATEST_IMAGE_REF" -o "syft-json=$EVIDENCE_DIR/sbom.latest.syft.json"

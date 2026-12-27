@@ -14,10 +14,8 @@
 # Bump SUPERCOLLIDER_RUNTIME_VERSION in server/lib/superColliderRuntime.js with
 # any pin change.
 
-ARG DEBIAN_IMAGE=debian:trixie-20261104-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
-
-FROM ${DEBIAN_IMAGE} AS base
-ARG DEBIAN_SNAPSHOT=20261104T212339Z
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS base
+ARG DEBIAN_SNAPSHOT=20261218T000000Z
 COPY verify-snapshot.sh debian-inrelease.sha256 /tmp/portos-apt/
 # Both stages install packages as root. Require these minimum Debian package
 # versions before the first apt invocation (DSA-6607-1, DSA-6531-1). The fixed

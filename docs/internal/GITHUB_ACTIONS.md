@@ -382,10 +382,14 @@ with `continue-on-error: true`.
 
 Scanner errors and invalid or incomplete SBOMs fail the workflow (including
 OS distro metadata and both `deb` and `npm` package coverage for `umbrel`).
-On scheduled or dispatched runs an actionable pgvector finding can fail it
-when a high or critical fix is already in the pinned tag's newest digest.
-PRs report these findings while CI Gate remains separate. Native
-SuperCollider tests exercise the render boundary.
+On scheduled or dispatched runs (`--strict`), actionable High or Critical
+findings fail the workflow across `pgvector`, `supercollider`, and `umbrel`
+when a fixed advisory is absent from the pinned tag's or base image's newest
+digest (`pgvector/pgvector:pg17`, `debian:trixie-slim`, or
+`node:26-trixie-slim`) or resides in a `DEBIAN_SNAPSHOT` or `npm` package;
+unfixed advisories and advisories still present in the newest base digest stay
+report-only. PRs report these findings without `--strict` while CI Gate
+remains separate. Native SuperCollider tests exercise the render boundary.
 
 Every `docker/*/Dockerfile` must be registered as either a scanned target or
 an explicit entry in `UNAVAILABLE_TARGETS`, and repository-owned base images

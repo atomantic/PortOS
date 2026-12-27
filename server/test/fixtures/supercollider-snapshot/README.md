@@ -1,7 +1,7 @@
 # Debian snapshot fixtures
 
 The three current `InRelease` files were downloaded over HTTPS from Debian
-Snapshot at `20261104T212339Z`. `trixie` and `trixie-updates` came from the
+Snapshot at `20261218T000000Z`. `trixie` and `trixie-updates` came from the
 `debian` archive; `trixie-security` came from `debian-security`. Their SHA-256
 values are in `docker/supercollider/debian-inrelease.sha256`.
 
