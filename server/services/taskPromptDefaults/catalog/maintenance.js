@@ -88,7 +88,7 @@ Summarize: how many stashes were reviewed, how many were dropped (grouped by rea
 
 A deterministic sweep has ALREADY run across every managed repository on this machine. It did everything it could prove safe: fetched, pushed branches strictly ahead of their upstream, fast-forwarded default branches, returned checkouts to their default branch where the current branch was clean and already merged, deleted merged branches + worktrees, and dropped stash entries whose content is byte-identical to the default branch.
 
-Your job is the part it refused to do: **finish what needs judgment, then verify the end state.** The target for every repo is — on the default branch, level with origin, no leftover local branches or worktrees, an empty stash list — **without losing any work.**
+Finish the safe sync and cleanup work within this task's scope, then verify the resulting state. The target is a checkout on its intended branch, in sync where the configured actions allow it, with provably redundant branches, worktrees and stashes cleaned up. An active owner, an intentional runtime branch or pin, disabled actions, branch-reconcile work, or local material you cannot prove redundant are valid reasons to retain state. Record these exceptions as part of verification.
 
 {repoSyncReport}
 
@@ -96,16 +96,16 @@ Your job is the part it refused to do: **finish what needs judgment, then verify
 
 - **Never lose work.** No \`--force\` push, no \`reset --hard\`, no \`checkout -f\`, no \`stash clear\`, no \`clean -fd\`. If the only way forward would discard something unrecoverable, STOP and report it instead.
 - **Work in each repo's live checkout** (\`cd\` to the path listed for it). Do not create a worktree, do not commit application code, and do not open a PR for this task — its whole deliverable is repo state.
-- **Leave a checkout alone** when the report says an agent is running in it.
+- **Leave a checkout alone** while an agent is running in it. Preserve a configured runtime branch or pin and respect the enabled sync actions for each repository.
 - Re-run \`git status\`, \`git stash list\`, and \`git branch -vv\` yourself before acting — the report is a snapshot, and the sweep already changed things.
 
 ## Handle each escalation kind
 
 - \`operation-in-progress\` — a merge/rebase/cherry-pick is half-finished. Read the conflicts. Resolve only the ones where one side is demonstrably a superset of the other (grep the file for the added identifiers and read the surrounding code — do not eyeball the diff). Where two live versions genuinely differ, run \`git rebase --abort\` / \`git merge --abort\` to return to the pre-operation state and report it — that is recoverable; a bad hand-merge is not.
-- \`uncommitted-changes\` — work the sweep found in the tree. Decide what it IS before touching it: \`git diff\` it, then check whether the default branch already contains the same change or a superset (this is common — work popped from a stash and redone on the default branch, or already merged under another branch). If it is already on the default branch, \`git checkout -- <file>\` those paths. If it is real unlanded work, commit it on a properly named branch and ship it (push + PR) rather than leaving it loose. If you cannot tell, LEAVE IT and report it.
-- \`off-default-branch\` — resolve whatever is blocking the return (the dirty tree, or the branch not being merged yet), then \`git checkout <default>\`.
+- \`uncommitted-changes\` — inspect the diff and verify whether the default branch already contains the complete change. Clear only paths whose edits are proven redundant. Preserve real or ambiguous unlanded work and report who can decide its disposition.
+- \`off-default-branch\` — return to default only when switching is enabled, the checkout is intended to run on default, and you can do so without losing or displacing work.
 - \`diverged-branch\` / \`diverged-default\` — the local branch and its upstream both moved. Prefer \`git pull --rebase\` on a work branch. On the DEFAULT branch, inspect the local-only commits first (\`git log origin/<default>..<default>\`) — they are usually work that landed upstream under different SHAs, in which case moving the branch onto origin is correct, but confirm with \`git cherry origin/<default> <default>\` before assuming, and never discard a commit that has no patch-equivalent upstream.
-- \`unpushed-branch\` — local commits that were never pushed and have no PR. Push the branch and open a PR if the work is coherent; if it is already on the default branch under other commits, delete the branch. Anything ambiguous stays and gets reported.
+- \`unpushed-branch\` — local commits that were never pushed and have no PR. Clean up only if the branch is unowned and all of its work is proven present on default. Report retained branches to branch-reconcile or their owner.
 - \`in-flight-branch\` — a branch that needs a PR opened, a conflict resolved, or a review driven. **Report these; do not drive them here.** The \`branch-reconcile\` task owns that work and wraps it in machinery this task has none of — the per-app openPr / resolveConflicts / autoMerge toggles, per-agent batching, the drain convergence guards, and the superseded ledger — so finishing them here bypasses all of it. Name each one and recommend running \`branch-reconcile\`.
 - \`stash-entries\` — triage each one the way the stash-cleanup task does: \`git stash show -p stash@{N}\`, then check whether the default branch already has the same change or a superset. Drop only what is superseded or clearly stale/abandoned scratch (indices shift after every drop, so re-read \`git stash list\` each time). Leave real unlanded work in the stash and say what it is.
 - \`orphan-remote\` — a branch on origin with nothing local pointing at it. Report it rather than deleting it: it may belong to another machine, and \`branch-reconcile\` reaps the provably-merged ones under its own gates.
@@ -114,17 +114,18 @@ Your job is the part it refused to do: **finish what needs judgment, then verify
 
 ## Verify
 
-Once every escalation is handled, walk EVERY repository named above and confirm the end state, reporting the actual values:
+Account for every escalation, including findings you deliberately retained. Verify each repository you can inspect safely and mark protected or unavailable checks explicitly. Report:
 
-1. \`git status\` — on the default branch, clean tree (untracked build/env files are fine; name them).
-2. \`git log origin/<default>..<default>\` and \`git log <default>..origin/<default>\` — both empty.
-3. \`git branch -vv\` — no leftover local branches beyond the default and any long-lived ones.
-4. \`git worktree list\` — no stale worktrees.
-5. \`git stash list\` — empty, or only entries you deliberately kept.
+1. \`git status\` — actual branch and tree state, with the reason for any intentional checkout or retained local changes.
+2. \`git log origin/<default>..<default>\` and \`git log <default>..origin/<default>\` — ahead and behind counts, with any permitted discrepancy explained.
+3. \`git branch -vv\`, \`git worktree list\`, and \`git stash list\` — what remains and why it was retained.
 
 ## Report
 
-Per repository: what you changed, what you deliberately left and why, and the five verification results above. End with a one-line verdict per repo — CLEAN, or what is still outstanding. If you left anything unresolved, say exactly what a human needs to decide.`,
+Per repository, report what you changed, what you verified, and the owner or next step for any retained finding.
+
+- Use \`taskOutcome.status: completed\` when you finished the authorized sync and verification, even if the report includes protected or out-of-scope findings. Use \`no-action-needed\` when verification shows no work was needed within this task's scope.
+- Use \`blocked\` when a concrete unmet prerequisite prevents in-scope sync or verification, and name what would unblock it. Use \`incomplete\` when authorized work remains unfinished. A documented retention, runtime pin, or handoff to branch-reconcile does not by itself warrant either status.`,
 
   'jira-sprint-manager': `[Improvement: {appName}] JIRA Sprint Manager
 

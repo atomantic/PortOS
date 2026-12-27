@@ -39,7 +39,7 @@
     "refresh-local-llm-catalog": "4da4466c389712a9bc705bac448cc152",
     "reliability-error-handling": "6ce2b7bfb7777e3098c492f9ec1087fd",
     "repo-maintenance": "8982b9048a4b54dfae129dee8274709f",
-    "repo-sync": "0a648d35d43b023b758226b9c709c8ea",
+    "repo-sync": "a65c4517bec17c71d481ce083a179d63",
     "security": "d0783f583cc7609aca12c0db1e2ff717",
     "stash-cleanup": "1c12bac5aac6bb27008c40981e7db08c",
     "test-quality-coverage": "ea93f90733c07da0f8a86d0ae28b58b7",
@@ -84,7 +84,7 @@
     "refresh-local-llm-catalog": 8,
     "reliability-error-handling": 2,
     "repo-maintenance": 3,
-    "repo-sync": 1,
+    "repo-sync": 2,
     "security": 8,
     "stash-cleanup": 2,
     "test-quality-coverage": 4,
@@ -679,6 +679,9 @@
     "repo-maintenance": [
       "a2efce1d598144976b9dc3537a14eee6",
       "eb2fc10ea77e2ca4533e7af9fc2590d9"
+    ],
+    "repo-sync": [
+      "0a648d35d43b023b758226b9c709c8ea"
     ],
     "security": [
       "b199739b21a8c45ed3778b2339ebf55f",

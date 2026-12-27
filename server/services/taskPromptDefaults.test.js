@@ -49,6 +49,18 @@ const importDefaultsUnder = async (env, expectedOrigin) => {
 // sentence unless code parses it. What remains are safety, placeholder,
 // history and assembly checks.
 describe('taskPromptDefaults integrity snapshot', () => {
+  it('upgrades repo-sync v1 and lets a verified sweep complete with retained work', () => {
+    const taskType = 'repo-sync';
+    const prompt = DEFAULT_TASK_PROMPTS[taskType];
+    expect(SNAPSHOT.PREVIOUS_DEFAULT_PROMPTS[taskType]).toContain('0a648d35d43b023b758226b9c709c8ea');
+    expect(reconcileStoredPrompt({ prompt: 'Legacy sweep instructions', promptVersion: 1 }, taskType))
+      .toMatchObject({ prompt, promptVersion: PROMPT_VERSIONS[taskType], changed: true });
+    expect(prompt).toContain('{repoSyncReport}');
+    expect(prompt).toMatch(/taskOutcome\.status: completed[^\n]+protected or out-of-scope findings/);
+    expect(prompt).toMatch(/`incomplete` when authorized work remains unfinished/);
+    expect(prompt).not.toContain('an empty stash list');
+  });
+
   it('security audits keep delegated authority generic', () => {
     expect(DEFAULT_TASK_PROMPTS.security).not.toContain('PORTOS_API_TOKEN');
   });
