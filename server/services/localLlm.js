@@ -796,7 +796,8 @@ async function performDeleteModel(backend, modelId) {
     if (loaded.some((model) => model.id === modelId || model.name === modelId)) {
       return { success: false, error: 'Model is loaded; unload it before deleting.', modelId }
     }
-    const result = await ollamaManager.deleteModel(modelId)
+    const { deleteOllamaModelWithSplashCleanup } = await import('./splashServerManager.js')
+    const result = await deleteOllamaModelWithSplashCleanup(modelId, () => ollamaManager.deleteModel(modelId))
     if (result.success) void syncLocalProviderModels({ backend: 'ollama', force: true })
     return result
   }
