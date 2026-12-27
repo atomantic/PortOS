@@ -32,21 +32,52 @@ function buildLadderValues(spec) {
   return values;
 }
 
-function describeMathRung(type, value) {
-  if (type === 'estimation') return `±${value}% tolerance`;
-  return `${value} steps`;
+// Composite Serial Subtraction rungs across ADAPTIVE_SPECS['serial-subtraction']
+// step bounds [5..20], pairing progressive step counts with varied subtrahends
+// and safe startRange floors (startRange[0] >= steps * subtrahend) so chains
+// never drop below zero.
+const SERIAL_SUBTRACTION_RUNGS = [
+  { steps: 5, subtrahend: 3, startRange: [50, 100] },
+  { steps: 7, subtrahend: 4, startRange: [60, 120] },
+  { steps: 9, subtrahend: 6, startRange: [100, 180] },
+  { steps: 11, subtrahend: 7, startRange: [100, 200] },
+  { steps: 13, subtrahend: 8, startRange: [120, 240] },
+  { steps: 15, subtrahend: 9, startRange: [150, 280] },
+  { steps: 17, subtrahend: 13, startRange: [240, 380] },
+  { steps: 19, subtrahend: 17, startRange: [340, 500] },
+  { steps: 20, subtrahend: 19, startRange: [400, 600] },
+];
+
+function describeMathRung(type, descriptor) {
+  if (type === 'estimation') return `±${descriptor}% tolerance`;
+  if (type === 'serial-subtraction') return `${descriptor.steps} steps (-${descriptor.subtrahend})`;
+  return `${descriptor} steps`;
 }
 
-const MATH_LADDERS = Object.fromEntries(
+function cloneRungConfig(ladder, idx) {
+  const descriptor = ladder.levels[idx];
+  if (ladder.type === 'serial-subtraction') {
+    return {
+      steps: descriptor.steps,
+      subtrahend: descriptor.subtrahend,
+      startRange: [...descriptor.startRange],
+    };
+  }
+  return { [ladder.field]: descriptor };
+}
+
+export const MATH_LADDERS = Object.fromEntries(
   MATH_LADDER_TYPES.map((type) => {
     const spec = ADAPTIVE_SPECS[type];
-    const values = buildLadderValues(spec);
+    const isSerialSubtraction = type === 'serial-subtraction';
+    const levels = isSerialSubtraction ? SERIAL_SUBTRACTION_RUNGS : buildLadderValues(spec);
+    const values = isSerialSubtraction ? levels.map((rung) => rung.steps) : levels;
     const progression = createProgression({
-      levels: values,
-      describeLevel: (level) => describeMathRung(type, values[level]),
+      levels,
+      describeLevel: (level) => describeMathRung(type, levels[level]),
       mastery: MATH_LADDER_MASTERY_DEFAULTS,
     });
-    return [type, { type, field: spec.field, min: spec.min, max: spec.max, values, progression }];
+    return [type, { type, field: spec.field, min: spec.min, max: spec.max, levels, values, progression }];
   }),
 );
 
@@ -58,12 +89,12 @@ export function mathLadderLevelConfig(type, level) {
   const ladder = MATH_LADDERS[type];
   if (!ladder) return {};
   const idx = ladder.progression.clampLevel(level);
-  return { [ladder.field]: ladder.values[idx] };
+  return cloneRungConfig(ladder, idx);
 }
 
 /**
  * Map a persisted task config back to its rung index: prefer an explicit
- * stamped `level`, else match the exact knob value, and finally fall back to
+ * stamped `level`, else match the exact rung knobs, and finally fall back to
  * the nearest in-bounds rung so legacy default configs still attribute cleanly.
  * Out-of-bounds values return null.
  */
@@ -75,6 +106,12 @@ export function mathLadderLevelForConfig(type, config) {
   }
   const value = config[ladder.field];
   if (!Number.isFinite(value)) return null;
+  if (type === 'serial-subtraction' && Number.isFinite(config.subtrahend)) {
+    const exactPairIdx = ladder.levels.findIndex(
+      (rung) => rung.steps === value && rung.subtrahend === config.subtrahend,
+    );
+    if (exactPairIdx >= 0) return exactPairIdx;
+  }
   const idx = ladder.values.indexOf(value);
   if (idx >= 0) return idx;
   if (value < ladder.min || value > ladder.max) return null;
@@ -105,11 +142,11 @@ export function resolveMathLadderLevel(type, levelStats = {}, opts = {}, floorLe
     type,
     field: ladder.field,
     value,
-    config: { [ladder.field]: value },
-    levels: res.levels.map(({ descriptor, ...rung }) => ({
+    config: cloneRungConfig(ladder, res.level),
+    levels: res.levels.map(({ descriptor: _descriptor, ...rung }) => ({
       ...rung,
-      value: descriptor,
-      config: { [ladder.field]: descriptor },
+      value: ladder.values[rung.level],
+      config: cloneRungConfig(ladder, rung.level),
     })),
   };
 }

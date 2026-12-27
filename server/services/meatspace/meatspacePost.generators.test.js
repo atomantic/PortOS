@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readJSONFile } from '../../lib/fileUtils.js';
+import { MATH_LADDERS } from '../../lib/post/postMathLadder.js';
 import { generateDoublingChain, generateSerialSubtraction, generateMultiplication, generatePowers, generateEstimation, generateDrill, computeExpectedFromPrompt, submitPostSession, getPostConfig, getPostBenchmarkProtocol, POST_BENCHMARK_PROTOCOL, benchmarkCompatibility } from './meatspacePost.js';
 import { resolveBenchmarkDrillConfig } from './postBenchmark.js';
 import { generateCognitiveDrill } from './meatspacePostCognitive.js';
@@ -499,6 +500,35 @@ describe('generateSerialSubtraction', () => {
   it('prefers explicit startValue over startRange', () => {
     const result = generateSerialSubtraction(150, 7, 3, [50, 60]);
     expect(result.config.startValue).toBe(150);
+  });
+
+  it('produces strictly non-negative expected values across all 9 progressive rungs', () => {
+    const rungs = MATH_LADDERS['serial-subtraction'].levels;
+    expect(rungs).toHaveLength(9);
+    for (let level = 0; level < rungs.length; level++) {
+      const { steps, subtrahend, startRange } = rungs[level];
+      for (let trial = 0; trial < 20; trial++) {
+        const result = generateSerialSubtraction(undefined, subtrahend, steps, startRange, level);
+        expect(result.questions).toHaveLength(steps);
+        expect(result.config.level).toBe(level);
+        expect(result.config.subtrahend).toBe(subtrahend);
+        expect(result.config.startValue).toBeGreaterThanOrEqual(steps * subtrahend);
+        for (const q of result.questions) {
+          expect(q.expected).toBeGreaterThanOrEqual(0);
+        }
+      }
+    }
+  });
+
+  it('enforces startRange[0] >= steps * subtrahend when an unsafe range is supplied', () => {
+    for (let trial = 0; trial < 25; trial++) {
+      const result = generateSerialSubtraction(undefined, 7, 20, [100, 200]);
+      expect(result.config.startValue).toBeGreaterThanOrEqual(140);
+      expect(result.config.startValue).toBeLessThanOrEqual(200);
+      for (const q of result.questions) {
+        expect(q.expected).toBeGreaterThanOrEqual(0);
+      }
+    }
   });
 });
 
