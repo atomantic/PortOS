@@ -33,7 +33,8 @@ import {
 } from '../lib/deckTemplates.js';
 import { DECK_CARD_IMAGE_REFS_MAX, DECK_SAMPLES_MAX } from '../lib/deckTemplates.js';
 import { recordRenderPin } from '../lib/renderTargets.js';
-import { createRecordWriteQueue } from '../lib/fileWriteQueue.js';
+import { UUID_RE } from '../lib/fileCore.js';
+import { toPgJson } from '../lib/pgJson.js';
 import { stampRestoredRecord } from '../lib/peer/restoredRecordStamp.js';
 import {
   contentHashForRecord, setSyncBaseHash, deleteSyncBaseHash, flushBaseHashes,
@@ -50,16 +51,7 @@ const isoOrNull = (v) => (v instanceof Date ? v.toISOString() : (v || null));
 // The peer-sync record kind for a deck (see the Federation section below).
 export const DECK_KIND = 'deck';
 
-// Per-DECK write tail. EVERY writer goes through it — the REST patches, the
-// render-completion hook, the delete, the peer merge and the tombstone sweep —
-// because the merge's read-modify-write spans two awaits (read local, then
-// upsert) and a REST PATCH landing between them would be silently overwritten.
-// Serializing only the merge side would leave exactly that gap open. Card
-// writes key on their DECK id, not the card id: a card patch also touches the
-// deck row, and the merge rewrites the whole roster, so they contend.
-// Nothing inside a queued function may call another queued function — the tail
-// is not re-entrant and a nested same-key call would deadlock.
-const queueRecordWrite = createRecordWriteQueue();
+const SYNC_MERGE_CHUNK_SIZE = 100;
 
 const filenames = (values) => (Array.isArray(values) ? values : []).map((v) => trimTo(v)).filter(Boolean);
 
@@ -152,27 +144,32 @@ async function reconcileMissingCardRenders(deckId, cards) {
   const projected = projectMissingCardRenders(cards, (jobId) => Boolean(getJob(jobId)));
   if (!projected.changed) return null;
   const stampedAt = new Date().toISOString();
-  const { rowCount: wrote } = await queueRecordWrite(deckId, () => query(
-    `UPDATE deck_cards c
-       SET definition = jsonb_set(
-         c.definition,
-         '{render}',
-         (c.definition->'render') || jsonb_build_object('status', 'failed', 'error', $4::text, 'updatedAt', $5::text)
-       )
-      FROM unnest($2::uuid[], $3::text[]) AS v(id, job_id)
-     WHERE c.deck_id = $1 AND c.id = v.id
-       AND c.definition->'render'->>'status' = 'queued'
-       AND COALESCE(c.definition->'render'->>'jobId', '') = v.job_id`,
-    [
-      deckId,
-      projected.updates.map((card) => card.id),
-      projected.updates.map((card) => card.jobId),
-      MISSING_RENDER_JOB_ERROR,
-      stampedAt,
-    ],
-  ));
+  const { wrote, freshCards } = await withTransaction(async (client) => {
+    const { rows: deckRows } = await client.query('SELECT id FROM decks WHERE id = $1 FOR UPDATE', [deckId]);
+    if (!deckRows[0]) return { wrote: 0, freshCards: null };
+    const { rowCount } = await client.query(
+      `UPDATE deck_cards c
+         SET definition = jsonb_set(
+           c.definition,
+           '{render}',
+           (c.definition->'render') || jsonb_build_object('status', 'failed', 'error', $4::text, 'updatedAt', $5::text)
+         )
+        FROM unnest($2::uuid[], $3::text[]) AS v(id, job_id)
+       WHERE c.deck_id = $1 AND c.id = v.id
+         AND c.definition->'render'->>'status' = 'queued'
+         AND COALESCE(c.definition->'render'->>'jobId', '') = v.job_id`,
+      [
+        deckId,
+        projected.updates.map((card) => card.id),
+        projected.updates.map((card) => card.jobId),
+        MISSING_RENDER_JOB_ERROR,
+        stampedAt,
+      ],
+    );
+    return { wrote: rowCount, freshCards: await loadCards(client, deckId) };
+  });
   if (wrote) console.log(`🃏 Deck ${deckId}: a card render's job no longer exists — marked failed`);
-  return loadCards({ query }, deckId);
+  return freshCards;
 }
 
 // Attach `completion` to deck rows. Completion reads three card fields; project
@@ -237,8 +234,7 @@ export async function getDeck(id, { includeDeleted = false, reconcileRenders = t
   const { rows } = await query('SELECT * FROM decks WHERE id = $1', [id]);
   if (!rows[0] || (!includeDeleted && rows[0].deleted === true)) throw notFound();
   let cards = await loadCards({ query }, id);
-  // Callers already inside this deck's write tail must pass reconcileRenders
-  // false. The tail is not re-entrant, and a nested heal would deadlock.
+  // Sync/internal reads pass reconcileRenders false to skip write transactions.
   if (reconcileRenders) {
     const reconciled = await reconcileMissingCardRenders(id, cards);
     if (reconciled) cards = reconciled;
@@ -255,8 +251,8 @@ export async function getDeck(id, { includeDeleted = false, reconcileRenders = t
  */
 async function patchDeck(id, mutate) {
   await ensureSchema();
-  await queueRecordWrite(id, () => withTransaction(async (client) => {
-    const { rows } = await client.query('SELECT * FROM decks WHERE id = $1', [id]);
+  await withTransaction(async (client) => {
+    const { rows } = await client.query('SELECT * FROM decks WHERE id = $1 FOR UPDATE', [id]);
     if (!rows[0] || rows[0].deleted === true) throw notFound();
     const d = { ...(rows[0].definition || {}) };
     const columns = (await mutate(d, rows[0])) || {};
@@ -264,7 +260,7 @@ async function patchDeck(id, mutate) {
       'UPDATE decks SET name = $2, universe_id = $3, definition = $4, updated_at = NOW() WHERE id = $1',
       [id, columns.name ?? rows[0].name, columns.universeId === undefined ? rows[0].universe_id : columns.universeId, d],
     );
-  }));
+  });
   emitRecordUpdated(DECK_KIND, id);
   return getDeck(id);
 }
@@ -285,8 +281,8 @@ async function patchDeck(id, mutate) {
  */
 async function patchCard(deckId, cardId, mutate, { missingOk = false, touch = true, touchCard = true } = {}) {
   await ensureSchema();
-  return queueRecordWrite(deckId, () => withTransaction(async (client) => {
-    const { rows: deckRows } = await client.query('SELECT deleted FROM decks WHERE id = $1', [deckId]);
+  return withTransaction(async (client) => {
+    const { rows: deckRows } = await client.query('SELECT deleted FROM decks WHERE id = $1 FOR UPDATE', [deckId]);
     if (!deckRows[0] || deckRows[0].deleted === true) {
       if (missingOk) return null;
       throw notFound();
@@ -304,7 +300,7 @@ async function patchCard(deckId, cardId, mutate, { missingOk = false, touch = tr
     );
     if (touch) await client.query('UPDATE decks SET updated_at = NOW() WHERE id = $1', [deckId]);
     return projectCard(written[0]);
-  }));
+  });
 }
 
 // ── Deck CRUD ────────────────────────────────────────────────────────────────
@@ -423,10 +419,15 @@ export async function updateDeck(id, patch = {}) {
  */
 export async function deleteDeck(id) {
   await ensureSchema();
-  const rowCount = await queueRecordWrite(id, async () => (await query(
-    'UPDATE decks SET deleted = TRUE, deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted IS NOT TRUE',
-    [id],
-  )).rowCount);
+  const rowCount = await withTransaction(async (client) => {
+    const { rows } = await client.query('SELECT deleted FROM decks WHERE id = $1 FOR UPDATE', [id]);
+    if (!rows[0] || rows[0].deleted === true) return 0;
+    const res = await client.query(
+      'UPDATE decks SET deleted = TRUE, deleted_at = NOW(), updated_at = NOW() WHERE id = $1',
+      [id],
+    );
+    return res.rowCount;
+  });
   if (!rowCount) throw notFound();
   console.log(`🃏 deck deleted ${id}`);
   emitRecordDeleted(DECK_KIND, id);
@@ -493,8 +494,8 @@ export async function applyCardGenerations(deckId, entries = [], { overwrite = f
   if (!items.length) return 0;
 
   await ensureSchema();
-  const applied = await queueRecordWrite(deckId, () => withTransaction(async (client) => {
-    const { rows: deckRows } = await client.query('SELECT deleted FROM decks WHERE id = $1', [deckId]);
+  const applied = await withTransaction(async (client) => {
+    const { rows: deckRows } = await client.query('SELECT deleted FROM decks WHERE id = $1 FOR UPDATE', [deckId]);
     if (!deckRows[0] || deckRows[0].deleted === true) return 0;
     const { rowCount } = await client.query(
       `UPDATE deck_cards c
@@ -531,7 +532,7 @@ export async function applyCardGenerations(deckId, entries = [], { overwrite = f
       await client.query('UPDATE decks SET updated_at = NOW() WHERE id = $1', [deckId]);
     }
     return rowCount;
-  }));
+  });
   if (applied > 0) emitRecordUpdated(DECK_KIND, deckId);
   return applied;
 }
@@ -551,14 +552,19 @@ export async function markCardsRenderQueued(deckId, entries = []) {
   if (!entries.length) return;
   await ensureSchema();
   const stampedAt = new Date().toISOString();
-  const { rowCount } = await queueRecordWrite(deckId, () => query(
-    `UPDATE deck_cards c
-       SET definition = c.definition || jsonb_build_object('render', v.render)
-       FROM unnest($2::uuid[], $3::jsonb[]) AS v(id, render)
-       WHERE c.deck_id = $1 AND c.id = v.id
-         AND COALESCE(c.definition->'render'->>'jobId', '') <> v.render->>'jobId'`,
-    [deckId, entries.map((e) => e.cardId), entries.map((e) => ({ ...e.render, updatedAt: stampedAt }))],
-  ));
+  const rowCount = await withTransaction(async (client) => {
+    const { rows } = await client.query('SELECT deleted FROM decks WHERE id = $1 FOR UPDATE', [deckId]);
+    if (!rows[0] || rows[0].deleted === true) return 0;
+    const res = await client.query(
+      `UPDATE deck_cards c
+         SET definition = c.definition || jsonb_build_object('render', v.render)
+         FROM unnest($2::uuid[], $3::jsonb[]) AS v(id, render)
+         WHERE c.deck_id = $1 AND c.id = v.id
+           AND COALESCE(c.definition->'render'->>'jobId', '') <> v.render->>'jobId'`,
+      [deckId, entries.map((e) => e.cardId), entries.map((e) => ({ ...e.render, updatedAt: stampedAt }))],
+    );
+    return res.rowCount;
+  });
   // Wire-stripped bookkeeping: open tabs need to see "queued", peers need nothing.
   if (rowCount > 0) emitRecordInvalidated(DECK_KIND, deckId);
 }
@@ -764,13 +770,7 @@ function keepDeckFieldsSenderOmitted(remote, local) {
   return stampRestoredRecord(DECK_KIND, restored, remote);
 }
 
-/**
- * Apply one remote deck inside a transaction: upsert the deck row (tombstone
- * included) and reconcile its cards by roster `key` — upsert what the remote
- * carries, drop the keys it no longer has. A tombstone carries no cards, so it
- * leaves the local roster alone (a restore then has something to restore to).
- */
-async function writeRemoteDeck(id, remote, local) {
+function buildDeckRowDefinition(remote, local) {
   const localDefinition = local ? {
     imageMode: local.imageMode,
     imageModelId: local.imageModelId,
@@ -778,90 +778,221 @@ async function writeRemoteDeck(id, remote, local) {
     cardOrientation: local.cardOrientation,
     cardOrientationPrompt: local.cardOrientationPrompt,
   } : null;
-  await withTransaction(async (client) => {
-    const definition = definitionFromRemote(remote, localDefinition);
-    if (definition.cardSize === undefined) {
-      definition.cardSize = { ...(DECK_CARD_SIZE_BY_KIND[remote.kind] || DECK_CARD_SIZE) };
-    }
-    await client.query(
-      `INSERT INTO decks (id, name, kind, universe_id, definition, updated_at, deleted, deleted_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (id) DO UPDATE SET
-         name = EXCLUDED.name, kind = EXCLUDED.kind, universe_id = EXCLUDED.universe_id,
-         definition = EXCLUDED.definition, updated_at = EXCLUDED.updated_at,
-         deleted = EXCLUDED.deleted, deleted_at = EXCLUDED.deleted_at`,
-      [
-        id, trimTo(remote.name), remote.kind, remote.universeId || null, definition,
-        remote.updatedAt, remote.deleted === true,
-        remote.deleted === true ? (remote.deletedAt || new Date().toISOString()) : null,
-      ],
-    );
-    if (remote.deleted === true) return;
-    const cards = Array.isArray(remote.cards) ? remote.cards : [];
-    if (!cards.length) return;
-    await client.query(
-      `INSERT INTO deck_cards (id, deck_id, position, key, definition)
-       SELECT COALESCE(existing.id, v.new_id), $1, v.position, v.key, v.definition
-       FROM unnest($2::uuid[], $3::int[], $4::text[], $5::jsonb[]) AS v(new_id, position, key, definition)
-       LEFT JOIN deck_cards existing ON existing.deck_id = $1 AND existing.key = v.key
-       ON CONFLICT (deck_id, key) DO UPDATE SET
-         position = EXCLUDED.position,
-         definition = CASE
-           WHEN EXCLUDED.definition ? 'approvedImageRef' OR NOT (deck_cards.definition ? 'approvedImageRef')
-             THEN EXCLUDED.definition
-           ELSE EXCLUDED.definition || jsonb_build_object('approvedImageRef', deck_cards.definition->'approvedImageRef')
-         END,
-         updated_at = NOW()`,
-      [
-        id,
-        cards.map(() => randomUUID()),
-        cards.map((c, i) => (Number.isInteger(c?.position) ? c.position : i)),
-        cards.map((c) => String(c.key)),
-        cards.map(cardDefinitionFromRemote),
-      ],
-    );
-    await client.query(
-      'DELETE FROM deck_cards WHERE deck_id = $1 AND key <> ALL($2::text[])',
-      [id, cards.map((c) => String(c.key))],
-    );
-  });
+  const definition = definitionFromRemote(remote, localDefinition);
+  if (definition.cardSize === undefined) {
+    definition.cardSize = { ...(DECK_CARD_SIZE_BY_KIND[remote.kind] || DECK_CARD_SIZE) };
+  }
+  return definition;
+}
+
+function dedupeRemoteCards(cards) {
+  const byKey = new Map();
+  for (let i = 0; i < cards.length; i += 1) {
+    const card = cards[i];
+    const key = String(card?.key);
+    byKey.set(key, {
+      key,
+      position: Number.isInteger(card?.position) ? card.position : i,
+      definition: cardDefinitionFromRemote(card),
+    });
+  }
+  return [...byKey.values()];
 }
 
 /**
  * Merge an incoming batch of deck records from a peer (LWW, tombstone-aware).
- * Serialized per-id against the REST writers, journals the about-to-be-
- * overwritten local version when the remote wins, and re-stamps the
- * conflict-journal base hash for the record it just wrote.
+ * Processes records in 100-record chunked transactions using `SELECT ... ORDER
+ * BY id FOR UPDATE` row locks so concurrent REST writes serialize safely across
+ * processes without deadlocks. Journals overwritten local versions and computes
+ * conflict-journal base hashes directly from `RETURNING *` rows.
  */
 export async function mergeDecksFromSync(remoteRecords, { source = { via: 'sync', peerId: null } } = {}) {
   if (!Array.isArray(remoteRecords) || !remoteRecords.length) return { applied: false, count: 0 };
   await ensureSchema();
   let changed = 0;
-  for (const remote of remoteRecords) {
-    const id = remote?.id;
-    // `kind` is a CHECK-constrained column — a record naming an unknown deck
-    // kind would fail the INSERT, so drop it on the floor like a missing id.
-    if (!isNonBlankStr(id) || !isNonBlankStr(remote?.kind) || !DECK_CARD_SIZE_BY_KIND[remote.kind]) continue;
-    const applied = await queueRecordWrite(id, async () => {
-      const local = await getDeckForSync(id);
-      if (local && !remoteWinsOver(remote.updatedAt, local.updatedAt)) return false;
-      // An already-tombstoned local deck re-receiving the same tombstone is a
-      // no-op — writing it would restart its GC grace period every cycle.
-      if (local?.deleted === true && remote.deleted === true) return false;
-      const incoming = keepDeckFieldsSenderOmitted(remote, local);
-      if (local) {
-        await maybeJournalBeforeOverwrite({ kind: DECK_KIND, id, local, remote: incoming, source });
+  for (let offset = 0; offset < remoteRecords.length; offset += SYNC_MERGE_CHUNK_SIZE) {
+    const chunk = remoteRecords.slice(offset, offset + SYNC_MERGE_CHUNK_SIZE);
+    // Filter missing IDs, invalid UUID syntax, or unknown deck kinds before
+    // querying Postgres so malformed records never abort a chunk.
+    const validChunk = chunk.filter(
+      (remote) => isNonBlankStr(remote?.id)
+        && UUID_RE.test(remote.id)
+        && isNonBlankStr(remote?.kind)
+        && Boolean(DECK_CARD_SIZE_BY_KIND[remote.kind]),
+    );
+    if (!validChunk.length) continue;
+    const ids = [...new Set(validChunk.map((r) => r.id.toLowerCase()))].sort();
+
+    const mergedEntries = await withTransaction(async (client) => {
+      const { rows: existingDeckRows } = await client.query(
+        'SELECT * FROM decks WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE',
+        [ids],
+      );
+      const existingIds = existingDeckRows.map((row) => row.id);
+      const existingCardRows = existingIds.length
+        ? (await client.query(
+            'SELECT * FROM deck_cards WHERE deck_id = ANY($1::uuid[]) ORDER BY deck_id, position',
+            [existingIds],
+          )).rows
+        : [];
+      const cardsByDeckId = Map.groupBy(existingCardRows, (row) => row.deck_id);
+      const byId = new Map();
+      for (const row of existingDeckRows) {
+        const cards = (cardsByDeckId.get(row.id) || []).map(projectCard);
+        byId.set(row.id, { ...projectDeck(row), cards, completion: deckCompletion(cards) });
       }
-      await writeRemoteDeck(id, incoming, local);
-      const merged = await getDeckForSync(id);
-      if (merged) await setSyncBaseHash(DECK_KIND, id, contentHashForRecord(DECK_KIND, merged));
-      return true;
+
+      const nowIso = new Date().toISOString();
+      const finalById = new Map();
+      const toJournal = [];
+      const seenIds = new Set();
+
+      for (const remote of validChunk) {
+        const id = remote.id.toLowerCase();
+        const local = byId.get(id) ?? null;
+        if (local && !remoteWinsOver(remote.updatedAt, local.updatedAt)) continue;
+        // An already-tombstoned local deck re-receiving the same tombstone is a
+        // no-op — writing it would restart its GC grace period every cycle.
+        if (local?.deleted === true && remote.deleted === true) continue;
+        const incoming = keepDeckFieldsSenderOmitted(remote, local);
+        if (local && !seenIds.has(id)) {
+          toJournal.push({ kind: DECK_KIND, id, local, remote: incoming, source });
+        }
+        seenIds.add(id);
+        const definition = buildDeckRowDefinition(incoming, local);
+        const isDeleted = incoming.deleted === true;
+        const deletedAt = isDeleted ? (incoming.deletedAt || nowIso) : null;
+        const incomingCards = !isDeleted && Array.isArray(incoming.cards) ? incoming.cards : [];
+        const nextLocal = {
+          ...(local || {}),
+          id,
+          name: trimTo(incoming.name),
+          kind: incoming.kind,
+          universeId: incoming.universeId || null,
+          ...definition,
+          updatedAt: incoming.updatedAt,
+          deleted: isDeleted,
+          deletedAt,
+          cards: incomingCards.length ? incomingCards : (local?.cards || []),
+        };
+        byId.set(id, nextLocal);
+        finalById.set(id, {
+          id,
+          name: trimTo(incoming.name),
+          kind: incoming.kind,
+          universeId: incoming.universeId || null,
+          definition,
+          updatedAt: incoming.updatedAt,
+          deleted: isDeleted,
+          deletedAt,
+          cards: incomingCards,
+          fallbackCards: local?.cards || [],
+        });
+      }
+
+      if (finalById.size === 0) return [];
+
+      for (const entry of toJournal) {
+        await maybeJournalBeforeOverwrite(entry);
+      }
+
+      const ordered = [...finalById.keys()].sort().map((id) => finalById.get(id));
+      const { rows: upsertedDeckRows } = await client.query(
+        `INSERT INTO decks (id, name, kind, universe_id, definition, updated_at, deleted, deleted_at)
+         SELECT * FROM unnest(
+           $1::uuid[], $2::text[], $3::text[], $4::text[], $5::jsonb[],
+           $6::timestamptz[], $7::boolean[], $8::timestamptz[]
+         )
+         ON CONFLICT (id) DO UPDATE SET
+           name = EXCLUDED.name,
+           kind = EXCLUDED.kind,
+           universe_id = EXCLUDED.universe_id,
+           definition = EXCLUDED.definition,
+           updated_at = EXCLUDED.updated_at,
+           deleted = EXCLUDED.deleted,
+           deleted_at = EXCLUDED.deleted_at
+         RETURNING *`,
+        [
+          ordered.map((d) => d.id),
+          ordered.map((d) => d.name),
+          ordered.map((d) => d.kind),
+          ordered.map((d) => d.universeId),
+          ordered.map((d) => toPgJson(d.definition)),
+          ordered.map((d) => d.updatedAt),
+          ordered.map((d) => d.deleted),
+          ordered.map((d) => d.deletedAt),
+        ],
+      );
+
+      const decksWithCards = ordered.filter((d) => !d.deleted && d.cards.length > 0);
+      const upsertedCardsByDeckId = new Map();
+      if (decksWithCards.length > 0) {
+        const cardNewIds = [];
+        const cardDeckIds = [];
+        const cardPositions = [];
+        const cardKeys = [];
+        const cardDefinitions = [];
+        for (const deck of decksWithCards) {
+          for (const card of dedupeRemoteCards(deck.cards)) {
+            cardNewIds.push(randomUUID());
+            cardDeckIds.push(deck.id);
+            cardPositions.push(card.position);
+            cardKeys.push(card.key);
+            cardDefinitions.push(toPgJson(card.definition));
+          }
+        }
+        const { rows: upsertedCardRows } = await client.query(
+          `INSERT INTO deck_cards (id, deck_id, position, key, definition)
+           SELECT COALESCE(existing.id, v.new_id), v.deck_id, v.position, v.key, v.definition
+           FROM unnest($1::uuid[], $2::uuid[], $3::int[], $4::text[], $5::jsonb[])
+             AS v(new_id, deck_id, position, key, definition)
+           LEFT JOIN deck_cards existing ON existing.deck_id = v.deck_id AND existing.key = v.key
+           ON CONFLICT (deck_id, key) DO UPDATE SET
+             position = EXCLUDED.position,
+             definition = CASE
+               WHEN EXCLUDED.definition ? 'approvedImageRef' OR NOT (deck_cards.definition ? 'approvedImageRef')
+                 THEN EXCLUDED.definition
+               ELSE EXCLUDED.definition || jsonb_build_object('approvedImageRef', deck_cards.definition->'approvedImageRef')
+             END,
+             updated_at = NOW()
+           RETURNING *`,
+          [cardNewIds, cardDeckIds, cardPositions, cardKeys, cardDefinitions],
+        );
+        for (const row of upsertedCardRows) {
+          const list = upsertedCardsByDeckId.get(row.deck_id) || [];
+          list.push(projectCard(row));
+          upsertedCardsByDeckId.set(row.deck_id, list);
+        }
+        await client.query(
+          `DELETE FROM deck_cards c
+           WHERE c.deck_id = ANY($1::uuid[])
+             AND NOT EXISTS (
+               SELECT 1
+               FROM unnest($2::uuid[], $3::text[]) AS keep(deck_id, key)
+               WHERE keep.deck_id = c.deck_id AND keep.key = c.key
+             )`,
+          [decksWithCards.map((d) => d.id), cardDeckIds, cardKeys],
+        );
+      }
+
+      const results = [];
+      for (const deckRow of upsertedDeckRows) {
+        const projectedDeck = projectDeck(deckRow);
+        const cards = projectedDeck.deleted
+          ? []
+          : (upsertedCardsByDeckId.get(deckRow.id) ?? finalById.get(deckRow.id).fallbackCards);
+        const mergedRecord = { ...projectedDeck, cards };
+        results.push({ id: deckRow.id, hash: contentHashForRecord(DECK_KIND, mergedRecord) });
+      }
+      return results;
     });
-    if (applied) {
-      changed += 1;
+
+    for (const { id, hash } of mergedEntries) {
+      await setSyncBaseHash(DECK_KIND, id, hash);
       // Clients only: the merge came from a peer, so it must not queue a push back.
       emitRecordInvalidated(DECK_KIND, id);
     }
+    changed += mergedEntries.length;
   }
   await flushBaseHashes();
   if (changed > 0) console.log(`🃏 deck sync: merged ${changed} deck(s)`);
@@ -878,29 +1009,18 @@ export async function pruneTombstonedDecks(cutoffEpochMs) {
   await ensureSchema();
   const cutoff = new Date(cutoffEpochMs).toISOString();
   const { rows } = await query(
-    'SELECT id FROM decks WHERE deleted IS TRUE AND deleted_at IS NOT NULL AND deleted_at < $1',
+    'DELETE FROM decks WHERE deleted IS TRUE AND deleted_at IS NOT NULL AND deleted_at < $1 RETURNING id',
     [cutoff],
   );
-  const ids = [];
-  await withBaseHashFlushBatch(async () => {
-    for (const row of rows) {
-      // Re-check the predicate INSIDE the per-id tail: a merge that rewrote
-      // this tombstone with a fresher deletedAt mid-sweep restarted its grace
-      // period, and hard-deleting it early would let an offline peer
-      // resurrect the record. Cards go with it via ON DELETE CASCADE.
-      const pruned = await queueRecordWrite(row.id, async () => {
-        const { rowCount } = await query(
-          'DELETE FROM decks WHERE id = $1 AND deleted IS TRUE AND deleted_at < $2',
-          [row.id, cutoff],
-        );
-        return rowCount > 0;
-      });
-      if (!pruned) continue;
-      ids.push(row.id);
-      await deleteSyncBaseHash(DECK_KIND, row.id).catch(() => {});
-    }
-  });
-  if (ids.length) console.log(`🃏 deck tombstone GC: pruned ${ids.length} deck(s)`);
+  const ids = rows.map((row) => row.id);
+  if (ids.length) {
+    await withBaseHashFlushBatch(async () => {
+      for (const id of ids) {
+        await deleteSyncBaseHash(DECK_KIND, id).catch(() => {});
+      }
+    });
+    console.log(`🃏 deck tombstone GC: pruned ${ids.length} deck(s)`);
+  }
   return { pruned: ids.length, ids };
 }
 
@@ -912,14 +1032,14 @@ export async function pruneTombstonedDecks(cutoffEpochMs) {
  */
 export async function restoreDeck(id, patch = {}) {
   await ensureSchema();
-  return queueRecordWrite(id, async () => {
-    const { rows } = await query('SELECT * FROM decks WHERE id = $1', [id]);
+  const restored = await withTransaction(async (client) => {
+    const { rows } = await client.query('SELECT * FROM decks WHERE id = $1 FOR UPDATE', [id]);
     if (!rows[0]) return null;
     const d = { ...(rows[0].definition || {}) };
     applyDefinitionPatch(d, patch);
-    await query(
+    const { rows: updated } = await client.query(
       `UPDATE decks SET name = $2, universe_id = $3, definition = $4,
-         updated_at = NOW(), deleted = FALSE, deleted_at = NULL WHERE id = $1`,
+         updated_at = NOW(), deleted = FALSE, deleted_at = NULL WHERE id = $1 RETURNING *`,
       [
         id,
         patch.name !== undefined ? trimTo(patch.name) : rows[0].name,
@@ -927,7 +1047,10 @@ export async function restoreDeck(id, patch = {}) {
         d,
       ],
     );
-    emitRecordUpdated(DECK_KIND, id);
-    return getDeck(id, { reconcileRenders: false });
+    const cards = await loadCards(client, id);
+    return { ...projectDeck(updated[0]), cards, completion: deckCompletion(cards) };
   });
+  if (!restored) return null;
+  emitRecordUpdated(DECK_KIND, id);
+  return restored;
 }
