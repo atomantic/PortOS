@@ -12,7 +12,7 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector';
 import IngredientPicker from '../IngredientPicker';
 import ListLoadError from '../ui/ListLoadError';
@@ -52,7 +52,7 @@ const INTENT_PLACEHOLDER = `something surreal, dreamlike, unsettlingly beautiful
 Describe the cause, not the effect: physics and emotion, not adjectives.
 One causal beat per shot, in order. Diegetic audio only, no music.`;
 
-export default function CommissionConfigForm({ form, patchForm, saving, onSave, onCancel, saveLabel = 'Save', showEnabled = false }) {
+export default function CommissionConfigForm({ form, patchForm, saving, onSave, onCancel, saveLabel = 'Save', showEnabled = false, saveRef, onValidationError }) {
   const userTimezone = useUserTimezone();
   const { generation } = form;
   const models = useBackendModels(form.sketchSet ? [] : backendFieldsForAbility(form.targetAbility));
@@ -62,13 +62,24 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
   // The longest each length field may be, for what will make it.
   const limits = { targetDurationSeconds: generation.durationMode === 'auto' ? null : clipLengthLimit(videoModel, generation), lengthSeconds: music.limit };
   const save = () => {
+    if (saving) return;
+    if (isTextOverLimit(form.brief.intent, COMMISSION_INTENT_MAX)) {
+      const message = `Brief intent must be at most ${COMMISSION_INTENT_MAX} characters`;
+      onValidationError?.(message);
+      toast.error(message);
+      return;
+    }
     const passed = Object.entries(limits).find(([key, limit]) => isOverLimit(generation[key], limit))?.[1];
     if (passed) {
-      toast.error(`${passed.text} ${passed.advice}`);
+      const message = `${passed.text} ${passed.advice}`;
+      onValidationError?.(message);
+      toast.error(message);
       return;
     }
     onSave();
   };
+  // The route-exit dialog must use identical model-specific validation.
+  useImperativeHandle(saveRef, () => ({ save }));
   const schedule = (
     <section className="space-y-3 border-t border-port-border pt-4">
       <h3 className="text-sm font-semibold text-gray-200">Schedule</h3>

@@ -28,11 +28,11 @@ function mediaSources(source) {
 export function ExaminationThumbnail({ source }) {
   const props = mediaSources(source);
   return (
-    <div className="w-20 h-20 shrink-0 overflow-hidden bg-port-bg border border-port-border rounded-lg flex items-center justify-center text-port-text-muted">
+    <span className="w-20 h-20 shrink-0 overflow-hidden bg-port-bg border border-port-border rounded-lg flex items-center justify-center text-port-text-muted">
       {props.src || props.fallbackVideoSrc ? (
         <MediaImage {...props} assetSrc={props.fallbackVideoSrc || props.src} alt="Examination source" className="w-full h-full object-cover" loading="lazy" />
       ) : source?.sourceKind === 'video' ? <Film size={24} aria-hidden="true" /> : <ImageIcon size={24} aria-hidden="true" />}
-    </div>
+    </span>
   );
 }
 
@@ -45,7 +45,7 @@ function PromptPreview({ label, value }) {
   );
 }
 
-export default function MediaPromptHistoryTable({ history, error, loading, retry, offset, onNewer, onOlder, onOpen, selectedId, running }) {
+export default function MediaPromptHistoryTable({ history, error, loading, retry, offset, onNewer, onOlder, onOpen, onOpenSource, selectedId, running }) {
   return (
     <section aria-label="Saved examinations" className="@container border-t border-port-border pt-4 mt-5 space-y-3 min-w-0">
       <div>
@@ -68,7 +68,12 @@ export default function MediaPromptHistoryTable({ history, error, loading, retry
                   <tr key={entry.id} className={`block @3xl:table-row ${selectedId === entry.id ? 'bg-port-accent/5' : 'bg-port-card'}`}>
                     <td className="block @3xl:table-cell p-3 align-top min-w-0">
                       <div className="flex gap-2 min-w-0 items-start">
-                        <ExaminationThumbnail source={entry.source} />
+                        {onOpenSource && ((entry.source?.sourceKind === 'image' && entry.source.filename) || (entry.source?.sourceKind === 'video' && (entry.source.videoId || entry.source.filename))) ? (
+                          <button type="button" onClick={() => onOpenSource(entry.source)} aria-label={`Open source media ${label}`}
+                            title="Open source media" className="shrink-0 min-h-[44px] min-w-[44px] rounded-lg hover:ring-2 hover:ring-port-accent focus-visible:ring-2 focus-visible:ring-port-accent">
+                            <ExaminationThumbnail source={entry.source} />
+                          </button>
+                        ) : <ExaminationThumbnail source={entry.source} />}
                         <div className="min-w-0 space-y-1">
                           <p className="text-xs font-medium text-port-text [overflow-wrap:anywhere]">{label}</p>
                           <p className="text-[11px] text-port-text-muted">{formatDateTime(entry.createdAt)}</p>

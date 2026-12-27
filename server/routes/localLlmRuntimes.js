@@ -34,7 +34,7 @@ import { syncRuntimeProviderModels } from '../services/localRuntimeProviderSync.
 import { emitToOperatorsOn } from '../services/socketIo.js'
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js'
 import { assertHostControl, requestHasHostControl } from '../services/authGate.js'
-import { splashSlotSchema, splashSlotParamsSchema, splashSlotActionSchema } from '../lib/schema/splashSlot.js'
+import { splashSlotSaveSchema, splashSlotParamsSchema, splashSlotActionSchema } from '../lib/schema/splashSlot.js'
 import { localLlmProgress as emitter } from './localLlmProgress.js'
 
 const router = Router()
@@ -327,12 +327,14 @@ const isSplashBundleMutationActive = () => {
   if (routeAction === 'upgrade' || routeAction === 'uninstall') return true
   return Boolean(getSplashBundleOperation?.())
 }
-const assertSlotIdle = (port) => {
+const assertSlotIdle = (...ports) => {
   if (isSplashBundleMutationActive()) {
     throw new ServerError('A Splash bundle operation is in progress.', { status: 409, code: 'SPLASH_CONFLICT' })
   }
-  if (slotOperations.has(port)) {
-    throw new ServerError('A Splash instance operation is in progress.', { status: 409, code: 'SPLASH_CONFLICT' })
+  for (const port of ports) {
+    if (port !== undefined && slotOperations.has(port)) {
+      throw new ServerError('A Splash instance operation is in progress.', { status: 409, code: 'SPLASH_CONFLICT' })
+    }
   }
 }
 router.get('/splash/slots', asyncHandler(async (req, res) => {
@@ -372,19 +374,36 @@ router.get('/splash/slots', asyncHandler(async (req, res) => {
 }))
 router.put('/splash/slots', asyncHandler(async (req, res) => {
   assertHostControl(req)
-  const slot = validateRequest(splashSlotSchema, req.body)
-  assertSlotIdle(slot.port)
-  const result = await saveSplashSlot(slot)
-  slotErrors.delete(slot.port)
-  res.json(result)
+  const slot = validateRequest(splashSlotSaveSchema, req.body)
+  const lockedPorts = slot.previousPort !== undefined && slot.previousPort !== slot.port
+    ? [slot.previousPort, slot.port]
+    : [slot.port]
+  assertSlotIdle(...lockedPorts)
+  const operation = { id: randomUUID(), port: slot.port, action: 'save', message: 'Saving instance' }
+  for (const port of lockedPorts) slotOperations.set(port, { operation, controller: null })
+  try {
+    const result = await saveSplashSlot(slot)
+    for (const port of lockedPorts) slotErrors.delete(port)
+    res.json(result)
+  } finally {
+    for (const port of lockedPorts) {
+      if (slotOperations.get(port)?.operation === operation) slotOperations.delete(port)
+    }
+  }
 }))
 router.delete('/splash/slots/:port', asyncHandler(async (req, res) => {
   assertHostControl(req)
   const { port } = validateRequest(splashSlotParamsSchema, req.params)
   assertSlotIdle(port)
-  const result = await removeSplashSlot(port)
-  slotErrors.delete(port)
-  res.json(result)
+  const operation = { id: randomUUID(), port, action: 'remove', message: 'Removing instance' }
+  slotOperations.set(port, { operation, controller: null })
+  try {
+    const result = await removeSplashSlot(port)
+    slotErrors.delete(port)
+    res.json(result)
+  } finally {
+    if (slotOperations.get(port)?.operation === operation) slotOperations.delete(port)
+  }
 }))
 router.post('/splash/slots/:port/action', asyncHandler(async (req, res) => {
   assertHostControl(req)

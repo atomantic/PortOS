@@ -974,6 +974,38 @@ it('validates slot config and action routes and requires host control', async ()
   expect(splash.startSplashSlot).toHaveBeenCalledExactlyOnceWith(8010, expect.objectContaining({ onProgress: expect.any(Function) }));
 });
 
+it('accepts previousPort for slot reassignment, clears stale port errors, and guards slot deletion', async () => {
+  const slot = { port: 8012, previousPort: 8010, name: 'Qwen', model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  splash.saveSplashSlot.mockResolvedValue({ slot: { ...slot, previousPort: undefined } });
+  splash.removeSplashSlot.mockResolvedValue({ removed: true });
+  expect((await makeApp().put('splash/slots', { ...slot, previousPort: 8001 })).status).toBe(400);
+  expect(splash.saveSplashSlot).not.toHaveBeenCalled();
+
+  const moved = await makeApp().put('splash/slots', slot);
+  expect(moved.status).toBe(200);
+  expect(splash.saveSplashSlot).toHaveBeenCalledExactlyOnceWith(slot);
+
+  const app = express();
+  app.set('io', recordingOperatorIo());
+  app.use(express.json());
+  app.use((req, _res, next) => { req.portosAuthContext = peer; next(); });
+  app.use(hostControlRouteGate);
+  app.use(base, localLlmRuntimes);
+  app.use(errorMiddleware);
+  expect((await request(app).delete(`${base}/splash/slots/8012`)).status).toBe(403);
+  expect(splash.removeSplashSlot).not.toHaveBeenCalled();
+
+  const opApp = express();
+  opApp.set('io', recordingOperatorIo());
+  opApp.use(express.json());
+  opApp.use((req, _res, next) => { req.portosAuthContext = operator; next(); });
+  opApp.use(hostControlRouteGate);
+  opApp.use(base, localLlmRuntimes);
+  opApp.use(errorMiddleware);
+  expect((await request(opApp).delete(`${base}/splash/slots/8012`)).status).toBe(200);
+  expect(splash.removeSplashSlot).toHaveBeenCalledExactlyOnceWith(8012);
+});
+
 it('limits slot diagnostics to operators and clears a stale startup error once the exact model is serving', async () => {
   const slot = { port: 8010, model: 'inkling2-mini', state: 'stopped', recentLogs: ['fixture log'] };
   splash.getSplashSlots.mockResolvedValue({ slots: [slot] });
@@ -1064,4 +1096,56 @@ it('allows independent slot actions, saves, and deletes across ports while gatin
   } finally {
     upgradeWork.resolve({ success: true });
   }
+});
+
+it('holds route-level locks on both source and destination ports across a slot port reassignment', async () => {
+  const moveSlot = { port: 8012, previousPort: 8010, name: 'Slot A', model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  splash.getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [] });
+  splash.stopSplashSlot.mockResolvedValue({ success: true });
+
+  // 1. A queued/active start on source port 8010 blocks PUT /splash/slots moving 8010 -> 8012.
+  const startGate = Promise.withResolvers();
+  splash.startSplashSlot.mockReturnValueOnce(startGate.promise);
+  const { get, post, put, del } = makeApp();
+  try {
+    expect((await post('splash/slots/8010/action', { action: 'start' })).status).toBe(202);
+    const blockedMove = await put('splash/slots', moveSlot);
+    expect(blockedMove.status).toBe(409);
+    expect(blockedMove.body.code).toBe('SPLASH_CONFLICT');
+    expect(splash.saveSplashSlot).not.toHaveBeenCalled();
+  } finally {
+    startGate.resolve({ success: true });
+  }
+  await vi.waitFor(async () => {
+    expect((await get('splash/slots')).body.operations).toEqual({});
+  });
+
+  // 2. While PUT /splash/slots moving 8010 -> 8012 is in flight, both ports are locked at the route level.
+  const saveGate = Promise.withResolvers();
+  const saveStarted = Promise.withResolvers();
+  splash.saveSplashSlot.mockImplementationOnce(async () => {
+    saveStarted.resolve();
+    await saveGate.promise;
+    return { slot: { ...moveSlot, previousPort: undefined } };
+  });
+  const pendingMove = put('splash/slots', moveSlot).then(res => res);
+  try {
+    await saveStarted.promise;
+    const conflictSource = await post('splash/slots/8010/action', { action: 'start' });
+    expect(conflictSource.status).toBe(409);
+    expect(conflictSource.body.code).toBe('SPLASH_CONFLICT');
+    const conflictDest = await post('splash/slots/8012/action', { action: 'start' });
+    expect(conflictDest.status).toBe(409);
+    expect(conflictDest.body.code).toBe('SPLASH_CONFLICT');
+    expect((await del('splash/slots/8010')).status).toBe(409);
+    // Unrelated port 8013 is not blocked by the 8010 -> 8012 move.
+    expect((await post('splash/slots/8013/action', { action: 'stop' })).status).toBe(202);
+  } finally {
+    saveGate.resolve();
+    const moveRes = await pendingMove;
+    expect(moveRes.status).toBe(200);
+  }
+  await vi.waitFor(async () => {
+    expect((await get('splash/slots')).body.operations).toEqual({});
+  });
 });
