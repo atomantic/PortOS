@@ -191,6 +191,28 @@ describe('runErrorLogTriage', () => {
     for (const leaked of ['studio-mac', 'alice', '192.0.2.10']) expect(sent).not.toContain(leaked);
   });
 
+  it('redacts unsorted overlapping install terms across multi-line entries', async () => {
+    const tracker = fakeTracker([{ number: 8, state: 'OPEN' }]);
+    await writeFile(logFile, [
+      line('2026-10-21T11:00:00.000Z', '❌ Render pipeline stalled on studio render worker for studio'),
+      '2026-10-21T11:00:00.001Z:     at flushJob (/srv/app/render.js:42:5)\n',
+      '2026-10-21T11:00:00.002Z:     Caused by studio render disconnect on studio.internal\n',
+    ].join(''));
+    await run({ tracker, redactionTerms: ['studio', 'studio render', 'studio.internal', 'xy'] });
+    const state = JSON.parse(await readFile(stateFile, 'utf8'));
+    const [record] = Object.values(state.fingerprints);
+    expect(record.template).toBe('❌ Render pipeline stalled on <redacted> worker for <redacted>');
+    expect(record.excerpt).toBe([
+      '❌ Render pipeline stalled on <redacted> worker for <redacted>',
+      '    at flushJob (/srv/app/render.js:42:5)',
+      '    Caused by <redacted> disconnect on <redacted>',
+    ].join('\n'));
+    const sent = tracker.comments.map((c) => c.body).join('\n');
+    for (const leaked of ['studio render', 'studio.internal', 'studio']) {
+      expect(sent.toLowerCase()).not.toContain(leaked);
+    }
+  });
+
   describe('using the install registries', () => {
     const privateTerms = [
       'ExampleStudio', 'ExamplePeer', 'example-peer.internal', 'example-relay.internal',

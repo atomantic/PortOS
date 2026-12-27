@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fingerprintEntry, groupStderrEntries, templateSearchExcerpt } from './errorLogFingerprint.js';
+import { compileRedactionTerms, fingerprintEntry, groupStderrEntries, templateSearchExcerpt } from './errorLogFingerprint.js';
 
 // The redaction and template stages are reached through the one public entry
 // point, as the triage service reaches them.
@@ -72,11 +72,53 @@ describe('templateSearchExcerpt', () => {
   });
 });
 
+describe('compileRedactionTerms', () => {
+  it('returns null for empty, non-string, whitespace-only, or short terms', () => {
+    expect(compileRedactionTerms()).toBeNull();
+    expect(compileRedactionTerms([])).toBeNull();
+    expect(compileRedactionTerms([null, undefined, 42, '', '   ', 'ab', ' x '])).toBeNull();
+  });
+
+  it('deduplicates trimmed terms, escapes regex characters, and matches longer phrases first', () => {
+    const pattern = compileRedactionTerms(['  mybox  ', 'mybox', 'mybox render', 'host.internal', 'a+b(c)']);
+    expect(pattern).toBeInstanceOf(RegExp);
+    expect(pattern.flags).toBe('gi');
+    expect('mybox render on mybox at host.internal and hostXinternal with a+b(c)'.replace(pattern, '<redacted>'))
+      .toBe('<redacted> on <redacted> at <redacted> and hostXinternal with <redacted>');
+  });
+});
+
 describe('fingerprintEntry', () => {
   it('fingerprints the redacted head so private values never shape the key', () => {
     const one = fingerprintEntry({ head: '❌ Sync failed for "Alpha" on 192.0.2.10', continuation: [] });
     const two = fingerprintEntry({ head: '❌ Sync failed for "Beta" on 192.0.2.11', continuation: [] });
     expect(one.fingerprint).toBe(two.fingerprint);
     expect(one.excerpt).toBe('❌ Sync failed for "<redacted>" on <ip>');
+  });
+
+  it('produces identical results for extraTerms and a precompiled extraTermsPattern', () => {
+    const extraTerms = ['mybox', 'mybox render', 'peer.internal', 'x', '  mybox  '];
+    const entry = {
+      timestamp: '2026-10-21T11:00:00.000Z',
+      head: '❌ Sync failed on mybox render via peer.internal for mybox',
+      continuation: [
+        '    at syncPeer (file:///Users/alice/app/server/sync.js:12:3)',
+        '    Caused by mybox render timeout on mybox-2 and peer.internal',
+      ],
+    };
+    const fromTerms = fingerprintEntry(entry, { extraTerms });
+    const fromPattern = fingerprintEntry(entry, { extraTermsPattern: compileRedactionTerms(extraTerms) });
+    expect(fromPattern).toEqual(fromTerms);
+    expect(fromPattern.excerpt).toBe([
+      '❌ Sync failed on <redacted> via <redacted> for <redacted>',
+      '    at syncPeer (file:///Users/<user>/app/server/sync.js:12:3)',
+      '    Caused by <redacted> timeout on mybox-2 and <redacted>',
+    ].join('\n'));
+  });
+
+  it('skips extra-term redaction when extraTermsPattern is explicitly null', () => {
+    const entry = { head: '❌ Fault on mybox', continuation: ['    at mybox'] };
+    const result = fingerprintEntry(entry, { extraTerms: ['mybox'], extraTermsPattern: null });
+    expect(result.excerpt).toBe('❌ Fault on mybox\n    at mybox');
   });
 });
