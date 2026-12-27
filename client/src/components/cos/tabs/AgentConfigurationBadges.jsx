@@ -86,7 +86,7 @@ function buildProviderConfigBadges(metadata = {}) {
       label: headlessPublicReview && providerMethod === 'tui' ? 'Preset route' : 'Route',
       value: providerMethod,
       title: headlessPublicReview && providerMethod === 'tui'
-        ? 'Selected TUI preset; this review stage executes headlessly'
+        ? 'Selected interactive preset; this review stage executes headlessly'
         : `Provider route ${providerMethod}`,
     },
     providerCommand && {
