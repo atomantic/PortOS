@@ -79,8 +79,8 @@ describe('compileRedactionTerms', () => {
     expect(compileRedactionTerms([null, undefined, 42, '', '   ', 'ab', ' x '])).toEqual([]);
   });
 
-  it('deduplicates trimmed terms case-insensitively, escapes regex characters, and orders longer phrases first', () => {
-    const patterns = compileRedactionTerms(['  mybox  ', 'MYBOX', 'mybox render', 'host.internal', 'a+b(c)']);
+  it('deduplicates exact trimmed terms, escapes regex characters, and orders longer phrases first', () => {
+    const patterns = compileRedactionTerms(['  mybox  ', 'mybox', 'mybox render', 'host.internal', 'a+b(c)']);
     expect(patterns).toHaveLength(4);
     for (const pattern of patterns) {
       expect(pattern).toBeInstanceOf(RegExp);
@@ -89,6 +89,13 @@ describe('compileRedactionTerms', () => {
     const apply = (input) => patterns.reduce((out, pattern) => out.replace(pattern, '<redacted>'), input);
     expect(apply('mybox render on mybox at host.internal and hostXinternal with a+b(c)'))
       .toBe('<redacted> on <redacted> at <redacted> and hostXinternal with <redacted>');
+  });
+
+  it('retains distinct Unicode/ASCII case-folding terms in either order', () => {
+    const kelvinSign = '\u212Aelvin Project';
+    const asciiKelvin = 'Kelvin Project';
+    expect(compileRedactionTerms([kelvinSign, asciiKelvin])).toHaveLength(2);
+    expect(compileRedactionTerms([asciiKelvin, kelvinSign])).toHaveLength(2);
   });
 });
 
@@ -109,6 +116,29 @@ describe('fingerprintEntry', () => {
       const fromTerms = fingerprintEntry(entry, { extraTerms: terms });
       const fromPatterns = fingerprintEntry(entry, { extraTermsPatterns: compileRedactionTerms(terms) });
       expect(fromTerms.excerpt).toBe('Error: Deployment <redacted> failed');
+      expect(fromPatterns).toEqual(fromTerms);
+    }
+  });
+
+  it('redacts both Kelvin sign and ASCII Kelvin terms in either input order alongside international names', () => {
+    const kelvinSign = '\u212Aelvin Project';
+    const asciiKelvin = 'Kelvin Project';
+    const intlName = 'İstanbul Studio';
+    const entry = {
+      head: `❌ Sync failed between ${kelvinSign}, ${asciiKelvin}, and ${intlName}`,
+      continuation: [`    Caused by ${asciiKelvin} / ${kelvinSign} timeout`],
+    };
+
+    for (const terms of [
+      [kelvinSign, asciiKelvin, intlName],
+      [asciiKelvin, kelvinSign, intlName],
+    ]) {
+      const fromTerms = fingerprintEntry(entry, { extraTerms: terms });
+      const fromPatterns = fingerprintEntry(entry, { extraTermsPatterns: compileRedactionTerms(terms) });
+      expect(fromTerms.excerpt).toBe([
+        '❌ Sync failed between <redacted>, <redacted>, and <redacted>',
+        '    Caused by <redacted> / <redacted> timeout',
+      ].join('\n'));
       expect(fromPatterns).toEqual(fromTerms);
     }
   });

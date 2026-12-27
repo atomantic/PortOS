@@ -216,6 +216,29 @@ describe('runErrorLogTriage', () => {
     }
   });
 
+  it.each([
+    ['Kelvin sign before ASCII', ['\u212Aelvin Project', 'Kelvin Project', 'München Registry']],
+    ['ASCII before Kelvin sign', ['Kelvin Project', '\u212Aelvin Project', 'München Registry']],
+  ])('redacts both Kelvin sign and ASCII Kelvin terms (%s)', async (_label, redactionTerms) => {
+    const tracker = fakeTracker([{ number: 9, state: 'OPEN' }]);
+    await writeFile(logFile, [
+      line('2026-10-21T11:00:00.000Z', '❌ Sync failed for \u212Aelvin Project and Kelvin Project on München Registry'),
+      '2026-10-21T11:00:00.001Z:     Caused by Kelvin Project / \u212Aelvin Project mismatch\n',
+    ].join(''));
+    await run({ tracker, redactionTerms });
+    const state = JSON.parse(await readFile(stateFile, 'utf8'));
+    const [record] = Object.values(state.fingerprints);
+    expect(record.template).toBe('❌ Sync failed for <redacted> and <redacted> on <redacted>');
+    expect(record.excerpt).toBe([
+      '❌ Sync failed for <redacted> and <redacted> on <redacted>',
+      '    Caused by <redacted> / <redacted> mismatch',
+    ].join('\n'));
+    const sent = tracker.comments.map((c) => c.body).join('\n');
+    for (const leaked of ['\u212Aelvin Project', 'Kelvin Project', 'München Registry']) {
+      expect(sent).not.toContain(leaked);
+    }
+  });
+
   describe('using the install registries', () => {
     const privateTerms = [
       'ExampleStudio', 'ExamplePeer', 'example-peer.internal', 'example-relay.internal',

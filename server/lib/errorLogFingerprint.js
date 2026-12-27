@@ -85,9 +85,8 @@ export function compileRedactionTerms(extraTerms = []) {
   for (const term of extraTerms) {
     if (typeof term !== 'string') continue;
     const trimmed = term.trim();
-    const key = trimmed.toLowerCase();
-    if (trimmed.length < 3 || seen.has(key)) continue;
-    seen.add(key);
+    if (trimmed.length < 3 || seen.has(trimmed)) continue;
+    seen.add(trimmed);
     usable.push(trimmed);
   }
   usable.sort((a, b) => b.length - a.length);
