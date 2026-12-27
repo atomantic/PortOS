@@ -10,6 +10,7 @@ import { RECORDING_STAGE_PATH, RECORDING_STAGE_RSYNC_GLOB } from '../cos/recordi
 
 // Data-root paths whose credentials, authority or scratch stay on this install.
 const MACHINE_LOCAL_PATHS = Object.freeze([
+  { path: 'system-health', kind: 'directory', reason: 'Machine-local bounded system diagnostic telemetry; not portable to another host' },
   { path: 'certs', kind: 'directory', reason: 'Machine-local HTTPS certificates and private keys — provisioned per host' },
   { path: 'calendar/google-auth', kind: 'directory', archiveCategory: 'calendar', reason: 'Machine-local Google OAuth credentials — reauthorized per host' },
   { path: 'spotify/credentials.json', reason: 'Machine-local Spotify OAuth client credentials', atomicTemp: true, tempReason: 'Unpublished Spotify OAuth client credential writes' },

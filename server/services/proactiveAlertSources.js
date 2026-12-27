@@ -17,6 +17,8 @@ import { findUnansweredTribeThreads } from './tribeOutreach.js';
 import { getNativeWatchHealth, nativeFileNotificationsUnavailable, nativeWatchRepairHint } from './nativeWatchHealth.js';
 import { readGoalEvidence } from './goalEvidence.js';
 import { formatBytes } from '../lib/fileCore.js';
+import { fileDescriptorPressureMessage } from '../lib/fileDescriptorPressure.js';
+import { getFileDescriptorPressure } from './fileDescriptorPressure.js';
 import { GOAL_FEATURE_AREAS, goalEvidenceText } from '../lib/goalFeatureMap.js';
 import { goalStall } from '../lib/goalTimeline.js';
 import { pluralize } from '../lib/textUtils.js';
@@ -149,7 +151,21 @@ async function checkSuccessRates(perf) {
 async function checkSystemHealth() {
   const alerts = [];
 
-  // Resource occupancy is telemetry: busy machines are not broken machines.
+  // Memory/CPU occupancy is telemetry; a finite kernel file table can
+  // actually refuse new files and sockets before a process manager recovers.
+  const descriptors = await getFileDescriptorPressure();
+  const descriptorMessage = fileDescriptorPressureMessage(descriptors);
+  if (descriptorMessage) alerts.push({
+    id: alertId('file_descriptor_pressure', 'host'),
+    type: 'file_descriptor_pressure',
+    severity: descriptors.severity === 'critical' ? 'critical' : 'medium',
+    title: 'Host file descriptor pressure',
+    detail: descriptorMessage,
+    link: '/system-resources/overview',
+    evidence: { severity: descriptors.severity, reason: descriptors.reason, episodeAt: descriptors.episodeAt },
+    investigationUnavailable: 'Review the count-only descriptor history; this monitor never stops or restarts processes.',
+    metadata: { severity: descriptors.severity, used: descriptors.used, limit: descriptors.limit },
+  });
 
   // PM2 process errors. Processes whose exit is expected (a desktop app the
   // user quit) are excluded: that is a normal end to a session, and alerting

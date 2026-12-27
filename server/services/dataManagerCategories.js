@@ -228,6 +228,7 @@ export const CATEGORIES = {
   'story-builder': { label: 'Story Builder', description: 'Story Builder project records', archivable: true, deletable: false },
   'storyboards': { label: 'Storyboards', description: 'Storyboard beats and panels (file mirror of the Postgres store)', archivable: true, deletable: false },
   'storyboard-recipes': { label: 'Storyboard recipes', description: 'Saved panel maker recipes (file mirror of the Postgres store)', archivable: true, deletable: false },
+  'system-health': { label: 'System Health Diagnostics', description: 'Machine-local file descriptor pressure history (up to 24 hours) and latest count-only process attribution — retained for crash diagnosis and excluded from backup and generic cleanup', archivable: false, deletable: false },
   'supercollider': { label: 'SuperCollider Runtime', description: 'Machine-local readiness evidence for the managed SuperCollider image, in-flight render scratch and 24-hour render previews — re-created by npm run setup:supercollider, safe to purge', archivable: false, deletable: true, purgeScope: 'category' },
   'telegram': { label: 'Telegram', description: 'Your answers to Telegram goal check-ins', archivable: true, deletable: false },
   'templates': { label: 'Visual Templates', description: 'Shipped layout assets used as render anchors', archivable: false, deletable: false },

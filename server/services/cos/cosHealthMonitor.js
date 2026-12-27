@@ -9,6 +9,8 @@
 import { restartApp, listProcessesStrict, clearJlistCache } from '../pm2.js';
 import { sleep } from '../../lib/fileCore.js';
 import { getMemoryStats } from '../../lib/memoryStats.js';
+import { fileDescriptorPressureMessage } from '../../lib/fileDescriptorPressure.js';
+import { getFileDescriptorPressure } from '../fileDescriptorPressure.js';
 import { loadState, saveState, withStateLock, isDaemonRunning } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
 import { annotateExpectedExit } from '../appProcessStatus.js';
@@ -207,6 +209,15 @@ export async function runHealthCheck() {
 
   // Keep memory telemetry without treating expected occupancy as a failure.
   metrics.memory = await getMemoryStats();
+
+  // Read the server's cached/persisted native monitor; do not duplicate its
+  // sampling or start any process repair for descriptor pressure.
+  metrics.fileDescriptors = await getFileDescriptorPressure();
+  const descriptorMessage = fileDescriptorPressureMessage(metrics.fileDescriptors);
+  if (descriptorMessage) issues.push({
+    type: metrics.fileDescriptors.severity === 'critical' ? 'error' : 'warning',
+    category: 'file-descriptors', message: descriptorMessage
+  });
 
   // Free space and real slowdown. Any cleanup this starts continues in the background.
   const host = await checkHostResources({ config: state.config }).catch((error) => {

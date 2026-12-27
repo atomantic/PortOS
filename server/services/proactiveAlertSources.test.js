@@ -10,12 +10,14 @@ const mock = vi.hoisted(() => ({
   desktopLookupError: null,
   performance: { needsAttention: [], skipped: [] },
   nativeWatch: { available: true },
+  descriptors: { status: 'ok', severity: 'normal' },
 }));
 
 vi.mock('./reviewQueueTriageStore.js', () => ({
   listReviewQueueTriage: vi.fn(async () => mock.resolutions),
   upsertReviewQueueTriage: vi.fn(async value => { mock.resolutions.push(value); return value; }),
 }));
+vi.mock('./fileDescriptorPressure.js', () => ({ getFileDescriptorPressure: vi.fn(async () => mock.descriptors) }));
 vi.mock('./identity.js', () => ({ getGoals: vi.fn(async () => ({ goals: mock.goals })) }));
 vi.mock('./goalEvidence.js', () => ({ readGoalEvidence: vi.fn(async () => mock.evidence) }));
 vi.mock('./taskLearning.js', () => ({
@@ -507,4 +509,17 @@ describe('host file-notification outage', () => {
     mock.nativeWatch = { available: true };
     expect(await hostAlerts()).toEqual([]);
   });
+});
+
+
+it('surfaces a critical file-table episode as count-only diagnostic guidance without an automatic repair task', async () => {
+  mock.descriptors = { status: 'ok', severity: 'critical', reason: null, episodeAt: 123, used: '95', limit: '100' };
+  try {
+    const alerts = await generateNonProductAlerts();
+    expect(alerts).toContainEqual(expect.objectContaining({
+      id: 'file_descriptor_pressure:host', severity: 'critical', type: 'file_descriptor_pressure',
+      link: '/system-resources/overview', evidence: { severity: 'critical', reason: null, episodeAt: 123 },
+      investigationUnavailable: expect.stringContaining('never stops or restarts processes'),
+    }));
+  } finally { mock.descriptors = { status: 'ok', severity: 'normal' }; }
 });

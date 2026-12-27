@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 // The pure rule/dismissal functions need none of the probes; stub the modules
 // so importing the file does not instantiate the CoS/DB/PM2 graph.
+vi.mock('./fileDescriptorPressure.js', () => ({ getFileDescriptorPressure: vi.fn() }));
 vi.mock('./pm2.js', () => ({ listProcessesStrict: vi.fn() }));
 vi.mock('./appProcessStatus.js', () => ({ getAppStatusSummary: vi.fn(), annotateExpectedExit: vi.fn() }));
 vi.mock('./cos/cosStatusRead.js', () => ({}));

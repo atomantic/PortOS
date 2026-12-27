@@ -9,6 +9,8 @@ import { getSelf } from './instanceIdentity.js';
 import { checkHealth } from '../lib/db.js';
 import { getCurrentVersion } from './updateChecker.js';
 import { getMemoryStats } from '../lib/memoryStats.js';
+import { fileDescriptorPressureMessage } from '../lib/fileDescriptorPressure.js';
+import { getFileDescriptorPressure } from './fileDescriptorPressure.js';
 import { formatBytes, formatDuration, PATHS } from '../lib/fileUtils.js';
 import { formatFinderCapacity, parseHealthCapacity, readMacAvailableCapacity } from '../lib/volumeCapacity.js';
 import { getSettingsWithStatus, updateSettingsWith } from './settings.js';
@@ -133,9 +135,10 @@ function probeHealthInputs() {
     import('../services/codeReview.js')
       .then(({ getReviewerConfigHealth }) => getReviewerConfigHealth())
       .catch(() => ({ status: 'unknown', configFaults: {} })),
-    getFolderAccessHealth()
-  ]).then(([pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, availableCapacity, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth, folderAccess]) => ({
-    pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, availableCapacity, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth, folderAccess
+    getFolderAccessHealth(),
+    getFileDescriptorPressure(),
+  ]).then(([pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, availableCapacity, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth, folderAccess, fileDescriptors]) => ({
+    pm2Processes, appStatusSummary, cosStatus, cosPendingTaskIds, cosAgents, self, dbHealth, version, diskStats, dataDiskStats, availableCapacity, filesystemDevices, memStats, healthSettings, forgeHealth, mediaCapacity, reviewerConfigHealth, folderAccess, fileDescriptors
   }));
 }
 
@@ -293,6 +296,16 @@ function folderAccessWarning(results = []) {
   };
 }
 
+
+function descriptorWarning(sample) {
+  const message = fileDescriptorPressureMessage(sample);
+  if (message) return { type: 'file-descriptors', severity: sample.severity, message, dismissible: false };
+  if (sample?.status === 'stale' || (sample?.status === 'unavailable' && sample.reason !== 'not-sampled')) {
+    return { type: 'file-descriptors', severity: 'warning', message: 'Host file-table telemetry is unavailable; review the last known descriptor reading.', dismissible: false };
+  }
+  return null;
+}
+
 // Pure rule list: every condition records its severity on the warning itself
 // rather than mutating overallHealth, because a dismissed warning must not
 // count toward the badge — overallHealth derives from what remains visible.
@@ -311,6 +324,7 @@ function buildHealthWarnings(inputs) {
     ...cosProbeWarnings(inputs),
     pm2Processes === null && probeFailureWarning('pm2', 'Process manager (PM2) status unavailable'),
     ...diskWarnings(inputs),
+    descriptorWarning(inputs.fileDescriptors),
     ...processWarnings(processStats, supervised),
     appsWarning(appStatusSummary, appStats),
     databaseWarning(dbHealth),
@@ -427,7 +441,7 @@ function topProcesses(pm2Processes) {
     }));
 }
 
-function buildSystemSection({ memStats, disk, dataDisk, sameFilesystem }) {
+function buildSystemSection({ memStats, disk, dataDisk, sameFilesystem, fileDescriptors }) {
   const cpuLoad = os.loadavg()[0]; // 1-minute load average
   const cpuCount = os.cpus().length;
   const uptime = process.uptime();
@@ -450,7 +464,8 @@ function buildSystemSection({ memStats, disk, dataDisk, sameFilesystem }) {
     },
     disk: withFormattedBytes(disk),
     dataDisk: withFormattedBytes(dataDisk),
-    sameFilesystem
+    sameFilesystem,
+    fileDescriptors
   };
 }
 
@@ -498,7 +513,7 @@ export async function getSystemHealthSnapshot() {
     // Senders add image `createdAt` to push manifests only once this is advertised (#14067).
     assetStamps: { version: PLATFORM_SCHEMA_VERSIONS.peerAssetStamps },
     warnings,
-    system: buildSystemSection({ memStats, disk, dataDisk, sameFilesystem }),
+    system: buildSystemSection({ memStats, disk, dataDisk, sameFilesystem, fileDescriptors: probes.fileDescriptors }),
     processes: processStats,
     apps: appStats,
     cos: buildCosInfo(probes),

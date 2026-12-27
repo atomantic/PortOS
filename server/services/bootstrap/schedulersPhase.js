@@ -50,6 +50,10 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   // under AGENTS.md's "No cold-bootstrap LLM calls". Off in practice until the
   // user sets an idle window (0 = never, the default).
   startIdleReaper();
+  // Always-on count-only native telemetry; no provider calls or process actions.
+  import('../fileDescriptorPressure.js')
+    .then(({ startFileDescriptorPressureMonitor }) => startFileDescriptorPressureMonitor())
+    .catch(err => logBootstrapFailure('❌ File descriptor pressure monitor init failed', err));
   // Arm the FableLoom hosted-session sweeper. Timer only — it walks in-memory
   // QR play sessions and tears down the ones past their TTL, making no AI
   // provider call, so it is safe under AGENTS.md's "No cold-bootstrap LLM calls".

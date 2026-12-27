@@ -38,6 +38,10 @@ Instance password authentication is off by default. When enabled it normally gat
 
 Host-control operations include API writes, commands, designated sensitive reads and corresponding realtime events. They require an operator session or, with authentication off, a genuine local connection. Other callers receive `403 HOST_CONTROL_FORBIDDEN`. Public auth and health routes, peer federation, the managed visitor broker and opt-in exposed APIs have their own admission rules. For remote operator work over the private network, set an instance password and sign in. See the [host-control security model](./SECURITY_RISK_ASSESSMENT.md#host-control-security-model).
 
+## Local host diagnostics
+
+`GET /api/system/health/file-descriptors` returns operator-only, machine-local bounded file-table pressure observations and the last count-only process census. Responses are not cached. Process attribution and history are never attached to the peer health summary.
+
 ## Federated peer-probe contract
 
 PortOS peers running independently upgraded installs use the following existing

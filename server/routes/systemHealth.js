@@ -106,6 +106,14 @@ router.get('/health/details', asyncHandler(async (req, res) => {
   res.json(snapshot);
 }));
 
+// Count-only process attribution and history stay on this machine, never in
+// /health/details (that peer health probe persists its complete response).
+router.get('/health/file-descriptors', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { getFileDescriptorPressureDetails } = await import('../services/fileDescriptorPressure.js');
+  res.set('Cache-Control', 'private, no-store').json(await getFileDescriptorPressureDetails());
+}));
+
 // Recheck probes configured folders only. Keep paths and per-folder results local.
 router.post('/health/folder-access/recheck', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);

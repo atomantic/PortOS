@@ -224,3 +224,11 @@ it('shows Finder-style estimated capacity and immediate free space separately', 
   expect(link).toHaveTextContent('468 GB available incl. reclaimable');
   expect(link).toHaveTextContent('24 GB immediately free');
 });
+
+
+it('links measured descriptor pressure to the detailed local history', () => {
+  const sample = { status: 'ok', used: '95000', limit: '100000', usagePercent: 95, severity: 'critical', thresholds: { warn: 75, critical: 90 } };
+  renderWidget({ health: { ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } } });
+  expect(screen.getByRole('link', { name: 'Open descriptor pressure history' })).toHaveAttribute('href', '/system-resources/overview#file-descriptor-pressure');
+  expect(screen.getByText('95,000 / 100,000')).toBeInTheDocument();
+});

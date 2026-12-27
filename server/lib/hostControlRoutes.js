@@ -481,6 +481,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Both run nvidia-smi on every request on CUDA hosts.
   'GET /api/system/gpu-telemetry',
   'GET /api/system/processing',
+  'GET /api/system/health/file-descriptors',
   // Each call spends a stored key or spawns a CLI, and only operator pages use them (#25250):
   // the paid ElevenLabs account listing, `agy models`, and an API provider's `/models`.
   'GET /api/writers-room/works/:id/film/elevenlabs',
