@@ -40,6 +40,8 @@ const responses = {
   '/apps': [],
   '/instances': { peers: [] },
   '/settings/features': { features: [] },
+  // The storage tab scans on arrival.
+  '/system-resources/reclaim/scan': { generatedAt: '2026-01-01T00:00:00.000Z', categories: [], safeBytes: 0, unavailable: [], explanations: [] },
   '/code-animation/jobs': { items: [], total: 0, counts: { running: 0, completed: 0 }, nextCursor: null },
   '/usage': usage,
   '/usage/backfill': { status: 'idle' },
