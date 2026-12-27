@@ -15,6 +15,7 @@ vi.mock('./stt.js', () => ({ transcribe: mocks.transcribe }));
 vi.mock('./tts.js', () => ({ synthesize: mocks.synthesize }));
 vi.mock('./echo.js', () => ({ isEchoOfRecentTts: () => false, rememberTtsSentence: vi.fn() }));
 vi.mock('./tools.js', () => ({
+  isOutsideTextTool: () => false,
   dispatchTool: mocks.dispatchTool,
   getTurnToolSpecs: () => ({ specs: [], activeGroups: new Set(['ui']) }),
   resolveTurnIntent: () => ({ activeGroups: new Set(), formFill: false }),

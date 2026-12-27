@@ -16,6 +16,7 @@ export const ASK_INTENT_RE = /\b(?:ask my ?self|advise me|coach me|draft (?:a|an
 export const ASK_TOOLS = [
   {
     name: 'ui_ask',
+    outsideText: true,
     hostControl: true,
     description:
       'Ask the user\'s digital twin a question that needs retrieval-augmented recall across their Brain (notes, ideas, projects, inbox), Memory (semantic + BM25), Goals, Calendar, and Autobiography. Use for cross-domain questions the cheaper tools cannot answer: ' +

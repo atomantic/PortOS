@@ -198,7 +198,7 @@ vi.mock('../provider/providers.js', () => ({
   getProviderById: vi.fn(async () => null),
 }));
 
-const { dispatchTool, getToolSpecs, getToolSpecsForIntent, classifyIntent } = await import('./tools.js');
+const { dispatchTool, getToolSpecs, getToolSpecsForIntent, classifyIntent, getAllToolNames, isOutsideTextTool } = await import('./tools.js');
 const { getVoiceConfig: mockedGetVoiceConfig } = await import('./config.js');
 const { addTask: mockedAddTask } = await import('../cos/cosTaskStore.js');
 const { isRunning: mockedIsRunning } = await import('../cos/cos.js');
@@ -1878,5 +1878,28 @@ describe('ui_navigate Music Video projects', () => {
     const result = await dispatchTool('ui_navigate', { page: 'music video projects' }, ctx);
     expect(result).toMatchObject({ ok: true, path: '/music-video' });
     expect(ctx.sideEffects).toEqual([{ type: 'navigate', path: '/music-video' }]);
+  });
+});
+
+// Every tool is on one side or the other, so a new one has to be classified:
+// does its result quote text other people may have written?
+describe('outside-text classification', () => {
+  const OUTSIDE = [
+    'calendar_next', 'calendar_today', 'feeds_digest', 'feeds_mark_read', 'ui_ask',
+    'ui_describe_visually', 'ui_list_interactables', 'ui_read',
+  ];
+  const OWN = [
+    'brain_capture', 'brain_list_recent', 'brain_search', 'catalog_lookup', 'code_agent_status',
+    'daily_log_append', 'daily_log_open', 'daily_log_read', 'daily_log_start_dictation', 'daily_log_stop_dictation',
+    'dispatch_code_agent', 'goal_list', 'goal_log_note', 'goal_update_progress', 'image_generate',
+    'meatspace_log_drink', 'meatspace_log_nicotine', 'meatspace_log_weight', 'meatspace_log_workout',
+    'meatspace_summary_today', 'pipeline_next_stage', 'pipeline_open_stage', 'pipeline_prev_stage',
+    'pm2_restart', 'pm2_status', 'time_now', 'timer_set', 'ui_check', 'ui_click', 'ui_fill', 'ui_select',
+    'ui_set_theme', 'ui_transceiver', 'ui_navigate', 'weather_now', 'workspace_switch',
+  ];
+
+  it('covers every registered tool', () => {
+    expect([...OUTSIDE, ...OWN].sort()).toEqual(getAllToolNames().sort());
+    expect(getAllToolNames().filter(isOutsideTextTool).sort()).toEqual(OUTSIDE);
   });
 });

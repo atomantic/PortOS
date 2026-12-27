@@ -159,6 +159,7 @@ export const UI_TOOLS = [
 
   {
     name: 'ui_list_interactables',
+    outsideText: true,
     description: 'List interactive elements on the current page. Fallback when the per-turn UI summary isn\'t enough.',
     parameters: {
       type: 'object',
@@ -185,6 +186,7 @@ export const UI_TOOLS = [
 
   {
     name: 'ui_read',
+    outsideText: true,
     description:
       'Read back the visible text on the current page. Use when the user asks "what does this say?", "read this aloud", "what\'s on the page?", "read me the page". ' +
       'Returns the user-visible textual content of the main content area (excluding nav rails, asides, and the voice widget itself). ' +
