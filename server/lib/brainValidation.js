@@ -54,7 +54,7 @@ export {
 };
 
 // Inbox log status enum
-export const inboxStatusEnum = z.enum(['classifying', 'filed', 'needs_review', 'corrected', 'done', 'error']);
+const inboxStatusEnum = z.enum(['classifying', 'filed', 'needs_review', 'corrected', 'done', 'error']);
 
 // Meta/Settings schema
 export const brainSettingsSchema = z.object({
@@ -69,7 +69,7 @@ export const brainSettingsSchema = z.object({
 // Opt-in post-clone agent actions for a captured repository URL. Keys derive
 // from REPO_INTAKE_KEYS so the wire contract can't drift from the normalizer
 // that reads it (server/lib/repoIntakeActions.js).
-export const repoIntakeSchema = z.object(optionalBooleanMap(REPO_INTAKE_KEYS)).extend({
+const repoIntakeSchema = z.object(optionalBooleanMap(REPO_INTAKE_KEYS)).extend({
   targetAppId: z.string().trim().min(1).max(200).optional(),
   studyContext: z.string().trim().max(5000).optional(),
   // These pins apply only to the opt-in repo-study CoS task. Empty values are
@@ -268,7 +268,7 @@ export const conversationStorySchema = z.object({
 // Link type enum. `github` predates multi-host repo support and is retained so
 // links stored (or federated from a peer) before migration 330 still validate;
 // `repo` is what new links are written with.
-export const linkTypeEnum = z.enum(['repo', 'github', 'article', 'documentation', 'tool', 'reference', 'other']);
+const linkTypeEnum = z.enum(['repo', 'github', 'article', 'documentation', 'tool', 'reference', 'other']);
 
 // Create/Update Link input schema
 export const linkInputSchema = z.object({
@@ -325,7 +325,7 @@ export const linksQuerySchema = z.object({
 // =============================================================================
 
 // A small preset palette keyed to the port design tokens (plus a neutral default)
-export const bucketColorEnum = z.enum([
+const bucketColorEnum = z.enum([
   'accent', 'success', 'warning', 'error', 'purple', 'pink', 'cyan', 'slate'
 ]);
 

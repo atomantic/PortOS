@@ -7,7 +7,7 @@ import { IMAGE_TREATMENT_PRESETS, IMAGE_TREATMENT_FORMATS, IMAGE_TREATMENT_POSIT
 const imageId = z.string().min(1).max(256).regex(/^[^/\\\\]+$/).refine(id => id !== '.' && id !== '..');
 const boundedNumber = ([min, max]) => z.number().min(min).max(max);
 
-export const musicVideoImageTreatmentSchema = z.object({
+const musicVideoImageTreatmentSchema = z.object({
   imageId,
   type: z.enum(Object.keys(IMAGE_TREATMENT_PRESETS)),
   date: z.string().refine(isImageTreatmentDate, 'Enter a valid calendar date'),

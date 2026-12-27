@@ -3,9 +3,9 @@
 import { z } from '../schema/index.js';
 
 // Session length caps what one session can spend: A1 streaming bills 2.5 A credits a second.
-export const VIVIX_LIVE_MIN_SECONDS = 30;
-export const VIVIX_LIVE_MAX_SECONDS = 1200;
-export const VIVIX_LIVE_DEFAULT_SECONDS = 300;
+const VIVIX_LIVE_MIN_SECONDS = 30;
+const VIVIX_LIVE_MAX_SECONDS = 1200;
+const VIVIX_LIVE_DEFAULT_SECONDS = 300;
 
 export const vivixLiveStartSchema = z.object({
   imageFile: z.string().trim().min(1).max(512),

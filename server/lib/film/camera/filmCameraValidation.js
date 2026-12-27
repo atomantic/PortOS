@@ -22,7 +22,7 @@ const fieldShape = Object.fromEntries(FILM_CAMERA_FIELDS.map(({ key, kind, optio
 
 const setupIdSchema = z.string().regex(FILM_CAMERA_ID_PATTERN, 'Camera setup ids look like cam-name');
 
-export const filmCameraSetupSchema = z.object({
+const filmCameraSetupSchema = z.object({
   id: setupIdSchema,
   name: z.string().trim().min(1).max(FILM_CAMERA_NAME_MAX),
   ...fieldShape,

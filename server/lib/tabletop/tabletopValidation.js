@@ -209,7 +209,7 @@ export const tabletopRulesUpdateSchema = z.object({ rules: tabletopRulesSchema.n
 // What the AI writer drafts: new components (optionally of one kind), new
 // rulebook sections, or a whole rules spec. Drafts come back as proposals for the designer to curate;
 // nothing is written to the game until they add the ones they want.
-export const TABLETOP_WRITER_TARGETS = Object.freeze(['components', 'rulebook', 'rules']);
+const TABLETOP_WRITER_TARGETS = Object.freeze(['components', 'rulebook', 'rules']);
 
 export const tabletopWriterSchema = z.object({
   target: z.enum(TABLETOP_WRITER_TARGETS),

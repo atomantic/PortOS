@@ -85,7 +85,7 @@ export const instanceFeaturesResponse = open({
 
 // --- Notifications (`routes/notifications.js`) -------------------------------
 
-export const notificationRecord = open({
+const notificationRecord = open({
   id: z.string(),
   type: z.string(),
   title: z.string().optional(),
@@ -169,7 +169,7 @@ export const cosHealthResponse = open({
   lastCheck: z.string().nullable().optional(),
   issues: z.array(open({ category: z.string().optional(), message: z.string().optional() })),
 });
-export const cosAgentListItem = open({
+const cosAgentListItem = open({
   id: z.string(),
   taskId: z.string().optional(),
   status: z.string(),
@@ -180,9 +180,9 @@ export const cosAgentListResponse = z.array(cosAgentListItem);
 export const cosAgentResponse = cosAgentListItem.extend({ output: z.array(z.unknown()).optional() });
 export const cosAgentStatsResponse = open({ active: z.boolean(), pid: z.number().nullable().optional() });
 export const cosTask = open({ id: z.string(), status: z.string().optional(), description: z.string().optional() });
-export const cosTaskSource = open({ grouped: z.record(z.string(), z.array(open({ id: z.string() }))).optional() });
+const cosTaskSource = open({ grouped: z.record(z.string(), z.array(open({ id: z.string() }))).optional() });
 export const cosTaskViewResponse = open({ user: cosTaskSource.optional(), cos: cosTaskSource.optional() });
-export const cosJob = open({
+const cosJob = open({
   id: z.string(),
   builtIn: z.boolean().optional(),
   hasGate: z.boolean().optional(),

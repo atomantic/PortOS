@@ -22,7 +22,7 @@ const memberProviderId = z.string().trim().min(1).max(200)
 const memberModel = z.string().trim().min(1).max(200).optional();
 
 /** One advisor: always a bounded, tool-free completion, so it carries its own sampling. */
-export const moaReferenceModelSchema = z.object({
+const moaReferenceModelSchema = z.object({
   providerId: memberProviderId,
   model: memberModel,
   temperature: z.number().min(0).max(2).optional(),
@@ -33,7 +33,7 @@ export const moaReferenceModelSchema = z.object({
  * aggregator runs with the caller's own options, and a stored value that only
  * sometimes applied would be a silently ignored setting.
  */
-export const moaAggregatorSchema = z.object({
+const moaAggregatorSchema = z.object({
   providerId: memberProviderId,
   model: memberModel,
 }).strict();

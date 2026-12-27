@@ -14,7 +14,7 @@ import { calendarDateSchema } from './sharedSchemas.js';
  * Individual data point from a health metric.
  * Uses passthrough to allow future fields added by app updates.
  */
-export const healthDataPointSchema = z.object({
+const healthDataPointSchema = z.object({
   date: z.string().min(1),
   qty: z.number().optional(),
   // Heart rate fields
@@ -32,7 +32,7 @@ export const healthDataPointSchema = z.object({
 /**
  * A named health metric with its associated data points.
  */
-export const healthMetricSchema = z.object({
+const healthMetricSchema = z.object({
   name: z.string().min(1),
   units: z.string().optional(),
   data: z.array(healthDataPointSchema)

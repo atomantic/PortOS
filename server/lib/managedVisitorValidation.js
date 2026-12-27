@@ -14,7 +14,7 @@ export const visitorActionSchema = visitorScopeSchema.extend({ sequence: z.numbe
   action: z.discriminatedUnion('type', [z.object({ type: z.enum(['start', 'pause', 'rest', 'leave']) }).strict(),
     z.object({ type: z.literal('move'), forward: z.number().min(0).max(0.12), yaw: z.number().min(-0.8).max(0.8), intervalMs: z.literal(5) }).strict()]) }).strict();
 export const visitorIdSchema = id;
-export const visitorPoseSchema = z.object({ x: z.number().finite().min(-2).max(2), z: z.number().finite().min(-2).max(2),
+const visitorPoseSchema = z.object({ x: z.number().finite().min(-2).max(2), z: z.number().finite().min(-2).max(2),
   yaw: z.number().finite().min(-Math.PI).max(Math.PI) }).strict();
 const hostScope = visitorScopeSchema.extend({ version: z.literal(1), appId: id, sessionId: id });
 export const visitorHostAdmissionSchema = hostScope.extend({ expiresAt: z.number().int().positive(), status: z.literal('paused'), pose: visitorPoseSchema }).strict();

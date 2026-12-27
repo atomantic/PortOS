@@ -15,11 +15,11 @@ import { parseTsMs } from '../lwwTimestamp.js';
 
 export const PEER_SYNC_EVENT_VERSION = 1;
 export const PEER_SYNC_MAX_RECORD_BYTES = 64 * 1024;
-export const PEER_SYNC_EVENT_CATEGORIES = Object.freeze(['videoHistory', 'imageHistory']);
+const PEER_SYNC_EVENT_CATEGORIES = Object.freeze(['videoHistory', 'imageHistory']);
 // `holding`: the sender now holds (or no longer holds) the bytes of the file
 // named by `id` (services/mediaHolders.js). A receiver predating it drops the
 // frame as malformed, which is harmless: the inventory pull carries the same fact.
-export const PEER_SYNC_EVENT_OPS = Object.freeze(['upsert', 'delete', 'holding']);
+const PEER_SYNC_EVENT_OPS = Object.freeze(['upsert', 'delete', 'holding']);
 
 // Serialized UTF-8 size; an unserializable value counts as oversize.
 function peerSyncRecordBytes(record) {

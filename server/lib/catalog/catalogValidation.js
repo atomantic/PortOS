@@ -397,7 +397,7 @@ export const catalogImageHoldersQuerySchema = z.object({
 
 // Casting reference library patch (#casting-reference-library). Identifies a
 // live media row by (mediaKey, kind) and merges any of variant/tags/guide/likeness.
-export const catalogMediaLibraryVariantSchema = z.object({
+const catalogMediaLibraryVariantSchema = z.object({
   age: z.number().int().min(0).max(150).optional(),
   era: z.enum(['child', 'teen', 'adult', 'elder']).optional(),
   wardrobeId: z.string().trim().min(1).max(59).optional(),

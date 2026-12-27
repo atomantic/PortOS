@@ -7,7 +7,7 @@
 import { z } from '../schema/index.js';
 import { FILM_SHOT_ID_PATTERN } from './filmPrevizVocabulary.js';
 
-export const filmShotTagSchema = z.object({
+const filmShotTagSchema = z.object({
   workId: z.string().min(1).max(200),
   draftId: z.string().min(1).max(200),
   shotId: z.string().regex(FILM_SHOT_ID_PATTERN),

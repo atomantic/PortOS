@@ -10,8 +10,8 @@ import { DAW_DELAY_BEATS, DAW_MAX_RETURNS, DAW_MAX_RETURN_TAIL_SEC, DAW_RETURN_P
 import { orderDawReturns } from './dawReturnRouting.js';
 
 export const dawSessionId = z.string().regex(/^daw-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
-export const dawClientId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/, 'Expected a valid client identifier');
-export const dawRevision = z.number().int().min(1);
+const dawClientId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/, 'Expected a valid client identifier');
+const dawRevision = z.number().int().min(1);
 export const dawExternalEditSchema = z.strictObject({
   client: dawClientId,
   op: z.string().trim().min(1).max(80),
@@ -169,7 +169,7 @@ const createFields = sessionFields.extend({
   groups: fields.groups.default([]), returns: fields.returns.default([]), lanes: fields.lanes.default([]), ingredients: fields.ingredients.default([]), bounces: fields.bounces.default([]),
 });
 
-export function hasValidDawRouting({ lanes, groups, returns }) {
+function hasValidDawRouting({ lanes, groups, returns }) {
   const groupIds = new Set(groups.map((g) => g.id));
   const byId = new Map(lanes.map((l) => [l.id, l]));
   return orderDawReturns({ lanes, groups, returns }) !== null && lanes.every((lane) => {
@@ -306,7 +306,7 @@ const updateMasterOp = z.strictObject({
   automation: masterAutomation.optional(),
 }).refine(hasFields(['op']), 'Provide at least one master field to update');
 
-export const dawEditOpSchema = z.discriminatedUnion('op', [
+const dawEditOpSchema = z.discriminatedUnion('op', [
   mixLaneOp,
   moveClipOp,
   trimClipOp,

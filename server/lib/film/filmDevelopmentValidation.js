@@ -22,7 +22,7 @@ export const FILM_DEVELOPMENT_TYPES = Object.freeze({
   svg: 'image/svg+xml',
 });
 export const FILM_DEVELOPMENT_ID_PATTERN = /^fdv-[0-9a-f-]{36}$/;
-export const FILM_DEVELOPMENT_MAX_SHOT_LINKS = 64;
+const FILM_DEVELOPMENT_MAX_SHOT_LINKS = 64;
 
 const draftId = z.string().regex(/^wr-draft-[0-9a-f-]+$/i, 'Invalid draft id').max(80);
 const shotId = z.string().regex(FILM_SHOT_ID_PATTERN, 'Invalid shot id');

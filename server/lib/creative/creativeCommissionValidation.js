@@ -70,7 +70,7 @@ export {
 
 // Keys allowed for a given ability (the spec keys + the universal `model`). Used
 // by the create-path superRefine to flag a param that doesn't belong to the type.
-export function generationKeysForAbility(ability) {
+function generationKeysForAbility(ability) {
   const spec = ABILITY_GENERATION_SPEC[ability] || ABILITY_GENERATION_SPEC.video;
   return ['model', ...spec.keys];
 }
@@ -92,7 +92,7 @@ const musicTasteEngineId = z.string().trim().max(COMMISSION_MUSIC_TASTE_ENGINE_M
 // caches, and selected source records stay on the owning machine; the bounded
 // recipe produced at fire time is local run provenance, not commission brief
 // data. The brief itself can federate this non-sensitive opt-in configuration.
-export const creativeCommissionMusicTasteSchema = z.object({
+const creativeCommissionMusicTasteSchema = z.object({
   source: z.literal('digital-twin').default('digital-twin'),
   window: z.enum(CREATIVE_COMMISSION_MUSIC_TASTE_WINDOWS).default('month'),
   anchorCount: z.number().int().min(1).max(COMMISSION_MUSIC_TASTE_ANCHOR_MAX).default(3),
@@ -104,7 +104,7 @@ export const creativeCommissionMusicTasteSchema = z.object({
 // No defaults on PATCH: omitted fields must preserve the stored taste config,
 // while null explicitly disables taste mode. The service performs the same
 // absent-vs-empty merge as the other brief fields.
-export const creativeCommissionMusicTasteUpdateSchema = z.object({
+const creativeCommissionMusicTasteUpdateSchema = z.object({
   source: z.literal('digital-twin').optional(),
   window: z.enum(CREATIVE_COMMISSION_MUSIC_TASTE_WINDOWS).optional(),
   anchorCount: z.number().int().min(1).max(COMMISSION_MUSIC_TASTE_ANCHOR_MAX).optional(),
@@ -140,7 +140,7 @@ export const commissionMusicMoodQuerySchema = z.object({
 // surreal, dreamlike, unsettlingly beautiful"); `genre`/`category` are optional
 // lightweight tags (a real taxonomy arrives in Phase 5); `styleSpec` maps to the
 // CD project's styleSpec; `constraints` scopes the run to a universe/series.
-export const creativeCommissionBriefSchema = z.object({
+const creativeCommissionBriefSchema = z.object({
   intent: z.string().trim().max(COMMISSION_INTENT_MAX),
   genre: z.string().trim().max(COMMISSION_BRIEF_TAG_MAX).nullable().optional(),
   category: z.string().trim().max(COMMISSION_BRIEF_TAG_MAX).nullable().optional(),
@@ -156,7 +156,7 @@ export const creativeCommissionBriefSchema = z.object({
 // DAILY schedule can't omit its time and a CUSTOM one can't omit its cron. The
 // resulting cron string (and its final isValidCron check) is computed in the
 // service; here we only assert the shape is internally consistent.
-export const creativeCommissionScheduleSchema = z.object({
+const creativeCommissionScheduleSchema = z.object({
   kind: z.enum(CREATIVE_COMMISSION_SCHEDULE_KINDS),
   // 'HH:MM' 24h local time for DAILY/WEEKLY.
   atLocalTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be HH:MM (24h)').optional(),
@@ -210,7 +210,7 @@ export const creativeCommissionScheduleSchema = z.object({
 // superset (the create-path per-ability strictness is added by the superRefine
 // on the create schema, not here) so a type-specific key like `imageCount` or
 // `episodeCount` is never silently stripped before it reaches sanitizeCommission.
-export const creativeCommissionGenerationSchema = z.object({
+const creativeCommissionGenerationSchema = z.object({
   model: z.string().trim().max(64).nullable().optional(),
   // Every generation key, derived from GENERATION_KEY_DEFS so the bounds live in
   // exactly one place (see the drift note there).
@@ -223,7 +223,7 @@ export const creativeCommissionGenerationSchema = z.object({
 // type-specific key still round-trips. (A PATCH may omit `targetAbility`, so the
 // per-ability strictness the create superRefine adds can't run here; the
 // adapter's `sanitizeGeneration` is the backstop that drops off-type keys.)
-export const creativeCommissionGenerationUpdateSchema = creativeCommissionGenerationSchema;
+const creativeCommissionGenerationUpdateSchema = creativeCommissionGenerationSchema;
 
 // Reusable superRefine: when `generation` is present, reject any key that does
 // not belong to the chosen `targetAbility` (per ABILITY_GENERATION_SPEC), so a
@@ -273,7 +273,7 @@ function refineGenerationForAbilityIfTargetPresent(data, ctx) {
 // behavior). The picker only shows agent-harness (CLI/TUI) providers because an
 // API-type provider injected into an agent task trips the harness-boundary guard
 // (see agentBridge.js). Bounded to 120 chars like the CD project pin.
-export const creativeCommissionAssignmentSchema = z.object({
+const creativeCommissionAssignmentSchema = z.object({
   effort: z.preprocess(v => v === '' ? undefined : v, z.enum(EFFORT_LEVELS).nullable().optional()),
   providerId: z.string().trim().max(200).nullable().optional(),
   model: z.string().trim().max(120).nullable().optional(),
@@ -319,7 +319,7 @@ export const creativeCommissionCreateSchema = z.object({
 // ...patch.brief }` merge would overwrite a stored `constraints.universeId` with
 // an empty default (the absent-vs-empty footgun). With no defaults here, an
 // omitted key stays omitted and the merge preserves the stored value.
-export const creativeCommissionBriefUpdateSchema = z.object({
+const creativeCommissionBriefUpdateSchema = z.object({
   intent: z.string().trim().max(COMMISSION_INTENT_MAX).optional(),
   genre: z.string().trim().max(COMMISSION_BRIEF_TAG_MAX).nullable().optional(),
   category: z.string().trim().max(COMMISSION_BRIEF_TAG_MAX).nullable().optional(),
@@ -336,7 +336,7 @@ export const creativeCommissionBriefUpdateSchema = z.object({
 // digest's >0/<0 test still applies); a 0 score is rejected as meaningless. The
 // note is the steering signal ("less horror, more Magritte") folded into the
 // next run's prompt.
-export const COMMISSION_FEEDBACK_NOTE_MAX = 1000;
+const COMMISSION_FEEDBACK_NOTE_MAX = 1000;
 export const commissionFeedbackTagsSchema = z.array(z.string().trim().min(1).max(40)).max(20);
 export const commissionFeedbackSchema = z.object({
   runId: z.string().trim().min(1).max(120),

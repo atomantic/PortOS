@@ -161,9 +161,9 @@ export function anchorUserExcludes(patterns) {
  *   - `main`: App Management's "Update app" for the PortOS record (`runAppUpdate`), gated on origin holding a commit CI passed that the checkout lacks.
  */
 export const AUTO_UPDATE_CHANNELS = ['release', 'main'];
-export const DEFAULT_AUTO_UPDATE_CHANNEL = 'release';
+const DEFAULT_AUTO_UPDATE_CHANNEL = 'release';
 /** Hours to wait after the last update before starting to look for a window. */
-export const DEFAULT_AUTO_UPDATE_MIN_INTERVAL_HOURS = 6;
+const DEFAULT_AUTO_UPDATE_MIN_INTERVAL_HOURS = 6;
 export const AUTO_UPDATE_MIN_INTERVAL_HOURS_MIN = 1;
 export const AUTO_UPDATE_MIN_INTERVAL_HOURS_MAX = 24 * 30;
 

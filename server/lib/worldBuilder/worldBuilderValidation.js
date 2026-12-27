@@ -27,7 +27,7 @@ export const WORLD_PROJECT_SCHEMA_VERSION = 2;
  * (the image model edits the view image) or `local-depth` (Depth Anything V2
  * Small on this machine). Each map on the catalog item records its own source.
  */
-export const WORLD_MAP_SOURCES = Object.freeze([...IMAGE_GEN_MODES, LOCAL_SURFACE_MAP_MODE]);
+const WORLD_MAP_SOURCES = Object.freeze([...IMAGE_GEN_MODES, LOCAL_SURFACE_MAP_MODE]);
 const depthProvider = z.enum(WORLD_MAP_SOURCES);
 
 // An agent as a person picks it: blank model or effort means the provider's default.
@@ -170,7 +170,7 @@ export const putWorldRolesSchema = z.partialRecord(role, agentInput.nullable())
   .refine((patch) => Object.keys(patch).length > 0, 'nothing to change');
 
 /** Start a run. `agent` overrides the role's assigned agent for this run only. */
-export const WORLD_BRIEF_MAX = 2000;
+const WORLD_BRIEF_MAX = 2000;
 const brief = z.string().trim().min(1).max(WORLD_BRIEF_MAX);
 // A concept run designs new subjects from a brief (optionally of one type); the others act on a linked concept.
 const conceptRunInput = z.object({

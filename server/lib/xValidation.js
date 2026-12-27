@@ -15,7 +15,7 @@ export const xAccountSchema = z.object({
 export const xAccountUpdateSchema = xAccountSchema.partial();
 
 export const X_DRAFT_MAX_IMAGES = 4;
-export const X_DRAFT_MAX_VIDEOS = 1;
+const X_DRAFT_MAX_VIDEOS = 1;
 export const X_DRAFT_IMAGE_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 export const X_DRAFT_VIDEO_EXTENSIONS = Object.freeze(['.mp4', '.m4v', '.mov', '.webm']);
 const VIDEO_HISTORY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
@@ -38,7 +38,7 @@ const xDraftTagSchema = z.preprocess(
 
 const X_STATUS_URL_CAPTURE = /^https:\/\/(?:x|twitter)\.com\/(?:(?:[A-Za-z0-9_]{1,15}|i)\/)?status\/(\d{1,25})(?:[/?#].*)?$/i;
 
-export const xPublishedRemoteIdSchema = z.preprocess(
+const xPublishedRemoteIdSchema = z.preprocess(
   (value) => {
     if (value === null || value === undefined) return value;
     if (typeof value !== 'string') return value;
@@ -54,7 +54,7 @@ export const xDraftLinkSchema = z.object({
   publishedRemoteId: xPublishedRemoteIdSchema,
 }).strict();
 
-export const xDraftAttachmentRefSchema = z.object({
+const xDraftAttachmentRefSchema = z.object({
   kind: z.enum(['image', 'video']),
   ref: z.string().trim().min(1).max(256),
 }).strict().superRefine((value, ctx) => {
@@ -70,7 +70,7 @@ export const xDraftAttachmentRefSchema = z.object({
   }
 });
 
-export const xDraftAttachmentsSchema = z.array(xDraftAttachmentRefSchema).max(X_DRAFT_MAX_IMAGES).superRefine((items, ctx) => {
+const xDraftAttachmentsSchema = z.array(xDraftAttachmentRefSchema).max(X_DRAFT_MAX_IMAGES).superRefine((items, ctx) => {
   const seen = new Set();
   let videos = 0;
   let images = 0;
