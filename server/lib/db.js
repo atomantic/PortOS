@@ -11,8 +11,8 @@
 import pg from 'pg';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isTestRunner } from './runtimeEnv.js';
-import { assertDatabaseAdmission, createDatabaseMaintenanceJournal } from './databaseMaintenanceJournal.js';
-import { assertDatabasePoolAuthority } from './databaseAuthority.js';
+import { assertDatabaseAdmission, assertDatabaseAdmissionAsync, createDatabaseMaintenanceJournal } from './databaseMaintenanceJournal.js';
+import { assertDatabasePoolAuthority, assertDatabasePoolAuthorityAsync } from './databaseAuthority.js';
 import { createDatabaseRestoreRecovery, databaseRestoreRecoveryError } from './databaseRestoreRecovery.js';
 import { normalizePgParams } from './pgJson.js';
 import { DATABASE_MAINTENANCE_SCHEMA_SQL, databaseMaintenanceSchemaHealthy } from './databaseMaintenanceSchema.js';
@@ -144,8 +144,9 @@ const NORMALIZING_CLIENT_HANDLER = {
   },
 };
 
-// Admission is synchronous, before any pool checkout. A maintenance operation
-// closes admission and drains existing operations (including whole transactions)
+// Admission runs coalesced async filesystem probes before any pool checkout,
+// then re-verifies in-memory maintenance state. A maintenance operation closes
+// admission and drains existing operations (including whole transactions)
 // before touching the schema. Only its async context can run reconciliation.
 const databaseContext = new AsyncLocalStorage();
 const DATABASE_DRAIN_TIMEOUT_MS = 120_000;
@@ -221,26 +222,70 @@ function databaseRestoreBusyError() {
 // maintenance context (or work it started while live) carries one.
 const restoreRecoveryContext = (store) => (store?.active ? store.restoreRecoveryId : undefined);
 
+// Single-flight coalescing for concurrent admission checks: simultaneous queries
+// on the same wave share one parallel set of three async stat calls, and the
+// slot clears before callers resume so later waves always re-probe disk.
+let admissionProbeInFlight = null;
+
+async function captureGuardError(check) {
+  try {
+    await check();
+    return null;
+  } catch (err) {
+    return err;
+  }
+}
+
+function probeDatabaseAdmission() {
+  if (!admissionProbeInFlight) {
+    const probe = Promise.all([
+      captureGuardError(() => assertDatabaseAdmissionAsync()),
+      captureGuardError(() => assertDatabasePoolAuthorityAsync(POOL_CONFIG)),
+      captureGuardError(() => restoreRecovery.assertAdmissionAsync()),
+    ]).finally(() => {
+      if (admissionProbeInFlight === probe) admissionProbeInFlight = null;
+    });
+    admissionProbeInFlight = probe;
+  }
+  return admissionProbeInFlight;
+}
+
 async function databaseOperation(fn) {
   assertTestRunnerAdmission();
-  // A process-local restore context cannot bypass a durable cutover fence,
-  // and a pool still naming a cutover's retired backend never reaches it.
-  assertDatabaseAdmission();
-  assertDatabasePoolAuthority(POOL_CONFIG);
   const parent = databaseContext.getStore();
-  if (maintenanceActive && !parent?.active) throw maintenanceError();
-  const restoreRecoveryId = restoreRecoveryContext(parent);
-  if (!restoreRecoveryId) restoreRecovery.assertAdmission();
-  const context = { active: true, restoreRecoveryId };
-  activeOperations += 1;
+  const admittedByActiveParent = Boolean(parent?.active);
+  const initialRestoreRecoveryId = restoreRecoveryContext(parent);
+  if (admittedByActiveParent) activeOperations += 1;
+  let counted = admittedByActiveParent;
+  const context = { active: false, restoreRecoveryId: undefined };
   try {
-    return await databaseContext.run(context, () => fn());
-  } catch (err) {
-    throw translateConnectionError(translateExtensionLibraryError(err));
+    // A process-local restore context cannot bypass a durable cutover fence,
+    // and a pool still naming a cutover's retired backend never reaches it.
+    const [maintenanceErr, authorityErr, restoreRecoveryErr] = await probeDatabaseAdmission();
+    if (maintenanceErr) throw maintenanceErr;
+    if (authorityErr) throw authorityErr;
+    // Re-check in-memory maintenance and restore-recovery state after the async
+    // probe resolves so a drain that started mid-probe rejects ordinary queries.
+    if (maintenanceActive && !admittedByActiveParent && !parent?.active) throw maintenanceError();
+    const restoreRecoveryId = restoreRecoveryContext(parent) ?? initialRestoreRecoveryId;
+    if (!restoreRecoveryId && restoreRecoveryErr) throw restoreRecoveryErr;
+    context.active = true;
+    context.restoreRecoveryId = restoreRecoveryId;
+    if (!counted) {
+      activeOperations += 1;
+      counted = true;
+    }
+    try {
+      return await databaseContext.run(context, () => fn());
+    } catch (err) {
+      throw translateConnectionError(translateExtensionLibraryError(err));
+    }
   } finally {
     context.active = false;
-    activeOperations -= 1;
-    if (activeOperations === 0) resolveDatabaseDrain?.();
+    if (counted) {
+      activeOperations -= 1;
+      if (activeOperations === 0) resolveDatabaseDrain?.();
+    }
   }
 }
 

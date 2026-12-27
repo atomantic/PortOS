@@ -7,6 +7,7 @@
  */
 
 import { lstatSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { lstat, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from './schema/index.js';
@@ -77,6 +78,26 @@ export function createDatabaseAuthority(dataDir = PATHS.data) {
     return value;
   };
 
+  const readAsync = async () => {
+    let fileStat;
+    try { fileStat = await stat(recordPath); } catch (err) {
+      if (err.code === 'ENOENT') return null;
+      throw unreadableError();
+    }
+    // Re-parse only when the file changes; the check runs on every pooled query.
+    const key = `${fileStat.ino}:${fileStat.size}:${fileStat.mtimeMs}`;
+    if (cache.key === key) return cache.value;
+    let value;
+    try {
+      if (!(await lstat(recordPath)).isFile()) throw unreadableError();
+      value = authoritySchema.parse(JSON.parse(await readFile(recordPath, 'utf8')));
+    } catch {
+      throw unreadableError();
+    }
+    cache = { key, value };
+    return value;
+  };
+
   // Durable replace: a later cutover (e.g. back again) supersedes the record.
   const record = ({ operationId, source, target }) => {
     assertNotRealDataWrite(recordPath, 'database authority record');
@@ -98,8 +119,15 @@ export function createDatabaseAuthority(dataDir = PATHS.data) {
     return authority;
   };
 
-  return { read, record, assertPool, sameEndpoint };
+  const assertPoolAsync = async (pool) => {
+    const authority = await readAsync();
+    if (authority && sameEndpoint(pool, authority.source) && !sameEndpoint(pool, authority.target)) throw staleBackendError();
+    return authority;
+  };
+
+  return { read, readAsync, record, assertPool, assertPoolAsync, sameEndpoint };
 }
 
 const authority = createDatabaseAuthority();
 export const assertDatabasePoolAuthority = authority.assertPool;
+export const assertDatabasePoolAuthorityAsync = authority.assertPoolAsync;

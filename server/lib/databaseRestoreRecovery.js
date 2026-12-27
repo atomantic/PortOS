@@ -27,6 +27,7 @@
  * before reopening admission.
  */
 import { linkSync, lstatSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from './schema/index.js';
@@ -76,6 +77,20 @@ export function createDatabaseRestoreRecovery(dataDir = PATHS.data) {
 
   const assertAdmission = () => {
     if (isFenced()) throw databaseRestoreRecoveryError();
+  };
+
+  const isFencedAsync = async () => {
+    if (pendingRelease) return true;
+    try {
+      await lstat(recordPath);
+      return true;
+    } catch (err) {
+      return Boolean(pendingRelease) || err.code !== 'ENOENT';
+    }
+  };
+
+  const assertAdmissionAsync = async () => {
+    if (await isFencedAsync()) throw databaseRestoreRecoveryError();
   };
 
   // null when no restore is pending; throws (fails closed) when the record
@@ -146,5 +161,5 @@ export function createDatabaseRestoreRecovery(dataDir = PATHS.data) {
     pendingRelease = null;
   };
 
-  return { path: recordPath, isFenced, assertAdmission, read, begin, markCommitted, release };
+  return { path: recordPath, isFenced, isFencedAsync, assertAdmission, assertAdmissionAsync, read, begin, markCommitted, release };
 }

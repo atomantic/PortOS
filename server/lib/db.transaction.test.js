@@ -245,6 +245,8 @@ describe('database restore admission', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(replay).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(releaseQuery).toBeTypeOf('function'));
+    expect(replay).not.toHaveBeenCalled();
     releaseQuery();
     await nestedQuery;
     await maintenance;
