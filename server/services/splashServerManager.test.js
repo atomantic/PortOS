@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   storedModels: [],
   readProvider: vi.fn(),
   updateProvider: vi.fn(),
+  syncSplash: vi.fn(),
 }));
 vi.mock('../lib/childProcess.js', async (original) => ({
   ...await original(),
@@ -47,6 +48,9 @@ vi.mock('./settings.js', () => ({
 vi.mock('./provider/providers.js', () => ({
   getProviderById: mocks.readProvider,
   updateProvider: mocks.updateProvider,
+}));
+vi.mock('./provider/providerServices.js', () => ({
+  syncSplashServiceInstances: mocks.syncSplash,
 }));
 vi.mock('./splashManagedRuntime.js', async (original) => ({
   ...await original(),
@@ -883,3 +887,62 @@ it('protects configured local GGUFs and removes private stage/cache only after t
   await expect(readFile(join(cache, 'fixture'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await readFile(join(store, 'blobs', `sha256-${digest}`), 'utf8')).toBe(contents);
 });
+
+it('disables the derived service on removeSplashSlot and re-syncs when the port is reused', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await installSplashRuntime();
+  const slot = { port: 8010, name: 'Slot A', model: 'inkling2-mini', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  await saveSplashSlot(slot);
+  expect(mocks.syncSplash).toHaveBeenLastCalledWith(
+    [{ port: 8010, name: 'Slot A', model: 'inkling2-mini' }],
+    {},
+  );
+
+  mocks.syncSplash.mockClear();
+  await removeSplashSlot(8010);
+  expect(mocks.syncSplash).toHaveBeenCalledExactlyOnceWith([], { disablePorts: [8010] });
+
+  mocks.syncSplash.mockClear();
+  await saveSplashSlot({ ...slot, name: 'Reused Slot', model: 'qwen4-35b-a3b' });
+  expect(mocks.syncSplash).toHaveBeenCalledExactlyOnceWith(
+    [{ port: 8010, name: 'Reused Slot', model: 'qwen4-35b-a3b' }],
+    {},
+  );
+});
+
+it('prevents a stale getSplashSlots status refresh from reverting a concurrent save or removal', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  await installSplashRuntime();
+  const initial = { port: 8010, name: 'Original', model: 'inkling2-mini', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
+  await saveSplashSlot(initial);
+  mocks.syncSplash.mockClear();
+
+  const probeGate = Promise.withResolvers();
+  const probeEntered = Promise.withResolvers();
+  mocks.probe.mockImplementation(async (model, options) => {
+    if (options?.port === 8010) {
+      probeEntered.resolve();
+      await probeGate.promise;
+    }
+    return { state: 'missing' };
+  });
+
+  // Start a slow status GET that snapshots port 8010 with inkling2-mini.
+  const slowGet = getSplashSlots();
+  await probeEntered.promise;
+
+  // Concurrently save a new model on port 8010 while the GET is still probing.
+  await saveSplashSlot({ ...initial, name: 'Updated', model: 'qwen4-35b-a3b' });
+  expect(mocks.syncSplash).toHaveBeenCalledWith(
+    [{ port: 8010, name: 'Updated', model: 'qwen4-35b-a3b' }],
+    {},
+  );
+
+  // Release the stale GET and confirm its shouldApply guard refuses to revert the save.
+  probeGate.resolve();
+  await slowGet;
+  const getSyncCall = mocks.syncSplash.mock.calls.find(([, opts]) => opts?.reconcileAbsent === true);
+  expect(getSyncCall).toBeDefined();
+  expect(getSyncCall[1].shouldApply()).toBe(false);
+});
+

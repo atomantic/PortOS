@@ -174,11 +174,16 @@ export async function readSplashLocalCandidates(installedVersion) {
   })));
 }
 
-async function syncSplashTargetsToGraph(targets) {
-  if (!Array.isArray(targets) || targets.length === 0) return;
+// Monotonic generation bumped after Splash config/install mutations so a slow
+// status GET snapshot can never revert a concurrent save, removal, or uninstall.
+let splashConfigGeneration = 0;
+
+async function syncSplashTargetsToGraph(targets, options = {}) {
+  const list = Array.isArray(targets) ? targets : [];
+  if (list.length === 0 && !options.reconcileAbsent && !(options.disablePorts?.length > 0)) return;
   try {
     const { syncSplashServiceInstances } = await import('./provider/providerServices.js');
-    await syncSplashServiceInstances(targets);
+    await syncSplashServiceInstances(list, options);
   } catch (err) {
     console.log(`ℹ️ Splash: skipped provider graph sync (${err.message})`);
   }
@@ -187,6 +192,7 @@ async function syncSplashTargetsToGraph(targets) {
 export async function getSplashSlots() {
   const supported = usesInstallSidecars() && await supportsManagedSplash();
   if (!supported) return { supported, slots: [] };
+  const generation = splashConfigGeneration;
   const version = await readInstalledSplashVersion();
   const slots = await configuredSplashSlots();
   const prepared = version ? await readPreparedSplashModels(version) : [];
@@ -215,7 +221,10 @@ export async function getSplashSlots() {
       };
     })),
   };
-  if (result.installed) await syncSplashTargetsToGraph(splashPresetTargets(result));
+  await syncSplashTargetsToGraph(result.installed ? splashPresetTargets(result) : [], {
+    reconcileAbsent: true,
+    shouldApply: () => generation === splashConfigGeneration,
+  });
   return result;
 }
 
@@ -231,6 +240,7 @@ export function saveSplashSlot(input) {
     if (status.active || await target.hasListener()) throw fail('Stop this instance and free its port before changing its settings.');
     if (status.owned) await target.remove(status);
     await writeSlots(slots => [...slots.filter(item => item.port !== slot.port), slot]);
+    splashConfigGeneration += 1;
     await syncSplashTargetsToGraph([{ port: slot.port, name: slot.name, model: slot.model }]);
     emitToOperators('providers:changed');
     return { slot };
@@ -247,6 +257,8 @@ export function removeSplashSlot(port) {
     if (status.active || await target.hasListener()) throw fail('Stop this instance before removing it.');
     if (status.owned) await target.remove(status);
     await writeSlots(slots => slots.filter(item => item.port !== port));
+    splashConfigGeneration += 1;
+    await syncSplashTargetsToGraph([], { disablePorts: [port] });
     // Retain shared downloaded weights and the slot's recoverable cache.
     emitToOperators('providers:changed');
     return { removed: true };
@@ -464,6 +476,7 @@ export async function installSplashRuntime({ onProgress = () => {}, signal, expe
         if (status.owned) await daemon.remove(status);
       }
       await installPinnedSplash({ previousVersion: version, modelId: model.id, emit: guardedProgress(onProgress), signal });
+      splashConfigGeneration += 1;
       return { success: true, message: `Splash ${SPLASH_VERSION} and ${model.label} are installed. Start Splash when ready.` };
     };
     return version === SPLASH_VERSION ? withBundleRead(runInstall) : withBundleWrite('install', runInstall);
@@ -533,6 +546,7 @@ export function upgradeSplashRuntime({ onProgress = () => {}, signal, expectedMo
     }
     try {
       await installPinnedSplash({ previousVersion: version, modelId: model.id, emit, signal });
+      splashConfigGeneration += 1;
     } catch (err) {
       if ((primaryWasRunning || companionWasRunning) && !signal?.aborted) {
         await restorePreviousSplashAfterFailedUpgrade({ version, model, primaryWasRunning, companionWasRunning, emit });
@@ -652,6 +666,7 @@ export function saveSplashModel(modelId) {
         splash: { ...settings.localLlm?.splash, model: model.id },
       },
     }), { actor: 'user' });
+    splashConfigGeneration += 1;
     await syncSplashTargetsToGraph([{ port: PORT, name: 'Splash (primary)', model: model.id }]);
     emitToOperators('providers:changed');
     const version = await readInstalledSplashVersion();
@@ -750,6 +765,9 @@ export function uninstallSplashRuntime() {
     if (stoppedOwned) await daemon.remove(status);
     await removeSplashRelease(version);
     startTimedOut = false;
+    splashConfigGeneration += 1;
+    await syncSplashTargetsToGraph([], { reconcileAbsent: true });
+    emitToOperators('providers:changed');
     return { success: true, message: 'Splash uninstalled. Model files were kept.' };
   });
 }

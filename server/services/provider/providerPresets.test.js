@@ -35,10 +35,15 @@ vi.mock('./providerRuntimeInstaller.js', async (importOriginal) => ({
   peekProviderRuntimeStatuses: () => ({ pi: { installed: true, version: '1.0.0' }, claude: { installed: true, version: '2.0.0' } }),
 }));
 const syncSplashMock = vi.hoisted(() => vi.fn());
-vi.mock('./providerServices.js', () => ({
-  listServices: vi.fn(async () => ({ services: [] })),
-  syncSplashServiceInstances: syncSplashMock,
-}));
+vi.mock('./providerServices.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    listServices: vi.fn(async () => ({ services: [] })),
+    isManagedSplashConnection: actual.isManagedSplashConnection,
+    managedSplashConnectionId: actual.managedSplashConnectionId,
+    syncSplashServiceInstances: syncSplashMock,
+  };
+});
 const toolkitState = vi.hoisted(() => ({ toolkit: null }));
 vi.mock('../../lib/aiToolkitState.js', () => ({ requireToolkit: () => toolkitState.toolkit }));
 
@@ -46,6 +51,7 @@ const { createProviderService } = await import('../../lib/aiToolkit/providers.js
 const graph = await import('./providerGraph.js');
 const composite = await import('../compositeProviders.js');
 const presets = await import('./providerPresets.js');
+const { managedSplashConnectionId } = await import('./providerServices.js');
 const { buildCliChildEnv } = await import('../../lib/cliChildEnv.js');
 const { buildTuiInvocation } = await import('../../lib/tuiHandshake.js');
 const { providerModeGroups } = await import('../../lib/aiToolkit/internal/providerModes.js');
@@ -72,8 +78,10 @@ beforeEach(async () => {
     for (const target of targets) {
       const slug = `splash-${target.port}`;
       const origin = `http://127.0.0.1:${target.port}`;
+      const existing = graphState.current.connections.find((conn) => conn.slug === slug);
+      if (existing && existing.id !== managedSplashConnectionId(target.port)) continue;
       const next = {
-        id: uuid(8),
+        id: managedSplashConnectionId(target.port),
         revision: 1,
         enabled: true,
         credentialVia: 'stored',
@@ -161,6 +169,23 @@ describe('createPresetFromComposite', () => {
       envVars: { ANTHROPIC_MODEL: nextModel },
     });
     expect(legacy).toMatchObject({ defaultModel: model, envVars: { ANTHROPIC_MODEL: model } });
+  });
+  it('does not bind a saved Splash preset to a colliding non-managed connection sharing splash-<port>', async () => {
+    const colliding = {
+      id: uuid(9), revision: 1, enabled: true, credentialVia: 'stored', kind: 'api', label: 'User API',
+      slug: 'splash-8010', definitionId: 'openai', plan: 'paid',
+      transports: { openai: { baseUrl: 'https://api.openai.com/v1' } },
+      credentials: { apiKey: 'sk-unrelated' }, catalog: { state: 'known', models: ['gpt-5'] },
+    };
+    graphState.current.connections.push(structuredClone(colliding));
+    slots.mockResolvedValue({ supported: true, installed: true, slots: [custom] });
+
+    const created = await presets.createPresetFromComposite({ ...input, name: 'Safe Static Splash' });
+    expect(created).toMatchObject({ name: 'Safe Static Splash', endpoint: 'http://127.0.0.1:8010/v1', defaultModel: model });
+    expect(created.serviceId).toBeUndefined();
+    expect(created.harnessId).toBeUndefined();
+    expect(created.method).toBeUndefined();
+    expect(graphState.current.connections.find((conn) => conn.slug === 'splash-8010')).toEqual(colliding);
   });
   it('saves the configured primary and independent Glimmer companion without requiring a service record', async () => {
     slots.mockResolvedValue({ supported: true, installed: true, primaryModel: 'inkling2-mini', companionSupported: true, slots: [] });

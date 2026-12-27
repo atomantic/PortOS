@@ -13,9 +13,9 @@ import { isCompositeProviderId, PRESET_ONLY_MESSAGE } from '../../lib/provider/p
 import { allocateServiceSlug } from '../../lib/provider/providerServiceInstances.js';
 import { listCredentialBootstraps } from '../credentialBootstrapApps.js';
 import { describeCompositeProvider, resolveCompositeParts } from '../compositeProviders.js';
-import { providerGraphEnabled, reconcileProviderGraph, requireProviderGraph } from './providerGraph.js';
+import { findConnectionByRef, providerGraphEnabled, reconcileProviderGraph, requireProviderGraph } from './providerGraph.js';
 import { readGraph } from './providerGraphStore.js';
-import { syncSplashServiceInstances } from './providerServices.js';
+import { isManagedSplashConnection, syncSplashServiceInstances } from './providerServices.js';
 
 /**
  * PRESET orchestration (#7565, epic #7561): the store-backed half of
@@ -115,8 +115,11 @@ async function splashPreset({ splashPort, harnessId, method, model }) {
   if (!harness?.enabled) throw new ServerError('Enable this harness before saving a preset.', { status: 400, code: 'harness-disabled' });
   const origin = `http://127.0.0.1:${target.port}`;
   const serviceSlug = splashServiceSlug(target.port);
+  let linkedToGraph = false;
   if (providerGraphEnabled()) {
     await syncSplashServiceInstances([target]);
+    const graph = await readGraph();
+    linkedToGraph = isManagedSplashConnection(findConnectionByRef(graph, serviceSlug), target.port);
   }
   const binding = firstCompatibleBinding(harnessId, resolveServiceInstance('splash'));
   const { record, error } = materializeRouteOutcome({
@@ -129,7 +132,7 @@ async function splashPreset({ splashPort, harnessId, method, model }) {
     selection: { model }, overrides: { models: [model], timeout: 900000 },
   });
   if (error) throw new ServerError(error.message, { status: 400, code: error.code });
-  if (!providerGraphEnabled()) {
+  if (!linkedToGraph) {
     delete record.serviceId;
     delete record.harnessId;
     delete record.method;
