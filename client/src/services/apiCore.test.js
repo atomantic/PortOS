@@ -20,6 +20,7 @@ import {
   request,
   uploadBody,
   isServerUnreachable,
+  SILENT_REQUEST_HEADER,
 } from './apiCore.js';
 import { installActionFeedback, getPendingActionCount } from './actionFeedback.js';
 import { isDatabaseUnavailable, resetDatabaseStatus } from './databaseStatus.js';
@@ -147,10 +148,17 @@ describe('request() error path (now delegating to throwApiError)', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it('stays silent when { silent: true } is passed', async () => {
+  it('stays silent when { silent: true } is passed and attaches the silent-intent header', async () => {
     global.fetch.mockResolvedValue(makeResponse({ status: 500, json: { error: 'boom' } }));
     await expect(request('/x', { silent: true })).rejects.toMatchObject({ status: 500 });
     expect(toast.error).not.toHaveBeenCalled();
+    expect(global.fetch.mock.calls[0][1].headers[SILENT_REQUEST_HEADER]).toBe('1');
+  });
+
+  it('omits the silent-intent header on non-silent requests', async () => {
+    global.fetch.mockResolvedValue(makeResponse({ status: 200, ok: true, json: { ok: true } }));
+    await expect(request('/x')).resolves.toEqual({ ok: true });
+    expect(global.fetch.mock.calls[0][1].headers).not.toHaveProperty(SILENT_REQUEST_HEADER);
   });
 
   it('suppresses the PLATFORM_UNAVAILABLE warning toast too when { silent: true } is passed', async () => {
@@ -191,19 +199,22 @@ describe('request() error path (now delegating to throwApiError)', () => {
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('No response from the PortOS server (HTTP 502)'));
   });
 
-  it('suppresses error toasts and marks database status unavailable on DATABASE_UNAVAILABLE', async () => {
-    const dbError = {
-      error: 'PostgreSQL is not reachable, so features that use the database are unavailable.',
-      code: 'DATABASE_UNAVAILABLE',
-    };
-    global.fetch.mockResolvedValue(makeResponse({ status: 503, json: dbError }));
+  it.each(['DATABASE_UNAVAILABLE', 'DATABASE_STATUS_UNAVAILABLE'])(
+    'suppresses error toasts and marks database status unavailable on %s',
+    async (code) => {
+      const dbError = {
+        error: 'PostgreSQL is not reachable, so features that use the database are unavailable.',
+        code,
+      };
+      global.fetch.mockResolvedValue(makeResponse({ status: 503, json: dbError }));
 
-    const err = await request('/brain/notes').catch((e) => e);
-    expect(err).toMatchObject({ status: 503, code: 'DATABASE_UNAVAILABLE', toasted: true });
-    expect(isDatabaseUnavailable()).toBe(true);
-    expect(toast.error).not.toHaveBeenCalled();
-    expect(toast).not.toHaveBeenCalled();
-  });
+      const err = await request('/brain/notes').catch((e) => e);
+      expect(err).toMatchObject({ status: 503, code, toasted: true });
+      expect(isDatabaseUnavailable()).toBe(true);
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(toast).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects with SERVER_UNREACHABLE code when fetch fails to connect', async () => {
     global.fetch.mockRejectedValue(new Error('Connection refused'));

@@ -2,11 +2,20 @@
  * Shared client state for PostgreSQL database availability.
  *
  * Both HTTP (`apiCore.js`) and socket (`useErrorNotifications.js`) error
- * channels report `DATABASE_UNAVAILABLE` here instead of stacking duplicate
- * error toasts. `DatabaseStatusBanner` subscribes via `useSyncExternalStore`,
- * polls `/api/database/status` with backoff while unavailable, and clears the
- * outage state once PostgreSQL connectivity recovers.
+ * channels report `DATABASE_UNAVAILABLE` and `DATABASE_STATUS_UNAVAILABLE` here
+ * instead of stacking duplicate error toasts. `DatabaseStatusBanner` subscribes
+ * via `useSyncExternalStore`, polls `/api/database/status` with backoff while
+ * unavailable, and clears the outage state once PostgreSQL connectivity recovers.
  */
+
+export const DATABASE_UNAVAILABLE_CODES = new Set([
+  'DATABASE_UNAVAILABLE',
+  'DATABASE_STATUS_UNAVAILABLE',
+]);
+
+export function isDatabaseUnavailableCode(code) {
+  return DATABASE_UNAVAILABLE_CODES.has(code);
+}
 
 const INITIAL_STATE = Object.freeze({
   unavailable: false,

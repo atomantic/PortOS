@@ -12,6 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from './childProcess.js';
+import { mapWithConcurrency } from './mapWithConcurrency.js';
 import { isVitestRunner } from './runtimeEnv.js';
 
 export { syncDirectorySync, writeDurableExclusiveSync } from './fileDurability.js';
@@ -600,6 +601,8 @@ export function formatBytes(bytes) {
 // FILENAME / MIME HELPERS (shared by uploads, attachments, screenshots routes)
 // =============================================================================
 
+const DEFAULT_DIRECTORY_SCAN_CONCURRENCY = 32;
+
 /**
  * List a directory, keep entries whose extension matches `extensions`, stat
  * each, and project the survivors through `mapEntry(name, fullPath, stat)`.
@@ -617,12 +620,18 @@ export function formatBytes(bytes) {
  *   reports `!isFile()` are dropped before `mapEntry` runs (skips directories
  *   with matching extensions). Pass `false` to match the gallery's legacy
  *   behavior (only drops on stat failure).
+ * - `concurrency` (default `32`): maximum number of in-flight `stat` +
+ *   `mapEntry` operations so large directories do not saturate the libuv
+ *   threadpool or exhaust file descriptors.
  *
  * Missing directory → `[]` (no surprise 500 on a fresh install). Stat errors
  * on individual entries → drop that entry (matches the prior per-site
  * `.catch(() => null)` pattern).
  */
-export async function listDirectoryByExtension(dir, { extensions, mapEntry, requireRegularFile = true } = {}) {
+export async function listDirectoryByExtension(
+  dir,
+  { extensions, mapEntry, requireRegularFile = true, concurrency = DEFAULT_DIRECTORY_SCAN_CONCURRENCY } = {},
+) {
   if (!Array.isArray(extensions) || extensions.length === 0) {
     throw new Error('listDirectoryByExtension: extensions allowlist is required');
   }
@@ -635,13 +644,13 @@ export async function listDirectoryByExtension(dir, { extensions, mapEntry, requ
     throw err;
   });
   const filtered = names.filter((name) => allowed.has((extname(name) || '').toLowerCase()));
-  const entries = await Promise.all(filtered.map(async (name) => {
+  const entries = await mapWithConcurrency(filtered, concurrency, async (name) => {
     const fullPath = join(dir, name);
     const s = await stat(fullPath).catch(() => null);
     if (!s) return null;
     if (requireRegularFile && !s.isFile()) return null;
     return mapEntry(name, fullPath, s);
-  }));
+  });
   return entries.filter((v) => v != null);
 }
 

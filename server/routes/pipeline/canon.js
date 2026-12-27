@@ -16,8 +16,8 @@ import { mapServiceError } from './shared.js';
 const router = Router();
 
 router.get('/series/:id/canon-readiness', asyncHandler(async (req, res) => {
-  await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
-  const report = await checkSeriesCanonReadiness(req.params.id).catch((err) => { throw mapServiceError(err); });
+  const series = await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
+  const report = await checkSeriesCanonReadiness(req.params.id, { series }).catch((err) => { throw mapServiceError(err); });
   res.json(report);
 }));
 

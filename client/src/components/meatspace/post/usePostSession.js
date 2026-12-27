@@ -493,12 +493,20 @@ export function usePostSession() {
     const avgResponseMs = answered.length > 0 ? totalResponseMs / answered.length : timeLimitMs;
     const speedBonus = Math.max(0, 1 - avgResponseMs / timeLimitMs);
     const isLearnDrill = LEARN_DRILL_TYPES.includes(drill.type);
-    // Learn is untimed recall, so its score is the share recalled (as the server scores it).
-    const score = isLearnDrill
-      ? Math.round(correctRatio * 100)
-      : Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100)));
-
     const isMemoryDrill = MEMORY_DRILL_TYPES.includes(drill.type);
+    const isSelfPacedMemory = isMemoryDrill && drill.selfPaced === true;
+    // Learn and self-paced memory drills are untimed recall, so their score is
+    // pure accuracy. Timed memory drills scale speed bonus by accuracy so 0%
+    // accuracy always yields 0. Non-memory timed drills keep the existing formula.
+    let score;
+    if (isLearnDrill || isSelfPacedMemory) {
+      score = Math.round(correctRatio * 100);
+    } else if (isMemoryDrill) {
+      score = Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2 * correctRatio) * 100)));
+    } else {
+      score = Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100)));
+    }
+
     return {
       id: newRunId(),
       module: isMemoryDrill ? 'memory' : isLearnDrill ? 'learn' : 'mental-math',
@@ -928,7 +936,7 @@ export function usePostSession() {
     // that was actually persisted/toasted whenever weights aren't uniform
     // (issue #2099 codex review).
     setSessionScore(session.score);
-    toast.success(`POST complete — score: ${session.score}`);
+    toast.success(`Brain Training complete — score: ${session.score}`);
     setState(STATES.SAVED);
     return session;
   }, [drillResults, isTraining, conditions, legacyTags, runId, sessionPlan, benchmark]);

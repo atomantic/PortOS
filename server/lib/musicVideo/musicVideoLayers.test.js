@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { documentSceneVisualLayer, isLayeredComposition, isSelfDrawnLayer, sceneRenderReady, sceneVisualLayer } from './musicVideoLayers.js';
+import {
+  canRewindFootage, documentSceneVisualLayer, isLayeredComposition, isSelfDrawnLayer, rewindFootageUnavailableReason, sceneRenderReady, sceneVisualLayer,
+} from './musicVideoLayers.js';
 
 describe('musicVideoLayers', () => {
   it('treats composed, document and Blender renders as layered, concat and code as footage-only', () => {
@@ -58,5 +60,26 @@ describe('sharedTakeExtraSec', () => {
     const { sharedTakeExtraSec } = await import('./musicVideoLayers.js');
     const first = piece('a', 0, 1.75);
     expect(sharedTakeExtraSec(first, [first, piece('b', 5, 9, { videoHistoryId: 'other' })])).toBe(0);
+  });
+});
+
+describe('rewindFootageUnavailableReason', () => {
+  it('returns null when footage rewind is supported and explains why when unavailable', () => {
+    expect(canRewindFootage({ visualLayer: 'footage' }, 'concat')).toBe(true);
+    expect(rewindFootageUnavailableReason({ visualLayer: 'footage' }, 'concat')).toBeNull();
+    expect(canRewindFootage({ visualLayer: 'footage' }, 'composed')).toBe(true);
+    expect(rewindFootageUnavailableReason({ visualLayer: 'footage' }, 'composed')).toBeNull();
+
+    expect(canRewindFootage({ shotMode: 'performance' }, 'concat')).toBe(false);
+    expect(rewindFootageUnavailableReason({ shotMode: 'performance' }, 'concat')).toMatch(/lip-sync performance/i);
+
+    expect(canRewindFootage({ visualLayer: 'still' }, 'composed')).toBe(false);
+    expect(rewindFootageUnavailableReason({ visualLayer: 'still' }, 'composed')).toMatch(/still/i);
+
+    expect(canRewindFootage({ visualLayer: 'card' }, 'composed')).toBe(false);
+    expect(rewindFootageUnavailableReason({ visualLayer: 'card' }, 'composed')).toMatch(/non-footage/i);
+
+    expect(canRewindFootage({ visualLayer: 'footage' }, 'document')).toBe(false);
+    expect(rewindFootageUnavailableReason({ visualLayer: 'footage' }, 'document')).toMatch(/render mode/i);
   });
 });

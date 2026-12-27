@@ -465,6 +465,21 @@ describe('promptFromMedia', () => {
     }));
   });
 
+  it('uses the inherited progress deadline instead of overriding it for a local Splash CLI', async () => {
+    const provider = { id: 'splash-slot-fixture', type: 'cli', command: 'claude', enabled: true,
+      splashBacked: true, endpoint: 'http://127.0.0.1:8010/v1', timeout: 900000,
+      defaultModel: 'inkling2-mini' };
+    providers.getProviderById.mockResolvedValue(provider);
+    splashProbe.probeSplashEndpoint.mockResolvedValueOnce({ state: 'external', model: 'inkling2-mini', vision: true });
+    promptRunner.runPromptThroughProvider.mockResolvedValue({ text: JSON_BOTH, provider });
+    await promptFromMedia({ sourceKind: 'image', filename: 'test.png', targets: ['image'],
+      providerId: provider.id, model: 'inkling2-mini' });
+    expect(promptRunner.runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
+      provider, model: 'inkling2-mini', toolFree: true, allowFallback: false,
+    }));
+    expect(promptRunner.runPromptThroughProvider.mock.lastCall[0]).not.toHaveProperty('timeout');
+  });
+
   it('fails fast with SPLASH_MODEL_MISMATCH when local Splash is serving a different model', async () => {
     providers.getProviderById.mockResolvedValue({
       id: 'claude-splash',

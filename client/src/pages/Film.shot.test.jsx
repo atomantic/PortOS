@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import {
-  cabinLine, gradedStage, kodakTile, open, openFilm, openPanel, openPromptTools, savedWork, stepShot, visualPrompt,
+  cabinLine, closeShotEditor, gradedStage, kodakTile, open, openFilm, openPanel, openPromptTools, savedWork, shotEditor, stepShot, visualPrompt,
 } from '../test/filmPageMocks.jsx';
 import { saveWritersRoomFinishing } from '../services/apiFilm.js';
 import { filmLookPreset } from '../lib/filmLook.js';
@@ -35,6 +35,43 @@ describe('Film look and start/mid/end shot effects', () => {
   const savedPier = (shot, rest) => waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledWith('example', 'one', expect.objectContaining({
     ...rest, shots: expect.objectContaining({ pier: expect.objectContaining(shot) }),
   }), { silent: true }));
+
+  it('edits the selected shot’s entry, middle and exit from Shots and keeps them in sync with the Stage and Effects panel', async () => {
+    let rev = 0;
+    saveWritersRoomFinishing.mockImplementation(async (_id, _draftId, { filmLook, shots }) => ({
+      revision: `f${++rev}`, filmLook, shots,
+    }));
+    open('/film/example/shot/cabin', savedWork());
+    await waitFor(cabinLine);
+    openPanel('shots');
+    const effects = () => screen.getByRole('button', { name: 'Edit effects for shot 1' });
+    fireEvent.click(effects());
+    const drawer = shotEditor();
+    fireEvent.change(drawer.getByLabelText('Effect in'), { target: { value: 'vhs-tear' } });
+    await savedPier({ transitionIn: 'vhs-tear' });
+    fireEvent.click(drawer.getByRole('button', { name: 'Add effect' }));
+    await savedPier({ glitches: [{ atSec: 2, style: 'color-block' }] });
+    fireEvent.change(drawer.getByLabelText('Effect 1 style'), { target: { value: 'camera-flash' } });
+    await savedPier({ glitches: [{ atSec: 2, style: 'camera-flash' }] });
+    fireEvent.change(drawer.getByLabelText('Effect out'), { target: { value: 'focus-smear' } });
+    await savedPier({ transitionOut: 'focus-smear' });
+    fireEvent.change(drawer.getByLabelText('Into next shot'), { target: { value: 'fade-black' } });
+    await savedPier({
+      transitionIn: 'vhs-tear', transitionOut: 'focus-smear', glitches: [{ atSec: 2, style: 'camera-flash' }],
+      cutEffect: expect.objectContaining({ style: 'fade-black', enabled: true }),
+    });
+    closeShotEditor();
+    expect(effects()).toHaveTextContent('4');
+    expect(screen.getByTestId('film-cut-fade')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Review takes for shot 2' }));
+    fireEvent.click(shotEditor().getByRole('button', { name: /Shot effects/ }));
+    expect(shotEditor().getByLabelText('At the end')).toHaveValue('');
+    expect(shotEditor().queryByLabelText('Effect 1 style')).toBeNull();
+    closeShotEditor();
+    stepShot('previous');
+    openPanel('effects');
+    expect(screen.getByRole('tab', { name: /Effects/ })).toHaveTextContent('4');
+  });
 
   it('applies a shared Kodak film look to the Stage, supports per-shot overrides, and saves start/mid/end shot effects', async () => {
     let rev = 0;

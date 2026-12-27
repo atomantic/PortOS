@@ -92,11 +92,11 @@ def frames(prepared, audio, args, cancelled=lambda: False, state=None, on_state=
 
 @torch.inference_mode()
 def idle_frames(prepared, silence_window, args, *, stage="idle", seed=66, cancelled=lambda: False,
-                state=None, on_state=None, max_blocks=150):
+                state=None, on_state=None, max_blocks=150, anchor_clock=None):
     appearance, motion, _, identity, pyramid, initial_motion = prepared
     blocks = idle_blocks(motion, silence_window, initial_motion, steps=args.steps, seed=seed,
                          stage=stage, cancelled=cancelled, state=state, on_state=on_state,
-                         max_blocks=max_blocks)
+                         max_blocks=max_blocks, anchor_clock=anchor_clock)
     yield from decode_blocks(blocks, appearance, identity, pyramid, args.frame_batch, cancelled)
 
 

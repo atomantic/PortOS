@@ -22,9 +22,9 @@ import { holdsBackupAssetPublication, withBackupAssetPublication } from '../../l
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { safeUnder, edgeFadeFilter, findFfmpeg, runFfmpegProcess, probeVideoDuration, probeVideoStreamInfo, probeVideoAudioSampleCount, planLoudnessMaster, reportMasteredLoudness, installEncodedVideo, MASTER_LOUDNESS, AAC_ENCODE_ARGS, STRIP_METADATA_ARGS } from '../../lib/ffmpeg.js';
-import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects/projects.js';
+import { listProjects, withProjectMediaMutation } from './projects/projects.js';
 import { createProjectJobRunner } from './projects/projectJobRunner.js';
-import { requireProject } from './requireProject.js';
+import { requireProject, mutateProjectRecord, isMediaRelease, publishPage } from '../mediaPublish/owners.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { kitCutWindows, SOCIAL_VIDEO_ARGS } from './socialCuts.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
@@ -42,7 +42,7 @@ import { resolveRenderVideoFile } from './render/finalRenderFile.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
-const projectBuilds = admittedRenderMap('music-video-publish-kit', { noun: 'publishing kit build', link: (projectId) => `/music-video/${encodeURIComponent(projectId)}` });
+const projectBuilds = admittedRenderMap('music-video-publish-kit', { noun: 'publishing kit build', link: publishPage });
 // 9:16 canvas: the full frame fitted to width over a blurred, cover-scaled copy of itself, so edge text is never cropped.
 export const VERTICAL_FIT_FILTER = 'split[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:4[b];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[f];[b][f]overlay=(W-w)/2:(H-h)/2,setsar=1';
 const AUDIO_ARGS = [...AAC_ENCODE_ARGS, ...STRIP_METADATA_ARGS, '-movflags', '+faststart'];
@@ -90,7 +90,7 @@ const finalSongSec = (entry) => (Number.isFinite(entry?.songDurationSec) && entr
 // Hook windows are chosen on the song's clock; the master plays `leadSec` of cold open first.
 const shiftWindow = (window, leadSec) => (window && leadSec ? { ...window, startSec: round3(window.startSec + leadSec), endSec: round3(window.endSec + leadSec) } : window);
 const publishWindows = (project, platforms, leadSec = 0) => {
-  const { teaser, vertical } = kitCutWindows(project, { sunoHook: platforms?.sunoHook?.enabled === true });
+  const { teaser, vertical } = kitCutWindows(project, { sunoHook: platforms?.sunoHook?.enabled === true && !project.publishKit?.skippedTargets?.includes('sunoHook') });
   return { teaser: shiftWindow(teaser, leadSec), vertical: shiftWindow(vertical, leadSec) };
 };
 
@@ -118,11 +118,11 @@ export async function getPublishKitCropPreview(projectId) {
 }
 
 /** A file an older build left behind, deleted only once no project's kit still names it (a clone shares the record). */
-export async function releaseKitFiles(filenames, keep = []) {
+export async function releaseKitFiles(filenames, keep = [], projectId = null) {
   const candidates = filenames.filter(Boolean);
   if (!candidates.length) return;
   const run = () => withProjectMediaMutation(async () => {
-    const others = await listProjects({ stored: true, includeDeleted: true });
+    const others = isMediaRelease(projectId) ? [await requireProject(projectId)] : await listProjects({ stored: true, includeDeleted: true });
     const referenced = new Set(keep);
     for (const p of others) {
       const kit = projectPublishKit(p);
@@ -367,7 +367,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
       job.published = true;
       // Stale-file GC shares the same backup lease; a failure after commit leaves
       // the published kit settled and surfaces outside the settlement wrapper.
-      await releaseKitFiles(staleFiles, [...encodes.map(e => e.filename), ...thumbnails, captionsFilename]).catch(err => {
+      await releaseKitFiles(staleFiles, [...encodes.map(e => e.filename), ...thumbnails, captionsFilename], projectId).catch(err => {
         cleanupError = err;
       });
     }, waitForBackup('kit build', signal)).catch(err => {
@@ -387,7 +387,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
       } else if (!context.job.published && !err.backupPublicationUncertain) {
         // A failed mutation can have committed before record presentation failed.
         // Reconcile against saved references, including any clones of the kit.
-        await releaseKitFiles([...pendingFiles].map(path => basename(path))).catch(() => {
+        await releaseKitFiles([...pendingFiles].map(path => basename(path)), [], projectId).catch(() => {
           console.error(`❌ Could not reconcile publishing kit files [${tag}] after the record write failed`);
         });
       }
@@ -489,12 +489,12 @@ export async function capturePublishKitFrame(projectId, atSec, { sceneId } = {})
         if (!error?.backupPublicationUncertain) {
           // A failed mutation can have committed before post-commit presentation failed;
           // reconcile against saved references instead of unconditionally unlinking `output`.
-          await (committing ? releaseKitFiles([filename]) : unlink(output)).catch(() => {});
+          await (committing ? releaseKitFiles([filename], [], projectId) : unlink(output)).catch(() => {});
         }
         throw error;
       });
       published = true;
-      await releaseKitFiles(dropped);
+      await releaseKitFiles(dropped, [], projectId);
       return result;
     }, waitForBackup('frame capture'));
   } catch (error) {

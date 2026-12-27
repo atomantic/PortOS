@@ -20,6 +20,7 @@ import {
   stalledProgressions,
   isRecDrillRunnable,
   isRecDrillProgressive,
+  orderDueRecallItems,
   practicedTodayFromActivity,
   memoryPracticeDeepLink,
   memoryDrillType,
@@ -247,7 +248,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       title: 'Practice your Learn cards',
       detail: `${dueLearnCards} card${dueLearnCards === 1 ? '' : 's'} due for recall`,
       drillType: 'learn-cards',
-      deepLink: '/post/learn',
+      deepLink: '/post/launcher',
       practicedToday: practicedToday.drillTypes.has('learn-cards'),
     }]
     : [];
@@ -307,7 +308,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     practicedToday: wasReviewedToday(review),
   }));
 
-  const reservedPool = [...reservedMemory, ...reservedLearn, ...reservedSkillReviews];
+  const reservedPool = [...orderDueRecallItems(reservedMemory, reservedLearn, todayStr), ...reservedSkillReviews];
   const dailyPool = POST_TOPICS.filter(topic => !['memory', 'learn'].includes(topic.module)).flatMap(topic =>
     topic.drillTypes.filter(type => isRecDrillRunnable(config, topic.module || topic.id, type)).map(type => ({
       id: `daily:${type}`, kind: 'daily-mix',
@@ -341,7 +342,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
 
   const reservedDrillTypes = new Set(reservedPool.slice(0, dailyMixLimit).map(rec => rec.drillType).filter(Boolean));
   const hasRunnableVariety = dailyPool.some(rec => !reservedDrillTypes.has(rec.drillType));
-  const urgentScheduledCount = reservedMemory.length + urgentNeedsRefreshCount;
+  const urgentScheduledCount = reservedMemory.length + reservedLearn.length + urgentNeedsRefreshCount;
   // Guarantee at least 1 variety drill when 3+ slots are requested (or when
   // limit=1 reads the head of the 5-slot daily routine) and runnable variety
   // drills exist, unless all slots are needed by due memory or overdue
@@ -445,7 +446,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       title: 'Enable executive-control drills',
       detail: 'Add Task Switching, Go / No-Go, and Flanker to cognitive practice',
       drillType: null,
-      deepLink: '/post/config',
+      deepLink: '/post/config?tab=cognitive',
       practicedToday: false,
     });
   }

@@ -163,6 +163,59 @@ describe('fileUtils', () => {
         listDirectoryByExtension(tmpRoot, { extensions: ['.png'] }),
       ).rejects.toThrow(/mapEntry must be a function/);
     });
+
+    it('caps in-flight mapEntry callbacks at the configured concurrency while preserving order', async () => {
+      const files = Array.from({ length: 18 }, (_, i) => `item-${String(i).padStart(2, '0')}.png`);
+      await Promise.all(files.map((name) => writeFile(join(tmpRoot, name), name)));
+      const expectedOrder = (await realFsPromises.readdir(tmpRoot)).filter((name) => name.endsWith('.png'));
+
+      const limit = 4;
+      let active = 0;
+      let maxActive = 0;
+
+      const res = await listDirectoryByExtension(tmpRoot, {
+        extensions: ['.png'],
+        concurrency: limit,
+        mapEntry: async (name) => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          const idx = expectedOrder.indexOf(name);
+          // Reverse-stagger delays so earlier entries finish after later ones;
+          // output order must still match readdir order.
+          await new Promise((resolve) => setTimeout(resolve, (expectedOrder.length - idx) % 7 + 1));
+          active -= 1;
+          return name;
+        },
+      });
+
+      expect(maxActive).toBeGreaterThan(1);
+      expect(maxActive).toBeLessThanOrEqual(limit);
+      expect(res).toEqual(expectedOrder);
+    });
+
+    it('defaults concurrency to 32 when scanning more than 32 entries', async () => {
+      const files = Array.from({ length: 50 }, (_, i) => `img-${String(i).padStart(2, '0')}.png`);
+      await Promise.all(files.map((name) => writeFile(join(tmpRoot, name), name)));
+      const expectedOrder = (await realFsPromises.readdir(tmpRoot)).filter((name) => name.endsWith('.png'));
+
+      let active = 0;
+      let maxActive = 0;
+
+      const res = await listDirectoryByExtension(tmpRoot, {
+        extensions: ['.png'],
+        mapEntry: async (name) => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          active -= 1;
+          return name;
+        },
+      });
+
+      expect(maxActive).toBeGreaterThan(1);
+      expect(maxActive).toBeLessThanOrEqual(32);
+      expect(res).toEqual(expectedOrder);
+    });
   });
 
   describe('dirSize strict scans', () => {

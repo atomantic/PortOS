@@ -1,5 +1,6 @@
 /** Build AI Toolkit routes for starting, canceling, listing, and deleting runs. */
 
+import { resolveProviderRunTimeout } from '../../provider/localCliTimeout.js';
 import { resolveExecutionOptions } from '../internal/executionOptions.js';
 import { runSchema, runContinuationPreviewSchema, runsListQuerySchema, runsBulkDeleteQuerySchema, validate, sanitizeScreenshotRefs } from '../validation.js';
 import { assertContinuationFits, continuationLimit, loadContinuation } from '../internal/runContinuation.js';
@@ -137,7 +138,7 @@ export function createRunsRoutes(runnerService, { Router, asyncHandler, ServerEr
           console.log(`✅ Run complete: ${runId}, success: ${finalMetadata.success}`);
           emit?.(`run:${runId}:complete`, finalMetadata);
         },
-        timeout: effectiveTimeout,
+        ...resolveProviderRunTimeout(executionProvider, timeout, effectiveTimeout),
       })).catch(error => {
         console.error(`❌ Run ${runId} executor failed: ${error.message}`);
         emit?.(`run:${runId}:complete`, { id: runId, success: false, error: error.message });

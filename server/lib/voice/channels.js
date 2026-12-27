@@ -96,8 +96,7 @@ export function normalizeChannels(raw, { isSafeFilename = () => true } = {}) {
     const entry = list[index];
     if (!entry || typeof entry !== 'object') return blankChannel();
     const avatar = typeof entry.avatar === 'string' && isSafeFilename(entry.avatar) ? entry.avatar : null;
-    const candidateRig = normalizeVoiceRig(entry.rig);
-    const rig = candidateRig && candidateRig.sourceAvatar === avatar ? candidateRig : null;
+    const rig = normalizeVoiceRig(entry.rig);
     const renderer = entry.renderer === 'rigged' && !rig ? 'still' : VOICE_AVATAR_RENDERERS.includes(entry.renderer) ? entry.renderer : 'auto';
     return {
       label: text(entry.label, AVATAR_CHANNEL_LABEL_MAX),

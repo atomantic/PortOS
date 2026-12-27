@@ -194,4 +194,19 @@ describe('GET /api/local-llm/catalog host control', () => {
     expect(operatorRes.status).toBe(200);
     expect(enrichCatalogWithVariants).toHaveBeenCalledTimes(2);
   });
+
+  it('omits reference-only entries by default and includes them when includeReferences=1 is passed', async () => {
+    const app = makeApp();
+    const defaultRes = await request(app).get('/api/local-llm/catalog?backend=ollama');
+    expect(defaultRes.status).toBe(200);
+    expect(defaultRes.body.models.some((m) => m.key === 'orcarouter-inkling-2-mini-abliterated')).toBe(false);
+    expect(defaultRes.body.models.find((m) => m.key === 'gemma3-4b-it')?.gated).toBe(false);
+
+    const withRefsRes = await request(app).get('/api/local-llm/catalog?backend=ollama&includeReferences=1');
+    expect(withRefsRes.status).toBe(200);
+    expect(withRefsRes.body.models.find((m) => m.key === 'orcarouter-inkling-2-mini-abliterated')).toMatchObject({
+      installable: false,
+      gated: true,
+    });
+  });
 });

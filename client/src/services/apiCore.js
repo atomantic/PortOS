@@ -8,9 +8,10 @@
 import toast from '../components/ui/Toast';
 import { formatCount } from '../lib/formatters.js';
 import { trackRequest } from './actionFeedback.js';
-import { reportDatabaseUnavailable } from './databaseStatus.js';
+import { isDatabaseUnavailableCode, reportDatabaseUnavailable } from './databaseStatus.js';
 
 export const API_BASE = '/api';
+export const SILENT_REQUEST_HEADER = 'X-PortOS-Silent';
 
 // Stable ID for the PortOS baseline app (mirrors server PORTOS_APP_ID). Defined
 // in the dependency-free lib/appIdentity.js and re-exported here so callers that
@@ -231,6 +232,7 @@ async function performRequest(endpoint, options = {}) {
     ...fetchOptions,
     headers: {
       ...baseHeaders,
+      ...(silent ? { [SILENT_REQUEST_HEADER]: '1' } : {}),
       ...fetchOptions.headers
     }
   };
@@ -245,7 +247,7 @@ async function performRequest(endpoint, options = {}) {
     if (config.signal?.aborted || (err?.name === 'AbortError' && err?.code !== 'REQUEST_TIMEOUT')) throw err;
     // Route database outages into the single inline DatabaseStatusBanner
     // instead of stacking identical error toasts across concurrent widgets.
-    if (err.code === 'DATABASE_UNAVAILABLE') {
+    if (isDatabaseUnavailableCode(err.code)) {
       reportDatabaseUnavailable(err.message);
       if (!silent) err.toasted = true;
       throw err;

@@ -11,6 +11,7 @@ import { localOutputReserveTokens } from '../../lib/contextBudget.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withLocalConcurrencyGate } from '../../lib/localLlmConcurrency.js';
 import { isGenerationModel, isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';
+import { resolveProviderRunTimeout } from '../../lib/provider/localCliTimeout.js';
 import { providerCatalogListsModel } from '../../lib/modelPinReconcile.js';
 import { createRun, executeApiRun, executeCliRun, extractBakedModel, hasModelFlag, stopRun, patchRunMetadata, finalizeRunRecord } from '../runner.js';
 import { assertRequestFitsContext, buildRequestCapabilities, refusalCapabilities, resolveLocalOutputBudget } from './localBudget.js';
@@ -232,13 +233,6 @@ export async function executeProviderRunOnce({
     }).catch(() => { /* best-effort; metadata patch is not load-bearing */ });
   }
 
-  // The toolkit's createRun persists neither timeout nor the fallback's effort, so record what
-  // this attempt enforces; /runs then matches execution for the primary and a proactive swap.
-  await patchRunMetadata(runId, {
-    timeout: timeoutOverride ?? effectiveProvider?.timeout ?? DEFAULT_TIMEOUT_MS,
-    effort: effectiveEffort,
-  }).catch(() => { /* best-effort; metadata patch is not load-bearing */ });
-
   // The durable `running` record exists from here on: any throw before dispatch hands off must
   // finalize it and still fire onRunSettled, or /runs shows a run that never ends.
   const settleRun = () => {
@@ -261,6 +255,7 @@ export async function executeProviderRunOnce({
   };
 
   let effectiveTimeout;
+  let effectiveStallTimeout;
   try {
     if (executionAttribution) await patchRunMetadata(runId, { executionOptions: executionAttribution }).catch(() => { /* best-effort; metadata patch is not load-bearing */ });
     // Lifecycle hooks let a parent orchestrator expose and stop the concrete
@@ -288,7 +283,13 @@ export async function executeProviderRunOnce({
     // a still-working run early or let a stuck one hang past its
     // intended cap.
     const resolvedTimeoutOverride = typeof timeoutOverride === 'function' ? timeoutOverride(effectiveProvider) : timeoutOverride;
-    effectiveTimeout = resolvedTimeoutOverride ?? effectiveProvider?.timeout ?? DEFAULT_TIMEOUT_MS;
+    const clocks = resolveProviderRunTimeout(effectiveProvider, resolvedTimeoutOverride, DEFAULT_TIMEOUT_MS, stallTimeoutMs);
+    effectiveTimeout = clocks.timeout;
+    effectiveStallTimeout = clocks.stallTimeoutMs;
+    // Persist the clock actually used, not the inherited provider setting.
+    await patchRunMetadata(runId, {
+      timeout: effectiveTimeout, stallTimeoutMs: effectiveStallTimeout, effort: effectiveEffort,
+    }).catch(() => { /* best-effort; metadata patch is not load-bearing */ });
   } catch (err) {
     await failBeforeDispatch(err);
     settleRun();
@@ -360,7 +361,7 @@ export async function executeProviderRunOnce({
     return dispatchProviderRun({
       runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
       prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort: effectiveEffort, toolFree, allowFallback,
-      maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, allowExtendedAbsoluteTimeout, stallTimeoutMs, onRunReady, source, reportFailure, persistContent,
+      maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, allowExtendedAbsoluteTimeout, stallTimeoutMs: effectiveStallTimeout, onRunReady, source, reportFailure, persistContent,
       apiResponseFormat: proactivelySwapped ? undefined : apiResponseFormat,
     }).finally(() => ollamaRun?.release());
   }).finally(settleRun);

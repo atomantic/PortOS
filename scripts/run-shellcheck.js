@@ -12,7 +12,7 @@ import {
   writeExtractedShellBlocks,
 } from './lib/compositeActions.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { probeShellcheck, selectShellFiles, shellcheckDriftNote } from './lib/shellcheck.js';
+import { probeShellcheck, selectShellFiles, shellcheckDriftNote, touchesShellcheckTooling } from './lib/shellcheck.js';
 import { trackedFiles } from './lib/trackedFiles.js';
 
 const repoRoot = join(import.meta.dirname, '..');
@@ -30,7 +30,10 @@ export function resolveTargets({ argv = [], env = process.env, cwd = process.cwd
   if (argv.length > 0) return argv.map((path) => relative(root, resolve(cwd, path)));
   const mode = env.CI_LINT_MODE || 'full';
   if (mode === 'full') return allShellFiles({ root });
-  return selectShellFiles(JSON.parse(env.CI_LINT_FILES || '[]'), { repoRoot: root });
+  const repoFiles = JSON.parse(env.CI_LINT_FILES || '[]');
+  const selected = selectShellFiles(repoFiles, { repoRoot: root });
+  if (touchesShellcheckTooling(repoFiles)) return [...new Set([...allShellFiles({ root }), ...selected])].sort();
+  return selected;
 }
 
 function main() {

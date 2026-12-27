@@ -1,7 +1,7 @@
 /** Search Hugging Face and enrich local model catalog entries with remote metadata. */
 
 import { fetchModels, fetchRepoModel } from './huggingFaceMetadata.js'
-import { LOCAL_LLM_CATALOG, entryIdsForBackend, isBackend } from '../lib/localLlmCatalog.js'
+import { LOCAL_LLM_CATALOG, catalogRepoForBackend, entryIdsForBackend, isBackend } from '../lib/localLlmCatalog.js'
 import { ENGINES } from './pipeline/musicGen.js'
 import { fetchOllamaRegistryVariants } from './ollamaRegistryCatalog.js'
 import {
@@ -14,6 +14,7 @@ import {
   hasMlxSignal,
   isMlxDrafter,
   isGatedRepo,
+  gatedModeOf,
   toMlxResult,
   applyChosenVariant,
 } from '../lib/huggingFace/variants.js';
@@ -91,7 +92,11 @@ async function enrichWithSizes(results, { backend, usableBytes, installedIds = [
     if (!needsSize && !needsContext && !needsVariants) return
     const model = await fetchRepoModel(result.repository)
     if (!model) return
-    if (isGatedRepo(model)) result.gated = true
+    if (isGatedRepo(model)) {
+      result.gated = true
+      const mode = gatedModeOf(model)
+      if (mode) result.gatedMode = mode
+    }
     if (isMlx) {
       applyMlxVariant(result, model, { backend, usableBytes, installedIds })
       return
@@ -230,21 +235,6 @@ export async function searchHuggingFaceModels({ backend, query = '', category = 
   return enrichWithSizes(results, { backend, usableBytes, installedIds })
 }
 
-// The Hugging Face repo backing a curated install id, or null for a bare Ollama
-// registry name. LM Studio curated ids ARE HF repos (`publisher/Repo-GGUF`);
-// Ollama ids are HF-backed only when prefixed `hf.co/`. Bare Ollama names
-// (`llama3.2`, `qwen2.5`) pull from Ollama's own registry — those are enriched
-// from the Ollama registry tags/manifests instead (see applyOllamaRegistryVariants).
-function catalogRepoForBackend(backend, id) {
-  const raw = String(id || '')
-  if (backend === 'lmstudio') {
-    const hfUrl = raw.match(/^https?:\/\/(?:www\.)?huggingface\.co\/([^/?#]+\/[^/?#]+)/i)
-    return hfUrl?.[1] || (raw.includes('/') ? raw.split('@')[0] : null)
-  }
-  const m = raw.match(/^hf\.co\/(.+)$/i)
-  return m ? m[1].split(':')[0] : null
-}
-
 // Quant tag baked into a curated install id (`<repo>@Q4_K_M` / `hf.co/<repo>:Q4`),
 // so the no-RAM-budget fallback can anchor on the curator's chosen quant. Null
 // for ids with no quant tag (bare LM Studio repos / bare Ollama names).
@@ -355,7 +345,14 @@ export async function enrichCatalogWithVariants(catalog, { backend, systemMemory
     const model = await fetchRepoModel(repo)
     if (!model) return
     entry.repository = repo
-    if (isGatedRepo(model)) entry.gated = true
+    if (isGatedRepo(model)) {
+      entry.gated = true
+      const mode = gatedModeOf(model)
+      if (mode) entry.gatedMode = mode
+    } else if (model.gated === false) {
+      entry.gated = false
+      entry.gatedMode = null
+    }
     if (entry.format === 'mlx') {
       applyMlxVariant(entry, model, { backend, usableBytes, installedIds })
       return

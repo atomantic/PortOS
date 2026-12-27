@@ -1258,7 +1258,7 @@ describe('daily challenge mix', () => {
     });
   });
 
-  it('orders reserved daily items as memory-due, learn-due, then skill-review with needs-refresh first', async () => {
+  it('rotates reserved memory-due and learn-due items on alternating days ahead of skill-review with needs-refresh first', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
     state.config = {
@@ -1310,22 +1310,66 @@ describe('daily challenge mix', () => {
       },
     };
 
-    const { dailyRecommendations } = await getPostRecommendations();
-    expect(dailyRecommendations).toHaveLength(5);
-    expect(dailyRecommendations.slice(0, 4).map(r => r.id)).toEqual([
+    const oddDay = await getPostRecommendations();
+    const oddDayRepeat = await getPostRecommendations();
+    expect(oddDay.dailyRecommendations).toEqual(oddDayRepeat.dailyRecommendations);
+    expect(oddDay.dailyRecommendations).toHaveLength(5);
+    expect(oddDay.dailyRecommendations.slice(0, 4).map(r => r.id)).toEqual([
+      'learn-due',
+      'memory-due:raven',
+      'skill-review:n-back:L1',
+      'skill-review:digit-span:L1',
+    ]);
+    expect(oddDay.dailyRecommendations[0]).toMatchObject({
+      kind: 'learn-due',
+      drillType: 'learn-cards',
+      deepLink: '/post/launcher',
+    });
+    expect(oddDay.dailyRecommendations[1].drillType).toBe('memory-sequence');
+    expect(oddDay.dailyRecommendations[4].kind).toBe('daily-mix');
+    expect(oddDay.recommendations.slice(0, 2).map(r => r.id)).toEqual(['learn-due', 'memory-due:raven']);
+
+    // Next local day rotates memory-due back to slot 0 ahead of learn-due.
+    vi.setSystemTime(new Date('2026-03-12T12:00:00Z'));
+    const evenDay = await getPostRecommendations();
+    expect(evenDay.dailyRecommendations.slice(0, 4).map(r => r.id)).toEqual([
       'memory-due:raven',
       'learn-due',
       'skill-review:n-back:L1',
       'skill-review:digit-span:L1',
     ]);
-    expect(dailyRecommendations.slice(0, 4).map(r => r.kind)).toEqual([
-      'memory-due',
-      'learn-due',
-      'skill-review',
-      'skill-review',
-    ]);
-    expect(dailyRecommendations[0].drillType).toBe('memory-sequence');
-    expect(dailyRecommendations[4].kind).toBe('daily-mix');
+    expect(evenDay.recommendations.slice(0, 2).map(r => r.id)).toEqual(['memory-due:raven', 'learn-due']);
+
+    // On a memory-first day, practicing memory today promotes learn-due to slot 0.
+    state.training.push({ date: '2026-03-12', memoryItemId: 'raven', mode: 'spaced' });
+    const afterMemoryToday = await getPostRecommendations();
+    expect(afterMemoryToday.dailyRecommendations[0].id).toBe('learn-due');
+    expect(afterMemoryToday.recommendations[0].id).toBe('learn-due');
+  });
+
+  it('alternates learn-due into slot 0 in composePostRecommendations even with multiple due memory items', () => {
+    const base = {
+      dueMemoryItems: [
+        { id: 'item-a', title: 'Item A' },
+        { id: 'item-b', title: 'Item B' },
+      ],
+      dueLearnCards: 4,
+    };
+    const dayEven = composePostRecommendations({ ...base, dayKey: '2026-03-12' });
+    const dayOdd = composePostRecommendations({ ...base, dayKey: '2026-03-11' });
+
+    expect(dayEven.map(r => r.id)).toEqual(['memory-due:item-a', 'memory-due:item-b', 'learn-due']);
+    expect(dayOdd.map(r => r.id)).toEqual(['learn-due', 'memory-due:item-a', 'memory-due:item-b']);
+    expect(dayOdd[0].deepLink).toBe('/post/launcher');
+    // Same day key stays deterministic.
+    expect(composePostRecommendations({ ...base, dayKey: '2026-03-11' })).toEqual(dayOdd);
+    // Practicing all due memory items today promotes learn-due to slot 0 even on a memory-first day.
+    const practicedMemory = composePostRecommendations({
+      ...base,
+      dayKey: '2026-03-12',
+      practicedToday: { memoryItemIds: ['item-a', 'item-b'] },
+    });
+    expect(practicedMemory[0].id).toBe('learn-due');
   });
 
   it('keeps completed scheduled items in the fixed daily set and demotes them instead of swapping new drills in', async () => {
@@ -1591,7 +1635,7 @@ describe('daily challenge mix', () => {
     expect(last).toMatchObject({
       id: 'daily:executive-control-setup',
       kind: 'executive-control-setup',
-      deepLink: '/post/config',
+      deepLink: '/post/config?tab=cognitive',
       drillType: null,
       practicedToday: false,
       priority: 4,
@@ -1969,7 +2013,7 @@ describe('benchmark cadence recommendations', () => {
     expect(before.recommendations.filter(r => r.kind === 'learn-due')).toEqual([
       expect.objectContaining({
         id: 'learn-due',
-        deepLink: '/post/learn',
+        deepLink: '/post/launcher',
         detail: '1 card due for recall',
         practicedToday: false,
       }),

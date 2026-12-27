@@ -36,6 +36,27 @@ describe('promptRunner — strictest-discriminator rejection', () => {
     })).rejects.toThrow(/codex timeout/);
   });
 
+  it('treats the inherited local CLI timeout as inactivity, not a wall-clock cap', async () => {
+    const provider = cliProvider({ id: 'custom-splash', command: 'claude', splashBacked: true, timeout: 900000 });
+    runner.executeCliRun.mockImplementation(async ({ onComplete }) => onComplete({ success: true }));
+    await runPromptThroughProvider({ provider, prompt: 'p', source: 'creative-visual-commission-plan' });
+    expect(runner.executeCliRun).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0, stallTimeoutMs: 900000 }));
+    expect(runner.patchRunMetadata).toHaveBeenCalledWith('run-xyz', expect.objectContaining({ timeout: 0, stallTimeoutMs: 900000 }));
+  });
+
+  it('retains an explicit local CLI wall-clock limit', async () => {
+    const provider = cliProvider({ id: 'custom-splash', command: 'claude', splashBacked: true, timeout: 900000 });
+    runner.executeCliRun.mockImplementation(async ({ onComplete }) => onComplete({ success: true }));
+    await runPromptThroughProvider({ provider, prompt: 'p', source: 'bounded-test', timeout: 120000 });
+    expect(runner.executeCliRun).toHaveBeenCalledWith(expect.objectContaining({ timeout: 120000, stallTimeoutMs: 0 }));
+  });
+
+  it('retains the hosted CLI default limit', async () => {
+    runner.executeCliRun.mockImplementation(async ({ onComplete }) => onComplete({ success: true }));
+    await runPromptThroughProvider({ provider: cliProvider(), prompt: 'p', source: 'bounded-test' });
+    expect(runner.executeCliRun).toHaveBeenCalledWith(expect.objectContaining({ timeout: 5000, stallTimeoutMs: 0 }));
+  });
+
   it('rejects when API onComplete reports success: false (this is the discriminator drift fix)', async () => {
     // Before the unification, API sites only checked `error` and would
     // resolve with empty text on success: false — silently swallowing

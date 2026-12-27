@@ -215,7 +215,7 @@ export default function HumanoidPreview({ avatar, draftSpec, busy, dirty, backen
           {portrait ? (
             <PortraitSurface src={src} framing={framing} expression={expression} portraitLook={draftSpec?.portraitLook}
               onStudioChange={metahuman ? onStudioChange : undefined} angle={angle} wide={Boolean(studioCamera)} />
-          ) : <GlbViewer src={src} downloadName={`${id}${draft?.src ? '-draft' : ''}.glb`} fill />}
+          ) : <GlbViewer src={src} modelKey={modelUrl} downloadName={`${id}${draft?.src ? '-draft' : ''}.glb`} fill />}
         </Suspense>
       </TabPanel>
       {busy && <p role="status" className="text-xs text-port-accent-text">Updating avatar…</p>}

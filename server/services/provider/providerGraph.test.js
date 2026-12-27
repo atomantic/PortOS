@@ -107,6 +107,14 @@ describe('before the database phase enables the graph', () => {
     expect(await graph.onProvidersSaved()).toBeNull();
     expect(store.readGraph).not.toHaveBeenCalled();
   });
+
+  it('throws a degraded-availability warning ServerError from requireProviderGraph', () => {
+    expect(() => graph.requireProviderGraph()).toThrow(expect.objectContaining({
+      status: 503,
+      code: 'PROVIDER_GRAPH_UNAVAILABLE',
+      severity: 'warning',
+    }));
+  });
 });
 
 describe('reconciliation', () => {

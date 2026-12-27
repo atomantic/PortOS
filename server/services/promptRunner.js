@@ -170,7 +170,8 @@ const COMPLETION_ARGS = new Set([
  *   Callers like the loop runner expose a user-configurable timeout that isn't
  *   a provider attr. A function is resolved against the provider that actually
  *   runs (fallbacks included), for callers whose bound depends on its type:
- *   CLI/TUI treat it as a total cap, API runs as a no-progress (stall) bound.
+ *   Explicit CLI/TUI overrides are total caps; local headless CLI provider defaults
+ *   are no-progress bounds. API runs treat this as a no-progress (stall) bound.
  * @param {number} [args.maxTokens] — per-call API output cap or managed Splash
  *   Claude output allowance for a pinned tool-free run.
  * @param {number} [args.outputReserveTokens=8000] — expected completion budget

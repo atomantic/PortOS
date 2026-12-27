@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ChevronLeft, X, Zap } from '../../icons';
 import EffectThumb from './EffectThumb.jsx';
 import SceneCutEffect from '../scene/SceneCutEffect.jsx';
 import SceneGlitches from '../scene/SceneGlitches.jsx';
 import SceneTransitions from '../scene/SceneTransitions.jsx';
-import { MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_LABELS } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
+import {
+  MUSIC_VIDEO_TRANSITION_GROUPS, MUSIC_VIDEO_TRANSITION_GROUP_LABELS, MUSIC_VIDEO_TRANSITION_LABELS,
+} from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { effectTimeAt, effectTrimAt, glitchesWithEdit, timelineShotEffects } from '../../../lib/musicVideoTimelineEffects.js';
 
 // An effect at least this wide shows its name.
@@ -199,24 +201,31 @@ export function TimelineInShotEffects({ lanes, pxPerSec, shotName, selectedId = 
 function EffectStyleGrid({ onPick, picture, selected = null, labelFor, dense = false }) {
   const [playing, setPlaying] = useState(null);
   return (
-    <ul className={`grid gap-1.5 ${dense ? 'grid-cols-3' : 'grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]'}`}>
-      {MUSIC_VIDEO_TRANSITIONS.map((style) => {
-        const label = MUSIC_VIDEO_TRANSITION_LABELS[style];
-        const on = () => setPlaying(style);
-        const off = () => setPlaying((current) => (current === style ? null : current));
-        return (
-          <li key={style} className="min-w-0">
-            <button type="button" onClick={() => onPick?.(style)} disabled={!onPick} title={label}
-              aria-label={labelFor(label)} aria-pressed={selected == null ? undefined : selected === style}
-              onPointerEnter={on} onPointerLeave={off} onFocus={on} onBlur={off}
-              className={`w-full space-y-1 rounded border p-1 text-left ${dense ? 'text-[11px]' : 'text-xs'} text-port-text hover:border-port-accent disabled:opacity-50 ${selected === style ? 'border-port-accent bg-port-accent/15' : 'border-port-border bg-port-bg'}`}>
-              <EffectThumb style={style} src={picture} playing={playing === style} />
-              <span className="block break-words px-0.5 leading-tight">{label}</span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <div className={dense ? 'space-y-2' : 'space-y-3'}>
+      {Object.entries(MUSIC_VIDEO_TRANSITION_GROUPS).map(([group, styles]) => (
+        <div key={group} className="space-y-1">
+          <h4 className="px-0.5 text-[11px] font-medium text-port-text-muted">{MUSIC_VIDEO_TRANSITION_GROUP_LABELS[group]}</h4>
+          <ul className={`grid gap-1.5 ${dense ? 'grid-cols-3' : 'grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]'}`}>
+            {styles.map((style) => {
+              const label = MUSIC_VIDEO_TRANSITION_LABELS[style];
+              const on = () => setPlaying(style);
+              const off = () => setPlaying((current) => (current === style ? null : current));
+              return (
+                <li key={style} className="min-w-0">
+                  <button type="button" onClick={() => onPick?.(style)} disabled={!onPick} title={label}
+                    aria-label={labelFor(label)} aria-pressed={selected == null ? undefined : selected === style}
+                    onPointerEnter={on} onPointerLeave={off} onFocus={on} onBlur={off}
+                    className={`w-full space-y-1 rounded border p-1 text-left ${dense ? 'text-[11px]' : 'text-xs'} text-port-text hover:border-port-accent disabled:opacity-50 ${selected === style ? 'border-port-accent bg-port-accent/15' : 'border-port-border bg-port-bg'}`}>
+                    <EffectThumb style={style} src={picture} playing={playing === style} />
+                    <span className="block break-words px-0.5 leading-tight">{label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -262,6 +271,20 @@ function EffectStyleSwap({ glitch, index, onSwap, picture }) {
   );
 }
 
+export function ShotEffectFields({ scene, isLast, onChange, options = {} }) {
+  // The Film drawer and timeline can edit the same shot at the same time.
+  const id = useId();
+  const fieldId = (field) => `${id}-${field}`;
+  const camera = options.cameras?.find((entry) => entry?.id && entry.id === scene.shotSheet?.cameraId);
+  return (
+    <>
+      <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
+      <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} disabled={!onChange} />
+      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} disabled={!onChange} renderMode={options.renderMode} />
+    </>
+  );
+}
+
 /**
  * One shot's effects, configured under the timeline with the shot card's own
  * controls: the effect over each cut, how it hands over to the next shot, and
@@ -273,9 +296,6 @@ function EffectStyleSwap({ glitch, index, onSwap, picture }) {
 export function TimelineEffectsPanel({ scene, name, options, isLast, onChange, onClose, selectedIndex = null, onPreview = null, picture = null, inPanel = false }) {
   const glitches = Array.isArray(scene.glitches) ? scene.glitches : [];
   const selected = selectedIndex != null ? glitches[selectedIndex] : null;
-  // The shot card may be open on the same shot in the drawer: its field ids stay its own.
-  const fieldId = (field) => `mv-timeline-${scene.sceneId}-${field}`;
-  const camera = (options.cameras || []).find((entry) => entry?.id && entry.id === scene.shotSheet?.cameraId) || null;
   return (
     <section aria-label={`Effects of ${name}`} className={`space-y-2 px-2 py-2 ${inPanel ? '' : 'border-t border-port-border'}`}>
       <div className="flex items-center justify-between gap-2">
@@ -291,9 +311,7 @@ export function TimelineEffectsPanel({ scene, name, options, isLast, onChange, o
         <EffectStyleSwap glitch={selected} index={selectedIndex} picture={picture}
           onSwap={onChange ? (style) => { onChange({ glitches: glitchesWithEdit(glitches, selectedIndex, { style }) }); onPreview?.(); } : null} />
       )}
-      <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
-      <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} disabled={!onChange} />
-      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} disabled={!onChange} renderMode={options.renderMode} />
+      <ShotEffectFields scene={scene} isLast={isLast} onChange={onChange} options={options} />
     </section>
   );
 }

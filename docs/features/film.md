@@ -45,8 +45,9 @@ I used to count the carriages.
 4. **Make stills**, one for each shot. See [Review and generate](#review-and-generate).
 5. **Make clips** from the stills you approve.
 6. **Add sound.** Voices, music, effects and recordings.
-7. **Cut.** Prepare a chapter or the whole film in **Create → Media Timeline**
-   and render an MP4 there.
+7. **Cut.** Open **Render & export** in the Film header. Prepare a chapter
+   or the whole film, then choose **Render MP4** beside the cut. Video Timeline
+   opens with progress and a cancel button.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
 In the 3D Stage, a character linked from Cast uses its attached Mixamo or CC3
@@ -69,6 +70,19 @@ same amount. Undo reverses it, and **Save draft** keeps it.
 
 When a shot's clip runs out before the shot ends, **Shorten shot to …** under
 the clip timing makes the shot as long as the clip, with the same choice.
+
+### Shot effects
+
+In **Shots**, press the lightning bolt beside a shot, or expand **Shot effects**
+under its preview in the shot editor. Choose **Effect in** and **Effect out** at
+the cuts. **Add effect** starts halfway through the shot. Drag its time slider,
+pick a style and adjust length, strength and repeats. **Into next shot** sets
+the handoff. The last shot has **At the end** instead.
+
+These settings save automatically with the shot and stay when you switch takes.
+Preview them on **Stage** or fine-tune them in **Effects**. Wipes and beat
+toggles play only in the preview. Update a prepared cut and render it again to
+include changes in its MP4.
 
 ### Shot text and credits
 
@@ -96,6 +110,14 @@ append a timed credits shot. Use the same layouts, credit blocks, social
 labels, and image backgrounds as Music Video credits. **Use finished artwork**
 holds a complete uploaded design for the selected length. Select the shot and
 choose **Edit credits** to revise its duration or design.
+
+In Video Timeline, edits save automatically. **Save now** commits pending changes.
+**Render** creates the MP4. Choose **Download MP4** beside **Open last render**
+or return to **Render & export** in Film. On browsers that support
+file sharing, **Share MP4** prepares the file. Choose **Share** to open your
+device’s share sheet. If the cut or the film has changed, the previous file is
+labeled **Download older MP4**. Update a stale cut and render it again for
+the current film.
 
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other

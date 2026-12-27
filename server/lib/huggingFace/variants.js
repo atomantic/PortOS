@@ -35,6 +35,9 @@ import {
 // one-click compatible.
 // The Hub sends false, true, or the auto/manual access-review modes.
 export const isGatedRepo = (model) => model?.gated === true || model?.gated === 'auto' || model?.gated === 'manual';
+export const gatedModeOf = (model) => (
+  model?.gated === 'manual' ? 'manual' : model?.gated === 'auto' ? 'auto' : null
+);
 
 const MLX_PUBLISHER = 'mlx-community'
 const SAFETENSORS_RE = /\.safetensors$/i
@@ -130,6 +133,7 @@ export function toMlxResult(model, requestedCategory, installedIds) {
     ...localModelSafety(repoId, tagsOf(model)),
     repository: repoId,
     gated: isGatedRepo(model),
+    gatedMode: gatedModeOf(model),
     publisher: publisherOf(repoId),
     downloads: Number(model?.downloads || 0),
     likes: Number(model?.likes || 0),
@@ -182,6 +186,7 @@ export function toResult(model, backend, requestedCategory, installedIds, instal
     ...localModelSafety(repoId, tagsOf(model)),
     repository: repoId,
     gated: isGatedRepo(model),
+    gatedMode: gatedModeOf(model),
     publisher: publisherOf(repoId),
     downloads: Number(model?.downloads || 0),
     likes: Number(model?.likes || 0),

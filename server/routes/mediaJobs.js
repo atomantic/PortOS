@@ -27,6 +27,7 @@ import { listJobs, listQueueJobs, getJob, cancelJob, cancelQueuedJobs, moveJobTo
 import { refineMediaPrompt } from '../services/mediaPromptRefiner.js';
 import { saveMediaPromptExamination, listMediaPromptExaminations, getMediaPromptExamination } from '../services/mediaPromptHistory.js';
 import { promptFromMedia, promptFromNativeVideo } from '../services/mediaPromptFromMedia.js';
+import { captureMediaPromptAsset, saveAnalyzedAssetPrompt } from '../services/mediaPromptAsset.js';
 import { sanitizeJobFor } from '../services/mediaJobQueue/sanitizeJob.js';
 import { isRemoteMediaJob } from '../services/mediaJobQueue/remoteMediaJob.js';
 
@@ -76,12 +77,32 @@ router.get('/prompt-history/:id', asyncHandler(async (req, res) => {
   res.json(record);
 }));
 
+// An examination remains available even when the source record has disappeared
+// or its metadata cannot be edited. Report the save failure separately.
+const assetSaveWarning = 'Analysis saved to history, but the source asset prompt could not be updated.';
+async function captureAsset(data) {
+  try { return { target: await captureMediaPromptAsset(data) }; }
+  catch { return { target: null, warning: assetSaveWarning }; }
+}
+
+async function storeExamination(data, result, asset) {
+  const source = { sourceKind: data.sourceKind, filename: asset.target?.filename ?? data.filename, videoId: asset.target?.id ?? data.videoId };
+  const record = await saveMediaPromptExamination(source, result);
+  let assetPromptSaved = null;
+  let assetPromptSaveError = asset.warning;
+  try { assetPromptSaved = await saveAnalyzedAssetPrompt(asset.target, result); }
+  catch (error) {
+    console.warn(`⚠️ Media prompt asset update failed: ${error?.code || 'save failed'}`);
+    assetPromptSaveError = assetSaveWarning;
+  }
+  return { ...result, examinationId: record.id, assetPromptSaved, ...(assetPromptSaveError ? { assetPromptSaveError } : {}) };
+}
+
 router.post('/prompt-from-media', asyncHandler(async (req, res) => {
   const data = validateRequest(promptFromMediaSchema, req.body);
+  const asset = await captureAsset(data);
   const result = await promptFromMedia(data);
-  const source = { sourceKind: data.sourceKind, filename: data.filename, videoId: data.videoId };
-  const record = await saveMediaPromptExamination(source, result);
-  res.json({ ...result, examinationId: record.id });
+  res.json(await storeExamination(data, result, asset));
 }));
 
 router.post('/prompt-from-media/native-video', asyncHandler(async (req, res) => {
@@ -92,14 +113,14 @@ router.post('/prompt-from-media/native-video', asyncHandler(async (req, res) => 
   res.once('close', abort);
   if (res.destroyed) abort();
   try {
+    const asset = await captureAsset(data);
     const result = await promptFromNativeVideo(data, { signal: controller.signal }).catch((error) => {
       if (controller.signal.aborted) return null;
       throw error;
     });
     if (controller.signal.aborted) return;
-    const { sourceKind, filename, videoId } = data;
-    const record = await saveMediaPromptExamination({ sourceKind, filename, videoId }, result);
-    if (!controller.signal.aborted) res.json({ ...result, examinationId: record.id });
+    const response = await storeExamination(data, result, asset);
+    if (!controller.signal.aborted) res.json(response);
   } finally {
     res.off('close', abort);
   }
