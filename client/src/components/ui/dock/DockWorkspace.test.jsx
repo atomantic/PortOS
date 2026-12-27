@@ -348,6 +348,8 @@ describe('the way from a tab to its panel', () => {
 });
 
 describe('dock menus', () => {
+  afterEach(() => cleanup());
+
   it.each(['Workspace layout', 'Arrange Stage'])('"%s" steps with arrows, then Escape returns focus to its trigger', (name) => {
     render(<Harness />);
     const trigger = screen.getByRole('button', { name });
@@ -360,6 +362,74 @@ describe('dock menus', () => {
     fireEvent.keyDown(document.activeElement, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
     expect(trigger).toHaveFocus();
+  });
+
+  it('supports custom trigger props, menu sizing, presetsLabel, and renderLeadingSection', async () => {
+    const user = userEvent.setup();
+    const onBounce = vi.fn();
+    const onSuno = vi.fn();
+    render(
+      <DockLayoutMenu
+        presets={[{ id: 'arrange', label: 'Arrange' }]}
+        activePresetId="arrange"
+        label="Tools and layout"
+        title="Export tools & workspace layout"
+        presetsLabel="Layout Presets"
+        menuWidth={240}
+        menuClassName="w-60"
+        minBottomSpace={320}
+        triggerClassName="port-studio-btn custom-trigger"
+        triggerContent={<span>Tools</span>}
+        renderLeadingSection={({ close, closeAfter, itemCls }) => (
+          <div>
+            <div>Export &amp; Tools</div>
+            <button type="button" role="menuitem" disabled className={itemCls} onClick={onBounce}>
+              Bounce
+            </button>
+            <button type="button" role="menuitem" className={itemCls} onClick={(event) => { closeAfter(event); onSuno(); }}>
+              Suno
+            </button>
+            <button type="button" role="menuitem" className={itemCls} onClick={() => close()}>
+              Dismiss silently
+            </button>
+          </div>
+        )}
+      />,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Tools and layout' });
+    expect(trigger).toHaveAttribute('title', 'Export tools & workspace layout');
+    expect(trigger).toHaveClass('custom-trigger');
+    expect(trigger).toHaveTextContent('Tools');
+    trigger.getBoundingClientRect = () => ({ bottom: window.innerHeight - 40, right: 600 });
+
+    // Open via keyboard: disabled Bounce is skipped, Suno gets initial focus.
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const menu = screen.getByRole('menu', { name: 'Tools and layout' });
+    expect(menu).toHaveClass('w-60');
+    expect(parseFloat(menu.style.top)).toBe(window.innerHeight - 320);
+    expect(parseFloat(menu.style.left)).toBe(600 - 240);
+    expect(screen.getByText('Export & Tools')).toBeInTheDocument();
+    expect(screen.getByText('Layout Presets')).toBeInTheDocument();
+
+    const bounceItem = screen.getByRole('menuitem', { name: 'Bounce' });
+    const sunoItem = screen.getByRole('menuitem', { name: 'Suno' });
+    expect(bounceItem).toBeDisabled();
+    expect(bounceItem).toHaveClass('disabled:opacity-40');
+    expect(sunoItem).toHaveFocus();
+
+    // Keyboard activation of Suno calls closeAfter(event), closing menu and returning focus to trigger.
+    await user.keyboard('{Enter}');
+    expect(onSuno).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveFocus();
+
+    // Pointer click on Dismiss silently calls close() without refocusing trigger.
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: 'Dismiss silently' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).not.toHaveFocus();
   });
 });
 
