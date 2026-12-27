@@ -217,6 +217,20 @@ describe('pull request check', () => {
     ]);
   });
 
+  it('includes server/services/bootstrap.test.js ahead of nearestTests caps when a bootstrap phase changes', () => {
+    const bootstrapTest = 'server/services/bootstrap.test.js';
+    const phase = 'server/services/bootstrap/schedulersPhase.js';
+    const nearest = Array.from({ length: MAX_TARGETED_TEST_FILES + 5 }, (_, i) => `server/services/near${i}.test.js`);
+    const plan = buildCiTestPlan([phase], {
+      ciTier: 'pr',
+      trackedFiles: [phase, bootstrapTest, GUARD, ...nearest],
+      nearestTests: nearest,
+    });
+    expect(plan.server.mode).toBe('files');
+    expect(plan.server.files).toContain(bootstrapTest);
+    expect(plan.server.files).toHaveLength(MAX_TARGETED_TEST_FILES);
+  });
+
   it.each([
     ['a file no test names', ['server/tools/helper.py']],
     ['an unclassified file', ['docker/umbrel/entrypoint.sh']],
