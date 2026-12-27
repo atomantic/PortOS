@@ -490,6 +490,15 @@ describe('main channel installs the newest commit CI passed', () => {
     expect(deps.anonymous.mock.calls[0][1].headers).not.toHaveProperty('Authorization');
   });
 
+  it('stands down during a known GitHub quota wait without an anonymous retry', async () => {
+    const retryAt = Date.now() + 60_000;
+    deps.gh.mockRejectedValue(ghError('Waiting for GitHub quota', { code: 'GITHUB_QUOTA_WAIT', retryAt }));
+    deps.anonymous.mockResolvedValue(answer(200, ciRuns(GREEN)));
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'ci-check-unavailable', detail: expect.stringContaining('quota') });
+    expect(deps.anonymous).not.toHaveBeenCalled();
+    expect(deps.appUpdate).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['is rate limited', () => deps.anonymous.mockResolvedValue(answer(403, '{}'))],
     ['cannot be reached', () => deps.anonymous.mockRejectedValue(new Error('fetch failed'))],

@@ -87,7 +87,7 @@ const detectGitHubCli = async (entry, { env, envFile }) => {
   const status = await getGitHubAuthStatus({ env });
   const envResolution = classifyEnvSource(entry, env, envFile);
   if (!status.authenticated) {
-    if (['unreachable', 'error'].includes(status.status)) {
+    if (['unreachable', 'error', 'rate-limited'].includes(status.status)) {
       return {
         configured: envResolution.configured ? true : null,
         source: envResolution.source,

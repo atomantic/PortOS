@@ -973,6 +973,19 @@ describe('GitHub repository sync account selection', () => {
     ]);
   });
 
+  it('preserves the same quota wait on repo sync and cached mutations instead of falsely rejecting authentication', async () => {
+    const before = persistedRepos();
+    mock.spawn.mockImplementation(() => childFailing('HTTP 429: secondary rate limit'));
+    const error = await syncRepos().catch(err => err);
+    expect(error).toMatchObject({ status: 503, code: 'GITHUB_QUOTA_WAIT', retryAt: expect.any(Number) });
+    expect(error.retryAt).toBeGreaterThan(Date.now());
+    await expect(updateRepoFlags('legacy-owner/old-repo', { flags: { npmProject: true } })).rejects.toMatchObject({
+      status: 503, code: 'GITHUB_QUOTA_WAIT', retryAt: error.retryAt,
+    });
+    expect(mock.spawn).toHaveBeenCalledTimes(1);
+    expect(persistedRepos()).toEqual(before);
+  });
+
   it('syncs the active gh account instead of the stored legacy owner', async () => {
     vi.stubEnv('GH_TOKEN', 'fake-example-token');
     mock.spawn.mockImplementation((_command, args) => (

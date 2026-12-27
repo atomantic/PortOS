@@ -124,6 +124,9 @@ export function classifyGhProbe({ code = null, stderr = '', spawnError = null } 
  * what marks the call as unreachable.
  */
 export function classifyGhError(error) {
+  // Admission may reject before spawning gh, and a header-only quota failure
+  // may have no rate-limit wording on stderr. The typed result is authoritative.
+  if (error?.code === 'GITHUB_QUOTA_WAIT') return { status: 'rate-limited', detail: error.message };
   if (error?.ghExitCode !== undefined) return classifyGhProbe({ code: error.ghExitCode, stderr: error.ghStderr });
   if (error?.code && error.code !== 'GATEWAY_TIMEOUT') return classifyGhProbe({ spawnError: error });
   return classifyGhProbe({ code: null, stderr: error?.message });
@@ -304,6 +307,7 @@ async function probeGitHubAuthStatus(env) {
     status,
     login: null,
     credentialSource,
+    ...(status === 'rate-limited' && Number.isFinite(attempt.error?.retryAt) && { retryAt: attempt.error.retryAt }),
     remedy: credentialSource === 'env' && status === 'not-authenticated'
       ? 'GH_TOKEN or GITHUB_TOKEN is set but GitHub rejected it. Update or remove that environment credential, then sign in from GitHub › Accounts.'
       : ghRemedy(status),

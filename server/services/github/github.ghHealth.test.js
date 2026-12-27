@@ -285,6 +285,25 @@ describe('checkGhHealth during an active GitHub quota window (#24301)', () => {
     await expect(checkGhHealth({ env })).resolves.toMatchObject({ ok: true, status: 'ok' });
   });
 
+  it('reports auth as rate-limited with the unchanged retry deadline without spawning or extending a wait', async () => {
+    const env = { GH_TOKEN: 'fixture-quota-token' };
+    await armQuotaWindow(env);
+    const first = await getGitHubAuthStatus({ env });
+    expect(first).toMatchObject({ authenticated: false, status: 'rate-limited', remedy: ghRemedy('rate-limited'), retryAt: expect.any(Number) });
+    expect(first.retryAt).toBeGreaterThan(Date.now());
+    expect(await getGitHubAuthStatus({ env })).toEqual(first);
+    expect(spawnMock).not.toHaveBeenCalled();
+
+    vi.spyOn(Date, 'now').mockReturnValue(first.retryAt + 1);
+    spawnMock.mockImplementation(() => {
+      const child = fakeChild({ code: 0 });
+      queueMicrotask(() => child.stdout.emit('data', Buffer.from('fixture-login')));
+      return child;
+    });
+    await expect(getGitHubAuthStatus({ env })).resolves.toMatchObject({ authenticated: true, status: 'ok', login: 'fixture-login' });
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves another credential on the same host unaffected', async () => {
     await armQuotaWindow({ GH_TOKEN: 'fixture-quota-token' });
     spawnMock.mockImplementation(() => fakeChild({ code: 0 }));
