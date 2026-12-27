@@ -57,6 +57,7 @@ vi.mock('../components/settings/MediaSettingsDrawer', () => ({
     </div>
   ) : null),
 }));
+vi.mock('../components/meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
 
 vi.mock('../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 vi.mock('../services/apiWritersRoom.js', () => ({ getWritersRoomWork: vi.fn(async () => ({ title: 'Example Film' })) }));

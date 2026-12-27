@@ -61,7 +61,7 @@ function RoutedMediaJobsQueue(props) {
   return <MediaJobsQueueBody {...props} jobTarget={searchParams.get('job')} />;
 }
 
-function MediaJobsQueueBody({ kind, recentLimit = 10, className = '', hideWhenEmpty = false, allowClearFailed = kind === 'image' || kind === 'video', practiceOffer = false, jobTarget: targetId }) {
+function MediaJobsQueueBody({ kind, recentLimit = 10, className = '', hideWhenEmpty = false, allowClearFailed = kind === 'image' || kind === 'video', practiceOffer = true, jobTarget: targetId }) {
   const [showRecent, setShowRecent] = useState(false);
   const [resumingHold, setResumingHold] = useState(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -335,7 +335,7 @@ function MediaJobsQueueBody({ kind, recentLimit = 10, className = '', hideWhenEm
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1">
-          {practiceOffer && live.some((job) => job.status === 'running') && <RenderPracticeOffer />}
+          {practiceOffer && live.some((job) => job.status === 'running' || job.status === 'queued') && <RenderPracticeOffer />}
           {(clearingQueued || (confirmClearQueued && canClearQueued)) ? (
             <ConfirmButtonPair prompt="Cancel all queued jobs?" confirmText="Cancel jobs" cancelText="Keep jobs"
               className="flex-wrap justify-end" responsiveTouchTargets busy={clearingQueued} busyText="Canceling jobs…"

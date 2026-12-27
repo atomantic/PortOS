@@ -1,11 +1,20 @@
 import { MemoryRouter } from '../../../lib/router/index.js';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __resetInstanceFeatureCache } from '../../../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../../meatspace/post/RenderPracticeOffer.jsx';
 
 // The widget's own contract is what it renders from a snapshot; the
 // subscription/retry mechanics belong to useSocketResource's suite. Mocking
 // the hook pins the render against a fixed { data, loading } pair.
-const { mockUseSocketResource } = vi.hoisted(() => ({ mockUseSocketResource: vi.fn() }));
+const { mockUseSocketResource, postMock } = vi.hoisted(() => ({
+  mockUseSocketResource: vi.fn(),
+  postMock: {
+    getInstanceFeatures: vi.fn(),
+    getPostStats: vi.fn(),
+    reportPostFunnelStep: vi.fn(),
+  },
+}));
 
 vi.mock('../../../hooks/useSocketResource', () => ({
   useSocketResource: (...args) => mockUseSocketResource(...args),
@@ -16,6 +25,19 @@ vi.mock('../../../services/apiAgents.js', () => ({
   getCosLearningSummary: vi.fn(),
   getCosRecentTasks: vi.fn(),
   getCosActivityCalendar: vi.fn(),
+}));
+
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+
+vi.mock('../../../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+
+vi.mock('../../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
 }));
 
 import CosDashboardWidget from './CosDashboardWidget.jsx';
@@ -41,7 +63,16 @@ const renderWidget = () => render(<MemoryRouter><CosDashboardWidget /></MemoryRo
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
+  postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+  postMock.getPostStats.mockResolvedValue({ completedToday: false });
   mockUseSocketResource.mockReturnValue({ data: snapshot, loading: false, error: null });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('CosDashboardWidget snapshot comparator', () => {
@@ -93,5 +124,30 @@ describe('CosDashboardWidget recent-task outcomes', () => {
     const links = within(expanded).getAllByRole('link');
     expect(links[0]).toHaveAccessibleName(/succeeded/);
     expect(links[1]).toHaveAccessibleName(/failed/);
+  });
+});
+
+describe('CosDashboardWidget wait-time practice offer', () => {
+  it('shows RenderPracticeOffer in a new tab when agents are running and hides it when idle', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+
+    const idleView = renderWidget();
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    idleView.unmount();
+
+    const runningSnapshot = structuredClone(snapshot);
+    runningSnapshot.summary.today.running = 2;
+    mockUseSocketResource.mockReturnValue({ data: runningSnapshot, loading: false, error: null });
+
+    renderWidget();
+    const offerLink = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(offerLink).toHaveAttribute('target', '_blank');
+    expect(offerLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
   });
 });

@@ -8,7 +8,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({ getPostStats: mock.getPost
 vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({ ...(await importOriginal()), getInstanceFeatures: mock.getInstanceFeatures }));
 vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: mock.reportPostFunnelStep }));
 
-import RenderPracticeOffer from './RenderPracticeOffer';
+import RenderPracticeOffer, { __resetRenderPracticeOfferCache } from './RenderPracticeOffer';
 
 const PAGE = '/music-video/example/shots?shot=3';
 const show = async () => {
@@ -23,6 +23,7 @@ describe('RenderPracticeOffer', () => {
     vi.clearAllMocks();
     localStorage.clear();
     __resetInstanceFeatureCache();
+    __resetRenderPracticeOfferCache();
     vi.stubGlobal('IntersectionObserver', class {
       constructor(callback) { this.callback = callback; }
       observe() { this.callback([{ isIntersecting: true }]); }
@@ -36,12 +37,27 @@ describe('RenderPracticeOffer', () => {
     vi.useRealTimers();
   });
 
-  it('links to one drill that comes back to this page, and counts as shown', async () => {
+  it('opens one drill in a new tab with returnTo and counts as shown', async () => {
     await show();
-    const url = new URL(link().getAttribute('href'), 'http://localhost');
+    const offerLink = link();
+    const url = new URL(offerLink.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
     expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: PAGE });
+    expect(offerLink).toHaveAttribute('target', '_blank');
+    expect(offerLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(mock.reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]);
+  });
+
+  it('caches daily POST completion status across repeated mounts without extra getPostStats requests', async () => {
+    const first = await show();
+    expect(link()).toBeInTheDocument();
+    expect(mock.getPostStats).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    // Second mount renders synchronously from cache without waiting on another stats call.
+    render(<MemoryRouter initialEntries={[PAGE]}><RenderPracticeOffer /></MemoryRouter>);
+    expect(link()).toBeInTheDocument();
+    expect(mock.getPostStats).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -56,12 +72,21 @@ describe('RenderPracticeOffer', () => {
     expect(mock.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 
-  it('stays hidden for the day once hidden, on every shot and after a reload', async () => {
+  it('hides all mounted offers immediately and stays hidden until the next local day', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 4, 6, 9) });
-    const { unmount } = await show();
-    fireEvent.click(screen.getByRole('button', { name: 'Hide the one-minute drill for today' }));
-    expect(link()).toBeNull();
-    unmount();
+    const view = render(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <RenderPracticeOffer />
+        <RenderPracticeOffer />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(2);
+    expect(mock.getPostStats).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hide the one-minute drill for today' })[0]);
+    expect(screen.queryAllByRole('link', { name: 'One-minute drill' })).toHaveLength(0);
+    view.unmount();
 
     vi.setSystemTime(new Date(2026, 4, 6, 23, 59));
     const later = await show();
