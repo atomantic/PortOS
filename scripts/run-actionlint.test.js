@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ACTIONLINT_SHA256_LINUX_AMD64, ACTIONLINT_VERSION, parseActionlintVersion, probeActionlint, selectWorkflowFiles } from './lib/actionlint.js';
+import { ACTIONLINT_SHA256_LINUX_AMD64, ACTIONLINT_VERSION, parseActionlintVersion, probeActionlint, selectWorkflowFiles, touchesActionlintTooling } from './lib/actionlint.js';
 import { archiveUrl, DOWNLOAD_ATTEMPTS, downloadArchive, installActionlint, verifySha256 } from './install-actionlint.js';
-import { resolveTargets } from './run-actionlint.js';
+import { allWorkflowFiles, resolveTargets } from './run-actionlint.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..');
 
@@ -125,8 +125,31 @@ describe('workflow file selection', () => {
       .toEqual(['.github/workflows/ci.yml']);
   });
 
+  it('expands files mode to every committed workflow when actionlint tooling changes', () => {
+    const toolingFiles = ['scripts/lib/actionlint.js', 'scripts/install-actionlint.js', 'scripts/run-actionlint.js'];
+    for (const file of toolingFiles) {
+      expect(touchesActionlintTooling([file]), file).toBe(true);
+      expect(resolveTargets({ env: { CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify([file]) } }), file)
+        .toEqual(allWorkflowFiles());
+    }
+    expect(touchesActionlintTooling(['scripts/run-shellcheck.js', '.github/workflows/ci.yml'])).toBe(false);
+
+    const extraWorkflow = '.github/workflows/untracked-preview.yml';
+    expect(resolveTargets({
+      env: {
+        CI_LINT_MODE: 'files',
+        CI_LINT_FILES: JSON.stringify(['scripts/lib/actionlint.js', extraWorkflow, '.github/workflows/ci.yml']),
+      },
+    })).toEqual([...new Set([...allWorkflowFiles(), extraWorkflow])].sort());
+  });
+
   it('takes explicit paths relative to the working directory, for the known-bad fixture proof', () => {
     expect(resolveTargets({ argv: ['scripts/fixtures/actionlint/runner-context-in-job-env.yml'], cwd: REPO_ROOT, env: { CI_LINT_MODE: 'full' } }))
       .toEqual(['scripts/fixtures/actionlint/runner-context-in-job-env.yml']);
+    expect(resolveTargets({
+      argv: ['scripts/fixtures/actionlint/runner-context-in-job-env.yml'],
+      cwd: REPO_ROOT,
+      env: { CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify(['scripts/run-actionlint.js']) },
+    })).toEqual(['scripts/fixtures/actionlint/runner-context-in-job-env.yml']);
   });
 });
