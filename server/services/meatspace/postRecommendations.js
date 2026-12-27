@@ -5,6 +5,7 @@ import { APPLIED_NUMERACY_DRILL_TYPE, APPLIED_NUMERACY_DIFFICULTIES } from '../.
 import { mathLadderLevelConfig } from '../../lib/post/postMathLadder.js';
 import { cognitiveLevelConfig } from '../../lib/post/postProgression.js';
 import { getDueReviews } from './meatspacePostReview.js';
+import { dayRotationIndex } from '../../lib/post/postRotation.js';
 import { normalizeYmd, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { getPostConfig } from './postConfig.js';
 
@@ -241,7 +242,7 @@ export function stalledProgressions(mulProgress, powersProgress, cogProgress, mo
  * Compose the ordered "what to practice next" list from already-gathered
  * signals. PURE + fully unit-testable — the async `getPostRecommendations`
  * gathers the inputs and delegates here. Priority order (highest first):
- *   1. Due memory items (spaced-repetition overdue), then due Learn cards
+ *   1. Due memory items and due Learn cards (alternating daily parity)
  *   2. Due skill re-verifications (mastered-but-inactive skills, issue #2096)
  *   3. Weakest scored skill by recent accuracy
  *   4. Stalled ladder progressions (N more reps to advance)
@@ -393,6 +394,18 @@ export function recentPracticeFromActivity(sessions = [], trainingEntries = [], 
   return { dayKey: today, drillTypes, memoryItemIds };
 }
 
+/**
+ * Order due memory and Learn recall recommendations with deterministic daily
+ * parity so perpetually due memory items do not monopolize slot 0. Without a
+ * parseable `dayKey`, preserves the default memory-first order.
+ */
+export function orderDueRecallItems(memoryRecs = [], learnRecs = [], dayKey = null) {
+  if (memoryRecs.length > 0 && learnRecs.length > 0 && dayRotationIndex(dayKey, 2) === 1) {
+    return [...learnRecs, ...memoryRecs];
+  }
+  return [...memoryRecs, ...learnRecs];
+}
+
 export function composePostRecommendations({
   dueMemoryItems = [],
   dueLearnCards = 0,
@@ -402,6 +415,7 @@ export function composePostRecommendations({
   stalled = [],
   hasHistory = false,
   practicedToday = null,
+  dayKey = null,
   limit = RECOMMENDATION_LIMIT,
 } = {}) {
   // Copied into Sets so an array-shaped `practicedToday` (a JSON round-trip, or
@@ -411,28 +425,28 @@ export function composePostRecommendations({
   const reviewedSkills = new Set(practicedToday?.reviewedSkillIds || []);
   const recs = [];
 
-  for (const item of dueMemoryItems) {
-    recs.push({
-      id: `memory-due:${item.id}`,
-      kind: 'memory-due',
-      title: `Review "${item.title}"`,
-      detail: 'Due for spaced-repetition practice',
-      deepLink: memoryPracticeDeepLink(item.id),
-      drillType: memoryDrillType(item.id),
-      memoryItemId: item.id,
-    });
-  }
+  const memoryDueRecs = dueMemoryItems.map((item) => ({
+    id: `memory-due:${item.id}`,
+    kind: 'memory-due',
+    title: `Review "${item.title}"`,
+    detail: 'Due for spaced-repetition practice',
+    deepLink: memoryPracticeDeepLink(item.id),
+    drillType: memoryDrillType(item.id),
+    memoryItemId: item.id,
+  }));
 
-  if (dueLearnCards > 0) {
-    recs.push({
+  const learnDueRecs = dueLearnCards > 0
+    ? [{
       id: 'learn-due',
       kind: 'learn-due',
       title: 'Practice your Learn cards',
       detail: `${dueLearnCards} card${dueLearnCards === 1 ? '' : 's'} due for recall`,
-      deepLink: '/post/learn',
+      deepLink: '/post/launcher',
       drillType: 'learn-cards',
-    });
-  }
+    }]
+    : [];
+
+  recs.push(...orderDueRecallItems(memoryDueRecs, learnDueRecs, dayKey));
 
   for (const review of dueReviews) {
     const reviewItemId = review.kind === 'memory' ? memoryItemIdFromReview(review) : null;
