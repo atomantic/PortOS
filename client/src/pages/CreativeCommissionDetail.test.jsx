@@ -633,8 +633,12 @@ describe('CreativeCommissionDetail Run now gating', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save and leave' }));
     expect(await within(dialog).findByText(`Changes were not saved: ${failure}`)).toBeInTheDocument();
     expect(screen.queryByText('Voice Call station')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Open full-page Voice Call' }));
+    const reopened = await screen.findByRole('dialog', { name: 'Unsaved commission changes' });
+    expect(within(reopened).queryByText(`Changes were not saved: ${failure}`)).toBeNull();
     updateCommission.mockResolvedValueOnce({ ...COMMISSION, name: 'Edited name' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save and leave' }));
+    fireEvent.click(within(reopened).getByRole('button', { name: 'Save and leave' }));
     expect(await screen.findByRole('heading', { name: 'Voice Call station' })).toBeInTheDocument();
     expect(updateCommission).toHaveBeenCalledTimes(2);
     expect(updateCommission.mock.calls[1][1]).toMatchObject({ name: 'Edited name' });

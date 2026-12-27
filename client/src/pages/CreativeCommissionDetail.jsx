@@ -193,6 +193,7 @@ function CommissionDetail({ id }) {
   };
 
   const leaveGuard = useUnsavedChangesGuard(isDirty);
+  useEffect(() => { if (leaveGuard.blocked) setSaveError(null); }, [leaveGuard.blocked]);
   const runBlockedReason = saving ? 'Saving changes…' : isDirty ? 'Save configuration changes before running' : null;
 
   const handleDelete = async () => {
