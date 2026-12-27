@@ -86,9 +86,10 @@ function isTrainerRun(tab, subtab, mode) {
 // Query param carrying the restart nonce (see `restartInPlace` below).
 const RUN_PARAM = 'run';
 
-// `?start=one` runs one short drill straight away and saves it by itself (including
-// lapsed runs restored after time expires). The run keeps the params in its URL, so a
-// reload still saves and still knows `?returnTo=`.
+// `?start=one` runs one short drill straight away and saves it by itself
+// (lapsed runs with recorded answers auto-save as lapsed; zero-answer lapsed
+// runs stay manual). The run keeps the params in its URL, so a reload still
+// saves and still knows `?returnTo=`.
 const isOneDrillRun = (search) => new URLSearchParams(search).get('start') === 'one';
 // `?start=benchmark` launches the next alternating fixed benchmark form once;
 // the launcher consumes and clears the param before starting so reload/Back never restarts it.

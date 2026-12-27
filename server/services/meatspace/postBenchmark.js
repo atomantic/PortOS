@@ -78,7 +78,7 @@ export function resolveBenchmarkDrillConfig(benchmark, type) {
 export async function getPostBenchmarkProtocol() {
   const sessions = await getPostSessions();
   const lastBenchmark = sessions
-    .filter((session) => session?.benchmark?.protocolId === POST_BENCHMARK_PROTOCOL.protocolId)
+    .filter((session) => session?.benchmark?.protocolId === POST_BENCHMARK_PROTOCOL.protocolId && session?.status !== 'lapsed')
     .at(-1);
   const lastIndex = lastBenchmark
     ? POST_BENCHMARK_PROTOCOL.forms.findIndex((form) => form.formId === lastBenchmark.benchmark.formId)
@@ -99,6 +99,7 @@ export async function getPostBenchmarkProtocol() {
 export function benchmarkCompatibility(session) {
   const benchmark = session?.benchmark;
   if (!benchmark) return null;
+  if (session?.status === 'lapsed') return 'lapsed';
   return benchmark.protocolId === POST_BENCHMARK_PROTOCOL.protocolId
     && benchmark.protocolVersion === POST_BENCHMARK_PROTOCOL.protocolVersion
     && benchmark.scorerVersion === POST_BENCHMARK_PROTOCOL.scorerVersion

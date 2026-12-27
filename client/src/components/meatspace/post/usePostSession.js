@@ -186,7 +186,29 @@ function buildFillBlankAnswerEntries(question, value) {
 
 function hasAnsweredValue(value) {
   if (Array.isArray(value)) return value.some(entry => entry?.value != null && String(entry.value).trim() !== '');
+  if (typeof value === 'string') return value.trim() !== '';
   return value !== null && value !== undefined;
+}
+
+/** True when at least one drill in the run captured an actual user response. */
+export function hasRecordedEvidence(drillResults) {
+  if (!Array.isArray(drillResults) || drillResults.length === 0) return false;
+  return drillResults.some((result) => {
+    if (!result || typeof result !== 'object') return false;
+    if (typeof result.answeredCount === 'number' && result.answeredCount > 0) return true;
+    if (Array.isArray(result.questions) && result.questions.some((q) => hasAnsweredValue(q?.answered))) {
+      return true;
+    }
+    if (Array.isArray(result.responses) && result.responses.some((resp) => (
+      (typeof resp?.response === 'string' && resp.response.trim() !== '')
+      || (Array.isArray(resp?.items) && resp.items.length > 0)
+      || (Array.isArray(resp?.answers) && resp.answers.some((ans) => typeof ans === 'string' && ans.trim() !== ''))
+      || (typeof resp?.responseMs === 'number' && resp.responseMs > 0)
+    ))) {
+      return true;
+    }
+    return false;
+  });
 }
 
 /** Count fill-blank credit by generated blank, with scalar legacy fallback. */
@@ -897,6 +919,7 @@ export function usePostSession() {
       const training = await submitTrainingRun({
         id: trainingRunId,
         mode: 'training',
+        ...(lapsed ? { status: 'lapsed' } : {}),
         ...(runStartedAtRef.current ? { startedAt: runStartedAtRef.current } : {}),
         ...(runCompletedAtRef.current ? { completedAt: runCompletedAtRef.current } : {}),
         planned: {
@@ -940,6 +963,7 @@ export function usePostSession() {
       conditions: finalConditions,
       ...(legacyTags ? { tags: legacyTags } : {}),
       startedAt: new Date(runStartedAtRef.current).toISOString(),
+      ...(lapsed ? { status: 'lapsed' } : {}),
       ...(sessionPlan ? { plan: sessionPlan } : {}),
       ...(benchmark ? { benchmark } : {}),
     }, { silent: true }).catch(err => {
@@ -963,7 +987,7 @@ export function usePostSession() {
     toast.success(`POST complete — score: ${session.score}`);
     setState(STATES.SAVED);
     return session;
-  }, [drillResults, isTraining, conditions, legacyTags, runId, sessionPlan, benchmark]);
+  }, [drillResults, isTraining, conditions, legacyTags, runId, sessionPlan, benchmark, lapsed]);
 
   const reset = useCallback((expectedGeneration) => {
     if (expectedGeneration !== undefined && expectedGeneration !== runGenerationRef.current) {

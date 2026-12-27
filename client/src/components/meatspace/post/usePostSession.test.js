@@ -15,7 +15,7 @@ import {
   scorePostLlmDrill,
   submitTrainingRun,
 } from '../../../services/apiMeatspace.js';
-import { usePostSession } from './usePostSession';
+import { usePostSession, hasRecordedEvidence } from './usePostSession';
 
 beforeEach(() => {
   localStorage.clear();
@@ -2216,5 +2216,105 @@ describe('usePostSession — mid-drill finishEarly for cognitive and LLM runners
 
     expect(finished).toBe(false);
     expect(result.current.state).toBe('drilling');
+  });
+});
+
+describe('usePostSession — lapsed status persistence and evidence detection', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it('detects whether drillResults contain recorded user evidence', () => {
+    expect(hasRecordedEvidence([])).toBe(false);
+    expect(hasRecordedEvidence([{
+      type: 'multiplication',
+      questions: [{ prompt: '6 × 7', expected: 42, answered: null, correct: false, responseMs: 0 }],
+    }])).toBe(false);
+    expect(hasRecordedEvidence([{
+      type: 'word-association',
+      responses: [{ questionIndex: 0, prompt: 'ocean', response: '', responseMs: 0 }],
+    }])).toBe(false);
+    expect(hasRecordedEvidence([{
+      type: 'multiplication',
+      questions: [
+        { prompt: '6 × 7', expected: 42, answered: 42, correct: true, responseMs: 900 },
+        { prompt: '3 × 4', expected: 12, answered: null, correct: false, responseMs: 0 },
+      ],
+    }])).toBe(true);
+    expect(hasRecordedEvidence([{
+      type: 'word-association',
+      responses: [{ questionIndex: 0, prompt: 'ocean', response: 'wave', responseMs: 1200 }],
+    }])).toBe(true);
+    expect(hasRecordedEvidence([{
+      type: 'schulte-table',
+      answeredCount: 1,
+      questions: [],
+    }])).toBe(true);
+  });
+
+  it('persists status: lapsed on submitPostSession when a scored session lapses', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 2 },
+      questions: [
+        { prompt: '6 × 7', expected: 42 },
+        { prompt: '3 × 4', expected: 12 },
+      ],
+    });
+    submitPostSession.mockResolvedValueOnce({ id: 'lapsed-scored', score: 40, status: 'lapsed', tasks: [] });
+
+    const { result, unmount } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 2 }, timeLimitSec: 60 }],
+      });
+    });
+    act(() => { result.current.submitAnswer('42'); });
+    unmount();
+
+    const snap = JSON.parse(localStorage.getItem('post.activeRun'));
+    localStorage.setItem('post.activeRun', JSON.stringify({ ...snap, drillStartedAt: Date.now() - 3600000 }));
+
+    const restored = renderHook(() => usePostSession());
+    act(() => { restored.result.current.timeExpired(); });
+    expect(restored.result.current.lapsed).toBe(true);
+
+    await act(async () => { await restored.result.current.saveSession({}); });
+    expect(submitPostSession).toHaveBeenCalledTimes(1);
+    expect(submitPostSession.mock.calls[0][0]).toMatchObject({ status: 'lapsed' });
+  });
+
+  it('persists status: lapsed on submitTrainingRun when a training session lapses', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 2 },
+      questions: [
+        { prompt: '6 × 7', expected: 42 },
+        { prompt: '3 × 4', expected: 12 },
+      ],
+    });
+    submitTrainingRun.mockResolvedValueOnce({ id: 'lapsed-train', status: 'lapsed', attempts: [] });
+
+    const { result, unmount } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 2 }, timeLimitSec: 60 }],
+        training: true,
+      });
+    });
+    act(() => { result.current.submitAnswer('42'); });
+    unmount();
+
+    const snap = JSON.parse(localStorage.getItem('post.activeRun'));
+    localStorage.setItem('post.activeRun', JSON.stringify({ ...snap, drillStartedAt: Date.now() - 3600000 }));
+
+    const restored = renderHook(() => usePostSession());
+    act(() => { restored.result.current.timeExpired(); });
+    expect(restored.result.current.lapsed).toBe(true);
+
+    await act(async () => { await restored.result.current.saveSession({}); });
+    expect(submitTrainingRun).toHaveBeenCalledTimes(1);
+    expect(submitTrainingRun.mock.calls[0][0]).toMatchObject({ status: 'lapsed' });
   });
 });

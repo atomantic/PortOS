@@ -39,6 +39,7 @@ import {
   deriveTaskAccuracy,
   deriveTaskCompletion,
   deriveTaskAvgResponseMs,
+  isLapsedPostRecord,
   skillEvidenceSessions,
 } from './postSkillEvidence.js';
 
@@ -57,8 +58,10 @@ function sessionTimestampMs(session) {
 }
 
 function buildPreparedHistoryIndex(history, timezone) {
-  const scoredSessions = Array.isArray(history?.sessions) ? history.sessions : [];
-  const training = Array.isArray(history?.training) ? history.training : [];
+  const rawSessions = Array.isArray(history?.sessions) ? history.sessions : [];
+  const rawTraining = Array.isArray(history?.training) ? history.training : [];
+  const scoredSessions = rawSessions.filter((session) => !isLapsedPostRecord(session));
+  const training = rawTraining.filter((entry) => !isLapsedPostRecord(entry));
   const evidenceSessions = skillEvidenceSessions(scoredSessions, training);
 
   const annotated = new Array(evidenceSessions.length);
@@ -115,10 +118,12 @@ function buildPreparedHistoryIndex(history, timezone) {
   }
 
   return {
-    sessionsRef: scoredSessions,
-    trainingRef: training,
-    sessionsLength: scoredSessions.length,
-    trainingLength: training.length,
+    sessionsRef: rawSessions,
+    trainingRef: rawTraining,
+    sessionsLength: rawSessions.length,
+    trainingLength: rawTraining.length,
+    scoredSessions,
+    training,
     sessionDayKeys,
     trainingDayKeys,
     trainingTasks,
@@ -345,6 +350,7 @@ export async function getMasteredSkills(history) {
  *     so their staleness clock resets (an actively-used skill never goes stale).
  */
 export function getSessionSkillContext(session) {
+  if (isLapsedPostRecord(session)) return { practicedSkillIds: [], reviewResults: [] };
   const practicedSkillIds = new Set();
   const reviewResults = [];
   for (const task of session?.tasks || []) {
@@ -469,9 +475,13 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
   const todayStr = todayInTimezone(timezone, atDate);
   const window = Number.isFinite(days) && days > 0 ? Math.min(days, 365) : 0;
 
-  const allSessions = postHistory.sessions ?? [];
-  const allTraining = postHistory.training ?? [];
-  const { sessionDayKeys, trainingDayKeys, trainingTasks } = getPreparedHistoryIndex(postHistory, timezone);
+  const {
+    scoredSessions: allSessions,
+    training: allTraining,
+    sessionDayKeys,
+    trainingDayKeys,
+    trainingTasks,
+  } = getPreparedHistoryIndex(postHistory, timezone);
 
   // Unified streak is computed over ALL history, independent of the window.
   // Passing pre-derived `{ date }` keys without `timezone` avoids re-running

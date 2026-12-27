@@ -82,6 +82,7 @@ function makeFileBackend() {
           ...(attempt.data || {}),
           id: attempt.id,
           runId: persistedRun.id,
+          ...(persistedRun.status === 'lapsed' ? { status: 'lapsed' } : {}),
           date: old?.date ?? persistedRun.localDay,
           timestamp: old?.timestamp ?? persistedRun.startedAt,
         });
@@ -152,7 +153,7 @@ export function scoredSessionRun(session) {
     localDay: session.date,
     startedAt: session.startedAt,
     completedAt: session.completedAt,
-    status: 'completed',
+    status: session.status === 'lapsed' ? 'lapsed' : 'completed',
     planned: { cadence: session.cadence, modules: session.modules },
     data: session,
     legacy: session.legacy === true,

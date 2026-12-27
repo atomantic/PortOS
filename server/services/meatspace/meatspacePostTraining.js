@@ -16,10 +16,11 @@ import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCogni
 import { applySessionToLearnCards, scoreLearnTasks } from './meatspacePostLearn.js';
 import { applySessionToMemoryItems } from './meatspacePostMemory.js';
 import { syncReviewScheduleForSession } from './postProgress.js';
+import { isLapsedPostRecord } from './postSkillEvidence.js';
 
 export { getAllTrainingEntries };
 
-function trainingAttempt(runId, attempt, position, localDay, startedAt) {
+function trainingAttempt(runId, attempt, position, localDay, startedAt, status = 'completed') {
   // Training uses the same server-authoritative deterministic scorer as scored
   // sessions. The client sends drillData + raw answers for immediate feedback,
   // but its correctness, score, error counts, and cost metrics are advisory.
@@ -41,6 +42,7 @@ function trainingAttempt(runId, attempt, position, localDay, startedAt) {
   const record = {
     id,
     runId,
+    ...(status === 'lapsed' ? { status } : {}),
     date: localDay,
     timestamp: startedAt,
     module: normalized.module,
@@ -94,6 +96,7 @@ export async function submitTrainingRun(input) {
   const startedAt = input.startedAt || now;
   const completedAt = input.completedAt || now;
   const localDay = await userLocalToday(new Date(startedAt));
+  const status = input.status === 'lapsed' ? 'lapsed' : 'completed';
   const attempts = await scoreLearnTasks(input.attempts);
   const run = {
     id: input.id,
@@ -101,16 +104,16 @@ export async function submitTrainingRun(input) {
     localDay,
     startedAt,
     completedAt,
-    status: 'completed',
+    status,
     planned: input.planned || {
       modules: [...new Set(input.attempts.map((attempt) => attempt.module))],
       drillTypes: input.attempts.map((attempt) => attempt.drillType),
     },
-    data: { id: input.id, mode: 'training', localDay, startedAt, completedAt },
-    attempts: attempts.map((attempt, position) => trainingAttempt(input.id, attempt, position, localDay, startedAt)),
+    data: { id: input.id, mode: 'training', localDay, startedAt, completedAt, ...(status === 'lapsed' ? { status } : {}) },
+    attempts: attempts.map((attempt, position) => trainingAttempt(input.id, attempt, position, localDay, startedAt, status)),
   };
   const saved = await saveStoredTrainingRun(run);
-  if (saved.isNew) {
+  if (saved.isNew && status !== 'lapsed') {
     // Practice in Train is still the first attempt at a due item or card, so it
     // settles the same review a scored session would. Otherwise the next session
     // would record a "first attempt" the user has just rehearsed.
@@ -131,7 +134,7 @@ export async function submitTrainingRun(input) {
   // atomic run transaction and gate it to first insert: a dropped-response retry
   // must not advance/reset retention twice. As with scored-session bookkeeping,
   // a secondary schedule failure cannot turn a durable save into a false 500.
-  if (saved.isNew) {
+  if (saved.isNew && status !== 'lapsed') {
     try {
       await syncReviewScheduleForSession({
         tasks: saved.run.attempts.map((attempt) => ({
@@ -160,6 +163,7 @@ export async function submitTrainingRun(input) {
     localDay: saved.run.localDay,
     startedAt: saved.run.startedAt,
     completedAt: saved.run.completedAt,
+    ...(saved.run.status === 'lapsed' ? { status: saved.run.status } : {}),
     attemptCount: saved.run.attempts.length,
     attempts: saved.run.attempts.map((attempt) => attempt.data),
   };
@@ -190,7 +194,8 @@ export async function submitTrainingEntry(entry) {
  */
 export async function getTrainingStats(days = 30, history) {
   const atDate = new Date();
-  const allEntries = history?.training ?? await getAllTrainingEntries();
+  const allEntries = (history?.training ?? await getAllTrainingEntries())
+    .filter((entry) => !isLapsedPostRecord(entry));
   const timezone = await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
 

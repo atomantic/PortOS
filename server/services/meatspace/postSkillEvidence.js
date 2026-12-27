@@ -92,17 +92,21 @@ export function trainingEntryTask(entry) {
   };
 }
 
+export const isLapsedPostRecord = (record) => record?.status === 'lapsed';
+
 export function skillEvidenceSessions(sessions, training) {
   return [
-    ...sessions,
-    ...training.map((entry) => ({
-      id: entry.runId || entry.id,
-      date: entry.date,
-      startedAt: entry.timestamp,
-      completedAt: entry.timestamp,
-      evidenceMode: 'training',
-      tasks: [trainingEntryTask(entry)],
-    })),
+    ...sessions.filter((session) => !isLapsedPostRecord(session)),
+    ...training
+      .filter((entry) => !isLapsedPostRecord(entry))
+      .map((entry) => ({
+        id: entry.runId || entry.id,
+        date: entry.date,
+        startedAt: entry.timestamp,
+        completedAt: entry.timestamp,
+        evidenceMode: 'training',
+        tasks: [trainingEntryTask(entry)],
+      })),
   ];
 }
 
@@ -122,8 +126,14 @@ export function summarizeSkillEvidence(sessions, training) {
     const completion = deriveTaskCompletion(task);
     if (completion != null) (completionLists[key] ||= []).push(completion);
   };
-  for (const session of sessions) for (const task of session.tasks || []) add(task);
-  for (const entry of training) add(trainingEntryTask(entry));
+  for (const session of sessions) {
+    if (isLapsedPostRecord(session)) continue;
+    for (const task of session.tasks || []) add(task);
+  }
+  for (const entry of training) {
+    if (isLapsedPostRecord(entry)) continue;
+    add(trainingEntryTask(entry));
+  }
   const meanMap = (lists) => Object.fromEntries(
     Object.entries(lists).map(([key, values]) => [key, values.reduce((sum, value) => sum + value, 0) / values.length]),
   );

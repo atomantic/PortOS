@@ -264,8 +264,8 @@ describe('PostSessionResults daily routine actions', () => {
     expect(saveSession).toHaveBeenCalledTimes(1);
   });
 
-  it('auto-saves lapsed sessions on mount, shows saved status and lapsed notice, and reuses the save on Done', async () => {
-    const saved = { id: 'lapsed-session' };
+  it('auto-saves lapsed sessions with recorded partial evidence on mount, shows saved status and lapsed notice, and reuses the save on Done', async () => {
+    const saved = { id: 'lapsed-session', status: 'lapsed' };
     const saveSession = vi.fn().mockResolvedValue(saved);
     const onSaved = vi.fn();
     await act(async () => {
@@ -279,7 +279,7 @@ describe('PostSessionResults daily routine actions', () => {
     });
 
     expect(saveSession).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/paused past the time limit/i)).toBeInTheDocument();
+    expect(screen.getByText(/saved as lapsed/i)).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Saved to history');
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
 
@@ -291,8 +291,82 @@ describe('PostSessionResults daily routine actions', () => {
     expect(onSaved).toHaveBeenCalledWith(saved, { continueDaily: false });
   });
 
+  it('preserves manual opt-in for lapsed zero-evidence attempts without auto-saving', async () => {
+    const saved = { id: 'lapsed-zero', status: 'lapsed' };
+    const saveSession = vi.fn().mockResolvedValue(saved);
+    const onSaved = vi.fn();
+    await act(async () => {
+      render(
+        <PostSessionResults
+          session={makeSession({
+            saveSession,
+            lapsed: true,
+            sessionScore: 0,
+            drillResults: [{
+              type: 'multiplication',
+              score: 0,
+              questions: [
+                { prompt: '6 x 7', expected: 42, answered: null, correct: false, responseMs: 0 },
+              ],
+            }],
+          })}
+          conditions={{}}
+          onSaved={onSaved}
+        />
+      );
+    });
+
+    expect(saveSession).not.toHaveBeenCalled();
+    expect(screen.getByText(/no recorded answers — not auto-saved/i)).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save Session' }));
+    });
+
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledWith(saved, { continueDaily: false });
+  });
+
+  it('preserves manual opt-in for lapsed timed benchmarks even when partial answers exist', async () => {
+    const saved = { id: 'lapsed-benchmark', status: 'lapsed' };
+    const saveSession = vi.fn().mockResolvedValue(saved);
+    const onSaved = vi.fn();
+    await act(async () => {
+      render(
+        <PostSessionResults
+          session={makeSession({
+            saveSession,
+            lapsed: true,
+            benchmark: {
+              protocolId: 'post-foundation-battery',
+              protocolVersion: 1,
+              scorerVersion: 'post-deterministic-v2',
+              formId: 'a',
+            },
+          })}
+          conditions={{}}
+          onSaved={onSaved}
+        />
+      );
+    });
+
+    expect(saveSession).not.toHaveBeenCalled();
+    expect(screen.getByText(/Benchmark paused past the time limit — not auto-saved/i)).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save Session' }));
+    });
+
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledWith(saved, { continueDaily: false });
+  });
+
   it('surfaces the error banner and manual retry button when a lapsed auto-save fails', async () => {
-    const saved = { id: 'lapsed-retried' };
+    const saved = { id: 'lapsed-retried', status: 'lapsed' };
     const saveSession = vi.fn()
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(saved);
@@ -308,7 +382,7 @@ describe('PostSessionResults daily routine actions', () => {
     });
 
     expect(saveSession).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/paused past the time limit/i)).toBeInTheDocument();
+    expect(screen.getByText(/saved as lapsed/i)).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent(/Could not save session/i);
     expect(screen.getByRole('button', { name: 'Save Session' })).toBeInTheDocument();
 
