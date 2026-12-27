@@ -102,6 +102,13 @@ export default function PromptFromMedia({
   const [effort, setEffort] = useState(() => (preferLocal ? '' : safeReadStorage(LS_KEY_EFFORT) || ''));
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState(null);
+  const [analysisError, setAnalysisError] = useState('');
+  // Asset identity, not the host item's object identity, owns an analysis.
+  // A socket/refetch can re-create the same item's metadata while it is running.
+  const hostSource = sourceFromItem(initialSource);
+  const hostSourceKey = hostSource ? JSON.stringify([hostSource.sourceKind, hostSource.filename, hostSource.videoId]) : null;
+  const latestHostSource = useRef(hostSource);
+  useLayoutEffect(() => { latestHostSource.current = hostSource; });
   const { idsByProvider: visionIds, defaultBackend } = useVisionModelIds(isOpen);
   const modelFilter = useCallback(
     (id, provider) => visionLocalModelFilter(id, provider, visionIds),
@@ -155,12 +162,13 @@ export default function PromptFromMedia({
     setNativeRunning(false);
     setNativeConsentSource(null);
     setResult(null);
+    setAnalysisError('');
   }, []);
 
   // Invalidate the old request as the new route or host source commits.
   useLayoutEffect(() => {
     resetAnalysis();
-    setSource(examinationId ? null : sourceFromItem(initialSource));
+    setSource(examinationId ? null : latestHostSource.current);
     setDetailError('');
     if (examinationId) {
       const controller = new AbortController();
@@ -179,7 +187,7 @@ export default function PromptFromMedia({
       mediaRequest.current?.abort();
       mediaRequest.current = null;
     };
-  }, [examinationId, initialSource, resetAnalysis]);
+  }, [examinationId, hostSourceKey, resetAnalysis]);
 
   const selectMedia = (item) => {
     resetAnalysis();
@@ -245,6 +253,7 @@ export default function PromptFromMedia({
     setNativeRunning(useNative);
     setNativeConsentSource(null);
     setResult(null);
+    setAnalysisError('');
     const payload = {
       sourceKind: source.sourceKind,
       filename: source.filename,
@@ -253,16 +262,27 @@ export default function PromptFromMedia({
       maxVideoPromptLength: maxVideoPromptLength > 0 ? maxVideoPromptLength : undefined,
     };
     const options = { signal: controller.signal };
-    const data = await (useNative
-      ? promptFromNativeVideo({ ...payload, cloudMediaConsent: true }, options)
-      : promptFromMedia({
-        ...payload, providerId: selectedProviderId, model: selectedModel || undefined, effort: effort || undefined,
-      }, options)).catch(() => null);
+    let data;
+    try {
+      data = await (useNative
+        ? promptFromNativeVideo({ ...payload, cloudMediaConsent: true }, options)
+        : promptFromMedia({
+          ...payload, providerId: selectedProviderId, model: selectedModel || undefined, effort: effort || undefined,
+        }, options));
+    } catch (error) {
+      if (mediaRequest.current === controller && !controller.signal.aborted) {
+        setAnalysisError(error?.message || 'Analysis failed. Check your provider and try again.');
+      }
+    }
     if (mediaRequest.current !== controller) return;
     mediaRequest.current = null;
     setRunning(false);
     setNativeRunning(false);
-    if (!data || controller.signal.aborted) return;
+    if (controller.signal.aborted) return;
+    if (!data) {
+      setAnalysisError(previous => previous || 'No analysis result was returned. Check your provider or examination history before trying again.');
+      return;
+    }
     setResult(data);
     // Name the trim rather than letting a cut prompt read as a thin analysis.
     if (data.videoPromptTruncated) {
@@ -464,6 +484,7 @@ export default function PromptFromMedia({
             </button>
           </div>
 
+          {analysisError && <p role="alert" className="text-xs text-port-warning">{analysisError}</p>}
           {result && (
             <div className="space-y-3 pt-1">
               {result.rationale && (
