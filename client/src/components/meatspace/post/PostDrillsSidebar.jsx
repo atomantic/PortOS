@@ -118,7 +118,7 @@ export default function PostDrillsSidebar({
               {enablingExecutiveControl ? 'Enabling…' : 'Enable executive-control drills'}
             </button>
             <Link
-              to="/post/config"
+              to="/post/config?tab=cognitive"
               className="inline-flex items-center gap-1 text-xs font-medium text-port-accent hover:underline"
             >
               Configure
