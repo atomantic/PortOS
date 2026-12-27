@@ -67,6 +67,12 @@ describe('localLlmCatalog', () => {
       }
     });
 
+    it('retains installed research candidates while leaving uninstalled alternatives out of recommendations', () => {
+      const id = 'https://huggingface.co/AtomicChat/Inkling-2-Mini-Uncensored-GGUF';
+      expect(getCatalog('lmstudio').some(m => m.key === 'inkling-2-mini-uncensored-gguf')).toBe(false);
+      expect(getCatalog('lmstudio', [id]).find(m => m.key === 'inkling-2-mini-uncensored-gguf')).toMatchObject({ installed: true });
+    });
+
     it('projects entries onto the backend-specific install id', () => {
       const ollama = getCatalog('ollama');
       const gemma = ollama.find((m) => m.key === 'gemma4-12b');

@@ -184,16 +184,19 @@ export function getCatalog(backend, installedModels = [], { appleSilicon, includ
     return [normalizeFor(backend, installed.id), installed];
   }));
   return LOCAL_LLM_CATALOG
-    .filter((entry) => (entry[backend] || entry.referenceOnly) && (!entry.appleSiliconOnly || appleSilicon !== false)
-      && (includeResearchCandidates || !entry.recommendationBackends || entry.recommendationBackends.includes(backend)))
+    .filter((entry) => (entry[backend] || entry.referenceOnly) && (!entry.appleSiliconOnly || appleSilicon !== false))
     .map((entry) => {
       const installedBuild = entryIdsForBackend(entry, backend)
         .map((id) => installedById.get(normalizeFor(backend, id))).find(Boolean);
       const installedShared = backend === 'ollama' && !installedBuild && entry.ollamaSharedTags
         ?.map((id) => installedById.get(normalizeOllamaId(id)))
         .find((model) => matchesOllamaAliasIdentity(entry, model));
-      return projectCatalogEntry(entry, backend, installedBuild, installedShared);
-    });
+      const projected = projectCatalogEntry(entry, backend, installedBuild, installedShared);
+      return { entry, projected };
+    })
+    .filter(({ entry, projected }) => includeResearchCandidates || !entry.recommendationBackends
+      || entry.recommendationBackends.includes(backend) || projected.installed)
+    .map(({ projected }) => projected);
 }
 
 /**
