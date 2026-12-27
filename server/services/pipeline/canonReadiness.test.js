@@ -204,6 +204,88 @@ describe('checkSeriesCanonReadiness (roll-up)', () => {
     expect(report.undescribed.map((n) => n.name)).toContain('Aria');
     expect(report.blockingIssues).toHaveLength(1);
   });
+
+  it('uses one lean loadAllForSeries read with zero per-issue loadOne reads for series-wide checks', async () => {
+    canon = { characters: [{ id: 'c1', name: 'Aria', physicalDescription: '' }], places: [], objects: [] };
+    const series = await seriesSvc.createSeries({ name: 'S', logline: 'L', premise: 'P', targetFormat: 'comic' });
+    const i1 = await issuesSvc.createIssue({ seriesId: series.id, title: 'I1', number: 1 });
+    const i2 = await issuesSvc.createIssue({ seriesId: series.id, title: 'I2', number: 2 });
+    const i3 = await issuesSvc.createIssue({ seriesId: series.id, title: 'I3', number: 3 });
+    await issuesSvc.updateStage(i1.id, 'comicScript', { status: 'ready', output: 'PAGE 1\nPANEL 1\nRain falls.' });
+    await issuesSvc.updateStage(i2.id, 'comicScript', { status: 'ready', output: 'PAGE 1\nPANEL 1\nAria enters.' });
+    await issuesSvc.updateStage(i3.id, 'comicScript', { status: 'ready', output: 'PAGE 1\nPANEL 1\nNight falls.' });
+
+    const store = issuesSvc.issueStore();
+    const loadAllSpy = vi.spyOn(store, 'loadAllForSeries');
+    const loadOneSpy = vi.spyOn(store, 'loadOne');
+    try {
+      const report = await checkSeriesCanonReadiness(series.id, { series });
+      expect(report.issues.map((item) => item.issueId)).toEqual([i1.id, i2.id, i3.id]);
+      expect(report.issues.map((item) => item.number)).toEqual([1, 2, 3]);
+      expect(report.ready).toBe(false);
+      expect(loadAllSpy).toHaveBeenCalledTimes(1);
+      expect(loadAllSpy).toHaveBeenCalledWith(series.id, { withHistory: false });
+      expect(loadOneSpy).not.toHaveBeenCalled();
+    } finally {
+      loadAllSpy.mockRestore();
+      loadOneSpy.mockRestore();
+    }
+  });
+
+  it('uses one loadOne read and zero loadAllForSeries reads when issueId is specified, rejecting absent, deleted, or moved issues', async () => {
+    canon = { characters: [], places: [], objects: [] };
+    const series = await seriesSvc.createSeries({ name: 'S1', logline: 'L', premise: 'P', targetFormat: 'comic' });
+    const otherSeries = await seriesSvc.createSeries({ name: 'S2', logline: 'L', premise: 'P', targetFormat: 'comic' });
+    const pilot = await issuesSvc.createIssue({ seriesId: series.id, title: 'Pilot', number: 1 });
+    await issuesSvc.updateStage(pilot.id, 'comicScript', { status: 'ready', output: 'PAGE 1\nPANEL 1\nRain falls.' });
+    const deleted = await issuesSvc.createIssue({ seriesId: series.id, title: 'Deleted', number: 2 });
+    await issuesSvc.deleteIssue(deleted.id);
+    const foreign = await issuesSvc.createIssue({ seriesId: otherSeries.id, title: 'Foreign', number: 1 });
+
+    const store = issuesSvc.issueStore();
+    const loadAllSpy = vi.spyOn(store, 'loadAllForSeries');
+    const loadOneSpy = vi.spyOn(store, 'loadOne');
+    try {
+      const report = await checkSeriesCanonReadiness(series.id, { issueId: pilot.id, series });
+      expect(report.ready).toBe(true);
+      expect(report.issues.map((item) => item.issueId)).toEqual([pilot.id]);
+      expect(loadAllSpy).not.toHaveBeenCalled();
+      expect(loadOneSpy).toHaveBeenCalledTimes(1);
+      expect(loadOneSpy).toHaveBeenCalledWith(pilot.id);
+
+      await expect(checkSeriesCanonReadiness(series.id, { issueId: 'missing' }))
+        .rejects.toThrow('Visual production issue no longer belongs to this series');
+      await expect(checkSeriesCanonReadiness(series.id, { issueId: deleted.id }))
+        .rejects.toThrow('Visual production issue no longer belongs to this series');
+      await expect(checkSeriesCanonReadiness(series.id, { issueId: foreign.id }))
+        .rejects.toThrow('Visual production issue no longer belongs to this series');
+      expect(loadAllSpy).not.toHaveBeenCalled();
+    } finally {
+      loadAllSpy.mockRestore();
+      loadOneSpy.mockRestore();
+    }
+  });
+
+  it('skips getIssue when checkIssueCanonReadiness receives a preloaded issue', async () => {
+    canon = { characters: [{ id: 'c1', name: 'Aria', physicalDescription: '' }], places: [], objects: [] };
+    const series = await seriesSvc.createSeries({ name: 'S', logline: 'L', premise: 'P', targetFormat: 'comic' });
+    const created = await issuesSvc.createIssue({ seriesId: series.id, title: 'I1', number: 1 });
+    await issuesSvc.updateStage(created.id, 'comicScript', {
+      status: 'ready',
+      output: 'PAGE 1\nPANEL 1\nAria stands in the doorway.',
+    });
+    const loaded = await issuesSvc.getIssue(created.id);
+
+    const loadOneSpy = vi.spyOn(issuesSvc.issueStore(), 'loadOne');
+    try {
+      const report = await checkIssueCanonReadiness(loaded.id, { issue: loaded, series, canon });
+      expect(report.ready).toBe(false);
+      expect(report.none.map((n) => n.name)).toContain('Aria');
+      expect(loadOneSpy).not.toHaveBeenCalled();
+    } finally {
+      loadOneSpy.mockRestore();
+    }
+  });
 });
 
 describe('canonDescriptionInputs (fingerprint projection, #4111)', () => {

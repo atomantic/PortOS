@@ -34,6 +34,7 @@ describe('<MediaGen>', () => {
       expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
       await user.click(trigger);
       const menu = screen.getByRole('menu', { name: groupName });
+      if (groupName === 'Tools') expect(within(menu).getByRole('menuitem', { name: 'Prompt from Media' })).toHaveAttribute('href', '/media/prompt');
       destinations.push(...within(menu).getAllByRole('menuitem').map((link) => link.getAttribute('href')));
       await user.keyboard('{Escape}');
       expect(screen.queryByRole('menu', { name: groupName })).toBeNull();
@@ -74,7 +75,7 @@ describe('<MediaGen>', () => {
 describe('MediaGen TABS ↔ nav manifest', () => {
   it('renders the media tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
-      'image:Image', 'video:Video', 'avatar-studio:Avatar', 'gif:GIF', 'annotate:Annotate',
+      'image:Image', 'video:Video', 'avatar-studio:Avatar', 'gif:GIF', 'prompt:Prompt from Media', 'annotate:Annotate',
       'timeline:Timeline', 'publish:Publish', 'history:Library', 'archive:Archive', 'collections:Collections',
     ]);
   });

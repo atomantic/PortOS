@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles, WORKFLOW_FILE_RE } from './lib/actionlint.js';
+import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles, touchesActionlintTooling, WORKFLOW_FILE_RE } from './lib/actionlint.js';
 
 const repoRoot = join(import.meta.dirname, '..');
 
@@ -27,7 +27,10 @@ export function resolveTargets({ argv = [], env = process.env, cwd = process.cwd
   if (argv.length > 0) return argv.map((path) => relative(repoRoot, resolve(cwd, path)));
   const mode = env.CI_LINT_MODE || 'full';
   if (mode === 'full') return allWorkflowFiles();
-  return selectWorkflowFiles(JSON.parse(env.CI_LINT_FILES || '[]'));
+  const repoFiles = JSON.parse(env.CI_LINT_FILES || '[]');
+  const selected = selectWorkflowFiles(repoFiles);
+  if (touchesActionlintTooling(repoFiles)) return [...new Set([...allWorkflowFiles(), ...selected])].sort();
+  return selected;
 }
 
 function main() {
