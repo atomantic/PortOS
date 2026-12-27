@@ -7,7 +7,7 @@ import { isMemoryItemEnabled, isTopicEnabled } from '../../../lib/post/postTopic
 import { fillBlankLines, recallableWords, sequenceStarts } from '../../../lib/post/postMemoryText.js';
 import { loadMemoryItems } from './store.js';
 import { findChunkForLine, findElementForWord } from './chunking.js';
-import { isMemoryItemDue, isStatMastered, windowedAccuracy } from './mastery.js';
+import { getChunkMasteryOrder, isMemoryItemDue, isStatMastered, windowedAccuracy } from './mastery.js';
 
 // Maintenance share mixed into drills when mastered entries exist so learned
 // chunks/elements stay fresh alongside weak/unmastered material.
@@ -239,17 +239,74 @@ function generateSequenceRecall(item, count) {
   const starts = sequenceStarts(lines);
   if (!starts.length) return null;
 
-  const questions = [];
-  const selected = selectMasteryWeighted(starts, count, idx => lineMasteryStat(item, idx));
+  const targetCount = Math.min(count, starts.length);
+  const orderedChunks = getChunkMasteryOrder(item);
+  const chunkHintLevel = new Map(orderedChunks.map(chunk => [chunk.id, chunk.hintLevel]));
 
-  for (const idx of selected) {
-    questions.push({
+  // Group valid start indices by chunk in ascending line order so questions
+  // progress sequentially through each verse/chunk before moving to the next.
+  const startsByChunk = new Map();
+  const unchunkedStarts = [];
+  for (const idx of starts) {
+    const chunkId = findChunkForLine(item, idx);
+    if (chunkId && chunkHintLevel.has(chunkId)) {
+      const bucket = startsByChunk.get(chunkId) || [];
+      bucket.push(idx);
+      startsByChunk.set(chunkId, bucket);
+    } else {
+      unchunkedStarts.push(idx);
+    }
+  }
+
+  const unmasteredChunks = [];
+  const masteredChunks = [];
+  for (const chunk of orderedChunks) {
+    const chunkStarts = startsByChunk.get(chunk.id);
+    if (!chunkStarts?.length) continue;
+    const stat = item.mastery?.chunks?.[chunk.id] || null;
+    if (isStatMastered(stat)) masteredChunks.push({ chunk, stat, starts: chunkStarts });
+    else unmasteredChunks.push({ chunk, stat, starts: chunkStarts });
+  }
+
+  masteredChunks.sort((a, b) => {
+    const timeA = Date.parse(a.stat?.lastPracticed || a.stat?.masteredAt || '') || 0;
+    const timeB = Date.parse(b.stat?.lastPracticed || b.stat?.masteredAt || '') || 0;
+    if (timeA !== timeB) return timeA - timeB;
+    return windowedAccuracy(a.stat).accuracy - windowedAccuracy(b.stat).accuracy;
+  });
+
+  const unmasteredStarts = [
+    ...unmasteredChunks.flatMap(entry => entry.starts),
+    ...unchunkedStarts,
+  ];
+  const masteredStarts = masteredChunks.flatMap(entry => entry.starts);
+
+  const desiredMaintenance = masteredStarts.length > 0 && unmasteredStarts.length > 0 && targetCount >= 2
+    ? Math.min(masteredStarts.length, targetCount - 1, Math.max(1, Math.floor(targetCount * MAINTENANCE_SHARE)))
+    : 0;
+  const unmasteredTake = Math.min(unmasteredStarts.length, targetCount - desiredMaintenance);
+  const masteredTake = Math.min(masteredStarts.length, targetCount - unmasteredTake);
+
+  const selected = [
+    ...unmasteredStarts.slice(0, unmasteredTake),
+    ...masteredStarts.slice(0, masteredTake),
+  ];
+
+  const questions = selected.map((idx) => {
+    const chunkId = findChunkForLine(item, idx);
+    const targetElements = Array.isArray(lines[idx + 1]?.elements) && lines[idx + 1].elements.length > 0
+      ? [...lines[idx + 1].elements]
+      : null;
+    const hintLevel = chunkId != null && chunkHintLevel.has(chunkId) ? chunkHintLevel.get(chunkId) : undefined;
+    return {
       prompt: lines[idx].text,
       promptLabel: 'What comes next?',
       expected: lines[idx + 1].text,
-      chunkId: findChunkForLine(item, idx),
-    });
-  }
+      chunkId,
+      ...(targetElements ? { elements: targetElements } : {}),
+      ...(hintLevel !== undefined ? { hintLevel } : {}),
+    };
+  });
 
   return {
     type: 'memory-sequence',

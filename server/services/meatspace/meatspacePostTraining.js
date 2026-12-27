@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
 import { recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
+import { scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import { saveStoredTrainingRun } from '../postRunStore.js';
@@ -24,9 +25,13 @@ function trainingAttempt(runId, attempt, position, localDay, startedAt) {
   // sessions. The client sends drillData + raw answers for immediate feedback,
   // but its correctness, score, error counts, and cost metrics are advisory.
   const hasAnswerKey = attempt.drillData?.type === attempt.drillType;
+  const isSequence = attempt.drillType === 'memory-sequence' && Array.isArray(attempt.questions) && attempt.questions.length > 0;
+  const sequenceTimeLimitMs = (attempt.difficulty?.timeLimitSec ?? attempt.config?.timeLimitSec ?? 120) * 1000;
   const scored = COGNITIVE_DRILL_TYPES.includes(attempt.drillType) && hasAnswerKey
     ? scoreCognitiveDrill(attempt.drillType, attempt.drillData, attempt.questions || [])
-    : null;
+    : isSequence
+      ? scoreMemorySequenceDrill(attempt.questions, sequenceTimeLimitMs)
+      : null;
   const normalized = scored ? { ...attempt, ...scored, scorerProvenance: 'server-deterministic' } : attempt;
   const questionCount = scored ? scored.questions.length : normalized.questionCount ?? normalized.questions?.length ?? 0;
   const correctCount = scored

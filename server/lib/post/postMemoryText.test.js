@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isRecallMatch, sequenceStarts } from './postMemoryText.js';
+import {
+  SEQUENCE_HINT_CREDIT_CAP,
+  formatSequenceFirstLetterHint,
+  isRecallMatch,
+  scoreMemorySequenceDrill,
+  scoreSequenceRecall,
+  sequenceStarts,
+} from './postMemoryText.js';
 
 describe('isRecallMatch', () => {
   it.each([
@@ -27,4 +34,107 @@ describe('isRecallMatch', () => {
 
 it('never asks for a line without words', () => {
   expect(sequenceStarts(['Paper boats', '***', 'Rain', 'Rope'])).toEqual([2]);
+});
+
+describe('scoreSequenceRecall', () => {
+  const line = 'And hydrogen and oxygen and nitrogen and rhenium,';
+
+  it('awards full credit on exact normalized match', () => {
+    const res = scoreSequenceRecall('and hydrogen and oxygen and nitrogen and rhenium', line);
+    expect(res).toMatchObject({
+      matchedWords: 8,
+      totalWords: 8,
+      wordRatio: 1,
+      credit: 1,
+      correct: true,
+      missedWords: [],
+      hintUsed: false,
+    });
+  });
+
+  it('awards proportional word credit when one word is omitted and reports missed words', () => {
+    const res = scoreSequenceRecall('And hydrogen and oxygen and nitrogen and', line);
+    expect(res.matchedWords).toBe(7);
+    expect(res.totalWords).toBe(8);
+    expect(res.wordRatio).toBeCloseTo(7 / 8, 4);
+    expect(res.credit).toBeCloseTo(7 / 8, 4);
+    expect(res.correct).toBe(false);
+    expect(res.missedWords).toEqual(['rhenium']);
+  });
+
+  it('awards 0 credit for empty, whitespace, or skipped answers', () => {
+    for (const empty of [null, undefined, '', '   ']) {
+      const res = scoreSequenceRecall(empty, line);
+      expect(res.wordRatio).toBe(0);
+      expect(res.credit).toBe(0);
+      expect(res.correct).toBe(false);
+    }
+  });
+
+  it('caps credit and prevents exact pass when hintUsed is true', () => {
+    const fullHinted = scoreSequenceRecall(line, line, { hintUsed: true });
+    expect(fullHinted.wordRatio).toBe(1);
+    expect(fullHinted.credit).toBe(SEQUENCE_HINT_CREDIT_CAP);
+    expect(fullHinted.correct).toBe(false);
+    expect(fullHinted.hintUsed).toBe(true);
+
+    const lowHinted = scoreSequenceRecall('hydrogen oxygen', line, { hintUsed: true });
+    expect(lowHinted.credit).toBeCloseTo(2 / 8, 4);
+    expect(lowHinted.correct).toBe(false);
+  });
+});
+
+describe('scoreMemorySequenceDrill', () => {
+  it('awards proportional score for partial recall and 0 for skipped/empty runs', () => {
+    const partial = scoreMemorySequenceDrill([
+      {
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        answered: 'And hydrogen and oxygen and nitrogen and',
+        responseMs: 10000,
+      },
+    ], 90000);
+    expect(partial.accuracy).toBeCloseTo(0.875, 4);
+    expect(partial.score).toBeGreaterThan(70);
+    expect(partial.questions[0].wordCredit).toBeCloseTo(0.875, 4);
+    expect(partial.questions[0].correct).toBe(false);
+
+    const skipped = scoreMemorySequenceDrill([
+      {
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        answered: null,
+        responseMs: 0,
+      },
+      {
+        prompt: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        expected: 'And nickel, neodymium, neptunium, germanium,',
+        answered: '   ',
+        responseMs: 500,
+      },
+    ], 90000);
+    expect(skipped.accuracy).toBe(0);
+    expect(skipped.score).toBe(0);
+  });
+
+  it('caps hinted drill score at or below 50', () => {
+    const hinted = scoreMemorySequenceDrill([
+      {
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        answered: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        hintUsed: true,
+        responseMs: 1000,
+      },
+    ], 90000);
+    expect(hinted.accuracy).toBe(SEQUENCE_HINT_CREDIT_CAP);
+    expect(hinted.score).toBeLessThanOrEqual(50);
+    expect(hinted.questions[0].correct).toBe(false);
+  });
+});
+
+describe('formatSequenceFirstLetterHint', () => {
+  it('reveals first letters and preserves punctuation', () => {
+    expect(formatSequenceFirstLetterHint('And hydrogen, oxygen!')).toBe('A__ h_______, o_____!');
+  });
 });

@@ -128,6 +128,53 @@ describe('submitPostSession — memory post-processing never 500s a saved sessio
     expect(sessionWrite).toBeTruthy();
     expect(sessionWrite[1].sessions.length).toBe(1);
   });
+
+  it('rescores memory-sequence deterministically with word-level partial credit and hint capping', async () => {
+    const session = await submitPostSession({
+      cadence: 'daily',
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        config: { timeLimitSec: 90 },
+        questions: [
+          {
+            prompt: "There's antimony, arsenic, aluminum, selenium,",
+            expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+            answered: 'And hydrogen and oxygen and nitrogen and',
+            correct: false,
+            responseMs: 10000,
+            chunkId: 'verse-1',
+            elements: ['H', 'O', 'N', 'Re'],
+          },
+          {
+            prompt: 'And hydrogen and oxygen and nitrogen and rhenium,',
+            expected: 'And nickel, neodymium, neptunium, germanium,',
+            answered: 'And nickel, neodymium, neptunium, germanium,',
+            correct: true,
+            hintUsed: true,
+            responseMs: 10000,
+            chunkId: 'verse-1',
+            elements: ['Ni', 'Nd', 'Np', 'Ge'],
+          },
+        ],
+        // Client sends stale score; server must recompute deterministically.
+        score: 0,
+        totalMs: 20000,
+      }],
+      tags: {},
+    });
+
+    const task = session.tasks[0];
+    expect(task.scorerProvenance).toBe('server-deterministic');
+    expect(task.questions[0].wordCredit).toBeCloseTo(0.875, 4);
+    expect(task.questions[0].correct).toBe(false);
+    expect(task.questions[1].wordCredit).toBe(0.5);
+    expect(task.questions[1].correct).toBe(false);
+    expect(task.accuracy).toBeCloseTo(0.6875, 4);
+    expect(task.score).toBe(67);
+  });
 });
 
 // =============================================================================

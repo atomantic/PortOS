@@ -2050,3 +2050,117 @@ describe('usePostSession — benchmark drill descriptor forwarding', () => {
     );
   });
 });
+
+describe('usePostSession — memory-sequence word credit, hints, and element attribution', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('awards proportional word credit for a minor omission, 0 for empty/skipped, and preserves elements', async () => {
+    generatePostDrill.mockResolvedValue({
+      type: 'memory-sequence',
+      memoryItemId: 'elements-song',
+      config: { count: 2 },
+      questions: [
+        {
+          prompt: "There's antimony, arsenic, aluminum, selenium,",
+          promptLabel: 'What comes next?',
+          expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+          chunkId: 'verse-1',
+          elements: ['H', 'O', 'N', 'Re'],
+          hintLevel: 0,
+        },
+        {
+          prompt: 'And hydrogen and oxygen and nitrogen and rhenium,',
+          promptLabel: 'What comes next?',
+          expected: 'And nickel, neodymium, neptunium, germanium,',
+          chunkId: 'verse-1',
+          elements: ['Ni', 'Nd', 'Np', 'Ge'],
+          hintLevel: 0,
+        },
+      ],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'memory-sequence', config: { count: 2 }, timeLimitSec: 90 }] });
+    });
+
+    act(() => {
+      result.current.submitAnswer('And hydrogen and oxygen and nitrogen and');
+    });
+    act(() => {
+      result.current.skipQuestion();
+    });
+
+    const task = result.current.drillResults[0];
+    expect(task.questions[0].wordCredit).toBeCloseTo(0.875, 4);
+    expect(task.questions[0].correct).toBe(false);
+    expect(task.questions[0].elements).toEqual(['H', 'O', 'N', 'Re']);
+    expect(task.questions[1].wordCredit).toBe(0);
+    expect(task.questions[1].correct).toBe(false);
+    expect(task.questions[1].elements).toEqual(['Ni', 'Nd', 'Np', 'Ge']);
+    expect(task.accuracy).toBeCloseTo(0.4375, 4);
+    expect(task.score).toBeGreaterThan(0);
+    expect(task.config.timeLimitSec).toBe(90);
+  });
+
+  it('scores 0 when all memory-sequence questions are skipped or empty', async () => {
+    generatePostDrill.mockResolvedValue({
+      type: 'memory-sequence',
+      memoryItemId: 'elements-song',
+      config: { count: 2 },
+      questions: [
+        { prompt: 'Line 1', expected: 'Line 2', chunkId: 'verse-1' },
+        { prompt: 'Line 2', expected: 'Line 3', chunkId: 'verse-1' },
+      ],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'memory-sequence', config: { count: 2 }, timeLimitSec: 90 }] });
+    });
+
+    act(() => {
+      result.current.skipQuestion();
+    });
+    act(() => {
+      result.current.submitAnswer('   ');
+    });
+
+    const task = result.current.drillResults[0];
+    expect(task.score).toBe(0);
+    expect(task.accuracy).toBe(0);
+  });
+
+  it('records hintUsed and caps credit when submitting a hinted memory-sequence answer', async () => {
+    generatePostDrill.mockResolvedValue({
+      type: 'memory-sequence',
+      memoryItemId: 'elements-song',
+      config: { count: 1 },
+      questions: [
+        {
+          prompt: "There's antimony, arsenic, aluminum, selenium,",
+          expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+          chunkId: 'verse-1',
+          elements: ['H', 'O', 'N', 'Re'],
+        },
+      ],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'memory-sequence', config: { count: 1 }, timeLimitSec: 90 }] });
+    });
+
+    act(() => {
+      result.current.submitAnswer('And hydrogen and oxygen and nitrogen and rhenium,', { hintUsed: true });
+    });
+
+    const task = result.current.drillResults[0];
+    expect(task.questions[0].hintUsed).toBe(true);
+    expect(task.questions[0].wordCredit).toBe(0.5);
+    expect(task.questions[0].correct).toBe(false);
+    expect(task.score).toBeLessThanOrEqual(50);
+  });
+});

@@ -42,6 +42,203 @@ export function isRecallMatch(answered, expected) {
   return given !== '' && recallForms(expected).some(form => unspaced(form) === given);
 }
 
+// Cap credit on hinted sequence-recall questions so unassisted recall always
+// outscores hinted attempts and leads to mastery.
+export const SEQUENCE_HINT_CREDIT_CAP = 0.5;
+
+const splitNormalizedWords = (text) => (text ? text.split(' ').filter(Boolean) : []);
+
+/**
+ * Longest Common Subsequence word alignment between expected and given
+ * normalized word lists. Returns matched count and the indices in `expectedWords`
+ * that were matched in order.
+ */
+function alignRecallWords(givenWords, expectedWords) {
+  const m = givenWords.length;
+  const n = expectedWords.length;
+  if (!m || !n) return { matched: 0, matchedExpectedIndices: new Set() };
+
+  const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      if (givenWords[i - 1] === expectedWords[j - 1]) {
+        dp[i][j] = dp[i - 1][j - 1] + 1;
+      } else {
+        dp[i][j] = dp[i - 1][j] >= dp[i][j - 1] ? dp[i - 1][j] : dp[i][j - 1];
+      }
+    }
+  }
+
+  const matchedExpectedIndices = new Set();
+  let i = m;
+  let j = n;
+  while (i > 0 && j > 0) {
+    if (givenWords[i - 1] === expectedWords[j - 1]) {
+      matchedExpectedIndices.add(j - 1);
+      i--;
+      j--;
+    } else if (dp[i - 1][j] >= dp[i][j - 1]) {
+      i--;
+    } else {
+      j--;
+    }
+  }
+
+  return { matched: dp[m][n], matchedExpectedIndices };
+}
+
+/**
+ * Score a sequence-recall answer by matched normalized word ratio.
+ * Shared by client (usePostSession / PostDrillRunner) and server rescoring so
+ * both paths produce identical credit, pass/fail, and missed-word feedback.
+ */
+export function scoreSequenceRecall(answered, expected, { hintUsed = false } = {}) {
+  const forms = recallForms(expected);
+  const primaryWords = splitNormalizedWords(forms[0] || '');
+  const totalWords = primaryWords.length;
+  const isHinted = hintUsed === true;
+
+  if (totalWords === 0) {
+    return {
+      matchedWords: 0,
+      totalWords: 0,
+      wordRatio: 0,
+      credit: 0,
+      correct: false,
+      missedWords: [],
+      hintUsed: isHinted,
+    };
+  }
+
+  const givenNorm = normalizeRecall(answered);
+  if (!givenNorm) {
+    return {
+      matchedWords: 0,
+      totalWords,
+      wordRatio: 0,
+      credit: 0,
+      correct: false,
+      missedWords: [...primaryWords],
+      hintUsed: isHinted,
+    };
+  }
+
+  if (isRecallMatch(answered, expected)) {
+    const credit = isHinted ? Math.min(1, SEQUENCE_HINT_CREDIT_CAP) : 1;
+    return {
+      matchedWords: totalWords,
+      totalWords,
+      wordRatio: 1,
+      credit,
+      correct: !isHinted,
+      missedWords: [],
+      hintUsed: isHinted,
+    };
+  }
+
+  const givenWords = splitNormalizedWords(givenNorm);
+  let best = {
+    matchedWords: 0,
+    totalWords,
+    wordRatio: 0,
+    missedWords: [...primaryWords],
+  };
+
+  for (const form of forms) {
+    const expectedWords = splitNormalizedWords(form);
+    if (!expectedWords.length) continue;
+    const { matched, matchedExpectedIndices } = alignRecallWords(givenWords, expectedWords);
+    const denom = Math.max(expectedWords.length, givenWords.length);
+    const wordRatio = denom > 0 ? matched / denom : 0;
+    if (wordRatio > best.wordRatio || (wordRatio === best.wordRatio && matched > best.matchedWords)) {
+      best = {
+        matchedWords: matched,
+        totalWords: expectedWords.length,
+        wordRatio,
+        missedWords: expectedWords.filter((_, idx) => !matchedExpectedIndices.has(idx)),
+      };
+    }
+  }
+
+  const credit = isHinted ? Math.min(best.wordRatio, SEQUENCE_HINT_CREDIT_CAP) : best.wordRatio;
+  return {
+    ...best,
+    credit,
+    correct: !isHinted && best.wordRatio >= 1,
+    hintUsed: isHinted,
+  };
+}
+
+/**
+ * Score a completed memory-sequence drill deterministically from its questions.
+ * Shared by client buildDrillResult and server rescoring so both produce
+ * identical per-question wordCredit, accuracy, completion, and blended score.
+ */
+export function scoreMemorySequenceDrill(questions = [], timeLimitMs = 120000) {
+  const list = Array.isArray(questions) ? questions : [];
+  const limitMs = Number.isFinite(timeLimitMs) && timeLimitMs > 0 ? timeLimitMs : 120000;
+
+  const rescoredQuestions = list.map((q) => {
+    const hintUsed = q?.hintUsed === true;
+    if (typeof q?.expected !== 'string' || !q.expected.trim()) {
+      const legacyCredit = q?.correct ? (hintUsed ? SEQUENCE_HINT_CREDIT_CAP : 1) : 0;
+      return {
+        ...q,
+        correct: !hintUsed && Boolean(q?.correct),
+        wordCredit: Math.round(legacyCredit * 10000) / 10000,
+      };
+    }
+    const result = scoreSequenceRecall(q.answered, q.expected, { hintUsed });
+    return {
+      ...q,
+      correct: result.correct,
+      wordCredit: Math.round(result.credit * 10000) / 10000,
+    };
+  });
+
+  const total = rescoredQuestions.length;
+  const creditSum = rescoredQuestions.reduce((sum, q) => sum + (q.wordCredit || 0), 0);
+  const accuracy = total > 0 ? creditSum / total : 0;
+  const answered = rescoredQuestions.filter(q => typeof q?.answered === 'string' && q.answered.trim() !== '');
+  const completion = total > 0 ? answered.length / total : 0;
+  const totalResponseMs = answered.reduce((sum, q) => sum + (Number.isFinite(q?.responseMs) ? q.responseMs : 0), 0);
+  const avgResponseMs = answered.length > 0 ? Math.round(totalResponseMs / answered.length) : null;
+  const effectiveAvgMs = answered.length > 0 ? totalResponseMs / answered.length : limitMs;
+  const speedBonus = Math.max(0, 1 - effectiveAvgMs / limitMs);
+  // Scaling the 20% speed bonus by accuracy ensures skipped/empty/zero-match
+  // runs score 0 and hint-capped runs stay within the 50% credit ceiling.
+  const score = accuracy <= 0
+    ? 0
+    : Math.min(100, Math.max(0, Math.round(accuracy * (0.8 + speedBonus * 0.2) * 100)));
+
+  return {
+    questions: rescoredQuestions,
+    score,
+    accuracy: total > 0 ? Math.round(accuracy * 10000) / 10000 : null,
+    completion: total > 0 ? Math.round(completion * 10000) / 10000 : null,
+    avgResponseMs,
+    answeredCount: answered.length,
+    totalCount: total,
+  };
+}
+
+/**
+ * Format an on-demand initial-letter hint for a target lyric line.
+ * Reveals the first letter of each word followed by underscores for the
+ * remaining word characters while preserving trailing punctuation.
+ */
+export function formatSequenceFirstLetterHint(expected) {
+  const text = String(expected ?? '').trim();
+  if (!text) return '';
+  return text.split(/\s+/).map((token) => {
+    const match = token.match(/^([^\p{L}\p{N}]*)([\p{L}\p{N}]+)([^\p{L}\p{N}]*)$/u);
+    if (!match) return token;
+    const [, lead, core, trail] = match;
+    if (core.length <= 1) return token;
+    return `${lead}${core[0]}${'_'.repeat(core.length - 1)}${trail}`;
+  }).join(' ');
+}
+
 /** Indexes of the words that can be hidden. A lone dash or symbol cannot be recalled. */
 export const recallableWords = (words) => words.flatMap((word, index) => (normalizeRecall(word) ? [index] : []));
 

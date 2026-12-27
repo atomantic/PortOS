@@ -340,3 +340,83 @@ describe('PostDrillRunner mid-drill finish early', () => {
     expect(finishEarly).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('PostDrillRunner memory-sequence scaffolding', () => {
+  const promptLine = "There's antimony, arsenic, aluminum, selenium,";
+  const expectedLine = 'And hydrogen and oxygen and nitrogen and rhenium,';
+
+  const makeSequenceSession = (overrides = {}) => ({
+    currentDrill: {
+      type: 'memory-sequence',
+      questions: [{
+        prompt: promptLine,
+        promptLabel: 'What comes next?',
+        expected: expectedLine,
+        chunkId: 'verse-1',
+        elements: ['H', 'O', 'N', 'Re'],
+        hintLevel: 0,
+      }],
+      timeLimitSec: 90,
+    },
+    currentQuestionIndex: 0,
+    currentDrillIndex: 0,
+    drillCount: 1,
+    state: 'drilling',
+    isTraining: false,
+    benchmark: null,
+    answers: [],
+    lastAnswer: null,
+    submitAnswer: vi.fn(),
+    skipQuestion: vi.fn(),
+    acknowledgeAnswer: vi.fn(),
+    finishEarly: vi.fn(),
+    timeExpired: vi.fn(),
+    ...overrides,
+  });
+
+  it('uses wrapped reading-size typography for memory-sequence prompts', () => {
+    render(<PostDrillRunner session={makeSequenceSession()} />);
+
+    const promptEl = screen.getByText(promptLine);
+    expect(promptEl.className).toContain('text-xl');
+    expect(promptEl.className).toContain('font-semibold');
+    expect(promptEl.className).toContain('break-words');
+    expect(promptEl.className).toContain('whitespace-pre-wrap');
+    expect(promptEl.className).not.toContain('text-4xl');
+  });
+
+  it('reveals a first-letter hint on demand and passes hintUsed when submitted', () => {
+    const submitAnswer = vi.fn();
+    render(<PostDrillRunner session={makeSequenceSession({ submitAnswer })} />);
+
+    const hintBtn = screen.getByRole('button', { name: 'Show hint' });
+    fireEvent.click(hintBtn);
+
+    expect(screen.getByText(/First-letter hint/)).toBeInTheDocument();
+    expect(screen.getByText('A__ h_______ a__ o_____ a__ n_______ a__ r______,')).toBeInTheDocument();
+
+    const input = screen.getByLabelText('Your answer');
+    fireEvent.change(input, { target: { value: expectedLine } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+
+    expect(submitAnswer).toHaveBeenCalledWith(expectedLine, { hintUsed: true });
+  });
+
+  it('renders wrapped review feedback with word credit and missed-word highlighting', () => {
+    render(<PostDrillRunner session={makeSequenceSession({
+      isTraining: true,
+      lastAnswer: {
+        prompt: promptLine,
+        expected: expectedLine,
+        answered: 'And hydrogen and oxygen and nitrogen and',
+        correct: false,
+        wordCredit: 0.875,
+      },
+    })} />);
+
+    expect(screen.getByText('88% word credit (7 of 8 words)')).toBeInTheDocument();
+    const missedToken = screen.getByText('rhenium,');
+    expect(missedToken.className).toContain('text-port-warning');
+    expect(missedToken.className).toContain('underline');
+  });
+});

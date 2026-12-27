@@ -1772,3 +1772,134 @@ describe('memory item logs carry the item id, never the user-authored title', ()
     expect(stdout.filter(line => line.includes(item.id)).length).toBeGreaterThanOrEqual(4);
   });
 });
+
+describe('sequence recall chunk ordering and element mastery attribution', () => {
+  let itemsStore;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    itemsStore = { items: [structuredClone(ELEMENTS_SONG)] };
+    readJSONFile.mockImplementation(async (_path, fallback) => (
+      fallback && 'entries' in fallback ? { entries: [] } : structuredClone(itemsStore)
+    ));
+    atomicWrite.mockImplementation(async (_path, data) => {
+      if (Array.isArray(data?.items)) itemsStore = structuredClone(data);
+    });
+  });
+
+  afterEach(() => {
+    readJSONFile.mockResolvedValue({ items: [] });
+    atomicWrite.mockResolvedValue(undefined);
+  });
+
+  it('serves elements-song lines sequentially within the lowest-mastery chunk and attaches elements and hintLevel', async () => {
+    // Give verse-1 higher chunk accuracy than verse-2 so verse-2 is selected first.
+    itemsStore.items[0].mastery.chunks['verse-1'] = { correct: 2, attempts: 4, recent: [1, 1, 0, 0] };
+    const drill = await generateMemoryDrill({ mode: 'sequence', count: 5, memoryItemId: 'elements-song' });
+
+    expect(drill.type).toBe('memory-sequence');
+    expect(drill.questions).toHaveLength(5);
+
+    // Verse 2 covers line indices 8..11 (4 sequential prompts), followed by the first line of verse 3 (index 12).
+    const expectedPrompts = [8, 9, 10, 11, 12].map(i => ELEMENTS_SONG.content.lines[i].text);
+    expect(drill.questions.map(q => q.prompt)).toEqual(expectedPrompts);
+    expect(drill.questions.slice(0, 4).every(q => q.chunkId === 'verse-2')).toBe(true);
+    expect(drill.questions[4].chunkId).toBe('verse-3');
+
+    // Target line elements and chunk hintLevel are attached.
+    expect(drill.questions[0].elements).toEqual(ELEMENTS_SONG.content.lines[9].elements);
+    expect(drill.questions[0].hintLevel).toBe(0);
+  });
+
+  it('credits unhinted accurately recalled elements into item.mastery.elements and advances overallPct', async () => {
+    const targetLine = ELEMENTS_SONG.content.lines[1]; // H, O, N, Re
+    const now = new Date('2026-12-26T10:00:00.000Z');
+
+    // 3 unhinted accurate recalls clear the MASTERY_MIN_ATTEMPTS gate for H, O, N, Re.
+    for (let i = 0; i < 3; i++) {
+      await mergeMasteryFromSession('elements-song', [{
+        prompt: ELEMENTS_SONG.content.lines[0].text,
+        expected: targetLine.text,
+        answered: targetLine.text,
+        correct: true,
+        chunkId: 'verse-1',
+        elements: targetLine.elements,
+      }], now);
+    }
+
+    const updated = itemsStore.items[0];
+    for (const sym of ['H', 'O', 'N', 'Re']) {
+      expect(updated.mastery.elements[sym].correct).toBe(3);
+      expect(updated.mastery.elements[sym].attempts).toBe(3);
+      expect(updated.mastery.elements[sym].masteredAt).toBe(now.toISOString());
+    }
+    expect(updated.mastery.overallPct).toBeGreaterThan(0);
+  });
+
+  it('credits only accurately recalled elements on partial answers and never promotes hinted answers', async () => {
+    const targetLine = ELEMENTS_SONG.content.lines[1]; // H, O, N, Re
+    const now = new Date('2026-12-26T10:00:00.000Z');
+
+    // Partial unhinted answer: recalls H, O, N but omits rhenium (Re).
+    await mergeMasteryFromSession('elements-song', [{
+      prompt: ELEMENTS_SONG.content.lines[0].text,
+      expected: targetLine.text,
+      answered: 'And hydrogen and oxygen and nitrogen',
+      correct: false,
+      chunkId: 'verse-1',
+      elements: targetLine.elements,
+    }], now);
+
+    let updated = itemsStore.items[0];
+    expect(updated.mastery.elements.H).toMatchObject({ correct: 1, attempts: 1 });
+    expect(updated.mastery.elements.O).toMatchObject({ correct: 1, attempts: 1 });
+    expect(updated.mastery.elements.N).toMatchObject({ correct: 1, attempts: 1 });
+    expect(updated.mastery.elements.Re).toMatchObject({ correct: 0, attempts: 1 });
+
+    // Hinted answers must not credit or promote element mastery.
+    for (let i = 0; i < 3; i++) {
+      await mergeMasteryFromSession('elements-song', [{
+        prompt: ELEMENTS_SONG.content.lines[0].text,
+        expected: targetLine.text,
+        answered: targetLine.text,
+        correct: false,
+        hintUsed: true,
+        chunkId: 'verse-1',
+        elements: targetLine.elements,
+      }], now);
+    }
+
+    updated = itemsStore.items[0];
+    expect(updated.mastery.elements.H).toMatchObject({ correct: 1, attempts: 1 });
+    expect(updated.mastery.elements.Re).toMatchObject({ correct: 0, attempts: 1 });
+    expect(updated.mastery.elements.H.masteredAt).toBeUndefined();
+  });
+
+  it('credits unhinted elements in submitPractice sequence mode and ignores hinted results', async () => {
+    const targetLine = ELEMENTS_SONG.content.lines[1];
+    await submitPractice('elements-song', {
+      mode: 'sequence',
+      chunkId: 'verse-1',
+      results: [
+        {
+          correct: true,
+          answered: targetLine.text,
+          expected: targetLine.text,
+          elements: targetLine.elements,
+        },
+        {
+          correct: true,
+          answered: targetLine.text,
+          expected: targetLine.text,
+          elements: targetLine.elements,
+          hintUsed: true,
+        },
+      ],
+      totalMs: 4000,
+    });
+
+    const updated = itemsStore.items[0];
+    expect(updated.mastery.elements.H).toMatchObject({ correct: 1, attempts: 1 });
+    expect(updated.mastery.elements.Re).toMatchObject({ correct: 1, attempts: 1 });
+  });
+});

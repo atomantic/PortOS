@@ -94,6 +94,8 @@ const questionResultSchema = z.object({
   // Absent for math/LLM/cognitive drills.
   chunkId: masteryKeySchema.nullable().optional(),
   element: masteryKeySchema.nullable().optional(),
+  elements: z.array(masteryKeySchema).max(50).optional(),
+  wordCredit: z.number().min(0).max(1).optional(),
   // Learn drill questions only: the card this answer belongs to.
   cardId: z.string().min(1).max(200).optional(),
   // The swatch shown with the prompt, so a result can show it again.
@@ -658,6 +660,7 @@ const practiceResultSchema = z.object({
   correct: z.boolean(),
   word: z.string().optional(),
   element: masteryKeySchema.nullable().optional(),
+  elements: z.array(masteryKeySchema).max(50).optional(),
   expected: z.string().optional(),
   answered: z.string().optional(),
   chunkId: masteryKeySchema.optional(),
