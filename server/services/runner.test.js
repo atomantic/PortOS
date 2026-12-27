@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import EventEmitter from 'node:events';
 import { join } from 'node:path';
 import { ChildProcess } from '../lib/childProcess.js';
+import { sampleCliActivity } from '../lib/cliRunActivity.js';
 import { parseLLMJSON } from '../lib/llmText.js';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../lib/hostShutdown.js';
 
@@ -9,6 +10,11 @@ import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../lib/host
 // spawning (#3180 — a bad repoPath used to silently run in the PortOS root), so
 // these tests need a real directory rather than a synthetic '/workspace' path.
 const TEST_WORKSPACE = process.cwd();
+
+vi.mock('../lib/cliRunActivity.js', async (original) => ({
+  ...await original(),
+  sampleCliActivity: vi.fn().mockResolvedValue({ cpu: '1:00:01', files: '0' }),
+}));
 
 vi.mock('../lib/childProcess.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -909,6 +915,35 @@ describe('tool-free Splash Claude page output evidence', () => {
     expect(onData).not.toHaveBeenCalled();
     expect(writeFile).toHaveBeenCalledWith(expect.stringContaining('output.txt'), finalReply);
     expect(JSON.stringify(writeFile.mock.calls)).not.toMatch(/private reasoning|private prompt|example-session|unrelated|thinking_delta/);
+  });
+});
+
+describe('executeCliRun — no-progress deadline', () => {
+  it('lets a streaming request exceed its idle window, then stops only when it stalls', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    sampleCliActivity.mockResolvedValue({ cpu: '1:00:01', files: '0' });
+    setAIToolkit(fakeToolkit({ analyzeError }), { dataDir: '/tmp/test-runner' });
+    const onComplete = vi.fn();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      await executeCliRun({
+        runId: 'run-local-stall', provider: { id: 'codex', command: 'codex', name: 'Fixture', args: [] },
+        prompt: 'test', workspacePath: TEST_WORKSPACE, timeout: 0, stallTimeoutMs: 900000, onComplete,
+      });
+      for (let i = 0; i < 4; i++) {
+        await vi.advanceTimersByTimeAsync(600000);
+        child.stdout.emit('data', Buffer.from('progress'));
+        expect(child.kill).not.toHaveBeenCalled();
+      }
+      await vi.advanceTimersByTimeAsync(930000);
+      expect(child.kill).toHaveBeenCalled();
+      child.emit('close', null, 'SIGTERM');
+      await flushMicrotasks();
+      expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({
+        success: false, completionReason: 'timeout', error: expect.stringContaining('timed out after 900000ms with no output or process activity'),
+      }));
+    } finally { vi.useRealTimers(); }
   });
 });
 
