@@ -72,6 +72,14 @@ export const recoverSpace = (ids, options = {}) => request('/system-resources/re
   body: JSON.stringify({ ids }),
   ...options,
 });
+// Scans the categories Free up space can clear, with sizes. Only on an explicit tap.
+export const scanDiskReclaim = (options = {}) => request('/system-resources/reclaim/scan', { method: 'POST', ...options });
+// Clears one listed category by its server-issued id.
+export const freeDiskReclaimCategory = (id, options = {}) => request('/system-resources/reclaim', {
+  method: 'POST',
+  body: JSON.stringify({ id }),
+  ...options,
+});
 // Runs one Spotlight index query per code/data folder (macOS), so only on an explicit tap.
 export const checkSpotlightIndexing = (options = {}) => request('/system-resources/spotlight', {
   method: 'POST',

@@ -57,7 +57,7 @@ const MAX_SWEEP_DEPTH = 8;
  * Recursively collect `${name}.partial` files under `dir`. A missing or
  * non-directory path returns `null` so the caller can treat it as a no-op.
  */
-async function collectPartialFiles(dir, { recursive = true, depth = 0 } = {}) {
+export async function collectPartialFiles(dir, { recursive = true, depth = 0 } = {}) {
   const entries = await readdir(dir, { withFileTypes: true }).catch((err) => {
     if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') return null;
     throw err;

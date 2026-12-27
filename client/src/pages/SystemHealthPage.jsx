@@ -15,6 +15,7 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import { useHealthWarningDismiss } from '../hooks/useHealthWarningDismiss.jsx';
 import { useSystemResourceReport } from '../hooks/useSystemResourceReport.js';
 import SpaceRecoveryPanel from '../components/system-resources/SpaceRecoveryPanel.jsx';
+import FreeUpSpacePanel from '../components/system-resources/FreeUpSpacePanel.jsx';
 import StoragePanel from '../components/system-resources/StoragePanel.jsx';
 import QueuesPanel from '../components/system-resources/QueuesPanel.jsx';
 import MediaCapacityPanel from '../components/system-resources/MediaCapacityPanel.jsx';
@@ -96,6 +97,7 @@ export default function SystemResourcesPage() {
         {tab === 'overview' && <SystemHealthOverview />}
         {tab === 'storage' && (
           <div className="space-y-4">
+            <FreeUpSpacePanel id="storage-free-up-space" autoScan />
             <SpaceRecoveryPanel />
             <StoragePanel
               report={report}
@@ -127,6 +129,9 @@ function SystemHealthOverview() {
     { namespace: 'readiness', events: READINESS_EVENTS },
   );
   const { dismissingType, handleDismissWarning } = useHealthWarningDismiss(refetch);
+  // Counts requests to open Free up space, so pressing the control again re-scrolls to it.
+  const [freeUpRequests, setFreeUpRequests] = useState(0);
+  const openFreeUpSpace = () => setFreeUpRequests((count) => count + 1);
 
   const handleRefresh = async () => {
     if (refreshing) return;
@@ -229,6 +234,7 @@ function SystemHealthOverview() {
           <section className="space-y-2">
             {health.warnings.map((w, i) => {
               const remedy = w.action ?? REMEDIATION[w.type];
+              const diskWarning = w.type === 'disk' || w.type === 'data-disk';
               return (
                 <Banner
                   key={`${w.type || 'warning'}-${i}`}
@@ -250,10 +256,23 @@ function SystemHealthOverview() {
                   )}
                 >
                   <div>{w.message}</div>
-                  {remedy && (
-                    <Link to={remedy.to} className="inline-block mt-1 font-medium underline underline-offset-2 hover:no-underline">
-                      {remedy.label} →
-                    </Link>
+                  {(remedy || diskWarning) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
+                      {diskWarning && (
+                        <button
+                          type="button"
+                          onClick={openFreeUpSpace}
+                          className="port-btn port-btn-secondary min-h-[32px] pointer-coarse:min-h-11 text-xs"
+                        >
+                          Free up space
+                        </button>
+                      )}
+                      {remedy && (
+                        <Link to={remedy.to} className="inline-block font-medium underline underline-offset-2 hover:no-underline">
+                          {remedy.label} →
+                        </Link>
+                      )}
+                    </div>
                   )}
                 </Banner>
               );
@@ -293,6 +312,7 @@ function SystemHealthOverview() {
               sub={disk.capacityKind === 'macos-important'
                 ? `${disk.freeFormatted} available incl. reclaimable · ${disk.immediateFreeFormatted} immediately free`
                 : `${disk.usedFormatted} / ${disk.totalFormatted}`}
+              action={<FreeUpSpaceButton onClick={openFreeUpSpace} label={label.toLowerCase()} />}
             />
           ) : unavailable ? (
             <div className="bg-port-card border border-port-border rounded-xl p-4" key={label} aria-label={label === 'Root disk' ? 'Disk status unavailable' : `${label} status unavailable`}>
@@ -303,6 +323,8 @@ function SystemHealthOverview() {
         </section>
 
         {error && <p role="status" className="text-port-warning">Health refresh failed. Showing the last available reading.</p>}
+
+        <FreeUpSpacePanel onChanged={refetch} focusSignal={freeUpRequests} />
 
         <MediaCapacityPanel media={health.media} />
 
@@ -408,7 +430,7 @@ function SystemHealthOverview() {
   );
 }
 
-function ResourceCard({ icon: Icon, label, pct, warn, critical, sub }) {
+function ResourceCard({ icon: Icon, label, pct, warn, critical, sub, action = null }) {
   const gaugeTone = warn == null ? 'accent' : healthMeterTone(pct, warn, critical);
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-4">
@@ -442,10 +464,24 @@ function ResourceCard({ icon: Icon, label, pct, warn, critical, sub }) {
         track="border"
         className="mt-3"
       />
-      <div className="mt-2 text-[11px] text-gray-600">
-        {warn == null ? 'Usage telemetry — does not affect health' : `warn ${warn}% · critical ${critical}%`}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600">
+        <span>{warn == null ? 'Usage telemetry — does not affect health' : `warn ${warn}% · critical ${critical}%`}</span>
+        {action}
       </div>
     </div>
+  );
+}
+
+function FreeUpSpaceButton({ onClick, label }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Free up space on the ${label}`}
+      className="port-btn port-btn-secondary min-h-[32px] pointer-coarse:min-h-11 text-xs"
+    >
+      Free up space
+    </button>
   );
 }
 

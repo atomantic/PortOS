@@ -51,6 +51,13 @@ vi.mock('../services/apiSystem.js', () => ({
   runSystemResourceReport: vi.fn(),
   triageSystemResources: vi.fn(),
   purgeDataCategory: vi.fn(),
+  getSpaceRecovery: vi.fn(() => Promise.resolve({ level: null, plan: null })),
+  scanDiskReclaim: vi.fn(() => Promise.resolve({
+    generatedAt: '2026-01-01T00:00:00.000Z', volume: null, safeBytes: 0, unavailable: [],
+    categories: [{ id: 'cache:uv', label: 'uv package cache', group: 'safe', estimatedBytes: 3 * 1024 ** 3, busy: false, reason: 'uv downloads again.', consequence: 'Empties the uv package cache folder.' }],
+    explanations: [{ id: 'macos-purgeable', label: 'macOS purgeable space', estimatedBytes: null, explanation: 'macOS manages this.', links: [{ label: 'Storage', to: '/system-resources/storage' }] }],
+  })),
+  freeDiskReclaimCategory: vi.fn(),
   getSystemBuild: vi.fn(() => Promise.resolve({ commit: null, shortCommit: null, branch: null, dirty: null })),
 }));
 vi.mock('../services/apiInstances.js', () => ({
@@ -457,4 +464,27 @@ it('mounts the Audit priority section collapsed by default on overview', async (
   expect(details).not.toHaveAttribute('open');
   fireEvent.click(screen.getByText('Audit priority'));
   expect(details).toHaveAttribute('open');
+});
+
+describe('SystemHealthPage free up space', () => {
+  beforeEach(() => {
+    getSystemHealth.mockResolvedValue(withWarnings([{ type: 'disk', severity: 'warning', message: 'Disk (before reclaiming space) usage at or above 90%' }]));
+  });
+
+  it('offers Free up space on the disk warning and the disk card, and scans when asked', async () => {
+    const { scanDiskReclaim } = await import('../services/apiSystem.js');
+    renderPage();
+    const buttons = await screen.findAllByRole('button', { name: /Free up space/ });
+    expect(buttons.length).toBeGreaterThanOrEqual(2);
+    expect(scanDiskReclaim).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Free up space on the root disk' }));
+    await waitFor(() => expect(scanDiskReclaim).toHaveBeenCalled());
+    expect(await screen.findByText('uv package cache')).toBeInTheDocument();
+  });
+
+  it('shows the Free up space panel on the Storage tab', async () => {
+    renderPage('/system-resources/storage');
+    expect(await screen.findByRole('heading', { name: 'Free up space' })).toBeInTheDocument();
+    expect(await screen.findByText('macOS purgeable space')).toBeInTheDocument();
+  });
 });

@@ -23,6 +23,11 @@ vi.mock('../services/runner.js', () => ({
 vi.mock('../services/spaceRecovery/spaceRecovery.js', () => ({
   peekSpaceRecovery: vi.fn(() => ({ level: 'low', plan: null })), refreshSpacePlan: vi.fn(), recoverSpace: vi.fn(async () => ({ recovery: { results: [] }, state: {} })),
 }));
+vi.mock('../services/spaceRecovery/diskReclaim.js', () => ({
+  listDiskReclaim: vi.fn(async () => ({ categories: [] })),
+  freeDiskReclaimCategory: vi.fn(async (id) => ({ result: { id, status: 'cleared' }, catalog: { categories: [] } })),
+}));
+const reclaim = await import('../services/spaceRecovery/diskReclaim.js');
 vi.mock('../services/cos/cosState.js', () => ({ loadConfig: vi.fn(async () => ({ resourceGuard: {} })) }));
 const space = await import('../services/spaceRecovery/spaceRecovery.js');
 vi.mock('../services/apps.js', () => ({ getActiveApps: vi.fn(async () => []) }));
@@ -76,6 +81,17 @@ describe('system resources routes', () => {
     expect(space.recoverSpace).not.toHaveBeenCalled();
     expect((await request(makeApp()).post(base).send({ ids: ['cache:uv'] })).status).toBe(200);
     expect(space.recoverSpace).toHaveBeenCalledExactlyOnceWith(['cache:uv'], { config: { resourceGuard: {} } });
+  });
+
+  it('scans reclaim categories on request and frees only allowlisted ids', async () => {
+    const base = '/api/system-resources/reclaim';
+    expect((await request(makeApp()).post(`${base}/scan`).send({})).body).toEqual({ categories: [] });
+    for (const body of [{}, { id: '/etc' }, { id: '..%2F..' }, { id: 'data:../x' }, { id: 'cache:uv', path: '/x' }]) {
+      expect((await request(makeApp()).post(base).send(body)).status).toBe(400);
+    }
+    expect(reclaim.freeDiskReclaimCategory).not.toHaveBeenCalled();
+    expect((await request(makeApp()).post(base).send({ id: 'data-cache:lane-health' })).status).toBe(200);
+    expect(reclaim.freeDiskReclaimCategory).toHaveBeenCalledExactlyOnceWith('data-cache:lane-health');
   });
 
   it('checks exclusions explicitly and accepts only server-issued folder IDs for adding', async () => {
