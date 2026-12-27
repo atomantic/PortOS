@@ -185,7 +185,7 @@ function explanations(volume) {
     label: 'Downloaded models',
     estimatedBytes: null,
     explanation: 'Model weights are removed one model at a time, so a model in use is never deleted by a bulk action.',
-    links: [{ label: 'Models → Status', to: '/models/status' }],
+    links: [{ label: 'Models Status', to: '/models/status' }],
   });
   notes.push({
     id: 'user-data',
