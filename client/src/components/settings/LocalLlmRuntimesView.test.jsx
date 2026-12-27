@@ -591,13 +591,24 @@ it('groups Glimmer and custom instances under one Splash destination with indepe
   getManagedInklingRuntimeStatus.mockImplementation(async id => id === 'splash-companion' ? companion : primary);
   getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [{
     name: 'Worker', port: 8010, state: 'running', managed: true, active: true,
-    model: 'qwen4-35b-a3b', maxMemoryGib: 40, contextWindow: 131072, cacheDiskGib: 32,
+    endpoint: 'http://127.0.0.1:8010/v1', model: 'qwen4-35b-a3b', maxMemoryGib: 40, contextWindow: 131072, cacheDiskGib: 32,
+  }, {
+    name: 'Local vision', port: 8011, state: 'stopped', managed: false, active: false,
+    endpoint: 'http://127.0.0.1:8011/v1', model: 'local-gguf-' + 'a'.repeat(64),
+    modelLabel: 'Local vision GGUF:Q8', maxMemoryGib: 40, contextWindow: 131072, cacheDiskGib: 32,
   }] });
   controlManagedInklingRuntime.mockResolvedValue({});
   await renderRuntimes(null);
   const roster = within(screen.getByRole('group', { name: 'Splash' }));
   expect(roster.getByText('Glimmer')).toHaveTextContent('Stopped');
-  expect(roster.getByText('1 of 1 custom instance running')).toBeVisible();
+  const worker = within(roster.getByRole('group', { name: 'Worker' }));
+  expect(worker.getByText('Running')).toBeVisible();
+  expect(worker.getByText('http://127.0.0.1:8010/v1')).toBeVisible();
+  expect(worker.getByText(/Model: Qwen4-35B-A3B/)).toBeVisible();
+  const vision = within(roster.getByRole('group', { name: 'Local vision' }));
+  expect(vision.getByText('Stopped')).toBeVisible();
+  expect(vision.getByText('http://127.0.0.1:8011/v1')).toBeVisible();
+  expect(vision.getByText('Model: Local vision GGUF:Q8')).toBeVisible();
   expect(screen.queryByRole('group', { name: 'Splash Glimmer companion' })).toBeNull();
   fireEvent.click(roster.getByRole('button', { name: 'Configure' }));
   expect(screen.getByLabelText('Current route').textContent).toBe('/models/llms-runtimes/splash');
