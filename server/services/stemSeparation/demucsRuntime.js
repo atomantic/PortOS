@@ -10,7 +10,7 @@ import { anyAbortSignal } from '../../lib/requestAbort.js';
 import { isAppleSilicon } from '../../lib/platform.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { runStreamingCommand } from '../../lib/streamingSpawn.js';
-import { whichFirst } from '../../lib/processEnv.js';
+import { whichFirst, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 
 const LOCK = join(import.meta.dirname, '../../../scripts/ml/requirements/requirements-demucs.lock.txt');
 const TIMEOUT = 45 * 60_000;
@@ -70,7 +70,7 @@ async function provisionRuntime({ dir, plan, run, resolveBasePython, signal, pro
   const stamp = join(dir, 'portos-lock.sha256');
   const checkedRun = async (bin, args, onLine, options) => {
     signal.throwIfAborted();
-    const result = await run(bin, args, onLine, { ...options, signal });
+    const result = await run(bin, args, onLine, { ...options, env: withoutServerSecretsEnv(process.env), signal });
     signal.throwIfAborted();
     return result;
   };

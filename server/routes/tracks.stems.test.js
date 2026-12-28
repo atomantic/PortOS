@@ -86,6 +86,22 @@ describe('Track stem separation routes', () => {
     expect(runStreamingCommand).not.toHaveBeenCalled();
   });
 
+  it('runs the pinned sidecar with server secrets removed from its environment', async () => {
+    const secrets = ['PORTOS_API_TOKEN', 'PGPASSWORD', 'PRIVACY_VAULT_KEY'];
+    for (const name of secrets) vi.stubEnv(name, 'fixture-secret');
+    try {
+      const started = await request(app).post(`${activePath}/separate`).send({ mode: 'vocals-2' });
+      await request(app).get(jobUrl(started.body.jobId, 'events'));
+      const [, args, , { env }] = runStreamingCommand.mock.calls[0];
+      expect(args[0]).toMatch(/separate_demucs\.py$/);
+      expect(args[args.indexOf('--revision') + 1]).toMatch(/^[0-9a-f]{40}$/);
+      expect(env.PYTORCH_ENABLE_MPS_FALLBACK).toBe('1');
+      for (const name of secrets) expect(env).not.toHaveProperty(name);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     ['vocals-2', 'htdemucs_ft', ['instrumental', 'vocals']],
     ['4-stem', 'htdemucs_ft', ['bass', 'drums', 'other', 'vocals']],

@@ -13,7 +13,7 @@ const freshDir = async () => {
 };
 const pythonAt = (dir) => join(dir, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 const nativePlan = () => _demucsRuntimePlan({ platform: 'darwin', arch: 'arm64', appleSilicon: true, darwinMajor: 23 });
-afterEach(async () => { await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))); });
+afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))); });
 
 describe('Demucs locked provisioning boundary', () => {
   it.each([
@@ -57,7 +57,18 @@ describe('Demucs locked provisioning boundary', () => {
     expect(run.mock.calls.filter(([, args]) => args.includes('venv'))).toHaveLength(1);
     expect(existsSync(join(dir, 'portos-lock.sha256'))).toBe(false);
     rejectInstall = false;
+    vi.stubEnv('PORTOS_API_TOKEN', 'fixture-token');
+    vi.stubEnv('PGPASSWORD', 'fixture-password');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'fixture-key');
+    run.mockClear();
     await ensureDemucsRuntime(options);
+    // Version probe, venv creation, pip install and runtime probe alike.
+    expect(run.mock.calls.length).toBeGreaterThanOrEqual(4);
+    for (const [, , , { env }] of run.mock.calls) {
+      expect(env).not.toHaveProperty('PORTOS_API_TOKEN');
+      expect(env).not.toHaveProperty('PGPASSWORD');
+      expect(env).not.toHaveProperty('PRIVACY_VAULT_KEY');
+    }
     expect(await readFile(join(dir, 'portos-lock.sha256'), 'utf8')).toBe(plan.lockId);
     run.mockClear();
     await ensureDemucsRuntime(options);
