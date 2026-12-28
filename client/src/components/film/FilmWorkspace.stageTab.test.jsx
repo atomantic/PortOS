@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import {
-  editFullText, editShot, fullScreenplay, openFilm, openPanel, rehearseButton, savedWork, workspaceLayoutButton,
+  editFullText, editShot, findVoices, fullScreenplay, openFilm, openPanel, panel, rehearseButton, savedWork,
+  soundtrackAudio, workspaceLayoutButton,
 } from '../../test/filmPageMocks.jsx';
 
 const readButton = () => screen.queryByRole('button', { name: 'Read & edit script' });
@@ -45,6 +46,23 @@ describe('Film Stage tab while the script is open (#27404)', () => {
     await waitFor(() => expect(tab(/Script/)).toHaveAttribute('aria-selected', 'true'));
     expect(screen.getByRole('button', { name: 'Save script' })).toBeInTheDocument();
     expect(screen.getAllByText(/We came back\./).length).toBeGreaterThan(0);
+  });
+
+  it('leaves the script when a take is auditioned, and plays it from its cue', async () => {
+    const cue = { role: 'effects', id: 'door', filename: 'door.wav', label: 'Door', offsetSec: 0, gain: 1, muted: false,
+      anchorShotId: 'cabin', anchorAtSec: 4, takes: [{ filename: 'knock.wav', label: 'Knock', durationSec: 2 }] };
+    await openFilm(savedWork({ soundtrack: { revision: 'r1', tracks: [cue] } }), '/film/example/shot/pier');
+    openPanel('soundtrack');
+    await findVoices();
+    fireEvent.click(readButton());
+    await waitFor(rehearseButton);
+    fireEvent.click(panel('soundtrack').getByRole('button', { name: 'Audition Knock' }));
+    await onStage();
+    expect(recordBlock()).toBeNull();
+    // The cue starts with the second shot, so the route names it and the playhead is running from there.
+    expect(screen.getByText('Come in.', { selector: 'blockquote' })).toBeInTheDocument();
+    expect(panel('stage').getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(soundtrackAudio('door')).toHaveAttribute('src', '/data/music/knock.wav');
   });
 
   it('stays on the script when Script and Stage are in separate panes', async () => {
