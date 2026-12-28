@@ -1705,3 +1705,21 @@ describe.skipIf(!runDb)('deleting a consolidated catalog record', () => {
     expect((await request(app).delete(`/api/catalog/ingredients/${survivor.id}`)).status).toBe(204);
   });
 });
+
+describe.skipIf(!runDb)('POST /api/catalog/bulk-import — portrait replacement', () => {
+  it('retires the previous portrait when an import sets a different one', async () => {
+    const name = `Portrait replace import ${NONCE}`;
+    const old = await catalogDB.createIngredient({ type: 'idea', name });
+    createdIngredientIds.add(old.id);
+    await catalogDB.attachMedia(old.id, `portrait-before-${NONCE}.png`, 'portrait');
+    const bundle = {
+      ref: { kind: 'series', id: `portrait-replace-${NONCE}` },
+      ingredients: [{ id: old.id, type: 'idea', name, media: [{ mediaKey: `portrait-after-${NONCE}.png`, kind: 'portrait' }] }],
+    };
+    const response = await request(makeApp()).post('/api/catalog/bulk-import')
+      .send({ format: 'json', payload: JSON.stringify(bundle) });
+    expect(response.status).toBe(201);
+    const portraits = (await catalogDB.listMediaForIngredient(old.id)).filter(row => row.kind === 'portrait');
+    expect(portraits.map(row => row.mediaKey)).toEqual([`portrait-after-${NONCE}.png`]);
+  });
+});

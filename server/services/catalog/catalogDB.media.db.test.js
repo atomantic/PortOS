@@ -601,3 +601,14 @@ describe.skipIf(!runDb)('attachMediaBatch mergeLibrary', () => {
     expect(rows['fresh-empty.png'].library).toEqual({});
   });
 });
+
+describe.skipIf(!runDb)('removed relations stay hidden from the target side', () => {
+  it('hides an unlinked relation from the inbound list of its target', async () => {
+    const from = await ingredient();
+    const to = await ingredient();
+    await catalogDB.linkIngredientRelation(from, to, 'related-to');
+    expect((await catalogDB.listRelationsForIngredient(to)).inbound.map(row => row.other.id)).toEqual([from]);
+    await catalogDB.unlinkIngredientRelation(from, to, 'related-to');
+    expect((await catalogDB.listRelationsForIngredient(to)).inbound).toEqual([]);
+  });
+});

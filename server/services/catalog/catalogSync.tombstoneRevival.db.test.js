@@ -276,3 +276,39 @@ describe.skipIf(!runDb)('catalog federation invalidation (#16743)', () => {
     }
   });
 });
+
+describe.skipIf(!runDb)('catalog peer picture tags and reviews (sync.js upsertMediaFromPeer)', () => {
+  it.each([true, false])('applies a peer picture library and metadata, then keeps library when a newer row omits it (tombstone fields present: %s)', async (hasTombstones) => {
+    const ing = await makeIngredient('Peer Library Subject');
+    const mediaKey = `peer-library-${hasTombstones ? 'tomb' : 'plain'}.png`;
+    await catalogDB.attachMedia(ing.id, mediaKey, 'reference');
+    const { rows: [stored] } = await query(
+      'SELECT created_at FROM catalog_ingredient_media WHERE ingredient_id = $1 AND media_key = $2 AND kind = $3',
+      [ing.id, mediaKey, 'reference'],
+    );
+    const clock = (time) => hasTombstones ? { deleted: false, deletedAt: null, updatedAt: time } : {};
+    const LATER_CLOCK = new Date(Date.now() + 120_000).toISOString();
+    const base = { ingredientId: ing.id, mediaKey, kind: 'reference', createdAt: stored.created_at.toISOString() };
+
+    await catalogDB.upsertMediaFromPeer({
+      ...base, ...clock(FUTURE_CLOCK), caption: 'Peer caption',
+      metadata: { prompt: 'Peer prompt' },
+      library: { tags: ['peer-tag'], review: { status: 'good' } },
+    });
+    const applied = await query(
+      'SELECT metadata, library FROM catalog_ingredient_media WHERE ingredient_id = $1 AND media_key = $2 AND kind = $3',
+      [ing.id, mediaKey, 'reference'],
+    );
+    expect(applied.rows[0].metadata).toEqual({ prompt: 'Peer prompt' });
+    expect(applied.rows[0].library).toMatchObject({ tags: ['peer-tag'], review: { status: 'good' } });
+
+    await catalogDB.upsertMediaFromPeer({ ...base, ...clock(LATER_CLOCK), caption: 'Peer caption, edited again' });
+    const kept = await query(
+      'SELECT caption, metadata, library FROM catalog_ingredient_media WHERE ingredient_id = $1 AND media_key = $2 AND kind = $3',
+      [ing.id, mediaKey, 'reference'],
+    );
+    expect(kept.rows[0].caption).toBe('Peer caption, edited again');
+    expect(kept.rows[0].metadata).toEqual({ prompt: 'Peer prompt' });
+    expect(kept.rows[0].library).toMatchObject({ tags: ['peer-tag'], review: { status: 'good' } });
+  });
+});

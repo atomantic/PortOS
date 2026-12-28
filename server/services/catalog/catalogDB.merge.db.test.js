@@ -355,3 +355,63 @@ describe.skipIf(!ready)('recoverable local catalog merge', () => {
     await expect(recoverIngredientMerge(result.id)).rejects.toMatchObject({ code: 'CATALOG_INGREDIENT_LOCKED' });
   });
 });
+
+describe.skipIf(!ready)('catalog merge preview refusals and kept-record rules', () => {
+  it('refuses a merged alias list that exceeds capacity and writes neither record', async () => {
+    const input = await pair();
+    const aliases = prefix => Array.from({ length: 7 }, (_, index) => `${prefix} alias ${index}`);
+    await query('UPDATE catalog_ingredients SET payload = payload || $2::jsonb WHERE id = $1', [input.sourceId, JSON.stringify({ aliases: aliases('Source') })]);
+    await query('UPDATE catalog_ingredients SET payload = payload || $2::jsonb WHERE id = $1', [input.survivorId, JSON.stringify({ aliases: aliases('Survivor') })]);
+    const rows = () => query('SELECT id, name, payload, tags, deleted FROM catalog_ingredients WHERE id = ANY($1) ORDER BY id', [[input.sourceId, input.survivorId]])
+      .then(result => result.rows);
+    const before = await rows();
+    await expect(mergeIngredients(input)).rejects.toThrow('exceeds the supported capacity');
+    expect(await rows()).toEqual(before);
+  });
+
+  it('keeps a link removed on the source removed on the surviving record', async () => {
+    const input = await pair();
+    await query(`INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role, deleted, deleted_at)
+      VALUES ($1, 'storyboard', 'example-removed-storyboard', 'cast', true, NOW())`, [input.sourceId]);
+    await apply(input);
+    const live = await query(`SELECT 1 FROM catalog_ingredient_refs
+      WHERE ingredient_id = $1 AND ref_id = 'example-removed-storyboard' AND deleted = false`, [input.survivorId]);
+    expect(live.rowCount).toBe(0);
+    expect((await listRefsForIngredient(input.survivorId)).map(ref => ref.refId)).not.toContain('example-removed-storyboard');
+  });
+
+  it('keeps the merged-away name as an alias on the surviving record', async () => {
+    const input = await pair();
+    await apply(input);
+    expect((await getIngredient(input.survivorId)).payload.aliases).toContain('Example Pilot');
+  });
+
+  it('refuses to merge ingredients of different types', async () => {
+    const input = await pair();
+    const placeId = `merge-test-${randomUUID()}`;
+    ids.push(placeId);
+    await query(`INSERT INTO catalog_ingredients (id, type, name, payload, origin_instance_id)
+      VALUES ($1, 'place', 'Example Place', $2::jsonb, 'example-local-instance')`, [placeId, JSON.stringify({ locked: false })]);
+    const error = await mergeIngredients({ sourceId: placeId, survivorId: input.survivorId, fieldChoices: {} }).catch(caught => caught);
+    expect(error).toMatchObject({ status: 409 });
+    expect(error.message).toBe('Ingredient types must match');
+  });
+
+  it('refuses an already merged source as the kept record', async () => {
+    const input = await pair();
+    await apply(input);
+    const another = await pair();
+    await expect(mergeIngredients({ ...another, survivorId: input.sourceId })).rejects.toThrow('existing merge');
+  });
+
+  it('lets a peer edit of a source apply after its merge was undone', async () => {
+    const input = await pair();
+    const merge = await apply(input);
+    await recoverIngredientMerge(merge.id);
+    const restored = await getIngredient(input.sourceId);
+    const updatedAt = new Date(Date.parse(restored.updatedAt) + 10000).toISOString();
+    expect(await upsertIngredientFromPeer({ ...restored, name: 'Example Pilot (Peer edit)', updatedAt }))
+      .toMatchObject({ applied: true });
+    expect((await getIngredient(input.sourceId)).name).toBe('Example Pilot (Peer edit)');
+  });
+});

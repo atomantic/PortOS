@@ -114,6 +114,19 @@ export function confirmOnTty(count, { open = openSync, write = writeSync, read =
   }
 }
 
+/**
+ * Parses `tmutil isexcluded` output, one `[Excluded]  <path>` line per argument, space-padded after the tag.
+ * The whole path is compared, so an excluded path that merely ends with a checked path cannot match it.
+ */
+function excludedPaths(stdout = '') {
+  const excluded = new Set();
+  for (const line of stdout.split('\n')) {
+    const match = /^\[Excluded\] +(.+)$/.exec(line.replace(/\r$/, ''));
+    if (match) excluded.add(match[1]);
+  }
+  return excluded;
+}
+
 /** Best-effort setup: no install failure; asks once, creates missing dirs only after consent. */
 export function excludeFromTimeMachine(installRoot, {
   platform = process.platform,
@@ -130,6 +143,8 @@ export function excludeFromTimeMachine(installRoot, {
   const options = { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], timeout: 30_000 };
   const pending = [];
   const recorded = preference.added?.() ?? new Set();
+  const paths = TIME_MACHINE_EXCLUDED_DIRS.map(relativePath => resolve(installRoot, relativePath));
+  const present = paths.filter(path => exists(path));
 
   let authenticated = false;
   let authenticationError = null;
@@ -174,24 +189,30 @@ export function excludeFromTimeMachine(installRoot, {
   }
   const settledStatus = () => result.failures.length ? 'partial' : result.added || result.removed ? 'updated' : 'present';
 
-  for (const relativePath of TIME_MACHINE_EXCLUDED_DIRS) {
-    const path = resolve(installRoot, relativePath);
+  // One tmutil process answers for every existing folder. A nonzero exit leaves
+  // all of them pending; a thrown call records them as failures instead.
+  let excludedNow = new Set();
+  const unchecked = new Set();
+  if (present.length) {
     try {
-      if (!exists(path) && recorded.has(relativePath)) {
-        result.excluded++;
-        continue;
-      }
-      if (exists(path)) {
-        const check = run('tmutil', ['isexcluded', path], options);
-        if (check.status === 0 && check.stdout?.includes('[Excluded]')) {
-          result.excluded++;
-          continue;
-        }
-      }
-      pending.push(path);
+      const check = run('tmutil', ['isexcluded', ...present], options);
+      if (check.status === 0) excludedNow = excludedPaths(check.stdout);
     } catch (error) {
       // An unavailable process runner is also a best-effort setup failure.
-      result.failures.push({ path, error: error.message });
+      for (const path of present) {
+        unchecked.add(path);
+        result.failures.push({ path, error: error.message });
+      }
+    }
+  }
+  for (const path of paths) {
+    const relativePath = relative(installRoot, path);
+    if (!exists(path) && recorded.has(relativePath)) {
+      result.excluded++;
+    } else if (excludedNow.has(path)) {
+      result.excluded++;
+    } else if (!unchecked.has(path)) {
+      pending.push(path);
     }
   }
   if (!pending.length) return { ...result, status: settledStatus() };
