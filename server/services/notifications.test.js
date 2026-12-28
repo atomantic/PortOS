@@ -19,6 +19,7 @@ vi.mock('../lib/uuid.js', () => ({
 
 import {
   getNotifications,
+  getNotificationSnapshot,
   getUnreadCount,
   getCountsByType,
   addNotification,
@@ -256,6 +257,179 @@ describe('notifications', () => {
       })
       expect(notifications).toHaveLength(1)
       expect(notifications[0].read).toBe(false)
+    })
+
+    it('should combine type, unreadOnly, includeHidden, and limit filters in one pass', async () => {
+      readJSONFile.mockResolvedValue({
+        version: 1,
+        notifications: [
+          { id: 'h-unread', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-05T00:00:00.000Z', read: false, historyHidden: true, metadata: {} },
+          { id: 'v-read', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-04T00:00:00.000Z', read: true, metadata: {} },
+          { id: 'v-unread-new', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-03T00:00:00.000Z', read: false, metadata: {} },
+          { id: 'v-unread-old', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-01T00:00:00.000Z', read: false, metadata: {} },
+          { id: 'other-type', type: NOTIFICATION_TYPES.CODE_REVIEW, timestamp: '2025-01-06T00:00:00.000Z', read: false, metadata: {} }
+        ]
+      })
+      invalidateCache()
+
+      const visible = await getNotifications({ type: NOTIFICATION_TYPES.TASK_APPROVAL, unreadOnly: true, limit: 1 })
+      expect(visible.map(n => n.id)).toEqual(['v-unread-new'])
+
+      const withHidden = await getNotifications({
+        type: NOTIFICATION_TYPES.TASK_APPROVAL,
+        unreadOnly: true,
+        includeHidden: true,
+        limit: 2
+      })
+      expect(withHidden.map(n => n.id)).toEqual(['h-unread', 'v-unread-new'])
+    })
+
+    it('should sort non-UTC timezone offset and non-canonical timestamps accurately', async () => {
+      readJSONFile.mockResolvedValue({
+        version: 1,
+        notifications: [
+          // 2025-01-02T00:30:00.000Z in UTC
+          { id: 'offset-plus', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-02T05:30:00.000+05:00', read: false, metadata: {} },
+          // 2025-01-02T01:00:00.000Z in UTC
+          { id: 'canonical-mid', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-02T01:00:00.000Z', read: false, metadata: {} },
+          // 2025-01-02T02:00:00.000Z in UTC
+          { id: 'offset-minus', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-01T22:00:00-04:00', read: false, metadata: {} },
+          // 2025-01-02T00:00:00.000Z without fractional seconds
+          { id: 'no-ms', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-02T00:00:00Z', read: false, metadata: {} }
+        ]
+      })
+      invalidateCache()
+
+      const notifications = await getNotifications()
+      expect(notifications.map(n => n.id)).toEqual(['offset-minus', 'canonical-mid', 'offset-plus', 'no-ms'])
+    })
+
+    it('should handle missing or invalid timestamps without throwing and preserve sort stability', async () => {
+      const records = [
+        { id: 'missing-a', type: NOTIFICATION_TYPES.TASK_APPROVAL, read: false, metadata: {} },
+        { id: 'valid-older', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-01T00:00:00.000Z', read: false, metadata: {} },
+        { id: 'valid-newer', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-03T00:00:00.000Z', read: false, metadata: {} },
+        { id: 'invalid-ts', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: 'not-a-timestamp', read: false, metadata: {} },
+        { id: 'missing-b', type: NOTIFICATION_TYPES.TASK_APPROVAL, read: false, metadata: {} }
+      ]
+      const expectedIds = [...records]
+        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+        .map(n => n.id)
+      readJSONFile.mockResolvedValue({ version: 1, notifications: records })
+      invalidateCache()
+
+      const notifications = await getNotifications()
+      expect(notifications.map(n => n.id)).toEqual(expectedIds)
+      expect(notifications.findIndex(n => n.id === 'valid-newer')).toBeLessThan(
+        notifications.findIndex(n => n.id === 'valid-older')
+      )
+      expect(notifications.findIndex(n => n.id === 'missing-a')).toBeLessThan(
+        notifications.findIndex(n => n.id === 'missing-b')
+      )
+    })
+
+    it('should preserve legacy Date normalization for canonical-looking overflow and invalid-month ISO strings', async () => {
+      const overflowRecords = [
+        { id: 'mar-01', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-03-01T00:00:00.000Z', read: false, metadata: {} },
+        // V8 normalizes 2025-02-30 to 2025-03-02, which is newer than 2025-03-01
+        { id: 'feb-30', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-02-30T00:00:00.000Z', read: false, metadata: {} },
+        { id: 'leap-feb-29', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2024-02-29T00:00:00.000Z', read: false, metadata: {} }
+      ]
+      const expectedOverflowIds = [...overflowRecords]
+        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+        .map(n => n.id)
+      readJSONFile.mockResolvedValue({ version: 1, notifications: overflowRecords })
+      invalidateCache()
+
+      const overflowResult = await getNotifications()
+      expect(overflowResult.map(n => n.id)).toEqual(expectedOverflowIds)
+      expect(overflowResult.map(n => n.id)).toEqual(['feb-30', 'mar-01', 'leap-feb-29'])
+
+      const invalidMonthRecords = [
+        { id: 'valid-old', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-01T00:00:00.000Z', read: false, metadata: {} },
+        { id: 'valid-new', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-12-31T23:59:59.999Z', read: false, metadata: {} },
+        { id: 'invalid-month', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-13-01T00:00:00.000Z', read: false, metadata: {} }
+      ]
+      const expectedInvalidMonthIds = [...invalidMonthRecords]
+        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+        .map(n => n.id)
+      readJSONFile.mockResolvedValue({ version: 1, notifications: invalidMonthRecords })
+      invalidateCache()
+
+      const invalidMonthResult = await getNotifications()
+      expect(invalidMonthResult.map(n => n.id)).toEqual(expectedInvalidMonthIds)
+      expect(invalidMonthResult[0].id).toBe('valid-new')
+    })
+
+    it('should preserve epoch coercion for null timestamps so newer rows sort ahead of null', async () => {
+      const records = [
+        { id: 'null-ts', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: null, read: false, metadata: {} },
+        { id: 'valid-old', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-01T00:00:00.000Z', read: false, metadata: {} },
+        { id: 'valid-new', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-06-01T00:00:00.000Z', read: false, metadata: {} }
+      ]
+      const expectedIds = [...records]
+        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+        .map(n => n.id)
+      readJSONFile.mockResolvedValue({ version: 1, notifications: records })
+      invalidateCache()
+
+      const notifications = await getNotifications()
+      expect(notifications.map(n => n.id)).toEqual(expectedIds)
+      expect(notifications.map(n => n.id)).toEqual(['valid-new', 'valid-old', 'null-ts'])
+    })
+
+    it('should not mutate or reorder the cached records array', async () => {
+      const backing = [
+        { id: 'old', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-01T00:00:00.000Z', read: false, metadata: {} },
+        { id: 'new', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-03T00:00:00.000Z', read: false, metadata: {} },
+        { id: 'mid', type: NOTIFICATION_TYPES.CODE_REVIEW, timestamp: '2025-01-02T00:00:00.000Z', read: true, metadata: {} }
+      ]
+      readJSONFile.mockResolvedValue({ version: 1, notifications: backing })
+      invalidateCache()
+
+      const list = await getNotifications({ limit: 2 })
+      expect(list.map(n => n.id)).toEqual(['new', 'mid'])
+      expect(backing.map(n => n.id)).toEqual(['old', 'new', 'mid'])
+
+      const snapshot = await getNotificationSnapshot({ unreadOnly: true })
+      expect(snapshot.notifications.map(n => n.id)).toEqual(['new', 'old'])
+      expect(snapshot.count).toBe(2)
+      expect(backing.map(n => n.id)).toEqual(['old', 'new', 'mid'])
+    })
+  })
+
+  describe('getNotificationSnapshot', () => {
+    it('should return filtered notifications alongside the total visible unread count', async () => {
+      readJSONFile.mockResolvedValue({
+        version: 1,
+        notifications: [
+          { id: 'hidden-unread', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-05T00:00:00.000Z', read: false, historyHidden: true, metadata: {} },
+          { id: 'vis-unread-1', type: NOTIFICATION_TYPES.TASK_APPROVAL, timestamp: '2025-01-04T00:00:00.000Z', read: false, metadata: {} },
+          { id: 'vis-read', type: NOTIFICATION_TYPES.CODE_REVIEW, timestamp: '2025-01-03T00:00:00.000Z', read: true, metadata: {} },
+          {
+            id: 'proposal-unread',
+            type: NOTIFICATION_TYPES.MIND_RENDER_PROPOSAL,
+            timestamp: '2025-01-02T00:00:00.000Z',
+            read: false,
+            metadata: { proposalId: 'p1', prompt: 'secret-prompt' }
+          }
+        ]
+      })
+      invalidateCache()
+
+      const filtered = await getNotificationSnapshot({
+        type: NOTIFICATION_TYPES.MIND_RENDER_PROPOSAL,
+        unreadOnly: true,
+        limit: 1
+      })
+      expect(filtered.count).toBe(2)
+      expect(filtered.notifications).toHaveLength(1)
+      expect(filtered.notifications[0].id).toBe('proposal-unread')
+      expect(filtered.notifications[0].metadata).toEqual({ proposalId: 'p1' })
+
+      const withHidden = await getNotificationSnapshot({ includeHidden: true, limit: 2 })
+      expect(withHidden.count).toBe(2)
+      expect(withHidden.notifications.map(n => n.id)).toEqual(['hidden-unread', 'vis-unread-1'])
     })
   })
 

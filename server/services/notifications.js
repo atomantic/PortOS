@@ -75,32 +75,118 @@ async function saveNotifications(data) {
   notificationsCache = data;
 }
 
+const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function parseFixedDigits(str, start, length) {
+  let value = 0;
+  for (let i = start; i < start + length; i++) {
+    const digit = str.charCodeAt(i) - 48;
+    if (digit < 0 || digit > 9) return -1;
+    value = value * 10 + digit;
+  }
+  return value;
+}
+
+function isCanonicalUtcIso(timestamp) {
+  if (
+    typeof timestamp !== 'string'
+    || timestamp.length !== 24
+    || timestamp.charCodeAt(4) !== 45
+    || timestamp.charCodeAt(7) !== 45
+    || timestamp.charCodeAt(10) !== 84
+    || timestamp.charCodeAt(13) !== 58
+    || timestamp.charCodeAt(16) !== 58
+    || timestamp.charCodeAt(19) !== 46
+    || timestamp.charCodeAt(23) !== 90
+  ) {
+    return false;
+  }
+
+  const year = parseFixedDigits(timestamp, 0, 4);
+  const month = parseFixedDigits(timestamp, 5, 2);
+  const day = parseFixedDigits(timestamp, 8, 2);
+  const hour = parseFixedDigits(timestamp, 11, 2);
+  const minute = parseFixedDigits(timestamp, 14, 2);
+  const second = parseFixedDigits(timestamp, 17, 2);
+  const ms = parseFixedDigits(timestamp, 20, 3);
+
+  if (
+    year < 0
+    || month < 1 || month > 12
+    || day < 1
+    || hour < 0 || hour > 23
+    || minute < 0 || minute > 59
+    || second < 0 || second > 59
+    || ms < 0
+  ) {
+    return false;
+  }
+
+  const maxDay = month === 2 && ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0)
+    ? 29
+    : DAYS_IN_MONTH[month];
+
+  return day <= maxDay;
+}
+
+function compareCanonicalTimestampsDesc(a, b) {
+  if (b.timestamp > a.timestamp) return 1;
+  if (b.timestamp < a.timestamp) return -1;
+  return 0;
+}
+
+function compareDecoratedTimestampsDesc(a, b) {
+  const diff = b.ts - a.ts;
+  return Number.isNaN(diff) ? 0 : diff;
+}
+
+function collectNotifications(records, options = {}, includeUnreadCount = false) {
+  const { includeHidden, type, unreadOnly, limit } = options;
+  const matched = [];
+  let unreadCount = 0;
+  let allCanonicalIso = true;
+
+  for (const record of records) {
+    const isHidden = record.historyHidden === true;
+
+    if (includeUnreadCount && !isHidden && !record.read) {
+      unreadCount++;
+    }
+
+    if (!includeHidden && isHidden) continue;
+    if (type && record.type !== type) continue;
+    if (unreadOnly && record.read) continue;
+
+    if (allCanonicalIso && !isCanonicalUtcIso(record.timestamp)) {
+      allCanonicalIso = false;
+    }
+    matched.push(record);
+  }
+
+  // Sort by timestamp descending (newest first)
+  let notifications;
+  if (allCanonicalIso) {
+    matched.sort(compareCanonicalTimestampsDesc);
+    const limited = limit ? matched.slice(0, limit) : matched;
+    notifications = limited.map(notificationView);
+  } else {
+    const decorated = matched.map(record => ({
+      record,
+      ts: new Date(record.timestamp).getTime()
+    }));
+    decorated.sort(compareDecoratedTimestampsDesc);
+    const limited = limit ? decorated.slice(0, limit) : decorated;
+    notifications = limited.map(entry => notificationView(entry.record));
+  }
+
+  return includeUnreadCount ? { notifications, count: unreadCount } : notifications;
+}
+
 /**
  * Get all notifications
  */
 function selectNotifications(records, options) {
-  let notifications = [...records];
-  if (!options.includeHidden) notifications = notifications.filter(n => n.historyHidden !== true);
-
-  // Filter by type
-  if (options.type) {
-    notifications = notifications.filter(n => n.type === options.type);
-  }
-
-  // Filter by read status
-  if (options.unreadOnly) {
-    notifications = notifications.filter(n => !n.read);
-  }
-
-  // Sort by timestamp descending (newest first)
-  notifications.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-
-  // Limit
-  if (options.limit) {
-    notifications = notifications.slice(0, options.limit);
-  }
-
-  return notifications.map(notificationView);
+  return collectNotifications(records, options, false);
 }
 
 const notificationView = (record) => {
@@ -120,11 +206,17 @@ export async function getNotifications(options = {}) {
   return selectNotifications(data.notifications, options);
 }
 
-const countUnread = records => records.filter(n => !n.read && n.historyHidden !== true).length;
+function countUnread(records) {
+  let count = 0;
+  for (const record of records) {
+    if (!record.read && record.historyHidden !== true) count++;
+  }
+  return count;
+}
 
 export async function getNotificationSnapshot(options = {}) {
   const { notifications } = await loadNotifications();
-  return { notifications: selectNotifications(notifications, options), count: countUnread(notifications) };
+  return collectNotifications(notifications, options, true);
 }
 
 /**
