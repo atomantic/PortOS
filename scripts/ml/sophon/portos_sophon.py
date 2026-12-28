@@ -523,6 +523,17 @@ async def main():
         await stop_event.wait()
 
 
+def _exit_when_stdin_closes():
+    # PortOS holds the write end of our stdin for as long as it runs. When it dies (even SIGKILL) the pipe closes, so this
+    # sidecar ends instead of keeping the model and the port after a server that is gone.
+    try:
+        while sys.stdin.buffer.read(1 << 16): pass
+    except (OSError, ValueError): pass
+    os._exit(0)
+
+
 if __name__ == "__main__":
+    # Started before the model loads, so a server that dies during the load also ends this process.
+    threading.Thread(target=_exit_when_stdin_closes, daemon=True).start()
     try: asyncio.run(main())
     except KeyboardInterrupt: os._exit(0)

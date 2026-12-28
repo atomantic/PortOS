@@ -1,4 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTestPython } from '../../../server/lib/testHelper.js';
@@ -166,5 +168,84 @@ describe.skipIf(!python)('realtime voice sidecar playout cuts', () => {
     expect(res.engine_cut).toEqual([{ type: 'interrupt', reply_id: res.r2 }]);
     expect(res.engine_said).toBe('klmno……（被用户打断）');
     expect(res.corrected).toBe('klm……（被用户打断）');
+  });
+});
+
+describe.skipIf(!python)('realtime voice sidecar exits when its server is gone', () => {
+  // A stand-in app folder (engine, numpy, mlx, websockets) so the real script runs as __main__ with no model, GPU or port.
+  // STUB_LOAD=block keeps the model "loading" forever; otherwise the stand-in loads at once and the script reports ready.
+  const stubApp = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sophon-stub-'));
+    mkdirSync(join(dir, 'mlx'));
+    writeFileSync(join(dir, 'numpy.py'), '');
+    writeFileSync(join(dir, 'mlx', '__init__.py'), '');
+    writeFileSync(join(dir, 'mlx', 'core.py'), '');
+    writeFileSync(join(dir, 'websockets.py'), `
+import contextlib
+class ConnectionClosed(Exception): pass
+@contextlib.asynccontextmanager
+async def serve(*a, **k):
+    yield None
+`);
+    writeFileSync(join(dir, 'engine.py'), `
+import os, time
+SR = 16000
+MAX_REPLY_TOK = 8
+HIST_TURNS = 20
+HIST_SEC = 600
+class Brain:
+    def __init__(self, *a, **k):
+        if os.environ.get('STUB_LOAD') == 'block': time.sleep(600)
+        self.SYS = ''
+    def warmup(self): pass
+class Session:
+    def __init__(self, *a, **k): pass
+def stream_generate(*a, **k): return iter(())
+def tag_clean(s, final): return s
+`);
+    return dir;
+  };
+
+  const launchSidecar = (env) => {
+    const app = stubApp();
+    const child = spawn(python, ['-u', script, '--app', app, '--models', app, '--port', '1', '--token', 'fixture-token'],
+      { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+    child.stdout.setEncoding('utf8');
+    child.stderr.resume();
+    return { child, app };
+  };
+  const waitFor = (child, pattern) => new Promise((resolve) => {
+    let out = '';
+    child.stdout.on('data', (chunk) => { out += chunk; if (pattern.test(out)) resolve(out); });
+    child.on('exit', () => resolve(out));
+  });
+  const waitForExit = (child, ms) => new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    child.once('exit', (code) => { clearTimeout(timer); resolve(code); });
+  });
+
+  it('exits when stdin closes while the model is still loading', async () => {
+    const { child, app } = launchSidecar({ STUB_LOAD: 'block' });
+    try {
+      await waitFor(child, /Loading the model/);
+      child.stdin.end();
+      expect(await waitForExit(child, 10000)).toBe(0);
+    } finally {
+      child.kill('SIGKILL');
+      rmSync(app, { recursive: true, force: true });
+    }
+  });
+
+  it('exits when stdin closes after the server reports ready', async () => {
+    const { child, app } = launchSidecar({});
+    try {
+      await waitFor(child, /"ready": true/);
+      expect(child.exitCode).toBeNull();
+      child.stdin.end();
+      expect(await waitForExit(child, 10000)).toBe(0);
+    } finally {
+      child.kill('SIGKILL');
+      rmSync(app, { recursive: true, force: true });
+    }
   });
 });
