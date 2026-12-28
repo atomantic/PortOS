@@ -44,7 +44,7 @@ describe('BackupTab', () => {
 
     const download = screen.getByRole('button', { name: 'Download snapshot snap-failed' });
     expect(download).toBeEnabled();
-    expect(screen.getAllByRole('button', { name: 'Restore files' })[0]).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Restore files from snapshot snap-failed (local)' })).toBeDisabled();
     expect(screen.getAllByRole('button', { name: /Restore DB/i })[0]).toBeDisabled();
     fireEvent.click(download);
 
@@ -145,7 +145,7 @@ describe('BackupTab', () => {
       restoreDatabase.mockReturnValue(new Promise(resolve => { finishPreview = resolve; }));
       patchSettingsSlice.mockResolvedValue({});
       await renderTab();
-      fireEvent.click(screen.getByRole('button', { name: 'Restore DB' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Restore DB from snapshot snap-old (Current machine)' }));
       fireEvent.change(screen.getByLabelText(/Destination Path/i), { target: { value: '/new-dest' } });
       await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Save$/i })));
       await act(async () => finishPreview({ status: 'ok', sizeBytes: 1, tableCount: 1 }));
@@ -252,8 +252,8 @@ describe('BackupTab', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Delete$/i }));
 
       expect(await screen.findByText('Deletion pending')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Restore DB' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Rehearse restore' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Restore DB from snapshot snap-pending (Current machine)' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Rehearse restore for snapshot snap-pending (Current machine)' })).toBeDisabled();
       expect(screen.getByTitle('Retry snapshot deletion')).toBeEnabled();
     });
 

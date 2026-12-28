@@ -19,10 +19,13 @@ describe('BackupTab', () => {
       .mockReturnValueOnce(new Promise(resolve => { finishRestore = resolve; }));
     await renderTab();
 
-    const restoreDb = screen.getAllByRole('button', { name: 'Restore DB' });
+    const restoreDb = [
+      screen.getByRole('button', { name: 'Restore DB from snapshot snap-example (Current machine)' }),
+      screen.getByRole('button', { name: 'Restore DB from snapshot snap-example (Legacy)' }),
+    ];
     const save = screen.getByRole('button', { name: 'Save' });
     const legacyRow = screen.getByText('Source: Legacy').closest('li');
-    fireEvent.click(within(legacyRow).getByRole('button', { name: 'Restore files' }));
+    fireEvent.click(within(legacyRow).getByRole('button', { name: 'Restore files from snapshot snap-example (Legacy)' }));
     const dialog = within(screen.getByRole('dialog', { name: /Restore files from snapshot.*snap-example/ }));
     expect(dialog.getByText('Source: Legacy')).toBeVisible();
     expect(restoreBackup).not.toHaveBeenCalled();
@@ -64,7 +67,7 @@ describe('BackupTab', () => {
     getBackupSnapshots.mockResolvedValue([{ id: 'snap-old', selectionKey: 'local/snap-old' }]);
     restoreBackup.mockResolvedValueOnce({ changedFiles: ['settings.json'] });
     await renderTab();
-    fireEvent.click(screen.getByRole('button', { name: 'Restore files' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore files from snapshot snap-old (Current machine)' }));
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.click(dialog.getByRole('button', { name: 'Preview changes' }));
     await dialog.findByRole('button', { name: 'Restore 1 file(s)' });
@@ -74,7 +77,7 @@ describe('BackupTab', () => {
     expect(getBackupSnapshots).toHaveBeenCalledTimes(1);
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     await screen.findByRole('button', { name: 'Download snapshot snap-new' });
-    fireEvent.click(screen.getByRole('button', { name: 'Restore files' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore files from snapshot snap-new (Current machine)' }));
     expect(screen.queryByRole('button', { name: 'Restore 1 file(s)' })).not.toBeInTheDocument();
     expect(restoreBackup).toHaveBeenCalledTimes(1);
   });
@@ -96,7 +99,7 @@ describe('BackupTab', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body));
     try {
       await renderTab({ openExclusions: false });
-      fireEvent.click(screen.getByRole('button', { name: 'Rehearse restore' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Rehearse restore for snapshot snap-example (Legacy)' }));
       await waitFor(() => expect(backupRehearsalUrl).toHaveBeenCalledWith('snap-example', '@legacy'));
       const runId = '00000000-0000-4000-8000-000000000001';
       send({ type: 'progress', runId, stage: 'dbReplay' });
@@ -199,7 +202,10 @@ describe('BackupTab', () => {
       restoreDatabase.mockReturnValueOnce(preview.promise).mockReturnValueOnce(restore.promise);
       await renderTab();
 
-      const restores = screen.getAllByRole('button', { name: 'Restore DB' });
+      const restores = [
+        screen.getByRole('button', { name: 'Restore DB from snapshot snap-first (Current machine)' }),
+        screen.getByRole('button', { name: 'Restore DB from snapshot snap-second (Current machine)' }),
+      ];
       const deletes = screen.getAllByRole('button', { name: /Delete snapshot/ });
       const actions = [...restores, ...deletes];
       fireEvent.click(restores[0]);
@@ -305,8 +311,7 @@ describe('BackupTab', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Show all 11 snapshots' }));
       expect(await screen.findByText('Source: previous-machine')).toBeInTheDocument();
       await act(async () => {
-        const restoreButtons = await screen.findAllByRole('button', { name: /Restore DB/i });
-        fireEvent.click(restoreButtons.at(-1));
+        fireEvent.click(screen.getByRole('button', { name: 'Restore DB from snapshot shared-id (previous-machine)' }));
       });
       expect(restoreDatabase).toHaveBeenNthCalledWith(1, {
         snapshotId: 'shared-id',

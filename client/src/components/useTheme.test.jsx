@@ -246,6 +246,9 @@ describe('system color scheme following', () => {
     const scheme = mockColorScheme(false);
     const settings = mockSettings();
     render(<ThemeProvider><ThemePickerPanel /><ThemeModeToggle /></ThemeProvider>);
+    const familyGroups = screen.getAllByRole('group', { name: /day\/night mode$/ });
+    expect(familyGroups.length).toBeGreaterThan(1);
+    expect(screen.getByRole('group', { name: 'classic day/night mode' })).toBeInTheDocument();
     const follow = screen.getByRole('checkbox', { name: 'Follow system light/dark mode' });
     fireEvent.click(follow);
     await waitFor(() => expect(follow).toBeChecked());

@@ -33,7 +33,7 @@ const preselected = packages => new Set(packages.filter(pkg => !pkg.ignored && (
 const LOG_LINES = 6;
 const LOG_KEEP = 200;
 const buttonClass = 'inline-flex min-h-[36px] items-center gap-1.5 rounded border px-3 text-xs disabled:opacity-50';
-const secondaryButton = `${buttonClass} border-port-border text-gray-300 hover:border-port-accent hover:text-white`;
+const secondaryButton = `${buttonClass} border-port-border text-port-text/85 hover:border-port-accent hover:text-port-text`;
 const primaryButton = `${buttonClass} border-port-accent/40 bg-port-accent/10 text-port-accent hover:bg-port-accent/20`;
 
 function PackageRow({ pkg, checked, disabled, onToggle, onHold, onIgnore }) {
@@ -52,15 +52,15 @@ function PackageRow({ pkg, checked, disabled, onToggle, onHold, onIgnore }) {
       />
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={id} className="text-sm font-medium text-white break-all">{pkg.name}</label>
-          {pkg.kind === 'cask' && <span className="text-xs text-gray-500">app</span>}
+          <label htmlFor={id} className="text-sm font-medium text-port-text break-all">{pkg.name}</label>
+          {pkg.kind === 'cask' && <span className="text-xs text-port-text-muted">app</span>}
           <Pill tone={risk.tone} size="xs">{risk.label}</Pill>
           {pkg.ignored && <Pill tone="note" size="xs">Ignored</Pill>}
-          <span className="font-mono text-xs text-gray-300">
-            {pkg.installed || '—'} <span className="text-gray-500">→</span> <span className="text-port-accent">{pkg.current}</span>
+          <span className="font-mono text-xs text-port-text/85">
+            {pkg.installed || '—'} <span className="text-port-text-muted">→</span> <span className="text-port-accent">{pkg.current}</span>
           </span>
         </div>
-        {pkg.reasons.map((reason) => <p key={reason} className="text-xs text-gray-400 break-words">{reason}</p>)}
+        {pkg.reasons.map((reason) => <p key={reason} className="text-xs text-port-text-muted break-words">{reason}</p>)}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
         <button type="button" onClick={() => onIgnore(pkg)} disabled={disabled} className={secondaryButton}
@@ -70,6 +70,7 @@ function PackageRow({ pkg, checked, disabled, onToggle, onHold, onIgnore }) {
         </button>
         {holdable && (
           <button type="button" onClick={() => onHold(pkg)} disabled={disabled} className={`${secondaryButton} h-fit shrink-0`}
+            aria-label={`${pkg.risk === 'pinned' ? 'Release' : 'Hold'} ${pkg.name}`}
             title={pkg.risk === 'pinned' ? 'brew unpin: allow upgrades again' : 'brew pin: Homebrew skips it, also in a terminal'}>
             {pkg.risk === 'pinned' ? <Unlock size={13} /> : <Lock size={13} />}
             {pkg.risk === 'pinned' ? 'Release' : 'Hold'}
@@ -208,7 +209,7 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
   return (
     <section className={`@container/brew min-w-0 overflow-hidden rounded-lg border border-port-border bg-port-card ${className}`}>
       <div className="flex flex-wrap items-center gap-2 border-b border-port-border px-3 py-2">
-        <h3 className="text-xs font-medium uppercase tracking-wide text-gray-400">Homebrew</h3>
+        <h3 className="text-xs font-medium uppercase tracking-wide text-port-text-muted">Homebrew</h3>
         {counts.map(([risk, count]) => <Pill key={risk} tone={RISKS[risk].tone} size="xs">{formatCount(count)} {RISKS[risk].label.toLowerCase()}</Pill>)}
         <div className="ml-auto flex flex-wrap gap-2">
           <button type="button" onClick={repair} disabled={running} className={secondaryButton}>
@@ -226,8 +227,8 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
             {data.problems.map((problem) => (
               <div key={problem.id} className="text-xs">
                 <p className="font-medium text-port-error break-words">{problem.label}</p>
-                {problem.detail && <p className="font-mono text-gray-400 break-words">{problem.detail}</p>}
-                <p className="text-gray-300">{problem.repair}</p>
+                {problem.detail && <p className="font-mono text-port-text-muted break-words">{problem.detail}</p>}
+                <p className="text-port-text/85">{problem.repair}</p>
               </div>
             ))}
           </div>
@@ -241,7 +242,7 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
         <div className="flex flex-wrap items-center gap-2 border-b border-port-border bg-port-warning/10 px-3 py-2 text-xs text-port-warning">
           <span role="alert" className="min-w-0 flex-1 break-words">{prompt.message}</span>
           <button type="button" onClick={prompt.retry} className="min-h-[32px] rounded border border-port-warning/50 px-2 hover:bg-port-warning/20">Go ahead anyway</button>
-          <button type="button" onClick={() => setPrompt(null)} className="min-h-[32px] px-2 text-gray-400 hover:text-white">Cancel</button>
+          <button type="button" onClick={() => setPrompt(null)} className="min-h-[32px] px-2 text-port-text-muted hover:text-port-text">Cancel</button>
         </div>
       )}
 
@@ -255,11 +256,11 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
           )}
           <div role="log" aria-label="Homebrew job log" className="space-y-0.5">
             {shownLog.map((frame, index) => (
-              <p key={`${frame.jobId}-${frame.sequence ?? log.length - shownLog.length + index}`} className={`break-words ${frame.status === 'error' ? 'text-port-error' : 'text-gray-400'}`}>{frame.message}</p>
+              <p key={`${frame.jobId}-${frame.sequence ?? log.length - shownLog.length + index}`} className={`break-words ${frame.status === 'error' ? 'text-port-error' : 'text-port-text-muted'}`}>{frame.message}</p>
             ))}
           </div>
           {log.length > LOG_LINES && (
-            <button type="button" onClick={() => setShowFullLog((open) => !open)} aria-expanded={showFullLog} className="min-h-[32px] text-port-accent hover:text-white">
+            <button type="button" onClick={() => setShowFullLog((open) => !open)} aria-expanded={showFullLog} className="min-h-[32px] text-port-accent hover:text-port-text">
               {showFullLog ? 'Hide full log' : `Show full log (${log.length} lines)`}
             </button>
           )}
@@ -280,7 +281,7 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
       )}
 
       {packages.length === 0
-        ? <p className="px-3 py-3 text-xs text-gray-400">Everything Homebrew manages is up to date.</p>
+        ? <p className="px-3 py-3 text-xs text-port-text-muted">Everything Homebrew manages is up to date.</p>
         : (
           <>
             {/* Wide (Homebrew below the inventory): packages fill two columns. */}
@@ -297,11 +298,11 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
               <button type="button" onClick={selectSafe} disabled={running} className={secondaryButton}>Select safe</button>
               <button type="button" onClick={() => setSelected(new Set())} disabled={running} className={secondaryButton}>Clear</button>
               <button type="button" onClick={holdBreaking} disabled={running || breakingNames.length === 0} className={secondaryButton}>Hold all breaking</button>
-              <span className="text-xs text-gray-500">PortOS checks its database and command-line tools after upgrading.</span>
+              <span className="text-xs text-port-text-muted">PortOS checks its database and command-line tools after upgrading.</span>
             </div>
           </>
         )}
-      {data.checkedAt && <p className="px-3 pb-2 text-right text-xs text-gray-500">Checked {formatDateTime(data.checkedAt)}</p>}
+      {data.checkedAt && <p className="px-3 pb-2 text-right text-xs text-port-text-muted">Checked {formatDateTime(data.checkedAt)}</p>}
     </section>
   );
 }

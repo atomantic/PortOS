@@ -69,6 +69,12 @@ const renderTab = async () => {
 };
 
 describe('DatabaseTab sync and replacement', () => {
+  it.each([[false, 'Install Native'], [true, 'Setup Native']])('names the Native setup action when installed is %s', async (installed, name) => {
+    getDatabaseStatus.mockResolvedValue({ ...dbStatus, native: { ...dbStatus.native, installed } });
+    render(<DatabaseTab />);
+    expect(await screen.findByRole('button', { name })).toBeEnabled();
+  });
+
   it('shows when the installed Docker engine is unresponsive', async () => {
     getDatabaseStatus.mockResolvedValue({
       ...dbStatus,
@@ -93,6 +99,8 @@ describe('DatabaseTab sync and replacement', () => {
 
     // Docker is stopped/not-active, so the replace button should be disabled with start message
     expect(screen.getByText(/Start Docker before replacing/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start Docker' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Backup Native' })).toBeEnabled();
   });
 
   it('enables replace action for running targets', async () => {
@@ -108,6 +116,9 @@ describe('DatabaseTab sync and replacement', () => {
 
     // Native is running and not active, so replace button should be enabled
     expect(screen.getByRole('button', { name: /Replace data from Docker/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stop Native' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Backup Docker' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Backup Native' })).toBeEnabled();
   });
 
   it('shows replacement warning in confirmation dialog when target is running', async () => {
@@ -189,7 +200,7 @@ describe('DatabaseTab sync and replacement', () => {
     render(<DatabaseTab />);
     await waitFor(() => expect(getDatabaseStatus).toHaveBeenCalled());
 
-    fireEvent.click(await screen.findByRole('button', { name: /Destroy$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Destroy Docker' }));
 
     expect(screen.getByRole('button', { name: /Delete Docker database/i })).toBeTruthy();
   });
@@ -297,7 +308,7 @@ describe('DatabaseTab migration', () => {
     expect(toast.loading).toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
     // Disables competing backend actions while the cutover is in flight.
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Backup$/i })[0]).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Backup Docker' })).toBeDisabled());
   });
 
   it('ignores a stale in-flight status read that resolves after a cutover was accepted', async () => {
@@ -319,7 +330,7 @@ describe('DatabaseTab migration', () => {
     // The stale read (issued before acceptance) resolves late with idle data.
     // It must NOT clobber the just-established fence.
     await act(async () => { resolveStaleRead(idleMaintenance); });
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Backup$/i })[0]).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Backup Docker' })).toBeDisabled());
     expect(toast.dismiss).not.toHaveBeenCalledWith('portos-database-cutover');
   });
 
@@ -393,7 +404,7 @@ describe('DatabaseTab migration', () => {
     render(<DatabaseTab />);
     await waitFor(() => expect(getDatabaseStatus).toHaveBeenCalled());
     // Never learned this operation's outcome — must not read as idle.
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Backup$/i })[0]).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Backup Docker' })).toBeDisabled());
   });
 
   it('does not attribute a later, different verified operation to this tab\'s earlier success', async () => {

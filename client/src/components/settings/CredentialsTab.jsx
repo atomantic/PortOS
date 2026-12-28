@@ -64,7 +64,7 @@ export function CredentialsTab() {
         <button
           type="button"
           onClick={load}
-          className="inline-flex items-center justify-center min-h-[44px] px-3 text-sm bg-port-border hover:bg-port-border/70 text-white rounded transition-colors"
+          className="inline-flex items-center justify-center min-h-[44px] px-3 text-sm bg-port-border hover:bg-port-border/70 text-port-text rounded transition-colors"
         >
           Retry
         </button>
@@ -80,8 +80,8 @@ export function CredentialsTab() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-semibold text-white">Credentials</h2>
-        <p className="text-sm text-gray-400 mt-1">
+        <h2 className="text-lg font-semibold text-port-text">Credentials</h2>
+        <p className="text-sm text-port-text-muted mt-1">
           {payload.headline || 'Most of PortOS works with no key at all.'}
           {' '}
           This page shows presence and where a value resolved from — never the value itself. Save or rotate supported integration keys here. Keys stay on this install in the private data store; blank inputs never reveal saved values.
@@ -99,8 +99,8 @@ export function CredentialsTab() {
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-white">{credential.label}</h3>
-                  <p className="text-sm text-gray-400 mt-1">{credential.unlocks}</p>
+                  <h3 className="text-sm font-semibold text-port-text">{credential.label}</h3>
+                  <p className="text-sm text-port-text-muted mt-1">{credential.unlocks}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`inline-flex items-center min-h-[28px] px-2 rounded text-xs ${
@@ -108,17 +108,17 @@ export function CredentialsTab() {
                       ? 'bg-amber-500/15 text-amber-300'
                       : configured
                         ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-port-border/60 text-gray-400'
+                        : 'bg-port-border/60 text-port-text-muted'
                   }`}>
                     {verificationUnavailable ? 'Could not verify' : configured ? 'Configured' : 'Not configured'}
                   </span>
-                  <span className="inline-flex items-center min-h-[28px] px-2 rounded text-xs bg-port-bg text-gray-400">
+                  <span className="inline-flex items-center min-h-[28px] px-2 rounded text-xs bg-port-bg text-port-text-muted">
                     {verificationUnavailable && credential.source === 'none'
                       ? 'Status unknown'
                       : SOURCE_LABEL[credential.source] || SOURCE_LABEL.none}
                   </span>
                   {credential.tier && credential.tier !== 'none' && (
-                    <span className="inline-flex items-center min-h-[28px] px-2 rounded text-xs bg-port-bg text-gray-500">
+                    <span className="inline-flex items-center min-h-[28px] px-2 rounded text-xs bg-port-bg text-port-text-muted">
                       {TIER_LABEL[credential.tier] || credential.tier}
                     </span>
                   )}
@@ -150,6 +150,7 @@ export function CredentialsTab() {
                     className="w-full bg-port-bg border border-port-border rounded p-2" />
                   {credential.keyFile && (
                     <KeyFileButton id={`credential-${credential.id}-file`} accept={credential.keyFile} disabled={saving !== null}
+                      ariaLabel={`Open ${credential.keyFile} key file for ${credential.label}`}
                       onLoad={(text, name) => {
                         setDrafts(previous => ({ ...previous, [credential.id]: text }));
                         setReceipt({ id: credential.id, message: `Loaded ${name}. Save key to store it.` });
@@ -157,6 +158,7 @@ export function CredentialsTab() {
                   )}
                   <div className="flex flex-wrap gap-2">
                     <button type="button" disabled={saving !== null || !drafts[credential.id]?.trim()}
+                      aria-label={`Save key for ${credential.label}`}
                       onClick={() => saveKey(credential.id, drafts[credential.id])} className="px-3 py-2 rounded bg-port-border disabled:opacity-50">Save key</button>
                     {isConfirming(credential.id) ? (
                       <ConfirmButtonPair
@@ -168,6 +170,7 @@ export function CredentialsTab() {
                       />
                     ) : (
                       <button type="button" disabled={saving !== null || credential.source !== 'settings'}
+                        aria-label={`Clear saved key for ${credential.label}`}
                         onClick={() => requestDelete(credential.id)} className="px-3 py-2 rounded bg-port-border disabled:opacity-50">Clear saved key</button>
                     )}
                   </div>
@@ -178,7 +181,7 @@ export function CredentialsTab() {
                 {credential.configurePath && credential.configurePath !== '/settings/credentials' && (
                   <Link
                     to={credential.configurePath}
-                    className="inline-flex items-center justify-center min-h-[44px] px-3 text-sm bg-port-border hover:bg-port-border/70 text-white rounded transition-colors"
+                    className="inline-flex items-center justify-center min-h-[44px] px-3 text-sm bg-port-border hover:bg-port-border/70 text-port-text rounded transition-colors"
                   >
                     Open {credential.label} settings
                   </Link>
@@ -186,6 +189,7 @@ export function CredentialsTab() {
                 {credential.getUrl && (
                   <a
                     href={credential.getUrl}
+                    aria-label={`Get a key for ${credential.label}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 text-sm text-port-accent hover:underline"
@@ -199,7 +203,7 @@ export function CredentialsTab() {
           );
         })}
         {credentials.length === 0 && (
-          <div className="bg-port-card border border-port-border rounded-lg p-4 text-sm text-gray-400">
+          <div className="bg-port-card border border-port-border rounded-lg p-4 text-sm text-port-text-muted">
             No credentials are registered for this version of PortOS.
           </div>
         )}
