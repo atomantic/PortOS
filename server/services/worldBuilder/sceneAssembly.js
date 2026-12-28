@@ -135,7 +135,7 @@ function reconcileRoom(previous, assets) {
 }
 
 /** world.json for these assets, keeping the room, placements and anchors of `previous`. */
-async function worldData(project, copies, previous) {
+async function worldData(project, copies, previous, { dropRemoved = false } = {}) {
   const assets = copies.map(({ built, slug, current }) => {
     // A copy not yet updated is still the model it was: keep what world.json said of it, and
     // claim no actions for one it never described.
@@ -147,10 +147,11 @@ async function worldData(project, copies, previous) {
     };
   });
   const shell = copies.find(({ built }) => built.item.type === 'place')?.slug ?? null;
-  // An earlier asset stays while its concept is in the world (its model may be unpublished for now);
-  // one whose concept left the world leaves the layout, though its copy stays among the film's files.
+  // An earlier asset stays, even when its concept left the world, so a publish or a model update for
+  // another item never takes it out. Only Update the scene (`dropRemoved`) takes out one whose concept
+  // left the world; its copy stays among the film's files either way.
   const earlier = (previous?.assets || []).filter((a) => !assets.some((b) => b.slug === a.slug)
-    && project.concepts.some((c) => c.catalogId === a.catalogId));
+    && (!dropRemoved || project.concepts.some((c) => c.catalogId === a.catalogId)));
   const kept = [...earlier, ...assets];
   const room = previous ? reconcileRoom(previous, kept) : await roomFor(copies.map((c) => c.built), project, shell);
   const anchors = previous?.anchors || [];
@@ -265,7 +266,7 @@ export const addNewWorldSceneModels = (projectId) => queueSceneWrite(projectId, 
     throw new ServerError('The scene\'s world.json is missing or not valid. Fix it in the film\'s Files tab.', { status: 409, code: 'WORLD_SCENE_DATA_INVALID' });
   }
   const copies = await copyModels(owner, await builtConcepts(project), previous.assets);
-  await writeWorldData(owner, await worldData(project, copies, previous));
+  await writeWorldData(owner, await worldData(project, copies, previous, { dropRemoved: true }));
   return getWorldScene(projectId);
 });
 
@@ -284,11 +285,16 @@ async function recopyModel(project, owner, previous, slug) {
   await writeWorldData(owner, await worldData(project, await copyModels(owner, built, previous.assets), previous));
 }
 
-/** Re-copy one asset whose model was published again. */
+/** Re-copy one asset whose model was published again. An asset whose item left the world is refused: it is offered no update. */
 export const updateWorldSceneModel = (projectId, slug) => queueSceneWrite(projectId, async () => {
   const project = await requireProject(projectId);
   const owner = await requireScene(project);
-  await recopyModel(project, owner, await readWorldData(owner), slug);
+  const previous = await readWorldData(owner);
+  const asset = previous?.assets.find((a) => a.slug === slug);
+  if (asset && !project.concepts.some((c) => c.catalogId === asset.catalogId)) {
+    throw new ServerError('This item is no longer in the world, so its model cannot be used. Add the item to the world again first.', { status: 409, code: 'WORLD_SCENE_ITEM_REMOVED' });
+  }
+  await recopyModel(project, owner, previous, slug);
   return getWorldScene(projectId);
 });
 
@@ -298,7 +304,7 @@ export const showModelInScene = (projectId, catalogId, blenderModelId) => queueS
   const owner = await sceneFilmOwner(project);
   const previous = owner && await readWorldData(owner);
   const slug = previous?.assets.find((a) => a.catalogId === catalogId)?.slug;
-  if (!slug) return;
+  if (!slug || !project.concepts.some((c) => c.catalogId === catalogId)) return;
   const concepts = project.concepts.map((c) => (c.catalogId === catalogId ? { ...c, blenderModelId } : c));
   await recopyModel({ ...project, concepts }, owner, previous, slug);
 });
@@ -505,14 +511,18 @@ async function sceneOf(project, owner) {
     filmId: project.scene.filmId,
     dataValid: true,
     room: data.room,
-    assets: data.assets.map((asset) => ({
-      ...asset,
-      placement: placed.get(asset.slug) || null,
-      inWorld: project.concepts.some((c) => c.catalogId === asset.catalogId),
-      copied: copies.has(asset.slug),
-      updateAvailable: copyBehind(copies.get(asset.slug), project.concepts.find((c) => c.catalogId === asset.catalogId)?.blenderModelId),
-      sourceMissing: copies.get(asset.slug)?.sourceMissing === true,
-    })),
+    assets: data.assets.map((asset) => {
+      const concept = project.concepts.find((c) => c.catalogId === asset.catalogId);
+      return {
+        ...asset,
+        placement: placed.get(asset.slug) || null,
+        inWorld: Boolean(concept),
+        copied: copies.has(asset.slug),
+        // An item that left the world is offered no update: its model is not used until it is added again.
+        updateAvailable: Boolean(concept) && copyBehind(copies.get(asset.slug), concept.blenderModelId),
+        sourceMissing: copies.get(asset.slug)?.sourceMissing === true,
+      };
+    }),
     anchors: data.anchors,
     beats: data.beats ? planBeats(data).beats : [],
     direction: data.direction ?? null,
