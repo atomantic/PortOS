@@ -41,7 +41,7 @@ function lockedPackages(fs, workspace) {
  * earlier run when a file's bytes, the setup's replaced sources and every
  * cross-file constant it looked up are unchanged; null extracts every file.
  */
-export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = process.platform, arch = process.arch, nodeVersion = process.versions.node, toolVersion = () => null, requireToolVersions = false, planBeforeClientSetup = false, planBeforeServerSetup = false, caseFilter = [], listFiles = null, factsCache = null }) {
+export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = process.platform, arch = process.arch, nodeVersion = process.versions.node, toolVersion = () => null, requireToolVersions = false, planBeforeClientSetup = false, caseFilter = [], listFiles = null, factsCache = null }) {
   const a = {
     fs,
     factsCache,
@@ -49,7 +49,6 @@ export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = 
     toolVersion,
     requireToolVersions,
     clientPackages: planBeforeClientSetup ? lockedPackages(fs, 'client') : null,
-    serverPackages: planBeforeServerSetup ? lockedPackages(fs, 'server') : null,
     listFiles,
     hashes: new Map(),
     facts: new Map(),

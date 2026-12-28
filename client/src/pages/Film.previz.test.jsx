@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { draft, open, openFilm, openPanel, previzFrame, stepShot } from '../test/filmPageMocks.jsx';
+import { draft, open, openFilm, openPanel, previzFrame, slotsSaved, stepShot } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import { saveWritersRoomPreviz } from '../services/apiFilm.js';
 import { listCatalogIngredientsMedia } from '../services/apiCatalog.js';
@@ -19,6 +19,7 @@ describe('Film 3D blocking', () => {
     expect(await screen.findByText('0 of 2 shots blocked')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Build all cuts' }));
     await waitFor(() => expect(saveWritersRoomPreviz).toHaveBeenCalledWith('example', 'one', expect.objectContaining({ baseRevision: null, baseContentHash: hash }), { silent: true }));
+    await slotsSaved();
     const built = saved().previz;
     expect(built.cast).toEqual([expect.objectContaining({ name: 'Captain', ingredientId: 'c-1' })]);
     expect(Object.keys(built.shots)).toEqual(['pier', 'cabin']);
@@ -28,12 +29,14 @@ describe('Film 3D blocking', () => {
     fireEvent.change(screen.getByLabelText('Add from Cast'), { target: { value: 'c-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add instance' }));
     await waitFor(() => expect(saved().previz.cast).toHaveLength(2));
+    await slotsSaved();
     expect(saved().baseRevision).toBe('p1');
     const [first, extra] = saved().previz.cast;
     expect(extra.id).not.toBe(first.id);
     fireEvent.change(screen.getByLabelText('Scale', { selector: `#film-cast-scale-${extra.id}` }), { target: { value: '0.5' } });
     fireEvent.blur(screen.getByLabelText('Scale', { selector: `#film-cast-scale-${extra.id}` }));
     await waitFor(() => expect(saved().previz.cast[1].scale).toBe(0.5));
+    await slotsSaved();
 
     // Both Film instances use the same Catalog media and keep their own blocking and scale.
     listCatalogIngredientsMedia.mockResolvedValueOnce({ 'c-1': [
@@ -46,11 +49,13 @@ describe('Film 3D blocking', () => {
     await waitFor(() => expect(JSON.parse(previzFrame().dataset.castModels)).toEqual({ [first.id]: 'captain.glb', [extra.id]: 'captain.glb' }));
     fireEvent.click(screen.getByRole('button', { name: 'Bring in Captain 2' }));
     await waitFor(() => expect(saved().previz.shots.pier.blocking.map((track) => track.instanceId)).toEqual([first.id, extra.id]));
+    await slotsSaved();
     expect(previzFrame()).toHaveTextContent(/^pier: Captain, Captain 2 at /);
 
     // The first Captain holds the camera: a standing point of view at eye height, its holder hidden.
     fireEvent.change(screen.getByLabelText('Point of view'), { target: { value: first.id } });
     await waitFor(() => expect(saved().previz.shots.pier.holderId).toBe(first.id));
+    await slotsSaved();
     expect(previzFrame()).toHaveTextContent(/^pier: Captain 2 at /);
     expect(screen.getByText(/POV: Captain \(standing\)/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Key camera here' })).toBeDisabled();
@@ -60,10 +65,12 @@ describe('Film 3D blocking', () => {
     fireEvent.change(turn, { target: { value: '45' } });
     fireEvent.blur(turn);
     await waitFor(() => expect(saved().previz.shots.pier.blocking[1].keys[0]).toEqual(expect.objectContaining({ at: 0, facingDegrees: 0, head: { yaw: 45, pitch: 0, roll: 0 } })));
+    await slotsSaved();
 
     // Leaving the holder out of the shot also ends their point of view, so the camera can be keyed again.
     fireEvent.click(screen.getByRole('button', { name: 'Leave Captain out' }));
     await waitFor(() => expect(saved().previz.shots.pier).toEqual(expect.objectContaining({ holderId: null, blocking: [expect.objectContaining({ instanceId: extra.id })] })));
+    await slotsSaved();
     expect(screen.getByRole('button', { name: 'Key camera here' })).toBeEnabled();
 
     // Orbit looks around the set without changing the shot's camera; Take returns to the picture.
@@ -75,6 +82,7 @@ describe('Film 3D blocking', () => {
     fireEvent.change(screen.getByLabelText('z', { selector: '#film-camera-pos-z' }), { target: { value: '9' } });
     fireEvent.blur(screen.getByLabelText('z', { selector: '#film-camera-pos-z' }));
     await waitFor(() => expect(saved().previz.shots.cabin.camera).toEqual([expect.objectContaining({ at: 0 })]));
+    await slotsSaved();
     expect(saved().previz.shots.cabin.camera[0].position[2]).toBe(9);
     expect(previzFrame()).toHaveTextContent(/ 9\.00$/);
     fireEvent.click(screen.getByRole('button', { name: 'Take' }));

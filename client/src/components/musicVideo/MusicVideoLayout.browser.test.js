@@ -54,14 +54,18 @@ describe.skipIf(!chrome)('Music Video layout', () => {
                 });
                 const [editorMenuEl, editorMenuRef] = useState(null);
                 const board = { project, previewDock, editorMenuEl, songClock: () => null, seekInSong() {}, replaceProject() {}, setEditorRange() {} };
-                return h(MemoryRouter, null,
-                  h('main', { className: 'h-dvh overflow-auto p-6' },
-                    h(MusicVideoLayout, {
+                const layoutEl = h(MusicVideoLayout, {
                       project, stage: 'editor', progress: { stages }, spend: {}, notes, editorMenuRef,
                       headerControls: h('select', { className: 'w-56 h-8 min-w-0' }, h('option', null, project.name)),
                       nextAction: { label: 'Build the publishing kit', kind: 'run' }, trackLabel: '—',
                       onStageChange() {}, onOpenSettings() {}, onRename() {}, autopilot: { label: 'Autopilot' },
-                    }, h(EditorStage, { board }))));
+                    }, h(EditorStage, { board }));
+                // \`?editor=page\` nests it the way the page does; bare \`?editor\` scrolls in \`main\`.
+                return h(MemoryRouter, null, location.search === '?editor=page'
+                  ? h('main', { className: 'h-dvh overflow-hidden' },
+                    h('div', { id: MUSIC_VIDEO_PAGE_ID, className: 'flex h-full flex-col max-md:overflow-auto' },
+                      h('div', { id: MUSIC_VIDEO_SCROLL_ID, className: 'min-h-0 flex-1 p-4 max-md:flex-none md:overflow-auto md:p-6' }, layoutEl)))
+                  : h('main', { className: 'h-dvh overflow-auto p-6' }, layoutEl));
               }
               function Fixture() {
                 const [open, setOpen] = useState(true);
@@ -78,7 +82,7 @@ describe.skipIf(!chrome)('Music Video layout', () => {
                         h('button', { type: 'button', className: 'block h-11', onClick: () => setOpen(false) }, 'Back to projects'))
                         : h('h2', null, 'Projects'))));
               }
-              createRoot(document.getElementById('root')).render(h(location.search === '?editor' ? Editor : Fixture));
+              createRoot(document.getElementById('root')).render(h(location.search.startsWith('?editor') ? Editor : Fixture));
             `;
           },
           configureServer(vite) {
@@ -180,6 +184,43 @@ describe.skipIf(!chrome)('Music Video layout', () => {
       await page.close();
     }
   });
+
+  it('holds the Editor to the screen on a phone, through a rotation and back', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: [] }));
+      await page.goto(new URL(route + '?editor=page', fixture.origin).href);
+      const picture = page.locator('[data-preview-picture]');
+      const play = page.getByRole('button', { name: 'Play', exact: true }).last();
+      await picture.waitFor();
+      const workspace = page.getByRole('button', { name: 'Zoom in' });
+      await workspace.waitFor();
+      const editorHeight = () => page.locator('.mv-editor-preview').evaluate(async el => {
+        // Let observers and their correction frame run, then read twice apart.
+        const root = el.closest('[class*="min-h-[32rem]"]');
+        const read = () => Math.round(root.getBoundingClientRect().height);
+        const wait = () => new Promise(resolve => setTimeout(resolve, 400));
+        await wait();
+        const first = read();
+        await wait();
+        return [first, read()];
+      });
+      const phone = await editorHeight();
+      expect(phone[1]).toBe(phone[0]);
+      expect(phone[0]).toBeLessThanOrEqual(844);
+      const apart = (await play.boundingBox()).y - (await picture.boundingBox()).y;
+      expect(Math.abs(apart)).toBeLessThanOrEqual(844);
+
+      await page.setViewportSize({ width: 844, height: 844 });
+      const wide = await editorHeight();
+      expect(wide[1]).toBe(wide[0]);
+      expect(wide[0]).toBeLessThanOrEqual(844);
+      await page.setViewportSize({ width: 390, height: 844 });
+      expect(await editorHeight()).toEqual(phone);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
 
   it.each([900, 1200])('keeps every step reachable by Tab at 1440×%i', async height => {
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height } });
