@@ -111,6 +111,20 @@ it('bounds native teardown when disconnect never calls back', async () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it('ends a read at the first RPC reconnect attempt when no daemon listens, without waiting for the deadline', async () => {
+  const rpcSocket = Object.assign(new EventEmitter(), { connected: false, close: vi.fn() });
+  const absent = client();
+  absent.Client.client_sock = rpcSocket;
+  absent.Client.launchRPC.mockImplementation(() => { void Promise.resolve().then(() => rpcSocket.emit('reconnect attempt')); });
+  mocks.clients.push(absent);
+  const pending = listProcessesStrict();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await pending).toBeNull();
+  expect(rpcSocket.close).toHaveBeenCalledOnce();
+  expect(absent.list).not.toHaveBeenCalled();
+  expect(absent.connect).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
 
 it('bounds a custom-home native read and releases its shared slot for a fresh read', async () => {
   const stalled = client();
