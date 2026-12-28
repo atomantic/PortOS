@@ -6,8 +6,7 @@ import { asyncHandler, failValidation, ServerError } from '../lib/errorHandler.j
 import { remoteDesktopBroker } from '../services/remoteDesktop.js';
 import { loadOptionalNpmRuntime } from '../services/optionalRuntimes/npmRuntime.js';
 
-const __dirname = import.meta.dirname;
-const viewerTemplate = readFileSync(join(__dirname, '..', 'views', 'remote-desktop.html'), 'utf8');
+const viewerTemplate = readFileSync(join(import.meta.dirname, '..', 'views', 'remote-desktop.html'), 'utf8');
 const router = express.Router();
 const vendor = express.Router();
 let revision;

@@ -25,8 +25,7 @@ import { INSTANCE_FEATURE_IDS, NAV_DOMAIN_IDS } from './instanceFeatureRegistry.
 import { PORTOS_APP_ID } from './appIdentity.js';
 import { LOCAL_MODEL_ENGINES, TABS, WORKSPACES } from './ui/copyGlossary.js';
 
-const __dirname = import.meta.dirname;
-const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 
 // Maps URL prefix → how to extract the page's own tab set from its source. Each
 // page validates the :tab/:section param against this list, so the nav manifest

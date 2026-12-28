@@ -7,8 +7,6 @@ import migration from './346-codex-ollama-provider.js';
 import equalizeCliTimeouts from './475-equalize-cli-provider-timeouts.js';
 import migrateOllamaLoopback from './494-ollama-ipv4-loopback.js';
 
-const __dirname = import.meta.dirname;
-
 const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf-8'));
 
@@ -107,8 +105,8 @@ describe('migration 346 — Codex Ollama provider', () => {
     await equalizeCliTimeouts.up({ rootDir });
     await migrateOllamaLoopback.up({ rootDir });
     const migrated = readJson(providersPath).providers[ID];
-    const reference = readJson(resolve(__dirname, '../../data.reference/providers.json')).providers[ID];
-    const sample = readJson(resolve(__dirname, '../../server/lib/aiToolkit/defaults/providers.sample.json')).providers[ID];
+    const reference = readJson(resolve(import.meta.dirname, '../../data.reference/providers.json')).providers[ID];
+    const sample = readJson(resolve(import.meta.dirname, '../../server/lib/aiToolkit/defaults/providers.sample.json')).providers[ID];
 
     expect(migrated).toEqual(reference);
     expect(sample).toEqual(reference);
