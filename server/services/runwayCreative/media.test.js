@@ -303,13 +303,14 @@ describe('Runway Creative Seed Audio', () => {
   const referenceTaskId = 'runway-reference-task';
   const audioId = 'runway-audio-task';
   const script = { kind: 'audio', model: v15.id, prompt: 'Rain on a tin roof. No dialogue.' };
-  const referenceTool = () => ({
+  const referenceTool = (assetProperties = {}) => ({
     ...tool('generate_speech', []),
     inputSchema: { type: 'object', additionalProperties: false, properties: {
       model: { type: 'string' }, text: { type: 'string' }, rationale: { type: 'string' },
       seedAudio: { type: 'object', additionalProperties: false, properties: {
         referenceVideo: { type: 'object', additionalProperties: false, properties: {
           taskId: { type: 'string', minLength: 1 }, url: { type: 'string' }, durationSeconds: { type: 'number', minimum: 4, maximum: 360 },
+          ...assetProperties,
         } },
       } },
     } },
@@ -362,15 +363,17 @@ describe('Runway Creative Seed Audio', () => {
     expect(paidCalls()).toEqual([]);
   });
 
-  it('validates multipart fields, stages an MP4 once, and passes only the provider-created reference', async () => {
-    const tools = await mocks.listTools();
+  it.each([false, true])('stages an MP4 once and submits its asset ID when declared (%s)', async declaresAssetId => {
+    const tools = (await mocks.listTools()).filter(item => item.name !== 'generate_speech');
+    tools.push(referenceTool(declaresAssetId ? { assetId: { type: 'string' } } : {}));
     const complete = tool('complete_upload', ['filename', 'mimeType', 'uploadId', 'rationale']);
     complete.inputSchema.properties.parts = { type: 'array', items: { type: 'object', properties: {
       partNumber: { type: 'number' }, etag: { type: 'string' },
     } } };
     mocks.listTools.mockResolvedValue([...tools, complete, tool('init_upload', ['filename', 'mimeType', 'fileSize', 'rationale'])]);
     const reference = { url: 'https://media.runwayml.com/staged.mp4', durationSeconds: 8 };
-    mocks.upload.mockResolvedValueOnce(reference);
+    const assetId = '123e4567-e89b-42d3-a456-426614174000';
+    mocks.upload.mockResolvedValueOnce({ ...reference, assetId });
     const boundary = 'runway-test-boundary';
     const fields = Object.entries({ kind: 'audio', model: v15.id, prompt: script.prompt })
       .map(([name, value]) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`).join('');
@@ -380,7 +383,10 @@ describe('Runway Creative Seed Audio', () => {
     expect(response).toMatchObject({ status: 202, body: { id: audioId, kind: 'audio' } });
     expect(mocks.upload).toHaveBeenCalledExactlyOnceWith(expect.anything(),
       expect.objectContaining({ originalname: 'sample.mp4', size: 17 }), { min: 4, max: 360 }, expect.any(Function));
-    expect(paidCalls()).toEqual([['generate_speech', { model: v15.id, text: script.prompt, rationale: expect.any(String), seedAudio: { referenceVideo: reference } }]]);
+    expect(paidCalls()).toEqual([['generate_speech', {
+      model: v15.id, text: script.prompt, rationale: expect.any(String),
+      seedAudio: { referenceVideo: { ...reference, ...(declaresAssetId ? { assetId } : {}) } },
+    }]]);
   });
 
   it('keeps outputs separate, never exposes signed URLs, and hands only the chosen output to audio storage', async () => {
