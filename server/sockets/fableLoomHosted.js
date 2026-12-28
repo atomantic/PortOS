@@ -234,7 +234,7 @@ export function createFableLoomHostedHandlers(io, ns) {
     });
 
     // --- Audience actions ---
-    socket.on('hosted:mic:start', async () => {
+    socket.on('hosted:mic:start', () => {
       if (socket.hostedRole !== 'audience' || pendingMicStart) return;
       resetMicBuffer();
       micStopQueued = false;
@@ -249,16 +249,15 @@ export function createFableLoomHostedHandlers(io, ns) {
           }
           return null;
         })
+        .finally(() => {
+          if (pendingMicStart === start) pendingMicStart = null;
+        })
         .catch((err) => {
           socket.emit('hosted:error', { code: err.code || 'MIC_START_FAILED', message: err.message });
           return null;
         });
       pendingMicStart = start;
-      try {
-        await start;
-      } finally {
-        if (pendingMicStart === start) pendingMicStart = null;
-      }
+      return start;
     });
 
     socket.on('hosted:mic:frame', (chunk) => {
@@ -289,42 +288,42 @@ export function createFableLoomHostedHandlers(io, ns) {
 
     socket.on('hosted:mic:stop', async (completeBuffer) => {
       if (socket.hostedRole !== 'audience') return;
-      const start = pendingMicStart;
-      // Keep at most one stop payload waiting on the loom read.
-      if (start && micStopQueued) return;
-      micStopQueued = !!start;
-      const turnId = start ? await start : null;
-      const live = liveSession();
-      if (!live || live.audienceSocketId !== socket.id || live.turnPhase !== 'listening') return;
-      if (start && (!turnId || live.activeTurn?.id !== turnId)) return;
+      try {
+        const start = pendingMicStart;
+        // Keep at most one stop payload waiting on the loom read.
+        if (start && micStopQueued) return;
+        micStopQueued = !!start;
+        const turnId = start ? await start : null;
+        const live = liveSession();
+        if (!live || live.audienceSocketId !== socket.id || live.turnPhase !== 'listening') return;
+        if (start && (!turnId || live.activeTurn?.id !== turnId)) return;
 
-      const overflowed = micOverflow;
-      let finalAudio = null;
-      if (!overflowed && completeBuffer != null) {
-        const complete = boundedAudioBuffer(completeBuffer, MAX_UTTERANCE_BYTES);
-        if (!Buffer.isBuffer(complete)) {
-          resetMicBuffer();
-          socket.emit('hosted:error', {
-            code: complete === AUDIO_TOO_LARGE ? 'UTTERANCE_TOO_LARGE' : 'INVALID_AUDIO_FRAME',
-            message: 'audio must be a binary buffer within the utterance limit',
-          });
-          hostedSession.abortHostedTurn(sessionId, { reason: 'invalid_audio', io });
+        const overflowed = micOverflow;
+        let finalAudio = null;
+        if (!overflowed && completeBuffer != null) {
+          const complete = boundedAudioBuffer(completeBuffer, MAX_UTTERANCE_BYTES);
+          if (!Buffer.isBuffer(complete)) {
+            resetMicBuffer();
+            socket.emit('hosted:error', {
+              code: complete === AUDIO_TOO_LARGE ? 'UTTERANCE_TOO_LARGE' : 'INVALID_AUDIO_FRAME',
+              message: 'audio must be a binary buffer within the utterance limit',
+            });
+            hostedSession.abortHostedTurn(sessionId, { reason: 'invalid_audio', io });
+            return;
+          }
+          finalAudio = complete;
+        } else if (!overflowed && micChunks.length > 0) {
+          finalAudio = Buffer.concat(micChunks);
+        }
+        resetMicBuffer();
+
+        // A truncated buffer would hand the LLM half a sentence with no signal,
+        // so an overflowed turn is refused outright; the error already went out.
+        if (overflowed) {
+          hostedSession.abortHostedTurn(sessionId, { reason: 'mic_overflow', io });
           return;
         }
-        finalAudio = complete;
-      } else if (!overflowed && micChunks.length > 0) {
-        finalAudio = Buffer.concat(micChunks);
-      }
-      resetMicBuffer();
 
-      // A truncated buffer would hand the LLM half a sentence with no signal,
-      // so an overflowed turn is refused outright; the error already went out.
-      if (overflowed) {
-        hostedSession.abortHostedTurn(sessionId, { reason: 'mic_overflow', io });
-        return;
-      }
-
-      try {
         await hostedSession.processHostedUtterance(sessionId, { audioBuffer: finalAudio, io });
       } catch (err) {
         if (!err?.hostedReported) socket.emit('hosted:error', { code: err.code || 'UTTERANCE_FAILED', message: err.message });
@@ -378,11 +377,15 @@ export function createFableLoomHostedHandlers(io, ns) {
     });
 
     socket.on('hosted:turn:abort', async () => {
-      if (pendingMicStart) {
-        const turnId = await pendingMicStart;
-        if (!turnId || liveSession()?.activeTurn?.id !== turnId) return;
+      try {
+        if (pendingMicStart) {
+          const turnId = await pendingMicStart;
+          if (!turnId || liveSession()?.activeTurn?.id !== turnId) return;
+        }
+        hostedSession.abortHostedTurn(sessionId, { reason: 'client_aborted', io });
+      } catch (err) {
+        socket.emit('hosted:error', { code: err.code || 'TURN_ABORT_FAILED', message: err.message });
       }
-      hostedSession.abortHostedTurn(sessionId, { reason: 'client_aborted', io });
     });
 
     // --- Disconnect lifecycle ---
