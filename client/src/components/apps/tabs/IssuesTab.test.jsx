@@ -948,7 +948,7 @@ describe('IssuesTab', () => {
   });
 
   it('never ships a filter chip with both a graded color and the theme utilities that override it', async () => {
-    // `.bg-port-bg` / `.border-port-border` / day-mode `.text-gray-300` are all
+    // `.bg-port-bg` / `.border-port-border` / day-mode `.text-port-text` are all
     // `!important` in index.css, and author `!important` beats an inline style —
     // so a chip carrying both renders in theme neutrals with its label color
     // silently dead. Colored chips drop the utilities; colorless ones keep them.
@@ -960,11 +960,11 @@ describe('IssuesTab', () => {
 
     const colored = await screen.findByRole('button', { name: 'bug (1)' });
     expect(colored.style.color).not.toBe('');
-    expect(colored.className).not.toMatch(/text-gray-300|bg-port-bg|border-port-border/);
+    expect(colored.className).not.toMatch(/text-port-text|bg-port-bg|border-port-border/);
 
     const colorless = screen.getByRole('button', { name: 'feature (1)' });
     expect(colorless.style.color).toBe('');
-    expect(colorless.className).toContain('text-gray-300');
+    expect(colorless.className).toContain('text-port-text');
 
     // Hidden chips are struck through in theme neutrals — no inline color to lose.
     fireEvent.click(colored);
