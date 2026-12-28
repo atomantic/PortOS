@@ -358,6 +358,8 @@ export default function DockWorkspace({
     <div
       role="region"
       aria-label={ariaLabel}
+      // One column: a panel styles for it with `in-data-[dock-single-column]:`.
+      data-dock-single-column={isMobile || undefined}
       className={`port-dock-workspace ${flush ? '' : 'p-1.5'} ${className}`}
     >
       <span role="status" className="sr-only">{announcement}</span>

@@ -991,6 +991,8 @@ export default function FilmWorkspace({
           posters={posters}
           position={playback.position}
           read={playback.read}
+          preview={playback.preview}
+          onSelectShot={select}
           textEffect={finishing.shots[shot.sceneId]?.textEffect}
           frameAspect={finishing.frame?.aspect}
           activeLook={activeStageLook}
