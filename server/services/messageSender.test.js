@@ -25,7 +25,8 @@ vi.mock('./privacy/privacySubjects.js', async importOriginal => ({
 }));
 vi.mock('./messageAccounts.js', () => ({ getAccount: doubles.getAccount, listAccounts: doubles.listAccounts }));
 vi.mock('./messageSync.js', () => ({ getMessage: doubles.getMessage }));
-vi.mock('./messageGmailSync.js', () => ({ sendGmail: doubles.sendGmail }));
+vi.mock('./googleAuth.js', () => ({ getAuthenticatedClient: vi.fn(), GOOGLE_API_TIMEOUT_MS: 30_000 }));
+vi.mock('./messageGmailSync.js', async importOriginal => ({ ...await importOriginal(), sendGmail: doubles.sendGmail }));
 vi.mock('./messagePlaywrightSync.js', () => ({ sendPlaywright: doubles.sendPlaywright }));
 
 import { sendDraft } from './messageSender.js';
@@ -39,7 +40,7 @@ function barrier() {
 
 function seed(...drafts) {
   doubles.files.set(join('/mock/messages', 'drafts.json'), JSON.stringify(drafts.map(draft => ({
-    accountId: 'account-1', status: 'approved', sendVia: 'api', body: 'Example message', ...draft
+    accountId: 'account-1', status: 'approved', sendVia: 'api', to: ['alice@example.com'], body: 'Example message', ...draft
   }))));
 }
 

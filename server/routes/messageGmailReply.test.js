@@ -38,6 +38,7 @@ vi.mock('../services/messageTokenExtractor.js', () => ({ getToken: vi.fn(), getT
 import messagesRoutes from './messages.js';
 import { errorEvents } from '../lib/errorHandler.js';
 import { getDraft, updateDraft } from '../services/messageDrafts.js';
+import { sendGmail } from '../services/messageGmailSync.js';
 
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_ACCOUNT_ID = '22222222-2222-4222-8222-222222222222';
@@ -149,6 +150,65 @@ describe('HTTP Gmail reply identity', () => {
     expect(doubles.submit).not.toHaveBeenCalled();
   });
 
+  it('revalidates recipients at claim time if a reply is re-approved while metadata is loading', async () => {
+    const id = await approvedReply();
+    doubles.metadata.mockImplementationOnce(async () => {
+      await updateDraft(id, { cc: ['invalid-address'], status: 'approved' });
+      return metadata();
+    });
+    const response = await request(app).post(`/api/messages/drafts/${id}/send`);
+    expect(response.status).toBe(422);
+    expect(response.body.code).toBe('GMAIL_HEADERS_INVALID');
+    expect(await getDraft(id)).toMatchObject({ status: 'approved', sendAttempts: [] });
+    expect(doubles.auth.getAccessToken).not.toHaveBeenCalled();
+    expect(doubles.submit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a reply whose effective subject has a control character', async () => {
+    const data = metadata();
+    data.payload.headers.find(header => header.name === 'Subject').value = 'Example\0conversation';
+    doubles.metadata.mockResolvedValue(data);
+    const id = await approvedReply();
+    const response = await request(app).post(`/api/messages/drafts/${id}/send`);
+    expect(response.status).toBe(422);
+    expect(response.body.code).toBe('GMAIL_HEADERS_INVALID');
+    expect(await getDraft(id)).toMatchObject({ status: 'approved', sendAttempts: [] });
+    expect(doubles.submit).not.toHaveBeenCalled();
+  });
+
+  it.each(['\r', '\n', '\r\n', '\0'])('refuses %j in every draft header on create and update', async control => {
+    const id = await approvedReply();
+    for (const headers of [{ to: [`a${control}b`] }, { cc: [`a${control}b`] }, { subject: `a${control}b` }]) {
+      expect((await request(app).post('/api/messages/drafts').send({ accountId: ACCOUNT_ID, ...headers })).status).toBe(400);
+      expect((await request(app).put(`/api/messages/drafts/${id}`).send(headers)).status).toBe(400);
+    }
+    expect(await getDraft(id)).toMatchObject({ status: 'approved', sendAttempts: [] });
+  });
+
+  it.each([
+    { to: [] },
+    { to: ['alice@example.com', 'invalid-address'] },
+    { cc: ['alice@-invalid.example'] },
+    { cc: ['alice..sample@example.com'] },
+    { cc: ['Example\nName <friend@example.com>'] },
+    { subject: 'Example\r\nsubject' }
+  ])('refuses invalid saved headers %# before approval is consumed or Gmail is called', async headers => {
+    const id = await approvedReply({ replyToMessageId: null, threadId: null });
+    // A stored draft can predate HTTP header validation.
+    await updateDraft(id, { ...headers, status: 'approved' });
+    const draft = await getDraft(id);
+    const response = await request(app).post(`/api/messages/drafts/${id}/send`);
+    expect(response.status).toBe(422);
+    expect(response.body.code).toBe('GMAIL_HEADERS_INVALID');
+    expect(await getDraft(id)).toEqual(draft);
+    expect(await sendGmail({ id: ACCOUNT_ID }, draft)).toMatchObject({
+      success: false, status: 422, code: 'GMAIL_HEADERS_INVALID'
+    });
+    expect(doubles.metadata).not.toHaveBeenCalled();
+    expect(doubles.auth.getAccessToken).not.toHaveBeenCalled();
+    expect(doubles.submit).not.toHaveBeenCalled();
+  });
+
   it('sends new messages without metadata lookup or threading fields', async () => {
     const id = await approvedReply({ replyToMessageId: null, threadId: null, subject: 'New message' });
     expect((await request(app).post(`/api/messages/drafts/${id}/send`)).status).toBe(200);
@@ -157,7 +217,19 @@ describe('HTTP Gmail reply identity', () => {
     expect(Object.keys(body)).toEqual(['raw']);
     const mime = Buffer.from(body.raw, 'base64url').toString('utf8');
     expect(mime).toContain('Subject: New message\r\n');
-    expect(mime).not.toMatch(/In-Reply-To:|References:/);
+    expect(mime).not.toMatch(/In-Reply-To:|References:|Cc:/);
     expect(doubles.files.has(join('/mock/messages', 'drafts.json'))).toBe(true);
+  });
+
+  it('sends each approved To and Cc mailbox, including display-name entries', async () => {
+    const id = await approvedReply({
+      replyToMessageId: null, threadId: null, subject: 'New message',
+      to: ['Alice <ALICE+tag@example.com>', 'bob@example.com'],
+      cc: ['"Example, Carol" <carol@example.com>']
+    });
+    expect((await request(app).post(`/api/messages/drafts/${id}/send`)).status).toBe(200);
+    const mime = Buffer.from(doubles.submit.mock.calls[0][0].raw, 'base64url').toString('utf8');
+    expect(mime).toContain('To: alice+tag@example.com, bob@example.com\r\n');
+    expect(mime).toContain('Cc: carol@example.com\r\n');
   });
 });

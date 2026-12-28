@@ -45,6 +45,7 @@ export async function sendDraft(draftId, io) {
   let delivery = null;
   let validateClaim;
   let chatApp;
+  let sendGmail;
   if (draft.sendVia === 'playwright') {
     const prepared = await prepareBrowserDelivery(account, draft);
     if (prepared.refusal) return prepared.refusal;
@@ -82,14 +83,23 @@ export async function sendDraft(draftId, io) {
         throw new ServerError('The approved iMessage reply changed. Send the current draft again.', { status: 409, code: 'DRAFT_STATE_CONFLICT' });
       }
     };
-  } else if (draft.replyToMessageId) {
-    const { getMessage } = await import('./messageSync.js');
-    const { prepareGmailReply, assertGmailReplyDraft } = await import('./messageGmailSync.js');
-    const original = await getMessage(account.id, draft.replyToMessageId);
-    const prepared = await prepareGmailReply(account, draft, original);
-    if (prepared.refusal) return prepared.refusal;
-    delivery = prepared.delivery;
-    validateClaim = claimed => assertGmailReplyDraft(account, claimed, delivery);
+  } else if (draft.sendVia === 'api') {
+    const gmail = await import('./messageGmailSync.js');
+    sendGmail = gmail.sendGmail;
+    const { refusal } = gmail.validateGmailDraftHeaders(draft);
+    if (refusal) return refusal;
+    if (draft.replyToMessageId) {
+      const { getMessage } = await import('./messageSync.js');
+      const original = await getMessage(account.id, draft.replyToMessageId);
+      const prepared = await gmail.prepareGmailReply(account, draft, original);
+      if (prepared.refusal) return prepared.refusal;
+      delivery = prepared.delivery;
+    }
+    validateClaim = claimed => {
+      const { refusal } = gmail.validateGmailDraftHeaders(claimed, delivery);
+      if (refusal) throw new ServerError(refusal.error, { status: refusal.status, code: refusal.code });
+      if (claimed.replyToMessageId) gmail.assertGmailReplyDraft(account, claimed, delivery);
+    };
   }
 
   draft = await claimDraftForSend(draftId, validateClaim, draft);
@@ -101,7 +111,6 @@ export async function sendDraft(draftId, io) {
       return sendBridgeDraft(account, draft, delivery);
     }
     if (draft.sendVia === 'api') {
-      const { sendGmail } = await import('./messageGmailSync.js');
       return delivery ? sendGmail(account, draft, delivery) : sendGmail(account, draft);
     }
     const { sendPlaywright } = await import('./messagePlaywrightSync.js');

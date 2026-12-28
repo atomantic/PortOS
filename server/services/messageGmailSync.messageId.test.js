@@ -88,6 +88,22 @@ describe('syncGmail Message-ID identity (#15308)', () => {
     expect(result.messages).toMatchObject([{ inReplyTo: messageId, date: new Date(1720000000000).toISOString() }]);
   });
 
+  it('unfolds sender headers and drops sender values with leftover control characters', async () => {
+    gmail.listed = [{ id: 'folded' }, { id: 'malformed' }];
+    for (const [id, value] of [
+      ['folded', '"Example\r\n\tName"\r\n <friend@example.com>'],
+      ['malformed', 'Example\nName <friend@example.com>']
+    ]) {
+      gmail.details.set(id, { id, labelIds: ['INBOX'], internalDate: '1720000000000',
+        payload: { headers: [{ name: 'From', value }] } });
+    }
+    const result = await syncGmail({ id: 'acct', syncConfig: { ingestSent: false } }, { messages: [] });
+    expect(result.messages).toMatchObject([
+      { apiId: 'folded', from: { name: 'Example Name', email: 'friend@example.com' } },
+      { apiId: 'malformed', from: { name: '', email: '' } }
+    ]);
+  });
+
   it('bounds the backfill per sync', async () => {
     const cache = { messages: Array.from({ length: RFC_MESSAGE_ID_BACKFILL_MAX + 5 }, (_, i) => ({ apiId: `m${i}` })) };
     for (const { apiId } of cache.messages) gmail.metadata.set(apiId, { id: apiId, payload: { headers: [] } });
