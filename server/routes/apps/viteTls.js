@@ -21,6 +21,7 @@ import { validateRequest } from '../../lib/validateRequest.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { checkViteHost, findViteConfig, rewriteAllowedHosts } from '../../lib/viteAllowedHosts.js';
 import { certPaths } from '../../../lib/certPaths.js';
+import { WORKSPACES } from '../../lib/ui/copyGlossary.js';
 import { loadApp, pathExists } from './shared.js';
 
 const router = Router();
@@ -123,7 +124,7 @@ router.post('/:id/fix-vite-hosts', loadApp, asyncHandler(async (req, res) => {
   if (mode === 'ai') {
     if (!isRunning()) {
       throw new ServerError(
-        'CoS is not running — start it to use AI remediation, or use the automatic fix.',
+        `${WORKSPACES.chiefOfStaff.label} is not running — start it to use AI remediation, or use the automatic fix.`,
         { status: 409, code: 'COS_NOT_RUNNING' }
       );
     }

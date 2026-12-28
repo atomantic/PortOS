@@ -230,7 +230,9 @@ function CategoryRow({ onVideoPreview, onMaintenanceComplete, cat, maxSize, onEx
           {confirmingPurge && !busy ? (
             <InlineConfirmRow
               variant="separator"
-              question={`Purge ${cat.fileCount == null ? 'all files' : `all ${pluralize(cat.fileCount, 'file', 'files').replace(/^\d+/, formatCount(cat.fileCount))}`} (${formatBytes(cat.size)}) in ${cat.label}? This permanently deletes the data and cannot be undone.`}
+              question={cat.purgeConfirmNote
+                ? `Purge removable entries in ${cat.label}? ${cat.purgeConfirmNote} Deleted files cannot be recovered.`
+                : `Purge ${cat.fileCount == null ? 'all files' : `all ${pluralize(cat.fileCount, 'file', 'files').replace(/^\d+/, formatCount(cat.fileCount))}`} (${formatBytes(cat.size)}) in ${cat.label}? This permanently deletes the data and cannot be undone.`}
               confirmText="Purge"
               confirmTitle="Confirm purge"
               cancelTitle="Cancel purge"

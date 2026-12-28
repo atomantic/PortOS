@@ -87,7 +87,7 @@ export const CATEGORIES = {
   'backup-admission': { label: 'Backup Admission', description: 'Active publication and snapshot ownership — reconcile through backup recovery', archivable: false, deletable: false },
   'backup-restore': { label: 'File Restore', description: 'The file restore waiting for PortOS to start, and the result of the last one. Cancel or dismiss it under Backup', archivable: false, deletable: false },
   // data/backup/ also holds the backup service's state.json and .archive-* staging; the purge is archives-only.
-  'backup': { label: 'Backups', description: 'Data backup archives', archivable: false, deletable: true, purgeScope: 'category', purgeFilter: name => ARCHIVE_FILENAME.test(name) },
+  'backup': { label: 'Backups', description: 'Data backup archives', archivable: false, deletable: true, purgeScope: 'category', purgeFilter: name => ARCHIVE_FILENAME.test(name), purgeConfirmNote: 'Backup state and in-progress staging files are preserved.' },
   'blender-models': { label: 'Blender Models', description: 'Blender model workspaces — authored src/ code (the only copy) and immutable builds; records live in Postgres', archivable: false, deletable: false },
   'brain': { label: 'Brain', description: 'Brain items and sync log', archivable: true, deletable: false },
   // Legacy location — current installs download to ~/Downloads (PATHS.browserDownloads),
@@ -180,7 +180,7 @@ export const CATEGORIES = {
   // Measured local-model assessments are reproducible. Preserve the shadow
   // counters (jev's and the abuse guard candidate's), which share this
   // directory but record observations of real traffic.
-  'local-llm': { label: 'Local Model Assessments', description: `Measured fit and performance results for installed local models — re-runnable and stale after a hardware or backend change; ${LOCAL_MODEL_ENGINES.jev.name} and Abuse Guard agreement counters are kept`, archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => !LOCAL_LLM_KEPT_FILES.includes(name.toLowerCase()) },
+  'local-llm': { label: 'Local Model Assessments', description: `Measured fit and performance results for installed local models — re-runnable and stale after a hardware or backend change; ${LOCAL_MODEL_ENGINES.jev.name} and Abuse Guard agreement counters are kept`, archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => !LOCAL_LLM_KEPT_FILES.includes(name.toLowerCase()), purgeConfirmNote: 'jev-shadow.json and abuse-guard-shadow.json agreement counters are preserved.' },
   'loras': { label: 'LoRAs', description: 'Trained and downloaded LoRA adapters — included in backups by default; a trained one is not regenerable without hours of GPU retraining', archivable: false, deletable: false },
   'meatspace': { label: WORKSPACES.health.label, description: 'Body metrics, blood tests, eyes', archivable: true, deletable: false },
   'footage-archive': { label: 'Footage Archive', description: 'Imported catalog metadata and optional offline footage retained on this instance', archivable: true, deletable: false },
@@ -193,7 +193,7 @@ export const CATEGORIES = {
   'messages': { label: 'Messages', description: 'Message accounts, drafts, triage rules and cached mail — drafts and rules are not regenerable', archivable: true, deletable: false },
   'migrations': { label: 'Legacy Migration Ledger', description: 'Pre-2026-05 location of the migration applied-list — the next migration run moves it to migrations.applied.json, and setup removes the empty folder', archivable: false, deletable: false },
   'model-personality': { label: 'Model Personality', description: 'Model personality probe results and settings', archivable: true, deletable: false },
-  'model-tests': { label: 'Model Capability Tests', description: 'Throwaway agent sandboxes from the capability test suite — recreated per run, safe to purge. Saved coding trial scores are kept.', archivable: false, deletable: true, purgeScope: 'category', purgeFilter: name => name === 'sandboxes', busyCheck: async (state) => (await import('./dataManagerBusy.js')).modelTestsBusy(state) },
+  'model-tests': { label: 'Model Capability Tests', description: 'Throwaway agent sandboxes from the capability test suite — recreated per run, safe to purge. Saved coding trial scores are kept.', archivable: false, deletable: true, purgeScope: 'category', purgeFilter: name => name === 'sandboxes', busyCheck: async (state) => (await import('./dataManagerBusy.js')).modelTestsBusy(state), purgeConfirmNote: 'Saved coding trial scores are preserved.' },
   'models': { label: '3D Models', description: 'Uploaded GLB layouts referenced by catalog places — retain the authored source files', archivable: true, deletable: false },
   'music': { label: 'Music', description: 'Uploaded and generated background tracks', archivable: true, deletable: false },
   'peer-execution': { label: 'Peer Execution Recovery', description: 'Machine-local launch evidence and completion receipts required to reconcile authorized peer maintenance — preserve unresolved operations', archivable: false, deletable: false },
@@ -214,13 +214,13 @@ export const CATEGORIES = {
   // A pasted or URL-fetched book is the user's only copy — the shelf is not a
   // cache of anything re-fetchable, so it is neither archivable nor deletable.
   'rapid-reader-library': { label: 'Rapid Reader Shelf', description: 'Saved books for Rapid Reader — pasted and URL-imported prose kept on this machine, not regenerable', archivable: false, deletable: false },
-  'repos': { label: 'Cloned Repos', description: 'Git repositories cloned by agents. Managed app checkouts (Eidoverse Worlds and its video repo) are kept on purge',archivable: false, deletable: true, purgeScope: 'category' },
+  'repos': { label: 'Cloned Repos', description: 'Git repositories cloned by agents. Managed app checkouts (Eidoverse Worlds and its video repo) are kept on purge', archivable: false, deletable: true, purgeScope: 'category', purgeConfirmNote: 'Managed app checkouts, including Eidoverse Worlds and its video repo, are preserved.' },
   // Not deletable: user todos, pending CoS action requests and private security
   // assessment reports live here and have no other copy.
   'review': { label: 'Review', description: 'Review Hub todos, action requests and assessment reports', archivable: true, deletable: false },
   'rigging': { label: 'Rigging Clip Library', description: 'User-dropped animation-bearing GLB source files for retargeting — the only copy of assets you supplied', archivable: false, deletable: false },
   'runs': { label: 'AI Runs', description: 'Agent run logs and outputs', archivable: true, deletable: true, purgeScope: 'category' },
-  'screenshots': { label: 'Screenshots', description: 'Task screenshots and images dropped into shell sessions — shell drops auto-delete after 7 days, others after 30 days unless an open task still uses them; Persistent Mind attachments are retained by Mind', archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => !isPersistentMindScreenshotEntry(name) },
+  'screenshots': { label: 'Screenshots', description: 'Task screenshots and images dropped into shell sessions — shell drops auto-delete after 7 days, others after 30 days unless an open task still uses them; Persistent Mind attachments are retained by Mind', archivable: true, deletable: true, purgeScope: 'category', purgeFilter: name => !isPersistentMindScreenshotEntry(name), purgeConfirmNote: 'Persistent Mind attachments are preserved.' },
   'settings': { label: 'Settings', description: 'Per-feature settings files', archivable: true, deletable: false },
   'sharing': { label: 'Peer Sync State', description: 'Peer-sync bookkeeping — purging forces a full resync and can resurrect deleted records', archivable: true, deletable: false },
   'spotify': { label: 'Spotify Sync', description: 'Machine-local Spotify sync cursor and cache — purging resets the cursor and can leave a gap in imported history', archivable: false, deletable: false },
@@ -229,7 +229,7 @@ export const CATEGORIES = {
   'storyboards': { label: 'Storyboards', description: 'Storyboard beats and panels (file mirror of the Postgres store)', archivable: true, deletable: false },
   'storyboard-recipes': { label: 'Storyboard recipes', description: 'Saved panel maker recipes (file mirror of the Postgres store)', archivable: true, deletable: false },
   'system-health': { label: 'System Health Diagnostics', description: 'Machine-local file descriptor pressure history (up to 24 hours) and latest count-only process attribution — retained for crash diagnosis and excluded from backup and generic cleanup', archivable: false, deletable: false },
-  'supercollider': { label: 'SuperCollider Runtime', description: 'Machine-local readiness evidence for the managed SuperCollider image, in-flight render scratch and 24-hour render previews — re-created by npm run setup:supercollider, safe to purge', archivable: false, deletable: true, purgeScope: 'category' },
+  'supercollider': { label: 'SuperCollider Runtime', description: 'Machine-local readiness evidence for the managed SuperCollider image, in-flight render scratch and 24-hour render previews — set up from Music → Generate or rebuilt from Settings → Software, safe to purge when no SuperCollider render or rebuild is running', archivable: false, deletable: true, purgeScope: 'category' },
   'telegram': { label: 'Telegram', description: 'Your answers to Telegram goal check-ins', archivable: true, deletable: false },
   'templates': { label: 'Visual Templates', description: 'Shipped layout assets used as render anchors', archivable: false, deletable: false },
   // Not execution logs: one JSON config per onboard tool, spliced into CoS

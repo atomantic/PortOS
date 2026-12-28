@@ -359,7 +359,7 @@ describe('managed app updates', () => {
 
     expect(result.success).toBe(false);
     expect(result.steps).toEqual([expect.objectContaining({ step: 'git-pull', success: false })]);
-    expect(emit).toHaveBeenCalledWith('git-pull', 'error', expect.stringContaining('CoS agent'));
+    expect(emit).toHaveBeenCalledWith('git-pull', 'error', expect.stringContaining('Chief of Staff agent'));
     expect(mock.addTask).toHaveBeenCalledWith(
       expect.objectContaining({
         description: `Resolve git conflict in Example App at ${repo}`,
@@ -392,7 +392,7 @@ describe('managed app updates', () => {
     }, emit);
 
     expect(result.success).toBe(false);
-    expect(emit).toHaveBeenCalledWith('git-pull:companion-1', 'error', expect.stringContaining('CoS agent'));
+    expect(emit).toHaveBeenCalledWith('git-pull:companion-1', 'error', expect.stringContaining('Chief of Staff agent'));
     // `app` routes the agent's workspace to the app's PRIMARY repoPath, so a
     // companion conflict must NOT claim it — the agent would land in a checkout
     // that isn't even conflicted. The absolute path steers it instead.
