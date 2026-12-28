@@ -22,6 +22,8 @@ const noteText = span => span.slice(2, -2).trim().replace(/^NOTE\b\s*/i, '');
 const speaker = /^\p{Lu}[\p{Lu}\p{M} .’'\d-]*(?:\([^)]+\))?$/u;
 const voiceOver = /\(V\.?\s*O\.?\)/i;
 
+const serializeCreditsCard = (card) => `[[CREDITS ${encodeURIComponent(JSON.stringify(card))}]]`;
+
 function readCreditsCard(line) {
   if (!line.startsWith('[[CREDITS ')) return null;
   const match = line.match(creditsMarker);
@@ -467,7 +469,7 @@ export function writeFilmCreditsShot(body, shotId, { credits, artworkImageId = n
     shotId = inserted.sceneId;
     target = uniqueShot(body, shotId);
   }
-  const serialized = `[[CREDITS ${encodeURIComponent(JSON.stringify({ credits, artworkImageId }))}]]`;
+  const serialized = serializeCreditsCard({ credits, artworkImageId });
   const existing = target.creditsCard;
   if (existing) body = body.slice(0, existing.start) + serialized + body.slice(existing.end);
   else {
@@ -480,6 +482,24 @@ export function writeFilmCreditsShot(body, shotId, { credits, artworkImageId = n
   const linked = insertFilmTake(timed, shotId, filename, 'Credits card');
   const next = moveFilmTakeFirst(linked, shotId, filename);
   return uniqueShot(next, shotId)?.takes[0]?.filename === filename ? { body: next, shotId } : null;
+}
+
+/** `[{ shotId, file, use }]` for each gallery picture a credits card names; saving the card again needs them. */
+export const filmCreditsImages = (body) => filmScript(body).scenes.flatMap(({ sceneId, creditsCard }) => (creditsCard
+  ? [['background', creditsCard.credits.backgroundImageId], ['artwork', creditsCard.artworkImageId]]
+    .flatMap(([use, file]) => (file ? [{ shotId: sceneId, file, use }] : []))
+  : []));
+
+/** Rename the pictures inside each credits card with `rename(file) => file`, keeping its other fields as written. */
+export function renameFilmCreditsImages(body, rename) {
+  // Last card first, so the earlier offsets stay true.
+  return filmScript(body).scenes.filter(shot => shot.creditsCard).reverse().reduce((next, { creditsCard }) => {
+    const { start, end, credits, artworkImageId } = creditsCard;
+    const raw = JSON.parse(decodeURIComponent(next.slice(start, end).slice('[[CREDITS '.length, -2)));
+    if (credits.backgroundImageId) raw.credits.backgroundImageId = rename(credits.backgroundImageId);
+    if (artworkImageId) raw.artworkImageId = rename(artworkImageId);
+    return next.slice(0, start) + serializeCreditsCard(raw) + next.slice(end);
+  }, body);
 }
 
 /**

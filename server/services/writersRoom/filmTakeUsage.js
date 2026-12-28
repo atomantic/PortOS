@@ -6,12 +6,13 @@
  * instead of a SQL walk. Every draft counts: the active version's takes as they
  * are, older versions marked `earlier` so switching back never lands on a deleted
  * file. A file an active take already lists is not repeated as an earlier take of
- * the same shot. The work's chosen `posterFile` counts as a use too.
+ * the same shot. A credits card's pictures and the work's chosen `posterFile`
+ * count as uses too.
  */
 import { readFile } from 'node:fs/promises';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
-import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
+import { filmCreditsImages, filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { writersRoomStore } from './store.js';
 import { wrDraftPath } from './_shared.js';
 import { isDraftTextPending } from './workManifest.js';
@@ -33,18 +34,21 @@ async function readBody(workId, draftId) {
 export const chosenTakes = (shot) => [filmDefaultTake(shot, { kind: 'still' }), shot.takes.find((take) => take.video && take.review !== 'rejected') ?? null];
 
 /**
- * `[{ shotId, file, earlier, spare? }]` for one draft's body; every take counts, rejected ones included. `spare` is on a
- * take the shot does not use: `by` is the file it uses of that kind, or null for a rejected take with no other.
+ * `[{ shotId, file, earlier, spare?, credits? }]` for one draft's body; every take counts, rejected ones included. `spare`
+ * is on a take the shot does not use: `by` is the file it uses of that kind, or null for a rejected take with no other.
+ * `credits` is `background` or `artwork` for a picture a credits card names.
  */
 function draftTakes(body, earlier) {
-  if (!body.toUpperCase().includes(TAKE_NOTE)) return [];
-  return filmScript(body).scenes.flatMap((shot) => {
+  if (!body.toUpperCase().includes(TAKE_NOTE) && !body.includes('[[CREDITS ')) return [];
+  const takes = filmScript(body).scenes.flatMap((shot) => {
     const [still, clip] = chosenTakes(shot);
     return shot.takes.map((take) => {
       const by = take.video ? clip : still;
       return { shotId: shot.sceneId, file: take.filename, earlier, ...(take === by ? {} : { spare: { by: by?.filename ?? null } }) };
     });
   });
+  // After the takes, so a picture that is also a take keeps the take's role and loses its `spare`.
+  return [...takes, ...filmCreditsImages(body).map(({ shotId, file, use }) => ({ shotId, file, earlier, credits: use }))];
 }
 
 async function buildWorkTakeUsageRow(work) {
@@ -82,8 +86,8 @@ async function buildWorkTakeUsageRow(work) {
 }
 
 /**
- * `[{ id, title, data: { shots, posterFile?, edits? }, textPending?, earlierTextPending? }]` for each live work with a take note in
- * any draft, a chosen poster, or a text that is not on this machine yet: the active one (`textPending`) or an older version's.
+ * `[{ id, title, data: { shots, posterFile?, edits? }, textPending?, earlierTextPending? }]` for each live work with a take note or credits
+ * picture in any draft, a chosen poster, or a text that is not on this machine yet: the active one (`textPending`) or an older version's.
  */
 export async function listFilmTakeUsageRows() {
   const works = await writersRoomStore().listWorks();

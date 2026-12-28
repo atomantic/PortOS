@@ -73,6 +73,19 @@ describe('listFilmTakeUsageRows', () => {
     ]);
   });
 
+  it('lists the pictures a credits card names in any version, with or without a take note', async () => {
+    const card = (credits, artworkImageId = null) => `[[CREDITS ${encodeURIComponent(JSON.stringify({ credits: { enabled: true, title: 'End', ...credits }, artworkImageId }))}]]`;
+    await seed({
+      [active]: script(card({ backgroundImageId: 'backdrop.png' }, 'art.png'), '[[TAKE art.png]]'),
+      [older]: script(card({ backgroundImageId: 'old-backdrop.png' })),
+    });
+    expect((await listFilmTakeUsageRows())[0].data.shots).toEqual([
+      { shotId: 's1', file: 'art.png', earlier: false },
+      { shotId: 's1', file: 'backdrop.png', earlier: false, credits: 'background' },
+      { shotId: 's1', file: 'old-backdrop.png', earlier: true, credits: 'background' },
+    ]);
+  });
+
   it('lists files that finishing or blocking names, so they count as used', async () => {
     await seed({ [active]: script() });
     store.works[0].drafts[0].previz = { shots: { s1: { plate: 'plate.png' } } };
