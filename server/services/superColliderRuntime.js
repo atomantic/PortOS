@@ -241,6 +241,10 @@ async function runSuperColliderSmoke({ docker, image, dockerInfo = null, ...opti
 const DOCKER_UNAVAILABLE_STATES = new Set(['docker-missing', 'docker-stopped', 'docker-unsupported']);
 let setupInFlight = null;
 
+export function isSuperColliderSetupRunning() {
+  return setupInFlight !== null;
+}
+
 /**
  * Explicit, idempotent setup: build the image only when it is missing, stale
  * or `rebuild` is asked for (after `confirmBuild` agrees), then run the probe

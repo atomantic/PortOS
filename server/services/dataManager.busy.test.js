@@ -3,8 +3,8 @@
  *
  * Everything here runs against a throwaway temp root — `PATHS.data` is
  * redirected before `dataManager.js` captures it, so no case can reach the
- * install's real `data/`. The busy probes themselves are stubbed: this suite
- * covers the gate, not the probes (`dataManagerBusy.test.js` covers those).
+ * install's real `data/`. The SuperCollider probe reads test queue and lock
+ * state. Other probes are stubbed and covered in `dataManagerBusy.test.js`.
  */
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
@@ -24,7 +24,8 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
 
 const idle = () => Promise.resolve({ busy: false, reason: null });
 
-vi.mock('./dataManagerBusy.js', () => ({
+vi.mock('./dataManagerBusy.js', async (importOriginal) => ({
+  supercolliderBusy: (await importOriginal()).supercolliderBusy,
   federatedMediaInboxBusy: vi.fn(idle),
   imageCleanTmpBusy: vi.fn(idle),
   modelTestsBusy: vi.fn(idle),
@@ -35,6 +36,10 @@ vi.mock('./dataManagerBusy.js', () => ({
 const { imageCleanTmpBusy, modelTestsBusy, trainingRunsBusy, updateDetachedBusy } = await import('./dataManagerBusy.js');
 const { purgeCategory, getDataOverview, getCategoryDetail, CATEGORIES } = await import('./dataManager.js');
 const { withUpdateControlLock } = await import('./updateControlActivity.js');
+
+const { archive, queue, setRunningJob, resetQueueStateForTests } = await import('./mediaJobQueue/state.js');
+const { acquireSoftwareJob } = await import('./softwareJobLock.js');
+const { setupSuperColliderRuntime } = await import('./superColliderRuntime.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
@@ -51,6 +56,8 @@ beforeEach(() => {
   seed('training-runs', 'run-0001');
   seed('update-detached', 'pid');
   seed('screenshots', 'shot.png');
+  seed('supercollider/jobs/example/out', 'render.wav');
+  resetQueueStateForTests();
   seed('model-tests/sandboxes/run-0001', 'cart-totals.js');
   seed('model-tests', 'coding-trials.json');
   imageCleanTmpBusy.mockReset().mockImplementation(idle);
@@ -130,6 +137,63 @@ describe('purgeCategory — CATEGORY_BUSY refusal', () => {
   it('supplies a fallback reason when a busy probe names none', async () => {
     imageCleanTmpBusy.mockImplementation(() => Promise.resolve({ busy: true }));
     await expect(purgeCategory('image-clean-tmp')).rejects.toThrow(/Something is using data\/image-clean-tmp/);
+  });
+});
+
+describe('SuperCollider purge protection', () => {
+  const scratchFile = dataPath('supercollider', 'jobs', 'example', 'out', 'render.wav');
+
+  async function expectBusy(reason) {
+    await expect(purgeCategory('supercollider')).rejects.toMatchObject({
+      status: 409, code: 'CATEGORY_BUSY', message: expect.stringMatching(reason),
+    });
+    expect(existsSync(scratchFile)).toBe(true);
+    const state = { busy: true, busyReason: expect.stringMatching(reason) };
+    expect((await getDataOverview()).categories.find(category => category.key === 'supercollider')).toMatchObject(state);
+    await expect(getCategoryDetail('supercollider')).resolves.toMatchObject(state);
+  }
+
+  it.each([
+    ['queued', job => queue.push(job)],
+    ['running', setRunningJob],
+  ])('protects scratch for a %s SuperCollider render', async (status, addJob) => {
+    addJob({ id: 'example', kind: 'supercollider', status });
+    await expectBusy(/render is queued or running/);
+  });
+
+  it('protects scratch from rebuild admission until the software job releases its lock', async () => {
+    const rebuild = acquireSoftwareJob('supercollider', { label: 'A SuperCollider rebuild' });
+    try {
+      await expectBusy(/setup or rebuild is running/);
+    } finally {
+      rebuild.release();
+    }
+    await expect(purgeCategory('supercollider')).resolves.toEqual({ category: 'supercollider', subPath: null });
+    expect(existsSync(scratchFile)).toBe(false);
+  });
+
+  it('protects scratch during direct runtime setup', async () => {
+    const probe = Promise.withResolvers();
+    const setup = setupSuperColliderRuntime({ docker: { capture: () => probe.promise }, dataDir: TEST_DATA_ROOT });
+    try {
+      await expectBusy(/setup or rebuild is running/);
+    } finally {
+      probe.resolve({ success: false, stdout: '', stderr: 'Docker unavailable' });
+      await setup;
+    }
+    await expect(getCategoryDetail('supercollider')).resolves.toMatchObject({ busy: false, busyReason: null });
+  });
+
+  it('purges idle scratch even with completed SuperCollider jobs and other work active', async () => {
+    archive.push({ id: 'old', kind: 'supercollider', status: 'completed' });
+    queue.push({ id: 'other', kind: 'image', status: 'queued' });
+    const unrelated = acquireSoftwareJob('blender', { label: 'A Blender install' });
+    try {
+      await expect(purgeCategory('supercollider')).resolves.toEqual({ category: 'supercollider', subPath: null });
+      expect(existsSync(scratchFile)).toBe(false);
+    } finally {
+      unrelated.release();
+    }
   });
 });
 
