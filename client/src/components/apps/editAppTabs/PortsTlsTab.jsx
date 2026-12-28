@@ -5,7 +5,7 @@ import { PORTOS_APP_ID } from '../../../services/apiCore';
 import { copyToClipboard } from '../../../lib/clipboard';
 import toast from '../../ui/Toast';
 
-export default function PortsTlsTab({ app, formData, setFormData }) {
+export default function PortsTlsTab({ app, formData, setFormData, onTlsUpgraded }) {
   const [tlsUpgrading, setTlsUpgrading] = useState(false);
   const [tlsResult, setTlsResult] = useState(null);
   const [tlsError, setTlsError] = useState(null);
@@ -24,6 +24,7 @@ export default function PortsTlsTab({ app, formData, setFormData }) {
       const result = await upgradeAppTls(app.id, { tlsPort: port, force });
       setTlsResult(result);
       setFormData(prev => ({ ...prev, tlsPort: String(port) }));
+      onTlsUpgraded?.(port);
       toast.success(result.overwrote
         ? `Overwrote lib/tailscale-https.js in ${app.name}`
         : `Copied lib/tailscale-https.js into ${app.name}`);
