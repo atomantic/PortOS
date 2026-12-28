@@ -878,7 +878,7 @@ describe('Tabletop editors follow external updates', () => {
 
     expect(api.getTabletopGame).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Mine');
-    expect(screen.getByLabelText('Minimum age')).toHaveValue(10);
+    expect(screen.getByLabelText('Minimum age')).toHaveValue(12);
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
@@ -949,7 +949,13 @@ describe('Tabletop editors follow external updates', () => {
     expect(api.getTabletopGame).toHaveBeenCalledTimes(2);
     const kept = screen.getByRole('form', { name: 'Edit Storm Surge' });
     expect(within(kept).getByLabelText('Deck or set')).toHaveValue('My deck');
-    expect(within(kept).getByLabelText('Design notes (not printed)')).toHaveValue('');
+    expect(within(kept).getByLabelText('Design notes (not printed)')).toHaveValue('Imported note');
+
+    api.updateTabletopComponent.mockResolvedValueOnce(baseGame);
+    fireEvent.click(within(kept).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateTabletopComponent).toHaveBeenCalledWith(
+      'tabletop-1', 'cmp-1', expect.objectContaining({ group: 'My deck', notes: 'Imported note' }), expect.anything(),
+    ));
   });
 
   it('adopts an external rulebook update while clean and does not block navigation', async () => {
@@ -973,7 +979,7 @@ describe('Tabletop editors follow external updates', () => {
     await emitChanged();
 
     expect(api.getTabletopGame).toHaveBeenCalledTimes(2);
-    expect(screen.getByLabelText('Section title')).toHaveValue('Setup');
+    expect(screen.getByLabelText('Section title')).toHaveValue('Setup v2');
     expect(screen.getByLabelText('Section text')).toHaveValue('My setup');
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
