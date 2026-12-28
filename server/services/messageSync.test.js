@@ -1,12 +1,14 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
 
 // Mock fs/promises before importing the module
 vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn(),
   readdir: vi.fn(),
-  unlink: vi.fn()
+  unlink: vi.fn(),
+  stat: vi.fn(),
+  access: vi.fn()
 }));
 
 vi.mock('../lib/fileUtils.js', () => {
@@ -114,7 +116,7 @@ vi.mock('./userTimezone.js', () => ({
   getUserTimezone: vi.fn(async () => mockTimezone),
 }));
 
-import { readdir, unlink } from 'node:fs/promises';
+import { readdir, unlink, stat } from 'node:fs/promises';
 import { tryReadFile as readFile, atomicWrite, safeDate } from '../lib/fileUtils.js';
 import { getMessages, getMessage, getThread, removeMessageFromCache, syncAccount, deleteCache, refreshMessage, refreshMessages, updateMessageEvaluations, logMessageTouchpoints, aggregatePagedMessages } from './messageSync.js';
 import { autoLogTouchpoints } from './tribe.js';
@@ -348,6 +350,69 @@ describe('getMessages', () => {
 });
 
 // ─── aggregatePagedMessages (bounded multi-account merge, #2540) ───
+
+describe('summary reads during continuous saves (#27356)', () => {
+  const cacheWith = (...ids) => JSON.stringify({ messages: ids.map(id => ({ id })) });
+  const listIds = async () => (await getMessages({ accountId: VALID_UUID, summary: true })).messages.map(m => m.id);
+  // A stable file revision, so only a save during the read can prevent caching.
+  beforeEach(async () => {
+    stat.mockResolvedValue({ dev: 1, ino: 1, size: 1, mtimeNs: 1, ctimeNs: 1 });
+    unlink.mockResolvedValue(undefined);
+    // Drop any snapshot an earlier test cached under the same fake revision.
+    await deleteCache(VALID_UUID);
+  });
+  afterEach(() => {
+    stat.mockReset();
+    readFile.mockReset();
+  });
+
+  it('answers with a complete uncached list instead of throwing', async () => {
+    let saving = true;
+    readFile.mockImplementation(async () => {
+      // deleteCache invalidates the summary exactly as a save does.
+      if (saving) await deleteCache(VALID_UUID);
+      return cacheWith('a', 'b');
+    });
+    expect(await listIds()).toEqual(['a', 'b']);
+    expect(readFile).toHaveBeenCalledTimes(4);
+    saving = false;
+    readFile.mockResolvedValue(cacheWith('newest'));
+    expect(await listIds()).toEqual(['newest']);
+    expect(await listIds()).toEqual(['newest']);
+    expect(readFile).toHaveBeenCalledTimes(5);
+  });
+
+  it('lets a reader that starts after its own save see it, without joining the plain read', async () => {
+    const plain = Promise.withResolvers();
+    const own = Promise.withResolvers();
+    const plainStarted = Promise.withResolvers();
+    const ownStarted = Promise.withResolvers();
+    let reads = 0;
+    readFile.mockImplementation(async () => {
+      const current = ++reads;
+      if (current < 4) {
+        await deleteCache(VALID_UUID);
+        return cacheWith('old');
+      }
+      (current === 4 ? plainStarted : ownStarted).resolve();
+      await (current === 4 ? plain : own).promise;
+      return cacheWith(current === 4 ? 'old' : 'mine');
+    });
+    const first = listIds();
+    await plainStarted.promise;
+    await deleteCache(VALID_UUID);
+    const second = listIds();
+    await ownStarted.promise;
+    plain.resolve();
+    expect(await first).toEqual(['old']);
+    // The finished plain read must not release the newer reader's shared slot.
+    const third = listIds();
+    own.resolve();
+    expect(await second).toEqual(['mine']);
+    expect(await third).toEqual(['mine']);
+    expect(reads).toBe(5);
+  });
+});
 
 describe('aggregatePagedMessages', () => {
   // Build N accounts each with `perAccount` dated messages (newest = highest index).
