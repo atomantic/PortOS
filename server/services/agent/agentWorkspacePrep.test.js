@@ -527,7 +527,7 @@ describe('prepareAgentWorkspace', () => {
     expect(emitLog).toHaveBeenCalledWith('debug', 'Pre-task git pull skipped: git-conflict-resolver', expect.any(Object));
   });
 
-  it('warns on a dirty shared checkout with the commit count and up to five paths', async () => {
+  it('reports a dirty shared checkout at info level with the commit count and up to five paths', async () => {
     ensureLatest.mockResolvedValue({
       success: true, skipped: 'dirty-working-tree', behind: 3,
       dirtyPaths: ['notes.txt', 'line\nbreak.txt', 'third.txt', 'fourth.txt', 'fifth.txt', 'sixth.txt'],
@@ -535,7 +535,7 @@ describe('prepareAgentWorkspace', () => {
     const task = { id: 't-dirty', taskType: 'user', metadata: {} };
     const r = await prepareAgentWorkspace({ agentId: 'agent-dirty', task });
     expect(r.outcome).toBe('ready');
-    expect(emitLog).toHaveBeenCalledWith('warn',
+    expect(emitLog).toHaveBeenCalledWith('info',
       'Pre-task git pull skipped: dirty-working-tree (3 commits behind origin). Local changes: "notes.txt", "line\\nbreak.txt", "third.txt", "fourth.txt", "fifth.txt"',
       expect.objectContaining({ taskId: task.id }),
     );
