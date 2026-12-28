@@ -333,6 +333,22 @@ it('plays and pauses the previewed take on Space without changing the shot (#273
   expect(onSelect).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['a still', [saved(null)], false],
+  ['an empty shot', [], false],
+  ['two stills in Compare', [saved(null), secondStill], true],
+])('claims Space without playing %s (#27494)', (_label, choices, compare) => {
+  renderEditor(choices);
+  if (compare) openCompare();
+  const area = screen.getByRole('group', { name: 'Shot preview and takes' });
+  const space = new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true });
+
+  fireEvent(area, space);
+
+  expect(space.defaultPrevented).toBe(true);
+  if (compare) expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled();
+});
+
 it('names the take its footer buttons act on while another take is on screen', () => {
   const still = saved(null);
   const chosen = { ...shot, takes: [still, secondStill] };
