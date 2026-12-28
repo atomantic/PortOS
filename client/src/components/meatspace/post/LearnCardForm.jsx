@@ -6,7 +6,7 @@ import { Save, Upload } from '../../icons';
 import { plural } from '../../../lib/formatters.js';
 import { LEARN_LIMITS, parseLearnCards } from '../../../../../server/lib/post/postLearnCards.js';
 
-const FIELD_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-port-text text-sm focus:border-port-accent focus:outline-none';
+const FIELD_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-port-text text-sm focus:border-port-accent focus:outline-hidden';
 const PREVIEW_COUNT = 3;
 
 /**

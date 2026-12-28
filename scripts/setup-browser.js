@@ -27,8 +27,7 @@ import { homedir, platform } from 'node:os';
 import { hasConfiguredBrowser, normalizeBrowserConfig } from '../server/lib/browserConfig.js';
 import { atomicWrite } from '../server/lib/fileUtils.js';
 
-const __dirname = import.meta.dirname;
-const rootDir = join(__dirname, '..');
+const rootDir = join(import.meta.dirname, '..');
 const dataDir = join(rootDir, 'data');
 const profileDir = join(dataDir, 'browser-profile');
 const configFile = join(dataDir, 'browser-config.json');

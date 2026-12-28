@@ -28,7 +28,7 @@ async function context(cwd) {
 }
 
 /** Version 1's reviewedHead recorded completion, not proven inspection. */
-export function localReviewReceiptEvidence(receipt) {
+function localReviewReceiptEvidence(receipt) {
   if (!receipt || ![1, 2].includes(receipt.version) || !STATUSES.includes(receipt.status)
       || typeof receipt.branch !== 'string' || !receipt.branch || typeof receipt.origin !== 'string' || !receipt.origin
       || typeof receipt.base !== 'string' || !receipt.base || typeof receipt.prUrl !== 'string') {

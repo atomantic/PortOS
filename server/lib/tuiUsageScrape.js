@@ -25,7 +25,7 @@ import { killProcessTree } from './bufferedSpawn.js';
  */
 
 // Fixed, reused sandbox cwd so the "trust this folder?" gate is answered once.
-export const USAGE_SANDBOX_DIR = join(tmpdir(), 'portos-provider-usage-sandbox');
+const USAGE_SANDBOX_DIR = join(tmpdir(), 'portos-provider-usage-sandbox');
 
 // Wide PTY so quota panels/meters don't wrap and split a value across lines.
 const PTY_COLS = 200;

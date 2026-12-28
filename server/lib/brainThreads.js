@@ -17,7 +17,7 @@
 
 export const THREAD_STATUSES = Object.freeze(['open', 'waiting', 'someday', 'done', 'archived']);
 export const THREAD_PRIORITIES = Object.freeze(['low', 'normal', 'high', 'urgent']);
-export const THREAD_TERMINAL_STATUSES = Object.freeze(['done', 'archived']);
+const THREAD_TERMINAL_STATUSES = Object.freeze(['done', 'archived']);
 
 export const THREAD_ACTIVE_STATUSES = Object.freeze(
   THREAD_STATUSES.filter((status) => !THREAD_TERMINAL_STATUSES.includes(status)),
@@ -42,7 +42,7 @@ export function threadNextLine(thread) {
 }
 
 // Undated threads sort AFTER every dated one rather than yielding NaN.
-export const dueSortKey = (thread) => {
+const dueSortKey = (thread) => {
   const t = Date.parse(thread?.dueAt ?? '');
   return Number.isNaN(t) ? Infinity : t;
 };

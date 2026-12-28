@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   resolveModelRates, isFreeProvider, isFreeModelId, estimateCostUsd, estimateGrokImagineCost,
-  estimateAgyImageCost, AGY_IMAGEN_IMAGE_MODEL, serviceTierExtra,
+  estimateAgyImageCost, serviceTierExtra,
   pricingAsOfForModel, GROK_IMAGINE_IMAGE_MODEL, GROK_IMAGINE_VIDEO_MODEL,
 } from './modelPricing.js';
 
@@ -480,16 +480,18 @@ describe('Grok Imagine rates', () => {
 });
 
 describe('Antigravity Imagen rates', () => {
+  const IMAGEN_3_MODEL = 'imagen-3.0-generate-002';
+
   it('prices the recommended Imagen 3 model at published rates ($0.03/image)', () => {
-    expect(estimateAgyImageCost(AGY_IMAGEN_IMAGE_MODEL, { images: 1 })).toBeCloseTo(0.03);
-    expect(estimateAgyImageCost(AGY_IMAGEN_IMAGE_MODEL, { images: 5 })).toBeCloseTo(0.15);
+    expect(estimateAgyImageCost(IMAGEN_3_MODEL, { images: 1 })).toBeCloseTo(0.03);
+    expect(estimateAgyImageCost(IMAGEN_3_MODEL, { images: 5 })).toBeCloseTo(0.15);
     expect(estimateAgyImageCost('imagen-2', { images: 1 })).toBeCloseTo(0.02);
     expect(estimateAgyImageCost('gemini-3.8-flash', { images: 1 })).toBe(0);
   });
 
   it('resolves Imagen model rates with zero token pricing so images are not billed as text', () => {
-    const r = resolveModelRates('antigravity-cli', AGY_IMAGEN_IMAGE_MODEL);
-    expect(r.rateModel).toBe(AGY_IMAGEN_IMAGE_MODEL);
+    const r = resolveModelRates('antigravity-cli', IMAGEN_3_MODEL);
+    expect(r.rateModel).toBe(IMAGEN_3_MODEL);
     expect(r.inputPer1M).toBe(0);
     expect(r.outputPer1M).toBe(0);
   });

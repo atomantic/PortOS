@@ -87,7 +87,7 @@ function Sparkline({ points, selectedIndex = null, onSelect }) {
             aria-pressed={active}
             aria-label={`Revision ${i + 1} of ${coords.length}, score ${c.score}${active ? ' (selected)' : ''}`}
             onClick={select}
-            className={`cursor-pointer outline-none focus-visible:stroke-white focus-visible:stroke-1 transition-all ${active ? 'fill-port-warning' : isLast ? 'fill-port-accent' : 'fill-port-accent/50 hover:fill-port-accent'}`}
+            className={`cursor-pointer outline-hidden focus-visible:stroke-white focus-visible:stroke-1 transition-all ${active ? 'fill-port-warning' : isLast ? 'fill-port-accent' : 'fill-port-accent/50 hover:fill-port-accent'}`}
           >
             <title>{`Revision ${i + 1} · score ${c.score}`}</title>
           </circle>
@@ -441,7 +441,7 @@ export default function EditorialHealthPanel({
           value={READINESS_GATE_ORDER.includes(health.gate) ? health.gate : 'noOpenHigh'}
           onChange={(e) => onGateChange(e.target.value)}
           disabled={savingGate}
-          className="rounded border border-port-border bg-port-bg px-2 py-1 text-[11px] text-gray-200 focus:border-port-accent focus:outline-none disabled:opacity-50"
+          className="rounded border border-port-border bg-port-bg px-2 py-1 text-[11px] text-gray-200 focus:border-port-accent focus:outline-hidden disabled:opacity-50"
         >
           {READINESS_GATE_ORDER.map((g) => (
             <option key={g} value={g}>{READINESS_GATE_LABELS[g]}</option>

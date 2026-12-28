@@ -29,11 +29,11 @@ export const SUPERCOLLIDER_RUNTIME_VERSION = `${SUPERCOLLIDER_VERSION}-portos.4`
 /** Bump when the containment policy or synthetic probe changes meaning; the fingerprint below also catches unbumped edits. */
 export const SUPERCOLLIDER_POLICY_VERSION = 1;
 
-export const SUPERCOLLIDER_IMAGE_REPOSITORY = 'portos-supercollider';
+const SUPERCOLLIDER_IMAGE_REPOSITORY = 'portos-supercollider';
 export const SUPERCOLLIDER_IMAGE = `${SUPERCOLLIDER_IMAGE_REPOSITORY}:${SUPERCOLLIDER_RUNTIME_VERSION}`;
 /** Recipe directory, relative to the PortOS code root. */
 export const SUPERCOLLIDER_RECIPE_DIR = 'docker/supercollider';
-export const SUPERCOLLIDER_SETUP_COMMAND = 'npm run setup:supercollider -- --yes';
+const SUPERCOLLIDER_SETUP_COMMAND = 'npm run setup:supercollider -- --yes';
 
 export const SUPERCOLLIDER_IMAGE_LABELS = Object.freeze({
   runtimeVersion: 'org.portos.supercollider.runtime-version',
@@ -417,7 +417,7 @@ if(compiled.isNil) {
 
 const RENDER_ERROR_RE = /^PORTOS_RENDER_ERROR (syntax|source|pattern|score|synthesis): (.*)$/;
 const SCLANG_DIAGNOSTIC_RE = /^ERROR:|^\s*line \d+ char \d+/;
-export const SUPERCOLLIDER_RENDER_ERROR_CODES = Object.freeze({
+const SUPERCOLLIDER_RENDER_ERROR_CODES = Object.freeze({
   syntax: 'SUPERCOLLIDER_SYNTAX_ERROR',
   source: 'SUPERCOLLIDER_SOURCE_ERROR',
   pattern: 'SUPERCOLLIDER_NOT_A_PATTERN',

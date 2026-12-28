@@ -74,7 +74,7 @@ function lastErrorLine(tail) {
 }
 
 /** Size signature of the daemon's blob store — grows while the daemon writes a converted layer. */
-export async function blobStoreSignature(modelsDir) {
+async function blobStoreSignature(modelsDir) {
   const dir = join(modelsDir, 'blobs')
   const names = await readdir(dir).catch(() => null)
   if (!names) return null
@@ -91,7 +91,7 @@ export async function blobStoreSignature(modelsDir) {
  *   { status: 'stalled', error, exited } — `exited: false` means the child
  *   outlived SIGKILL and PortOS cannot claim the operation ended.
  */
-export function runSupervisedOllamaCreate({
+function runSupervisedOllamaCreate({
   modelId, modelfile, onStatus, probeProgress,
   idleLimitMs = CREATE_IDLE_LIMIT_MS, checkIntervalMs = CREATE_CHECK_INTERVAL_MS
 }) {
@@ -171,7 +171,7 @@ export function runSupervisedOllamaCreate({
 const markerPath = (tempRoot) => join(tempRoot, MARKER_NAME)
 
 /** Create a staging directory whose marker names the import it belongs to. */
-export async function createImportStaging({ modelId, repo, subdir }) {
+async function createImportStaging({ modelId, repo, subdir }) {
   const tempRoot = await mkdtemp(join(tmpdir(), STAGING_PREFIX))
   await atomicWrite(markerPath(tempRoot), JSON.stringify({ modelId, repo, subdir, phase: 'downloading', createdAt: new Date().toISOString() }))
   return tempRoot
@@ -183,7 +183,7 @@ async function readMarker(tempRoot) {
   return marker && typeof marker === 'object' ? marker : null
 }
 
-export async function updateImportStaging(tempRoot, fields) {
+async function updateImportStaging(tempRoot, fields) {
   const marker = await readMarker(tempRoot)
   await atomicWrite(markerPath(tempRoot), JSON.stringify({ ...marker, ...fields }))
 }
@@ -213,7 +213,7 @@ function newestByModel(entries) {
 }
 
 /** Newest staging directory left behind for `modelId`, or null. */
-export async function findImportStaging(modelId) {
+async function findImportStaging(modelId) {
   return newestByModel(await listImportStaging()).get(modelId) ?? null
 }
 
@@ -224,7 +224,7 @@ export async function findImportStaging(modelId) {
  * caller, and models in `activeModelIds` are skipped. Each removal still
  * requires the open-file probe to prove nothing holds the directory.
  */
-export async function sweepImportStaging({ modelId, activeModelIds = new Set(), maxAgeMs = STAGING_MAX_AGE_MS, now = Date.now() } = {}) {
+async function sweepImportStaging({ modelId, activeModelIds = new Set(), maxAgeMs = STAGING_MAX_AGE_MS, now = Date.now() } = {}) {
   const entries = await listImportStaging()
   const newest = newestByModel(entries)
   for (const entry of entries) {
@@ -247,7 +247,7 @@ export async function sweepImportStaging({ modelId, activeModelIds = new Set(), 
 }
 
 /** True when every expected file is staged at its published size. */
-export async function stagedFilesComplete(modelDir, files) {
+async function stagedFilesComplete(modelDir, files) {
   for (const file of files) {
     if (!(file.size > 0)) return false
     const size = await stat(join(modelDir, ...file.relativePath.split('/'))).then((s) => s.size, () => -1)
@@ -269,7 +269,7 @@ async function listFilesRecursive(dir) {
  * Wait (bounded) for every other process to let go of the staging directory.
  * @returns {Promise<{ free: true } | { free: false, reason: string, pids?: number[] }>}
  */
-export async function awaitStagingRelease(tempRoot, { attempts = RELEASE_PROBE_ATTEMPTS, delayMs = RELEASE_PROBE_DELAY_MS, probe = findOpenFileHolders } = {}) {
+async function awaitStagingRelease(tempRoot, { attempts = RELEASE_PROBE_ATTEMPTS, delayMs = RELEASE_PROBE_DELAY_MS, probe = findOpenFileHolders } = {}) {
   const canary = markerPath(tempRoot)
   const files = (await listFilesRecursive(tempRoot)).filter((path) => path !== canary)
   for (let attempt = 1; attempt <= attempts; attempt++) {
@@ -282,7 +282,7 @@ export async function awaitStagingRelease(tempRoot, { attempts = RELEASE_PROBE_A
   return { free: false, reason: 'not probed' }
 }
 
-export async function removeImportStaging(tempRoot) {
+async function removeImportStaging(tempRoot) {
   await rm(tempRoot, { recursive: true, force: true }).catch((err) => {
     console.error(`❌ Ollama Safetensors import cleanup failed: ${err.message}`)
   })

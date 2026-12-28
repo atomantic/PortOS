@@ -258,7 +258,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
         <Search size={14} aria-hidden="true" className="shrink-0 text-port-text-muted" />
         <span className="sr-only">Search prompts or shot number</span>
         <input id={`mv-pool-search-${scene.sceneId}`} type="search" value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE); setAnnouncePick(false); }}
-          placeholder="Search prompts or shot #" className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm outline-none pointer-fine:sm:min-h-[32px]" />
+          placeholder="Search prompts or shot #" className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm outline-hidden pointer-fine:sm:min-h-[32px]" />
       </label>
       <div className="flex flex-wrap gap-1" role="group" aria-label="Show by mark">
         {MARK_FILTERS.map((filter) => (

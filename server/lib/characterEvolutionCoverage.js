@@ -83,7 +83,7 @@ export const EVOLUTION_COVERAGE_CODES = Object.freeze({
 // editorial compactor caps the WHOLE series at 80, so an unbounded lens block
 // would push the graph and continuity findings it is appended after out of the
 // report entirely.
-export const EVOLUTION_COVERAGE_FINDINGS_MAX = 40;
+const EVOLUTION_COVERAGE_FINDINGS_MAX = 40;
 
 const STAGE_INDEX = new Map(EVOLUTION_STAGES.map((stageId, index) => [stageId, index]));
 const stageLabel = (stageId) => EVOLUTION_STAGE_LABELS[stageId] || stageId;

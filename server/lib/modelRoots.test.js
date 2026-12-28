@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { MODEL_ROOT_KINDS, modelRootForBackend, modelRootPath, resolveModelRoots } from './modelRoots.js';
+import { modelRootForBackend, modelRootPath, resolveModelRoots } from './modelRoots.js';
 import { MODEL_INVENTORY_BACKENDS, MODEL_STORE_BACKENDS } from './modelInventory.js';
 import { FASTVIDEO_MLX_CHECKPOINT_DIR } from '../services/videoGen/runtimes.js';
 
@@ -23,8 +23,9 @@ describe('model root registry', () => {
   it('declares each root once, with a known kind and an owner', () => {
     const roots = resolveModelRoots();
     expect(new Set(roots.map((root) => root.id)).size).toBe(roots.length);
+    const knownRootKinds = ['hf-hub', 'local-dir', 'derived-cache', 'legacy-runtime'];
     for (const root of roots) {
-      expect(Object.keys(MODEL_ROOT_KINDS)).toContain(root.kind);
+      expect(knownRootKinds).toContain(root.kind);
       expect(root.owner).toBeTruthy();
       expect(root.path).toBeTruthy();
     }

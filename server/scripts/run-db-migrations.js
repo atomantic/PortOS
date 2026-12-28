@@ -35,8 +35,7 @@ import { pathToFileURL } from 'node:url';
 import { scanDatabaseMigrationFiles } from '../../scripts/lib/migrationFiles.js';
 import { isDirectlyInvoked } from '../../scripts/lib/directInvocation.js';
 
-const __dirname = import.meta.dirname;
-const DEFAULT_MIGRATIONS_DIR = join(__dirname, 'db-migrations');
+const DEFAULT_MIGRATIONS_DIR = join(import.meta.dirname, 'db-migrations');
 
 // Dedicated transaction-scoped advisory lock key for serializing pending DB
 // migrations across concurrent boot/CLI processes. Distinct from

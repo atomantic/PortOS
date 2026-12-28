@@ -242,7 +242,7 @@ export default function RollingCostCard({ fleetRevision, onReconcile, reconcilin
             </div>
             <div
               ref={plotRef}
-              className="relative flex-1 h-40 sm:h-48 cursor-crosshair select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-port-accent"
+              className="relative flex-1 h-40 sm:h-48 cursor-crosshair select-none focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-accent"
               role="group"
               tabIndex={0}
               aria-label="Tap a day to pin it; use arrow keys to move and Enter or Space to toggle a pin"

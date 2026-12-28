@@ -19,7 +19,7 @@ import {
 } from '../../lib/imageGenBackends';
 
 const SECTION_CLASS = 'bg-port-card border border-port-border rounded-xl p-6 space-y-4';
-const SELECT_CLASS = 'bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+const SELECT_CLASS = 'bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
 const BACKEND_TILES = [
   { mode: IMAGE_GEN_MODE.EXTERNAL, icon: Cloud, label: 'External SD API', blurb: 'Forward to a remote AUTOMATIC1111 / Forge server (e.g. another tailnet box).' },

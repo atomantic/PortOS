@@ -11,8 +11,8 @@ import { ServerError } from '../lib/errorHandler.js';
 import { callProviderAISimple } from './aiProvider.js';
 import { recordPortosModelBenchmark } from './modelComparison.js';
 
-export const PORTOS_BENCHMARK_ID = 'portos-task-bench-v1';
-export const PORTOS_BENCHMARK_NAME = 'PortOS Task Bench v1 (deterministic)';
+const PORTOS_BENCHMARK_ID = 'portos-task-bench-v1';
+const PORTOS_BENCHMARK_NAME = 'PortOS Task Bench v1 (deterministic)';
 
 // The API completion budget covers both reasoning and the short final answer.
 const API_COMPLETION_BUDGET = 1024;

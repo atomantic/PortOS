@@ -28,6 +28,7 @@ import {
   segmentLabel,
   segmentName,
   shortName,
+  renderOnlyEffects,
 } from './videoTimelineModel';
 import { resolveClipSpan } from '../../../server/lib/video/videoTimelineSourceSpans.js';
 
@@ -682,5 +683,12 @@ describe('cutClip', () => {
     const metaFor = () => ({ fps: 30 });
     expect(timelineFps([still(1), clip(0, 1)], metaFor)).toBe(30);
     expect(timelineFps([still(1)], metaFor)).toBe(24);
+  });
+});
+
+describe('renderOnlyEffects — shot text', () => {
+  it('names shot text for a cut whose only render-only addition is a text effect', () => {
+    expect(renderOnlyEffects([{ ...clip(0, 2), textEffect: { text: 'Chapter One' } }])).toEqual(['shot text']);
+    expect(renderOnlyEffects([clip(0, 2), still(1)])).toEqual([]);
   });
 });

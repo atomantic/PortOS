@@ -27,11 +27,11 @@ import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { stripImageMetadataPreservingOrientation } from '../lib/image/imageClean.js';
 import { detectImageFormat } from '../lib/mimeTypes.js';
 
-export const HIGGSFIELD_API_BASE = 'https://api.higgsfield.ai';
-export const HIGGSFIELD_SUBMIT_TIMEOUT_MS = 60_000;
-export const HIGGSFIELD_POLL_TIMEOUT_MS = 15_000;
-export const HIGGSFIELD_POLL_INTERVAL_MS = 4000;
-export const HIGGSFIELD_MAX_STATUS_RETRIES = 2;
+const HIGGSFIELD_API_BASE = 'https://api.higgsfield.ai';
+const HIGGSFIELD_SUBMIT_TIMEOUT_MS = 60_000;
+const HIGGSFIELD_POLL_TIMEOUT_MS = 15_000;
+const HIGGSFIELD_POLL_INTERVAL_MS = 4000;
+const HIGGSFIELD_MAX_STATUS_RETRIES = 2;
 const HIGGSFIELD_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 
 /**

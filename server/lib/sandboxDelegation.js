@@ -5,7 +5,7 @@
 import { z } from './schema/index.js';
 
 // A context packet is data supplied by the orchestrator, never a path to read.
-export const sandboxModelRouteSchema = z.object({
+const sandboxModelRouteSchema = z.object({
   providerId: z.string().trim().min(1).max(200),
   model: z.string().trim().min(1).max(200),
 }).strict();

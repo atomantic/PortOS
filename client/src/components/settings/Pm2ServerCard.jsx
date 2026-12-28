@@ -1,9 +1,24 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, Save, Square, Download, Terminal } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
+import { RuntimeState } from './RuntimeInstance.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 
 export const PM2_CARD_BTN_CLASS = 'flex items-center gap-1.5 px-2.5 py-1.5 pointer-coarse:min-h-11 text-xs font-medium rounded-lg transition-colors disabled:opacity-50';
+
+const deriveRuntimeState = ({ runtimeId, status, actionInProgress, runtimeState, external }) => {
+  if (actionInProgress === `runtime-install-${runtimeId}`) return 'installing';
+  if (actionInProgress === `runtime-start-${runtimeId}`) return 'starting';
+  if (actionInProgress === `runtime-stop-${runtimeId}`) return 'stopping';
+  if (actionInProgress === `runtime-uninstall-${runtimeId}`) return 'uninstalling';
+  if (runtimeState) return runtimeState;
+  if (!status) return 'unknown';
+  if (status.supported === false) return 'unsupported';
+  if (!status.installed) return 'missing';
+  if (status.running) return external ? 'external' : 'running';
+  if (status.runtimeReady === false) return 'not-ready';
+  return 'stopped';
+};
 
 const defaultBuildStartPayload = ({ model, port }) => ({
   model: model || null,
@@ -25,6 +40,7 @@ export default function Pm2ServerCard({
   headerAction = null,
   banner = null,
   status,
+  runtimeState = null,
   loading,
   busy,
   actionInProgress,
@@ -38,6 +54,7 @@ export default function Pm2ServerCard({
   portHelp,
   validatePort = null,
   extraLaunchFields = null,
+  extraLaunchInvalid = false,
   formatCacheError,
   launchNote,
   emptyCacheSaveTitle,
@@ -79,10 +96,12 @@ export default function Pm2ServerCard({
     ? 'Enter a whole number from 1 to 65535.'
     : customPortError;
   const invalidPort = Boolean(portError);
+  const launchInvalid = invalidPort || extraLaunchInvalid;
 
   const cached = status?.cachedModels || [];
   const emptyCache = Boolean(status?.installed) && cached.length === 0 && !status?.cacheError;
   const external = status?.running && status?.managed === false;
+  const pillState = deriveRuntimeState({ runtimeId, status, actionInProgress, runtimeState, external });
 
   const modelId = `${runtimeId}-model`;
   const portId = `${runtimeId}-port`;
@@ -91,9 +110,10 @@ export default function Pm2ServerCard({
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Icon size={16} className="text-port-accent" />
           <h2 className="text-sm font-medium text-gray-300">{title}</h2>
+          <RuntimeState state={pillState} />
         </div>
         <div className="flex items-center gap-3">
           <button
@@ -202,7 +222,7 @@ export default function Pm2ServerCard({
               <button
                 type="button"
                 onClick={() => onStart(buildStartPayload({ model, port: launchPort, launch }))}
-                disabled={busy || invalidPort}
+                disabled={busy || launchInvalid}
                 className={`${PM2_CARD_BTN_CLASS} bg-port-success/20 hover:bg-port-success/30 text-port-success`}
                 title={`Start ${runtimeName} with the cached checkpoint; no weights are downloaded`}
               >
@@ -213,7 +233,7 @@ export default function Pm2ServerCard({
             <button
               type="button"
               onClick={() => onSaveLaunch(buildSavePayload({ model, port: launchPort, launch }))}
-              disabled={busy || emptyCache || invalidPort}
+              disabled={busy || emptyCache || launchInvalid}
               className={`port-btn port-btn-tint ${PM2_CARD_BTN_CLASS}`}
               title={emptyCache ? emptyCacheSaveTitle : 'Remember these options for the next on-demand start'}
             >

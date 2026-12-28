@@ -87,7 +87,7 @@ export default function VideoTimeline() {
             onChange={(e) => setName(e.target.value)}
             placeholder="New project name…"
             aria-label="New project name"
-            className="min-w-0 flex-1 sm:max-w-sm px-3 py-2 bg-port-card border border-port-border rounded-md text-white text-sm placeholder-gray-500 focus:outline-none focus:border-port-accent"
+            className="min-w-0 flex-1 sm:max-w-sm px-3 py-2 bg-port-card border border-port-border rounded-md text-white text-sm placeholder-gray-500 focus:outline-hidden focus:border-port-accent"
             disabled={creating}
           />
           <button

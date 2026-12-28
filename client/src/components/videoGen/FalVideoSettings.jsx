@@ -23,7 +23,7 @@ export default function FalVideoSettings({ mode, clip, setClip, width, height })
           value={clip.modelId}
           onChange={(e) => setClip({ modelId: e.target.value })}
           placeholder={defaultModelId}
-          className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+          className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent"
         />
         <datalist id="fal-video-model-suggestions">
           {FAL_VIDEO_MODELS.filter((m) => m.kind === (mode === 'image' ? 'i2v' : 't2v')).map((m) => (

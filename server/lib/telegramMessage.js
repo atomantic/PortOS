@@ -32,7 +32,7 @@ export const NOTIFICATION_EMOJI = {
   plan_question: '❓'
 };
 
-export const PRIORITY_EMOJI = {
+const PRIORITY_EMOJI = {
   low: '🟢',
   medium: '🟡',
   high: '🟠',

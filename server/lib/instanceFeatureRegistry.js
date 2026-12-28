@@ -304,7 +304,7 @@ export const storedInstanceFeatureGroupEnabled = (groupId, settings) => {
 // Navigation domain visibility flag: default `true` so existing installs see
 // every optional sidebar domain until the user picks a mission or hides one.
 // Malformed shapes fail closed toward `false`, matching storedInstanceFeatureGroupEnabled.
-export const storedNavDomainEnabled = (domainId, settings) => {
+const storedNavDomainEnabled = (domainId, settings) => {
   const domains = settings?.navDomains;
   if (domains === undefined) return true;
   if (!isPlainObject(domains)) return false;

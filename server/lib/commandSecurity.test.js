@@ -5,7 +5,6 @@ import {
   ALLOWED_COMMANDS,
   ALLOWED_COMMANDS_SORTED,
   ALLOWED_EDITORS,
-  ALLOWED_EDITORS_SORTED,
   DANGEROUS_SHELL_CHARS,
   validateCommand,
   validateEditorCommand,
@@ -353,8 +352,7 @@ describe('commandSecurity', () => {
   })
 
   describe('validateEditorCommand', () => {
-    it('exports a sorted allowlist matching ALLOWED_EDITORS', () => {
-      expect(ALLOWED_EDITORS_SORTED).toEqual([...ALLOWED_EDITORS].sort())
+    it('exposes the expected ALLOWED_EDITORS allowlist', () => {
       expect(ALLOWED_EDITORS.has('code')).toBe(true)
       expect(ALLOWED_EDITORS.has('cursor')).toBe(true)
       expect(ALLOWED_EDITORS.has('xed')).toBe(true)

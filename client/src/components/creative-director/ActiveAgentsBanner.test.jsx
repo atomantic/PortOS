@@ -62,8 +62,8 @@ describe('ActiveAgentsBanner — RenderPracticeOffer', () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({
       start: 'one',
       from: 'render',
-      returnTo: '/creative-director/proj-1',
     });
+    expect(url.searchParams.has('returnTo')).toBe(false);
     expect(offerLink).toHaveAttribute('target', '_blank');
     expect(postMock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
     expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');

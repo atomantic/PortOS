@@ -202,7 +202,7 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
           id={selectId}
           value={activeTab}
           onChange={(e) => goTo(e.target.value)}
-          className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-port-text text-sm focus:outline-none focus:border-port-accent min-h-[44px]"
+          className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-port-text text-sm focus:outline-hidden focus:border-port-accent min-h-[44px]"
         >
           {groups.map((group) => (
             <optgroup key={group.label} label={group.label}>

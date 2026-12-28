@@ -25,8 +25,8 @@ import { quietStartScopes } from './taskScheduleConstants.js';
 import { loadSchedule } from './taskScheduleStore.js';
 import { listUserActions } from './userActions.js';
 
-export const LEFTOVER_BRANCH_LOOKBACK_DAYS = 14;
-export const LEFTOVER_BRANCH_CACHE_TTL_MS = 10 * 60_000;
+const LEFTOVER_BRANCH_LOOKBACK_DAYS = 14;
+const LEFTOVER_BRANCH_CACHE_TTL_MS = 10 * 60_000;
 /**
  * Branch names carried per app so the banner can name a few without unbounded
  * payload growth. They reach the local UI only — `formatLeftoverBranchSnippet`
@@ -34,7 +34,7 @@ export const LEFTOVER_BRANCH_CACHE_TTL_MS = 10 * 60_000;
  * private project or issue title) never rides into an agent prompt and out into
  * a filed issue.
  */
-export const LEFTOVER_BRANCH_SAMPLE_LIMIT = 6;
+const LEFTOVER_BRANCH_SAMPLE_LIMIT = 6;
 
 let leftoverCache = { at: null, findings: [] };
 let inFlight = null;

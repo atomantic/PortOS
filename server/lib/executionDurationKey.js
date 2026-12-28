@@ -10,7 +10,7 @@ export const EXECUTION_KEY_SEPARATOR = '|';
 
 // A key part must be a non-empty string without the separator, else `a|p|m|x` is both
 // "model m at effort x" and "model m|x at no effort".
-export const nonEmptyKeyPart = (value) => {
+const nonEmptyKeyPart = (value) => {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed && !trimmed.includes(EXECUTION_KEY_SEPARATOR) ? trimmed : null;

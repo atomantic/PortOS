@@ -55,7 +55,7 @@ export function geminiWebRendersCanvas(aspect, width, height) {
  * and Image 3+ are any cast/visual references. Returns null when no end frame
  * is attached so plain Gemini renders send the prompt as written.
  */
-export function geminiWebImageGuideAddition({ hasImage = false, hasEndImage = false, references = [] } = {}) {
+function geminiWebImageGuideAddition({ hasImage = false, hasEndImage = false, references = [] } = {}) {
   if (!hasImage || !hasEndImage) return null;
   const lines = [
     'Image 1 is the start frame of the video.',

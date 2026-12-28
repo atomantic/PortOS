@@ -142,7 +142,7 @@ export function isInsideRealDataRoot(target, roots = guardRoots()) {
  * @param {string} target - path to test
  * @returns {boolean}
  */
-export function isLiveEnvFile(target) {
+function isLiveEnvFile(target) {
   if (typeof target !== 'string' || basename(target) !== '.env') return false;
   const { envFiles } = guardRoots();
   return canonicalTargets(target).some((candidate) => envFiles.some((envFile) => isPathAtOrInsideDir(envFile, candidate)));

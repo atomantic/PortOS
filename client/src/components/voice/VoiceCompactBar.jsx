@@ -186,7 +186,7 @@ export default function VoiceCompactBar({
           onChange={(e) => onDraft(e.target.value)}
           placeholder="Type a message…"
           aria-label="Message to the voice assistant"
-          className="flex-1 bg-transparent text-sm text-port-text placeholder:text-port-text-muted focus:outline-none"
+          className="flex-1 bg-transparent text-sm text-port-text placeholder:text-port-text-muted focus:outline-hidden"
         />
         <button
           type="submit"

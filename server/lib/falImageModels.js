@@ -35,7 +35,7 @@
 import { nearestRatio } from './aspectRatios.js';
 
 /** How a family takes its output geometry. */
-export const FAL_IMAGE_SIZING = Object.freeze({
+const FAL_IMAGE_SIZING = Object.freeze({
   // `aspect_ratio` enum + `resolution` tier (Gemini-backed nano-banana models).
   ASPECT_RATIO: 'aspect-ratio',
   // `image_size: { width, height }` in pixels (Seedream, FLUX.2).

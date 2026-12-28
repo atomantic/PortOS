@@ -5,7 +5,7 @@ import { readSettingsStrict } from './settings.js';
 import { withAbortTimeout } from '../lib/abortTimeout.js';
 import { readBodyCapped } from '../lib/safeUrlFetch.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
-import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
+import { evaluateSecretEndpoint, providerAllowsCustomEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { getAllProviders } from './provider/providers.js';
 import { modelAbuseContentFingerprint } from '../lib/modelAbuseGuard.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
@@ -476,6 +476,18 @@ async function analyzeScreenedContent({ provider, model, content, prompt, source
   const selection = selectProvider({ providers, policy: config, source, provider, model });
   if (!selection.provider) return failure(selection.code, selection.message);
   const { provider: selected, model: effectiveModel } = selection;
+  const endpointPolicy = evaluateSecretEndpoint(selected.endpoint, {
+    hasSecret: Boolean(selected.apiKey),
+    allowCustomEndpoint: providerAllowsCustomEndpoint(selected),
+  });
+  if (!endpointPolicy.allowed) {
+    return failure(
+      'untrusted-content-endpoint-blocked',
+      selected.apiKey
+        ? 'The configured API endpoint cannot receive this provider credential.'
+        : `The configured API endpoint is blocked: ${endpointPolicy.reason}.`,
+    );
+  }
   const taskPrompt = `${UNTRUSTED_CONTENT_INSTRUCTIONS}\n\nTRUSTED TASK:\n${prompt}`;
   const evidence = formatUntrustedContent(content);
   // UTF-8 bytes are a conservative upper bound for byte-fallback text tokens.
@@ -486,8 +498,6 @@ async function analyzeScreenedContent({ provider, model, content, prompt, source
   if (needed + maxTokens + 128 > contextWindow) {
     return failure('untrusted-content-context-too-small', `The complete evidence (about ${needed} bytes) does not fit ${selected.id} / ${effectiveModel}, whose resolved window is ${contextWindow} tokens. Set numCtx on that provider or pin a larger-window provider in ${ABUSE_GUARD_PAGE_BREADCRUMB}; or analyze a smaller complete batch.`);
   }
-  const endpointPolicy = selected.apiKey ? evaluateSecretEndpoint(selected.endpoint, { allowCustomEndpoint: selected.allowCustomEndpoint === true }) : { allowed: true };
-  if (!endpointPolicy.allowed) return failure('untrusted-content-endpoint-blocked', 'The configured API endpoint cannot receive this provider credential.');
   const { ensureProviderReadyForExecution } = await import('./provider/providerExecutionReadiness.js');
   const ready = await ensureProviderReadyForExecution(selected).catch(() => null);
   if (!ready?.success) return failure('untrusted-content-provider-unavailable', `The selected text API provider is unavailable. Check ${ABUSE_GUARD_PAGE_BREADCRUMB}.`);

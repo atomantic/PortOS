@@ -116,7 +116,7 @@ export default function SatPhoneRotaryDial({
         onKeyDown={handleKeyDown}
         onDoubleClick={() => onToggleMute?.()}
         style={{ width: ringSize, height: ringSize }}
-        className="touch-none relative flex items-center justify-center rounded-full cursor-ns-resize focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
+        className="touch-none relative flex items-center justify-center rounded-full cursor-ns-resize focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent"
       >
         {/* Calibrated radial LED pip arc */}
         <svg

@@ -14,7 +14,7 @@ import { toPgJson } from '../lib/pgJson.js';
 const iso = (value) => (value instanceof Date ? value.toISOString() : value);
 
 /** Map a `user_action_events` row to the camelCase event shape the API returns. */
-export function rowToUserActionEvent(row) {
+function rowToUserActionEvent(row) {
   return {
     id: row.id,
     type: row.type,

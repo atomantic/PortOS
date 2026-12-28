@@ -29,7 +29,7 @@ for (const [name, load] of Object.entries(SERVICE_LOADERS)) registerLateBoundSer
 
 // #5920: `pipeline/episodeVideo.js` starts a CD project through the sink. The starter loads the
 // completion hook on first use (it pulls ~250 files), so boot stays light.
-export const startCreativeDirectorProjectLazily = async (projectId) => {
+const startCreativeDirectorProjectLazily = async (projectId) => {
   const { startCreativeDirectorProject } = await import('./creativeDirector/completionHook.js');
   return startCreativeDirectorProject(projectId);
 };

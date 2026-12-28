@@ -1,6 +1,7 @@
 /** Validate AI Toolkit provider, run, prompt, and usage-limit inputs. */
 
 import { executionOptionsSchema } from './internal/executionOptionsValidation.js';
+import { evaluateSecretEndpoint } from './endpointGuard.js';
 import { LOCAL_RUNTIME_MARKER_KEYS } from './internal/localRuntimeMarkers.js';
 import { z } from './internal/schema/index.js';
 import { MAX_MODEL_ACCESS_PATTERNS, MAX_MODEL_ACCESS_PATTERN_LENGTH, MODEL_ACCESS_MODES } from './internal/modelAccess.js';
@@ -98,9 +99,14 @@ export const providerSchema = z.object({
   command: z.string().trim().optional(),
   args: z.array(z.string()).optional(),
   // CLI forms send `endpoint: ''`; coerce so the URL check only runs for real values.
+  // Reject non-HTTP(S) schemes and cloud-metadata hosts at configuration time as well as request time.
   endpoint: z.preprocess(
     (v) => (v === '' || v === null ? undefined : v),
-    z.string().url().optional()
+    z.string().url().superRefine((value, ctx) => {
+      if (ctx.issues.length > 0) return;
+      const guard = evaluateSecretEndpoint(value, { hasSecret: false });
+      if (!guard.allowed) ctx.addIssue({ code: 'custom', message: guard.reason });
+    }).optional()
   ),
   apiKey: z.string().optional(),
   models: z.array(z.string()).optional(),

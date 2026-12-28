@@ -26,7 +26,7 @@ function FrameTile({ label, imageId, src, empty, onOpen, openLabel, thumbnail })
   }
   return (
     <button type="button" onClick={onOpen} aria-label={openLabel} title={openLabel}
-      className="relative block w-full min-w-0 overflow-hidden rounded border border-port-border focus:outline-none focus:ring-2 focus:ring-port-accent">
+      className="relative block w-full min-w-0 overflow-hidden rounded border border-port-border focus:outline-hidden focus:ring-2 focus:ring-port-accent">
       <MediaImage thumbnail={thumbnail} src={src || `/data/images/${encodeURIComponent(imageId)}`} alt="" className="block aspect-video w-full bg-black object-cover" />
       {tag}
     </button>

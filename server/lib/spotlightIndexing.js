@@ -47,7 +47,7 @@ export const HARNESS_STATE_DIRS = Object.freeze({
 });
 
 /** Env vars a harness reads to move its whole state folder (the CLIs' own overrides). */
-export const HARNESS_HOME_ENV = Object.freeze({ claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' });
+const HARNESS_HOME_ENV = Object.freeze({ claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' });
 
 // XDG base-directory overrides for the `.local/share`, `.config` and `.cache` defaults.
 const XDG_BASES = [['.local/share/', 'XDG_DATA_HOME'], ['.config/', 'XDG_CONFIG_HOME'], ['.cache/', 'XDG_CACHE_HOME']];
@@ -115,7 +115,7 @@ export function coveringFolder(paths, home = homedir()) {
   return rel && isInside(resolve(home), common) ? common : null;
 }
 
-export function parseMdfindCount(stdout) {
+function parseMdfindCount(stdout) {
   const match = String(stdout ?? '').trim().match(/^(\d+)$/m);
   return match ? Number(match[1]) : null;
 }

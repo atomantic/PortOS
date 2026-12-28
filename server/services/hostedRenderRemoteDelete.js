@@ -29,7 +29,7 @@ const PROVIDERS = {
   },
 };
 
-export const shouldDeleteAfterDownload = (settings, provider) => settings?.imageGen?.[provider]?.deleteAfterDownload === true;
+const shouldDeleteAfterDownload = (settings, provider) => settings?.imageGen?.[provider]?.deleteAfterDownload === true;
 
 function providerFor(id) {
   const provider = PROVIDERS[id];

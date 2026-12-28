@@ -129,7 +129,7 @@ export default function QuickImagePrompt() {
     navigate(`/media/image${qs ? `?${qs}` : ''}`, { state: { imageStylePreset: stylePreset ? { ...stylePreset, additionLabel: 'Universe style' } : null } });
   };
 
-  const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+  const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-4 h-full flex flex-col min-h-0 overflow-y-auto">

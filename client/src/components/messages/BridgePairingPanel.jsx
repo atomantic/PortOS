@@ -38,7 +38,7 @@ const STEP_FIELDS = {
   password: { key: 'password', label: 'Two-step verification password', type: 'password', placeholder: '', autoComplete: 'current-password', action: 'Sign in' },
 };
 
-const inputClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-base sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent';
+const inputClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-base sm:text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent';
 const buttonClass = 'px-3 py-2 rounded-lg text-sm transition-colors disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0';
 
 export default function BridgePairingPanel({ account, onAccountChange }) {

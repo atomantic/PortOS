@@ -15,8 +15,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { REPO_INTAKE_KEYS } from './repoIntakeActions.js';
 
-const __dirname = import.meta.dirname;
-const CLIENT_PATH = resolve(__dirname, '../../client/src/components/brain/RepoIntakeOptions.jsx');
+const CLIENT_PATH = resolve(import.meta.dirname, '../../client/src/components/brain/RepoIntakeOptions.jsx');
 
 // The client table is a .jsx module importing the React icon set, so a server-env
 // suite can't import it (see the CI note in AGENTS.md about server tests pulling

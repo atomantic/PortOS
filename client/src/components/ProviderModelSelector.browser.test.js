@@ -61,8 +61,22 @@ describe.skipIf(!chrome)('ProviderModelSelector compact row reflows to its conta
                 host('card-effort', 265, true), host('card-pair', 265, false),
                 host('mid-effort', 420, true), host('wide-effort', 900, true), host('wide-pair', 520, false),
                 host('tiny-effort', 110, true),
-                location.search && h('section', { id: 'execution-host', style: { width: location.search === '?absent' ? 520 : 320 } },
-                  h(Picker, { execution: true }), h('div', { id: 'next' }, 'Next control'))));
+                location.search === '?mobile'
+                  ? h('section', { id: 'mobile-card', style: { width: '100%', border: '1px solid #888', padding: 12, boxSizing: 'border-box' } },
+                      h(ProviderModelSelector, {
+                        providers: [{
+                          id: 'claude-tui', name: 'Claude Code TUI', type: 'tui', command: 'claude',
+                          defaultModel: 'claude-opus-5-6', models: ['claude-opus-5-6'],
+                          effortLevels: ['low', 'medium', 'high'],
+                        }],
+                        selectedProviderId: 'claude-tui', selectedModel: 'claude-opus-5-6',
+                        availableModels: ['claude-opus-5-6'],
+                        onProviderChange: () => {}, onModelChange: () => {},
+                        effort: '', onEffortChange: () => {},
+                        emptyModelOption: 'Default model', alwaysShowModel: true, compose: false, compact: true,
+                      }))
+                  : location.search && h('section', { id: 'execution-host', style: { width: location.search === '?absent' ? 520 : 320 } },
+                      h(Picker, { execution: true }), h('div', { id: 'next' }, 'Next control'))));
             `;
           },
           configureServer(vite) {
@@ -164,6 +178,40 @@ describe.skipIf(!chrome)('ProviderModelSelector compact row reflows to its conta
       expect((await next.boundingBox()).y).toBe(initialTop);
     } finally {
       release.resolve();
+      await page.close();
+    }
+  }, 60_000);
+
+  it('stacks compact selects full-width with reserved chevron padding at 390x844 mobile viewport', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.route('**/*', route => (isFixtureRequest(fixture.origin, route) ? route.continue() : route.abort()));
+    try {
+      await page.goto(`${fixture.origin}pms-test?mobile`);
+      await page.locator('#mobile-card select').first().waitFor();
+      const result = await page.evaluate(() => {
+        const ctx = document.createElement('canvas').getContext('2d');
+        const host = document.getElementById('mobile-card');
+        const hostStyle = getComputedStyle(host);
+        const innerWidth = host.clientWidth - parseFloat(hostStyle.paddingLeft) - parseFloat(hostStyle.paddingRight);
+        const selects = [...host.querySelectorAll('select')].map(select => {
+          const rect = select.getBoundingClientRect();
+          const style = getComputedStyle(select);
+          ctx.font = style.font;
+          const text = select.selectedOptions[0].textContent;
+          const paddingRight = parseFloat(style.paddingRight);
+          const needed = ctx.measureText(text).width + parseFloat(style.paddingLeft) + paddingRight + 24;
+          return { top: Math.round(rect.top), width: rect.width, paddingRight, needed, text };
+        });
+        return { innerWidth, selects };
+      });
+      expect(result.selects).toHaveLength(3);
+      expect(new Set(result.selects.map(s => s.top)).size).toBe(3);
+      for (const select of result.selects) {
+        expect(select.width, select.text).toBeGreaterThanOrEqual(result.innerWidth - 2);
+        expect(select.paddingRight, select.text).toBeGreaterThanOrEqual(30);
+        expect(select.width, select.text).toBeGreaterThanOrEqual(select.needed);
+      }
+    } finally {
       await page.close();
     }
   }, 60_000);

@@ -81,6 +81,7 @@ export default function SlotstreamServerCard({
   const [exiting, setExiting] = useState(null);
   const [downloadModel, setDownloadModel] = useState('');
   const [memoryGb, setMemoryGb] = useState('');
+  const [badMemoryInput, setBadMemoryInput] = useState(false);
 
   const cached = status?.cachedModels || [];
   const checkpointRows = [...(status?.cachedModelRows || [])];
@@ -99,10 +100,20 @@ export default function SlotstreamServerCard({
       && (!status.config?.model || status.config.model === selectedEntry.repo.replace('/', '__')),
   );
 
+  const trimmedMemoryGb = memoryGb.trim();
+  const parsedMemoryGb = trimmedMemoryGb === '' ? null : Number(trimmedMemoryGb);
+  const invalidMemory = badMemoryInput || (
+    parsedMemoryGb !== null
+    && (!Number.isFinite(parsedMemoryGb) || parsedMemoryGb < 6 || parsedMemoryGb > 512)
+  );
+  const memoryError = invalidMemory
+    ? 'Enter a number from 6 to 512 GB, or leave blank to auto-size.'
+    : '';
+
   const buildLaunchPayload = ({ model, port }) => ({
     model: model || null,
     ...(port !== null ? { port } : {}),
-    ...(memoryGb ? { memoryGb: Number(memoryGb) } : {}),
+    ...(!invalidMemory && parsedMemoryGb !== null ? { memoryGb: parsedMemoryGb } : {}),
   });
 
   return (
@@ -111,7 +122,7 @@ export default function SlotstreamServerCard({
       runtimeName="Slotstream"
       icon={HardDrive}
       title="Slotstream (SSD-streaming MoE)"
-      description="Slotstream runs a mixture-of-experts checkpoint larger than this Mac's RAM by keeping a small dense trunk resident and streaming experts from SSD into a fixed cache. Cache size trades speed against memory and never changes output. PortOS manages it as a PM2 process on a dedicated loopback port — never 11434, which is a PortOS-managed Ollama."
+      description="Slotstream runs a mixture-of-experts checkpoint larger than this Mac's RAM by keeping a small dense trunk resident and streaming experts from SSD into a fixed cache. Cache size trades speed against memory and never changes output. PortOS runs it as a managed background service on a dedicated local port (never 11434, which is reserved for Ollama)."
       banner={plan && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs bg-port-bg border border-port-border rounded-lg px-3 py-2">
           <p><span className="text-gray-500">Target</span> <span className="text-white">{plan.targetGb} GB{plan.auto ? ' (auto)' : ''}</span></p>
@@ -125,7 +136,7 @@ export default function SlotstreamServerCard({
       actionInProgress={actionInProgress}
       defaultPort={PORTS.SLOTSTREAM}
       notInstalledTitle="Slotstream was not detected on this machine."
-      notInstalledDescription="Installs the Apple Silicon release into ~/.slotstream/bin. Does not download model weights."
+      notInstalledDescription="Installs the Apple Silicon release managed by PortOS. Model weights download only on request."
       runningDetails={status?.config?.memoryGb && (
         <p><span className="text-gray-500">Memory cap:</span> <code className="text-gray-300">{status.config.memoryGb} GB</code></p>
       )}
@@ -133,26 +144,36 @@ export default function SlotstreamServerCard({
       autoCheckpointLabel="Auto — first checkpoint in the cache"
       portHelp="Dedicated loopback port. Never 11434."
       validatePort={validateSlotstreamPort}
+      extraLaunchInvalid={invalidMemory}
       extraLaunchFields={(
         <div className="space-y-1">
           <label htmlFor="slotstream-memory" className="block text-xs text-gray-400">Memory cap (GB)</label>
           <input
             id="slotstream-memory"
             aria-describedby="slotstream-memory-help"
+            aria-invalid={invalidMemory}
             type="number"
-            min="6"
+            min={6}
+            max={512}
+            step="any"
             value={memoryGb}
             placeholder={plan ? String(plan.targetGb) : 'auto'}
             onChange={(e) => setMemoryGb(e.target.value)}
+            onInput={(e) => setBadMemoryInput(e.currentTarget.validity.badInput)}
             className="w-full bg-port-card border border-port-border rounded px-2 py-1.5 text-xs text-white"
           />
-          <p id="slotstream-memory-help" className="text-[11px] text-gray-500">Empty = auto-size from this Mac&apos;s RAM.</p>
+          <p id="slotstream-memory-help" className={`text-[11px] ${invalidMemory ? 'text-port-warning' : 'text-gray-500'}`}>
+            {memoryError || "Empty = auto-size from this Mac's RAM."}
+          </p>
         </div>
       )}
       formatCacheError={(err) => `Couldn't read Slotstream's model cache (${err}).`}
       launchNote="Slotstream starts on demand when a request needs it. You can also start it now with a cached checkpoint; its idle window (set under Local Runtime Servers) stops it again. Neither path downloads weights."
       emptyCacheSaveTitle="Add a checkpoint first — a start never fetches weights"
-      onSeedLaunch={(launch) => setMemoryGb(launch.memoryGb == null ? '' : String(launch.memoryGb))}
+      onSeedLaunch={(launch) => {
+        setMemoryGb(launch.memoryGb == null ? '' : String(launch.memoryGb));
+        setBadMemoryInput(false);
+      }}
       buildStartPayload={buildLaunchPayload}
       buildSavePayload={buildLaunchPayload}
       onRefresh={onRefresh}

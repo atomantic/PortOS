@@ -190,7 +190,7 @@ export default function MemoryBuilder({ onBack, onSelectItem, onReviewItem = onS
               onChange={e => setNewTitle(e.target.value)}
               placeholder="e.g. The Raven, Gettysburg Address, Pi digits..."
               maxLength={200}
-              className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-white text-sm placeholder-gray-600 focus:border-port-accent focus:outline-none"
+              className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-white text-sm placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
             />
           </FormField>
 
@@ -222,7 +222,7 @@ export default function MemoryBuilder({ onBack, onSelectItem, onReviewItem = onS
               onChange={e => setNewContent(e.target.value)}
               placeholder={"Paste or type your content here.\nEach line becomes a learnable unit.\n\nBlank lines separate chunks/verses."}
               rows={12}
-              className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-white text-sm placeholder-gray-600 focus:border-port-accent focus:outline-none resize-y font-mono leading-relaxed"
+              className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-white text-sm placeholder-gray-600 focus:border-port-accent focus:outline-hidden resize-y font-mono leading-relaxed"
             />
             {newContent.trim() && (
               <ContentPreview content={newContent} />

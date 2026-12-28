@@ -150,7 +150,7 @@ export function modelAbuseGuardStageReadiness({
  * `downloadBytes` is the sum of the five files; `runtimeBytes` and
  * `residentMemoryBytes` are rounded measurements of the pinned runtime on CPU.
  */
-export const MODEL_ABUSE_GUARD_CANDIDATE_ID = 'prompt-injection-guard-base';
+const MODEL_ABUSE_GUARD_CANDIDATE_ID = 'prompt-injection-guard-base';
 
 export const MODEL_ABUSE_GUARD_CANDIDATE = Object.freeze({
   id: MODEL_ABUSE_GUARD_CANDIDATE_ID,
@@ -283,8 +283,8 @@ export const MODEL_ABUSE_GUARD_MAX_OUTPUT_CHARS = 2_000_000;
 export const MODEL_ABUSE_GUARD_MAX_CHUNKS = 100_000;
 export const MODEL_ABUSE_GUARD_MIN_BENIGN_SCORE = 0.9;
 export const MODEL_ABUSE_GUARD_TIMEOUT_MS = 5 * 60 * 1000;
-export const MODEL_ABUSE_GUARD_CONTENT_TOKENS = 510;
-export const MODEL_ABUSE_GUARD_CHUNK_OVERLAP = 64;
+const MODEL_ABUSE_GUARD_CONTENT_TOKENS = 510;
+const MODEL_ABUSE_GUARD_CHUNK_OVERLAP = 64;
 
 /**
  * Serialize cleared public-review material for the no-tools code-review
@@ -958,7 +958,7 @@ const READER_INSTRUCTION_RULES = Object.freeze([
  * carries base64 — an inline attachment, a data: URI — and blocking one as
  * model abuse would be wrong about both the content and the threat.
  */
-export const CODE_CONTENT_SOURCES = Object.freeze(['github-pr', 'github-issue']);
+const CODE_CONTENT_SOURCES = Object.freeze(['github-pr', 'github-issue']);
 
 export function detectDeterministicModelAbuseSignals(value, { source = null } = {}) {
   if (typeof value !== 'string' || !value) return [];

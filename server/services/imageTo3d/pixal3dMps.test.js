@@ -4,7 +4,6 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   PIXAL3D_MPS_DEFAULT_PIPELINE_TYPE,
-  PIXAL3D_MPS_NATTEN_VERSION,
   PIXAL3D_MPS_PYTHON_VERSION,
   PIXAL3D_MPS_PIPELINE_TYPES,
   PIXAL3D_MPS_REPO,
@@ -57,7 +56,7 @@ describe('pixal3dMps path and install plan', () => {
     expect(PIXAL3D_MPS_TORCH_VERSION.split('.').slice(0, 2).map(Number)).toEqual([2, expect.any(Number)]);
     expect(Number(PIXAL3D_MPS_TORCH_VERSION.split('.')[1])).toBeGreaterThanOrEqual(13);
     const sources = read('ml/requirements/requirements-pixal3d-mps-sources.lock.txt');
-    expect(sources).toContain(`natten==${PIXAL3D_MPS_NATTEN_VERSION}`);
+    expect(sources).toContain('natten==0.21.0');
     expect(read('setup-pixal3d-mps.sh')).toContain(`sys.version_info[:2] == (${PIXAL3D_MPS_PYTHON_VERSION.replace('.', ', ')})`);
     expect(IMAGE_TO_3D_TARGETS.pixal3dMps.requires.python).toBe(PIXAL3D_MPS_PYTHON_VERSION);
     for (const text of [lock, sources]) {

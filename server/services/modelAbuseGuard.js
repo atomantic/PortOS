@@ -79,7 +79,7 @@ const publicReviewInputPath = (scanKey) => isSha256Hex(scanKey)
 
 export { normalizeEligibilityFacts, normalizeLinkedIssues };
 
-export function normalizePublicReviewInput(input) {
+function normalizePublicReviewInput(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   if (!Number.isInteger(input.number) || input.number < 1 || !isSha(input.headSha)) return null;
   if (typeof input.title !== 'string' || typeof input.body !== 'string' || typeof input.diff !== 'string') return null;

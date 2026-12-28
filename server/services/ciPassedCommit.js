@@ -101,7 +101,7 @@ const readOrigin = () => getOriginInfo().catch(() => null);
  * @param {string} branch - origin's default branch.
  * @returns {Promise<{state: 'passed', sha: string} | {state: 'none'} | {state: 'unknown', detail: string}>}
  */
-export async function readCiPassedCommit(branch) {
+async function readCiPassedCommit(branch) {
   const origin = await readOrigin();
   if (!origin?.hasOrigin) return unknown('could not read the origin remote');
   return origin.isGithub ? readNewestRun(origin, branch, 'success') : { state: 'none' };

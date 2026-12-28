@@ -25,10 +25,8 @@ import {
   ANTIGRAVITY_MODEL_CATALOG, ANTIGRAVITY_MODEL_DEFAULTS, CODEX_MODEL_DEFAULTS,
 } from '../internal/providerServiceState.js';
 
-const __dirname = import.meta.dirname;
-
-const REFERENCE_PATH = resolve(__dirname, '../../../../data.reference/providers.json');
-const SAMPLE_PATH = resolve(__dirname, 'providers.sample.json');
+const REFERENCE_PATH = resolve(import.meta.dirname, '../../../../data.reference/providers.json');
+const SAMPLE_PATH = resolve(import.meta.dirname, 'providers.sample.json');
 
 const MODEL_FIELDS = ['models', 'defaultModel', 'lightModel', 'mediumModel', 'heavyModel', 'ultraModel'];
 

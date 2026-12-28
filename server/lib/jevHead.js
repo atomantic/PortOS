@@ -44,7 +44,7 @@ export const JEV_HEAD_SCHEMA_VERSION = 1;
  * frozen encoder's pooled state, the default) or `mlp1` (one hidden layer, for a
  * larger corpus). Nothing deeper: on a few hundred weak labels it just memorizes.
  */
-export const JEV_HEAD_ARCHITECTURES = Object.freeze(['linear', 'mlp1']);
+const JEV_HEAD_ARCHITECTURES = Object.freeze(['linear', 'mlp1']);
 
 /**
  * Hard ceiling on a head's parameter count. Weights ship as JSON so they stay
@@ -105,7 +105,7 @@ export const jevHeadMetricsSchema = z.object({
   trainSize: z.number().int().min(1),
 }).strict();
 
-export const jevHeadSchema = z.object({
+const jevHeadSchema = z.object({
   schemaVersion: z.literal(JEV_HEAD_SCHEMA_VERSION),
   decisionId: z.enum(JEV_DECISION_IDS),
   architecture: z.enum(JEV_HEAD_ARCHITECTURES),
@@ -228,17 +228,3 @@ export const jevHeadActionRequestSchema = z.object({
   // Which artifact to discard; ignored by adoption, which only promotes a candidate.
   adopted: z.boolean().optional(),
 }).strict();
-
-/** Every failure the head store, trainer and loader can report. */
-export const JEV_HEAD_FAILURE_CODES = Object.freeze([
-  'jev-head-invalid',
-  'jev-head-too-large',
-  'jev-head-revision-mismatch',
-  'jev-head-not-found',
-  'jev-head-below-zero-shot',
-  'jev-head-below-majority-class',
-  'jev-head-metrics-invalid',
-  'jev-head-unreadable',
-  'jev-head-training-failed',
-  'jev-head-runtime-unavailable',
-]);

@@ -3,7 +3,7 @@
 // and syncs daily dismissal across surfaces.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ExternalLink, X } from '../../icons';
-import { Link, useInRouterContext, useLocation } from '../../../lib/router/index.js';
+import { Link, useInRouterContext } from '../../../lib/router/index.js';
 import { getPostStats } from '../../../services/apiMeatspace.js';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
 import { useSurfaceVisible } from '../../../hooks/useSurfaceVisibility.js';
@@ -71,7 +71,6 @@ function Offer({ completedToday, onHide }) {
   useEffect(() => {
     if (completedToday === null) ensurePostStatus(fetchPostStats);
   }, [completedToday]);
-
   const eligible = completedToday === false && contextVisible;
 
   useLayoutEffect(() => {
@@ -112,18 +111,11 @@ function Offer({ completedToday, onHide }) {
   if (!isRenderOfferSlotOwner(slotId)) {
     return <span ref={probeRef} aria-hidden="true" className="hidden" />;
   }
-  return inRouter
-    ? <RoutedOfferPill ref={probeRef} onHide={onHide} />
-    : <OfferPill ref={probeRef} returnTo={typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/'} inRouter={false} onHide={onHide} />;
+  return <OfferPill ref={probeRef} inRouter={inRouter} onHide={onHide} />;
 }
 
-function RoutedOfferPill({ onHide, ref }) {
-  const { pathname, search } = useLocation();
-  return <OfferPill ref={ref} returnTo={`${pathname}${search}`} inRouter onHide={onHide} />;
-}
-
-function OfferPill({ returnTo, inRouter, onHide, ref }) {
-  const href = `/post/launcher?${new URLSearchParams({ start: 'one', from: 'render', returnTo })}`;
+function OfferPill({ inRouter, onHide, ref }) {
+  const href = `/post/launcher?${new URLSearchParams({ start: 'one', from: 'render' })}`;
   const linkClass = 'inline-flex min-h-[28px] items-center gap-1 py-0.5 text-port-text hover:text-port-accent pointer-coarse:min-h-11';
   const linkContent = (
     <>

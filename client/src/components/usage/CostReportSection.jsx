@@ -221,7 +221,7 @@ export function CostReportTable({ report }) {
 
 // Time-filter pills + custom range, driven by URL search params so every
 // report view is shareable/bookmarkable (linkable-routes convention).
-const RANGE_DATE_CLASS = 'bg-transparent text-xs text-white outline-none [color-scheme:dark]';
+const RANGE_DATE_CLASS = 'bg-transparent text-xs text-white outline-hidden [color-scheme:dark]';
 
 export function CostReportFilters({ period, from, to, isCustom, onPeriod, onRange }) {
   return (

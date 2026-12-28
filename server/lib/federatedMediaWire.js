@@ -18,7 +18,7 @@ import { isPlainObject } from './objects.js';
 
 export const FEDERATED_MEDIA_WIRE_VERSION = 1;
 export const FEDERATED_MEDIA_STALE_AFTER_MS = 60_000;
-export const FEDERATED_MEDIA_MAX_CLOCK_SKEW_MS = 30_000;
+const FEDERATED_MEDIA_MAX_CLOCK_SKEW_MS = 30_000;
 // The shared API/federation ceiling for one video render. Keep this above the
 // largest shipped model contract (LTX-2.5 currently tops out at 1017 frames)
 // so provider capability projection never erases a locally-valid request.
@@ -204,7 +204,7 @@ export const FEDERATED_MEDIA_INPUT_ROLES = Object.freeze([
 // whether to append or assign when building the body, the provider decides
 // whether to hand the runner an array or a scalar path. Disagreeing produces a
 // shape mismatch that surfaces only as a wrong render.
-export const FEDERATED_MEDIA_MULTI_INPUT_ROLES = Object.freeze(['referenceImages']);
+const FEDERATED_MEDIA_MULTI_INPUT_ROLES = Object.freeze(['referenceImages']);
 export const isMultiInputRole = (role) => FEDERATED_MEDIA_MULTI_INPUT_ROLES.includes(role);
 
 // `<callerHash>-<sha256>`. The caller half is derived from the AUTHENTICATED
@@ -264,7 +264,7 @@ export const federatedMediaInputAssetRefSchema = z.object({
 // predating this ADR omits the block entirely, and treating that as permission
 // would submit assets it refuses. Limits only: no filename, no digest, no
 // prompt (ADR 2026-08-20 rule 3 still governs the status payload).
-export const federatedMediaInputAssetsSchema = z.object({
+const federatedMediaInputAssetsSchema = z.object({
   maxBytes: z.number().int().positive().max(1_073_741_824),
   maxCount: z.number().int().positive().max(64),
   mimeTypes: z.array(z.enum(FEDERATED_MEDIA_ASSET_MIME_TYPES)).min(1).max(10),

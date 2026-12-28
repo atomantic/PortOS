@@ -58,7 +58,11 @@ function groupApps(apps, entries, field, query) {
     if (entry.status === 'error' && !entry.data) { failed.push({ app, message: entry.error }); continue; }
     const data = entry.data;
     if (data.transient) {
-      failed.push({ app, data, message: [data.headline || `Couldn't reach the forge (${data.reason})`, data.remedy].filter(Boolean).join(' — ') });
+      const serviceName = data.forge === 'github' ? 'GitHub' : data.forge === 'gitlab' ? 'GitLab' : 'the repository host';
+      const message = data.headline
+        ? [data.headline, data.remedy].filter(Boolean).join(' — ')
+        : (data.remedy || `Could not reach ${serviceName}. Check your connection and try again.`);
+      failed.push({ app, data, message });
       continue;
     }
     if (NO_FORGE_REASONS[data.reason]) { noForge.push({ app, reason: NO_FORGE_REASONS[data.reason] }); continue; }

@@ -28,12 +28,12 @@ import { detectImageFormat } from '../lib/mimeTypes.js';
 
 export const FAL_QUEUE_BASE = 'https://queue.fal.run';
 
-export const FAL_SUBMIT_TIMEOUT_MS = 30_000;
-export const FAL_POLL_TIMEOUT_MS = 15_000;
-export const FAL_POLL_INTERVAL_MS = 3000;
+const FAL_SUBMIT_TIMEOUT_MS = 30_000;
+const FAL_POLL_TIMEOUT_MS = 15_000;
+const FAL_POLL_INTERVAL_MS = 3000;
 // A status read fal.ai refuses for good (401, 404) gets this many additional
 // attempts before the run is abandoned (#8340); an outage waits for the deadline.
-export const FAL_MAX_STATUS_RETRIES = 2;
+const FAL_MAX_STATUS_RETRIES = 2;
 
 /**
  * Resolve the fal.ai API key: settings override, else the `FAL_KEY` env var
@@ -60,11 +60,11 @@ export async function fileToDataUri(filePath) {
   return `data:${mime};base64,${buf.toString('base64')}`;
 }
 
-export const FAL_STORAGE_INITIATE_URL = 'https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3';
+const FAL_STORAGE_INITIATE_URL = 'https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3';
 // A hosted input only has to outlive the render that reads it.
 const FAL_HOSTED_INPUT_TTL_SEC = 24 * 60 * 60;
 const FAL_UPLOAD_TIMEOUT_MS = 60_000;
-export const FAL_MAX_UPLOAD_RETRIES = 2;
+const FAL_MAX_UPLOAD_RETRIES = 2;
 const FILE_EXTENSIONS = { 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'image/jpeg': 'jpg', 'video/quicktime': 'mov' };
 
 /**
@@ -159,7 +159,7 @@ async function sendFalCancel(entry) {
   }
 }
 
-export const FAL_PLATFORM_BASE = 'https://api.fal.ai';
+const FAL_PLATFORM_BASE = 'https://api.fal.ai';
 
 /**
  * Delete a COMPLETED request's stored payloads and its output CDN files

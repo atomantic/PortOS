@@ -15,7 +15,7 @@ import { describe, it, expect } from 'vitest';
 import { CLASSIFIERS_NOT_INSTALLED, CLASSIFIERS_NOT_READY } from './decisionEngineSettings.js';
 import { JEV_FAILURE_CODES } from './jev.js';
 import {
-  SCOPE_ADHERENCE_FAILURE_CODES,
+  __SCOPE_ADHERENCE_FAILURE_CODESForTests,
   SCOPE_ADHERENCE_REASONS,
   SCOPE_ADHERENCE_REASON_FALLBACK,
   scopeAdherenceReasonLabel,
@@ -23,8 +23,8 @@ import {
 
 describe('scope-adherence failure labels', () => {
   it('labels every code the service adds', () => {
-    expect(SCOPE_ADHERENCE_FAILURE_CODES.length).toBeGreaterThan(0);
-    for (const code of SCOPE_ADHERENCE_FAILURE_CODES) {
+    expect(__SCOPE_ADHERENCE_FAILURE_CODESForTests.length).toBeGreaterThan(0);
+    for (const code of __SCOPE_ADHERENCE_FAILURE_CODESForTests) {
       expect(Object.hasOwn(SCOPE_ADHERENCE_REASONS, code), `${code} has no operator-facing label`).toBe(true);
     }
   });
@@ -40,12 +40,12 @@ describe('scope-adherence failure labels', () => {
   it('labels both ways the availability read refuses an install whose feature is on', () => {
     // The leaf spells these codes out (it has no imports); the constants are what the service returns.
     for (const code of [CLASSIFIERS_NOT_INSTALLED, CLASSIFIERS_NOT_READY]) {
-      expect(SCOPE_ADHERENCE_FAILURE_CODES, code).toContain(code);
+      expect(__SCOPE_ADHERENCE_FAILURE_CODESForTests, code).toContain(code);
     }
   });
 
   it('labels nothing it does not need to', () => {
-    const owned = new Set([...SCOPE_ADHERENCE_FAILURE_CODES, ...JEV_FAILURE_CODES]);
+    const owned = new Set([...__SCOPE_ADHERENCE_FAILURE_CODESForTests, ...JEV_FAILURE_CODES]);
     for (const code of Object.keys(SCOPE_ADHERENCE_REASONS)) {
       expect(owned.has(code), `${code} is labelled but no longer returned`).toBe(true);
     }

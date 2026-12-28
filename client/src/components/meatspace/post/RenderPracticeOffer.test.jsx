@@ -45,12 +45,13 @@ describe('RenderPracticeOffer', () => {
     vi.useRealTimers();
   });
 
-  it('opens one drill in a new tab with returnTo and counts as shown', async () => {
+  it('opens one drill in a new tab without returnTo and counts as shown', async () => {
     await show();
     const offerLink = link();
     const url = new URL(offerLink.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: PAGE });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render' });
+    expect(url.searchParams.has('returnTo')).toBe(false);
     expect(offerLink).toHaveAttribute('target', '_blank');
     expect(offerLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(mock.reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]);

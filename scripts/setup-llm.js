@@ -19,8 +19,7 @@ import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { parseEnvFile, upsertEnvKey } from './lib/envFile.js';
 
-const __dirname = import.meta.dirname;
-const rootDir = join(__dirname, '..');
+const rootDir = join(import.meta.dirname, '..');
 const envPath = join(rootDir, '.env');
 
 function setBackend(backend) {
@@ -51,7 +50,7 @@ function installOllama() {
     }
     if (platform === 'linux') {
       console.log('⬇️  Installing Ollama via official script...');
-      execFileSync('bash', [join(__dirname, 'install-ollama.sh')], INSTALL_OPTIONS);
+      execFileSync('bash', [join(import.meta.dirname, 'install-ollama.sh')], INSTALL_OPTIONS);
       return true;
     }
   } catch (err) {

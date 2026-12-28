@@ -10,7 +10,7 @@
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { PORTOS_API_URL_TOKEN } from '../lib/portosUrls.js';
 
-export const HEALTH_AGENT_LABEL = 'Resolve with agent';
+const HEALTH_AGENT_LABEL = 'Resolve with agent';
 
 export function buildHealthAlertInvestigation(alert) {
   const queueId = `health:${alert.id}`;

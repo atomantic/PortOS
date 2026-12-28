@@ -59,7 +59,7 @@ const NARRATIVE_REPAIR_TIMEOUT_MS = 15 * 60_000;
 // plus an explicit consolidate-then-extend mandate, and the storage contract is
 // checked against that target — so the existing retry ladder forces the
 // consolidation instead of accepting a no-op rewrite.
-export const NARRATIVE_REPAIR_WRITE_HEADROOM = 0.85;
+const NARRATIVE_REPAIR_WRITE_HEADROOM = 0.85;
 
 // The narrative-bible scalars a foundation repair persists, with their hard
 // storage caps. Single source for the write budget, the prompt contract, and

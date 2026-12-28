@@ -42,7 +42,7 @@ export default function SearchTab({ vaultId }) {
           onKeyDown={e => e.key === 'Enter' && handleSearch()}
           placeholder="Search all notes in this vault..."
           aria-label="Search all notes in this vault"
-          className="flex-1 min-w-0 bg-transparent py-1.5 text-base sm:text-sm text-white placeholder-gray-500 focus:outline-none"
+          className="flex-1 min-w-0 bg-transparent py-1.5 text-base sm:text-sm text-white placeholder-gray-500 focus:outline-hidden"
           autoFocus
         />
         {query && (

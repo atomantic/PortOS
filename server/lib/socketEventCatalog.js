@@ -12,7 +12,7 @@ const titleCase = (value) => value
   .replace(/[-_]+/g, ' ')
   .replace(/\b\w/g, (char) => char.toUpperCase());
 
-export const socketDomainForEvent = (event) => event.split(':', 1)[0] || 'socket';
+const socketDomainForEvent = (event) => event.split(':', 1)[0] || 'socket';
 
 export const buildSocketEventCatalog = async ({ inventory = getSocketEventInventory() } = {}) => {
   const resolvedInventory = await inventory;

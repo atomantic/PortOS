@@ -19,8 +19,8 @@
  */
 
 import { isStr, trimTo } from './textUtils.js';
-export const COVER_SCRIPT_MAX = 8000;
-export const COVER_PROMPT_MAX = 16_000;
+const COVER_SCRIPT_MAX = 8000;
+const COVER_PROMPT_MAX = 16_000;
 export const RENDER_FILENAME_MAX = 500;
 
 /**

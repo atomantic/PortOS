@@ -296,6 +296,45 @@ describe('updateProject — a legacy save cannot silently reset clip effects', (
   });
 });
 
+describe('updateProject — a clips-only save cannot drop any optional clip field', () => {
+  const plain = { clipId: CLIP_A, inSec: 0, outSec: 4 };
+  const resave = () => updateProject('p1', { clips: [plain] });
+  const seedLane = (extra) => seed([{
+    id: 'p1', updatedAt: 'u1', schemaVersion: 2, clips: [plain],
+    segments: [{ type: 'clip', ...plain, ...extra }], overlays: [], audio: { clipVolume: 1, tracks: [] },
+  }]);
+
+  it.each(Object.entries({
+    holdSec: 1,
+    speedFps: 12,
+    reverse: true,
+    fadeInSec: 1,
+    fadeOutSec: 1,
+    volume: 0.5,
+    filmLook: { version: 2, preset: 'custom', vignette: 0.5 },
+    textEffect: { text: 'Chapter One' },
+    mirror: true,
+    cutEffect: { style: 'dissolve' },
+    transitionIn: 'vhs-glitch',
+    transitionOut: 'vhs-tracking',
+    glitches: [{ atSec: 1, style: 'shutter' }],
+  }))('refuses it for a clip carrying %s, changing nothing', async (field, value) => {
+    seedLane({ [field]: value });
+    // The field must survive loading, or the refusal would prove nothing about it.
+    expect((await getProject('p1')).segments[0]).toHaveProperty(field);
+    const before = onDisk();
+
+    await expect(resave()).rejects.toMatchObject({ status: 409, code: 'SCHEMA_TOO_NEW' });
+
+    expect(onDisk()).toEqual(before);
+  });
+
+  it('accepts it for a plain clip', async () => {
+    seedLane({});
+    await expect(resave()).resolves.toMatchObject({ segments: [plain] });
+  });
+});
+
 describe('listProjectSummaries', () => {
   it('projects clip, stills-only, still-first, legacy clips-only, and empty/malformed projects without lane payloads', async () => {
     seed([

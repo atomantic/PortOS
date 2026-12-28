@@ -38,7 +38,7 @@ import {
 } from './jevDecisions.js';
 import { LAYA_MAX_PREMISE_CHARS } from './layaMlx.js';
 
-export const WORDING_EVAL_SCHEMA_VERSION = 1;
+const WORDING_EVAL_SCHEMA_VERSION = 1;
 
 /** Fixtures each option of a fixed decision needs, and each side (an option fits, none fits) of a template. */
 export const WORDING_EVAL_MIN_CASES = 10;
@@ -229,7 +229,7 @@ export function planWordingCases(fixtures, { only = null } = {}) {
 }
 
 /** The floor every verdict from `engine` clears on top of the decision's own: Laya-MLX's, or none. */
-export const wordingEngineFloor = (engine) => (engine === DECISION_ENGINE_LAYA ? LAYA_DECISION_MIN_MARGIN : 0);
+const wordingEngineFloor = (engine) => (engine === DECISION_ENGINE_LAYA ? LAYA_DECISION_MIN_MARGIN : 0);
 
 /**
  * One fixture's result from the per-option probabilities an engine returned, in option order.

@@ -6,7 +6,7 @@ import { formatHeight, typicalHeightCm } from '../../../../server/lib/characterH
 
 const { FORM_LABEL_MAX: LABEL_MAX, FORM_AGE_MAX: AGE_MAX, FORM_DESCRIPTION_MAX: DESCRIPTION_MAX, FORM_HEIGHT_MAX: HEIGHT_MAX, FORMS_PER_ENTRY_MAX: FORMS_MAX } = BIBLE_LIMITS;
 
-const inputClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent';
+const inputClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent';
 const labelClass = 'block text-xs uppercase tracking-wider text-gray-500 mb-1';
 
 const PLACEHOLDERS = {

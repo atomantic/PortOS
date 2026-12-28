@@ -175,7 +175,7 @@ export default function GalleryImagePicker({
             id="gallery-picker-scope"
             value={scope}
             onChange={(e) => setScope(e.target.value)}
-            className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-port-accent"
+            className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-hidden focus:border-port-accent"
           >
             <option value="">All universes &amp; collections</option>
             {universeOptions.length > 0 && (
@@ -198,7 +198,7 @@ export default function GalleryImagePicker({
             id="gallery-picker-type"
             value={type}
             onChange={(e) => setType(e.target.value)}
-            className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-port-accent"
+            className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-hidden focus:border-port-accent"
           >
             <option value="">All types</option>
             {categoryOptions.length > 0 && (
