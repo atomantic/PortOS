@@ -781,6 +781,7 @@ export function useVideoGenForm({
   // inputs are cleared too — otherwise a stale a2v audio file or IC reference
   // clip survives the switch and reappears if the user flips back.
   const handleBackendChange = (id) => {
+    if (id === backend) return;
     setBackend(id);
     if (id !== 'runway' && searchParams.get('backend') === 'runway') {
       setSearchParams((prev) => {
@@ -790,7 +791,8 @@ export function useVideoGenForm({
       }, { replace: true });
     }
     if (id !== 'runway' && RUNWAY_SPECIAL_VIDEO_MODES.includes(mode)) handleModeChange('text');
-    if (HOSTED_VIDEO_BACKENDS.has(id) && mode !== 'text' && mode !== 'image') {
+    else if (HOSTED_VIDEO_BACKENDS.has(id) && mode !== 'text' && mode !== 'image'
+      && !(id === 'runway' && RUNWAY_SPECIAL_VIDEO_MODES.includes(mode))) {
       handleModeChange((sourceImageFile || sourceImageUpload) ? 'image' : 'text');
     }
   };
