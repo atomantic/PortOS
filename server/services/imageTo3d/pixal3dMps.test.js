@@ -26,6 +26,9 @@ import {
 } from './pixal3dMps.js';
 import { IMAGE_TO_3D_TARGETS } from './targets.js';
 
+// Fake installs have no wrapper on disk; the pin is covered in rmbgRevision.test.js.
+vi.mock('./rmbgRevision.js', () => ({ pinRmbgRevision: vi.fn() }));
+
 const BASE = join('/tmp', 'portos-test-home');
 const ROOT = join(BASE, 'pixal3d-mps');
 const VENV = join(ROOT, '.venv', 'bin', 'python');

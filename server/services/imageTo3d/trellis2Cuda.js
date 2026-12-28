@@ -14,6 +14,7 @@ import {
 } from './trellis2.js';
 import { textMatcher, runGenerateSubprocess, runInstallSteps } from './laneRunner.js';
 import { renderOptionArgs } from './renderOptions.js';
+import { pinRmbgRevision } from './rmbgRevision.js';
 
 const HOME = homedir();
 
@@ -252,6 +253,7 @@ export function runTrellis2CudaGenerate({
     steps,
     seed,
   });
+  pinRmbgRevision(join(repoRoot, 'trellis2', 'pipelines', 'rembg', 'BiRefNet.py'));
   return runGenerateSubprocess({
     command,
     args,
