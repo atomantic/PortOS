@@ -46,7 +46,7 @@ export function createGetStatus({ parseWritableStore, contractionComparedWithRec
     const st = await withTransientRetry(() => stat(path)).catch((err) => {
       if (err.code === 'ENOENT') return null;
       statTransient = true;
-      console.warn(`⚠️ MortalLoom status stat unavailable (${err.code || err.errno || 'unknown'}): ${path}`);
+      console.warn(`⚠️ MortalLoom status stat unavailable (${err.code || err.errno || 'unknown'})`);
       return null;
     });
     if (!st && !statTransient) return missingResponse;
@@ -55,13 +55,13 @@ export function createGetStatus({ parseWritableStore, contractionComparedWithRec
     // never strand a libuv threadpool slot, and kick background materialization.
     const evicted = isEvictedStats(path, st);
     if (evicted) {
-      warnEvictedOnce(`status summary unavailable: ${path}`);
+      warnEvictedOnce('status summary unavailable');
       requestMaterialization(path, { label: 'MortalLoom store' });
     }
     const oversized = (st?.size ?? 0) > MORTALLOOM_MAX_BYTES;
     const raw = st && !evicted && !oversized ? await withTransientRetry(() => readIfMaterialized(path, { encoding: null, label: 'MortalLoom store' })).catch((err) => {
       if (err.code === 'ENOENT') { readEnoent = true; return null; }
-      console.warn(`⚠️ MortalLoom status read unavailable (${err.code || err.errno || 'unknown'}): ${path}`);
+      console.warn(`⚠️ MortalLoom status read unavailable (${err.code || err.errno || 'unknown'})`);
       return null;
     }) : null;
     if (readEnoent) return missingResponse;

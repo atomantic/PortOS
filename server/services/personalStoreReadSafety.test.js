@@ -257,3 +257,14 @@ it('keeps goal edits while importing MortalLoom records and updating the birth-d
     birthDate: '2000-01-01', goals: [{ id: 'retained-goal', progress: 60 }, { id: 'incoming-goal' }]
   });
 });
+
+it('omits host directory paths when reporting malformed POST store files', async () => {
+  await seed(join(PATHS.meatspace, 'post-sessions.json'), JSON.stringify({ sessions: 'not-an-array' }));
+  await expect(saveStoredPostSession({ id: 'example-run', date: '2026-01-02' })).rejects.toThrow(
+    /^POST sessions malformed: post-sessions\.json$/
+  );
+  await seed(join(PATHS.meatspace, 'post-training-log.json'), JSON.stringify({ entries: 'not-an-array' }));
+  await expect(saveStoredTrainingRun({ id: 'example-run', localDay: '2026-01-02', attempts: [] })).rejects.toThrow(
+    /^POST training log malformed: post-training-log\.json$/
+  );
+});

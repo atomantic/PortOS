@@ -12,6 +12,7 @@
 import { join } from 'node:path';
 import { atomicWrite, PATHS, readJSONFile, unlinkGuarded } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { scrubHomePath } from '../lib/homePath.js';
 import { getGenomeSummary } from './genome.js';
 import { getBloodTests } from './meatspace/meatspaceHealth.js';
 import { MARKER_CATEGORIES, CURATED_MARKERS } from '../lib/curatedGenomeMarkers.js';
@@ -220,7 +221,7 @@ export async function getGenomeHealthCorrelations() {
     }
   } catch (err) {
     bloodTestsStatus = 'failed';
-    console.warn(`⚠️ Insights could not read blood tests: ${err.message}`);
+    console.warn(`⚠️ Insights could not read blood tests: ${scrubHomePath(err?.message || String(err))}`);
   }
 
   // Group markers by category

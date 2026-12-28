@@ -8,6 +8,7 @@
 
 import { join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS, readJSONFileStrict } from '../../lib/fileUtils.js';
+import { scrubHomePath } from '../../lib/homePath.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { isPlainObject } from '../../lib/objects.js';
 import {
@@ -62,6 +63,6 @@ export function recordPostFunnelStep(step, surface) {
     await ensureDir(PATHS.meatspace);
     await atomicWrite(funnelFile(), { days: { ...kept, [today]: after } });
   }).catch((error) => {
-    console.log(`⚠️ POST funnel not recorded (${step}): ${error.message}`);
+    console.log(`⚠️ POST funnel not recorded (${step}): ${scrubHomePath(error?.message || String(error))}`);
   });
 }

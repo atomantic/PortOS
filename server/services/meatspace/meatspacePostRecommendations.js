@@ -37,6 +37,7 @@ import { listLearnDecks } from './meatspacePostLearn.js';
 import { getReviewSchedule, isReviewDue, REVIEW_INTERVALS_DAYS } from './meatspacePostReview.js';
 import { getMorseProgress, MAX_KOCH_LEVEL } from './meatspacePostMorse.js';
 import { todayInTimezone } from '../../lib/timezone.js';
+import { scrubHomePath } from '../../lib/homePath.js';
 import { normalizeYmd, recordDayKey, ymdToUTC } from '../../lib/post/postStreak.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { filterPostEvidenceHistory, loadPostHistory } from './postSessionHistory.js';
@@ -79,7 +80,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     // Unreadable Learn cards cost only the Learn suggestion. Keep `null`
     // distinct from `[]` so a read failure is never mistaken for zero decks.
     listLearnDecks(atDate).catch((error) => {
-      console.log(`⚠️ POST recommendations: Learn cards unavailable (${error.message})`);
+      console.log(`⚠️ POST recommendations: Learn cards unavailable (${scrubHomePath(error?.message || String(error))})`);
       return null;
     }),
   ]);
