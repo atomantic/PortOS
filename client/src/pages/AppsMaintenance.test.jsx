@@ -15,6 +15,7 @@ vi.mock('../hooks/useSidebarApps', () => ({ useSidebarAppsState: () => appsState
 
 const api = vi.hoisted(() => ({
   getAppIssues: vi.fn(),
+  getAppClaimReviewers: vi.fn(),
   getAppPullRequests: vi.fn(),
   getAppsIssues: vi.fn(),
   getAppsPullRequests: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock('../services/apiProviders.js', () => ({ getProviders }));
 vi.mock('../services/apiLocalLlm', async (importOriginal) => ({
   ...await importOriginal(),
   getToolUseModels: vi.fn().mockResolvedValue({ models: [] }),
+  getLocalLlmStatus: vi.fn().mockResolvedValue(null),
   getVisionModels: vi.fn().mockResolvedValue({ models: [] }),
 }));
 
@@ -68,6 +70,7 @@ const batchOf = perApp => async (ids) => {
 beforeEach(() => {
   createSlashdoTask.mockReset().mockResolvedValue({ id: "issue-run", status: "pending" });
   getProviders.mockReset().mockResolvedValue({ providers: [] });
+  api.getAppClaimReviewers.mockReset();
   api.doReviewAppPullRequest.mockReset().mockResolvedValue({ doReviewAction: { taskId: "review-run", status: "pending" } });
   api.mergeAppPullRequest.mockReset().mockResolvedValue({ deletedBranch: false });
   appsState.current = { apps: APPS, loaded: true, error: null, refetch: vi.fn() };
@@ -257,6 +260,69 @@ describe('AppsMaintenance', () => {
       expect.objectContaining({ target: '2', provider: undefined, model: undefined, effort: undefined }),
       { silent: true },
     );
+  });
+
+  it('uses each app’s own PR policy and roster until the shared controls are explicitly overridden', async () => {
+    api.getAppIssues.mockImplementation(id => Promise.resolve({
+      forge: 'github', issues: ['app-alpha', 'app-beta'].includes(id) ? [issue(2, id), issue(3, 'Other')] : [],
+    }));
+    renderAt('/apps/issues');
+    const alpha = await screen.findByRole('region', { name: 'Alpha' });
+    const beta = await screen.findByRole('region', { name: 'Beta' });
+    const policy = screen.getByLabelText('After opening PR');
+    expect(policy).toHaveValue('');
+    expect(screen.getByText('Use each app’s configured reviewers')).toBeInTheDocument();
+    expect(api.getAppClaimReviewers).not.toHaveBeenCalled();
+    await userEvent.click(within(alpha).getAllByRole('button', { name: 'Claim' })[0]);
+    expect(createSlashdoTask.mock.calls[0][2]).not.toHaveProperty('prCompletion');
+    expect(createSlashdoTask.mock.calls[0][2]).not.toHaveProperty('reviewers');
+
+    await userEvent.selectOptions(policy, 'merge-then-review');
+    await userEvent.click(screen.getByRole('button', { name: 'Override reviewers for all apps' }));
+    expect(screen.getByText('Add an AI reviewer or a GitHub/GitLab user.')).toBeInTheDocument();
+    expect(within(beta).getAllByRole('button', { name: 'Claim' })[0]).toBeDisabled();
+    await userEvent.click(within(beta).getAllByRole('button', { name: 'Replan' })[0]);
+    expect(createSlashdoTask.mock.calls[1][2]).not.toHaveProperty('prCompletion');
+    expect(createSlashdoTask.mock.calls[1][2]).not.toHaveProperty('reviewers');
+    await userEvent.selectOptions(screen.getByLabelText('Add local / CLI'), 'antigravity');
+    await userEvent.selectOptions(screen.getByLabelText('Reasoning effort for Antigravity'), 'high');
+    await userEvent.type(screen.getByLabelText('Extra context'), 'Keep this scoped.');
+    await userEvent.click(within(beta).getAllByRole('button', { name: 'Claim' })[0]);
+    expect(createSlashdoTask.mock.calls[2].slice(0, 2)).toEqual(['next', 'app-beta']);
+    expect(createSlashdoTask.mock.calls[2][2]).toMatchObject({
+      prCompletion: 'merge-then-review', reviewers: ['antigravity'], usernames: [],
+      reviewerEfforts: { antigravity: 'high' }, overrideContext: 'Keep this scoped.',
+    });
+    await userEvent.click(within(alpha).getAllByRole('button', { name: 'Claim' })[0]);
+    expect(createSlashdoTask.mock.calls[3][2]).toMatchObject({ prCompletion: 'merge-then-review', reviewers: ['antigravity'] });
+
+    await userEvent.click(screen.getByRole('tab', { name: /Pull Requests/ }));
+    expect(screen.queryByLabelText('After opening PR')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /Issues/ }));
+    expect(screen.getByLabelText('After opening PR')).toHaveValue('merge-then-review');
+    expect(screen.getByLabelText('Reasoning effort for Antigravity')).toHaveValue('high');
+    await userEvent.click(screen.getByRole('button', { name: 'Use configured reviewers' }));
+    await userEvent.selectOptions(screen.getByLabelText('After opening PR'), '');
+    const betaAfterReturn = await screen.findByRole('region', { name: 'Beta' });
+    await userEvent.click(within(betaAfterReturn).getAllByRole('button', { name: 'Claim' })[0]);
+    expect(createSlashdoTask.mock.calls[4][2]).not.toHaveProperty('prCompletion');
+    expect(createSlashdoTask.mock.calls[4][2]).not.toHaveProperty('reviewers');
+    expect(createSlashdoTask.mock.calls[4][2]).not.toHaveProperty('reviewerEfforts');
+  });
+
+  it('does not send a saved reviewer override when the chosen PR policy skips review', async () => {
+    renderAt('/apps/issues');
+    const alpha = await screen.findByRole('region', { name: 'Alpha' });
+    await userEvent.click(screen.getByRole('button', { name: 'Override reviewers for all apps' }));
+    await userEvent.selectOptions(screen.getByLabelText('Add local / CLI'), 'antigravity');
+    await userEvent.selectOptions(screen.getByLabelText('After opening PR'), 'merge-on-green');
+    expect(screen.queryByLabelText('Add local / CLI')).not.toBeInTheDocument();
+    await userEvent.click(within(alpha).getAllByRole('button', { name: 'Claim' })[0]);
+    expect(createSlashdoTask.mock.calls[0][2]).toHaveProperty('prCompletion', 'merge-on-green');
+    expect(createSlashdoTask.mock.calls[0][2]).not.toHaveProperty('reviewers');
+    await userEvent.selectOptions(screen.getByLabelText('After opening PR'), 'review-then-merge');
+    await userEvent.click(within(alpha).getByRole('button', { name: 'Claim' }));
+    expect(createSlashdoTask.mock.calls[1][2]).toMatchObject({ prCompletion: 'review-then-merge', reviewers: ['antigravity'] });
   });
 
   it('does not fetch providers when visiting only Pull Requests', async () => {

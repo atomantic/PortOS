@@ -64,13 +64,14 @@ const PROBED_LOCAL_BACKENDS = LOCAL_LLM_BACKENDS.map((b) => b.id);
  *
  * @returns {{ optionsByReviewer: Record<string, string[]>, defaultModels: Record<string, string|null>, freeText: Record<string, boolean>, unavailable: Record<string, boolean>, providerDisabled: Record<string, boolean>, modelEffortLevels: (reviewer: string, model?: string|null) => readonly string[]|null, loaded: boolean, reviewers: string[] }}
  */
-export default function useReviewerModelOptions() {
+export default function useReviewerModelOptions({ enabled = true } = {}) {
   const [localStatus, setLocalStatus] = useState(null);
   const [providers, setProviders] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [providersLoaded, setProvidersLoaded] = useState(false);
 
   useEffect(() => {
+    if (!enabled) return undefined;
     let cancelled = false;
     // Secondary controls — a failed fetch degrades to free-text, not a toast.
     Promise.all([
@@ -84,7 +85,7 @@ export default function useReviewerModelOptions() {
       setLoaded(true);
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [enabled]);
 
   return useMemo(() => {
     const localIds = (backend) => (localStatus?.[backend]?.models || [])
