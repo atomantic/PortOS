@@ -626,4 +626,19 @@ describe('DawTimeline automation click within the double-click window', () => {
     expect(points()[0].atSec).toBeCloseTo(atSecBefore + 0.25);
     expect(points()[0].shape).toBe('hold');
   });
+
+  it('lands the waiting shape change when an earlier point added inside the window is then clicked', () => {
+    vi.useFakeTimers();
+    const { overlay, points } = mountLeadLane();
+    press(overlay, 320);
+    press(overlay.querySelector('[data-automation-point="0"]'), 320);
+    act(() => vi.advanceTimersByTime(100));
+    press(overlay, 80);
+    // The new point now holds index 0, where the clicked point was.
+    press(overlay.querySelector('[data-automation-point="0"]'), 80);
+    act(() => vi.advanceTimersByTime(2000));
+    vi.useRealTimers();
+
+    expect(points().map((pt) => pt.shape)).toEqual(['hold', 'hold']);
+  });
 });

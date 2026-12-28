@@ -527,8 +527,9 @@ def _exit_when_stdin_closes():
     # PortOS holds the write end of our stdin for as long as it runs. When it dies (even SIGKILL) the pipe closes, so this
     # sidecar ends instead of keeping the model and the port after a server that is gone.
     try:
-        while sys.stdin.buffer.read(1 << 16): pass
-    except (OSError, ValueError): pass
+        # os.read, not sys.stdin.buffer: a daemon thread holding that buffer's lock aborts a normal interpreter shutdown.
+        while os.read(0, 1 << 16): pass
+    except OSError: pass
     os._exit(0)
 
 

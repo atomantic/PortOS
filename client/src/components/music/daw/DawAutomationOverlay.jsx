@@ -89,7 +89,7 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
 }) {
   const containerRef = useRef(null);
   const [drag, setDrag] = useState(null); // { index, startX, startY, startPoint, preview, moved }
-  // The one click toggle waiting out the double-click window: { index, atSec, value, timer }.
+  // The one click toggle waiting out the double-click window: { atSec, value, timer }.
   // It names the clicked point rather than holding a curve, since the curve can change before the window ends.
   const pendingToggle = useRef(null);
   const curve = automationCurveOf(owner, target);
@@ -101,10 +101,12 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
     if (pending) clearTimeout(pending.timer);
     return pending;
   };
+  // Points are matched by place, not index: an edit in the window can shift the indexes.
+  const isSamePoint = (pt, pending) => pt?.atSec === pending.atSec && pt.value === pending.value;
   // The latest curve with the waiting toggle applied, or null when that point is gone (nothing to commit).
-  const toggledCurve = ({ atSec, value }) => {
+  const toggledCurve = (pending) => {
     const base = latestCurve.current;
-    const index = base?.points?.findIndex((pt) => pt.atSec === atSec && pt.value === value) ?? -1;
+    const index = base?.points?.findIndex((pt) => isSamePoint(pt, pending)) ?? -1;
     return index >= 0 ? toggleAutomationPointShape(base, index, target) : null;
   };
   // Commit the waiting toggle now, if any.
@@ -115,13 +117,14 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
   };
   // A click on another point in the window lands now; the same point is a double-click in progress.
   const dismissPendingToggle = (index) => {
-    if (pendingToggle.current?.index === index) takePendingToggle();
+    const waiting = pendingToggle.current;
+    if (waiting && isSamePoint(latestCurve.current?.points?.[index], waiting)) takePendingToggle();
     else flushPendingToggle();
   };
   // For an edit that commits its own curve: the same point is a double-click (cancel), another point's toggle folds into that edit.
   const takeWaitingBase = (index) => {
     const pending = takePendingToggle();
-    if (!pending || pending.index === index) return latestCurve.current;
+    if (!pending || isSamePoint(latestCurve.current?.points?.[index], pending)) return latestCurve.current;
     return toggledCurve(pending) ?? latestCurve.current;
   };
   // For an edit that keeps the point (arrow keys): the waiting toggle always folds into that edit.
@@ -131,7 +134,7 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
   };
   const scheduleToggle = (index) => {
     const point = curve.points[index];
-    const pending = { index, atSec: point.atSec, value: point.value, timer: null };
+    const pending = { atSec: point.atSec, value: point.value, timer: null };
     pending.timer = setTimeout(() => {
       pendingToggle.current = null;
       const next = toggledCurve(pending);
