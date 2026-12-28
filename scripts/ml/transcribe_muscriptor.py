@@ -5,15 +5,18 @@ Spawned by `server/services/audioMidiTranscription.js` for the Rounds
 reference-audio workbench and the Music Video parsing system.
 
 MuScriptor (https://github.com/muscriptor/muscriptor) is a multi-instrument
-music-transcription model (small/medium/large variants, weights auto-download
-from HuggingFace on first use). It installs as the `muscriptor` pip package
-into an opt-in venv: `INSTALL_MUSCRIPTOR=1 bash scripts/setup-image-video.sh`
+music-transcription model (small/medium/large variants, weights download from
+HuggingFace on first use at the revisions the server passes). It installs as the
+`muscriptor` pip package into an opt-in venv: `INSTALL_MUSCRIPTOR=1 bash scripts/setup-image-video.sh`
 (see server/lib/pythonSetup.js resolveMuscriptorPython).
 
 CLI contract (mirrors the generate_* audio sidecars):
   --audio <path>     input audio (the server converts unsupported containers)
   --output <path>    output .mid path
   --model <size>     small | medium | large (default medium)
+  --revision <sha>   commit of the gated MuScriptor/muscriptor-<size> repo
+  --beat-revision <sha>, --beat-sha256 <digest>
+                     commit and expected digest of the beat_this checkpoint
   [--runtime-dir <dir>]  optional sys.path prepend for a vendored checkout
 
 Progress protocol (mirrors the image/video/musicgen sidecars): STAGE:<name>
@@ -23,8 +26,11 @@ beat grid MuScriptor returned (`beatGrid`, JSON or null).
 """
 
 import argparse
+import functools
+import hashlib
 import math
 import os
+import re
 import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -79,85 +85,74 @@ def _import_model_class(runtime_dir):
         ) from exc
 
 
-def _load_model(TranscriptionModel, size):
-    """Load the requested model size, tolerating signature drift.
-
-    The documented API is `TranscriptionModel.load_model()` accepting a size
-    keyword ("small" | "medium" | "large", default "medium"). If a future
-    release changes the positional signature, fall back to the library default
-    rather than failing the whole transcription.
-    """
-    try:
-        return TranscriptionModel.load_model(size)
-    except TypeError:
-        log_stage("load-model", "size arg rejected — falling back to default model")
-        return TranscriptionModel.load_model()
+_MODEL_FILES = ("config.json", "model.safetensors")
+_BEAT_REPO = "MuScriptor/assets"
+_BEAT_FILE = "beat_this-final0.ckpt"
 
 
-# A materialized model snapshot is hundreds of MB; the config/tokenizer/vocab
-# files HF downloads *alongside* the weights are collectively well under this.
-# Requiring the snapshot's total materialized size to clear this floor is what
-# distinguishes a fully-downloaded repo from an interrupted download that only
-# got the small files in before dying — the latter must still read as
-# not-cached so the weights finish under the "Downloading model…" toast.
-_WEIGHTS_MIN_BYTES = 50 * 1024 * 1024
+def _model_repo(size):
+    return f"MuScriptor/muscriptor-{size}"
 
 
-def _weights_cached(size):
-    """True when this size's weights appear fully downloaded in the HF hub cache.
+def _weights_cached(size, revision, beat_revision):
+    """True when every pinned file is already in the HF cache, so the JS side
+    only shows "Downloading model weights…" when a download is about to happen."""
+    from huggingface_hub import try_to_load_from_cache
 
-    `TranscriptionModel.load_model()` auto-downloads the weights from the gated
-    `MuScriptor/muscriptor-<size>` repo on first use, then loads a cached copy on
-    every run after — but from the caller's side both look like the same opaque
-    `load-model` stage that can sit for minutes on the first (download) call. We
-    peek at the hub cache first so the JS side can show a distinct, honest
-    "Downloading model weights…" phase (with a toast) only when a download is
-    actually about to happen, instead of an unexplained multi-minute spinner.
+    wanted = [(_model_repo(size), name, revision) for name in _MODEL_FILES]
+    wanted.append((_BEAT_REPO, _BEAT_FILE, beat_revision))
+    return all(isinstance(try_to_load_from_cache(repo, name, revision=rev), str)
+               for repo, name, rev in wanted)
 
-    "Cached" requires a repo cache dir mentioning `muscriptor-<size>` whose
-    `snapshots/` tree holds at least `_WEIGHTS_MIN_BYTES` of materialized data —
-    not merely one non-empty file. HF creates each snapshot symlink as its blob
-    finishes, so a download interrupted after the small config files but before
-    the weights blob would otherwise false-positive as cached and hide the very
-    download this feature exists to surface; the size floor requires the weights
-    blob itself to be present. The repo-dir match is fuzzy (case-insensitive,
-    substring) so a minor org/name-casing drift from the assumed
-    `models--MuScriptor--muscriptor-<size>` still resolves.
 
-    Heuristic and best-effort: the only cost of a wrong guess is a mislabeled
-    stage, never a failed transcription. When the cache genuinely can't be
-    located — a true first run, or a cache layout this can't recognize — it
-    returns False and the caller emits `download-model`: exactly right for the
-    first-run case (the common one), and at worst a spurious "Downloading…"
-    label + toast on a cached load in the unlikely event the layout diverged.
-    """
-    hub_cache = (
-        os.environ.get("HF_HUB_CACHE")
-        or os.environ.get("HUGGINGFACE_HUB_CACHE")  # legacy var huggingface_hub still honors
-        or (os.path.join(os.environ["HF_HOME"], "hub") if os.environ.get("HF_HOME") else None)
-        or os.path.expanduser("~/.cache/huggingface/hub")
-    )
-    if not os.path.isdir(hub_cache):
-        return False
-    needle = f"muscriptor-{size}".lower()
-    for entry in os.listdir(hub_cache):
-        low = entry.lower()
-        if not low.startswith("models--") or needle not in low:
-            continue
-        snapshots = os.path.join(hub_cache, entry, "snapshots")
-        if not os.path.isdir(snapshots):
-            continue
-        total = 0
-        for root, _dirs, files in os.walk(snapshots):
-            for name in files:
-                try:
-                    # getsize follows the snapshot symlink to the real blob.
-                    total += os.path.getsize(os.path.join(root, name))
-                except OSError:
-                    continue
-                if total >= _WEIGHTS_MIN_BYTES:
-                    return True
-    return False
+def _fetch_model(size, revision):
+    """Local path of the pinned weights. muscriptor reads the architecture from
+    the config.json beside them, so both come from the same snapshot. Uses the
+    ambient HF token: the repo is gated."""
+    from huggingface_hub import hf_hub_download
+
+    paths = {name: hf_hub_download(repo_id=_model_repo(size), filename=name, revision=revision)
+             for name in _MODEL_FILES}
+    return Path(paths["model.safetensors"])
+
+
+def _fetch_beat_checkpoint(revision, expected_sha256):
+    """Local path of the digest-verified beat_this checkpoint, or None. A bad
+    copy is removed: the HF cache never re-checks it, so it would fail forever."""
+    from huggingface_hub import hf_hub_download
+
+    # Public repo: token=False keeps the user's HF token out of the request.
+    path = Path(hf_hub_download(repo_id=_BEAT_REPO, filename=_BEAT_FILE,
+                                revision=revision, token=False))
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() == expected_sha256:
+        return path
+    path.resolve().unlink(missing_ok=True)  # the cache blob behind the snapshot link
+    path.unlink(missing_ok=True)
+    return None
+
+
+def _use_beat_checkpoint(path):
+    """Make muscriptor's tempo detection load the verified local file. Its
+    default name, "final0", makes beat_this download unverified from a third
+    party. `transcription_model` imports the function by name, so bind both."""
+    from muscriptor import transcription_model
+    from muscriptor.utils import beats
+
+    pinned = functools.partial(beats.detect_grid, checkpoint=str(path))
+    beats.detect_grid = pinned
+    transcription_model.detect_grid = pinned
+
+
+def _hex_of_length(length):
+    def parse(value):
+        if not re.fullmatch(f"[0-9a-f]{{{length}}}", value):
+            raise argparse.ArgumentTypeError(f"expected {length} lowercase hex characters")
+        return value
+    return parse
 
 
 # Bound the beat grid echoed in RESULT: a long song has a few thousand beats.
@@ -211,6 +206,12 @@ def main():
     parser.add_argument("--model", default="medium",
                         choices=["small", "medium", "large"],
                         help="MuScriptor model size (weights auto-download on first use)")
+    parser.add_argument("--revision", required=True, type=_hex_of_length(40),
+                        help="Pinned commit of the model repo")
+    parser.add_argument("--beat-revision", required=True, type=_hex_of_length(40),
+                        help="Pinned commit of the beat checkpoint repo")
+    parser.add_argument("--beat-sha256", required=True, type=_hex_of_length(64),
+                        help="Expected SHA-256 of the beat checkpoint")
     parser.add_argument("--runtime-dir", default=os.environ.get("PORTOS_MUSCRIPTOR_RUNTIME_DIR", ""),
                         help="Optional dir prepended to sys.path before importing muscriptor")
     args = parser.parse_args()
@@ -237,8 +238,16 @@ def main():
     # cached copy (seconds). Emit a distinct `download-model` stage for the
     # former so the UI can say "Downloading…" + toast, rather than an opaque
     # multi-minute "Loading model…".
-    log_stage("download-model" if not _weights_cached(args.model) else "load-model", args.model)
-    model = _load_model(TranscriptionModel, args.model)
+    cached = _weights_cached(args.model, args.revision, args.beat_revision)
+    log_stage("load-model" if cached else "download-model", args.model)
+    weights = _fetch_model(args.model, args.revision)
+    beat_checkpoint = _fetch_beat_checkpoint(args.beat_revision, args.beat_sha256)
+    if beat_checkpoint is None:
+        print("ERROR: the downloaded beat-tracking checkpoint failed its SHA-256 check and was removed. "
+              "Run the transcription again to download it once more.", file=sys.stderr, flush=True)
+        return 1
+    _use_beat_checkpoint(beat_checkpoint)
+    model = TranscriptionModel.load_model(weights)
 
     log_stage("transcribe", os.path.basename(args.audio))
     midi_bytes, beat_grid = model.transcribe_and_postprocess(args.audio)

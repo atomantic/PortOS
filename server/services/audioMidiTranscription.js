@@ -32,7 +32,7 @@ import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { PATHS, shortId } from '../lib/fileUtils.js';
 import { importFileToDir } from '../lib/uploads.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../lib/sseUtils.js';
-import { DEFAULT_MUSCRIPTOR_MODEL, MUSCRIPTOR_MODELS } from '../lib/muscriptorModels.js';
+import { DEFAULT_MUSCRIPTOR_MODEL, MUSCRIPTOR_BEAT_CHECKPOINT, MUSCRIPTOR_MODELS, MUSCRIPTOR_REVISIONS } from '../lib/muscriptorModels.js';
 import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { hfChildEnv } from './hfToken.js';
 import { trackedRenderMap } from './renderActivity.js';
@@ -125,13 +125,17 @@ const MUSCRIPTOR_INSTALL_HINT =
  * Python (the buildSidecarArgs pattern from pipeline/musicGen.js).
  */
 export function buildMuscriptorArgs({ pythonPath, scriptPath = MUSCRIPTOR_SCRIPT, audioPath, outputPath, model }) {
+  const size = resolveMuscriptorModel(model);
   return {
     bin: pythonPath,
     args: [
       scriptPath,
       '--audio', audioPath,
       '--output', outputPath,
-      '--model', resolveMuscriptorModel(model),
+      '--model', size,
+      '--revision', MUSCRIPTOR_REVISIONS[size],
+      '--beat-revision', MUSCRIPTOR_BEAT_CHECKPOINT.revision,
+      '--beat-sha256', MUSCRIPTOR_BEAT_CHECKPOINT.sha256,
     ],
   };
 }
