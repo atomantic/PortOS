@@ -150,6 +150,29 @@ describe('PublishKitPanel (#9281)', () => {
     }
   });
 
+  it.each(['1:1', '9:16'])('offers only the vertical length for a %s release and builds with the choice', async (aspectRatio) => {
+    const request = vi.spyOn(apiCore, 'request').mockResolvedValue({ jobId: 'kit-job' });
+    vi.stubGlobal('EventSource', MockEventSource);
+    function Harness() {
+      const project = { id: 'mp-1', renderHistoryId: 'r1', source: { timelineId: 't1' }, treatment: { brief: { aspectRatio } } };
+      const publishKit = useMusicVideoPublishKit({ project, replaceProject: vi.fn() });
+      return <PublishKitPanel project={project} publishKit={publishKit} enabledTargets={['shorts']} />;
+    }
+    const view = render(<Harness />);
+    expandAll();
+    expect(screen.queryByLabelText('Vertical 9:16 layout')).not.toBeInTheDocument();
+    const length = screen.getByLabelText('Vertical length');
+    expect(length).toHaveValue('full');
+    fireEvent.change(length, { target: { value: 'hook' } });
+    fireEvent.change(length, { target: { value: 'full' } });
+    fireEvent.click(screen.getByRole('button', { name: /build publishing kit/i }));
+    await waitFor(() => expect(request).toHaveBeenCalledWith('/music-video/mp-1/publish-kit/build',
+      expect.objectContaining({ body: expect.stringContaining('"span":"full"') })));
+    view.unmount();
+    request.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it('drafts copy from the notes, only well-formed links and only what is ticked', async () => {
     const k = hook();
     const project = { id: 'mv-1', name: 'Example Song', renderHistoryId: 'rh-1', lyricCues: [{ text: 'a line', startSec: 1 }, { text: 'untimed' }], productionRuns: [{ usage: { spentUsd: 4.5 } }] };

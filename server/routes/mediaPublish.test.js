@@ -207,4 +207,46 @@ describe('publishing a Film or Timeline render', () => {
     expect(selected.body).toMatchObject({ trackId: 'score', songTitle: 'Soundtrack', name: 'Full cut', renderHistoryId: 'original' });
     expect((await request(app).patch(path).send({ trackId: null })).body.trackId).toBeNull();
   });
+
+  it('clears a Paint reservation with no job on read, but leaves a fresh or live one alone', async () => {
+    const { __setYoutubeThumbnailDepsForTests } = await import('../services/musicVideo/youtubeThumbnail.js');
+    const { __setCoverArtDepsForTests } = await import('../services/musicVideo/coverArt.js');
+    const stamp = (pending) => { state.records.get('mp-original').publishKit.youtubeThumbnail = { pending, lastError: null }; };
+    await request(app).patch(copy).send({ youtube: { title: 'Film title' } });
+    const stale = { requestId: 'req-dead', jobId: null, mode: 'codex', requestedAt: new Date(Date.now() - 3 * 60 * 1000).toISOString() };
+    __setYoutubeThumbnailDepsForTests({ jobStatus: async () => null });
+    try {
+      stamp(stale);
+      const healed = await request(app).get(`${releases}/mp-original`);
+      expect(healed.status).toBe(200);
+      expect(healed.body.publishKit.youtubeThumbnail).toMatchObject({ pending: null, lastError: 'The render job no longer exists' });
+      expect(state.records.get('mp-original').publishKit.youtubeThumbnail.pending).toBeNull();
+
+      const fresh = { requestId: 'req-fresh', jobId: null, mode: 'codex', requestedAt: new Date().toISOString() };
+      stamp(fresh);
+      expect((await request(app).get(`${releases}/mp-original`)).body.publishKit.youtubeThumbnail.pending).toMatchObject({ requestId: 'req-fresh' });
+      stamp({ ...stale, jobId: 'job-live' });
+      __setYoutubeThumbnailDepsForTests({ jobStatus: async () => 'running' });
+      expect((await request(app).get(`${releases}/mp-original`)).body.publishKit.youtubeThumbnail.pending).toMatchObject({ jobId: 'job-live' });
+    } finally {
+      __setYoutubeThumbnailDepsForTests({});
+    }
+
+    __setCoverArtDepsForTests({ jobStatus: async () => null });
+    try {
+      state.records.get('mp-original').publishKit.coverArt = { pending: { requestId: 'cover-dead', jobId: null, requestedAt: stale.requestedAt }, lastError: null };
+      const cover = await request(app).get(`${releases}/mp-original`);
+      expect(cover.body.publishKit.coverArt).toMatchObject({ pending: null, lastError: 'The render job no longer exists' });
+    } finally {
+      __setCoverArtDepsForTests({});
+    }
+  });
+
+  it('reads a release without a reservation without writing it', async () => {
+    await request(app).patch(copy).send({ youtube: { title: 'Film title' } });
+    const before = JSON.stringify(state.records.get('mp-original'));
+    const res = await request(app).get(`${releases}/mp-original`);
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(state.records.get('mp-original'))).toBe(before);
+  });
 });

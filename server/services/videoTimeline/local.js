@@ -372,7 +372,9 @@ export async function resolveTimeline(rawProject, { pictureOnly = false } = {}) 
     // outlast a clip that has since been shortened (a negative fade start
     // renders as an all-black segment).
     const { inSec, outSec, duration, fadeInSec, fadeOutSec } = resolveClipSpan(seg, historySourceDuration(entry));
-    if (duration < minTrimSec(entry.fps)) {
+    // The editor builds a one-frame trim as `inSec + minTrimSec`, and `(a + b) - a` can land a
+    // float ulp under `b`. Tolerate that, as clampFades does, so a frame the editor saved renders.
+    if (duration < minTrimSec(entry.fps) - 1e-6) {
       throw new ServerError(`Clip ${i} trim too short — must be ≥ 1 frame`, {
         status: 400, code: 'CLIP_TOO_SHORT', context: { index: i, clipId: seg.clipId },
       });

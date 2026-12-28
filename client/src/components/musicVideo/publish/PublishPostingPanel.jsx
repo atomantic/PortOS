@@ -99,7 +99,7 @@ const FIT_REASONS = {
 const SEEKED_MODES = ['document', 'code', 'eidoverse'];
 
 /**
- * A fitted cut (the 16:9 master over a blurred fill of itself) reads as a square on a phone
+ * A fitted cut (the master over a blurred fill of itself) reads as a square on a phone
  * (#10860). Say so, and for a composition that can lay itself out at 9:16, offer a native render
  * of the same window: it becomes the newest cut, so the next fill posts it.
  */
@@ -109,7 +109,7 @@ function FittedCutNotice({ project, cut, excerpts }) {
   return (
     <div className="sm:col-span-2 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs space-y-1.5">
       <p role="status">
-        This cut is fitted: the 16:9 frame over a blurred copy of itself, so it reads as a square on a phone
+        This cut is fitted: the frame over a blurred copy of itself, so it reads as a square on a phone
         {FIT_REASONS[cut.fitReason] ? ` (${FIT_REASONS[cut.fitReason]})` : ''}.
       </p>
       {canRender && (

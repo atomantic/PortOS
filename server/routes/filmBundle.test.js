@@ -34,6 +34,8 @@ const { addItem, getCollection, removeItem, updateCollection } = await import('.
 const { readFilmBundleArchive, writeFilmBundleArchive } = await import('../services/writersRoom/filmBundleArchive.js');
 const { planFilmBundleImport } = await import('../services/writersRoom/filmBundleImportPlan.js');
 const { default: routes } = await import('./writersRoom.js');
+const { filmScript } = await import('../lib/film/filmScript.js');
+const { saveFilmCreditsShot } = await import('../services/writersRoom/filmCredits.js');
 const app = express();
 app.use(express.json());
 app.use('/api/writers-room', routes);
@@ -351,4 +353,47 @@ it('chooses a poster for the library cover, falls back when its file is gone, cl
     expect('posterFile' in await cleared.json()).toBe(false);
     expect(await cover()).toBe('slate.png');
   } finally { await closeLoopbackServer(server); }
+});
+
+it('carries a credits card\'s background picture through a bundle so the imported card can be edited', async () => {
+  await mkdir(PATHS.images, { recursive: true });
+  await writeFile(join(PATHS.images, 'credits-backdrop.png'), 'fictional credits backdrop');
+  await writeFile(join(PATHS.images, 'credits-art.png'), 'fictional finished artwork');
+  const work = await createWork({ title: 'Fictional credits film', kind: 'screenplay' });
+  const credits = { enabled: true, title: 'The End', durationSec: 4, backgroundImageId: 'credits-backdrop.png' };
+  const card = backgroundImageId => `[[CREDITS ${encodeURIComponent(JSON.stringify({ credits: { ...credits, backgroundImageId }, artworkImageId: null }))}]]`;
+  // The earlier version names a picture that is already gone; that must not block the export.
+  await saveDraftBody(work.id, `[[SHOT credits 4s]]\n${card('gone.png')}\n`);
+  await snapshotDraft(work.id, { label: 'Revision' });
+  const artCard = `[[CREDITS ${encodeURIComponent(JSON.stringify({ credits, artworkImageId: 'credits-art.png' }))}]]`;
+  await saveDraftBody(work.id, `[[SHOT credits 4s]]\n${artCard}\n[[TAKE credits-art.png]]\n`);
+  // Stand in for the card encoder; only loaded when the imported card is saved again.
+  vi.doMock('../services/musicVideo/statsOutro.js', () => ({ renderStatsOutroClip: vi.fn(async () => {}) }));
+  vi.doMock('../services/videoUpload.js', () => ({ saveUploadedGalleryVideoFile: vi.fn(async () => ({ filename: 'rerendered-card.mp4' })) }));
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const exported = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+    expect(exported.status).toBe(200);
+    const form = new FormData();
+    form.append('file', new Blob([await exported.arrayBuffer()]), 'film.zip');
+    const imported = (await (await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form })).json()).work;
+    const opened = await (await fetch(`${base}/api/writers-room/works/${imported.id}`)).json();
+    const saved = filmScript(opened.activeDraftBody).scenes[0].creditsCard;
+    const backdrop = saved.credits.backgroundImageId;
+    expect(backdrop).not.toBe('credits-backdrop.png');
+    expect(await readFile(join(PATHS.images, backdrop), 'utf8')).toBe('fictional credits backdrop');
+    expect(await readFile(join(PATHS.images, saved.artworkImageId), 'utf8')).toBe('fictional finished artwork');
+    expect(opened.activeDraftBody).toContain(`[[TAKE ${saved.artworkImageId}]]`);
+    const draft = opened.drafts.find(item => item.id === opened.activeDraftVersionId);
+    const edited = await saveFilmCreditsShot(imported.id, {
+      baseDraft: { id: draft.id, contentHash: draft.contentHash }, shotId: 'credits',
+      credits: { ...saved.credits, title: 'Fin' },
+    });
+    expect(filmScript(edited.work.activeDraftBody).scenes[0].creditsCard.credits).toMatchObject({ title: 'Fin', backgroundImageId: backdrop });
+  } finally {
+    vi.doUnmock('../services/musicVideo/statsOutro.js');
+    vi.doUnmock('../services/videoUpload.js');
+    await closeLoopbackServer(server);
+  }
 });

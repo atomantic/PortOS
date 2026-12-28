@@ -27,7 +27,7 @@ import { createProjectJobRunner } from './projects/projectJobRunner.js';
 import { requireProject, mutateProjectRecord, isMediaRelease, publishPage } from '../mediaPublish/owners.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { kitCutWindows, SOCIAL_VIDEO_ARGS } from './socialCuts.js';
-import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
+import { matchesMusicVideoAspect, musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 import { publishCropRect } from '../../lib/musicVideo/musicVideoPublishCrop.js';
 import { clipMirrored } from '../../lib/musicVideo/musicVideoLayers.js';
 import { defaultVerticalFrameOptions, projectTimedLyricLines, verticalSongSeconds, VERTICAL_SONG_LIMIT_SEC } from '../../lib/musicVideo/musicVideoVerticalFrame.js';
@@ -45,6 +45,8 @@ import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 const projectBuilds = admittedRenderMap('music-video-publish-kit', { noun: 'publishing kit build', link: publishPage });
 // 9:16 canvas: the full frame fitted to width over a blurred, cover-scaled copy of itself, so edge text is never cropped.
 export const VERTICAL_FIT_FILTER = 'split[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:4[b];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[f];[b][f]overlay=(W-w)/2:(H-h)/2,setsar=1';
+// A master already 9:16 fills the canvas; cover rather than fit, so a near-exact size (768x1344) gets no blurred slivers.
+const VERTICAL_NATIVE_FILTER = 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1';
 const AUDIO_ARGS = [...AAC_ENCODE_ARGS, ...STRIP_METADATA_ARGS, '-movflags', '+faststart'];
 
 export const projectPublishKit = (project) => (project?.publishKit && typeof project.publishKit === 'object' ? project.publishKit : {});
@@ -220,11 +222,15 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
     const songOnly = verticalOptions?.span === 'song';
     const fullVertical = verticalOptions?.span === 'full' && durationSec > 0;
     const fromStart = songOnly || fullVertical;
-    const framedVertical = verticalOptions?.mode === 'framed' && musicVideoAspect(project) === '16:9';
+    const landscape = musicVideoAspect(project) === '16:9';
+    const framedVertical = verticalOptions?.mode === 'framed' && landscape;
     // Song only runs from the song's first note (after the cold open) for the song's length, at most 3:00.
     const songSeconds = songOnly ? verticalSongSeconds(project, durationSec, { songSec, leadSec: lead }) : 0;
     if (songOnly && !(songSeconds > 0)) throw new Error('Cannot determine the song length for the vertical export.');
     const vertical = songOnly ? { startSec: lead, endSec: lead + songSeconds } : fullVertical ? { startSec: 0, endSec: durationSec } : hookVertical;
+    // Judged from the file: a release calls every portrait render 9:16, and a brief can change after the final.
+    const masterSize = vertical && !landscape ? await probeVideoStreamInfo(masterPath) : null;
+    const portraitMaster = matchesMusicVideoAspect(masterSize?.width, masterSize?.height, '9:16');
     const verticalFade = !fromStart || (songOnly && songSeconds === VERTICAL_SONG_LIMIT_SEC && durationSec > vertical.endSec);
     const verticalLabel = vertical
       ? (fullVertical ? `Vertical 9:16 full (${Math.round(vertical.endSec - vertical.startSec)}s)` : `Vertical 9:16 ${songOnly ? 'song ' : ''}${Math.round(vertical.endSec - vertical.startSec)}s`)
@@ -237,11 +243,12 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
       ...(teaser ? [{ kind: 'teaser', label: `Teaser ${Math.round(teaser.endSec - teaser.startSec)}s`, filename: `${stem}-teaser.mp4`, window: teaser,
         args: ['-ss', String(teaser.startSec), '-t', String(teaser.endSec - teaser.startSec), '-i', masterPath, ...SOCIAL_VIDEO_ARGS,
           '-af', `asetpts=PTS-STARTPTS${edgeFadeFilter(teaser.endSec - teaser.startSec)}`, ...AUDIO_ARGS] }] : []),
-      // #10150: Shorts/TikTok/Reels need 9:16. Supports framed 16:9 (header + footer inside TikTok safe zone),
-      // custom horizontal crop, native 9:16 composition reflow, or blurred-fit fallback (#10377).
-      ...(vertical && (framedVertical || rect || musicVideoAspect(project) === '16:9') ? [{
+      // #10150: Shorts/TikTok/Reels need 9:16, whatever shape the master is. A 16:9 master supports framed (header +
+      // footer inside TikTok safe zone), custom horizontal crop, or native 9:16 composition reflow; a 9:16 master is
+      // used as it is, and every other case is fitted over a blurred fill (#10377).
+      ...(vertical ? [{
         kind: 'vertical-9x16', label: verticalLabel, filename: `${stem}-vertical.mp4`, window: vertical,
-        layout: framedVertical ? 'framed' : rect ? 'crop' : 'fit',
+        layout: framedVertical ? 'framed' : rect ? 'crop' : portraitMaster ? 'native' : 'fit',
         framed: framedVertical ? async (outputPath, onProgress) => {
           const { renderVerticalFramedVideo } = await import('./verticalFrameRender.js');
           const defaults = defaultVerticalFrameOptions(project);
@@ -255,14 +262,14 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
             fade: verticalFade, signal, onProgress,
           });
         } : null,
-        native: (framedVertical || rect || fromStart) ? null : async (outputPath, onProgress) => (await import('./render/excerptRender.js')).renderSeekedWindow(project, {
+        native: (framedVertical || rect || fromStart || !landscape) ? null : async (outputPath, onProgress) => (await import('./render/excerptRender.js')).renderSeekedWindow(project, {
           startSec: vertical.startSec, endSec: vertical.endSec, aspect: '9:16', fade: true, videoArgs: SOCIAL_VIDEO_ARGS, outputPath, jobId: `${jobId}-vertical`, signal, onProgress,
         }),
         args: [
           ...(vertical.startSec > 0 ? ['-ss', String(vertical.startSec)] : []),
           '-t', String(vertical.endSec - vertical.startSec), '-i', masterPath,
           ...(songOnly ? ['-t', String(songSeconds)] : []),
-          '-vf', rect ? `crop=${rect.width}:${rect.height}:${rect.x}:${rect.y}:exact=1,scale=1080:1920,setsar=1` : VERTICAL_FIT_FILTER, ...SOCIAL_VIDEO_ARGS,
+          '-vf', rect ? `crop=${rect.width}:${rect.height}:${rect.x}:${rect.y}:exact=1,scale=1080:1920,setsar=1` : portraitMaster ? VERTICAL_NATIVE_FILTER : VERTICAL_FIT_FILTER, ...SOCIAL_VIDEO_ARGS,
           '-af', `asetpts=PTS-STARTPTS${verticalFade ? edgeFadeFilter(vertical.endSec - vertical.startSec) : ''}`, ...AUDIO_ARGS,
         ],
       }] : []),

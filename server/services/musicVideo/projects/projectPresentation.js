@@ -13,6 +13,7 @@ import { presentProjectAutonomousRun, presentProjectAutoReviews, presentProjectC
 import { withCatalogCheckin } from '../catalogCheckin.js';
 import { musicVideoCompletionOverride } from '../../../lib/musicVideo/musicVideoCompletion.js';
 import { peekBoardUndo } from '../boardUndo.js';
+import { reconcileInterruptedImageRenders } from '../interruptedImageRenders.js';
 
 /** Classify only final render evidence, without projecting historical takes or reading unrelated ledgers. */
 export async function readProjectCompletion(project, { reads, requireCatalog = false, onCatalogUnavailable } = {}) {
@@ -79,15 +80,7 @@ export function presentProjectRecord(project, { film = null, songAudioChange = n
 // `catalogCheckinResolved`: the project came from getProject in this request, which already
 // resolved its catalog check-in; resolving it again only repeats every linked catalog read (#16210).
 export async function presentProjectForRead(project, { catalogCheckinResolved = false } = {}) {
-  let current = project;
-  if (current?.publishKit?.youtubeThumbnail?.pending) {
-    const { reconcileInterruptedYoutubeThumbnail } = await import('../youtubeThumbnail.js');
-    current = await reconcileInterruptedYoutubeThumbnail(current);
-  }
-  if (current?.publishKit?.coverArt?.pending) {
-    const { reconcileInterruptedCoverArt } = await import('../coverArt.js');
-    current = await reconcileInterruptedCoverArt(current);
-  }
+  let current = await reconcileInterruptedImageRenders(project);
   if (current?.songRevision?.status === 'generating' || current?.songRevision?.retime?.status === 'running') {
     const { reconcileInterruptedSongRevision } = await import('../songRevision.js');
     current = await reconcileInterruptedSongRevision(current);

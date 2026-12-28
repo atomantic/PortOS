@@ -128,6 +128,17 @@ describe('buildPublishPayload (#9282)', () => {
     expect(() => buildPublishPayload('tiktok', project({}, []))).toThrow(/9:16 social cut/);
   });
 
+  it('tells a release to build the kit, and posts its kit vertical in either layout', () => {
+    const release = (exports) => ({ ...project({ exports }, []), source: { kind: 'film', timelineId: 't1' } });
+    for (const target of ['shorts', 'tiktok', 'instagram']) {
+      expect(() => buildPublishPayload(target, release([]))).toThrow('Build the publishing kit first: it makes the 9:16 cut');
+      for (const layout of ['native', 'fit']) {
+        const built = release([{ kind: 'vertical-9x16', filename: 'vertical.mp4', startSec: 0, endSec: 30, layout }]);
+        expect(buildPublishPayload(target, built)).toMatchObject({ video: { name: 'vertical.mp4' } });
+      }
+    }
+  });
+
   it('uses the kit fit-with-fill vertical encode for a 16:9 render with no social cut, and only while the kit is fresh (#10150)', () => {
     const exports = [{ kind: 'vertical-9x16', filename: 'vertical.mp4', startSec: 5, endSec: 35 }];
     const wide = { ...project({ exports, master: { filename: 'master.mp4', renderHistoryId: 'r1' } }, []), renderHistoryId: 'r1' };

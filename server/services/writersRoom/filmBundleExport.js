@@ -8,7 +8,7 @@ import { basename, extname, join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
-import { filmScript } from '../../lib/film/filmScript.js';
+import { filmCreditsImages, filmScript } from '../../lib/film/filmScript.js';
 import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { getWork } from './local.js';
 import { queueWorkWrite, wrDraftPath } from './_shared.js';
@@ -98,6 +98,12 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus
       for (const take of filmTakeReferences(body)) {
         const shot = scenes.find(scene => scene.takes.some(item => item.filename === take.filename));
         references.push({ ...take, use: `take${shot ? ` of shot ${shot.sceneId}` : ''} in ${version}` });
+      }
+      // Like the poster, a picture already gone is left out: the rendered card still plays.
+      for (const { shotId, file, use } of filmCreditsImages(body)) {
+        if (await lstat(join(PATHS.images, file)).then(info => info.isFile(), () => false)) {
+          references.push({ use: `credits ${use} of shot ${shotId} in ${version}`, area: 'images', filename: file });
+        }
       }
       for (const track of draft.soundtrack?.tracks ?? []) for (const filename of trackFilenames(track)) {
         references.push({ use: `soundtrack of ${version}`, area: 'music', filename });

@@ -155,6 +155,14 @@ describe('Data Manager rebuildable cache policy', () => {
 });
 
 describe('purgeCategory — category-scoped categories keep their behavior', () => {
+  it('refuses to purge video thumbnails, which hold cover art and posters nothing rebuilds', async () => {
+    mkdirSync(dataPath('video-thumbnails'), { recursive: true });
+    writeFileSync(dataPath('video-thumbnails', 'cover-track.jpg'), 'jpg');
+    await expect(purgeCategory('video-thumbnails')).rejects.toMatchObject({ status: 403, code: 'CATEGORY_NOT_PURGEABLE' });
+    await expect(purgeCategory('video-thumbnails', { subPath: 'cover-track.jpg' })).rejects.toMatchObject({ status: 403, code: 'CATEGORY_NOT_PURGEABLE' });
+    expect(existsSync(dataPath('video-thumbnails', 'cover-track.jpg'))).toBe(true);
+  });
+
   it('purges local model assessments and keeps jev decision history and the abuse guard agreement counts', async () => {
     await purgeCategory('local-llm');
     expect(existsSync(dataPath('local-llm', 'assessments'))).toBe(false);

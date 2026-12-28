@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { mkdirSync, writeFileSync, } from 'node:fs';
 import { join } from 'node:path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
+import { minTrimSec } from '../../lib/video/videoTimelineSourceSpans.js';
 
 // resolveTimeline is where the lane model meets the filesystem: it verifies
 // every source, picks the canonical canvas, probes audio presence and bed
@@ -89,6 +90,26 @@ describe('resolveTimeline — sources', () => {
     await expect(resolveTimeline(project({
       segments: [{ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 0.001 }],
     }))).rejects.toMatchObject({ code: 'CLIP_TOO_SHORT' });
+  });
+
+  it('accepts a one-frame trim the editor makes at any start position, at each frame rate', async () => {
+    // The editor builds a one-frame trim as inSec + minTrimSec(fps); float rounding of that sum
+    // must not make the render refuse a frame the editor accepted.
+    const failures = [];
+    for (const fps of [24, 25, 30, undefined]) {
+      const stored = fps ? { fps, numFrames: fps * 10 } : { fps: undefined, numFrames: undefined, durationSec: 10 };
+      h.history = [historyEntry(CLIP_A, stored)];
+      for (let k = 0; k < 240; k++) {
+        const inSec = k * 0.0371;
+        const outSec = inSec + minTrimSec(fps);
+        try {
+          await resolveTimeline(project({ segments: [{ type: 'clip', clipId: CLIP_A, inSec, outSec }] }));
+        } catch (err) {
+          failures.push({ fps, inSec, code: err.code });
+        }
+      }
+    }
+    expect(failures).toEqual([]);
   });
 
   it('clamps an out point past the source duration', async () => {

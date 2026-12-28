@@ -9,6 +9,7 @@ import { validateRequest } from '../../lib/validateRequest.js';
 import { writersRoomWorkUpdateSchema } from '../../lib/writersRoomValidation.js';
 import { catalogMediaAttachSchema } from '../../lib/catalog/catalogValidation.js';
 import { z } from '../../lib/schema/index.js';
+import { renameFilmCreditsImages } from '../../lib/film/filmScript.js';
 import { finishingWithDesignsOff } from '../../lib/film/title/titleDesign.js';
 import { sanitizeBibleList } from '../../lib/story/storyBible.js';
 import { planFilmBundleImport } from './filmBundleImportPlan.js';
@@ -160,7 +161,8 @@ export async function importFilmBundlePlan(plan, archiveHash) {
       bibles.characters = bibles.characters.map(character => ({ ...character, referenceSheetRequests: {} }));
       const drafts = sourceWork.drafts.map((source, index) => {
         const id = draftIds.get(source.id);
-        const body = remapFilmTakeReferences(bodies.get(source.id), published);
+        const body = renameFilmCreditsImages(remapFilmTakeReferences(bodies.get(source.id), published),
+          filename => published.get(sourceKey('images', filename))?.filename ?? filename);
         const takeOf = filename => (published.get(sourceKey('videos', filename)) ?? published.get(sourceKey('images', filename)))?.filename ?? filename;
         const remapAudio = audio => ({ ...audio, filename: published.get(sourceKey('music', audio.filename)).filename,
           ...(audio.runwayCue ? { runwayCue: { ...audio.runwayCue, picture: audio.runwayCue.picture.map(shot => {

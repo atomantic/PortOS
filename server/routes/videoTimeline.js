@@ -37,8 +37,9 @@ router.get('/releases', asyncHandler(async (req, res) => {
 
 router.get('/releases/:id', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
+  const { reconcileInterruptedImageRenders } = await import('../services/musicVideo/interruptedImageRenders.js');
   const { readRelease } = await import('../services/mediaPublish/releases.js');
-  const release = await readRelease(req.params.id);
+  const release = await reconcileInterruptedImageRenders(await readRelease(req.params.id));
   const { getActivePublishKitBuild } = await import('../services/musicVideo/publishKit.js');
   const { activeDcp } = await import('../services/musicVideo/dcp.js');
   res.json({ ...release, activePublishKitBuild: getActivePublishKitBuild(release.id), activeDcpBuild: activeDcp(release.id) });

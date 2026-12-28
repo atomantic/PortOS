@@ -50,12 +50,14 @@ const readPercent = (frame) => (Number.isFinite(frame.progress) ? frame.progress
 export default function useMusicVideoPublishKit({ project, replaceProject, reloadProject = getMusicVideoProject } = {}) {
   const projectId = project?.id || null;
   const renderHistoryId = project?.renderHistoryId;
-  const canCrop = !!renderHistoryId && musicVideoAspect(project) === '16:9';
+  // Framing and cropping reshape a 16:9 final only; other shapes keep just the vertical length.
+  const landscape = musicVideoAspect(project) === '16:9';
+  const canCrop = !!renderHistoryId && landscape;
   const [cropDraft, setCrop] = useState(null);
-  const crop = cropDraft?.projectId === projectId ? cropDraft : null;
+  const crop = landscape && cropDraft?.projectId === projectId ? cropDraft : null;
   const [verticalState, setVerticalState] = useState(null);
   const activeVertical = verticalState?.projectId === projectId ? verticalState : null;
-  const verticalMode = activeVertical?.mode || (crop ? 'crop' : 'auto');
+  const verticalMode = (landscape && activeVertical?.mode) || (crop ? 'crop' : 'auto');
   const verticalSpan = activeVertical?.span || (verticalMode === 'framed' || project?.source?.timelineId ? 'full' : 'hook');
   const verticalFrame = activeVertical?.frame || defaultVerticalFrameOptions(project);
   let cropBlockedReason = null;

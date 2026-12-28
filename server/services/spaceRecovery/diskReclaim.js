@@ -28,10 +28,11 @@ import { clearSimulatorStorage, isSimulatorStorageId, listSimulatorStorage } fro
 // local snapshot of a sync conflict, which Sharing can restore), SuperCollider scratch and code-animation
 // export staging (a running or queued job can hold them, and neither has a busy check), backups and DB dumps (recovery copies), cloned repos, AI runs,
 // screenshots, browser downloads and profile (user or session data), and the Python runtime.
+// Also absent: video-thumbnails. It holds cover art, YouTube thumbnails and video posters that
+// nothing rebuilds on request, so a whole-folder purge would delete them for good.
 export const RECLAIMABLE_DATA_CATEGORIES = Object.freeze([
   'image-clean-tmp',
   'federated-media-inbox',
-  'video-thumbnails',
   'video-poster-thumbnails',
   'image-thumbnails',
   'image-covers',
