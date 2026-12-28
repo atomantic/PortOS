@@ -335,12 +335,29 @@ describe('buildSlashdoSection — inline budget vs file pointer', () => {
     expect(section).not.toContain(small);
     expect(section).toContain(PATH);
     expect(section).toContain('relative to the file containing that reference');
+    expect(section).toContain('Invoke shell assets by their resolved absolute path, without changing the managed repository working directory');
   });
 
   it('inlines an over-budget body when no path is offered (an api provider has no file tools)', () => {
     const section = buildSlashdoSection(codex(), big);
     expect(section).toContain(big);
     expect(section).not.toContain('slashdo-resolved');
+  });
+
+  it('uses the actual pinned helper path for repository-native gates, including transitive bundles', () => {
+    // The root entrypoint may only name another library (e.g. better-swift).
+    const nestedBody = 'Read lib/swift-pipeline-inputs.md.';
+    const section = buildSlashdoSection(codex(), nestedBody, { bodyPath: PATH, nativeLane: true });
+    expect(section).toContain('/install/data/cos/slashdo-resolved/lib/native-xcode.sh');
+    expect(section).toContain('SLASHDO_NATIVE_XCODE');
+    expect(section).toContain('do not select a globally installed helper');
+    expect(section).toContain('Preserve the complete repository validation gate');
+    expect(section).toContain('report native validation blocked');
+    expect(section).toContain('Do not bypass the lane with raw xcodebuild');
+    const eager = buildSlashdoSection(codex(), nestedBody, { nativeLane: true });
+    expect(eager).toContain('report native validation blocked');
+    expect(eager).not.toContain('/install/data/cos/slashdo-resolved/lib/native-xcode.sh');
+    expect(buildSlashdoSection(codex(), small)).not.toContain('native validation blocked');
   });
 
   it('pins --review-with whenever the body was pruned, so the run matches the body it got', () => {

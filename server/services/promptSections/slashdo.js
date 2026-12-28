@@ -102,6 +102,7 @@ async function resolveManagedProcedure(command, { hasFileTools, skipIncludes = [
   const bundle = hasFileTools ? await loadSlashdoBundle(command, options) : null;
   let body = hasFileTools ? bundle?.body : await loadSlashdoFile(command, options);
   if (!body) throw new Error(`Bundled slashdo procedure unavailable: ${command}`);
+  const nativeLane = bundle ? Object.hasOwn(bundle.files, 'native-xcode.sh') : body.includes('native-xcode.');
   const hasDeferredFiles = !!bundle && Object.keys(bundle.files).length > 0;
   const overBudget = !!body && body.length > SLASHDO_INLINE_BUDGET_CHARS;
   if (overBudget && !hasFileTools) {
@@ -117,7 +118,7 @@ async function resolveManagedProcedure(command, { hasFileTools, skipIncludes = [
         return null;
       })
     : null;
-  return { body, bodyPath };
+  return { body, bodyPath, nativeLane };
 }
 
 /** Scheduled replan retains a placeholder until the actual provider is known. */
@@ -176,7 +177,7 @@ export async function applySlashdoInvocation(task, {
     skipIncludes, reviewWith, reviewerEffortNote, explicitReviewWith,
   } = resolveSlashdoReviewContract(task, { codeReviewDefaults, defaultReviewers });
 
-  const { body, bodyPath } = await resolveManagedProcedure(command, { hasFileTools, skipIncludes });
+  const { body, bodyPath, nativeLane } = await resolveManagedProcedure(command, { hasFileTools, skipIncludes });
   const delegatesPath = hasFileTools ? await stageSlashdoDelegateIndex(command) : null;
 
   // Plan-only supplies destination/approval flags as slashdo args, so preserve
@@ -184,6 +185,7 @@ export async function applySlashdoInvocation(task, {
   const includeTaskContext = isTruthyMeta(task.metadata?.planOnly);
   const section = buildSlashdoSection(resolved, body, {
     bodyPath,
+    nativeLane,
     delegatesPath,
     reviewWith,
     reviewerEffortNote,

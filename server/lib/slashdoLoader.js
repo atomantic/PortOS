@@ -33,7 +33,20 @@ async function renderBundle(content, options, slashdoDir = DEFAULT_SLASHDO_DIR) 
   // prevent unrelated server modules from loading. Slashdo owns reference and
   // conditional semantics for installed skills and embedded prompts alike.
   const { default: transformer } = await import(pathToFileURL(join(slashdoDir, 'src/transformer.js')).href);
-  return transformer.buildPromptBundle(content, join(slashdoDir, 'lib'), options);
+  const bundle = transformer.buildPromptBundle(content, join(slashdoDir, 'lib'), options);
+  if (!options.defer) return bundle;
+  // Embedded slashdo emits shell asset paths relative to the workflow root.
+  // Supporting markdown lives inside lib/, alongside those assets; normalize
+  // only shipped shell references there so the caller's containing-file rule
+  // resolves to a real file, not lib/lib/runner.sh. Keep entrypoint paths and
+  // the executable bytes unchanged.
+  const files = Object.fromEntries(Object.entries(bundle.files).map(([name, text]) => [name,
+    name.endsWith('.md')
+      ? text.replace(/(?<![\w./-])lib\/([A-Za-z0-9._-]+\.sh)(?![\w.-])/g,
+        (reference, asset) => Object.hasOwn(bundle.files, asset) ? `./${asset}` : reference)
+      : text,
+  ]));
+  return { ...bundle, files };
 }
 
 /**
@@ -154,7 +167,7 @@ export async function stageSlashdoDelegateIndex(command, { slashdoDir = DEFAULT_
       entries.push(`- /do:${name}: \`${path}\``);
     }
     if (!entries.length) return null;
-    const index = ['# Pinned slashdo delegation entrypoints', 'Read only the selected procedure and pass the original delegated arguments. Resolve its library references relative to that procedure. Do not load installed workflow files, even when the procedure names an installed path.', ...entries.sort()].join('\n');
+    const index = ['# Pinned slashdo delegation entrypoints', 'Read only the selected procedure and pass the original delegated arguments. Resolve each supporting path relative to the file containing it; invoke shell assets using the resolved absolute path without changing the managed repository working directory. For native Xcode validation, use the delegated procedure pinned native-xcode.sh asset and set SLASHDO_NATIVE_XCODE to its resolved absolute path for repository validation entrypoints supporting that override. If the pinned helper cannot be resolved, report native validation blocked rather than using raw xcodebuild or another installed helper. Preserve the repository gate. Do not load installed workflow files, even when the procedure names an installed path.', ...entries.sort()].join('\n');
     return writeResolvedSlashdoBody('slashdo-delegates', index);
   })();
   delegateIndexes.set(key, work);

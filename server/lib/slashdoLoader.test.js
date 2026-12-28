@@ -133,6 +133,50 @@ describe.skipIf(!hasSubmodule)('slashdo rendering adapter', () => {
     expect(eager).not.toContain('!read');
   });
 
+  it('resolves root and nested shell references without changing staged executable bytes', async () => {
+    const script = '#!/usr/bin/env bash\nprintf "synthetic fixture\\n"\n';
+    write(join(fixtureRoot, 'lib/fixture-runner.sh'), script);
+    write(join(fixtureRoot, 'lib/native-helper.md'), 'Run `bash ~/.claude/lib/fixture-runner.sh`; leave `lib/not-shipped.sh` as an example.');
+    write(join(fixtureRoot, 'commands/do/native-test.md'), 'Run `bash ~/.claude/lib/fixture-runner.sh`.\n!read lib/native-helper.md');
+    const bundle = await loadSlashdoBundle('native-test', fixtureOptions);
+    const staged = await writeResolvedSlashdoBody('native-test', bundle.body, { files: bundle.files });
+    const nested = join(dirname(staged), 'lib/native-helper.md');
+    const rootRef = readFileSync(staged, 'utf8').match(/bash (lib\/fixture-runner\.sh)/)[1];
+    const nestedRef = readFileSync(nested, 'utf8').match(/bash (\.\/fixture-runner\.sh)/)[1];
+    expect(join(dirname(staged), rootRef)).toBe(join(dirname(nested), nestedRef));
+    expect(readFileSync(join(dirname(nested), nestedRef), 'utf8')).toBe(script);
+    expect(readFileSync(nested, 'utf8')).toContain('lib/not-shipped.sh');
+  });
+
+  it.each(['next', 'pr', 'better-swift'])('stages the real native lane and existing runner for %s', async (command) => {
+    const root = join(import.meta.dirname, '../../lib/slashdo');
+    const bundle = await loadSlashdoBundle(command, { stripFrontmatter: true });
+    const staged = await writeResolvedSlashdoBody(command, bundle.body, { files: bundle.files });
+    const docPath = join(dirname(staged), 'lib/native-xcode.md');
+    const doc = readFileSync(docPath, 'utf8');
+    const helperRef = doc.match(/bash (\.\/native-xcode\.sh)/)[1];
+    expect(readFileSync(join(dirname(docPath), helperRef), 'utf8')).toBe(readFileSync(join(root, 'lib/native-xcode.sh'), 'utf8'));
+    expect(existsSync(join(dirname(docPath), 'lib/native-xcode.sh'))).toBe(false);
+    const reviewDocPath = join(dirname(staged), 'lib/local-cli-runner.md');
+    const reviewRef = readFileSync(reviewDocPath, 'utf8').match(/bash (\.\/local-cli-runner\.sh)/)[1];
+    expect(readFileSync(join(dirname(reviewDocPath), reviewRef), 'utf8')).toBe(readFileSync(join(root, 'lib/local-cli-runner.sh'), 'utf8'));
+  });
+
+  it.each(['next', 'pr', 'better-swift'])('delivers the transitive pinned helper override for %s and blocks eager fallback', async (command) => {
+    const { applySlashdoInvocation } = await import('../services/promptSections/slashdo.js');
+    const task = { description: 'Synthetic Swift validation', metadata: { slashdoCommand: command, slashdoArgs: '--review-with none' } };
+    const staged = await applySlashdoInvocation(task, { providerId: 'codex', hasFileTools: true });
+    const helper = staged.description.match(/use the pinned helper at `([^`]+native-xcode\.sh)`/)[1];
+    expect(readFileSync(helper, 'utf8')).toBe(readFileSync(join(import.meta.dirname, '../../lib/slashdo/lib/native-xcode.sh'), 'utf8'));
+    expect(staged.description).toContain('SLASHDO_NATIVE_XCODE');
+    expect(staged.description).toContain('Preserve the complete repository validation gate');
+    const eager = await applySlashdoInvocation(task, { providerId: 'codex', hasFileTools: false });
+    expect(eager.description).toContain('report native validation blocked');
+    expect(eager.description).not.toContain('use the pinned helper at `');
+    const unrelated = await applySlashdoInvocation({ ...task, metadata: { ...task.metadata, slashdoCommand: 'help' } }, { providerId: 'codex', hasFileTools: true });
+    expect(unrelated.description).not.toContain('SLASHDO_NATIVE_XCODE');
+  });
+
   it('distinguishes absent commands from missing required dependencies', async () => {
     expect(await loadSlashdoFile('no-such-command', fixtureOptions)).toBeNull();
     write(join(fixtureRoot, 'commands/do/broken.md'), '!read lib/no-such-library.md');
@@ -200,6 +244,8 @@ describe.skipIf(!hasSubmodule)('stageSlashdoDelegateIndex', () => {
     const command = readFileSync(prPath, 'utf8');
     expect(command).toContain('Local Code Review');
     expect(manifest).not.toContain('Local Code Review');
+    expect(manifest).toContain('set SLASHDO_NATIVE_XCODE to its resolved absolute path');
+    expect(manifest).toContain('report native validation blocked');
   });
 
   it('pins the referenced command closure once, guards cycles and keeps procedure bodies out of the index', async () => {
