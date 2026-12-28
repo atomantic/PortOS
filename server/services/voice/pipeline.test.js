@@ -7,7 +7,7 @@ vi.mock('../memory/memoryRetriever.js', () => ({
   getRelevantMemories: vi.fn(async () => []),
 }));
 
-import { splitSentences, isNonSpeechMarker, detectNarrationWithoutCall, requestUiText, isRetrievalShaped, buildMemoryContext } from './pipeline.js';
+import { splitSentences, isNonSpeechMarker, detectNarrationWithoutCall, requestUiText, isRetrievalShaped, buildMemoryContext, OUTSIDE_TEXT_NOTICE } from './pipeline.js';
 import { getRelevantMemories } from '../memory/memoryRetriever.js';
 
 describe('splitSentences', () => {
@@ -286,6 +286,7 @@ describe('buildMemoryContext', () => {
     ]);
     const block = await buildMemoryContext('do I prefer dark or light roast?', { hasHostControl });
     expect(block).toContain('Relevant memories');
+    expect(block).toContain(OUTSIDE_TEXT_NOTICE);
     expect(block).toContain('- User prefers dark roast coffee');
     expect(block).toContain('- User decided to use Postgres for the DB');
   });

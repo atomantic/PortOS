@@ -48,6 +48,7 @@ export const BRAIN_TOOLS = [
   {
     name: 'brain_search',
     hostControl: true,
+    outsideText: true,
     description:
       'Search the user\'s brain inbox for previously captured thoughts, notes, or ideas. Use when the user asks "what did I say about X?", "do I have any notes on Y?", or wants to recall something they captured earlier. Returns up to 5 matching entries with their capture text and date.',
     parameters: {
@@ -97,6 +98,7 @@ export const BRAIN_TOOLS = [
   {
     name: 'brain_list_recent',
     hostControl: true,
+    outsideText: true,
     description:
       'Read back the user\'s most recently captured brain-inbox entries. Use when they ask "what are my last notes?", "read me my recent captures", "what did I jot down today?".',
     parameters: {
