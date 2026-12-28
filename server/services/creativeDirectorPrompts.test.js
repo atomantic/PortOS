@@ -36,7 +36,7 @@ vi.mock('./promptService.js', () => ({
   }),
 }));
 
-const { buildTreatmentPrompt, buildEvaluatePrompt, buildPlanPrompt, buildVisualCommissionPlanPrompt } = await import('./creativeDirectorPrompts.js');
+const { buildTreatmentPrompt, buildEvaluatePrompt, buildEvaluateVisionPrompt, buildPlanPrompt, buildVisualCommissionPlanPrompt } = await import('./creativeDirectorPrompts.js');
 
 const baseProject = {
   id: 'cd-1',
@@ -291,6 +291,32 @@ describe('buildEvaluatePrompt — scene metadata', () => {
       sourceImageFile: 'hero.png',
     });
     expect(out).toContain('Strategy: seeded from image `hero.png`');
+  });
+});
+
+describe('evaluate prompts — scene retry limit', () => {
+  const video = (maxRetries) => ({ ...baseProject, workspace: 'video', videoExecution: { limits: { maxRetries } } });
+
+  it.each([
+    ['a Video project on its last allowed attempt', video(1), 1, 1, false],
+    ['a Video project that allows no retry', video(0), 0, 0, false],
+    ['a Video project with a retry to spare', video(1), 0, 1, true],
+    ['another project before its third retry', baseProject, 2, 3, true],
+    ['another project after its third retry', baseProject, 3, 3, false],
+  ])('both follow the limit for %s', async (_label, project, retryCount, limit, retriesLeft) => {
+    const scene = { ...baseScene, retryCount };
+    const agent = await buildEvaluatePrompt(project, scene);
+    const vision = buildEvaluateVisionPrompt(project, scene, 1);
+
+    expect(agent).toContain(`Retry count: ${retryCount} (max ${limit})`);
+    expect(agent.includes(`retries are still available** (\`retryCount < ${limit}\`)`)).toBe(retriesLeft);
+    expect(agent.includes('"prompt": "<refined render prompt>"')).toBe(retriesLeft);
+    expect(agent.includes(`retries are exhausted** (\`retryCount >= ${limit}\``)).toBe(!retriesLeft);
+    expect(agent.includes('"status": "failed"')).toBe(!retriesLeft);
+    expect(agent).not.toMatch(/{{[#/^]?[a-zA-Z]/);
+
+    expect(vision).toContain(`Attempt: ${retryCount + 1} of ${limit + 1} (${retriesLeft ? 'a retry is still available' : 'this is the final attempt'}`);
+    expect(vision.includes('"refinedPrompt"')).toBe(retriesLeft);
   });
 });
 

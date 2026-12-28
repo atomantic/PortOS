@@ -25,7 +25,7 @@ Your ONLY job is to evaluate a freshly-rendered scene and decide whether it work
 - Strategy: {{scene.strategy}}
 {{#scene.hasImageStrength}}- Image strength: {{scene.imageStrength}} (0–1; higher = stick closer to source image){{/scene.hasImageStrength}}
 {{^scene.hasImageStrength}}- Image strength: default (continuation: 0.85; otherwise renderer default){{/scene.hasImageStrength}}
-- Retry count: {{scene.retryCount}} (max 3)
+- Retry count: {{scene.retryCount}} (max {{scene.maxRetries}})
 - Rendered video: `/data/videos/{{scene.renderedJobId}}.mp4`
 {{#multiFrame}}
 - Sampled frames across the timeline (Read EACH ONE):
@@ -90,7 +90,8 @@ Content-Type: application/json
 ```
 Do NOT issue this POST for the retry or failed branches below — rejected renders should not enter the collection.
 
-**If the render misses the mark and retries are still available** (`retryCount < 3`): tweak the prompt and request a re-render. The server will run the new render and then send you back here for another evaluation. You may also adjust `imageStrength` (0.0–1.0) on i2v scenes — drop it (e.g. 0.85 → 0.6) when the seed image is dominating and the prompt isn't expressed; raise it (e.g. → 0.95) when continuation drifted too far from the prior scene. Omit `imageStrength` from the PATCH to leave it unchanged.
+{{#scene.retriesLeft}}
+**If the render misses the mark and retries are still available** (`retryCount < {{scene.maxRetries}}`): tweak the prompt and request a re-render. The server will run the new render and then send you back here for another evaluation. You may also adjust `imageStrength` (0.0–1.0) on i2v scenes — drop it (e.g. 0.85 → 0.6) when the seed image is dominating and the prompt isn't expressed; raise it (e.g. → 0.95) when continuation drifted too far from the prior scene. Omit `imageStrength` from the PATCH to leave it unchanged.
 ```json
 {
 {{#project.isVideo}}  "expectedWorkRevision": {{scene.workRevision}},{{/project.isVideo}}
@@ -105,8 +106,9 @@ Do NOT issue this POST for the retry or failed branches below — rejected rende
   }
 }
 ```
-
-**If retries are exhausted** (`retryCount >= 3`) and the render is still not acceptable, give up on this scene:
+{{/scene.retriesLeft}}
+{{^scene.retriesLeft}}
+**If retries are exhausted** (`retryCount >= {{scene.maxRetries}}`, so this is the final attempt) and the render is still not acceptable, give up on this scene:
 ```json
 {
 {{#project.isVideo}}  "expectedWorkRevision": {{scene.workRevision}},{{/project.isVideo}}
@@ -119,5 +121,6 @@ Do NOT issue this POST for the retry or failed branches below — rejected rende
   }
 }
 ```
+{{/scene.retriesLeft}}
 
 Then exit. The server picks up from there.

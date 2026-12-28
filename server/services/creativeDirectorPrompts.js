@@ -20,7 +20,6 @@
  */
 
 import {
-  CD_MAX_SCENE_RETRIES,
   resolveAspectDimensions,
   QUALITY_PRESETS,
   presetToRenderParams,
@@ -30,6 +29,7 @@ import { REACTOR_MIN_CLIP_SECONDS, REACTOR_MAX_CLIP_SECONDS, REACTOR_MAX_PROMPT_
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../lib/geminiWebVideo.js';
 import { GENERATION_MODE_LABELS, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT, VIDEO_GEN_MODE } from '../lib/generationModes.js';
 import { buildPrompt } from './promptService.js';
+import { sceneRetryLimit } from './creativeDirector/sceneRetryPolicy.js';
 import { PORTOS_API_URL_TOKEN } from '../lib/portosUrls.js';
 import { directorChoosesLength, hostedLengthChoices } from '../lib/creative/creativeDirectorVideoCompiler.js';
 import { FRAME_OPTIONS, fpsForModel, frameOptionsForModel } from '../lib/video/videoFrameOptions.js';
@@ -302,6 +302,7 @@ function buildEvaluateView(project, scene) {
   // Precomputed so the JSON example in the template can render `retryCount`
   // for the next attempt without the engine doing arithmetic.
   const nextRetryCount = (scene.retryCount || 0) + 1;
+  const maxRetries = sceneRetryLimit(project);
   const strategy = scene.useContinuationFromPrior
     ? 'continued from prior scene last-frame'
     : (scene.sourceImageFile
@@ -325,6 +326,8 @@ function buildEvaluateView(project, scene) {
       renderedJobId,
       retryCount: scene.retryCount || 0,
       nextRetryCount,
+      maxRetries,
+      retriesLeft: nextRetryCount <= maxRetries,
       positionLabel,
       strategy,
       hasImageStrength,
@@ -366,7 +369,8 @@ export function buildEvaluateVisionPrompt(project, scene, frameCount, { referenc
   const styleSpec = (project.styleSpec || '').trim()
     || '(none — judge against a coherent visual language derived from the project name + scene intent)';
   const retryCount = scene.retryCount || 0;
-  const retriesLeft = retryCount < CD_MAX_SCENE_RETRIES;
+  const retryLimit = sceneRetryLimit(project);
+  const retriesLeft = retryCount < retryLimit;
   const strategy = scene.useContinuationFromPrior
     ? 'continued from the prior scene\'s last frame'
     : (scene.sourceImageFile ? 'seeded from a source image (image-to-video)' : 'text-to-video');
@@ -387,7 +391,7 @@ ${referenceLine}
 - Position: ${positionLabel}
 - Intent: ${scene.intent || '(unspecified)'}
 - Render strategy: ${strategy}
-- Attempt: ${retryCount + 1} of ${CD_MAX_SCENE_RETRIES + 1} (${retriesLeft ? 'a retry is still available' : 'this is the final attempt — no retries left'})
+- Attempt: ${retryCount + 1} of ${retryLimit + 1} (${retriesLeft ? 'a retry is still available' : 'this is the final attempt — no retries left'})
 
 ## Style spec (apply to every scene)
 ${styleSpec}
