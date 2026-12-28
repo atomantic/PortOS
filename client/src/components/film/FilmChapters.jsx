@@ -185,7 +185,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
           <p className="text-xs text-port-text-muted">Prepare a cut, then choose Render MP4 beside it. Video Timeline shows progress. Return here to download the finished video.</p>
           <details className="text-xs text-port-text-muted">
             <summary className="cursor-pointer">What’s included</summary>
-            The MP4 uses saved takes, soundtrack, Film Look, shot looks, fades, transitions and glitches. Wipes and beat toggles stay preview-only. Export timeline (.otio) downloads a ZIP with an OpenTimelineIO file and its media for another editor. Looks, fades and effects are not included.
+            The MP4 uses saved takes, soundtrack, Film Look, shot looks, fades, transitions, wipes and glitches. Beat toggles stay preview-only. Export timeline (.otio) downloads a ZIP with an OpenTimelineIO file and its media for another editor. Looks, fades and effects are not included.
           </details>
           {cutDisabled && <p className="text-xs text-port-warning">Save the script and soundtrack before preparing a cut.</p>}
           {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses each shot's default take.</p>}
@@ -200,6 +200,14 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
           {cuts?.length > 0 && (
             <div className="space-y-1 pt-1">
               <p className="text-xs font-semibold">Cuts of this film</p>
+              {plan.scenes.some(({ sceneId }) => {
+                const shot = revision?.finishing?.shots?.[sceneId];
+                return shot?.wipeIn || shot?.wipeOut;
+              }) && (
+                <p className="text-xs text-port-text-muted">
+                  Cuts prepared when wipes were preview-only can look current but omit the wipes. Prepare a new cut to render them. Your timeline edits stay in the original cut.
+                </p>
+              )}
               <ul id={`${formId}-cuts`} className="space-y-1">
                 {(showAllCuts ? cuts : cuts.slice(0, NEWEST_CUTS)).map(item => {
                   const stale = filmCutIsStale(item, revision);

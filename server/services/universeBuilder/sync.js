@@ -13,6 +13,7 @@ import {
   maybeJournalBeforeOverwrite, setSyncBaseHash, contentHashForRecord, flushBaseHashes,
   deleteSyncBaseHash, withBaseHashFlushBatch,
 } from '../../lib/conflictJournal.js';
+import { usesSignalLook } from '../../lib/schemaVersions/storyCanon.js';
 import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import { sanitizeTemplate } from './sanitize.js';
 import { isValidUniverseId } from './store.js';
@@ -68,6 +69,13 @@ export function preserveLegacyUniverseFields(remote, local, senderUniversesVersi
     if (sender < since && isLegacyAbsentValue(out[field]) && !isLegacyAbsentValue(local[field])) {
       out[field] = local[field];
     }
+  }
+  // A pre-v23 peer can send a normalized look with the new controls silently removed.
+  // Honor the peer's profile clear and edits to photography or finishing mode.
+  const look = local.visualProfile?.finishing?.look;
+  const profile = out.visualProfile;
+  if (sender < 23 && profile?.finishing?.look && usesSignalLook(look) && !remote.deleted && !local.deleted) {
+    out.visualProfile = { ...profile, finishing: { ...profile.finishing, look } };
   }
   // Only touch the lists the remote carries — a raw share-bucket record may
   // omit one, and an `undefined`-valued key would clobber it in a patch merge.

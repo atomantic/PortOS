@@ -238,7 +238,7 @@ function ShotEffects({ shot, isLast, onChange, initialOpen }) {
       </button>
       {open && (
         <>
-          <p className="text-xs text-port-text-muted">Applies to all takes of this shot. Preview on Stage. Wipes and beat toggles are preview only.</p>
+          <p className="text-xs text-port-text-muted">Applies to all takes of this shot. Preview on Stage. Beat toggles are preview only.</p>
           <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} />
         </>
       )}

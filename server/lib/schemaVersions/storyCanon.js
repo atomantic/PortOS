@@ -6,8 +6,8 @@
  */
 
 export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({
-  // Universe canon layout (characters, places, objects, styles, mood-board link); v22 = place `world` map.
-  universes: 22,
+  // Universe canon layout (characters, places, objects, styles, mood-board link); v23 = CRT presets, tube aperture and scanline pitch in the visual profile.
+  universes: 23,
   // Pipeline issues; v7 omits stage run history, which older receivers would erase on overwrite.
   pipelineIssues: 7,
   // Pipeline series record (arc, styleGuide, characterArcs, exportSettings); v14 = author-owned `arc.seriesDesign`.
@@ -16,8 +16,8 @@ export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({
   authors: 1,
   // Story Builder sessions, synced only when `sync: true`.
   storyBuilder: 1,
-  // Writers Room works (manifest, draft-version metadata, bible siblings); draft prose rides its own body manifest; v2 = `posterFile`; v3 = `moodBoardId`/`universeId` links, v4 = voiceover cues; v5 = generated cue picture provenance; v6 = soundtrack takes; v7 = cue picture speed and reverse; v8 = Follow shots and clip sound above 100%; v9 = shot textEffect; v10 = shot text second line, timing, exit, style and designed titles.
-  writersRoomWorks: 10,
+  // Writers Room works (manifest, draft-version metadata, bible siblings); draft prose rides its own body manifest; v2 = `posterFile`; v3 = `moodBoardId`/`universeId` links, v4 = voiceover cues; v5 = generated cue picture provenance; v6 = soundtrack takes; v7 = cue picture speed and reverse; v8 = Follow shots and clip sound above 100%; v9 = shot textEffect; v10 = timed and designed titles; v11 = CRT looks and signal effects.
+  writersRoomWorks: 11,
   // Writers Room folders (body-less, tombstoned).
   writersRoomFolders: 1,
   // Writers Room exercises (body-less).
@@ -25,3 +25,9 @@ export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({
   // Creative ingredient catalog (ingredients, scraps, relations, tags, media, user types); live rows need an exact match (`RECORD_SCHEMA_MIN_SENDER_VERSIONS`), tombstones do not; v17 = place/object `size`; v18 = media `library.view` / `library.map` (3D references, #25639); v19 = `library.view.slot` 'sheet' (reference sheet).
   catalog: 19,
 });
+
+// Keep this list fixed. Later controls or presets need their own version check.
+const SIGNAL_PRESETS = ['crt-daylight', 'crt-midnight', 'crt-tungsten', 'crt-ice', 'crt-cherry'];
+
+/** These looks need Writers Room v11 and universe v23. Older readers strip both sparse controls and rewrite unknown presets as custom. */
+export const usesSignalLook = look => look?.tubeAperture != null || look?.scanPitch != null || SIGNAL_PRESETS.includes(look?.preset);

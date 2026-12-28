@@ -8,6 +8,7 @@ import {
   MUSIC_VIDEO_TRANSITION_GROUPS, MUSIC_VIDEO_TRANSITION_GROUP_LABELS, MUSIC_VIDEO_TRANSITION_LABELS,
 } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { effectTimeAt, effectTrimAt, glitchesWithEdit, timelineShotEffects } from '../../../lib/musicVideoTimelineEffects.js';
+import { SIGNAL_EFFECT_HINTS } from '../../../lib/musicVideoShotEffects.js';
 
 // An effect at least this wide shows its name.
 const LABEL_MIN_PX = 48;
@@ -212,7 +213,7 @@ function EffectStyleGrid({ onPick, picture, selected = null, labelFor, dense = f
               const off = () => setPlaying((current) => (current === style ? null : current));
               return (
                 <li key={style} className="min-w-0">
-                  <button type="button" onClick={() => onPick?.(style)} disabled={!onPick} title={label}
+                  <button type="button" onClick={() => onPick?.(style)} disabled={!onPick} title={SIGNAL_EFFECT_HINTS[style] || label}
                     aria-label={labelFor(label)} aria-pressed={selected == null ? undefined : selected === style}
                     onPointerEnter={on} onPointerLeave={off} onFocus={on} onBlur={off}
                     className={`w-full space-y-1 rounded border p-1 text-left ${dense ? 'text-[11px]' : 'text-xs'} text-port-text hover:border-port-accent disabled:opacity-50 ${selected === style ? 'border-port-accent bg-port-accent/15' : 'border-port-border bg-port-bg'}`}>
@@ -265,13 +266,13 @@ export function TimelineEffectLibrary({ onAdd, shotName, picture = null, onOpenC
 function EffectStyleSwap({ glitch, index, onSwap, picture }) {
   return (
     <div role="group" aria-label={`Style of effect ${index + 1}`} className="space-y-1">
-      <p className="text-xs text-port-text-muted">Effect {index + 1}: tap a style to swap it</p>
+      <p className="text-xs text-port-text-muted">Swap effect {index + 1} and keep its start time and strength.</p>
       <EffectStyleGrid onPick={onSwap} picture={picture} selected={glitch.style} labelFor={(label) => label} dense />
     </div>
   );
 }
 
-export function ShotEffectFields({ scene, isLast, onChange, options = {} }) {
+export function ShotEffectFields({ scene, isLast, onChange, options = {}, selectedIndex = null }) {
   // The Film drawer and timeline can edit the same shot at the same time.
   const id = useId();
   const fieldId = (field) => `${id}-${field}`;
@@ -280,7 +281,7 @@ export function ShotEffectFields({ scene, isLast, onChange, options = {} }) {
     <>
       <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
       <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} disabled={!onChange} />
-      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} disabled={!onChange} renderMode={options.renderMode} />
+      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} disabled={!onChange} renderMode={options.renderMode} selectedIndex={selectedIndex} />
     </>
   );
 }
@@ -289,7 +290,7 @@ export function ShotEffectFields({ scene, isLast, onChange, options = {} }) {
  * One shot's effects, configured under the timeline with the shot card's own
  * controls: the effect over each cut, how it hands over to the next shot, and
  * its in-shot effects. `onChange(patch)` saves the shot's fields. With an
- * in-shot effect selected (`selectedIndex`) its style swaps lead, each swap
+ * in-shot effect selected (`selectedIndex`) its style swaps follow, each swap
  * cueing it (`onPreview`), pictured on `picture`. `inPanel` (in the page's side
  * panel, in place of the library) makes Close a way back to the library.
  */
@@ -307,11 +308,11 @@ export function TimelineEffectsPanel({ scene, name, options, isLast, onChange, o
           {inPanel ? <ChevronLeft size={14} aria-hidden="true" /> : <X size={14} aria-hidden="true" />}
         </button>
       </div>
+      <ShotEffectFields scene={scene} isLast={isLast} onChange={onChange} options={options} selectedIndex={selectedIndex} />
       {selected && (
         <EffectStyleSwap glitch={selected} index={selectedIndex} picture={picture}
           onSwap={onChange ? (style) => { onChange({ glitches: glitchesWithEdit(glitches, selectedIndex, { style }) }); onPreview?.(); } : null} />
       )}
-      <ShotEffectFields scene={scene} isLast={isLast} onChange={onChange} options={options} />
     </section>
   );
 }

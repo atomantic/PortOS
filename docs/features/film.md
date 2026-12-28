@@ -81,9 +81,50 @@ pick a style and adjust length, strength and repeats. **Into next shot** sets
 the handoff. The last shot has **At the end** instead.
 
 These settings save automatically with the shot and stay when you switch takes.
-Preview them on **Stage** or fine-tune them in **Effects**. Wipes and beat
-toggles play only in the preview. Update a prepared cut and render it again to
-include changes in its MP4.
+Preview them on **Stage** or fine-tune them in **Effects**. A wipe holds the
+outgoing shot's last frame while the incoming shot plays. **Sync roll** moves
+both pictures upward in steps with a dark bar between them. Beat toggles play
+only in the preview.
+
+Cuts prepared when wipes were preview-only omit them even if the cut still
+looks current. In **Render & export**, choose **Prepare full-film cut** or a
+chapter's **Prepare cut**, then **Render MP4** beside the new cut. This leaves
+your existing Video Timeline edits in the original cut. Rendering the original
+cut again uses the same saved timeline.
+
+### Analog picture and signal loss
+
+Film and Music Video share the same controls. In **Film Look**, choose a CRT
+preset for the continuous picture. Try **Daylight tape** for bright exteriors,
+**Tungsten relay** for green and amber interiors, **Cherry neon** for red light
+against blue shadows, **Ice monitor** for a cyan monochrome image or
+**Midnight blue** for shapes just visible in the dark.
+
+Under **Display**, set **Scanline pitch** to 4 px for a fine raster at 1080p
+or 9 px for more separation. **Phosphor pitch** sets the size of the color
+pattern independently. Turn **4:3 tube aperture** all the way up for a rounded
+black surround. It crops the center of the picture. Keep faces within the
+middle 61% of a widescreen frame. The aperture stays put when the signal
+rolls. Set it to zero in a shot's own look to let the picture fill the frame.
+
+Use **Signal loss** under **In-shot effects** to interrupt a moving shot. It
+needs a half second and three free slots. It adds three events you can move,
+shorten or remove separately. At 24 fps on a shot of two seconds or more,
+the rows bend sideways for six frames, the image wraps over a dark seam for
+twelve and color breaks up for six. On shorter shots the sequence takes half
+as long. The actor keeps moving throughout.
+
+| Choose | What changes |
+| --- | --- |
+| Sync fold | A sideways ripple peaks in an angular tear and settles. |
+| Field stack | Two parts of one moving shot share the screen, separated by a traveling black bar. |
+| Sync roll | A wipe brings the next shot up under the held last frame of this one. |
+| Chroma unlock | The colors separate, shadows turn bright and static rises from the bottom. |
+| Raster contour | Highlights bend coarsening lines as the darker picture falls away. |
+| Beam slit | Two bands narrow to offset blue slivers and reopen. |
+
+To keep a caption legible across a fault, add it as shot text. To make a
+counter break up with the image, include it in the source footage.
 
 ### Shot text and credits
 
@@ -182,7 +223,7 @@ still or take. It only reads and calls no model.
 - A clip shorter than its shot blocks the cut unless you hold its last frame.
   A hold covers 30 seconds at most.
 - In the MP4, a dissolve needs spare footage on both sides or it becomes a hard
-  cut. Wipes show only in the preview.
+  cut. Wipes fit inside the incoming shot and need no spare footage.
 - The editable timeline export leaves out looks, fades and other effects.
 - A soundtrack upload is at most 256 MB, and a track keeps up to 24 alternative
   takes. A development file is at most 512 MiB.

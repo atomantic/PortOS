@@ -362,7 +362,7 @@ describe('segment cut effects', () => {
   const clip = (extra) => ({ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 2, ...extra });
   const glitch = { atSec: 1, style: 'shutter' };
 
-  it('persists a valid cut effect, cut glitches and glitches, and drops invalid ones and wipes', () => {
+  it('persists valid cut effects and glitches, dropping invalid effects and unknown wipes', () => {
     const [kept] = validateSegments([clip({
       cutEffect: { style: 'fade-black', overlapSec: 9 }, transitionIn: 'vhs-glitch', transitionOut: 'vhs-tracking',
       glitches: [glitch, { atSec: 'soon', style: 'shutter' }, { atSec: 1, style: 'nope' }], wipeOut: { style: 'wipe-left' },
@@ -376,10 +376,11 @@ describe('segment cut effects', () => {
   });
 
   it('keeps the effects through normalizeProject and the legacy clips mirror', () => {
-    const [kept] = validateSegments([clip({ glitches: [glitch] })]);
+    const wipeOut = { style: 'iris', color: '#111111' };
+    const [kept] = validateSegments([clip({ glitches: [glitch], wipeOut })]);
     expect(normalizeProject({ id: 'p', segments: [kept] }).segments[0].glitches).toEqual([glitch]);
     const mirrored = normalizeProject({ id: 'p', segments: [kept], clips: [{ clipId: CLIP_A, inSec: 0, outSec: 1 }] });
-    expect(mirrored.segments[0]).toMatchObject({ outSec: 1, glitches: [glitch] });
+    expect(mirrored.segments[0]).toMatchObject({ outSec: 1, glitches: [glitch], wipeOut });
   });
 });
 

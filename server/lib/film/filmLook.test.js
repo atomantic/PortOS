@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import {
   FILM_LOOK_CONTROLS, FILM_LOOK_GATE_FORMATS, FILM_LOOK_PRESET_CATEGORIES, FILM_LOOK_PRESETS, FILM_LOOK_STOCK_TYPES,
   describeFilmLook, filmLookFilterMarkup, filmLookMotionLayers, filmLookPreset, filmLookRuntimeSource,
-  isFilmLookNeutral, normalizeFilmLook, sameFilmLook, scaleFilmLook,
+  hasFilmLookDisplay, isFilmLookNeutral, normalizeFilmLook, sameFilmLook, scaleFilmLook,
 } from './filmLook.js';
 import { filmLookSchema } from './filmLookValidation.js';
 
@@ -12,7 +12,7 @@ describe('film look settings', () => {
   it('normalizes any input to one bounded record and tells a neutral look from an active one', () => {
     expect(normalizeFilmLook(null)).toBeNull();
     expect(normalizeFilmLook('vhs')).toBeNull();
-    const look = normalizeFilmLook({ preset: 'nope', grain: 4, exposure: -9, halationColor: 'red', grainColor: 'yes', bogus: 1, defocus: 0.123456 });
+    const look = normalizeFilmLook({ preset: 'nope', grain: 4, exposure: -9, halationColor: 'red', grainColor: 'yes', bogus: 1, defocus: 0.123456, scanPitch: 9, tubeAperture: 1 });
     expect(look).toMatchObject({ version: 1, preset: 'custom', grain: 1, exposure: -1, halationColor: '#ff5a1f', grainColor: false, defocus: 0.12 });
     expect(look).not.toHaveProperty('bogus');
     expect(Object.keys(look).sort()).toEqual(['preset', 'version', ...FILM_LOOK_CONTROLS.map((c) => c.id)].sort());
@@ -23,11 +23,12 @@ describe('film look settings', () => {
     expect(isFilmLookNeutral({ grain: 0.1 })).toBe(false);
   });
 
-  it('every preset is a valid, complete look the schema accepts, and the first real one reads as the 80s reference', () => {
+  it('every preset round trips through the schema, and Neon rain reads as the 80s reference', () => {
     for (const preset of FILM_LOOK_PRESETS) {
       const look = filmLookPreset(preset.id);
       expect(look.preset).toBe(preset.id);
-      expect(filmLookSchema.safeParse(look).success, preset.id).toBe(true);
+      expect(normalizeFilmLook(filmLookSchema.parse({ ...preset.values, preset: preset.id })), preset.id).toEqual(look);
+      expect(filmLookSchema.parse(look)).toEqual(look);
       expect(isFilmLookNeutral(look)).toBe(preset.id === 'none');
     }
     const words = describeFilmLook(filmLookPreset('neon-rain'));
@@ -78,6 +79,22 @@ describe('film look settings', () => {
     expect(isFilmLookNeutral(clean)).toBe(true);
   });
 
+  it('keeps opt-in display controls out of older settings and their render keys at the defaults', () => {
+    const crt = filmLookPreset('crt');
+    const restored = normalizeFilmLook({ ...crt, scanPitch: 4, tubeAperture: 0 });
+    expect(restored).toEqual(crt);
+    expect(createHash('sha256').update(JSON.stringify({ look: restored })).digest('hex').slice(0, 32)).toBe('32f7b9ac03b5b1b016cf7442a26289e8');
+    expect(createHash('sha256').update(filmLookFilterMarkup(restored, { frame: 27 }).filter).digest('hex')).toBe('ef8805140029719be147f57ce3b35afbf92c8a48a306685d85de53623abf92d8');
+    expect(filmLookSchema.safeParse({ scanPitch: 33 }).success).toBe(false);
+    expect(filmLookSchema.safeParse({ tubeAperture: 1.1 }).success).toBe(false);
+    expect(isFilmLookNeutral({ scanPitch: 10 })).toBe(true);
+    expect(hasFilmLookDisplay({ scanPitch: 10 })).toBe(false);
+    expect(hasFilmLookDisplay({ tubeAperture: 1 })).toBe(true);
+    const look = normalizeFilmLook(filmLookSchema.parse({ scanlines: 0.8, scanPitch: 11, tubeAperture: 1 }));
+    expect(scaleFilmLook(look, 0.5)).toMatchObject({ scanlines: 0.4, scanPitch: 11, tubeAperture: 0.5 });
+    expect(isFilmLookNeutral(scaleFilmLook(look, 0))).toBe(true);
+  });
+
   it('refuses unknown keys and out-of-range values at the schema', () => {
     expect(filmLookSchema.safeParse({ grain: 0.5, sharpen: 1 }).success).toBe(false);
     expect(filmLookSchema.safeParse({ grain: 1.5 }).success).toBe(false);
@@ -92,7 +109,7 @@ describe('film look settings', () => {
   });
 
   it('scales a look toward clean: effects shrink, shaping values stay, and the amount is clamped', () => {
-    const vhs = filmLookPreset('vhs');
+    const vhs = { ...filmLookPreset('vhs'), scanPitch: 6, tubeAperture: 0.87 };
     expect(isFilmLookNeutral(scaleFilmLook(vhs, 0))).toBe(true);
     expect(sameFilmLook(scaleFilmLook(vhs, 1), vhs)).toBe(true);
     const fifth = scaleFilmLook(vhs, 0.2);

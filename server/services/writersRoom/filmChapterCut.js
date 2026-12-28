@@ -48,8 +48,8 @@ const holdTooLong = (sceneId, shortSec) => invalid(
  * frame. Each shot's own look rides on its segment (`shotFinish`), so trims,
  * reorders and deletes in Video Timeline move it with the picture. A shot's
  * explicit Clean look is kept so it still opts out of the film's look.
- * The shot's cut effect, cut glitches and in-shot glitches ride on its segment
- * too, so the render paints them where the segment lands. Wipes stay preview-only.
+ * Cut effects, wipes and glitches ride on the segment too, so the render
+ * paints them where the segment lands.
  */
 function cutFinishing(finishing) {
   const filmLook = normalizeFilmLook(finishing?.filmLook);
@@ -57,12 +57,13 @@ function cutFinishing(finishing) {
 }
 
 const shotFinish = (finishing, shot) => {
-  const { filmLook, cutEffect, transitionIn, transitionOut, glitches, mirror, textEffect } = cleanShotFinishing(finishing?.shots?.[shot.sceneId]) ?? {};
+  const { filmLook, cutEffect, transitionIn, transitionOut, wipeIn, wipeOut, glitches, mirror, textEffect } = cleanShotFinishing(finishing?.shots?.[shot.sceneId]) ?? {};
   return {
     ...(filmLook ? { filmLook } : {}),
     ...(mirror ? { mirror: true } : {}),
     ...(textEffect ? { textEffect: shotTextForCut(textEffect) } : {}),
     ...(cutEffect ? { cutEffect } : {}), ...(transitionIn ? { transitionIn } : {}),
+    ...(wipeIn ? { wipeIn } : {}), ...(wipeOut ? { wipeOut } : {}),
     ...(transitionOut ? { transitionOut } : {}), ...(glitches ? { glitches } : {}),
   };
 };

@@ -8,7 +8,6 @@ import FilmLookFrame from '../media/FilmLookFrame.jsx';
 import CutEffectOverlay from './CutEffectOverlay.jsx';
 import PreviewFilmLook from '../musicVideo/PreviewFilmLook.jsx';
 import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
-import WipeOverlay from '../musicVideo/WipeOverlay.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
 import { ScriptLines } from './FilmScriptEditor';
 import FilmShotTextOverlay from './stage/FilmShotTextOverlay.jsx';
@@ -146,8 +145,7 @@ export function FilmStagePanel({
                 />
               </figure>
               <CutEffectOverlay scenes={scenes} posters={posters} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
-              <WipeOverlay scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />
-              <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
+              <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />
             </FilmLookFrame>
             {textEffect && <FilmShotTextOverlay effect={textEffect} startSec={shot.startSec} endSec={shot.endSec}
               clock={clock} time={position.playing ? null : position.t} aspect={frameAspect} />}

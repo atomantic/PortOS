@@ -617,6 +617,19 @@ describe('cutClip', () => {
     expect(cut(full, 1.51, 'end')[0].outSec).toBeCloseTo(1 + 37 / 24, 9);
   });
 
+  it('keeps a wipe on each outer cut when splitting a shot, leaving the new join clean', () => {
+    const wipeIn = { style: 'sync-roll', lengthSec: 0.5 };
+    const wipeOut = { style: 'iris' };
+    const [first, second] = cut({ ...full, wipeIn, wipeOut }, 1.5, 'split');
+    expect(first.wipeIn).toEqual(wipeIn);
+    expect(second.wipeOut).toEqual(wipeOut);
+    expect(renderOnlyEffects([first, second])).toEqual([]);
+    expect(renderOnlyEffects([still(1), first])).toEqual(['wipes']);
+    expect(renderOnlyEffects([second, still(1)])).toEqual(['wipes']);
+    expect(renderOnlyEffects([{ ...still(1), transitionOut: 'vhs-tear' }, first])).toEqual(['glitches']);
+    expect(renderOnlyEffects([{ ...second, cutEffect: { style: 'fade-black' } }, first])).toEqual(['transitions']);
+  });
+
   it('shrinks a fade that no longer fits the shortened clip', () => {
     const faded = { ...clip(0, 4), fadeInSec: 1, fadeOutSec: 2 };
     const [ended] = cut(faded, 1.5 - 1 / 24, 'end');

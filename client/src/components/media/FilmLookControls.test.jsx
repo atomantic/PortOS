@@ -34,6 +34,23 @@ describe('FilmLookControls', () => {
     expect(onCommit).toHaveBeenCalledWith(expect.objectContaining({ maskType: 'aperture-grille', phosphorMask: crt.phosphorMask, preset: 'custom' }));
   });
 
+  it('shows the historic scanline pitch and lets a shot opt into a coarser raster and 4:3 matte', () => {
+    const onChange = vi.fn();
+    const onCommit = vi.fn();
+    const editor = (look) => <FilmLookControls look={look} onChange={onChange} onCommit={onCommit} />;
+    const { rerender } = render(editor(filmLookPreset('crt')));
+    const pitch = screen.getByLabelText(/Scanline pitch/);
+    expect(pitch).toHaveValue('4');
+    const aperture = screen.getByLabelText(/4:3 tube aperture/);
+    expect(aperture).toHaveValue('0');
+    fireEvent.change(pitch, { target: { value: '12' } });
+    rerender(editor(onChange.mock.calls.at(-1)[0]));
+    fireEvent.change(aperture, { target: { value: '1' } });
+    rerender(editor(onChange.mock.calls.at(-1)[0]));
+    fireEvent.pointerUp(aperture);
+    expect(onCommit).toHaveBeenLastCalledWith(expect.objectContaining({ scanPitch: 12, tubeAperture: 1, preset: 'custom' }));
+  });
+
   it('streams slider moves without saving, saves on release, and reveals a tint only once its effect is on', () => {
     const onChange = vi.fn();
     const onCommit = vi.fn();

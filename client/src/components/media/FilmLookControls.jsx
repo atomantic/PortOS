@@ -456,7 +456,7 @@ export default function FilmLookControls({
                       </label>
                     );
                   }
-                  return <Slider key={control.id} id={id} control={control} value={look[control.id]} onChange={(value) => live({ [control.id]: value })} onCommit={commit} />;
+                  return <Slider key={control.id} id={id} control={control} value={look[control.id] ?? control.def} onChange={(value) => live({ [control.id]: value })} onCommit={commit} />;
                 })}
               </div>
             )}

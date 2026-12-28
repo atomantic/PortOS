@@ -25,6 +25,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { spawn } from '../../lib/childProcess.js';
 import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -36,8 +37,10 @@ import { atempoChain } from '../../lib/ffmpeg/audioFilters.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
+import { musicVideoWipeFilter } from '../../lib/musicVideo/musicVideoWipes.js';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { attachFfmpegProgress } from '../../lib/ffmpegRenderGuard.js';
+import { filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { loadHistory, mutateVideoHistory } from '../videoGen/history.js';
@@ -527,6 +530,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
   // The effects each segment sets on its cuts, placed on the joined lane's own frames.
   const finish = planTimelineFinish(segments, { fps, width: canonW, height: canonH });
   const finished = finish.dissolves.length > 0 || finish.filters.length > 0;
+  const wipes = new Map(finish.wipes?.map(wipe => [Number(wipe.toSceneId), wipe]));
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
@@ -557,9 +561,23 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
       : `trim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)}`;
     // The silent Film reference uses cumulative editorial frame counts. Bound rounding padding to two frames.
     const frameFit = pictureOnly && pictureFrameCounts[i] ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${pictureFrameCounts[i]}` : '';
+    const wipeIn = wipes.get(i);
+    const wipeOut = wipes.get(i + 1);
+    const base = wipeIn ? `wbase${i}` : `v${i}`;
+    const output = wipeOut ? `,split[${base}][wtail${i}]` : `[${base}]`;
     filters.push(
-      `[${vIdx}:v]${seg.mirror ? 'hflip,' : ''}${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${reverseVideo}${speedVideo}${holdVideo}${frameFit}${fadeChain('fade', seg, duration)}[v${i}]`
+      `[${vIdx}:v]${seg.mirror ? 'hflip,' : ''}${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${reverseVideo}${speedVideo}${holdVideo}${frameFit}${fadeChain('fade', seg, duration)}${output}`
     );
+    if (wipeOut) {
+      // Give all frames the same timestamp on the held branch. The fps filter keeps the last
+      // picture at that time even when retiming rounded the segment to a different frame count.
+      filters.push(`[wtail${i}]setpts=0,tpad=stop_mode=clone:stop=${wipeOut.frames + 1},fps=${fps}[wheld${i}]`);
+    }
+    if (wipeIn) {
+      filters.push(...musicVideoWipeFilter(wipeIn, {
+        width: canonW, height: canonH, fps, outgoing: `wheld${i - 1}`, incoming: base, out: `v${i}`, key: i,
+      }));
+    }
 
     if (pictureOnly) {
       concatStreams.push(`[v${i}]`);
@@ -786,8 +804,22 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
   // With a film look the encode takes the first half of the progress bar and the pass the rest.
   const encodeShare = lookPass ? 0.5 : 1;
 
-  if (job.cancelRequested) throw new ServerError('Render cancelled', { status: 409, code: 'RENDER_CANCELED' });
-  const proc = spawn(ffmpeg, args, safeChildProcessOptions({ stdio: ['ignore', 'ignore', 'pipe'] }));
+  // Even a few timed effects can exceed command-line limits. Keep the path
+  // through staging so a partial write is cleaned up too.
+  let graphFile = join(tmpdir(), `portos-timeline-${jobId}.filtergraph`);
+  const dropGraphFile = () => graphFile && unlink(graphFile).catch(err => {
+    if (err.code !== 'ENOENT') console.warn(`⚠️ Timeline render [${jobId.slice(0, 8)}] filter cleanup failed: ${err.code}`);
+  });
+  let proc;
+  try {
+    const graph = await filterGraphViaFile(ffmpeg, args, graphFile);
+    graphFile = graph.file;
+    if (job.cancelRequested) throw new ServerError('Render cancelled', { status: 409, code: 'RENDER_CANCELED' });
+    proc = spawn(ffmpeg, graph.args, safeChildProcessOptions({ stdio: ['ignore', 'ignore', 'pipe'] }));
+  } catch (err) {
+    await dropGraphFile();
+    throw err;
+  }
   Object.assign(job, { process: proc, totalDuration, starting: false });
 
   for (const note of notes) console.log(`📝 Timeline render [${jobId.slice(0, 8)}]: ${note}`);
@@ -808,9 +840,10 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
       job.lastError = `ffmpeg process error: ${err.message}`;
       console.log(`⚠️ Timeline render post-spawn error [${jobId.slice(0, 8)}]: ${err.message}`);
     },
-    onSpawnError: (err) => {
+    onSpawnError: async (err) => {
       // Pre-spawn failure: the child never started, so 'close' won't follow.
       job.process = null;
+      await dropGraphFile();
       job.status = 'error';
       const reason = `Failed to spawn ffmpeg: ${err.message}`;
       job.lastError = reason;
@@ -907,6 +940,7 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
         console.error(`❌ Timeline render post-processing error [${jobId.slice(0, 8)}]: ${reason}`);
         broadcastSse(job, { type: 'error', error: reason });
       } finally {
+        await dropGraphFile();
         releaseSlot();
         closeJobAfterDelay(jobs, jobId);
       }

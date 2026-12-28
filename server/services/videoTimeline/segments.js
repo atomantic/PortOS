@@ -37,7 +37,7 @@ import { clamp } from '../../lib/vectorMath.js';
 import { fitFades } from '../../lib/video/videoTimelineFades.js';
 import { normalizeFilmLook, isFilmLookNeutral } from '../../lib/film/filmLook.js';
 import { normalizeShotText } from '../../lib/film/shotText.js';
-import { shotGlitchSchema } from '../../lib/film/shotEffectsValidation.js';
+import { shotGlitchSchema, shotWipeSchema } from '../../lib/film/shotEffectsValidation.js';
 import { CLIP_SPEED_FPS_RANGE, clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
@@ -47,7 +47,7 @@ export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_F
 
 export { fitFades } from '../../lib/video/videoTimelineFades.js';
 
-// Additive fields (a segment's `filmLook`, cut effect and glitches) do not bump this: the version only
+// Additive fields (a segment's `filmLook`, cut effect, wipes and glitches) do not bump this: the version only
 // changes when an older reader would misread the file. An older build ignores
 // the field and renders the cut ungraded per shot; a v1 `clips`-only save that
 // would drop a segment look is refused with SCHEMA_TOO_NEW (see updateProject).
@@ -55,21 +55,25 @@ export const TIMELINE_SCHEMA_VERSION = 2;
 
 // A segment's own finishing, normalized: its Film Look (an explicit Clean look is
 // kept so it opts that shot out of the film-wide look), the effect across its cut
-// out, the glitches over its cuts and the glitches inside it (`atSec` from the
+// out, the wipes or glitches over its cuts and the glitches inside it (`atSec` from the
 // segment's start, so they move with it). Absent or invalid fields are omitted.
-// Wipes are not carried: they stay preview-only (Film shots keep them).
 const segmentFinish = (raw) => {
   const filmLook = normalizeFilmLook(raw?.filmLook);
   const textEffect = normalizeShotText(raw?.textEffect);
   return { ...(filmLook ? { filmLook } : {}), ...(textEffect ? { textEffect } : {}), ...(raw?.mirror === true ? { mirror: true } : {}), ...segmentEffects(raw) };
 };
 
-/** A segment's cut effect, cut glitches and in-shot glitches alone, valid ones only (the render's input). */
+/** A segment's cut effect, wipes, cut glitches and in-shot glitches alone, valid ones only (the render's input). */
 export const segmentEffects = (raw) => {
   const out = {};
   const cutEffect = raw?.cutEffect ? sceneCutEffect({ cutEffect: raw.cutEffect }) : null;
   if (cutEffect) out.cutEffect = cutEffect;
   for (const side of ['transitionIn', 'transitionOut']) if (MUSIC_VIDEO_TRANSITIONS.includes(raw?.[side])) out[side] = raw[side];
+  for (const side of ['wipeIn', 'wipeOut']) {
+    if (!raw?.[side]) continue;
+    const wipe = shotWipeSchema.safeParse(raw[side]);
+    if (wipe.success) out[side] = wipe.data;
+  }
   const glitches = (Array.isArray(raw?.glitches) ? raw.glitches : [])
     .filter((glitch) => shotGlitchSchema.safeParse(glitch).success).slice(0, MUSIC_VIDEO_SHOT_GLITCH_LIMIT);
   if (glitches.length) out.glitches = glitches;

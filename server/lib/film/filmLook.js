@@ -198,6 +198,8 @@ export const FILM_LOOK_CONTROLS = Object.freeze([
     hint: 'Width of one RGB repeat in pixels at 1080p. Other sizes scale with picture height.' },
   { id: 'scanlines', group: 'display', label: 'Scanlines', term: 'raster lines', min: 0, max: 1, step: 0.01, def: 0,
     hint: 'Darkens the gaps between horizontal raster lines.', words: () => 'horizontal CRT scanlines' },
+  { id: 'scanPitch', group: 'display', label: 'Scanline pitch', min: 2, max: 32, step: 1, def: 4, unit: 'px', modifier: 'scanlines', sparse: true,
+    hint: 'Distance between scanlines at 1080p. A larger pitch makes the horizontal bands coarser.' },
   { id: 'glow', group: 'display', label: 'Phosphor glow', term: 'highlight bloom', min: 0, max: 1, step: 0.01, def: 0,
     hint: 'Bleeds light from bright phosphors into nearby pixels while holding the black level.',
     words: () => 'bright phosphor highlights with soft bloom' },
@@ -205,6 +207,9 @@ export const FILM_LOOK_CONTROLS = Object.freeze([
     hint: 'Bows the raster outward across the face of a curved tube.', words: () => 'curved CRT glass, barrel distortion' },
   { id: 'screenTint', group: 'display', label: 'Screen tint', term: 'phosphor tint', type: 'color', def: '#ffffff',
     hint: 'Tints the light coming from the screen. White leaves its color unchanged.' },
+  { id: 'tubeAperture', group: 'display', label: '4:3 tube aperture', term: 'black surround', min: 0, max: 1, step: 0.01, def: 0, sparse: true,
+    hint: 'Darkens the area outside a rounded 4:3 window. At 100% the picture is cropped to the center of the frame. Keep faces and text inside the window.',
+    words: () => 'rounded 4:3 CRT picture with a black surround' },
 
   // Off unless asked for: no preset turns it on, since a wobbling frame reads as camera shake.
   { id: 'weave', group: 'motion', label: 'Frame shake', term: 'gate weave · frame jitter', min: 0, max: 1, step: 0.01, def: 0,
@@ -224,10 +229,8 @@ export const FILM_LOOK_CONTROLS = Object.freeze([
     words: () => 'subtle organic film breath across frames' },
 ]);
 
-// Named starting points. Each lists only what differs from the defaults; the
-// first non-neutral one is the look Adam's 1980s reference reads as.
-// Existing v1/v2 presets stay byte-for-byte identical; v3 presets add Dehancer-grade
-// Kodak Super 8, 16mm and 35mm stocks, reversal stocks and cinema print profiles.
+// Presets list only deviations from the defaults. Leave existing v1/v2 recipes
+// byte-for-byte identical so renders of saved looks stay reproducible.
 export const FILM_LOOK_PRESETS = Object.freeze([
   { id: 'none', label: 'Clean', summary: 'No finishing; the picture as rendered.', values: {} },
 
@@ -288,7 +291,7 @@ export const FILM_LOOK_PRESETS = Object.freeze([
     summary: 'High-contrast Kodak Tri-X 7266 Super 8 reversal: inky blacks, luminous skin, gritty coarse silver grain, archival dust & scratches, breath and Super 8 sprocket gate.',
     values: { version: 3, filmStock: 1, stockType: 'trix-bw', contrast: 0.14, fade: 0.1, filmResolution: 0.7, edgeSoftness: 0.5, bloom: 0.36, bloomThreshold: 0.64, bloomSpread: 0.5, grain: 0.74, grainSize: 0.76, grainRoughness: 0.82, grainHighlights: 0.32, dust: 0.36, scratches: 0.28, vignette: 0.44, gateBorder: 0.95, gateFormat: 'super8', breath: 0.46, flicker: 0.18, flickerRate: 0.6 } },
 
-  // ---- Analog & Stylized (preserved legacy v1/v2 recipes) ----
+  // ---- Analog & Stylized ----
   { id: 'neon-rain', category: 'analog', label: 'Neon rain 80s', summary: 'Yellow-green cast, red-orange halation, missed focus, heavy grain, crushed shadows, faded contrast.',
     values: { defocus: 0.3, diffusion: 0.25, halation: 0.8, chroma: 0.25, bleed: 0.35, contrast: -0.2, fade: 0.3, saturation: 0.15, warmth: 0.2, tint: -0.15, cast: 0.2, castColor: '#b9c04a', splitTone: 0.35, shadowColor: '#163a2e', highlightColor: '#ffa060', grain: 0.6, grainSize: 0.45, vignette: 0.35 } },
   { id: 'cinematic-analog', category: 'analog', label: 'Cinematic analog', summary: 'Warm amber skin, teal-green shadows, wide halation round the lights, soft grain and a vintage lens falling off at the edges.',
@@ -303,6 +306,26 @@ export const FILM_LOOK_PRESETS = Object.freeze([
     values: { version: 2, smear: 0.6, bleed: 0.65, chroma: 0.15, diffusion: 0.15, contrast: -0.05, fade: 0.12, saturation: 0.05, tint: 0.06, grain: 0.12, grainSize: 0.15, grainColor: true, tracking: 0.3, tapeNoise: 0.08, vignette: 0.1 } },
   { id: 'crt', category: 'analog', label: 'CRT', summary: 'Curved tube display with an RGB dot mask, scanlines and phosphor bloom.',
     values: { phosphorMask: 0.55, maskType: 'dot', maskScale: 12, scanlines: 0.3, glow: 0.65, curvature: 0.5, screenTint: '#eaf3ff' } },
+  { id: 'crt-daylight', category: 'analog', label: 'CRT · Daylight tape',
+    summary: 'Cool, bright home video with a fine dot mask, soft color edges and a trace of tape noise.',
+    values: { version: 3, exposure: 0.18, contrast: 0.12, fade: 0.16, warmth: -0.3, saturation: -0.1, shoulder: 0.2, smear: 0.14, bleed: 0.18, tapeNoise: 0.1, vignette: 0.15,
+      phosphorMask: 0.12, maskType: 'dot', maskScale: 4, scanlines: 0.16, scanPitch: 5, curvature: 0.15, screenTint: '#cbf0ff' } },
+  { id: 'crt-midnight', category: 'analog', label: 'CRT · Midnight blue',
+    summary: 'Deep blacks and soft cobalt silhouettes. Blue highlights glow through a slot mask.',
+    values: { version: 3, contrast: 0.38, toe: 0.4, saturation: -0.78, cast: 0.9, castColor: '#003fff', smear: 0.42, vignette: 0.38,
+      phosphorMask: 0.18, maskType: 'slot', maskScale: 6, scanlines: 0.3, glow: 0.8, curvature: 0.2, screenTint: '#46aaff' } },
+  { id: 'crt-tungsten', category: 'analog', label: 'CRT · Tungsten relay',
+    summary: 'Muted amber lamps and a green fluorescent cast seen through a fine grille on a worn tape.',
+    values: { version: 3, contrast: 0.12, warmth: 0.28, tint: -0.42, saturation: -0.38, cast: 0.46, castColor: '#84a51a', smear: 0.23, tapeNoise: 0.16, tracking: 0.12, vignette: 0.26,
+      phosphorMask: 0.16, maskType: 'aperture-grille', maskScale: 5, scanlines: 0.28, curvature: 0.16, screenTint: '#f2ffde' } },
+  { id: 'crt-ice', category: 'analog', label: 'CRT · Ice monitor',
+    summary: 'A high-contrast monochrome monitor with icy cyan highlights and a coarse, visible raster.',
+    values: { version: 3, exposure: 0.42, contrast: 0.42, saturation: -1, cast: 0.92, castColor: '#00bcff', smear: 0.2,
+      phosphorMask: 0.14, maskType: 'slot', maskScale: 9, scanlines: 0.37, scanPitch: 9, glow: 0.72, curvature: 0.23, screenTint: '#b8faff' } },
+  { id: 'crt-cherry', category: 'analog', label: 'CRT · Cherry neon',
+    summary: 'Red practical lights against blue shadows, with sideways color bleed and narrow grille stripes.',
+    values: { version: 3, exposure: 0.14, contrast: 0.23, saturation: 0.38, tint: 0.16, crossover: 0.56, splitTone: 0.72, shadowColor: '#1326ee', highlightColor: '#ff243c', bleed: 0.28, vignette: 0.29,
+      phosphorMask: 0.15, maskType: 'aperture-grille', maskScale: 4, scanlines: 0.24, curvature: 0.16, screenTint: '#ffdbff' } },
   { id: 'super8', category: 'camera-super8', gauge: 'Super 8', label: 'Super 8', summary: 'Coarse grain, warm faded color and projector flicker.',
     values: { defocus: 0.15, halation: 0.35, contrast: -0.1, fade: 0.25, saturation: 0.1, warmth: 0.35, grain: 0.75, grainSize: 0.7, vignette: 0.5, leak: 0.2, flicker: 0.4 } },
   // Restrained on purpose: a breathing flicker, never a strobe.
@@ -329,14 +352,14 @@ export const FILM_LOOK_PRESET_IDS = Object.freeze(FILM_LOOK_PRESETS.map((preset)
 const HEX = /^#[0-9a-f]{6}$/i;
 const clampNumber = (value, control) => Math.min(control.max, Math.max(control.min, Math.round(value / control.step) * control.step));
 
-/** The look a preset id names, with every control filled in. */
+/** The normalized look a preset id names. */
 export function filmLookPreset(id) {
   const preset = FILM_LOOK_PRESETS.find((entry) => entry.id === id) || FILM_LOOK_PRESETS[0];
   return normalizeFilmLook({ preset: preset.id, ...preset.values });
 }
 
 /**
- * A complete, bounded look from any input: unknown keys dropped, numbers
+ * A bounded look from any input: unknown keys dropped, numbers
  * clamped to their control's range, colors as `#rrggbb`, and choices validated.
  * Returns null for a non-object (a project without a look).
  */
@@ -356,7 +379,11 @@ export function normalizeFilmLook(input) {
     if (control.type === 'color') look[control.id] = typeof value === 'string' && HEX.test(value) ? value.toLowerCase() : control.def;
     else if (control.type === 'toggle') look[control.id] = typeof value === 'boolean' ? value : control.def;
     else if (control.type === 'select') look[control.id] = control.options.some((option) => option.id === value) ? value : control.def;
-    else look[control.id] = Number.isFinite(value) ? Number(clampNumber(value, control).toFixed(4)) : control.def;
+    else {
+      const amount = Number.isFinite(value) ? Number(clampNumber(value, control).toFixed(4)) : control.def;
+      // Legacy readers reject unknown fields. Cached renders also key on the exact serialized look.
+      if (!control.sparse || amount !== control.def) look[control.id] = amount;
+    }
   }
   return look;
 }
@@ -364,7 +391,7 @@ export function normalizeFilmLook(input) {
 // Inlined by the preview runtime. This check also keeps the footage renderer
 // on the browser compositor when a look needs display primitives.
 export function hasFilmLookDisplay(look) {
-  return Boolean(look && (look.phosphorMask > 0 || look.scanlines > 0 || look.glow > 0 || look.curvature > 0
+  return Boolean(look && (look.phosphorMask > 0 || look.scanlines > 0 || look.glow > 0 || look.curvature > 0 || look.tubeAperture > 0
     || (typeof look.screenTint === 'string' && /^#[0-9a-f]{6}$/i.test(look.screenTint) && look.screenTint.toLowerCase() !== '#ffffff')));
 }
 
@@ -373,7 +400,7 @@ export function isFilmLookNeutral(look) {
   const settings = normalizeFilmLook(look);
   if (!settings) return true;
   // Apart from the screen tint, colors, toggles and modifiers shape an active effect.
-  return !hasFilmLookDisplay(settings) && FILM_LOOK_CONTROLS.every((control) => control.type || control.modifier || settings[control.id] === 0);
+  return !hasFilmLookDisplay(settings) && FILM_LOOK_CONTROLS.every((control) => control.type || control.modifier || (settings[control.id] ?? control.def) === 0);
 }
 
 /**
@@ -413,7 +440,7 @@ export function scaleFilmLook(look, amount) {
   const k = Math.min(1, Math.max(0, Number(amount) || 0));
   const scaled = { ...settings };
   for (const control of FILM_LOOK_CONTROLS) {
-    if (!control.type && !control.modifier) scaled[control.id] = settings[control.id] * k;
+    if (!control.type && !control.modifier && control.id in settings) scaled[control.id] = settings[control.id] * k;
   }
   scaled.screenTint = '#' + [1, 3, 5].map((i) => {
     const channel = parseInt(settings.screenTint.slice(i, i + 2), 16);
@@ -890,6 +917,15 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
       emit(`<feBlend in="${faded}" in2="${pic}" mode="screen" result=""/>`);
     }
   }
+  // Multiply by a soft-edged rectangle on opaque black. A steeper transfer
+  // narrows the feather without losing the rounded corners from the blur.
+  const roundedWindow = (pic, gateBg, gx, gy, gw, gh, radius, slope, opacity) => {
+    const aperture = emit(`<feFlood flood-color="#ffffff" x="${gx}" y="${gy}" width="${gw}" height="${gh}" result=""/>`);
+    const opaqueAp = emit(`<feComposite in="${aperture}" in2="${gateBg}" operator="over" result=""/>`);
+    const rounded = emit(`<feGaussianBlur in="${opaqueAp}" stdDeviation="${n(radius)}" x="0" y="0" width="${w}" height="${h}" result=""/>`);
+    const gateMask = emit(`<feComponentTransfer in="${rounded}" result=""><feFuncR type="linear" slope="${slope}" intercept="${n((1 - slope) / 2)}"/><feFuncG type="linear" slope="${slope}" intercept="${n((1 - slope) / 2)}"/><feFuncB type="linear" slope="${slope}" intercept="${n((1 - slope) / 2)}"/><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>`);
+    return emit(`<feComposite in="${pic}" in2="${gateMask}" operator="arithmetic" k1="${n(opacity)}" k2="${n(1 - opacity)}" k3="0" k4="0" result=""/>`);
+  };
   const gateBorder = ver >= 3 ? v('gateBorder') : 0;
   if (gateBorder > 0) {
     // Rounded projector gate matte: compositing over opaque black before blurring keeps alpha = 1
@@ -904,11 +940,7 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     const gw = Math.max(4, w - gx - Math.round(w * mR));
     const gh = Math.max(4, h - 2 * gy);
     const gateBg = emit(`<feFlood flood-color="#000000" x="0" y="0" width="${w}" height="${h}" result=""/>`);
-    const aperture = emit(`<feFlood flood-color="#ffffff" x="${gx}" y="${gy}" width="${gw}" height="${gh}" result=""/>`);
-    const opaqueAp = emit(`<feComposite in="${aperture}" in2="${gateBg}" operator="over" result=""/>`);
-    const rounded = emit(`<feGaussianBlur in="${opaqueAp}" stdDeviation="${n(Math.max(1.5, rFrac * w))}" x="0" y="0" width="${w}" height="${h}" result=""/>`);
-    const gateMask = emit(`<feComponentTransfer in="${rounded}" result=""><feFuncR type="linear" slope="3.2" intercept="-1.1"/><feFuncG type="linear" slope="3.2" intercept="-1.1"/><feFuncB type="linear" slope="3.2" intercept="-1.1"/><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>`);
-    const masked = emit(`<feComposite in="${pic}" in2="${gateMask}" operator="arithmetic" k1="${n(gateBorder)}" k2="${n(1 - gateBorder)}" k3="0" k4="0" result=""/>`);
+    const masked = roundedWindow(pic, gateBg, gx, gy, gw, gh, Math.max(1.5, rFrac * w), 3.2, gateBorder);
     if (fmt === 'super8') {
       // Classic Super 8 sprocket perforation window along the left film strip border.
       const px = Math.round(w * 0.016);
@@ -935,7 +967,9 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     emit(`<feBlend in="${pattern}" in2="${pic}" mode="multiply" result=""/>`);
   };
   const curvature = v('curvature');
-  if (curvature > 0) {
+  const tube = v('tubeAperture');
+  const bendGlass = () => {
+    if (curvature <= 0) return;
     const pic = cur;
     // Build the displacement field from filter primitives. Chromium disables
     // displacement maps derived from SVG image references.
@@ -963,7 +997,13 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     const field = emit(`<feComposite in="${vector}" in2="${magnitude}" operator="arithmetic" k1="1" k3="-0.5" k4="0.5" result=""/>`);
     const distorted = emit(`<feDisplacementMap in="${pic}" in2="${field}" scale="${n(Math.min(w, h) * curvature * 0.22)}" xChannelSelector="R" yChannelSelector="G" result=""/>`);
     emit(`<feComposite in="${distorted}" in2="bg" operator="over" result=""/>`);
-  }
+  };
+  // Preserve the original flat raster outside tube mode. On glass the
+  // phosphors and scanlines follow the same curve as the picture.
+  if (tube <= 0) bendGlass();
+  // Vignette falloff can leave translucent edges. Keep the white raster
+  // tiles from showing through those shadows before the final curvature pass.
+  else emit(`<feComposite in="${cur}" in2="bg" operator="over" result=""/>`);
   const glow = v('glow');
   if (glow > 0) {
     const pic = cur;
@@ -1006,12 +1046,20 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
   }
   const scanlines = v('scanlines');
   if (scanlines > 0) {
-    const pitch = Math.max(2, Math.round(h / 270));
+    const pitch = Math.max(2, Math.round(v('scanPitch', 4) * h / 1080));
     const dim = Math.round(255 * (1 - 0.7 * scanlines));
     const pic = cur;
     const line = floodRect(0, 0, 1, pitch, '#fff');
     const gap = floodRect(0, 0, 1, Math.floor(pitch / 2), `rgb(${dim},${dim},${dim})`);
     multiplyTile(pic, 1, pitch, [line, gap]);
+  }
+
+  // The tube stays fixed over tracking jumps and contains the phosphor glow.
+  if (tube > 0) {
+    bendGlass();
+    const gh = Math.min(h, w * 3 / 4) * 0.82;
+    const gw = gh * 4 / 3;
+    roundedWindow(cur, 'bg', n((w - gw) / 2), n((h - gh) / 2), n(gw), n(gh), Math.max(0.5, gh * 0.023), 9, tube);
   }
 
   if (ver >= 2 && parts.length > 2) emit(`<feComposite in="${cur}" in2="SourceGraphic" operator="in" result=""/>`);

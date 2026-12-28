@@ -11,33 +11,36 @@
  *   out point with the incoming clip's footage before its in point, so it needs
  *   a clip on both sides with that footage to spare. Without it, the cut stays
  *   a hard cut and a note names the segment.
- * - beat toggle and wipes: preview-only here (the toggle needs a beat grid).
+ * - wipe: holds the outgoing frame over the incoming segment before concat.
+ * - beat toggle: preview-only here (it needs a beat grid).
  */
+import { fmtSec } from '../../lib/ffmpeg/audioFilters.js';
 import { blenderCutEffects, sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { sceneFinishFilters } from '../../lib/musicVideo/musicVideoSceneFinish.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
+import { sceneWipeCuts } from '../../lib/musicVideo/musicVideoTransitions.js';
 
 const NONE = Object.freeze({ filters: [], dissolves: [], notes: [] });
 
-/**
- * How many output frames a segment occupies: the encode keeps the frames whose
- * rounded time falls inside the trim, so counting the same way keeps an effect
- * on its cut however many segments came before it.
- */
-export const segmentFrames = (segment, fps) => Math.max(1, segment.type === 'still'
-  ? Math.round(segment.duration * fps)
-  : (segment.speedFps
-    ? Math.round(((segment.outSec - segment.inSec) / clipSpeedRate(segment)) * fps)
-    : Math.round(segment.outSec * fps) - Math.round(segment.inSec * fps)) + Math.round((segment.holdSec || 0) * fps));
+/** Count the frames that enter concat to keep effects on their cut. */
+export function segmentFrames(segment, fps) {
+  const frames = sec => Math.round(Number(fmtSec(sec)) * fps);
+  if (segment.type === 'still') return Math.max(1, frames(segment.duration));
+  // FFmpeg snaps each trim point before setpts truncates the retimed end
+  // timestamp to whole ticks. Use the same six-decimal rate as the filter.
+  const trimmed = frames(segment.outSec) - frames(segment.inSec);
+  const rate = Number(fmtSec(clipSpeedRate(segment)));
+  return Math.max(1, Math.floor(trimmed / rate)) + frames(segment.holdSec || 0);
+}
 
-const effectKeys = ['cutEffect', 'transitionIn', 'transitionOut', 'glitches'];
+const effectKeys = ['cutEffect', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches'];
 const hasEffects = (segment) => effectKeys.some((key) => segment[key]);
 
 /**
- * `{ filters, dissolves, notes }` for the resolved video lane at `fps` and the
+ * `{ filters, dissolves, wipes?, notes }` for the resolved video lane at `fps` and the
  * frame `width`x`height`: ffmpeg filters (in order) for the joined picture, the
  * dissolves to blend (`{ cutFrame, before?, after? }`, each side `{ path,
- * startFrame, frames }` read from its clip at `fps`) and notes naming each
+ * startFrame, frames }` read from its clip at `fps`), wipes by segment and notes naming each
  * effect left unrendered.
  */
 export function planTimelineFinish(segments, { fps, width, height }) {
@@ -55,11 +58,14 @@ export function planTimelineFinish(segments, { fps, width, height }) {
       ...(segment.cutEffect ? { cutEffect: segment.cutEffect } : {}),
       ...(segment.transitionIn ? { transitionIn: segment.transitionIn } : {}),
       ...(segment.transitionOut ? { transitionOut: segment.transitionOut } : {}),
+      ...(segment.wipeIn ? { wipeIn: segment.wipeIn } : {}),
+      ...(segment.wipeOut ? { wipeOut: segment.wipeOut } : {}),
       // A glitch set past the segment's end has no frame in it; never let it land on the cut.
       ...(segment.glitches ? { glitches: segment.glitches.filter((glitch) => glitch.atSec < span) } : {}),
     };
   });
   const filters = sceneFinishFilters(scenes, { width, height, fps, endSec: cursor / fps });
+  const wipes = scenes.some(scene => scene.wipeIn || scene.wipeOut) ? sceneWipeCuts(scenes, fps) : [];
   const notes = [];
   const dissolves = [];
   const cutEffects = scenes.map((scene) => sceneCutEffect(scene));
@@ -90,5 +96,5 @@ export function planTimelineFinish(segments, { fps, width, height }) {
       ...(blend.afterFrames ? { after: { path: outgoing.videoPath, ...(outgoing.mirror ? { mirror: true } : {}), startFrame: Math.round(outgoing.outSec * fps), frames: blend.afterFrames } } : {}),
     });
   }
-  return { filters, dissolves, notes };
+  return { filters, dissolves, ...(wipes.length ? { wipes } : {}), notes };
 }

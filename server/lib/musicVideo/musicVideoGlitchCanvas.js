@@ -55,7 +55,13 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
 
   // The render's vertical roll (one ffmpeg swaprect): the frame moves `a` px down (or up)
   // and the edge it uncovers shows the strip beside it.
-  function roll(ctx, src, a, width, height) {
+  function roll(ctx, src, a, width, height, wrap) {
+    if (wrap) {
+      const seam = Math.round((a > 0 ? a : height + a) / 2) * 2;
+      ctx.drawImage(src, 0, seam);
+      ctx.drawImage(src, 0, seam - height);
+      return;
+    }
     const d = Math.min(Math.abs(Math.round(a)), height - 1);
     if (d < 1) return;
     if (a > 0) {
@@ -94,6 +100,75 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
     ctx.drawImage(band, 0, 0, narrow, h, 0, y, width, h);
   }
 
+  function foldRows(ctx, src, { y, wedge, amount }, width, height) {
+    if (wedge) {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, width, height);
+    }
+    for (let row = 0; row < height; row++) {
+      const d = row / height - y;
+      const bend = wedge ? Math.max(0, 1 - Math.abs(d - 0.34) / 0.34)
+        : Math.max(0, 1 - 2.6 * Math.abs(d)) * (Math.sin(24 * d) + 0.065 * Math.sin(583 * d));
+      const dx = Math.round(amount * bend * width);
+      ctx.drawImage(src, 0, row, width, 1, dx, row, width, 1);
+      if (dx && !wedge) ctx.drawImage(src, 0, row, width, 1, dx > 0 ? dx - width : dx + width, row, width, 1);
+    }
+  }
+
+  // Keep the limited-range YUV levels and RF pattern in step with analogSignalFilter.
+  function paintAnalogColor(ctx, { signal, chroma }, width, height) {
+    const { kind, pitch, snow, amount, rainbow } = signal || {};
+    const offset = 2 * Math.min(255, Math.round((chroma || 0) * width / 2));
+    const recolor = amount && kind !== 'fold';
+    if (!offset && !recolor) return;
+    // Shift the two color carriers independently of luma. Shifting RGB here
+    // would turn white noise into colored snow and expose bright side bars.
+    const image = ctx.getImageData(0, 0, width, height);
+    const pixels = image.data;
+    const luma = new Float32Array(width), cb = new Float32Array(width), cr = new Float32Array(width);
+    const gap = pitch ? Math.max(3, pitch * height / 1080) : 0;
+    for (let row = 0; row < height; row++) {
+      const v = row / height;
+      const wobble = rainbow ? 0.7 * Math.sin(46 * v) + 0.5 * Math.sin(482 * v) : 0;
+      for (let x = 0; x < width; x++) {
+        const i = 4 * (row * width + x);
+        const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+        const level = 0.299 * r + 0.587 * g + 0.114 * b;
+        const u = (b - level) / 2.017, w = (r - level) / 1.596;
+        if (!recolor) {
+          luma[x] = level; cb[x] = u; cr[x] = w;
+          continue;
+        }
+        let target, blue, red;
+        if (kind === 'contour') {
+          const phase = row / gap + amount * (219 / 255) * level / 285;
+          target = Math.max(0, Math.min(255, 1.6 * (level - 35))) * Math.max(0, Math.cos(2 * Math.PI * phase)) ** 2;
+          blue = 10; red = -13;
+        } else if (v < snow) {
+          target = Math.abs(255 - 2 * level);
+          const hue = 29 * x / width + wobble;
+          blue = Math.min(112, Math.max(-112, 20 - u + (rainbow ? rainbow * Math.sin(hue) : 0)));
+          red = Math.min(112, Math.max(-112, -34 - w + (rainbow ? rainbow * Math.cos(hue) : 0)));
+        } else {
+          const grain = ((73 * x + 151 * row + 997 * snow) % 4093) ** 2 * 157 % 4093;
+          target = (16 + grain / 21) * 255 / 219;
+          blue = 13; red = -11;
+        }
+        luma[x] = level + amount * (target - level);
+        cb[x] = u + amount * (blue - u);
+        cr[x] = w + amount * (red - w);
+      }
+      for (let x = 0; x < width; x++) {
+        const i = 4 * (row * width + x);
+        const u = cb[Math.max(0, x - offset)], w = cr[Math.min(width - 1, x + offset)];
+        pixels[i] = luma[x] + 1.596 * w;
+        pixels[i + 1] = luma[x] - 0.392 * u - 0.813 * w;
+        pixels[i + 2] = luma[x] + 2.017 * u;
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+
   const paint = (canvas, params, frame) => {
     if (Array.isArray(params?.layers)) {
       let painted = false;
@@ -122,6 +197,7 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
     } else {
       base.drawImage(canvas, 0, 0);
     }
+    if (params.signal?.kind === 'fold' && params.signal.amount) foldRows(base, canvas, params.signal, width, height);
     // Slips in the render's order: the whole frame, then each torn band, ping-ponging two scratch canvases.
     const slips = [
       ...(params.roll ? [{ roll: params.roll * height }] : []),
@@ -134,7 +210,7 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
       const next = scratchCanvas(i % 2 ? 'a' : 'b', width, height);
       const ctx = next.getContext('2d');
       ctx.drawImage(cur, 0, 0);
-      if (s.roll) roll(ctx, cur, s.roll, width, height);
+      if (s.roll) roll(ctx, cur, s.roll, width, height, params.wrap);
       else if (s.swap) swapBlocks(ctx, cur, s.swap, width, height);
       else if (s.smear) smear(ctx, cur, s.smear, width, height);
       else slip(ctx, cur, s.a, s.y, Math.min(s.h, height - s.y), width);
@@ -170,7 +246,9 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
     // Colour fringe: red and blue pulled apart sideways, rebuilt additively.
     out.globalCompositeOperation = 'source-over';
     out.globalAlpha = 1;
-    const fringe = Math.round((params.chroma || 0) * width);
+    const analog = params.signal || params.carrierShift;
+    if (analog) paintAnalogColor(cur.getContext('2d'), params, width, height);
+    const fringe = analog ? 0 : Math.round((params.chroma || 0) * width);
     if (fringe > 0) {
       out.fillStyle = '#000';
       out.fillRect(0, 0, width, height);

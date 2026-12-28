@@ -452,6 +452,25 @@ describe("universeBuilder service", () => {
         expect(after.characters[0].identityPack.assets).toEqual([{ role: 'neutral', imageRef: 'neutral.png', approved: true }]);
       });
 
+      it('keeps an unsupported CRT look on a v22 profile edit and accepts a v23 replacement', async () => {
+        const visualProfile = naturalUniverseVisualProfile();
+        visualProfile.finishing.look = { preset: 'crt-midnight', tubeAperture: 1 };
+        const w = await seedWorld({ visualProfile });
+        const original = (await svc.getUniverse(w.id)).visualProfile.finishing.look;
+        expect(original).toMatchObject({ preset: 'crt-midnight', tubeAperture: 1 });
+        const edited = naturalUniverseVisualProfile();
+        edited.finishing.mode = 'save';
+        edited.generation.lighting = 'Warm tungsten';
+        const start = Date.now() + 60_000;
+        for (const version of [22, 23]) {
+          const updatedAt = new Date(start + version * 1000).toISOString();
+          await svc.mergeUniversesFromSync([{ ...w, visualProfile: edited, updatedAt }], { senderSchemaVersions: { universes: version } });
+          const after = await svc.getUniverse(w.id);
+          expect(after.visualProfile).toEqual({ ...edited, finishing: { ...edited.finishing, look: version === 22 ? original : edited.finishing.look } });
+          expect(Date.parse(after.updatedAt)).toBe(Date.parse(updatedAt) + (version === 22 ? 1 : 0));
+        }
+      });
+
       // Additive fields a behind sender's sanitizer strips (#8414). Each case
       // seeds the field locally, then merges a newer remote that lacks it —
       // from a sender one version behind the field (omission = "no slot",
@@ -469,6 +488,13 @@ describe("universeBuilder service", () => {
           strip: ({ visualProfile: _omit, ...rest }) => rest,
           read: u => u.visualProfile,
           kept: naturalUniverseVisualProfile(), cleared: undefined,
+        },
+        {
+          field: 'CRT profile', since: 16,
+          patch: { visualProfile: { version: 1, finishing: { mode: 'preview', look: { tubeAperture: 1 } } } },
+          strip: ({ visualProfile: _omit, ...rest }) => rest,
+          read: u => u.visualProfile?.finishing?.look?.tubeAperture,
+          kept: 1, cleared: undefined,
         },
         {
           field: 'factual', since: 12,

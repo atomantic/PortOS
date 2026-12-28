@@ -20,25 +20,28 @@ const h = vi.hoisted(() => {
       },
     };
   };
-  const spawn = () => {
+  const spawn = vi.fn(() => {
     const p = makeEmitter();
     p.stdout = makeEmitter();
     p.stderr = makeEmitter();
     p.kill = () => {};
     procs.push(p);
     return p;
-  };
+  });
   return { procs, spawn };
 });
 
-vi.mock('../../lib/childProcess.js', () => ({ spawn: h.spawn, execFile: vi.fn() }));
+vi.mock('../../lib/childProcess.js', () => ({
+  spawn: h.spawn,
+  execFile: vi.fn((_bin, _args, _options, callback) => callback(null, { stdout: 'ffmpeg version 7.1' })),
+}));
 // The file mocks below cannot read a real maintenance journal.
 vi.mock('../../lib/databaseMaintenanceJournal.js', async importOriginal => ({
   ...await importOriginal(),
   assertDatabaseAdmission: () => {},
 }));
 vi.mock('node:fs', () => ({ existsSync: vi.fn(() => true) }));
-vi.mock('node:fs/promises', () => ({ unlink: vi.fn(async () => {}) }));
+vi.mock('node:fs/promises', () => ({ unlink: vi.fn(async () => {}), writeFile: vi.fn(async () => {}) }));
 vi.mock('../../lib/fileUtils.js', () => ({
   ensureDir: vi.fn(async () => {}),
   atomicWrite: vi.fn(async () => {}),
@@ -64,13 +67,15 @@ vi.mock('../../lib/processEnv.js', () => ({
   safeChildProcessOptions: (options = {}) => ({ ...options, env: {}, windowsHide: true }),
 }));
 vi.mock('../../lib/killWithEscalation.js', () => ({ killWithEscalation: vi.fn() }));
+vi.mock('../mediaCollectionRules.js', () => ({ fileOwnedMediaBestEffort: vi.fn(async () => {}), videoItem: (id) => ({ kind: 'video', id }) }));
 vi.mock('../videoGen/history.js', () => ({
   loadHistory: vi.fn(),
   mutateVideoHistory: vi.fn(async (fn) => fn([])),
 }));
 
 import { renderProject, projectRenderState, getRenderJobStatus, cancelRender } from './local.js';
-import { unlink } from 'node:fs/promises';
+import { unlink, writeFile } from 'node:fs/promises';
+import { FILTER_GRAPH_ARG_LIMIT } from '../../lib/ffmpegFilterGraph.js';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { findFfmpeg } from '../../lib/ffmpeg.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
@@ -94,6 +99,54 @@ const prime = (projectId) => {
 beforeEach(() => {
   vi.clearAllMocks();
   h.procs.length = 0;
+});
+
+describe('timeline renders with long effect graphs', () => {
+  const pid = 'timeline-long-graph';
+  beforeEach(() => {
+    prime(pid);
+    const segments = [0.3, 0.5, 0.7, 1].map(strength => ({
+      type: 'clip', clipId: 'c1', inSec: 0, outSec: 2,
+      glitches: [{ atSec: 0.25, style: 'vhs-rewind', strength }],
+    }));
+    readJSONFile.mockResolvedValue([{ id: pid, name: 'P', segments }]);
+  });
+
+  it.each(['close', 'spawn failure'])('passes the graph by file and removes it on %s', async (terminal) => {
+    const { jobId } = await renderProject(pid);
+    expect(writeFile).toHaveBeenCalledOnce();
+    const [path, graph] = writeFile.mock.lastCall;
+    expect(Buffer.byteLength(graph)).toBeGreaterThan(FILTER_GRAPH_ARG_LIMIT);
+    const [, args] = h.spawn.mock.lastCall;
+    expect(args[args.indexOf('-/filter_complex') + 1]).toBe(path);
+    expect(args).not.toContain(graph);
+    expect(unlink).not.toHaveBeenCalled();
+    if (terminal === 'close') {
+      lastProc().emit('spawn');
+      lastProc().emit('close', 0, null);
+    } else {
+      lastProc().emit('error', new Error('spawn ENOENT'));
+    }
+    await vi.waitFor(() => expect(getRenderJobStatus(jobId).status).toBe(terminal === 'close' ? 'complete' : 'error'));
+    expect(unlink).toHaveBeenCalledExactlyOnceWith(path);
+  });
+
+  it('cleans up and skips spawn when canceled while writing the graph', async () => {
+    writeFile.mockImplementationOnce(async () => {
+      cancelRender((await projectRenderState(pid)).activeRenderJobId);
+    });
+    await expect(renderProject(pid)).rejects.toMatchObject({ code: 'RENDER_CANCELED' });
+    expect(h.spawn).not.toHaveBeenCalled();
+    expect(unlink).toHaveBeenCalledExactlyOnceWith(writeFile.mock.lastCall[0]);
+  });
+
+  it.each(['write', 'spawn'])('cleans up on %s exceptions before a child is available', async (stage) => {
+    const failure = new Error(`${stage} failed`);
+    if (stage === 'write') writeFile.mockRejectedValueOnce(failure);
+    else h.spawn.mockImplementationOnce(() => { throw failure; });
+    await expect(renderProject(pid)).rejects.toBe(failure);
+    expect(unlink).toHaveBeenCalledExactlyOnceWith(writeFile.mock.lastCall[0]);
+  });
 });
 
 describe('renderProject admission and cancellation', () => {

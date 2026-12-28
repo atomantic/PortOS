@@ -1,6 +1,6 @@
 /**
  * The GPU film look against the SVG filter it replaces, in the same Chrome:
- * every preset (and a look with every control at its extreme) drawn both ways
+ * every GPU preset (and a look with every control at its extreme) drawn both ways
  * over one synthetic picture must match within the finishing pass's own
  * 40 dB gate. Uniquely catches a shader that drifts from Chrome's filter
  * pipeline, which the turbulence and kernel unit tests cannot see.
@@ -15,7 +15,7 @@ import sharp from 'sharp';
 import { startOwnedBrowserFixture } from '../../test/browserFixture.js';
 import { _withTestPreviewLoadDiagnostics } from '../../test/helpers/testPreviewLoadDiagnostics.js';
 import { browserSuiteCanRun, resolveTestChrome } from '../browserSuiteGate.js';
-import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESETS, filmLookFilterMarkup, filmLookPreset, normalizeFilmLook } from './filmLook.js';
+import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESETS, filmLookFilterMarkup, filmLookPreset, hasFilmLookDisplay, normalizeFilmLook } from './filmLook.js';
 import { filmLookGpuRuntimeSource } from './filmLookGpu.js';
 
 const chrome = resolveTestChrome();
@@ -38,7 +38,7 @@ const page = (body) => `<!doctype html><html><head><style>html,body{margin:0;wid
 const extreme = normalizeFilmLook(Object.fromEntries(FILM_LOOK_CONTROLS.filter(({ group }) => group !== 'display').map((control) => [control.id,
   control.type === 'toggle' ? true : (control.type === 'color' || control.type === 'select') ? control.def : control.min < 0 ? control.min : control.max])));
 const looks = [
-  ...FILM_LOOK_PRESETS.filter(({ id }) => id !== 'none' && id !== 'crt').map(({ id }) => [id, filmLookPreset(id)]),
+  ...FILM_LOOK_PRESETS.filter(({ id, values }) => id !== 'none' && !hasFilmLookDisplay(values)).map(({ id }) => [id, filmLookPreset(id)]),
   ['every control at its extreme', extreme],
   // Isolate the regressions: small blurs were skipped/box-approximated, and
   // translated channels invented colored edge pixels when sampled downstream.

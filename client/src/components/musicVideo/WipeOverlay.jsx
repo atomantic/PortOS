@@ -39,11 +39,13 @@ function drawContained(ctx, img, width, height, mirror = false) {
  * just before the cut, or the outgoing still when playback jumped straight in.
  * Below the lyric layer, as the render keeps its typography clean.
  */
-export default function WipeOverlay({ scenes, figureRef, audioRef = null, clock = null, posters = null, time, endSec = null, planned = null, fps }) {
+export default function WipeOverlay({
+  scenes, figureRef, audioRef = null, clock = null, posters = null, time, endSec = null, planned = null, cameras = null, fps, afterPaint = null,
+}) {
   const canvasRef = useRef(null);
   const heldRef = useRef({ key: null, canvas: null });
   const incomingRef = useRef(null);
-  const cuts = useMemo(() => sceneWipeCuts(scenes, fps, { endSec, planned }), [scenes, fps, endSec, planned]);
+  const cuts = useMemo(() => sceneWipeCuts(scenes, fps, { endSec, planned, cameras }), [scenes, fps, endSec, planned, cameras]);
   // The outgoing stills, loaded ahead, for a wipe reached by a seek rather than by playback.
   const stills = useMemo(() => {
     const byId = new Map((scenes || []).map((scene) => [scene.sceneId, scene]));
@@ -59,7 +61,7 @@ export default function WipeOverlay({ scenes, figureRef, audioRef = null, clock 
     return map;
   }, [scenes, cuts, posters]);
 
-  const paint = useCallback((t) => {
+  const paintWipeFrame = useCallback((t) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const box = canvas.getBoundingClientRect();
@@ -103,11 +105,17 @@ export default function WipeOverlay({ scenes, figureRef, audioRef = null, clock 
       outgoing, incoming, style: cut.style, index: frame - cut.cutFrame, frames: cut.frames, color: cut.color || null, width, height,
     });
     canvas.style.visibility = shown ? 'visible' : 'hidden';
+    return shown ? canvas : null;
   }, [cuts, stills, fps, figureRef]);
 
+  // Read the clock once. A timed effect must sample this exact wipe frame, including on seeks.
+  const paint = useCallback((t) => {
+    const composite = paintWipeFrame(t);
+    afterPaint?.(t, composite);
+  }, [paintWipeFrame, afterPaint]);
   // A pause, a scrub or a frame step lands through `time`; playback runs on animation frames.
   useSettledPaint(audioRef, time, paint, clock);
-  useSongFrames(audioRef, paint, cuts.length > 0, clock);
+  useSongFrames(audioRef, paint, cuts.length > 0 || !!afterPaint, clock);
   if (!cuts.length) return null;
   return (
     <canvas
