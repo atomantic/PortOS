@@ -15,7 +15,7 @@
  * no longer there is reported in the summary as left for the director rather
  * than failing the whole draft.
  */
-import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, step, waitForPageReady } from './browser.js';
 import { discloseDistrokidAi, fillDistrokidChecks, fillDistrokidFields, setDistrokidArtist, untickDistrokidExtras } from '../../../lib/distrokidForm.js';
 
 const label = 'DistroKid';
@@ -49,15 +49,20 @@ export const distrokidAdapter = {
   label,
   async prepare(page, payload) {
     await step(label, 'open the upload form', () => page.goto(UPLOAD_URL, { waitUntil: 'domcontentloaded', timeout: T }));
-    await page.waitForTimeout(4000);
-    if (/signin|login/i.test(page.url()) || !(await page.locator('#artistName, [name=bandname]').count())) throw loginRequired(label, UPLOAD_URL);
+    const readiness = await step(label, 'wait for the upload form', () => waitForPageReady(page, {
+      signedOutUrl: /signin|login/i,
+      signedOutSelector: 'input[type=password]',
+      readySelector: '#artistName, [name=bandname]',
+      timeoutMs: T,
+    }));
+    if (readiness === 'signed-out') throw loginRequired(label, UPLOAD_URL);
 
     const leftForYou = [];
     const soft = async (what, fn) => { if (!(await fn().catch(() => false))) leftForYou.push(what); };
 
     // The song count rebuilds the form, so it goes first.
     await soft('number of songs (1)', () => setValue(page, '#howManySongsOnThisAlbum, select[name=howmanysongs]', '1'));
-    await page.waitForTimeout(1500);
+    await page.locator('#js-track-upload-1, input[name^="title_"]').first().waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
     let releasedAs = payload.artist;
     await step(label, 'set the artist', async () => {
       // An account with one artist fixes it in a hidden field, so it is checked, not typed.
@@ -97,10 +102,10 @@ export const distrokidAdapter = {
     await soft('AI disclosure', async () => {
       if (!(await page.evaluate(discloseDistrokidAi, { step: 'gate', ai: payload.ai }))) return false;
       if (!(payload.ai.lyrics || payload.ai.music || payload.ai.vocals)) return true;
-      await page.waitForTimeout(1000);
+      await page.locator('input[name^="ai_lyrics_"], .ai-credits-swal-modal, .swal2-popup').first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
       if (!(await page.evaluate(discloseDistrokidAi, { step: 'parts', ai: payload.ai }))) return false;
       // A Save that didn't take resets the gate to No once the modal goes, so the answer is re-read.
-      await page.waitForTimeout(800);
+      await page.locator('.ai-credits-swal-modal, .swal2-popup').first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
       return page.evaluate(discloseDistrokidAi, { step: 'check', ai: payload.ai });
     });
     // Paid extras are the director's call, every time: none stays ticked.

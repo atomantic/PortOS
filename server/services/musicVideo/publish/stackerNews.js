@@ -6,7 +6,7 @@
  * The url field is read back after the body is written, because a stray keystroke once landed in
  * it.
  */
-import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, pasteText, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, opening, pasteText, step, waitForPageReady } from './browser.js';
 
 const label = 'Stacker News';
 
@@ -15,8 +15,13 @@ export const stackerNewsAdapter = {
   async prepare(page, payload) {
     const url = `https://stacker.news/~${payload.territory}/post?type=link`;
     await step(label, 'open the link-post form', () => page.goto(url, { waitUntil: 'domcontentloaded', timeout: T }));
-    await page.waitForTimeout(4000);
-    if (!(await page.locator('input[name=title]').count())) throw loginRequired(label, 'https://stacker.news/login');
+    const readiness = await step(label, 'wait for the link-post form', () => waitForPageReady(page, {
+      signedOutUrl: /\/login/,
+      signedOutSelector: 'a[href^="/login"], a[href*="stacker.news/login"]',
+      readySelector: 'input[name=title]',
+      timeoutMs: T,
+    }));
+    if (readiness === 'signed-out') throw loginRequired(label, 'https://stacker.news/login');
     await step(label, 'write the title and link', async () => {
       await page.locator('input[name=title]').fill(payload.title);
       await page.locator('input[name=url]').fill(payload.url);
@@ -39,7 +44,11 @@ export const stackerNewsAdapter = {
     await step(label, 'post', () => page.locator('button[type=submit]').filter({ hasText: 'post' }).first().click({ timeout: T }));
     const url = await step(label, 'find the new post', async () => {
       await page.waitForURL((u) => !/\/post\?/.test(u.toString()), { timeout: 60_000 });
-      await page.waitForTimeout(2500);
+      await page.waitForFunction(
+        (title) => [...document.querySelectorAll('a[href^="/items/"]')].some((a) => a.innerText.trim().startsWith(title.slice(0, 40))),
+        payload.title,
+        { timeout: 10_000, polling: 250 },
+      ).catch(() => {});
       return page.evaluate((title) => {
         const link = [...document.querySelectorAll('a[href^="/items/"]')].find((a) => a.innerText.trim().startsWith(title.slice(0, 40)));
         return link ? `https://stacker.news${link.getAttribute('href').replace(/\/$/, '')}` : null;
@@ -48,11 +57,16 @@ export const stackerNewsAdapter = {
     if (url && payload.firstComment) {
       await step(label, 'add the first comment', async () => {
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: T });
-        await page.waitForTimeout(3000);
-        await page.locator('div[contenteditable=true]').first().click();
+        const editor = page.locator('div[contenteditable=true]').first();
+        await editor.waitFor({ state: 'visible', timeout: T });
+        await editor.click();
         await pasteText(page, 'div[contenteditable=true]', payload.firstComment);
         await page.locator('button[type=submit]').filter({ hasText: 'reply' }).first().click({ timeout: T });
-        await page.waitForTimeout(3000);
+        await page.waitForFunction(
+          (start) => (document.body?.innerText || '').includes(start),
+          opening(payload.firstComment).slice(0, 40),
+          { timeout: 10_000, polling: 250 },
+        ).catch(() => {});
       });
     }
     return { url };

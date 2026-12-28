@@ -14,7 +14,7 @@
  * before posting; submit() posts, then adds the optional first comment.
  */
 import { ServerError } from '../../../lib/errorHandler.js';
-import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, step, waitForPageReady } from './browser.js';
 
 const BASE = 'https://old.reddit.com';
 const WWW = 'https://www.reddit.com';
@@ -111,7 +111,12 @@ function redditStep(page, name, action, payload, base) {
 async function prepareVideo(page, payload) {
   const submitUrl = `${WWW}/r/${payload.subreddit}/submit/?type=MEDIA`;
   await step(label, 'open the composer', () => page.goto(submitUrl, { waitUntil: 'domcontentloaded', timeout: T }));
-  await page.waitForTimeout(3000);
+  const readiness = await step(label, 'wait for the composer', () => waitForPageReady(page, {
+    signedOutUrl: /\/login/i,
+    readySelector: 'post-composer-standalone-toolbar, post-composer-title',
+    timeoutMs: T,
+  }));
+  if (readiness === 'signed-out') throw loginRequired(label, `${WWW}/login`);
   const info = await redditStep(page, 'read the subreddit', 'read', { subreddit: payload.subreddit }, WWW);
   await step(label, 'attach the video', async () => {
     const [chooser] = await Promise.all([
@@ -128,12 +133,14 @@ async function prepareVideo(page, payload) {
   if (flair) {
     await step(label, 'pick the flair', async () => {
       await page.locator('#reddit-post-flair-button').click({ timeout: T });
-      await page.waitForTimeout(1200);
       // The modal lists a few flairs until searched; searching surfaces the one we want.
-      await page.getByPlaceholder('Search').last().click({ timeout: T });
+      const search = page.getByPlaceholder('Search').last();
+      await search.waitFor({ state: 'visible', timeout: T });
+      await search.click({ timeout: T });
       await page.keyboard.insertText(flair.text);
-      await page.waitForTimeout(1200);
-      await page.locator(`faceplate-radio-input[value="${flair.id}"]`).first().click({ timeout: T });
+      const radio = page.locator(`faceplate-radio-input[value="${flair.id}"]`).first();
+      await radio.waitFor({ state: 'visible', timeout: T });
+      await radio.click({ timeout: T });
       await page.locator('r-post-flairs-modal button').filter({ hasText: /^\s*Add\s*$/ }).first().click({ timeout: T });
     });
   }

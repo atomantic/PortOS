@@ -9,10 +9,10 @@
  * `row` is one `crossLinkBackfill()` entry: `{ target, url, missing, text }`,
  * `text` being the `Label: url` lines to add.
  */
-import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, pasteText, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, pasteText, step, waitForPageReady } from './browser.js';
 import { SUNO_SONG_MENU_SELECTOR, waitForSunoSongPage, markSunoSongMenu, openMarkedSunoSongMenu } from '../../../lib/sunoPage.js';
 import { typeXText } from './xTyping.js';
-import { facebookSignedOut, typeFacebookComment } from './facebook.js';
+import { FACEBOOK_COMMENT_BOX, facebookSignedOut, typeFacebookComment } from './facebook.js';
 
 // Suno's caption limit; the new-draft builder enforces the same one.
 const SUNO_CAPTION_MAX = 500;
@@ -31,8 +31,12 @@ const youtube = {
     if (!id) throw new Error(`no video id in ${row.url}`);
     const url = `https://studio.youtube.com/video/${id}/edit`;
     await step(this.label, 'open the video details', () => page.goto(url, { waitUntil: 'domcontentloaded', timeout: T }));
-    await page.waitForTimeout(4000);
-    if (/accounts\.google\.com/.test(page.url())) throw loginRequired(this.label, url);
+    const readiness = await step(this.label, 'wait for the video details', () => waitForPageReady(page, {
+      signedOutUrl: /accounts\.google\.com/,
+      readySelector: '#description-textarea #textbox',
+      timeoutMs: T,
+    }));
+    if (readiness === 'signed-out') throw loginRequired(this.label, url);
     const box = page.locator('#description-textarea #textbox').first();
     await step(this.label, 'wait for the description', () => box.waitFor({ timeout: T }));
     const lines = linesNotIn(row.text, await box.innerText());
@@ -103,9 +107,13 @@ const x = {
     if (!id) throw new Error(`no post id in ${row.url}`);
     const url = `https://x.com/intent/post?in_reply_to=${id}`;
     await step(this.label, 'open a reply to the post', () => page.goto(url, { waitUntil: 'domcontentloaded', timeout: T }));
-    await page.waitForTimeout(4000);
-    if (/\/login|\/i\/flow/.test(page.url())) throw loginRequired(this.label, url);
     const editor = '[data-testid=tweetTextarea_0]';
+    const readiness = await step(this.label, 'wait for the reply composer', () => waitForPageReady(page, {
+      signedOutUrl: /\/login|\/i\/flow/,
+      readySelector: editor,
+      timeoutMs: T,
+    }));
+    if (readiness === 'signed-out') throw loginRequired(this.label, url);
     await step(this.label, 'wait for the reply composer', () => page.locator(editor).first().waitFor({ timeout: T }));
     await step(this.label, 'write the reply', () => typeXText(page, editor, row.text));
     return { added: row.text.split('\n'), leftForYou: ['Reply'] };
@@ -116,9 +124,14 @@ const stackerNews = {
   label: 'Stacker News',
   async prepare(page, row) {
     await step(this.label, 'open the post', () => page.goto(row.url, { waitUntil: 'domcontentloaded', timeout: T }));
-    await page.waitForTimeout(3000);
     const editor = 'div[contenteditable=true]';
-    if (!(await page.locator(editor).count())) throw loginRequired(this.label, 'https://stacker.news/login');
+    const readiness = await step(this.label, 'wait for the comment editor', () => waitForPageReady(page, {
+      signedOutUrl: /\/login/,
+      signedOutSelector: 'a[href^="/login"], a[href*="stacker.news/login"]',
+      readySelector: editor,
+      timeoutMs: T,
+    }));
+    if (readiness === 'signed-out') throw loginRequired(this.label, 'https://stacker.news/login');
     await step(this.label, 'write the comment', async () => {
       await page.locator(editor).first().click();
       await pasteText(page, editor, row.text);
@@ -131,8 +144,12 @@ const facebook = {
   label: 'Facebook',
   async prepare(page, row) {
     await step(this.label, 'open the post', () => page.goto(row.url, { waitUntil: 'domcontentloaded', timeout: T }));
-    await page.waitForTimeout(4000);
-    if (await facebookSignedOut(page)) throw loginRequired(this.label, 'https://www.facebook.com/login');
+    const readiness = await step(this.label, 'wait for the post', () => waitForPageReady(page, {
+      signedOut: facebookSignedOut,
+      readySelector: FACEBOOK_COMMENT_BOX,
+      timeoutMs: T,
+    }));
+    if (readiness === 'signed-out') throw loginRequired(this.label, 'https://www.facebook.com/login');
     await step(this.label, 'write the comment', () => typeFacebookComment(page, row.text));
     return { added: row.text.split('\n'), leftForYou: ['Enter (sends the comment)'] };
   },

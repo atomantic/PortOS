@@ -10,6 +10,7 @@ function fakePage({ embedded = true, url = 'https://example.substack.com/publish
   const log = [];
   const element = (sel) => ({
     first: () => element(sel),
+    count: async () => 1,
     waitFor: async () => {},
     fill: async (value) => { log.push(['fill', sel, value]); },
     click: async () => { log.push(['click', sel]); },
@@ -18,7 +19,7 @@ function fakePage({ embedded = true, url = 'https://example.substack.com/publish
     log,
     goto: async (to) => { log.push(['goto', to]); },
     url: () => url,
-    waitForTimeout: async () => {},
+    waitForFunction: async () => { if (!embedded) throw new Error('timeout'); },
     locator: (sel) => element(sel),
     keyboard: { press: async (key) => { log.push(['press', key]); } },
     // pasteText passes [selector, text]; focus and the embed check pass the selector alone.

@@ -6,7 +6,7 @@
  * default is frame 0, often a title card) and turns on the AI-generated label
  * (a switch with its own confirm dialog). submit() presses Post.
  */
-import { PUBLISH_STEP_TIMEOUT_MS as T, clickVisibleText, loginRequired, replaceEditorText, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, clickVisibleText, loginRequired, replaceEditorText, step, waitForPageReady } from './browser.js';
 
 const UPLOAD_URL = 'https://www.tiktok.com/tiktokstudio/upload';
 const label = 'TikTok';
@@ -28,7 +28,7 @@ async function dismissStudioTour(page, { attempts = 5, waitMs = 3000 } = {}) {
     if (!(await page.locator(TOUR).count())) return true;
     const press = (text) => clickVisibleText(page, text, { selector: TOUR_BUTTONS }).then(() => true, () => false);
     if (!(await press('Got it')) && !(await press('Skip'))) await page.keyboard.press('Escape');
-    await page.waitForTimeout(800);
+    await page.locator(TOUR).first().waitFor({ state: 'detached', timeout: 800 }).catch(() => {});
   }
   return !(await page.locator(TOUR).count());
 }
@@ -40,8 +40,12 @@ export const tiktokAdapter = {
   label,
   async prepare(page, payload) {
     await step(label, 'open TikTok Studio', () => page.goto(UPLOAD_URL, { waitUntil: 'domcontentloaded', timeout: T }));
-    await page.waitForTimeout(5000);
-    if (/\/login/.test(page.url())) throw loginRequired(label, UPLOAD_URL);
+    const readiness = await step(label, 'wait for TikTok Studio', () => waitForPageReady(page, {
+      signedOutUrl: /\/login/,
+      readySelector: 'input[type=file][accept*=video]',
+      timeoutMs: T,
+    }));
+    if (readiness === 'signed-out') throw loginRequired(label, UPLOAD_URL);
     await step(label, 'upload the video', () => page.locator('input[type=file][accept*=video]').first().setInputFiles(payload.video.path, { timeout: T }));
     await step(label, 'wait for the caption editor', () => page.locator('[contenteditable=true]').first().waitFor({ timeout: T }));
     await step(label, 'close the Studio tour', async () => {
@@ -57,9 +61,10 @@ export const tiktokAdapter = {
         await clearTour(page);
         await page.locator('text=Edit cover').first().click({ timeout: T });
         await page.locator('input[type=file][accept*=image]').first().setInputFiles(payload.cover.path, { timeout: T });
-        await page.waitForTimeout(2500);
+        await page.waitForFunction(() => [...document.querySelectorAll('button,[role=button]')]
+          .some((e) => e.offsetParent && (e.innerText || '').trim() === 'Save' && !e.disabled && e.getAttribute?.('aria-disabled') !== 'true'), null, { timeout: 10_000, polling: 200 }).catch(() => {});
         await clickVisibleText(page, 'Save');
-        await page.waitForTimeout(1500);
+        await page.locator('input[type=file][accept*=image]').first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
       });
       cover = true;
     }
@@ -84,8 +89,9 @@ export const tiktokAdapter = {
       });
       if (was === null) throw new Error('no AI-generated content switch');
       if (was === false) {
-        await page.waitForTimeout(800);
-        await clickVisibleText(page, 'Turn on').catch(() => {}); // the confirm dialog, when TikTok shows one
+        const confirm = await page.waitForFunction(() => [...document.querySelectorAll('button,[role=button]')]
+          .some((e) => e.offsetParent && (e.innerText || '').trim() === 'Turn on'), null, { timeout: 1500, polling: 100 }).then(() => true, () => false);
+        if (confirm) await clickVisibleText(page, 'Turn on').catch(() => {}); // the confirm dialog, when TikTok shows one
       }
       return true;
     });
@@ -96,7 +102,7 @@ export const tiktokAdapter = {
     await step(label, 'post', () => clickVisibleText(page, 'Post'));
     const url = await step(label, 'find the new post', async () => {
       await page.waitForURL(/tiktokstudio\/content/, { timeout: 120_000 });
-      await page.waitForTimeout(3000);
+      await page.locator('a[href*="/video/"]').first().waitFor({ state: 'attached', timeout: 10_000 }).catch(() => {});
       return page.evaluate(() => [...document.querySelectorAll('a[href*="/video/"]')].map((a) => a.href)[0] || null);
     });
     return { url };

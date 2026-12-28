@@ -11,6 +11,7 @@ vi.mock('playwright-core', () => ({ chromium: pw }));
 import {
   connectPortosBrowser, serializeBrowserOperation, browserOperationInProgress,
   step, pageTargetId, landedOnPost, cannotChoose,
+  pollUntil, waitForPageReady, pasteInto,
 } from './browser.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 
@@ -215,5 +216,117 @@ describe('landedOnPost', () => {
 
   it('returns null when the title never shows', async () => {
     expect(await landedOnPost(page('https://example.com/post/1', false), pattern, 'T')).toBeNull();
+  });
+});
+
+describe('pollUntil', () => {
+  it('resolves as soon as the predicate returns a truthy value', async () => {
+    let calls = 0;
+    const result = await pollUntil(() => {
+      calls += 1;
+      return calls >= 3 ? 'done' : false;
+    }, { timeoutMs: 500, pollMs: 5 });
+    expect(result).toBe('done');
+    expect(calls).toBe(3);
+  });
+
+  it('throws a timeout error matching step() timeout classification when the deadline expires', async () => {
+    const run = serializeBrowserOperation(() => step('X', 'wait for upload', () => pollUntil(() => false, {
+      timeoutMs: 25, pollMs: 5, timeoutMessage: 'the upload did not finish',
+    })));
+    await expect(run).rejects.toMatchObject({ status: 409, code: 'PUBLISH_STEP_TIMEOUT' });
+    await expect(run).rejects.toThrow(/the upload did not finish/);
+  });
+});
+
+describe('waitForPageReady', () => {
+  const makePage = ({ url = 'https://example.com/app', counts = {} } = {}) => ({
+    url: () => url,
+    locator: (sel) => ({ count: async () => (typeof counts[sel] === 'function' ? counts[sel]() : (counts[sel] ?? 0)) }),
+  });
+
+  it('returns signed-out when signedOutUrl, signedOutSelector, or signedOut predicate matches', async () => {
+    expect(await waitForPageReady(makePage({ url: 'https://example.com/login' }), {
+      signedOutUrl: /\/login/, readySelector: '#editor', timeoutMs: 100, pollMs: 5,
+    })).toBe('signed-out');
+
+    expect(await waitForPageReady(makePage({ counts: { 'input[type=password]': 1 } }), {
+      signedOutSelector: 'input[type=password]', readySelector: '#editor', timeoutMs: 100, pollMs: 5,
+    })).toBe('signed-out');
+
+    expect(await waitForPageReady(makePage(), {
+      signedOut: async () => true, readySelector: '#editor', timeoutMs: 100, pollMs: 5,
+    })).toBe('signed-out');
+  });
+
+  it('waits until readySelector or ready predicate matches and retries past transient navigation errors', async () => {
+    let polls = 0;
+    const page = makePage({
+      counts: {
+        '#editor': () => {
+          polls += 1;
+          if (polls === 1) throw new Error('Execution context was destroyed, most likely because of a navigation');
+          return polls >= 3 ? 1 : 0;
+        },
+      },
+    });
+    expect(await waitForPageReady(page, {
+      signedOutUrl: /\/login/, readySelector: '#editor', timeoutMs: 500, pollMs: 5,
+    })).toBe('ready');
+    expect(polls).toBe(3);
+
+    let readyCalls = 0;
+    expect(await waitForPageReady(makePage(), {
+      ready: async () => ++readyCalls >= 2, timeoutMs: 500, pollMs: 5,
+    })).toBe('ready');
+  });
+
+  it('rethrows non-transient errors such as a closed tab immediately', async () => {
+    const page = makePage({
+      counts: { '#editor': () => { throw new Error('Target page, context or browser has been closed'); } },
+    });
+    await expect(waitForPageReady(page, { readySelector: '#editor', timeoutMs: 500, pollMs: 5 }))
+      .rejects.toThrow(/has been closed/);
+  });
+
+  it('times out instead of reporting signed-out when a slow page never matches either state', async () => {
+    await expect(waitForPageReady(makePage(), {
+      signedOutUrl: /\/login/, readySelector: '#editor', timeoutMs: 25, pollMs: 5,
+    })).rejects.toThrow(/Timeout 25ms exceeded/);
+  });
+});
+
+describe('pasteInto', () => {
+  it('returns immediately once pasted text appears in the editor without keyboard fallback', async () => {
+    let text = '';
+    const keyboard = { press: vi.fn(), insertText: vi.fn() };
+    const locator = {
+      click: vi.fn(async () => {}),
+      evaluate: vi.fn(async (_fn, value) => { setTimeout(() => { text = value; }, 10); }),
+      innerText: vi.fn(async () => text),
+    };
+    await pasteInto({ keyboard }, locator, 'Hello world');
+    expect(keyboard.press).not.toHaveBeenCalled();
+    expect(keyboard.insertText).not.toHaveBeenCalled();
+  });
+
+  it('falls back to keyboard typing with blank lines preserved when synthetic paste is ignored', async () => {
+    const typed = [];
+    const keyboard = {
+      press: vi.fn(async (key) => { typed.push(['press', key]); }),
+      insertText: vi.fn(async (line) => { typed.push(['insert', line]); }),
+    };
+    const locator = {
+      click: vi.fn(async () => {}),
+      evaluate: vi.fn(async () => {}),
+      innerText: vi.fn(async () => ''),
+    };
+    await pasteInto({ keyboard }, locator, 'Line 1\n\nLine 2');
+    expect(typed).toEqual([
+      ['insert', 'Line 1'],
+      ['press', 'Enter'],
+      ['press', 'Enter'],
+      ['insert', 'Line 2'],
+    ]);
   });
 });

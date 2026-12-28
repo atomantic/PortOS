@@ -1,4 +1,13 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+
+const timerState = vi.hoisted(() => ({ now: 1_000_000, delays: [] }));
+vi.mock('node:timers/promises', () => ({
+  setTimeout: vi.fn(async (ms = 0) => {
+    timerState.delays.push(ms);
+    timerState.now += ms;
+  }),
+}));
+
 import { sunoHookAdapter } from './sunoHook.js';
 import { pickSongRow } from '../../../lib/sunoSongPicker.js';
 import { buildPublishPayload } from './payloads.js';
@@ -153,46 +162,6 @@ function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = 
     url: () => 'https://suno.com/hooks/create',
     on: (name, handler) => pageEvents.set(name, [...(pageEvents.get(name) || []), handler]),
     off: (name, handler) => pageEvents.set(name, (pageEvents.get(name) || []).filter((candidate) => candidate !== handler)),
-    waitForTimeout: async (ms) => {
-      if (delayedSongResults && ms === 250) {
-        state.songPolls += 1;
-        if (state.songPolls === 1) {
-          state.songRowsRequest = { resourceType: () => 'fetch', url: () => '/api/search?q=Night%20Drive', postData: () => null };
-          emitPageEvent('request', state.songRowsRequest);
-          state.songRows = [{ text: 'Other Song 3:07', html: '' }];
-        }
-        if (state.songPolls === 2) {
-          emitPageEvent('response', { request: () => state.songRowsRequest, ok: () => true, status: () => 200, json: async () => ({ clips: [{ id: ID }] }) });
-          emitPageEvent('requestfinished', state.songRowsRequest);
-          state.songRows = [{ text: 'Night Drive 3:42', html: '' }, { text: 'Night Drive 3:07', html: '' }];
-        }
-      } else if (!delayedSongResults && ms === 250) {
-        state.songPolls += 1;
-        if (state.searchDue) {
-          state.searchDue = false;
-          const status = searchStatuses[Math.min(state.searches, searchStatuses.length - 1)];
-          state.searches += 1;
-          const request = { resourceType: () => 'fetch', url: () => '/api/search?q=Night%20Drive', postData: () => null };
-          emitPageEvent('request', request);
-          if (failedSearch) emitPageEvent('requestfailed', request);
-          else {
-            emitPageEvent('response', { request: () => request, ok: () => status === 200, status: () => status, headers: () => (status === 429 ? { 'retry-after': '1' } : {}), json: async () => ({ clips: [{ id: ID }] }) });
-            emitPageEvent('requestfinished', request);
-            if (status === 200) state.appliedAt = state.songPolls + appliedAfterPoll - 1;
-            // A page that retries a refused search does it without the box being typed in again.
-            else if (pageRetries) state.searchDue = true;
-          }
-          // Another call that carries the title (not the search) and is refused.
-          if (otherCall && state.searches === 1) {
-            const other = { resourceType: () => 'fetch', url: () => '/telemetry', postData: () => '{"query":"Night Drive"}' };
-            emitPageEvent('request', other);
-            emitPageEvent('response', { request: () => other, ok: () => false, status: () => otherCall, headers: () => ({}), json: async () => ({}) });
-            emitPageEvent('requestfinished', other);
-          }
-        }
-        if (state.songPolls === state.appliedAt) state.songRows = [{ text: 'Night Drive 3:42', html: songIdInRows ? `<a href="/song/${ID}">` : '<span>Search result</span>' }];
-      }
-    },
     locator: (sel) => locator(sel),
     viewportSize: () => ({ width: 1280, height: 800 }),
     getByRole: () => ({ or: () => ({
@@ -210,6 +179,45 @@ function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = 
       return { jsonValue: async () => value };
     },
     evaluate: async (fn, arg) => {
+      if (state.typed > 0 && fn.toString().includes('[role=dialog] button')) {
+        state.songPolls += 1;
+        if (delayedSongResults) {
+          if (state.songPolls === 1) {
+            state.songRowsRequest = { resourceType: () => 'fetch', url: () => '/api/search?q=Night%20Drive', postData: () => null };
+            emitPageEvent('request', state.songRowsRequest);
+            state.songRows = [{ text: 'Other Song 3:07', html: '' }];
+          }
+          if (state.songPolls === 2) {
+            emitPageEvent('response', { request: () => state.songRowsRequest, ok: () => true, status: () => 200, json: async () => ({ clips: [{ id: ID }] }) });
+            emitPageEvent('requestfinished', state.songRowsRequest);
+            state.songRows = [{ text: 'Night Drive 3:42', html: '' }, { text: 'Night Drive 3:07', html: '' }];
+          }
+        } else {
+          if (state.searchDue) {
+            state.searchDue = false;
+            const status = searchStatuses[Math.min(state.searches, searchStatuses.length - 1)];
+            state.searches += 1;
+            const request = { resourceType: () => 'fetch', url: () => '/api/search?q=Night%20Drive', postData: () => null };
+            emitPageEvent('request', request);
+            if (failedSearch) emitPageEvent('requestfailed', request);
+            else {
+              emitPageEvent('response', { request: () => request, ok: () => status === 200, status: () => status, headers: () => (status === 429 ? { 'retry-after': '1' } : {}), json: async () => ({ clips: [{ id: ID }] }) });
+              emitPageEvent('requestfinished', request);
+              if (status === 200) state.appliedAt = state.songPolls + appliedAfterPoll - 1;
+              // A page that retries a refused search does it without the box being typed in again.
+              else if (pageRetries) state.searchDue = true;
+            }
+            // Another call that carries the title (not the search) and is refused.
+            if (otherCall && state.searches === 1) {
+              const other = { resourceType: () => 'fetch', url: () => '/telemetry', postData: () => '{"query":"Night Drive"}' };
+              emitPageEvent('request', other);
+              emitPageEvent('response', { request: () => other, ok: () => false, status: () => otherCall, headers: () => ({}), json: async () => ({}) });
+              emitPageEvent('requestfinished', other);
+            }
+          }
+          if (state.songPolls === state.appliedAt) state.songRows = [{ text: 'Night Drive 3:42', html: songIdInRows ? `<a href="/song/${ID}">` : '<span>Search result</span>' }];
+        }
+      }
       globalThis.document = { querySelectorAll: (sel) => dom[sel]?.() ?? [] };
       return fn(arg);
     },
@@ -232,7 +240,17 @@ function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = 
 const hookPayload = (over = {}) => ({ video: { path: '/tmp/cut.mp4' }, songId: ID, title: 'Night Drive', durationSec: 222, startSec: 20, caption: 'Hook caption', showLyrics: false, cutLayout: 'native', ...over });
 
 describe('Suno Hook fill (#10860)', () => {
-  afterEach(() => { delete globalThis.document; delete globalThis.location; delete globalThis.getComputedStyle; });
+  beforeEach(() => {
+    timerState.now = 1_000_000;
+    timerState.delays = [];
+    vi.spyOn(Date, 'now').mockImplementation(() => timerState.now);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete globalThis.document;
+    delete globalThis.location;
+    delete globalThis.getComputedStyle;
+  });
 
   it('moves a window Suno opened at 2:38 to 0:20, reading the pill rather than the player clock', async () => {
     const page = hookPage({ windowAt: 158 });
@@ -339,6 +357,7 @@ describe('Suno Hook fill (#10860)', () => {
     await expect(sunoHookAdapter.prepare(page, hookPayload())).rejects.toThrow(
       'Suno Hook: select the song (Suno search failed (HTTP 429 from suno.com/api/search) on each of 3 tries. Suno is limiting requests: wait a minute, then Fill again)');
     expect(page.state.typed).toBe(3);
+    expect(timerState.delays.filter((ms) => ms >= 2000)).toEqual([2000, 2000]);
     expect(page.state.clicked).not.toContain('[role=dialog] button[0]');
   });
 

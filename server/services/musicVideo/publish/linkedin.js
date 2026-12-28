@@ -10,7 +10,7 @@
  * role dialog and Quill inside an open shadow root. Locators support both,
  * including the paste, without relying on document-only queries.
  */
-import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, opening, pasteInto, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, opening, pasteInto, pollUntil, step, waitForPageReady } from './browser.js';
 
 const label = 'LinkedIn';
 const SHARE_URL = 'https://www.linkedin.com/feed/?shareActive=true';
@@ -37,8 +37,12 @@ async function uploadSettled(page) {
 
 async function openComposer(page) {
   await step(label, 'open the share box', () => page.goto(SHARE_URL, { waitUntil: 'domcontentloaded', timeout: T }));
-  await page.waitForTimeout(4000);
-  if (SIGN_IN.test(page.url())) throw loginRequired(label, 'https://www.linkedin.com/login');
+  const readiness = await step(label, 'wait for LinkedIn', () => waitForPageReady(page, {
+    signedOutUrl: SIGN_IN,
+    ready: async (p) => (await p.locator(EDITOR).count()) > 0 || (await button(p, 'Start a post').count()) > 0,
+    timeoutMs: T,
+  }));
+  if (readiness === 'signed-out') throw loginRequired(label, 'https://www.linkedin.com/login');
   // ?shareActive opens the share box itself; when it doesn't, press "Start a post".
   const open = await page.locator(EDITOR).first().waitFor({ timeout: 8000 }).then(() => true, () => false);
   if (!open) {
@@ -71,17 +75,18 @@ async function attachVideo(page, video) {
   // The media editor opens over the composer with the clip; Next returns to the composer.
   await step(label, 'return to the post', async () => {
     await page.locator(`${DIALOG} video`).first().waitFor({ timeout: 120_000 }).catch(() => {});
-    await page.waitForTimeout(1500);
+    await pollUntil(async () => (await editorReachable(page))
+      || (await button(page, 'Next').count()) > 0
+      || (await button(page, 'Done').count()) > 0, { timeoutMs: 5000, pollMs: 250 }).catch(() => {});
     for (const name of ['Next', 'Done']) {
       if (await editorReachable(page)) break;
       await button(page, name).click({ timeout: 5000 }).catch(() => {});
-      await page.waitForTimeout(1500);
+      await pollUntil(async () => (await editorReachable(page))
+        || (name === 'Next' && (await button(page, 'Done').count()) > 0), { timeoutMs: 1500, pollMs: 250 }).catch(() => {});
     }
-    const deadline = Date.now() + T;
-    while (!(await editorReachable(page))) {
-      if (Date.now() > deadline) throw new Error('the media editor did not return to the post');
-      await page.waitForTimeout(1000);
-    }
+    await pollUntil(() => editorReachable(page), {
+      timeoutMs: T, pollMs: 1000, timeoutMessage: 'the media editor did not return to the post',
+    });
   });
 }
 
@@ -91,13 +96,10 @@ export const linkedinAdapter = {
     await openComposer(page);
     if (payload.video) await attachVideo(page, payload.video);
     await step(label, 'write the post', () => pasteInto(page, page.locator(EDITOR).first(), payload.text));
-    if (payload.video) await step(label, 'wait for the upload', async () => {
-      const deadline = Date.now() + UPLOAD_WAIT_MS;
-      while (!(await uploadSettled(page))) {
-        if (Date.now() > deadline) throw new Error('the upload did not finish');
-        await page.waitForTimeout(2000);
-      }
-    });
+    if (payload.video) await step(label, 'wait for the upload', () => pollUntil(
+      () => uploadSettled(page),
+      { timeoutMs: UPLOAD_WAIT_MS, pollMs: 2000, timeoutMessage: 'the upload did not finish' },
+    ));
     const length = await page.locator(EDITOR).first().innerText().then((t) => t.trim().length, () => null);
     return {
       characters: length,

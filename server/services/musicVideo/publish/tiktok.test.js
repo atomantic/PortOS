@@ -15,7 +15,7 @@ const fakePage = ({ tourSteps = 0, buttons = ['Got it'], escape: pressEscape = f
     calls,
     goto: async () => {},
     url: () => 'https://www.tiktok.com/tiktokstudio/upload',
-    waitForTimeout: async () => {},
+    waitForFunction: async () => {},
     keyboard: {
       press: async (k) => {
         if (k !== 'Escape') return;
@@ -36,8 +36,12 @@ const fakePage = ({ tourSteps = 0, buttons = ['Got it'], escape: pressEscape = f
     locator: (sel) => {
       const node = {
         count: async () => (sel === OVERLAY ? (tour ? 1 : 0) : 1),
-        waitFor: async () => {
+        waitFor: async (opts) => {
           if (sel !== OVERLAY) return;
+          if (opts?.state === 'detached') {
+            if (tour) throw new Error('timeout');
+            return;
+          }
           if (pending) { tour = pending; pending = 0; }
           if (!tour) throw new Error('timeout');
         },

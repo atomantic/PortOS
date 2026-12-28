@@ -12,7 +12,11 @@ function fakePage({ signedIn = true, urlValue = null } = {}) {
     const el = {
       first: () => el,
       filter: () => el,
-      count: async () => (/input\[name=title\]/.test(sel) && !signedIn ? 0 : 1),
+      count: async () => {
+        if (sel.includes('/login')) return signedIn ? 0 : 1;
+        if (/input\[name=title\]/.test(sel)) return signedIn ? 1 : 0;
+        return 1;
+      },
       fill: async (value) => { filled[sel] = value; log.push(['fill', sel, value]); },
       inputValue: async () => (sel === 'input[name=url]' && urlValue !== null ? urlValue : filled[sel] ?? ''),
       click: async () => { log.push(['click', sel]); },
@@ -21,8 +25,8 @@ function fakePage({ signedIn = true, urlValue = null } = {}) {
   };
   return {
     log,
+    url: () => 'https://stacker.news/~art/post?type=link',
     goto: async (to) => { log.push(['goto', to]); },
-    waitForTimeout: async () => {},
     locator: (sel) => element(sel),
     evaluate: async (fn, arg) => {
       if (Array.isArray(arg)) { log.push(['paste', arg[0], arg[1]]); return true; }

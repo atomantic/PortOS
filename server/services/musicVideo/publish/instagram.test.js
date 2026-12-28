@@ -11,7 +11,12 @@ function fakePage({ url = 'https://www.instagram.com/', passwordField = false, a
   const element = (sel) => {
     const el = {
       first: () => el,
-      count: async () => (/name=password/.test(sel) && passwordField ? 1 : 0),
+      count: async () => {
+        if (/name=password/.test(sel)) return passwordField ? 1 : 0;
+        if (/New post|Post/.test(sel)) return 1;
+        return 0;
+      },
+      waitFor: async () => {},
       setInputFiles: async (path) => { log.push(['setFiles', path]); },
     };
     return el;
@@ -20,7 +25,7 @@ function fakePage({ url = 'https://www.instagram.com/', passwordField = false, a
     log,
     url: () => url,
     goto: async (to) => { log.push(['goto', to]); },
-    waitForTimeout: async () => {},
+    waitForFunction: async () => {},
     keyboard: {
       press: async (key) => { log.push(['press', key]); },
       type: async (text) => { log.push(['type', text]); },
