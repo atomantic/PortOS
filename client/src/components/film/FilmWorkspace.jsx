@@ -1112,6 +1112,8 @@ export default function FilmWorkspace({
     {
       id: 'ingredients',
       title: 'Ingredients',
+      maximizable: true,
+      tabIndex: 0, // Keep a keyboard destination while the lazy preview grid and its controls load.
       icon: Library,
       padless: true,
       content: (

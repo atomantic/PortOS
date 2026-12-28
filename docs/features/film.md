@@ -189,6 +189,9 @@ made from.
 ### Review ingredients across shots
 
 Open **Ingredients** next to **Stage** or choose it from the layout menu.
+Use **Maximize Ingredients** in its header to fill the dock. **Restore Ingredients**
+or Escape brings back the previous layout. Escape closes an open preview first.
+
 Each clip or frame appears once, even when several shots share it. Filter by
 **Used** or **Unused**, tag or rating. Search for a name, a filename or a shot
 number such as `#12`. Select a thumbnail to play the clip or inspect the frame.

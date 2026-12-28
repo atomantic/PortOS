@@ -6,7 +6,7 @@ import {
   ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown,
   ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Minimize2, Move, Rows2,
 } from '../../icons';
-import TabPills from '../TabPills.jsx';
+import TabPills, { tabButtonId } from '../TabPills.jsx';
 import useDismissablePopover from '../../../hooks/useDismissablePopover.js';
 import { MENU_ITEM_SELECTOR, onRovingMenuKeyDown } from '../../../lib/a11yKeyboard.js';
 
@@ -160,6 +160,8 @@ function DockMovePopover({
 
 export default function DockPaneChrome({
   rect,
+  maximized,
+  maximizeButton,
   inert,
   panelMap,
   allPanes,
@@ -212,7 +214,7 @@ export default function DockPaneChrome({
         className="port-dock-header"
         data-header-drop={isHeaderDrop ? 'true' : undefined}
       >
-        <TabPills
+        {maximized ? <span id={tabButtonId(idPrefix, activePanel.id)} className="truncate px-2 text-sm font-medium">{activePanel.title}</span> : <TabPills
           variant="dock"
           tabs={dockTabs}
           activeTab={pane.activeTab}
@@ -220,11 +222,12 @@ export default function DockPaneChrome({
           ariaLabel={`${activePanel.title} tabs`}
           controlsIdPrefix={idPrefix}
           onStripRef={handleStripRef}
-        />
+        />}
 
         <div className="flex shrink-0 items-center gap-0.5">
           {!folded && activePanel.headerActions}
-          <button
+          {!folded && maximizeButton}
+          {!maximized && <button
             ref={moveBtnRef}
             type="button"
             className={ICON_BTN}
@@ -235,7 +238,7 @@ export default function DockPaneChrome({
             onClick={() => setMenuOpen((v) => !v)}
           >
             <Move size={12} aria-hidden="true" />
-          </button>
+          </button>}
           {collapseNodeId && collapseSide && (
             <button
               type="button"

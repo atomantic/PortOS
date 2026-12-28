@@ -13,6 +13,7 @@ import {
   DOCK_RAIL_PX,
   activateDockTab,
   computeDockRects,
+  createDockPane,
   equalizeDockSplit,
   focusDockPanel,
   listDockPanes,
@@ -23,7 +24,9 @@ import {
   toggleDockFold,
 } from '../../../lib/dockLayout.js';
 import { focusGroup } from '../../../lib/a11yKeyboard';
-import { ChevronLeft, ChevronRight } from '../../icons';
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from '../../icons';
+import useEscapeKey from '../../../hooks/useEscapeKey.js';
+import { useSurfaceVisible } from '../../../hooks/useSurfaceVisibility.js';
 import TabPills, { TabPanel, tabButtonId, tabPanelId } from '../TabPills.jsx';
 import DockPaneChrome from './DockPaneChrome.jsx';
 import DockSplitter from './DockSplitter.jsx';
@@ -99,6 +102,29 @@ export default function DockWorkspace({
   const effectiveSize = measured.width > 0 && measured.height > 0 ? measured : DEFAULT_VIRTUAL_SIZE;
   const mobileIdPrefix = `${idPrefix}-m`;
 
+  // Project one panel across the canvas without writing the temporary arrangement to the saved layout.
+  const [maximizedId, setMaximizedId] = useState(null);
+  const surfaceVisible = useSurfaceVisible();
+  const host = maximizedId && allPanes.find(pane => pane.activeTab === maximizedId);
+  const maximized = !interactivePanelId && panelMap.get(maximizedId)?.maximizable
+    && (isMobile ? mobilePanelId === maximizedId : host && !host.folded);
+  useEscapeKey(surfaceVisible && maximized, () => setMaximizedId(null));
+  useEffect(() => {
+    if (maximizedId && !maximized) setMaximizedId(null);
+  }, [maximized, maximizedId]);
+  const maximizeButton = panel => {
+    if (!panel?.maximizable) return null;
+    const Icon = maximized ? Minimize2 : Maximize2;
+    return (
+      <button type="button" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-port-accent hover:bg-port-accent/10 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+        aria-label={`${maximized ? 'Restore' : 'Maximize'} ${panel.title}`}
+        title={maximized ? 'Restore dock layout (Esc)' : `Show ${panel.title} full screen in the dock`}
+        onClick={() => setMaximizedId(maximized ? null : panel.id)}>
+        <Icon size={16} aria-hidden="true" />
+      </button>
+    );
+  };
+
   // A header shortcut selects a tab once per request. Recording still takes
   // precedence and the user can freely switch tabs after the shortcut. A dock
   // that mounts with an earlier request shows its panel but leaves focus alone.
@@ -108,6 +134,7 @@ export default function DockWorkspace({
   useEffect(() => {
     if (!panelRequest) return;
     const { panelId, takeFocus } = panelRequest;
+    setMaximizedId(id => id === panelId ? id : null);
     const givesWay = isMobile && panelId !== mobilePanelId && canvasRef.current.contains(document.activeElement);
     setMobilePanelId(panelId);
     if (panelRequest === mountRequest.current) return;
@@ -131,8 +158,8 @@ export default function DockWorkspace({
   };
 
   const rects = useMemo(
-    () => computeDockRects(layout, effectiveSize, { gap, headerSize, railSize }),
-    [layout, effectiveSize, gap, headerSize, railSize],
+    () => computeDockRects(maximized && host ? createDockPane(host.id, [maximizedId]) : layout, effectiveSize, { gap, headerSize, railSize }),
+    [layout, effectiveSize, gap, headerSize, railSize, maximized, host, maximizedId],
   );
 
   // Map each selected panelId to its pane's rect (none for an inactive tab or a collapsed rail; a folded pane shows no body).
@@ -367,16 +394,23 @@ export default function DockWorkspace({
       <div ref={canvasRef} className={isMobile ? 'flex min-h-0 flex-1 flex-col gap-1.5' : 'port-dock-canvas'}>
       {isMobile ? (
         <>
-          <div className="shrink-0" inert={locked || undefined}>
-            <TabPills
-            variant="pills"
-            size="xs"
-            tabs={mobileTabs}
-            activeTab={mobilePanelId}
-            onChange={showMobilePanel}
-            ariaLabel={`${ariaLabel} panels`}
-            controlsIdPrefix={mobileIdPrefix}
-            />
+          <div className="flex shrink-0 items-center gap-1" inert={locked || undefined}>
+            <div className="min-w-0 flex-1">
+              {maximized ? (
+                <span id={tabButtonId(mobileIdPrefix, mobilePanelId)} className="text-sm font-medium">{panelMap.get(mobilePanelId).title}</span>
+              ) : (
+                <TabPills
+                  variant="pills"
+                  size="xs"
+                  tabs={mobileTabs}
+                  activeTab={mobilePanelId}
+                  onChange={showMobilePanel}
+                  ariaLabel={`${ariaLabel} panels`}
+                  controlsIdPrefix={mobileIdPrefix}
+                />
+              )}
+            </div>
+            {maximizeButton(panelMap.get(mobilePanelId))}
           </div>
           <div className="relative min-h-0 flex-1 overflow-auto rounded-lg border border-port-border bg-port-card">
             {panels.map((panel) => {
@@ -387,6 +421,7 @@ export default function DockWorkspace({
                   key={panel.id}
                   prefix={mobileIdPrefix}
                   tabId={panel.id}
+                  tabIndex={panel.tabIndex}
                   errorLabel={panel.title}
                   resetKey={mobilePanelId}
                   hidden={!active}
@@ -452,6 +487,8 @@ export default function DockWorkspace({
                 <DockPaneChrome
                   key={rect.pane.id}
                   rect={rect}
+                  maximized={maximized}
+                  maximizeButton={maximizeButton(panel)}
                   inert={locked || undefined}
                   panelMap={panelMap}
                   allPanes={allPanes}
@@ -472,6 +509,7 @@ export default function DockWorkspace({
               <TabPanel
                 prefix={idPrefix}
                 tabId={panel.id}
+                tabIndex={panel.tabIndex}
                 errorLabel={panel.title}
                 resetKey={visible ? panel.id : 'hidden'}
                 hidden={!visible}

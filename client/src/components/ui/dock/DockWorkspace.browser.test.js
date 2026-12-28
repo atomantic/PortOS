@@ -229,6 +229,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
         }
         return route.fulfill({ json: { activeLayoutId: activeDashboardLayout, layouts } });
       }
+      if (pathname === '/api/writers-room/works/film-demo/film/ingredients') return route.fulfill({ json: { items: [], ingredientIds: [] } });
       if (pathname.startsWith('/api/writers-room/works/')) return route.fulfill({ json: SYNTHETIC_WORK });
       if (dashboardPreview && pathname === '/api/apps') return route.fulfill({ json: [
         { id: 'demo', name: 'Example App', overallStatus: 'online', processes: [] },

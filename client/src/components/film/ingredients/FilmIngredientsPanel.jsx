@@ -40,7 +40,7 @@ function IngredientCard({ item, rating, onPreview, failure }) {
   return (
     <div role="listitem" className="min-w-0 overflow-hidden rounded-lg border border-port-border bg-port-card">
       <button type="button" onClick={onPreview} aria-label={`Preview ${label}`} title={label}
-        className="block w-full text-left focus-visible:outline-offset-[-2px]">
+        className="block w-full text-left focus-visible:-outline-offset-2!">
         <span className="relative block aspect-video bg-port-bg">
           <MediaImage thumbnail src={previewUrl} assetSrc={downloadUrl} fallbackVideoSrc={video ? downloadUrl : null}
             loading="lazy" className="h-full w-full object-contain" alt="" />
@@ -184,7 +184,7 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot }) {
   const clipCount = items.filter(item => item.kind === 'video').length;
 
   return (
-    <div className="h-full min-w-0 space-y-2 overflow-auto p-2 text-xs text-port-text">
+    <div className="h-full min-w-0 space-y-2 overflow-auto p-2 text-xs text-port-text in-data-[dock-single-column]:absolute in-data-[dock-single-column]:inset-0">
       {failure}
       {data.pendingDrafts && <ListLoadError what="every draft yet" onRetry={refetch} />}
       {data.missingVideos > 0 && <ListLoadError what={plural(data.missingVideos, 'linked video')} onRetry={refetch} />}

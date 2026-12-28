@@ -116,6 +116,34 @@ describe('Film ingredients', () => {
     expect(saveWritersRoomDraft).not.toHaveBeenCalled();
   });
 
+  it('fills the dock and restores its exact split, filters and preview order on Escape', async () => {
+    await start('&kind=clips');
+    filter('Search ingredients', 'night');
+    const pane = screen.getByRole('tabpanel', { name: 'Ingredients' });
+    const before = pane.style.cssText;
+    const other = screen.getByRole('tabpanel', { name: 'Shots 2' });
+    const toggle = screen.getByRole('button', { name: 'Maximize Ingredients' });
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Restore Ingredients' })).toHaveFocus();
+    expect(pane.style.cssText).not.toBe(before);
+    expect(other).not.toBeVisible();
+    expect(cards()).toEqual(['Preview Night']);
+    press('Preview Night');
+    await screen.findByRole('dialog', { name: 'Night' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Night' })).toBeNull());
+    expect(other).not.toBeVisible();
+    expect(screen.getByRole('button', { name: 'Restore Ingredients' })).toBeVisible();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(other).toBeVisible();
+    expect(pane.style.cssText).toBe(before);
+    expect(cards()).toEqual(['Preview Night']);
+    expect(screen.getByLabelText('Media type')).toHaveValue('clips');
+    expect(screen.getByLabelText('Search ingredients')).toHaveValue('night');
+    expect(getFilmIngredients).toHaveBeenCalledTimes(1);
+  });
+
   it('deep-links on a phone, previews the original file, rates it and navigates to its shot', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
     try {
@@ -125,7 +153,15 @@ describe('Film ingredients', () => {
       expect(viewer.getByLabelText('Media preview video')).toHaveAttribute('poster', '/data/video-thumbnails/still.webp');
       fireEvent.click(viewer.getByRole('button', { name: 'Good' }));
       await waitFor(() => expect(viewer.getByRole('button', { name: 'Good' })).toHaveAttribute('aria-pressed', 'false'));
-      fireEvent.click(viewer.getByRole('button', { name: 'Shot 2 · Used' }));
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Night' })).toBeNull());
+      press('Maximize Ingredients');
+      expect(screen.queryByRole('tab', { name: /Stage/ })).toBeNull();
+      press('Restore Ingredients');
+      expect(screen.getByRole('tab', { name: /Ingredients/ })).toHaveAttribute('aria-selected', 'true');
+      press('Maximize Ingredients');
+      press('Preview Night');
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Night' })).getByRole('button', { name: 'Shot 2 · Used' }));
       await waitFor(() => expect(screen.getByRole('tab', { name: /Stage/ })).toHaveAttribute('aria-selected', 'true'));
       expect(screen.queryByRole('dialog', { name: 'Night' })).toBeNull();
     } finally { width.mockRestore(); }

@@ -85,6 +85,31 @@ it('keeps the visible anchor through responsive regrouping and earlier-record de
   await waitFor(() => expect(container.querySelector(`[data-media-key="image:${before}"]`)).toBeInTheDocument());
 });
 
+it('returns to the same row when maximizing and restoring a scrolled grid', async () => {
+  const { container } = render(<main style={{ overflowY: 'auto' }}>
+    <MediaHistoryGrid items={items} gridClassName="dock-grid">{card}</MediaHistoryGrid>
+  </main>);
+  const main = container.firstChild;
+  Object.defineProperty(main, 'clientHeight', { configurable: true, value: 600 });
+  const grid = main.querySelector('[data-media-history-grid]');
+  notify();
+  main.scrollTop = 10000;
+  fireEvent.scroll(main);
+  await waitFor(() => expect(grid.dataset.windowStart).toBe('46'));
+  // The first file on the old row is midway through a row in the wider layout.
+  columns = 7; width = 1340; cardHeight = () => 155.25;
+  fireEvent(window, new Event('resize'));
+  await waitFor(() => expect(grid.dataset.columns).toBe('7'));
+  notify();
+  expect(grid.dataset.windowStart).toBe('32');
+  columns = 5; width = 1000; cardHeight = () => 200;
+  fireEvent(window, new Event('resize'));
+  await waitFor(() => expect(grid.dataset.columns).toBe('5'));
+  notify();
+  expect(grid.dataset.windowStart).toBe('46');
+  expect(main.scrollTop).toBeCloseTo(10000);
+});
+
 it('retains a focused boundary card across a prepend and does not reclaim deliberately moved focus', () => {
   const view = rows => <><MediaHistoryGrid items={rows}>{card}</MediaHistoryGrid><button type="button">Outside</button></>;
   const { rerender } = render(view(items));
