@@ -12,6 +12,7 @@ const deps = vi.hoisted(() => ({
   prepareRepo: vi.fn(),
   readRepo: vi.fn(),
   queueRepair: vi.fn(),
+  fingerprint: vi.fn(),
   status: vi.fn(),
   gateState: vi.fn(),
   recordRuntime: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock('./updateRepoReadiness.js', () => ({
   checkUpdateRepoReadiness: deps.readRepo,
   prepareUpdateRepo: deps.prepareRepo,
   queueRepoRepairTask: deps.queueRepair,
+  readRepoRepairFingerprint: deps.fingerprint,
 }));
 vi.mock('./installState.js', () => ({ getBootCommit: deps.bootCommit }));
 vi.mock('./updateChecker.js', () => ({
@@ -65,6 +67,8 @@ const HOUR = 60 * 60 * 1000;
 const iso = (ms) => new Date(ms).toISOString();
 
 const idleSnapshot = { activity: { idle: true, blockers: [] } };
+// A checkout state first seen long enough ago that a repair may be queued for it.
+const settled = () => ({ fingerprint: 'state-a', since: iso(Date.now() - HOUR) });
 
 // What `git log HEAD..origin/main` and `git show origin/main:package.json` report.
 function incomingMain(args, { messages = ['fix: keep the cooldown\n'], version = '9.1.0' } = {}) {
@@ -98,6 +102,7 @@ beforeEach(() => {
   });
   deps.git.mockImplementation(async (args) => incomingMain(args));
   deps.readRepo.mockResolvedValue(readyVerdict);
+  deps.fingerprint.mockResolvedValue('state-a');
   deps.prepareRepo.mockResolvedValue({ verdict: readyVerdict, actions: [] });
   deps.processing.mockResolvedValue(idleSnapshot);
   deps.selfUpdate.mockResolvedValue({ started: true, tag: 'v9.9.9' });
@@ -533,6 +538,12 @@ describe('checkout readiness gate', () => {
     summary: 'the working tree has uncommitted changes',
     reasons: ['uncommitted-changes'], repairable: [],
   };
+  const gate = (runtime) => ({
+    runtime: { armedAt: iso(Date.now() - 48 * HOUR), lastRunAt: null, repairQueuedAt: null, ...runtime },
+    lastUpdateResult: null,
+    updateInProgress: false,
+  });
+  beforeEach(() => { deps.gateState.mockResolvedValue(gate({ repairSettle: settled() })); });
 
   it('refuses to update a checkout that is not clean on the default branch', async () => {
     deps.readRepo.mockResolvedValue(notReady);
@@ -605,13 +616,14 @@ describe('checkout readiness gate', () => {
       expect(deps.queueRepair).not.toHaveBeenCalled();
 
       deps.readRepo.mockResolvedValue({ ...notReady, reasons: ['unpushed-commits'] });
+      deps.gateState.mockResolvedValue(gate({ repairSettle: settled() }));
       await runAutoUpdateTick({ io: {} });
       expect(deps.queueRepair).toHaveBeenCalledTimes(1);
       const [[{ repairQueuedAt }]] = deps.recordRuntime.mock.calls.filter(([patch]) => typeof patch.repairQueuedAt === 'string');
 
       deps.queueRepair.mockClear();
       deps.gateState.mockResolvedValue({
-        runtime: { armedAt: iso(Date.now() - 48 * HOUR), lastRunAt: null, repairQueuedAt },
+        runtime: { armedAt: iso(Date.now() - 48 * HOUR), lastRunAt: null, repairQueuedAt, repairSettle: settled() },
         lastUpdateResult: null,
         updateInProgress: false,
       });
@@ -643,7 +655,7 @@ describe('checkout readiness gate', () => {
     // is what has to hold, not the update cooldown.
     deps.queueRepair.mockClear();
     deps.gateState.mockResolvedValue({
-      runtime: { armedAt: iso(Date.now() - 48 * HOUR), lastRunAt: null, repairQueuedAt },
+      runtime: { armedAt: iso(Date.now() - 48 * HOUR), lastRunAt: null, repairQueuedAt, repairSettle: settled() },
       lastUpdateResult: null,
       updateInProgress: false,
     });
@@ -678,6 +690,72 @@ describe('checkout readiness gate', () => {
 
     await runAutoUpdateTick({ io: {} });
     expect(deps.recordRuntime).not.toHaveBeenCalledWith(expect.objectContaining({ repairQueuedAt: expect.any(String) }));
+  });
+});
+
+describe('checkout repair waits for a checkout that stopped changing', () => {
+  const MINUTE = 60_000;
+  const blocked = { ready: false, needsAgent: true, behind: 0, defaultBranch: 'main', reasons: ['uncommitted-changes'], repairable: [] };
+  let runtime;
+  let clock;
+  // One scheduler tick `minutes` after the first.
+  const tickAt = (minutes) => {
+    vi.setSystemTime(clock + minutes * MINUTE);
+    return runAutoUpdateTick({ io: {} });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    clock = Date.parse('2026-01-01T00:00:00Z');
+    vi.setSystemTime(clock);
+    runtime = { armedAt: iso(clock - 48 * HOUR) };
+    deps.gateState.mockImplementation(async () => ({ runtime: { ...runtime }, lastUpdateResult: null, updateInProgress: false }));
+    deps.recordRuntime.mockImplementation(async (patch) => Object.assign(runtime, patch));
+    deps.readRepo.mockResolvedValue(blocked);
+    deps.queueRepair.mockResolvedValue({ id: 'task-1' });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('queues exactly one repair once one state has held for 30 minutes', async () => {
+    await tickAt(0);
+    await tickAt(29);
+    expect(deps.queueRepair).not.toHaveBeenCalled();
+    await tickAt(30);
+    await tickAt(35);
+    expect(deps.queueRepair).toHaveBeenCalledExactlyOnceWith(blocked, { expectedFingerprint: 'state-a' });
+  });
+
+  it('restarts the clock when the content, branch or head changes', async () => {
+    await tickAt(0);
+    deps.fingerprint.mockResolvedValue('state-b');
+    await tickAt(30);
+    await tickAt(59);
+    expect(deps.queueRepair).not.toHaveBeenCalled();
+    await tickAt(60);
+    expect(deps.queueRepair).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not count a failed capture as unchanged', async () => {
+    await tickAt(0);
+    deps.fingerprint.mockResolvedValueOnce(null);
+    await tickAt(30);
+    await tickAt(35);
+    expect(deps.queueRepair).not.toHaveBeenCalled();
+  });
+
+  it('clears the clock on a ready read', async () => {
+    await tickAt(0);
+    deps.readRepo.mockResolvedValueOnce(readyVerdict);
+    await tickAt(10);
+    expect(runtime.repairSettle).toBeNull();
+  });
+
+  it('restarts the clock when the checkout changed between the settled read and the enqueue', async () => {
+    await tickAt(0);
+    deps.queueRepair.mockResolvedValueOnce({ changedTo: 'state-b' });
+    await tickAt(30);
+    expect(runtime.repairSettle).toEqual({ fingerprint: 'state-b', since: iso(clock + 30 * MINUTE) });
+    expect(runtime.repairQueuedAt).toBeUndefined();
   });
 });
 

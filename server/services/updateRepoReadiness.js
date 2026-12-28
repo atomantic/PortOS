@@ -37,7 +37,7 @@ import { findActiveAgentInWorkspace } from './git/cleanup.js';
 import { countAheadBehind, detectOperationInProgress } from './repoSync.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { inspectPinnedSubmoduleDrift } from './gitPinnedSubmodules.js';
-import { REPO_REPAIR_TASK_DESCRIPTION, captureRepoRepairContract } from './updateRepoRepairCompletion.js';
+import { REPO_REPAIR_TASK_DESCRIPTION, captureRepoRepairState } from './updateRepoRepairCompletion.js';
 
 /** First line of the repair task — stable so `addTask`'s dedup collapses reruns. */
 export { REPO_REPAIR_TASK_DESCRIPTION };
@@ -258,6 +258,14 @@ export async function prepareUpdateRepo({ repoPath = PATHS.root } = {}) {
   return { verdict, actions };
 }
 
+/** The checkout's repair-state digest, or null when it cannot be captured (never "unchanged"). */
+export async function readRepoRepairFingerprint(verdict) {
+  return captureRepoRepairState(verdict).then(state => state.fingerprint).catch((err) => {
+    console.error(`❌ Failed to capture the checkout for auto-update repair: ${err.message}`);
+    return null;
+  });
+}
+
 /**
  * Queue a CoS agent to resolve what no script should: uncommitted work, an
  * unpushed commit, an interrupted rebase, conflict markers.
@@ -277,9 +285,13 @@ export async function prepareUpdateRepo({ repoPath = PATHS.root } = {}) {
  *
  * Never rejects: a failed enqueue must not mask the readiness refusal itself.
  *
- * @returns {Promise<{id: string, duplicate?: boolean}|null>}
+ * @param {object} verdict
+ * @param {object} [options]
+ * @param {string} [options.expectedFingerprint] - queue nothing unless the
+ *   contract captured now still has this digest.
+ * @returns {Promise<{id: string, duplicate?: boolean}|{changedTo: string}|null>}
  */
-export async function queueRepoRepairTask(verdict) {
+export async function queueRepoRepairTask(verdict, { expectedFingerprint } = {}) {
   const context = [
     'Automatic PortOS updates are configured, but they are held back because this checkout is not in a state an unattended update may run against.',
     '',
@@ -303,7 +315,8 @@ export async function queueRepoRepairTask(verdict) {
 
   return import('./cos/cosTaskStore.js')
     .then(async ({ addTask }) => {
-      const repoRepairContract = await captureRepoRepairContract(verdict);
+      const { contract: repoRepairContract, fingerprint } = await captureRepoRepairState(verdict);
+      if (expectedFingerprint && fingerprint !== expectedFingerprint) return { changedTo: fingerprint };
       return addTask({
         description: REPO_REPAIR_TASK_DESCRIPTION,
         priority: 'HIGH',

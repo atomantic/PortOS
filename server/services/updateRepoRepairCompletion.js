@@ -42,6 +42,17 @@ export async function captureRepoRepairContract(verdict) {
     ...await captureRepository(dir, new Set(verdict.lockfilePaths || [])) });
 }
 
+/**
+ * The contract plus a digest of everything it binds and the current branch. Equal digests from two
+ * reads mean the checkout has not moved between them.
+ */
+export async function captureRepoRepairState(verdict) {
+  const contract = await captureRepoRepairContract(verdict);
+  const branch = await git(contract.repoPath, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const { taskId: _taskId, ...bound } = contract;
+  return { contract, fingerprint: createHash('sha256').update(JSON.stringify({ ...bound, branch })).digest('hex') };
+}
+
 async function gitlinks(dir, head) {
   const tree = (await execGit(['ls-tree', '-r', '-z', head], dir)).stdout.split('\0').filter(Boolean);
   const index = (await execGit(['ls-files', '--stage', '-z'], dir)).stdout.split('\0').filter(Boolean);
