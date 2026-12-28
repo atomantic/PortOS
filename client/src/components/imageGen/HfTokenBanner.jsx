@@ -32,7 +32,7 @@ export const HF_SOURCE_LABEL = {
  * (warning banner vs. neutral confirmation) without forking the markup.
  * @param {{models: {label: string, url: string, linkLabel?: string}[], linkClassName?: string}} props
  */
-export function GatedModelList({ models, linkClassName = 'underline text-white' }) {
+export function GatedModelList({ models, linkClassName = 'underline text-port-text' }) {
   if (!models?.length) return null;
   return (
     <ul className="mt-1.5 space-y-1">
@@ -59,9 +59,10 @@ export function GatedModelList({ models, linkClassName = 'underline text-white' 
  * @param {{label: string, url: string}[]} [props.models] Several gated repos (the
  *   3D page's TRELLIS.2 pulls two). Takes precedence over modelLabel/licenseUrl —
  *   the terms must be accepted on EACH repo, so all of them are listed.
+ * @param {boolean} [props.compact] Short instructions and wrapping controls for an inline setup step.
  * @param {() => void} [props.onSaved] Re-check token status after a successful save.
  */
-export default function HfTokenBanner({ modelLabel, licenseUrl, models, onSaved }) {
+export default function HfTokenBanner({ modelLabel, licenseUrl, models, onSaved, compact = false }) {
   const [token, setToken] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -82,22 +83,24 @@ export default function HfTokenBanner({ modelLabel, licenseUrl, models, onSaved 
   const list = models?.length ? models : (modelLabel ? [{ label: modelLabel, url: licenseUrl }] : []);
 
   const tokenLink = (
-    <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer" className="underline text-white">
-      huggingface.co/settings/tokens
+    <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer" className="underline text-port-text">
+      {compact ? 'create a read token' : 'huggingface.co/settings/tokens'}
     </a>
   );
 
   return (
     <div className="rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-3 text-xs text-port-warning space-y-2">
       <div>
-        This needs a free Hugging Face account. Open each gated model card below, submit any required
-        usage/access request, and accept its terms (while signed in to Hugging Face). Then create a read
-        token at {tokenLink} and paste it here.
+        {compact ? <>Request access and accept the model terms, then {tokenLink}.</> : <>
+          This needs a free Hugging Face account. Open each gated model card below, submit any required
+          usage/access request, and accept its terms (while signed in to Hugging Face). Then create a read
+          token at {tokenLink} and paste it here.
+        </>}
         <GatedModelList models={list} />
       </div>
-      <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
-        <div className="flex items-center gap-1.5 flex-1 bg-port-bg border border-port-border rounded-lg px-2 py-1.5 focus-within:border-port-accent">
-          <Key size={14} className="text-gray-400 shrink-0" />
+      <div className={compact ? 'flex flex-wrap gap-2 items-center' : 'flex flex-col sm:flex-row gap-2 items-stretch sm:items-center'}>
+        <div className={`flex items-center gap-1.5 flex-1 bg-port-bg border border-port-border rounded-lg px-2 py-1.5 focus-within:border-port-accent ${compact ? 'min-w-[min(100%,12rem)] pointer-coarse:min-h-11' : ''}`}>
+          <Key size={14} className="text-port-text-muted shrink-0" />
           <input
             type="password"
             value={token}
@@ -108,14 +111,14 @@ export default function HfTokenBanner({ modelLabel, licenseUrl, models, onSaved 
             aria-label="Hugging Face read token"
             autoComplete="off"
             spellCheck={false}
-            className="flex-1 bg-transparent text-white text-xs focus:outline-hidden disabled:opacity-50"
+            className="min-w-0 flex-1 bg-transparent text-port-text text-xs pointer-coarse:text-base focus:outline-hidden disabled:opacity-50"
           />
         </div>
         <button
           type="button"
           onClick={handleSave}
           disabled={saving || !token.trim()}
-          className="port-studio-btn port-studio-btn-primary whitespace-nowrap gap-1.5"
+          className={compact ? 'port-btn port-btn-tint text-xs whitespace-normal' : 'port-studio-btn port-studio-btn-primary whitespace-nowrap gap-1.5'}
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Key size={14} />}
           {saving ? 'Saving…' : 'Save token'}

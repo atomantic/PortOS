@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { openDisclosure } from '../../test/openDisclosure';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../services/apiManagedUntrusted.js', () => ({
@@ -36,6 +37,8 @@ beforeEach(() => {
 describe('managed app credentials card', () => {
   it('issues a scoped credential and shows the token once until dismissed', async () => {
     render(<ManagedUntrustedCredentialsCard />);
+    expect(screen.getByTestId('managed-untrusted-credentials')).not.toHaveAttribute('open');
+    await openDisclosure('Managed app credentials');
     const app = await screen.findByTestId('managed-untrusted-app');
     expect(screen.queryByRole('option', { name: 'Old' })).not.toBeInTheDocument();
     fireEvent.change(app, { target: { value: 'example-app' } });
@@ -56,8 +59,9 @@ describe('managed app credentials card', () => {
   it('offers presets the policy panel saved after this card loaded, and drops a removed one from the grant', async () => {
     getSettings.mockResolvedValue({ untrustedContent: {} });
     const { rerender } = render(<ManagedUntrustedCredentialsCard savedPresetIds={null} />);
+    await openDisclosure('Managed app credentials');
     const app = await screen.findByTestId('managed-untrusted-app');
-    expect(screen.getByText(/No saved actor presets/)).toHaveTextContent('Save content policies');
+    expect(screen.getByText(/No saved actor presets/)).toHaveTextContent('select Save');
 
     rerender(<ManagedUntrustedCredentialsCard savedPresetIds={['reply-draft', 'summary']} />);
     fireEvent.click(await screen.findByTestId('managed-untrusted-preset-reply-draft'));
@@ -71,9 +75,23 @@ describe('managed app credentials card', () => {
     await waitFor(() => expect(issueManagedUntrustedCredential).toHaveBeenCalledWith('example-app', expect.objectContaining({ actorPresets: ['summary'] })));
   });
 
+  it('keeps newer saved presets when the original credential read finishes late', async () => {
+    let finish;
+    getManagedUntrustedCredentials.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const { rerender } = render(<ManagedUntrustedCredentialsCard savedPresetIds={null} />);
+    await openDisclosure('Managed app credentials');
+    rerender(<ManagedUntrustedCredentialsCard savedPresetIds={['summary']} />);
+    finish({ credentials: [] });
+    await screen.findByTestId('managed-untrusted-list');
+    expect(screen.getByTestId('managed-untrusted-preset-summary')).toBeInTheDocument();
+    expect(screen.queryByTestId('managed-untrusted-preset-reply-draft')).not.toBeInTheDocument();
+  });
+
   it('revokes only after an inline confirmation', async () => {
     getManagedUntrustedCredentials.mockResolvedValue({ credentials: [record] });
     render(<ManagedUntrustedCredentialsCard />);
+    expect(screen.getByTestId('managed-untrusted-credentials')).not.toHaveAttribute('open');
+    await openDisclosure('Managed app credentials');
     fireEvent.click(await screen.findByTestId('managed-untrusted-revoke-example-app'));
     expect(revokeManagedUntrustedCredential).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('managed-untrusted-revoke-confirm-example-app'));
@@ -84,6 +102,8 @@ describe('managed app credentials card', () => {
   it('offers a retry when the credential list cannot load', async () => {
     getManagedUntrustedCredentials.mockRejectedValueOnce(new Error('unavailable'));
     render(<ManagedUntrustedCredentialsCard />);
+    expect(screen.getByTestId('managed-untrusted-credentials')).not.toHaveAttribute('open');
+    await openDisclosure('Managed app credentials');
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load managed app credentials.');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByTestId('managed-untrusted-list')).toBeInTheDocument();
