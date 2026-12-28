@@ -180,12 +180,16 @@ let splashConfigGeneration = 0;
 
 async function syncSplashTargetsToGraph(targets, options = {}) {
   const list = Array.isArray(targets) ? targets : [];
-  if (list.length === 0 && !options.reconcileAbsent && !(options.disablePorts?.length > 0) && !(options.portMoves?.length > 0)) return;
+  if (list.length === 0 && !options.reconcileAbsent && !(options.disablePorts?.length > 0) && !(options.portMoves?.length > 0)) {
+    return { ok: true };
+  }
   try {
     const { syncSplashServiceInstances } = await import('./provider/providerServices.js');
     await syncSplashServiceInstances(list, options);
+    return { ok: true };
   } catch (err) {
     console.log(`ℹ️ Splash: skipped provider graph sync (${err.message})`);
+    return { ok: false, error: err?.message || 'Provider graph sync failed.' };
   }
 }
 
@@ -414,26 +418,39 @@ export function saveSplashSlot(input) {
       return next;
     });
     splashConfigGeneration += 1;
-    let migration = { migratedPresetIds: [], skippedPresetIds: [] };
-    await syncSplashTargetsToGraph(
+    let migration = { status: 'ok', migratedPresetIds: [], skippedPresetIds: [], error: null };
+    const syncResult = await syncSplashTargetsToGraph(
       [{ port: slot.port, name: slot.name, model: slot.model }],
       moving
         ? {
             disablePorts: [previousPort],
             portMoves: [{ fromPort: previousPort, toPort: slot.port }],
             onPresetMigration: (report) => {
-              migration = {
-                migratedPresetIds: Array.isArray(report?.migratedPresetIds) ? report.migratedPresetIds : [],
-                skippedPresetIds: Array.isArray(report?.skippedPresetIds) ? report.skippedPresetIds : [],
-              };
+              const migratedPresetIds = Array.isArray(report?.migratedPresetIds) ? report.migratedPresetIds : [];
+              const skippedPresetIds = Array.isArray(report?.skippedPresetIds) ? report.skippedPresetIds : [];
+              const error = typeof report?.error === 'string' && report.error.trim() ? report.error.trim() : null;
+              const status = report?.status
+                || (skippedPresetIds.length > 0
+                  ? (migratedPresetIds.length > 0 ? 'partial' : 'failed')
+                  : (error ? 'failed' : 'ok'));
+              migration = { status, migratedPresetIds, skippedPresetIds, error };
             },
           }
         : {},
     );
+    if (moving && !syncResult.ok) {
+      migration = {
+        ...migration,
+        status: migration.migratedPresetIds.length > 0 ? 'partial' : 'failed',
+        error: migration.error || syncResult.error || 'Provider graph sync failed.',
+      };
+    }
     emitToOperators('providers:changed');
     return moving
       ? {
           slot,
+          migrationStatus: migration.status,
+          ...(migration.error ? { migrationError: migration.error } : {}),
           migratedPresets: migration.migratedPresetIds.length,
           migratedPresetIds: migration.migratedPresetIds,
           skippedPresetIds: migration.skippedPresetIds,

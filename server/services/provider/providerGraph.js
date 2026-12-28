@@ -352,6 +352,28 @@ export async function rematerializeDerivedPresets(connection, options) {
   return written;
 }
 
+function matchingDerivedPresets(providers, serviceId, filter = null) {
+  return providers.filter((record) => {
+    if (!record || typeof record !== 'object' || !record.id) return false;
+    if (typeof record.executionSourceProviderId === 'string' && record.executionSourceProviderId.trim()) return false;
+    if (!isDerivedPreset(record) || record.serviceId !== serviceId) return false;
+    return !filter || filter(record);
+  });
+}
+
+/**
+ * List derived preset IDs currently linked to `serviceId` matching `filter`.
+ *
+ * @param {string} serviceId
+ * @param {{filter?: (record: object) => boolean}} [options]
+ * @returns {Promise<string[]>}
+ */
+export async function findDerivedPresetIds(serviceId, { filter = null } = {}) {
+  if (!serviceId) return [];
+  const { providers } = await providerService().getAllProviders();
+  return matchingDerivedPresets(providers, serviceId, filter).map((record) => record.id);
+}
+
 /**
  * Re-point derived presets from `fromServiceId` onto `toConnection` and
  * re-materialize their connection-owned fields via {@link rederivePreset}.
@@ -371,12 +393,7 @@ export async function migrateDerivedPresets(fromServiceId, toConnection, { filte
     return { migratedPresetIds: [], skippedPresetIds: [] };
   }
   const { providers } = await providerService().getAllProviders();
-  const records = providers.filter((record) => {
-    if (!record || typeof record !== 'object' || !record.id) return false;
-    if (typeof record.executionSourceProviderId === 'string' && record.executionSourceProviderId.trim()) return false;
-    if (!isDerivedPreset(record) || record.serviceId !== fromServiceId) return false;
-    return !filter || filter(record);
-  });
+  const records = matchingDerivedPresets(providers, fromServiceId, filter);
   if (records.length === 0) return { migratedPresetIds: [], skippedPresetIds: [] };
 
   const instance = instanceForConnection(toConnection);

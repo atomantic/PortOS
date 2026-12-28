@@ -731,12 +731,13 @@ it('allows removing or reassigning a positively identified unrelated HTTP listen
   // Reassigning from a positively identified unrelated HTTP port 8010 to free port 8012 succeeds atomically without duplicates
   // and passes the port move mapping to syncSplashServiceInstances.
   mocks.syncSplash.mockImplementationOnce(async (_targets, opts) => {
-    opts?.onPresetMigration?.({ migratedPresetIds: ['preset-cli', 'preset-tui'], skippedPresetIds: [] });
+    opts?.onPresetMigration?.({ status: 'ok', migratedPresetIds: ['preset-cli', 'preset-tui'], skippedPresetIds: [] });
     return ['splash-8012', 'splash-8010'];
   });
   const moveResult = await saveSplashSlot({ ...slot, port: 8012, previousPort: 8010 });
   expect(moveResult).toMatchObject({
     slot: expect.objectContaining({ port: 8012 }),
+    migrationStatus: 'ok',
     migratedPresets: 2,
     migratedPresetIds: ['preset-cli', 'preset-tui'],
     skippedPresetIds: [],
@@ -752,6 +753,38 @@ it('allows removing or reassigning a positively identified unrelated HTTP listen
   expect(mocks.pm2Command).not.toHaveBeenCalled();
   expect(mocks.settings.localLlm.splash.slots.map(item => item.port)).toEqual([8012, 8011]);
   expect(mocks.settings.localLlm.splash.slots[0]).not.toHaveProperty('previousPort');
+
+  // Graph write failure during a port move must report failed migrationStatus and migrationError instead of empty success.
+  mocks.syncSplash.mockRejectedValueOnce(new Error('graph write failed'));
+  const failedSyncMove = await saveSplashSlot({ ...slot, port: 8015, previousPort: 8012 });
+  expect(failedSyncMove).toMatchObject({
+    slot: expect.objectContaining({ port: 8015 }),
+    migrationStatus: 'failed',
+    migrationError: 'graph write failed',
+    migratedPresets: 0,
+    migratedPresetIds: [],
+    skippedPresetIds: [],
+  });
+
+  // Occupied destination slug reporting skipped IDs and failure status flows through saveSplashSlot.
+  mocks.syncSplash.mockImplementationOnce(async (_targets, opts) => {
+    opts?.onPresetMigration?.({
+      status: 'failed',
+      migratedPresetIds: [],
+      skippedPresetIds: ['preset-cli'],
+      error: 'Destination service splash-8012 is occupied by a non-managed provider connection.',
+    });
+    return ['splash-8015'];
+  });
+  const blockedDestMove = await saveSplashSlot({ ...slot, port: 8012, previousPort: 8015 });
+  expect(blockedDestMove).toMatchObject({
+    slot: expect.objectContaining({ port: 8012 }),
+    migrationStatus: 'failed',
+    migrationError: 'Destination service splash-8012 is occupied by a non-managed provider connection.',
+    migratedPresets: 0,
+    migratedPresetIds: [],
+    skippedPresetIds: ['preset-cli'],
+  });
 
   // Occupied port + /ready timeout/fetch failure (missing) is indeterminate and must fail closed.
   mocks.portUsed.mockImplementation(async port => port === 8012);

@@ -213,6 +213,7 @@ it('shows an inline warning with a Providers link when some presets are skipped 
   mocks.getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [stoppedSlot] });
   mocks.saveSplashSlot.mockResolvedValue({
     slot: { ...stoppedSlot, port: 8015 },
+    migrationStatus: 'partial',
     migratedPresets: 1,
     migratedPresetIds: ['good-preset'],
     skippedPresetIds: ['custom-broken-preset'],
@@ -225,6 +226,37 @@ it('shows an inline warning with a Providers link when some presets are skipped 
 
   const notice = await screen.findByText(/Migrated 1 linked Splash preset, but 1 could not be updated automatically \(custom-broken-preset\)\./);
   expect(notice).toHaveAttribute('role', 'status');
+  expect(screen.getByRole('link', { name: 'Review in Providers' })).toHaveAttribute('href', '/ai');
+});
+
+it('shows a failure warning instead of empty migration success when provider graph sync fails during a port move', async () => {
+  const stoppedSlot = {
+    ...slot,
+    state: 'stopped',
+    managed: false,
+    active: false,
+    servedModel: null,
+    canEdit: true,
+    canRemove: true,
+  };
+  mocks.getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [stoppedSlot] });
+  mocks.saveSplashSlot.mockResolvedValue({
+    slot: { ...stoppedSlot, port: 8016 },
+    migrationStatus: 'failed',
+    migrationError: 'graph write failed',
+    migratedPresets: 0,
+    migratedPresetIds: [],
+    skippedPresetIds: [],
+  });
+  open();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByLabelText('Loopback port'), { target: { value: '8016' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save instance' }));
+
+  const notice = await screen.findByText(/Moved instance from port 8010 to port 8016, but linked Splash preset migration failed: graph write failed/);
+  expect(notice).toHaveAttribute('role', 'status');
+  expect(screen.queryByText(/No linked Splash presets needed migration/)).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Review in Providers' })).toHaveAttribute('href', '/ai');
 });
 

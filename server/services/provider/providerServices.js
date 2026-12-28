@@ -39,6 +39,7 @@ import { resolveServiceInstance, serviceDefinitionById } from '../../lib/service
 import {
   connectionFanout,
   findConnectionByRef,
+  findDerivedPresetIds,
   migrateDerivedPresets,
   providerGraphEnabled,
   rematerializeDerivedPresets,
@@ -346,7 +347,12 @@ function managedSplashPortFor(connection) {
  *   disablePorts?: number[],
  *   portMoves?: Array<{fromPort: number, toPort: number}>,
  *   shouldApply?: () => boolean,
- *   onPresetMigration?: (report: {migratedPresetIds: string[], skippedPresetIds: string[]}) => void,
+ *   onPresetMigration?: (report: {
+ *     status: 'ok' | 'partial' | 'failed',
+ *     migratedPresetIds: string[],
+ *     skippedPresetIds: string[],
+ *     error?: string,
+ *   }) => void,
  * }} [options]
  * @returns {Promise<string[]>} slugs created, updated, or disabled
  */
@@ -372,6 +378,7 @@ export function syncSplashServiceInstances(
     const activePorts = new Set();
     const migratedPresetIds = [];
     const skippedPresetIds = [];
+    const migrationErrors = [];
 
     for (const target of list) {
       if (!target?.port || !target?.model) continue;
@@ -443,7 +450,21 @@ export function syncSplashServiceInstances(
       const toSlug = splashServiceSlug(toPort);
       const fromConnection = findConnectionByRef(graph, fromSlug);
       const toConnection = findConnectionByRef(graph, toSlug);
-      if (!isManagedSplashConnection(fromConnection, fromPort) || !isManagedSplashConnection(toConnection, toPort) || toConnection.enabled === false) {
+      if (!isManagedSplashConnection(fromConnection, fromPort)) {
+        continue;
+      }
+      if (!isManagedSplashConnection(toConnection, toPort) || toConnection.enabled === false) {
+        const blockedPresetIds = await findDerivedPresetIds(fromSlug, {
+          filter: (record) => record.splashBacked === true,
+        });
+        skippedPresetIds.push(...blockedPresetIds);
+        const reason = toConnection && !isManagedSplashConnection(toConnection, toPort)
+          ? `Destination service ${toSlug} is occupied by a non-managed provider connection.`
+          : !toConnection
+            ? `Destination service ${toSlug} could not be created in the provider graph.`
+            : `Destination service ${toSlug} is disabled.`;
+        migrationErrors.push(reason);
+        console.warn(`⚠️ Provider graph: skipped ${blockedPresetIds.length} preset(s) during migration from ${fromSlug} to ${toSlug}: ${reason}`);
         continue;
       }
       const result = await migrateDerivedPresets(fromSlug, toConnection, {
@@ -493,7 +514,20 @@ export function syncSplashServiceInstances(
         .catch(() => {});
     }
     if (typeof onPresetMigration === 'function') {
-      onPresetMigration({ migratedPresetIds, skippedPresetIds });
+      const uniqueMigrated = [...new Set(migratedPresetIds)];
+      const uniqueSkipped = [...new Set(skippedPresetIds)];
+      const status = uniqueSkipped.length > 0 && uniqueMigrated.length > 0
+        ? 'partial'
+        : uniqueSkipped.length > 0 || migrationErrors.length > 0
+          ? 'failed'
+          : 'ok';
+      const error = migrationErrors.length > 0 ? migrationErrors.join(' ') : undefined;
+      onPresetMigration({
+        status,
+        migratedPresetIds: uniqueMigrated,
+        skippedPresetIds: uniqueSkipped,
+        ...(error ? { error } : {}),
+      });
     }
     return changedSlugs;
   });

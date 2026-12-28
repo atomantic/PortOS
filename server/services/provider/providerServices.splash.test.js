@@ -738,7 +738,7 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
       },
     );
 
-    expect(report).toEqual({ migratedPresetIds: [], skippedPresetIds: [] });
+    expect(report).toEqual({ status: 'ok', migratedPresetIds: [], skippedPresetIds: [] });
     const onDisk = JSON.parse(await readFile(join(dataDir, 'providers.json'), 'utf8'));
     expect(onDisk.providers['non-splash-derived']).toMatchObject({
       serviceId: 'splash-8010',
@@ -797,7 +797,7 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
         onPresetMigration: (r) => { report = r; },
       },
     );
-    expect(report).toEqual({ migratedPresetIds: [], skippedPresetIds: [] });
+    expect(report).toEqual({ status: 'ok', migratedPresetIds: [], skippedPresetIds: [] });
     expect(graphState.current.connections.find((c) => c.slug === 'splash-8010')).toEqual(userSplash);
     const onDisk1 = JSON.parse(await readFile(join(dataDir, 'providers.json'), 'utf8'));
     expect(onDisk1.providers['guarded-preset'].serviceId).toBe('splash-8010');
@@ -846,7 +846,12 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
         onPresetMigration: (r) => { report2 = r; },
       },
     );
-    expect(report2).toEqual({ migratedPresetIds: [], skippedPresetIds: [] });
+    expect(report2).toEqual({
+      status: 'failed',
+      migratedPresetIds: [],
+      skippedPresetIds: ['managed-source-preset'],
+      error: expect.stringContaining('splash-8012'),
+    });
     expect(graphState.current.connections.find((c) => c.slug === 'splash-8012')).toEqual(userDest);
     const onDisk2 = JSON.parse(await readFile(join(dataDir, 'providers.json'), 'utf8'));
     expect(onDisk2.providers['managed-source-preset'].serviceId).toBe('splash-8011');
@@ -904,6 +909,7 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
     );
 
     expect(report).toEqual({
+      status: 'partial',
       migratedPresetIds: ['valid-preset'],
       skippedPresetIds: ['broken-harness-preset'],
     });

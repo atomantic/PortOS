@@ -135,26 +135,39 @@ export default function SplashSlotsPanel({ resource, blocked }) {
       {data.localModels === null && <p className="text-xs text-port-warning">Could not read the local Ollama model store. Refresh to retry.</p>}
       {!data.installed && <p className="text-xs text-port-warning">Install or update primary Splash before configuring instances.</p>}
       {(busy || bundleOperation) && <p role="status" className="text-sm text-port-text-muted">{busy || bundleOperation?.message || 'Splash operation in progress'}…</p>}
-      {moveNotice && (
-        <p
-          role="status"
-          className={`rounded-lg border px-3 py-2 text-xs ${moveNotice.skippedPresetIds.length > 0 ? 'border-port-warning/30 bg-port-warning/10 text-port-warning' : 'border-port-success/30 bg-port-success/10 text-port-success'}`}
-        >
-          {moveNotice.skippedPresetIds.length > 0 ? (
-            <>
-              Moved instance from port {moveNotice.fromPort} to port {moveNotice.toPort}.{' '}
-              {moveNotice.migratedPresets > 0
-                ? `Migrated ${moveNotice.migratedPresets} linked Splash ${moveNotice.migratedPresets === 1 ? 'preset' : 'presets'}, but ${moveNotice.skippedPresetIds.length} could not be updated automatically (${moveNotice.skippedPresetIds.join(', ')}).`
-                : `${moveNotice.skippedPresetIds.length} linked Splash ${moveNotice.skippedPresetIds.length === 1 ? 'preset' : 'presets'} could not be updated automatically (${moveNotice.skippedPresetIds.join(', ')}).`}{' '}
-              <Link className="text-port-accent underline" to="/ai">Review in Providers</Link>
-            </>
-          ) : moveNotice.migratedPresets > 0 ? (
-            <>Moved instance from port {moveNotice.fromPort} to port {moveNotice.toPort} and migrated {moveNotice.migratedPresets} linked Splash {moveNotice.migratedPresets === 1 ? 'preset' : 'presets'}.</>
-          ) : (
-            <>Moved instance from port {moveNotice.fromPort} to port {moveNotice.toPort}. No linked Splash presets needed migration.</>
-          )}
-        </p>
-      )}
+      {moveNotice && (() => {
+        const hasIssue = moveNotice.skippedPresetIds.length > 0
+          || moveNotice.migrationStatus === 'failed'
+          || moveNotice.migrationStatus === 'partial'
+          || Boolean(moveNotice.migrationError);
+        return (
+          <p
+            role="status"
+            className={`rounded-lg border px-3 py-2 text-xs ${hasIssue ? 'border-port-warning/30 bg-port-warning/10 text-port-warning' : 'border-port-success/30 bg-port-success/10 text-port-success'}`}
+          >
+            {moveNotice.skippedPresetIds.length > 0 ? (
+              <>
+                Moved instance from port {moveNotice.fromPort} to port {moveNotice.toPort}.{' '}
+                {moveNotice.migratedPresets > 0
+                  ? `Migrated ${moveNotice.migratedPresets} linked Splash ${moveNotice.migratedPresets === 1 ? 'preset' : 'presets'}, but ${moveNotice.skippedPresetIds.length} could not be updated automatically (${moveNotice.skippedPresetIds.join(', ')}).`
+                  : `${moveNotice.skippedPresetIds.length} linked Splash ${moveNotice.skippedPresetIds.length === 1 ? 'preset' : 'presets'} could not be updated automatically (${moveNotice.skippedPresetIds.join(', ')}).`}
+                {moveNotice.migrationError ? ` ${moveNotice.migrationError}` : ''}{' '}
+                <Link className="text-port-accent underline" to="/ai">Review in Providers</Link>
+              </>
+            ) : hasIssue ? (
+              <>
+                Moved instance from port {moveNotice.fromPort} to port {moveNotice.toPort}, but linked Splash preset migration failed
+                {moveNotice.migrationError ? `: ${moveNotice.migrationError}` : '.'}{' '}
+                <Link className="text-port-accent underline" to="/ai">Review in Providers</Link>
+              </>
+            ) : moveNotice.migratedPresets > 0 ? (
+              <>Moved instance from port {moveNotice.fromPort} to port {moveNotice.toPort} and migrated {moveNotice.migratedPresets} linked Splash {moveNotice.migratedPresets === 1 ? 'preset' : 'presets'}.</>
+            ) : (
+              <>Moved instance from port {moveNotice.fromPort} to port {moveNotice.toPort}. No linked Splash presets needed migration.</>
+            )}
+          </p>
+        );
+      })()}
       {data.lastError && !data.lastErrorPort && <p role="alert" className="text-xs text-port-error">{data.lastError}</p>}
       {(error || loadError) && <p role="alert" className="text-xs text-port-error">{error || loadError.message}</p>}
       {editing && (
@@ -172,7 +185,9 @@ export default function SplashSlotsPanel({ resource, blocked }) {
               const migratedPresets = Number.isInteger(result?.migratedPresets)
                 ? result.migratedPresets
                 : (Array.isArray(result?.migratedPresetIds) ? result.migratedPresetIds.length : 0);
-              setMoveNotice({ fromPort: editingPort, toPort: draft.port, migratedPresets, skippedPresetIds });
+              const migrationStatus = typeof result?.migrationStatus === 'string' ? result.migrationStatus : 'ok';
+              const migrationError = typeof result?.migrationError === 'string' && result.migrationError.trim() ? result.migrationError.trim() : null;
+              setMoveNotice({ fromPort: editingPort, toPort: draft.port, migratedPresets, skippedPresetIds, migrationStatus, migrationError });
             }
           });
         }}>
