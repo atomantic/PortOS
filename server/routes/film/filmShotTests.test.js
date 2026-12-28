@@ -5,13 +5,20 @@ import { makePathsProxy, lazyTempDataRoot } from '../../lib/mockPathsDataRoot.js
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
-import { PATHS } from '../../lib/fileUtils.js';
+import { atomicWrite, PATHS } from '../../lib/fileUtils.js';
 
-const state = vi.hoisted(() => ({ submit: vi.fn(), preview: vi.fn(), room: vi.fn(), jobs: [], settings: {}, linked: [], chips: {} }));
-// The continuity ledger lives in Postgres; a test names the facts in effect per shot.
-vi.mock('../../services/continuityAudit/renderInputs.js', async (original) => ({
-  ...await original(), continuityForRender: async (shot) => ({ chips: state.chips[shot.shotId] ?? [] }),
-}));
+const state = vi.hoisted(() => ({ submit: vi.fn(), preview: vi.fn(), room: vi.fn(), query: vi.fn(), jobs: [], settings: {}, linked: [] }));
+// Keep Writers Room on disk and exercise the real ledger reader against fixture rows.
+vi.mock('../../lib/pgFileFacade.js', async (original) => ({ ...await original(), isFileBackend: () => false }));
+vi.mock('../../lib/db.js', async (original) => ({ ...await original(), query: state.query }));
+vi.mock('../../services/continuityAudit/ledger.js', async (original) => {
+  const actual = await original();
+  return { ...actual, loadContinuityScope: vi.fn(actual.loadContinuityScope) };
+});
+vi.mock('../../services/writersRoom/workManifest.js', async (original) => {
+  const actual = await original();
+  return { ...actual, getWorkWithBody: vi.fn(actual.getWorkWithBody) };
+});
 // Both modules: the gallery resolver reads `paths.js`, the stores read `fileUtils.js`.
 vi.mock('../../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-shot-tests-') }));
@@ -40,6 +47,8 @@ vi.mock('../../services/mediaJobQueue/index.js', async (original) => ({
 
 state.settings = {};
 const { default: writersRoomRoutes } = await import('../writersRoom.js');
+const { loadContinuityScope } = await import('../../services/continuityAudit/ledger.js');
+const { getWorkWithBody } = await import('../../services/writersRoom/workManifest.js');
 
 const app = express();
 app.use(express.json());
@@ -85,7 +94,7 @@ beforeEach(async () => {
   state.jobs = [];
   state.settings = {};
   state.linked = [];
-  state.chips = {};
+  state.query.mockResolvedValue({ rows: [] });
   await mkdir(PATHS.images, { recursive: true });
   for (const file of ['lamp', 'keeper', 'stairs', 'rain', 'boat']) await writeFile(join(PATHS.images, `${file}.png`), 'png');
   let next = 0;
@@ -110,6 +119,7 @@ describe('Film shot tests', () => {
     expect(res.body).toMatchObject({ route: 'clip', count: 1, estimateUsd: 0, evidenceFor: 'rehearsal', dependents: ['A2'] });
     expect(res.body.spec.requirements.map((r) => r.id)).toEqual(['approach', 'handoff', 'reaction']);
     expect(res.body.fallback).toMatch(/inconclusive/);
+    expect(loadContinuityScope).not.toHaveBeenCalled();
     expect(state.submit).not.toHaveBeenCalled();
   });
 
@@ -127,6 +137,7 @@ describe('Film shot tests', () => {
     const first = await request(app).post(url(workId)).send(clipTest(snapshot));
     expect(first.status, JSON.stringify(first.body)).toBe(202);
     expect(first.body.jobs).toEqual([{ jobId: 'clip-job-1', shotId: 'A1' }]);
+    expect(loadContinuityScope).not.toHaveBeenCalled();
     expect(state.submit).toHaveBeenCalledTimes(1);
     expect(state.submit.mock.calls[0][0].filmShot.shotId).toBe('A1');
     state.jobs = [{ id: 'clip-job-1', kind: 'video', status: 'running', params: { filmShot: { workId, draftId: snapshot.draftVersionId, shotId: 'A1' } } }];
@@ -294,15 +305,61 @@ describe('Film shot tests', () => {
     expect(await retime({ A1: { speedFps: 0, reverse: false } })).toBe(true);
   });
 
-  it('marks a test stale when a continuity fact on its shot changes, but not one on another shot', async () => {
+  it('reads one continuity ledger and keeps the same basis for an inherited fact and a muted shot', async () => {
     const { workId, snapshot } = await screenplay();
-    const fact = (text) => [{ id: 'bag', text, referenceImages: [], invariants: [], fromSeconds: null }];
-    state.chips = { A1: fact('Bag in the left hand.') };
-    await recordedTest(workId, clipTest(snapshot));
-    state.chips.A2 = fact('Lamp is off.');
-    expect((await listTests(workId)).tests[0].current).toBe(true);
-    state.chips.A1 = fact('Bag in the right hand.');
-    expect((await listTests(workId)).tests[0].current).toBe(false);
+    const entity = {
+      id: '11111111-1111-4111-8111-111111111111', scope_kind: 'film', scope_id: workId,
+      data: { name: 'Bag', type: 'prop', description: 'Bag in the left hand.', dimensions: '', negatives: [], referenceImages: [] },
+    };
+    const binding = (shotId, range, muted = false) => ({
+      entity_id: entity.id, shot_id: shotId, data: { muted, range, override: null, fromSeconds: null },
+    });
+    const rows = [{ ...entity, bindings: [binding('A1', { kind: 'onward' }), binding('A2', { kind: 'shot' }, true)] }];
+    state.query.mockResolvedValue({ rows });
+
+    const record = async (shotId, media) => {
+      const body = clipTest(snapshot, { shotId });
+      const preview = await request(app).post(url(workId, '/preview')).send(body);
+      const submitted = await request(app).post(url(workId)).send(body);
+      expect(preview.status).toBe(200);
+      expect(submitted.status).toBe(202);
+      expect(submitted.body.basis).toBe(preview.body.basis);
+      const seen = await request(app).post(url(workId, `/${submitted.body.id}/record`)).send({ coverage: 'clip', media, observations: [] });
+      expect(seen.status).toBe(200);
+      return submitted.body.id;
+    };
+    await record('A2', 'keeper.png');
+    const inherited = await record('A5', 'boat.png');
+    vi.clearAllMocks();
+
+    const listing = `${url(workId)}?draftVersionId=${snapshot.draftVersionId}&expectedContentHash=${snapshot.expectedContentHash}`;
+    const current = await request(app).get(listing);
+    expect(current.status, JSON.stringify(current.body)).toBe(200);
+    expect(current.body.tests.map(test => test.current)).toEqual([true, true]);
+    expect(current.body.stale).toEqual([]);
+    expect(getWorkWithBody).toHaveBeenCalledExactlyOnceWith(workId);
+    expect(loadContinuityScope).not.toHaveBeenCalled();
+    expect(state.query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('FROM continuity_entities'), ['film', workId, null, snapshot.draftVersionId]);
+
+    entity.data.description = 'Bag in the right hand.';
+    const changed = await request(app).get(listing);
+    expect(changed.body.tests.map(test => test.current)).toEqual([true, false]);
+    expect(changed.body.stale).toEqual([{ testId: inherited, shotId: 'A5' }]);
+  });
+
+  it('preserves the response for queued, superseded and refused tests without evaluating their requests', async () => {
+    const { workId, snapshot } = await screenplay();
+    const tests = [
+      { id: 'queued', shotId: 'A1', status: 'queued', outcome: null },
+      { id: 'superseded', shotId: 'A2', status: 'superseded', outcome: null },
+      { id: 'refused', shotId: 'A3', status: 'recorded', outcome: 'refused' },
+      { id: 'removed', shotId: 'Gone', status: 'recorded', outcome: 'pass' },
+    ];
+    await atomicWrite(join(PATHS.data, 'film-shot-tests', `${workId}.json`), { workId, tests });
+    const listed = await request(app).get(`${url(workId)}?draftVersionId=${snapshot.draftVersionId}&expectedContentHash=${snapshot.expectedContentHash}`);
+    expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+    expect(listed.body).toEqual({ draftId: snapshot.draftVersionId, tests: tests.map(test => ({ ...test, current: true })), stale: [] });
+    expect(state.query).not.toHaveBeenCalled();
   });
 
   it('judges a still test and a clip test on the same shot each against its own route', async () => {

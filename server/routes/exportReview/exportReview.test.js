@@ -20,15 +20,17 @@ vi.mock('../../lib/ffmpeg.js', async () => {
 });
 vi.mock('../../services/videoGen/history.js', () => ({
   loadHistory: async () => h.history,
+  readHistorySnapshot: async () => h.history,
   getHistoryItem: async (id) => h.history.find((entry) => entry.id === id) ?? null,
   mutateVideoHistory: async () => { throw new Error('a review must never write Media History'); },
 }));
-vi.mock('../../services/writersRoom/local.js', () => ({
-  getWorkWithBody: async () => ({
-    manifest: { activeDraftVersionId: 'wr-draft-1', drafts: [{ id: 'wr-draft-1', finishing: { shots: {} } }] },
-    body: h.body,
-  }),
-}));
+vi.mock('../../services/writersRoom/local.js', () => {
+  const manifest = { activeDraftVersionId: 'wr-draft-1', drafts: [{ id: 'wr-draft-1', finishing: { shots: {} } }] };
+  return {
+    getWork: async () => manifest,
+    getWorkWithBody: async () => ({ manifest, body: h.body }),
+  };
+});
 
 const { findFfmpeg, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
 const ffmpeg = await findFfmpeg();

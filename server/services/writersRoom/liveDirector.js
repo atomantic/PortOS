@@ -5,7 +5,7 @@
  * editor debounces and only asks while live-mode is opted in), take the prose
  * window around the writer's cursor and propose a few short continuation
  * options. Stateless: nothing is persisted except the per-work daily budget
- * counter (`recordLiveModeUsage`), so a suggestion the writer ignores leaves
+ * counter, so a suggestion the writer ignores leaves
  * no trace. This is the spine the later live-render-preview and Creative
  * Director beat/scene bridge build on.
  *
@@ -13,11 +13,9 @@
  * that ignores the toggle or the debounce still can't run unbounded LLM calls.
  */
 
-import { ServerError } from '../../lib/errorHandler.js';
 import { runStagedLLM } from '../stageRunner.js';
 import {
-  getWork, resolveLiveMode, recordLiveModeUsage, recordLiveModeRenderUsage, utcDayKey,
-  linkToCreativeDirector, renderWorkVoiceGuide,
+  getWork, reserveLiveModeBudget, linkToCreativeDirector, renderWorkVoiceGuide,
 } from './local.js';
 import { createProject, setTreatment, deleteProject, updateProject } from '../creativeDirector/local.js';
 import { deleteCollection } from '../mediaCollections.js';
@@ -38,31 +36,7 @@ const MAX_OPTIONS = 4;
 const MIN_BRIDGE_SCENES = 2;
 const MAX_BRIDGE_SCENES = 6;
 
-// Surface the two soft-failure modes as typed codes so the route can map them
-// to the right HTTP status (live-mode off → 409 conflict; budget spent → 429).
-export const ERR_LIVE_MODE_OFF = 'LIVE_MODE_OFF';
-export const ERR_BUDGET_EXCEEDED = 'LIVE_BUDGET_EXCEEDED';
-
-// Shared opt-in + daily-budget gate for the live paths. Throws the coded
-// 409 (live mode off) / 429 (budget spent) ServerErrors the route maps to a
-// status. `usage` is the relevant per-day counter, `budget` its cap (0 =
-// unlimited), `label` names the budget in the 429 message. A counter whose
-// stored date isn't today counts as 0 spent-today (it rolls over on write), so
-// yesterday's count can't block today. utcDayKey() is the same boundary the
-// recordLiveMode*Usage writers roll over on, so the check can't drift.
-function assertLiveBudget(live, { usage, budget, label }) {
-  if (!live.enabled) {
-    throw new ServerError('Live mode is off for this work', { status: 409, code: ERR_LIVE_MODE_OFF });
-  }
-  const today = utcDayKey();
-  const spentToday = usage.date === today ? usage.count : 0;
-  if (budget > 0 && spentToday >= budget) {
-    throw new ServerError(
-      `Live ${label} budget reached (${budget}/day) — resets at UTC midnight`,
-      { status: 429, code: ERR_BUDGET_EXCEEDED },
-    );
-  }
-}
+export { ERR_LIVE_MODE_OFF, ERR_BUDGET_EXCEEDED } from './local.js';
 
 function shapeOptions(parsed) {
   const raw = Array.isArray(parsed?.options) ? parsed.options : [];
@@ -85,14 +59,12 @@ function shapeOptions(parsed) {
  * `{ options, usage, budget }` so the client can render remaining budget.
  */
 export async function suggestContinuation(workId, { before = '', after = '', selection = '' } = {}) {
-  const manifest = await getWork(workId); // 404s if the work is missing
-  const live = resolveLiveMode(manifest);
-  assertLiveBudget(live, { usage: live.usage, budget: live.dailyCallBudget, label: 'suggestion' });
-
   if (!before.trim() && !after.trim() && !selection.trim()) {
     throw badRequest('Need some prose around the cursor to suggest a continuation');
   }
 
+  // Reserve before invoking the provider so failures also count against the cap.
+  const { manifest, live } = await reserveLiveModeBudget(workId, 'suggestion');
   const variables = {
     work: { title: manifest.title, kind: manifest.kind, status: manifest.status },
     before, after, selection,
@@ -111,19 +83,7 @@ export async function suggestContinuation(workId, { before = '', after = '', sel
   });
   const options = shapeOptions(content);
 
-  // Charge the budget for every call that reached the LLM — the provider cost
-  // is incurred whether or not the response parsed into usable options. Only
-  // sparing a zero-option call would let a model that reliably returns garbage
-  // (or a prompt that always parses empty) run unbounded calls and never hit
-  // the 429 cap. recordLiveModeUsage returns the full resolved config; we
-  // surface just the usage sub-object.
-  const usage = (await recordLiveModeUsage(workId)).usage;
-
-  return {
-    options,
-    usage,
-    budget: live.dailyCallBudget,
-  };
+  return { options, usage: live.usage, budget: live.dailyCallBudget };
 }
 
 /**
@@ -140,12 +100,8 @@ export async function suggestContinuation(workId, { before = '', after = '', sel
  * enqueued, and a client that fires-and-forgets must still hit the cap.
  */
 export async function reserveRenderPreview(workId) {
-  const manifest = await getWork(workId); // 404s if the work is missing
-  const live = resolveLiveMode(manifest);
-  assertLiveBudget(live, { usage: live.renderUsage, budget: live.dailyRenderBudget, label: 'render' });
-
-  const renderUsage = (await recordLiveModeRenderUsage(workId)).renderUsage;
-  return { renderUsage, renderBudget: live.dailyRenderBudget };
+  const { live } = await reserveLiveModeBudget(workId, 'render');
+  return { renderUsage: live.renderUsage, renderBudget: live.dailyRenderBudget };
 }
 
 // Coerce one raw LLM scene into the shape the CD-bridge proposal carries.
@@ -205,14 +161,11 @@ export function shapeProposal(parsed) {
  * produce a usable treatment.
  */
 export async function suggestCdBridge(workId, { before = '', after = '', selection = '' } = {}) {
-  const manifest = await getWork(workId); // 404s if the work is missing
-  const live = resolveLiveMode(manifest);
-  assertLiveBudget(live, { usage: live.usage, budget: live.dailyCallBudget, label: 'suggestion' });
-
   if (!before.trim() && !after.trim() && !selection.trim()) {
     throw badRequest('Need some prose around the cursor to propose a treatment');
   }
 
+  const { manifest, live } = await reserveLiveModeBudget(workId, 'suggestion');
   const variables = {
     work: { title: manifest.title, kind: manifest.kind, status: manifest.status },
     before, after, selection,
@@ -225,12 +178,7 @@ export async function suggestCdBridge(workId, { before = '', after = '', selecti
   });
   const proposal = shapeProposal(content);
 
-  // Charge the shared text-suggest budget for every call that reached the LLM —
-  // same rationale as suggestContinuation: the provider cost is incurred whether
-  // or not the response parsed into a usable proposal.
-  const usage = (await recordLiveModeUsage(workId)).usage;
-
-  return { proposal, usage, budget: live.dailyCallBudget };
+  return { proposal, usage: live.usage, budget: live.dailyCallBudget };
 }
 
 /**

@@ -5,14 +5,22 @@ import { makePathsProxy, lazyTempDataRoot } from '../../lib/mockPathsDataRoot.js
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
-import { PATHS } from '../../lib/fileUtils.js';
+import { atomicWrite, PATHS, readJSONFile, sha256File } from '../../lib/fileUtils.js';
 
 const ROOT = 'portos-film-reference-';
 const state = vi.hoisted(() => ({
   listTools: vi.fn(), call: vi.fn(), uploadVideo: vi.fn(), uploadImages: vi.fn(), download: vi.fn(), enqueue: vi.fn(), seconds: 6, chips: [],
 }));
 vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('portos-film-reference-') }));
-vi.mock('../../lib/fileUtils.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('portos-film-reference-') }));
+vi.mock('../../lib/fileUtils.js', async (original) => {
+  const actual = await original();
+  return makePathsProxy({ ...actual, sha256File: vi.fn(actual.sha256File) },
+    { dataRoot: () => lazyTempDataRoot('portos-film-reference-') });
+});
+vi.mock('../../services/writersRoom/film/referenceTake.js', async (original) => {
+  const actual = await original();
+  return { ...actual, referenceTestBasis: vi.fn(actual.referenceTestBasis) };
+});
 vi.mock('../../lib/ffmpeg.js', async (original) => ({ ...await original(), probeVideoDuration: async () => state.seconds }));
 vi.mock('../../lib/safeUrlFetch.js', async (original) => ({ ...await original(), fetchPublicBinary: state.download }));
 vi.mock('../../services/catalog/catalogDB.js', async (original) => ({ ...await original(), listIngredientsForRef: async () => [] }));
@@ -35,6 +43,7 @@ vi.mock('../../services/runwayCreative/client.js', async (original) => ({
 vi.mock('../../services/runwayCreative/referenceUpload.js', () => ({ uploadCreativeReference: state.uploadVideo, uploadCreativeImages: state.uploadImages }));
 
 const { default: writersRoomRoutes } = await import('../writersRoom.js');
+const { referenceTestBasis } = await import('../../services/writersRoom/film/referenceTake.js');
 const { applyPulledDraftBody, contentHash } = await import('../../services/writersRoom/local.js');
 const { mergeWorksFromSync } = await import('../../services/writersRoom/sync.js');
 const app = express();
@@ -313,8 +322,29 @@ describe('Film motion-reference take', () => {
     expect(queued.status, JSON.stringify(queued.body)).toBe(202);
     expect(queued.body).toMatchObject({ lane: 'runway-creative', inputs: { motion: { filename: 'rehearsal.mp4' } }, run: { status: 'running' } });
     await request(app).post(`${tests}/${queued.body.id}/record`).send({ coverage: 'clip', media: 'rehearsal.mp4', observations: [] });
-    const current = async () => (await request(app).get(`${tests}?draftVersionId=${draftVersionId}&expectedContentHash=${expectedContentHash}`)).body.tests[0].current;
-    expect(await current()).toBe(true);
+    const changedPrompt = { ...reference, prompt: 'Two rows of passengers in afternoon light.' };
+    const other = await request(app).post(`${tests}/preview`).send({ ...test, reference: changedPrompt });
+    expect(other.status, JSON.stringify(other.body)).toBe(200);
+    const path = join(PATHS.data, 'film-shot-tests', `${id}.json`);
+    const saved = await readJSONFile(path);
+    const [recorded] = saved.tests;
+    await atomicWrite(path, { ...saved, tests: [
+      recorded,
+      { ...recorded, id: 'duplicate', request: Object.fromEntries(Object.entries(recorded.request).reverse()) },
+      { ...recorded, id: 'different-prompt', request: { ...recorded.request, reference: changedPrompt }, basis: other.body.basis },
+    ] });
+
+    const list = () => request(app).get(`${tests}?draftVersionId=${draftVersionId}&expectedContentHash=${expectedContentHash}`);
+    const current = async () => (await list()).body.tests[0].current;
+    vi.clearAllMocks();
+    const unchanged = await list();
+    expect(unchanged.status, JSON.stringify(unchanged.body)).toBe(200);
+    expect(unchanged.body.tests.map(item => item.current)).toEqual([true, true, true]);
+    expect(referenceTestBasis).toHaveBeenCalledTimes(2);
+    expect(sha256File.mock.calls.map(([file]) => file).sort()).toEqual([
+      join(PATHS.videos, 'rehearsal.mp4'), join(PATHS.images, 'mara-sheet.png'),
+      join(PATHS.imageRefs, 'tobias-photo.png'), join(PATHS.imageRefs, 'cabin.png'),
+    ].sort());
     await writeFile(join(PATHS.images, 'extra.png'), 'an unrelated still');
     expect(await current()).toBe(true);
     const original = await readFile(join(PATHS.imageRefs, 'tobias-photo.png'));

@@ -15,8 +15,12 @@ vi.mock('../../lib/paths.js', async original => makePathsProxy(await original(),
 vi.mock('../../lib/fileUtils.js', async original => makePathsProxy(await original(), isolated));
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
 vi.mock('../../services/instanceIdentity.js', async original => ({ ...await original(), ensureInstanceId: async () => 'fixture-install' }));
-vi.mock('../../services/videoGen/history.js', async original => ({ ...await original(), loadHistory: async () =>
-  ['a', 'b', 'c'].map(name => ({ id: `upload-${name.repeat(8)}`, filename: `${name}.mp4`, numFrames: 96, fps: 24, width: 160, height: 90 })) }));
+vi.mock('../../services/videoGen/history.js', async original => {
+  const readHistory = async () => ['a', 'b', 'c'].map(name => ({
+    id: `upload-${name.repeat(8)}`, filename: `${name}.mp4`, numFrames: 96, fps: 24, width: 160, height: 90,
+  }));
+  return { ...await original(), loadHistory: readHistory, readHistorySnapshot: readHistory };
+});
 const limit = vi.hoisted(() => ({ value: 300 }));
 vi.mock('../../services/settings.js', async original => ({ ...await original(), getSettings: async () => ({ videoAudioTrackLimit: limit.value }) }));
 const provider = vi.hoisted(() => ({ inspectRunwayCreative: vi.fn(), previewRunwayCreative: vi.fn(), submitRunwayCreative: vi.fn(), getRunwayCreativeTask: vi.fn(), importRunwayCreativeTask: vi.fn() }));

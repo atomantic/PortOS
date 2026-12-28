@@ -10,7 +10,6 @@ const resetClock = 'asetpts=N/SR/TB';
 const trim = (start, end) => `atrim=start_sample=${samples(start)}:end_sample=${samples(end)}`;
 const volume = (db) => `volume=${fmtSec(db)}dB`;
 const mix = (count) => count === 1 ? 'anull' : `amix=inputs=${count}:duration=longest:dropout_transition=0:normalize=0`;
-const dbToGain = (db) => 10 ** (db / 20);
 const fmtNum = (value) => Number(value.toFixed(6)).toString();
 const eqFilters = ({ lowDb, midDb, highDb }) => [
   lowDb && `bass=f=120:g=${fmtSec(lowDb)}`,
@@ -89,9 +88,9 @@ function appendStripStage(filters, inputLabel, strip, outputLabel, prefix, { inc
   const gainCurve = activeCurve(strip, 'gainDb');
   const panCurve = includePan ? activeCurve(strip, 'pan') : null;
   const muteCurve = includeMute ? activeCurve(strip, 'muted') : null;
-  const gainFilter = gainCurve
-    ? volumeExprFilter(buildAutomationExpr(gainCurve.points, dbToGain))
-    : volume(strip.gainDb);
+  const gainFilter = gainCurve?.points.length > 1
+    ? volumeExprFilter(`pow(10,(${buildAutomationExpr(gainCurve.points, (db) => db)})/20)`)
+    : volume(gainCurve?.points[0].value ?? strip.gainDb);
   const muteFilter = muteCurve
     ? volumeExprFilter(buildAutomationExpr(muteCurve.points, (v) => (v === 1 ? 0 : 1)))
     : null;

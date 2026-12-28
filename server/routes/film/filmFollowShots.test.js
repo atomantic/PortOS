@@ -11,9 +11,10 @@ const isolated = { dataRoot: ROOT };
 vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
-vi.mock('../../services/videoGen/history.js', async importOriginal => ({
-  ...await importOriginal(), loadHistory: async () => [{ id: 'upload-dddd4444', filename: 'hum.mp4', numFrames: 48, fps: 24 }],
-}));
+vi.mock('../../services/videoGen/history.js', async importOriginal => {
+  const readHistory = async () => [{ id: 'upload-dddd4444', filename: 'hum.mp4', numFrames: 48, fps: 24 }];
+  return { ...await importOriginal(), loadHistory: readHistory, readHistorySnapshot: readHistory };
+});
 
 const { default: router } = await import('../writersRoom.js');
 const { default: tracksRouter } = await import('../tracks.js');

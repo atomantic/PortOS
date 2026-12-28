@@ -167,11 +167,11 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
 
 /** Check the saved cut against the library and the takes' real lengths; both exports refuse with the same messages. */
 export async function resolveFilmCut(workId, input, { pictureInputOptions } = {}) {
-  const [{ getWorkWithBody }, { loadHistory }, { resolveTimeline }] = await Promise.all([
+  const [{ getWorkWithBody }, { readHistorySnapshot }, { resolveTimeline }] = await Promise.all([
     import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
-  const history = await loadHistory();
+  const history = await readHistorySnapshot();
   // The first pass refuses a stale or unfinished cut before any sound is built for it.
   let planned = filmChapterCutPlan(manifest, body, input, history);
   const active = manifest.drafts.find(draft => draft.id === input.draftId);
@@ -274,11 +274,11 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
 
 /** The cuts prepared from one film, newest first, each with its latest rendered MP4 from Media History and whether the cut changed since. */
 export async function listFilmCuts(workId) {
-  const [{ getWorkWithBody }, { loadHistory }, { listProjects }] = await Promise.all([
+  const [{ getWork }, { readHistorySnapshot }, { listProjects }] = await Promise.all([
     import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
   ]);
-  await getWorkWithBody(workId);
-  const [projects, history] = await Promise.all([listProjects(), loadHistory()]);
+  await getWork(workId);
+  const [projects, history] = await Promise.all([listProjects(), readHistorySnapshot()]);
   const renders = latestTimelineRenders(history);
   const cuts = projects.filter(project => project.source?.kind === 'film' && project.source.workId === workId);
   // The latest export review of each cut's latest render, so the cut list shows what is still open.

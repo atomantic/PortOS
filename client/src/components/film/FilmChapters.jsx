@@ -2,8 +2,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Link, useNavigate } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
-import { useSocketResource } from '../../hooks/useSocketResource';
-import { createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut } from '../../services/apiFilm.js';
+import { createFilmChapterCut, exportFilmOtio, updateFilmCut } from '../../services/apiFilm.js';
 import { renderTimelineProject } from '../../services/apiImageVideo.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import RenderDownloads from '../media/RenderDownloads.jsx';
@@ -17,7 +16,6 @@ import { formatDateTime, formatDurationSec, plural } from '../../lib/formatters.
 import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
 import FfmpegSettingsLink from '../ui/FfmpegSettingsLink.jsx';
 
-const CUT_EVENTS = ['writers-room:film-cuts'];
 const NEWEST_CUTS = 3;
 
 // The server lists a cut's saved identity; the create response is the whole project, so reduce it to the same row.
@@ -29,7 +27,7 @@ const cutRow = project => ({
   createdAt: project.createdAt, updatedAt: project.updatedAt,
 });
 
-export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, onChange, onJump, onHoldShots = null, summaryRef }) {
+export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, cuts, updateCuts, onChange, onJump, onHoldShots = null, summaryRef }) {
   const formId = useId();
   const mounted = useMounted();
   // `shortShotIds` are the shots a refusal named; `retry` is the cut to run again once Hold last frame has saved.
@@ -38,10 +36,6 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
   const [startingRender, setStartingRender] = useState(false);
   const navigate = useNavigate();
   const [showAllCuts, setShowAllCuts] = useState(false);
-  const { data: cuts, updateData: updateCuts } = useSocketResource(
-    ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
-    { events: CUT_EVENTS, resourceKey: workId, matchesEvent: event => event?.workId === workId },
-  );
   const cutBlocked = !revision?.contentHash || cutDisabled || cut.pending || startingRender || !!plan.issues.length;
   const cutInput = chapter => ({
     target: chapter ? 'chapter' : 'film',

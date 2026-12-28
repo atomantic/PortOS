@@ -10,16 +10,19 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
-import { atomicWrite, PATHS, readJSONFile } from '../../../lib/fileUtils.js';
+import { atomicWrite, PATHS, readJSONFile, sha256File } from '../../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { filmShotCamera } from '../../../lib/film/camera/filmCameraSetups.js';
 import { filmDefaultTake } from '../../../lib/film/filmScript.js';
 import { filmShotSourceWindow } from '../../../lib/film/retime/shotSourceWindow.js';
 import { cleanShotFinishing } from '../../../lib/film/shotFinishing.js';
+import { mapWithConcurrency } from '../../../lib/mapWithConcurrency.js';
+import { canonicalStringify } from '../../../lib/objects.js';
 import {
-  buildShotTestSpec, currentShotTestResult, evaluateShotTest, planShotTestRoute, shotTestBasis, shotTestEvidenceFor, staleShotTests, suggestShotTest,
+  buildShotTestSpec, currentShotTestResult, evaluateShotTest, isSettledShotTest, planShotTestRoute, shotTestBasis, shotTestEvidenceFor, staleShotTests, suggestShotTest,
 } from '../../../lib/shotTest/shotTest.js';
-import { continuityFactsHash, continuityForRender } from '../../continuityAudit/renderInputs.js';
+import { filmContinuityContext } from '../../continuityAudit/ledger.js';
+import { continuityFactsHash, continuityForRender, readRenderContinuityLedger } from '../../continuityAudit/renderInputs.js';
 import { checkedFilmScript, composeFilmShot } from '../filmStills.js';
 import { inFlightFilmShots } from '../filmShotJobs.js';
 import { WORK_ID_RE } from '../_shared.js';
@@ -54,24 +57,32 @@ const mutateTests = (workId, mutate) => withWrite(workId, async () => {
 async function loadScript(workId, input) {
   const [{ getWorkWithBody }, { loadWorkCast }] = await Promise.all([import('../local.js'), import('../workCast.js')]);
   const { manifest, body } = await getWorkWithBody(workId);
-  const { active, plan } = checkedFilmScript(manifest, body, input);
+  const { active, plan, stable } = checkedFilmScript(manifest, body, input);
   const cast = await loadWorkCast(workId);
-  return { manifest, active, plan, cast };
+  return { manifest, active, plan, stable, cast };
+}
+
+function shotTestContinuity({ manifest, active, plan, stable }) {
+  const scope = { kind: 'film', id: manifest.id, draftId: active.id };
+  const context = manifest.kind === 'screenplay' ? filmContinuityContext(manifest, active.id, plan.scenes, stable) : null;
+  return { scope, context };
 }
 
 /** Everything a shot's result depends on: camera, references, motion (the composed prompt), model, timing, speed and reverse, a clip's start still and continuity facts. */
-async function shotBasisInputs(script, shot, { route, lane = null, mode = null, model = null, reference = null }) {
+async function shotBasisInputs(script, shot, { route, lane = null, mode = null, model = null, reference = null }, {
+  scope, context, ledger, hashFile,
+}) {
   // A motion reference starts from no still, so it depends on its own files instead.
   const clip = route === 'clip' && !reference;
   const composed = composeFilmShot(script.manifest, script.active, shot, { ...script.cast, clip });
-  const continuity = await continuityForRender({ kind: 'film', id: script.manifest.id, draftId: script.active.id, shotId: shot.sceneId });
+  const continuity = context && await continuityForRender({ ...scope, shotId: shot.sceneId }, { context, ledger });
   const { speedFps, reverse } = cleanShotFinishing(script.active.finishing?.shots?.[shot.sceneId]) ?? {};
   return {
     speedFps, reverse,
     still: clip ? filmDefaultTake(shot, { kind: 'still' })?.filename : null,
     continuity: continuity?.chips.length ? continuityFactsHash(continuity.chips) : null,
     camera: filmShotCamera(script.active.finishing, shot.sceneId), references: composed.referenceFiles || [], motion: composed.prompt,
-    ...(reference ? { reference: await (await import('./referenceTake.js')).referenceTestBasis(shot, reference) } : {}),
+    ...(reference ? { reference: await (await import('./referenceTake.js')).referenceTestBasis(shot, reference, hashFile) } : {}),
     model, lane: route === 'clip' ? lane : mode, seconds: clip ? await clipBasisSeconds(script, shot, { lane, model }) : shotLength(shot),
   };
 }
@@ -121,7 +132,7 @@ async function buildPlan(workId, input) {
   const request = input.reference
     ? { route, lane: REFERENCE_LANE, mode: null, model: reference.model, reference }
     : { route, lane: input.lane ?? null, mode: input.mode ?? null, model: route === 'clip' ? input.model ?? null : null };
-  const basis = shotTestBasis(await shotBasisInputs(script, shot, request));
+  const basis = shotTestBasis(await shotBasisInputs(script, shot, request, shotTestContinuity(script)));
   const tests = await readTests(workId);
   const order = script.plan.scenes.map((item) => item.sceneId);
   const next = order[order.indexOf(input.shotId) + 1];
@@ -240,10 +251,26 @@ export async function recordFilmShotTest(workId, testId, input) {
 /** This work's tests, each marked current or stale against the saved script, with the shots a stale one affects. */
 export async function listFilmShotTests(workId, input) {
   const [tests, script] = await Promise.all([readTests(workId), loadScript(workId, input)]);
-  // Per test: a still and a clip test of one shot depend on different inputs.
-  const stale = (await Promise.all(tests.map(async (test) => {
-    const shot = script.plan.scenes.find((s) => s.sceneId === test.shotId);
-    return shot ? staleShotTests([test], { [test.shotId]: shotTestBasis(await shotBasisInputs(script, shot, test.request)) }) : [];
-  }))).flat();
-  return { draftId: script.active.id, tests: tests.map((test) => ({ ...test, current: !stale.some((item) => item.testId === test.id) })), stale };
+  const shots = new Map(script.plan.scenes.map(shot => [shot.sceneId, shot]));
+  const settled = tests.filter(test => isSettledShotTest(test) && shots.has(test.shotId));
+  const { scope, context } = shotTestContinuity(script);
+  const ledger = settled.length && context ? await readRenderContinuityLedger(scope, context) : null;
+  // Keep in-flight promises so parallel tests share the work. Both caches expire with this request.
+  const fileHashes = new Map();
+  const hashFile = (path) => {
+    if (!fileHashes.has(path)) fileHashes.set(path, sha256File(path));
+    return fileHashes.get(path);
+  };
+  const bases = new Map();
+  const stale = (await mapWithConcurrency(settled, 4, async (test) => {
+    const { shotId, request } = test;
+    const key = canonicalStringify([shotId, request]);
+    if (!bases.has(key)) {
+      bases.set(key, shotBasisInputs(script, shots.get(shotId), request, { scope, context, ledger, hashFile }).then(shotTestBasis));
+    }
+    const basis = await bases.get(key);
+    return staleShotTests([test], { [shotId]: basis });
+  })).flat();
+  const staleIds = new Set(stale.map(item => item.testId));
+  return { draftId: script.active.id, tests: tests.map(test => ({ ...test, current: !staleIds.has(test.id) })), stale };
 }

@@ -8,7 +8,7 @@ import {
   openProjectMenu, openPromptTools, openShotEditor, pickMotionTake, promptTools, rehearseButton, removeFromShot, removeNarrationButton,
   saveDraftButton, savedStatus, savedWork, saveScript, saveScriptButton, screenplay, shotEditor, shotList, shotTakes, shotTakesRegion, shotText,
   staleBadges, stepShot, switchVersion, timeline, tryClip, visualPrompt, compareSide,
-  projectSummary, workspaceLayoutButton, exportBundleSummary, REQUEST_REVIEW, requestReviewButton, settleFilm,
+  projectSummary, workspaceLayoutButton, exportBundleSummary, REQUEST_REVIEW, requestReviewButton, settleFilm, pushSocket,
 } from '../test/filmPageMocks.jsx';
 import { deleteWritersRoomWork, getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, importFilmBundle, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomFinishing, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut, listFilmStills } from '../services/apiFilm.js';
@@ -489,6 +489,37 @@ describe('Film', () => {
     expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Leave out filming locations' }));
     expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream?locations=omit');
+  });
+
+  it('shares work cuts between Chapters and the Shots checklist across socket refreshes and draft switches', async () => {
+    listFilmCuts.mockClear();
+    const revision = { id: 'one', label: 'First', contentHash: 'current' };
+    const second = { ...revision, id: 'two', label: 'Second' };
+    const work = { ...draft, activeDraftVersionId: 'one', drafts: [revision, second] };
+    const cut = { projectId: 'harbor', name: 'Harbor', draftId: 'one', contentHash: 'old', createdAt: '2026-01-02T00:00:00.000Z' };
+    listFilmCuts.mockResolvedValueOnce([cut]);
+    await openChapters(work);
+    expect(cutLink('Harbor')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /to do$/ }));
+    const checklist = screen.getByRole('region', { name: 'Before a full cut' });
+    expect(within(checklist).getByText(/The saved cut is older/)).toBeInTheDocument();
+    expect(listFilmCuts).toHaveBeenCalledTimes(1);
+
+    await pushSocket('writers-room:film-cuts', { workId: 'other' });
+    expect(listFilmCuts).toHaveBeenCalledTimes(1);
+    listFilmCuts.mockResolvedValueOnce([{ ...cut, name: 'Updated harbor', contentHash: 'current' }]);
+    await pushSocket('writers-room:film-cuts', { workId: work.id });
+    await screen.findByRole('link', { name: 'Open Updated harbor' });
+    const cutItem = within(checklist).getByText('A cut exists and is current').closest('li');
+    expect(within(cutItem).getByLabelText('done')).toBeInTheDocument();
+    expect(listFilmCuts).toHaveBeenCalledTimes(2);
+
+    setWritersRoomActiveDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: second.id });
+    switchVersion('Second');
+    await waitFor(() => expect(activeVersion()).toHaveTextContent('Second'));
+    fireEvent.click(screen.getByRole('button', { name: 'Render & export' }));
+    expect(cutLink('Updated harbor')).toBeInTheDocument();
+    expect(listFilmCuts).toHaveBeenCalledTimes(2);
   });
 
   it('opens the cut controls from the header and starts the first MP4 render without creating another timeline', async () => {

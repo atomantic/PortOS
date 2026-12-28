@@ -6,14 +6,12 @@ import { filmScript } from '../../lib/filmScript.js';
 
 const copy = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: copy }));
-const cuts = vi.hoisted(() => ({ list: [] }));
-vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: cuts.list, updateData: vi.fn() }) }));
 
 const chapter = (id, seconds) => `[[CHAPTER ${id} | ${id[0].toUpperCase()}${id.slice(1)}]]\n[[SHOT ${id}1 ${seconds}s | wide]]\nAction.\n`;
-const show = (body, revision = null) => render(<MemoryRouter><FilmChapters workId="w" workTitle="Harbor" body={body} plan={filmScript(body)}
-  revision={revision} onChange={vi.fn()} onJump={vi.fn()} /></MemoryRouter>);
+const show = (body, revision = null, cuts = []) => render(<MemoryRouter><FilmChapters workId="w" workTitle="Harbor" body={body} plan={filmScript(body)}
+  revision={revision} cuts={cuts} updateCuts={vi.fn()} onChange={vi.fn()} onJump={vi.fn()} /></MemoryRouter>);
 
-beforeEach(() => { copy.mockReset(); cuts.list = []; });
+beforeEach(() => { copy.mockReset(); });
 
 describe('Copy chapter times', () => {
   it('puts the 0:00 Title lines YouTube accepts on the clipboard', () => {
@@ -32,8 +30,8 @@ describe('Copy chapter times', () => {
 
 describe('Cuts of this film', () => {
   const withCuts = (count) => {
-    cuts.list = Array.from({ length: count }, (_, index) => ({ projectId: `cut-${count - index}`, name: `Cut ${count - index}`, createdAt: '2026-01-02T10:00:00.000Z' }));
-    show(chapter('arrival', 12));
+    const cuts = Array.from({ length: count }, (_, index) => ({ projectId: `cut-${count - index}`, name: `Cut ${count - index}`, createdAt: '2026-01-02T10:00:00.000Z' }));
+    show(chapter('arrival', 12), null, cuts);
   };
   const listed = () => screen.getAllByRole('link', { name: /^Open Cut/ }).map((link) => link.getAttribute('aria-label'));
 
@@ -54,9 +52,9 @@ describe('Cuts of this film', () => {
   });
 
   it('explains how to keep timeline edits when an older cut can lack wipes despite matching revisions', () => {
-    cuts.list = [{ projectId: 'cut-1', name: 'Cut one', contentHash: 'same', finishingRevision: 'f1', createdAt: '2026-01-02T10:00:00.000Z' }];
+    const cuts = [{ projectId: 'cut-1', name: 'Cut one', contentHash: 'same', finishingRevision: 'f1', createdAt: '2026-01-02T10:00:00.000Z' }];
     const finishing = { revision: 'f1', shots: { arrival1: { wipeOut: { style: 'iris' } } } };
-    show([chapter('arrival', 12), chapter('storm', 5)].join('\n'), { contentHash: 'same', finishing });
+    show([chapter('arrival', 12), chapter('storm', 5)].join('\n'), { contentHash: 'same', finishing }, cuts);
     expect(screen.getByText(/when wipes were preview-only/)).toHaveTextContent(/Prepare a new cut.*edits stay in the original cut/);
     expect(screen.queryByText('Stale')).not.toBeInTheDocument();
   });
