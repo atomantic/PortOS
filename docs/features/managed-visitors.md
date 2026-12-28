@@ -30,14 +30,17 @@ TTL is 1–300 seconds and cannot outlive the app credential. Each app/individua
 
 `POST /sessions/:sessionId/observations` body is exactly `{individualId,individualSessionId,worldId,epoch}`. The response adds `version`, `appId`, the same broker `sessionId`, `frameId`, `capturedAtMs`, `camera:"controller"`, `width:8`, `height:4`, `rgb` (96 integer bytes), `pose`, and `sensorySource:"engineered-gentle-patch-spatial-proxy-v1"`. This host source is an engineered spatial proxy from its declared gentle patch, **not rendered retinal imagery or validated fly vision**. Responses must advance frame IDs and be at most 250 ms old. Unknown/private fields are rejected rather than forwarded.
 
-`POST /sessions/:sessionId/actions` takes the same scope plus `sequence` (starting at zero, increasing by exactly one) and an `action` field set to one of:
+`POST /sessions/:sessionId/actions` takes the same scope plus `sequence` (starting at zero, increasing by exactly one) and an `action` object. Copy the scope values, including `epoch`, from the active admission. Set `action.type` to `start`, `pause`, `rest`, `leave`, or `move`. A `move` action also requires `forward`, `yaw`, and `intervalMs`.
 
 ```json
-{"individualId":"individual-a","individualSessionId":"runtime-a","worldId":"quiet-garden","epoch":1,"sequence":0,"action":{"type":"start"}}
-{"individualId":"individual-a","individualSessionId":"runtime-a","worldId":"quiet-garden","epoch":1,"sequence":1,"action":{"type":"pause"}}
-{"individualId":"individual-a","individualSessionId":"runtime-a","worldId":"quiet-garden","epoch":1,"sequence":2,"action":{"type":"rest"}}
-{"individualId":"individual-a","individualSessionId":"runtime-a","worldId":"quiet-garden","epoch":1,"sequence":3,"action":{"type":"leave"}}
-{"individualId":"individual-a","individualSessionId":"runtime-a","worldId":"quiet-garden","epoch":1,"sequence":4,"action":{"type":"move","forward":0.05,"yaw":0.1,"intervalMs":5}}
+{
+  "individualId": "individual-a",
+  "individualSessionId": "runtime-a",
+  "worldId": "quiet-garden",
+  "epoch": "epoch-a",
+  "sequence": 0,
+  "action": { "type": "start" }
+}
 ```
 
 Movement is bounded to forward speed 0–0.12 and yaw speed −0.8–0.8 per second over exactly 5 ms. Pose is bounded to x/z ±2 and yaw ±π. Host actions return the same scope plus `sequence`, `status`, `pose` and the unchanged expiry. These are engineered controls; arbitrary verbs, scripts, messages, neural state, weights, private history and tool calls are never accepted.
