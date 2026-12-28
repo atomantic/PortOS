@@ -1014,7 +1014,7 @@ describe('<DawStudio>', () => {
     expect(engine.current.setBuffer).not.toHaveBeenCalledWith(`synth:${synthLane.id}`, expect.anything());
 
     useSseProgress.mockImplementation((url) => (url
-      ? { latest: { type: 'complete', result: { audioFilename: 'mix.wav', durationSec: 8, trackId: 'track-synth' } }, closed: true }
+      ? { latest: { type: 'complete', result: { audioFilename: 'mix.wav', durationSec: 8, trackId: 'track-synth' } }, latestUrl: url, closed: true }
       : { latest: null, closed: false }));
     fireEvent.click(screen.getByRole('button', { name: 'Tools and layout' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Bounce' }));
@@ -1060,7 +1060,7 @@ describe('<DawStudio>', () => {
     getDawSession.mockResolvedValue(session());
     bounceDawSession.mockResolvedValue({ jobId: 'job-1' });
     let frame = { latest: null, closed: false };
-    useSseProgress.mockImplementation((url) => (url ? frame : { latest: null, closed: false }));
+    useSseProgress.mockImplementation((url) => (url ? { ...frame, latestUrl: frame.latest ? url : null } : { latest: null, closed: false }));
     renderAt(`/music/daw/${SESSION_ID}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Tools and layout' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Bounce' }));
@@ -1086,7 +1086,7 @@ describe('<DawStudio>', () => {
       return { jobId: 'job-1' };
     });
     useSseProgress.mockImplementation((url) => (url ? {
-      latest: { type: 'complete', result }, closed: true,
+      latest: { type: 'complete', result }, latestUrl: url, closed: true,
     } : { latest: null, closed: false }));
     renderAt(`/music/daw/${SESSION_ID}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Tools and layout' }));
@@ -1100,7 +1100,7 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(bounceDawSession).toHaveBeenCalledWith(SESSION_ID, {
       format: 'flac', scope: 'stems', range: { startSec: 2, endSec: 6 }, createTrackTitle: 'Night drive',
     }, { silent: true }));
-    expect(useSseProgress).toHaveBeenCalledWith('/api/daw/bounces/job-1/events', { enabled: true });
+    expect(useSseProgress).toHaveBeenCalledWith('/api/daw/bounces/job-1/events', { maxFrames: 0 });
     const done = await within(dialog).findByText(/Bounced 0:04/);
     expect(done).toHaveAttribute('role', 'status');
     expect(within(done).queryAllByRole('link')).toEqual([]);

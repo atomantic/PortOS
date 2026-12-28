@@ -41,7 +41,7 @@ async function startBounce() {
 beforeEach(() => {
   vi.clearAllMocks();
   stream = { latest: null, closed: false };
-  useSseProgress.mockImplementation((url) => (url ? stream : { latest: null, closed: false }));
+  useSseProgress.mockImplementation((url) => (url ? { ...stream, latestUrl: stream.latest ? url : null } : { latest: null, closed: false }));
   view = render(dialogElement());
 });
 afterEach(() => cleanup());
@@ -55,7 +55,7 @@ describe('DawBounceDialog cancel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Cancelling the bounce failed: Bounce job is not running');
     expect(screen.getByRole('button', { name: 'Cancel bounce' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
-    expect(useSseProgress).toHaveBeenLastCalledWith('/api/daw/bounces/job-1/events', { enabled: true });
+    expect(useSseProgress).toHaveBeenLastCalledWith('/api/daw/bounces/job-1/events', { maxFrames: 0 });
 
     cancelDawBounce.mockResolvedValueOnce({});
     fireEvent.click(screen.getByRole('button', { name: 'Cancel bounce' }));
