@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from '../../lib/router/index.js';
+import { Link, useNavigate } from '../../lib/router/index.js';
 import {
   AlertCircle,
   AlertTriangle,
@@ -179,14 +179,14 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
 
   return (
     <div className={`${styles.bg} border ${styles.border} rounded-lg p-3 mb-4 transition-all`}>
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         {/* Icon */}
         <div className={`shrink-0 mt-0.5 ${styles.iconColor} ${styles.pulse ? 'animate-pulse' : ''}`}>
           <Icon size={18} />
         </div>
 
         {/* Content */}
-        <div className="flex-1 min-w-0">
+        <div className="min-w-0 flex-1 basis-40 break-words">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-medium text-port-text text-sm">
               {primaryInsight.title}
@@ -278,15 +278,15 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
 
           {/* Additional insights indicator */}
           {remainingCount > 0 && (
-            <div className="flex items-center gap-1 mt-1.5 text-xs text-port-text-subtle">
-              <Zap size={10} />
+            <Link to="/cos/dashboard" className="mt-1.5 inline-flex items-center gap-1 text-xs text-port-accent hover:underline pointer-coarse:min-h-11">
+              <Zap size={10} aria-hidden="true" className="shrink-0" />
               <span>+{remainingCount} more action{remainingCount > 1 ? 's' : ''} available</span>
-            </div>
+            </Link>
           )}
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           {primaryInsight.action && (
             <button
               type="button"

@@ -86,6 +86,16 @@ describe('ActionableInsightsBanner (presentational)', () => {
     expect(api.updateCosTask).not.toHaveBeenCalled();
   });
 
+  it('opens the dashboard from the remaining actions link', () => {
+    renderBanner({ insights: [
+      { type: 'approval', priority: 'high', title: 'Approval waiting' },
+      { type: 'blocked', priority: 'high', title: 'Blocked task' },
+    ] }, { withLocation: true });
+
+    fireEvent.click(screen.getByRole('link', { name: '+1 more action available' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/cos/dashboard');
+  });
+
   it('gives the primary CTA and expanded inline actions coarse-pointer touch targets', () => {
     const { container, rerender } = renderBanner({
       insights: [{ type: 'approval', priority: 'high', icon: 'AlertCircle', title: '1 approval waiting', action: { label: 'Review', route: '/cos/tasks' } }],

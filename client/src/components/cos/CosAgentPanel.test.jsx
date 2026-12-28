@@ -21,6 +21,7 @@ describe('CosAgentPanel mobile disclosure', () => {
     );
 
     const toggle = screen.getByRole('button', { name: /^Chief of Staff\b/i });
+    expect(toggle).toHaveClass('min-h-[44px]');
     expect(toggle.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull();
     const expectCollapsed = () => {
       expect(toggle).toHaveAttribute('aria-expanded', 'false');

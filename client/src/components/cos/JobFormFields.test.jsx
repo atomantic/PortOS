@@ -70,7 +70,9 @@ describe('JobFormFieldsEditor', () => {
     const onFieldsChange = vi.fn();
     render(<ControlledEditor initialFields={twoSelectFields()} onFieldsChange={onFieldsChange} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Color' }));
+    const remove = screen.getByRole('button', { name: 'Remove Color' });
+    expect(remove).toHaveClass('pointer-coarse:min-h-11');
+    fireEvent.click(remove);
 
     const choiceTextareas = screen.getAllByLabelText('Choices');
     expect(choiceTextareas).toHaveLength(1);
@@ -93,7 +95,9 @@ describe('JobFormFieldsEditor', () => {
     const onFieldsChange = vi.fn();
     render(<ControlledEditor initialFields={twoSelectFields()} onFieldsChange={onFieldsChange} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add field' }));
+    const add = screen.getByRole('button', { name: 'Add field' });
+    expect(add).toHaveClass('pointer-coarse:min-h-11');
+    fireEvent.click(add);
     const labelInputs = screen.getAllByLabelText('Label');
     fireEvent.change(labelInputs[2], { target: { value: 'Notes' } });
     fireEvent.click(screen.getByRole('button', { name: 'Move Color down' }));

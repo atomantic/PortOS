@@ -151,7 +151,9 @@ describe('TaskAddForm responsive layout', () => {
     render(<TaskAddForm providers={[]} apps={[]} onTaskAdded={vi.fn()} />);
 
     await user.type(screen.getByRole('textbox', { name: /Task description/ }), 'Inspect the example app');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
+    const submit = screen.getByRole('button', { name: 'Add' });
+    expect(submit).toHaveClass('port-btn', 'port-btn-primary', 'min-h-[44px]');
+    await user.click(submit);
 
     expect(api.addCosTask).toHaveBeenCalledWith(expect.objectContaining({ description: 'Inspect the example app' }), { silent: true });
     expect(screen.getByRole('textbox', { name: /Task description/ })).toHaveValue('');

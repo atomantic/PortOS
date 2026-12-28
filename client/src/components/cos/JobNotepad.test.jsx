@@ -38,6 +38,17 @@ describe('JobNotepad', () => {
     expect(api.getCosJobNotepad).toHaveBeenCalledWith('job-1', { silent: true });
   });
 
+  it('retries a failed load and displays the loaded entries', async () => {
+    api.getCosJobNotepad.mockRejectedValueOnce(new Error('Unavailable'));
+    render(<JobNotepad jobId="job-1" />);
+    await open();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load notepad');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('cursor')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(api.getCosJobNotepad).toHaveBeenCalledTimes(2);
+  });
+
   it('applies the mutation response locally without refetching', async () => {
     api.setCosJobNote.mockResolvedValue(pad([{ key: 'cursor', value: '42', updatedAt: '2026-01-02T00:00:00.000Z' }]));
     render(<JobNotepad jobId="job-1" />);
@@ -58,6 +69,11 @@ describe('JobNotepad', () => {
     await screen.findByText('41');
     fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'bad key' } });
     expect(screen.getByRole('button', { name: /Save entry/ }).disabled).toBe(true);
+    expect(screen.getByLabelText('Key')).toHaveAccessibleDescription(/Use only letters/);
+    expect(screen.getByLabelText('Key')).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'valid:key' } });
+    expect(screen.getByLabelText('Key')).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByRole('button', { name: /Save entry/ })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Delete cursor' }));
     await waitFor(() => expect(screen.getByText(/No entries/)).toBeTruthy());
     expect(api.deleteCosJobNote).toHaveBeenCalledWith('job-1', 'cursor');

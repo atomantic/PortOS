@@ -107,7 +107,7 @@ function MobilePanelToggle({ status, agentState, collapsed, onToggle, controls, 
   return (
     <button
       onClick={onToggle}
-      className={`${className ? `${className} ` : ''}flex items-center justify-between w-full px-3 py-2 bg-port-card/60 border-b border-port-accent-2/20 min-h-[40px]`}
+      className={`${className ? `${className} ` : ''}flex items-center justify-between w-full px-3 py-2 bg-port-card/60 border-b border-port-accent-2/20 min-h-[44px]`}
       aria-expanded={!collapsed}
       aria-controls={controls}
     >
