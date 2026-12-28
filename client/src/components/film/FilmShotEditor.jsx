@@ -97,8 +97,8 @@ function TakeActions({ take, reasonTake = null, current, first, busy, dirty, onC
       <FilmTakeDelete take={take} workId={workId} shotId={shotId} inUse={selected} onDelete={onDelete} disabled={busy} />
       <FilmTakeReasons take={rejected ? take : reasonTake} shown={take} onReview={onReview} disabled={busy} />
       <button type="button" className="port-btn port-btn-secondary" disabled={!take || busy || rejected || (selected && take === first)}
-        title={rejected ? 'Clear the rejection first to use this take as default.' : undefined}
-        onClick={() => onChoose(take)}>{take?.file ? 'Try on stage' : 'Use as default'}</button>
+        title={rejected ? 'Clear the rejection first to use this take in the cut.' : undefined}
+        onClick={() => onChoose(take)}>{take?.file ? 'Try on stage' : 'Use in cut'}</button>
       {take?.file && onKeep && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onKeep(take)}>Keep this take</button>
       )}
@@ -355,8 +355,11 @@ export default function FilmShotEditor({
 
   const footer = (
     <div {...passPointerFocusProps} className="flex flex-wrap items-center gap-2">
+      {/* The buttons beside this act on the take on screen, so it is the one named while it differs from the cut. */}
       <span className="mr-auto min-w-0 truncate text-xs text-port-text-muted" role="status">
-        {dirty ? 'Unsaved draft changes' : 'In draft'} · {current?.name || 'No linked take'}
+        {isPreviewingAlternate && !comparing
+          ? `${dirty ? 'Unsaved draft changes · ' : ''}Previewing · ${preview.name}`
+          : `${dirty ? 'Unsaved draft changes' : 'In cut'} · ${current?.name || 'No linked take'}`}
       </span>
       {!comparing && <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} />}
       <button type="button" className="port-btn port-btn-primary" disabled={!dirty || busy}
@@ -402,7 +405,7 @@ export default function FilmShotEditor({
                   activeName: current.name,
                   onUse: () => onChoose(preview),
                   useDisabled: busy || previewRejected,
-                  useTitle: previewRejected ? 'Clear the rejection first to use this take as default.' : undefined,
+                  useTitle: previewRejected ? 'Clear the rejection first to use this take in the cut.' : undefined,
                   onBackToActive: () => { setGroup('all'); setCandidate(keyOf(current)); },
                 } : null}
               />

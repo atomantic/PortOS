@@ -182,3 +182,16 @@ describe('FilmShotsPanel Render shots fold (#25818)', () => {
     expect(screen.getByText('queue unavailable', { selector: 'summary span' })).toBeInTheDocument();
   });
 });
+
+describe('FilmShotsPanel narrow panel', () => {
+  it('moves Scene Study into the overflow menu below 17rem', () => {
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 250, height: 0, top: 0, left: 0, right: 250, bottom: 0 });
+    const onStudy = vi.fn();
+    renderRail(new Map(), { onStudy });
+    expect(screen.queryByRole('button', { name: 'Scene Study' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More shot actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Scene Study' }));
+    expect(onStudy).toHaveBeenCalledTimes(1);
+    rect.mockRestore();
+  });
+});

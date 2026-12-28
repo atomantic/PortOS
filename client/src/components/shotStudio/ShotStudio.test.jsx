@@ -25,7 +25,7 @@ describe('ShotTakeBin', () => {
     );
 
     expect(screen.getByRole('button', { name: /All · 3/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Active')).toBeVisible();
+    expect(screen.getByText('In cut')).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: /Clips · 2/ }));
     expect(screen.queryByRole('button', { name: /Opening frame/ })).not.toBeInTheDocument();
@@ -209,10 +209,10 @@ describe('ShotPreviewPlayer', () => {
     fireEvent.click(screen.getByRole('button', { name: /Full source/ }));
     expect(video).toHaveAttribute('controls');
 
-    expect(screen.getByRole('status')).toHaveTextContent('Previewing Chase · Active in cut: Still');
+    expect(screen.getByRole('status')).toHaveTextContent('Previewing Chase · In cut: Still');
     fireEvent.click(screen.getByRole('button', { name: 'Use in cut' }));
     expect(onUse).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Back to active' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to cut take' }));
     expect(onBackToActive).toHaveBeenCalledTimes(1);
   });
 });

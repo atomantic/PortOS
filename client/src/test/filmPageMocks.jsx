@@ -301,7 +301,8 @@ export const shotTakes = () => within(shotTakesRegion());
 export const motionTake = (scope = shotTakes()) => scope.getByRole('button', { name: /Motion/ });
 export const pickMotionTake = () => fireEvent.click(motionTake());
 export const motionClip = (scope = panel('stage')) => scope.queryByLabelText('Motion');
-export const defaultButton = (scope = panel('takes')) => scope.queryByRole('button', { name: 'Use as default' });
+// The shot editor also offers it in the preview banner; the last one is the footer's.
+export const defaultButton = (scope = panel('takes')) => scope.queryAllByRole('button', { name: 'Use in cut' }).at(-1) ?? null;
 export const removeFromShot = (scope = panel('takes')) => fireEvent.click(scope.getByRole('button', { name: 'Remove from shot' }));
 export const tryClip = (file) => fireEvent.change(panel('takes').getByLabelText('Try frames or clips'), { target: { files: [file] } });
 export const keepTakeButton = () => panel('takes').queryByRole('button', { name: 'Keep this take' });

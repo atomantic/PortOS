@@ -16,7 +16,7 @@ export default function ShotTimelineToolbar({
   onNavigateShot, previousShot, nextShot, currentShotNumber, onArrangeTracks,
   effectOptions, onEditShot, onAddAudioLayer, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
 }) {
-  const { readoutRef, playing, timeRef } = playhead;
+  const { readoutRef, playing, canSplit, timeRef } = playhead;
   const { playheadShot, playheadGlitches, addEffect, loopOn, loopRange, setLoopOn } = effects;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 px-2 py-1">
@@ -52,7 +52,7 @@ export default function ShotTimelineToolbar({
       )}
       {onSplitShot && (
         <button type="button" className={zoomButtonCls} onClick={() => { const at = timelineSplitAt(savedShots, timeRef.current); if (at) onSplitShot(at.sceneId, at.atSec); }}
-          disabled={!playheadShot} aria-label="Split the shot at the playhead" title="Split the shot at the playhead">
+          disabled={!canSplit} aria-label="Split the shot at the playhead" title={canSplit ? 'Split the shot at the playhead' : 'Move the playhead inside the shot to split it'}>
           <Scissors size={14} aria-hidden="true" />
         </button>
       )}

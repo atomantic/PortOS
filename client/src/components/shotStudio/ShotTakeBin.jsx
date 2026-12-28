@@ -1,4 +1,4 @@
-// Shared visual take grid/bin with media-type filters, hover video preview, and consistent Active/Review badges for Film and Music Video.
+// Shared visual take grid/bin with media-type filters, hover video preview, and consistent In cut/Review badges for Film and Music Video.
 
 import { useRef, useState } from 'react';
 import { formatCount, formatDurationSec } from '../../lib/formatters.js';
@@ -82,7 +82,7 @@ function ShotTakeCard({ item, aspect, compact, onPreview, onUse, useDisabled, re
         <TakeThumbMedia item={item} playing={hoverPlaying} />
         {item.active && (
           <span className="absolute left-1 top-1 inline-flex items-center gap-0.5 rounded bg-port-accent px-1.5 py-0.5 text-[10px] font-semibold leading-none text-port-on-accent shadow">
-            <Check size={10} aria-hidden="true" /> Active
+            <Check size={10} aria-hidden="true" /> In cut
           </span>
         )}
         {item.poster && (
@@ -107,7 +107,7 @@ function ShotTakeCard({ item, aspect, compact, onPreview, onUse, useDisabled, re
         item.active ? 'text-port-accent' : approved ? 'text-port-success' : rejected ? 'text-port-warning' : 'text-port-text-muted'
       }`}>
         {item.video ? 'Clip' : 'Frame'}
-        {item.active ? ' · In draft' : item.local ? ' · Local' : ''}
+        {item.local ? ' · Local' : ''}
         {approved ? ' · Approved' : rejected ? ' · Rejected' : ''}
         {item.tierLabel ? ` · ${item.tierLabel}` : ''}
       </span>

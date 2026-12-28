@@ -137,7 +137,7 @@ export default function EditorShotInspectorPanel({
                 </button>
               )}
               <button type="button" className="port-studio-btn" onClick={() => setAuditionKey(null)}>
-                Back to active
+                Back to cut take
               </button>
             </div>
           </div>

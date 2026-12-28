@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatTimecode } from '../../../lib/formatters.js';
-import { timelineShotAt } from '../../../lib/musicVideoTimeline.js';
+import { timelineShotAt, timelineSplitAt } from '../../../lib/musicVideoTimeline.js';
 
 // How far inside the right edge the playhead may run before the view follows it.
 const FOLLOW_MARGIN_PX = 24;
@@ -57,6 +57,7 @@ export default function useTimelinePlayheadLoop({
   const rulerRef = useRef(null);
   const [onScreenId, setOnScreenId] = useState(null);
   const [playing, setPlaying] = useState(false);
+  const [canSplit, setCanSplit] = useState(false);
   // The open preview's coverage; undefined until the first frame has read the player.
   const [preview, setPreview] = useState(undefined);
   const [pointMessage, setPointMessage] = useState(null);
@@ -105,6 +106,7 @@ export default function useTimelinePlayheadLoop({
       // preview can move into or out of the song clock without a ruler redraw.
       const clockUnavailable = Boolean(reading?.unknownSongOffset || reading?.t < 0);
       if (moved || list !== lastShots || clockUnavailable !== lastClockUnavailable) {
+        setCanSplit(!clockUnavailable && timelineSplitAt(live.current.splitShots, t) !== null);
         lastShots = list;
         lastClockUnavailable = clockUnavailable;
         const shot = clockUnavailable ? null : timelineShotAt(list, t);
@@ -121,6 +123,6 @@ export default function useTimelinePlayheadLoop({
   }, []);
   // Derived during render, so a range that just became valid keeps its status row without waiting a frame.
   const previewMessage = preview === undefined || pointMessage ? null : loopBlocker(live.current.range, preview);
-  return { playheadRef, readoutRef, rulerRef, onScreenId, playing, previewMessage, pointMessage,
+  return { playheadRef, readoutRef, rulerRef, onScreenId, playing, canSplit, previewMessage, pointMessage,
     loopRef, timeRef };
 }
