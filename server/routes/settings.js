@@ -304,8 +304,10 @@ router.put('/features/:featureId', asyncHandler(async (req, res) => {
   if (featureId === 'docker-containment') {
     await reconcileDockerContainmentOnToggle(result.features.find((feature) => feature.id === 'docker-containment')?.enabled === true);
   }
-  if (SOFTWARE_FEATURE_RECONCILERS[featureId]) {
-    await reconcileSoftwareOnToggle(featureId, result.features.find((feature) => feature.id === featureId)?.enabled === true);
+  // Only an explicit on/off installs or removes software; enabled: null (inherit)
+  // leaves the machine alone, matching saveSettingsPatch.
+  if (typeof enabled === 'boolean' && SOFTWARE_FEATURE_RECONCILERS[featureId]) {
+    await reconcileSoftwareOnToggle(featureId, enabled);
   }
   res.json(result);
 }));

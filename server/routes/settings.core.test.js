@@ -703,6 +703,20 @@ describe('Settings routes — instance feature participation', () => {
     expect(facetime.source).not.toBe('explicit');
   });
 
+  it('does not install or remove FaceTime software when a feature clears to inherit (enabled: null)', async () => {
+    // comms group off makes the inherited value resolve to false: the route must
+    // still leave host software alone, because only an explicit on/off acts.
+    store = { instanceFeatures: { facetime: { enabled: true } }, instanceFeatureGroups: { comms: { enabled: false } } };
+    reconcileFaceTimeSoftware.mockClear();
+
+    const res = await request(buildApp())
+      .put('/api/settings/features/facetime')
+      .send({ enabled: null });
+
+    expect(res.status).toBe(200);
+    expect(reconcileFaceTimeSoftware).not.toHaveBeenCalled();
+  });
+
   it('uses iMessage as a grouped feature with no override to prove the same clear-to-inherit path on a feature with no detector', async () => {
     store = { instanceFeatures: { imessage: { enabled: false } } };
 
