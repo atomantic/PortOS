@@ -1,5 +1,3 @@
-import { customOpenAiOrigin } from '../../../server/lib/serviceDefinitions.js';
-
 /**
  * Reading the provider connection graph honestly (#6369 → #7567).
  *
@@ -10,6 +8,8 @@ import { customOpenAiOrigin } from '../../../server/lib/serviceDefinitions.js';
  * model aliases went with the drawer — a preset names its service outright
  * (`serviceId`), and a preset's own settings live on the preset editor.
  */
+
+import { customOpenAiOrigin } from '../../../server/lib/serviceDefinitions.js';
 
 /**
  * How to describe a connection's catalog, keeping the three states distinct.
