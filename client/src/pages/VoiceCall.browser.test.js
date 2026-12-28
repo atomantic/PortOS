@@ -853,16 +853,16 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       await stubApi(page, true, avatar);
       await page.route('**/data/models/speech-rig.glb', route => route.fulfill({ body: actual ? readFileSync(actual) : rigFixtureGlb(), contentType: 'model/gltf-binary' }));
       await page.goto(`${fixture.origin}voice-console-test`);
-      await page.locator('[data-rig-ready="true"]').waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
+      await page.locator('[data-rig-ready="true"]').waitFor({ timeout: VOICE_INTERACTION_MS });
       await speakLine(page);
-      await page.getByText('Speaking', { exact: true }).waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
+      await page.getByText('Speaking', { exact: true }).waitFor({ timeout: VOICE_INTERACTION_MS });
       await page.waitForFunction(() => window.rigTestNodes > 0);
       if (process.env.PORTOS_TEST_VOICE_RIG_WAV) await page.waitForFunction(() => window.rigTestVisemes.length > 0);
       await page.getByRole('button', { name: /interrupt/i }).click();
       expect(runtimeRequests).toEqual([]);
       expect(await page.locator('[data-rig-ready="true"]').count()).toBe(1);
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.locator('[data-rig-ready="false"]').waitFor({ timeout: BROWSER_FIXTURE_PHASE_MS });
+      await page.locator('[data-rig-ready="false"]').waitFor({ timeout: VOICE_INTERACTION_MS });
       expect(runtimeRequests).toEqual([]);
     } finally { await page.close(); }
   }, TEST_TIMEOUT_MS);
