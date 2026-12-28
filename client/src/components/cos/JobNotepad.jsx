@@ -103,7 +103,7 @@ function NotepadBody({ jobId, jobName }) {
             placeholder="last-processed-pr"
           />
           {showKeyHint && (
-            <p id={`${idBase}-key-hint`} className="text-port-error">
+            <p id={`${idBase}-key-hint`} role="alert" className="text-port-error">
               Use only letters A–Z, digits, periods, underscores, colons, and hyphens.
             </p>
           )}
