@@ -658,10 +658,12 @@ export function cancelFalVideoAutomation(loomId, episodeId, nodeId, jobId) {
     throw new ServerError('fal.ai scene video job not found', { status: 404, code: 'NOT_FOUND' });
   }
   if (!ACTIVE_STATUSES.has(job.status)) return publicJob(job);
+  const wasQueued = job.status === 'queued';
   job.status = 'canceled';
   job.statusMsg = 'fal.ai video canceled';
   job.progress = 0;
   job.completedAt = new Date().toISOString();
+  if (wasQueued) liveJobs.delete(job.id);
   job.abortController.abort();
   emitJob(job);
   // Closing the CDP connection rejects any in-flight Playwright wait; the

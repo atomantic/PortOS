@@ -571,14 +571,21 @@ describe('FableLoom fal.ai browser automation', () => {
     expect(listActiveFalVideoAutomations('loom-1', 'ep-1').map((job) => job.id)).toEqual([first.id, second.id]);
     expect(listActiveFalVideoAutomations('loom-1', 'other-ep')).toEqual([]);
 
-    const canceled = cancelFalVideoAutomation('loom-1', 'ep-1', 'node-2', second.id);
+    await vi.waitFor(() => expect(releaseSave).toBeTypeOf('function'));
+    const beforeCancel = listActiveRenders();
+    let canceled;
+    try {
+      expect(beforeCancel).toHaveLength(2);
+      canceled = cancelFalVideoAutomation('loom-1', 'ep-1', 'node-2', second.id);
+      expect(listActiveRenders()).toEqual([beforeCancel[0]]);
+    } finally {
+      releaseSave({ id: 'upload-ab12cd34', filename: 'upload-ab12cd34.mp4' });
+    }
     expect(canceled).toMatchObject({ id: second.id, status: 'canceled' });
     expect(io.emit).toHaveBeenCalledWith('fableloom:fal-video:changed', expect.objectContaining({ id: second.id, status: 'canceled' }));
     const contract = SOCKET_EVENT_CONTRACTS['fableloom:fal-video:changed'].payloadSchema;
     expect(contract.properties.status.enum).toContain('canceled');
 
-    await vi.waitFor(() => expect(releaseSave).toBeTypeOf('function'));
-    releaseSave({ id: 'upload-ab12cd34', filename: 'upload-ab12cd34.mp4' });
     await vi.waitFor(() => expect(getFalVideoAutomation('loom-1', 'ep-1', 'node-1', first.id).status).toBe('completed'));
     expect(getFalVideoAutomation('loom-1', 'ep-1', 'node-2', second.id).status).toBe('canceled');
     expect(page.goto).toHaveBeenCalledTimes(1);
@@ -596,11 +603,19 @@ describe('FableLoom fal.ai browser automation', () => {
       getFalVideoAutomation('loom-1', 'ep-1', 'node-1', queued.id).statusMsg,
     ).toBe('Generating the scene video on fal.ai…'));
 
-    const canceled = cancelFalVideoAutomation('loom-1', 'ep-1', 'node-1', queued.id);
-    expect(canceled.status).toBe('canceled');
-    await vi.waitFor(() => expect(mocks.browserClose).toHaveBeenCalled());
-    await vi.waitFor(() => expect(listActiveFalVideoAutomations('loom-1', 'ep-1')).toEqual([]));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const { promise: closing, resolve: finishClose } = Promise.withResolvers();
+    mocks.browserClose.mockReturnValue(closing);
+    try {
+      const canceled = cancelFalVideoAutomation('loom-1', 'ep-1', 'node-1', queued.id);
+      expect(canceled.status).toBe('canceled');
+      // Cancellation requests a close, then the runner closes during teardown.
+      await vi.waitFor(() => expect(mocks.browserClose).toHaveBeenCalledTimes(2));
+      expect(listActiveRenders()).toEqual([expect.objectContaining({ kind: 'fal-browser-video' })]);
+    } finally {
+      finishClose();
+    }
+    await vi.waitFor(() => expect(listActiveRenders()).toEqual([]));
+    expect(listActiveFalVideoAutomations('loom-1', 'ep-1')).toEqual([]);
     expect(getFalVideoAutomation('loom-1', 'ep-1', 'node-1', queued.id)).toMatchObject({ status: 'canceled', error: null });
     expect(mocks.saveUploadedGalleryVideoBuffer).not.toHaveBeenCalled();
     expect(mocks.attachNodeVideo).not.toHaveBeenCalled();
