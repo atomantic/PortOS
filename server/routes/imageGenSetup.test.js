@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vites
 import express from '../lib/http/index.js';
 import { request as httpRequest } from 'node:http';
 import { pinPlatform, request, startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import setupRoutes from './imageGenSetup.js';
 
@@ -337,6 +337,26 @@ describe('Image Gen setup routes', () => {
       // Next probe of the base python re-spawns (cache busted).
       await request(app).get(`/api/image-gen/setup/check?pythonPath=${encodeURIComponent(base)}`);
       expect(probePythonHealth).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['missing or non-executable basePython', 400, 'INVALID_BASE_PYTHON', 'Base Python interpreter was not found or is not executable.'],
+      ['non-zero venv exit or missing interpreter', 502, 'VENV_CREATE_FAILED', 'Creating the Python virtual environment failed: ensurepip is not available'],
+      ['venv creation timeout', 504, 'VENV_CREATE_TIMEOUT', 'Creating the Python virtual environment timed out.'],
+    ])('POST /setup/create-venv forwards %s as HTTP %i %s', async (_label, status, code, message) => {
+      createVenv.mockRejectedValueOnce(new ServerError(message, { status, code }));
+
+      const res = await request(app)
+        .post('/api/image-gen/setup/create-venv')
+        .send({ basePython: '/usr/bin/python3-fail-test' });
+
+      expect(res.status).toBe(status);
+      expect(res.body).toMatchObject({
+        code,
+        error: message,
+      });
+      expect(typeof res.body.code).toBe('string');
+      expect(res.body.timestamp).toEqual(expect.any(Number));
     });
 
     it('GET /setup/install reports setup status without starting pip', async () => {

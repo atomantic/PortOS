@@ -20,6 +20,7 @@ import { safeChildProcessOptions, whichFirst, whichFirstSync, withoutServerSecre
 import { createLineReader } from './streamLines.js';
 import { killProcessTree } from './bufferedSpawn.js';
 import { trackDetachedGroup } from './credentialBootstrap.js';
+import { ServerError } from './http/serverError.js';
 
 const execFileAsync = promisify(execFile);
 const safePythonChildOptions = ({ env, ...rest } = {}) =>
@@ -799,9 +800,37 @@ export async function createVenv(basePython, targetDir, { clear = false } = {}) 
     : join(targetDir, 'bin', 'python3');
   if (!clear && existsSync(venvPython)) return venvPython;
   const args = ['-m', 'venv', ...(clear ? ['--clear'] : []), targetDir];
-  await execFileAsync(basePython, args, safePythonChildOptions({ timeout: 120_000 }));
+  try {
+    await execFileAsync(basePython, args, safePythonChildOptions({ timeout: 120_000 }));
+  } catch (err) {
+    if (err?.code === 'ENOENT' || err?.code === 'EACCES') {
+      throw new ServerError('Base Python interpreter was not found or is not executable.', {
+        status: 400,
+        code: 'INVALID_BASE_PYTHON',
+      });
+    }
+    if (err?.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' && (err?.killed === true || err?.signal === 'SIGTERM' || err?.code === 'ETIMEDOUT')) {
+      throw new ServerError('Creating the Python virtual environment timed out.', {
+        status: 504,
+        code: 'VENV_CREATE_TIMEOUT',
+      });
+    }
+    const stderrHint = String(err?.stderr || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const fallbackHint = String(err?.message || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const detail = stderrHint || fallbackHint;
+    const message = detail
+      ? `Creating the Python virtual environment failed: ${detail}`
+      : 'Creating the Python virtual environment failed.';
+    throw new ServerError(message, {
+      status: 502,
+      code: 'VENV_CREATE_FAILED',
+    });
+  }
   if (!existsSync(venvPython)) {
-    throw new Error(`Venv created but interpreter missing at ${venvPython}`);
+    throw new ServerError(`Creating the Python virtual environment failed: interpreter missing at ${venvPython}`, {
+      status: 502,
+      code: 'VENV_CREATE_FAILED',
+    });
   }
   return venvPython;
 }
