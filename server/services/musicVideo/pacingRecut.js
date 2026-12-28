@@ -20,7 +20,7 @@ export function previewPacingRecut(project) {
   const minSec = project.pacing?.minShotSec ?? 1;
   const maxSec = project.pacing?.maxShotSec;
   if (!Number.isFinite(minSec) || !Number.isFinite(maxSec) || minSec <= 0 || maxSec < minSec) {
-    throw new ServerError('Set a pacing maximum at least as long as the minimum on the Plan step.', { status: 400, code: 'MUSIC_VIDEO_PACING_REQUIRED' });
+    throw new ServerError('In Shots → Shot timing, set Longest shot (s) to at least the minimum shot length.', { status: 400, code: 'MUSIC_VIDEO_PACING_REQUIRED' });
   }
   const changes = [];
   const skipped = [];

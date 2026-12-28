@@ -162,7 +162,7 @@ export function posterTimeFor(project, { songSec, leadSec = 0 }) {
 async function assertCurrentRenderApproval(projectId, preparedProject, options) {
   const current = await getProject(projectId);
   if (!current) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  // The final render needs the approved storyboard; the animated proof is optional.
+  // Unattended final renders require storyboard approval. Director-started renders check technical readiness.
   assertProductionApproval(current, 'storyboard', { startedBy: options.startedBy });
   if (productionReviewBasis(current).proof !== productionReviewBasis(preparedProject).proof) {
     throw new ServerError('The reviewed film changed during render preparation.', { status: 409, code: 'MUSIC_VIDEO_REVIEW_STALE' });

@@ -15,7 +15,7 @@ export async function openBlenderShot(owner, shotId) {
   await assertInsideWithoutSymlinks(blenderWorkspaceDir(owner), blend);
   const info = await lstat(blend).catch(() => null);
   if (!info?.isFile()) {
-    throw blenderRefusal('This shot has no saved .blend. Turn on "Save .blend" in the film settings and render the shot again.', 'MUSIC_VIDEO_BLENDER_NO_BLEND', 404);
+    throw blenderRefusal('This shot has no saved .blend. Turn on "Save each shot\'s .blend when it renders" in the film settings and render the shot again.', 'MUSIC_VIDEO_BLENDER_NO_BLEND', 404);
   }
   const { resolveBlenderTool } = await import('../codeAnimation/execution.js');
   const tool = await resolveBlenderTool();

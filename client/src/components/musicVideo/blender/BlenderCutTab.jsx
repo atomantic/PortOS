@@ -153,7 +153,7 @@ export default function BlenderCutTab({ blender, onGoToFinalRender, standalone =
       {!standalone && <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-port-border pt-2 text-xs text-port-text-muted">
         <span className="min-w-0">
           A cut is a work in progress. The finished video is rendered from Final render once every shot has a current final render
-          ({formatCount(progress.finalReady)} of {formatCount(progress.total)} ready) and the storyboard is approved.
+          ({formatCount(progress.finalReady)} of {formatCount(progress.total)} ready).
         </span>
         <button type="button" className={buttonCls} onClick={onGoToFinalRender}>
           Go to Final render <ArrowRight size={14} aria-hidden="true" />

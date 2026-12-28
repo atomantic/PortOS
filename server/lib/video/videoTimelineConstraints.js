@@ -27,7 +27,7 @@ export function videoAudioTrackLimit(settings) {
 }
 
 export const audioTrackLimitMessage = limit =>
-  `Audio track limit reached (${limit}). Raise it in Settings → General or remove a track.`;
+  `Audio track limit reached (${limit}). Raise it in Media Gen Settings → Video editing or remove a track.`;
 
 export const MAX_FADE_SEC = 30;
 

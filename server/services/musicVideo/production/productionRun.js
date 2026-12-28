@@ -234,7 +234,7 @@ export function startProductionOnProject(project, {
     throw productionError(409, 'PRODUCTION_UNSUPPORTED', 'A Blender film is made from its own scripts: sync its shots, render them and assemble cuts from the Blender film panel. Asset autopilot requires document composition.');
   }
   if (!codeFirst && ['code', 'eidoverse'].includes(project?.composition?.mode)) {
-    throw productionError(409, 'PRODUCTION_UNSUPPORTED', 'Use Compose and Production review for a standalone scene project: approve the storyboard, author the animation, then approve its chorus proof before rendering. Asset autopilot requires document composition.');
+    throw productionError(409, 'PRODUCTION_UNSUPPORTED', 'Use Shots and Production review for a standalone scene project: approve the storyboard, author the animation, then approve its chorus proof for unattended production. Asset autopilot requires document composition.');
   }
   if (!Array.isArray(project?.audioAnalysis?.sections) || !project.audioAnalysis.sections.length) {
     throw productionError(409, 'NOT_ANALYZED', 'Analyze the song before starting production');
