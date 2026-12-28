@@ -24,6 +24,39 @@ export const MUSIC_VIDEO_SCROLL_ID = 'mv-scroll';
 export const MUSIC_VIDEO_PAGE_ID = 'mv-page';
 const MOBILE_STAGE_SCROLL_PADDING = 'max-md:scroll-pb-[calc(5rem+env(safe-area-inset-bottom))]';
 
+// The element that really scrolls around `el`. Below md `#mv-scroll` is as tall
+// as its content, so sizing anything from its height feeds back into it.
+export function musicVideoScroller(el) {
+  const body = el.closest(`#${MUSIC_VIDEO_SCROLL_ID}`);
+  if (body && getComputedStyle(body).overflowY !== 'visible') return body;
+  return el.closest(`#${MUSIC_VIDEO_PAGE_ID}`) || el.closest('main');
+}
+
+/**
+ * Calls `apply(scroller)` now and whenever that scroller or `header` resizes.
+ * A rotation can cross md, so the scroller is looked up every time, and only it
+ * and the fixed-height page are observed (never a content-sized `#mv-scroll`).
+ * Returns the cleanup.
+ */
+export function watchMusicVideoScroller(el, header, apply) {
+  const page = el.closest(`#${MUSIC_VIDEO_PAGE_ID}`);
+  let observed = null;
+  const run = () => {
+    const scroller = musicVideoScroller(el);
+    if (scroller !== observed) {
+      if (observed && observed !== page) observer.unobserve(observed);
+      if (scroller) observer.observe(scroller);
+      observed = scroller;
+    }
+    if (scroller) apply(scroller);
+  };
+  const observer = new ResizeObserver(run);
+  if (page) observer.observe(page);
+  if (header) observer.observe(header);
+  run();
+  return () => observer.disconnect();
+}
+
 const TONE_CLASSES = {
   warn: 'border-port-warning/40 bg-port-warning/10 text-port-warning',
   ok: 'border-port-success/40 bg-port-success/10 text-port-success',
@@ -191,16 +224,10 @@ export default function MusicVideoLayout({
     if (!header || !root || typeof ResizeObserver === 'undefined') return undefined;
     // The dock's height fits the page's scroll area, which is shorter than the window whenever
     // the app shows a bar above it; sized to the window, the dock's last panel sat out of reach.
-    const scroller = root.closest(`#${MUSIC_VIDEO_SCROLL_ID}`) || root.closest('main');
-    const apply = () => {
+    return watchMusicVideoScroller(root, header, (scroller) => {
       root.style.setProperty('--mv-header-h', `${Math.round(header.getBoundingClientRect().height)}px`);
-      if (scroller) root.style.setProperty('--mv-scroll-h', `${scroller.clientHeight}px`);
-    };
-    apply();
-    const observer = new ResizeObserver(apply);
-    observer.observe(header);
-    if (scroller) observer.observe(scroller);
-    return () => observer.disconnect();
+      root.style.setProperty('--mv-scroll-h', `${scroller.clientHeight}px`);
+    });
   }, []);
 
   useEffect(() => {
