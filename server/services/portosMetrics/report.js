@@ -297,6 +297,14 @@ export function summarizeRecallHorizons(mastery, postConfig) {
         ? {
           status: 'ok',
           windowDays: finite(newMaterial.windowDays) ? newMaterial.windowDays : 30,
+          totalCards: nonNegInt(newMaterial.totalCards),
+          dueCount: nonNegInt(newMaterial.dueCount),
+          states: {
+            new: nonNegInt(newMaterial.states?.new),
+            due: nonNegInt(newMaterial.states?.due),
+            scheduled: nonNegInt(newMaterial.states?.scheduled),
+            learned: nonNegInt(newMaterial.states?.learned),
+          },
           intervals: LEARN_INTERVALS_DAYS.map((intervalDays) => {
             const bucket = Array.isArray(newMaterial.intervals)
               ? newMaterial.intervals.find((entry) => entry?.intervalDays === intervalDays)
@@ -515,7 +523,20 @@ export function summarizeSkillRetention(reviews) {
 export function summarizeNewMaterial(learn) {
   if (!learn) return { status: 'unavailable', reason: 'learn-cards-read-failed' };
   const { windowDays, cardsAdded, reviews, recallPct, cardsCheckedAt7Days, cardsRetainedAt7Days } = learn;
-  return { status: 'ok', windowDays, cardsAdded, reviews, recallPct, cardsCheckedAt7Days, cardsRetainedAt7Days };
+  return {
+    status: 'ok',
+    windowDays,
+    deckCount: nonNegInt(learn.deckCount),
+    totalCards: nonNegInt(learn.totalCards),
+    newCards: nonNegInt(learn.states?.new),
+    dueCards: nonNegInt(learn.dueCount),
+    learnedCards: nonNegInt(learn.states?.learned),
+    cardsAdded,
+    reviews,
+    recallPct,
+    cardsCheckedAt7Days,
+    cardsRetainedAt7Days,
+  };
 }
 
 /** One row per local day for the last `days` days, oldest first, gaps filled. */

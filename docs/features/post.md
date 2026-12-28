@@ -39,6 +39,7 @@ Use `PUT /api/meatspace/post/memory-items/:id` in the API Explorer to edit any o
 The PortOS Metrics report under **Insights** covers the last 30 days:
 
 - `post.learning.memory.delayedRecallPct`: average first-attempt recall when mastered texts came due, with `delayedRecallReviews` for how many did.
-- `post.learning.newMaterial`: Learn cards added, first-attempt recall percent and its review count, and how many cards were still recalled in the first check at least 7 days after you started them. The first practice of a card is left out because nothing had been learned yet.
+- `post.learning.newMaterial`: current Learn deck inventory (`deckCount`, `totalCards`, `newCards`, `dueCards`, `learnedCards`) plus 30-day outcomes: Learn cards added, first-attempt recall percent and its review count, and how many cards were still recalled in the first check at least 7 days after you started them. The first practice of a card is left out because nothing had been learned yet.
+- `post.learning.recallHorizons.learn`: Learn card inventory (`totalCards`, `dueCount`, and mutually exclusive `states` across `new`, `due`, `scheduled`, and `learned`) alongside practiced-card counts and recall percentages across the 1, 3, 7, 30 and 90-day intervals.
 
 A percentage is `null` when nothing was measured. The report holds counts and percentages only, never card, deck or memory text.
