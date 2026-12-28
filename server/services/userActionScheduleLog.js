@@ -15,7 +15,7 @@ const isShortScalar = (value) => (
   || (typeof value === 'string' && value.length <= SHORT_SCALAR_MAX)
 );
 
-export function scheduleChangePayload(patch) {
+function scheduleChangePayload(patch) {
   const keysChanged = Object.keys(patch || {})
     .filter((key) => patch[key] !== undefined)
     .sort();

@@ -662,7 +662,7 @@ export function planRepoSync(state, actions = {}) {
  * @param {string[]} remotes
  * @returns {{remote:string, ref:string}|null}
  */
-export function parseUpstream(tracking, remotes = []) {
+function parseUpstream(tracking, remotes = []) {
   const value = String(tracking || '');
   const slash = value.indexOf('/');
   if (slash <= 0) return null;

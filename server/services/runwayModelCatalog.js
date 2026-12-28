@@ -6,7 +6,7 @@ import { createCachedRemoteCatalog } from '../lib/mediaModels/cachedRemoteCatalo
 import { RUNWAY_CATALOG_SNAPSHOT } from '../lib/runwayCatalogSnapshot.js';
 import { runwaySpecialSchemaContract } from '../lib/runwaySpecialVideoModels.js';
 
-export const RUNWAY_CATALOG_SOURCE = 'https://docs.dev.runwayml.com/openapi.json';
+const RUNWAY_CATALOG_SOURCE = 'https://docs.dev.runwayml.com/openapi.json';
 const TTL = 24 * 60 * 60 * 1000;
 const RETRY = 5 * 60 * 1000;
 // A new shipped snapshot invalidates even a fresh disk cache from an older install.

@@ -245,7 +245,7 @@ async function readItemsFromZip(filePath) {
 // Read { record, channel } intermediates from an uploaded file (the full ZIP
 // data package, or a single `messages.json` / `messages.csv` with no channel
 // context).
-export async function readDiscordItems(file) {
+async function readDiscordItems(file) {
   if (!file?.path) return [];
   if (isZipUpload(file)) return readItemsFromZip(file.path);
   const text = await readFile(file.path, 'utf-8');

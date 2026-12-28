@@ -28,7 +28,7 @@ import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } fro
 // Derived from the source-of-truth map so the two can't drift. `other` is
 // intentionally absent — callers must pass `targetKind` to promote out of an
 // unsorted bucket.
-export const KIND_TO_BIBLE = Object.freeze(
+const KIND_TO_BIBLE = Object.freeze(
   Object.fromEntries(Object.entries(BIBLE_FIELD).map(([kind, field]) => [field, kind])),
 );
 
