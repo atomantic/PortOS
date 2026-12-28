@@ -8,6 +8,7 @@ import useContainerWidth from '../../hooks/useContainerWidth';
 import { shotEffectCount } from '../../lib/musicVideoShotEffects.js';
 import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
+import { videoFramePosterFallbackSrc } from '../../lib/imageThumbnailSrc.js';
 import HouseRulesLine from '../media/HouseRulesLine.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper';
 import FilePickerButton from '../ui/FilePickerButton';
@@ -55,7 +56,8 @@ function RenderShotsFold({ rendering, failed, unreadable, children }) {
 function ShotRowPicture({ src }) {
   const [failed, setFailed] = useState(null);
   if (!src || failed === src) return <Clapperboard size={14} aria-hidden="true" />;
-  return <MediaImage thumbnail src={src} onError={() => setFailed(src)} loading="lazy" alt="" className="h-full w-full object-cover" />;
+  return <MediaImage thumbnail src={src} fallbackSrc={videoFramePosterFallbackSrc(src)}
+    onError={() => setFailed(src)} loading="lazy" alt="" className="h-full w-full object-cover" />;
 }
 
 export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, textEffect = null, onText = null, onOpenEditor, onOpenEffects = null, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {

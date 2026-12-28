@@ -13,7 +13,15 @@ describe('WipeOverlay', () => {
 
   // Uniquely catches a wipe over a mirrored outgoing shot (reached by a seek, so painted from its still) showing the still unflipped.
   it.each([[true, 1], [false, 0]])('flips the outgoing still for a mirrored shot only (mirror %s)', (mirror, flips) => {
-    vi.stubGlobal('Image', class { constructor() { this.complete = true; this.naturalWidth = 16; this.naturalHeight = 9; } });
+    const images = [];
+    vi.stubGlobal('Image', class {
+      constructor() {
+        this.complete = true;
+        this.naturalWidth = 16;
+        this.naturalHeight = 9;
+        images.push(this);
+      }
+    });
     const calls = [];
     const ctx = {
       fillStyle: '', fillRect() {}, save: () => calls.push('save'), restore: () => calls.push('restore'),
@@ -26,9 +34,16 @@ describe('WipeOverlay', () => {
       { sceneId: 'a', startSec: 0, endSec: 4, referenceImageId: 'a.png', mirror, wipeOut: { style: 'iris', lengthSec: 0.5 } },
       { sceneId: 'b', startSec: 4, endSec: 8, referenceImageId: 'b.png' },
     ];
-    render(<WipeOverlay scenes={scenes} figureRef={{ current: document.createElement('div') }} audioRef={{ current: audio }} time={4} endSec={8} fps={24} />);
+    const poster = '/data/video-poster-thumbnails/clip.at-15.webp';
+    const props = { scenes, figureRef: { current: document.createElement('div') }, audioRef: { current: audio }, time: 4, endSec: 8, fps: 24 };
+    const { rerender } = render(<WipeOverlay {...props} posters={new Map([['a', poster]])} />);
     expect(screen.getByTestId('animatic-wipe').dataset.wipes).toBe('1');
+    expect(images.at(-1).src).toBe(poster);
     expect(calls.filter((c) => c === 'scale:-1')).toHaveLength(flips);
     if (mirror) expect(calls.slice(calls.indexOf('save'))).toEqual(['save', 'translate', 'scale:-1', 'draw', 'restore']);
+
+    vi.stubGlobal('Image', class { complete = true; naturalWidth = 0; });
+    rerender(<WipeOverlay {...props} posters={new Map([['a', '/data/video-poster-thumbnails/clip.at-21.webp']])} />);
+    expect(screen.getByTestId('animatic-wipe').style.visibility).toBe('hidden');
   });
 });

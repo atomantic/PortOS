@@ -18,6 +18,12 @@ export function imageThumbnailSrc(src) {
   return poster ? `/data/video-poster-thumbnails/${poster[1]}.webp` : null;
 }
 
+// A shot tile can fall back to the clip's ordinary poster when a timed frame is unavailable.
+export function videoFramePosterFallbackSrc(src) {
+  const frame = /^\/data\/video-poster-thumbnails\/([^/?#]+)\.at-\d+\.webp$/.exec(src ?? '');
+  return frame ? `/data/video-thumbnails/${frame[1]}.jpg` : null;
+}
+
 // `imageCoverSrc(src)` maps a gallery image to its on-demand 1920px WebP cover for full-bleed
 // display (`/data/images/x.png` → `/data/image-covers/x.webp`), else null. Callers keep the original as the fallback.
 export function imageCoverSrc(src) {
