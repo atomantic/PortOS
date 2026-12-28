@@ -28,7 +28,7 @@ const fakeInstall = (size = '32B') => {
 
 const fakeChild = ({ autoCloseOnKill = true } = {}) => {
   const child = new EventEmitter();
-  child.stdout = new PassThrough(); child.stderr = new PassThrough();
+  child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
   child.kill = vi.fn(() => { if (autoCloseOnKill) child.emit('close', 0); });
   return child;
 };
@@ -104,6 +104,9 @@ describe('ensureRealtimeSidecar', () => {
       expect(args).not.toContain('--persona');
       expect(args).not.toContain(token);
       expect(args).not.toContain('You are Ada.');
+      // The sidecar exits when this stdin pipe closes, so the launch must give it a pipe, and a write error must not throw.
+      expect(opts.stdio[0]).toBe('pipe');
+      expect(() => child.stdin.emit('error', new Error('EPIPE'))).not.toThrow();
       expect(opts.env.PORTOS_REALTIME_TOKEN).toBe(token);
       expect(opts.env.PORTOS_REALTIME_PERSONA).toBe('You are Ada.');
       expect(opts.env.PORTOS_REALTIME_TIMEZONE).toBe('America/Los_Angeles');
