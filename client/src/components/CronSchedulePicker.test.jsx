@@ -22,6 +22,17 @@ describe('CronSchedulePicker', () => {
     expect(advancedPanel).toHaveAttribute('hidden');
   });
 
+  it('exposes the recurrence cron preview state and controls its preview', () => {
+    render(<CronSchedulePicker value={{ frequency: 'daily', interval: 1, time: '07:00' }} valueShape="recurrence" onChange={vi.fn()} />);
+    const toggle = screen.getByRole('button', { name: 'Hide cron preview' });
+    const preview = document.getElementById(toggle.getAttribute('aria-controls'));
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(preview).toHaveTextContent('Compatibility preview');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById(toggle.getAttribute('aria-controls'))).toHaveAttribute('hidden');
+  });
+
   it('keeps focus in the cron expression field on Escape and calls the key handler', async () => {
     const user = userEvent.setup();
     const onCronKeyDown = vi.fn();

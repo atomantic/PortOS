@@ -64,4 +64,10 @@ describe('FolderPicker navigation', () => {
     fireEvent.click(select);
     expect(onChange).toHaveBeenCalledWith('/Users/example');
   });
+
+  it('announces the loaded directory and item counts', async () => {
+    render(<FolderPicker value="" onChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Browse folders' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Loaded /Users/example/projects: 1 directory and 0 files.');
+  });
 });

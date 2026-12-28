@@ -78,15 +78,21 @@ export function ApiAccessTab() {
   const [spec, setSpec] = useState(null);
   const [apiCards, setApiCards] = useState(null);
   const [apiCatalogError, setApiCatalogError] = useState('');
+  const [announcement, setAnnouncement] = useState('');
 
   // window.location.origin is the tailnet host the user is browsing from, so
   // the example curls are copy-pasteable from this machine.
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
-  const loadSpec = useCallback(() => {
-    getOpenApiSpec({ silent: true })
-      .then(setSpec)
-      .catch(() => setSpec(null));
+  const loadSpec = useCallback(async ({ announce = false } = {}) => {
+    try {
+      const nextSpec = await getOpenApiSpec({ silent: true });
+      setSpec(nextSpec);
+      if (announce) setAnnouncement('OpenAPI spec refreshed.');
+    } catch {
+      setSpec(null);
+      if (announce) setAnnouncement('OpenAPI spec could not be refreshed.');
+    }
   }, []);
 
   const loadApiCards = useCallback(() => {
@@ -109,6 +115,7 @@ export function ApiAccessTab() {
     set(field, next);
     const ok = await save({ scope, slicePath, fields: [field], patch, normalize: (submitted) => ({ ...submitted, [field]: next }) });
     if (!ok) discard([field]);
+    else setAnnouncement('API access setting saved.');
     return ok;
   };
 
@@ -390,7 +397,7 @@ export function ApiAccessTab() {
           <h3 className="text-base font-semibold text-white">OpenAPI spec</h3>
           <button
             type="button"
-            onClick={loadSpec}
+            onClick={() => loadSpec({ announce: true })}
             className="inline-flex items-center gap-2 px-3 py-1.5 bg-port-border hover:bg-port-border/70 text-white text-xs rounded-lg pointer-coarse:min-h-11"
           >
             <RefreshCw size={12} /> Refresh
@@ -412,6 +419,7 @@ export function ApiAccessTab() {
           <div className="text-xs text-gray-500">Spec unavailable.</div>
         )}
       </div>
+      <p role="status" className="sr-only">{announcement}</p>
     </div>
   );
 }

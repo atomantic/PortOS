@@ -63,13 +63,13 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-sm text-port-text-muted">
           <Icon size={14} />
-          {label}
+          <h3 className="font-medium">{label}</h3>
         </div>
         <div className="flex items-center gap-1.5">
           {isActive && (
             <span className="text-xs px-1.5 py-0.5 bg-port-accent/20 text-port-accent rounded">Active</span>
           )}
-          <span className={`w-2 h-2 rounded-full ${statusColor}`} />
+          <span aria-hidden="true" className={`w-2 h-2 rounded-full ${statusColor}`} />
         </div>
       </div>
 
@@ -269,6 +269,7 @@ function MigrationPanel({ dbStatus, maintenance, maintenanceLoading, downtimeMs,
 
   return (
     <div className="space-y-2">
+      <h3 className="text-sm font-semibold text-port-text">Migration</h3>
       {maintenance.lastCutover && verifiedOperationId === maintenance.lastCutover.id && (
         <div role="status" className="flex items-center gap-2 text-sm text-port-success bg-port-success/10 border border-port-success/20 rounded-lg px-3 py-2">
           <CheckCircle2 size={14} />
@@ -500,11 +501,12 @@ export function DatabaseTab() {
 
   return (
     <div className="space-y-4">
+      <h2 className="sr-only">Database</h2>
       <div className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-5">
         {/* Connection summary */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span className={`w-2 h-2 rounded-full ${dbStatus?.connected ? 'bg-port-success' : 'bg-port-error'}`} />
+            <span aria-hidden="true" className={`w-2 h-2 rounded-full ${dbStatus?.connected ? 'bg-port-success' : 'bg-port-error'}`} />
             <span className="text-sm text-port-text/85">
               {dbStatus?.connected ? 'Connected' : dbStatus ? 'Disconnected' : ''}
               {dbStatus?.memoryCount != null && ` — ${formatCount(dbStatus.memoryCount)} memories`}

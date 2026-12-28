@@ -152,6 +152,9 @@ export default function FolderPicker({ value, onChange, defaultPath, mode = 'dir
               <Home size={16} />
             </button>
           </div>
+          <p role="status" className="sr-only">
+            {!loading && !error && currentPath && `Loaded ${currentPath}: ${directories.length} ${directories.length === 1 ? 'directory' : 'directories'} and ${files.length} ${files.length === 1 ? 'file' : 'files'}.`}
+          </p>
 
           {/* Windows Drive Selector */}
           {drives && drives.length > 0 && (
@@ -183,7 +186,7 @@ export default function FolderPicker({ value, onChange, defaultPath, mode = 'dir
             ) : error ? (
               <div className="flex flex-col items-center justify-center h-full gap-2 text-gray-500 px-4">
                 <AlertCircle size={24} className="text-port-error" />
-                <p className="text-sm text-center">{error}</p>
+                <p role="alert" className="text-sm text-center">{error}</p>
                 <button
                   type="button"
                   onClick={() => loadDirectory(null)}

@@ -35,6 +35,15 @@ const render = () => {
 };
 
 describe('MortalLoomTab', () => {
+  it('uses a non-skipping heading hierarchy for sync and recovery sections', async () => {
+    api.getSettings.mockResolvedValue({ mortalloom: { enabled: true, path: '' } });
+    api.getMortalLoomStatus.mockResolvedValue({ exists: true, path: '/saved.json', revision: 'r1', recoverySnapshots: [{ id: 'a'.repeat(64), savedAt: '2026-01-02T01:18:00Z' }] });
+    render();
+    expect(await screen.findByRole('heading', { level: 2, name: 'MortalLoom iCloud Sync' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'iCloud file status' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Private recovery copies' })).toBeInTheDocument();
+  });
+
   it('blocks Save and Import after a failed settings read, then shows stored values on Retry', async () => {
     api.getSettings.mockRejectedValueOnce(new Error('offline'));
     api.getMortalLoomStatus.mockResolvedValue({ exists: true, defaultPath: '/default' });
