@@ -389,7 +389,7 @@ async function mergeMasteryFromSessionLocked(memoryItemId, questions, now) {
   const item = items.find(i => i.id === memoryItemId);
   if (!item) return null;
 
-  const attempts = expandMemoryQuestionResults(questions);
+  const attempts = expandMemoryQuestionResults(questions).filter(q => q?.unseen !== true);
   if (!attempts.length) return null;
   applyMasteryMergeToItem(item, attempts, now);
   await saveMemoryItems(items);
@@ -426,10 +426,11 @@ async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
   for (const task of memoryTasks) {
     const item = items.find(i => i.id === task.memoryItemId);
     if (!item) continue;
-    const questions = expandMemoryQuestionResults(task.questions);
+    const questions = expandMemoryQuestionResults(task.questions).filter(q => q?.unseen !== true);
+    if (!questions.length) continue;
     const total = questions.length;
     const correct = questions.filter(q => q?.correct).length;
-    const ratio = total ? correct / total : 0;
+    const ratio = correct / total;
     if (isMemorySpotCheckDue(item, now)) {
       recordRecallCheck(item, questions, now);
     } else if (isMemoryItemDue(item, now)) {
@@ -437,9 +438,7 @@ async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
       if (delayedResults.length) recordRecallCheck(item, delayedResults, now);
     }
     applyScheduleAdvanceToItem(item, ratio, now, timezone);
-    // mergeMasteryFromSession is a no-op on empty questions; mirror that so the
-    // one-pass path stays identical to the legacy schedule+mastery sequence.
-    if (questions.length) applyMasteryMergeToItem(item, questions, now);
+    applyMasteryMergeToItem(item, questions, now);
     updated += 1;
     console.log(`🧠 POST session reviewed ${item.id} → next review in ${item.schedule.intervalDays}d`);
   }

@@ -1191,6 +1191,91 @@ describe('applySessionToMemoryItems (consolidated one-pass, issue #2098)', () =>
     expect(picked).toHaveLength(5);
     expect(picked[4]).toBe('H');
   });
+
+  it('excludes unseen early-finish questions (including expanded multi-blank rows) from schedule ratio, recall checks, and mastery', async () => {
+    const day0 = '2026-06-29T00:00:00.000Z';
+    const item = {
+      ...seedItem(),
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: now.toISOString(), lastReviewed: day0 },
+      mastery: {
+        overallPct: 50,
+        chunks: {
+          'verse-1': { correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] },
+          'verse-2': { correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] },
+        },
+        elements: {
+          H: { correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] },
+          He: { correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] },
+          Li: { correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] },
+        },
+        recallChecks: [],
+      },
+    };
+    readJSONFile.mockResolvedValueOnce({ items: [item] });
+
+    const res = await applySessionToMemoryItems([{
+      type: 'memory-fill-blank',
+      memoryItemId: 'elements-song',
+      questions: [
+        {
+          prompt: 'Seen ____',
+          expected: 'hydrogen',
+          answered: [{ index: 0, value: 'hydrogen', expected: 'hydrogen', correct: true, element: 'H' }],
+          correct: true,
+          chunkId: 'verse-1',
+        },
+        {
+          prompt: 'Unseen ____ ____',
+          expected: 'helium',
+          answered: [
+            { index: 0, value: null, expected: 'helium', correct: false, element: 'He' },
+            { index: 1, value: null, expected: 'lithium', correct: false, element: 'Li' },
+          ],
+          correct: false,
+          chunkId: 'verse-2',
+          unseen: true,
+        },
+      ],
+    }], now);
+
+    expect(res).toEqual({ updated: 1 });
+    const written = atomicWrite.mock.calls[0][1].items[0];
+    // Ratio is 1/1 = 1.0 (not 1/3), so interval advances instead of resetting to 0.
+    expect(written.schedule.intervalDays).toBeGreaterThan(1);
+    // Only seen chunk/element received the new attempt; unseen verse-2 / He / Li stayed untouched.
+    expect(written.mastery.chunks['verse-1'].attempts).toBe(4);
+    expect(written.mastery.chunks['verse-2']).toEqual({ correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] });
+    expect(written.mastery.elements.H.attempts).toBe(4);
+    expect(written.mastery.elements.He).toEqual({ correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] });
+    expect(written.mastery.elements.Li).toEqual({ correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] });
+    // Delayed recall check recorded only the 1 seen passed attempt, not the 2 unseen misses.
+    expect(written.mastery.recallChecks).toHaveLength(1);
+    expect(written.mastery.recallChecks[0]).toMatchObject({ total: 1, correct: 1 });
+  });
+
+  it('skips updating a memory item when every question in the task is marked unseen', async () => {
+    readJSONFile.mockResolvedValueOnce({ items: [seedItem()] });
+    const res = await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'elements-song',
+      questions: [
+        { prompt: 'line one', expected: 'line two', answered: null, correct: false, chunkId: 'verse-1', unseen: true },
+        { prompt: 'line two', expected: 'line three', answered: null, correct: false, chunkId: 'verse-2', unseen: true },
+      ],
+    }], now);
+
+    expect(res).toEqual({ updated: 0 });
+    expect(atomicWrite).not.toHaveBeenCalled();
+
+    // Direct mergeMasteryFromSession also returns null without writing when all questions are unseen.
+    vi.clearAllMocks();
+    readJSONFile.mockResolvedValueOnce({ items: [seedItem()] });
+    const merged = await mergeMasteryFromSession('elements-song', [
+      { element: 'H', correct: false, unseen: true },
+    ], now);
+    expect(merged).toBeNull();
+    expect(atomicWrite).not.toHaveBeenCalled();
+  });
 });
 
 // =============================================================================

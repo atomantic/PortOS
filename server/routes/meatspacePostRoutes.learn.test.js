@@ -251,6 +251,74 @@ describe('Learn scheduling and scoring', () => {
     expect((await request(app).get(`${POST}/learn/decks`)).body[0].dueCount).toBe(0);
   });
 
+  it('leaves unseen early-finish Learn cards untouched while preserving partial completion and deliberate skip penalties', async () => {
+    const tenCards = Array.from({ length: 10 }, (_, idx) => ({
+      prompt: `Prompt ${idx + 1}`,
+      answer: `Answer ${idx + 1}`,
+    }));
+    const deck = await createDeck(tenCards);
+
+    // Training run: answer 1 of 10 cards and pad the remaining 9 as unseen.
+    const trainDrill = (await drill()).body;
+    expect(trainDrill.questions).toHaveLength(10);
+    const trainQuestions = trainDrill.questions.map((q, idx) => (
+      idx === 0
+        ? { prompt: q.prompt, expected: q.expected, answered: q.expected, correct: true, responseMs: 500, cardId: q.cardId }
+        : { prompt: q.prompt, expected: q.expected, answered: null, correct: false, responseMs: 0, cardId: q.cardId, unseen: true }
+    ));
+    const trainRes = await train({ questions: trainQuestions });
+    expect(trainRes.status).toBe(201);
+    expect(trainRes.body.attempts[0].completion).toBeCloseTo(0.1, 5);
+
+    const afterTrainDeck = (await request(app).get(`${POST}/learn/decks/${deck.id}`)).body;
+    expect(afterTrainDeck.dueCount).toBe(9);
+    expect(afterTrainDeck.cards.find(c => c.id === trainQuestions[0].cardId).state).toBe('scheduled');
+    for (const card of afterTrainDeck.cards.filter(c => c.id !== trainQuestions[0].cardId)) {
+      expect(card.state).toBe('new');
+    }
+    const storedAfterTrain = JSON.parse(await readFile(decksFile(), 'utf8')).decks.find(d => d.id === deck.id);
+    const seenCard = storedAfterTrain.cards.find(c => c.id === trainQuestions[0].cardId);
+    const unseenCards = storedAfterTrain.cards.filter(c => c.id !== trainQuestions[0].cardId);
+    expect(seenCard.firstPracticedAt).toBeTruthy();
+    expect(seenCard.review.reviewHistory).toHaveLength(1);
+    for (const card of unseenCards) {
+      expect(card.firstPracticedAt).toBeNull();
+      expect(card.weekCheck).toBeNull();
+      expect(card.review.reviewHistory).toHaveLength(0);
+    }
+
+    // Scored session: deliberately skip 1 visible card (no unseen flag) and finish early on the other 8 unseen cards.
+    const scoredDrill = (await drill()).body;
+    expect(scoredDrill.questions).toHaveLength(9);
+    const scoredQuestions = scoredDrill.questions.map((q, idx) => (
+      idx === 0
+        ? { prompt: q.prompt, expected: q.expected, answered: null, correct: false, responseMs: 800, cardId: q.cardId }
+        : { prompt: q.prompt, expected: q.expected, answered: null, correct: false, responseMs: 0, cardId: q.cardId, unseen: true }
+    ));
+    const sessionRes = await request(app).post(`${POST}/sessions`).send({
+      id: randomUUID(),
+      cadence: 'daily',
+      modules: ['learn'],
+      tasks: [{ module: 'learn', type: 'learn-cards', config: scoredDrill.config, questions: scoredQuestions, score: 0, totalMs: 800 }],
+    });
+    expect(sessionRes.status).toBe(201);
+
+    const afterScoredDeck = (await request(app).get(`${POST}/learn/decks/${deck.id}`)).body;
+    expect(afterScoredDeck.dueCount).toBe(8);
+    const storedAfterScored = JSON.parse(await readFile(decksFile(), 'utf8')).decks.find(d => d.id === deck.id);
+    const skippedCard = storedAfterScored.cards.find(c => c.id === scoredQuestions[0].cardId);
+    expect(skippedCard.firstPracticedAt).toBeTruthy();
+    expect(skippedCard.review.reviewHistory).toHaveLength(1);
+    expect(skippedCard.review.reviewHistory[0].passed).toBe(false);
+    const stillUnseen = storedAfterScored.cards.filter(c => !new Set([trainQuestions[0].cardId, scoredQuestions[0].cardId]).has(c.id));
+    expect(stillUnseen).toHaveLength(8);
+    for (const card of stillUnseen) {
+      expect(card.firstPracticedAt).toBeNull();
+      expect(card.weekCheck).toBeNull();
+      expect(card.review.reviewHistory).toHaveLength(0);
+    }
+  });
+
   it('suggests Learn only while cards are due', async () => {
     const suggested = async () => (await request(app).get(`${POST}/recommendations?limit=20`)).body.recommendations
       .filter(rec => rec.kind === 'learn-due');
