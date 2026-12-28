@@ -12,6 +12,9 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/m
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('mv-publish-routes-') }));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
+const geometry = vi.hoisted(() => vi.fn());
+vi.mock('../lib/ffmpeg.js', async original => ({ ...await original(), probeVideoGeometry: geometry, probeVideoAudioPresence: async () => true }));
+
 const auth = vi.hoisted(() => ({ authenticated: true }));
 vi.mock('../services/auth.js', () => ({
   isAuthEnabled: async () => true,
@@ -234,4 +237,22 @@ describe('publish kit routes', () => {
     expect(del.body.project).toEqual({ removed: true });
     expect(sinks.removeYoutubeThumbnailTest).toHaveBeenCalledWith(projectId, 'variant-1.jpg');
   });
+});
+
+it('imports a song-length portrait upload for publishing and refuses a hook or landscape cut', async () => {
+  const { id } = await projects.createProject({ name: 'Portrait' });
+  await projects.updateProject(id, { renderHistoryId: 'final', audioAnalysis: { durationSec: 180 },
+    publishKit: { master: { renderHistoryId: 'final' } } });
+  const upload = () => request(app).post(`/api/music-video/${id}/publish-kit/vertical`)
+    .set('content-type', 'multipart/form-data; boundary=example')
+    .send(Buffer.from('--example\r\nContent-Disposition: form-data; name="video"; filename="edit.mp4"\r\nContent-Type: video/mp4\r\n\r\nexample video\r\n--example--\r\n'));
+  const portrait = { width: 1080, height: 1920, durationSec: 180, fps: 24 };
+  geometry.mockResolvedValueOnce({ ...portrait, durationSec: 30 }).mockResolvedValueOnce({ ...portrait, width: 1920, height: 1080 }).mockResolvedValueOnce(portrait);
+  expect((await upload()).status).toBe(422);
+  expect((await upload()).status).toBe(422);
+  const saved = await upload();
+  expect(saved.status).toBe(201);
+  expect(saved.body.project.excerpts).toEqual([expect.objectContaining({ id: saved.body.cutId, status: 'complete', aspect: '9:16',
+    dependencyState: expect.objectContaining({ status: 'current' }), startSec: 0, endSec: 180, filename: expect.stringMatching(/\.mp4$/) })]);
+  expect((await projects.getProject(id)).excerpts[0].id).toBe(saved.body.cutId);
 });

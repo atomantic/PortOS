@@ -200,6 +200,7 @@ export {
   getMusicVideoPromotionPlan,
   planMusicVideoPromotion,
   updateMusicVideoPublishCopy,
+  uploadMusicVideoVertical,
   composeMusicVideoYoutubeThumbnail,
   clearMusicVideoYoutubeThumbnail,
   previewMusicVideoThumbnailPaint,

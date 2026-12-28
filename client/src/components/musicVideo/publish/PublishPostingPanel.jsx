@@ -76,12 +76,12 @@ function verticalCutChoices(project) {
   const kit = project?.publishKit || {};
   const cuts = (project?.excerpts || [])
     .filter((e) => e?.status === 'complete' && e.aspect === '9:16' && e.filename)
-    .map((e) => ({ id: e.id, layout: 'native', stale: e.dependencyState?.status !== 'current', label: `Social cut ${fmtSec(e.startSec ?? 0)}-${fmtSec(e.endSec ?? 0)}` }));
+    .map((e) => ({ id: e.id, filename: e.filename, startSec: e.startSec, endSec: e.endSec, layout: 'native', stale: e.dependencyState?.status !== 'current', label: `Social cut ${fmtSec(e.startSec ?? 0)}-${fmtSec(e.endSec ?? 0)}` }));
   const crop = (kit.exports || []).find((e) => e.kind === 'vertical-9x16' && e.filename);
   if (crop && (kit.master?.renderHistoryId ?? null) === (project?.renderHistoryId ?? null)) {
     const layout = ['native', 'crop', 'framed'].includes(crop.layout) ? crop.layout : 'fit';
     const layoutLabel = layout === 'crop' ? 'custom crop' : layout === 'framed' ? 'framed 16:9' : layout;
-    cuts.unshift({ id: 'kit-vertical', layout, stale: false, fitReason: crop.fitReason, startSec: crop.startSec ?? 0, endSec: crop.endSec ?? 0,
+    cuts.unshift({ id: 'kit-vertical', filename: crop.filename, layout, stale: false, fitReason: crop.fitReason, startSec: crop.startSec ?? 0, endSec: crop.endSec ?? 0,
       label: `Kit vertical (${layoutLabel}) ${fmtSec(crop.startSec ?? 0)}-${fmtSec(crop.endSec ?? 0)}` });
   }
   return cuts;
@@ -203,7 +203,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   const cut = postedCut(cuts, options.cutId);
   const fitted = cut?.layout === 'fit' ? <FittedCutNotice key="fitted" project={project} cut={cut} excerpts={excerpts} /> : null;
   const cutPicker = () => {
-    if (cuts.length < 2) return null;
+    if (cuts.length < 2 && !options.cutId) return null;
     return field('cutId', 'Vertical cut to post', (
       <select id={idFor('cutId')} aria-label="Vertical cut to post" value={options.cutId || ''} onChange={(e) => setOption('cutId', e.target.value)} className={inputCls}>
         <option value="">Newest fresh cut (default)</option>
@@ -542,7 +542,7 @@ function PostPreview({ label, preview }) {
 
 const STATUS = { posted: ['Done', 'bg-port-success/15 text-port-success border-port-success/60 font-medium'], draft: ['Draft open', 'text-port-warning border-port-warning/40'], none: ['To do', 'text-port-text-muted border-port-border'] };
 
-function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, copySaving, children }) {
+function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, sourceSongUrl, copySaving, children }) {
   const { target, label, note, linkPlaceholder } = entry;
   const idFor = (key) => `mv-post-${project.id}-${target}-${key}`;
   const [options, setOptions] = useState(() => {
@@ -559,6 +559,13 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, c
   const dirty = useRef(false);
   const optionsRef = useRef(options);
   optionsRef.current = options;
+  // Read pending edits too, including answers still inside the row's save debounce.
+  useEffect(() => {
+    if (!VERTICAL_TARGETS.includes(target)) return undefined;
+    const rows = verticalRows.current;
+    rows.set(target, { optionsRef, setOptions, dirty });
+    return () => { rows.delete(target); };
+  }, [target, verticalRows]);
   const publishingRef = useRef(publishing);
   publishingRef.current = publishing;
   const projectId = project.id;
@@ -788,28 +795,106 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, c
   );
 }
 
+function SharedVertical({ project, publishing, entries, rows, busy, setBusy }) {
+  const [choice, setChoice] = useState('');
+  const [notice, setNotice] = useState('');
+  const cuts = verticalCutChoices(project).filter(c => !c.stale).reverse();
+  const selected = cuts.find(c => c.id === choice);
+  const canUpload = project.id.startsWith('mv-') && project.audioAnalysis?.durationSec > 0 && publishing.uploadVertical;
+  if (!entries.length || (!cuts.length && !canUpload)) return null;
+  const apply = async () => {
+    const answers = {};
+    for (const { target } of entries) {
+      const row = rows.current.get(target);
+      if (!row) return;
+      answers[target] = { ...row.optionsRef.current, cutId: selected.id };
+    }
+    setBusy(true);
+    // This request includes unflushed answers. A pending debounce must not restore the old cut.
+    for (const { target } of entries) rows.current.get(target).dirty.current = false;
+    const saved = await publishing.saveDestinations(project.id, answers);
+    for (const { target } of entries) {
+      const row = rows.current.get(target);
+      if (!row) continue;
+      if (saved) row.setOptions(answers[target]);
+      else row.dirty.current = true;
+    }
+    setNotice(saved ? 'Saved for the next fills. Existing drafts stay unchanged.' : 'Could not save the cut. Try again.');
+    setBusy(false);
+  };
+  const upload = async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    setBusy(true);
+    setNotice('Importing vertical edit…');
+    const id = await publishing.uploadVertical(file);
+    setChoice(id || '');
+    setNotice(id ? 'Imported. Apply to pin this edit for future fills.' : 'Import failed. Check the file and try again.');
+    setBusy(false);
+  };
+  return (
+    <div className="min-w-0 space-y-2 rounded-lg border border-port-border bg-port-card p-3 text-xs">
+      <h3 className="text-sm font-semibold">Vertical video · 9:16</h3>
+      <p>Use one cut for {entries.map(e => e.label).join(', ')}. You can still change each destination separately.</p>
+      {canUpload && (
+        <label className="block text-port-text-muted">Import full edit · 9:16 MP4 with audio, same length as the song ({fmtSec(project.audioAnalysis.durationSec)})
+          <input type="file" disabled={busy} accept="video/mp4" className="block max-w-full py-2" onChange={upload} />
+        </label>
+      )}
+      {cuts.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Shared vertical cut" className={`${inputCls} max-w-full sm:flex-1`} value={selected?.id || ''} onChange={e => { setChoice(e.target.value); setNotice(''); }}>
+            <option value="">Choose a cut…</option>
+            {cuts.map(c => <option key={c.id} value={c.id}>{c.startSec === 0 && Math.abs(c.endSec - project.audioAnalysis?.durationSec) < 0.1 ? 'Full video · ' : ''}{c.label}</option>)}
+          </select>
+          {selected && <a href={`/data/videos/${encodeURIComponent(selected.filename)}`} target="_blank" rel="noreferrer" className="text-port-accent">Preview cut</a>}
+          <button type="button" className="port-btn port-btn-secondary" disabled={!selected || busy} onClick={apply}>Apply to destinations</button>
+        </div>
+      )}
+      {notice && <p role="status">{notice}</p>}
+    </div>
+  );
+}
+
 /**
  * Posting (#9282): each platform's post is filled in the PortOS Browser (in
  * a new tab, with the director's signed-in sessions) and shown back here as
  * a screenshot and summary. Publication is performed manually on the platform.
  */
-export default function PublishPostingPanel({ project, publishing, excerpts = null, copySaving = false, children }) {
+export default function PublishPostingPanel(props) {
+  return <PostingPanel key={props.project?.id} {...props} />;
+}
+
+function PostingPanel({ project, publishing, excerpts = null, copySaving = false, children }) {
   const kit = project?.publishKit || {};
   // Only the platforms the director turned on (#9287), in posting order.
   const targets = PUBLISH_TARGETS.filter((entry) => publishing.enabledTargets?.includes(entry.target));
   const needsSong = kit.builtAt && targets.some(({ target }) => target === 'suno' || target === 'sunoHook');
   const { track } = useTrackRecord(needsSong ? project.trackId : null);
   const sourceSongUrl = activeTrackSunoUrl(track);
+  const verticalRows = useRef(new Map());
+  const [busy, setBusy] = useState(false);
+  const entries = targets.filter(({ target }) => VERTICAL_TARGETS.includes(target) && !kit.posts?.[target]);
   const renderPost = (entry, copy) => (
-    <TargetRow key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing}
+    <TargetRow verticalRows={verticalRows} key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing}
       excerpts={excerpts} sourceSongUrl={sourceSongUrl} copySaving={copySaving}>{copy}</TargetRow>
   );
-  if (children) return children(kit.builtAt ? renderPost : null);
-  if (!kit.builtAt) return null;
+  if (!kit.builtAt) return children ? children(null) : null;
+  const shared = publishing.saveDestinations && (
+    <SharedVertical project={project} publishing={publishing} entries={entries} rows={verticalRows} busy={busy || copySaving} setBusy={setBusy} />
+  );
+  if (children) return (
+    <fieldset disabled={busy} className="min-w-0 space-y-3">
+      {shared}
+      {children(renderPost)}
+    </fieldset>
+  );
   const done = targets.filter(({ target }) => kit.posts?.[target]).length;
   return (
     <PublishCard projectId={project.id} cardId="posting" label="Publish manually" icon={ExternalLink}
       summary={targets.length ? `${done} of ${targets.length} done` : ''} defaultOpen={!targets.length || done < targets.length}>
+      {shared}
       <p className="text-port-text-muted">Each platform shows what gets posted. Fill draft opens a tab in the PortOS Browser on the computer running PortOS (sign in there first), fills the post and shows a screenshot here. You press Post there. Then paste the post&apos;s link and press Record, or press Mark done when there is no link yet.</p>
       {publishing.draftsError && <ListLoadError what="the drafts already filled" error={publishing.draftsError} onRetry={publishing.retryDrafts} />}
       {!targets.length && publishing.enabledTargets && <p className="text-port-text-muted">Turn on the platforms you use under Release destinations to prepare drafts. Final publication happens on each platform.</p>}

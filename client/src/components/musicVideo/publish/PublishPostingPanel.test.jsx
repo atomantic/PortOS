@@ -267,6 +267,33 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).toHaveBeenLastCalledWith('x', { storyImage: 't1.jpg' });
   });
 
+  it('imports and pins one full edit for the three video destinations while preserving disclosure and the Suno Hook', async () => {
+    const saveDestinations = vi.fn(async () => true);
+    const uploadVertical = vi.fn(async () => 'full');
+    const publishing = hook({ enabledTargets: ['shorts', 'tiktok', 'instagram', 'sunoHook'], saveDestinations, uploadVertical });
+    const clip = { status: 'complete', aspect: '9:16', filename: 'hook.mp4', id: 'hook', startSec: 30, endSec: 60, dependencyState: { status: 'current' } };
+    const p = { ...project({ postOptions: { shorts: { youtubeAiDisclosure: 'yes' }, sunoHook: { cutId: 'hook' } } }),
+      audioAnalysis: { durationSec: 180 }, excerpts: [clip] };
+    const view = render(<PublishPostingPanel project={p} publishing={publishing} />);
+    expandAll();
+    const file = new File(['sample'], 'vertical.mp4', { type: 'video/mp4' });
+    await act(async () => fireEvent.change(screen.getByLabelText(/Import full edit/), { target: { files: [file] } }));
+    expect(uploadVertical).toHaveBeenCalledWith(file);
+    const full = { ...clip, id: 'full', startSec: 0, endSec: 180, filename: 'portrait.mp4' };
+    view.rerender(<PublishPostingPanel project={{ ...p, excerpts: [clip, full] }} publishing={publishing} />);
+    expect(screen.getByLabelText('Shared vertical cut')).toHaveValue('full');
+    expect(screen.getByText('Preview cut')).toHaveAttribute('href', '/data/videos/portrait.mp4');
+    await act(async () => fireEvent.click(screen.getByText('Apply to destinations')));
+    expect(saveDestinations).toHaveBeenCalledWith('mv-1', { shorts: { cutId: 'full', youtubeAiDisclosure: 'yes' }, tiktok: { cutId: 'full' }, instagram: { cutId: 'full' } });
+    expect(publishing.prepare).not.toHaveBeenCalled();
+    for (const label of ['YouTube Shorts', 'TikTok', 'Instagram Reels']) {
+      expect(within(row(label)).getByLabelText('Vertical cut to post')).toHaveValue('full');
+    }
+    expect(within(row('Suno Hook')).getByLabelText('Vertical cut to post')).toHaveValue('hook');
+    fireEvent.click(within(row('TikTok')).getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenCalledWith('tiktok', { cutId: 'full' });
+  });
+
   it.each([[undefined, 'fit'], ['crop', 'custom crop']])('lets the director pick the %s 9:16 kit cut for Shorts', (layout, label) => {
     const publishing = hook();
     const p = { ...project({ master: { renderHistoryId: 'r1' }, exports: [{ kind: 'vertical-9x16', filename: 'v.mp4', startSec: 10, endSec: 40, layout }] }),
