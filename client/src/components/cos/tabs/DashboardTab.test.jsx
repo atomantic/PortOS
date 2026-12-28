@@ -143,15 +143,35 @@ describe('Chief of Staff dashboard', () => {
     expect(api.approveCosTask).toHaveBeenCalledTimes(2);
   });
 
-  it('carries the CoS status and controls the avatar panel holds on other tabs', async () => {
-    const cos = makeCos({ status: { running: true, paused: false, config: { maxConcurrentAgents: 4 }, stats: { tasksCompleted: 12 } } });
+  it.each([
+    [false, 'Pause Chief of Staff scheduling', 'handlePause'],
+    [true, 'Resume Chief of Staff scheduling', 'handleResume'],
+  ])('pairs the scheduler and Stop controls when paused is %s', async (paused, queueAction, handler) => {
+    const cos = makeCos({ status: { running: true, paused, stats: { tasksCompleted: 12345 } } });
     await renderDashboard(cos);
     const statusRow = within(screen.getByRole('region', { name: 'Chief of Staff status' }));
-    expect(statusRow.getByText('Done')).toBeInTheDocument();
-    fireEvent.click(statusRow.getByRole('button', { name: 'Pause Chief of Staff scheduling' }));
-    expect(cos.handlePause).toHaveBeenCalled();
-    fireEvent.click(statusRow.getByRole('button', { name: 'Stop Chief of Staff agent' }));
+    expect(statusRow.getByRole('group', { name: 'Done: 12,345' })).toHaveTextContent('12,345');
+
+    const controls = within(statusRow.getByRole('group', { name: 'Chief of Staff controls' }));
+    expect(controls.getAllByRole('button')).toHaveLength(2);
+    fireEvent.click(controls.getByRole('button', { name: queueAction }));
+    expect(cos[handler]).toHaveBeenCalled();
+    fireEvent.click(controls.getByRole('button', { name: 'Stop Chief of Staff agent' }));
     expect(cos.handleStop).toHaveBeenCalled();
+  });
+
+  it('shows only Start in the control group when stopped', async () => {
+    const cos = makeCos({ status: { running: false } });
+    const { container } = await renderDashboard(cos);
+    const statusRow = within(screen.getByRole('region', { name: 'Chief of Staff status' }));
+    expect(container.querySelector('.cos-dashboard__stats').children).toHaveLength(5);
+    expect(statusRow.getByRole('group', { name: 'Done: 0' })).toBeInTheDocument();
+
+    const controls = within(statusRow.getByRole('group', { name: 'Chief of Staff controls' }));
+    const start = controls.getByRole('button', { name: 'Start Chief of Staff agent' });
+    expect(controls.getAllByRole('button')).toEqual([start]);
+    fireEvent.click(start);
+    expect(cos.handleStart).toHaveBeenCalled();
   });
 
   it('mounts the panels in reading order, what needs the operator first, so focus follows what the eye sees', async () => {
@@ -217,14 +237,6 @@ describe('Chief of Staff dashboard', () => {
     expect(decisions.getByText('Nothing is waiting on you.')).toBeInTheDocument();
     fireEvent.click(decisions.getByRole('button', { name: 'Refresh' }));
     expect(cos.fetchData).toHaveBeenCalledTimes(1);
-  });
-
-  it('marks the stopped-state stats bar with data-running=false and renders all six KPI tiles', async () => {
-    const cos = makeCos({ status: { running: false, paused: false, config: { maxConcurrentAgents: 3 }, stats: { tasksCompleted: 0 } } });
-    const { container } = await renderDashboard(cos);
-    const stats = container.querySelector('.cos-dashboard__stats');
-    expect(stats).toHaveAttribute('data-running', 'false');
-    expect(stats.children).toHaveLength(6);
   });
 
   it('queues what is pending, leaves a task mid-spawn to the running agents, and caps each queue', async () => {
