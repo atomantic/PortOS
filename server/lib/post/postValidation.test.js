@@ -7,6 +7,7 @@ import {
   trainingEntrySchema,
   trainingRunSubmitSchema,
   memoryItemCreateSchema,
+  memoryItemUpdateSchema,
   memoryScheduleSchema,
   memoryPracticeSchema,
   LLM_DRILL_TYPES,
@@ -897,6 +898,32 @@ describe('memoryItemCreateSchema', () => {
 
   it('defaults type to "text" when omitted', () => {
     expect(memoryItemCreateSchema.parse({ title: 'X', lines: ['a'] }).type).toBe('text');
+  });
+});
+
+describe('memoryItemUpdateSchema chunk credit parity', () => {
+  it('accepts both legacy 0/1 and fractional [0, 1] credit values in chunks.recent and chunks.correct', () => {
+    const parsed = memoryItemUpdateSchema.parse({
+      mastery: {
+        chunks: {
+          'verse-1': { correct: 2.55, attempts: 3, recent: [0.85, 1, 0, 0.85] },
+        },
+      },
+    });
+    expect(parsed.mastery.chunks['verse-1'].correct).toBe(2.55);
+    expect(parsed.mastery.chunks['verse-1'].recent).toEqual([0.85, 1, 0, 0.85]);
+  });
+
+  it('rejects out-of-range credit values in chunks.recent or negative chunks.correct', () => {
+    expect(() => memoryItemUpdateSchema.parse({
+      mastery: { chunks: { 'verse-1': { correct: 1, attempts: 1, recent: [1.1] } } },
+    })).toThrow();
+    expect(() => memoryItemUpdateSchema.parse({
+      mastery: { chunks: { 'verse-1': { correct: 1, attempts: 1, recent: [-0.1] } } },
+    })).toThrow();
+    expect(() => memoryItemUpdateSchema.parse({
+      mastery: { chunks: { 'verse-1': { correct: -0.5, attempts: 1 } } },
+    })).toThrow();
   });
 });
 

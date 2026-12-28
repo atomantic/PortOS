@@ -57,10 +57,61 @@ const MAX_RECALL_CHECKS = 25;
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DELAYED_RECALL_MIN_INTERVAL_MS = DAY_MS;
 
-/** Push a per-attempt correctness flag onto a mastery stat's rolling window. */
-export function pushRecent(stat, correct) {
+const CREDIT_PRECISION = 10000;
+const ACCURACY_PRECISION = 1e12;
+const ACCURACY_EPSILON = 1e-12;
+
+function clampCredit(value) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+  }
+  return value ? 1 : 0;
+}
+
+function roundCredit(value) {
+  return Math.round(value * CREDIT_PRECISION) / CREDIT_PRECISION;
+}
+
+/**
+ * Normalize a derived accuracy/credit ratio so IEEE 754 sum/division noise
+ * (e.g. `(0.7 + 0.8 + 0.9) / 3 === 0.7999999999999999`) snaps back to the
+ * exact rational boundary without promoting genuinely sub-threshold values.
+ */
+export function normalizeAccuracy(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * ACCURACY_PRECISION) / ACCURACY_PRECISION;
+}
+
+/** Floating-point-safe `accuracy >= threshold` check for mastery and spot-check gates. */
+export function meetsAccuracyThreshold(accuracy, threshold = MASTERY_TARGET_ACCURACY) {
+  return Number.isFinite(accuracy) && accuracy + ACCURACY_EPSILON >= threshold;
+}
+
+/**
+ * Unhinted recall credit in [0, 1] for a memory question/result.
+ * Hinted answers always yield 0 so hints cannot advance SRS, chunk mastery,
+ * or delayed recall. Uses fractional `wordCredit` when present, otherwise
+ * falls back to 1/0 from `correct`.
+ */
+export function unhintedRecallCredit(result) {
+  if (!result || result.hintUsed === true) return 0;
+  if (typeof result.wordCredit === 'number' && Number.isFinite(result.wordCredit)) {
+    return Math.max(0, Math.min(1, result.wordCredit));
+  }
+  return result.correct ? 1 : 0;
+}
+
+/** Normalized mean unhinted recall credit across a batch of memory questions/results. */
+export function meanUnhintedRecallCredit(results) {
+  if (!Array.isArray(results) || !results.length) return 0;
+  const creditSum = results.reduce((sum, result) => sum + unhintedRecallCredit(result), 0);
+  return normalizeAccuracy(creditSum / results.length);
+}
+
+/** Push a per-attempt credit (0..1) or correctness flag onto a mastery stat's rolling window. */
+export function pushRecent(stat, credit) {
   if (!Array.isArray(stat.recent)) stat.recent = [];
-  stat.recent.push(correct ? 1 : 0);
+  stat.recent.push(clampCredit(credit));
   if (stat.recent.length > MASTERY_WINDOW) {
     stat.recent = stat.recent.slice(-MASTERY_WINDOW);
   }
@@ -76,19 +127,19 @@ export function pushRecent(stat, correct) {
 export function windowedAccuracy(stat) {
   if (Array.isArray(stat?.recent) && stat.recent.length) {
     const attempts = stat.recent.length;
-    const correct = stat.recent.reduce((sum, r) => sum + (r ? 1 : 0), 0);
-    return { attempts, accuracy: attempts ? correct / attempts : 0 };
+    const correct = stat.recent.reduce((sum, r) => sum + clampCredit(r), 0);
+    return { attempts, accuracy: attempts ? normalizeAccuracy(correct / attempts) : 0 };
   }
   const attempts = Number.isFinite(stat?.attempts) ? stat.attempts : 0;
   const correct = Number.isFinite(stat?.correct) ? stat.correct : 0;
-  return { attempts, accuracy: attempts ? correct / attempts : 0 };
+  return { attempts, accuracy: attempts ? normalizeAccuracy(correct / attempts) : 0 };
 }
 
 /** True when a mastery stat clears the windowed gate (≥3 recent attempts, ≥0.8). */
 export function isStatMastered(stat) {
   if (typeof stat?.masteredAt === 'string') return true;
   const { attempts, accuracy } = windowedAccuracy(stat);
-  return attempts >= MASTERY_MIN_ATTEMPTS && accuracy >= MASTERY_TARGET_ACCURACY;
+  return attempts >= MASTERY_MIN_ATTEMPTS && meetsAccuracyThreshold(accuracy, MASTERY_TARGET_ACCURACY);
 }
 
 /** Freeze a fact once it has cleared the mastery gate. */
@@ -289,9 +340,10 @@ function isDelayedMasteredStat(item, stat, now) {
  * chunks or elements that have waited at least 24 hours since last review.
  * Multi-element results (`result.elements`) attribute eligible outcomes per
  * mastered element using `resolveElementOutcomes` so missing an unmastered
- * element on the same line does not fail a recalled mastered element, and fall
- * back to the chunk only when no element on the line is eligible (avoiding
- * double-counting the chunk).
+ * element on the same line does not fail a recalled mastered element, drop any
+ * inherited whole-line `wordCredit` on the synthetic per-element evidence
+ * (while preserving `hintUsed`), and fall back to the chunk only when no
+ * element on the line is eligible (avoiding double-counting the chunk).
  */
 export function collectDelayedRecallResults(item, results, now = new Date(), defaultChunkId = null) {
   const delayed = [];
@@ -302,8 +354,9 @@ export function collectDelayedRecallResults(item, results, now = new Date(), def
       const eligibleElements = resolveElementOutcomes(item, result, { includeHinted: true })
         .filter(([sym]) => isDelayedMasteredStat(item, item?.mastery?.elements?.[sym], now));
       if (eligibleElements.length > 0) {
+        const { wordCredit: _lineWordCredit, ...elementBase } = result;
         for (const [sym, recalled] of eligibleElements) {
-          delayed.push({ ...result, element: sym, correct: recalled });
+          delayed.push({ ...elementBase, element: sym, correct: recalled });
         }
         continue;
       }
@@ -350,7 +403,9 @@ export function recordRecallCheck(item, results, now) {
   if (!firstAttempts.length) return;
   const mastery = ensureMastery(item);
   const studied = typeof mastery.retention.studiedWhileDueAt === 'string';
-  const correct = studied ? 0 : firstAttempts.filter(result => result.correct && result.hintUsed !== true).length;
+  const correct = studied
+    ? 0
+    : roundCredit(firstAttempts.reduce((sum, result) => sum + unhintedRecallCredit(result), 0));
   mastery.recallChecks = [
     ...(Array.isArray(mastery.recallChecks) ? mastery.recallChecks : []),
     { at: now.toISOString(), correct, total: firstAttempts.length },
@@ -436,6 +491,7 @@ export function isMemoryItemDue(item, now = new Date()) {
 export function expandMemoryQuestionResults(questions = []) {
   return (Array.isArray(questions) ? questions : []).flatMap(question => {
     if (!Array.isArray(question?.answered)) return [question];
+    const { wordCredit: _lineWordCredit, ...questionBase } = question;
     return question.answered.map(answer => {
       const answered = answer?.value ?? null;
       // New clients send the answer key with each indexed response. For a
@@ -450,7 +506,7 @@ export function expandMemoryQuestionResults(questions = []) {
         ? isRecallMatch(answered, expected)
         : Boolean(answer?.correct);
       return {
-        ...question,
+        ...questionBase,
         expected,
         answered,
         correct,
@@ -489,7 +545,9 @@ export function getChunkMasteryOrder(item) {
     const stats = item.mastery?.chunks?.[chunk.id];
     const { accuracy } = windowedAccuracy(stats);
     // Hint level: 0 = full hints, 1 = partial, 2 = minimal, 3 = no hints
-    const hintLevel = accuracy >= 0.9 ? 3 : accuracy >= 0.7 ? 2 : accuracy >= 0.4 ? 1 : 0;
+    const hintLevel = meetsAccuracyThreshold(accuracy, 0.9) ? 3
+      : meetsAccuracyThreshold(accuracy, 0.7) ? 2
+      : meetsAccuracyThreshold(accuracy, 0.4) ? 1 : 0;
     return {
       ...chunk,
       accuracy: Math.round(accuracy * 100),

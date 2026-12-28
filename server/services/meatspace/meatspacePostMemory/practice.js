@@ -15,12 +15,16 @@ import {
   expandMemoryQuestionResults,
   isMemoryItemDue,
   isMemorySpotCheckDue,
+  meanUnhintedRecallCredit,
+  meetsAccuracyThreshold,
+  normalizeAccuracy,
   preserveStatMastery,
   promoteCompletedMastery,
   pushRecent,
   recordRecallCheck,
   resolveElementOutcomes,
   resumeTrainingAfterFailedSpotCheck,
+  unhintedRecallCredit,
 } from './mastery.js';
 
 // Only these modes are scored retrieval. Learn, flash-card study, and other
@@ -266,8 +270,9 @@ async function advanceScheduleFromSessionLocked(memoryItemId, ratio, now, timezo
 // single core guarantees the consolidated one-pass path produces byte-identical
 // schedule results to the legacy per-task path.
 function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
+  const normalizedRatio = normalizeAccuracy(ratio);
   if (isMemorySpotCheckDue(item, now)) {
-    if (ratio >= MASTERY_TARGET_ACCURACY) completeSpotCheck(item, now);
+    if (meetsAccuracyThreshold(normalizedRatio, MASTERY_TARGET_ACCURACY)) completeSpotCheck(item, now);
     else resumeTrainingAfterFailedSpotCheck(item, now);
     item.updatedAt = now.toISOString();
     return item.schedule;
@@ -276,7 +281,7 @@ function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
     item.updatedAt = now.toISOString();
     return item.schedule;
   }
-  const advanced = advanceSchedule(item.schedule, ratio, now);
+  const advanced = advanceSchedule(item.schedule, normalizedRatio, now);
   item.schedule = mergeScheduleAdvance(item.schedule, advanced, now, timezone);
   item.updatedAt = now.toISOString();
   return item.schedule;
@@ -287,23 +292,22 @@ function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
 // applyScheduleAdvanceToItem above.
 function applyMasteryMergeToItem(item, questions, now, { skipSpotCheck = false } = {}) {
   const nowIso = now.toISOString();
-  const correct = questions.filter(q => q.correct).length;
-  const ratio = questions.length ? correct / questions.length : 0;
+  const ratio = meanUnhintedRecallCredit(questions);
   const spotCheckDue = !skipSpotCheck && isMemorySpotCheckDue(item, now);
-  if (spotCheckDue && ratio < MASTERY_TARGET_ACCURACY) {
+  if (spotCheckDue && !meetsAccuracyThreshold(ratio, MASTERY_TARGET_ACCURACY)) {
     resumeTrainingAfterFailedSpotCheck(item, now);
   }
   for (const q of questions) {
-    const unhintedCorrect = Boolean(q.correct && q.hintUsed !== true);
+    const credit = unhintedRecallCredit(q);
     if (q.chunkId) {
       if (!item.mastery.chunks[q.chunkId]) {
         item.mastery.chunks[q.chunkId] = { correct: 0, attempts: 0, lastPracticed: null };
       }
       const chunk = item.mastery.chunks[q.chunkId];
       chunk.attempts += 1;
-      if (unhintedCorrect) chunk.correct += 1;
+      chunk.correct = Math.round((chunk.correct + credit) * 10000) / 10000;
       chunk.lastPracticed = nowIso;
-      pushRecent(chunk, unhintedCorrect);
+      pushRecent(chunk, credit);
       preserveStatMastery(chunk, nowIso);
     }
     for (const [symbol, recalled] of resolveElementOutcomes(item, q)) {
@@ -312,7 +316,7 @@ function applyMasteryMergeToItem(item, questions, now, { skipSpotCheck = false }
   }
 
   item.mastery.overallPct = computeOverallMastery(item);
-  if (spotCheckDue && ratio >= MASTERY_TARGET_ACCURACY) {
+  if (spotCheckDue && meetsAccuracyThreshold(ratio, MASTERY_TARGET_ACCURACY)) {
     completeSpotCheck(item, now);
   } else if (!spotCheckDue && promoteCompletedMastery(item, now)) {
     item.mastery.overallPct = computeOverallMastery(item);
@@ -400,9 +404,7 @@ async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
     // seen per-unit mastery and keep the audit due without completing, lapsing,
     // recording a recall check, or advancing the schedule.
     const partialSpotCheck = spotCheckDue && hasUnseen;
-    const total = questions.length;
-    const correct = questions.filter(q => q?.correct).length;
-    const ratio = correct / total;
+    const ratio = meanUnhintedRecallCredit(questions);
     if (spotCheckDue) {
       if (!partialSpotCheck) recordRecallCheck(item, questions, now);
     } else if (isMemoryItemDue(item, now)) {
