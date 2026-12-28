@@ -154,3 +154,17 @@ export function deriveUiPort(uiPort, apiPort, devUiPort) {
   if (!uiPort && apiPort && devUiPort) return apiPort;
   return uiPort;
 }
+
+/** Registry fields shared by scaffold registration and config refresh. */
+export function ecosystemAppFields(processes) {
+  const apiPort = processes.find(proc => proc.ports?.api)?.ports.api ?? null;
+  const devUiPort = processes.find(proc => proc.ports?.devUi)?.ports.devUi ?? null;
+  const uiPort = processes.find(proc => proc.ports?.ui)?.ports.ui ?? null;
+  return {
+    processes,
+    pm2ProcessNames: processes.map(proc => proc.name),
+    apiPort,
+    devUiPort,
+    uiPort: deriveUiPort(uiPort, apiPort, devUiPort) ?? null
+  };
+}

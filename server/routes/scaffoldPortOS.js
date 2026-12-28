@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import { atomicWrite, ensureDir, ensureDirs } from '../lib/fileUtils.js';
 import { writeAgentInstructions } from '../lib/agent/agentInstructionsFile.js';
-import { CORS_SNIPPET, buildDevRunnerSnippet, readScaffoldVersions } from '../lib/scaffoldSnippets.js';
+import { CORS_SNIPPET, buildDevRunnerSnippet, buildServeUiSnippet, readScaffoldVersions } from '../lib/scaffoldSnippets.js';
 
 // A caret on a 0.x range admits only patch releases (^0.1.0 never reaches 0.2.0),
 // so this must name the current published minor when the toolkit releases one.
@@ -53,7 +53,7 @@ export async function scaffoldPortOS({ repoPath, name, dirName, uiPort, apiPort,
     private: true,
     type: 'module',
     scripts: {
-      'dev': `vite --host 0.0.0.0 --port ${uiPort || 3000}`,
+      'dev': 'vite',
       'build': 'vite build',
       'preview': 'vite preview'
     },
@@ -79,19 +79,24 @@ export async function scaffoldPortOS({ repoPath, name, dirName, uiPort, apiPort,
   // === Client vite.config.js ===
   await writeFile(join(clientDir, 'vite.config.js'), `import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import ecosystem from '../ecosystem.config.cjs';
+
+const apiTarget = \`http://127.0.0.1:\${process.env.PORT || ecosystem.PORTS.API}\`;
 
 export default defineConfig({
   plugins: [react()],
   server: {
     host: '0.0.0.0',
-    port: ${uiPort || 3000},
+    port: Number(process.env.VITE_PORT) || ecosystem.PORTS.UI,
+    strictPort: true,
+    allowedHosts: ['.ts.net'],
     proxy: {
       '/api': {
-        target: 'http://localhost:${apiPort || 3001}',
+        target: apiTarget,
         changeOrigin: true
       },
       '/socket.io': {
-        target: 'http://localhost:${apiPort || 3001}',
+        target: apiTarget,
         changeOrigin: true,
         ws: true
       }
@@ -274,9 +279,10 @@ export default function AIProvidersPage() {
   // === Server index.js ===
   await writeFile(join(serverDir, 'index.js'), `import express from 'express';
 import { createServer } from 'node:http';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { Server } from 'socket.io';
 import { createAIToolkit } from 'portos-ai-toolkit/server';
+import ecosystem from '../ecosystem.config.cjs';
 
 // Anchored to the repo root, not the cwd: PM2 starts this from the root while
 // \`npm run dev\` / \`npm start\` start it from server/.
@@ -288,7 +294,7 @@ const io = new Server(httpServer, {
   cors: { origin: '*' }
 });
 
-const PORT = process.env.PORT || ${apiPort || 3001};
+const PORT = process.env.PORT || ecosystem.PORTS.API;
 
 ${CORS_SNIPPET}
 app.use(express.json());
@@ -305,6 +311,8 @@ aiToolkit.mountRoutes(app);
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
+
+${buildServeUiSnippet('client/dist')}
 
 // Socket.IO connection
 io.on('connection', (socket) => {

@@ -755,6 +755,27 @@ describe('Apps Lifecycle Routes', () => {
       expect(appsService.notifyAppsChanged).not.toHaveBeenCalled();
     });
 
+    it('reports an already synchronized PM2 config as unchanged', async () => {
+      const processes = [
+        { name: 'site-ui', port: 6001, ports: { devUi: 6001 } },
+        { name: 'site-api', port: 6000, ports: { api: 6000 } }
+      ];
+      appsService.getAppById.mockResolvedValue({
+        ...staleApp,
+        uiPort: 6000,
+        processes: structuredClone(processes),
+        pm2ProcessNames: ['site-ui', 'site-api']
+      });
+      parseEcosystemFromPath.mockResolvedValue({ processes, pm2Home: null });
+
+      const response = await request(app).post('/api/apps/app-001/refresh-config');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ updated: false, processes });
+      expect(appsService.updateApp).not.toHaveBeenCalled();
+      expect(appsService.notifyAppsChanged).not.toHaveBeenCalled();
+    });
+
     it('does not notify subscribers when the app disappears before the write', async () => {
       parseEcosystemFromPath.mockResolvedValue({ processes: [{ name: 'site' }], pm2Home: null });
       appsService.updateApp.mockResolvedValueOnce(null);

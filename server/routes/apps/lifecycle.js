@@ -15,6 +15,7 @@
 import { Router } from '../../lib/http/index.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { join, extname } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { tryReadFile, safeJSONParse } from '../../lib/fileUtils.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
@@ -26,7 +27,8 @@ import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { parseEcosystemFromPath } from '../../services/streamingDetect.js';
 import { usesAppLifecycle, usesAppPm2, isDesktopType } from '../../services/appProcessTypes.js';
 import { detectAppIcon, isUsableSvg, resolveContainedIcon } from '../../services/appIconDetect.js';
-import { loadApp, pathExists, deriveUiPort } from './shared.js';
+import { loadApp, pathExists } from './shared.js';
+import { ecosystemAppFields } from '../../lib/ecosystemProcessPorts.js';
 import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
 import { launchEidoverseProcess, restartEidoverseProcess } from '../../services/eidoverse/eidoverseLaunch.js';
 import { operateAppLifecycle, runAppLifecycleCommand } from '../../services/appRuntime/lifecycleCommands.js';
@@ -355,18 +357,10 @@ router.post('/:id/refresh-config', loadApp, asyncHandler(async (req, res) => {
   }
 
   if (processes.length > 0) {
-    updates.processes = processes;
-    updates.pm2ProcessNames = processes.map(p => p.name);
-
-    // The config is the source of truth: a port it no longer declares is
-    // cleared (null) rather than left behind on the record.
-    const apiPort = processes.find(p => p.ports?.api)?.ports.api ?? null;
-    const devUiPort = processes.find(p => p.ports?.devUi)?.ports.devUi ?? null;
-    const uiPort = processes.find(p => p.ports?.ui)?.ports.ui ?? null;
-
-    updates.apiPort = apiPort;
-    updates.devUiPort = devUiPort;
-    updates.uiPort = deriveUiPort(uiPort, apiPort, devUiPort) ?? null;
+    // The config is the source of truth, including ports it no longer declares.
+    for (const [key, value] of Object.entries(ecosystemAppFields(processes))) {
+      if (!isDeepStrictEqual(value, app[key])) updates[key] = value;
+    }
   }
 
   // Same containment rule as the icon route: a stored path outside the repo

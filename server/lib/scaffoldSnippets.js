@@ -65,6 +65,23 @@ export const CORS_SNIPPET = `app.use((req, res, next) => {
   next();
 });`;
 
+// Test for the entry file on request so a build becomes available without a server restart.
+export const buildServeUiSnippet = (distPath) => `const distDir = join(import.meta.dirname, '..', ${JSON.stringify(distPath)});
+const indexFile = join(distDir, 'index.html');
+const serveAssets = express.static(distDir);
+
+app.use((req, res, next) => {
+  if (/^\\/(?:api|socket\\.io)(?:\\/|$)/i.test(req.path)) return next();
+  serveAssets(req, res, next);
+});
+
+app.get(/^(?!\\/(?:api|socket\\.io)(?:\\/|$))/i, (req, res, next) => {
+  if (extname(req.path) || !req.accepts('html')) return next();
+  res.sendFile(indexFile, (error) => {
+    if (error) next(error.status === 404 ? undefined : error);
+  });
+});`;
+
 // Dependency-free replacement for `concurrently` in generated apps: launches each npm script in
 // parallel, forwards SIGINT/SIGTERM to every child, and exits with the first child's exit code
 // after stopping its siblings. The generated file is a standalone app script, so it imports Node's
