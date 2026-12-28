@@ -16,7 +16,7 @@ import {
 // gizmo for each light. Everything it changes on the shared model (shadow
 // flags) is put back when it unmounts.
 
-export const STUDIO_HELPER_FLAG = 'studioLightingHelper';
+const STUDIO_HELPER_FLAG = 'studioLightingHelper';
 
 const isHelper = (object) => {
   for (let node = object; node; node = node.parent) if (node.userData?.[STUDIO_HELPER_FLAG]) return true;
@@ -24,7 +24,7 @@ const isHelper = (object) => {
 };
 
 /** Bounds of the model's meshes, ignoring the studio's own helpers. */
-export function measureSubject(scene) {
+function measureSubject(scene) {
   scene.updateWorldMatrix(true, true);
   const min = new Vector3(Infinity, Infinity, Infinity);
   const max = new Vector3(-Infinity, -Infinity, -Infinity);

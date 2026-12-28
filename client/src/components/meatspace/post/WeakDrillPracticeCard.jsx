@@ -1,7 +1,7 @@
 import { Dumbbell } from '../../icons';
 import { DRILL_LABELS } from './constants';
 
-export const WEAK_DRILL_THRESHOLD = 70;
+const WEAK_DRILL_THRESHOLD = 70;
 
 export function findLowestScoringWeakDrill(drillResults) {
   let lowest = null;

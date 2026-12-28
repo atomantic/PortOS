@@ -26,7 +26,7 @@ const DEFAULT_PORT = PORTS.FLEET_LLM;
 
 // Harness choices for the client provider, recommended first. `pi` and
 // `opencode` are both TUI coding-agent harnesses; `api` is a Direct API record.
-export const FLEET_HARNESSES = [
+const FLEET_HARNESSES = [
   { id: 'pi', label: 'Pi — coding agents (recommended)', short: 'Pi', name: 'Fleet GPU · Pi' },
   { id: 'opencode', label: 'OpenCode TUI — coding agents', short: 'OpenCode TUI', name: 'Fleet GPU · OpenCode TUI' },
   { id: 'api', label: 'Direct API — text and thinking workflows', short: 'Direct API', name: 'Fleet GPU · API' },

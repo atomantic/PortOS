@@ -36,7 +36,7 @@ const rosterName = (cameo) => `${cameo.name}${cameo.label && cameo.label !== cam
 const shotsAndNeeds = (shots, needs = []) => `${countOf(shots, 'shot')}${needs.length ? ` · needs ${needs.map((n) => NEED_LABELS[n]).join(', ')}` : ' · ready'}`;
 
 /** The roster's one-line summary: how many cameos and what they still need. */
-export function cameosSummary(coverage) {
+function cameosSummary(coverage) {
   const { totals } = coverage;
   if (!totals.cameos) return 'No cameos yet';
   return [

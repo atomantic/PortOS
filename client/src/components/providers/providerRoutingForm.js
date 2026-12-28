@@ -50,7 +50,7 @@ export const findRoutingFormError = (formData) => {
 };
 
 /** The `providerRouting` value (null clears) from form fields. */
-export const buildProviderRouting = (formData) => {
+const buildProviderRouting = (formData) => {
   const routing = {};
   if (formData.routingSort) routing.sort = formData.routingSort;
   if (formData.routingDataCollection) routing.data_collection = formData.routingDataCollection;

@@ -18,7 +18,7 @@ import { formatCount } from '../../lib/formatters.js';
 import { FILM_LOOK_ANCHOR } from './compositionDraft.js';
 
 export { BLENDER_TAB_PARAM };
-export const BLENDER_FILM_ANCHOR = 'mv-blender-film';
+const BLENDER_FILM_ANCHOR = 'mv-blender-film';
 
 const TABS = [
   { id: 'shots', label: 'Shots', icon: Clapperboard },

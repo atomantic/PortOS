@@ -77,7 +77,7 @@ const NOTES_TARGETS = [
 ];
 
 // Copies the notes verbatim into empty main post fields; returns the patch and the words for what happened.
-export function planNotesAsPosts(notes, copy, platforms) {
+function planNotesAsPosts(notes, copy, platforms) {
   const patch = {};
   const skipped = [];
   let filled = 0;

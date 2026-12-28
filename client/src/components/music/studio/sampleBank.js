@@ -81,7 +81,7 @@ export async function importSample(blob) {
   return id;
 }
 
-export async function originalSample(id) {
+async function originalSample(id) {
   const blob = await access(id);
   if (!blob) throw new Error('Import the original sample ' + id.slice(0, 12) + ' below, then retry playback.');
   return blob;

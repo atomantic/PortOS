@@ -23,7 +23,7 @@ export const SCENE_STATUS_BADGE = Object.freeze({
 // Short user-facing label per scene status. Pipeline EpisodeVideoStage
 // previously rolled its own ('done', 'checking') — collapsed here so
 // terminology stays consistent across the two surfaces.
-export const SCENE_STATUS_LABEL = Object.freeze({
+const SCENE_STATUS_LABEL = Object.freeze({
   pending: 'pending',
   rendering: 'rendering',
   evaluating: 'checking',

@@ -24,7 +24,7 @@ import RatingFilterChips from '../media/RatingFilterChips';
 
 const PRODUCTION_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.production];
 
-export const NEW_PACKAGE_PATH = '/code-animation/production?new=package';
+const NEW_PACKAGE_PATH = '/code-animation/production?new=package';
 const DEFAULT_FILM_SECONDS = 60;
 const filmPath = id => `/code-animation/production/films/${id}/shots`;
 const projectPath = item => (item.kind === 'film' ? filmPath(item.id) : `/code-animation/production/${item.id}`);

@@ -18,7 +18,7 @@ import { useSeriesRunLifecycle } from '../../hooks/useSeriesRunLifecycle';
 import RunRecoveryBanner from './RunRecoveryBanner';
 
 /** Series-run orchestration hook paired with `SeriesRunPageShell`. */
-export function useSeriesRunPage({ fetchData, generate, cancel, fetchStatus, sseUrl, onBeforeGenerate, toasts }) {
+function useSeriesRunPage({ fetchData, generate, cancel, fetchStatus, sseUrl, onBeforeGenerate, toasts }) {
   const { seriesId } = useParams();
   // Live series identity for async reads below; assigned during render so
   // comparisons always see the current series.

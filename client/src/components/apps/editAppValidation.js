@@ -13,7 +13,7 @@ import { changedFormKeys } from './editAppPayload';
 
 export const DEPLOYMENT_MODEL_LIMIT = 2000;
 // Mirrors the server bound in server/lib/appValidation.js.
-export const MERGE_HANDOFF_MIN_QUEUED_RUNS_MAX = 10000;
+const MERGE_HANDOFF_MIN_QUEUED_RUNS_MAX = 10000;
 
 // Port fields that must be validated on save even when their tab is unmounted.
 export const PORT_FIELDS = [

@@ -44,7 +44,7 @@ export const STRUDEL_BUNDLE_URL = `https://cdn.jsdelivr.net/npm/@strudel/web@${S
 export const STRUDEL_BUNDLE_INTEGRITY = 'sha384-Be7toEZy01lox8utUZEOBM2nCd1jVX8R9A3YwfZ7j5kBTv/MKy+LlCbTWqE97W8x';
 
 export const TONE_VERSION = '15.5.42';
-export const TONE_BUNDLE_URL = `https://cdn.jsdelivr.net/npm/tone@${TONE_VERSION}/build/Tone.js`;
+const TONE_BUNDLE_URL = `https://cdn.jsdelivr.net/npm/tone@${TONE_VERSION}/build/Tone.js`;
 // sha384 of TONE_BUNDLE_URL. Bump it together with TONE_VERSION.
 export const TONE_BUNDLE_INTEGRITY = 'sha384-rpNzF3PRX6H+JanjHDJjUnsohhGj57xP3C6y5EZqp7BC7RBHSzYPW7NHGl0hPrul';
 
@@ -67,7 +67,7 @@ const FRAME_CSP = buildFrameCsp(STRUDEL_BUNDLE_URL);
 const TONE_FRAME_CSP = buildFrameCsp(TONE_BUNDLE_URL);
 
 /** How often a frame reports its spectrum and output level to the studio deck. */
-export const FRAME_METER_MS = 60;
+const FRAME_METER_MS = 60;
 
 const CAPTURE_WORKLET_NAME = 'portos-pcm-capture';
 const CAPTURE_WORKLET_SOURCE = `

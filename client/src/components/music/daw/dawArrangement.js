@@ -30,7 +30,7 @@ export const SNAP_MODES = [
 export const LANE_KIND_LABELS = {
   audio: 'Audio', synth: 'Synth', supercollider: 'SuperCollider', tonejs: 'Tone.js', strudel: 'Strudel', ai: 'AI Gen', midi: 'MIDI', lyrics: 'Lyrics',
 };
-export const CODE_LANE_KINDS = ['synth', 'supercollider', 'tonejs', 'strudel'];
+const CODE_LANE_KINDS = ['synth', 'supercollider', 'tonejs', 'strudel'];
 export const isCodeLane = (lane) => Boolean(lane && CODE_LANE_KINDS.includes(lane.kind));
 export const laneCodeField = (kind) => (kind === 'synth' ? 'synthSource' : kind === 'supercollider' ? 'scSource' : 'codeSource');
 
@@ -158,11 +158,11 @@ export function setClipRate(clip, playbackRate) {
 // A tiny tolerance keeps adjacent floating-point endpoints from colliding.
 const overlaps = (start, end, range) => start < range.endSec - 1e-9 && end > range.startSec + 1e-9;
 
-export function clipsInRange(lane, range) {
+function clipsInRange(lane, range) {
   return lane.clips.filter((clip) => overlaps(clip.startSec, clip.startSec + clipPlaySeconds(clip), range));
 }
 
-export function hasRangeCollision(lanes, range) {
+function hasRangeCollision(lanes, range) {
   return lanes.some((lane) => lane.clips.some((clip) => overlaps(clip.startSec, clip.startSec + clip.durationSec, range)));
 }
 

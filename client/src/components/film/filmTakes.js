@@ -37,7 +37,7 @@ export function shotPosters(scenes, shot, take, src) {
 
 // The failed renders the board offers to retry: a failed (not canceled) render on a shot that has no
 // picture (`hasPicture`) and is not rendering another. A later render, a take or a render in flight supersedes it.
-export function failedShotRenders(scenes, rendering, failed, hasPicture) {
+function failedShotRenders(scenes, rendering, failed, hasPicture) {
   const map = new Map();
   for (const shot of scenes) {
     const entry = failed.get(shot.sceneId);

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import MarkdownOutput from './MarkdownOutput';
 
-export const isToolLine = (line) =>
+const isToolLine = (line) =>
   line.startsWith('🔧') || line.startsWith('  →') || line.startsWith('  ↳') || line.startsWith('[stderr]');
 
 // Lifecycle marker lines (emitted from agentTuiSpawning.js for TUI agents)
@@ -10,7 +10,7 @@ export const isToolLine = (line) =>
 // onto one rendered line, which made the 📟 / 💡 / ✅ events run together
 // in the CoS agent output panel.
 const LIFECYCLE_PREFIXES = ['📟', '💡', '✅'];
-export const isLifecycleLine = (line) =>
+const isLifecycleLine = (line) =>
   LIFECYCLE_PREFIXES.some(p => line.startsWith(p));
 
 const INITIAL_BLOCKS = 80;

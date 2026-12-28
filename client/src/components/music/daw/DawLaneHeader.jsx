@@ -15,7 +15,7 @@ import { DawSendPopover } from './DawSendControls';
 const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 const REORDER_BTN = 'inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 
-export const LANE_COLOR_SWATCHES = [
+const LANE_COLOR_SWATCHES = [
   { id: 'red', label: 'Red', value: '#ef4444' },
   { id: 'orange', label: 'Orange', value: '#f97316' },
   { id: 'amber', label: 'Amber', value: '#eab308' },

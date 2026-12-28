@@ -65,7 +65,7 @@ const INTENTS = [
   { id: 'lightweight', label: 'Lightweight', blurb: 'Favors the smallest resident footprint — room left for other work.' },
 ];
 
-export const PERFORMANCE_VIEWS = [
+const PERFORMANCE_VIEWS = [
   { id: 'results', label: 'Results', icon: BarChart3 },
   { id: 'portos-benchmark', label: 'PortOS bench', icon: Activity },
   { id: 'capabilities', label: 'Capabilities', icon: FlaskConical },

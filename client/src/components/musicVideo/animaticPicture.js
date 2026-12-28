@@ -29,7 +29,7 @@ function drawFlipped(ctx, el, width, draw) {
 }
 
 /** Draw a picture element the way its CSS object-fit lays it out in the frame. */
-export function drawFitted(ctx, el, width, height) {
+function drawFitted(ctx, el, width, height) {
   const w = el.videoWidth || el.naturalWidth;
   const h = el.videoHeight || el.naturalHeight;
   if (!w || !h) return;
@@ -44,7 +44,7 @@ export function drawFitted(ctx, el, width, height) {
 // #14277: a stacked photo sequence, composed as the renders compose it — each
 // visible layer oldest first; a laid-out one (data-layout "x,y,scale,rotation,opacity")
 // fitted whole about its centre, otherwise cover-fitted.
-export function drawPhotoStack(ctx, stack, width, height) {
+function drawPhotoStack(ctx, stack, width, height) {
   let drawn = false;
   for (const img of stack.querySelectorAll('img')) {
     if (img.style.display === 'none' || !img.complete || !img.naturalWidth) continue;

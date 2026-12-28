@@ -15,7 +15,7 @@ export function goalNodeRadius(node) {
   return 0.5 + (node?.urgency ?? DEFAULT_URGENCY) * 0.6;
 }
 
-export const LABEL_FONT_SIZE = { apex: 1.4, 'sub-apex': 1, standard: 0.72 };
+const LABEL_FONT_SIZE = { apex: 1.4, 'sub-apex': 1, standard: 0.72 };
 
 export function goalLabelFontSize(node) {
   return LABEL_FONT_SIZE[node?.goalType] ?? LABEL_FONT_SIZE.standard;
@@ -24,7 +24,7 @@ export function goalLabelFontSize(node) {
 // Tinted toward the node's own colour but kept light — a label has to be READ
 // against the dark canvas, so the category hex (which the sphere already carries)
 // would cost too much contrast.
-export const LABEL_COLORS = { apex: '#fde68a', 'sub-apex': '#e9d5ff', standard: '#e5e7eb' };
+const LABEL_COLORS = { apex: '#fde68a', 'sub-apex': '#e9d5ff', standard: '#e5e7eb' };
 
 export function goalLabelColor(node) {
   return LABEL_COLORS[node?.goalType] ?? LABEL_COLORS.standard;
@@ -120,8 +120,8 @@ export function orbitDistanceLimits(bounds) {
   return { min: Math.min(5, radius * 0.5), max: Math.max(150, radius * 8) };
 }
 
-export const LABEL_FADE_NEAR_SCALE = 1.15;
-export const LABEL_FADE_FAR_SCALE = 2.2;
+const LABEL_FADE_NEAR_SCALE = 1.15;
+const LABEL_FADE_FAR_SCALE = 2.2;
 
 // Labels stay fully legible at (and inside) the framed distance and fade out as
 // the user pulls back, so a zoomed-out graph doesn't become label soup.

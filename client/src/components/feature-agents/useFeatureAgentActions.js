@@ -9,7 +9,7 @@ import {
   triggerFeatureAgent,
 } from '../../services/apiAgents.js';
 
-export const LONG_TOASTS = {
+const LONG_TOASTS = {
   start: 'Feature agent activated',
   pause: 'Feature agent paused',
   resume: 'Feature agent resumed',

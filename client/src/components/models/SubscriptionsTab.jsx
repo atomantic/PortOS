@@ -69,7 +69,7 @@ export function parseCostInput(raw) {
   return value > 0 ? Math.round(value * 100) / 100 : null;
 }
 
-export function CostInput({ row, value, onChange, idPrefix, errorId }) {
+function CostInput({ row, value, onChange, idPrefix, errorId }) {
   return (
     <div className="flex items-center gap-1">
       <span className="text-gray-500 text-xs">$</span>
@@ -98,7 +98,7 @@ export function CostInput({ row, value, onChange, idPrefix, errorId }) {
  * SENT (as null) rather than omitted — omitting it would leave the old tier in
  * place, so a user who moved off a named plan could never remove the label.
  */
-export function parseTierInput(raw) {
+function parseTierInput(raw) {
   const trimmed = String(raw ?? '').trim();
   return trimmed === '' ? null : trimmed;
 }

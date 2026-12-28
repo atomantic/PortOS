@@ -16,7 +16,7 @@
 import { FileText, Film, Image as ImageIcon, LayoutGrid, Users } from '../icons';
 import { musicVideoDevArtifactFileUrl } from '../../services/apiMusicVideo.js';
 
-export const DEV_ARTIFACT_KIND_LABELS = {
+const DEV_ARTIFACT_KIND_LABELS = {
   'cast-sets': 'Cast & Sets',
   animatic: 'Animatic',
   treatment: 'Treatment',

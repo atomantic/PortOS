@@ -353,7 +353,7 @@ export const enrichGapPath = ({ suggestedCategory, dimension }) =>
   suggestedCategory ? `/digital-twin/enrich?${new URLSearchParams({ category: suggestedCategory, dimension })}` : '/digital-twin/enrich';
 
 // Health score thresholds
-export const HEALTH_THRESHOLDS = {
+const HEALTH_THRESHOLDS = {
   excellent: 80,
   good: 60,
   fair: 40

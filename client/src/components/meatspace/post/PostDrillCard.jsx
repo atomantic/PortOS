@@ -6,7 +6,7 @@ import { COGNITIVE_PAIR_CONSTRAINTS, dependentMin } from '../../../../../server/
 import { CognitiveDrillHowItWorksButton } from './CognitiveDrillTutorial';
 import { describeAdaptive } from './PostDrillConfigMeta';
 
-export function AdaptiveBadge({ info }) {
+function AdaptiveBadge({ info }) {
   const status = describeAdaptive(info);
   if (!status) return null;
   const Icon = status.tone === 'up' ? TrendingUp : status.tone === 'down' ? TrendingDown : Minus;

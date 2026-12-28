@@ -15,7 +15,7 @@ import { IMAGE_RUNTIME_REMEDY } from '../../lib/imageGenBackends';
 
 // Remedies with an in-app installer. Anything else (a Python path, a model
 // choice) needs a form and belongs in Settings.
-export const SELF_SERVE_RUNTIME_REMEDIES = Object.freeze([
+const SELF_SERVE_RUNTIME_REMEDIES = Object.freeze([
   IMAGE_RUNTIME_REMEDY.INSTALL_TORCH_VENV,
   IMAGE_RUNTIME_REMEDY.INSTALL_FLUX3,
   IMAGE_RUNTIME_REMEDY.INSTALL_MOSS_SWIFT,

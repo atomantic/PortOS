@@ -6,7 +6,7 @@ import worklet from './mrtWorklet.js?worker&url';
 import { audioBufferToWav } from './daw/dawWav.js';
 
 export const MAX_FRAMES = 7500;
-export const FRAME_DURATION_SEC = 0.04;
+const FRAME_DURATION_SEC = 0.04;
 export const MAX_DURATION_SEC = MAX_FRAMES * FRAME_DURATION_SEC;
 
 const UNSUPPORTED_WORKLET_MESSAGE = 'This browser context does not support 48 kHz real-time audio processing. Open PortOS over HTTPS or localhost in a modern browser, then click Retry.';

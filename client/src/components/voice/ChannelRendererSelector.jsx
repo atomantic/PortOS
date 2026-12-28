@@ -1,6 +1,6 @@
 /** Compact 3-way renderer selector shared by the Channel Appearance drawer and Video feed tab. */
 
-export const RENDERER_OPTIONS = Object.freeze([
+const RENDERER_OPTIONS = Object.freeze([
   { id: 'auto', label: 'Automatic', title: 'Automatic (AvatarForcing)' },
   { id: 'still', label: 'Still portrait', title: 'Still portrait' },
   { id: 'rigged', label: '3D avatar', title: '3D avatar' },

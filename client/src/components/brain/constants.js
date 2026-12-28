@@ -149,7 +149,7 @@ export const ADMIN_STATUS_COLORS = {
 };
 
 // Confidence thresholds for display
-export const CONFIDENCE_COLORS = {
+const CONFIDENCE_COLORS = {
   high: 'text-green-400',    // >= 0.8
   medium: 'text-yellow-400', // >= 0.6
   low: 'text-red-400'        // < 0.6

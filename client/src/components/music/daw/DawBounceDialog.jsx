@@ -25,7 +25,7 @@ import useSwapFocus from '../../../hooks/useSwapFocus.js';
 const FORMATS = [['wav', 'WAV (24-bit)'], ['flac', 'FLAC'], ['mp3', 'MP3 (320k)']];
 
 /** The request body for the chosen options; exported for tests of the dialog's contract. */
-export function bounceRequest({ scope, range, loopRange, format, destination, trackTitle, trackId, synthScores }) {
+function bounceRequest({ scope, range, loopRange, format, destination, trackTitle, trackId, synthScores }) {
   return {
     format,
     ...(synthScores && Object.keys(synthScores).length ? { synthScores } : {}),

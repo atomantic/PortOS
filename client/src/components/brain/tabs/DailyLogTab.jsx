@@ -74,7 +74,7 @@ const upsertHistory = (prev, entry) => {
 // day). Replaced on mount via a GET /daily-log/today.
 // Append a dictated/typed segment to free-form journal text. Idempotent when
 // the segment text is already present (socket replay / double-fire).
-export const appendJournalSegment = (content, text) => {
+const appendJournalSegment = (content, text) => {
   if (typeof text !== 'string' || text.length === 0) return content || '';
   const prev = content || '';
   if (prev.includes(text)) return prev;

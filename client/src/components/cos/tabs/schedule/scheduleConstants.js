@@ -70,7 +70,7 @@ export const pipelineStages = (config) => config?.taskMetadata?.pipeline?.stages
 // pr-reviewer stages are semantic trust-boundary roles, not just numbered
 // cards. Keep the prompt-key fallback for schedules saved before roles were
 // persisted, so an older local schedule still renders with the right policy.
-export const PR_REVIEWER_STAGE_ROLES = Object.freeze(['security', 'eligibility', 'actions']);
+const PR_REVIEWER_STAGE_ROLES = Object.freeze(['security', 'eligibility', 'actions']);
 
 export function prReviewerStageRole(stage) {
   if (PR_REVIEWER_STAGE_ROLES.includes(stage?.role)) return stage.role;
@@ -87,7 +87,7 @@ export function prReviewerStageRole(stage) {
 // providers the server would accept at spawn time — and so neither side names
 // a vendor. The Security Scan is a managed server-side classifier and has no
 // posture, so it has no provider picker at all.
-export const STAGE_EXECUTION_PROFILE_POSTURES = Object.freeze({
+const STAGE_EXECUTION_PROFILE_POSTURES = Object.freeze({
   'public-review': PUBLIC_REVIEW_NO_TOOL_POSTURE,
   'public-review-gate': PUBLIC_REVIEW_NO_TOOL_POSTURE,
   'public-review-actions': PUBLIC_REVIEW_ACTIONS_POSTURE,

@@ -24,7 +24,7 @@ const ACTIVE = new Set(['running', 'stopped', 'limit-reached']);
 const inputCls = 'w-20 bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0';
 
 /** The latest run worth showing: the live one, else the most recent. */
-export const currentAutoReview = (project) => {
+const currentAutoReview = (project) => {
   const runs = Array.isArray(project?.autoReviews) ? project.autoReviews : [];
   return runs.find((r) => ACTIVE.has(r.status)) || runs[runs.length - 1] || null;
 };

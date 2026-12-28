@@ -9,7 +9,7 @@ export const editorPath = (number, id) => `/3d/avatars${id ? `/${encodeURICompon
 const linkClass = 'inline-flex min-h-6 items-center text-xs text-port-accent-text underline underline-offset-2 pointer-coarse:min-h-11';
 const backendNames = new Map([['metahuman', 'MetaHuman'], ['mhr', 'Meta MHR'], ['mpfb2', 'MakeHuman'], ['procedural', 'Procedural']]);
 
-export function SavedHumanoids({ channel, number, choices, onSelectRig, onApplied, onClose, showEditorLink = false }) {
+function SavedHumanoids({ channel, number, choices, onSelectRig, onApplied, onClose, showEditorLink = false }) {
   const { data, loading, error, refetch } = choices || {};
   const [id, setId] = useState(channel.rig?.humanoidAvatarId ?? '');
   const [saving, setSaving] = useState(false);

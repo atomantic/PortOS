@@ -11,7 +11,7 @@ import { blenderSongDuration } from '../../../lib/musicVideoBlender.js';
 import { formatCount } from '../../../lib/formatters.js';
 import { buttonCls, noticeCls } from './blenderStyles.js';
 
-export const BLENDER_SHOT_PARAM = 'bshot';
+const BLENDER_SHOT_PARAM = 'bshot';
 
 /**
  * The film shot by shot: the timeline across the song, the dense shot list

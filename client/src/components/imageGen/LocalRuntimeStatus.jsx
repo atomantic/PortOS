@@ -20,7 +20,7 @@ import { IMAGE_RUNTIME_READINESS, IMAGE_RUNTIME_REMEDY } from '../../lib/imageGe
 // Where the remedies this component cannot perform itself are performed. Owned
 // here rather than passed in, so a settings-route move is one edit and a new
 // host cannot retype it wrong.
-export const IMAGE_SETTINGS_HREF = '/media/image?settings=1&mediaTab=local';
+const IMAGE_SETTINGS_HREF = '/media/image?settings=1&mediaTab=local';
 
 const TONE = {
   [IMAGE_RUNTIME_READINESS.READY]: { tone: 'success', Icon: CheckCircle2 },

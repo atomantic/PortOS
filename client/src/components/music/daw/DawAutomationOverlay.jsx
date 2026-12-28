@@ -34,7 +34,7 @@ const TOP_PAD = 8;
 const BOTTOM_PAD = 92;
 const USABLE_SPAN = BOTTOM_PAD - TOP_PAD;
 
-export function formatAutomationValue(value, target) {
+function formatAutomationValue(value, target) {
   if (target === 'muted') return value >= 0.5 ? 'Muted' : 'On';
   if (target === 'pan') {
     if (Math.abs(value) < 0.005) return 'C';

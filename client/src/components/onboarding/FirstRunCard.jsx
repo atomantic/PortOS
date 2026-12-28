@@ -147,7 +147,7 @@ function EssentialSetupChecklist() {
   );
 }
 
-export function MissionCard() {
+function MissionCard() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();

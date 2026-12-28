@@ -41,7 +41,7 @@ export function linkableShots(plan) {
 const draftLabel = (drafts, draftId) => drafts.find((d) => d.id === draftId)?.label || null;
 
 /** The draft and shot links of one file, with anything no longer in the work flagged. */
-export function FilmDevelopmentLinks({ artifact, drafts, shotIds }) {
+function FilmDevelopmentLinks({ artifact, drafts, shotIds }) {
   const links = artifact.links || {};
   if (!links.draftId && !links.shotIds?.length) return null;
   const label = links.draftId ? draftLabel(drafts, links.draftId) : null;

@@ -40,8 +40,8 @@ import useDragToPan from './useDragToPan';
 import { isTapGesture } from '../../lib/graphPicking';
 
 const DRAG_THRESHOLD_PX = 4;
-export const GRAPH_ZOOM_MIN = 0.25;
-export const GRAPH_ZOOM_MAX = 2;
+const GRAPH_ZOOM_MIN = 0.25;
+const GRAPH_ZOOM_MAX = 2;
 const ZOOM_STEP = 1.25;
 const NUDGE_STEP = 20;
 const NUDGE_STEP_LARGE = 60;

@@ -30,7 +30,7 @@ import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 // Truncated comment id + copy button — so a note that looks wrong can be quoted
 // by id when reporting/debugging.
-export function CopyId({ id }) {
+function CopyId({ id }) {
   const short = id.length > 14 ? `${id.slice(0, 14)}…` : id;
   return (
     <button
@@ -77,7 +77,7 @@ function ShortcutHints({ hasNav, hasFix, hasFalsePositive, hasManualEdit }) {
 // auto-advances), so this self-contained toast — not the card — owns the
 // immediate "oops, undo that" affordance. `onUndo` resolves true on success;
 // once undone the toast swaps to a confirmation and clears itself.
-export function UndoFixToast({ t, count, onUndo }) {
+function UndoFixToast({ t, count, onUndo }) {
   const [undoing, setUndoing] = useState(false);
   const [undone, setUndone] = useState(false);
   const label = count === 1 ? 'Fix applied to the manuscript' : `${count} fixes applied to the manuscript`;
@@ -128,7 +128,7 @@ const NO_SNAPSHOT = () => Promise.resolve(undefined);
 // { comment, section, sections } through the same handler an accept uses; the
 // undo rewrites the same sections the accept did, so `keys` scopes the page's
 // settle-then-snapshot step (`onBeginMutation`) that guards edits typed since.
-export function showAcceptedFixToast({ seriesId, commentId, count, keys = null, onBeginMutation = NO_SNAPSHOT, applyResult }) {
+function showAcceptedFixToast({ seriesId, commentId, count, keys = null, onBeginMutation = NO_SNAPSHOT, applyResult }) {
   toast(
     (t) => (
       <UndoFixToast
@@ -189,7 +189,7 @@ export function fixEditsOf(comment) {
 
 // Stable signature of a fix's edits — a stored draft only applies when its
 // fixKey still matches (a regenerated fix invalidates stale drafts).
-export function fixKeyOf(edits) {
+function fixKeyOf(edits) {
   return edits.map((e, i) => `${i}:${e.issueId || ''}:${e.stageId || ''}:${e.find}:${e.replace}`).join('\n---\n');
 }
 

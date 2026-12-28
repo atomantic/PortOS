@@ -4,7 +4,7 @@ import ImageModelField from '../../imageGen/ImageModelField.jsx';
 import { COMPACT_SELECT, RenderOnSelect } from '../../media/RenderOnSelect.jsx';
 
 // Separate from the clip tab's key: a video pick must not become the next frame's service.
-export const LAST_FRAME_RENDER_KEY = 'portos.musicVideo.lastFrameRenderOn';
+const LAST_FRAME_RENDER_KEY = 'portos.musicVideo.lastFrameRenderOn';
 
 const modelTaken = (mode) => mode === IMAGE_GEN_MODE.LOCAL || supportsCloudModelOverride(mode);
 
@@ -16,7 +16,7 @@ export function frameRenderProjectLabel(project) {
   return project.imageModelId ? `${name} · ${project.imageModelId}` : name;
 }
 
-export function frameRenderTargetOptions(project) {
+function frameRenderTargetOptions(project) {
   return [
     { value: '', label: `Project setting · ${frameRenderProjectLabel(project)}` },
     ...IMAGE_PIN_MODES.map((mode) => ({ value: mode, label: modeLabel(mode) })),

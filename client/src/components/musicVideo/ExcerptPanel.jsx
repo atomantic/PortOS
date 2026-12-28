@@ -32,7 +32,7 @@ const ROLE_LABELS = { proof: 'Proof', prototype: 'Prototype', pilot: 'Pilot', so
  * the production-review proof/prototype slots, an auto-review pilot attempt,
  * or its frame (a cut in another aspect than the project's is a social cut).
  */
-export function excerptRole(project, excerpt) {
+function excerptRole(project, excerpt) {
   const review = project?.productionReview;
   if (review?.proof?.excerptId === excerpt.id) return 'proof';
   if (review?.prototype?.excerptId === excerpt.id) return 'prototype';

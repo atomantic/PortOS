@@ -3,7 +3,7 @@ import Pill from '../ui/Pill';
 import { Link } from '../../lib/router/index.js';
 import { formatUsd } from '../../lib/formatters';
 
-export const savingsTone = (savings) => (savings >= 0 ? 'text-port-success' : 'text-port-error');
+const savingsTone = (savings) => (savings >= 0 ? 'text-port-success' : 'text-port-error');
 
 const NO_FAMILIES = [];
 
@@ -42,7 +42,7 @@ const SourceBadge = ({ source }) => (
   SOURCE_LABELS[source] ? <Pill tone="context" size="xs" className="ml-2">{SOURCE_LABELS[source]}</Pill> : null
 );
 
-export const NotPriced = () => <span className="text-gray-600">not priced</span>;
+const NotPriced = () => <span className="text-gray-600">not priced</span>;
 
 export function CellValue({ cell }) {
   return (

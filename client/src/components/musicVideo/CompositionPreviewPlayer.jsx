@@ -29,7 +29,7 @@ const FALLBACK_REASONS = {
   'unsupported-capture-protocol': 'the preview browser is too old',
   'unsupported-frame-callbacks': 'the preview browser is too old',
 };
-export const playbackFallbackSummary = (fallback) => {
+const playbackFallbackSummary = (fallback) => {
   if (!fallback) return '';
   const why = fallback.upgradable ? (fallback.file ? 'this document carries an older shipped file' : 'this document uses an older layered engine') : FALLBACK_REASONS[fallback.reason] || 'the document was customized';
   return `Playing frame by frame, so motion is choppy: ${why}${fallback.file ? ` (${fallback.file})` : ''}.`;
@@ -39,7 +39,7 @@ const EFFECT_LABELS = { transition: 'glitch transitions', glitch: 'in-shot glitc
 const SHOTS_SHOWN = 6;
 
 /** "glitch transitions (shots 3, 7), end-frame effects (shot 12)" from the preview's unsupported list. */
-export function unsupportedEffectsSummary(unsupported, scenes) {
+function unsupportedEffectsSummary(unsupported, scenes) {
   const numbers = shotNumbers(scenes);
   return Object.entries(EFFECT_LABELS).map(([kind, label]) => {
     const entries = unsupported.filter((entry) => entry.effects?.includes(kind));

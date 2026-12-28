@@ -62,7 +62,7 @@ function TakeThumbnail({ take, name, kind, isSelected, rejected, bad, playback, 
 // Single source of truth for SceneTakeCard actions. `placement` splits the
 // primary review actions onto the card ('card') and the rest into OverflowMenu
 // ('menu'), mirroring MediaCard.
-export function buildTakeActions({
+function buildTakeActions({
   take, scene, kind, frameTake, isSelected, rejected, busy, saving,
   movable, savingMove, actions, openNote, makingOf, captured, bad,
   takeChecking, extendModel, onOpenExtend, onToggleMove, refCopy,

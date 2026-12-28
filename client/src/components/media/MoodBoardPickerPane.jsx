@@ -11,7 +11,7 @@ import PickerImageGrid from './PickerImageGrid';
 const fetchBoardNames = () => listMoodBoardNames({ silent: true });
 
 // The board's poster first, then each still pin that resolves to a gallery file.
-export function moodBoardPickerImages(board) {
+function moodBoardPickerImages(board) {
   const images = new Map();
   const poster = typeof board?.posterImageRef === 'string' ? board.posterImageRef.trim() : '';
   if (poster && !poster.includes('/') && !poster.includes('\\')) images.set(poster, { filename: poster, label: 'Board poster' });

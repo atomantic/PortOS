@@ -35,7 +35,7 @@ const TAKE_HISTORY_LIMIT = 8;
 const clamp = (value, { min, max }) => Math.min(max, Math.max(min, value));
 
 /** The track holding a generated lane's takes: the source of its placed clip. */
-export const laneTakeTrackId = (lane) => lane.clips.find((clip) => clip.sourceTrackId)?.sourceTrackId ?? null;
+const laneTakeTrackId = (lane) => lane.clips.find((clip) => clip.sourceTrackId)?.sourceTrackId ?? null;
 
 // One track per lane, created on the first take. A failed first take keeps the
 // created track for the next attempt instead of making another.

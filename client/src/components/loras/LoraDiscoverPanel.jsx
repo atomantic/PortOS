@@ -20,7 +20,7 @@ import {
 // with "Show mature" on the model page link opens on civitai.red instead (same
 // database, same model ids). Only the page link changes — installUrl stays on
 // civitai.com, which the install endpoint accepts either way.
-export function civitaiPageUrl(url, showMature) {
+function civitaiPageUrl(url, showMature) {
   if (!showMature || typeof url !== 'string') return url;
   return url.replace(/^https:\/\/(www\.)?civitai\.com\//i, 'https://civitai.red/');
 }

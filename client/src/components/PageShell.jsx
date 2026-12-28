@@ -13,8 +13,8 @@ import PageErrorBoundary from './PageErrorBoundary';
 // and no second scroller. Padded: document/form pages (`/apps/create`) that rely
 // on main's own padding and scrolling.
 const MAIN_BASE_CLASS = 'focus:outline-hidden flex-1 min-h-0 print:overflow-visible print:min-h-0';
-export const FULL_WIDTH_MAIN_CLASS = 'relative overflow-clip-safe';
-export const PADDED_MAIN_CLASS = 'overflow-auto p-4 md:p-6';
+const FULL_WIDTH_MAIN_CLASS = 'relative overflow-clip-safe';
+const PADDED_MAIN_CLASS = 'overflow-auto p-4 md:p-6';
 
 function MainShell({ shell, className, children }) {
   return (

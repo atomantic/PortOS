@@ -24,7 +24,7 @@ const MIC_CONSTRAINTS = { echoCancellation: false, noiseSuppression: false, auto
 const baseName = (name) => name.replace(/\.[^.]+$/, '') || 'Audio';
 
 /** A file the library accepts: the original, or a WAV decoded from it. */
-export async function libraryAudioFile(blob, name, decode) {
+async function libraryAudioFile(blob, name, decode) {
   if (isLibraryAudioName(name)) return blob instanceof File ? blob : new File([blob], name, { type: blob.type });
   const buffer = await decode(await blob.arrayBuffer());
   return new File([audioBufferToWav(buffer)], `${baseName(name)}.wav`, { type: 'audio/wav' });

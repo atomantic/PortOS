@@ -2,7 +2,7 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Sparkles } from '../icons';
 
-export const STYLE_PROMPT_LIMIT = 8000;
+const STYLE_PROMPT_LIMIT = 8000;
 
 export default function MoodBoardPromptEditor({
   board,

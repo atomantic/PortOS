@@ -15,7 +15,7 @@ import { timeAgo } from '../../lib/formatters';
 const STATUS_TONE = { active: 'success', pending: 'muted', failed: 'warning' };
 const STATUS_ICON = { active: CheckCircle2, pending: Clock, failed: AlertCircle };
 
-export function forwardDisplayState(forward) {
+function forwardDisplayState(forward) {
   if (!forward) return { label: 'no forward', tone: 'muted', broken: false };
   const broken = forward.live && !!forward.tunnelError;
   if (broken) return { label: 'no route', tone: 'warning', broken: true };

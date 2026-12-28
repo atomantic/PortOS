@@ -57,14 +57,14 @@ function VisionRetryNotice({ uncheckedKeys, busy, onReinspectImages }) {
 }
 
 /** Flagged or unchecked images vision has answered for, which the director can accept as they are. */
-export function acceptableCastSetsKeys(stage) {
+function acceptableCastSetsKeys(stage) {
   if (stage?.status !== 'review') return [];
   return castSetsInspectionBlockers(stage).filter((key) => castSetsInspectionInputs(stage, key)
     && currentCastSetsInspection(stage, key)?.verdict !== 'pending');
 }
 
 /** Why Approve is unavailable, named beside the button instead of a silently disabled control. */
-export function castSetsApprovalBlockedReason({ greyboxPending, blockers }) {
+function castSetsApprovalBlockedReason({ greyboxPending, blockers }) {
   if (greyboxPending) return 'Regenerate the set plates with the selected greybox before approving.';
   if (!blockers) return null;
   return `Accept, retry vision on or regenerate ${formatCount(blockers)} flagged or unchecked image${blockers === 1 ? '' : 's'} before approving.`;

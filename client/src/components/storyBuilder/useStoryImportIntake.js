@@ -21,7 +21,7 @@ export const pickArcFields = (arc) => {
   return out;
 };
 
-export const IMPORT_INTAKE_INITIAL = {
+const IMPORT_INTAKE_INITIAL = {
   universeName: '',
   seriesName: '',
   contentType: 'comic-script',

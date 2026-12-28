@@ -26,7 +26,7 @@ const MOBILE_STAGE_SCROLL_PADDING = 'max-md:scroll-pb-[calc(5rem+env(safe-area-i
 
 // The element that really scrolls around `el`. Below md `#mv-scroll` is as tall
 // as its content, so sizing anything from its height feeds back into it.
-export function musicVideoScroller(el) {
+function musicVideoScroller(el) {
   const body = el.closest(`#${MUSIC_VIDEO_SCROLL_ID}`);
   if (body && getComputedStyle(body).overflowY !== 'visible') return body;
   return el.closest(`#${MUSIC_VIDEO_PAGE_ID}`) || el.closest('main');

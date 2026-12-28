@@ -159,7 +159,7 @@ export const GENERATION_DEFAULTS_BY_ABILITY = Object.fromEntries(
   ]),
 );
 
-export const MUSIC_TASTE_DEFAULTS = Object.freeze({
+const MUSIC_TASTE_DEFAULTS = Object.freeze({
   enabled: false,
   source: 'digital-twin',
   window: 'month',

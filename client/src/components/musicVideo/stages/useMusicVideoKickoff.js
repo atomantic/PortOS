@@ -15,7 +15,7 @@ import { useRef, useState } from 'react';
 import toast from '../../ui/Toast';
 import useMounted from '../../../hooks/useMounted.js';
 
-export const MUSIC_VIDEO_KICKOFF_STEPS = Object.freeze({
+const MUSIC_VIDEO_KICKOFF_STEPS = Object.freeze({
   analyze: 'Analyzing the song…',
   lyrics: 'Importing track lyrics…',
   vocals: 'Separating vocals…',

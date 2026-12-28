@@ -235,7 +235,7 @@ export const TONE_EDGE = {
 };
 
 // GitHub's mergeable_state for an open PR, as what it means for you.
-export const MERGE_STATE_VIEW = {
+const MERGE_STATE_VIEW = {
   clean: { tone: 'success', label: 'Ready to merge' },
   has_hooks: { tone: 'success', label: 'Ready to merge' },
   unstable: { tone: 'warning', label: 'Checks failing' },
