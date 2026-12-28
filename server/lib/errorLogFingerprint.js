@@ -73,15 +73,37 @@ export function groupStderrEntries(text) {
 }
 
 /**
+ * Precompile install-specific literals into whole-word RegExps ordered
+ * longest-first so callers can reuse them across every line in a triage pass
+ * while preserving sequential longest-match precedence on overlapping terms.
+ * Terms shorter than 3 trimmed characters are ignored.
+ */
+export function compileRedactionTerms(extraTerms = []) {
+  if (!Array.isArray(extraTerms)) return [];
+  const seen = new Set();
+  const usable = [];
+  for (const term of extraTerms) {
+    if (typeof term !== 'string') continue;
+    const trimmed = term.trim();
+    if (trimmed.length < 3 || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    usable.push(trimmed);
+  }
+  usable.sort((a, b) => b.length - a.length);
+  return usable.map((term) => new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(term)}(?![A-Za-z0-9_-])`, 'gi'));
+}
+
+/**
  * Remove machine identity, PII, credentials and record names from log text
  * before it reaches an agent prompt or the issue tracker.
  *
  * `extraTerms` are install-specific literals the generic patterns cannot know
  * (this machine's hostname, the OS username); each is replaced wherever it
  * appears as a whole word. Terms shorter than 3 characters are ignored so a
- * one-letter username cannot shred the text.
+ * one-letter username cannot shred the text. Pass precompiled
+ * `extraTermsPatterns` (from `compileRedactionTerms`) to avoid recompiling per line.
  */
-function redactLogText(text, { extraTerms = [] } = {}) {
+function redactLogText(text, { extraTerms = [], extraTermsPatterns } = {}) {
   if (typeof text !== 'string' || !text) return '';
   // UUIDs first: the phone-number pattern would otherwise eat their tail.
   let out = text.replace(UUID, '<uuid>');
@@ -92,9 +114,9 @@ function redactLogText(text, { extraTerms = [] } = {}) {
   out = out.replace(HOME_SEGMENT, '/$1/<user>');
   out = redactPii(out);
   out = out.replace(QUOTED_TEXT, (quoted) => `${quoted[0]}<redacted>${quoted[quoted.length - 1]}`);
-  for (const term of extraTerms) {
-    if (typeof term !== 'string' || term.trim().length < 3) continue;
-    out = out.replace(new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(term.trim())}(?![A-Za-z0-9_-])`, 'gi'), '<redacted>');
+  const patterns = extraTermsPatterns === undefined ? compileRedactionTerms(extraTerms) : extraTermsPatterns;
+  if (Array.isArray(patterns)) {
+    for (const pattern of patterns) out = out.replace(pattern, '<redacted>');
   }
   return out;
 }
@@ -145,10 +167,11 @@ export function templateSearchExcerpt(template, maxChars = 80) {
  * One entry → its redacted, fingerprinted form. `excerpt` is the redacted head
  * plus continuation lines, the only text that may leave this machine.
  */
-export function fingerprintEntry(entry, { extraTerms = [] } = {}) {
-  const head = redactLogText(entry?.head || '', { extraTerms });
+export function fingerprintEntry(entry, { extraTerms = [], extraTermsPatterns } = {}) {
+  const patterns = extraTermsPatterns === undefined ? compileRedactionTerms(extraTerms) : extraTermsPatterns;
+  const head = redactLogText(entry?.head || '', { extraTermsPatterns: patterns });
   const template = normalizeLogTemplate(head);
-  const continuation = (entry?.continuation || []).map((line) => redactLogText(line, { extraTerms }));
+  const continuation = (entry?.continuation || []).map((line) => redactLogText(line, { extraTermsPatterns: patterns }));
   return {
     fingerprint: fingerprintTemplate(template),
     template,

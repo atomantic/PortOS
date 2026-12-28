@@ -37,7 +37,7 @@ import { atomicWrite } from '../lib/fileCore.js';
 import { readJSONFile, safeJSONParse } from '../lib/jsonIo.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { ERROR_LOG_TRIAGE_LIMITS } from '../lib/cos/cosTaskMetadata.js';
-import { fingerprintEntry, groupStderrEntries, templateSearchExcerpt } from '../lib/errorLogFingerprint.js';
+import { compileRedactionTerms, fingerprintEntry, groupStderrEntries, templateSearchExcerpt } from '../lib/errorLogFingerprint.js';
 
 export const ERROR_LOG_TRIAGE_TASK_TYPE = 'error-log-triage';
 const ERROR_LOG_TRIAGE_STATE_FILE = join(PATHS.cos, 'error-log-triage.json');
@@ -369,9 +369,10 @@ export async function runErrorLogTriage({
     // 1+2. Collect and fingerprint; counts land with the cursors in one write,
     // so a crash after this point never double-counts the same bytes.
     const collected = await collectNewStderr({ logDir, cursors: state.cursors, now: runAt });
+    const extraTermsPatterns = compileRedactionTerms(extraTerms);
     const touched = new Map();
     for (const entry of collected.entries) {
-      const { fingerprint, template, excerpt, timestamp } = fingerprintEntry(entry, { extraTerms });
+      const { fingerprint, template, excerpt, timestamp } = fingerprintEntry(entry, { extraTermsPatterns });
       const seenAt = timestamp || runAt;
       const record = state.fingerprints[fingerprint] || { count: 0, firstSeen: seenAt, issue: null };
       record.count += 1;
