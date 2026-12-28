@@ -4,12 +4,11 @@ import PageLayout from '../components/PageLayout';
 import { TabPanel } from '../components/ui/TabPills';
 import { useEffect, useState, useRef } from 'react';
 import { Link, Navigate, useParams } from '../lib/router/index.js';
-import { Activity, AlertTriangle, HardDrive, Cpu, Database, ListOrdered, RefreshCw, ServerCog, X, Zap } from '../components/icons';
+import { Activity, AlertTriangle, ChevronDown, HardDrive, Cpu, Database, ListOrdered, RefreshCw, ServerCog, X, Zap } from '../components/icons';
 import { getSystemHealth, updateHealthThresholds } from '../services/apiSystem.js';
 import toast from '../components/ui/Toast';
 import { formatCount, formatPercent } from '../lib/formatters';
 import PageSkeleton from '../components/ui/PageSkeleton';
-import Banner from '../components/ui/Banner';
 import { useSocketResource } from '../hooks/useSocketResource';
 
 import { useHealthWarningDismiss } from '../hooks/useHealthWarningDismiss.jsx';
@@ -50,6 +49,34 @@ const REMEDIATION = {
   apps: { to: '/apps', label: 'Apps' },
   database: { to: '/settings/database', label: 'Database settings' },
 };
+
+// Short summary labels for the collapsed alert strip so multiple active issues
+// fit on one compact row above the metric cards.
+function shortWarningLabel(warning) {
+  if (warning.type === 'probe-unavailable') {
+    if (warning.source === 'pm2') return warning.action?.to === '/apps' ? 'Processes & Apps unavailable' : 'Processes unavailable';
+    if (warning.source === 'apps') return 'Apps unavailable';
+    if (warning.source === 'disk') return 'Root disk unavailable';
+    if (warning.source === 'data-disk') return 'Data disk unavailable';
+    if (warning.source === 'cos') return 'Chief of Staff unavailable';
+    if (warning.source === 'cos-queue') return 'Chief of Staff queue unavailable';
+    if (warning.source === 'cos-agents') return 'Chief of Staff agents unavailable';
+  }
+  if (warning.type === 'database') {
+    return warning.message?.toLowerCase().includes('schema') ? 'PostgreSQL schema issue' : 'PostgreSQL disconnected';
+  }
+  if (warning.type === 'forge') return 'GitHub CLI unusable';
+  if (warning.type === 'disk') return 'Root disk pressure';
+  if (warning.type === 'data-disk') return 'Runtime data disk pressure';
+  if (warning.type === 'apps') return 'App status unavailable';
+  if (warning.type === 'process') return 'Process errors';
+  if (warning.type === 'restarts') return 'Process crash-loop';
+  if (warning.type === 'file-descriptors') return 'File descriptor pressure';
+  if (warning.type === 'health-settings') return 'Health settings unavailable';
+  if (warning.type === 'code-review') return 'Code review config';
+  if (warning.type === 'folder-access') return 'Folder access blocked';
+  return warning.message;
+}
 
 // Drill-in links shown directly under the alerts so at least one next step is
 // above the fold at phone widths (375px), where the metric cards alone push
@@ -122,6 +149,7 @@ function SystemHealthOverview() {
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [alertsExpanded, setAlertsExpanded] = useState(false);
   // Tracks whether the user has acquired an editable draft. Cleared after a
   // successful save so the next refetch re-seeds with the persisted thresholds.
   const draftSeededRef = useRef(false);
@@ -233,53 +261,16 @@ function SystemHealthOverview() {
         </div>
 
         {health.warnings.length > 0 && (
-          <section className="space-y-2">
-            {health.warnings.map((w, i) => {
-              const remedy = w.action ?? REMEDIATION[w.type];
-              const diskWarning = w.type === 'disk' || w.type === 'data-disk';
-              return (
-                <Banner
-                  key={`${w.type || 'warning'}-${i}`}
-                  tone="warning"
-                  size="md"
-                  icon={AlertTriangle}
-                  align="start"
-                  actions={w.dismissible === false ? null : (
-                    <button
-                      type="button"
-                      onClick={() => handleDismissWarning(w)}
-                      disabled={dismissingType === w.type}
-                      className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-port-warning/70 transition-colors hover:bg-port-warning/20 hover:text-port-warning disabled:cursor-not-allowed disabled:opacity-50"
-                      title="Dismiss as resolved"
-                      aria-label={`Dismiss warning: ${w.message}`}
-                    >
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  )}
-                >
-                  <div>{w.message}</div>
-                  {(remedy || diskWarning) && (
-                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
-                      {diskWarning && (
-                        <button
-                          type="button"
-                          onClick={openFreeUpSpace}
-                          className="port-btn port-btn-secondary min-h-[32px] pointer-coarse:min-h-11 text-xs"
-                        >
-                          Free up space
-                        </button>
-                      )}
-                      {remedy && (
-                        <Link to={remedy.to} className="inline-block font-medium underline underline-offset-2 hover:no-underline">
-                          {remedy.label} →
-                        </Link>
-                      )}
-                    </div>
-                  )}
-                </Banner>
-              );
-            })}
-          </section>
+          <HealthAlertsStrip
+            warnings={health.warnings}
+            expanded={alertsExpanded}
+            onToggle={() => setAlertsExpanded((open) => !open)}
+            onRetry={handleRefresh}
+            retrying={refreshing}
+            dismissingType={dismissingType}
+            onDismiss={handleDismissWarning}
+            onFreeUpSpace={openFreeUpSpace}
+          />
         )}
 
         <nav aria-label="System drill-downs" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
@@ -340,9 +331,19 @@ function SystemHealthOverview() {
             Top processes by memory
           </h3>
           {health.topProcesses === null ? (
-            <p role="status" className="text-gray-400 text-sm">
-              Background process status unavailable.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-port-border bg-port-bg/50 px-3 py-2.5">
+              <p role="status" className="text-port-text-muted text-sm">
+                Background process status unavailable.
+              </p>
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={refreshing}
+                className="port-btn port-btn-secondary min-h-[32px] pointer-coarse:min-h-11 text-xs"
+              >
+                {refreshing ? 'Retrying…' : 'Retry'}
+              </button>
+            </div>
           ) : health.topProcesses && health.topProcesses.length > 0 ? (
             <>
               <div className="mb-3 overflow-hidden rounded-lg">
@@ -431,6 +432,129 @@ function SystemHealthOverview() {
 
         <FeaturePrioritiesSection />
     </div>
+  );
+}
+
+function HealthAlertsStrip({
+  warnings,
+  expanded,
+  onToggle,
+  onRetry,
+  retrying,
+  dismissingType,
+  onDismiss,
+  onFreeUpSpace,
+}) {
+  const count = warnings.length;
+  const summaryLabels = warnings.map(shortWarningLabel).join(' · ');
+
+  return (
+    <section
+      aria-label="Active health warnings"
+      className="rounded-xl border border-port-warning/40 bg-port-card px-4 py-2.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5" role="status">
+          <AlertTriangle size={16} className="shrink-0 text-port-warning" aria-hidden="true" />
+          <span className="shrink-0 text-sm font-semibold text-port-warning">
+            {count} active {count === 1 ? 'warning' : 'warnings'}
+          </span>
+          <span className="hidden text-port-border sm:inline" aria-hidden="true">|</span>
+          <span className="min-w-0 truncate text-xs text-port-text-muted" title={summaryLabels}>
+            {summaryLabels}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onRetry}
+            disabled={retrying}
+            className="inline-flex min-h-[32px] pointer-coarse:min-h-11 items-center gap-1.5 rounded-lg border border-port-warning/40 bg-port-warning/10 px-2.5 py-1 text-xs font-medium text-port-warning transition-colors hover:border-port-warning/70 hover:bg-port-warning/20 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw size={12} className={retrying ? 'animate-spin' : ''} aria-hidden="true" />
+            {retrying ? 'Retrying…' : 'Retry'}
+          </button>
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={expanded}
+            aria-controls={expanded ? 'system-health-alert-details' : undefined}
+            className="inline-flex min-h-[32px] pointer-coarse:min-h-11 items-center gap-1 rounded-lg border border-port-border px-2.5 py-1 text-xs font-medium text-port-text-muted transition-colors hover:border-port-accent/50 hover:text-port-text"
+          >
+            <span>{expanded ? 'Hide details' : 'Show details'}</span>
+            <ChevronDown
+              size={14}
+              className={`transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      </div>
+
+      {expanded && (
+        <ul
+          id="system-health-alert-details"
+          className="mt-2.5 divide-y divide-port-border/60 border-t border-port-border/60 pt-2"
+        >
+          {warnings.map((w, i) => {
+            const remedy = w.action ?? REMEDIATION[w.type];
+            const diskWarning = w.type === 'disk' || w.type === 'data-disk';
+            return (
+              <li
+                key={`${w.type || 'warning'}-${w.source || i}`}
+                className="flex items-start justify-between gap-3 py-2 first:pt-1 last:pb-0.5 text-sm"
+              >
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  <div className="text-port-text">{w.message}</div>
+                  {(remedy || diskWarning) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                      {diskWarning && (
+                        <button
+                          type="button"
+                          onClick={onFreeUpSpace}
+                          className="port-btn port-btn-secondary min-h-[32px] pointer-coarse:min-h-11 text-xs"
+                        >
+                          Free up space
+                        </button>
+                      )}
+                      {remedy && (
+                        <Link to={remedy.to} className="inline-block font-medium text-port-warning underline underline-offset-2 hover:no-underline">
+                          {remedy.label} →
+                        </Link>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className="shrink-0">
+                  {w.dismissible === false ? (
+                    <button
+                      type="button"
+                      onClick={onRetry}
+                      disabled={retrying}
+                      className="port-btn port-btn-secondary min-h-[32px] pointer-coarse:min-h-11 text-xs"
+                      aria-label={`Retry check for: ${w.message}`}
+                    >
+                      {retrying ? 'Retrying…' : 'Retry'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onDismiss(w)}
+                      disabled={dismissingType === w.type}
+                      className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded text-port-warning/70 transition-colors hover:bg-port-warning/20 hover:text-port-warning disabled:cursor-not-allowed disabled:opacity-50"
+                      title="Dismiss as resolved"
+                      aria-label={`Dismiss warning: ${w.message}`}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 
