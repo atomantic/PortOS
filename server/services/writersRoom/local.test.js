@@ -42,7 +42,7 @@ const {
   saveDraftBody, snapshotDraft, setActiveDraft, ERR_DRAFT_CONFLICT,
   saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz,
   listExercises, createExercise, finishExercise, discardExercise, promoteExercise,
-  resolveLiveMode, recordLiveModeUsage, recordLiveModeRenderUsage, DEFAULT_LIVE_MODE,
+  resolveLiveMode, reserveLiveModeBudget, DEFAULT_LIVE_MODE,
   renderWorkVoiceGuide,
   segmentEvidenceRefs, renderWorkCharacterEvolutions,
 } = local;
@@ -766,8 +766,9 @@ describe('live mode (Phase 5)', () => {
 
   it('updateWork strips client-supplied usage counters (both server-owned)', async () => {
     const work = await createWork({ title: 'Guard' });
-    await recordLiveModeUsage(work.id); // suggest count -> 1 today
-    await recordLiveModeRenderUsage(work.id); // render count -> 1 today
+    await updateWork(work.id, { liveMode: { enabled: true } });
+    await reserveLiveModeBudget(work.id, 'suggestion'); // suggest count -> 1 today
+    await reserveLiveModeBudget(work.id, 'render'); // render count -> 1 today
     const tampered = await updateWork(work.id, {
       liveMode: {
         enabled: true,
@@ -782,36 +783,38 @@ describe('live mode (Phase 5)', () => {
     expect(tampered.liveMode.renderUsage.date).not.toBe('1999-01-01');
   });
 
-  it('recordLiveModeUsage increments within a day and rolls over on a new UTC day', async () => {
+  it('suggestion reservations increment within a day and roll over on a new UTC day', async () => {
     const work = await createWork({ title: 'Budget' });
+    await updateWork(work.id, { liveMode: { enabled: true } });
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-03T10:00:00Z'));
-    const u1 = await recordLiveModeUsage(work.id);
+    const { live: u1 } = await reserveLiveModeBudget(work.id, 'suggestion');
     expect(u1.usage).toEqual({ date: '2026-06-03', count: 1 });
-    const u2 = await recordLiveModeUsage(work.id);
+    const { live: u2 } = await reserveLiveModeBudget(work.id, 'suggestion');
     expect(u2.usage).toEqual({ date: '2026-06-03', count: 2 });
 
     // New UTC day resets the counter to 1.
     vi.setSystemTime(new Date('2026-06-04T00:05:00Z'));
-    const u3 = await recordLiveModeUsage(work.id);
+    const { live: u3 } = await reserveLiveModeBudget(work.id, 'suggestion');
     expect(u3.usage).toEqual({ date: '2026-06-04', count: 1 });
   });
 
-  it('recordLiveModeRenderUsage bumps a counter independent of the suggest counter', async () => {
+  it('a render reservation bumps a counter independent of the suggest counter', async () => {
     const work = await createWork({ title: 'RenderBudget' });
+    await updateWork(work.id, { liveMode: { enabled: true } });
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-03T10:00:00Z'));
-    await recordLiveModeUsage(work.id); // suggest -> 1
+    await reserveLiveModeBudget(work.id, 'suggestion'); // suggest -> 1
 
-    const r1 = await recordLiveModeRenderUsage(work.id);
+    const { live: r1 } = await reserveLiveModeBudget(work.id, 'render');
     expect(r1.renderUsage).toEqual({ date: '2026-06-03', count: 1 });
     expect(r1.usage).toEqual({ date: '2026-06-03', count: 1 }); // suggest untouched
-    const r2 = await recordLiveModeRenderUsage(work.id);
+    const { live: r2 } = await reserveLiveModeBudget(work.id, 'render');
     expect(r2.renderUsage).toEqual({ date: '2026-06-03', count: 2 });
 
     // New UTC day resets the render counter to 1.
     vi.setSystemTime(new Date('2026-06-04T00:05:00Z'));
-    const r3 = await recordLiveModeRenderUsage(work.id);
+    const { live: r3 } = await reserveLiveModeBudget(work.id, 'render');
     expect(r3.renderUsage).toEqual({ date: '2026-06-04', count: 1 });
   });
 });
@@ -1044,6 +1047,7 @@ describe('per-work mutation serialization', () => {
 
   it('snapshots the completed autosave and preserves concurrent metadata, links and usage', async () => {
     const work = await createWork({ title: 'Original' });
+    await updateWork(work.id, { liveMode: { enabled: true } });
     const text = '# Chapter one\nFresh prose for the checkpoint.';
     await overlap(work.id,
       () => saveDraftBody(work.id, text, { referencedIngredientIds: ['ingredient-1'] }),
@@ -1052,8 +1056,8 @@ describe('per-work mutation serialization', () => {
         updateWork(work.id, { title: 'Renamed' }),
         local.linkToPipeline(work.id, { seriesId: 'series-1', issueId: 'issue-1' }),
         local.linkToCreativeDirector(work.id, { projectId: 'project-1' }),
-        recordLiveModeUsage(work.id), recordLiveModeUsage(work.id),
-        recordLiveModeRenderUsage(work.id),
+        reserveLiveModeBudget(work.id, 'suggestion'), reserveLiveModeBudget(work.id, 'suggestion'),
+        reserveLiveModeBudget(work.id, 'render'),
       ]);
     const { manifest, body } = await getWorkWithBody(work.id);
     expect(body).toBe(text);
@@ -1190,8 +1194,9 @@ describe('local mutations against peer sync', () => {
 
   it('keeps the usage bump and the peer draft without moving updatedAt backward', async () => {
     const work = await createWork({ title: 'Usage' });
+    await updateWork(work.id, { liveMode: { enabled: true } });
     const peer = withPeerDraft(work);
-    await pushDuring(() => recordLiveModeUsage(work.id), () => sync.mergeWorksFromSync([peer]));
+    await pushDuring(() => reserveLiveModeBudget(work.id, 'suggestion'), () => sync.mergeWorksFromSync([peer]));
     const stored = await getWork(work.id);
     expect(stored.drafts).toHaveLength(2);
     expect(stored.updatedAt).toBe(peer.updatedAt);

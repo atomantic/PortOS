@@ -263,7 +263,7 @@ export function createImportedFilmWork({ id, title, kind, status, releaseUrl, po
 // suggestions; `renderUsage` is the distinct counter for live render previews
 // (renders cost materially more than text, so they get their own budget knob
 // `dailyRenderBudget`). Neither counter is accepted from the client (updateWork
-// strips both; only recordLiveModeUsage / recordLiveModeRenderUsage write them).
+// strips both; only reserveLiveModeBudget writes them).
 export const DEFAULT_LIVE_MODE = Object.freeze({
   enabled: false,
   debounceMs: 2500,
@@ -411,57 +411,34 @@ export async function linkToCreativeDirector(id, { projectId = null } = {}) {
   });
 }
 
-// UTC day key (YYYY-MM-DD) for the daily budget window. UTC (not local) so the
-// reset boundary is deterministic across machines a single user federates.
-// Exported so the live-director's pre-call budget check compares against the
-// same boundary recordLiveModeUsage rolls over on.
-export function utcDayKey() {
-  return nowIso().slice(0, 10);
-}
+export const ERR_LIVE_MODE_OFF = 'LIVE_MODE_OFF';
+export const ERR_BUDGET_EXCEEDED = 'LIVE_BUDGET_EXCEEDED';
 
-/**
- * Bump the live-mode daily usage counter for a work, rolling over to a fresh
- * count when the stored date is not today (UTC). Set once per successful
- * suggest call by the live-director path — distinct from `updateWork` because
- * the counter is server-owned, not user-editable. Returns the resolved live
- * config with the new usage so the caller can echo remaining budget.
- */
-export async function recordLiveModeUsage(id) {
+/** Reserve one slot in the work's suggestion or render budget before starting paid work. */
+export async function reserveLiveModeBudget(id, kind) {
   return queueWorkWrite(id, async () => {
     const manifest = await getWork(id);
     const live = resolveLiveMode(manifest);
-    const today = utcDayKey();
-    const count = live.usage.date === today ? live.usage.count + 1 : 1;
-    const nextLive = { ...live, usage: { date: today, count } };
-    // Do NOT bump updatedAt: this counter is a local-only daily budget (never
-    // announced, #1565). updatedAt is the federation LWW key, so advancing it here
-    // would let a local counter bump on one peer win LWW over a real manuscript
-    // edit pushed from another — silently dropping the edit. Preserving updatedAt
-    // keeps the counter local without disturbing the merge order.
-    await saveManifest(id, { ...manifest, liveMode: nextLive }, { announce: false });
-    return nextLive;
-  });
-}
+    if (!live.enabled) {
+      throw new ServerError('Live mode is off for this work', { status: 409, code: ERR_LIVE_MODE_OFF });
+    }
 
-/**
- * Bump the live-mode daily RENDER usage counter for a work, rolling over to a
- * fresh count on a new UTC day. Distinct from `recordLiveModeUsage` because
- * render previews carry a different cost profile and their own budget knob
- * (`dailyRenderBudget`). Set once per reserved render-preview by the
- * live-director path. Returns the resolved live config with the new
- * `renderUsage` so the caller can echo remaining render budget.
- */
-export async function recordLiveModeRenderUsage(id) {
-  return queueWorkWrite(id, async () => {
-    const manifest = await getWork(id);
-    const live = resolveLiveMode(manifest);
-    const today = utcDayKey();
-    const count = live.renderUsage.date === today ? live.renderUsage.count + 1 : 1;
-    const nextLive = { ...live, renderUsage: { date: today, count } };
-    // Same as recordLiveModeUsage above: a local-only render-budget bump must not
-    // advance the federation LWW key (updatedAt) and risk dropping a peer's edit.
+    const counter = kind === 'render' ? 'renderUsage' : 'usage';
+    const budget = kind === 'render' ? live.dailyRenderBudget : live.dailyCallBudget;
+    const today = nowIso().slice(0, 10);
+    const spentToday = live[counter].date === today ? live[counter].count : 0;
+    if (budget > 0 && spentToday >= budget) {
+      throw new ServerError(
+        `Live ${kind} budget reached (${budget}/day) — resets at UTC midnight`,
+        { status: 429, code: ERR_BUDGET_EXCEEDED },
+      );
+    }
+
+    const nextLive = { ...live, [counter]: { date: today, count: spentToday + 1 } };
+    // The counters are local only. Preserve the federation LWW timestamp so
+    // a budget reservation cannot take precedence over a peer's manuscript edit.
     await saveManifest(id, { ...manifest, liveMode: nextLive }, { announce: false });
-    return nextLive;
+    return { manifest, live: nextLive };
   });
 }
 

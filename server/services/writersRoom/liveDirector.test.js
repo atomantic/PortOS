@@ -154,6 +154,42 @@ describe('suggestContinuation', () => {
     expect(runStagedLLM).toHaveBeenCalledOnce(); // the blocked call never ran the stage
   });
 
+  liveDirectorTest('reserves the shared suggestion slot while the provider is still running', async () => {
+    const work = await createWork({ title: 'Shared cap' });
+    await updateWork(work.id, { liveMode: { enabled: true, dailyCallBudget: 1 } });
+    const started = Promise.withResolvers();
+    const stage = Promise.withResolvers();
+    runStagedLLM.mockResolvedValue(OPTIONS_RESPONSE).mockImplementationOnce(() => {
+      started.resolve();
+      return stage.promise;
+    });
+
+    const first = suggestContinuation(work.id, { before: 'First call.' });
+    try {
+      await Promise.race([started.promise, first]);
+      await expect(suggestCdBridge(work.id, { before: 'Overlapping call.' }))
+        .rejects.toMatchObject({ code: ERR_BUDGET_EXCEEDED, status: 429 });
+      expect(runStagedLLM).toHaveBeenCalledOnce();
+    } finally {
+      stage.resolve(OPTIONS_RESPONSE);
+      await first;
+    }
+    expect((await getWork(work.id)).liveMode.usage.count).toBe(1);
+  });
+
+  liveDirectorTest('keeps the reservation when the staged LLM fails', async () => {
+    const work = await createWork({ title: 'Failed stage' });
+    await updateWork(work.id, { liveMode: { enabled: true, dailyCallBudget: 1 } });
+    const error = new Error('Provider call timed out');
+    runStagedLLM.mockRejectedValue(error);
+
+    await expect(suggestContinuation(work.id, { before: 'A call that times out.' })).rejects.toBe(error);
+    expect((await getWork(work.id)).liveMode.usage.count).toBe(1);
+    await expect(suggestContinuation(work.id, { before: 'A retry.' }))
+      .rejects.toMatchObject({ code: ERR_BUDGET_EXCEEDED, status: 429 });
+    expect(runStagedLLM).toHaveBeenCalledOnce();
+  });
+
   liveDirectorTest('treats dailyCallBudget 0 as unlimited', async () => {
     runStagedLLM.mockResolvedValue(OPTIONS_RESPONSE);
     const work = await createWork({ title: 'Unlimited' });
@@ -169,8 +205,9 @@ describe('suggestContinuation', () => {
     const work = await createWork({ title: 'Blank' });
     await updateWork(work.id, { liveMode: { enabled: true } });
     await expect(suggestContinuation(work.id, { before: '   ', after: '', selection: '' }))
-      .rejects.toThrow(/prose around the cursor/);
+      .rejects.toMatchObject({ status: 400, message: expect.stringMatching(/prose around the cursor/) });
     expect(runStagedLLM).not.toHaveBeenCalled();
+    expect((await getWork(work.id)).liveMode.usage.count).toBe(0);
   });
 
   liveDirectorTest('rolls the budget over on a new UTC day', async () => {
@@ -209,6 +246,18 @@ describe('reserveRenderPreview', () => {
     const reloaded = await getWork(work.id);
     expect(reloaded.liveMode.usage).toMatchObject({ count: 0 });
     expect(reloaded.liveMode.renderUsage).toMatchObject({ count: 1 });
+  });
+
+  liveDirectorTest('allows only one concurrent render reservation at a cap of one', async () => {
+    const work = await createWork({ title: 'Render cap' });
+    await updateWork(work.id, { liveMode: { enabled: true, dailyRenderBudget: 1 } });
+
+    const results = await Promise.allSettled([reserveRenderPreview(work.id), reserveRenderPreview(work.id)]);
+    expect(results).toEqual([
+      { status: 'fulfilled', value: { renderUsage: expect.objectContaining({ count: 1 }), renderBudget: 1 } },
+      { status: 'rejected', reason: expect.objectContaining({ code: ERR_BUDGET_EXCEEDED, status: 429 }) },
+    ]);
+    expect((await getWork(work.id)).liveMode.renderUsage.count).toBe(1);
   });
 
   liveDirectorTest('enforces the daily render budget separately from the suggest budget', async () => {
@@ -325,8 +374,9 @@ describe('suggestCdBridge', () => {
     const work = await createWork({ title: 'Blank' });
     await updateWork(work.id, { liveMode: { enabled: true } });
     await expect(suggestCdBridge(work.id, { before: '  ', after: '', selection: '' }))
-      .rejects.toThrow(/prose around the cursor/);
+      .rejects.toMatchObject({ status: 400, message: expect.stringMatching(/prose around the cursor/) });
     expect(runStagedLLM).not.toHaveBeenCalled();
+    expect((await getWork(work.id)).liveMode.usage.count).toBe(0);
   });
 });
 
