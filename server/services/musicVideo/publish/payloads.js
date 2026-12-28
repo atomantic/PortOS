@@ -232,7 +232,13 @@ const BUILDERS = {
   },
   tiktok: (project, kit, options = {}) => {
     const cut = pickVerticalCut(project, options);
-    return { video: { dir: 'videos', name: cut.filename }, caption: text(kit.copy?.tiktok?.caption), coverAtSec: Math.max(0, (cut.endSec - cut.startSec) / 2) };
+    const existingUrls = kit.posts?.tiktok?.url ? [kit.posts.tiktok.url] : [];
+    return {
+      video: { dir: 'videos', name: cut.filename },
+      caption: text(kit.copy?.tiktok?.caption),
+      coverAtSec: Math.max(0, (cut.endSec - cut.startSec) / 2),
+      ...(existingUrls.length ? { existingUrls } : {}),
+    };
   },
   instagram: (project, kit, options = {}) => {
     const cut = pickVerticalCut(project, options);

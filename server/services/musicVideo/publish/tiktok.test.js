@@ -160,12 +160,14 @@ function submitPage({
   toastText = '',
   responses = [],
   contentUrl = 'https://www.tiktok.com/tiktokstudio/content',
+  siblingTabs = [],
 } = {}) {
   let postedAt = null;
   const listeners = new Map();
   const page = {
     listenerCount: (event) => (listeners.get(event) || new Set()).size,
     url: () => contentUrl,
+    ...(siblingTabs.length ? { context: () => ({ pages: () => [page, ...siblingTabs] }) } : {}),
     on: (event, fn) => {
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event).add(fn);
@@ -342,5 +344,119 @@ describe('TikTok submit post identity', () => {
       preSubmitVideoIds: ['111111'],
     });
     expect(result).toEqual({ url: null });
+  });
+
+  it('ignores an unrelated TikTok analytics POST carrying an old item_id before the actual publish response', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const page = submitPage({
+      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption }],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+      responses: [
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/analytics/event/', status: 200, body: { item_id: '111111' } },
+        { method: 'POST', url: 'https://analytics.tiktok.com/api/v1/web/project/post/', status: 200, body: { item_id: '111111' } },
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/web/project/post/', status: 200, body: { status_code: 0, data: { item_id: '222222' } } },
+      ],
+    });
+    const result = await tiktokAdapter.submit(page, {
+      caption,
+      preSubmitVideoIds: ['111111'],
+    });
+    expect(result).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
+  });
+
+  it('rejects non-HTTPS, spoofed-host, and non-publish POST responses', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const page = submitPage({
+      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption }],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+      responses: [
+        { method: 'POST', url: 'http://www.tiktok.com/api/v1/web/project/post/', body: { item_id: '111111' } },
+        { method: 'POST', url: 'https://evil-tiktok.com/api/v1/web/project/post/', body: { item_id: '111111' } },
+        { method: 'POST', url: 'https://attacker.example/api/v1/web/project/post/?next=tiktok.com', body: { item_id: '111111' } },
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/analytics/event/', body: { item_id: '111111' } },
+      ],
+    });
+    const result = await tiktokAdapter.submit(page, { caption });
+    expect(result).toEqual({ url: null });
+  });
+
+  it('rejects baseline IDs even when echoed by a verified publish endpoint response', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const page = submitPage({
+      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption }],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+      responses: [
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/web/project/post/', body: { item_id: '111111' } },
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/web/project/post/', body: { item_id: '222222' } },
+      ],
+    });
+    const result = await tiktokAdapter.submit(page, {
+      caption,
+      preSubmitVideoIds: ['111111'],
+    });
+    expect(result).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
+  });
+
+  it('never returns arbitrary URLs from publish responses when no verified content row matches', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const page = submitPage({
+      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption }],
+      responses: [
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/web/project/post/', body: { item_id: '222222', share_url: 'https://evil.example/video/222222' } },
+      ],
+    });
+    const result = await tiktokAdapter.submit(page, {
+      caption,
+      preSubmitVideoIds: ['111111'],
+    });
+    expect(result).toEqual({ url: null });
+  });
+
+  it('returns null for manual verification when publish responses or content rows are ambiguous', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const ambiguousResponsesPage = submitPage({
+      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption }],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+      responses: [
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/web/project/post/', body: { item_id: '222222' } },
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/web/project/post/', body: { item_id: '333333' } },
+      ],
+    });
+    expect(await tiktokAdapter.submit(ambiguousResponsesPage, {
+      caption,
+      preSubmitVideoIds: ['111111'],
+    })).toEqual({ url: null });
+
+    const ambiguousRowsPage = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/222222', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
+    });
+    expect(await tiktokAdapter.submit(ambiguousRowsPage, {
+      caption,
+      preSubmitVideoIds: ['111111'],
+    })).toEqual({ url: null });
+  });
+
+  it('collects pre-submit IDs from an open sibling TikTok Studio content tab without explicit payload IDs', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const siblingContentTab = {
+      url: () => 'https://www.tiktok.com/tiktokstudio/content',
+      evaluate: async () => ['https://www.tiktok.com/@me/video/111111'],
+    };
+    const page = submitPage({
+      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption }],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+      siblingTabs: [siblingContentTab],
+    });
+    const result = await tiktokAdapter.submit(page, { caption });
+    expect(result).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
   });
 });

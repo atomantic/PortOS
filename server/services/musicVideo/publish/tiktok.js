@@ -17,12 +17,46 @@ const POST_LIST_WAIT_MS = 10_000;
 const POST_LIST_POLL_MS = 250;
 const CREATION_SKEW_MS = 5_000;
 const CREATION_FUTURE_SKEW_MS = 60_000;
-const PUBLISH_RESPONSE_METHODS = new Set(['POST', 'PUT', 'PATCH']);
+const PUBLISH_RESPONSE_METHODS = new Set(['POST']);
+const TIKTOK_PUBLISH_HOSTS = new Set(['www.tiktok.com', 'tiktok.com']);
+const PUBLISH_ENDPOINT_PATHS = [
+  /^\/api\/v\d+\/web\/project\/post\/?$/i,
+  /^\/tiktok\/web\/project\/post\/v\d+\/?$/i,
+  /^\/api\/v\d+\/item\/create\/?$/i,
+  /^\/aweme\/v\d+\/create\/aweme\/?$/i,
+];
 const VIDEO_ID_KEYS = new Set(['item_id', 'itemId', 'aweme_id', 'awemeId', 'video_id', 'videoId', 'post_id', 'postId']);
 const VIDEO_URL_KEYS = new Set(['share_url', 'shareUrl', 'video_url', 'videoUrl', 'url', 'permalink']);
-// Remember the caption prepared in a tab so submit(page) still has the post's
-// caption when a caller does not pass `payload` again.
+// Remember the caption and pre-submit baseline IDs prepared in a tab so
+// submit(page) still has them when a caller does not pass `payload` again.
 const preparedCaptions = new WeakMap();
+const preparedPreSubmitIds = new WeakMap();
+
+const parseVerifiedTikTokUrl = (raw) => {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  let parsed;
+  try {
+    parsed = new URL(text);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  if (!TIKTOK_PUBLISH_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+  return parsed;
+};
+
+const isVerifiedPublishUrl = (raw) => {
+  const parsed = parseVerifiedTikTokUrl(raw);
+  if (!parsed) return false;
+  return PUBLISH_ENDPOINT_PATHS.some((pattern) => pattern.test(parsed.pathname));
+};
+
+const isVerifiedTikTokVideoUrl = (raw) => {
+  const parsed = parseVerifiedTikTokUrl(raw);
+  if (!parsed) return false;
+  return /\/video\/\d+/.test(parsed.pathname);
+};
 
 const extractVideoId = (value) => {
   const text = String(value || '').trim();
@@ -45,61 +79,95 @@ const extractPreSubmitIds = (payload) => {
   return ids;
 };
 
-const findProviderIdentityInPayload = (value, depth = 0) => {
-  if (!value || typeof value !== 'object' || depth > 5) return null;
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = findProviderIdentityInPayload(item, depth + 1);
-      if (found) return found;
-    }
-    return null;
+const mergePreSubmitIds = (...sources) => {
+  let merged = null;
+  for (const source of sources) {
+    if (!source) continue;
+    if (!merged) merged = new Set();
+    for (const id of source) merged.add(id);
   }
-  let id = null;
-  let url = null;
+  return merged;
+};
+
+async function collectSiblingContentVideoIds(page) {
+  const pages = typeof page?.context === 'function' ? page.context()?.pages?.() : null;
+  if (!Array.isArray(pages)) return null;
+  const ids = new Set();
+  let inspectedContentTab = false;
+  for (const tab of pages) {
+    if (!tab || tab === page || typeof tab.url !== 'function' || typeof tab.evaluate !== 'function') continue;
+    const parsed = parseVerifiedTikTokUrl(tab.url());
+    if (!parsed || !/^\/tiktokstudio\/content(?:\/|$)/i.test(parsed.pathname)) continue;
+    inspectedContentTab = true;
+    const hrefs = await tab.evaluate(() => [...document.querySelectorAll('a[href*="/video/"]')]
+      .map((link) => link?.href || link?.getAttribute?.('href') || '')
+      .filter(Boolean)).catch(() => []);
+    for (const href of hrefs) {
+      const id = extractVideoId(href);
+      if (id) ids.add(id);
+    }
+  }
+  return inspectedContentTab ? ids : null;
+}
+
+const collectProviderIdsInPayload = (value, out = new Set(), depth = 0) => {
+  if (!value || typeof value !== 'object' || depth > 5) return out;
+  if (Array.isArray(value)) {
+    for (const item of value) collectProviderIdsInPayload(item, out, depth + 1);
+    return out;
+  }
   for (const [key, entry] of Object.entries(value)) {
     if (typeof entry === 'string' || typeof entry === 'number') {
       const str = String(entry).trim();
-      if (!url && VIDEO_URL_KEYS.has(key) && /\/video\/\d+/.test(str)) {
-        url = str;
-        id = id || extractVideoId(str);
-      } else if (!id && VIDEO_ID_KEYS.has(key) && /^[1-9]\d*$/.test(str)) {
-        id = str;
+      if (VIDEO_ID_KEYS.has(key) && /^[1-9]\d*$/.test(str)) {
+        out.add(str);
+      } else if (VIDEO_URL_KEYS.has(key) && isVerifiedTikTokVideoUrl(str)) {
+        const id = extractVideoId(str);
+        if (id) out.add(id);
       }
+    } else if (entry && typeof entry === 'object') {
+      collectProviderIdsInPayload(entry, out, depth + 1);
     }
   }
-  if (id) return { id, url };
-  for (const entry of Object.values(value)) {
-    if (entry && typeof entry === 'object') {
-      const found = findProviderIdentityInPayload(entry, depth + 1);
-      if (found) return found;
-    }
-  }
-  return null;
+  return out;
 };
 
-function trackPublishResponse(page) {
-  let identity = null;
+function trackPublishResponse(page, { preSubmitIds = null } = {}) {
+  const candidateIds = new Set();
+  let pending = 0;
   if (typeof page?.on !== 'function') {
-    return { get: () => identity, stop: () => {} };
+    return {
+      get: () => ({ id: null, ambiguous: false, pending: false }),
+      stop: () => {},
+    };
   }
   const onResponse = (response) => {
-    if (identity) return;
     const method = String(response?.request?.()?.method?.() || '').toUpperCase();
     if (!PUBLISH_RESPONSE_METHODS.has(method)) return;
     const status = typeof response?.status === 'function' ? response.status() : (response?.ok?.() ? 200 : 0);
     if (status < 200 || status >= 300) return;
     const resUrl = String(response?.url?.() || '');
-    if (resUrl && !/tiktok\.com/i.test(resUrl)) return;
+    if (!isVerifiedPublishUrl(resUrl)) return;
     if (typeof response?.json !== 'function') return;
+    pending += 1;
     Promise.resolve(response.json()).then((body) => {
-      if (identity) return;
-      const found = findProviderIdentityInPayload(body);
-      if (found) identity = found;
-    }).catch(() => {});
+      if (typeof body?.status_code === 'number' && body.status_code !== 0) return;
+      if (typeof body?.statusCode === 'number' && body.statusCode !== 0) return;
+      for (const id of collectProviderIdsInPayload(body)) {
+        if (preSubmitIds?.has(id)) continue;
+        candidateIds.add(id);
+      }
+    }).catch(() => {}).finally(() => {
+      pending -= 1;
+    });
   };
   page.on('response', onResponse);
   return {
-    get: () => identity,
+    get: () => {
+      if (candidateIds.size > 1) return { id: null, ambiguous: true, pending: pending > 0 };
+      const [id = null] = candidateIds;
+      return { id, ambiguous: false, pending: pending > 0 };
+    },
     stop: () => {
       if (typeof page.off === 'function') page.off('response', onResponse);
       else if (typeof page.removeListener === 'function') page.removeListener('response', onResponse);
@@ -112,23 +180,29 @@ function trackPublishResponse(page) {
  * Caption text alone is not enough because retries and alternate cuts often
  * reuse the exact same caption (or first 40 characters) as an older post.
  * Requires one of:
- *   1. A provider-issued fresh video ID (from the publish response or redirect URL),
+ *   1. An unambiguous provider-issued fresh video ID (from a verified TikTok
+ *      publish endpoint response or verified redirect URL),
  *   2. A pre-submit row ID baseline (`preSubmitIds`) excluding older rows, or
  *   3. Row-level creation timestamp evidence at or after `submittedAt`.
- * Otherwise returns null for manual verification rather than returning an older post.
+ * Arbitrary response URLs are never returned; if identity is missing or
+ * ambiguous, returns null for manual verification.
  */
-async function findNewPostUrl(page, { caption = '', submittedAt, preSubmitIds = null, getProviderIdentity = () => null } = {}) {
+async function findNewPostUrl(page, { caption = '', submittedAt, preSubmitIds = null, getProviderIdentity = () => ({ id: null, ambiguous: false, pending: false }) } = {}) {
   const want = opening(caption).replace(/\s+/g, ' ').slice(0, 40);
   const readPageUrlIdentity = () => {
     const currentUrl = typeof page?.url === 'function' ? String(page.url() || '') : '';
+    if (!isVerifiedTikTokVideoUrl(currentUrl)) return null;
     const id = extractVideoId(currentUrl);
-    return id ? { id, url: /\/video\/\d+/.test(currentUrl) ? currentUrl : null } : null;
+    if (!id || preSubmitIds?.has(id)) return null;
+    return id;
   };
-  const resolvedProviderIdentity = () => getProviderIdentity() || readPageUrlIdentity();
 
-  const found = await pollUntil(async () => {
-    const provider = resolvedProviderIdentity();
-    if (!provider && !want) return null;
+  const outcome = await pollUntil(async () => {
+    const provider = getProviderIdentity() || { id: null, ambiguous: false, pending: false };
+    if (provider.ambiguous) return { url: null };
+    if (provider.pending) return null;
+    const providerId = provider.id && !preSubmitIds?.has(provider.id) ? provider.id : readPageUrlIdentity();
+    if (!providerId && !want) return null;
     const rows = await page.evaluate(() => {
       const ROW_TAGS = new Set(['TR', 'LI', 'ARTICLE']);
       const LIST_TAGS = new Set(['TABLE', 'TBODY', 'UL', 'OL', 'MAIN', 'BODY', 'HTML']);
@@ -195,28 +269,31 @@ async function findNewPostUrl(page, { caption = '', submittedAt, preSubmitIds = 
       return results;
     });
 
-    if (provider?.id) {
-      const match = rows.find((row) => row.videoId === provider.id);
-      return match ? match.href : null;
+    if (providerId) {
+      const match = rows.find((row) => row.videoId === providerId && isVerifiedTikTokVideoUrl(row.href));
+      return match ? { url: match.href } : null;
     }
 
     const now = Date.now();
     const isFreshTimestamp = (ts) => ts !== null && ts >= submittedAt - CREATION_SKEW_MS && ts <= now + CREATION_FUTURE_SKEW_MS;
+    const matchedById = new Map();
     for (const row of rows) {
+      if (!row.videoId || !isVerifiedTikTokVideoUrl(row.href)) continue;
       if (!row.text.includes(want)) continue;
       if (preSubmitIds !== null) {
-        if (!row.videoId || preSubmitIds.has(row.videoId)) continue;
+        if (preSubmitIds.has(row.videoId)) continue;
         if (row.createdAtMs !== null && !isFreshTimestamp(row.createdAtMs)) continue;
-        return row.href;
+        matchedById.set(row.videoId, row.href);
+        continue;
       }
-      if (isFreshTimestamp(row.createdAtMs)) return row.href;
+      if (isFreshTimestamp(row.createdAtMs)) matchedById.set(row.videoId, row.href);
     }
+    if (matchedById.size === 1) return { url: [...matchedById.values()][0] };
+    if (matchedById.size > 1) return { url: null };
     return null;
   }, { timeoutMs: POST_LIST_WAIT_MS, pollMs: POST_LIST_POLL_MS }).catch(() => null);
 
-  if (found) return found;
-  const provider = resolvedProviderIdentity();
-  return provider?.url || null;
+  return outcome?.url || null;
 }
 
 /**
@@ -251,6 +328,9 @@ export const tiktokAdapter = {
       timeoutMs: T,
     }));
     if (readiness === 'signed-out') throw loginRequired(label, UPLOAD_URL);
+    const preparedIds = mergePreSubmitIds(extractPreSubmitIds(payload), await collectSiblingContentVideoIds(page));
+    if (preparedIds) preparedPreSubmitIds.set(page, preparedIds);
+    else preparedPreSubmitIds.delete(page);
     await step(label, 'upload the video', () => page.locator('input[type=file][accept*=video]').first().setInputFiles(payload.video.path, { timeout: T }));
     await step(label, 'wait for the caption editor', () => page.locator('[contenteditable=true]').first().waitFor({ timeout: T }));
     await step(label, 'close the Studio tour', async () => {
@@ -307,14 +387,18 @@ export const tiktokAdapter = {
     return { caption: payload.caption, cover, aiLabel, checks };
   },
   async submit(page, payload = null) {
-    const publishResponse = trackPublishResponse(page);
+    const preSubmitIds = mergePreSubmitIds(
+      extractPreSubmitIds(payload),
+      preparedPreSubmitIds.get(page),
+      await collectSiblingContentVideoIds(page),
+    );
+    const publishResponse = trackPublishResponse(page, { preSubmitIds });
     const submittedAt = Date.now();
     try {
       await step(label, 'post', () => clickVisibleText(page, 'Post'));
       const url = await step(label, 'find the new post', async () => {
         await page.waitForURL(/tiktokstudio\/content/, { timeout: 120_000 });
         const caption = payload?.caption ?? preparedCaptions.get(page) ?? '';
-        const preSubmitIds = extractPreSubmitIds(payload);
         return findNewPostUrl(page, {
           caption,
           submittedAt,
