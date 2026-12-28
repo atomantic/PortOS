@@ -406,6 +406,7 @@ export function renderOnlyEffects(segments, finishing) {
     segments.slice(0, -1).some(({ cutEffect }) => cutEffect && cutEffect.enabled !== false && cutEffect.style !== 'beat-toggle') && 'transitions',
     segments.some(({ transitionIn, transitionOut, glitches }) => transitionIn || transitionOut || glitches?.length) && 'glitches',
     looks.some((look) => !isFilmLookNeutral(look)) && 'film look',
+    segments.some(({ textEffect }) => textEffect) && 'shot text',
   ].filter(Boolean);
 }
 
