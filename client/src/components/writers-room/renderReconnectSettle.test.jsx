@@ -23,6 +23,10 @@ vi.mock('../../services/apiWritersRoom', () => ({
   reserveWritersRoomRenderPreview: vi.fn(async () => ({ renderUsage: { count: 1 } })),
   attachWritersRoomSceneImage: vi.fn(),
 }));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: vi.fn(() => Promise.resolve({ features: [] })),
+}));
 
 import SceneCard from './SceneCard';
 import LiveRenderPanel from './LiveRenderPanel';

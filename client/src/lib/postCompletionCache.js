@@ -26,7 +26,10 @@ let inFlight = null;
 let generation = 0;
 const subscribers = new Set();
 const activeRefreshers = new Set();
+const offerSlots = new Set();
 let unsubscribeVisibility = null;
+
+const getOfferSlotOwner = () => offerSlots.values().next().value ?? null;
 
 const commitVersion = () => {
   version += 1;
@@ -167,6 +170,24 @@ export const subscribeActiveOfferRevalidation = (fetchStats) => {
   };
 };
 
+export const isRenderOfferSlotOwner = (slotId) => slotId != null && getOfferSlotOwner() === slotId;
+
+export const registerRenderOfferSlot = (slotId) => {
+  if (slotId == null) return () => {};
+  const ownerBefore = getOfferSlotOwner();
+  offerSlots.add(slotId);
+  if (getOfferSlotOwner() !== ownerBefore) {
+    commitVersion();
+  }
+  return () => {
+    const prevOwner = getOfferSlotOwner();
+    offerSlots.delete(slotId);
+    if (getOfferSlotOwner() !== prevOwner) {
+      commitVersion();
+    }
+  };
+};
+
 export const getPostOfferSnapshot = () => version;
 
 // Test-only: reset cached daily POST completion status between tests.
@@ -175,4 +196,5 @@ export const __resetRenderPracticeOfferCache = () => {
   safeRemoveStorage(STATUS_CACHE_KEY);
   inFlight = null;
   generation += 1;
+  offerSlots.clear();
 };

@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../../hooks/useInstanceFeatures.js';
+import { createDockPane } from '../../../lib/dockLayout.js';
+import DockWorkspace from '../../ui/dock/DockWorkspace.jsx';
 
 const mock = vi.hoisted(() => ({ getInstanceFeatures: vi.fn(), getPostStats: vi.fn(), reportPostFunnelStep: vi.fn() }));
 vi.mock('../../../services/apiMeatspace.js', () => ({ getPostStats: mock.getPostStats }));
@@ -78,7 +81,33 @@ describe('RenderPracticeOffer', () => {
     expect(mock.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 
-  it('hides all mounted offers immediately and stays hidden until the next local day', async () => {
+  it('renders only one pill across concurrent mounts and promotes the next mount when the owner unmounts', async () => {
+    const view = render(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <div data-testid="first"><RenderPracticeOffer /></div>
+        <div data-testid="second"><RenderPracticeOffer /></div>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('first').querySelector('a')).not.toBeNull();
+    expect(screen.getByTestId('second').querySelector('a')).toBeNull();
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    view.rerender(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <div data-testid="first" />
+        <div data-testid="second"><RenderPracticeOffer /></div>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('second').querySelector('a')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('hides all mounted offers immediately without promoting fallbacks and stays hidden until the next local day', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 4, 6, 9) });
     const view = render(
       <MemoryRouter initialEntries={[PAGE]}>
@@ -87,10 +116,11 @@ describe('RenderPracticeOffer', () => {
       </MemoryRouter>,
     );
     await act(async () => {});
-    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
     expect(mock.getPostStats).toHaveBeenCalledTimes(1);
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Hide the one-minute drill for today' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the one-minute drill for today' }));
     expect(screen.queryAllByRole('link', { name: 'One-minute drill' })).toHaveLength(0);
     view.unmount();
 
@@ -104,7 +134,7 @@ describe('RenderPracticeOffer', () => {
     expect(link()).toBeInTheDocument();
   });
 
-  it('hides mounted offers and suppresses new mounts when POST completes after a cached false', async () => {
+  it('hides mounted offers without promoting fallbacks and suppresses new mounts when POST completes after a cached false', async () => {
     const view = render(
       <MemoryRouter initialEntries={[PAGE]}>
         <RenderPracticeOffer />
@@ -112,7 +142,7 @@ describe('RenderPracticeOffer', () => {
       </MemoryRouter>,
     );
     await act(async () => {});
-    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
     expect(mock.getPostStats).toHaveBeenCalledTimes(1);
 
     act(() => {
@@ -150,7 +180,7 @@ describe('RenderPracticeOffer', () => {
       </MemoryRouter>,
     );
     await act(async () => {});
-    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
     expect(mock.getPostStats).toHaveBeenCalledTimes(1);
 
     mock.getPostStats.mockResolvedValue({ completedToday: true });
@@ -188,6 +218,124 @@ describe('RenderPracticeOffer', () => {
 
     expect(readCachedPostStatus()).toBe(true);
     expect(link()).toBeNull();
+    view.unmount();
+  });
+
+  it('hands off slot ownership when switching preserved DockWorkspace tabs with both offers mounted', async () => {
+    function DockHarness() {
+      const [layout, setLayout] = useState(() => createDockPane('main', ['first', 'second'], 'first'));
+      return (
+        <MemoryRouter initialEntries={[PAGE]}>
+          <DockWorkspace
+            layout={layout}
+            onLayoutChange={setLayout}
+            ariaLabel="Test dock"
+            panels={[
+              { id: 'first', title: 'First', content: <div data-testid="panel-first"><RenderPracticeOffer /></div> },
+              { id: 'second', title: 'Second', content: <div data-testid="panel-second"><RenderPracticeOffer /></div> },
+            ]}
+          />
+        </MemoryRouter>
+      );
+    }
+
+    const view = render(<DockHarness />);
+    await act(async () => {});
+
+    // Initially First tab is active and owns the slot.
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('panel-first').querySelector('a')).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'One-minute drill' })).toBeVisible();
+
+    // Switch to Second tab: DockWorkspace retains First mounted (hidden) and mounts Second.
+    fireEvent.click(screen.getByRole('tab', { name: 'Second' }));
+    await act(async () => {});
+
+    expect(screen.getByTestId('panel-first')).toBeInTheDocument();
+    expect(screen.getByTestId('panel-second')).toBeInTheDocument();
+    expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('panel-first').querySelector('a')).toBeNull();
+    expect(screen.getByTestId('panel-second').querySelector('a')).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'One-minute drill' })).toBeVisible();
+
+    // Switch back to First tab with both offers still mounted: First reclaims the slot.
+    fireEvent.click(screen.getByRole('tab', { name: 'First' }));
+    await act(async () => {});
+
+    expect(screen.getByTestId('panel-first')).toBeInTheDocument();
+    expect(screen.getByTestId('panel-second')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('panel-first').querySelector('a')).not.toBeNull();
+    expect(screen.getByTestId('panel-second').querySelector('a')).toBeNull();
+    expect(screen.getByRole('link', { name: 'One-minute drill' })).toBeVisible();
+    view.unmount();
+  });
+
+  it('releases slot ownership when a plain DOM ancestor becomes hidden and promotes the visible offer', async () => {
+    const view = render(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <div data-testid="first" hidden={false}><RenderPracticeOffer /></div>
+        <div data-testid="second" hidden><RenderPracticeOffer /></div>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('first').querySelector('a')).not.toBeNull();
+    expect(screen.getByTestId('second').querySelector('a')).toBeNull();
+
+    view.rerender(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <div data-testid="first" hidden><RenderPracticeOffer /></div>
+        <div data-testid="second" hidden={false}><RenderPracticeOffer /></div>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('first').querySelector('a')).toBeNull();
+    expect(screen.getByTestId('second').querySelector('a')).not.toBeNull();
+
+    view.rerender(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <div data-testid="first" hidden={false}><RenderPracticeOffer /></div>
+        <div data-testid="second" style={{ display: 'none' }}><RenderPracticeOffer /></div>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('first').querySelector('a')).not.toBeNull();
+    expect(screen.getByTestId('second').querySelector('a')).toBeNull();
+    view.unmount();
+  });
+
+  it('does not starve an active below-the-fold surface when IntersectionObserver reports not intersecting', async () => {
+    let observerCallback = null;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { observerCallback = callback; }
+      observe() { observerCallback([{ isIntersecting: false }]); }
+      disconnect() {}
+    });
+
+    const view = render(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <div data-testid="hidden-above" hidden><RenderPracticeOffer /></div>
+        <div data-testid="below-fold"><RenderPracticeOffer /></div>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+
+    // The active below-fold offer still owns the slot and renders its link,
+    // while funnel impression telemetry waits for viewport intersection.
+    expect(screen.getByTestId('hidden-above').querySelector('a')).toBeNull();
+    expect(screen.getByTestId('below-fold').querySelector('a')).not.toBeNull();
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(mock.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    act(() => {
+      observerCallback?.([{ isIntersecting: true }]);
+    });
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
     view.unmount();
   });
 });
