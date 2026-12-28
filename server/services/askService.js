@@ -55,7 +55,7 @@ import { prepareCliSpawn, killProcessTree } from '../lib/bufferedSpawn.js';
 import { applyCredentialBootstrap, needsProcessGroup, trackDetachedGroup } from '../lib/credentialBootstrap.js';
 import { buildCliChildEnv } from '../lib/cliChildEnv.js';
 import { ensureManagedRuntimeReady } from './provider/providerExecutionReadiness.js';
-import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
+import { evaluateSecretEndpoint, providerAllowsCustomEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { openRouterBodyFragment, thinkLevelBodyFragment } from '../lib/aiToolkit/internal/generationOptions.js';
 import { requestThinkLevel } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import { iterateOpenAiChat } from '../lib/openAiChatStream.js';
@@ -556,15 +556,14 @@ async function* streamCompletion(provider, model, effort, { persona, request }, 
   recordSession(provider.id, provider.name, model)
     .catch(err => console.error(`❌ Ask usage record failed: ${err.message}`));
   if (provider.type === 'api') {
-    // Never send the API key to an arbitrary/metadata host (SSRF / key
-    // exfiltration). Keyless local-LLM calls skip this guard entirely.
-    if (provider.apiKey) {
-      const guard = evaluateSecretEndpoint(provider.endpoint, {
-        allowCustomEndpoint: provider.allowCustomEndpoint === true,
-      });
-      if (!guard.allowed) {
-        throw new Error(`Provider endpoint blocked: ${guard.reason}`);
-      }
+    // Always enforce URL protocol and cloud-metadata SSRF blocking; also
+    // enforce the secret-host allowlist whenever an API key is attached.
+    const guard = evaluateSecretEndpoint(provider.endpoint, {
+      hasSecret: Boolean(provider.apiKey),
+      allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
+    });
+    if (!guard.allowed) {
+      throw new Error(`Provider endpoint blocked: ${guard.reason}`);
     }
     const ready = await ensureManagedRuntimeReady(provider);
     if (!ready.success) {

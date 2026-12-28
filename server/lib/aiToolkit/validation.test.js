@@ -141,6 +141,26 @@ describe('providerSchema', () => {
     it('rejects a non-empty, non-URL endpoint', () => {
       expect(providerSchema.safeParse({ ...minimalProvider, endpoint: 'not-a-url' }).success).toBe(false);
     });
+
+    it.each([
+      'http://169.254.169.254/latest/meta-data',
+      'http://100.100.100.200/latest/meta-data',
+      'http://[fd00:ec2::254]/latest/meta-data',
+      'http://metadata.google.internal/computeMetadata/v1/',
+      'file:///etc/passwd',
+      'ftp://localhost:11434/v1',
+    ])('rejects blocked metadata or non-HTTP(S) endpoint %s on create and partial update', (endpoint) => {
+      expect(providerSchema.safeParse({ ...minimalProvider, type: 'api', endpoint }).success).toBe(false);
+      expect(providerSchema.partial().safeParse({ endpoint }).success).toBe(false);
+    });
+
+    it.each([
+      'http://127.0.0.1:11434/v1',
+      'http://localhost:11434/v1',
+      'https://custom-llm.example.com/v1',
+    ])('accepts valid non-metadata HTTP(S) endpoint %s', (endpoint) => {
+      expect(providerSchema.safeParse({ ...minimalProvider, type: 'api', endpoint }).success).toBe(true);
+    });
   });
 
   describe('id slug regex', () => {

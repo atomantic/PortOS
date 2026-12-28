@@ -68,3 +68,29 @@ it.each([
   const { reasoning_effort, think } = JSON.parse(fetch.mock.calls[0][1].body);
   expect({ ...(reasoning_effort ? { reasoning_effort } : {}), ...(think ? { think } : {}) }).toEqual(fields);
 });
+
+it('blocks a keyless provider pointed at a cloud-metadata endpoint before calling fetch', async () => {
+  const fetch = replyWith({ choices: [{ message: { content: 'should not reach here' }, finish_reason: 'stop' }] });
+
+  const result = await complete({
+    provider: { id: 'keyless-imds', endpoint: 'http://169.254.169.254/latest/meta-data', apiKey: '' },
+  });
+
+  expect(result).toMatchObject({ error: expect.stringContaining('Provider endpoint blocked') });
+  expect(result.error).toContain('cloud-metadata endpoint blocked');
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['local loopback', 'http://127.0.0.1:11434/v1'],
+  ['custom https', 'https://custom-llm.example.com/v1'],
+])('allows a keyless %s provider without allowCustomEndpoint', async (_label, endpoint) => {
+  const fetch = replyWith({ choices: [{ message: { content: 'answer' }, finish_reason: 'stop' }] });
+
+  const result = await complete({
+    provider: { id: 'keyless-ok', endpoint, apiKey: '' },
+  });
+
+  expect(result).toMatchObject({ text: 'answer', finishReason: 'stop' });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

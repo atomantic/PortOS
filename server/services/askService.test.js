@@ -1341,6 +1341,26 @@ describe('runAsk', () => {
       expect(events.find((e) => e.type === 'done')).toBeDefined();
       expect(callCount).toBe(1);
     });
+
+    it('blocks a keyless api provider pointed at a cloud-metadata endpoint and never calls fetch', async () => {
+      providers.getActiveProvider.mockResolvedValue({
+        id: 'keyless-imds', type: 'api', enabled: true, apiKey: '',
+        endpoint: 'http://169.254.169.254/latest/meta-data', defaultModel: 'fake-model', timeout: 5000,
+      });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(buildSSEResponse(['should not reach here']));
+
+      const events = [];
+      for await (const evt of askService.runAsk({ question: 'hi' })) events.push(evt);
+      const callCount = fetchSpy.mock.calls.length;
+      fetchSpy.mockRestore();
+
+      const errorEvt = events.find((e) => e.type === 'error');
+      expect(errorEvt).toBeDefined();
+      expect(errorEvt.error).toContain('Provider endpoint blocked');
+      expect(errorEvt.error).toContain('cloud-metadata endpoint blocked');
+      expect(events.find((e) => e.type === 'done')).toBeUndefined();
+      expect(callCount).toBe(0);
+    });
   });
 
   describe('managed-runtime wake (issue #8104)', () => {

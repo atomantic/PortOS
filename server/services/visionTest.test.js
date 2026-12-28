@@ -657,5 +657,37 @@ describe('Vision Test Service', () => {
       expect(result.available).toBe(true);
       expect(global.fetch).toHaveBeenCalled();
     });
+
+    it('blocks a keyless provider pointed at a cloud-metadata endpoint and never calls fetch', async () => {
+      getProviderById.mockResolvedValue({
+        ...mockProvider,
+        apiKey: '',
+        endpoint: 'http://169.254.169.254/latest/meta-data',
+      });
+
+      const result = await checkVisionHealth('lmstudio');
+
+      expect(result.available).toBe(false);
+      expect(result.error).toContain('Provider endpoint blocked');
+      expect(result.error).toContain('cloud-metadata endpoint blocked');
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['local loopback', 'http://127.0.0.1:11434/v1'],
+      ['custom https', 'https://custom-llm.example.com/v1'],
+    ])('allows a keyless %s provider without allowCustomEndpoint', async (_label, endpoint) => {
+      getProviderById.mockResolvedValue({
+        ...mockProvider,
+        apiKey: '',
+        endpoint,
+      });
+      global.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ data: [] }) });
+
+      const result = await checkVisionHealth('lmstudio');
+
+      expect(result.available).toBe(true);
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
   });
 });
