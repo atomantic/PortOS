@@ -76,6 +76,23 @@ export async function federatedMediaInboxBusy({ jobs = null, entries = null } = 
   };
 }
 
+/**
+ * `data/model-tests` — a capability sandbox test copies its fixture into
+ * `sandboxes/<runId>` and scores what the model left there, so a purge mid-run
+ * hands the model an emptied folder. Idle sandboxes are safe to remove.
+ *
+ * @param {{ running?: boolean }} [state] - injected run flag; defaults to the live tracker
+ * @returns {Promise<{ busy: boolean, reason: string|null }>}
+ */
+export async function modelTestsBusy({ running = null } = {}) {
+  const active = running ?? (await import('./modelCapabilityTests.js')).sandboxTestRunning();
+  if (!active) return IDLE;
+  return {
+    busy: true,
+    reason: 'A capability sandbox test is running and it is still working in its sandbox — purge once it finishes.'
+  };
+}
+
 // Older installs may still have a detached trainer writing to these directories.
 export async function trainingRunsBusy({ runsDir = null } = {}) {
   const dir = runsDir || join(PATHS.data, 'training-runs');

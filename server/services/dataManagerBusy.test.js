@@ -10,7 +10,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { imageCleanTmpBusy, trainingRunsBusy, updateDetachedBusy } from './dataManagerBusy.js';
+import { imageCleanTmpBusy, modelTestsBusy, trainingRunsBusy, updateDetachedBusy } from './dataManagerBusy.js';
 import { trackUpdateControl } from './updateControlActivity.js';
 
 const TEST_ROOT = mkdtempSync(join(tmpdir(), 'datamanager-busy-test-'));
@@ -112,6 +112,18 @@ describe('trainingRunsBusy', () => {
     const notADir = join(TEST_ROOT, 'runs-not-a-dir');
     writeFileSync(notADir, 'not a directory');
     await expect(trainingRunsBusy({ runsDir: notADir })).rejects.toThrow();
+  });
+});
+
+describe('modelTestsBusy', () => {
+  it('is idle when no sandbox test is running', async () => {
+    await expect(modelTestsBusy({ running: false })).resolves.toEqual({ busy: false, reason: null });
+  });
+
+  it('reports busy while a sandbox test is running', async () => {
+    const { busy, reason } = await modelTestsBusy({ running: true });
+    expect(busy).toBe(true);
+    expect(reason).toMatch(/sandbox test is running/);
   });
 });
 
