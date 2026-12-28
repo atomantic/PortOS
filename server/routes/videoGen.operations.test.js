@@ -1596,6 +1596,38 @@ describe('videoGen routes', () => {
       await request(app).get(`/api/video-gen/upscale/${validHistoryId}/plan?method=ltx`);
       expect(videoGenService.upscaleHistoryItem).not.toHaveBeenCalled();
     });
+
+    it('strips host baseModel.path from the HTTP plan without mutating the in-process plan', async () => {
+      const plan = {
+        id: validHistoryId,
+        method: 'ltx',
+        baseModel: {
+          id: 'ltx25_mlx_q8',
+          name: 'LTX-2.5 MLX Q8',
+          repo: 'Lightricks/LTX-2.5',
+          revision: 'main',
+          path: '/Users/example/.cache/huggingface/hub/models--Lightricks--LTX-2.5/snapshots/abc123',
+          cached: true,
+          hardwareCompatibility: { state: 'available' },
+          reason: null,
+        },
+      };
+      videoGenService.planUpscaleHistoryItem.mockResolvedValue(plan);
+      const r = await request(app).get(`/api/video-gen/upscale/${validHistoryId}/plan?method=ltx`);
+      expect(r.status).toBe(200);
+      expect(r.body.plan.baseModel).toEqual({
+        id: 'ltx25_mlx_q8',
+        name: 'LTX-2.5 MLX Q8',
+        repo: 'Lightricks/LTX-2.5',
+        revision: 'main',
+        cached: true,
+        hardwareCompatibility: { state: 'available' },
+        reason: null,
+      });
+      expect(r.body.plan.baseModel).not.toHaveProperty('path');
+      expect(JSON.stringify(r.body)).not.toContain('/Users/example');
+      expect(plan.baseModel.path).toBe('/Users/example/.cache/huggingface/hub/models--Lightricks--LTX-2.5/snapshots/abc123');
+    });
   });
 
   // The IC-LoRA provisioning endpoints span the whole weight registry, not just

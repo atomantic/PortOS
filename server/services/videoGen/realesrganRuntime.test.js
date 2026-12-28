@@ -60,12 +60,23 @@ describe('Real-ESRGAN install target', () => {
 
 describe.skipIf(!realesrganInstallTarget().supported)('Real-ESRGAN readiness (read-only)', () => {
   it('reports the install target and size before anything is installed', async () => {
+    const target = realesrganInstallTarget();
     const runtime = await describeRealesrganRuntime('realesrgan-x4plus');
     expect(runtime).toMatchObject({
       id: 'realesrgan-ncnn-vulkan', supported: true, installed: false, verified: false,
-      installTarget: { version: 'v0.2.5.0', archive: realesrganInstallTarget().archive },
+      installTarget: {
+        version: 'v0.2.5.0',
+        archive: target.archive,
+        url: target.url,
+        releasePage: target.releasePage,
+        sha256: target.sha256,
+        sizeBytes: target.sizeBytes,
+      },
       model: { id: 'realesrgan-x4plus', nativeScale: 4 },
     });
+    expect(runtime.installTarget).not.toHaveProperty('installDir');
+    expect(JSON.stringify(runtime)).not.toContain(state.home);
+    expect(target.installDir).toContain(state.home);
     expect(runtime.reason).toMatch(/not installed.*MB download/);
     // Read-only: describing readiness creates nothing on disk.
     expect(await readdir(state.home)).toEqual([]);
