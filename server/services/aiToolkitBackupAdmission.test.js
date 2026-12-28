@@ -30,7 +30,7 @@ const outputPath = join(dir, 'output.txt');
 const metadataPath = join(dir, 'metadata.json');
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const settle = () => new Promise(resolve => setImmediate(resolve));
-const provider = { id: 'example', name: 'Example', enabled: true, command: 'synthetic' };
+const provider = { id: 'example', name: 'Example', enabled: true, command: 'synthetic', endpoint: 'http://127.0.0.1:11434/v1' };
 function runner() {
   const service = createRunnerService({ dataDir: root, withAssetPublication: withBackupAssetPublication,
     providerService: { getProviderById: async () => provider } });
