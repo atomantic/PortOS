@@ -5,7 +5,8 @@
 
 import { emitToOperatorsOn } from './socketIo.js';
 import { messageLogError } from '../lib/messageLogError.js';
-import { matchesReplySubject, REPLY_SUBJECT_MISMATCH_MESSAGE, unfoldEmailHeader } from '../lib/messageReplySubject.js';
+import { isSingleLineEmailHeader, matchesReplySubject, REPLY_SUBJECT_MISMATCH_MESSAGE, unfoldEmailHeader } from '../lib/messageReplySubject.js';
+import { normalizeEmail } from '../lib/messageRecipientEmail.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import crypto from 'node:crypto';
 import { getAuthenticatedClient } from './googleAuth.js';
@@ -256,10 +257,11 @@ function parseRecipients(headerValue) {
  * Parse sender into { name, email }
  */
 function parseSender(fromHeader) {
-  if (!fromHeader) return { name: '', email: '' };
-  const match = fromHeader.match(/^(.*?)\s*<([^>]+)>$/);
-  if (match) return { name: match[1].replace(/^"|"$/g, '').trim(), email: match[2] };
-  return { name: '', email: fromHeader.trim() };
+  const unfolded = unfoldEmailHeader(fromHeader);
+  if (!isSingleLineEmailHeader(unfolded)) return { name: '', email: '' };
+  const match = unfolded.match(/^(.*?)\s*<([^>]+)>$/);
+  if (match) return { name: match[1].replace(/^"|"$/g, '').trim(), email: match[2].trim() };
+  return { name: '', email: unfolded };
 }
 
 /**
@@ -442,6 +444,42 @@ const GMAIL_DELIVERY_UNKNOWN = {
 const isDefinitiveRefusal = (status) => Number.isInteger(status) && status >= 400 && status < 500 && status !== 408;
 
 const replyRefusal = (code, error, status = 422) => ({ refusal: { success: false, status, code, error } });
+const invalidGmailSubject = () =>
+  replyRefusal('GMAIL_HEADERS_INVALID', 'The email subject must be a single line without NUL characters.');
+
+// Serialize one bare dot-atom mailbox per entry. The optional display name is
+// accepted on input but never copied into the outgoing MIME address list.
+const NAMED_MAILBOX = /^(?:"(?:[^"\\]|\\.)*"\s*|[^"<>,;:@]*)<([^<>]+)>$/;
+const LOCAL_ATOM = /^[\p{L}\p{M}\p{N}!#$%&'*+/=?^_`{|}~-]+$/u;
+const DOMAIN_LABEL = /^[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?$/u;
+
+function normalizeGmailRecipient(value) {
+  if (!isSingleLineEmailHeader(value)) return null;
+  const trimmed = value.trim();
+  const mailbox = trimmed.match(NAMED_MAILBOX)?.[1].trim() ?? trimmed;
+  if (/[<>]/.test(mailbox)) return null;
+  const address = normalizeEmail(mailbox);
+  if (!address) return null;
+  const [local, domain] = address.split('@');
+  return local.split('.').every(atom => LOCAL_ATOM.test(atom))
+    && domain.split('.').every(label => DOMAIN_LABEL.test(label)) ? address : null;
+}
+
+export function validateGmailDraftHeaders(draft, delivery) {
+  const draftSubject = draft.subject ?? '';
+  const subject = delivery?.subject ?? draftSubject;
+  // Older drafts could store a single address as a string.
+  const recipients = value => (Array.isArray(value) ? value : [value]).map(normalizeGmailRecipient);
+  const to = recipients(draft.to);
+  const cc = recipients(draft.cc ?? []);
+  if (!to.length || to.includes(null) || cc.includes(null)) {
+    return replyRefusal('GMAIL_HEADERS_INVALID', 'Enter one valid email address per recipient and include at least one To address.');
+  }
+  if (!isSingleLineEmailHeader(draftSubject) || !isSingleLineEmailHeader(subject)) {
+    return invalidGmailSubject();
+  }
+  return { headers: { to, cc, subject } };
+}
 
 // Resolve legacy cached messages through their Gmail API identity. Never persist
 // RFC metadata or interpret a PortOS UUID/thread hash as a provider identity.
@@ -469,9 +507,10 @@ export async function prepareGmailReply(account, draft, original) {
   const headers = metadata.payload?.headers;
   const messageId = unfoldEmailHeader(getHeader(headers, 'Message-ID'));
   const subject = unfoldEmailHeader(getHeader(headers, 'Subject'));
-  if (!/^<[^<>\s@]+@[^<>\s@]+>$/.test(messageId) || /[\r\n]/.test(subject)) {
+  if (!/^<[^<>\s@]+@[^<>\s@]+>$/.test(messageId)) {
     return replyRefusal('GMAIL_REPLY_METADATA_INVALID', 'The original message lacks valid reply headers. Select a different message or send a new email.');
   }
+  if (!isSingleLineEmailHeader(subject)) return invalidGmailSubject();
   // RFC 2822: use the parent's References, falling back to its single
   // In-Reply-To when References is absent, then append the parent's Message-ID.
   const parentReferences = getHeader(headers, 'References');
@@ -511,6 +550,8 @@ export function assertGmailReplyDraft(account, draft, delivery) {
  * @returns {{ success: boolean, deliveryUnknown?: boolean, error?: string }}
  */
 export async function sendGmail(account, draft, delivery = null) {
+  const { headers, refusal: headerRefusal } = validateGmailDraftHeaders(draft, delivery);
+  if (headerRefusal) return headerRefusal;
   if (draft.replyToMessageId) {
     const refusal = gmailReplyDraftRefusal(account, draft, delivery);
     if (refusal) return refusal;
@@ -531,20 +572,16 @@ export async function sendGmail(account, draft, delivery = null) {
   const gmailClient = createGmailApi(auth);
 
   // Build RFC 2822 message
-  const toLine = Array.isArray(draft.to) ? draft.to.join(', ') : draft.to;
   const lines = [
-    `To: ${toLine}`,
-    `Subject: ${delivery?.subject ?? draft.subject ?? ''}`,
+    `To: ${headers.to.join(', ')}`,
+    `Subject: ${headers.subject}`,
     'Content-Type: text/plain; charset=utf-8',
     'MIME-Version: 1.0'
   ];
   if (draft.generatedBy === 'privacy-optout' && draft.sendAttemptId) {
     lines.push(`Message-ID: ${optOutMessageId(draft.sendAttemptId)}`);
   }
-  if (draft.cc) {
-    const ccLine = Array.isArray(draft.cc) ? draft.cc.join(', ') : draft.cc;
-    lines.push(`Cc: ${ccLine}`);
-  }
+  if (headers.cc.length) lines.push(`Cc: ${headers.cc.join(', ')}`);
   if (draft.replyToMessageId) {
     lines.push(`In-Reply-To: ${delivery.messageId}`);
     lines.push(`References: ${delivery.references}`);

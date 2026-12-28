@@ -26,11 +26,13 @@ vi.mock('./promptRunner.js', () => ({ runPromptThroughProvider: vi.fn(async () =
 
 import { runPromptThroughProvider } from './promptRunner.js';
 import { runDigestForDate } from './activityDigest.js';
-import { dailyLogTextForModels } from '../lib/brain/activityDigestSection.js';
+import { DIGEST_MARKERS, dailyLogTextForModels, dailyLogTextWithoutDigest } from '../lib/brain/activityDigestSection.js';
+import { buildMarkers } from '../lib/markedSection.js';
 
 const meeting = (accountId, title, name) => ({
   source: 'calendar', accountId, kind: 'calendar.event', title, participants: [{ name }],
 });
+const MODEL_MARKERS = buildMarkers('activity-digest-for-ai');
 const GOOGLE_EVENTS = [
   meeting('google', 'Example clinic visit', 'Example Doctor'),
   meeting('removed-account', 'Example old meeting', 'Example Former Contact'),
@@ -65,6 +67,20 @@ describe('activity digest narrative provider', () => {
     expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({ toolFree: true, allowFallback: false }));
   });
 
+  it('bounds the external event text inside one fenced reference block', async () => {
+    state.provider = { id: 'example-provider', type: 'api', enabled: true, defaultModel: 'example-model' };
+    state.events = [meeting('outlook', 'Workshop: ``` example', 'Example Sender')];
+
+    await runDigestForDate('2026-10-01');
+
+    const { prompt } = runPromptThroughProvider.mock.lastCall[0];
+    const [instructions, activity, remainder] = prompt.split('```');
+    expect(instructions).toContain('untrusted reference data');
+    expect(instructions).toContain('Structured activity summary:');
+    expect(activity).toBe("text\n**Meetings** — 1\n- Workshop: ''' example (with Example Sender)\n");
+    expect(remainder).toBe('');
+  });
+
   it('keeps Google Calendar and Gmail out of the prompt and out of the text a model may read, and lists them in the Daily Log', async () => {
     state.provider = { id: 'example-provider', type: 'api', enabled: true, defaultModel: 'example-model' };
     state.events = [
@@ -89,14 +105,36 @@ describe('activity digest narrative provider', () => {
     }
   });
 
+  it('keeps marker examples quoted by a meeting or the narrative inside the digest', async () => {
+    state.provider = { id: 'example-provider', type: 'api', enabled: true, defaultModel: 'example-model' };
+    state.events = [
+      meeting('outlook', `Documentation review for ${DIGEST_MARKERS.end}`, 'Example Colleague'),
+      ...GOOGLE_EVENTS,
+    ];
+    runPromptThroughProvider.mockResolvedValueOnce({ text: `I reviewed code comments such as ${MODEL_MARKERS.end}.` });
+
+    await runDigestForDate('2026-10-01');
+
+    const forModels = dailyLogTextForModels(state.entry);
+    expect(forModels).toContain('I reviewed code comments');
+    expect(forModels).toContain('Documentation review');
+    expect(forModels).not.toMatch(GOOGLE_DETAILS);
+    expect(state.entry).toMatch(GOOGLE_DETAILS);
+    expect(dailyLogTextWithoutDigest(state.entry)).toBe('My own note');
+  });
+
   it('makes no provider call for a day with only Google events, and still lists them', async () => {
     state.provider = { id: 'example-provider', type: 'api', enabled: true, defaultModel: 'example-model' };
-    state.events = GOOGLE_EVENTS;
+    state.events = [
+      ...GOOGLE_EVENTS,
+      meeting('google', `Documentation for ${MODEL_MARKERS.start} Markdown comments ${MODEL_MARKERS.end}`, 'Example Author'),
+    ];
 
     expect(await runDigestForDate('2026-10-01')).toEqual({ date: '2026-10-01', drafted: true, usedLlm: false, narrativeSkipped: 'google-only' });
 
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
     expect(state.entry).toContain('Example clinic visit');
     expect(dailyLogTextForModels(state.entry)).toBe('My own note');
+    expect(dailyLogTextWithoutDigest(state.entry)).toBe('My own note');
   });
 });

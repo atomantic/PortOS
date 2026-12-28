@@ -186,16 +186,16 @@ it.each([
   expect(Boolean(screen.queryByText('Preview only — re-sync for full content'))).toBe(supported);
 });
 
-// Reads the CSP directive string the iframe's own document head carries —
-// the mechanism that actually blocks the fetch, independent of whether the
-// sanitizer regex also caught the source markup.
+function emailFrame() {
+  return screen.getByTitle('Email content');
+}
+
 function iframeCsp() {
-  const iframe = document.querySelector('iframe[title="Email content"]');
-  const meta = iframe.contentDocument.querySelector('meta[http-equiv="Content-Security-Policy"]');
+  const meta = emailFrame().contentDocument.head.querySelector('meta[http-equiv="Content-Security-Policy"]');
   return meta?.getAttribute('content') || '';
 }
 
-describe('MessageDetail SafeHtmlBody remote content blocking', () => {
+describe('MessageDetail SafeHtmlBody', () => {
   beforeEach(() => {
     // Happy DOM 21 disables iframe loading, including the blank document.
     // Supply only an inert writable document; keep remote frame loading disabled.
@@ -206,6 +206,58 @@ describe('MessageDetail SafeHtmlBody remote content blocking', () => {
     });
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it('keeps email formatting while dropping sender-controlled document and request settings', async () => {
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: [
+        '<meta http-equiv="refresh" content="invalid">',
+        '<meta name="referrer" content="unsafe-url">',
+        '<link rel="dns-prefetch" href="https://example.invalid">',
+        '<link rel="preconnect" href="https://example.invalid">',
+        '<base href="https://example.invalid">',
+        '<iframe srcdoc="Nested text"></iframe>',
+        '<script type="text/plain">Script data</script>',
+        '<svg><title>Image description</title></svg>',
+        '<p style="text-align: center">Hello <strong>Bob</strong></p>',
+        '<img/onload="" src="cid:inline-image" referrerpolicy="unsafe-url">',
+        '<a href="&#106;avascript:" id="unsupported-link">Label</a>',
+        '<a href="https://example.invalid/" ping="https://example.invalid/ping">Read more</a>',
+      ].join(''),
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    const frame = emailFrame();
+    const { head, body } = frame.contentDocument;
+    expect(frame).toHaveAttribute('sandbox', 'allow-same-origin');
+    expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(head.querySelectorAll('meta[name="referrer"]')).toHaveLength(1);
+    expect(head.querySelector('meta[name="referrer"]').getAttribute('content')).toBe('no-referrer');
+    expect(frame.contentDocument.querySelector('meta[http-equiv="refresh"], link, base, iframe, script, svg')).toBeNull();
+    expect(body.querySelector('meta')).toBeNull();
+    for (const directive of ['base-uri', 'form-action', 'object-src', 'frame-src']) {
+      expect(iframeCsp().split('; ')).toContain(`${directive} 'none'`);
+    }
+    expect(body.querySelector('p').style.textAlign).toBe('center');
+    expect(body.querySelector('strong').textContent).toBe('Bob');
+    expect(body.querySelector('img').getAttribute('src')).toBe('cid:inline-image');
+    expect(body.querySelector('img').hasAttribute('onload')).toBe(false);
+    expect(body.querySelector('img').hasAttribute('referrerpolicy')).toBe(false);
+    expect(body.querySelector('#unsupported-link').hasAttribute('href')).toBe(false);
+    expect(body.querySelector('a[href="https://example.invalid/"]').hasAttribute('ping')).toBe(false);
+  });
+
+  it('parses incomplete element names without joining them after removing blocked elements', async () => {
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: '<p>Keep this text</p><me<meta>ta><sc<script></script>ript><sv<svg></svg>g>',
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    const { body } = emailFrame().contentDocument;
+    expect(body.querySelector('meta, script, svg')).toBeNull();
+    expect(body.querySelector('p').textContent).toBe('Keep this text');
+  });
 
   it('blocks remote images by default via a restrictive CSP and shows the opt-in notice', async () => {
     renderMessage({

@@ -24,4 +24,14 @@ describe('dailyLogHasGoogleText (#27283)', () => {
     expect(dailyLogHasGoogleText(entry({ forModels: null, google: 'Placeholder event' }))).toBe(true);
     expect(dailyLogHasGoogleText(replaceMarkedSection('My note', 'Old digest', DIGEST_MARKERS))).toBe(true);
   });
+
+  it('keeps a quoted Google heading in the model region from counting as Google events', () => {
+    const content = entry({
+      forModels: 'Discussed the label _From Google Calendar and Gmail, kept out of AI features:_',
+      google: null,
+    });
+
+    expect(dailyLogHasGoogleText(content)).toBe(false);
+    expect(dailyLogTextForModels(content)).toContain('Discussed the label');
+  });
 });

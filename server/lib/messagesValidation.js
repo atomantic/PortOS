@@ -3,6 +3,7 @@
 import { z } from './schema/index.js';
 import { listViewSchema } from './queryValidation.js';
 import { isValidComposePattern, MESSAGE_COMPOSE_PATTERN_DEFAULTS } from './messageSelectorDefaults.js';
+import { isSingleLineEmailHeader } from './messageReplySubject.js';
 import { MESSAGE_ACCOUNT_TYPES, MESSAGE_TRIAGE_FILTERS, SLACK_APP_TOKEN_PATTERN, SLACK_CHANNEL_ID_PATTERN, SLACK_CHANNEL_SELECTION_LIMIT } from './messageTransport.js';
 
 // Express turns a repeated `?k=a&k=b` into an array; every field must be scalar
@@ -100,22 +101,24 @@ export const updateAccountSchema = z.object({
   }).optional()
 });
 
+const draftHeaderSchema = z.string().refine(isSingleLineEmailHeader, 'Use a single line without NUL characters.');
+
 export const createDraftSchema = z.object({
   accountId: z.string().guid(),
   replyToMessageId: z.string().nullish(),
   threadId: z.string().nullish(),
-  to: z.array(z.string()).optional().default([]),
-  cc: z.array(z.string()).optional().default([]),
-  subject: z.string().optional().default(''),
+  to: z.array(draftHeaderSchema).optional().default([]),
+  cc: z.array(draftHeaderSchema).optional().default([]),
+  subject: draftHeaderSchema.optional().default(''),
   body: z.string().optional().default(''),
   generatedBy: z.enum(['ai', 'manual']).optional().default('manual'),
   sendVia: z.enum(['api', 'playwright', 'bridge']).optional()
 });
 
 export const updateDraftSchema = z.object({
-  to: z.array(z.string()).optional(),
-  cc: z.array(z.string()).optional(),
-  subject: z.string().optional(),
+  to: z.array(draftHeaderSchema).optional(),
+  cc: z.array(draftHeaderSchema).optional(),
+  subject: draftHeaderSchema.optional(),
   body: z.string().optional(),
   status: z.enum(['draft', 'pending_review', 'approved']).optional()
 });
