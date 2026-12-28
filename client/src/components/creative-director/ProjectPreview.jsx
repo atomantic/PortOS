@@ -24,14 +24,14 @@ import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
  * SIBLINGS of the link, not descendants (nesting a control inside an <a> is
  * invalid HTML), and `z-10` keeps them above the card's stretched link.
  */
-export default function ProjectPreview({ project, to }) {
+export default function ProjectPreview({ project, to, compactEmpty = false }) {
   const [playing, setPlaying] = useState(false);
   const preview = selectProjectPreview(project);
   const aspectClass = to ? previewAspectClass(project?.aspectRatio) : 'h-full w-full';
   // The player covers the card's title link, so its controls stay usable.
   const playerClass = to ? aspectClass : `relative z-10 ${aspectClass}`;
   const frameClass = to ? 'rounded bg-port-bg border border-port-border' : '';
-  const mutedText = to ? 'text-port-text-muted' : 'text-gray-400';
+  const mutedText = to ? 'text-port-text-muted' : 'text-port-text-muted';
   const Frame = to ? Link : 'div';
 
   // The card keeps its identity across list updates (the grid keys on project
@@ -74,6 +74,14 @@ export default function ProjectPreview({ project, to }) {
     );
   }
 
+  if (compactEmpty && to && preview.kind === 'none') {
+    return (
+      <Link to={to} aria-label={`Open ${project?.name || 'project'}`} className="flex size-11 items-center justify-center rounded-lg bg-port-accent/10 text-port-accent hover:bg-port-accent/20">
+        <Film className="size-5" aria-hidden="true" />
+      </Link>
+    );
+  }
+
   // A `music` commission's output is an audio track, not a frame — render a
   // native <audio controls> so the run is playable/rateable in place (#2772).
   // The player is interactive, so it sits OUTSIDE the navigation <Link> (same
@@ -85,7 +93,7 @@ export default function ProjectPreview({ project, to }) {
       <div className={`relative ${aspectClass} ${frameClass} overflow-hidden flex flex-col items-center justify-center gap-2 p-3`}>
         <Frame
           {...(to ? { to, 'aria-label': `Open ${project?.name || 'project'}` } : {})}
-          className={`flex flex-col items-center gap-1 ${mutedText} hover:text-white focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded`}
+          className={`flex flex-col items-center gap-1 ${mutedText} hover:text-port-text focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded`}
         >
           <Music className="w-6 h-6 text-port-accent" aria-hidden="true" />
           <span className="text-[10px]">{preview.label}{durationSuffix}</span>
@@ -142,13 +150,13 @@ export default function ProjectPreview({ project, to }) {
           onClick={() => setPlaying(true)}
           aria-label={`Play ${preview.label}`}
           title={`Play ${preview.label}`}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 always-dark absolute z-10 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus:outline-hidden focus:ring-2 focus:ring-port-accent"
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-media-overlay-strong absolute z-10 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-full hover:ring-2 hover:ring-port-accent focus:outline-hidden focus:ring-2 focus:ring-port-accent"
         >
           <Play className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
       {preview.kind !== 'none' && (
-        <span className="always-dark absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] pointer-events-none">
+        <span className="port-media-overlay-strong absolute bottom-1 left-1 px-1.5 py-0.5 rounded text-[10px] pointer-events-none">
           {preview.label}
         </span>
       )}

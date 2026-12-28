@@ -11,10 +11,10 @@ const fields = [
 ];
 
 /** Shared one-source export; mount with key={videoId} when the source can change. */
-export default function VideoGifExport({ videoId, title = 'Make a GIF', initiallyOpen = false, initialDuration }) {
+export default function VideoGifExport({ videoId, title = 'Make a GIF', compact = false, initiallyOpen = false, initialDuration }) {
   if (!videoId) return null;
-  return <details open={initiallyOpen || undefined} className="rounded border border-port-border px-3 py-2">
-    <summary className="cursor-pointer py-1 text-sm font-medium text-port-accent">{title}</summary>
+  return <details open={initiallyOpen || undefined} className={compact ? 'min-w-0 open:w-full' : 'rounded border border-port-border px-3 py-2'}>
+    <summary className={`cursor-pointer py-1 font-medium text-port-accent ${compact ? 'text-xs hover:underline' : 'text-sm'}`}>{title}</summary>
     <GifForm key={videoId} videoId={videoId} initialDuration={initialDuration} />
   </details>;
 }

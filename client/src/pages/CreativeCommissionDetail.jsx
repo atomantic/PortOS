@@ -274,7 +274,7 @@ function CommissionDetail({ id }) {
   if (notFound) {
     return (
       <div className="max-w-6xl mx-auto text-center py-16">
-        <p className="text-gray-300 mb-3">That commission no longer exists.</p>
+        <p className="text-port-text mb-3">That commission no longer exists.</p>
         <Link to="/creative-commission" className="port-btn port-btn-primary gap-2">
           <ArrowLeft className="w-4 h-4" /> Back to commissions
         </Link>
@@ -287,8 +287,8 @@ function CommissionDetail({ id }) {
   if (!commission) {
     return (
       <div className="max-w-6xl mx-auto text-center py-16">
-        <p className="text-gray-300 mb-1">Couldn’t load this commission.</p>
-        <p className="text-gray-500 text-sm mb-4">{loadError?.message || 'Please try again.'}</p>
+        <p className="text-port-text mb-1">Couldn’t load this commission.</p>
+        <p className="text-port-text-muted text-sm mb-4">{loadError?.message || 'Please try again.'}</p>
         <div className="flex items-center justify-center gap-2">
           <button
             onClick={() => reloadCommission()}
@@ -296,7 +296,7 @@ function CommissionDetail({ id }) {
           >
             Retry
           </button>
-          <Link to="/creative-commission" className="inline-flex items-center gap-2 text-gray-400 hover:text-gray-200 px-3 py-1.5 text-sm">
+          <Link to="/creative-commission" className="inline-flex items-center gap-2 text-port-text-muted hover:text-port-text px-3 py-1.5 text-sm">
             <ArrowLeft className="w-4 h-4" /> Back to commissions
           </Link>
         </div>
@@ -305,21 +305,21 @@ function CommissionDetail({ id }) {
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="@container/commission max-w-7xl mx-auto space-y-5">
       {/* Header */}
       <div>
+        <Link to="/creative-commission" className="inline-flex items-center gap-1.5 text-xs text-port-text-muted hover:text-port-accent py-1">
+          <ArrowLeft className="w-3.5 h-3.5" /> Commissions
+        </Link>
         <PageHeader
-          leading={
-            <Link to="/creative-commission" className="inline-flex items-center gap-1.5 text-sm text-port-text-muted hover:text-port-text shrink-0">
-              <ArrowLeft className="w-4 h-4" /> Commissions
-            </Link>
-          }
+          className="px-0! pb-3"
+          titleBlockClassName="min-w-0 wrap-anywhere"
           icon={Sparkles}
           title={commission.name}
           subtitleOnMobile
           subtitle={
             <span className="inline-flex items-center gap-2.5 flex-wrap">
-              <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded font-normal ${commission.enabled ? 'bg-port-success/20 text-port-success' : 'bg-gray-700 text-gray-400'}`}>
+              <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded font-normal ${commission.enabled ? 'bg-port-success/20 text-port-success' : 'bg-port-bg text-port-text-muted'}`}>
                 {commission.enabled ? 'Active' : 'Paused'}
               </span>
               <span className="text-[10px] uppercase px-1.5 py-0.5 rounded font-normal bg-port-accent/20 text-port-accent">{describeOutput(commission)}</span>
@@ -335,8 +335,8 @@ function CommissionDetail({ id }) {
           actions={
             <div className="flex flex-wrap items-center gap-1">
               {running && <RenderPracticeOffer />}
-              {/* Below `lg` the configuration comes after every render. */}
-              <button type="button" onClick={() => configRef.current.scrollIntoView()} className="port-btn port-btn-secondary lg:hidden">Configure</button>
+              {/* In a narrow workspace the configuration comes after every render. */}
+              <button type="button" onClick={() => configRef.current.scrollIntoView()} className="port-btn port-btn-secondary @min-[62rem]/commission:hidden">Configure</button>
               <button
                 onClick={handleRunNow}
                 disabled={running || !!runBlockedReason}
@@ -350,7 +350,7 @@ function CommissionDetail({ id }) {
                 onClick={toggleEnabled}
                 title={commission.enabled ? commissionStopCopy(commission).pauseTitle : commissionStopCopy(commission).resumeTitle}
                 aria-label={commission.enabled ? 'Pause commission' : 'Resume commission'}
-                className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-gray-100"
+                className="size-11 inline-flex items-center justify-center text-port-text-muted hover:text-port-text"
               >
                 {commission.enabled ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
               </button>
@@ -367,7 +367,7 @@ function CommissionDetail({ id }) {
                   onClick={() => requestDelete(commission.id)}
                   title={commissionStopCopy(commission).deleteTitle}
                   aria-label={`Delete commission ${commission.name}`}
-                  className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 text-gray-400 hover:text-port-error"
+                  className="size-11 inline-flex items-center justify-center text-port-text-muted hover:text-port-error"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -392,10 +392,10 @@ function CommissionDetail({ id }) {
       </div>
 
       {/* Renders + Config — side-by-side on desktop, stacked on mobile. */}
-      <div className="flex flex-col lg:flex-row gap-6">
+      <div className="flex flex-col @min-[62rem]/commission:flex-row gap-6">
         {/* Renders — the headline: what this commission has actually produced. */}
         <section className="flex-1 space-y-3 min-w-0">
-          <h2 className="text-sm font-semibold text-port-text">{commission.sketchSet ? 'Sketches' : 'Renders'}</h2>
+          <h2 className="text-base font-semibold text-port-text">{commission.sketchSet ? 'Sketches' : 'Renders'}</h2>
           <RenderHistory
             runs={commission.runs}
             feedback={commission.feedback}
@@ -411,8 +411,8 @@ function CommissionDetail({ id }) {
         </section>
 
         {/* Configuration — the editable brief/schedule/generation. */}
-        <aside ref={configRef} className="scroll-mt-4 w-full lg:w-[380px] shrink-0 space-y-3">
-          <h2 className="text-sm font-semibold text-gray-200">Configuration</h2>
+        <aside ref={configRef} className="scroll-mt-4 w-full @min-[62rem]/commission:w-[360px] shrink-0 space-y-3">
+          <h2 className="text-base font-semibold text-port-text">Configuration</h2>
           <div className="bg-port-card border border-port-border rounded-lg p-4 max-w-none">
             <CommissionConfigForm
               form={form}
