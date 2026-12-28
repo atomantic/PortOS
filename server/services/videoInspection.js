@@ -39,10 +39,10 @@ const round2 = (n) => Number(n.toFixed(2));
 
 export const videoThumbnailUrl = (name) => `/data/video-thumbnails/${encodeURIComponent(name)}`;
 
-export const computeVideoFileKey = (videoPath, fileStat) =>
+const computeVideoFileKey = (videoPath, fileStat) =>
   createHash('sha256').update(`${videoPath}\0${fileStat.size}\0${fileStat.mtimeMs}`).digest('hex').slice(0, 16);
 
-export async function extractVideoKeyframe(ffmpeg, videoPath, atSec, outputPath, { timeoutMs = FFMPEG_FRAME_TIMEOUT_MS, inputOptions = [] } = {}) {
+async function extractVideoKeyframe(ffmpeg, videoPath, atSec, outputPath, { timeoutMs = FFMPEG_FRAME_TIMEOUT_MS, inputOptions = [] } = {}) {
   const result = await runFfmpegProcess({
     bin: ffmpeg,
     args: ['-hide_banner', '-loglevel', 'error', '-ss', Math.max(0, atSec).toFixed(2), ...inputOptions, '-i', videoPath, '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '3', '-y', outputPath],

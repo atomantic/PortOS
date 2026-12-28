@@ -8,7 +8,7 @@ export const WORK_KINDS = ['novel', 'short-story', 'screenplay', 'essay', 'treat
 export const WORK_STATUSES = ['idea', 'drafting', 'revision', 'adaptation', 'rendering', 'complete', 'archived'];
 // Library status filter (`?status=`): a comma list of WORK_STATUSES, or `active`
 // meaning every work that is neither complete nor archived (a work with no status included).
-export const WORK_STATUS_FILTER_ACTIVE = 'active';
+const WORK_STATUS_FILTER_ACTIVE = 'active';
 const INACTIVE_STATUSES = ['complete', 'archived'];
 
 /** `{ include }`, `{ exclude }`, or null when the value is not a valid filter. */

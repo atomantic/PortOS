@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 
-import { bucketEventsByDay, buildSubcalendarColorMap, eventChipStyle, eventOccursOnDay } from './calendarUtils';
+import { bucketEventsByDay, buildSubcalendarColorMap, eventChipStyle, eventKey, eventOccursOnDay } from './calendarUtils';
 import { chipColors, parseColor, contrastRatio, chipBackdrop } from '../../lib/chipContrast';
 
 describe('eventOccursOnDay', () => {
@@ -265,5 +265,11 @@ describe('eventChipStyle', () => {
       expect(style.borderColor).toMatch(/^rgb\(var\(--port-accent/);
       expect(style.backgroundColor).toMatch(/^rgb\(var\(--port-accent/);
     }
+  });
+});
+
+describe('eventKey', () => {
+  it('scopes the event id to its account id', () => {
+    expect(eventKey({ accountId: 'acct-1', id: 'evt-42' })).toBe('acct-1-evt-42');
   });
 });

@@ -170,9 +170,6 @@ const FAMILY_DEFINITIONS = [
   },
 ];
 
-/** Every family a record may store, `general` first. */
-export const THREEJS_MODEL_FAMILIES = FAMILY_DEFINITIONS;
-
 /**
  * Picker options, including `general`. The general entry carries no checklist —
  * it exists so "no narrowing" is an explicit, labelled choice rather than a

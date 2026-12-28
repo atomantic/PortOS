@@ -22,7 +22,7 @@ import { AUDIT_DEFINITIONS } from './auditCatalog.js';
 
 export const LANE_HEALTH_WINDOW_DAYS = 60;
 export const LANE_REFILE_WINDOW_DAYS = 30;
-export const LANE_HEALTH_FLAGGED_LIMIT = 10;
+const LANE_HEALTH_FLAGGED_LIMIT = 10;
 const DAY_MS = 86_400_000;
 const MIN_SHA_PREFIX = 7;
 

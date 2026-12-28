@@ -18,13 +18,13 @@ import { z } from '../lib/schema/index.js';
 import { historicalQualityReportSchema, qualityTieKey } from '../lib/auditQuality.js';
 
 export const APP_QUALITY_FILE_SCHEMA_VERSION = 3;
-export const APP_QUALITY_REPORT_VERSION = 1;
+const APP_QUALITY_REPORT_VERSION = 1;
 export const APP_QUALITY_SNAPSHOT_FILENAME = '.quality.json';
 export const APP_QUALITY_LEGACY_SNAPSHOT_FILENAME = 'quality-snapshot.json';
 export const APP_QUALITY_SNAPSHOT_MAX_BYTES = 16 * 1024 * 1024;
 export const QUALITY_COVERAGE_VALUES = Object.freeze(['broad', 'partial', 'unavailable', 'not-applicable']);
 export const QUALITY_CONFIDENCE_VALUES = Object.freeze(['low', 'medium', 'high']);
-export const MAX_QUALITY_SNAPSHOT_ROWS = 250000;
+const MAX_QUALITY_SNAPSHOT_ROWS = 250000;
 const MAX_CATEGORY_NAMES = 256;
 
 const REPOSITORY = /^[a-f0-9]{64}$/;

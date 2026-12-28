@@ -132,9 +132,6 @@ export { SPEED_LEDGER_FIELDS } from './usageFields.js';
 export const GROK_IMAGINE_IMAGE_MODEL = 'grok-imagine-image-2.0';
 export const GROK_IMAGINE_VIDEO_MODEL = 'grok-imagine-video-1.5';
 
-/** Recommended Antigravity image model. */
-export const AGY_IMAGEN_IMAGE_MODEL = 'imagen-3.0-generate-002';
-
 /**
  * Headline / lowest-resolution Imagine rates (USD). Higher resolutions cost
  * more; PortOS does not request a resolution, so the estimate is this tier.

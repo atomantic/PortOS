@@ -43,7 +43,7 @@ export async function saveCredentialBootstraps(apps) {
  * The stored slice with every entry the schema rejects dropped — a hand-edited
  * settings.json must not make every composite lookup throw.
  */
-export function normalizeCredentialBootstraps(raw) {
+function normalizeCredentialBootstraps(raw) {
   if (!isPlainObject(raw)) return {};
   return Object.fromEntries(Object.entries(raw).flatMap(([slug, app]) => {
     const result = credentialBootstrapsSettingsSchema.safeParse({ [slug]: app });

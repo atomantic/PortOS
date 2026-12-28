@@ -17,7 +17,7 @@ export function getMaintenanceStatus() {
   return { ...maintenance.status(), ...(agentDiskPressure && { agentDiskPressure }) };
 }
 
-export async function getMaintenanceStatusAsync() {
+async function getMaintenanceStatusAsync() {
   const [status, agentDiskPressure] = await Promise.all([
     maintenance.statusAsync(),
     maintenance.agentDiskPressureAsync(),
@@ -34,7 +34,7 @@ export function readinessProjection(status = getMaintenanceStatus()) {
     ...(agentDiskPressure && { agentDiskPressure }) };
 }
 
-export async function readinessProjectionAsync() {
+async function readinessProjectionAsync() {
   return readinessProjection(await getMaintenanceStatusAsync());
 }
 

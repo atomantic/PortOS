@@ -142,7 +142,7 @@ export const assessmentKey = (backend, modelId, tuningKey = '') =>
   (tuningKey ? `${backend}:${modelId}@${tuningKey}` : `${backend}:${modelId}`);
 
 /** The key of a stored record, from whichever fields it carries. */
-export const keyOfAssessment = (a) => assessmentKey(a?.backend, a?.modelId, a?.tuningKey || '');
+const keyOfAssessment = (a) => assessmentKey(a?.backend, a?.modelId, a?.tuningKey || '');
 
 // Move an unparseable store aside so a fresh one can be written without losing the old
 // contents. Best-effort: refusing the write would leave assessments permanently unusable.

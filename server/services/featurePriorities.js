@@ -38,7 +38,7 @@ import { incrementFeatureVisit, listFeatureUsageDays, pruneFeatureUsage } from '
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Rows older than this many days are deleted inline after each visit. */
-export const FEATURE_USAGE_RETENTION_DAYS = ACTIVITY_WINDOW_DAYS;
+const FEATURE_USAGE_RETENTION_DAYS = ACTIVITY_WINDOW_DAYS;
 
 // `YYYY-MM-DD` of the server's local calendar day at `now` (ms).
 const localDay = (now) => new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -131,7 +131,7 @@ const readPins = (settings) => {
  * `now` is the shifted local clock from `localClock`.
  * @returns {{ areas: object[], evidenceDays: number, minEvidenceDays: number }}
  */
-export function buildFeaturePriorities({ usageRows = [], pins = {}, enabledByFeature = {}, now }) {
+function buildFeaturePriorities({ usageRows = [], pins = {}, enabledByFeature = {}, now }) {
   const inWindow = usageRows.filter((row) => lastActiveAgeDays([row.day], now) !== null);
   const daysByArea = new Map();
   for (const row of inWindow) {

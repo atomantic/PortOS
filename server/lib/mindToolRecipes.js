@@ -31,7 +31,7 @@ const parameter = z.lazy(() => z.object({
 }));
 const path = z.array(z.string().regex(/^(?:[A-Za-z][A-Za-z0-9_-]{0,63}|0|[1-9][0-9]{0,5})$/)
   .refine((value) => !['constructor', 'prototype', '__proto__'].includes(value), 'reserved field')).max(8);
-export const mindToolRecipeBindingSchema = z.union([
+const mindToolRecipeBindingSchema = z.union([
   z.object({ literal: z.json() }).strict(),
   z.object({ input: key }).strict(),
   z.object({ step: key, path }).strict(),

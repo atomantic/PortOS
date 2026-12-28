@@ -12,7 +12,7 @@ import { POLLUTING_KEYS } from '../lib/objects.js';
 
 // === LOINC Code → Key Mapping ===
 
-export const LOINC_TO_KEY = {
+const LOINC_TO_KEY = {
   // Metabolic Panel
   '2345-7': 'glucose',
   '2339-0': 'glucose',             // Glucose [Mass/volume] in Blood

@@ -1,4 +1,6 @@
-import { getEventDayMinutes } from './calendarUtils';
+import { eventKey, getEventDayMinutes } from './calendarUtils';
+
+export { eventKey };
 
 export const START_HOUR = 0;
 export const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -23,10 +25,6 @@ export function openingMinute(events, days) {
     .filter(event => !event.isAllDay && new Date(event.startTime) >= day)
     .map(event => getEventDayMinutes(event, day)?.startMin ?? OPENING_MINUTE));
   return Math.min(OPENING_MINUTE, ...starts);
-}
-
-export function eventKey(event) {
-  return `${event.accountId}-${event.id}`;
 }
 
 /** Assign side-by-side columns to timed events that overlap on this day. */

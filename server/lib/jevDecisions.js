@@ -26,7 +26,7 @@ import { LAYA_MAX_INSTRUCTIONS_CHARS, LAYA_MAX_OPTION_CHARS, LAYA_MAX_OPTIONS } 
  * The tokenizer is not available here; this word count is the reviewable proxy,
  * and the shipped choices measure at most 28 tokens on the pinned tokenizer.
  */
-export const JEV_MAX_CHOICE_WORDS = 24;
+export const __JEV_MAX_CHOICE_WORDSForTests = 24;
 
 /**
  * `source` is the INGRESS CHANNEL a decision's premise arrives on, and it is

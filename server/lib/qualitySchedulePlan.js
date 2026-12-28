@@ -19,7 +19,7 @@ import { AUDIT_DEFINITIONS, AUDIT_SUGGESTED_AFTER, AUDIT_TASK_TYPE_LIST, default
 /** The task types the claim drain can be run through, in preference order. */
 export const CLAIM_DRAIN_TASK_TYPES = Object.freeze(['claim-work', 'claim-issue', 'plan-task']);
 
-export const DEFAULT_QUALITY_SCHEDULE_OPTIONS = Object.freeze({
+const DEFAULT_QUALITY_SCHEDULE_OPTIONS = Object.freeze({
   /** Checks per day. `null` spreads the selected checks evenly over seven days. */
   checksPerDay: null,
   /** Earliest and latest hour (inclusive) an audit slot may be placed in. */
@@ -178,7 +178,7 @@ function findFreeHourForward(target, { busy, taken }) {
  * a previous plan wrote, so switching the drain type — or turning it off — can
  * retire the old one without touching a claim cadence a human set by hand.
  */
-export const PLANNED_CLAIM_CRON = /^0 \d{1,2}(?:,\d{1,2})* \* \* \*$/;
+const PLANNED_CLAIM_CRON = /^0 \d{1,2}(?:,\d{1,2})* \* \* \*$/;
 export const isPlannedClaimCron = (interval) => typeof interval === 'string' && PLANNED_CLAIM_CRON.test(interval.trim());
 
 /**

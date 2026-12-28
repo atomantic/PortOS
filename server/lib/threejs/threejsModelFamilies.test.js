@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   GENERAL_FAMILY_ID,
-  THREEJS_MODEL_FAMILIES,
   THREEJS_MODEL_FAMILY_IDS,
   THREEJS_MODEL_FAMILY_OPTIONS,
   buildThreejsFamilyChecklist,
@@ -26,7 +25,12 @@ describe('the taxonomy itself', () => {
     // A family missing any one of these degrades to a worse-than-nothing
     // checklist: components with no aliases match nothing, and a family with no
     // orbit views cannot tell the user what to check.
-    for (const family of THREEJS_MODEL_FAMILIES) {
+    const families = THREEJS_MODEL_FAMILY_IDS
+      .filter((id) => id !== GENERAL_FAMILY_ID)
+      .map((id) => getThreejsModelFamily(id));
+    expect(families.length).toBeGreaterThan(0);
+    for (const family of families) {
+      expect(family).toBeTruthy();
       expect(family.components.length).toBeGreaterThanOrEqual(5);
       expect(family.materialZones.length).toBeGreaterThan(0);
       expect(family.reviewAxes.length).toBeGreaterThan(0);

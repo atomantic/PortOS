@@ -18,9 +18,9 @@ export const AGREEMENT_BIN_COUNT = 10;
 export const AGREEMENT_BIN_EDGES = Object.freeze(Array.from({ length: AGREEMENT_BIN_COUNT }, (_, index) => index / AGREEMENT_BIN_COUNT));
 
 /** A floor is suggested only where cumulative agreement is at least this percentage… */
-export const SUGGESTION_MIN_AGREEMENT_PERCENT = 95;
+const SUGGESTION_MIN_AGREEMENT_PERCENT = 95;
 /** …over at least this many compared observations. */
-export const SUGGESTION_MIN_COMPARED = 50;
+const SUGGESTION_MIN_COMPARED = 50;
 
 export const emptyAgreementBins = () => AGREEMENT_BIN_EDGES.map(() => ({ compared: 0, agreed: 0 }));
 

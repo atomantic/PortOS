@@ -198,7 +198,7 @@ export function normalizeHardwareRequirements(requirements) {
 }
 
 /** Merge requirement layers, with later explicit values taking precedence. */
-export function mergeHardwareRequirements(...layers) {
+function mergeHardwareRequirements(...layers) {
   return normalizeHardwareRequirements(Object.assign({}, ...layers));
 }
 

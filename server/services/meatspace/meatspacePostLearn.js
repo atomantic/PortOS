@@ -288,7 +288,10 @@ function reviewCard(card, passed, now) {
 
 /** Advance the schedule of every due card answered in already-scored tasks, in one write. */
 export async function applySessionToLearnCards(tasks, now = new Date()) {
-  const questions = tasks.filter(isLearnTask).flatMap(task => task.questions || []);
+  const questions = tasks
+    .filter(isLearnTask)
+    .flatMap(task => task.questions || [])
+    .filter(question => question?.unseen !== true);
   if (!questions.length) return { reviewed: 0 };
   const timezone = await getUserTimezone();
   return queueDeckWrite(async () => {

@@ -80,6 +80,8 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       '<div className={`overflow-hidden rounded-full ${tone}`}><i /><span style={{ background: color, width: `${percent}%` }}></span></div>;',
       'fileURLToPath(import.meta.url);',
       'fileURLToPath(new URL("./fixture.js", import.meta.url));',
+      'const __dirname = import.meta.dirname;',
+      'const __filename = import.meta.filename;',
       '<div role="tabpanel">Panel</div>;',
       "<section role={'tabpanel'}>Panel</section>;",
       '<div role={active ? "tabpanel" : undefined}>Panel</div>;',
@@ -145,6 +147,10 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       'fileURLToPath(new URL(file, dir));',
       "const urls = { local: new URL('./a.js', import.meta.url), remote: suppliedFileUrl }; function resolve(key) { return fileURLToPath(urls[key]); }",
       "const file = new URL('./b.js', import.meta.url); function fromArgument(file) { return fileURLToPath(file); }",
+      "const directDir = join(import.meta.dirname, '..');",
+      'const directFile = import.meta.filename;',
+      '"const __dirname = import.meta.dirname; const __filename = import.meta.filename;";',
+      '// const __dirname = import.meta.dirname; const __filename = import.meta.filename;',
       '<TabPanel prefix="demo" tabId="one">Panel</TabPanel>;',
       '<div role="tablist">Tabs</div>;',
       '"<div role=\\"tabpanel\\">Panel</div>";',
@@ -195,9 +201,15 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       [
         'fileURLToPath(import.meta.url);',
         'fileURLToPath(new URL("./fixture.js", import.meta.url));',
+        'const __dirname = import.meta.dirname;',
+        'let __filename = import.meta.filename;',
+        'function scoped() { var __dirname = import.meta.dirname; }',
         'fileURLToPath(new URL(file, dir));',
         "const urls = { local: new URL('./a.js', import.meta.url), remote: suppliedFileUrl }; function resolve(key) { return fileURLToPath(urls[key]); }",
         "const file = new URL('./b.js', import.meta.url); function fromArgument(file) { return fileURLToPath(file); }",
+        "const root = resolve(import.meta.dirname, '..');",
+        'const selfPath = import.meta.filename;',
+        '"const __dirname = import.meta.dirname;";',
       ].join('\n'),
     );
     const testFileResult = spawnSync(process.execPath, [
@@ -208,7 +220,13 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
     const { diagnostics: testFileDiagnostics } = JSON.parse(testFileResult.stdout);
     expect(testFileDiagnostics.map(({ category, severity, location }) => [
       category, severity, location?.start?.line,
-    ])).toEqual([['plugin', 'error', 1], ['plugin', 'error', 2]]);
+    ])).toEqual([
+      ['plugin', 'error', 1],
+      ['plugin', 'error', 2],
+      ['plugin', 'error', 3],
+      ['plugin', 'error', 4],
+      ['plugin', 'error', 5],
+    ]);
 
     for (const extension of ['js', 'jsx']) {
       const testFile = `legacyThree.test.${extension}`;

@@ -31,9 +31,9 @@ import { lastTimedCueEnd, lyricSectionSpans } from './lyricSectionSpans.js';
 
 const isTime = (value) => typeof value === 'number' && Number.isFinite(value);
 
-export const LYRIC_MARKER_LABEL_MAX = 120;
-export const LYRIC_MARKER_KIND_MAX = 32;
-export const LYRIC_MARKERS_MAX = 500;
+const LYRIC_MARKER_LABEL_MAX = 120;
+const LYRIC_MARKER_KIND_MAX = 32;
+const LYRIC_MARKERS_MAX = 500;
 
 // Ordered: `pre-chorus` must win over `chorus`.
 const SECTION_KINDS = [
@@ -96,7 +96,7 @@ function markersForTag(content, line) {
   return out;
 }
 
-export const LYRIC_VOICE_MAX = 60;
+const LYRIC_VOICE_MAX = 60;
 
 // A singer name: up to three words, each capitalized (or a lone letter/digit),
 // so `Singer A` and `Alice` qualify while `oh - yeah` and `[guitar riff]` do not.

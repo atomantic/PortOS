@@ -6,7 +6,7 @@
 
 import { isTruthyMeta } from '../lib/metadataFlags.js';
 
-export const RECOVERY_TASK_PREFIX = '[Recovery]';
+const RECOVERY_TASK_PREFIX = '[Recovery]';
 
 export function isRecoveryTask(task) {
   if (!task) return false;

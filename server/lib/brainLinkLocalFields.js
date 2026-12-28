@@ -18,7 +18,7 @@
  * and they are never shipped to one: another machine's clone path is wrong here,
  * and a peer-chosen `repoIntake` would run its instructions in a local agent.
  */
-export const BRAIN_LINK_MACHINE_LOCAL_FIELDS = Object.freeze([
+const BRAIN_LINK_MACHINE_LOCAL_FIELDS = Object.freeze([
   'localPath',
   'cloneStatus',
   'cloneError',

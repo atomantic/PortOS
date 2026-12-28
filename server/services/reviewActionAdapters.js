@@ -22,7 +22,7 @@ const operation = (id, label, available = true) => ({
   available,
 });
 
-export const canonicalActionId = (source, sourceRef) => `${source}:${sourceRef}`;
+const canonicalActionId = (source, sourceRef) => `${source}:${sourceRef}`;
 
 const reviewItemBase = (item, values) => ({
   ...values,

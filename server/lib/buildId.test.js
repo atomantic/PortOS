@@ -27,8 +27,7 @@ vi.mock('node:fs', async () => {
   };
 });
 
-const __dirname = import.meta.dirname;
-const DIST_DIR = join(__dirname, '..', '..', 'client', 'dist');
+const DIST_DIR = join(import.meta.dirname, '..', '..', 'client', 'dist');
 const INDEX_PATH = join(DIST_DIR, 'index.html');
 
 beforeEach(async () => {

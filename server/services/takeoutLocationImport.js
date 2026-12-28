@@ -111,7 +111,7 @@ export function friendlySemanticType(type) {
 // back to rounded lat/lng, then to the title — so two *different* places don't
 // collapse when a placeId is absent (on-device exports omit it for un-geocoded
 // stops). `title` is the already-resolved display label.
-export function placeIdentity({ placeId, lat, lng }, title) {
+function placeIdentity({ placeId, lat, lng }, title) {
   if (placeId) return placeId;
   if (lat !== null && lat !== undefined && lng !== null && lng !== undefined) return `${lat},${lng}`;
   return title;
@@ -297,7 +297,7 @@ const isLocationJsonEntry = (entryPath) => {
 // Read visit intermediates from an uploaded file (ZIP export or single JSON).
 // The ZIP path delegates the whole streaming lifecycle (teardown, autodrain,
 // per-entry await) to `collectZipEntries`, leaving only the match/parse callbacks.
-export async function readTakeoutVisits(file) {
+async function readTakeoutVisits(file) {
   if (!file?.path) return [];
   if (isZipUpload(file)) {
     const visits = [];

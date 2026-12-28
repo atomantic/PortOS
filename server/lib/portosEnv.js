@@ -60,7 +60,7 @@ export function parseEnvContents(contents) {
  * @param {string[]} lines
  * @returns {string}
  */
-export function appendEnvLines(base, lines) {
+function appendEnvLines(base, lines) {
   const text = String(base || '');
   if (lines.length === 0) return text;
   const separator = text.length === 0 || text.endsWith('\n') ? '' : '\n';

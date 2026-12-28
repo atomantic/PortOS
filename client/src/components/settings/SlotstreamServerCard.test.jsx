@@ -292,4 +292,101 @@ describe('SlotstreamServerCard', () => {
     expect(screen.getByText(/macOS with Apple Silicon/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Install Slotstream/ })).toBeNull();
   });
+
+  it.each(['0', '3', '-5', '513'])('rejects invalid memory cap %s before saving or starting Slotstream', (value) => {
+    const handlers = renderCard({
+      installed: true,
+      running: false,
+      supported: true,
+      cachedModels: ['qwen-moe'],
+    });
+    const memory = screen.getByLabelText('Memory cap (GB)');
+    const save = screen.getByRole('button', { name: /Save configuration/ });
+    const start = screen.getByRole('button', { name: /^Start Slotstream/ });
+
+    expect(memory).toHaveAttribute('min', '6');
+    expect(memory).toHaveAttribute('max', '512');
+    expect(memory).toHaveAttribute('aria-invalid', 'false');
+    expect(save).toBeEnabled();
+    expect(start).toBeEnabled();
+
+    fireEvent.change(memory, { target: { value } });
+    expect(memory).toHaveAttribute('aria-invalid', 'true');
+    expect(memory).toHaveAccessibleDescription('Enter a number from 6 to 512 GB, or leave blank to auto-size.');
+    expect(save).toBeDisabled();
+    expect(start).toBeDisabled();
+    fireEvent.click(save);
+    fireEvent.click(start);
+    expect(handlers.onSaveLaunch).not.toHaveBeenCalled();
+    expect(handlers.onStart).not.toHaveBeenCalled();
+
+    fireEvent.change(memory, { target: { value: '6' } });
+    expect(memory).toHaveAttribute('aria-invalid', 'false');
+    expect(save).toBeEnabled();
+    expect(start).toBeEnabled();
+    fireEvent.click(save);
+    expect(handlers.onSaveLaunch).toHaveBeenCalledWith({ model: null, memoryGb: 6 });
+
+    fireEvent.change(memory, { target: { value: '512' } });
+    expect(memory).toHaveAttribute('aria-invalid', 'false');
+    fireEvent.click(start);
+    expect(handlers.onStart).toHaveBeenCalledWith({ model: null, memoryGb: 512 });
+
+    fireEvent.change(memory, { target: { value: '' } });
+    expect(memory).toHaveAttribute('aria-invalid', 'false');
+    expect(save).toBeEnabled();
+    expect(start).toBeEnabled();
+    fireEvent.click(save);
+    expect(handlers.onSaveLaunch).toHaveBeenLastCalledWith({ model: null });
+  });
+
+  it('distinguishes malformed numeric text from a cleared memory cap', () => {
+    renderCard({
+      installed: true,
+      running: false,
+      supported: true,
+      cachedModels: ['qwen-moe'],
+    });
+    const memory = screen.getByLabelText('Memory cap (GB)');
+    const save = screen.getByRole('button', { name: /Save configuration/ });
+    const start = screen.getByRole('button', { name: /^Start Slotstream/ });
+
+    const badInput = vi.spyOn(memory.validity, 'badInput', 'get').mockReturnValueOnce(true);
+    fireEvent.input(memory);
+    expect(memory).toHaveAttribute('aria-invalid', 'true');
+    expect(memory).toHaveAccessibleDescription('Enter a number from 6 to 512 GB, or leave blank to auto-size.');
+    expect(save).toBeDisabled();
+    expect(start).toBeDisabled();
+    badInput.mockRestore();
+
+    fireEvent.input(memory, { target: { value: '' } });
+    expect(memory).toHaveAttribute('aria-invalid', 'false');
+    expect(save).toBeEnabled();
+    expect(start).toBeEnabled();
+  });
+
+  it('uses plain language without PM2 or filesystem path jargon', () => {
+    renderCard({ installed: false, running: false, supported: true });
+    const text = document.body.textContent;
+    expect(text).toContain('managed background service');
+    expect(text).toContain('Model weights download only on request');
+    expect(text).not.toMatch(/PM2|system PATH|data\/tools\/mtplx|unpinned bootstrap|~\/\.slotstream\/bin/);
+  });
+
+  it.each([
+    ['loading/absent status', null, {}, 'Status unavailable'],
+    ['unsupported host', { supported: false }, {}, 'Unavailable on this platform'],
+    ['not installed', { installed: false, running: false, supported: true }, {}, 'Not installed'],
+    ['stopped', { installed: true, running: false, supported: true, cachedModels: ['qwen-moe'] }, {}, 'Stopped'],
+    ['running', { installed: true, running: true, managed: true, supported: true }, {}, 'Running'],
+    ['external running', { installed: true, running: true, managed: false, supported: true }, {}, 'Running (external)'],
+    ['installing', { installed: false, running: false, supported: true }, { actionInProgress: 'runtime-install-slotstream' }, 'Installing'],
+    ['starting', { installed: true, running: false, supported: true, cachedModels: ['qwen-moe'] }, { actionInProgress: 'runtime-start-slotstream' }, 'Starting'],
+    ['stopping', { installed: true, running: true, managed: true, supported: true }, { actionInProgress: 'runtime-stop-slotstream' }, 'Stopping'],
+    ['uninstalling', { installed: true, running: false, supported: true, cachedModels: ['qwen-moe'] }, { actionInProgress: 'runtime-uninstall-slotstream' }, 'Uninstalling'],
+  ])('renders the RuntimeState header pill for %s', (_label, status, props, expectedPill) => {
+    renderCard(status, props);
+    const heading = screen.getByRole('heading', { name: /Slotstream/ });
+    expect(heading.parentElement).toHaveTextContent(expectedPill);
+  });
 });

@@ -25,18 +25,6 @@
 
 import { isEmbeddingModel } from './localModelHeuristics.js';
 
-/**
- * Fit verdicts. Deliberately four values, not a boolean:
- *   - `fits`         — at least one context length generated successfully
- *   - `does-not-fit` — every attempted context length failed for a resource
- *                      reason (OOM / load failure / timeout)
- *   - `incompatible` — the backend refused the model outright (wrong format,
- *                      unsupported architecture) — retrying with less context
- *                      or more RAM will not help
- *   - `unknown`      — nothing was measured
- */
-export const FIT_VERDICTS = ['fits', 'does-not-fit', 'incompatible', 'unknown'];
-
 /** Ranking intents, mirroring how people actually pick a local model. */
 export const ASSESSMENT_INTENTS = ['balanced', 'smartest', 'fastest', 'lightweight'];
 
@@ -986,7 +974,7 @@ export function reconcileFit(estimatedFit, measurement) {
 // The measured axes Models › Comparison can plot for a local runtime, each read from one
 // `performance` summary field. `tokenCounted` rates inherit the record's `tokensEstimated` flag;
 // first-token time is a clock reading and does not.
-export const LOCAL_PERFORMANCE_METRICS = Object.freeze({
+const LOCAL_PERFORMANCE_METRICS = Object.freeze({
   tokensPerSecond: { field: 'meanTokensPerSecond', noun: 'output (decode) tokens per second', tokenCounted: true },
   prefillTokensPerSecond: { field: 'meanPromptTokensPerSecond', noun: 'prompt (prefill) tokens per second', tokenCounted: true },
   ttftMs: { field: 'meanTtftMs', noun: 'time to first token in milliseconds', tokenCounted: false },

@@ -976,7 +976,7 @@ echo "If sidebar navigation failed, grant Accessibility permission to your termi
  *
  * Used by scaffold for generation and health check for detection.
  */
-export const XCODE_MANAGEMENT_SCRIPTS = [
+const XCODE_MANAGEMENT_SCRIPTS = [
   {
     name: XCODE_SCRIPT_NAME.deploy,
     description: 'TestFlight deployment',
@@ -1002,7 +1002,7 @@ export const XCODE_MANAGEMENT_SCRIPTS = [
 /**
  * Return the subset of management scripts that apply to a given app type.
  */
-export function scriptsForAppType(appType) {
+function scriptsForAppType(appType) {
   return XCODE_MANAGEMENT_SCRIPTS.filter(s => s.appTypes.includes(appType));
 }
 

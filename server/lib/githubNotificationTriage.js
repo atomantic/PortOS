@@ -251,7 +251,7 @@ export const AGENT_RULE_KINDS = Object.freeze(['review-request', 'security-alert
 // never move a thread out of it: they take done / mute / leave only, and a
 // matching one wins over the subject kind's rule. `approval_requested`, `invitation` and
 // `security_alert` have no kind: they are never acted on automatically.
-export const REASON_RULE_KIND_REASONS = Object.freeze({
+const REASON_RULE_KIND_REASONS = Object.freeze({
   'reason-comment': ['comment'],
   'reason-subscribed': ['subscribed', 'manual'],
   'reason-state-change': ['state_change'],

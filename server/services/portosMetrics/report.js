@@ -278,12 +278,39 @@ export function summarizeRecallHorizons(mastery, postConfig) {
   const memoryDisabled = isMemoryDisabled(postConfig);
 
   const reviews = mastery?.reviews;
-  const skills = reviews && typeof reviews === 'object'
-    ? {
+  let skills;
+  if (reviews && typeof reviews === 'object') {
+    const stages = SKILL_REVIEW_INTERVALS_DAYS.map((intervalDays) => {
+      const stage = Array.isArray(reviews.stages)
+        ? reviews.stages.find((entry) => entry?.intervalDays === intervalDays)
+        : null;
+      return {
+        intervalDays,
+        tracked: nonNegInt(stage?.tracked),
+        due: nonNegInt(stage?.due),
+        reviewsTaken: nonNegInt(stage?.reviewsTaken),
+        reviewsPassed: nonNegInt(stage?.reviewsPassed),
+        retentionPct: finite(stage?.retentionPct) ? round(stage.retentionPct) : null,
+      };
+    });
+    const reviewsTaken = finite(reviews.reviewsTaken)
+      ? nonNegInt(reviews.reviewsTaken)
+      : stages.reduce((sum, stage) => sum + stage.reviewsTaken, 0);
+    const reviewsPassed = finite(reviews.reviewsPassed)
+      ? nonNegInt(reviews.reviewsPassed)
+      : stages.reduce((sum, stage) => sum + stage.reviewsPassed, 0);
+    const refreshTaken = nonNegInt(reviews.refresh?.reviewsTaken);
+    const refreshPassed = nonNegInt(reviews.refresh?.reviewsPassed);
+    const refreshRetentionPct = refreshTaken
+      ? (finite(reviews.refresh?.retentionPct) ? round(reviews.refresh.retentionPct) : Math.round((refreshPassed / refreshTaken) * 100))
+      : null;
+    skills = {
       status: 'ok',
       windowDays: finite(reviews.windowDays) ? reviews.windowDays : 90,
       trackedCount: nonNegInt(reviews.trackedCount),
       dueCount: nonNegInt(reviews.dueCount),
+      reviewsTaken,
+      reviewsPassed,
       retentionPct: finite(reviews.retentionPct) ? round(reviews.retentionPct) : null,
       states: {
         fresh: nonNegInt(reviews.states?.fresh),
@@ -291,21 +318,20 @@ export function summarizeRecallHorizons(mastery, postConfig) {
         'needs-refresh': nonNegInt(reviews.states?.['needs-refresh']),
         permanent: nonNegInt(reviews.states?.permanent),
       },
-      stages: SKILL_REVIEW_INTERVALS_DAYS.map((intervalDays) => {
-        const stage = Array.isArray(reviews.stages)
-          ? reviews.stages.find((entry) => entry?.intervalDays === intervalDays)
-          : null;
-        return {
-          intervalDays,
-          tracked: nonNegInt(stage?.tracked),
-          due: nonNegInt(stage?.due),
-          reviewsTaken: nonNegInt(stage?.reviewsTaken),
-          reviewsPassed: nonNegInt(stage?.reviewsPassed),
-          retentionPct: finite(stage?.retentionPct) ? round(stage.retentionPct) : null,
-        };
-      }),
-    }
-    : { status: 'unavailable', reason: 'review-schedule-read-failed' };
+      stages,
+      refresh: {
+        reviewsTaken: refreshTaken,
+        reviewsPassed: refreshPassed,
+        retentionPct: refreshRetentionPct,
+      },
+      unattributed: {
+        reviewsTaken: nonNegInt(reviews.unattributed?.reviewsTaken),
+        reviewsPassed: nonNegInt(reviews.unattributed?.reviewsPassed),
+      },
+    };
+  } else {
+    skills = { status: 'unavailable', reason: 'review-schedule-read-failed' };
+  }
 
   const newMaterial = mastery?.newMaterial;
   const learn = configUnavailable
@@ -542,9 +568,21 @@ export function summarizeSkillRetention(reviews) {
   if (!reviews || typeof reviews !== 'object') {
     return { status: 'unavailable', reason: 'review-schedule-read-failed' };
   }
+  const reviewsTaken = finite(reviews.reviewsTaken)
+    ? nonNegInt(reviews.reviewsTaken)
+    : Array.isArray(reviews.stages)
+      ? reviews.stages.reduce((sum, stage) => sum + nonNegInt(stage?.reviewsTaken), 0)
+      : 0;
+  const reviewsPassed = finite(reviews.reviewsPassed)
+    ? nonNegInt(reviews.reviewsPassed)
+    : Array.isArray(reviews.stages)
+      ? reviews.stages.reduce((sum, stage) => sum + nonNegInt(stage?.reviewsPassed), 0)
+      : 0;
   return {
     status: 'ok',
-    retentionPct: finite(reviews.retentionPct) ? reviews.retentionPct : null,
+    reviewsTaken,
+    reviewsPassed,
+    retentionPct: finite(reviews.retentionPct) ? round(reviews.retentionPct) : null,
   };
 }
 

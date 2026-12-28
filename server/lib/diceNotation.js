@@ -13,9 +13,9 @@
 import { z } from './schema/index.js';
 import { ServerError } from './errorHandler.js';
 
-export const DICE_MAX_COUNT = 100;
-export const DICE_MIN_SIDES = 2;
-export const DICE_MAX_SIDES = 1000;
+const DICE_MAX_COUNT = 100;
+const DICE_MIN_SIDES = 2;
+const DICE_MAX_SIDES = 1000;
 
 const DICE_PATTERN = /^(\d+)d(\d+)([+-]\d+)?$/;
 

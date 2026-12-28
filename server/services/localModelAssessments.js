@@ -99,7 +99,7 @@ const GB = 2 ** 30;
 
 // Nominal context sizes, in approximate tokens. Three points is the minimum that shows a trend.
 // The route caps per-run overrides.
-export const DEFAULT_CONTEXT_TOKENS = [512, 4096, 16384];
+const DEFAULT_CONTEXT_TOKENS = [512, 4096, 16384];
 
 // Chars-per-token ratio used ONLY to size filler. No tokenizer exists, so nothing reports a token
 // measurement (see lib/localModelAssessment.js).

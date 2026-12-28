@@ -47,7 +47,7 @@ export const HOSTED_MEDIA_BACKENDS = Object.freeze(GENERATION_BACKENDS.filter(({
 
 export const CLOUD_IMAGE_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filter(({ image }) => image).map(({ id }) => id));
 export const CLOUD_VIDEO_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filter(({ video }) => video).map(({ id }) => id));
-export const CLOUD_AUDIO_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filter(({ audio }) => audio).map(({ id }) => id));
+const CLOUD_AUDIO_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filter(({ audio }) => audio).map(({ id }) => id));
 export const METERED_IMAGE_GEN_MODES = Object.freeze(HOSTED_MEDIA_BACKENDS.filter(({ image, metered }) => image && metered).map(({ id }) => id));
 
 const modeEnum = (ids) => Object.freeze(Object.fromEntries(ids.map(id => [id.toUpperCase(), id])));

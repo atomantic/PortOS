@@ -18,9 +18,9 @@
 import { z } from './schema/index.js';
 import { THREAD_PRIORITIES, isTerminalThreadStatus } from './brainThreads.js';
 
-export const HUMAN_ACTION_TAG = 'human-action';
+const HUMAN_ACTION_TAG = 'human-action';
 export const HUMAN_ACTION_SOURCE = 'human-action';
-export const HUMAN_ACTION_PLAN_TAG_PREFIX = 'plan:';
+const HUMAN_ACTION_PLAN_TAG_PREFIX = 'plan:';
 
 // A step that came due while the server was down still gets its reminder when
 // it boots, but not one from last month: past this, the row in Actions is the
@@ -29,9 +29,9 @@ export const HUMAN_ACTION_CATCH_UP_MS = 24 * 60 * 60 * 1000;
 
 // Node timers run off libuv's cached clock and can fire a millisecond or so
 // before `Date.now()` reaches the due time; a step this close counts as due.
-export const HUMAN_ACTION_EARLY_FIRE_MS = 1000;
+const HUMAN_ACTION_EARLY_FIRE_MS = 1000;
 
-export const HUMAN_ACTION_NOTES_MAX = 20000;
+const HUMAN_ACTION_NOTES_MAX = 20000;
 
 const planKey = z.string().trim().min(1).max(40)
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'planKey must be a lowercase dash slug');

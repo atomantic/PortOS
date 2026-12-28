@@ -14,7 +14,7 @@ const SUBJECT_MAX = 600;
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 const joined = (parts) => parts.map(text).filter(Boolean).join('. ');
 
-export const CREATIVE_KIND_DOMAIN = Object.freeze({
+const CREATIVE_KIND_DOMAIN = Object.freeze({
   [K.track]: 'music', [K.dawProject]: 'music',
   [K.htmlPage]: 'image', [K.codeAnimation]: 'video', [K.production]: 'video',
   [K.sprite]: 'image', [K.storySession]: 'text', [K.writersRoomDraft]: 'text',
@@ -26,7 +26,7 @@ const DRAFT_EXCERPT_MAX = 400;
 const isCreativeKind = (kind) => Object.hasOwn(CREATIVE_KIND_DOMAIN, kind);
 
 /** `{ kind, ref }` of a creative annotation key, or null for media and invalid keys. */
-export function parseCreativeKey(key) {
+function parseCreativeKey(key) {
   const idx = typeof key === 'string' ? key.indexOf(':') : -1;
   if (idx <= 0) return null;
   const kind = key.slice(0, idx);

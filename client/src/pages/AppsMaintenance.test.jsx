@@ -320,4 +320,64 @@ describe('AppsMaintenance', () => {
     expect(screen.queryByText(/No managed apps/)).not.toBeInTheDocument();
     expect(screen.queryByText(/No open issues/)).not.toBeInTheDocument();
   });
+
+  it('shows an inline warning and Retry button when provider loading fails and recovers on Retry', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      getProviders.mockRejectedValueOnce(new Error('Provider service down'));
+      renderAt('/apps/issues');
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/Could not load AI providers/);
+      expect(alert).toHaveTextContent(/Provider service down/);
+      expect(screen.queryByLabelText('Provider')).not.toBeInTheDocument();
+
+      getProviders.mockResolvedValueOnce({
+        activeProvider: 'claude',
+        providers: [
+          {
+            id: 'claude', name: 'Claude Code TUI', type: 'cli', command: 'claude', enabled: true,
+            models: ['claude-opus-5-6'], defaultModel: 'claude-opus-5-6',
+          },
+        ],
+      });
+
+      await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.getByLabelText('Provider')).toHaveValue('claude'));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('renders plain English copy without forge jargon for transient GitHub errors and retries the app', async () => {
+    api.getAppIssues.mockImplementation((id) => {
+      if (id === 'app-alpha') {
+        return Promise.resolve({
+          forge: 'github',
+          reason: 'gh-error',
+          transient: true,
+          headline: null,
+          remedy: null,
+          issues: [],
+        });
+      }
+      return Promise.resolve({ forge: 'github', reason: 'ok', transient: false, issues: [] });
+    });
+
+    renderAt('/apps/issues');
+
+    const failureText = await screen.findByText(/Could not reach GitHub\. Check your connection and try again\./);
+    const row = failureText.closest('div.flex');
+    expect(row.textContent).not.toMatch(/forge|\(gh-error\)|unrecognised|`/i);
+
+    const callsBefore = api.getAppIssues.mock.calls.length;
+    api.getAppIssues.mockImplementationOnce(() => Promise.resolve({
+      forge: 'github', reason: 'ok', transient: false, issues: [issue(11, 'Recovered issue')],
+    }));
+
+    await userEvent.click(within(row).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('region', { name: 'Alpha' })).toHaveTextContent('Recovered issue');
+    expect(api.getAppIssues.mock.calls.slice(callsBefore).map(([id]) => id)).toEqual(['app-alpha']);
+  });
 });
