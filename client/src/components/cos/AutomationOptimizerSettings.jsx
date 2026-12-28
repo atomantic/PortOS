@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { ExternalLink, Play } from '../icons';
 import toast from '../ui/Toast';
+import ListLoadError from '../ui/ListLoadError';
 import { triggerCosJob } from '../../services/apiAgents.js';
 import { useAutomationOptimizer } from '../../hooks/useAutomationOptimizer';
 import ConfigRow from './tabs/ConfigRow';
@@ -81,11 +82,11 @@ function RunWindowControl({ runWindow, onChange }) {
  * avoidance, and which managed apps the optimizer may tune.
  */
 export default function AutomationOptimizerSettings() {
-  const { state, loading, error, saveSettings } = useAutomationOptimizer();
+  const { state, loading, error, refetch, saveSettings } = useAutomationOptimizer();
   const [running, setRunning] = useState(false);
 
   if (loading && !state) return <p role="status" className="text-xs text-port-text-muted">Loading optimizer settings…</p>;
-  if (!state) return <p role="status" className="text-xs text-port-error">Optimizer settings could not load{error ? `: ${error}` : ''}.</p>;
+  if (!state) return <ListLoadError what="optimizer settings" error={error} onRetry={refetch} />;
 
   const { settings, maintainer, apps } = state;
   const excluded = new Set(settings.excludedAppIds);
