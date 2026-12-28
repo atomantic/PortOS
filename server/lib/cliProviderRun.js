@@ -133,6 +133,7 @@ export function pickCliProvider(providers, config = {}) {
  * @param {string} [args.cwd] - working directory for the child process
  * @param {string[]} [args.extraArgs] - extra argv appended after the built args (e.g. `--allowedTools …`)
  * @param {number} [args.timeoutMs] - SIGTERM after this many ms (default 300000)
+ * @param {AbortSignal} [args.signal] - Cancels the run and signals the CLI or its bootstrap group.
  * @param {number|null} [args.inactivityTimeoutMs] - When set, output refreshes this silence deadline instead of a wall-clock cap.
  * @param {() => void} [args.onActivity] - Notify a shared review budget of output activity (no stream contents).
  * @param {(chunk: string, stream: 'stdout'|'stderr') => void} [args.onData] - live output callback
@@ -145,8 +146,10 @@ export function pickCliProvider(providers, config = {}) {
  * @returns {Promise<{ text: string, exitCode: number, stderr: string, partial: boolean, stderrTail: string } | { error: string, exitCode?: number, stderr?: string, stderrTail?: string }>}
  */
 export function runCliProviderPrompt(args = {}) {
-  const { provider, model = null, prompt, cwd, extraArgs = [], timeoutMs = 300000, onData, baseEnv = process.env, safetyProfile = null, bootstrapEnv = null, exactPins = false, codeReview = false, inactivityTimeoutMs = null, onActivity } = args;
+  const { provider, model = null, prompt, cwd, extraArgs = [], timeoutMs = 300000, signal, onData, baseEnv = process.env, safetyProfile = null, bootstrapEnv = null, exactPins = false, codeReview = false, inactivityTimeoutMs = null, onActivity } = args;
 
+  const cancelled = { error: 'Provider call cancelled' };
+  if (signal?.aborted) return Promise.resolve(cancelled);
   if (!provider?.command) {
     return Promise.resolve({ error: 'Provider has no command configured' });
   }
@@ -277,13 +280,12 @@ export function runCliProviderPrompt(args = {}) {
     // shutdown driven by a signal to THAT group would otherwise orphan it (#7496).
     trackDetachedGroup(child, processGroup);
 
-    // Single settlement gate — the timer, spawn error, and close handler all
-    // race. Without it a SIGKILL that doesn't kill synchronously lets the
-    // timer fire later and settle an already-settled promise.
+    // Cancellation, the timer, spawn error, and close handler share cleanup.
     const done = (result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       cleanupPromptFile();
       resolve(codeReview ? { ...result, diagnostics: { cli: { ...progress,
         ...(streamFormat === GROK_STREAMING_JSON_FORMAT ? grokReviewProgress(stdout) : {}),
@@ -293,6 +295,10 @@ export function runCliProviderPrompt(args = {}) {
       } } } : result);
     };
 
+    const onAbort = () => {
+      killProcessTree(child, 'SIGTERM', { processGroup });
+      done({ ...cancelled, text: stdout.trim(), stderr, stderrTail: stderrTailOf(stderr) });
+    };
     const timer = setTimeout(() => {
       if (!child.killed) killProcessTree(child, 'SIGTERM', { processGroup });
       done({ ...(codeReview ? { code: 'REVIEWER_PROCESS_TIMEOUT' } : {}), error: idleWindowMs ? `Provider call inactive for ${idleWindowMs}ms` : `Provider call timed out after ${timeoutMs}ms`, text: stdout.trim(), stderr, stderrTail: stderrTailOf(stderr) });
@@ -307,19 +313,6 @@ export function runCliProviderPrompt(args = {}) {
     child.on('error', (err) => done({ error: `Failed to spawn ${spawnCommand}: ${err.message}` }));
     child.stdout?.on('data', (d) => { noteOutput(d, 'stdout'); const t = d.toString(); stdout += t; onData?.(t, 'stdout'); });
     child.stderr?.on('data', (d) => { noteOutput(d, 'stderr'); const t = d.toString(); stderr += t; onData?.(t, 'stderr'); });
-
-    // Swallow EPIPE on stdin (child gone before/while we write) — the close/
-    // error handler is the authoritative settle point. See guardChildStdin.
-    guardChildStdin(child);
-    try {
-      // When grok is delivered via a Windows temp file, the prompt is already on
-      // disk — just close stdin instead of writing it.
-      if (useStdin) child.stdin.write(prompt);
-      child.stdin.end();
-    } catch {
-      // Synchronous write failure (e.g. already-destroyed stdin) — let the
-      // 'error'/'close' handler settle the promise with the real cause.
-    }
 
     child.on('close', (code) => {
       if (settled) return;
@@ -357,5 +350,20 @@ export function runCliProviderPrompt(args = {}) {
         ...(streamFormat ? { streamFormat } : {}),
       });
     });
+
+    // Swallow EPIPE on stdin (child gone before/while we write) — the close/
+    // error handler is the authoritative settle point. See guardChildStdin.
+    guardChildStdin(child);
+    if (signal?.aborted) return onAbort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      // When grok is delivered via a Windows temp file, the prompt is already on
+      // disk — just close stdin instead of writing it.
+      if (useStdin) child.stdin.write(prompt);
+      child.stdin.end();
+    } catch {
+      // Synchronous write failure (e.g. already-destroyed stdin) — let the
+      // 'error'/'close' handler settle the promise with the real cause.
+    }
   });
 }

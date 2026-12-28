@@ -59,6 +59,7 @@ const GROUP_KILL_GRACE_MS = 5_000;
 const PATCH_SHUTDOWN_TIMEOUT_MS = 249_000;
 let checkTimer = null;
 let shuttingDown = false;
+const shutdownController = new AbortController();
 let stopUi;
 let historyTail = Promise.resolve();
 // The repair in flight, so a shutdown can record it as interrupted.
@@ -311,6 +312,7 @@ function runRepairAgent({ processName, picked, prompt, worktreePath, childEnv, o
     prompt,
     cwd: worktreePath,
     baseEnv: childEnv,
+    signal: shutdownController.signal,
     timeoutMs: 600000, // 10 min — a fix may need several read/edit cycles
     onData: (chunk, stream) => {
       if (stream === 'stderr') {
@@ -337,7 +339,11 @@ function validateRepair(result, diff, childEnv, provider) {
 
 async function verifyRepair(processName, verifyCommand, worktreePath, docker, outputBuffer) {
   console.log(`🧪 [Autofixer] Verifying ${processName} fix: ${verifyCommand}`);
-  const verify = await runVerifyCommand(verifyCommand, worktreePath, { dataDir: DATA_DIR, docker });
+  const verifyPromise = runVerifyCommand(verifyCommand, worktreePath, {
+    dataDir: DATA_DIR, docker, signal: shutdownController.signal,
+  });
+  activeRepair.verifyPromise = verifyPromise;
+  const verify = await verifyPromise;
   if (!shuttingDown) {
     if (!verify.contained) console.warn(`🛑 [Autofixer] ${verify.output}`);
     outputBuffer.push(`\n[VERIFY exit ${verify.code}]\n${verify.output}`);
@@ -662,6 +668,7 @@ async function main() {
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  shutdownController.abort();
   if (checkTimer) {
     clearTimeout(checkTimer);
     checkTimer = null;
@@ -695,10 +702,12 @@ async function shutdown() {
     }
     // Worktree removal is left to the next startup's sweep.
     if (activeRepair) {
-      const { outputBuffer, ...repair } = activeRepair;
+      const { outputBuffer, verifyPromise, ...repair } = activeRepair;
       await recordInterrupted({ ...repair, output: outputBuffer.join('') }).catch((err) => {
         console.error(`❌ [Autofixer] Could not record interrupted session: ${err.message}`);
       });
+      // The verifier settles only after its containment cleanup finishes.
+      await verifyPromise?.catch(() => {});
     }
     await historyTail;
   };

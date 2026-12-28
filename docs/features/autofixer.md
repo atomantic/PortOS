@@ -13,6 +13,8 @@ It runs as its own process, `portos-autofixer`, so it keeps working when `portos
 
 A process that was just repaired is left alone for 30 minutes, so a failing fix does not loop.
 
+Stopping or restarting the Autofixer cancels any running repair CLI or verification command. The Autofixer records the interrupted repair and gives verification up to 15 seconds to clean up before forcing exit.
+
 ## Dashboard
 
 Open **Dev Tools → Autofixer** (port 5560). It lists the processes with their status, streams the logs of the one you select, and can restart or stop it. **History** shows each fix with its patch, and **Apply and restart** or **Discard** for a staged one. Logs and actions need an operator session, or a genuine local connection when no password is set.
