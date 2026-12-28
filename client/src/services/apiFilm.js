@@ -7,9 +7,8 @@ import { request } from './apiCore.js';
 
 const enc = encodeURIComponent;
 
-const ingredientsPath = id => `/writers-room/works/${enc(id)}/film/ingredients`;
-export const getFilmIngredients = (id, options = {}) => request(ingredientsPath(id), options);
-export const rateFilmIngredient = (id, input, options = {}) => request(ingredientsPath(id), {
+export const getFilmIngredients = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/ingredients`, options);
+export const rateFilmIngredient = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/ingredients`, {
   ...options, method: 'PATCH', body: JSON.stringify(input),
 });
 
