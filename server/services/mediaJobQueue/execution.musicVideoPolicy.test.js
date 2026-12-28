@@ -20,6 +20,22 @@ describe('assertMusicVideoJobPolicy generated-video allowance', () => {
     await expect(assertMusicVideoJobPolicy('video', tagged())).rejects.toMatchObject({ code: 'MUSIC_VIDEO_NO_VIDEO_TOOL' });
   });
 
+  it.each(['mp-example', 'mv-example'])('admits painted release thumbnail %s without a music video project lookup', async (projectId) => {
+    project = null;
+    await expect(assertMusicVideoJobPolicy('image', {
+      musicVideo: { projectId, youtubeThumbnail: { requestId: 'thumbnail-request' } },
+    })).resolves.toBeUndefined();
+  });
+
+  it('does not exempt footage, scene or cast requests carrying a thumbnail marker', async () => {
+    project = null;
+    const artwork = { projectId: 'mp-example', youtubeThumbnail: { requestId: 'thumbnail-request' } };
+    await expect(assertMusicVideoJobPolicy('video', { musicVideo: artwork })).rejects.toThrow('Music Video project not found');
+    await expect(assertMusicVideoJobPolicy('image', { musicVideo: { ...artwork, sceneId: 'scene-example' } })).rejects.toThrow('Music Video project not found');
+    await expect(assertMusicVideoJobPolicy('image', { musicVideo: { ...artwork, castAndSets: { requestId: 'cast-request' } } })).rejects.toThrow('Music Video project not found');
+    await expect(assertMusicVideoJobPolicy('image', { musicVideo: { projectId: 'mp-example', youtubeThumbnail: {} } })).rejects.toThrow('Music Video project not found');
+  });
+
   it('lets frames and cover art through, and a video job when video is allowed', async () => {
     project = { id: 'p1', mediaMode: 'code-images-video', automation: { tools: ['image:x'] } };
     await expect(assertMusicVideoJobPolicy('image', tagged())).resolves.toBeUndefined();

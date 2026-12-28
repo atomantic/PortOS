@@ -76,6 +76,47 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).get(`${releases}/mp-original`)).body.publishKit.skippedTargets).toBeUndefined();
   });
 
+  it('queues Paint the title from a film release using the actual artwork admission policy', async () => {
+    const { __setYoutubeThumbnailDepsForTests } = await import('../services/musicVideo/youtubeThumbnail.js');
+    const { assertMusicVideoJobPolicy } = await import('../services/mediaJobQueue/execution.js');
+    const { registerMediaRuntimeModules, MEDIA_RUNTIME_MODULES } = await import('../services/bootHookRegistry.js');
+    const getMusicVideoProject = vi.fn(async () => null);
+    registerMediaRuntimeModules(Object.fromEntries(MEDIA_RUNTIME_MODULES.map(name => [
+      name, async () => name === 'musicVideoProjects' ? { getProject: getMusicVideoProject } : {},
+    ])));
+    const enqueue = vi.fn(async ({ kind, params }) => {
+      await assertMusicVideoJobPolicy(kind, params);
+      return { jobId: 'job-painted-thumbnail' };
+    });
+    await request(app).patch(copy).send({ youtube: { title: 'Film title' } });
+    state.records.get('mp-original').publishKit.thumbnails = ['frame.jpg'];
+    await mkdir(PATHS.videoThumbnails, { recursive: true });
+    await writeFile(join(PATHS.videoThumbnails, 'frame.jpg'), 'synthetic reference');
+    __setYoutubeThumbnailDepsForTests({
+      getSettings: async () => ({}), defaultRoute: async () => ({ mode: 'codex', model: null }),
+      imageParams: async (_settings, route, common) => ({ ...common, mode: route.mode }),
+      enqueue, jobStatus: async () => 'queued',
+    });
+    try {
+      const res = await request(app).post('/api/music-video/mp-original/publish-kit/youtube-thumbnail/paint').send({
+        source: { kind: 'thumbnail', filename: 'frame.jpg' }, title: 'Film title',
+      });
+      expect(res.status).toBe(200);
+      expect(enqueue).toHaveBeenCalledOnce();
+      expect(getMusicVideoProject).not.toHaveBeenCalled();
+      const [job] = enqueue.mock.calls[0];
+      const requestId = job.params.musicVideo.youtubeThumbnail.requestId;
+      expect(job).toMatchObject({ kind: 'image', owner: 'music-video-youtube-thumbnail:mp-original', params: {
+        musicVideo: { projectId: 'mp-original', youtubeThumbnail: { requestId } },
+        referenceImagePaths: [join(PATHS.videoThumbnails, 'frame.jpg')],
+      } });
+      expect(res.body.project.publishKit.youtubeThumbnail.pending).toMatchObject({ requestId, jobId: 'job-painted-thumbnail' });
+      expect(state.records.get('mp-original').publishKit.youtubeThumbnail.lastError).toBeNull();
+    } finally {
+      __setYoutubeThumbnailDepsForTests({});
+    }
+  });
+
   it('uses the full master and social encode for drafts and refuses a skipped platform', async () => {
     const { project } = (await request(app).patch(copy).send({
       youtube: { title: 'The complete opening' }, linkedin: { post: 'Take a look' },

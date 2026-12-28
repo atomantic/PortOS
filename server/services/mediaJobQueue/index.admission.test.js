@@ -366,6 +366,24 @@ describe('mediaJobQueue', () => {
     expect(getProject).not.toHaveBeenCalled();
   });
 
+  it.each(['mp-example', 'mv-example'])('admits and dispatches painted release thumbnail %s through the artwork queue', async (projectId) => {
+    const { getProject } = await import('../musicVideo/projects/projects.js');
+    const original = getProject.getMockImplementation();
+    getProject.mockClear().mockResolvedValue(null);
+    try {
+      stubs.generateImage.mockResolvedValue({});
+      const params = { prompt: 'Synthetic thumbnail', musicVideo: { projectId, youtubeThumbnail: { requestId: 'req-example' } } };
+      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params, owner: `music-video-youtube-thumbnail:${projectId}` });
+      await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+      expect(stubs.generateImage.mock.calls[0][0].musicVideo).toEqual(params.musicVideo);
+      expect(getProject).not.toHaveBeenCalled();
+      imageGenEvents.emit('completed', { generationId: jobId, filename: 'painted.jpg', inputProcessSettled: true });
+      await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
+    } finally {
+      getProject.mockImplementation(original);
+    }
+  });
+
   it('rejects an unreviewed music-video scene before queue admission and rechecks delayed dispatch', async () => {
     const { assertMusicVideoSceneReview } = await import('../musicVideo/production/productionReviewService.js');
     const request = { kind: 'video', params: { prompt: 'Synthetic scene', musicVideo: { projectId: 'mv-example', sceneId: 'scene-example' } } };

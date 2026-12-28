@@ -310,10 +310,19 @@ export const installVideoExecutionRecorder = () => setVideoExecutionRecorder({
 });
 
 export async function assertMusicVideoJobPolicy(kind, params) {
-  // Release cover art is not footage in the video, so the media mode (what the
-  // video itself may contain) does not govern it. Every enqueuer (Board dispatch, Refine clip,
-  // Retry, Extend take) passes this gate, so it holds the media mode and the generated-video allowance.
-  if (params?.musicVideo?.projectId && !params.musicVideo.coverArt && ['image', 'video'].includes(kind)) {
+  // Release artwork is not footage in the video, so the footage media policy
+  // does not govern it. A painted thumbnail uses the publishing owner's ID
+  // (which can be a film/timeline release, not a Music Video project).
+  // The artwork hook's exact image tag contains only the project and request
+  // identity; a mixed footage tag must still pass the ordinary footage gate.
+  const tag = params?.musicVideo;
+  const thumbnailRequest = tag?.youtubeThumbnail?.requestId;
+  const isPaintedThumbnail = kind === 'image' && typeof thumbnailRequest === 'string'
+    && thumbnailRequest.trim().length > 0
+    && Object.keys(tag).every(key => key === 'projectId' || key === 'youtubeThumbnail');
+  // Every footage enqueuer (Board dispatch, Refine clip, Retry, Extend take)
+  // passes this gate, so the media mode and generated-video allowance still hold.
+  if (tag?.projectId && !tag.coverArt && !isPaintedThumbnail && ['image', 'video'].includes(kind)) {
     const { getProject } = await loadMediaRuntimeModule('musicVideoProjects');
     const project = await getProject(params.musicVideo.projectId);
     if (!project) throw new Error('Music Video project not found');
