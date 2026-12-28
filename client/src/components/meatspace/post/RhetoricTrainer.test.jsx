@@ -254,4 +254,74 @@ describe('RhetoricTrainer', () => {
     expect(saved.questions.every((question) => question.evaluation?.overallScore === 82)).toBe(true);
     await findEnabledByRole('button', { name: 'Continue Brain Training' });
   });
+
+  it('calls onPracticeStart once on the first submitted attempt and hides Finish & save until 1 attempt is saved', async () => {
+    const onPracticeStart = vi.fn();
+    render(<RhetoricTrainer {...props} mode="diacope" onPracticeStart={onPracticeStart} />);
+    await waitFor(() => expect(screen.getByText('Prompt 1')).toBeInTheDocument());
+
+    expect(onPracticeStart).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Your attempt'), { target: { value: 'First attempt.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rate 4 out of 5' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save attempt & next/i }));
+
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Finish & save' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Your attempt'), { target: { value: 'Second attempt.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rate 5 out of 5' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save attempt & next/i }));
+
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for in-flight evaluations on Finish & save, submits only answered items, and retries a failed save on Continue', async () => {
+    let resolveEval;
+    evaluateRhetoricAttempt.mockImplementationOnce(() => new Promise((resolve) => { resolveEval = resolve; }));
+    submitTrainingEntry
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({});
+    const onContinue = vi.fn();
+    const evaluatorConfig = {
+      rhetoricEvaluator: { enabled: true, providerId: 'example-provider', model: 'example-model', effort: 'high' },
+    };
+    const evaluation = {
+      overallScore: 88,
+      dimensions: ['form', 'image', 'sound'].map((id) => ({ id, score: 88, feedback: 'Clear.' })),
+      summary: 'Strong early attempt.',
+      provenance: { rubricVersion: 'rhetoric-evaluator-v1', providerId: 'example-provider', model: 'example-model', effort: 'high' },
+    };
+
+    render(<RhetoricTrainer {...props} mode="meter" config={evaluatorConfig} onContinue={onContinue} />);
+    await waitFor(() => expect(screen.getByText('Prompt 1')).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText('Your attempt'), { target: { value: 'Partial attempt 1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rate 4 out of 5' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save attempt & next/i }));
+    await waitFor(() => expect(evaluateRhetoricAttempt).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+    expect(screen.getByText('Round complete')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Saving report…' })).toBeDisabled();
+    expect(submitTrainingEntry).not.toHaveBeenCalled();
+
+    resolveEval({ evaluation });
+    await waitFor(() => expect(submitTrainingEntry).toHaveBeenCalledTimes(1));
+    expect(submitTrainingEntry.mock.calls[0][0]).toMatchObject({
+      module: 'rhetoric',
+      drillType: 'rhetoric-meter',
+      questionCount: 1,
+      correctCount: 1,
+    });
+    expect(submitTrainingEntry.mock.calls[0][0].questions).toHaveLength(1);
+    expect(submitTrainingEntry.mock.calls[0][0].questions[0].evaluation?.overallScore).toBe(88);
+    expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+
+    const continueBtn = await findEnabledByRole('button', { name: 'Continue Brain Training' });
+    fireEvent.click(continueBtn);
+    await waitFor(() => expect(submitTrainingEntry).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
+  });
 });

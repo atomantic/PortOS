@@ -1,5 +1,5 @@
 import ProgressBar from '../../../ui/ProgressBar.jsx';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { ChevronLeft, Check, RotateCw } from '../../../icons';
 import { submitMemoryPractice } from '../../../../services/apiMeatspace.js';
 import useSwapFocus from '../../../../hooks/useSwapFocus.js';
@@ -11,7 +11,7 @@ import { weakestFirstElements } from './elementsData';
 // ELEMENT STUDY MODE (flash cards — flip to reveal, self-rate)
 // =============================================================================
 
-export default function ElementStudyMode({ item, mastery, onBack, onComplete }) {
+export default function ElementStudyMode({ item, mastery, onBack, onComplete, onPracticeStart }) {
   const elementMap = item.content?.elementMap || {};
 
   // Build the study deck once per item/mastery. Without memoization the
@@ -30,6 +30,7 @@ export default function ElementStudyMode({ item, mastery, onBack, onComplete }) 
   const [flipped, setFlipped] = useState(false);
   const [results, setResults] = useState([]);
   const [startTime] = useState(Date.now());
+  const startedRef = useRef(false);
   const swapRef = useSwapFocus(`${idx} ${flipped}`);
 
   const { ensureSaved, saveError } = useCompletionSave(cards.length > 0 && idx >= cards.length, () => [
@@ -104,6 +105,10 @@ export default function ElementStudyMode({ item, mastery, onBack, onComplete }) 
   const frontLabel = card.showSymbolFront ? 'What element?' : 'What symbol?';
 
   function rate(known) {
+    if (!startedRef.current) {
+      startedRef.current = true;
+      onPracticeStart?.();
+    }
     setResults(prev => [...prev, { correct: known, element: card.symbol, name: info.name }]);
     setIdx(prev => prev + 1);
     setFlipped(false);

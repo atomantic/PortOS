@@ -11,7 +11,7 @@ import { selectElementFlashDeck } from './elementsData';
 // ELEMENT FLASH MODE
 // =============================================================================
 
-export default function ElementFlashMode({ item, mastery, onBack, onComplete }) {
+export default function ElementFlashMode({ item, mastery, onBack, onComplete, onPracticeStart }) {
   const elementMap = item.content?.elementMap || {};
 
   // Own the queue for this mounted practice session so answers can schedule
@@ -30,11 +30,14 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
   const [answer, setAnswer] = useState('');
   const [showResult, setShowResult] = useState(null);
   const [results, setResults] = useState([]);
+  const [endedEarly, setEndedEarly] = useState(false);
   const [startTime] = useState(Date.now());
   const inputRef = useRef(null);
   const verdictRef = useRef(null);
+  const startedRef = useRef(false);
+  const isComplete = endedEarly || idx >= questions.length;
 
-  const { ensureSaved, saveError } = useCompletionSave(results.length > 0 && idx >= questions.length, () => [
+  const { ensureSaved, saveError } = useCompletionSave(results.length > 0 && isComplete, () => [
     () => submitMemoryPractice(item.id, {
       mode: 'element-flash', chunkId: null,
       results: results.map(r => ({ correct: r.correct, element: r.element, expected: r.expected, answered: r.answered, ...(r.retry ? { retry: true } : {}) })),
@@ -76,7 +79,7 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showResult, next]);
 
-  if (idx >= questions.length) {
+  if (isComplete) {
     const correct = results.filter(r => r.correct).length;
     const pct = results.length ? Math.round((correct / results.length) * 100) : 0;
     const scoreColor = pct >= 80 ? 'text-port-success' : pct >= 50 ? 'text-port-warning' : 'text-port-error';
@@ -115,8 +118,18 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
 
   const q = questions[idx];
 
+  function finishEarly() {
+    if (results.length === 0) return;
+    setShowResult(null);
+    setEndedEarly(true);
+  }
+
   function check(skipped = false) {
     if (showResult) return;
+    if (!startedRef.current) {
+      startedRef.current = true;
+      onPracticeStart?.();
+    }
     const isCorrect = !skipped && answer.trim().toLowerCase() === q.expected.toLowerCase();
     // Corrective feedback now, retrieval after three other questions. Each
     // target gets at most two retries; the whole practice stays under 45 turns.
@@ -146,7 +159,18 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
           <ChevronLeft size={20} />
         </button>
         <h2 className="text-lg font-bold text-white">Element Flash</h2>
-        <span className="text-gray-500 text-sm ml-auto">{idx + 1} / {questions.length}</span>
+        <div className="flex items-center gap-3 ml-auto">
+          {results.length > 0 && (
+            <button
+              type="button"
+              onClick={finishEarly}
+              className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
+            >
+              Finish &amp; save
+            </button>
+          )}
+          <span className="text-gray-500 text-sm">{idx + 1} / {questions.length}</span>
+        </div>
       </div>
 
       <p className="text-sm text-gray-400">Missed pairs return after other questions for another recall attempt. Up to 45 questions; unfinished learning carries into future practice.</p>

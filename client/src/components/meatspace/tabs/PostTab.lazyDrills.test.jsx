@@ -18,7 +18,12 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
 vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: vi.fn() }));
 
 const stub = (id, describeProps = () => '') => (props) => (
-  <div data-testid={`drill-${id}`}>{describeProps(props)}</div>
+  <div data-testid={`drill-${id}`}>
+    {describeProps(props)}
+    {props.onPracticeStart && (
+      <button type="button" onClick={() => props.onPracticeStart()}>begin {id}</button>
+    )}
+  </div>
 );
 vi.mock('../post/MorseTrainer', () => ({ default: stub('morse', (p) => p.mode) }));
 vi.mock('../post/RhetoricTrainer', () => ({ default: stub('rhetoric', (p) => p.mode) }));
@@ -161,12 +166,24 @@ describe('PostTab lazy drills', () => {
     expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'reminder'], ['started', 'reminder']]);
   });
 
-  it.each(TRAINERS)('counts an abandoned $id trainer run as started', async ({ button }) => {
+  it.each(TRAINERS)('does not count mounting $id as started until practice input arrives, preserving ?from= surface', async ({ id, button }) => {
     renderAt('/post/launcher?from=dashboard');
     await settle();
     fireEvent.click(screen.getByText(button));
     await settle();
+    expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'dashboard']]);
+
+    fireEvent.click(screen.getByRole('button', { name: `begin ${id}` }));
     expect(reportPostFunnelStep.mock.calls).toEqual([['opened', 'dashboard'], ['started', 'dashboard']]);
+  });
+
+  it.each(TRAINERS)('does not count direct deep-link mount of $id as started, and falls back to direct on practice input', async ({ id, path }) => {
+    renderAt(path);
+    await settle();
+    expect(reportPostFunnelStep).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: `begin ${id}` }));
+    expect(reportPostFunnelStep.mock.calls).toEqual([['started']]);
   });
 
   it.each(['/post/morse', '/post/rhetoric', '/post/wordplay', '/post/memory/raven', '/post/memory/elements'])('does not count browsing %s as a start', async (path) => {

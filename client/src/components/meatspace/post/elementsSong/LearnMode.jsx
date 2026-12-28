@@ -1,5 +1,5 @@
 import ProgressBar from '../../../ui/ProgressBar.jsx';
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { ChevronLeft, Check } from '../../../icons';
 import { submitMemoryPractice } from '../../../../services/apiMeatspace.js';
 import PostCompletionActions from '../PostCompletionActions';
@@ -9,10 +9,17 @@ import useCompletionSave from '../useCompletionSave';
 // LEARN MODE
 // =============================================================================
 
-export default function LearnMode({ item, onBack, onComplete }) {
+export default function LearnMode({ item, onBack, onComplete, onPracticeStart }) {
   const [currentChunk, setCurrentChunk] = useState(0);
   const [revealedLines, setRevealedLines] = useState(1);
   const [complete, setComplete] = useState(false);
+  const startedRef = useRef(false);
+
+  function notifyPracticeStart() {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    onPracticeStart?.();
+  }
   const chunks = item.content?.chunks || [];
   const chunk = chunks[currentChunk];
   const lines = chunk ? item.content.lines.slice(chunk.lineRange[0], chunk.lineRange[1] + 1) : [];
@@ -87,21 +94,21 @@ export default function LearnMode({ item, onBack, onComplete }) {
       <div className="flex gap-3">
         {revealedLines < lines.length ? (
           <button
-            onClick={() => setRevealedLines(prev => prev + 1)}
+            onClick={() => { notifyPracticeStart(); setRevealedLines(prev => prev + 1); }}
             className="port-btn port-btn-primary flex-1 flex gap-2"
           >
             Reveal Next Line
           </button>
         ) : currentChunk < chunks.length - 1 ? (
           <button
-            onClick={() => { setCurrentChunk(prev => prev + 1); setRevealedLines(1); }}
+            onClick={() => { notifyPracticeStart(); setCurrentChunk(prev => prev + 1); setRevealedLines(1); }}
             className="port-btn port-btn-primary flex-1 flex gap-2"
           >
             Next Verse
           </button>
         ) : (
           <button
-            onClick={() => setComplete(true)}
+            onClick={() => { notifyPracticeStart(); setComplete(true); }}
             className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-success hover:bg-port-success/80 text-white rounded-lg transition-colors"
           >
             <Check size={16} /> Complete

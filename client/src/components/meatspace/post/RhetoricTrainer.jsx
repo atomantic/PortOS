@@ -13,6 +13,7 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import { uuidv4 } from '../../../lib/uuid';
 import { RHETORIC_MODES } from './trainerModes';
+import { startRetryableSave } from './completionSave';
 import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 
 const RESPONSE_LIMIT = 10000;
@@ -247,12 +248,13 @@ function RhetoricEvaluatorConfig({
   );
 }
 
-export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack, onContinue, config, onConfigUpdate }) {
+export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack, onContinue, onPracticeStart, config, onConfigUpdate }) {
   const selectedMode = modeFor(mode);
   const [promptIndex, setPromptIndex] = useState(0);
   const [response, setResponse] = useState('');
   const [rating, setRating] = useState(null);
   const [results, setResults] = useState([]);
+  const [endedEarly, setEndedEarly] = useState(false);
   const [saving, setSaving] = useState(false);
   const [evaluatorSaving, setEvaluatorSaving] = useState(false);
   const [evaluatorSaveError, setEvaluatorSaveError] = useState('');
@@ -287,16 +289,21 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
   const resultsByRoundRef = useRef(new Map([[roundIdRef.current, []]]));
   const evaluatorTailRef = useRef(Promise.resolve());
   const roundEvaluationPromisesRef = useRef([]);
+  const roundSaveRef = useRef(() => Promise.resolve());
+  const startedRef = useRef(false);
 
   useEffect(() => {
     const nextRoundId = newRoundId();
     roundIdRef.current = nextRoundId;
     resultsByRoundRef.current.set(nextRoundId, []);
     roundEvaluationPromisesRef.current = [];
+    roundSaveRef.current = () => Promise.resolve();
+    startedRef.current = false;
     setPromptIndex(0);
     setResponse('');
     setRating(null);
     setResults([]);
+    setEndedEarly(false);
     setSaving(false);
     setEvaluatorSaveError('');
     roundStart.current = Date.now();
@@ -418,10 +425,12 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
     roundIdRef.current = nextRoundId;
     resultsByRoundRef.current.set(nextRoundId, []);
     roundEvaluationPromisesRef.current = [];
+    roundSaveRef.current = () => Promise.resolve();
     setPromptIndex(0);
     setResponse('');
     setRating(null);
     setResults([]);
+    setEndedEarly(false);
     setSaving(false);
     setEvaluatorSaveError('');
     roundStart.current = Date.now();
@@ -432,10 +441,12 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
     const pendingEvaluations = roundEvaluationPromisesRef.current.slice();
     const roundTotalMs = Math.max(0, Date.now() - roundStartedAt);
     setSaving(true);
+    setEvaluatorSaveError('');
     Promise.allSettled(pendingEvaluations)
       .then(() => {
+        if (roundId !== roundIdRef.current) return null;
         const finalResults = resultsByRoundRef.current.get(roundId) || nextResults;
-        return submitTrainingEntry({
+        const entry = {
           module: TRAINING_MODULE,
           drillType: TRAINING_TYPES[selectedMode.id],
           score: Math.round(finalResults.reduce((sum, result) => sum + result.rating, 0) / finalResults.length * 20),
@@ -456,18 +467,52 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
             ...(result.evaluation && { evaluation: result.evaluation }),
             ...(result.evaluationError && { evaluationError: result.evaluationError }),
           })),
-        }, { silent: true });
-      })
-      .catch((error) => {
-        if (roundId === roundIdRef.current) setEvaluatorSaveError(String(error?.message || error || 'Could not save this round').slice(0, 500));
+        };
+        let settleInitial;
+        const initialSettled = new Promise((resolve) => { settleInitial = resolve; });
+        roundSaveRef.current = startRetryableSave(
+          () => submitTrainingEntry(entry, { silent: true }).finally(() => settleInitial()),
+          (error) => {
+            if (roundId === roundIdRef.current) {
+              setEvaluatorSaveError(String(error?.message || error || 'Could not save this round').slice(0, 500));
+            }
+          },
+        );
+        return initialSettled;
       })
       .finally(() => {
         if (roundId === roundIdRef.current) setSaving(false);
       });
   }
 
+  function finishEarly() {
+    if (results.length === 0 || endedEarly) return;
+    setEndedEarly(true);
+    setResponse('');
+    setRating(null);
+    finishRound(roundIdRef.current, results, roundStart.current);
+  }
+
+  async function handleContinue() {
+    const roundId = roundIdRef.current;
+    setSaving(true);
+    setEvaluatorSaveError('');
+    try {
+      await roundSaveRef.current();
+      if (roundId === roundIdRef.current) onContinue?.();
+    } catch {
+      // Error surfaced via startRetryableSave's onFailure callback.
+    } finally {
+      if (roundId === roundIdRef.current) setSaving(false);
+    }
+  }
+
   function submitResponse() {
     if (!response.trim() || rating == null) return;
+    if (!startedRef.current) {
+      startedRef.current = true;
+      onPracticeStart?.();
+    }
     const roundId = roundIdRef.current;
     const attempt = {
       id: `${roundId}:${results.length + 1}`,
@@ -555,11 +600,22 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
   }
 
   const Icon = selectedMode.icon;
-  const roundComplete = completed >= ROUND_SIZE;
+  const roundComplete = endedEarly || completed >= ROUND_SIZE;
   return <div className="max-w-3xl mx-auto space-y-5">
     <div className="flex items-center justify-between gap-3">
       <button type="button" onClick={onExitMode} className="flex items-center gap-2 pointer-coarse:min-h-11 text-sm text-gray-400 hover:text-white"><ArrowLeft size={16} /> All rhetoric exercises</button>
-      <span className="text-xs text-gray-500">{completed}/{ROUND_SIZE} attempts</span>
+      <div className="flex items-center gap-3">
+        {!roundComplete && completed > 0 && (
+          <button
+            type="button"
+            onClick={finishEarly}
+            className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
+          >
+            Finish &amp; save
+          </button>
+        )}
+        <span className="text-xs text-gray-500">{completed}/{ROUND_SIZE} attempts</span>
+      </div>
     </div>
     <div className="bg-port-card border border-port-border rounded-xl p-5">
       <div className="flex items-start justify-between gap-4"><div><div className="flex items-center gap-2"><Icon size={18} className={selectedMode.color} /><h2 className="text-xl font-semibold text-white">{selectedMode.label}</h2></div><p className="mt-2 text-sm text-gray-400">{selectedMode.description}</p></div><div className="text-right text-xs text-gray-500">Self-score<br /><span className="text-white">{average}%</span></div></div>
@@ -578,7 +634,7 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
         {evaluatorSaveError && <p className="mt-3 text-xs text-amber-400" role="alert">{evaluatorSaveError}</p>}
         <div className="flex gap-3 justify-center mt-6 flex-wrap">
           <button type="button" onClick={resetRound} className="flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg border border-port-border text-gray-300 hover:text-white"><RotateCcw size={16} /> New round</button>
-          <button type="button" onClick={onContinue} disabled={saving} className="port-btn port-btn-primary min-h-[44px] px-4 py-2">{saving ? 'Saving report…' : `Continue ${WORKSPACES.brainTraining.label}`}</button>
+          <button type="button" onClick={handleContinue} disabled={saving} className="port-btn port-btn-primary min-h-[44px] px-4 py-2">{saving ? 'Saving report…' : `Continue ${WORKSPACES.brainTraining.label}`}</button>
         </div>
       </div>}
     </div>

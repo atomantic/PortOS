@@ -432,3 +432,46 @@ it('offers an inline retry for wordplay drill availability', async () => {
   expect(getPostDrillCacheStatus).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+describe('WordplayTrainer — gated onPracticeStart and Finish & save', () => {
+  it('calls onPracticeStart once on first submit and saves answered items on Finish & save with retry', async () => {
+    const onPracticeStart = vi.fn();
+    const onContinue = vi.fn();
+    submitTrainingEntry.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+    generatePostDrill.mockResolvedValue({
+      type: 'bridge-word',
+      puzzles: [
+        { clues: ['news___', '___back'], answer: 'paper' },
+        { clues: ['sun___', '___light'], answer: 'day' },
+      ],
+    });
+    scoreWordplayResponse.mockResolvedValue({ score: 90, feedback: 'Great bridge' });
+
+    render(<TrainerHarness onBack={() => {}} onContinue={onContinue} onPracticeStart={onPracticeStart} config={{}} onConfigUpdate={() => {}} />);
+    await selectMode('Bridge Word');
+    await waitFor(() => expect(screen.getByText('news___')).toBeInTheDocument(), { timeout: GENERATED_DRILL_TIMEOUT });
+
+    expect(onPracticeStart).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/bridge word is/i), { target: { value: 'paper' } });
+    fireEvent.click(screen.getByText('Submit'));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+
+    const finishBtn = await screen.findByRole('button', { name: 'Finish & save' });
+    fireEvent.click(finishBtn);
+
+    await waitFor(() => expect(submitTrainingEntry).toHaveBeenCalledTimes(1));
+    expect(submitTrainingEntry.mock.calls[0][0]).toMatchObject({
+      module: 'llm-drills',
+      drillType: 'bridge-word',
+      questionCount: 1,
+      correctCount: 1,
+    });
+    expect(submitTrainingEntry.mock.calls[0][0].questions).toHaveLength(1);
+
+    fireEvent.click(screen.getByText("Continue Today's Routine"));
+    await waitFor(() => expect(submitTrainingEntry).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
+  });
+});

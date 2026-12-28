@@ -32,7 +32,7 @@ const VERDICT_REGION_CLASS = 'outline-none';
  * fetched. An id that doesn't resolve renders a not-found fallback rather than a
  * blank panel, per the deep-link contract in AGENTS.md.
  */
-export default function MemoryPractice({ itemId, item: seedItem, mode, onSelectMode, onExitMode, onBack, onContinue }) {
+export default function MemoryPractice({ itemId, item: seedItem, mode, onSelectMode, onExitMode, onBack, onContinue, onPracticeStart }) {
   const [loadedItem, setLoadedItem] = useState(null);
   const [notFound, setNotFound] = useState(false);
   // A failed read (network/5xx) is NOT "no such item": it gets its own retryable state.
@@ -114,6 +114,7 @@ export default function MemoryPractice({ itemId, item: seedItem, mode, onSelectM
       onExitMode={onExitMode}
       onBack={onBack}
       onContinue={onContinue}
+      onPracticeStart={onPracticeStart}
       onMasteryChange={handleMasteryChange}
     />
   );
@@ -122,7 +123,7 @@ export default function MemoryPractice({ itemId, item: seedItem, mode, onSelectM
 // The practice runner itself. `mode` is URL-driven; PostTab keys this component
 // on it, so every mode entry (and every return to the picker) mounts fresh —
 // no manual per-run state reset is needed.
-function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, onContinue, onMasteryChange }) {
+function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, onContinue, onPracticeStart, onMasteryChange }) {
   const [results, setResults] = useState([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answer, setAnswer] = useState('');
@@ -132,6 +133,8 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   const inputRef = useRef(null);
   const verdictRef = useRef(null);
   const spacedSavesRef = useRef([]);
+  const savedSpacedChunksRef = useRef(new Set());
+  const startedRef = useRef(false);
   // Each spaced chunk is saved as its own practice entry, so each is timed on its own.
   const chunkStartRef = useRef(startTime);
   const [mastery, setMastery] = useState(item.mastery || { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } });
@@ -169,6 +172,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   const chunks = item.content?.chunks || [];
   const retention = mastery.retention || { status: 'learning' };
   const spotCheckDue = isMemorySpotCheckDue({ ...item, mastery });
+  const canFinishEarly = !spotCheckDue && results.length > 0;
 
   async function confirmAttestation() {
     setAttesting(true);
@@ -463,9 +467,20 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
             <ChevronLeft size={20} />
           </button>
           <h2 className="text-lg font-bold text-white">Spaced — {item.title}</h2>
-          <span className="text-gray-500 text-sm ml-auto">
-            Chunk {spacedChunkIdx + 1}/{chunkMastery.length} • Line {spacedLineIdx + 1}/{chunkLines.length}
-          </span>
+          <div className="flex items-center gap-3 ml-auto">
+            {canFinishEarly && (
+              <button
+                type="button"
+                onClick={finishEarly}
+                className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
+              >
+                Finish &amp; save
+              </button>
+            )}
+            <span className="text-gray-500 text-sm">
+              Chunk {spacedChunkIdx + 1}/{chunkMastery.length} • Line {spacedLineIdx + 1}/{chunkLines.length}
+            </span>
+          </div>
         </div>
 
         <PracticeProgress current={spacedChunkIdx * 10 + spacedLineIdx + 1} total={chunkMastery.length * 10} />
@@ -596,14 +611,14 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           )}
           {currentIdx < lines.length - 1 ? (
             <button
-              onClick={() => setCurrentIdx(prev => prev + 1)}
+              onClick={() => { notifyPracticeStart(); setCurrentIdx(prev => prev + 1); }}
               className="port-btn port-btn-primary flex-1 flex gap-2"
             >
               Next Line
             </button>
           ) : (
             <button
-              onClick={() => { setDone(true); setResults([]); }}
+              onClick={() => { notifyPracticeStart(); setDone(true); setResults([]); }}
               className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-success hover:bg-port-success/80 text-white rounded-lg transition-colors"
             >
               <Check size={16} />
@@ -632,7 +647,18 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
             <ChevronLeft size={20} />
           </button>
           <h2 className="text-lg font-bold text-white">Sequence — {item.title}</h2>
-          <span className="text-gray-500 text-sm ml-auto">{currentIdx + 1} / {lines.length - 1}</span>
+          <div className="flex items-center gap-3 ml-auto">
+            {canFinishEarly && (
+              <button
+                type="button"
+                onClick={finishEarly}
+                className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
+              >
+                Finish &amp; save
+              </button>
+            )}
+            <span className="text-gray-500 text-sm">{currentIdx + 1} / {lines.length - 1}</span>
+          </div>
         </div>
 
         <PracticeProgress current={currentIdx + 1} total={lines.length - 1} />
@@ -718,7 +744,18 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
             <ChevronLeft size={20} />
           </button>
           <h2 className="text-lg font-bold text-white">Fill Blank — {item.title}</h2>
-          <span className="text-gray-500 text-sm ml-auto">{currentIdx + 1} / {lines.length}</span>
+          <div className="flex items-center gap-3 ml-auto">
+            {canFinishEarly && (
+              <button
+                type="button"
+                onClick={finishEarly}
+                className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
+              >
+                Finish &amp; save
+              </button>
+            )}
+            <span className="text-gray-500 text-sm">{currentIdx + 1} / {lines.length}</span>
+          </div>
         </div>
 
         <PracticeProgress current={currentIdx + 1} total={lines.length} />
@@ -795,6 +832,15 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
             <ChevronLeft size={20} />
           </button>
           <h2 className="text-lg font-bold text-white">Speed Run — {item.title}</h2>
+          {canFinishEarly && results.length < lines.length && (
+            <button
+              type="button"
+              onClick={finishEarly}
+              className="port-btn port-btn-secondary px-2.5 py-1 text-xs ml-auto"
+            >
+              Finish &amp; save
+            </button>
+          )}
         </div>
 
         <div className="bg-port-card border border-port-border rounded-lg p-6">
@@ -804,6 +850,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           <div className="space-y-1">
             {lines.map((line, i) => (
               <SpeedRunLine key={i} line={line} index={i} onResult={(correct) => {
+                notifyPracticeStart();
                 setResults(prev => [...prev, { correct, expected: line.text, answered: correct ? line.text : '(wrong)' }]);
               }} />
             ))}
@@ -827,7 +874,48 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
 
   // --- Helpers ---
 
+  function notifyPracticeStart() {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    onPracticeStart?.();
+  }
+
+  function queueSpacedChunkSave(chunkId, chunkResults) {
+    if (spotCheckDue || !chunkResults.length || savedSpacedChunksRef.current.has(chunkId)) return;
+    savedSpacedChunksRef.current.add(chunkId);
+    const payload = {
+      mode: 'sequence',
+      chunkId,
+      results: chunkResults.map(r => ({
+        correct: r.correct,
+        expected: r.expected,
+        answered: r.answered,
+        ...(r.hintUsed ? { hintUsed: true } : {}),
+      })),
+      totalMs: Date.now() - chunkStartRef.current,
+    };
+    chunkStartRef.current = Date.now();
+    spacedSavesRef.current.push(startRetryableSave(
+      () => submitMemoryPractice(item.id, payload),
+      error => setChunkSaveError(error?.message || 'Could not save this chunk'),
+    ));
+  }
+
+  function finishEarly() {
+    if (spotCheckDue || results.length === 0) return;
+    if (mode === 'spaced') {
+      const currentChunk = chunkMastery?.[spacedChunkIdx];
+      if (currentChunk) {
+        const chunkResults = results.filter(r => r.chunkId === currentChunk.id);
+        queueSpacedChunkSave(currentChunk.id, chunkResults);
+      }
+    }
+    setShowResult(null);
+    setDone(true);
+  }
+
   function handleCheckSequenceAnswer(expected, skipped = false) {
+    notifyPracticeStart();
     const result = checkSequenceAnswer(answer, expected, skipped);
     setResults(prev => [...prev, result]);
     setShowResult(result.correct ? 'correct' : 'wrong');
@@ -848,6 +936,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   }
 
   function handleCheckFillBlank(blankWords, skipped = false) {
+    notifyPracticeStart();
     const result = checkFillBlank(answer, blankWords, skipped);
     setResults(prev => [...prev, result]);
     setShowResult(result.correct ? 'correct' : 'wrong');
@@ -864,6 +953,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   }
 
   function handleCheckSpacedAnswer(expected, { id: chunkId, hintLevel }, skipped = false) {
+    notifyPracticeStart();
     // Say when a hint was on screen: the server never counts that as unaided recall.
     const hintUsed = !spotCheckDue && generateHint(expected, hintLevel) != null;
     const result = { ...checkSpacedAnswer(answer, expected, chunkId, skipped), ...(hintUsed ? { hintUsed } : {}) };
@@ -883,24 +973,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
       const chunkResults = results.filter(r => r.chunkId === currentChunk.id);
       // A due retention audit is scored over the WHOLE spaced run. Saving each
       // chunk here would let the first chunk permanently pass/fail the item.
-      if (!spotCheckDue && chunkResults.length > 0) {
-        const payload = {
-          mode: 'sequence',
-          chunkId: currentChunk.id,
-          results: chunkResults.map(r => ({
-            correct: r.correct,
-            expected: r.expected,
-            answered: r.answered,
-            ...(r.hintUsed ? { hintUsed: true } : {}),
-          })),
-          totalMs: Date.now() - chunkStartRef.current,
-        };
-        chunkStartRef.current = Date.now();
-        spacedSavesRef.current.push(startRetryableSave(
-          () => submitMemoryPractice(item.id, payload),
-          error => setChunkSaveError(error?.message || 'Could not save this chunk'),
-        ));
-      }
+      queueSpacedChunkSave(currentChunk.id, chunkResults);
 
       if (spacedChunkIdx + 1 < chunkMastery.length) {
         setSpacedChunkIdx(prev => prev + 1);

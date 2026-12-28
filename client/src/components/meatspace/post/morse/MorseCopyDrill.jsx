@@ -5,7 +5,7 @@ import PostCompletionActions from '../PostCompletionActions';
 import { startRetryableSaves } from '../completionSave';
 import { KOCH_ORDER, ROUND_SIZE, playMorse, toMorse, resultsToItems } from './morseData';
 
-export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx, claimSession, releaseSession, onExit, onContinue, onSessionComplete, onRoundSubmit, headCopy = false }) {
+export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx, claimSession, releaseSession, onExit, onContinue, onSessionComplete, onRoundSubmit, onPracticeStart, headCopy = false }) {
   const [prompt, setPrompt] = useState('');
   const [input, setInput] = useState('');
   const [results, setResults] = useState([]);
@@ -15,6 +15,7 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
   const [playing, setPlaying] = useState(false);
   const [playbackError, setPlaybackError] = useState(null);
   const [done, setDone] = useState(false);
+  const [endedEarly, setEndedEarly] = useState(false);
   const [selection, setSelection] = useState(null);
   const inputRef = useRef(null);
   const roundStartRef = useRef(0);
@@ -22,6 +23,7 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
   // "audio done" to the user's submit) recorded per character in the round.
   const questionStartRef = useRef(0);
   const saveRef = useRef(() => Promise.resolve());
+  const startedRef = useRef(false);
   // Re-entrancy guard. On the first play of a session `ensureCtx()` awaits the
   // iOS audio-unlock, and `prompt`/`playing` aren't set until after it — so the
   // Start Round / New Round button stays live during that window. A second tap
@@ -37,6 +39,7 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
     setVerdictOpen(false);
     setSelection(null);
     setDone(false);
+    setEndedEarly(false);
     roundStartRef.current = Date.now();
     await playPrompt(true);
   }
@@ -104,6 +107,10 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
 
   function submit() {
     if (!prompt) return;
+    if (!startedRef.current) {
+      startedRef.current = true;
+      onPracticeStart?.();
+    }
     const guess = input.trim().toUpperCase();
     const correct = guess === prompt;
     const responseMs = questionStartRef.current ? Date.now() - questionStartRef.current : 0;
@@ -120,14 +127,21 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
     playPrompt(true);
   }
 
-  function finishRound(rs) {
+  function finishEarly() {
+    if (results.length === 0) return;
+    setVerdictOpen(false);
+    finishRound(results, { early: true });
+  }
+
+  function finishRound(rs, { early = false } = {}) {
     const correctCount = rs.filter((r) => r.correct).length;
     const accuracy = Math.round((correctCount / rs.length) * 100);
     const patch = { bestAccuracy: Math.max(prefs.bestAccuracy, accuracy) };
     const items = resultsToItems(rs);
-    if (canAdvanceMorseLevel({ items, accuracy, wpm: prefs.wpm, effectiveWpm: prefs.effectiveWpm }) && prefs.kochLevel < KOCH_ORDER.length) {
+    if (!early && canAdvanceMorseLevel({ items, accuracy, wpm: prefs.wpm, effectiveWpm: prefs.effectiveWpm }) && prefs.kochLevel < KOCH_ORDER.length) {
       patch.kochLevel = prefs.kochLevel + 1;
     }
+    setEndedEarly(early);
     updatePrefs(patch);
     setDone(true);
     const durationMs = roundStartRef.current ? Date.now() - roundStartRef.current : 0;
@@ -168,7 +182,7 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
     const correctCount = results.filter((r) => r.correct).length;
     const accuracy = Math.round((correctCount / results.length) * 100);
     const accColor = accuracy >= 90 ? 'text-port-success' : accuracy >= 70 ? 'text-port-warning' : 'text-port-error';
-    const unlocked = accuracy >= 90;
+    const unlocked = !endedEarly && accuracy >= 90;
     return (
       <div className="bg-port-card border border-port-border rounded-lg p-6 space-y-4">
         <div className="text-center">
@@ -236,15 +250,26 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
   return (
     <div className="bg-port-card border border-port-border rounded-lg p-6 space-y-4">
       {playbackError && <p role="alert" className="text-sm text-port-error">{playbackError}</p>}
-      <div className="flex items-center justify-between text-xs text-gray-500">
+      <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
         <span>Question {results.length + 1} / {ROUND_SIZE}</span>
-        <button
-          onClick={() => playPrompt(false)}
-          disabled={playing}
-          className="flex items-center gap-1 text-gray-400 hover:text-port-accent disabled:opacity-50 transition-colors"
-        >
-          <Volume2 size={14} /> Replay
-        </button>
+        <div className="flex items-center gap-3">
+          {results.length > 0 && (
+            <button
+              type="button"
+              onClick={finishEarly}
+              className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
+            >
+              Finish &amp; save
+            </button>
+          )}
+          <button
+            onClick={() => playPrompt(false)}
+            disabled={playing}
+            className="flex items-center gap-1 text-gray-400 hover:text-port-accent disabled:opacity-50 transition-colors"
+          >
+            <Volume2 size={14} /> Replay
+          </button>
+        </div>
       </div>
       {verdictOpen && selection && <p className="text-xs text-gray-500 text-center">{selection.reason}</p>}
       <div className="text-center py-6">

@@ -137,6 +137,18 @@ describe('PostTab continueDailyRoutine', () => {
     expect(screen.getByTestId('loc').textContent).toBe('/post/wordplay/anagram?run=1');
   });
 
+  it('restarts the Rhetoric trainer in place', async () => {
+    recommend('/post/rhetoric/meter');
+    renderAt('/post/rhetoric/meter', { tab: 'rhetoric', subtab: 'meter' });
+    await settle();
+
+    await finishAndContinue('Rhetoric');
+
+    expect(screen.getByText('Finish Rhetoric')).toBeInTheDocument();
+    expect(screen.queryByText('Rhetoric complete')).not.toBeInTheDocument();
+    expect(screen.getByTestId('loc').textContent).toBe('/post/rhetoric/meter?run=1');
+  });
+
   it('restarts memory practice in place', async () => {
     recommend('/post/memory/raven/spaced');
     renderAt('/post/memory/raven/spaced', { tab: 'memory', subtab: 'raven', mode: 'spaced' });

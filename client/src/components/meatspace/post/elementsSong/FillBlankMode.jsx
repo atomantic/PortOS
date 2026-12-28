@@ -10,17 +10,20 @@ import useCompletionSave from '../useCompletionSave';
 // FILL BLANK MODE (lyrics-specific)
 // =============================================================================
 
-export default function FillBlankMode({ item, onBack, onComplete }) {
+export default function FillBlankMode({ item, onBack, onComplete, onPracticeStart }) {
   const lines = (item.content?.lines || []).filter(l => l.elements?.length > 0);
   const [idx, setIdx] = useState(0);
   const [answer, setAnswer] = useState('');
   const [showResult, setShowResult] = useState(null);
   const [results, setResults] = useState([]);
+  const [endedEarly, setEndedEarly] = useState(false);
   const [startTime] = useState(Date.now());
   const inputRef = useRef(null);
   const verdictRef = useRef(null);
+  const startedRef = useRef(false);
+  const isComplete = endedEarly || idx >= lines.length;
 
-  const { ensureSaved, saveError } = useCompletionSave(results.length > 0 && idx >= lines.length, () => [
+  const { ensureSaved, saveError } = useCompletionSave(results.length > 0 && isComplete, () => [
     () => submitMemoryPractice(item.id, {
       mode: 'fill-blank', chunkId: null,
       results: results.map(r => ({ correct: r.correct, expected: r.expected, answered: r.answered })),
@@ -48,9 +51,9 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (idx >= lines.length) {
+  if (isComplete) {
     const correct = results.filter(r => r.correct).length;
-    const pct = Math.round((correct / results.length) * 100);
+    const pct = results.length ? Math.round((correct / results.length) * 100) : 0;
     const scoreColor = pct >= 80 ? 'text-port-success' : pct >= 50 ? 'text-port-warning' : 'text-port-error';
 
     return (
@@ -88,7 +91,17 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
     return w;
   }).join(' ');
 
+  function finishEarly() {
+    if (results.length === 0) return;
+    setShowResult(null);
+    setEndedEarly(true);
+  }
+
   function check(skipped = false) {
+    if (!startedRef.current) {
+      startedRef.current = true;
+      onPracticeStart?.();
+    }
     const userWords = skipped ? [] : answer.split(',').map(w => w.trim().toLowerCase());
     const expectedWords = blankedWords.map(w => w.toLowerCase());
     const allCorrect = expectedWords.every((ew, i) => userWords[i] === ew);
@@ -113,7 +126,18 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
           <ChevronLeft size={20} />
         </button>
         <h2 className="text-lg font-bold text-white">Fill the Lyrics</h2>
-        <span className="text-gray-500 text-sm ml-auto">{idx + 1} / {lines.length}</span>
+        <div className="flex items-center gap-3 ml-auto">
+          {results.length > 0 && (
+            <button
+              type="button"
+              onClick={finishEarly}
+              className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
+            >
+              Finish &amp; save
+            </button>
+          )}
+          <span className="text-gray-500 text-sm">{idx + 1} / {lines.length}</span>
+        </div>
       </div>
 
       <ProgressBar

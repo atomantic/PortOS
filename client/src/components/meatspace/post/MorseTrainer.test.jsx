@@ -887,3 +887,80 @@ describe('MorseTrainer practice key — keyboard parity with the spacebar', () =
     expect(keying.beginPress).not.toHaveBeenCalled();
   });
 });
+
+describe('MorseTrainer — gated onPracticeStart and Finish & save', () => {
+  beforeEach(() => {
+    window.AudioContext = MockAudioContext;
+    submitTrainingEntry.mockClear();
+    submitMorseRound.mockClear();
+    updateMorseLevel.mockClear();
+    canAdvanceMorseLevel.mockReturnValue(true);
+  });
+  afterEach(() => {
+    delete window.AudioContext;
+  });
+
+  it('fires onPracticeStart once on first checked send in Send mode', async () => {
+    const onPracticeStart = vi.fn();
+    await renderMorse({ mode: 'send', onPracticeStart, onExitMode: vi.fn(), onBack: vi.fn() });
+    expect(onPracticeStart).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('Check'));
+    await act(async () => {});
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText('Practice Another Prompt'));
+    fireEvent.click(screen.getByText('Check'));
+    await act(async () => {});
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('fires onPracticeStart once on first submit in Copy mode, saves partial round on Finish & save without unlocking kochLevel, and retries failed save', async () => {
+    const onPracticeStart = vi.fn();
+    const onExitMode = vi.fn();
+    submitTrainingEntry.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+    submitMorseRound.mockResolvedValue({});
+
+    await renderMorse({ mode: 'copy', onPracticeStart, onExitMode, onBack: vi.fn() });
+    expect(onPracticeStart).not.toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Start Round/i }));
+    const input = await screen.findByLabelText('Decoded characters');
+    expect(onPracticeStart).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    // Answer question 1
+    fireEvent.change(input, { target: { value: 'K' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Finish & save' })).toBeInTheDocument();
+
+    // Advance to question 2 and answer it too — onPracticeStart stays at 1
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const input2 = await screen.findByLabelText('Decoded characters');
+    await waitFor(() => expect(input2).not.toHaveAttribute('readonly'));
+    fireEvent.change(input2, { target: { value: 'M' } });
+    fireEvent.keyDown(input2, { key: 'Enter' });
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+
+    // Click Finish & save with 2 answered items
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+    await waitFor(() => expect(submitTrainingEntry).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(submitMorseRound).toHaveBeenCalledTimes(1));
+
+    expect(submitTrainingEntry.mock.calls[0][0]).toMatchObject({
+      module: 'morse',
+      drillType: 'morse-copy',
+      questionCount: 2,
+    });
+    expect(submitMorseRound.mock.calls[0][0].items).toHaveLength(2);
+    // Partial round must never advance kochLevel or show the unlock banner
+    expect(updateMorseLevel).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Next letter unlocked/)).not.toBeInTheDocument();
+
+    // Clicking Finish for Now retries the failed training entry write
+    fireEvent.click(screen.getByText('Finish for Now'));
+    await waitFor(() => expect(submitTrainingEntry).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onExitMode).toHaveBeenCalledTimes(1));
+  });
+});
