@@ -360,21 +360,33 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   async function handlePracticeWeakDrill(weakDrill) {
     if (!weakDrill?.type) return;
     const matchingDrill = (session.drills || []).find(d => d.type === weakDrill.type);
-    const baseConfig = { ...(matchingDrill?.config || weakDrill.config || weakDrill.difficulty || {}) };
+    const rawConfig = matchingDrill?.config || weakDrill.config || weakDrill.difficulty;
+    const baseConfig = rawConfig && typeof rawConfig === 'object' && !Array.isArray(rawConfig)
+      ? { ...rawConfig }
+      : {};
+    if (weakDrill.memoryItemId && !baseConfig.memoryItemId) {
+      baseConfig.memoryItemId = weakDrill.memoryItemId;
+    }
     delete baseConfig.review;
     delete baseConfig.reviewSkillId;
-    const domain = matchingDrill?.domain || DRILL_TO_DOMAIN[weakDrill.type];
+    const domain = matchingDrill?.domain || weakDrill.domain || DRILL_TO_DOMAIN[weakDrill.type];
+    const timeLimitSec = matchingDrill?.timeLimitSec ?? weakDrill.timeLimitSec;
+    const providerId = matchingDrill?.providerId ?? weakDrill.providerId;
+    const model = matchingDrill?.model ?? weakDrill.model;
     const drillConfig = {
       type: weakDrill.type,
       ...(domain ? { domain } : {}),
       config: baseConfig,
-      ...(matchingDrill?.timeLimitSec ? { timeLimitSec: matchingDrill.timeLimitSec } : {}),
-      ...(matchingDrill?.providerId ? { providerId: matchingDrill.providerId } : {}),
-      ...(matchingDrill?.model ? { model: matchingDrill.model } : {}),
+      ...(timeLimitSec ? { timeLimitSec } : {}),
+      ...(providerId ? { providerId } : {}),
+      ...(model ? { model } : {}),
     };
     void loadData();
     // The scored run was saved, but another tab may now own a different live run.
-    await handleStart({ drills: [drillConfig], training: true }, { replaceCompleted: true });
+    await handleStart(
+      { drills: [drillConfig], training: true },
+      { replaceCompleted: session.state === 'complete' || session.state === 'saved' },
+    );
   }
 
   function handleConfigSaved(newConfig) {
@@ -416,6 +428,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             justCompleted={justCompleted}
             onContinue={continueDailyRoutine}
             onOpenLauncher={() => navigate('/post/launcher')}
+            onPracticeDrill={handlePracticeWeakDrill}
           />
         );
       }

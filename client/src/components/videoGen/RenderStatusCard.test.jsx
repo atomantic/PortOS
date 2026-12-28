@@ -118,7 +118,7 @@ describe('RenderStatusCard — RenderPracticeOffer', () => {
     const link = await screen.findByRole('link', { name: 'One-minute drill' });
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/media/video' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render' });
     expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
 
     rerender(

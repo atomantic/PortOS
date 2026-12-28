@@ -7,7 +7,8 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from
 
 const api = vi.hoisted(() => ({
   config: null, sessions: [], reps: [], recommendations: [], recentPractice: null,
-  generatePostDrill: vi.fn(), submitPostSession: vi.fn(), reportPostFunnelStep: vi.fn(),
+  generatePostDrill: vi.fn(), submitPostSession: vi.fn(), submitTrainingRun: vi.fn(),
+  getPostSession: vi.fn(), reportPostFunnelStep: vi.fn(),
   getPostRecommendations: vi.fn(), getPostBenchmarkProtocol: vi.fn(),
 }));
 vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: api.reportPostFunnelStep }));
@@ -22,10 +23,11 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getMemoryItems: async () => [],
   getLearnDecks: async () => [],
   getPostCognitiveProgress: async () => ({}),
-  getPostSession: async (id) => ({ id, date: '2026-05-06', score: 100, tasks: [] }),
+  getPostSession: api.getPostSession,
   getPostBenchmarkProtocol: api.getPostBenchmarkProtocol,
   generatePostDrill: api.generatePostDrill,
   submitPostSession: api.submitPostSession,
+  submitTrainingRun: api.submitTrainingRun,
 }));
 
 const PostTab = (await import('./PostTab')).default;
@@ -91,6 +93,8 @@ beforeEach(() => {
   api.recentPractice = null;
   api.generatePostDrill.mockImplementation(async (type, config) => ({ type, config, questions: [{ prompt: '7 × 8', expected: 56 }], trials: [] }));
   api.submitPostSession.mockImplementation(async (body) => ({ ...body, id: 'saved-run', score: 100 }));
+  api.submitTrainingRun.mockImplementation(async (body) => ({ ...body, id: 'saved-training', training: true }));
+  api.getPostSession.mockImplementation(async (id) => ({ id, date: '2026-05-06', score: 100, tasks: [] }));
   api.getPostRecommendations.mockImplementation(async () => ({
     recommendations: api.recommendations,
     recentPractice: api.recentPractice,
@@ -489,5 +493,92 @@ describe('PostTab one-tap drill', () => {
     expect(screen.getByText('2^5')).toBeInTheDocument();
     expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
     expect(api.generatePostDrill.mock.calls[0][0]).toBe('powers');
+  });
+
+  it('offers Practice untimed on PostSessionDetail after a weak one-tap drill and records a training entry on completion', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    api.submitPostSession.mockResolvedValueOnce({
+      id: 'weak-run',
+      score: 0,
+      tasks: [{ type: 'multiplication', module: 'mental-math', score: 0, difficulty: { count: 5, review: true, reviewSkillId: 'mult:7x8' } }],
+    });
+    api.getPostSession.mockResolvedValueOnce({
+      id: 'weak-run',
+      date: '2026-12-26',
+      score: 0,
+      tasks: [{ type: 'multiplication', module: 'mental-math', score: 0, difficulty: { count: 5, review: true, reviewSkillId: 'mult:7x8' } }],
+    });
+
+    await open('/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    await answer('55'); // wrong answer -> 0%
+
+    expect(loc()).toBe('/post/session/weak-run?completed=1&returnTo=%2F');
+    expect(await screen.findByText('Multiplication scored 0%')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Practice untimed' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run?returnTo=%2F'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(2);
+    expect(api.generatePostDrill.mock.calls[1].slice(0, 2)).toEqual(['multiplication', { count: 5 }]);
+
+    // Complete the untimed training run (immediate feedback + Next) and verify a training entry is submitted.
+    expect(screen.getByText(/Multiplication — Training/)).toBeInTheDocument();
+    await answer('56');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(api.submitTrainingRun).toHaveBeenCalledTimes(1));
+  });
+
+  it('omits Practice untimed on PostSessionDetail when a one-tap drill scores 70% or higher', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    api.getPostSession.mockResolvedValueOnce({
+      id: 'saved-run',
+      date: '2026-12-26',
+      score: 100,
+      tasks: [{ type: 'multiplication', module: 'mental-math', score: 100, difficulty: { count: 5 } }],
+    });
+
+    await open('/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    await answer('56');
+
+    expect(loc()).toBe('/post/session/saved-run?completed=1&returnTo=%2F');
+    await screen.findByRole('button', { name: "Continue Today's Routine" });
+    expect(screen.queryByRole('button', { name: 'Practice untimed' })).toBeNull();
+  });
+
+  it('shows Open Launcher and Continue Today\'s Routine with no Back to link after a wait-time offer drill', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    api.getPostSession.mockResolvedValueOnce({
+      id: 'saved-run',
+      date: '2026-12-26',
+      score: 60,
+      tasks: [{ type: 'multiplication', module: 'mental-math', score: 60, difficulty: { count: 5 } }],
+    });
+
+    await open('/post/launcher?start=one&from=render');
+    await answer('55');
+
+    expect(loc()).toBe('/post/session/saved-run?completed=1');
+    expect(await screen.findByText('Multiplication scored 60%')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Launcher' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: "Continue Today's Routine" })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Back to/ })).toBeNull();
+  });
+
+  it('launches untimed practice from a weak past session opened from History without showing routine buttons', async () => {
+    api.getPostSession.mockResolvedValueOnce({
+      id: 'history-weak',
+      date: '2026-12-20',
+      score: 40,
+      tasks: [{ type: 'powers', module: 'mental-math', score: 40, difficulty: { count: 6 } }],
+    });
+
+    await open('/post/session/history-weak');
+    expect(await screen.findByText('Powers scored 40%')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: "Continue Today's Routine" })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open Launcher' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Practice untimed' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.generatePostDrill).toHaveBeenCalledWith('powers', { count: 6 }, undefined, undefined, expect.anything());
   });
 });
