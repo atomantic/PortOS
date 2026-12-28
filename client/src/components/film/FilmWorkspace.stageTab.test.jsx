@@ -65,6 +65,23 @@ describe('Film Stage tab while the script is open (#27404)', () => {
     expect(soundtrackAudio('door')).toHaveAttribute('src', '/data/music/knock.wav');
   });
 
+  it('brings a phone to the Stage when a take is auditioned from the Soundtrack panel', async () => {
+    const spy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
+    try {
+      const cue = { role: 'effects', id: 'door', filename: 'door.wav', label: 'Door', offsetSec: 0, gain: 1, muted: false,
+        anchorShotId: 'cabin', anchorAtSec: 4, takes: [{ filename: 'knock.wav', label: 'Knock', durationSec: 2 }] };
+      await openFilm(savedWork({ soundtrack: { revision: 'r1', tracks: [cue] } }), '/film/example/shot/pier');
+      openPanel('soundtrack');
+      await findVoices();
+      expect(tab(/Soundtrack/)).toHaveAttribute('aria-selected', 'true');
+      fireEvent.click(panel('soundtrack').getByRole('button', { name: 'Audition Knock' }));
+      await waitFor(() => expect(tab(/Stage/)).toHaveAttribute('aria-selected', 'true'));
+      expect(panel('stage').getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('stays on the script when Script and Stage are in separate panes', async () => {
     await openFilm(savedWork());
     fireEvent.click(workspaceLayoutButton());
