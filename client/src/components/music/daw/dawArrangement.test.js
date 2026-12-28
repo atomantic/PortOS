@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { DAW_MAX_SECONDS, DAW_SAMPLE_RATE } from '../../../../../server/lib/daw/dawLimits.js';
 import {
   applyManualStripEdit, arrangementSeconds, audibleLaneIds, barSeconds, clipEnvelope,
   deleteAutomationPoint, duplicateClip, duplicateTimeRange, emptyHistory, evaluateAutomationCurve, HISTORY_LIMIT,
-  mapLane, moveAutomationPoint, pushHistory, redoHistory, removeDawReturn, rewriteHistory, sessionPatch,
+  mapLane, moveAutomationPoint, moveClip, pushHistory, redoHistory, removeDawReturn, rewriteHistory, sessionPatch,
   setAutomationEnabled, setClipRate, snapSeconds, splitClip, synthTrackSilentNames, toggleAutomationPointShape,
   toggleClipLoop, trimClipEnd, trimClipStart, undoHistory, updateSynthTrackMix, upsertAutomationPoint,
 } from './dawArrangement.js';
@@ -104,6 +105,45 @@ describe('clip edits', () => {
   it('follows a rate change with the clip length and ends a loop at its source', () => {
     expect(setClipRate(clip(), 2)).toMatchObject({ playbackRate: 2, durationSec: 2 });
     expect(toggleClipLoop(clip({ loop: true, durationSec: 12 }))).toMatchObject({ loop: false, durationSec: 4 });
+  });
+
+  it.each([0.25, 0.5])('keeps a full source sample when trimming at %sx and refuses clipped split points', (playbackRate) => {
+    const sample = 1 / DAW_SAMPLE_RATE;
+    const slowed = clip({ playbackRate, outSec: 2, durationSec: 1 / playbackRate });
+    const end = slowed.startSec + slowed.durationSec;
+    const trimmed = trimClipStart(slowed, end);
+    expect(trimmed.durationSec).toBeCloseTo(sample);
+    expect(trimmed.outSec - trimmed.inSec).toBeGreaterThanOrEqual(sample);
+    expect(splitClip(slowed, slowed.startSec + sample)).toBeNull();
+    expect(splitClip(slowed, end - sample)).toBeNull();
+    const parts = splitClip(slowed, slowed.startSec + slowed.durationSec / 2, ids('clip-b'));
+    expect(parts).toHaveLength(2);
+  });
+
+  it('keeps fast one-sample clips and their fades within saveable bounds', () => {
+    const sample = 1 / DAW_SAMPLE_RATE;
+    const single = clip({ inSec: 0, outSec: sample, durationSec: sample, fadeInSec: sample, fadeOutSec: sample });
+    const edits = [setClipRate(single, 4), toggleClipLoop({ ...single, playbackRate: 4, loop: true }), trimClipEnd({ ...single, playbackRate: 4 }, single.startSec)];
+    for (const edited of edits) {
+      expect(edited).toMatchObject({ durationSec: sample, fadeInSec: sample, fadeOutSec: sample });
+    }
+  });
+
+  it('fits moves, trims and rate changes to the timeline cap and refuses splits and copies that overrun it', () => {
+    const startSec = DAW_MAX_SECONDS - 2 + 0.1 / DAW_SAMPLE_RATE;
+    const edge = clip({ startSec, durationSec: DAW_MAX_SECONDS - startSec, outSec: 2 });
+    const edits = [
+      moveClip(edge, DAW_MAX_SECONDS + 1),
+      trimClipStart(edge, DAW_MAX_SECONDS),
+      trimClipEnd(edge, DAW_MAX_SECONDS + 1, DAW_MAX_SECONDS + 1),
+      trimClipEnd({ ...edge, loop: true }, DAW_MAX_SECONDS + 1),
+      setClipRate(edge, 0.25),
+    ];
+    for (const edited of edits) {
+      expect(edited.startSec + edited.durationSec).toBeLessThanOrEqual(DAW_MAX_SECONDS);
+    }
+    expect(splitClip(edge, startSec + 1 + 0.45 / DAW_SAMPLE_RATE)).toBeNull();
+    expect(duplicateClip(edge)).toBeNull();
   });
 
   it('ramps the clip gain through its fades from any start point', () => {

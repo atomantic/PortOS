@@ -32,7 +32,7 @@ import { importDawTrack, trustImportedDawSource } from '../../../services/apiDaw
 import ImportedSourceTrustBanner from '../../ui/ImportedSourceTrustBanner.jsx';
 import { mergeTrack } from '../../../services/apiTracks.js';
 import { fetchTrackMidiBytes } from '../../../services/apiTrackMidi.js';
-import { DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
+import { DAW_MAX_CLIPS_PER_LANE, DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
 import { repointSessionTrack } from '../../../../../server/lib/daw/dawRepoint.js';
 import { PRIMARY_BTN } from '../designerStyles';
 import {
@@ -83,7 +83,9 @@ function ClipInspector({ ref, lane, clip, sourceSeconds, onSplit, onDuplicate, o
   const change = (next) => onEdit((session) => mapClip(session, lane.id, clip.id, () => next));
   const prefix = `daw-clip-${clip.id}`;
   // A one-shot ends with its source, as when its right edge is dragged.
-  const longest = clip.loop ? undefined : (Math.max(clip.outSec, sourceSeconds ?? 0) - clip.inSec) / clip.playbackRate;
+  const remaining = DAW_MAX_SECONDS - clip.startSec;
+  const passLength = (Math.max(clip.outSec, sourceSeconds ?? 0) - clip.inSec) / clip.playbackRate;
+  const longest = Math.max(1 / DAW_SAMPLE_RATE, Math.min(remaining, clip.loop ? remaining : passLength));
   return (
     <section ref={ref} aria-label="Clip inspector" className="@container space-y-2.5">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-port-border/60 pb-2">
@@ -123,11 +125,11 @@ function ClipInspector({ ref, lane, clip, sourceSeconds, onSplit, onDuplicate, o
       </div>
       <div className="grid grid-cols-2 gap-2 @md:grid-cols-3">
         <CommitText id={`${prefix}-label`} label="Label" value={clip.label} maxLength={200} onCommit={(label) => change({ ...clip, label })} className="col-span-2" />
-        <CommitNumber id={`${prefix}-start`} label="Start (s)" value={clip.startSec} min={0} onCommit={(startSec) => change({ ...clip, startSec })} />
-        <CommitNumber id={`${prefix}-length`} label="Length (s)" value={clip.durationSec} min={MIN_CLIP_SEC} max={longest}
+        <CommitNumber id={`${prefix}-start`} label="Start (s)" value={clip.startSec} min={0} max={Math.max(0, DAW_MAX_SECONDS - clip.durationSec)} onCommit={(startSec) => change({ ...clip, startSec })} />
+        <CommitNumber id={`${prefix}-length`} label="Length (s)" value={clip.durationSec} min={Math.min(MIN_CLIP_SEC, longest)} max={longest}
           onCommit={(length) => change(trimClipEnd(clip, clip.startSec + length, sourceSeconds))} />
         {!clip.loop && (
-          <CommitNumber id={`${prefix}-trim`} label="Trim start (s)" value={clip.inSec} min={Math.max(0, clip.inSec - clip.startSec * clip.playbackRate)} max={clip.outSec - MIN_CLIP_SEC}
+          <CommitNumber id={`${prefix}-trim`} label="Trim start (s)" value={clip.inSec} min={Math.max(0, clip.inSec - clip.startSec * clip.playbackRate)} max={Math.max(clip.inSec, clip.outSec - MIN_CLIP_SEC)}
             onCommit={(inSec) => change(trimClipStart(clip, clip.startSec + (inSec - clip.inSec) / clip.playbackRate))} />
         )}
         <CommitNumber id={`${prefix}-gain`} label="Gain (dB)" value={clip.gainDb} min={-60} max={12} onCommit={(gainDb) => change({ ...clip, gainDb })} />
@@ -396,12 +398,24 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   };
 
   const splitAtPlayhead = (target) => {
+    if (target.lane.clips.length >= DAW_MAX_CLIPS_PER_LANE) {
+      toast.error('Splitting would exceed the clip limit on this lane.');
+      return;
+    }
     const parts = splitClip(target.clip, engine?.position() ?? 0);
     if (parts) edit((current) => mapLane(current, target.lane.id, (l) => ({ clips: l.clips.flatMap((c) => (c.id === target.clip.id ? parts : [c])) })));
   };
 
   const duplicate = (target) => {
+    if (target.lane.clips.length >= DAW_MAX_CLIPS_PER_LANE) {
+      toast.error('Duplicating would exceed the clip limit on this lane.');
+      return null;
+    }
     const copy = duplicateClip(target.clip);
+    if (!copy) {
+      toast.error('The duplicate would exceed the DAW time limit.');
+      return null;
+    }
     edit((current) => mapLane(current, target.lane.id, (l) => ({ clips: [...l.clips, copy] })));
     setSelection({ laneId: target.lane.id, clipId: copy.id, synthTrack: null });
     return copy;
@@ -649,7 +663,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
       }
       if (key === 'd') {
         const copy = duplicate(target);
-        if (focused) setCopyToFocus(copy.id);
+        if (focused && copy) setCopyToFocus(copy.id);
         return true;
       }
       if (event.key === 'Delete' || event.key === 'Backspace') {

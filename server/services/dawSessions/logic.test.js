@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { DAW_MAX_CLIPS_PER_LANE, DAW_MAX_SECONDS, DAW_SAMPLE_RATE } from '../../lib/daw/dawLimits.js';
+import { dawSessionSchema } from '../../lib/daw/dawValidation.js';
 import {
-  applySessionEdits, applySessionPatch, buildSession, createSessionMutation, normalizeSessionRecord, sessionRevision, summarizeEditOp,
+  moveClip, setClipRate, splitClip, toggleClipLoop, trimClipEnd, trimClipStart,
+} from '../../lib/daw/dawClipEdits.js';
+import {
+  applySessionEdits, applySessionPatch, buildSession, createSessionMutation, normalizeSessionRecord, sessionRevision, stripSessionMeta, summarizeEditOp,
 } from './logic.js';
 
 const SUBMISSION = {
@@ -131,6 +136,29 @@ describe('DAW session revisions and client attribution', () => {
   });
 });
 
+describe('DAW autosave schema compatibility', () => {
+  it('accepts arrangement edits after clamping at sample and timeline limits', () => {
+    const session = stripSessionMeta(richSession());
+    const sample = 1 / DAW_SAMPLE_RATE;
+    const slow = clipFixture('slow', { inSec: 1, outSec: 2, playbackRate: 0.25 });
+    const fast = clipFixture('fast', { outSec: sample, durationSec: sample, fadeInSec: 0, fadeOutSec: 0 });
+    const edge = clipFixture('edge', { startSec: DAW_MAX_SECONDS - 1.5 * sample, durationSec: sample, fadeInSec: 0, fadeOutSec: 0 });
+
+    for (const clips of [
+      [trimClipStart(slow, 6)],
+      splitClip(slow, 4, () => 'second-half'),
+      [setClipRate(fast, 4)],
+      [toggleClipLoop({ ...fast, loop: true, playbackRate: 4 })],
+      [moveClip(edge, DAW_MAX_SECONDS + 1)],
+      [trimClipEnd(edge, DAW_MAX_SECONDS + 1, DAW_MAX_SECONDS + 1)],
+      [trimClipEnd({ ...edge, loop: true }, DAW_MAX_SECONDS + 1)],
+      [setClipRate(edge, 0.25)],
+    ]) {
+      expect(dawSessionSchema.parse({ ...session, lanes: [{ ...session.lanes[0], clips }] }).lanes[0].clips).toHaveLength(clips.length);
+    }
+  });
+});
+
 describe('applySessionEdits granular operations', () => {
   it('applies all 11 edit operations atomically across lanes, clips, groups, and master', () => {
     const s = richSession();
@@ -172,6 +200,29 @@ describe('applySessionEdits granular operations', () => {
       { expectedRevision: 2 },
     ));
     expect(removed.lanes.map((l) => l.id)).toEqual(['lane-3', 'lane-1']);
+  });
+
+  it('rejects split points that round outside the source or timeline and accepts an interior cut', () => {
+    const s = richSession();
+    const sample = 1 / DAW_SAMPLE_RATE;
+    const split = (atSec) => applySessionEdits(s, [{ op: 'split-clip', laneId: 'lane-1', clipId: 'clip-1', atSec, newClipId: 'clip-2' }]);
+    s.lanes[0].clips = [clipFixture('clip-1', { playbackRate: 0.25, outSec: 1 })];
+    expect(() => split(2 + sample)).toThrow(/source and timeline bounds/);
+    expect(() => split(6 - sample)).toThrow(/source and timeline bounds/);
+    const saved = dawSessionSchema.parse({ ...stripSessionMeta(s), ...split(4) });
+    expect(saved.lanes[0].clips).toHaveLength(2);
+
+    const startSec = DAW_MAX_SECONDS - 2 + 0.1 * sample;
+    s.lanes[0].clips = [clipFixture('clip-1', { startSec, durationSec: DAW_MAX_SECONDS - startSec })];
+    expect(() => split(startSec + 1 + 0.45 * sample)).toThrow(/source and timeline bounds/);
+    expect(s.lanes[0].clips).toHaveLength(1);
+  });
+
+  it('refuses an otherwise valid split on a full lane', () => {
+    const s = richSession();
+    s.lanes[0].clips = Array.from({ length: DAW_MAX_CLIPS_PER_LANE }, (_, index) => clipFixture(`clip-${index + 1}`));
+    expect(() => applySessionEdits(s, [{ op: 'split-clip', laneId: 'lane-1', clipId: 'clip-1', atSec: 4 }])).toThrow(/clip limit/);
+    expect(s.lanes[0].clips).toHaveLength(DAW_MAX_CLIPS_PER_LANE);
   });
 
   it('rejects invalid splits, bad lane reorders, missing targets, and routing violations without mutating input', () => {
