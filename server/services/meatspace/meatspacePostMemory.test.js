@@ -52,7 +52,7 @@ import {
   selectElementFlashCandidates,
   selectMasteryWeighted,
 } from './meatspacePostMemory/drills.js';
-import { collectDelayedRecallResults } from './meatspacePostMemory/mastery.js';
+import { collectDelayedRecallResults, pushRecent, unhintedRecallCredit } from './meatspacePostMemory/mastery.js';
 
 // =============================================================================
 // ELEMENTS SONG BUILT-IN
@@ -2089,5 +2089,222 @@ describe('sequence recall chunk ordering and element mastery attribution', () =>
 
     // Starting at attempts=3 over 6 starts: visits indices 3, 4, 5, 0 (not stuck on 0).
     expect(maintenanceIndices).toEqual([3, 4, 5, 0]);
+  });
+});
+
+// =============================================================================
+// FRACTIONAL WORD CREDIT PROPAGATION (SRS, CHUNK MASTERY, DELAYED RECALL)
+// =============================================================================
+
+describe('fractional wordCredit propagation into SRS, chunk mastery, and delayed recall', () => {
+  const now = new Date('2026-12-26T12:00:00.000Z');
+
+  const seedPoem = () => ({
+    id: 'partial-poem',
+    title: 'Partial Poem',
+    type: 'poem',
+    builtin: false,
+    content: {
+      lines: [
+        { text: 'First line of the stanza' },
+        { text: 'Second line of the stanza' },
+        { text: 'Third line of the stanza' },
+      ],
+      chunks: [{ id: 'verse-1', label: 'Verse 1', lineRange: [0, 2] }],
+    },
+    mastery: { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } },
+    schedule: { ease: DEFAULT_EASE, intervalDays: 0, nextReview: now.toISOString(), lastReviewed: null },
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+  });
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('unhintedRecallCredit returns clamped wordCredit, 0 when hinted, and falls back to correct', () => {
+    expect(unhintedRecallCredit({ wordCredit: 0.85, correct: false })).toBe(0.85);
+    expect(unhintedRecallCredit({ wordCredit: 1, correct: true })).toBe(1);
+    expect(unhintedRecallCredit({ wordCredit: 0, correct: false })).toBe(0);
+    expect(unhintedRecallCredit({ wordCredit: 1.4, correct: true })).toBe(1);
+    expect(unhintedRecallCredit({ wordCredit: -0.2, correct: false })).toBe(0);
+    // Hinted answers always yield 0 even with positive wordCredit or correct: true.
+    expect(unhintedRecallCredit({ wordCredit: 0.5, correct: false, hintUsed: true })).toBe(0);
+    expect(unhintedRecallCredit({ wordCredit: 1, correct: true, hintUsed: true })).toBe(0);
+    expect(unhintedRecallCredit({ correct: true, hintUsed: true })).toBe(0);
+    // Legacy drills without wordCredit fall back to boolean correct.
+    expect(unhintedRecallCredit({ correct: true })).toBe(1);
+    expect(unhintedRecallCredit({ correct: false })).toBe(0);
+    expect(unhintedRecallCredit(null)).toBe(0);
+  });
+
+  it('pushRecent and windowedAccuracy store and average numeric [0, 1] credits alongside legacy 0/1 entries', () => {
+    const stat = { correct: 0, attempts: 0 };
+    pushRecent(stat, 0.85);
+    pushRecent(stat, 0.85);
+    pushRecent(stat, 0.85);
+    expect(stat.recent).toEqual([0.85, 0.85, 0.85]);
+    expect(windowedAccuracy(stat)).toEqual({ attempts: 3, accuracy: 0.85 });
+    expect(isStatMastered(stat)).toBe(true);
+
+    // Mixed legacy 1/0 entries and fractional entries average cleanly.
+    const mixed = { recent: [1, 0, 0.85] };
+    expect(windowedAccuracy(mixed).attempts).toBe(3);
+    expect(windowedAccuracy(mixed).accuracy).toBeCloseTo(1.85 / 3, 6);
+    expect(isStatMastered(mixed)).toBe(false);
+  });
+
+  it('advances SRS interval from 0 to 1 for unhinted memory-sequence with wordCredit 0.85', async () => {
+    readJSONFile.mockResolvedValueOnce({ items: [seedPoem()] });
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'partial-poem',
+      questions: [
+        { chunkId: 'verse-1', correct: false, wordCredit: 0.85 },
+        { chunkId: 'verse-1', correct: false, wordCredit: 0.85 },
+      ],
+    }], now);
+
+    const written = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'partial-poem');
+    // ratio = 0.85 -> quality = round(4.25) = 4 -> intervalDays steps 0 -> 1.
+    expect(written.schedule.intervalDays).toBe(1);
+    expect(written.schedule.ease).toBe(DEFAULT_EASE);
+    expect(written.mastery.chunks['verse-1']).toMatchObject({
+      attempts: 2,
+      correct: 1.7,
+      recent: [0.85, 0.85],
+    });
+  });
+
+  it('masters a chunk after three unhinted memory-sequence attempts with wordCredit 0.85', async () => {
+    let items = [seedPoem()];
+    readJSONFile.mockImplementation(async () => ({ items: structuredClone(items) }));
+    atomicWrite.mockImplementation(async (_path, data) => { items = structuredClone(data.items); });
+
+    try {
+      for (let i = 0; i < 3; i++) {
+        await applySessionToMemoryItems([{
+          type: 'memory-sequence',
+          memoryItemId: 'partial-poem',
+          questions: [{ chunkId: 'verse-1', correct: false, wordCredit: 0.85 }],
+        }], new Date(now.getTime() + i * 24 * 60 * 60 * 1000));
+      }
+
+      const chunk = items.find(i => i.id === 'partial-poem').mastery.chunks['verse-1'];
+      expect(chunk.attempts).toBe(3);
+      expect(chunk.correct).toBe(2.55);
+      expect(chunk.recent).toEqual([0.85, 0.85, 0.85]);
+      expect(windowedAccuracy(chunk)).toEqual({ attempts: 3, accuracy: 0.85 });
+      expect(isStatMastered(chunk)).toBe(true);
+      expect(chunk.masteredAt).toEqual(expect.any(String));
+    } finally {
+      readJSONFile.mockResolvedValue({ items: [] });
+      atomicWrite.mockResolvedValue(undefined);
+    }
+  });
+
+  it('records fractional unhinted credit in delayed recall checks (0.85 -> delayedRecallPct 85)', async () => {
+    const day0 = '2026-12-20T00:00:00.000Z';
+    const item = seedPoem();
+    item.content.chunks.push({ id: 'verse-2', label: 'Verse 2', lineRange: [2, 2] });
+    item.schedule = { ease: DEFAULT_EASE, intervalDays: 1, nextReview: '2026-12-25T00:00:00.000Z', lastReviewed: day0 };
+    item.mastery.chunks['verse-1'] = {
+      correct: 3,
+      attempts: 3,
+      recent: [1, 1, 1],
+      lastPracticed: day0,
+      masteredAt: day0,
+      masterySource: 'verified',
+    };
+    readJSONFile.mockResolvedValueOnce({ items: [item] });
+
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'partial-poem',
+      questions: [{ chunkId: 'verse-1', correct: false, wordCredit: 0.85 }],
+    }], now);
+
+    const written = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'partial-poem');
+    expect(written.mastery.recallChecks).toEqual([
+      { at: now.toISOString(), correct: 0.85, total: 1 },
+    ]);
+    expect(summarizeDelayedRecall([written], now)).toEqual({ reviews: 1, recallPct: 85 });
+  });
+
+  it('yields 0 credit for hinted memory-sequence runs across SRS, chunk mastery, and delayed recall', async () => {
+    const day0 = '2026-12-20T00:00:00.000Z';
+    const item = seedPoem();
+    item.content.chunks.push({ id: 'verse-2', label: 'Verse 2', lineRange: [2, 2] });
+    item.schedule = { ease: DEFAULT_EASE, intervalDays: 0, nextReview: now.toISOString(), lastReviewed: day0 };
+    item.mastery.chunks['verse-1'] = {
+      correct: 3,
+      attempts: 3,
+      recent: [1, 1, 1],
+      lastPracticed: day0,
+      masteredAt: day0,
+      masterySource: 'verified',
+    };
+    readJSONFile.mockResolvedValueOnce({ items: [item] });
+
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'partial-poem',
+      questions: [{ chunkId: 'verse-1', correct: false, wordCredit: 0.5, hintUsed: true }],
+    }], now);
+
+    const written = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'partial-poem');
+    expect(written.schedule.intervalDays).toBe(0);
+    expect(written.mastery.chunks['verse-1'].correct).toBe(3);
+    expect(written.mastery.chunks['verse-1'].attempts).toBe(4);
+    expect(written.mastery.chunks['verse-1'].recent).toEqual([1, 1, 1, 0]);
+    expect(written.mastery.recallChecks).toEqual([
+      { at: now.toISOString(), correct: 0, total: 1 },
+    ]);
+    expect(summarizeDelayedRecall([written], now)).toEqual({ reviews: 1, recallPct: 0 });
+  });
+
+  it('preserves verbatim memory-sequence and legacy fill-blank / element-flash behavior', async () => {
+    const day0 = '2026-12-20T00:00:00.000Z';
+    const song = {
+      ...ELEMENTS_SONG,
+      schedule: { ease: DEFAULT_EASE, intervalDays: 0, nextReview: now.toISOString(), lastReviewed: day0 },
+      mastery: {
+        overallPct: 1,
+        chunks: {
+          'verse-1': { correct: 3, attempts: 3, recent: [1, 1, 1], lastPracticed: day0, masteredAt: day0, masterySource: 'verified' },
+        },
+        elements: {
+          H: { correct: 3, attempts: 3, recent: [1, 1, 1], lastPracticed: day0, masteredAt: day0, masterySource: 'verified' },
+        },
+        retention: { status: 'learning' },
+      },
+    };
+    readJSONFile.mockResolvedValueOnce({ items: [song] });
+
+    await applySessionToMemoryItems([
+      {
+        type: 'memory-fill-blank',
+        memoryItemId: 'elements-song',
+        questions: [{ chunkId: 'verse-1', correct: true }],
+      },
+      {
+        type: 'memory-element-flash',
+        memoryItemId: 'elements-song',
+        questions: [{ element: 'H', correct: true }, { element: 'He', correct: false }],
+      },
+      {
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        questions: [{ chunkId: 'verse-2', correct: true, wordCredit: 1 }],
+      },
+    ], now);
+
+    const written = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'elements-song');
+    expect(written.schedule.intervalDays).toBe(1);
+    expect(written.mastery.chunks['verse-1'].correct).toBe(4);
+    expect(written.mastery.chunks['verse-1'].recent).toEqual([1, 1, 1, 1]);
+    expect(written.mastery.chunks['verse-2']).toMatchObject({ correct: 1, attempts: 1, recent: [1] });
+    expect(written.mastery.elements.H.correct).toBe(4);
+    expect(written.mastery.elements.He.correct).toBe(0);
+    expect(written.mastery.recallChecks[0]).toEqual({ at: now.toISOString(), correct: 1, total: 1 });
+    expect(summarizeDelayedRecall([written], now)).toEqual({ reviews: 1, recallPct: 100 });
   });
 });

@@ -57,10 +57,37 @@ const MAX_RECALL_CHECKS = 25;
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DELAYED_RECALL_MIN_INTERVAL_MS = DAY_MS;
 
-/** Push a per-attempt correctness flag onto a mastery stat's rolling window. */
-export function pushRecent(stat, correct) {
+const CREDIT_PRECISION = 10000;
+
+function clampCredit(value) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+  }
+  return value ? 1 : 0;
+}
+
+function roundCredit(value) {
+  return Math.round(value * CREDIT_PRECISION) / CREDIT_PRECISION;
+}
+
+/**
+ * Unhinted recall credit in [0, 1] for a memory question/result.
+ * Hinted answers always yield 0 so hints cannot advance SRS, chunk mastery,
+ * or delayed recall. Uses fractional `wordCredit` when present, otherwise
+ * falls back to 1/0 from `correct`.
+ */
+export function unhintedRecallCredit(result) {
+  if (!result || result.hintUsed === true) return 0;
+  if (typeof result.wordCredit === 'number' && Number.isFinite(result.wordCredit)) {
+    return Math.max(0, Math.min(1, result.wordCredit));
+  }
+  return result.correct ? 1 : 0;
+}
+
+/** Push a per-attempt credit (0..1) or correctness flag onto a mastery stat's rolling window. */
+export function pushRecent(stat, credit) {
   if (!Array.isArray(stat.recent)) stat.recent = [];
-  stat.recent.push(correct ? 1 : 0);
+  stat.recent.push(clampCredit(credit));
   if (stat.recent.length > MASTERY_WINDOW) {
     stat.recent = stat.recent.slice(-MASTERY_WINDOW);
   }
@@ -76,7 +103,7 @@ export function pushRecent(stat, correct) {
 export function windowedAccuracy(stat) {
   if (Array.isArray(stat?.recent) && stat.recent.length) {
     const attempts = stat.recent.length;
-    const correct = stat.recent.reduce((sum, r) => sum + (r ? 1 : 0), 0);
+    const correct = stat.recent.reduce((sum, r) => sum + clampCredit(r), 0);
     return { attempts, accuracy: attempts ? correct / attempts : 0 };
   }
   const attempts = Number.isFinite(stat?.attempts) ? stat.attempts : 0;
@@ -278,7 +305,9 @@ export function recordRecallCheck(item, results, now) {
   if (!firstAttempts.length) return;
   const mastery = ensureMastery(item);
   const studied = typeof mastery.retention.studiedWhileDueAt === 'string';
-  const correct = studied ? 0 : firstAttempts.filter(result => result.correct && result.hintUsed !== true).length;
+  const correct = studied
+    ? 0
+    : roundCredit(firstAttempts.reduce((sum, result) => sum + unhintedRecallCredit(result), 0));
   mastery.recallChecks = [
     ...(Array.isArray(mastery.recallChecks) ? mastery.recallChecks : []),
     { at: now.toISOString(), correct, total: firstAttempts.length },

@@ -631,10 +631,10 @@ export const memoryItemUpdateSchema = z.object({
   mastery: z.object({
     overallPct: z.number().min(0).max(100).optional(),
     chunks: z.record(z.object({
-      correct: z.number().int().min(0),
+      correct: z.number().min(0),
       attempts: z.number().int().min(0),
       lastPracticed: z.string().nullable().optional(),
-      recent: z.array(z.union([z.literal(0), z.literal(1)])).max(10).optional(),
+      recent: z.array(z.number().min(0).max(1)).max(10).optional(),
       masteredAt: z.string().optional(),
       masterySource: z.enum(['verified', 'attested']).optional(),
     })).optional(),

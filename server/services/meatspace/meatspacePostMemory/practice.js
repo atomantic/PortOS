@@ -21,6 +21,7 @@ import {
   pushRecent,
   recordRecallCheck,
   resumeTrainingAfterFailedSpotCheck,
+  unhintedRecallCredit,
 } from './mastery.js';
 
 // Only these modes are scored retrieval. Learn, flash-card study, and other
@@ -326,23 +327,23 @@ function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
 // applyScheduleAdvanceToItem above.
 function applyMasteryMergeToItem(item, questions, now) {
   const nowIso = now.toISOString();
-  const correct = questions.filter(q => q.correct).length;
-  const ratio = questions.length ? correct / questions.length : 0;
+  const creditSum = questions.reduce((sum, q) => sum + unhintedRecallCredit(q), 0);
+  const ratio = questions.length ? creditSum / questions.length : 0;
   const spotCheckDue = isMemorySpotCheckDue(item, now);
   if (spotCheckDue && ratio < MASTERY_TARGET_ACCURACY) {
     resumeTrainingAfterFailedSpotCheck(item, now);
   }
   for (const q of questions) {
-    const unhintedCorrect = Boolean(q.correct && q.hintUsed !== true);
+    const credit = unhintedRecallCredit(q);
     if (q.chunkId) {
       if (!item.mastery.chunks[q.chunkId]) {
         item.mastery.chunks[q.chunkId] = { correct: 0, attempts: 0, lastPracticed: null };
       }
       const chunk = item.mastery.chunks[q.chunkId];
       chunk.attempts += 1;
-      if (unhintedCorrect) chunk.correct += 1;
+      chunk.correct = Math.round((chunk.correct + credit) * 10000) / 10000;
       chunk.lastPracticed = nowIso;
-      pushRecent(chunk, unhintedCorrect);
+      pushRecent(chunk, credit);
       preserveStatMastery(chunk, nowIso);
     }
     for (const [symbol, recalled] of resolveElementOutcomes(item, q)) {
@@ -428,8 +429,8 @@ async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
     if (!item) continue;
     const questions = expandMemoryQuestionResults(task.questions);
     const total = questions.length;
-    const correct = questions.filter(q => q?.correct).length;
-    const ratio = total ? correct / total : 0;
+    const creditSum = questions.reduce((sum, q) => sum + unhintedRecallCredit(q), 0);
+    const ratio = total ? creditSum / total : 0;
     if (isMemorySpotCheckDue(item, now)) {
       recordRecallCheck(item, questions, now);
     } else if (isMemoryItemDue(item, now)) {
