@@ -32,6 +32,9 @@ import { enabledProcessProviderFilter } from '../lib/providers/providerTypes.js'
  *   selectedProviderId: string,
  *   selectedModel: string,
  *   availableModels: Array,
+ *   loading: boolean,
+ *   error: Error|null,
+ *   retry: Function,
  *   effort: string,
  *   setEffort: Function,
  * }}
@@ -45,6 +48,8 @@ export default function useRunWithPicker({ preselectDefaults = true, seed = null
     setSelectedProviderId,
     setSelectedModel,
     loading,
+    error,
+    retry,
   } = useProviderModels({
     filter: enabledProcessProviderFilter,
     allowDefault: true,
@@ -71,6 +76,8 @@ export default function useRunWithPicker({ preselectDefaults = true, seed = null
     selectedModel,
     availableModels,
     loading,
+    error,
+    onRetry: retry,
     onProviderChange: (id) => {
       setSelectedProviderId(id);
       setEffort('');
@@ -100,6 +107,8 @@ export default function useRunWithPicker({ preselectDefaults = true, seed = null
     selectedModel,
     availableModels,
     loading,
+    error,
+    retry,
     effort,
     setEffort,
     setSelectedProviderId,
