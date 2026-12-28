@@ -241,7 +241,8 @@ export async function testApi(provider, token, top = 5) {
   if (!url) return { success: false, error: `No API URL for provider: ${provider}` };
 
   const response = await fetchWithTimeout(url, {
-    headers: { Authorization: `Bearer ${token}` }
+    headers: { Authorization: `Bearer ${token}` },
+    redirect: 'error'
   }, TOKEN_VALIDATION_TIMEOUT_MS);
 
   if (!response.ok) {
