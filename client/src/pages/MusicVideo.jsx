@@ -303,10 +303,12 @@ export default function MusicVideo() {
   }, [sortedProjects, versionGroups]);
   const pickerGroups = useMemo(() => MUSIC_VIDEO_PICKER_GROUPS.map(([status, label]) => ({
     status, label,
-    projects: sortedProjects.filter(project => matchesMusicVideoLibraryFilter(project, status))
+    // Archived projects open from the library; one that is already open stays listed so the picker can name it.
+    projects: sortedProjects.filter(project => matchesMusicVideoLibraryFilter(project, status)
+      && (status !== 'archived' || project.id === selectedId))
       .sort((a, b) => projectPickerLabels.get(a.id).localeCompare(projectPickerLabels.get(b.id), undefined, { sensitivity: 'base', numeric: true })
         || a.id.localeCompare(b.id)),
-  })).filter(group => group.projects.length > 0), [sortedProjects, projectPickerLabels]);
+  })).filter(group => group.projects.length > 0), [sortedProjects, projectPickerLabels, selectedId]);
   const selectedVersions = versionGroups.find(({ rootId }) => rootId === selectedRoot)?.versions ?? [];
   const versionLabels = musicVideoVersionLabels(selectedVersions);
   useEffect(() => {

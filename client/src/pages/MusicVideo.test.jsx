@@ -346,18 +346,33 @@ describe('MusicVideo project status filter', () => {
     const picker = projectSwitcher.get();
     expect(listMusicVideoProjectSummaries.mock.calls.every(([args]) => args.statusFilter)).toBe(true);
     fireEvent.focus(picker);
-    await within(picker).findByRole('option', { name: 'Alpha Archive (v1)' });
+    await within(picker).findByRole('option', { name: 'Alpha (v1)' });
     const groups = [...picker.querySelectorAll('optgroup')];
-    expect(groups.map(group => group.label)).toEqual(['In Progress', 'Completed', 'Archived']);
+    expect(groups.map(group => group.label)).toEqual(['In Progress', 'Completed']);
     expect(groups.map(group => [...group.querySelectorAll('option')].map(option => option.textContent))).toEqual([
       ['Alpha (v1)', 'zulu (v1)'],
       ['alpha Done (v1)', 'Zulu Done (v1)'],
-      ['Alpha Archive (v1)', 'Zulu Archive (v1)'],
     ]);
     expect(listMusicVideoProjectSummaries).toHaveBeenCalledWith(expect.objectContaining({ cursor: '4' }), expect.anything());
-    fireEvent.change(picker, { target: { value: archivedWorking.id } });
-    await waitFor(() => expect(locationReadout.get()).toHaveTextContent(`/music-video/${archivedWorking.id}`));
-    expect(await projectSwitcher.find()).toHaveValue(archivedWorking.id);
+    fireEvent.change(picker, { target: { value: working.id } });
+    await waitFor(() => expect(locationReadout.get()).toHaveTextContent(`/music-video/${working.id}`));
+    expect(await projectSwitcher.find()).toHaveValue(working.id);
+  });
+
+  it('lists an archived project in the picker only while it is open', async () => {
+    const open = { ...PROJECT_WITH_CLIP, id: 'mv-open', name: 'Open Archive', libraryArchived: true };
+    const other = { ...PROJECT_WITH_CLIP, id: 'mv-other', name: 'Other Archive', libraryArchived: true };
+    listMusicVideoProjectSummaries.mockResolvedValue({ items: [open, other, PROJECT_NO_CLIP], total: 3, nextCursor: null });
+    getMusicVideoProject.mockResolvedValue(open);
+    renderMV(`/music-video/${open.id}`);
+    // The loading header's picker is replaced once the project opens.
+    await waitFor(() => expect(projectSwitcher.get()).toHaveValue(open.id));
+    const picker = projectSwitcher.get();
+    fireEvent.focus(picker);
+    await within(picker).findByRole('option', { name: PROJECT_NO_CLIP.name });
+    expect(picker).toHaveValue(open.id);
+    expect(within(picker).getByRole('option', { name: open.name })).toBeInTheDocument();
+    expect(within(picker).queryByRole('option', { name: other.name })).toBeNull();
   });
 
   it('filters before paging, switches accessible controls, and opens the selected project', async () => {
