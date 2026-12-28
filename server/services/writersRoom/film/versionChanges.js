@@ -1,13 +1,17 @@
 /** Read side of Film version changes: one version against another, and the one-line summary of every version. */
 
 import { readFile } from 'node:fs/promises';
+import { createRevisionCache, fileRevision } from '../../../lib/fileRevisionCache.js';
 import { filmScript } from '../../../lib/film/filmScript.js';
 import { filmVersionChanges, filmVersionShots, filmWideChanges, shotListChanges } from '../../../lib/film/versions/versionChanges.js';
+import { mapWithConcurrency } from '../../../lib/mapWithConcurrency.js';
 import { notFound, wrDraftPath } from '../_shared.js';
 import { getWork } from '../workManifest.js';
 
+const parsedDrafts = createRevisionCache();
+
 // Null, not '', for a body that is not on disk (a peer's version not pulled yet): it must not read as every shot removed.
-const readBody = (workId, draftId) => readFile(wrDraftPath(workId, draftId), 'utf-8').catch((err) => {
+const readBody = (path) => readFile(path, 'utf-8').catch((err) => {
   if (err.code === 'ENOENT') return null;
   throw err;
 });
@@ -26,23 +30,33 @@ export async function getFilmVersionChanges(workId, draftId, { since } = {}) {
   if (!draft) throw notFound('Draft version');
   const base = findDraft(manifest, since ?? draft.createdFromVersionId);
   if (since && !base) throw notFound('Draft version to compare with');
-  const [body, baseBody] = base ? await Promise.all([readBody(workId, draft.id), readBody(workId, base.id)]) : [null, null];
+  const [body, baseBody] = base ? await Promise.all([readBody(wrDraftPath(workId, draft.id)), readBody(wrDraftPath(workId, base.id))]) : [null, null];
   if (body === null || baseBody === null) return { draftId, since: null, shots: null, soundtrack: null, look: null };
   return { draftId, since: base.id, ...filmVersionChanges(version(base, baseBody), version(draft, body)) };
 }
 
-/** `{ versions: [{ id, runtimeSec, since, changed, soundtrack, look }] }`; each body is read and parsed once. */
+async function readParsedDraft(path) {
+  const revision = await fileRevision(path);
+  const cached = parsedDrafts.get(path, revision);
+  if (cached) return cached;
+  const script = await readBody(path);
+  if (script === null) return null;
+  const { duration, scenes } = filmScript(script);
+  const parsed = { scenes, runtimeSec: scenes.length ? duration : null };
+  if (revision !== null) parsedDrafts.set(path, revision, parsed);
+  return parsed;
+}
+
+/** `{ versions: [{ id, runtimeSec, since, changed, soundtrack, look }] }` with parsed bodies reused across reads. */
 export async function listFilmVersions(workId) {
   const manifest = await getWork(workId);
-  const loaded = new Map(await Promise.all(manifest.drafts.map(async (draft) => {
-    const script = await readBody(workId, draft.id);
-    if (script === null) return [draft.id, null];
-    const { duration, scenes } = filmScript(script);
-    return [draft.id, { draft, script, runtimeSec: scenes.length ? duration : null }];
-  })));
+  const loaded = new Map(await mapWithConcurrency(manifest.drafts, 8, async (draft) => {
+    const parsed = await readParsedDraft(wrDraftPath(workId, draft.id));
+    return [draft.id, parsed && { draft, ...parsed }];
+  }));
   const shots = new Map();
-  const shotsOf = ({ draft, script }) => {
-    if (!shots.has(draft.id)) shots.set(draft.id, filmVersionShots(version(draft, script)));
+  const shotsOf = ({ draft, scenes }) => {
+    if (!shots.has(draft.id)) shots.set(draft.id, filmVersionShots({ scenes, finishing: draft.finishing }));
     return shots.get(draft.id);
   };
   return {
@@ -51,7 +65,7 @@ export async function listFilmVersions(workId) {
       const base = loaded.get(draft.createdFromVersionId);
       const row = { id: draft.id, runtimeSec: current?.runtimeSec ?? null };
       if (!current || !base) return { ...row, since: null, changed: null, soundtrack: null, look: null };
-      // The same comparison as the detail read, over shot lists parsed once per version.
+      // Use current manifest finishing when comparing the cached screenplay scenes.
       return { ...row, since: base.draft.id, changed: shotListChanges(shotsOf(base), shotsOf(current)).length, ...filmWideChanges(base.draft, draft) };
     }),
   };

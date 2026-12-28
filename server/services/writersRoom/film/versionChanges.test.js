@@ -6,6 +6,9 @@ import express from '../../../lib/http/index.js';
 import { request } from '../../../lib/testHelper.js';
 import { errorMiddleware } from '../../../lib/errorHandler.js';
 import { makePathsProxy } from '../../../lib/mockPathsDataRoot.js';
+import { filmScript } from '../../../lib/film/filmScript.js';
+
+vi.mock('../../../lib/film/filmScript.js', { spy: true });
 
 let tempRoot;
 
@@ -19,6 +22,7 @@ const { wrDraftPath } = await import('../_shared.js');
 const { default: filmWorkRoutes } = await import('../../../routes/film/filmWork.js');
 
 const app = express();
+app.use(express.json());
 app.use('/api/writers-room', filmWorkRoutes);
 app.use(errorMiddleware);
 
@@ -73,6 +77,38 @@ describe('film version changes', () => {
     expect(changes.body).toMatchObject({ since: null, shots: null });
     const list = await request(app).get(`/api/writers-room/works/${workId}/versions`);
     expect(list.body.versions[1]).toMatchObject({ since: null, changed: null });
+  });
+
+  it('parses each draft revision once and compares current finishing on cache hits', async () => {
+    const firstBody = script(['a']);
+    const secondBody = script(['a', 'b']);
+    const workId = await filmWith(firstBody);
+    const second = await newVersion(workId, secondBody);
+    const versionsPath = `/api/writers-room/works/${workId}/versions`;
+    filmScript.mockClear();
+
+    const cold = await request(app).get(versionsPath);
+    expect(cold.body.versions[1]).toMatchObject({ id: second, changed: 1, runtimeSec: 4 });
+    expect(filmScript).toHaveBeenCalledTimes(2);
+    expect(filmScript).toHaveBeenCalledWith(firstBody);
+    expect(filmScript).toHaveBeenCalledWith(secondBody);
+
+    const saved = await request(app).put(`${versionsPath}/${second}/finishing`)
+      .send({ baseRevision: null, shots: { a: { mirror: true } } });
+    expect(saved.status).toBe(200);
+    filmScript.mockClear();
+
+    const finished = await request(app).get(versionsPath);
+    expect(finished.body.versions[1]).toMatchObject({ id: second, changed: 2, runtimeSec: 4 });
+    expect(filmScript).not.toHaveBeenCalled();
+
+    const editedBody = script(['a', 'b', 'c']);
+    await local.saveDraftBody(workId, editedBody);
+    filmScript.mockClear();
+
+    const edited = await request(app).get(versionsPath);
+    expect(edited.body.versions[1]).toMatchObject({ id: second, changed: 3, runtimeSec: 6 });
+    expect(filmScript.mock.calls).toEqual([[editedBody]]);
   });
 
   it('summarizes 40 versions of a 128-shot film in under 300 ms', async () => {

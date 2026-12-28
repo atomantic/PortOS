@@ -21,8 +21,8 @@ const playedFinishing = (entry) => {
  * One version as the plain shot list `shotListChanges` compares: `{ id, number, seconds, take, clipStartSec, finishing }`.
  * Any editor with stable shot IDs (saved Music Video cuts, say) can build the same list.
  */
-export function filmVersionShots({ script = '', finishing = null } = {}) {
-  return filmScript(String(script ?? '')).scenes.map((shot) => {
+export function filmVersionShots({ script = '', scenes = filmScript(String(script ?? '')).scenes, finishing = null } = {}) {
+  return scenes.map((shot) => {
     const entry = finishing?.shots?.[shot.sceneId];
     const take = filmDefaultTake(shot);
     return {
