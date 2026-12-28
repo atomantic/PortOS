@@ -350,12 +350,48 @@ describe('PostProgress — partial sub-store unavailability', () => {
       mastery: {
         ...PROGRESS.mastery,
         memoryItems: [],
+        memoryStoredCount: 0,
       },
     });
     renderProgress();
     await waitFor(() => expect(screen.getByText('Memory Mastery')).toBeInTheDocument());
     expect(screen.getByText('No memory items yet.')).toBeInTheDocument();
     expect(screen.queryByText(/Memory items could not be read/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No enabled memory items/)).not.toBeInTheDocument();
+  });
+
+  it('distinguishes all-disabled saved memory items from true empty and unavailable states', async () => {
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        memoryItems: [],
+        memoryStoredCount: 3,
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByText('Memory Mastery')).toBeInTheDocument());
+    expect(screen.getByText('No enabled memory items (3 saved items are currently disabled).')).toBeInTheDocument();
+    expect(screen.queryByText('No memory items yet.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Memory items could not be read/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d+ due/)).not.toBeInTheDocument();
+  });
+
+  it('keeps unavailable copy when mastery.memoryItems is null even if memoryStoredCount is positive', async () => {
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        memoryItems: null,
+        memoryStoredCount: 3,
+        delayedRecall: null,
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByText('Memory Mastery')).toBeInTheDocument());
+    expect(screen.getByText('Memory items could not be read. This is not zero progress.')).toBeInTheDocument();
+    expect(screen.queryByText(/No enabled memory items/)).not.toBeInTheDocument();
+    expect(screen.queryByText('No memory items yet.')).not.toBeInTheDocument();
   });
 
   it('renders an unavailable Skill Retention card when mastery.reviews is null', async () => {

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Route file reads by path so getPostProgress sees sessions, the training log,
 // and memory items independently (all share the same mocked fileUtils).
-const state = { sessions: [], training: [], memoryItems: [], morse: null, morseError: null };
+const state = { sessions: [], training: [], memoryItems: [], morse: null, morseError: null, postConfig: null, postConfigError: null };
 
 vi.mock('../../lib/fileUtils.js', () => ({
   sleep: vi.fn().mockResolvedValue(undefined),
@@ -15,6 +15,10 @@ vi.mock('../../lib/fileUtils.js', () => ({
       if (path.includes('post-sessions')) return Promise.resolve({ sessions: state.sessions });
       if (path.includes('post-training-log')) return Promise.resolve({ entries: state.training });
       if (path.includes('memory-items')) return Promise.resolve({ items: state.memoryItems });
+      if (path.includes('post-config')) {
+        if (state.postConfigError) return Promise.reject(state.postConfigError);
+        if (state.postConfig !== null) return Promise.resolve(state.postConfig);
+      }
       if (path.includes('post-morse-progress')) {
         if (state.morseError) return Promise.reject(state.morseError);
         if (state.morse !== null) return Promise.resolve(state.morse);
@@ -50,6 +54,7 @@ vi.mock('./postSkillEvidence.js', async (importOriginal) => {
   return { ...actual, skillEvidenceSessions: spyHolders.skillEvidenceSessions };
 });
 
+import { readJSONFile } from '../../lib/fileUtils.js';
 import {
   getPostProgress,
   getMasteredSkills,
@@ -80,7 +85,10 @@ beforeEach(() => {
   state.memoryItems = [];
   state.morse = null;
   state.morseError = null;
+  state.postConfig = null;
+  state.postConfigError = null;
   settingsState.timezone = 'UTC';
+  readJSONFile.mockClear();
 });
 
 afterEach(() => {
@@ -1572,5 +1580,127 @@ describe('request-scoped history index and single-pass pre-sort', () => {
       { order: 1, samples: 4, accuracy: 0.75 },
       { order: 2, samples: 2, accuracy: 0.5 },
     ]);
+  });
+});
+
+describe('getPostProgress memory filtering and atDate due calculation', () => {
+  it('excludes disabled memory items from memoryItems, dueCount, delayedRecall, and delayedRecall90 while preserving stored count', async () => {
+    const atDate = new Date('2026-08-30T12:00:00.000Z');
+    state.memoryItems = [
+      {
+        id: 'elements-song',
+        title: 'Elements Song',
+        builtin: true,
+        mastery: {
+          overallPct: 90,
+          recallChecks: [
+            { at: '2026-08-25T12:00:00.000Z', correct: 9, total: 10 },
+            { at: '2026-07-01T12:00:00.000Z', correct: 8, total: 10 },
+          ],
+        },
+        schedule: { nextReview: '2026-08-29T00:00:00.000Z' },
+      },
+      {
+        id: 'disabled-poem',
+        title: 'Disabled Poem',
+        mastery: {
+          overallPct: 10,
+          recallChecks: [
+            { at: '2026-08-28T12:00:00.000Z', correct: 0, total: 10 },
+            { at: '2026-07-10T12:00:00.000Z', correct: 0, total: 10 },
+          ],
+        },
+        schedule: { nextReview: '2026-08-01T00:00:00.000Z' },
+      },
+    ];
+    const postConfig = {
+      memory: {
+        enabled: true,
+        items: {
+          'disabled-poem': { enabled: false },
+        },
+      },
+    };
+
+    const p = await getPostProgress({ days: 30, now: atDate, postConfig });
+    expect(p.mastery.memoryStoredCount).toBe(2);
+    expect(p.mastery.memoryItems).toEqual([
+      { id: 'elements-song', title: 'The Elements (Tom Lehrer)', overallPct: 90, dueCount: 1 },
+    ]);
+    expect(p.mastery.delayedRecall).toEqual({ reviews: 1, recallPct: 90 });
+    expect(p.mastery.delayedRecall90).toEqual({ reviews: 2, recallPct: 85 });
+
+    // When every stored item is disabled, memoryItems is empty while memoryStoredCount records stored items.
+    const allDisabled = await getPostProgress({
+      days: 30,
+      now: atDate,
+      postConfig: {
+        memory: {
+          enabled: true,
+          items: {
+            'elements-song': { enabled: false },
+            'disabled-poem': { enabled: false },
+          },
+        },
+      },
+    });
+    expect(allDisabled.mastery.memoryStoredCount).toBe(2);
+    expect(allDisabled.mastery.memoryItems).toEqual([]);
+    expect(allDisabled.mastery.delayedRecall).toEqual({ reviews: 0, recallPct: null });
+    expect(allDisabled.mastery.delayedRecall90).toEqual({ reviews: 0, recallPct: null });
+  });
+
+  it('computes due state from atDate rather than wall-clock time and reads the memory store only once', async () => {
+    vi.useFakeTimers();
+    // Wall clock is far in the future, when the item would appear due.
+    vi.setSystemTime(new Date('2026-12-27T12:00:00.000Z'));
+    const atDate = new Date('2026-08-30T12:00:00.000Z');
+    state.memoryItems = [
+      {
+        id: 'elements-song',
+        title: 'Elements Song',
+        builtin: true,
+        mastery: { overallPct: 50 },
+        schedule: { nextReview: '2026-09-05T00:00:00.000Z' },
+      },
+      {
+        id: 'overdue-poem',
+        title: 'Overdue Poem',
+        mastery: { overallPct: 30 },
+        schedule: { nextReview: '2026-08-29T00:00:00.000Z' },
+      },
+    ];
+    readJSONFile.mockClear();
+
+    const p = await getPostProgress({ days: 30, now: atDate });
+    const memoryStoreReads = readJSONFile.mock.calls.filter(
+      ([filePath]) => typeof filePath === 'string' && filePath.includes('memory-items'),
+    );
+    expect(memoryStoreReads).toHaveLength(1);
+    expect(p.mastery.memoryItems).toEqual([
+      { id: 'elements-song', title: 'The Elements (Tom Lehrer)', overallPct: 50, dueCount: 0 },
+      { id: 'overdue-poem', title: 'Overdue Poem', overallPct: 30, dueCount: 1 },
+    ]);
+  });
+
+  it('degrades memory mastery fields to null when postConfig is unreadable', async () => {
+    state.memoryItems = [
+      { id: 'elements-song', title: 'Elements Song', builtin: true, mastery: { overallPct: 50 }, schedule: { nextReview: '2026-08-01T00:00:00.000Z' } },
+    ];
+    state.postConfigError = new Error('corrupt post-config.json');
+
+    const fromReadError = await getPostProgress({ days: 30, now: new Date('2026-08-30T12:00:00.000Z') });
+    expect(fromReadError.mastery.memoryItems).toBeNull();
+    expect(fromReadError.mastery.delayedRecall).toBeNull();
+    expect(fromReadError.mastery.delayedRecall90).toBeNull();
+
+    const fromSentinel = await getPostProgress({
+      days: 30,
+      now: new Date('2026-08-30T12:00:00.000Z'),
+      postConfig: { status: 'unavailable', reason: 'post-config-read-failed' },
+    });
+    expect(fromSentinel.mastery.memoryItems).toBeNull();
+    expect(fromSentinel.mastery.delayedRecall).toBeNull();
+    expect(fromSentinel.mastery.delayedRecall90).toBeNull();
   });
 });
