@@ -96,6 +96,55 @@ describe('automation optimizer UI', () => {
     expect(api.updateAutomationOptimizerSettings).toHaveBeenCalledWith({ portosMaintainer: false }, { silent: true });
   });
 
+  it('shows loading, not the never-run copy, while the first optimizer read is in flight', async () => {
+    api.getAutomationOptimizer.mockReturnValue(new Promise(() => {}));
+    renderIn(<AutomationOptimizerChanges />);
+    expect(await screen.findByText('Loading optimizer changes…')).toBeTruthy();
+    expect(screen.queryByText(/has not run yet/)).toBeNull();
+  });
+
+  it('turns a failed first read into an alert with a working Retry, not the never-run copy', async () => {
+    api.getAutomationOptimizer.mockRejectedValueOnce(new Error('boom'));
+    renderIn(<AutomationOptimizerChanges />);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/Could not load optimizer changes — boom/);
+    expect(screen.queryByText(/has not run yet/)).toBeNull();
+
+    api.getAutomationOptimizer.mockResolvedValueOnce(state());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Slow PR review on quiet apps')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps loaded runs visible with a Retry when a later refresh fails', async () => {
+    renderIn(<AutomationOptimizerChanges />);
+    expect(await screen.findByText('Slow PR review on quiet apps')).toBeTruthy();
+
+    // Fire the optimizer change event the hook subscribes to; the re-read rejects.
+    api.getAutomationOptimizer.mockRejectedValueOnce(new Error('network down'));
+    const handler = socket.on.mock.calls.find(([event]) => event === 'cos:automation-optimizer:changed')?.[1];
+    expect(handler).toBeTypeOf('function');
+    handler({});
+    expect(await screen.findByText(/Could not load optimizer changes — network down/)).toBeTruthy();
+    expect(screen.getByText('Slow PR review on quiet apps')).toBeTruthy();
+    expect(screen.queryByText(/has not run yet/)).toBeNull();
+
+    api.getAutomationOptimizer.mockResolvedValueOnce(state());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByText('Slow PR review on quiet apps')).toBeTruthy();
+  });
+
+  it('gives the settings load failure a Retry that re-reads the optimizer', async () => {
+    api.getAutomationOptimizer.mockRejectedValueOnce(new Error('boom'));
+    renderIn(<AutomationOptimizerSettings />);
+    expect(await screen.findByText(/Could not load optimizer settings — boom/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('switch', { name: 'PortOS maintainer' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('can still edit scope for other apps while PortOS maintainer is off', async () => {
     api.updateAutomationOptimizerSettings.mockImplementation(async (patch) => state({ settings: { ...state().settings, ...patch } }));
     renderIn(<AutomationOptimizerSettings />);
