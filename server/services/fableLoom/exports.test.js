@@ -18,6 +18,7 @@ import {
   FABLELOOM_EXPORT_LIMITS, inspectFableLoomExportCharacters,
 } from '../../lib/fableLoom/fableLoomExport.js';
 import { FABLELOOM_STATIC_PLAYER_FILES } from './staticPlayerFiles.js';
+import { FFMPEG_MISSING_MESSAGE } from '../../lib/ffmpeg/missing.js';
 import { liveInputAllowed } from './static-player/runtime.js';
 import { execFileSync } from '../../lib/childProcess.js';
 
@@ -243,6 +244,14 @@ afterEach(async () => { await __testing.drain(); vi.restoreAllMocks(); exportBud
 afterAll(async () => { await owned.drain(); await __testing.drain(); cleanupTempDataRoots(); });
 
 describe('portable FableLoom export boundary', () => {
+  it('preserves the actionable missing-FFmpeg error for video exports', async () => {
+    vi.spyOn(ffmpeg, 'findFfprobe').mockResolvedValue(null);
+    const id = await begin({ episodeIds: ['episode-one'] });
+    expect(await terminal(id)).toMatchObject({ status: 'failed', error: {
+      code: 'FFMPEG_MISSING', message: FFMPEG_MISSING_MESSAGE,
+    } });
+  });
+
   videoIt('exports selected episodes deterministically, strips private data and embedded tags, and serves the ZIP', async () => {
     const started = await request(app()).post('/api/fableloom/example-loom/export').send({ episodeIds: ['episode-two'] });
     expect(started.status).toBe(202);
