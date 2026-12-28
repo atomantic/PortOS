@@ -568,4 +568,34 @@ describe('PublishPostingPanel (#9282)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(setTargetSkipped).toHaveBeenCalledWith('linkedin', false);
   });
+
+  it('asks for a new preview when a cross-link, the thumbnail, the soundtrack or a finished cut changes', async () => {
+    vi.useFakeTimers();
+    const preview = vi.fn(async () => ({ ready: true, parts: [] }));
+    const publishing = hook({ enabledTargets: ['x'], preview });
+    const cut = { id: 'cut-1', status: 'rendering', aspect: '9:16', startSec: 0, endSec: 10 };
+    const base = { ...project(), songTitle: 'Song', trackId: 'track-1', excerpts: [cut] };
+    const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    const { rerender } = render(<PublishPostingPanel project={base} publishing={publishing} />);
+    expandAll();
+    await settle();
+    expect(preview).toHaveBeenCalledTimes(1);
+
+    const changes = [
+      { ...base, publishKit: { ...base.publishKit, crossLinks: false } },
+      { ...base, publishKit: { ...base.publishKit, youtubeThumbnail: { filename: 'thumb.jpg' } } },
+      { ...base, songTitle: 'Other song' },
+      { ...base, excerpts: [{ ...cut, status: 'complete', filename: 'cut-1.mp4' }] },
+    ];
+    for (const [i, next] of changes.entries()) {
+      rerender(<PublishPostingPanel project={next} publishing={publishing} />);
+      await settle();
+      expect(preview).toHaveBeenCalledTimes(i + 2);
+    }
+
+    rerender(<PublishPostingPanel project={{ ...changes.at(-1), publishKit: { ...changes.at(-1).publishKit, postOptions: { x: { storyImage: null } } } }} publishing={publishing} />);
+    await settle();
+    expect(preview).toHaveBeenCalledTimes(changes.length + 1);
+    vi.useRealTimers();
+  });
 });
