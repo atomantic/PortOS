@@ -258,17 +258,21 @@ const BUILDERS = {
     return { video: { dir: 'videos', name: cut.filename }, caption: instagramSafe(text(kit.copy?.instagram?.caption)) };
   },
   x: (project, kit, options = {}) => {
-    const hook = text(kit.copy?.x?.hook);
+    const hook = text(options.xFollowup ? options.xFollowupText : kit.copy?.x?.hook);
+    const single = options.singlePost || options.xFollowup;
+    if (options.xFollowup && !hook) throw missing('Write a separate caption for the single X follow-up.');
     if (!hook) throw missing('Write the X hook post in the release copy first');
-    const clip = (kit.exports || []).find((e) => e.kind === 'x-1080p')?.filename;
+    const clip = options.xAspect === '9:16'
+      ? pickVerticalCut(project, options).filename
+      : (kit.exports || []).find((e) => e.kind === 'x-1080p')?.filename;
     if (!clip) throw missing('Build the publishing kit first — the X post carries its up-to-1080p social encode');
-    requireFreshKit(project, kit);
+    if (options.xAspect !== '9:16') requireFreshKit(project, kit);
     const first = { text: hook, media: { dir: 'videos', name: clip } };
     const { xScheduleAt } = options;
-    if (xScheduleAt && (!options.singlePost || !(Date.parse(xScheduleAt) > Date.now()) || Date.parse(xScheduleAt) % 60000)) {
+    if (xScheduleAt && (!single || !(Date.parse(xScheduleAt) > Date.now()) || Date.parse(xScheduleAt) % 60000)) {
       throw missing('Choose a future time to the minute for a single X post.');
     }
-    if (options.singlePost) return { posts: [first], crossLinks: [], ...(xScheduleAt ? { xScheduleAt } : {}) };
+    if (single) return { posts: [first], crossLinks: [], ...(xScheduleAt ? { xScheduleAt } : {}) };
     const writing = [hook, text(kit.copy?.x?.story), text(options.prompt)].join('\n');
     const others = otherPosts(kit, options, writing, { exclude: ['suno', 'youtube', 'x'] });
     const links = [
@@ -473,7 +477,9 @@ export function publishPreviewParts(platform, project, payload) {
       break;
     case 'x':
       (p.posts || []).forEach((post, i) => {
-        const media = post.media ? (post.media.dir === 'videos' ? ` · with ${publishExportLabel((project.publishKit?.exports || []).find((e) => e.filename === post.media.name))}` : ' · with an image') : '';
+        const encode = project.publishKit?.exports?.find(e => e.filename === post.media?.name && e.kind === 'x-1080p');
+        const video = post.media?.dir === 'videos';
+        const media = video ? ` · with ${encode ? publishExportLabel(encode) : cutLabel(project, post.media)}` : post.media ? ' · with an image' : '';
         add(i === 0 ? `Post${media}` : `Reply ${i}${media}`, post.text);
       });
       break;

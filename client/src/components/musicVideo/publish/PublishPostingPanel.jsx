@@ -203,7 +203,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   const cut = postedCut(cuts, options.cutId);
   const fitted = cut?.layout === 'fit' ? <FittedCutNotice key="fitted" project={project} cut={cut} excerpts={excerpts} /> : null;
   const cutPicker = () => {
-    if (cuts.length < 2 && !options.cutId) return null;
+    if (target !== 'x' && cuts.length < 2 && !options.cutId) return null;
     return field('cutId', 'Vertical cut to post', (
       <select id={idFor('cutId')} aria-label="Vertical cut to post" value={options.cutId || ''} onChange={(e) => setOption('cutId', e.target.value)} className={inputCls}>
         <option value="">Newest fresh cut (default)</option>
@@ -364,17 +364,45 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
     );
   }
   if (target === 'x') {
+    const portrait = options.xAspect === '9:16';
     const scheduled = new Date(options.xScheduleAt);
     const localTime = Number.isFinite(scheduled.getTime())
       ? `${localDateKey(scheduled)}T${String(scheduled.getHours()).padStart(2, '0')}:${String(scheduled.getMinutes()).padStart(2, '0')}`
       : '';
     return (
       <div className="space-y-2">
+        {field('xAspect', 'X video format', (
+          <select className={inputCls} id={idFor('xAspect')} value={options.xAspect || '16:9'} onChange={e => setOption('xAspect', e.target.value)}>
+            <option value="16:9">16:9 · Landscape</option>
+            <option value="9:16">9:16 · Vertical</option>
+          </select>
+        ))}
+        {portrait && (
+          <>
+            {cutPicker()}
+            {fitted}
+            {cut && !cut.stale ? (
+              <a className="text-port-accent" href={`/data/videos/${encodeURIComponent(cut.filename)}`} target="_blank" rel="noreferrer">Preview {cut.label}</a>
+            ) : <p className="text-port-warning">Choose a current 9:16 cut or import one under Vertical video.</p>}
+          </>
+        )}
         <label className="flex min-h-11 items-center gap-2">
-          <input type="checkbox" checked={options.singlePost === true} onChange={e => setOption('singlePost', e.target.checked)} />
-          Single video post for X scheduling
+          <input type="checkbox" checked={options.xFollowup === true} onChange={e => setOption('xFollowup', e.target.checked)} />
+          Prepare a separate X follow-up
         </label>
-        {options.singlePost ? (
+        {options.xFollowup ? (
+          <div>
+            <label htmlFor={idFor('xFollowupText')}>Follow-up caption</label>
+            <LimitedTextarea id={idFor('xFollowupText')} rows={4} limit={280} className={inputCls}
+              value={options.xFollowupText || ''} onChange={e => setOption('xFollowupText', e.target.value)} />
+          </div>
+        ) : (
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" checked={options.singlePost === true} onChange={e => setOption('singlePost', e.target.checked)} />
+            Single video post for X scheduling
+          </label>
+        )}
+        {options.singlePost || options.xFollowup ? (
           <>
             <div className="min-w-0 space-y-1">
               <label className="block" htmlFor={idFor('xScheduleAt')}>Schedule in X (optional) · {Intl.DateTimeFormat().resolvedOptions().timeZone}</label>
@@ -384,7 +412,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
                   setOption('xScheduleAt', next ? new Date(next).toISOString() : '');
                 }} />
             </div>
-            <p className="text-port-text-muted">Only the hook and video go to X. No replies or added links.
+            <p className="text-port-text-muted">Only the {options.xFollowup ? 'follow-up caption' : 'hook'} and video go to X. No replies or added links.
               {localTime && ` Fill draft sets ${formatDateTime(scheduled)}. Review the time and press Schedule in X.`}
             </p>
             {localTime && scheduled.getTime() <= Date.now() && <p className="text-port-warning">Choose a future time or clear it to post manually.</p>}
@@ -651,10 +679,17 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
   const status = posted ? 'posted' : draft ? 'draft' : 'none';
   const Chevron = open ? ChevronDown : ChevronRight;
   const clean = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== '' && v != null));
-  if (target === 'x' && !clean.singlePost) delete clean.xScheduleAt;
+  if (target === 'x') {
+    if (clean.xFollowup) clean.singlePost = true;
+    else delete clean.xFollowupText;
+    if (!clean.singlePost) delete clean.xScheduleAt;
+    if (clean.xAspect !== '9:16') delete clean.cutId;
+  }
+  const xCut = target === 'x' && clean.xAspect === '9:16' ? postedCut(verticalCutChoices(project), clean.cutId) : null;
+  const xIncomplete = target === 'x' && ((clean.xAspect === '9:16' && (!xCut || xCut.stale)) || (clean.xFollowup && !clean.xFollowupText?.trim()));
   const fill = (extra) => publishing.prepare(target, { ...clean, ...extra });
   // A release-copy save still in flight would leave the browser draft filled from the stale server copy.
-  const fillBlocked = !!busy || !!copySaving || (!!clean.xScheduleAt && !(Date.parse(clean.xScheduleAt) > Date.now()));
+  const fillBlocked = !!busy || xIncomplete || !!copySaving || (!!clean.xScheduleAt && !(Date.parse(clean.xScheduleAt) > Date.now()));
   // A linked take is a live fallback, not a saved answer. Only send explicit edits;
   // preview and fill both resolve the current master again on the server.
   const defaultSongUrl = target === 'suno' || target === 'sunoHook'
@@ -674,7 +709,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
               <span className={`ml-1 shrink-0 inline-flex items-center gap-0.5 rounded border px-1 text-[10px] ${status === 'posted' ? '' : 'font-normal'} ${STATUS[status][1]}`}>{status === 'posted' && <Check size={10} aria-hidden="true" />}{STATUS[status][0]}</span>
             </button>
           </h4>
-          {open && <div className="text-[11px] text-port-text-muted">{target === 'x' && options.singlePost ? 'Hook with the social video (up to 1080p)' : note}</div>}
+          {open && <div className="text-[11px] text-port-text-muted">{target === 'x' ? `${clean.xAspect || '16:9'} video · ${clean.singlePost ? 'Single post' : 'Thread'}` : note}</div>}
           {posted?.url && (
             <a href={posted.url} target="_blank" rel="noreferrer" className="text-[11px] text-port-accent flex items-center gap-1 break-all">
               <ExternalLink size={11} /> Posted {posted.postedAt ? formatDateTime(posted.postedAt) : ''}: {posted.url}
@@ -700,7 +735,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
           ) : (
             <button type="button" onClick={() => setConfirmAgain(true)} disabled={fillBlocked}
               className="flex items-center gap-1 border border-port-border disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
-              {busy === 'prepare' ? 'Filling…' : 'Post again…'}
+              {busy === 'prepare' ? 'Filling…' : clean.xFollowup ? 'Fill follow-up…' : 'Post again…'}
             </button>
           )
         ) : (
@@ -718,7 +753,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
         )}
       </div>
       {open && <div id={idFor('body')} className="space-y-2">
-      {children?.(options)}
+      {!(target === 'x' && options.xFollowup) && children?.(options)}
       {posted && (
         <>
           <PostFeedback key={posted.url || 'post'} idFor={idFor} label={label} post={posted} onSave={(body) => publishing.recordPost(target, body)} />
@@ -801,7 +836,8 @@ function SharedVertical({ project, publishing, entries, rows, busy, setBusy }) {
   const cuts = verticalCutChoices(project).filter(c => !c.stale).reverse();
   const selected = cuts.find(c => c.id === choice);
   const canUpload = project.id.startsWith('mv-') && project.audioAnalysis?.durationSec > 0 && publishing.uploadVertical;
-  if (!entries.length || (!cuts.length && !canUpload)) return null;
+  const xOnly = !entries.length && publishing.enabledTargets?.includes('x') && canUpload;
+  if ((!entries.length && !xOnly) || (!cuts.length && !canUpload)) return null;
   const apply = async () => {
     const answers = {};
     for (const { target } of entries) {
@@ -830,19 +866,20 @@ function SharedVertical({ project, publishing, entries, rows, busy, setBusy }) {
     setNotice('Importing vertical edit…');
     const id = await publishing.uploadVertical(file);
     setChoice(id || '');
-    setNotice(id ? 'Imported. Apply to pin this edit for future fills.' : 'Import failed. Check the file and try again.');
+    setNotice(id ? (xOnly ? 'Imported. Choose 9:16 under X video format.' : 'Imported. Apply to pin this edit for future fills.') : 'Import failed. Check the file and try again.');
     setBusy(false);
   };
   return (
     <div className="min-w-0 space-y-2 rounded-lg border border-port-border bg-port-card p-3 text-xs">
       <h3 className="text-sm font-semibold">Vertical video · 9:16</h3>
-      <p>Use one cut for {entries.map(e => e.label).join(', ')}. You can still change each destination separately.</p>
+      {xOnly ? <p>Select the imported cut under X video format.</p> :
+        <p>Use one cut for {entries.map(e => e.label).join(', ')}. You can still change each destination separately.</p>}
       {canUpload && (
         <label className="block text-port-text-muted">Import full edit · 9:16 MP4 with audio, same length as the song ({fmtSec(project.audioAnalysis.durationSec)})
           <input type="file" disabled={busy} accept="video/mp4" className="block max-w-full py-2" onChange={upload} />
         </label>
       )}
-      {cuts.length > 0 && (
+      {!xOnly && cuts.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <select aria-label="Shared vertical cut" className={`${inputCls} max-w-full sm:flex-1`} value={selected?.id || ''} onChange={e => { setChoice(e.target.value); setNotice(''); }}>
             <option value="">Choose a cut…</option>

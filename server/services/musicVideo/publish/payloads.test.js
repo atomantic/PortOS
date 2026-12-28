@@ -157,6 +157,25 @@ describe('buildPublishPayload (#9282)', () => {
     expect(() => buildPublishPayload('tiktok', project({}, [stale]))).toThrow(expect.objectContaining({ code: 'PUBLISH_CUT_STALE' }));
   });
 
+  it('uses the selected portrait cut for an X thread or an independent scheduled follow-up', () => {
+    const p = project({ posts: { x: { url: 'https://example.com/original' } } });
+    p.excerpts[0].id = 'portrait';
+    const vertical = { xAspect: '9:16', cutId: 'portrait' };
+    const thread = buildPublishPayload('x', p, vertical);
+    expect(thread.posts[0].media.name).toBe('cut-a.mp4');
+    expect(thread.posts.length).toBeGreaterThan(1);
+    const xScheduleAt = '2099-01-01T17:30:00Z';
+    const follow = { ...vertical, xFollowup: true, xFollowupText: 'Another angle', xScheduleAt };
+    const payload = buildPublishPayload('x', p, follow);
+    expect(payload).toEqual({ posts: [{ text: 'Another angle', media: { dir: 'videos', name: 'cut-a.mp4' } }], crossLinks: [], xScheduleAt });
+    expect(publishPreviewParts('x', p, payload)[0].label).toContain('9:16 cut 0:10–0:30');
+    expect(buildPublishPayload('x', p, { ...follow, xAspect: '16:9' }).posts[0].media.name).toBe('x.mp4');
+    expect(() => buildPublishPayload('x', p, { ...follow, cutId: 'missing' })).toThrow(/no longer exists/);
+    expect(() => buildPublishPayload('x', p, { ...follow, xFollowupText: ' ' })).toThrow(/caption/);
+    expect(p.publishKit.copy.x.hook).toBe('Watch this');
+    expect(p.publishKit.posts.x.url).toBe('https://example.com/original');
+  });
+
   it('prepares a schedulable X video without replies or claiming cross-links', () => {
     const payload = buildPublishPayload('x', project(), { singlePost: true, prompt: 'unused', storyImage: 'still.png' });
     expect(payload.posts).toEqual([{ text: 'Watch this', media: { dir: 'videos', name: 'x.mp4' } }]);

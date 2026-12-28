@@ -225,6 +225,25 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).toHaveBeenLastCalledWith('facebook', { socialFormat: 'native', aiLabel: false });
   });
 
+  it('fills a scheduled 9:16 follow-up after recording the original X post', () => {
+    const publishing = hook({ enabledTargets: ['x'] });
+    const p = { ...project({ posts: { x: { url: 'https://example.com/original' } } }),
+      excerpts: [{ id: 'portrait', filename: 'portrait.mp4', aspect: '9:16', startSec: 0, endSec: 180, status: 'complete', dependencyState: { status: 'current' } }] };
+    render(<PublishPostingPanel project={p} publishing={publishing} />);
+    expandAll();
+    fireEvent.change(screen.getByLabelText('X video format'), { target: { value: '9:16' } });
+    fireEvent.change(screen.getByLabelText('Vertical cut to post'), { target: { value: 'portrait' } });
+    fireEvent.click(screen.getByLabelText('Prepare a separate X follow-up'));
+    expect(screen.getByText('Fill follow-up…')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Follow-up caption'), { target: { value: 'Another angle' } });
+    fireEvent.change(screen.getByLabelText(/Schedule in X/), { target: { value: '2099-01-01T08:00' } });
+    fireEvent.click(screen.getByText('Fill follow-up…'));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm posting to X thread again' }));
+    expect(publishing.prepare).toHaveBeenCalledWith('x', { again: true, singlePost: true, xFollowup: true, xFollowupText: 'Another angle',
+      xAspect: '9:16', cutId: 'portrait', xScheduleAt: new Date(2099, 0, 1, 8).toISOString() });
+    expect(publishing.recordPost).not.toHaveBeenCalled();
+  });
+
   it('switches to a single schedulable X video and keeps thread options for later', () => {
     const publishing = hook({ enabledTargets: ['x'] });
     render(<PublishPostingPanel project={project({ postOptions: { x: { prompt: 'A reply' } } })} publishing={publishing} />);

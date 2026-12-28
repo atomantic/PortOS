@@ -229,6 +229,9 @@ export const musicVideoPublishPrepareSchema = z.object({
   showLyrics: z.boolean(),
   prompt: kitText(25000),
   singlePost: z.boolean(),
+  xAspect: z.enum(['16:9', '9:16']),
+  xFollowup: z.boolean(),
+  xFollowupText: kitText(280),
   xScheduleAt: z.string().datetime({ offset: true }),
   storyImage: z.string().min(1).max(300),
   // A gallery image (data/images/<file>) for the story reply, in place of a video frame.
