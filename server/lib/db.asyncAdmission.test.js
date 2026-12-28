@@ -291,13 +291,17 @@ describe('coalesced async database admission', () => {
       expect(fixture.asyncCalls.filter(c => c.path === maintenanceDir && c.name === 'lstat')).toHaveLength(2);
     });
 
+    // Register both rejection expectations before releasing the held lstat so neither
+    // promise rejects without an attached handler on the same turn.
+    const earlyRejection = expect(earlyQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_MAINTENANCE' });
+    const lateRejection = expect(lateQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RESTORE_RECOVERY' });
+
     // Unblock the held maintenance-marker lstat for both waves.
     fixture.lstatGate.resolve();
 
     // Early query spanned an entire maintenance generation -> fails closed.
-    await expect(earlyQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_MAINTENANCE' });
     // Late query must NOT join the stale wave -> observes the durable restore journal.
-    await expect(lateQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RESTORE_RECOVERY' });
+    await Promise.all([earlyRejection, lateRejection]);
     expect(pool.query).not.toHaveBeenCalled();
 
     // Clean up durable restore journal via the matching recovery operation.
@@ -339,10 +343,12 @@ describe('coalesced async database admission', () => {
       expect(fixture.asyncCalls.filter(c => c.path === authorityFile && c.name === 'stat')).toHaveLength(2);
     });
 
+    const earlyRejection = expect(earlyQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RETIRED_BACKEND' });
+    const lateRejection = expect(lateQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RETIRED_BACKEND' });
+
     fixture.lstatGate.resolve();
 
-    await expect(earlyQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RETIRED_BACKEND' });
-    await expect(lateQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RETIRED_BACKEND' });
+    await Promise.all([earlyRejection, lateRejection]);
     expect(pool.query).not.toHaveBeenCalled();
   });
 
