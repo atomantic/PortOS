@@ -370,6 +370,9 @@ describe('getStatus', () => {
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('MortalLoom status stat unavailable (EAGAIN)')
     );
+    expect(console.warn).not.toHaveBeenCalledWith(
+      expect.stringContaining(TEST_STORE_PATH)
+    );
   });
 
   it('treats ENOENT during stat (file deleted after existsSync) as missing, not transient', async () => {

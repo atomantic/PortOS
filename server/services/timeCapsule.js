@@ -16,6 +16,7 @@ import { chronotypeBehavioralInputSchema } from '../lib/identityValidation.js';
 import { traitRows } from '../lib/digitalTwin/identityPortraitMarkdown.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { scrubHomePath } from '../lib/homePath.js';
 import { isMortalLoomEnabled } from './mortalLoomStore.js';
 import { DEFAULT_GOALS, GOALS_FILE, loadJSON } from './identity/store.js';
 
@@ -129,7 +130,7 @@ function omitGeneticMarkerMaps(key, parsed) {
 async function readSyncedGoals() {
   if (!(await isMortalLoomEnabled())) return null;
   return loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true }).catch((err) => {
-    console.warn(`⚠️ Time capsule used the local goals file: ${err.message}`);
+    console.warn(`⚠️ Time capsule used the local goals file: ${scrubHomePath(err?.message || String(err))}`);
     return null;
   });
 }

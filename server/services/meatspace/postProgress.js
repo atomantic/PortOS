@@ -36,6 +36,7 @@ import {
   ymdShift,
 } from '../../lib/post/postStreak.js';
 import { todayInTimezone } from '../../lib/timezone.js';
+import { scrubHomePath } from '../../lib/homePath.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { POST_BENCHMARK_PROTOCOL, benchmarkCompatibility } from './postBenchmark.js';
 import { loadPostHistory } from './postSessionHistory.js';
@@ -789,26 +790,26 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
     getCognitiveProgress(postHistory, clockOptions),
     // Null, not default rung, when the Morse store cannot be read; the rest of the page still loads.
     getMorseDifficultySummary().catch((error) => {
-      console.log(`⚠️ POST progress: Morse progress unavailable (${error?.message || error})`);
+      console.log(`⚠️ POST progress: Morse progress unavailable (${scrubHomePath(error?.message || String(error))})`);
       return null;
     }),
     // Null, not zeros, when a sub-store cannot be read; the rest of the page still loads.
     getMemoryItems().catch((error) => {
-      console.log(`⚠️ POST progress: Memory items unavailable (${error?.message || error})`);
+      console.log(`⚠️ POST progress: Memory items unavailable (${scrubHomePath(error?.message || String(error))})`);
       return null;
     }),
     postConfig !== undefined
       ? Promise.resolve(postConfig)
       : getPostConfig().catch((error) => {
-        console.log(`⚠️ POST progress: POST config unavailable (${error?.message || error})`);
+        console.log(`⚠️ POST progress: POST config unavailable (${scrubHomePath(error?.message || String(error))})`);
         return { status: 'unavailable', reason: 'post-config-read-failed' };
       }),
     getRetentionReport(atDate).catch((error) => {
-      console.log(`⚠️ POST progress: Skill retention unavailable (${error?.message || error})`);
+      console.log(`⚠️ POST progress: Skill retention unavailable (${scrubHomePath(error?.message || String(error))})`);
       return null;
     }),
     getLearnMetrics(atDate).catch((error) => {
-      console.log(`⚠️ POST progress: Learn cards unavailable (${error?.message || error})`);
+      console.log(`⚠️ POST progress: Learn cards unavailable (${scrubHomePath(error?.message || String(error))})`);
       return null;
     }),
   ]);

@@ -10,6 +10,7 @@ import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
 import { filterPostEvidenceRecords, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
+import { scrubHomePath } from '../../lib/homePath.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import { saveStoredTrainingRun } from '../postRunStore.js';
@@ -125,12 +126,12 @@ export async function submitTrainingRun(input) {
     try {
       await applySessionToMemoryItems(tasks, nowDate);
     } catch (err) {
-      console.error(`❌ POST training memory update failed (run ${run.id} still saved): ${err.message}`);
+      console.error(`❌ POST training memory update failed (run ${run.id} still saved): ${scrubHomePath(err?.message || String(err))}`);
     }
     try {
       await applySessionToLearnCards(tasks, nowDate);
     } catch (err) {
-      console.error(`❌ POST training Learn card update failed (run ${run.id} still saved): ${err.message}`);
+      console.error(`❌ POST training Learn card update failed (run ${run.id} still saved): ${scrubHomePath(err?.message || String(err))}`);
     }
   }
   // Training is skill evidence, so a newly-saved run also reconciles the same
@@ -157,7 +158,7 @@ export async function submitTrainingRun(input) {
         })),
       }, new Date(saved.run.completedAt || now));
     } catch (err) {
-      console.error(`❌ POST training retention sync failed (run ${run.id} still saved): ${err.message}`);
+      console.error(`❌ POST training retention sync failed (run ${run.id} still saved): ${scrubHomePath(err?.message || String(err))}`);
     }
   }
   console.log(`🏋️ Training run ${saved.isNew ? 'saved' : 'updated'}: ${run.attempts.length} attempt(s)`);
