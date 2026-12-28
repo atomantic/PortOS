@@ -241,6 +241,18 @@ function invalidateSummary(accountId) {
   if (pending) pending.generation++;
 }
 
+function summarizeCache(full) {
+  const messages = full.messages.map(message => {
+    const row = messageSummary(message);
+    if (row.from) Object.freeze(row.from);
+    if (row.evaluation) Object.freeze(row.evaluation);
+    const frozen = Object.freeze(row);
+    cachedDateMs.set(frozen, safeDate(row.date));
+    return frozen;
+  });
+  return { messages: Object.freeze(messages) };
+}
+
 function loadSummaryCache(accountId) {
   if (!UUID_RE.test(accountId)) throw new Error(`Invalid accountId: ${accountId}`);
   const current = summaryReads.get(accountId);
@@ -261,20 +273,15 @@ function loadSummaryCache(accountId) {
       const full = await loadCache(accountId);
       const after = await cacheRevision(filePath);
       if (before !== after || generation !== pending.generation) continue;
-      const messages = full.messages.map(message => {
-        const row = messageSummary(message);
-        if (row.from) Object.freeze(row.from);
-        if (row.evaluation) Object.freeze(row.evaluation);
-        const frozen = Object.freeze(row);
-        cachedDateMs.set(frozen, safeDate(row.date));
-        return frozen;
-      });
-      const cache = { messages: Object.freeze(messages) };
+      const cache = summarizeCache(full);
       if (after !== null) summarySnapshots.set(accountId, { revision: after, cache });
       return cache;
     }
-    throw new Error('Message cache changed repeatedly while reading its summary snapshot');
-  })().finally(() => { summaryReads.delete(accountId); });
+    // Saves outran every attempt: answer from one uncached read, freeing the
+    // shared slot first so a reader arriving after a later save reads again.
+    summaryReads.delete(accountId);
+    return summarizeCache(await loadCache(accountId));
+  })().finally(() => { if (summaryReads.get(accountId) === pending) summaryReads.delete(accountId); });
   summaryReads.set(accountId, pending);
   return pending.promise;
 }

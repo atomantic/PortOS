@@ -240,6 +240,7 @@ export async function launchCompositionBrowser({
     signal?.removeEventListener('abort', abort);
     let escalation;
     let deadline;
+    let regraced = false;
     let observationTimer;
     try {
       transport?.terminate();
@@ -276,7 +277,14 @@ export async function launchCompositionBrowser({
           observationTimer.unref?.();
         }
         await Promise.race([childClosed, new Promise((_, reject) => {
-          deadline = setTimeout(() => {
+          const expire = () => {
+            // A late timer means the event loop stalled, and it runs ahead of
+            // any child events that arrived meanwhile: let those land first.
+            if (!regraced && performance.now() - terminationStarted > shutdownMs + 1) {
+              regraced = true;
+              deadline = setTimeout(expire, Math.min(100, shutdownMs));
+              return;
+            }
             // Never interpolate arbitrary child properties, errors or output.
             // Public status and observed events are separate evidence: accepted
             // signals alone do not establish that the child has exited.
@@ -295,7 +303,8 @@ export async function launchCompositionBrowser({
               ...observed, closeStartedMs, timeoutMs: observedMs(),
             };
             reject(new Error(`Composition browser cleanup exceeded its deadline (${Object.entries(facts).map(([key, value]) => `${key}=${value ?? 'unobserved'}`).join(', ')})`));
-          }, shutdownMs);
+          };
+          deadline = setTimeout(expire, shutdownMs);
         })]);
       }
     } finally {

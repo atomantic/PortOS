@@ -530,7 +530,7 @@ describe('runVideoUpscale & spend accounting', () => {
       expect(await runVideoUpscale({ jobId: 'job-terminal-err', historyId: SOURCE_ID })).toBeNull();
       expect(mocks.cancelFalRequest).not.toHaveBeenCalled();
       expect(failed).toHaveBeenCalledWith({
-        generationId: 'job-terminal-err', error: expect.stringMatching(/^CDN download failed\. This render may be billed: look for fal-req-done-err in your fal\.ai account/),
+        generationId: 'job-terminal-err', remoteRequestOpen: true, error: expect.stringMatching(/^CDN download failed\. This render may be billed: look for fal-req-done-err in your fal\.ai account/),
       });
       expect(cancel('job-terminal-err')).toBe(false);
     } finally {

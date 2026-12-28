@@ -3,7 +3,7 @@ import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const io = vi.hoisted(() => ({ root: '', reads: 0, statError: null }));
+const io = vi.hoisted(() => ({ root: '', reads: 0, statError: null, onRead: null }));
 vi.mock('node:fs/promises', async original => {
   const real = await original();
   return { ...real, stat: async (...args) => {
@@ -16,9 +16,11 @@ vi.mock('../../lib/fileUtils.js', async () => {
   const { atomicWrite } = await import('../../lib/fileCore.js');
   return {
     PATHS: { data: io.root }, atomicWrite,
-    readJSONFile: (...args) => {
-      io.reads++;
-      return readJSONFile(...args);
+    readJSONFile: async (...args) => {
+      const read = ++io.reads;
+      const value = await readJSONFile(...args);
+      await io.onRead?.(read);
+      return value;
     },
   };
 });
@@ -33,6 +35,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   io.reads = 0;
   io.statError = null;
+  io.onRead = null;
   await rm(file, { force: true });
 });
 afterAll(async () => { await rm(io.root, { recursive: true, force: true }); });
@@ -166,5 +169,56 @@ describe('getHistoryItem', () => {
     io.statError = null;
     await writeFile(file, '{invalid');
     await expect(getHistoryItem('clip')).rejects.toThrow();
+  });
+});
+
+describe('reads during continuous saves (#27356)', () => {
+  const ids = rows => rows.map(row => row.id);
+  // Every read is overtaken by a save, so no attempt sees a stable revision.
+  const saveDuringRead = read => history.saveHistory([{ id: 'clip' }, { id: `save-${read}` }]);
+
+  it('answers with a complete uncached list instead of throwing', async () => {
+    await history.saveHistory([{ id: 'clip' }]);
+    io.onRead = saveDuringRead;
+    const rows = await history.readHistorySnapshot();
+    expect(ids(rows)).toEqual(['clip', 'save-3']);
+    expect(Object.isFrozen(rows[0])).toBe(true);
+    io.onRead = null;
+    const newest = await history.readHistorySnapshot();
+    expect(ids(newest)).toEqual(['clip', 'save-4']);
+    expect(await history.readHistorySnapshot()).toBe(newest);
+  });
+
+  it('lets a reader that starts after its own save see it, without joining the plain read', async () => {
+    await history.saveHistory([{ id: 'clip' }]);
+    const plain = Promise.withResolvers();
+    const own = Promise.withResolvers();
+    const plainStarted = Promise.withResolvers();
+    const ownStarted = Promise.withResolvers();
+    io.onRead = async read => {
+      if (read < 4) return saveDuringRead(read);
+      (read === 4 ? plainStarted : ownStarted).resolve();
+      await (read === 4 ? plain : own).promise;
+    };
+    const first = history.readHistorySnapshot();
+    await plainStarted.promise;
+    await history.saveHistory([{ id: 'mine' }]);
+    const second = history.readHistorySnapshot();
+    await ownStarted.promise;
+    plain.resolve();
+    await first;
+    // The finished plain read must not release the newer reader's shared slot.
+    const third = history.readHistorySnapshot();
+    own.resolve();
+    expect(ids(await second)).toEqual(['mine']);
+    expect(await third).toBe(await second);
+    expect(io.reads).toBe(5);
+  });
+
+  it('still throws when the plain read finds an invalid file', async () => {
+    await history.saveHistory([{ id: 'clip' }]);
+    io.onRead = read => history.saveHistory(read < 3 ? [{ id: 'clip' }] : { not: 'a list' });
+    await expect(history.readHistorySnapshot()).rejects.toThrow('Unreadable JSON file');
+    expect(io.reads).toBe(4);
   });
 });

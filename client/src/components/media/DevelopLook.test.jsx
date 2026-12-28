@@ -85,6 +85,18 @@ describe('DevelopLook', () => {
     expect({ ...look, warmth: base.warmth, preset: base.preset }).toEqual(base);
   });
 
+  it('keeps a typed minus sign on a Film Look value one key at a time and applies it', async () => {
+    const { user, onApply } = setup();
+    const plan = await previewWithTake(user);
+    const warmth = within(plan).getByRole('spinbutton', { name: 'Warmth value' });
+    await user.clear(warmth);
+    await user.type(warmth, '-0.3');
+    expect(warmth).toHaveValue(-0.3);
+    await user.click(within(plan).getByRole('button', { name: /^Apply/ }));
+    const [[{ look }]] = onApply.mock.calls;
+    expect(look.warmth).toBe(-0.3);
+  });
+
   it('refuses a stale plan and cancel applies nothing', async () => {
     const { user, onApply, rerender } = setup();
     await previewWithTake(user);

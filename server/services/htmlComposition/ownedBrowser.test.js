@@ -694,6 +694,30 @@ it('keeps Windows legacy ownership on the retained direct child', async () => {
   }
 });
 
+it.each([['closes', true], ['survives', false]])('after a stalled event loop, rechecks before failing a child that %s', async (_, closes) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  child.kill = vi.fn(() => true);
+  const owner = await launchCompositionBrowser();
+  let now = performance.now();
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  let verdict = 'pending';
+  const closing = owner.close().then(() => { verdict = 'closed'; }, error => { verdict = error.message; });
+  now += 6000;
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(verdict).toBe('pending');
+  if (closes) {
+    child.emit('exit', 0, null);
+    child.emit('close', 0, null);
+  } else await vi.advanceTimersByTimeAsync(100);
+  await closing;
+  expect(verdict).toMatch(closes ? /^closed$/ : /^Composition browser cleanup exceeded its deadline /);
+  if (!closes) {
+    child.emit('exit', null, 'SIGKILL');
+    child.emit('close', null, 'SIGKILL');
+    await vi.waitFor(() => expect(rm).toHaveBeenCalled());
+  }
+});
+
 it.skipIf(process.platform === 'win32')('latches the first group failure across direct-child escalation and late cleanup', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   child.kill = vi.fn(() => true);

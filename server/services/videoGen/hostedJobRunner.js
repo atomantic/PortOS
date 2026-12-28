@@ -13,7 +13,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { providerFailureEvidence } from '../../lib/provider/providerFailureEvidence.js';
 import { isResultGone } from '../../lib/provider/remoteResultRead.js';
-import { unsavedResultReason, withAccountHint } from '../../lib/provider/remoteMediaJobPoll.js';
+import { CHECK_AGAIN, unsavedResultReason, withAccountHint } from '../../lib/provider/remoteMediaJobPoll.js';
 import { createHostedJobRunner } from '../../lib/hostedJobRunner.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { broadcastSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
@@ -33,8 +33,6 @@ const markUnsettled = (jobId) => {
   maintenance.markCurrentUnsettled();
   maintenance.markResourceUnsettled('media', jobId);
 };
-
-export const CHECK_AGAIN = 'Retry in the Render Queue checks this render again and does not pay for a new one';
 
 const defaultFailure = (provider) => (err) => ({
   reason: `${provider} video generation failed: ${err?.message || err}`,

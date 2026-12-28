@@ -63,19 +63,56 @@ it('fails closed when process observation is unavailable without exposing output
 });
 
 it('reports deadline exhaustion when the bounded process observation times out', async () => {
-  observation.read.mockImplementationOnce((_file, _args, { timeout }) => new Promise((_, reject) => {
+  observation.read.mockImplementation((_file, _args, { timeout }) => new Promise((_, reject) => {
     setTimeout(() => reject(Object.assign(new Error('/private/command'), { killed: true, signal: 'SIGTERM' })), timeout);
   }));
   const verdict = expect(drainBrowserProcessGroup(group, 100, 25)).rejects.toMatchObject({
     code: 'GROUP_DRAIN_DEADLINE',
     message: 'Composition browser group cleanup exceeded its deadline (groupSignalError=none, groupFailedSignal=none, groupFailedPhase=none)',
   });
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(200);
   await verdict;
-  expect(observation.read).toHaveBeenCalledExactlyOnceWith('ps', ['-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'stat='],
-    expect.objectContaining({ timeout: 100 }));
+  expect(observation.read.mock.calls.map(([, , options]) => options.timeout)).toEqual([100, 100]);
   expect(signal).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+// A stalled server processes an old or timed-out listing only after the deadline.
+const stalled = (result, ms = 600) => async () => {
+  vi.advanceTimersByTime(ms);
+  return result;
+};
+
+it.each([
+  ['returns a stale live member', stalled(snapshot(`23456 ${group} S`))],
+  ['times out', async () => { vi.advanceTimersByTime(600); throw Object.assign(new Error('/private'), { killed: true }); }],
+])('settles a departed group when the first listing %s after the deadline', async (_, first) => {
+  observation.read.mockImplementationOnce(first);
+  expect(await verdictOf(drainBrowserProcessGroup(group, 500, 100))).toBe('settled');
+  expect(observation.read).toHaveBeenCalledTimes(2);
+  expect(observation.read.mock.calls[1][2].timeout).toBe(500);
+});
+
+it('takes the last listing when the first times out just ahead of the deadline', async () => {
+  observation.read.mockImplementationOnce(async () => {
+    vi.advanceTimersByTime(499.5);
+    throw Object.assign(new Error('/private'), { killed: true });
+  });
+  expect(await verdictOf(drainBrowserProcessGroup(group, 500, 100))).toBe('settled');
+});
+
+it('kills and fails a group that still has a live member after the deadline', async () => {
+  observation.read.mockImplementationOnce(stalled(snapshot(`23456 ${group} S`)))
+    .mockResolvedValue(snapshot(`23456 ${group} S`));
+  expect(await verdictOf(drainBrowserProcessGroup(group, 500, 100))).toContain('exceeded its deadline');
+  expect(signal.mock.calls).toEqual([[-group, 'SIGTERM'], [-group, 'SIGKILL']]);
+});
+
+it('fails the drain when the last listing fails', async () => {
+  observation.read.mockImplementationOnce(stalled(snapshot(`23456 ${group} S`)))
+    .mockRejectedValue(new Error('/private'));
+  expect(await verdictOf(drainBrowserProcessGroup(group, 500, 100))).toContain('exceeded its deadline');
+  expect(observation.read).toHaveBeenCalledTimes(2);
 });
 
 it('rejects within the retained deadline if accepted signals do not stop writers', async () => {

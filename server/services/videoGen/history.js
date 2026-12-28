@@ -87,9 +87,20 @@ function compactRow(record) {
  */
 export const videoSearchText = row => searchTexts.get(row) ?? recordSearchText('video', row);
 
+function buildSnapshot(revision, history) {
+  if (!Array.isArray(history)) throw new Error('Video history must contain an array');
+  const rows = freezeRecord(history);
+  const byId = new Map();
+  for (const row of rows) {
+    // Preserve the original lookup's first match if a legacy file repeats an id.
+    if (row?.id !== undefined && !byId.has(row.id)) byId.set(row.id, row);
+  }
+  return { revision, rows, byId, compact: freezeRecord(rows.map(compactRow)) };
+}
+
 function loadSnapshot() {
   if (snapshotRead) return snapshotRead;
-  snapshotRead = (async () => {
+  const read = (async () => {
     // One builder owns admission. A save during its read invalidates the epoch;
     // external writers/replacements are detected on both sides of the read.
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -101,20 +112,19 @@ function loadSnapshot() {
       const history = await loadHistory();
       const after = await historyRevision();
       if (epoch !== revisionEpoch || before !== after) continue;
-      if (!Array.isArray(history)) throw new Error('Video history must contain an array');
-      const rows = freezeRecord(history);
-      const byId = new Map();
-      for (const row of rows) {
-        // Preserve the original lookup's first match if a legacy file repeats an id.
-        if (row?.id !== undefined && !byId.has(row.id)) byId.set(row.id, row);
-      }
-      const snapshot = { revision: after, rows, byId, compact: freezeRecord(rows.map(compactRow)) };
+      const snapshot = buildSnapshot(after, history);
       historySnapshot = after === null ? undefined : snapshot;
       return snapshot;
     }
-    throw new Error('Video history changed repeatedly while reading its snapshot');
-  })().finally(() => { snapshotRead = undefined; });
-  return snapshotRead;
+    // Saves outran every attempt. The file is replaced atomically, so one plain
+    // read is complete, but it may already be stale: leave it uncached, and free
+    // the shared slot first so later readers start their own read. Never wait on
+    // the write queue here; a queued writer may itself be reading history.
+    snapshotRead = undefined;
+    return buildSnapshot(null, await loadHistory());
+  })().finally(() => { if (snapshotRead === read) snapshotRead = undefined; });
+  snapshotRead = read;
+  return read;
 }
 
 /** Fresh, immutable card/filter data, searchable through videoSearchText(). */
