@@ -41,7 +41,7 @@ function blankLineElements(line, elementMap) {
   return { display, blankedWords, resultElements };
 }
 
-export default function FillBlankMode({ item, onBack, onComplete }) {
+export default function FillBlankMode({ item, onBack, onComplete, onPracticeStart }) {
   const chunks = item.content?.chunks || [];
   const lines = (item.content?.lines || [])
     .map((line, lineIndex) => ({ ...line, lineIndex, chunkId: findChunkForLineIndex(chunks, lineIndex) }))
@@ -49,7 +49,7 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
   const elementMap = item.content?.elementMap || {};
 
   const session = useTypedQuizSession({
-    itemId: item.id, mode: 'fill-blank', totalCount: lines.length, mapResult: mapFillBlankResult, onComplete,
+    itemId: item.id, mode: 'fill-blank', totalCount: lines.length, mapResult: mapFillBlankResult, onComplete, onPracticeStart,
   });
 
   const line = session.isDone ? null : lines[session.idx];

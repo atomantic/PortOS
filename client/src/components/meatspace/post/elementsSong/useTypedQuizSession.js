@@ -27,17 +27,19 @@ const INTERACTIVE_ENTER_SELECTOR = [
 ].join(', ');
 const defaultMapResult = r => ({ correct: r.correct, expected: r.expected, answered: r.answered });
 
-export default function useTypedQuizSession({ itemId, mode, totalCount, mapResult = defaultMapResult, onComplete }) {
+export default function useTypedQuizSession({ itemId, mode, totalCount, mapResult = defaultMapResult, onComplete, onPracticeStart }) {
   const [idx, setIdx] = useState(0);
   const [answer, setAnswer] = useState('');
   const [showResult, setShowResult] = useState(null);
   const [results, setResults] = useState([]);
+  const [endedEarly, setEndedEarly] = useState(false);
   const [startTime] = useState(Date.now);
   const inputRef = useRef(null);
   const verdictRef = useRef(null);
   const submittedRef = useRef(false);
+  const startedRef = useRef(false);
 
-  const isDone = idx >= totalCount;
+  const isDone = endedEarly || idx >= totalCount;
 
   const { ensureSaved, saveError } = useCompletionSave(results.length > 0 && isDone, () => [
     () => submitMemoryPractice(itemId, {
@@ -78,9 +80,19 @@ export default function useTypedQuizSession({ itemId, mode, totalCount, mapResul
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showResult, next]);
 
+  function finishEarly() {
+    if (results.length === 0) return;
+    setShowResult(null);
+    setEndedEarly(true);
+  }
+
   function submit(evaluate) {
     if (showResult || submittedRef.current) return;
     submittedRef.current = true;
+    if (!startedRef.current) {
+      startedRef.current = true;
+      onPracticeStart?.();
+    }
     const result = evaluate(answer);
     setResults(prev => [...prev, result]);
     setShowResult(result.correct ? 'correct' : 'wrong');
@@ -92,6 +104,6 @@ export default function useTypedQuizSession({ itemId, mode, totalCount, mapResul
 
   return {
     idx, answer, setAnswer, showResult, results, inputRef, verdictRef,
-    isDone, saveError, save, next, submit, correctCount, pct, scoreColor,
+    isDone, saveError, save, next, finishEarly, submit, correctCount, pct, scoreColor,
   };
 }

@@ -21,10 +21,20 @@ vi.mock('../post/PracticePlan', () => ({
 }));
 
 vi.mock('../post/RhetoricTrainer', () => ({
-  default: ({ config }) => <div data-testid="rhetoric">{config?.marker}</div>,
+  default: ({ config, onPracticeStart }) => (
+    <div data-testid="rhetoric">
+      {config?.marker}
+      <button type="button" onClick={() => onPracticeStart?.()}>start rhetoric</button>
+    </div>
+  ),
 }));
 vi.mock('../post/WordplayTrainer', () => ({
-  default: ({ config }) => <div data-testid="wordplay">{config?.marker}</div>,
+  default: ({ config, onPracticeStart }) => (
+    <div data-testid="wordplay">
+      {config?.marker}
+      <button type="button" onClick={() => onPracticeStart?.()}>start wordplay</button>
+    </div>
+  ),
 }));
 
 import PostTab from './PostTab';
@@ -91,5 +101,8 @@ it.each([
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByTestId(tab)).toHaveTextContent('saved');
-  expect(reportPostFunnelStep.mock.calls).toEqual(subtab ? [['started']] : []);
+  // Mounting the trainer after retry still does not emit started before user input.
+  expect(reportPostFunnelStep).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: `start ${tab}` }));
+  expect(reportPostFunnelStep.mock.calls).toEqual([['started']]);
 });

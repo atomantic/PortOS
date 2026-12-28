@@ -105,7 +105,7 @@ export default function WordplayTrainer(props) {
   );
 }
 
-function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = null, onSelectMode, onExitMode, cacheStatus }) {
+function WordplayPractice({ onBack, onContinue, onPracticeStart, config, onConfigUpdate, mode = null, onSelectMode, onExitMode, cacheStatus }) {
   // Selected mode is driven by the `/post/wordplay/:mode` URL param (source of
   // truth), not local state — deep-linkable and refresh-safe like MorseTrainer.
   // An unknown segment degrades to the mode grid instead of a blank screen.
@@ -136,6 +136,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
   // MorseTrainer's roundStartRef → totalMs contract).
   const roundStartRef = useRef(Date.now());
   const roundSaveRef = useRef(() => Promise.resolve());
+  const startedRef = useRef(false);
 
   // Cache-fill consent: PortOS never issues background LLM calls a user
   // hasn't asked for. A mode whose drill cache is cold (0 cached) prompts
@@ -177,9 +178,10 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
       // a stale `loading` would be misread as "the next mode is already
       // generating" (the `drill || loading` guard below), wedging it on a
       // permanent spinner. Guard against a re-run loop — only clear when dirty.
-      if (drill || loading || feedback || results.length || initiatedRef.current) {
+      if (drill || loading || feedback || results.length || initiatedRef.current || startedRef.current) {
         genRef.current += 1; // invalidate any in-flight generation for the mode we left
         scoringRef.current = false;
+        startedRef.current = false;
         setDrill(null); setLoading(false); setQuestionIndex(0);
         setInputValue(''); setItems([]); setFeedback(null); setResults([]);
         initiatedRef.current = null;
@@ -193,6 +195,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
     if (drill && drill.type !== selectedMode) {
       genRef.current += 1;
       scoringRef.current = false;
+      startedRef.current = false;
       setDrill(null); setQuestionIndex(0); setInputValue(''); setItems([]);
       setFeedback(null); setResults([]);
       initiatedRef.current = null;
@@ -358,6 +361,10 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
   const handleSubmit = useCallback(async (e) => {
     e?.preventDefault();
     if (scoringRef.current) return;
+    if (!startedRef.current) {
+      startedRef.current = true;
+      onPracticeStart?.();
+    }
     scoringRef.current = true;
     const gen = genRef.current;
     const responseMs = Date.now() - questionStartRef.current;
@@ -406,46 +413,58 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
     } finally {
       if (gen === genRef.current) scoringRef.current = false;
     }
-  }, [inputValue, items, currentPrompt, selectedMode, drill, activeProviderId, activeModel, questionIndex]);
+  }, [inputValue, items, currentPrompt, selectedMode, drill, activeProviderId, activeModel, questionIndex, onPracticeStart]);
+
+  const completeRound = useCallback((answeredResults) => {
+    if (!answeredResults.length) return;
+    setFeedback({ complete: true });
+    setInputValue('');
+    setItems([]);
+    // Persist the completed round to the training log — the standalone
+    // Wordplay tab previously scored every response but never recorded
+    // that practice happened anywhere (issue #2097). Start it immediately,
+    // then make the completion actions wait for it and retry a failure before
+    // leaving the results screen.
+    // `questions` carries the per-question breakdown already computed in
+    // `results` (issue #2114) — the drill cache means these prompts are
+    // reusable, so a future progress dashboard can trend which individual
+    // wordplay prompts get missed rather than only the round aggregate.
+    const trainingEntry = {
+      module: TRAINING_MODULE,
+      drillType: selectedMode,
+      questionCount: answeredResults.length,
+      correctCount: countLlmCorrect(answeredResults),
+      totalMs: Date.now() - roundStartRef.current,
+      questions: answeredResults.map(r => ({
+        prompt: r.prompt,
+        response: r.response,
+        items: r.items,
+        responseMs: r.responseMs,
+        score: r.score,
+        feedback: r.feedback,
+        correct: (r.score ?? 0) >= LLM_TRAINING_CORRECT_THRESHOLD,
+      })),
+    };
+    roundSaveRef.current = startRetryableSave(() => submitTrainingEntry(trainingEntry));
+  }, [selectedMode]);
+
+  const handleFinishEarly = useCallback(() => {
+    if (scoringRef.current || results.length === 0) return;
+    completeRound(results);
+  }, [completeRound, results]);
 
   const handleNext = useCallback(() => {
     setFeedback(null);
     setInputValue('');
     setItems([]);
     if (questionIndex + 1 >= totalPrompts) {
-      setFeedback({ complete: true });
-      // Persist the completed round to the training log — the standalone
-      // Wordplay tab previously scored every response but never recorded
-      // that practice happened anywhere (issue #2097). Start it immediately,
-      // then make the completion actions wait for it and retry a failure before
-      // leaving the results screen.
-      // `questions` carries the per-question breakdown already computed in
-      // `results` (issue #2114) — the drill cache means these prompts are
-      // reusable, so a future progress dashboard can trend which individual
-      // wordplay prompts get missed rather than only the round aggregate.
-      const trainingEntry = {
-        module: TRAINING_MODULE,
-        drillType: selectedMode,
-        questionCount: results.length,
-        correctCount: countLlmCorrect(results),
-        totalMs: Date.now() - roundStartRef.current,
-        questions: results.map(r => ({
-          prompt: r.prompt,
-          response: r.response,
-          items: r.items,
-          responseMs: r.responseMs,
-          score: r.score,
-          feedback: r.feedback,
-          correct: (r.score ?? 0) >= LLM_TRAINING_CORRECT_THRESHOLD,
-        })),
-      };
-      roundSaveRef.current = startRetryableSave(() => submitTrainingEntry(trainingEntry));
+      completeRound(results);
     } else {
       setQuestionIndex(questionIndex + 1);
       questionStartRef.current = Date.now();
       setTimeout(() => inputRef.current?.focus(), 50);
     }
-  }, [questionIndex, totalPrompts, results, selectedMode]);
+  }, [questionIndex, totalPrompts, results, completeRound]);
 
   const { handleAddItem, handleRemoveItem } = useItemListHandlers({ items, setItems, inputValue, setInputValue, inputRef });
 
@@ -558,13 +577,15 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
     );
   }
 
+  const canFinishEarly = results.length > 0 && !feedback?.scoring && !feedback?.error && !feedback?.complete;
+
   // Feedback overlay
   if (feedback && !feedback.complete) {
     return (
       <DrillFeedbackOverlay
         feedback={feedback}
         stageRef={stageRef}
-        header={<ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} />}
+        header={<ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} onFinishEarly={canFinishEarly ? handleFinishEarly : null} />}
         loadingColor={modeInfo?.color || 'text-purple-400'}
         errorHint="Your response is still here. Retry when the provider is available."
         onRetry={handleSubmit}
@@ -592,7 +613,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
   // Active drill UI
   return (
     <div className="max-w-lg mx-auto space-y-6">
-      <ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} />
+      <ModeHeader modeInfo={modeInfo} onBack={handleBackToModes} onFinishEarly={canFinishEarly ? handleFinishEarly : null} />
 
       <WordplayDrillStage
         drillType={selectedMode}
@@ -611,7 +632,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
   );
 }
 
-function ModeHeader({ modeInfo, onBack }) {
+function ModeHeader({ modeInfo, onBack, onFinishEarly = null }) {
   const Icon = modeInfo?.icon || Link;
   return (
     <div className="flex items-center gap-3">
@@ -622,6 +643,15 @@ function ModeHeader({ modeInfo, onBack }) {
         <Icon size={18} className={modeInfo?.color || 'text-purple-400'} />
       </div>
       <span className="text-white font-medium">{modeInfo?.label || 'Wordplay'}</span>
+      {onFinishEarly && (
+        <button
+          type="button"
+          onClick={onFinishEarly}
+          className="port-btn port-btn-secondary px-2.5 py-1 text-xs ml-auto"
+        >
+          Finish &amp; save
+        </button>
+      )}
     </div>
   );
 }

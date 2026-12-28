@@ -11,7 +11,7 @@ export default function TypedQuizShell({
 }) {
   const {
     idx, answer, setAnswer, showResult, results, inputRef, verdictRef,
-    isDone, saveError, save, next, correctCount, pct, scoreColor,
+    isDone, saveError, save, next, finishEarly, correctCount, pct, scoreColor,
   } = session;
 
   const inputElement = (
@@ -35,7 +35,20 @@ export default function TypedQuizShell({
           <ChevronLeft size={20} />
         </button>
         <h2 className={`${isDone ? 'text-xl' : 'text-lg'} font-bold text-white`}>{isDone ? completeTitle : title}</h2>
-        {!isDone && <span className="text-gray-500 text-sm ml-auto">{idx + 1} / {totalCount}</span>}
+        {!isDone && (
+          <div className="flex items-center gap-3 ml-auto">
+            {results.length > 0 && (
+              <button
+                type="button"
+                onClick={finishEarly}
+                className="port-btn port-btn-secondary px-2.5 py-1 text-xs"
+              >
+                Finish &amp; save
+              </button>
+            )}
+            <span className="text-gray-500 text-sm">{idx + 1} / {totalCount}</span>
+          </div>
+        )}
       </div>
 
       {isDone ? (

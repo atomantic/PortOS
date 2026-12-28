@@ -15,8 +15,8 @@ import ListLoadError from '../../ui/ListLoadError';
 import PostSessionLauncher from '../post/PostSessionLauncher';
 // usePostSession starts scoring before the basic drill renderer mounts.
 import PostDrillRunner from '../post/PostDrillRunner';
-import { LLM_DRILL_TYPES, COGNITIVE_DRILL_TYPES, WORDPLAY_LLM_DRILL_TYPES, LEARN_DRILL_TYPES, DRILL_TO_DOMAIN } from '../post/constants';
-import { ELEMENTS_MODE_IDS, MEMORY_PRACTICE_MODE_IDS, MORSE_MODE_IDS, RHETORIC_MODES } from '../post/trainerModes';
+import { LLM_DRILL_TYPES, COGNITIVE_DRILL_TYPES, LEARN_DRILL_TYPES, DRILL_TO_DOMAIN } from '../post/constants';
+import { ELEMENTS_MODE_IDS, MEMORY_PRACTICE_MODE_IDS, MORSE_MODE_IDS } from '../post/trainerModes';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { readReturnPath } from '../../../lib/returnPath.js';
@@ -70,18 +70,6 @@ const MEMORY_SUBROUTE_IDS = MEMORY_SUBROUTES.map((s) => s.id);
 // A recommendation's deepLink may carry its own query string / hash; only the
 // PATH decides whether it points at a different surface than the one in view.
 const deepLinkPath = (deepLink) => String(deepLink || '').split(/[?#]/)[0];
-
-// A trainer run begins when a routed practice mode is entered; the trainer's own
-// index and mode picker are not practice.
-function isTrainerRun(tab, subtab, mode) {
-  switch (tab) {
-    case 'morse': return MORSE_MODE_IDS.includes(subtab);
-    case 'rhetoric': return RHETORIC_MODES.some((m) => m.id === subtab);
-    case 'wordplay': return WORDPLAY_LLM_DRILL_TYPES.includes(subtab);
-    case 'memory': return (MEMORY_SUBROUTE_IDS.includes(subtab) ? ELEMENTS_MODE_IDS : MEMORY_PRACTICE_MODE_IDS).includes(mode);
-    default: return false;
-  }
-}
 
 // Query param carrying the restart nonce (see `restartInPlace` below).
 const RUN_PARAM = 'run';
@@ -207,17 +195,6 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     const rest = params.toString();
     navigate(`${location.pathname}${rest ? `?${rest}` : ''}`, { replace: true });
   }, [validatedFrom, location.pathname, location.search, navigate]);
-
-  // Session runs report their start in `handleStart`; trainers start by URL. A
-  // failed config read shows an error in place of the trainers that need it.
-  const needsConfig = tab === 'wordplay' || tab === 'rhetoric';
-  const trainerRun = (Boolean(config) || !needsConfig) && isTrainerRun(tab, subtab, mode);
-  useEffect(() => {
-    if (!trainerRun) return;
-    const surface = promptSurfaceRef.current;
-    if (surface) reportPostFunnelStep('started', surface);
-    else reportPostFunnelStep('started');
-  }, [trainerRun]);
 
   async function loadData() {
     let sessionsFailure = null;
@@ -626,12 +603,14 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             onExitMode={() => navigate('/post/wordplay')}
             onBack={() => navigate('/post/launcher')}
             onContinue={continueDailyRoutine}
+            onPracticeStart={reportStarted}
           />
         );
       case 'rhetoric':
         if (!config && configError) return configLoadError;
         return (
           <RhetoricTrainer
+            key={`run:${runNonce}`}
             config={config}
             onConfigUpdate={setConfig}
             mode={subtab}
@@ -639,6 +618,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             onExitMode={() => navigate('/post/rhetoric')}
             onBack={() => navigate('/post/launcher')}
             onContinue={continueDailyRoutine}
+            onPracticeStart={reportStarted}
           />
         );
       case 'morse': {
@@ -657,6 +637,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             onExitMode={() => navigate(`/post/morse${location.search}`)}
             onBack={() => navigate('/post/launcher')}
             onContinue={continueDailyRoutine}
+            onPracticeStart={reportStarted}
           />
         );
       }
@@ -692,6 +673,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               onExitMode={() => navigate('/post/memory/elements')}
               onBack={() => { setElementsItem(null); navigate('/post/memory'); }}
               onContinue={continueDailyRoutine}
+              onPracticeStart={reportStarted}
               loadItemOnMount={!elementsItem}
             />
           );
@@ -711,6 +693,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             onExitMode={() => navigate(`/post/memory/${subtab}`)}
             onBack={() => { setMemoryItem(null); navigate('/post/memory'); }}
             onContinue={continueDailyRoutine}
+            onPracticeStart={reportStarted}
           />
         );
       }

@@ -736,6 +736,90 @@ describe('ElementsSong periodic table accessibility (issue #17716)', () => {
   });
 });
 
+describe('ElementsSong — gated onPracticeStart and Finish & save', () => {
+  it('ElementFlashMode: fires onPracticeStart once on first check and saves only answered items on Finish & save', async () => {
+    const onPracticeStart = vi.fn();
+    const onContinue = vi.fn();
+    submitMemoryPractice
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ mastery: { overallPct: 10, chunks: {}, elements: {} } });
+
+    render(
+      <ElementsSong
+        item={item}
+        mode="element-flash"
+        onSelectMode={() => {}}
+        onExitMode={() => {}}
+        onBack={() => {}}
+        onContinue={onContinue}
+        onPracticeStart={onPracticeStart}
+      />,
+    );
+    await settle();
+
+    expect(onPracticeStart).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Hydrogen' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+
+    const finishBtn = screen.getByRole('button', { name: 'Finish & save' });
+    fireEvent.click(finishBtn);
+    await settle();
+
+    expect(screen.getByText('Element Flash Complete')).toBeInTheDocument();
+    expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+    expect(submitMemoryPractice.mock.calls[0][1].mode).toBe('element-flash');
+    expect(submitMemoryPractice.mock.calls[0][1].results).toHaveLength(1);
+
+    fireEvent.click(screen.getByText("Continue Today's Routine"));
+    await settle();
+    expect(submitMemoryPractice).toHaveBeenCalledTimes(2);
+    expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+
+  it('FillBlankMode: fires onPracticeStart once on first check and saves only answered items on Finish & save', async () => {
+    const onPracticeStart = vi.fn();
+    const fillItem = {
+      ...item,
+      content: {
+        ...item.content,
+        lines: [
+          { text: 'Hydrogen is first', elements: ['H'] },
+          { text: 'Helium is second', elements: ['He'] },
+        ],
+      },
+    };
+    render(
+      <ElementsSong
+        item={fillItem}
+        mode="fill-blank"
+        onSelectMode={() => {}}
+        onExitMode={() => {}}
+        onBack={() => {}}
+        onPracticeStart={onPracticeStart}
+      />,
+    );
+    await settle();
+
+    expect(onPracticeStart).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Missing elements'), { target: { value: 'Hydrogen' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+    await settle();
+
+    expect(screen.getByText('Fill the Lyrics Complete')).toBeInTheDocument();
+    expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+    expect(submitMemoryPractice.mock.calls[0][1].mode).toBe('fill-blank');
+    expect(submitMemoryPractice.mock.calls[0][1].results).toHaveLength(1);
+  });
+});
+
 describe('ElementsSong — FillBlankMode and typed-quiz session guards', () => {
   const lyricItem = {
     ...item,
@@ -939,4 +1023,3 @@ describe('ElementsSong — FillBlankMode and typed-quiz session guards', () => {
     expect(screen.getByLabelText(inputLabel)).toBeInTheDocument();
   });
 });
-

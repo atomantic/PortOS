@@ -56,7 +56,7 @@ function ModeGrid({ onPick }) {
 // `mode` is the routed `:mode` segment (`/post/morse/:mode`), validated by the
 // caller (PostTab) to one of MORSE_MODE_IDS or null — the URL is the single
 // source of truth for which drill is open, so there is no local mode state.
-export default function MorseTrainer({ mode = null, onSelectMode, onExitMode, onBack, onContinue }) {
+export default function MorseTrainer({ mode = null, onSelectMode, onExitMode, onBack, onContinue, onPracticeStart }) {
   const [prefs, setPrefs] = useState(loadPrefs);
   const [morseProgress, setMorseProgress] = useState(null);
   // Whether the authoritative server Koch level has been read (or adopted) this
@@ -211,13 +211,13 @@ export default function MorseTrainer({ mode = null, onSelectMode, onExitMode, on
           <MorseSettingsPanel prefs={prefs} updatePrefs={updatePrefs} onResetProgress={resetProgress} trainingStats={trainingStats} progress={morseProgress} levelState={levelState} onRetryLevel={retryLevelLoad} />
           {!mode && <ModeGrid onPick={onSelectMode} />}
           {mode === 'copy' && (
-            <MorseCopyDrill prefs={prefs} progress={morseProgress} updatePrefs={updatePrefs} ensureCtx={ensureCtx} claimSession={claimSession} releaseSession={releaseSession} onExit={onExitMode} onContinue={onContinue} onSessionComplete={logTraining} onRoundSubmit={submitRound} />
+            <MorseCopyDrill prefs={prefs} progress={morseProgress} updatePrefs={updatePrefs} ensureCtx={ensureCtx} claimSession={claimSession} releaseSession={releaseSession} onExit={onExitMode} onContinue={onContinue} onSessionComplete={logTraining} onRoundSubmit={submitRound} onPracticeStart={onPracticeStart} />
           )}
           {mode === 'head-copy' && (
-            <MorseCopyDrill prefs={prefs} progress={morseProgress} updatePrefs={updatePrefs} ensureCtx={ensureCtx} claimSession={claimSession} releaseSession={releaseSession} onExit={onExitMode} onContinue={onContinue} onSessionComplete={logTraining} onRoundSubmit={submitRound} headCopy />
+            <MorseCopyDrill prefs={prefs} progress={morseProgress} updatePrefs={updatePrefs} ensureCtx={ensureCtx} claimSession={claimSession} releaseSession={releaseSession} onExit={onExitMode} onContinue={onContinue} onSessionComplete={logTraining} onRoundSubmit={submitRound} onPracticeStart={onPracticeStart} headCopy />
           )}
           {mode === 'send' && (
-            <MorseSendDrill keying={keying} prefs={prefs} progress={morseProgress} onExit={onExitMode} onContinue={onContinue} onSessionComplete={logTraining} onRoundSubmit={submitRound} />
+            <MorseSendDrill keying={keying} prefs={prefs} progress={morseProgress} onExit={onExitMode} onContinue={onContinue} onSessionComplete={logTraining} onRoundSubmit={submitRound} onPracticeStart={onPracticeStart} />
           )}
           {!mode && <MorseProgressPanel refreshKey={progressRefresh} />}
         </div>

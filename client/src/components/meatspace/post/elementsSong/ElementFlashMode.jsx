@@ -12,7 +12,7 @@ const mapElementFlashResult = r => ({
   correct: r.correct, element: r.element, expected: r.expected, answered: r.answered, ...(r.retry ? { retry: true } : {}),
 });
 
-export default function ElementFlashMode({ item, mastery, onBack, onComplete }) {
+export default function ElementFlashMode({ item, mastery, onBack, onComplete, onPracticeStart }) {
   const elementMap = item.content?.elementMap || {};
 
   // Own the queue for this mounted practice session so answers can schedule
@@ -28,7 +28,7 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
   );
 
   const session = useTypedQuizSession({
-    itemId: item.id, mode: 'element-flash', totalCount: questions.length, mapResult: mapElementFlashResult, onComplete,
+    itemId: item.id, mode: 'element-flash', totalCount: questions.length, mapResult: mapElementFlashResult, onComplete, onPracticeStart,
   });
 
   const q = session.isDone ? null : questions[session.idx];

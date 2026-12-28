@@ -6,7 +6,7 @@ import PostCompletionActions from '../PostCompletionActions';
 import { startRetryableSaves } from '../completionSave';
 import { KOCH_ORDER } from './morseData';
 
-export default function MorseSendDrill({ keying, prefs, progress, onExit, onContinue, onSessionComplete, onRoundSubmit }) {
+export default function MorseSendDrill({ keying, prefs, progress, onExit, onContinue, onSessionComplete, onRoundSubmit, onPracticeStart }) {
   const pickPrompt = useCallback((seed = Date.now()) => selectMorsePrompt({
     seed,
     pool: KOCH_ORDER.slice(0, Math.max(2, Math.min(prefs.kochLevel, KOCH_ORDER.length))),
@@ -22,6 +22,7 @@ export default function MorseSendDrill({ keying, prefs, progress, onExit, onCont
   const resultId = useId();
   const promptStartRef = useRef(Date.now());
   const saveRef = useRef(() => Promise.resolve());
+  const startedRef = useRef(false);
 
   // Drop any stale keying state from a prior session so "Your sending" starts empty.
   const { clear: clearKeying } = keying;
@@ -30,6 +31,10 @@ export default function MorseSendDrill({ keying, prefs, progress, onExit, onCont
   }, [clearKeying]);
 
   function decodeNow() {
+    if (!startedRef.current) {
+      startedRef.current = true;
+      onPracticeStart?.();
+    }
     const target = prompt.toUpperCase();
     const got = keying.decoded.replace(/\s+/g, ' ').trim().toUpperCase();
     const correct = got === target;

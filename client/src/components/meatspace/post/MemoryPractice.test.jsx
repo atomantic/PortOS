@@ -718,11 +718,78 @@ describe('MemoryPractice on a track\'s lyrics', () => {
     for (const answer of ['rain on slate', 'hold the rope', 'hold the light']) {
       fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: answer } });
       fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-      fireEvent.click(screen.getByRole('button', { name: /Next|Finish/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^(Next|Finish)$/ }));
     }
     await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
     const [, payload] = submitMemoryPractice.mock.calls[0];
     expect(payload.chunkId).toBeNull();
     expect(payload.results.map(({ correct, chunkId }) => [correct, chunkId])).toEqual([[true, 'chunk-1'], [true, 'chunk-1'], [true, 'chunk-2']]);
+  });
+
+  it('fires onPracticeStart once on first answer and saves only answered items on Finish & save in sequence mode', async () => {
+    const onPracticeStart = vi.fn();
+    const onContinue = vi.fn();
+    submitMemoryPractice.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ mastery: {} });
+    show({ mode: 'sequence', onPracticeStart, onContinue });
+
+    expect(onPracticeStart).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'rain on slate' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+
+    const finishBtn = screen.getByRole('button', { name: 'Finish & save' });
+    fireEvent.click(finishBtn);
+
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+    expect(submitMemoryPractice.mock.calls[0][1].results).toHaveLength(1);
+    expect(submitMemoryPractice.mock.calls[0][1].mode).toBe('sequence');
+
+    // Retryable completion action retries failed save
+    fireEvent.click(screen.getByText("Continue Today's Routine"));
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
+  });
+
+  it('flushes partial spaced chunk on Finish & save when not a due spot check', async () => {
+    getChunkMastery.mockResolvedValue([
+      { id: 'chunk-1', label: 'Part 1', lineRange: [0, 1], accuracy: 50, hintLevel: 0 },
+      { id: 'chunk-2', label: 'Part 2', lineRange: [2, 3], accuracy: 50, hintLevel: 0 },
+    ]);
+    const onPracticeStart = vi.fn();
+    show({ mode: 'spaced', onPracticeStart });
+
+    const input = await screen.findByLabelText('Your answer');
+    expect(onPracticeStart).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'paper boats' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(onPracticeStart).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+    expect(submitMemoryPractice.mock.calls[0][1]).toMatchObject({
+      mode: 'sequence',
+      chunkId: 'chunk-1',
+    });
+    expect(submitMemoryPractice.mock.calls[0][1].results).toHaveLength(1);
+  });
+
+  it('hides Finish & save during a due retention spot check', async () => {
+    getChunkMastery.mockResolvedValue([
+      { id: 'chunk-1', label: 'Part 1', lineRange: [0, 1], accuracy: 100, hintLevel: 3 },
+    ]);
+    const dueItem = {
+      ...item,
+      mastery: { chunks: {}, elements: {}, retention: { status: 'mastered', spotCheckAt: '2020-01-01T00:00:00.000Z' } },
+    };
+    show({ item: dueItem, mode: 'spaced' });
+
+    const input = await screen.findByLabelText('Your answer');
+    fireEvent.change(input, { target: { value: 'paper boats' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
   });
 });
