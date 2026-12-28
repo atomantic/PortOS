@@ -331,7 +331,7 @@ async function queueRepairIfDue(read, config, runtime, now) {
   if (now - since < REPAIR_SETTLE_MS || !repairDispatchDue(runtime, config.minIntervalMs, now)) return;
 
   const task = await queueRepoRepairTask(read, { expectedFingerprint: fingerprint });
-  if (task?.changedTo) return setRepairSettle(runtime, task.changedTo);
+  if (task?.changedTo !== undefined) return setRepairSettle(runtime, task.changedTo);
   // Stamp only on a REAL dispatch. `addTask`'s dedup (cosTaskStore.js)
   // only collapses repeat ticks onto one task while that task stays open
   // — once the agent completes (fixed or not), the task flips to
@@ -508,7 +508,8 @@ async function tryCooldownLocalReconcile({ config, runtime, lastUpdateResult, no
   if (!status.installState?.runningStaleCode || status.installState.currentCommit !== localHead) return cooldown();
 
   const read = await readRepo(false);
-  if (read.ready) await setRepairSettle(runtime, null);
+  // Cooldown reads never observe a repair state, so any of them breaks the settle run.
+  await setRepairSettle(runtime, null);
   if (!read.ready || read.branch !== 'main') return standDown('repo-not-ready', read.summary || 'local reconciliation requires a clean main checkout');
 
   return runIdleGatedLaunch({

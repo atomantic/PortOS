@@ -305,6 +305,7 @@ describe('checkout repair public completion boundary', () => {
     const verdict = await checkUpdateRepoReadiness({ repoPath: facts.repo });
     const expectedFingerprint = await readRepoRepairFingerprint(verdict);
     expect(await readRepoRepairFingerprint(verdict)).toBe(expectedFingerprint);
+    expect(await queueRepoRepairTask({ ...verdict, repoPath: '/example/other' }, { expectedFingerprint })).toEqual({ changedTo: null });
     git(facts.repo, 'checkout', '-b', 'moved');
     const changed = await queueRepoRepairTask(verdict, { expectedFingerprint });
     expect(changed).toEqual({ changedTo: expect.not.stringMatching(expectedFingerprint) });
