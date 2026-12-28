@@ -445,3 +445,52 @@ describe('DawTimeline range drag caching and scroll handling', () => {
     });
   });
 });
+
+describe('DawTimeline compiled Synth lane mix controls', () => {
+  it('keeps level, pan and mix group under the same names, one edit each, and switches automation off', async () => {
+    const user = userEvent.setup();
+    const curve = { enabled: true, points: [{ timeSec: 0, value: 0, curve: 'linear' }] };
+    const lane = {
+      id: 'synth-1', name: 'Band', kind: 'synth', gainDb: 0, pan: 0, muted: false, solo: false,
+      eq: { lowDb: 0, midDb: 0, highDb: 0 }, groupId: null, duckByLaneId: null, duckAmount: 0, clips: [],
+      automation: { gainDb: curve, pan: curve },
+    };
+    const score = { bpm: 120, bars: 8, tracks: [{ name: 'kick', notes: [] }] };
+    let current = baseSession({ returns: [], groups: [{ id: 'grp-1', name: 'Drums Bus' }], lanes: [lane] });
+    const onEdit = vi.fn();
+
+    function SynthHarness({ live }) {
+      const [value, setValue] = useState(current);
+      current = value;
+      return <DawTimeline session={value} seconds={16} sources={{}} live={live}
+        engine={{ position: () => 0, lanePeak: () => 0, synthTrackPeak: () => 0 }} playing={false} positionRevision={0}
+        pxPerSec={40} snap="bar" selection={null} onSelect={() => {}} onSeek={() => {}}
+        onEdit={(updater) => { onEdit(updater); setValue(updater); }} />;
+    }
+    const names = ['Band level', 'Band pan', 'Band mix group'];
+    const { rerender } = render(<SynthHarness live={null} />);
+    for (const name of names) expect(screen.getByLabelText(name)).toBeInTheDocument();
+
+    rerender(<SynthHarness live={{ 'synth-1': { validated: { engineScore: score } } }} />);
+    expect(screen.getByText('1 track')).toBeInTheDocument();
+
+    const level = screen.getByRole('slider', { name: 'Band level' });
+    fireEvent.change(level, { target: { value: '-6' } });
+    fireEvent.pointerUp(level);
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(current.lanes[0].gainDb).toBe(-6);
+    expect(current.lanes[0].automation.gainDb).toEqual({ ...curve, enabled: false });
+    expect(current.lanes[0].automation.pan.enabled).toBe(true);
+
+    const pan = screen.getByRole('slider', { name: 'Band pan' });
+    fireEvent.change(pan, { target: { value: '0.5' } });
+    fireEvent.pointerUp(pan);
+    expect(onEdit).toHaveBeenCalledTimes(2);
+    expect(current.lanes[0].pan).toBe(0.5);
+    expect(current.lanes[0].automation.pan).toEqual({ ...curve, enabled: false });
+
+    await user.selectOptions(screen.getByLabelText('Band mix group'), 'grp-1');
+    expect(onEdit).toHaveBeenCalledTimes(3);
+    expect(current.lanes[0].groupId).toBe('grp-1');
+  });
+});
