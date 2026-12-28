@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const { themeMode } = vi.hoisted(() => ({ themeMode: { current: 'night' } }));
 vi.mock('../ThemeContext', () => ({
@@ -84,5 +85,75 @@ describe('TerminalCoSPanel daemon status', () => {
     expect(screen.getAllByText(upper).length).toBeGreaterThan(0);
     expect(screen.getByText(lower)).toBeInTheDocument();
     if (!(running && paused)) expect(screen.queryByText(/paused/i)).toBeNull();
+  });
+});
+
+// jsdom has no layout, so both the mobile and desktop control rows are mounted
+// at once; queries are scoped by visible text (`pause` vs `./pause`) to pick
+// the variant under test.
+describe('TerminalCoSPanel pause/resume controls', () => {
+  const renderControls = ({ running, paused, onPause = vi.fn(), onResume = vi.fn(), onStop = vi.fn() }) => ({
+    onPause,
+    onResume,
+    onStop,
+    ...render(
+      <TerminalCoSPanel state="sleeping" speaking={false} statusMessage="" eventLogs={[]}
+        running={running} paused={paused} onStart={() => {}} onStop={onStop}
+        onPause={onPause} onResume={onResume} stats={{}} />
+    ),
+  });
+  const variant = (name, text) => screen.getAllByRole('button', { name })
+    .find((b) => b.textContent.trim() === text);
+
+  it('renders a pause control beside stop in both mobile and desktop views while running', async () => {
+    const user = userEvent.setup();
+    const { onPause, onResume, onStop } = renderControls({ running: true, paused: false });
+
+    const mobile = variant('Pause Chief of Staff', 'pause');
+    const desktop = variant('Pause Chief of Staff', './pause');
+    expect(mobile).toBeDefined();
+    expect(desktop).toBeDefined();
+    expect(variant('Stop Chief of Staff', 'stop')).toBeDefined();
+    expect(variant('Stop Chief of Staff', './stop')).toBeDefined();
+    expect(screen.queryByRole('button', { name: /resume/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /start/i })).toBeNull();
+
+    await user.click(mobile);
+    await user.click(desktop);
+    expect(onPause).toHaveBeenCalledTimes(2);
+    expect(onResume).not.toHaveBeenCalled();
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it('renders a resume control in both views while paused and calls onResume', async () => {
+    const user = userEvent.setup();
+    const { onPause, onResume } = renderControls({ running: true, paused: true });
+
+    const mobile = variant('Resume Chief of Staff', 'resume');
+    const desktop = variant('Resume Chief of Staff', './resume');
+    expect(mobile).toBeDefined();
+    expect(desktop).toBeDefined();
+    expect(screen.queryByRole('button', { name: /^Pause Chief/ })).toBeNull();
+
+    await user.click(mobile);
+    await user.click(desktop);
+    expect(onResume).toHaveBeenCalledTimes(2);
+    expect(onPause).not.toHaveBeenCalled();
+  });
+
+  it('shows neither pause nor resume when the daemon is stopped', () => {
+    renderControls({ running: false, paused: false });
+    expect(screen.queryByRole('button', { name: /pause|resume/i })).toBeNull();
+    expect(variant('Start Chief of Staff', 'start')).toBeDefined();
+    expect(variant('Start Chief of Staff', './start')).toBeDefined();
+  });
+
+  it('uses container-query breakpoints and coarse-pointer hit areas, not viewport lg:', () => {
+    const { container } = renderControls({ running: true, paused: false });
+    expect(container.innerHTML).not.toMatch(/(^|[\s"'])lg:/);
+    expect(container.innerHTML).toMatch(/cos-wide:/);
+    const mobile = variant('Pause Chief of Staff', 'pause');
+    expect(mobile).toHaveClass('pointer-coarse:min-h-11');
+    expect(variant('Stop Chief of Staff', 'stop')).toHaveClass('pointer-coarse:min-h-11');
   });
 });
