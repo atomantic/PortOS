@@ -308,6 +308,21 @@ const renderMV = (path = '/music-video', probes = null) => render(
 // callbacks can't land outside it after the test body.
 const settle = () => act(async () => {});
 
+const projectOpened = async (projectId, projectName) => {
+  // The open project's header has its own picker, so read it again.
+  await waitFor(() => expect(screen.getByLabelText('Project')).toHaveValue(projectId));
+  // The route can select an option before either the project read or the
+  // lazy workspace has committed. The real workspace owns the tablist.
+  await waitFor(() => {
+    expect(screen.queryByLabelText('Music video steps'),
+      `Project workspace for "${projectId}" did not mount`).not.toBeNull();
+    if (projectName) expect(screen.getByText(projectName, { selector: 'h2' })).toBeInTheDocument();
+  });
+  // Flush the mounted workspace's resolved mock reads before continuing.
+  await settle();
+  return screen.getByLabelText('Project');
+};
+
 // The picker renders disabled before the project-list promise settles. Waiting
 // only for the select itself races that loading state under CI contention: a
 // change fired against the disabled picker can be ignored, leaving the board
@@ -322,18 +337,7 @@ const selectProject = async (projectId, projectName) => {
   await act(async () => {
     fireEvent.change(picker, { target: { value: projectId } });
   });
-  // The open project's header has its own picker, so read it again.
-  await waitFor(() => expect(screen.getByLabelText('Project')).toHaveValue(projectId));
-  // The route can select an option before either the project read or the
-  // lazy workspace has committed. The real workspace owns the tablist.
-  await waitFor(() => {
-    expect(screen.queryByLabelText('Music video steps'),
-      `Project workspace for "${projectId}" did not mount`).not.toBeNull();
-    if (projectName) expect(screen.getByText(projectName, { selector: 'h2' })).toBeInTheDocument();
-  });
-  // Flush the mounted workspace's resolved mock reads before continuing.
-  await settle();
-  return screen.getByLabelText('Project');
+  return projectOpened(projectId, projectName);
 };
 
 // The page is a set of steps (deep-linked as /music-video/:id/:stage); a
@@ -378,8 +382,10 @@ const openStage = async (stage, selectFirstScene = true) => {
 const untracked = (_name, operation) => operation();
 const openProject = async (project, stage = null, phase = untracked) => {
   listMusicVideoProjects.mockResolvedValue([project]);
-  renderMV();
-  await phase('project-workspace', () => selectProject(project.id, project.name));
+  // The picker leaves archived projects out, so open one by its address.
+  const archived = project.libraryArchived === true;
+  renderMV(archived ? `/music-video/${project.id}` : undefined);
+  await phase('project-workspace', () => (archived ? projectOpened : selectProject)(project.id, project.name));
   if (stage) await phase('open-stage', () => openStage(stage));
 };
 
