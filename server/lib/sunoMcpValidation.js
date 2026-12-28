@@ -10,11 +10,14 @@ export const sunoSongSchema = z.object({ id }).strict();
 
 const style = z.string().max(1000).refine((value) => value.trim().length > 0);
 const lyrics = z.string().max(5000).refine((value) => value.trim().length > 0);
-const submission = { submissionId: id, lyrics: lyrics.optional() };
+const title = z.string().max(200).optional();
+const submission = { submissionId: id, lyrics: lyrics.optional(), title };
 export const sunoGenerateSchema = z.discriminatedUnion('operation', [
-  z.object({ operation: z.literal('create'), ...submission, title: z.string().max(200).optional(), prompt: z.string().max(3000).refine((value) => value.trim().length > 0) }).strict(),
+  z.object({ operation: z.literal('create'), ...submission, instrumental: z.literal(true).optional(), prompt: z.string().max(3000).refine((value) => value.trim().length > 0) }).strict(),
   z.object({ operation: z.literal('cover'), ...submission, id, style }).strict(),
   z.object({ operation: z.literal('extend'), ...submission, id, style, continueAt: z.number().finite().min(0.4) }).strict(),
-]).refine((value) => value.operation !== 'create' || !value.lyrics || value.prompt.length <= 1000, {
-  path: ['prompt'], message: 'Suno style must be at most 1000 characters when providing custom lyrics',
+]).refine((value) => !(value.instrumental && value.lyrics), {
+  path: ['instrumental'], message: 'An instrumental Suno request cannot carry lyrics',
+}).refine((value) => value.operation !== 'create' || !(value.lyrics || value.instrumental) || value.prompt.length <= 1000, {
+  path: ['prompt'], message: 'Suno style must be at most 1000 characters for custom lyrics or an instrumental',
 });

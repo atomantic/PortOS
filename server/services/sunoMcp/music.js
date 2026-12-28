@@ -61,12 +61,15 @@ async function call(client, tools, key, args) {
   return payload(await client.call(name, args));
 }
 
-function submissionArguments({ operation, id, title, prompt, style, lyrics, continueAt, submissionId }) {
+function submissionArguments({ operation, id, title, prompt, style, lyrics, instrumental, continueAt, submissionId }) {
   const base = { idempotency_key: submissionId };
-  if (operation === 'create') return {
-    ...base, ...(lyrics ? { style: prompt, lyrics, ...(title?.trim() ? { title } : {}) } : { description: prompt }),
-  };
-  return { ...base, id, style, ...(lyrics ? { lyrics } : {}), ...(operation === 'extend' ? { continue_at: continueAt } : {}) };
+  const named = title?.trim() ? { title } : {};
+  if (operation === 'create') {
+    // A description alone is Suno's simple mode, which writes and sings its own lyrics and takes no title here.
+    if (!lyrics && !instrumental) return { ...base, description: prompt };
+    return { ...base, style: prompt, ...(lyrics ? { lyrics } : { instrumental }), ...named };
+  }
+  return { ...base, id, style, ...named, ...(lyrics ? { lyrics } : {}), ...(operation === 'extend' ? { continue_at: continueAt } : {}) };
 }
 
 export function inspectSunoTools() {
