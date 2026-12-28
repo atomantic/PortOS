@@ -488,7 +488,7 @@ export const sunoHookAdapter = {
     const lyrics = await step(label, 'set Show Lyrics', () => setShowLyrics(page, payload.showLyrics === true));
     return {
       songUrl: payload.songUrl, windowStart, caption: payload.caption, showLyrics: lyrics,
-      ...(payload.cutLayout === 'fit' ? { cut: 'Fitted: the 16:9 frame over a blurred fill, so it reads as a square' } : {}),
+      ...(payload.cutLayout === 'fit' ? { cut: 'Fitted: the frame over a blurred fill, so it reads as a square' } : {}),
     };
   },
   async submit(page) {

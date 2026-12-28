@@ -34,12 +34,13 @@ function requireFreshKit(project, kit) {
 
 const SUNO_SONG_URL = /^https:\/\/(?:www\.)?suno\.com\/song\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 const VERTICAL_NEEDS = 'Render a 9:16 social cut on the Review stage (or rebuild the publishing kit for a 16:9 render) first';
+const RELEASE_VERTICAL_NEEDS = 'Build the publishing kit first: it makes the 9:16 cut';
 const isVerticalCut = (e) => e?.status === 'complete' && e.aspect === '9:16' && e.filename;
 
 /**
  * The vertical cuts a director can post (#10150), newest last: finished 9:16
  * excerpts flagged stale when the project changed since, plus the kit's
- * 9:16 encode (16:9 renders) while the kit is fresh. `layout` says whether a
+ * 9:16 encode while the kit is fresh. `layout` says whether a
  * cut was laid out at 9:16 ('native') or is the master fitted over a blurred
  * fill of itself ('fit', which reads as a square on a phone).
  */
@@ -68,7 +69,8 @@ function pickVerticalCut(project, options) {
   const fresh = cuts.filter((c) => !c.stale);
   if (fresh.length) return fresh[fresh.length - 1];
   if (cuts.length) throw new ServerError('Every 9:16 cut was rendered before the project changed — render a fresh one', { status: 409, code: 'PUBLISH_CUT_STALE' });
-  throw missing(VERTICAL_NEEDS);
+  // A Film or Timeline release has no Review stage to render a cut on.
+  throw missing(project?.source?.timelineId ? RELEASE_VERTICAL_NEEDS : VERTICAL_NEEDS);
 }
 
 /** The full video's public link: the recorded YouTube post, else the one the director gave the kit. */
