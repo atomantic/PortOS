@@ -226,22 +226,64 @@ const restoreRecoveryContext = (store) => (store?.active ? store.restoreRecovery
 
 // Generation-tagged, microtask-sealed coalescing for concurrent admission
 // checks: callers arriving on the same tick share one parallel set of three
-// async stat calls (off-loading I/O and warming the authority cache), and the
-// batch seals before fs I/O begins so late callers arriving after a cutover or
-// fence publication never join an earlier wave's durable guard results. Right
-// before resolving a wave (and with zero awaits before callers enter fn()), a
-// single fresh synchronous verification per wave confirms no cross-process
-// maintenance, authority, or restore-recovery fence appeared during the async
-// I/O window. In-process maintenance and restore-fence transitions also bump
-// generations and invalidate any pending batch.
+// async stat calls (off-loading I/O and warming the authority cache so
+// readFileSync is avoided on the hot path), and the batch seals before fs I/O
+// begins so late callers arriving after a cutover or fence publication never
+// join an earlier wave's durable guard results. Before each individual
+// operation enters fn() (and with zero awaits in between), databaseOperation()
+// still runs fresh per-operation synchronous fence checks so a cross-process
+// fence published between two operations in the same wave always blocks the
+// second operation. During large concurrent bursts, cooperative turn yielding
+// keeps peak event-loop lag bounded before the final per-operation check runs.
+const ADMISSION_SLICE_BUDGET_MS = 2;
+const ADMISSION_SLICE_CHECK_INTERVAL = 16;
 let admissionGeneration = 0;
 let maintenanceGeneration = 0;
 let pendingAdmissionBatch = null;
+let admissionSliceOps = 0;
+let admissionSliceStart = 0;
+let admissionSliceResetScheduled = false;
+let pendingAdmissionYield = null;
 
 function invalidateAdmissionProbe({ maintenance = false } = {}) {
   admissionGeneration += 1;
   if (maintenance) maintenanceGeneration += 1;
   pendingAdmissionBatch = null;
+}
+
+function ensureAdmissionSliceTracked() {
+  if (admissionSliceResetScheduled) return;
+  admissionSliceResetScheduled = true;
+  admissionSliceOps = 0;
+  admissionSliceStart = performance.now();
+  const handle = setImmediate(() => {
+    admissionSliceResetScheduled = false;
+    admissionSliceOps = 0;
+  });
+  handle.unref?.();
+}
+
+function shouldYieldBeforeFinalAdmission() {
+  if (pendingAdmissionYield) return true;
+  ensureAdmissionSliceTracked();
+  admissionSliceOps += 1;
+  if (admissionSliceOps < ADMISSION_SLICE_CHECK_INTERVAL) return false;
+  if (admissionSliceOps % ADMISSION_SLICE_CHECK_INTERVAL !== 0) return false;
+  return (performance.now() - admissionSliceStart) >= ADMISSION_SLICE_BUDGET_MS;
+}
+
+function yieldAdmissionTurn() {
+  if (!pendingAdmissionYield) {
+    pendingAdmissionYield = new Promise((resolve) => {
+      setImmediate(() => {
+        pendingAdmissionYield = null;
+        admissionSliceResetScheduled = false;
+        admissionSliceOps = 0;
+        resolve();
+      });
+    });
+  }
+  return pendingAdmissionYield;
 }
 
 async function captureGuardError(check) {
@@ -251,24 +293,6 @@ async function captureGuardError(check) {
   } catch (err) {
     return err;
   }
-}
-
-function captureGuardErrorSync(check) {
-  try {
-    check();
-    return null;
-  } catch (err) {
-    return err;
-  }
-}
-
-function finalizeAdmissionErrors(asyncErrors) {
-  const maintenanceErr = asyncErrors[0] ?? captureGuardErrorSync(() => assertDatabaseAdmission());
-  if (maintenanceErr) return [maintenanceErr, asyncErrors[1], asyncErrors[2]];
-  const authorityErr = asyncErrors[1] ?? captureGuardErrorSync(() => assertDatabasePoolAuthority(POOL_CONFIG));
-  if (authorityErr) return [null, authorityErr, asyncErrors[2]];
-  const restoreRecoveryErr = asyncErrors[2] ?? captureGuardErrorSync(() => restoreRecovery.assertAdmission());
-  return [null, null, restoreRecoveryErr];
 }
 
 function probeDatabaseAdmission() {
@@ -283,7 +307,7 @@ function probeDatabaseAdmission() {
         captureGuardError(() => assertDatabaseAdmissionAsync()),
         captureGuardError(() => assertDatabasePoolAuthorityAsync(POOL_CONFIG)),
         captureGuardError(() => restoreRecovery.assertAdmissionAsync()),
-      ]).then((asyncErrors) => resolve({ generation, errors: finalizeAdmissionErrors(asyncErrors) }));
+      ]).then((errors) => resolve({ generation, errors }));
     });
   }
   return pendingAdmissionBatch.promise;
@@ -318,7 +342,27 @@ async function databaseOperation(fn) {
       if (generation !== admissionGeneration) continue;
       const restoreRecoveryId = restoreRecoveryContext(parent) ?? initialRestoreRecoveryId;
       if (!restoreRecoveryId && restoreRecoveryErr) throw restoreRecoveryErr;
-      context.restoreRecoveryId = restoreRecoveryId;
+      let yieldedGenerationStale = false;
+      while (shouldYieldBeforeFinalAdmission()) {
+        await yieldAdmissionTurn();
+        if (generation !== admissionGeneration) {
+          yieldedGenerationStale = true;
+          break;
+        }
+      }
+      if (yieldedGenerationStale) continue;
+      // Fresh per-operation synchronous verification with zero awaits before
+      // entering fn(), so a fence published by another process or between two
+      // operations in the same wave always blocks subsequent pool operations.
+      assertDatabaseAdmission();
+      assertDatabasePoolAuthority(POOL_CONFIG);
+      if (!admittedByActiveParent && !parent?.active
+        && (maintenanceActive || maintenanceGeneration !== startMaintenanceGeneration)) {
+        throw maintenanceError();
+      }
+      const finalRestoreRecoveryId = restoreRecoveryContext(parent) ?? initialRestoreRecoveryId;
+      if (!finalRestoreRecoveryId) restoreRecovery.assertAdmission();
+      context.restoreRecoveryId = finalRestoreRecoveryId;
       break;
     }
     context.active = true;

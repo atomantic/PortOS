@@ -133,15 +133,15 @@ describe('coalesced async database admission', () => {
     expect(pool.connect).toHaveBeenCalledOnce();
   });
 
-  it('coalesces a 2,000-query concurrent burst into a single admission wave with one pre-admission verification', async () => {
+  it('coalesces a 2,000-query concurrent burst into a single async admission wave while preserving per-operation final checks and zero readFileSync', async () => {
     const results = await Promise.all(Array.from({ length: 2000 }, () => query('SELECT 1')));
     expect(results).toHaveLength(2000);
     expect(fixture.asyncCalls.filter(c => c.path === maintenanceDir && c.name === 'lstat')).toHaveLength(1);
     expect(fixture.asyncCalls.filter(c => c.path === authorityFile && c.name === 'stat')).toHaveLength(1);
     expect(fixture.asyncCalls.filter(c => c.path === restoreRecoveryFile && c.name === 'lstat')).toHaveLength(1);
-    expect(fixture.syncCalls.filter(c => c.path === maintenanceDir && c.name === 'lstatSync')).toHaveLength(1);
-    expect(fixture.syncCalls.filter(c => c.path === authorityFile && c.name === 'statSync')).toHaveLength(1);
-    expect(fixture.syncCalls.filter(c => c.path === restoreRecoveryFile && c.name === 'lstatSync')).toHaveLength(1);
+    expect(fixture.syncCalls.filter(c => c.path === maintenanceDir && c.name === 'lstatSync')).toHaveLength(2000);
+    expect(fixture.syncCalls.filter(c => c.path === authorityFile && c.name === 'statSync')).toHaveLength(2000);
+    expect(fixture.syncCalls.filter(c => c.path === restoreRecoveryFile && c.name === 'lstatSync')).toHaveLength(2000);
     expect(fixture.syncCalls.filter(c => c.name === 'readFileSync')).toEqual([]);
     expect(pool.query).toHaveBeenCalledTimes(2000);
   });
@@ -422,5 +422,83 @@ describe('coalesced async database admission', () => {
     expect(pool.query).not.toHaveBeenCalled();
 
     databaseRestoreRecovery.release(record.id);
+  });
+
+  it('blocks a second same-wave query when the first pool.query publishes an actual durable restore fence via an external handle', async () => {
+    const externalRestoreRecovery = createDatabaseRestoreRecovery(fixture.dataRoot);
+    let record;
+    pool.query.mockImplementationOnce(async () => {
+      record = externalRestoreRecovery.begin({
+        snapshotId: 'snap-same-wave-fence',
+        dumpSha256: 'd'.repeat(64),
+        feedPositions: [{ sequencename: 'memories_sync_feed_seq', last_value: '300' }],
+      });
+      return { rows: [{ ok: 1 }] };
+    });
+
+    const firstQuery = query('SELECT first_in_wave');
+    const secondQuery = query('SELECT second_in_wave');
+
+    // Attach both settlement handlers before awaiting either promise.
+    const firstResult = expect(firstQuery).resolves.toEqual({ rows: [{ ok: 1 }] });
+    const secondRejection = expect(secondQuery).rejects.toMatchObject({
+      status: 503,
+      code: 'DATABASE_RESTORE_RECOVERY',
+    });
+
+    await Promise.all([firstResult, secondRejection]);
+    expect(fixture.asyncCalls.filter(c => c.path === restoreRecoveryFile && c.name === 'lstat')).toHaveLength(1);
+    expect(pool.query).toHaveBeenCalledOnce();
+
+    externalRestoreRecovery.release(record.id);
+    await expect(query('SELECT after_release')).resolves.toEqual({ rows: [{ ok: 1 }] });
+    expect(pool.query).toHaveBeenCalledTimes(2);
+  });
+
+  it('blocks a second same-wave query when the first pool.query publishes a maintenance fence or retired authority', async () => {
+    pool.query.mockImplementationOnce(async () => {
+      mkdirSync(maintenanceDir, { recursive: true });
+      return { rows: [{ ok: 1 }] };
+    });
+
+    const firstMaint = query('SELECT first_before_maint');
+    const secondMaint = query('SELECT second_after_maint');
+    const firstMaintResult = expect(firstMaint).resolves.toEqual({ rows: [{ ok: 1 }] });
+    const secondMaintRejection = expect(secondMaint).rejects.toMatchObject({
+      status: 503,
+      code: 'DATABASE_MAINTENANCE',
+    });
+    await Promise.all([firstMaintResult, secondMaintRejection]);
+    expect(pool.query).toHaveBeenCalledOnce();
+    rmSync(maintenanceDir, { recursive: true, force: true });
+
+    const retiredSource = {
+      mode: 'native',
+      host: POOL_CONFIG.host,
+      port: POOL_CONFIG.port,
+      database: POOL_CONFIG.database,
+      user: POOL_CONFIG.user,
+    };
+    const activeTarget = { ...retiredSource, mode: 'docker', port: POOL_CONFIG.port + 100 };
+    pool.query.mockImplementationOnce(async () => {
+      writeFileSync(authorityFile, JSON.stringify({
+        version: 1,
+        operationId: '55555555-5555-4555-8555-555555555555',
+        releasedAt: new Date().toISOString(),
+        source: retiredSource,
+        target: activeTarget,
+      }));
+      return { rows: [{ ok: 1 }] };
+    });
+
+    const firstCutover = query('SELECT first_before_cutover');
+    const secondCutover = query('SELECT second_after_cutover');
+    const firstCutoverResult = expect(firstCutover).resolves.toEqual({ rows: [{ ok: 1 }] });
+    const secondCutoverRejection = expect(secondCutover).rejects.toMatchObject({
+      status: 503,
+      code: 'DATABASE_RETIRED_BACKEND',
+    });
+    await Promise.all([firstCutoverResult, secondCutoverRejection]);
+    expect(pool.query).toHaveBeenCalledTimes(2);
   });
 });
