@@ -419,7 +419,7 @@ export async function updateMarkerNotes(id, notes) {
  * Delete a saved marker.
  */
 export async function deleteMarker(id) {
-  return queueMetaWrite(async () => {
+  const result = await queueMetaWrite(async () => {
     const meta = await loadMeta({ forWrite: true });
     if (meta.uploaded !== true || !ownRecord(meta.savedMarkers, id)) {
       return { error: 'Marker not found' };
@@ -431,6 +431,11 @@ export async function deleteMarker(id) {
 
     return { success: true };
   });
+  if (result.success) {
+    const { clearInsightsNarrativeAfterDelete } = await import('./insightsNarrativeCache.js');
+    await clearInsightsNarrativeAfterDelete('genome marker');
+  }
+  return result;
 }
 
 /**

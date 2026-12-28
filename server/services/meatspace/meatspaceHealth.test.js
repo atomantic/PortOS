@@ -27,9 +27,11 @@ vi.mock('../../lib/fileUtils.js', () => ({
   PATHS: {
     root: '/mock',
     data: '/mock/data',
-    meatspace: '/mock/data/meatspace'
+    meatspace: '/mock/data/meatspace',
+    runs: '/mock/data/runs'
   },
   ensureDir: vi.fn().mockResolvedValue(undefined),
+  unlinkGuarded: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn(async (filePath, data) => {
     const payload = (typeof data === 'string' || Buffer.isBuffer(data)) ? data : JSON.stringify(data, null, 2);
     const { writeFile } = await import('node:fs/promises');
@@ -39,6 +41,10 @@ vi.mock('../../lib/fileUtils.js', () => ({
 
 vi.mock('../settings.js', () => ({
   getSettings: vi.fn().mockResolvedValue({ timezone: 'America/Los_Angeles' }),
+}));
+
+vi.mock('../privacy/runPurge.js', () => ({
+  purgeRunsAfterDelete: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../mortalLoomStore.js', () => ({

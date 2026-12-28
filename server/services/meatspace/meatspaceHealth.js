@@ -165,16 +165,22 @@ export async function addBloodTest(test) {
 }
 
 export async function removeBloodTest(id) {
+  let removed;
   if (await isMortalLoomEnabled()) {
     const target = (await getBloodTests()).tests.find(row => row.id === id);
     if (!target) return null;
-    const removed = await mlRemoveById('bloodTests', target.id);
+    const mlRemoved = await mlRemoveById('bloodTests', target.id);
+    if (mlRemoved) console.log(`🩸 Blood test removed: ${mlRemoved.date} ${mlRemoved.id}`);
+    removed = mlRemoved ? flattenBloodRow(mlRemoved) : null;
+  } else {
+    removed = await removeLocalRow(BLOOD_TESTS_FILE, 'tests', id);
     if (removed) console.log(`🩸 Blood test removed: ${removed.date} ${removed.id}`);
-    return removed ? flattenBloodRow(removed) : null;
   }
-  const target = await removeLocalRow(BLOOD_TESTS_FILE, 'tests', id);
-  if (target) console.log(`🩸 Blood test removed: ${target.date} ${target.id}`);
-  return target;
+  if (removed) {
+    const { clearInsightsNarrativeAfterDelete } = await import('../insightsNarrativeCache.js');
+    await clearInsightsNarrativeAfterDelete('blood test');
+  }
+  return removed;
 }
 
 // === Body Composition ===

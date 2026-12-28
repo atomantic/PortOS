@@ -6,7 +6,7 @@ import { atomicWrite, readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { canonicalStringify, isEmptyScalar, isPlainObject } from '../../../lib/objects.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
 import { isTombstoned, mergeTombstones, pruneTombstones } from '../../../lib/tombstones.js';
-import { ROW_TOMBSTONES_KEY, mergeRowCopies, rowLiveStamp } from '../../../lib/meatspaceRowIdentity.js';
+import { ROW_TOMBSTONES_KEY, mergeRowCopies, rowIdentityKeys, rowLiveStamp } from '../../../lib/meatspaceRowIdentity.js';
 import { DAILY_LOG_TOMBSTONES_KEY, dailyLogEventLiveStamp, legacyDailyLogEventKey, notifyDailyLogChange, queueDailyLogWrite, snapshotDailyLogResources } from '../../meatspace/meatspaceDailyLog.js';
 import { queueConfigWrite, queueHealthWrite } from '../../meatspace/meatspaceWriteQueues.js';
 import { mergeArraysByKey } from '../mergeByKey.js';
@@ -370,6 +370,77 @@ export async function getMeatspaceSnapshot() {
   return { data: result, checksum: computeChecksum(result) };
 }
 
+const tombstoneMap = (list) => new Map(
+  (Array.isArray(list) ? list : [])
+    .filter((entry) => isPlainObject(entry) && typeof entry.id === 'string' && entry.id)
+    .map((entry) => [entry.id, entry.deletedAt ?? '']),
+);
+
+function hasAddedOrNewerTombstone(localList, mergedList) {
+  const before = tombstoneMap(localList);
+  for (const [id, deletedAt] of tombstoneMap(mergedList)) {
+    if (!before.has(id) || deletedAt > before.get(id)) return true;
+  }
+  return false;
+}
+
+function substanceEventKeys(file) {
+  const ids = new Set();
+  const legacyKeys = new Set();
+  for (const entry of Array.isArray(file?.entries) ? file.entries : []) {
+    for (const { category, listKey } of DAILY_LOG_EVENT_LISTS) {
+      for (const record of entry?.[category]?.[listKey] ?? []) {
+        const id = logEventId(record);
+        if (id) ids.add(id);
+        else if (isPlainObject(record)) legacyKeys.add(legacyDailyLogEventKey(category, entry.date, record));
+      }
+    }
+  }
+  return { ids, legacyKeys };
+}
+
+function dailyLogMergeDeletedSubstance(local, merged) {
+  if (hasAddedOrNewerTombstone(local?.[DAILY_LOG_TOMBSTONES_KEY], merged?.[DAILY_LOG_TOMBSTONES_KEY])) {
+    return true;
+  }
+  const before = substanceEventKeys(local);
+  if (before.ids.size === 0 && before.legacyKeys.size === 0) return false;
+  const after = substanceEventKeys(merged);
+  for (const id of before.ids) {
+    if (!after.ids.has(id)) return true;
+  }
+  if (before.legacyKeys.size > 0) {
+    const mergedReplacedLegacy = new Set();
+    for (const entry of Array.isArray(merged?.entries) ? merged.entries : []) {
+      for (const { category, listKey } of DAILY_LOG_EVENT_LISTS) {
+        for (const record of entry?.[category]?.[listKey] ?? []) {
+          if (logEventId(record) && isPlainObject(record.replaces)) {
+            mergedReplacedLegacy.add(legacyDailyLogEventKey(category, entry.date, record.replaces));
+          }
+        }
+      }
+    }
+    for (const key of before.legacyKeys) {
+      if (!after.legacyKeys.has(key) && !mergedReplacedLegacy.has(key)) return true;
+    }
+  }
+  return false;
+}
+
+function bloodTestsMergeDeletedRow(local, merged) {
+  if (hasAddedOrNewerTombstone(local?.[ROW_TOMBSTONES_KEY], merged?.[ROW_TOMBSTONES_KEY])) {
+    return true;
+  }
+  const localRows = Array.isArray(local?.tests) ? local.tests.filter(isPlainObject) : [];
+  if (localRows.length === 0) return false;
+  const mergedKeys = new Set(
+    (Array.isArray(merged?.tests) ? merged.tests : [])
+      .filter(isPlainObject)
+      .flatMap((row) => rowIdentityKeys(row)),
+  );
+  return localRows.some((row) => !rowIdentityKeys(row).some((key) => mergedKeys.has(key)));
+}
+
 export async function applyMeatspaceRemote(remoteData) {
   if (!remoteData) return { applied: false, count: 0 };
 
@@ -384,15 +455,23 @@ export async function applyMeatspaceRemote(remoteData) {
       // Through the same write queue as the local drink/nicotine/body writers,
       // so a sync cannot overwrite a delete (and its tombstone) made between
       // this read and write.
+      let deletedSubstance = false;
       const written = await queueDailyLogWrite(async () => {
         const local = await readJSONFile(filePath, null, { strict: true });
         const merged = mergeDailyLogFile(local, remoteFile);
         if (canonicalStringify(merged) === canonicalStringify(local)) return false;
         await atomicWrite(filePath, merged, { mode: 0o600, dirMode: 0o700 });
         notifyDailyLogChange(snapshotDailyLogResources(local?.entries), merged.entries);
+        deletedSubstance = dailyLogMergeDeletedSubstance(local, merged);
         return true;
       });
-      if (written) totalApplied++;
+      if (written) {
+        if (deletedSubstance) {
+          const { clearInsightsNarrativeAfterDelete } = await import('../../insightsNarrativeCache.js');
+          await clearInsightsNarrativeAfterDelete('substance log');
+        }
+        totalApplied++;
+      }
       continue;
     }
 
@@ -411,6 +490,7 @@ export async function applyMeatspaceRemote(remoteData) {
         totalApplied++;
       }
     } else {
+      let deletedBloodTest = false;
       const written = await queueHealthWrite(async () => {
         const local = await readJSONFile(filePath, null, { strict: true });
         const merged = mergeRowUnionFile(local, remoteFile, config);
@@ -418,10 +498,17 @@ export async function applyMeatspaceRemote(remoteData) {
         if (local === null && merged[config.arrayKey].length === 0 && !merged[ROW_TOMBSTONES_KEY]) return false;
         if (canonicalStringify(merged) === canonicalStringify(local)) return false;
         await atomicWrite(filePath, merged, { mode: 0o600, dirMode: 0o700 });
+        if (filename === 'blood-tests.json') {
+          deletedBloodTest = bloodTestsMergeDeletedRow(local, merged);
+        }
         return true;
       });
       if (written) {
         invalidateMeatspace([config.resource]);
+        if (deletedBloodTest) {
+          const { clearInsightsNarrativeAfterDelete } = await import('../../insightsNarrativeCache.js');
+          await clearInsightsNarrativeAfterDelete('blood test');
+        }
         totalApplied++;
       }
     }
