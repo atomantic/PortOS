@@ -1,4 +1,4 @@
-import { Merge, Trash2, Type } from '../icons';
+import { ArrowLeftToLine, ArrowRightToLine, Trash2, Type } from '../icons';
 import { filmShotMergeBlock } from '../../lib/filmScript.js';
 
 /**
@@ -9,7 +9,7 @@ export function filmShotActions({ scenes, shot, onMerge = null, onRemove = null,
   if (!shot) return [];
   const merge = (side, label, hint) => {
     const blocked = filmShotMergeBlock(scenes, shot.sceneId, side);
-    return { id: `merge-${side}`, label, icon: Merge, disabled: Boolean(blocked), title: `Shot ${shot.sceneId}: ${blocked || hint}`, onSelect: () => onMerge(shot.sceneId, side) };
+    return { id: `merge-${side}`, label, icon: side === 'previous' ? ArrowLeftToLine : ArrowRightToLine, disabled: Boolean(blocked), title: `Shot ${shot.sceneId}: ${blocked || hint}`, onSelect: () => onMerge(shot.sceneId, side) };
   };
   const removeBlock = shot.estimated ? 'This shot has no [[SHOT]] note. Remove its text in Script.'
     : scenes.length < 2 ? 'The film keeps at least one shot.' : null;
