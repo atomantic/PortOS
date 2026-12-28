@@ -131,7 +131,9 @@ function runHiggsfieldVideo(job, _jobId, {
   uploadedTempPath = null, uploadedTempPaths = [], frameAspect = null,
 }) {
   return runHostedVideoJob(job, {
-    runner, entry: createHiggsfieldRequestEntry(apiKey), meta, uploadedTempPath, uploadedTempPaths,
+    runner, entry: createHiggsfieldRequestEntry(apiKey), meta,
+    // A frame-anchored take drops the song upload below, but a staged song under data/uploads still needs its cleanup.
+    uploadedTempPath, uploadedTempPaths: [...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : []), ...(sourceImagePath && audioFilePath ? [audioFilePath] : [])],
     sourceImagePath, lastImagePath, referenceImagePaths, frameAspect,
     // The catalog renders a frame-anchored take silent, so the song window is not uploaded for it.
     audioFilePath: sourceImagePath ? null : audioFilePath,

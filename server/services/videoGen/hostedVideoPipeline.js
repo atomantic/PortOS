@@ -44,7 +44,7 @@ export async function runHostedVideoJob(job, {
   sourceImagePath = null, lastImagePath = null, referenceImagePaths = [], audioFilePath = null, frameAspect = null,
   uploadFrame, uploadAudio = null, buildRequest, submit, collect,
 }) {
-  const run = runner.begin(job, entry, { inputs: [uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])] });
+  const run = runner.begin(job, entry, { inputs: [uploadedTempPath, audioFilePath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])] });
   const { finishFailure, fail, markSubmitted } = run;
   try {
     const signal = entry.controller.signal;
