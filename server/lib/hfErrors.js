@@ -29,7 +29,7 @@ export function isGatedRepoError(text = '') {
 export const hfDownloadHttpError = (res) => {
   if (res.status === 401 || res.status === 403) {
     throw new ServerError(
-      `Hugging Face rejected the download (${res.status}) — this repo is gated. Accept its license on Hugging Face and add your HF token in Image Gen settings, then retry.`,
+      `Hugging Face rejected the download (${res.status}) — this repo is gated. Accept its license on Hugging Face and add your HF token in Media Gen Settings → Tokens, then retry.`,
       { status: res.status, code: 'HF_AUTH' },
     );
   }

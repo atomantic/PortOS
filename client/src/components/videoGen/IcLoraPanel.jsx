@@ -204,8 +204,8 @@ export default function IcLoraPanel({
       {weightStatus?.gated && !weightStatus.cached && (
         <p className="text-[10px] text-gray-500 leading-snug">
           {spec.mode === 'ic-ingredients-25'
-            ? 'The official weight is gated. Accept its terms on Hugging Face and add an HF token in Image Gen settings before downloading.'
-            : 'The official weight repo is gated. Download tries it first (accept its license and add an HF token in Image Gen settings for that path) and falls back to the un-gated mirror automatically, so no token is required.'}
+            ? 'The official weight is gated. Accept its terms on Hugging Face and add an HF token in Media Gen Settings → Tokens before downloading.'
+            : 'The official weight repo is gated. Download tries it first (accept its license and add an HF token in Media Gen Settings → Tokens for that path) and falls back to the un-gated mirror automatically, so no token is required.'}
         </p>
       )}
 

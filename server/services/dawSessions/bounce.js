@@ -139,7 +139,7 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
   const bin = await (session.master.limiterTruePeak ? findFfmpegWithLimiterLatency() : findFfmpeg());
   if (!bin) {
     requireFfmpeg(await findFfmpeg());
-    throw new Error('Install FFmpeg with audio limiter latency support to bounce a DAW session');
+    throw new Error('The installed FFmpeg is too old for the true-peak limiter. Update FFmpeg (on a Mac: Settings → Software, in the Homebrew list), then bounce again.');
   }
   signal.throwIfAborted();
   await mkdir(PATHS.music, { recursive: true });

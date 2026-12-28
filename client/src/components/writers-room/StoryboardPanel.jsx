@@ -455,7 +455,7 @@ function StoryboardPanel({
         )}
       </TabPanel>
 
-      <MediaSettingsDrawer open={settingsOpen} onClose={closeImageGenSettings} title="Image Gen Settings" />
+      <MediaSettingsDrawer open={settingsOpen} onClose={closeImageGenSettings} />
     </div>
   );
 }

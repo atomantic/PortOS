@@ -3,6 +3,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { findFfmpeg } from '../../lib/ffmpeg/discovery.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 import { runFfmpegProcess } from '../../lib/ffmpeg/process.js';
 
 import { GIF_DEFAULTS, GIF_LIMITS } from '../../lib/gifExportSpec.js';
@@ -16,8 +17,7 @@ export async function encodeVideoGif(inputPath, outputPath, options = {}) {
     || !Number.isInteger(fps) || !between(fps, GIF_LIMITS.fps)) {
     throw new RangeError('Invalid GIF export timing or dimensions');
   }
-  const bin = await findFfmpeg();
-  if (!bin) throw Object.assign(new Error('FFmpeg is needed for GIF export'), { status: 503 });
+  const bin = requireFfmpeg(await findFfmpeg());
   // Fit square pixels using the source's display aspect ratio. GIF cannot
   // carry the source video's pixel aspect ratio.
   const scaledHeight = `min(min(ih,720),${width}/dar)`;

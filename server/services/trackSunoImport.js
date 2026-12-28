@@ -19,6 +19,7 @@ import { extname, join } from 'node:path';
 import { awaitWithAbort, withAbortTimeout } from '../lib/abortTimeout.js';
 import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { FFMPEG_MISSING_MESSAGE } from '../lib/ffmpeg/missing.js';
 import { shortId } from '../lib/fileUtils.js';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../lib/ffmpeg.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../lib/sseUtils.js';
@@ -63,7 +64,7 @@ async function fetchSongAudio(urls, signal) {
 // Copy the video's audio track out (Suno's is AAC); transcode only if a copy fails.
 async function extractAudio(videoPath, outPath, signal) {
   const bin = await findFfmpeg();
-  if (!bin) throw new Error('Suno only offers this song as a video, and ffmpeg is needed to take its audio out');
+  if (!bin) throw new Error(`Suno only offers this song as a video. ${FFMPEG_MISSING_MESSAGE}`);
   for (const codec of [['-c:a', 'copy'], ['-c:a', 'aac', '-b:a', '256k']]) {
     const res = await runFfmpegProcess({ bin, signal, args: ['-y', '-i', videoPath, '-vn', '-map', '0:a:0', ...codec, outPath] });
     if (res.ok || signal?.aborted) return;

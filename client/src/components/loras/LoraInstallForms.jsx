@@ -108,7 +108,7 @@ export function HfInstallForm({ installs }) {
         <code className="bg-port-bg px-1 rounded">fal/ltx2.3-audio-reactive-lora</code>).
         Flux.2 Klein adapters apply in <Link to="/media/image" className="text-port-accent hover:underline">Image Gen</Link>;
         LTX-Video LoRAs apply in <Link to="/media/video" className="text-port-accent hover:underline">Video Gen</Link>.
-        Gated repos use your HuggingFace token from Image Gen settings.
+        Gated repos use your HuggingFace token from <Link to="/media/image?settings=1" className="text-port-accent hover:underline">Media Gen Settings → Tokens</Link>.
       </p>
       {hfFamilyPrompt && (
         <div className="rounded border border-port-warning/40 bg-port-warning/10 px-3 py-2 space-y-2">

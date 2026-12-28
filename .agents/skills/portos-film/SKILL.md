@@ -193,9 +193,7 @@ Working files (maps, plans, diagrams, viewers) under `.../development`. They are
 | `DELETE /:artifactId` | Remove from the library; files stay on disk. |
 
 ```sh
-curl -sS -H "Authorization: Bearer $PORTOS_API_TOKEN" \
-  -F file=@seating.png -F kind=map --form-string 'shotIds=["dinner"]' \
-  http://127.0.0.1:5553/api/writers-room/works/<work-id>/development
+node scripts/portos-api.js upload /api/writers-room/works/<work-id>/development seating.png '{"kind":"map","shotIds":["dinner"]}'
 ```
 
 A file from another work, an invalid ID or path, or missing bytes answers 404; an unsupported type or malformed field 400; a draft outside the work 422. Viewer HTML runs in an opaque-origin sandbox with no network, API, storage, cookies or form submission.

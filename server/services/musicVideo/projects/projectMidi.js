@@ -17,7 +17,7 @@ import { sameSongSource } from '../../../lib/musicVideo/musicVideoSongSource.js'
 
 function savedFailure({ code, error }) {
   if (['MIDI_RUNTIME_VERSION_MISMATCH', 'FFMPEG_MISSING', 'MIDI_AUDIO_DECODE_FAILED'].includes(code)) return error;
-  if (code === 'gated_repo') return 'MuScriptor model access was denied. Accept its license on Hugging Face and add your token in Image Gen settings, then retry.';
+  if (code === 'gated_repo') return 'MuScriptor model access was denied. Accept its license on Hugging Face and add your token in Media Gen Settings → Tokens, then retry.';
   // Child stderr can contain paths and credentials. The project record syncs.
   return 'MuScriptor could not finish MIDI transcription. Check the PortOS server log for details.';
 }

@@ -77,7 +77,7 @@ The operator receipt contains up to 30 detail rows with available lineage.
 An older baseline from the capped sample, which could include diagnostics
 on the source task itself, is replaced by the first comparable measurement.
 
-**Priority classifier → Jev (compare only)** is an optional experiment. It sends
+**Priority classifier → Local Classifier (compare only)** is an optional experiment. It sends
 bounded status observations to an already-running local Jev sidecar and records
 its suggestion or abstention alongside the wake. It does not start Jev, replace
 the Mind's choice, or authorize an action.
