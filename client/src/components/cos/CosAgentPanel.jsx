@@ -134,6 +134,8 @@ function TerminalPanel({ cos, desktopCollapsed, onToggleDesktop, desktopToggleRe
       paused={status?.paused}
       onStart={cos.handleStart}
       onStop={cos.handleStop}
+      onPause={cos.handlePause}
+      onResume={cos.handleResume}
       stats={status?.stats}
     />
   );
