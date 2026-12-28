@@ -204,6 +204,10 @@ vi.mock('../services/videoGen/trim.js', () => ({
   trimHistoryItem: vi.fn(),
 }));
 
+vi.mock('../services/videoGen/handheld.js', () => ({
+  handheldHistoryItem: vi.fn(),
+}));
+
 // The route and prepareParams.js reach these through different modules
 // (local.js facade vs the catalog/history leaves); one set of fns serves both.
 const videoGenLeaves = vi.hoisted(() => ({
