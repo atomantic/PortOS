@@ -495,6 +495,16 @@ describe('fields an older sender cannot hold (#25325)', () => {
   const edit = (soundtrack, extra = {}) => withSoundtrack(soundtrack, { title: 'Renamed', updatedAt: '2026-01-05T00:00:00.000Z', ...extra });
   const from = (version) => ({ senderSchemaVersions: { writersRoomWorks: version } });
 
+  it('retains Film ratings through a version 11 edit but lets a version 12 director restore the last file', () => {
+    const ratings = { 'rain.mp4': 'bad', 'street.png': 'good' };
+    const local = work({ filmIngredientRatings: ratings });
+    const change = edit();
+    expect(mergeWorkRecord(local, change, from(11)).next.filmIngredientRatings).toEqual(ratings);
+    expect(mergeWorkRecord(local, change, from(12)).next).not.toHaveProperty('filmIngredientRatings');
+    expect(sanitizeWorkForSync(local).filmIngredientRatings).toEqual(ratings);
+    expect(sanitizeWorkForSync(work({ filmIngredientRatings: { '../private.png': 'good' } }))).not.toHaveProperty('filmIngredientRatings');
+  });
+
   it('keeps the poster, both links and the soundtrack through a version 1 title edit', () => {
     const { next } = mergeWorkRecord(withSoundtrack(cued, newer), edit(), from(1));
     expect(next).toMatchObject({ title: 'Renamed', ...newer, updatedAt: '2026-01-05T00:00:00.001Z' });

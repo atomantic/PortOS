@@ -19,7 +19,7 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 
 ## Change events
 
-- `announceWorkChanged` in `server/services/writersRoom/workManifest.js` emits `work-changed` with `{ workId, draftId, part }`, where `part` is `body`, `soundtrack`, `finishing`, `previz` or `meta`. It is emitted only after the manifest is durable. `drafts.js` also emits `work-changed` with `part: 'take-skipped'` (and `draftId: null`) when a film take is not filed.
+- `announceWorkChanged` in `server/services/writersRoom/workManifest.js` emits `work-changed` with `{ workId, draftId, part }`, where `part` includes `body`, `soundtrack`, `finishing`, `previz`, `ingredients` and `meta`. It is emitted only after the manifest is durable. `drafts.js` also emits `work-changed` with `part: 'take-skipped'` (and `draftId: null`) when a film take is not filed.
 - `server/services/writersRoomEvents.js` is the bus. `server/services/socket/simpleBridges.js` forwards `work-changed` as `writers-room:work-changed`.
 - `film-development` (`{ workId, artifactId }`) is emitted by `server/services/writersRoom/filmDevelopment.js` when a development library changes.
 - `film-cuts` (`{ workId }`) is emitted by `server/services/videoTimeline/local.js` when a Video Timeline project sourced from a film is created, and bridged as `writers-room:film-cuts`.
@@ -28,6 +28,7 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 
 ## Renders, stills and voices (2026-12-19/20)
 
+- **Ingredients.** `GET|PATCH /api/writers-room/works/:id/film/ingredients` in `server/routes/film/filmWork.js` lists or rates clips and frames. The inventory in `server/services/writersRoom/film/ingredients.js` joins saved takes, credits, the poster, the film’s media collection, Catalog media linked with the work role `film-ingredients`, recorded renders and retained job results. The editor derives usage from the open draft. `filmIngredientRatings` stores a sparse filename-to-rating map on the work. A Film bundle restores those ratings for media it carries.
 - **Take filing.** `server/services/film/filmTakeHook.js` is a second writer of the script. When an Image Gen or Video Gen job tagged `params.filmShot` completes, it appends a `[[TAKE <file> | Still <n> · <model>]]` or `[[TAKE <file> | Clip <n> · <model>]]` note through `editDescendantDraftBody`, then `work-changed` announces it. `useFilmWorkSync.js` replays the added note onto unsaved text. The client tags renders from `FilmShotPrompt.jsx` (shot prompt panel).
 - **Stills batch.** `server/services/writersRoom/filmStills.js` queues one still per shot without a picture. Routes: `GET|POST /api/writers-room/works/:id/film/stills` plus `cancel-queued`, `retry-failed` and `preview`. Client: `FilmStillsBatch.jsx` with `useFilmShotJobs.js`.
 - **Clips batch.** `server/services/writersRoom/filmClips.js` queues one clip per shot with an approved still and no clip, on a lane and model the director chooses. It shares `filmShotJobs.js` (list, cancel-queued, retry-failed) with stills. Routes: `GET|POST /api/writers-room/works/:id/film/clips` plus `cancel-queued`, `retry-failed` and `preview`. Client: `FilmClipsBatch.jsx` and `FilmBatchQueue.jsx` with `useFilmShotJobs.js`. **From storyboard** (`FilmStoryboardPicks.jsx`) files a Writers Room scene picture as a `Storyboard` take.

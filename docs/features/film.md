@@ -186,6 +186,27 @@ An agent can upload a clip or still made in another app and file it under a shot
 in one call; its skill has the command. Media History shows what the file was
 made from.
 
+### Review ingredients across shots
+
+Open **Ingredients** next to **Stage** or choose it from the layout menu.
+Use **Maximize Ingredients** in its header to fill the dock. **Restore Ingredients**
+or Escape brings back the previous layout. Escape closes an open preview first.
+
+Each clip or frame appears once, even when several shots share it. Filter by
+**Used** or **Unused**, tag or rating. Search for a name, a filename or a shot
+number such as `#12`. Select a thumbnail to play the clip or inspect the frame.
+The arrow keys step through matching files. Select a shot in the viewer to
+open it on Stage.
+
+**Used** follows the open draft’s selected pictures and credit artwork. An
+alternate or an earlier version’s take can still be **Unused** in this draft.
+Give a file a thumbs up to keep it for consideration. A thumbs down moves it
+to the **Cutting room floor**, where **Restore** clears the rating. The cut
+stays intact. If a shot still uses a file on the floor, the panel flags it.
+
+Ratings belong to this film across its versions. A shot’s own take review
+and other films using the same file keep their separate decisions.
+
 ## Review an exported cut
 
 A good take does not prove the cut is good. Open a review on a prepared cut's
@@ -243,7 +264,7 @@ including when you export a Film bundle.
 
 Syncing Writers Room works to another of your machines moves the work: its
 versions, script, take notes, soundtrack choices, shot settings, blocking,
-release link, poster choice and links to a mood board or universe.
+ingredient ratings, release link, poster choice and links to a mood board or universe.
 
 It does not move media. A full-sync peer also copies your images, videos and
 audio. Other peers see the choices with the files missing.

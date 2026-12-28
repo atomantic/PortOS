@@ -302,6 +302,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             onChangeRequestTaken={() => setChangeRequest(null)}
             dockLayout={dock.layout}
             panelRequest={dock.panelRequest}
+            activeDraftTextPending={data.activeDraftTextPending}
+            showIngredients={!showArtifacts && panelQuery.get('panel') === 'ingredients'}
             initialInspectorSection={dock.migrationMeta?.activeSection ?? null}
             inspectorSectionRequest={inspectorSectionRequest}
             onDockLayoutChange={dock.setLayout}

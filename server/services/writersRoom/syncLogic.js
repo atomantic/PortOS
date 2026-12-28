@@ -19,7 +19,7 @@ import { sanitizeSoftDeleteFields, stripLocalFilmAudioCandidates } from '../../l
 import { WORK_ID_RE, DRAFT_ID_RE, FOLDER_ID_RE, EXERCISE_ID_RE } from './_shared.js';
 import { isStr } from '../../lib/textUtils.js';
 import { isSafeHref } from '../../lib/isSafeHref.js';
-import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
+import { filmIngredientRatingsSchema, isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { finishingWireVersion, soundtrackWireVersion } from '../../lib/film/soundtrack/wireVersion.js';
 
 // The peer-sync record kind + the asset kind its draft bodies ride. Exported so
@@ -62,6 +62,7 @@ export function sanitizeWorkForSync(raw) {
   }
   // posterFile names a gallery file the image routes serve, so a peer value that is not a plain image filename is dropped.
   if ('posterFile' in out && !isFilmPosterFile(out.posterFile)) delete out.posterFile;
+  if ('filmIngredientRatings' in out && !filmIngredientRatingsSchema.safeParse(out.filmIngredientRatings).success) delete out.filmIngredientRatings;
   const ids = new Set(out.drafts.map((d) => d.id));
   out.activeDraftVersionId = isStr(raw.activeDraftVersionId) && ids.has(raw.activeDraftVersionId)
     ? raw.activeDraftVersionId
@@ -144,7 +145,7 @@ function combineDraftVersions(winner, local, remote) {
 }
 
 // Per work key, the writersRoomWorks wire version from which a sender's omission means "cleared".
-const WORK_KEPT_WHEN_OMITTED = { posterFile: 2, moodBoardId: 3, universeId: 3 };
+const WORK_KEPT_WHEN_OMITTED = { posterFile: 2, moodBoardId: 3, universeId: 3, filmIngredientRatings: 12 };
 
 /**
  * Put back onto a winning remote what its sender could not have held: the newer

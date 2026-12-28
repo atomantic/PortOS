@@ -9,12 +9,13 @@ import { FILM_LAYOUT_PRESETS } from '../filmDockLayout.js';
 import FilmProjectMenu from './FilmProjectMenu.jsx';
 import FilmVersionChanges from '../versions/FilmVersionChanges.jsx';
 import {
-  Aperture, BookOpen, Box, Camera, Clapperboard, Download, FileText, Film as FilmIcon, FolderOpen, Frame, List, Music, SlidersHorizontal, Sparkles, Type, Users, Zap,
+  Aperture, BookOpen, Box, Camera, Clapperboard, Download, FileText, Film as FilmIcon, FolderOpen, Frame, Library, List, Music, SlidersHorizontal, Sparkles, Type, Users, Zap,
 } from '../../icons';
 
 export const FILM_PANEL_META = [
   { id: 'shots', title: 'Shots', icon: List },
   { id: 'stage', title: 'Stage', icon: Clapperboard },
+  { id: 'ingredients', title: 'Ingredients', icon: Library },
   { id: 'script', title: 'Script', icon: FileText },
   { id: 'timeline', title: 'Timeline', icon: FilmIcon },
   { id: 'inspector', title: 'Shot Inspector', icon: SlidersHorizontal },

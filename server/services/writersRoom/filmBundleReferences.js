@@ -3,6 +3,15 @@ import { ServerError } from '../../lib/errorHandler.js';
 
 export const filmBundleMediaAreas = Object.freeze({ portrait: 'images', reference: 'images', video: 'videos', audio: 'audio', model: 'models' });
 
+/** Only transfer ratings for assets in the bundle, using the published filename on import. */
+export function filmBundleRatings(ratings, media) {
+  if (!ratings) return undefined;
+  const entries = media
+    .filter(({ area, filename }) => (area === 'images' || area === 'videos') && ratings[filename])
+    .map(({ filename, localFilename }) => [localFilename ?? filename, ratings[filename]]);
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
 /** Visit and optionally remap Bible gallery, prop, identity-pack and sheet images. */
 export function filmBibleMedia(value, map, key = '') {
   const invalid = () => new ServerError('Unsupported Film bible media reference', { status: 422, code: 'FILM_BUNDLE_UNSUPPORTED' });

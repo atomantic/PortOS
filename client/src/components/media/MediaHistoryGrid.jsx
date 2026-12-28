@@ -144,21 +144,29 @@ export default function MediaHistoryGrid({
 
   useLayoutEffect(() => {
     const previous = previousGeometry.current;
-    if (previous && previous.top === layout.top) {
+    // The browser rounds scrollTop. Preserve the same card within a regrouped row as estimates
+    // settle, until the user actually scrolls. Resizing can also wrap the toolbar above the grid.
+    let anchor = null;
+    let top = layout.top;
+    if (previous?.top > 0 && (Math.abs(previous.top - top) < 1 || previous.columns !== layout.columns)) {
       let row = 0;
       while (row < previous.offsets.length - 2 && previous.offsets[row + 1] < Math.max(0, previous.top)) row++;
-      const anchor = previous.items[row * previous.columns]?.key;
-      const index = items.findIndex(item => item.key === anchor);
+      const key = previous.anchor?.key ?? previous.items[row * previous.columns]?.key;
+      const index = items.findIndex(item => item.key === key);
       if (index !== -1) {
-        const delta = offsets[Math.floor(index / layout.columns)] - previous.offsets[row];
-        if (delta) {
+        const fraction = previous.anchor?.fraction ?? (previous.top - previous.offsets[row]) / (previous.offsets[row + 1] - previous.offsets[row]);
+        anchor = { key, fraction };
+        const nextRow = Math.floor(index / layout.columns);
+        const delta = offsets[nextRow] + fraction * (offsets[nextRow + 1] - offsets[nextRow]) - top;
+        if (Math.abs(delta) >= 1) {
+          top += delta;
           if (scrollerRef.current) scrollerRef.current.scrollTop += delta;
           else window.scrollBy(0, delta);
           setLayout(value => ({ ...value, top: value.top + delta }));
         }
       }
     }
-    previousGeometry.current = { items, offsets, top: layout.top, columns: layout.columns };
+    previousGeometry.current = { items, offsets, top, anchor, columns: layout.columns };
     const focus = restoreFocus.current;
     if (focus && !focus.element.isConnected && [document.body, rootRef.current].includes(document.activeElement)) {
       const card = [...rootRef.current.querySelectorAll('[data-media-key]')].find(element => element.dataset.mediaKey === focus.key);
