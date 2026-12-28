@@ -80,7 +80,7 @@ describe('RapidReader Accelerando loader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load Accelerando' }));
 
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Text to read' })).toHaveValue(BOOK.text));
-    expect(api.getAccelerandoBook).toHaveBeenCalledWith({ silent: true });
+    expect(api.getAccelerandoBook).toHaveBeenCalledWith({ silent: true, hostControlOptional: true });
     expect(screen.getByRole('status')).toHaveTextContent(/cached on this instance/i);
   });
 
@@ -191,7 +191,7 @@ describe('RapidReader shelf', () => {
 
     await waitFor(() => expect(api.getRapidReaderLibraryEntry).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/1\/4 words/)).toBeInTheDocument();
-    expect(api.getRapidReaderLibraryEntry).toHaveBeenCalledWith('shelf-1', { silent: true });
+    expect(api.getRapidReaderLibraryEntry).toHaveBeenCalledWith('shelf-1', { silent: true, hostControlOptional: true });
   });
 
   it('shows a book opening status and prevents repeated opens until the download settles', async () => {
@@ -257,7 +257,7 @@ describe('RapidReader shelf', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Open Saved Article' }));
 
-    await waitFor(() => expect(api.getRapidReaderLibraryEntry).toHaveBeenCalledWith('shelf-1', { silent: true }));
+    await waitFor(() => expect(api.getRapidReaderLibraryEntry).toHaveBeenCalledWith('shelf-1', { silent: true, hostControlOptional: true }));
     expect(api.getRapidReaderLibraryEntry).toHaveBeenCalledTimes(1);
   });
 
@@ -356,4 +356,44 @@ it('exposes the selected chunk size and focal color as pressed', async () => {
   expect(blue).toHaveAttribute('aria-pressed', 'true');
   expect(one).toHaveAttribute('aria-pressed', 'false');
   expect(red).toHaveAttribute('aria-pressed', 'false');
+});
+
+describe('RapidReader on a device the operator refused (#27449)', () => {
+  const refused = () => Object.assign(new Error('Host control requires an operator session.'), { code: 'HOST_CONTROL_FORBIDDEN' });
+  const NOTE = /available on the PortOS computer, or after you sign in/;
+
+  it('explains the refused shelf instead of reading as an empty shelf, and keeps pasting usable', async () => {
+    api.listRapidReaderLibrary.mockRejectedValueOnce(refused());
+    await renderPage();
+
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    expect(screen.queryByText('No saved books yet.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Text to read' })).toBeEnabled();
+  });
+
+  it('plays pasted text without reading the shelf or the book from the server', async () => {
+    api.listRapidReaderLibrary.mockRejectedValueOnce(refused());
+    await renderPage();
+    await screen.findByText(NOTE);
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Text to read' }), { target: { value: 'alpha bravo charlie' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start reading' }));
+
+    expect(await screen.findByText('Progress also saves automatically while reading.')).toBeInTheDocument();
+    expect(api.getAccelerandoBook).not.toHaveBeenCalled();
+    expect(api.getRapidReaderLibraryEntry).not.toHaveBeenCalled();
+  });
+
+  it('shows the refusal for Accelerando as a status, not a retryable error', async () => {
+    api.getAccelerandoBook.mockRejectedValueOnce(refused());
+    await renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load Accelerando' }));
+
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Text to read' })).toHaveValue('');
+  });
 });
