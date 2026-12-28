@@ -103,6 +103,43 @@ const isOptionalBenchmarkRec = (rec) => rec?.kind === 'benchmark-due' || rec?.id
 // retains completed results (`drillResults.length > 0`) and the prior between-drills snapshot.
 const RESTORABLE_RUN_STATES = new Set(['drilling', 'between-drills', 'complete', 'saving']);
 
+function findMatchingLiveDrill(sessionDrills, sessionDrillResults, weakDrill) {
+  const drills = Array.isArray(sessionDrills) ? sessionDrills : [];
+  if (!drills.length || !weakDrill?.type) return null;
+
+  const targetMemoryItemId = weakDrill.memoryItemId
+    ?? weakDrill.config?.memoryItemId
+    ?? weakDrill.difficulty?.memoryItemId
+    ?? null;
+  const matchesMetadata = (drill) => {
+    if (!drill || drill.type !== weakDrill.type) return false;
+    const drillMemoryItemId = drill.config?.memoryItemId ?? drill.memoryItemId ?? null;
+    if (targetMemoryItemId && drillMemoryItemId && drillMemoryItemId !== targetMemoryItemId) {
+      return false;
+    }
+    if (weakDrill.providerId && drill.providerId && drill.providerId !== weakDrill.providerId) {
+      return false;
+    }
+    if (weakDrill.model && drill.model && drill.model !== weakDrill.model) {
+      return false;
+    }
+    return true;
+  };
+
+  const results = Array.isArray(sessionDrillResults) ? sessionDrillResults : [];
+  let resultIndex = results.indexOf(weakDrill);
+  if (resultIndex === -1 && weakDrill.id) {
+    resultIndex = results.findIndex((r) => r?.id && r.id === weakDrill.id);
+  }
+  if (resultIndex >= 0 && matchesMetadata(drills[resultIndex])) {
+    return drills[resultIndex];
+  }
+
+  // Fallback only when a single live drill unambiguously matches the weak result.
+  const candidates = drills.filter(matchesMetadata);
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
 function buildReturnToQuery(search) {
   const returnTo = readReturnPath(search);
   if (!returnTo) return '';
@@ -357,10 +394,15 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     }
   }
 
-  async function handlePracticeWeakDrill(weakDrill) {
+  async function handlePracticeWeakDrill(weakDrill, { origin = 'live' } = {}) {
     if (!weakDrill?.type) return;
-    const matchingDrill = (session.drills || []).find(d => d.type === weakDrill.type);
-    const rawConfig = matchingDrill?.config || weakDrill.config || weakDrill.difficulty;
+    const isLiveOrigin = origin === 'live';
+    const matchingDrill = isLiveOrigin
+      ? findMatchingLiveDrill(session.drills, session.drillResults, weakDrill)
+      : null;
+    const rawConfig = isLiveOrigin
+      ? (matchingDrill?.config || weakDrill.config || weakDrill.difficulty)
+      : (weakDrill.config || weakDrill.difficulty);
     const baseConfig = rawConfig && typeof rawConfig === 'object' && !Array.isArray(rawConfig)
       ? { ...rawConfig }
       : {};
@@ -382,10 +424,13 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
       ...(model ? { model } : {}),
     };
     void loadData();
-    // The scored run was saved, but another tab may now own a different live run.
+    // Live results already saved the finished run before invoking this handler,
+    // so it may replace that finished run (while still guarding against a
+    // different live run in another tab via syncFromStorage). Saved/historical
+    // session views must never silently replace an active or restorable run.
     await handleStart(
       { drills: [drillConfig], training: true },
-      { replaceCompleted: session.state === 'complete' || session.state === 'saved' },
+      { replaceCompleted: isLiveOrigin && (session.state === 'complete' || session.state === 'saved') },
     );
   }
 
@@ -428,7 +473,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             justCompleted={justCompleted}
             onContinue={continueDailyRoutine}
             onOpenLauncher={() => navigate('/post/launcher')}
-            onPracticeDrill={handlePracticeWeakDrill}
+            onPracticeDrill={(weakDrill) => handlePracticeWeakDrill(weakDrill, { origin: 'saved' })}
           />
         );
       }
@@ -441,7 +486,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             conditions={{}}
             autoNavigate={isOneDrillRun(location.search)}
             onSaved={handleSaved}
-            onPracticeDrill={handlePracticeWeakDrill}
+            onPracticeDrill={(weakDrill) => handlePracticeWeakDrill(weakDrill, { origin: 'live' })}
             onBack={handleBack}
           />
         );

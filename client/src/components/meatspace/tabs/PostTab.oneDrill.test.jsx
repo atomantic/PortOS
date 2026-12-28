@@ -581,4 +581,137 @@ describe('PostTab one-tap drill', () => {
     await waitFor(() => expect(loc()).toBe('/post/session/run'));
     expect(api.generatePostDrill).toHaveBeenCalledWith('powers', { count: 6 }, undefined, undefined, expect.anything());
   });
+
+  it('uses saved task config instead of an unrelated active same-type drill and retains replacement confirmation', async () => {
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      state: 'between-drills',
+      drills: [
+        { type: 'multiplication', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+        { type: 'powers', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+      ],
+      currentDrillIndex: 0,
+      drillResults: [{ type: 'multiplication', domain: 'mental-math', score: 90, accuracy: 1 }],
+      isTraining: false,
+      benchmark: null,
+      runStartedAt: new Date().toISOString(),
+    }));
+    api.getPostSession.mockResolvedValueOnce({
+      id: 'history-weak-mult',
+      date: '2026-12-20',
+      score: 40,
+      tasks: [{ type: 'multiplication', module: 'mental-math', score: 40, difficulty: { count: 6 } }],
+    });
+
+    await open('/post/session/history-weak-mult');
+    expect(await screen.findByText('Multiplication scored 40%')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Practice untimed' }));
+    await waitFor(() => expect(loc()).toBe('/post/launcher'));
+    expect(await screen.findByRole('region', { name: 'In-progress session' })).toBeInTheDocument();
+    expect(screen.getByRole('alert').textContent).toMatch(/replace your saved Scored run/i);
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill).toHaveBeenCalledWith('multiplication', { count: 6 }, undefined, undefined, expect.anything());
+  });
+
+  it('uses saved memory item and provider settings and confirms before replacing an unsaved complete run', async () => {
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      state: 'complete',
+      drills: [
+        {
+          type: 'pun-wordplay',
+          domain: 'llm-drills',
+          config: { count: 1 },
+          providerId: 'active-provider',
+          model: 'active-model',
+          timeLimitSec: 90,
+        },
+      ],
+      currentDrillIndex: 0,
+      drillResults: [{ type: 'pun-wordplay', domain: 'llm-drills', score: 85 }],
+      isTraining: false,
+      benchmark: null,
+      runStartedAt: new Date().toISOString(),
+    }));
+    api.getPostSession.mockResolvedValueOnce({
+      id: 'history-weak-llm',
+      date: '2026-12-20',
+      score: 45,
+      tasks: [{
+        type: 'pun-wordplay',
+        module: 'llm-drills',
+        score: 45,
+        difficulty: { count: 4 },
+        providerId: 'saved-provider',
+        model: 'saved-model',
+      }],
+    });
+
+    await open('/post/session/history-weak-llm');
+    expect(await screen.findByText('Pun & Wordplay scored 45%')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Practice untimed' }));
+    await waitFor(() => expect(loc()).toBe('/post/launcher'));
+    expect(await screen.findByRole('region', { name: 'In-progress session' })).toBeInTheDocument();
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill).toHaveBeenCalledWith(
+      'pun-wordplay',
+      { count: 4 },
+      'saved-provider',
+      'saved-model',
+      expect.anything(),
+    );
+  });
+
+  it('uses saved memoryItemId instead of an unrelated active memory-recall drill', async () => {
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      state: 'between-drills',
+      drills: [
+        { type: 'memory-recall', domain: 'memory', config: { memoryItemId: 'active-item', count: 1 }, timeLimitSec: 60 },
+      ],
+      currentDrillIndex: 0,
+      drillResults: [{ type: 'memory-recall', domain: 'memory', memoryItemId: 'active-item', score: 90 }],
+      isTraining: false,
+      benchmark: null,
+      runStartedAt: new Date().toISOString(),
+    }));
+    api.getPostSession.mockResolvedValueOnce({
+      id: 'history-weak-memory',
+      date: '2026-12-20',
+      score: 50,
+      tasks: [{
+        type: 'memory-recall',
+        module: 'memory',
+        score: 50,
+        memoryItemId: 'saved-item',
+        difficulty: { count: 6 },
+      }],
+    });
+
+    await open('/post/session/history-weak-memory');
+    expect(await screen.findByRole('button', { name: 'Practice untimed' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Practice untimed' }));
+    await waitFor(() => expect(loc()).toBe('/post/launcher'));
+    expect(await screen.findByRole('region', { name: 'In-progress session' })).toBeInTheDocument();
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill).toHaveBeenCalledWith(
+      'memory-recall',
+      { count: 6, memoryItemId: 'saved-item' },
+      undefined,
+      undefined,
+      expect.anything(),
+    );
+  });
 });
