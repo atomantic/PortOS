@@ -9,6 +9,7 @@
  */
 
 import { readFile, readdir } from 'node:fs/promises';
+import { mirrorTimestamp } from '../../lib/pgTimestamp.js';
 import { atomicWrite, ensureDir, readJSONFile, safeJSONParse } from '../../lib/fileUtils.js';
 import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
 import { createDualCollectionStore, isTombstoneBefore } from '../../lib/dualCollectionStore.js';
@@ -171,6 +172,13 @@ function makeFileBackend() {
       return ids.filter((_, i) => manifests[i] && manifests[i].deleted !== true);
     },
     listWorks: loadLiveManifests,
+    listWorkHeaders: async () => (await loadLiveManifests()).map((work) => ({
+      id: work.id,
+      title: String(work.title ?? ''),
+      activeDraftVersionId: typeof work.activeDraftVersionId === 'string' ? work.activeDraftVersionId : null,
+      updatedAt: mirrorTimestamp(work.updatedAt, mirrorTimestamp(work.createdAt, null)),
+      mediaCollectionId: typeof work.mediaCollectionId === 'string' ? work.mediaCollectionId : null,
+    })),
     listOrderedWorkIds: async ({ kind, q, sort, status } = {}) => (await loadLiveManifests())
       .filter(work => (!kind || kind === work.kind) && (!q || work.title.toLowerCase().includes(q.toLowerCase()))
         && (!status || workMatchesStatusFilter(work, parseWorkStatusFilter(status))))
@@ -249,7 +257,7 @@ const DELEGATE_METHODS = [
   'mergeFoldersFromSync', 'pruneTombstonedFolders',
   'listExercises', 'readExercise', 'listExerciseIds', 'writeExercise',
   'mergeExercisesFromSync', 'pruneTombstonedExercises',
-  'readWork', 'listWorkIds', 'listWorks', 'listOrderedWorkIds', 'listWorkSummaries',
+  'readWork', 'listWorkIds', 'listWorks', 'listWorkHeaders', 'listOrderedWorkIds', 'listWorkSummaries',
   'countWorks', 'writeWork', 'deleteWork', 'mergeWorksFromSync',
   'listPrunableWorkIds', 'pruneTombstonedWork', 'listDraftVersionsForCoherence',
   'listSoundtrackAudioNames',

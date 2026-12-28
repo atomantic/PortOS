@@ -18,7 +18,7 @@
  * splits it on write, so its public API is unchanged.
  *
  * The `data` JSONB on every table holds the FULL lossless record; the typed
- * columns are a queryable mirror (never read back into the record).
+ * columns are a queryable mirror for projections such as work headers.
  *
  * Works FEDERATE across peers as of #1565 (record kind `writersRoomWork`, sync
  * category `writersRoomWorks`): `deleteWork` soft-deletes (tombstone) instead of
@@ -458,6 +458,21 @@ export async function listWorkSummaries(ids) {
     ids ? [SUMMARY_KEYS, ids] : [SUMMARY_KEYS],
   );
   return rows.map(row => summarizeWork(row.summary ?? {}, row.draft_count, row.word_count, row.film ?? null));
+}
+
+/** Live work headers without either table's JSONB or a draft join. */
+export async function listWorkHeaders() {
+  const { rows } = await query(
+    `SELECT id, title, active_draft_version_id, updated_at, media_collection_id
+     FROM writers_room_works WHERE deleted = FALSE`,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    activeDraftVersionId: row.active_draft_version_id,
+    updatedAt: row.updated_at?.toISOString() ?? null,
+    mediaCollectionId: row.media_collection_id,
+  }));
 }
 
 /** Every live work's manifest, rebuilt with its drafts[] — one pair of queries. */

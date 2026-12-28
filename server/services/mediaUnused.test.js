@@ -17,7 +17,7 @@ vi.mock('./videoGen/history.js', () => ({ loadHistory: async () => state.videos,
 vi.mock('./videoTimeline/local.js', () => ({ listProjects: async () => [] }));
 vi.mock('./mediaJobQueue/state.js', () => ({ listJobs: ({ status }) => state.jobs.filter((job) => job.status === status) }));
 vi.mock('./mediaCollections.js', () => ({ listCollections: async () => state.collections, getCollection: async () => null, bulkUpdateCollectionItems: async () => {}, musicVideoCollectionId: (id) => `mvc-${id}` }));
-vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorks: async () => state.works }) }));
+vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorks: async () => state.works, listWorkHeaders: async () => state.works }) }));
 vi.mock('./writersRoom/filmTakeUsage.js', async () => ({ ...await vi.importActual('./writersRoom/filmTakeUsage.js'), listFilmTakeUsageRows: async () => state.tables.film || [] }));
 vi.mock('./mediaAssetIndex/db.js', () => ({ listGalleryImageRefs: async () => state.images }));
 vi.mock('./musicVideo/projects/projects.js', () => ({
@@ -41,7 +41,7 @@ const catalog = vi.hoisted(() => ({ detachMedia: vi.fn(async () => {}) }));
 vi.mock('./catalogDB/media.js', () => catalog);
 const drafts = vi.hoisted(() => ({ editActiveDraftBody: vi.fn(async () => {}) }));
 vi.mock('./writersRoom/drafts.js', () => drafts);
-vi.mock('./writersRoom/workManifest.js', () => ({ getWork: async () => ({ activeDraftVersionId: 'draft-1' }), isDraftTextPending: () => false }));
+vi.mock('./writersRoom/workManifest.js', () => ({ getWork: async () => ({ activeDraftVersionId: 'draft-1' }) }));
 
 const { summarizeUnusedMedia, unusedMediaScope } = await import('./mediaUnused.js');
 const { deleteUnusedMedia } = await import('./mediaUnusedDelete.js');

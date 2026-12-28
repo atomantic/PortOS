@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
@@ -15,8 +15,10 @@ const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-film-take-usa
 vi.mock('../../lib/fileUtils.js', async original => makeProxy(await original()));
 vi.mock('../../lib/paths.js', async original => makeProxy(await original()));
 const store = vi.hoisted(() => ({ works: [] }));
-vi.mock('./store.js', () => ({ writersRoomStore: () => ({ listWorks: async () => store.works }) }));
+vi.mock('./store.js', () => ({ writersRoomStore: () => ({ listWorks: async () => store.works, listWorkHeaders: async () => store.works }) }));
 const { PATHS } = await import('../../lib/fileUtils.js');
+const { wrDraftPath } = await import('./_shared.js');
+const { contentHash } = await import('./textIndex.js');
 const { listFilmTakeOutcomes, listFilmTakeUsageRows } = await import('./filmTakeUsage.js');
 afterAll(cleanup);
 
@@ -127,6 +129,69 @@ describe('listFilmTakeUsageRows', () => {
   it('reads a story that Film opened as well as a screenplay', async () => {
     await seed({ [active]: script('[[TAKE still-a.png]]') }, { kind: 'short-story' });
     expect((await listFilmTakeUsageRows())[0].data.shots).toHaveLength(1);
+  });
+
+  it('shares one read between usage and outcomes, while draft revision and manifest changes stay visible', async () => {
+    const first = script('[[TAKE new.png]]', '[[TAKE held.png]]');
+    const previous = script('[[TAKE held.png]]');
+    await seed({ [active]: first, [older]: previous });
+    const read = vi.fn((actual, ...args) => actual(...args));
+    readFileHook.wrap = read;
+
+    // The older draft plays held.png, so the merged usage row clears its spare flag.
+    expect((await listFilmTakeUsageRows())[0].data.shots[1]).not.toHaveProperty('spare');
+    expect((await listFilmTakeOutcomes())[0].takes).toHaveLength(2);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    store.works[0].activeDraftVersionId = older;
+    store.works[0].drafts[0].contentHash = contentHash(first);
+    expect((await listFilmTakeUsageRows())[0].data.shots).toEqual([
+      { shotId: 's1', file: 'held.png', earlier: false },
+      { shotId: 's1', file: 'new.png', earlier: true },
+    ]);
+    const updated = script('[[TAKE replacement.png]]');
+    await writeFile(wrDraftPath(workId, active), updated);
+    const [row] = await listFilmTakeUsageRows();
+    expect(row.earlierTextPending).toBe(true);
+    expect(row.data.shots).toContainEqual({ shotId: 's1', file: 'replacement.png', earlier: true });
+    store.works[0].drafts[0].contentHash = contentHash(updated);
+    expect((await listFilmTakeUsageRows())[0]).not.toHaveProperty('earlierTextPending');
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports unreadable drafts and retries failed reads', async () => {
+    await seed({ [active]: script('[[TAKE still.png]]') });
+    const path = wrDraftPath(workId, active);
+    await rm(path);
+    await mkdir(path);
+    expect((await listFilmTakeUsageRows())[0]).toMatchObject({ unreadable: true });
+    await rm(path, { recursive: true });
+    await writeFile(path, script('[[TAKE recovered.png]]'));
+    expect(await listFilmTakeUsageRows()).toEqual([{ id: workId, title: 'Example Film', data: {
+      shots: [{ shotId: 's1', file: 'recovered.png', earlier: false }],
+    } }]);
+  });
+
+  it('bounds concurrent draft reads within one work', async () => {
+    const bodies = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [
+      `wr-draft-b0-${i}`, script(`[[TAKE bounded-${i}.png]]`),
+    ]));
+    await seed(bodies);
+    let inFlight = 0;
+    let peak = 0;
+    readFileHook.wrap = async (actual, ...args) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return await actual(...args);
+      } finally {
+        inFlight -= 1;
+      }
+    };
+    expect((await listFilmTakeUsageRows())[0].data.shots).toHaveLength(8);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(4);
   });
 
   it('reads multiple works concurrently within its concurrency bound while preserving work order', async () => {

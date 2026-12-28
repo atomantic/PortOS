@@ -63,6 +63,17 @@ describe('Writers Room store dispatcher — file backend', () => {
     expect((await s.listWorks()).map((w) => w.id)).toEqual(['wr-work-1']);
   });
 
+  it('projects only live work headers with canonical timestamps and nullable links', async () => {
+    const s = writersRoomStore();
+    await s.writeWork(manifest('wr-work-1', { mediaCollectionId: 'collection-1', updatedAt: '2026-01-02T01:00:00+01:00' }));
+    await s.writeWork(manifest('wr-work-2', { drafts: [], activeDraftVersionId: null }));
+    await s.writeWork(manifest('wr-work-3', { drafts: [], deleted: true }));
+    expect((await s.listWorkHeaders()).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+      { id: 'wr-work-1', title: 'wr-work-1', activeDraftVersionId: 'wr-draft-a', updatedAt: '2026-01-02T00:00:00.000Z', mediaCollectionId: 'collection-1' },
+      { id: 'wr-work-2', title: 'wr-work-2', activeDraftVersionId: null, updatedAt: '2026-01-02T00:00:00.000Z', mediaCollectionId: null },
+    ]);
+  });
+
   it('readWork returns null for a missing work', async () => {
     const s = writersRoomStore();
     expect(await s.readWork('wr-work-deadbeef')).toBeNull();

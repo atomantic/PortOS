@@ -84,7 +84,7 @@ export async function ensureWorkMediaCollection(workId) {
 /** Re-point works filing into any of `fromIds` at collection `toId` (a collection join). */
 export async function repointWorkMediaCollections(fromIds, toId) {
   const from = new Set(fromIds);
-  const works = (await store().listWorks()).filter((manifest) => from.has(manifest?.mediaCollectionId));
+  const works = (await store().listWorkHeaders()).filter(({ mediaCollectionId }) => from.has(mediaCollectionId));
   for (const { id } of works) {
     await queueWorkWrite(id, async () => {
       const manifest = await getWork(id);

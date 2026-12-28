@@ -510,6 +510,7 @@ async function buildIndex(fp, snapshot) {
     ...mergeSlices(nextSlices),
     pendingFilmTitles: nextSlices.get('film')?.pending ?? [],
     unreadFilmTitles: nextSlices.get('film')?.unread ?? [],
+    unreadableFilmTitles: nextSlices.get('film')?.unreadable ?? [],
     unreadableTitles: [...nextSlices.values()].flatMap((slice) => slice.unreadable),
     videos,
     videoHistoryStamp: fp.videoHistory,
@@ -562,11 +563,12 @@ export async function getMediaUsageIndex() {
  * The index, `candidates` (`{ key: [{ ref, source, label, id, title, role, href, state, by }] }`, see mediaUsageCandidates.js) and
  * `pendingFilmTitles` (the active text is not on this machine yet), `unreadFilmTitles` (any saved version's is not) and
  * `unreadableTitles` (a file naming its media cannot be read), all from the same build.
+ * `unreadableFilmTitles` identifies unreadable Film drafts for the single-file deletion guard.
  */
 export async function readUsage() {
   // The file backend and test runners have no Postgres to scan (the same
   // escape hatch as mediaAssetIndex), so nothing reads as used there.
-  if (isFileBackend()) return { index: {}, candidates: {}, pendingFilmTitles: [], unreadFilmTitles: [], unreadableTitles: [] };
+  if (isFileBackend()) return { index: {}, candidates: {}, pendingFilmTitles: [], unreadFilmTitles: [], unreadableFilmTitles: [], unreadableTitles: [] };
   const fp = await fingerprint();
   if (cached?.stamp === fp.overall && !cached.unreadableTitles.length) return cached;
   if (building?.stamp === fp.overall) return building.promise;
@@ -580,7 +582,7 @@ export async function readUsage() {
   const promise = buildIndex(fp, snapshot).then((result) => {
     if (builtGeneration === generation && seq >= latestPublishedSeq) {
       latestPublishedSeq = seq;
-      cached = { stamp: fp.overall, index: result.index, candidates: result.candidates, pendingFilmTitles: result.pendingFilmTitles, unreadFilmTitles: result.unreadFilmTitles, unreadableTitles: result.unreadableTitles };
+      cached = { stamp: fp.overall, index: result.index, candidates: result.candidates, pendingFilmTitles: result.pendingFilmTitles, unreadFilmTitles: result.unreadFilmTitles, unreadableFilmTitles: result.unreadableFilmTitles, unreadableTitles: result.unreadableTitles };
       cachedVideos = result.videos;
       cachedVideoHistoryStamp = result.videoHistoryStamp;
       sourceCache = result.slices;
@@ -608,14 +610,21 @@ const describe = (u) => [u.title ? `${u.label} "${u.title}"` : u.label, u.role].
  * skips users the caller already vets itself (the asset manager checks music videos).
  * `ignoreSpare` lets go of a file that records only hold as an earlier take (media cleanup).
  * A file with no known use is refused too, with empty `usages`, while a script's
- * synced text is not on this machine yet.
+ * active text is pending or a saved Film draft cannot be read.
  */
 export async function assertMediaKeysDeletable(keys, { force = false, ignoreSources = [], ignoreSpare = false } = {}) {
   if (force) return;
-  const { index, pendingFilmTitles } = await readUsage();
+  const { index, pendingFilmTitles, unreadableFilmTitles } = await readUsage();
   const usages = [...new Set(keys)].flatMap((key) => index[key] || []).filter((u) => !ignoreSources.includes(u.source) && !(ignoreSpare && u.spare));
   if (!usages.length) {
-    if (!pendingFilmTitles.length || ignoreSources.includes('film')) return;
+    if (ignoreSources.includes('film')) return;
+    if (unreadableFilmTitles.length) {
+      const [title] = unreadableFilmTitles;
+      throw new ServerError(`A saved draft of "${title || 'Untitled'}" cannot be read, so PortOS cannot tell whether it uses this file.`, {
+        status: 409, code: 'MEDIA_IN_USE', context: { usages },
+      });
+    }
+    if (!pendingFilmTitles.length) return;
     const others = pendingFilmTitles.length > 1 ? ` and ${pendingFilmTitles.length - 1} more` : '';
     throw new ServerError(`The latest text of "${pendingFilmTitles[0] || 'Untitled'}"${others} is not on this machine yet, so PortOS cannot tell whether it uses this file.`, {
       status: 409, code: 'MEDIA_IN_USE', context: { usages },
