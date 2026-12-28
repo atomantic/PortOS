@@ -5,6 +5,7 @@ import { Mic, Square, Trash2 } from '../icons';
 import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import { EditorAudioContext, useEditorAudio } from '../../hooks/useEditorMonitor.js';
+import { passPointerFocusProps } from '../../lib/a11yKeyboard';
 import useVoiceover from './useVoiceover.js';
 
 const small = 'port-studio-btn min-h-7 pointer-coarse:min-h-11';
@@ -140,7 +141,8 @@ export default function VideoEditorWorkspace({ monitor, recording, ...dock }) {
       {voice.phase === 'encoding' && <div className={strip} role="status">Preparing recording…</div>}
       {voice.take && <TakeReview key={voice.take.startSec + (voice.take.target?.label ?? '')} voice={voice} seek={recording.seek} />}
       {voice.error && <div className={strip} role="alert">{voice.error}<button type="button" className={small} onClick={voice.dismiss}>Dismiss</button></div>}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* A mouse press leaves no control holding Space or the arrows; Tab still continues from the clicked control. */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col" {...passPointerFocusProps}>
         <DockWorkspace {...dock} interactivePanelId={voice.capturing ? 'timeline' : null}
           mobileOverride={voice.capturing ? 'timeline' : null} />
       </div>
