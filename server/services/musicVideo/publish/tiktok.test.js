@@ -444,19 +444,149 @@ describe('TikTok submit post identity', () => {
     })).toEqual({ url: null });
   });
 
-  it('collects pre-submit IDs from an open sibling TikTok Studio content tab without explicit payload IDs', async () => {
+  it('does not treat partial existingUrls exclusions as a complete baseline when another old same-caption post exists', async () => {
     const caption = 'Night Drive official cut #synthwave';
-    const siblingContentTab = {
+    const page = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+    });
+    const result = await tiktokAdapter.submit(page, {
+      caption,
+      existingUrls: ['https://www.tiktok.com/@me/video/111111'],
+    });
+    expect(result).toEqual({ url: null });
+  });
+
+  it('still accepts the fresh post with partial existingUrls when corroborated by a publish response or creation timestamp', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const responsePage = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+      responses: [
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/web/project/post/', body: { item_id: '111111' } },
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/web/project/post/', body: { item_id: '222222' } },
+      ],
+    });
+    expect(await tiktokAdapter.submit(responsePage, {
+      caption,
+      existingUrls: ['https://www.tiktok.com/@me/video/111111'],
+    })).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
+
+    const timestampPage = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
+      delayedPost: (postedAt) => ({
+        href: 'https://www.tiktok.com/@me/video/222222',
+        caption,
+        createdAt: new Date(postedAt + 2000).toISOString(),
+      }),
+      delayMs: 2000,
+    });
+    expect(await tiktokAdapter.submit(timestampPage, {
+      caption,
+      existingUrls: ['https://www.tiktok.com/@me/video/111111'],
+    })).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
+  });
+
+  it('requires a genuinely complete preSubmitSnapshot and returns null for incomplete or corrupt snapshots', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const completePage = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+    });
+    expect(await tiktokAdapter.submit(completePage, {
+      caption,
+      preSubmitSnapshot: { complete: true, ids: ['111111', '333333'] },
+    })).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
+
+    const incompletePage = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+    });
+    expect(await tiktokAdapter.submit(incompletePage, {
+      caption,
+      preSubmitSnapshot: { complete: false, ids: ['111111'] },
+    })).toEqual({ url: null });
+
+    const corruptPage = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+    });
+    expect(await tiktokAdapter.submit(corruptPage, {
+      caption,
+      preSubmitSnapshot: { complete: true, ids: ['111111', 'not-a-video-id'] },
+    })).toEqual({ url: null });
+  });
+
+  it('treats open sibling TikTok Studio content tabs as known exclusions rather than a complete baseline', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const staleSiblingTab = {
       url: () => 'https://www.tiktok.com/tiktokstudio/content',
       evaluate: async () => ['https://www.tiktok.com/@me/video/111111'],
     };
-    const page = submitPage({
-      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption }],
+    const noEvidencePage = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
       delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
       delayMs: 2000,
-      siblingTabs: [siblingContentTab],
+      siblingTabs: [staleSiblingTab],
     });
-    const result = await tiktokAdapter.submit(page, { caption });
-    expect(result).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
+    expect(await tiktokAdapter.submit(noEvidencePage, { caption })).toEqual({ url: null });
+
+    const failedSiblingTab = {
+      url: () => 'https://www.tiktok.com/tiktokstudio/content',
+      evaluate: async () => { throw new Error('detached'); },
+    };
+    const failedSiblingPage = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+      siblingTabs: [failedSiblingTab],
+    });
+    expect(await tiktokAdapter.submit(failedSiblingPage, { caption })).toEqual({ url: null });
+
+    const echoedResponsePage = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+      siblingTabs: [staleSiblingTab],
+      responses: [
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/web/project/post/', body: { item_id: '111111' } },
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/web/project/post/', body: { item_id: '222222' } },
+      ],
+    });
+    expect(await tiktokAdapter.submit(echoedResponsePage, { caption })).toEqual({
+      url: 'https://www.tiktok.com/@me/video/222222',
+    });
   });
 });

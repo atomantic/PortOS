@@ -27,10 +27,10 @@ const PUBLISH_ENDPOINT_PATHS = [
 ];
 const VIDEO_ID_KEYS = new Set(['item_id', 'itemId', 'aweme_id', 'awemeId', 'video_id', 'videoId', 'post_id', 'postId']);
 const VIDEO_URL_KEYS = new Set(['share_url', 'shareUrl', 'video_url', 'videoUrl', 'url', 'permalink']);
-// Remember the caption and pre-submit baseline IDs prepared in a tab so
+// Remember the caption and known-excluded video IDs prepared in a tab so
 // submit(page) still has them when a caller does not pass `payload` again.
 const preparedCaptions = new WeakMap();
-const preparedPreSubmitIds = new WeakMap();
+const preparedExcludedIds = new WeakMap();
 
 const parseVerifiedTikTokUrl = (raw) => {
   const text = String(raw || '').trim();
@@ -68,46 +68,86 @@ const extractVideoId = (value) => {
   return /^[1-9]\d*$/.test(text) ? text : null;
 };
 
-const extractPreSubmitIds = (payload) => {
-  const source = payload?.preSubmitVideoIds ?? payload?.existingVideoIds ?? payload?.existingUrls;
-  if (!source || typeof source[Symbol.iterator] !== 'function' || typeof source === 'string') return null;
+const isNonStringIterable = (value) =>
+  Boolean(value) && typeof value !== 'string' && typeof value[Symbol.iterator] === 'function';
+
+const collectIdsFromIterable = (source, { strict = false } = {}) => {
+  if (!isNonStringIterable(source)) return null;
   const ids = new Set();
   for (const entry of source) {
-    const id = extractVideoId(entry);
-    if (id) ids.add(id);
+    const text = String(entry ?? '').trim();
+    if (!text) continue;
+    const id = extractVideoId(text);
+    if (!id) {
+      if (strict) return null;
+      continue;
+    }
+    ids.add(id);
   }
   return ids;
 };
 
-const mergePreSubmitIds = (...sources) => {
-  let merged = null;
+const mergeIdSets = (...sources) => {
+  const merged = new Set();
   for (const source of sources) {
     if (!source) continue;
-    if (!merged) merged = new Set();
     for (const id of source) merged.add(id);
   }
   return merged;
 };
 
+/**
+ * Partial known-old IDs (e.g. a kit's prior TikTok URL in `existingUrls`).
+ * These are ONLY used to reject known-old IDs and must NEVER be treated as a
+ * complete pre-submit account snapshot.
+ */
+const extractKnownExclusions = (payload) => mergeIdSets(
+  collectIdsFromIterable(payload?.existingUrls),
+  collectIdsFromIterable(payload?.existingVideoIds),
+  collectIdsFromIterable(payload?.preSubmitVideoIds),
+  collectIdsFromIterable(payload?.preSubmitSnapshot?.ids),
+);
+
+/**
+ * A genuinely complete pre-submit snapshot of the account's content list.
+ * Returns null if no complete snapshot was provided or if the snapshot is
+ * marked incomplete/failed or contains unparseable entries.
+ */
+const extractCompletePreSubmitSnapshot = (payload) => {
+  if (payload?.preSubmitSnapshot != null) {
+    if (payload.preSubmitSnapshot.complete !== true) return null;
+    return collectIdsFromIterable(payload.preSubmitSnapshot.ids, { strict: true });
+  }
+  if (payload?.preSubmitVideoIds != null && payload?.preSubmitVideoIdsComplete !== false) {
+    return collectIdsFromIterable(payload.preSubmitVideoIds, { strict: true });
+  }
+  return null;
+};
+
+/**
+ * Collect known-old video IDs from any open sibling `/tiktokstudio/content`
+ * tab. Because an open sibling tab may be stale, filtered, paginated, or still
+ * loading, these IDs are treated strictly as known exclusions (never as a
+ * complete pre-submit baseline).
+ */
 async function collectSiblingContentVideoIds(page) {
   const pages = typeof page?.context === 'function' ? page.context()?.pages?.() : null;
-  if (!Array.isArray(pages)) return null;
+  if (!Array.isArray(pages)) return new Set();
   const ids = new Set();
-  let inspectedContentTab = false;
   for (const tab of pages) {
     if (!tab || tab === page || typeof tab.url !== 'function' || typeof tab.evaluate !== 'function') continue;
     const parsed = parseVerifiedTikTokUrl(tab.url());
     if (!parsed || !/^\/tiktokstudio\/content(?:\/|$)/i.test(parsed.pathname)) continue;
-    inspectedContentTab = true;
     const hrefs = await tab.evaluate(() => [...document.querySelectorAll('a[href*="/video/"]')]
       .map((link) => link?.href || link?.getAttribute?.('href') || '')
       .filter(Boolean)).catch(() => []);
+    if (!Array.isArray(hrefs)) continue;
     for (const href of hrefs) {
       const id = extractVideoId(href);
       if (id) ids.add(id);
     }
   }
-  return inspectedContentTab ? ids : null;
+  return ids;
 }
 
 const collectProviderIdsInPayload = (value, out = new Set(), depth = 0) => {
@@ -132,7 +172,7 @@ const collectProviderIdsInPayload = (value, out = new Set(), depth = 0) => {
   return out;
 };
 
-function trackPublishResponse(page, { preSubmitIds = null } = {}) {
+function trackPublishResponse(page, { excludedIds = new Set() } = {}) {
   const candidateIds = new Set();
   let pending = 0;
   if (typeof page?.on !== 'function') {
@@ -154,7 +194,7 @@ function trackPublishResponse(page, { preSubmitIds = null } = {}) {
       if (typeof body?.status_code === 'number' && body.status_code !== 0) return;
       if (typeof body?.statusCode === 'number' && body.statusCode !== 0) return;
       for (const id of collectProviderIdsInPayload(body)) {
-        if (preSubmitIds?.has(id)) continue;
+        if (excludedIds.has(id)) continue;
         candidateIds.add(id);
       }
     }).catch(() => {}).finally(() => {
@@ -179,21 +219,29 @@ function trackPublishResponse(page, { preSubmitIds = null } = {}) {
  * Find the newly submitted `/video/` link on TikTok Studio's content list.
  * Caption text alone is not enough because retries and alternate cuts often
  * reuse the exact same caption (or first 40 characters) as an older post.
- * Requires one of:
+ * Partial known exclusions (`excludedIds`, such as a kit's prior TikTok URL in
+ * `existingUrls`) are only used to reject known-old IDs and never authorize
+ * accepting an unverified row. Requires one of:
  *   1. An unambiguous provider-issued fresh video ID (from a verified TikTok
  *      publish endpoint response or verified redirect URL),
- *   2. A pre-submit row ID baseline (`preSubmitIds`) excluding older rows, or
+ *   2. A genuinely complete pre-submit snapshot (`completePreSubmitIds`), or
  *   3. Row-level creation timestamp evidence at or after `submittedAt`.
- * Arbitrary response URLs are never returned; if identity is missing or
- * ambiguous, returns null for manual verification.
+ * Arbitrary response URLs are never returned; if identity is missing,
+ * incomplete, or ambiguous, returns null for manual verification.
  */
-async function findNewPostUrl(page, { caption = '', submittedAt, preSubmitIds = null, getProviderIdentity = () => ({ id: null, ambiguous: false, pending: false }) } = {}) {
+async function findNewPostUrl(page, {
+  caption = '',
+  submittedAt,
+  excludedIds = new Set(),
+  completePreSubmitIds = null,
+  getProviderIdentity = () => ({ id: null, ambiguous: false, pending: false }),
+} = {}) {
   const want = opening(caption).replace(/\s+/g, ' ').slice(0, 40);
   const readPageUrlIdentity = () => {
     const currentUrl = typeof page?.url === 'function' ? String(page.url() || '') : '';
     if (!isVerifiedTikTokVideoUrl(currentUrl)) return null;
     const id = extractVideoId(currentUrl);
-    if (!id || preSubmitIds?.has(id)) return null;
+    if (!id || excludedIds.has(id)) return null;
     return id;
   };
 
@@ -201,7 +249,7 @@ async function findNewPostUrl(page, { caption = '', submittedAt, preSubmitIds = 
     const provider = getProviderIdentity() || { id: null, ambiguous: false, pending: false };
     if (provider.ambiguous) return { url: null };
     if (provider.pending) return null;
-    const providerId = provider.id && !preSubmitIds?.has(provider.id) ? provider.id : readPageUrlIdentity();
+    const providerId = provider.id && !excludedIds.has(provider.id) ? provider.id : readPageUrlIdentity();
     if (!providerId && !want) return null;
     const rows = await page.evaluate(() => {
       const ROW_TAGS = new Set(['TR', 'LI', 'ARTICLE']);
@@ -270,7 +318,7 @@ async function findNewPostUrl(page, { caption = '', submittedAt, preSubmitIds = 
     });
 
     if (providerId) {
-      const match = rows.find((row) => row.videoId === providerId && isVerifiedTikTokVideoUrl(row.href));
+      const match = rows.find((row) => row.videoId === providerId && !excludedIds.has(row.videoId) && isVerifiedTikTokVideoUrl(row.href));
       return match ? { url: match.href } : null;
     }
 
@@ -278,10 +326,10 @@ async function findNewPostUrl(page, { caption = '', submittedAt, preSubmitIds = 
     const isFreshTimestamp = (ts) => ts !== null && ts >= submittedAt - CREATION_SKEW_MS && ts <= now + CREATION_FUTURE_SKEW_MS;
     const matchedById = new Map();
     for (const row of rows) {
-      if (!row.videoId || !isVerifiedTikTokVideoUrl(row.href)) continue;
+      if (!row.videoId || excludedIds.has(row.videoId) || !isVerifiedTikTokVideoUrl(row.href)) continue;
       if (!row.text.includes(want)) continue;
-      if (preSubmitIds !== null) {
-        if (preSubmitIds.has(row.videoId)) continue;
+      if (completePreSubmitIds !== null) {
+        if (completePreSubmitIds.has(row.videoId)) continue;
         if (row.createdAtMs !== null && !isFreshTimestamp(row.createdAtMs)) continue;
         matchedById.set(row.videoId, row.href);
         continue;
@@ -328,9 +376,9 @@ export const tiktokAdapter = {
       timeoutMs: T,
     }));
     if (readiness === 'signed-out') throw loginRequired(label, UPLOAD_URL);
-    const preparedIds = mergePreSubmitIds(extractPreSubmitIds(payload), await collectSiblingContentVideoIds(page));
-    if (preparedIds) preparedPreSubmitIds.set(page, preparedIds);
-    else preparedPreSubmitIds.delete(page);
+    const preparedExclusions = mergeIdSets(extractKnownExclusions(payload), await collectSiblingContentVideoIds(page));
+    if (preparedExclusions.size) preparedExcludedIds.set(page, preparedExclusions);
+    else preparedExcludedIds.delete(page);
     await step(label, 'upload the video', () => page.locator('input[type=file][accept*=video]').first().setInputFiles(payload.video.path, { timeout: T }));
     await step(label, 'wait for the caption editor', () => page.locator('[contenteditable=true]').first().waitFor({ timeout: T }));
     await step(label, 'close the Studio tour', async () => {
@@ -387,12 +435,14 @@ export const tiktokAdapter = {
     return { caption: payload.caption, cover, aiLabel, checks };
   },
   async submit(page, payload = null) {
-    const preSubmitIds = mergePreSubmitIds(
-      extractPreSubmitIds(payload),
-      preparedPreSubmitIds.get(page),
+    const completePreSubmitIds = extractCompletePreSubmitSnapshot(payload);
+    const excludedIds = mergeIdSets(
+      extractKnownExclusions(payload),
+      preparedExcludedIds.get(page),
+      completePreSubmitIds,
       await collectSiblingContentVideoIds(page),
     );
-    const publishResponse = trackPublishResponse(page, { preSubmitIds });
+    const publishResponse = trackPublishResponse(page, { excludedIds });
     const submittedAt = Date.now();
     try {
       await step(label, 'post', () => clickVisibleText(page, 'Post'));
@@ -402,7 +452,8 @@ export const tiktokAdapter = {
         return findNewPostUrl(page, {
           caption,
           submittedAt,
-          preSubmitIds,
+          excludedIds,
+          completePreSubmitIds,
           getProviderIdentity: publishResponse.get,
         });
       });
