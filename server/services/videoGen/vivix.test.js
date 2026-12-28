@@ -376,9 +376,14 @@ describe.each([['W1.2', w12, clip], ['A1', a1, avatar]])('a %s render that Vivix
   it('marks the run unsettled when the render deadline passes after Vivix accepted it', async () => {
     replies[api.poll] = () => api.status({ status: 'processing' });
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const polled = once(seen, api.poll);
     const job = await vivix.generateVideo(params());
-    // Step the clock past the 30-minute render deadline in poll-sized moves until the run ends.
-    for (let i = 0; i < 400 && !terminalEvents.get(job.jobId); i += 1) await vi.advanceTimersByTimeAsync(10_000);
+    await polled;
+    // Step the clock past the render deadline, yielding so real I/O between polls can finish.
+    while (!terminalEvents.get(job.jobId)) {
+      await vi.advanceTimersByTimeAsync(60_000);
+      await setImmediate();
+    }
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', remoteSubmittedAt: expect.any(String) });
     expect(unsettled).toHaveBeenCalled();
   });
