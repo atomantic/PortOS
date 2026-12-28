@@ -289,7 +289,8 @@ export async function readRepoRepairFingerprint(verdict) {
  * @param {object} [options]
  * @param {string} [options.expectedFingerprint] - queue nothing unless the
  *   contract captured now still has this digest.
- * @returns {Promise<{id: string, duplicate?: boolean}|{changedTo: string}|null>}
+ * @returns {Promise<{id: string, duplicate?: boolean}|{changedTo: string|null}|null>}
+ *   `changedTo` is the digest captured instead, null when the capture failed.
  */
 export async function queueRepoRepairTask(verdict, { expectedFingerprint } = {}) {
   const context = [
@@ -315,8 +316,13 @@ export async function queueRepoRepairTask(verdict, { expectedFingerprint } = {})
 
   return import('./cos/cosTaskStore.js')
     .then(async ({ addTask }) => {
-      const { contract: repoRepairContract, fingerprint } = await captureRepoRepairState(verdict);
-      if (expectedFingerprint && fingerprint !== expectedFingerprint) return { changedTo: fingerprint };
+      const state = await captureRepoRepairState(verdict).catch((err) => {
+        if (!expectedFingerprint) throw err;
+        console.error(`❌ Failed to capture the checkout for auto-update repair: ${err.message}`);
+        return null;
+      });
+      if (expectedFingerprint && state?.fingerprint !== expectedFingerprint) return { changedTo: state?.fingerprint ?? null };
+      const repoRepairContract = state.contract;
       return addTask({
         description: REPO_REPAIR_TASK_DESCRIPTION,
         priority: 'HIGH',

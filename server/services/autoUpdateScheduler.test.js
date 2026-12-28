@@ -178,6 +178,14 @@ describe('automatic update gates', () => {
       expect(deps.prepareRepo).not.toHaveBeenCalled();
     });
 
+    it('stops the repair settle clock when it reads a blocked checkout', async () => {
+      const state = await deps.gateState();
+      deps.gateState.mockResolvedValue({ ...state, runtime: { ...state.runtime, repairSettle: settled() } });
+      deps.readRepo.mockResolvedValue({ ...readyVerdict, ready: false, branch: 'main' });
+      await expect(runAutoUpdateTick()).resolves.toMatchObject({ ran: false, reason: 'repo-not-ready' });
+      expect(deps.recordRuntime).toHaveBeenCalledWith({ repairSettle: null });
+    });
+
     it('does not inspect or launch a healthy unchanged checkout', async () => {
       deps.bootCommit.mockReturnValue(currentCommit);
       await expect(runAutoUpdateTick()).resolves.toMatchObject({ ran: false, reason: 'cooldown' });
@@ -741,6 +749,15 @@ describe('checkout repair waits for a checkout that stopped changing', () => {
     await tickAt(30);
     await tickAt(35);
     expect(deps.queueRepair).not.toHaveBeenCalled();
+  });
+
+  it('restarts the clock when the capture at enqueue time fails', async () => {
+    await tickAt(0);
+    deps.queueRepair.mockResolvedValueOnce({ changedTo: null });
+    await tickAt(30);
+    await tickAt(35);
+    expect(runtime.repairSettle).toEqual({ fingerprint: 'state-a', since: iso(clock + 35 * MINUTE) });
+    expect(deps.queueRepair).toHaveBeenCalledTimes(1);
   });
 
   it('clears the clock on a ready read', async () => {
