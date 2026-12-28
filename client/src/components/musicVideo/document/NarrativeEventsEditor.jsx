@@ -67,7 +67,7 @@ export default function NarrativeEventsEditor({ project, sections = [], disabled
                   onChange={(e) => edit(event.id, { anchor: { ...event.anchor, band: e.target.value } })}>
                   {['low', 'mid', 'high'].map((band) => <option key={band}>{band}</option>)}</select></div>
                 <div><label htmlFor={`${prefix}-index`}>Onset index (from 0)</label>
-                  <DraftNumber value={event.anchor.index} min={0} max={100000} onCommit={(index) => edit(event.id, { anchor: { ...event.anchor, index } })}>
+                  <DraftNumber value={event.anchor.index} min={0} max={100000} integer onCommit={(index) => edit(event.id, { anchor: { ...event.anchor, index } })}>
                     {(input) => <input id={`${prefix}-index`} className={inputCls} type="number" required {...input} />}
                   </DraftNumber></div>
               </>}
