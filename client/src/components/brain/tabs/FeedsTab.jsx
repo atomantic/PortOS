@@ -32,6 +32,11 @@ import LoadFailedState from '../../ui/LoadFailedState';
 import ListLoadError from '../../ui/ListLoadError';
 import useLatestRequest from '../../../hooks/useLatestRequest.js';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
+import { isHostControlRefusal } from '../../../services/apiCore.js';
+
+// Feeds are an operator read (#27449): a refused load says so here instead of reading as an empty list.
+const OPERATOR_REFUSED_NOTE = 'Feeds are available on the PortOS computer, or after you sign in.';
+const OPERATOR_OPTIONAL = { hostControlOptional: true };
 
 export default function FeedsTab({ onRefresh }) {
   const [watchSourceId, setWatchSourceId] = useState(null);
@@ -46,6 +51,7 @@ export default function FeedsTab({ onRefresh }) {
   const [feedsLoading, setFeedsLoading] = useState(true);
   const [initialItemsLoading, setInitialItemsLoading] = useState(true);
   const [feedsFailed, setFeedsFailed] = useState(false);
+  const [operatorRefused, setOperatorRefused] = useState(false);
   const [itemsError, setItemsError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedFeedId, setSelectedFeedId] = useState(null);
@@ -59,12 +65,15 @@ export default function FeedsTab({ onRefresh }) {
   const fetchFeeds = useCallback(async () => {
     const isCurrent = beginFeedsLoad();
     try {
-      const data = await getFeeds();
+      const data = await getFeeds(OPERATOR_OPTIONAL);
       if (!isCurrent()) return;
       setFeedsFailed(false);
+      setOperatorRefused(false);
       setFeeds(data || []);
-    } catch {
-      if (isCurrent()) setFeedsFailed(true);
+    } catch (error) {
+      if (!isCurrent()) return;
+      if (isHostControlRefusal(error)) setOperatorRefused(true);
+      else setFeedsFailed(true);
     } finally {
       if (isCurrent()) setFeedsLoading(false);
     }
@@ -73,13 +82,14 @@ export default function FeedsTab({ onRefresh }) {
   const fetchItems = useCallback(async () => {
     const isCurrent = beginItemsLoad();
     try {
-      const data = await getFeedItems({ feedId: selectedFeedId, unreadOnly });
+      const data = await getFeedItems({ feedId: selectedFeedId, unreadOnly }, OPERATOR_OPTIONAL);
       if (!isCurrent()) return;
       setItems(data || []);
       setItemsError(null);
     } catch (error) {
       if (!isCurrent()) return;
-      setItemsError(error instanceof Error ? error : new Error('Request failed'));
+      if (isHostControlRefusal(error)) setOperatorRefused(true);
+      else setItemsError(error instanceof Error ? error : new Error('Request failed'));
     } finally {
       if (isCurrent()) setInitialItemsLoading(false);
     }
@@ -283,7 +293,9 @@ export default function FeedsTab({ onRefresh }) {
         </div>
       </div>
 
-      {feedsFailed ? (
+      {operatorRefused ? (
+        <p role="status" className="text-center py-12 text-sm text-gray-400">{OPERATOR_REFUSED_NOTE}</p>
+      ) : feedsFailed ? (
         <LoadFailedState title="Could not load feeds." hint="Your subscriptions may still be available." onRetry={() => { setFeedsLoading(true); return fetchFeeds(); }} />
       ) : feeds.length === 0 ? (
         <div className="text-center py-12 text-gray-500">

@@ -557,6 +557,22 @@ describe('Dashboard navDomain filtering', () => {
     expect(api.getMeatspaceLoggingStats).not.toHaveBeenCalled();
   });
 
+  it('asks for the feeds stream as an optional operator read, so a refused device gets no toast', async () => {
+    const feedsLayout = {
+      id: 'feeds-only',
+      name: 'Feeds',
+      builtIn: true,
+      widgets: ['actions', 'feeds'],
+      grid: [],
+    };
+    api.getDashboardLayouts.mockResolvedValue({ layouts: [feedsLayout], activeLayoutId: 'feeds-only' });
+
+    renderPage();
+
+    expect(await screen.findByText('Actions body')).toBeInTheDocument();
+    await waitFor(() => expect(api.getFeedStats).toHaveBeenCalledWith({ silent: true, hostControlOptional: true }));
+  });
+
   it('fails open and renders widgets when instance features and domains fail to load', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {

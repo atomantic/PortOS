@@ -185,9 +185,9 @@ describe('FeedsTab item interactions', () => {
 
     expect(api.getFeeds).toHaveBeenCalledTimes(1);
     expect(api.getFeedItems.mock.calls).toEqual([
-      [{ feedId: null, unreadOnly: false }],
-      [{ feedId: null, unreadOnly: true }],
-      [{ feedId: 'feed-1', unreadOnly: true }],
+      [{ feedId: null, unreadOnly: false }, { hostControlOptional: true }],
+      [{ feedId: null, unreadOnly: true }, { hostControlOptional: true }],
+      [{ feedId: 'feed-1', unreadOnly: true }, { hostControlOptional: true }],
     ]);
   });
 
@@ -228,4 +228,35 @@ it('configures a feed watch, previews without saving and updates its status afte
   watchApi.getSourceWatches.mockResolvedValueOnce([{ ...watch, lastStatus: 'stale', lastError: 'The source returned HTTP 503.' }]);
   await act(async () => { socket.emit('brain:watches:changed', { sourceType: 'feed', sourceId: 'feed-1' }); });
   expect(await screen.findByText('The source returned HTTP 503.')).toBeInTheDocument();
+});
+
+describe('FeedsTab on a device the operator refused (#27449)', () => {
+  const refused = () => Object.assign(new Error('Host control requires an operator session.'), { code: 'HOST_CONTROL_FORBIDDEN' });
+  const NOTE = /available on the PortOS computer, or after you sign in/;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getFeedItems.mockResolvedValue([]);
+  });
+
+  it('explains a refused feed list instead of a failure or an empty list, and asks for the operator read silently', async () => {
+    api.getFeeds.mockRejectedValueOnce(refused());
+    render(<FeedsTab />);
+
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    expect(screen.queryByText('Could not load feeds.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No feeds subscribed yet.')).not.toBeInTheDocument();
+    expect(api.getFeeds).toHaveBeenCalledWith({ hostControlOptional: true });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('explains a refused item list rather than showing a retryable item error', async () => {
+    api.getFeeds.mockResolvedValueOnce([{ id: 'feed-1', title: 'Example feed', unreadCount: 0 }]);
+    api.getFeedItems.mockRejectedValueOnce(refused());
+    render(<FeedsTab />);
+
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load feed items/)).not.toBeInTheDocument();
+    expect(api.getFeedItems).toHaveBeenCalledWith(expect.any(Object), { hostControlOptional: true });
+  });
 });

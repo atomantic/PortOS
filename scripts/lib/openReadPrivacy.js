@@ -39,7 +39,6 @@ const SKIPPED = [
   '/api/local-llm/status',
   '/api/loras/search/video',
   '/api/loras/suggestions',
-  '/api/rapid-reader/accelerando',
   '/api/video-gen/higgsfield-models/unsupported',
 ];
 
