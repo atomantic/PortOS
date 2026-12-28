@@ -112,7 +112,7 @@ export default function LightboxNoteEditor({ itemKey, annotation, onAnnotationCh
         placeholder="Add a note — use this for cover, reshoot at 24fps, etc."
         rows={3}
         limit={NOTE_MAX}
-        className="w-full bg-port-bg border border-port-border rounded p-2 text-xs text-port-text placeholder:text-port-text-subtle focus:outline-none focus:border-port-accent resize-y"
+        className="w-full bg-port-bg border border-port-border rounded p-2 text-xs text-port-text placeholder:text-port-text-subtle focus:outline-hidden focus:border-port-accent resize-y"
       />
     </div>
   );

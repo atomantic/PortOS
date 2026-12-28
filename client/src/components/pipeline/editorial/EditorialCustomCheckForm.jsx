@@ -111,7 +111,7 @@ export default function EditorialCustomCheckForm({ check = null, saving = false,
     onSave(buildPayload());
   };
 
-  const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-gray-100 focus:border-port-accent focus:outline-none';
+  const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-gray-100 focus:border-port-accent focus:outline-hidden';
 
   return (
     <form onSubmit={submit} className="space-y-3 rounded-lg border border-port-accent/40 bg-port-card p-3">

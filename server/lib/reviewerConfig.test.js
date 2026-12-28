@@ -14,7 +14,7 @@ import {
   MODEL_CAPABLE_CLI_REVIEWERS,
   APPLY_CAPABLE_REVIEWERS,
   isApplyCapableReviewer,
-  NON_REVIEWER_VENDORS,
+  __NON_REVIEWER_VENDORSForTests,
   pairReviewerModelsAndEfforts,
   reviewerModelsFromDefaults,
   buildReviewWithArgs,
@@ -100,15 +100,15 @@ describe('reviewerConfig reviewer CLI binaries', () => {
     expect(vendorIds.length).toBeGreaterThan(5);
     for (const id of vendorIds) {
       expect(
-        REVIEWER_VALUES.includes(id) || Object.hasOwn(NON_REVIEWER_VENDORS, id),
-        `vendor '${id}' is neither a reviewer nor listed in NON_REVIEWER_VENDORS`,
+        REVIEWER_VALUES.includes(id) || Object.hasOwn(__NON_REVIEWER_VENDORSForTests, id),
+        `vendor '${id}' is neither a reviewer nor listed in __NON_REVIEWER_VENDORSForTests`,
       ).toBe(true);
     }
     // An exclusion for a vendor that no longer exists is stale prose again.
-    for (const id of Object.keys(NON_REVIEWER_VENDORS)) {
-      expect(vendorIds, `NON_REVIEWER_VENDORS names '${id}', which is not a vendor`).toContain(id);
+    for (const id of Object.keys(__NON_REVIEWER_VENDORSForTests)) {
+      expect(vendorIds, `__NON_REVIEWER_VENDORSForTests names '${id}', which is not a vendor`).toContain(id);
       expect(REVIEWER_VALUES, `'${id}' is both excluded and offered`).not.toContain(id);
-      expect(NON_REVIEWER_VENDORS[id].length, `'${id}' needs a real reason`).toBeGreaterThan(20);
+      expect(__NON_REVIEWER_VENDORSForTests[id].length, `'${id}' needs a real reason`).toBeGreaterThan(20);
     }
   });
 

@@ -3,6 +3,10 @@
  */
 
 import { shuffle } from '../../../lib/arrayUtils.js';
+import {
+  ELEMENT_FLASH_WORKING_SET_SIZE,
+  partitionElementFlashCandidates,
+} from '../../../lib/post/postElementFlash.js';
 import { isMemoryItemEnabled, isTopicEnabled } from '../../../lib/post/postTopics.js';
 import { fillBlankLines, recallableWords, sequenceStarts } from '../../../lib/post/postMemoryText.js';
 import { loadMemoryItems } from './store.js';
@@ -13,9 +17,7 @@ import { getChunkMasteryOrder, isMemoryItemDue, isStatMastered, windowedAccuracy
 // chunks/elements stay fresh alongside weak/unmastered material.
 const MAINTENANCE_SHARE = 0.2;
 
-// Bounded active working set of unmastered elements for Element Flash so
-// repeated sessions clear the 3-attempt mastery gate before introducing more.
-export const ELEMENT_FLASH_WORKING_SET_SIZE = 8;
+export { ELEMENT_FLASH_WORKING_SET_SIZE };
 
 /**
  * Scope Element Flash candidates to a deterministic active working set of
@@ -27,25 +29,13 @@ export function selectElementFlashCandidates(
   elementMastery = {},
   workingSetSize = ELEMENT_FLASH_WORKING_SET_SIZE,
 ) {
-  const entries = Object.entries(elementMap).sort((a, b) => {
-    const numA = a[1]?.atomicNumber ?? Number.MAX_SAFE_INTEGER;
-    const numB = b[1]?.atomicNumber ?? Number.MAX_SAFE_INTEGER;
-    if (numA !== numB) return numA - numB;
-    return a[0].localeCompare(b[0]);
-  });
-
-  const unmastered = [];
-  const mastered = [];
-  for (const entry of entries) {
-    const [symbol] = entry;
-    if (isStatMastered(elementMastery?.[symbol] || null)) {
-      mastered.push(entry);
-    } else {
-      unmastered.push(entry);
-    }
-  }
-
-  return [...unmastered.slice(0, workingSetSize), ...mastered];
+  const { unmastered, mastered } = partitionElementFlashCandidates(
+    elementMap,
+    elementMastery,
+    isStatMastered,
+    workingSetSize,
+  );
+  return [...unmastered, ...mastered];
 }
 
 /**

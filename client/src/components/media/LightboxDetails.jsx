@@ -154,7 +154,7 @@ function VideoSourceImageCard({ filename, role, ephemeralUpload, unavailable, on
       to={`/media/history?preview=${encodeURIComponent(`image:${filename}`)}`}
       onClick={onClose}
       title={`Open ${role.toLowerCase()} (${filename})`}
-      className="block rounded focus:outline-none focus:ring-2 focus:ring-port-accent hover:opacity-90 transition-opacity"
+      className="block rounded focus:outline-hidden focus:ring-2 focus:ring-port-accent hover:opacity-90 transition-opacity"
     >
       {card}
     </Link>

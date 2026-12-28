@@ -146,4 +146,86 @@ describe('PostSessionDetail (deep-linkable saved session, issue #2098)', () => {
     fireEvent.click(continueBtn);
     await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
   });
+
+  it('renders Practice untimed for the lowest-scoring drill below 70% when justCompleted and invokes onPracticeDrill', async () => {
+    getPostSession.mockResolvedValue(SESSION);
+    const onPracticeDrill = vi.fn();
+    render(
+      <MemoryRouter>
+        <PostSessionDetail
+          id="c"
+          onBack={() => {}}
+          returnPath="/"
+          justCompleted
+          onContinue={vi.fn()}
+          onOpenLauncher={vi.fn()}
+          onPracticeDrill={onPracticeDrill}
+        />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Multiplication scored 50%')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Practice untimed' }));
+    await waitFor(() => expect(onPracticeDrill).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'multiplication',
+      score: 50,
+    })));
+  });
+
+  it('renders Practice untimed for a weak past session from history without routine buttons', async () => {
+    getPostSession.mockResolvedValue(SESSION);
+    const onPracticeDrill = vi.fn();
+    render(
+      <PostSessionDetail
+        id="c"
+        onBack={() => {}}
+        onContinue={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        onPracticeDrill={onPracticeDrill}
+      />
+    );
+
+    expect(await screen.findByText('Multiplication scored 50%')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: "Continue Today's Routine" })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open Launcher' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Practice untimed' }));
+    await waitFor(() => expect(onPracticeDrill).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'multiplication',
+      score: 50,
+    })));
+  });
+
+  it('omits Practice untimed when all drills score 70% or higher or when onPracticeDrill is not provided', async () => {
+    getPostSession.mockResolvedValue({
+      ...SESSION,
+      score: 85,
+      tasks: [
+        { module: 'mental-math', type: 'multiplication', score: 70, questions: [] },
+        { module: 'cognitive', type: 'stroop', score: 90, questions: [] },
+      ],
+    });
+    const { rerender } = render(
+      <PostSessionDetail
+        id="strong"
+        onBack={() => {}}
+        justCompleted
+        onContinue={vi.fn()}
+        onPracticeDrill={vi.fn()}
+      />
+    );
+    await screen.findByRole('button', { name: "Continue Today's Routine" });
+    expect(screen.queryByRole('button', { name: 'Practice untimed' })).toBeNull();
+
+    getPostSession.mockResolvedValue(SESSION);
+    rerender(
+      <PostSessionDetail
+        id="c"
+        onBack={() => {}}
+        justCompleted
+        onContinue={vi.fn()}
+      />
+    );
+    await screen.findByText('Multiplication');
+    expect(screen.queryByRole('button', { name: 'Practice untimed' })).toBeNull();
+  });
 });

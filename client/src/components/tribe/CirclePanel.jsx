@@ -68,7 +68,7 @@ export default function CirclePanel({
               aria-label="Filter relationships by ring"
               value={ringFilter}
               onChange={(event) => onRingFilterChange(event.target.value)}
-              className="w-full rounded border border-port-border bg-port-card py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-port-accent"
+              className="w-full rounded border border-port-border bg-port-card py-2 pl-9 pr-3 text-sm text-white outline-hidden focus:border-port-accent"
             >
               <option value="all">All rings</option>
               {RINGS.map((ring) => <option key={ring.id} value={ring.id}>{ring.label}</option>)}

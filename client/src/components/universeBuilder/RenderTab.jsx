@@ -111,7 +111,7 @@ export default function RenderTab({
                 const value = e.target.value;
                 setRenderOpts((r) => ({ ...r, batchPerVariation: value === '' ? '' : Number(value) }));
               }}
-              className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+              className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent"
             />
             {!validPerPrompt && (
               <p id="world-render-batch-error" role="alert" className="mt-1 text-xs text-port-error">

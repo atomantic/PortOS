@@ -136,7 +136,7 @@ export const withStoredOption = (options, stored) => {
 
 // Shared form/button recipes for the SongBook pages (index, import, viewer) —
 // kept here so the three pages don't drift on styling.
-export const inputClass = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none';
+export const inputClass = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden';
 export const labelClass = 'block text-xs text-gray-400 mb-1';
 // Secondary button (bordered, subtle hover; disabled fades).
 export const btnClass = 'flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg border border-port-border text-gray-300 hover:text-white hover:bg-port-border/50 disabled:opacity-50';
@@ -148,4 +148,4 @@ export const ctrlBtnClass = 'flex items-center justify-center min-w-[44px] min-h
 export const activeCtrlClass = 'text-port-accent border-port-accent/50';
 // A compact `<select>` inside a transport bar (count-in, loop range, kit) —
 // same 44px touch target as the buttons beside it.
-export const smallSelectClass = 'bg-port-bg border border-port-border rounded px-2 py-2 min-h-[44px] text-xs text-white focus:border-port-accent focus:outline-none';
+export const smallSelectClass = 'bg-port-bg border border-port-border rounded px-2 py-2 min-h-[44px] text-xs text-white focus:border-port-accent focus:outline-hidden';

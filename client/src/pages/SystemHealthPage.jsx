@@ -500,7 +500,7 @@ function ThresholdField({ id, label, value, onChange }) {
         max={99}
         value={value ?? ''}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white focus:outline-none focus:border-port-accent"
+        className="bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white focus:outline-hidden focus:border-port-accent"
       />
     </label>
   );

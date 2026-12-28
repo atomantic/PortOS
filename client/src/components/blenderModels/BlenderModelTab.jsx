@@ -80,7 +80,7 @@ function PartList({ report, part, onPartChange }) {
             // A flagged build may declare one id twice.
             <li key={`${id}:${index}`}>
               <button type="button" aria-pressed={part === id} disabled={missing.has(id)} onClick={() => onPartChange(part === id ? null : id)}
-                className={`flex min-h-[44px] w-full min-w-0 flex-wrap items-center gap-x-2 px-2 py-1.5 text-left text-xs hover:bg-port-bg focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent disabled:opacity-60 pointer-fine:sm:min-h-0 ${part === id ? 'bg-port-accent/10' : ''}`}>
+                className={`flex min-h-[44px] w-full min-w-0 flex-wrap items-center gap-x-2 px-2 py-1.5 text-left text-xs hover:bg-port-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent disabled:opacity-60 pointer-fine:sm:min-h-0 ${part === id ? 'bg-port-accent/10' : ''}`}>
                 <span className="min-w-0 flex-1 break-words">{label || id}</span>
                 <span className="min-w-0 break-all font-mono text-port-text-muted">{id}{parent ? ` in ${parent}` : ''}</span>
                 {missing.has(id) && <span className="text-port-error">not built</span>}

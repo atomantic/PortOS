@@ -162,7 +162,7 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
         <div className="text-3xl font-bold text-white mb-2">{q.prompt}</div>
         <div className="text-gray-500 text-sm">{q.label}</div>
 
-        <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none">
+        <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="outline-hidden">
           {showResult && (
             <div className={`mt-6 text-lg font-medium ${showResult === 'correct' ? 'text-port-success' : 'text-port-error'}`}>
               {showResult === 'correct' ? 'Correct!' : `Answer: ${q.expected}. Study this pairing before continuing.`}
@@ -176,7 +176,7 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
             value={answer}
             onChange={e => setAnswer(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') check(); }}
-            className="mt-6 w-48 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white text-center text-lg placeholder-gray-600 focus:border-port-accent focus:outline-none"
+            className="mt-6 w-48 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white text-center text-lg placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
             placeholder="..."
             aria-label="Your answer"
             autoComplete="off"

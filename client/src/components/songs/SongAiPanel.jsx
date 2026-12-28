@@ -65,7 +65,7 @@ export default function SongAiPanel({ songId, draft, dirty = false, onApplyGener
 
   const anyBusy = busy !== null;
   const labelCls = 'block text-xs text-gray-400 mb-1';
-  const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none';
+  const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden';
 
   return (
     <section className="bg-port-card border border-port-border rounded-lg p-4 space-y-4">

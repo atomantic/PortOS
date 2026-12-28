@@ -335,7 +335,7 @@ function MoodBoardEditor({ id }) {
               maxLength={200}
               onChange={(e) => setName(e.target.value)}
               onBlur={() => setEditingName(false)}
-              className="-my-px -ml-1.5 block w-full rounded border border-port-border px-1.5 text-lg font-semibold text-port-text outline-none focus:border-port-accent focus-visible:-outline-offset-2!"
+              className="-my-px -ml-1.5 block w-full rounded border border-port-border px-1.5 text-lg font-semibold text-port-text outline-hidden focus:border-port-accent focus-visible:-outline-offset-2!"
             />
           ) : (
             <button
@@ -433,7 +433,7 @@ function MoodBoardEditor({ id }) {
                 rows={5}
                 placeholder="Describe the board’s story, mood and look…"
                 onChange={(e) => setDescription(e.target.value)}
-                className="block w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white focus:border-port-accent outline-none resize-y"
+                className="block w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white focus:border-port-accent outline-hidden resize-y"
               />
               <p className="text-xs text-gray-400">Your creative direction. Composing a style updates the separate Style prompt.</p>
               {board.style?.prompt && board.style.prompt !== description ? (

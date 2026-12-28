@@ -44,7 +44,7 @@ function ListEditorHeader({ label, count, listMax, onAdd, addLabel = 'Add' }) {
   );
 }
 
-const listInput = 'px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-xs focus:outline-none focus:border-port-accent';
+const listInput = 'px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-xs focus:outline-hidden focus:border-port-accent';
 
 // String-array chips editor (e.g. aliases). Each row is a single-line input
 // with a remove button; the add-button is disabled at `listMax`.

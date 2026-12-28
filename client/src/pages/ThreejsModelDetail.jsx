@@ -176,7 +176,7 @@ export default function ThreejsModelDetail() {
             placeholder={record.spec
               ? 'Make the handle thicker, separate the lid pivot, and match the warm brass trim.'
               : 'Describe what matters most in this reconstruction.'}
-            className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-none disabled:opacity-50"
+            className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden disabled:opacity-50"
           />
         </div>
         <button

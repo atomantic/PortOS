@@ -34,7 +34,7 @@ export function CommitNumber({ id, label, value, min, max, step = 'any', integer
         <label htmlFor={id} className="shrink-0 text-[9px] font-medium uppercase tracking-wider text-port-text-muted">{label}</label>
         <input
           id={id} type="number" inputMode="decimal" min={min} max={max} step={step} value={draft}
-          className={`min-w-0 flex-1 bg-transparent font-mono text-[11px] tabular-nums text-port-text [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${inputClassName}`}
+          className={`min-w-0 flex-1 bg-transparent font-mono text-[11px] tabular-nums text-port-text [appearance:textfield] focus:outline-hidden [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${inputClassName}`}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={commitOnEnterToGroup}
@@ -73,7 +73,7 @@ export function CommitText({ id, label, value, maxLength, allowBlank = false, in
         <label htmlFor={id} className="shrink-0 text-[9px] font-medium uppercase tracking-wider text-port-text-muted">{label}</label>
         <input
           id={id} value={draft} maxLength={maxLength}
-          className={`min-w-0 flex-1 bg-transparent font-mono text-[11px] text-port-text focus:outline-none ${inputClassName}`}
+          className={`min-w-0 flex-1 bg-transparent font-mono text-[11px] text-port-text focus:outline-hidden ${inputClassName}`}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={commitOnEnterToGroup}

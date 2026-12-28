@@ -30,7 +30,7 @@ export default function GraphToolbar({
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Search nodes…"
-          className="w-[190px] box-border bg-port-bg border border-port-border rounded px-2 py-1.5 pl-6 text-white text-xs focus:outline-none focus:border-port-accent"
+          className="w-[190px] box-border bg-port-bg border border-port-border rounded px-2 py-1.5 pl-6 text-white text-xs focus:outline-hidden focus:border-port-accent"
         />
       </div>
 

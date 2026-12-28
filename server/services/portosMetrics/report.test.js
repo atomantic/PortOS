@@ -350,13 +350,17 @@ describe('summarizeRecallHorizons', () => {
         windowDays: 90,
         trackedCount: 4,
         dueCount: 1,
-        retentionPct: 80,
+        reviewsTaken: 3,
+        reviewsPassed: 2,
+        retentionPct: 67,
         states: { fresh: 1, due: 1, 'needs-refresh': 1, permanent: 1 },
         stages: [
           { intervalDays: 7, tracked: 2, due: 1, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
           { intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 1, reviewsPassed: 0, retentionPct: 0 },
           { intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
         ],
+        refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+        unattributed: { reviewsTaken: 1, reviewsPassed: 0 },
       },
       newMaterial: {
         windowDays: 30,
@@ -378,13 +382,17 @@ describe('summarizeRecallHorizons', () => {
       windowDays: 90,
       trackedCount: 4,
       dueCount: 1,
-      retentionPct: 80,
+      reviewsTaken: 3,
+      reviewsPassed: 2,
+      retentionPct: 67,
       states: { fresh: 1, due: 1, 'needs-refresh': 1, permanent: 1 },
       stages: [
         { intervalDays: 7, tracked: 2, due: 1, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
         { intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 1, reviewsPassed: 0, retentionPct: 0 },
         { intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
       ],
+      refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+      unattributed: { reviewsTaken: 1, reviewsPassed: 0 },
     });
     expect(horizons.learn).toEqual({
       status: 'ok',
@@ -780,10 +788,20 @@ describe('summarizeMemory', () => {
 });
 
 describe('summarizeSkillRetention', () => {
-  it('distinguishes unavailable review data from a valid empty review report', () => {
+  it('distinguishes unavailable review data from a valid empty review report and exposes scheduled counts', () => {
     expect(summarizeSkillRetention(null)).toEqual({ status: 'unavailable', reason: 'review-schedule-read-failed' });
-    expect(summarizeSkillRetention({ retentionPct: null })).toEqual({ status: 'ok', retentionPct: null });
-    expect(summarizeSkillRetention({ retentionPct: 82 })).toEqual({ status: 'ok', retentionPct: 82 });
+    expect(summarizeSkillRetention({ retentionPct: null })).toEqual({
+      status: 'ok',
+      reviewsTaken: 0,
+      reviewsPassed: 0,
+      retentionPct: null,
+    });
+    expect(summarizeSkillRetention({ reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 })).toEqual({
+      status: 'ok',
+      reviewsTaken: 3,
+      reviewsPassed: 2,
+      retentionPct: 67,
+    });
   });
 });
 
@@ -918,10 +936,14 @@ describe('buildPortosMetricsReport', () => {
         windowDays: 90,
         trackedCount: 1,
         dueCount: 0,
+        reviewsTaken: 4,
+        reviewsPassed: 3,
         retentionPct: 75,
         skills: [{ skillId: 'multiplication:L0', label: 'Private Skill Label' }],
         states: { fresh: 1, due: 0, 'needs-refresh': 0, permanent: 0 },
         stages: [{ intervalDays: 7, tracked: 1, due: 0, reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 }],
+        refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+        unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
       },
       delayedRecall: { reviews: 1, recallPct: 90 },
       delayedRecall90: { reviews: 2, recallPct: 85 },
@@ -976,9 +998,17 @@ describe('buildPortosMetricsReport', () => {
             cardsCheckedAt7Days: 2,
             cardsRetainedAt7Days: 2,
           },
-          skillRetention: { status: 'ok', retentionPct: 75 },
+          skillRetention: { status: 'ok', reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 },
           skillRetentionPct: 75,
           recallHorizons: {
+            skills: {
+              status: 'ok',
+              reviewsTaken: 4,
+              reviewsPassed: 3,
+              retentionPct: 75,
+              refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+              unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
+            },
             learn: {
               status: 'ok',
               windowDays: 30,
@@ -1104,7 +1134,7 @@ describe('buildPortosMetricsReport', () => {
     expect(memoryFailed.post.learning.status).toBe('ok');
     expect(memoryFailed.post.learning.minutesLast30).toBe(42);
     expect(memoryFailed.post.learning.memory).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
-    expect(memoryFailed.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 75 });
+    expect(memoryFailed.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 0, reviewsPassed: 0, retentionPct: 75 });
     expect(memoryFailed.post.learning.skillRetentionPct).toBe(75);
     expect(memoryFailed.daily).toHaveLength(30);
 
@@ -1216,7 +1246,7 @@ describe('buildPortosMetricsReport', () => {
     expect(report.post.learning.newMaterial).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
-    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 75 });
+    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 });
     expect(report.post.learning.skillRetentionPct).toBe(75);
     expect(report.post.learning.recallHorizons.skills.status).toBe('ok');
     expect(report.post.learning.difficulty.multiplication).toMatchObject({
@@ -1268,7 +1298,7 @@ describe('buildPortosMetricsReport', () => {
       delayedRecallPct: null,
       delayedRecallReviews: 0,
     });
-    expect(empty.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: null });
+    expect(empty.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 0, reviewsPassed: 0, retentionPct: null });
     expect(empty.post.learning.recallHorizons.memory.status).toBe('ok');
     expect(empty.post.learning.recallHorizons.skills.status).toBe('ok');
   });

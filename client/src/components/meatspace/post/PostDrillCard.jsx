@@ -161,7 +161,7 @@ export default function DrillCard({
                 <select
                   value={drillConfig[field.key] ?? field.options?.[0]?.value ?? ''}
                   onChange={e => onUpdateField(field.key, e.target.value)}
-                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-port-text focus:border-port-accent focus:outline-none"
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-port-text focus:border-port-accent focus:outline-hidden"
                 >
                   {(field.options || []).map(opt => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -175,7 +175,7 @@ export default function DrillCard({
                   aria-invalid={fieldErrors.some(e => e.field === field.key) || undefined}
                   value={drillConfig[field.key] ?? ''}
                   onChange={e => onUpdateField(field.key, e.target.value)}
-                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-port-text focus:border-port-accent focus:outline-none"
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-port-text focus:border-port-accent focus:outline-hidden"
                 />
               )}
             </FormField>

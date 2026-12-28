@@ -870,7 +870,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
               onCommit={(beats) => setField({ timeSignature: [beats, session.timeSignature[1]] })} className="h-auto border-0 bg-transparent px-0" inputClassName="w-4 flex-none text-center" />
             <span className="text-[11px] text-port-text-muted" aria-hidden="true">/</span>
             <label htmlFor={`${prefix}-unit`} className="sr-only">Beat unit</label>
-            <select id={`${prefix}-unit`} className="w-7 bg-transparent pl-0.5! pr-3.5! font-mono text-[11px] text-port-text focus:outline-none" value={session.timeSignature[1]}
+            <select id={`${prefix}-unit`} className="w-7 bg-transparent pl-0.5! pr-3.5! font-mono text-[11px] text-port-text focus:outline-hidden" value={session.timeSignature[1]}
               onChange={(event) => setField({ timeSignature: [session.timeSignature[0], Number(event.target.value)] })}>
               {DENOMINATORS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
             </select>
@@ -879,7 +879,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
           <CommitNumber inline id={`${prefix}-bars`} label="Bars" integer value={session.bars} min={1} max={2048} onCommit={(bars) => setField({ bars })} className="w-[3.35rem] px-1" />
           <div className="inline-flex h-7 items-center gap-0.5 rounded border border-port-border bg-port-bg px-1 focus-within:border-port-accent">
             <label htmlFor={`${prefix}-snap`} className="shrink-0 text-[9px] font-medium uppercase tracking-wider text-port-text-muted">Snap</label>
-            <select id={`${prefix}-snap`} className="w-[3.5rem] bg-transparent pl-0.5! pr-3.5! text-[11px] text-port-text focus:outline-none" value={snap} onChange={(event) => setSnap(event.target.value)}>
+            <select id={`${prefix}-snap`} className="w-[3.5rem] bg-transparent pl-0.5! pr-3.5! text-[11px] text-port-text focus:outline-hidden" value={snap} onChange={(event) => setSnap(event.target.value)}>
               {SNAP_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
             </select>
           </div>

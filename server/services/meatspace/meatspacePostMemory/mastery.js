@@ -10,7 +10,7 @@ import {
   mergeScheduleAdvance,
   scheduleOrDefault,
 } from '../../../lib/spacedRepetition.js';
-import { isRecallMatch } from '../../../lib/post/postMemoryText.js';
+import { isRecallMatch, normalizeRecall } from '../../../lib/post/postMemoryText.js';
 
 // =============================================================================
 // SPACED-REPETITION SCHEDULER (SM-2 inspired)
@@ -291,15 +291,87 @@ function hasDelayedRecallInterval(item, stat, now) {
 }
 
 /**
+ * Resolve per-element mastery outcomes for a single question/practice result.
+ * Hinted answers never promote element mastery unless `includeHinted` is set
+ * (e.g. delayed-recall tracking, where hinted attempts stay in the denominator
+ * and fail recall). For multi-element lines, each target element is credited
+ * individually when its normalized element name appears in the user's recalled
+ * text.
+ */
+export function resolveElementOutcomes(item, result, { includeHinted = false } = {}) {
+  if (!result || (!includeHinted && result.hintUsed === true)) return [];
+
+  const outcomes = new Map();
+  if (result.element) {
+    outcomes.set(result.element, Boolean(result.correct));
+  }
+
+  if (Array.isArray(result.elements) && result.elements.length > 0) {
+    const elementMap = item?.content?.elementMap;
+    const hasAnsweredText = typeof result.answered === 'string';
+    const givenWords = hasAnsweredText
+      ? new Set(normalizeRecall(result.answered).split(' ').filter(Boolean))
+      : null;
+
+    for (const sym of result.elements) {
+      if (!sym || outcomes.has(sym)) continue;
+      if (givenWords && elementMap?.[sym]?.name) {
+        const elementNameNorm = normalizeRecall(elementMap[sym].name);
+        const recalled = elementNameNorm
+          ? elementNameNorm.split(' ').every(word => givenWords.has(word))
+          : Boolean(result.correct);
+        outcomes.set(sym, recalled);
+      } else {
+        const recalled = result.answered === null && result.correct !== true ? false : Boolean(result.correct);
+        outcomes.set(sym, recalled);
+      }
+    }
+  }
+
+  return [...outcomes.entries()];
+}
+
+function isDelayedMasteredStat(item, stat, now) {
+  return Boolean(stat && isStatMastered(stat) && hasDelayedRecallInterval(item, stat, now));
+}
+
+/**
  * Filter a due item's results to first-attempt reviews of already-mastered
  * chunks or elements that have waited at least 24 hours since last review.
+ * Multi-element results (`result.elements`) attribute eligible outcomes per
+ * mastered element using `resolveElementOutcomes` so missing an unmastered
+ * element on the same line does not fail a recalled mastered element, and fall
+ * back to the chunk only when no element on the line is eligible (avoiding
+ * double-counting the chunk).
  */
 export function collectDelayedRecallResults(item, results, now = new Date(), defaultChunkId = null) {
-  return (Array.isArray(results) ? results : []).filter(result => {
-    if (!result || result.retry === true) return false;
+  const delayed = [];
+  for (const result of Array.isArray(results) ? results : []) {
+    if (!result || result.retry === true) continue;
+
+    if (Array.isArray(result.elements) && result.elements.length > 0) {
+      const eligibleElements = resolveElementOutcomes(item, result, { includeHinted: true })
+        .filter(([sym]) => isDelayedMasteredStat(item, item?.mastery?.elements?.[sym], now));
+      if (eligibleElements.length > 0) {
+        for (const [sym, recalled] of eligibleElements) {
+          delayed.push({ ...result, element: sym, correct: recalled });
+        }
+        continue;
+      }
+      const chunkId = result.chunkId || defaultChunkId;
+      const chunkStat = chunkId ? item?.mastery?.chunks?.[chunkId] : null;
+      if (isDelayedMasteredStat(item, chunkStat, now)) {
+        delayed.push(result);
+      }
+      continue;
+    }
+
     const stat = statForRecallResult(item, result, defaultChunkId);
-    return Boolean(stat && isStatMastered(stat) && hasDelayedRecallInterval(item, stat, now));
-  });
+    if (isDelayedMasteredStat(item, stat, now)) {
+      delayed.push(result);
+    }
+  }
+  return delayed;
 }
 
 /** Expand the recurring spot-check audit interval (doubling up to 180 days). */

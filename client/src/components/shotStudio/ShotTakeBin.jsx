@@ -67,7 +67,7 @@ function ShotTakeCard({ item, aspect, compact, onPreview, onUse, useDisabled, re
       onFocus={() => { if (item.video) setHoverPlaying(true); }}
       onBlur={() => setHoverPlaying(false)}
       title={canCommit ? `${item.name} — click to preview, double-click to use in cut` : item.name}
-      className={`group relative flex min-w-0 flex-col rounded-lg border p-1 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-port-accent ${
+      className={`group relative flex min-w-0 flex-col rounded-lg border p-1 text-left transition-colors focus:outline-hidden focus:ring-2 focus:ring-port-accent ${
         item.previewing
           ? 'border-port-accent bg-port-accent/10 ring-1 ring-port-accent'
           : item.active

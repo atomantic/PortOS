@@ -19,8 +19,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
-const __dirname = import.meta.dirname;
-const INDEX_PATH = join(__dirname, '..', '..', 'client', 'dist', 'index.html');
+const INDEX_PATH = join(import.meta.dirname, '..', '..', 'client', 'dist', 'index.html');
 
 // Cached snapshot of the stamped HTML + its build id, keyed on the index.html
 // mtime. Vite rewrites index.html every build (new chunk filenames inside), so

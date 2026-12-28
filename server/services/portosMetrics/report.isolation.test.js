@@ -148,7 +148,21 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
       { id: 'mem-1', title: 'Private text', mastery: { overallPct: 70 } },
     ]);
     mock.getDueMemoryItems.mockResolvedValue([{ id: 'mem-1' }]);
-    mock.getRetentionReport.mockResolvedValue({ retentionPct: 88, trackedCount: 2, dueCount: 0, skills: [] });
+    mock.getRetentionReport.mockResolvedValue({
+      retentionPct: 67,
+      reviewsTaken: 3,
+      reviewsPassed: 2,
+      trackedCount: 2,
+      dueCount: 0,
+      skills: [],
+      stages: [
+        { stage: 0, intervalDays: 7, tracked: 2, due: 0, reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 },
+        { stage: 1, intervalDays: 30, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+        { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      ],
+      refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+      unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
+    });
     mock.getLearnMetrics.mockResolvedValue(SAMPLE_LEARN);
     mock.getMorseDifficultySummary.mockResolvedValue({ level: 7, maxLevel: 41, levelSet: true });
     mock.getPostConfig.mockResolvedValue(DEFAULT_POST_CONFIG);
@@ -172,10 +186,18 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
       status: 'ok',
       minutesLast30: 10,
       memory: { status: 'ok', items: 1, due: 1, averageMasteryPct: 70 },
-      skillRetention: { status: 'ok', retentionPct: 88 },
-      skillRetentionPct: 88,
+      skillRetention: { status: 'ok', reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 },
+      skillRetentionPct: 67,
       newMaterial: EXPECTED_NEW_MATERIAL,
       recallHorizons: {
+        skills: {
+          status: 'ok',
+          reviewsTaken: 3,
+          reviewsPassed: 2,
+          retentionPct: 67,
+          refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+          unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
+        },
         learn: {
           status: 'ok',
           windowDays: 30,
@@ -204,8 +226,8 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
       { domain: 'mental-math', recentScore: 84, priorScore: null, change: null, recentDays: 1 },
     ]);
     expect(report.post.learning.newMaterial).toEqual(EXPECTED_NEW_MATERIAL);
-    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 88 });
-    expect(report.post.learning.skillRetentionPct).toBe(88);
+    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 });
+    expect(report.post.learning.skillRetentionPct).toBe(67);
     expect(report.daily).toHaveLength(30);
     expect(report.daily.at(-1).postActive).toBe(true);
   });
@@ -312,7 +334,7 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.post.learning.newMaterial).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
-    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 88 });
+    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 });
     expect(report.post.learning.recallHorizons.skills.status).toBe('ok');
     expect(report.dailyStatus).toEqual({ status: 'ok' });
     expect(report.daily).toHaveLength(30);

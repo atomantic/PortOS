@@ -70,7 +70,7 @@ export default function ArcReviewSection({ arc, setArc, seasons, setSeasons, arc
             type="text"
             value={a.logline || ''}
             onChange={(e) => setArc({ ...a, logline: e.target.value })}
-            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm focus:outline-none focus:border-port-accent"
+            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm focus:outline-hidden focus:border-port-accent"
           />
         </div>
         <div>
@@ -79,7 +79,7 @@ export default function ArcReviewSection({ arc, setArc, seasons, setSeasons, arc
             id="arc-shape"
             value={a.shape || ''}
             onChange={(e) => setArc({ ...a, shape: e.target.value || undefined })}
-            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm focus:outline-none focus:border-port-accent"
+            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm focus:outline-hidden focus:border-port-accent"
           >
             <option value="">— pick one —</option>
             {allowedShapes.map((s) => (
@@ -94,7 +94,7 @@ export default function ArcReviewSection({ arc, setArc, seasons, setSeasons, arc
           id="arc-summary"
           value={a.summary || ''}
           onChange={(e) => setArc({ ...a, summary: e.target.value })}
-          className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm focus:outline-none focus:border-port-accent min-h-[120px]"
+          className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm focus:outline-hidden focus:border-port-accent min-h-[120px]"
         />
       </div>
       <div>
@@ -103,7 +103,7 @@ export default function ArcReviewSection({ arc, setArc, seasons, setSeasons, arc
           id="arc-protagonist"
           value={a.protagonistArc || ''}
           onChange={(e) => setArc({ ...a, protagonistArc: e.target.value })}
-          className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm focus:outline-none focus:border-port-accent min-h-[80px]"
+          className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm focus:outline-hidden focus:border-port-accent min-h-[80px]"
         />
       </div>
       {seasons.length > 0 && (

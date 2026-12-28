@@ -35,7 +35,7 @@ export default function ReactorPanel({
   aspect,
   onAspectChange,
 }) {
-  const fieldClass = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50';
+  const fieldClass = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50';
   const continuationBlocked = imageModeActive || continuableClips.length === 0;
   return (
     <div className="grid grid-cols-2 gap-3">

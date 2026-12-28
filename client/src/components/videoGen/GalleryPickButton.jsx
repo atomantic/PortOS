@@ -17,7 +17,7 @@ export default function GalleryPickButton({ label, filled = false, onClick }) {
       type="button"
       onClick={onClick}
       aria-label={`${label} — ${action}`}
-      className="w-full flex items-center justify-center gap-2 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-gray-300 hover:text-white hover:border-port-accent focus:outline-none focus:border-port-accent"
+      className="w-full flex items-center justify-center gap-2 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-gray-300 hover:text-white hover:border-port-accent focus:outline-hidden focus:border-port-accent"
     >
       <Images className="w-3.5 h-3.5" />
       {filled ? 'Change image…' : 'Pick from gallery…'}

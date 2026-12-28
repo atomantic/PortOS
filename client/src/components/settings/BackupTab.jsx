@@ -599,7 +599,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
                 type="text"
                 value={destPath}
                 onChange={e => set('destPath', e.target.value)}
-                className="flex-1 min-w-[12rem] bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+                className="flex-1 min-w-[12rem] bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent"
                 placeholder="/path/to/backups"
               />
               <FolderPicker value={destPath} onChange={(value) => set('destPath', value)} />
@@ -627,7 +627,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
                       step={1}
                       disabled={retentionCount === null}
                       {...field}
-                      className="w-24 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+                      className="w-24 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
                     />
                   )}
                 </DraftNumber>

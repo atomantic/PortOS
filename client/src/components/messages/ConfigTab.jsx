@@ -394,14 +394,14 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                 value={form.name}
                 onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
                 placeholder="e.g. Work Gmail"
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent"
               />
             </FormField>
             <FormField label="Type">
               <select
                 value={form.type}
                 onChange={(e) => setForm(f => ({ ...f, type: e.target.value }))}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white focus:outline-none focus:border-port-accent"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white focus:outline-hidden focus:border-port-accent"
               >
                 <option value="gmail">Gmail (API)</option>
                 <option value="outlook">Outlook (Playwright)</option>
@@ -419,7 +419,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                 value={form.email}
                 onChange={(e) => setForm(f => ({ ...f, email: e.target.value }))}
                 placeholder="user@example.com"
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent"
               />
             </FormField>}
             {form.type === 'telegram' && (
@@ -628,7 +628,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
                 value={config.replyTemplate}
                 onChange={(e) => updateTemplate('replyTemplate', e.target.value)}
                 rows={8}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white font-mono placeholder-gray-500 focus:outline-none focus:border-port-accent resize-y"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white font-mono placeholder-gray-500 focus:outline-hidden focus:border-port-accent resize-y"
               />
             </FormField>
             <div className="flex items-center gap-3">

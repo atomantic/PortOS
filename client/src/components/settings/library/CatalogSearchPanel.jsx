@@ -21,7 +21,7 @@ export default function CatalogSearchPanel({ backend, state, placeholder, loadin
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={placeholder}
-              className="w-full flex-1 bg-transparent py-2 text-sm text-port-text placeholder-port-text-muted/70 focus:outline-none"
+              className="w-full flex-1 bg-transparent py-2 text-sm text-port-text placeholder-port-text-muted/70 focus:outline-hidden"
             />
           </FormField>
         </div>

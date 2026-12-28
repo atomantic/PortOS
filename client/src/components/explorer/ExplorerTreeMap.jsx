@@ -86,7 +86,7 @@ export default function ExplorerTreeMap({ nodes, focus, path, large, onToggleSiz
             return (
               <Link key={node.filename} to={explorePath(node.filename)} aria-label={label} title={label} aria-current={current ? 'true' : undefined}
                 style={{ left: left(x), top: top(y), width: thumb, height: thumb }}
-                className={`absolute overflow-hidden rounded-lg border-2 transition-opacity hover:opacity-100 focus:outline-none focus-visible:border-white ${
+                className={`absolute overflow-hidden rounded-lg border-2 transition-opacity hover:opacity-100 focus:outline-hidden focus-visible:border-white ${
                   current ? 'border-port-accent opacity-100' : onPath.has(node.filename) ? 'border-port-accent/40 opacity-100' : 'border-transparent opacity-60'}`}>
                 <MediaImage thumbnail src={imageSrc(node.filename)} alt="" loading="lazy" className="h-full w-full object-cover" />
               </Link>

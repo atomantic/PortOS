@@ -103,7 +103,7 @@ export default function ImageGenControls({
   const availableResolutions = filterResolutions(mode, currentModel?.runner)
     .filter(size => !resolutionBounds || [size.w, size.h].every(edge => clampImageEdge(edge, resolutionBounds) === edge));
 
-  const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50';
+  const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50';
 
   return (
     <div className={className}>

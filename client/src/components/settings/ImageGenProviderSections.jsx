@@ -57,7 +57,7 @@ const fetchCodexProviderModels = () => getProviders({ silent: true }).then((data
     .filter((id) => typeof id === 'string' && id !== '') : [];
 });
 
-const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 const SECTION_CLASS = 'bg-port-card border border-port-border rounded-xl p-6 space-y-4';
 const FIELD_LABEL_CLASS = 'block text-xs font-medium text-gray-400 mb-1';
 
@@ -1003,7 +1003,7 @@ function ParallelLimitField({
             type="number"
             step={1}
             {...field}
-            className="w-24 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+            className="w-24 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent"
           />
           {helpText && <p className="text-xs text-gray-500 mt-1">{helpText}</p>}
           {numValue > warningThreshold && warningText && (

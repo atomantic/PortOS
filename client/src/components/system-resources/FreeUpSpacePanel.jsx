@@ -154,7 +154,7 @@ export default function FreeUpSpacePanel({ id = 'free-up-space', onChanged, auto
       ref={sectionRef}
       tabIndex={-1}
       aria-labelledby={`${id}-title`}
-      className="rounded-2xl border border-port-border bg-port-card p-4 outline-none sm:p-5"
+      className="rounded-2xl border border-port-border bg-port-card p-4 outline-hidden sm:p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">

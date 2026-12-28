@@ -316,7 +316,7 @@ function RunForm({ catalog, onStarted }) {
               onChange={(e) => setBrief(index, e.target.value)}
               rows={3}
               aria-invalid={Boolean(problems[index])}
-              className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text placeholder:text-port-text-muted focus:border-port-accent focus:outline-none"
+              className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text placeholder:text-port-text-muted focus:border-port-accent focus:outline-hidden"
             />
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className={problems[index] ? 'text-port-error' : 'text-port-text-muted'} role={problems[index] ? 'alert' : undefined}>{problems[index] || 'Sent exactly as written.'}</span>

@@ -1,8 +1,8 @@
 /** Explicit optional install; only pinned package bytes are downloaded or served. No npm scripts or executable extraction. */
 import { createHash } from 'node:crypto';
 import { execFile } from '../../lib/childProcess.js';
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { PATHS } from '../../lib/paths.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -10,9 +10,13 @@ import { CALLABLE_ASSETS, CALLABLE_VERSION, CALLABLE_BROWSER_VERIFIED } from '..
 import { createSingleFlight } from '../../lib/singleFlight.js';
 
 const exec = promisify(execFile);
-const installFlights = createSingleFlight();
-const root = join(PATHS.tools, 'callable-lipsync');
-const versionDir = join(root, 'tiny-0.9.0-ort-1.31.1');
+// Exclusive single-flight serializes installs against removals while coalescing
+// concurrent calls of the same operation.
+const installFlights = createSingleFlight({ exclusive: true });
+const CALLABLE_ROOT_DIR = 'callable-lipsync';
+const CALLABLE_VERSION_DIR = 'tiny-0.9.0-ort-1.31.1';
+const root = join(PATHS.tools, CALLABLE_ROOT_DIR);
+const versionDir = join(root, CALLABLE_VERSION_DIR);
 const ARCHIVES = Object.freeze({
   'callable-npm': {
     url: 'https://registry.npmjs.org/callable-lipsync/-/callable-lipsync-0.9.0.tgz',
@@ -121,5 +125,68 @@ export async function installCallableAssets({ fetchImpl = fetch, base = root, ta
 
 export async function installCallableRuntime() {
   if (!CALLABLE_BROWSER_VERIFIED) throw new ServerError('Callable Tiny browser isolation verification is pending', { status: 503 });
-  return { available: true, ...await installFlights.run('tiny', installCallableAssets) };
+  return { available: true, ...await installFlights.run('install', installCallableAssets) };
+}
+
+async function lstatOrNull(path) {
+  return lstat(path).catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+}
+
+export async function removeCallableAssets({ target = versionDir, allowedRoot = PATHS.tools } = {}) {
+  const resolvedRoot = resolve(allowedRoot);
+  const expectedParent = resolve(resolvedRoot, CALLABLE_ROOT_DIR);
+  const expectedTarget = resolve(expectedParent, CALLABLE_VERSION_DIR);
+  const resolvedTarget = resolve(target);
+  if (resolvedTarget !== expectedTarget) {
+    throw new ServerError('Refusing to remove unexpected Callable runtime directory', { status: 400 });
+  }
+
+  const rootStat = await lstatOrNull(resolvedRoot);
+  if (!rootStat) return describeCallableRuntime(resolvedTarget);
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+    throw new ServerError('Refusing to remove Callable runtime through symlinked or non-directory tools root', { status: 400 });
+  }
+
+  // Walk every ancestor below allowedRoot and the target itself with lstat so
+  // symlinked parents, dangling symlinks, or symlink targets fail closed.
+  for (const step of [expectedParent, expectedTarget]) {
+    const stat = await lstatOrNull(step);
+    if (!stat) return describeCallableRuntime(resolvedTarget);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new ServerError('Refusing to remove Callable runtime through symlink or non-directory path', { status: 400 });
+    }
+  }
+
+  let realRoot;
+  let realParent;
+  let realTarget;
+  try {
+    [realRoot, realParent, realTarget] = await Promise.all([
+      realpath(resolvedRoot),
+      realpath(expectedParent),
+      realpath(expectedTarget),
+    ]);
+  } catch (error) {
+    if (error.code === 'ENOENT') return describeCallableRuntime(resolvedTarget);
+    throw error;
+  }
+
+  const expectedRealParent = join(realRoot, CALLABLE_ROOT_DIR);
+  const expectedRealTarget = join(expectedRealParent, CALLABLE_VERSION_DIR);
+  if (realParent !== expectedRealParent || realTarget !== expectedRealTarget) {
+    throw new ServerError('Refusing to remove Callable runtime outside verified tools directory', { status: 400 });
+  }
+
+  await rm(realTarget, { recursive: true, force: true });
+  return describeCallableRuntime(realTarget);
+}
+
+export async function removeCallableRuntime() {
+  return installFlights.run('remove', async () => ({
+    available: CALLABLE_BROWSER_VERIFIED,
+    ...await removeCallableAssets(),
+  }));
 }

@@ -102,7 +102,7 @@ export default function SoftwareAutoMaintenancePanel() {
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((open) => !open)}
-        className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-port-bg/40 focus:outline-none focus-visible:ring-1 focus-visible:ring-port-accent"
+        className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-port-bg/40 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-accent"
       >
         <span className="flex min-w-0 items-center gap-2 text-xs font-medium uppercase tracking-wide text-gray-300">
           <ChevronRight size={14} className={`shrink-0 text-gray-400 transition-transform ${expanded ? 'rotate-90' : ''}`} />

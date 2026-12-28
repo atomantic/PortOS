@@ -87,8 +87,8 @@ export default function SongScoreParts({ songId, baseScore = '', baseDirty = fal
     toast.success(`Derived ${n} harmony part${n === 1 ? '' : 's'} — review & Save`);
   };
 
-  const labelInput = 'flex-1 min-w-0 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-none';
-  const selectCls = 'bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-gray-300 focus:border-port-accent focus:outline-none';
+  const labelInput = 'flex-1 min-w-0 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-hidden';
+  const selectCls = 'bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-gray-300 focus:border-port-accent focus:outline-hidden';
 
   return (
     <section>
@@ -195,7 +195,7 @@ export default function SongScoreParts({ songId, baseScore = '', baseDirty = fal
                     aria-label="Part notation"
                     rows={6}
                     spellCheck={false}
-                    className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none font-mono leading-relaxed"
+                    className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden font-mono leading-relaxed"
                   />
                 )}
               </div>

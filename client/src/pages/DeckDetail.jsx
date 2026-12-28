@@ -436,7 +436,7 @@ function DeckEditor({ id }) {
             onChange={nameDraft.onChange}
             onBlur={nameDraft.onBlur}
             maxLength={120}
-            className="w-full bg-transparent text-xl font-semibold text-white border-b border-transparent hover:border-port-border focus:border-port-accent focus:outline-none"
+            className="w-full bg-transparent text-xl font-semibold text-white border-b border-transparent hover:border-port-border focus:border-port-accent focus:outline-hidden"
           />
           <div className="flex items-center gap-3 text-xs text-gray-400 flex-wrap">
             <Pill tone="context" size="xs">{DECK_KIND_LABELS[deck.kind] || deck.kind}</Pill>

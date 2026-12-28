@@ -454,7 +454,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
           onChange={e => setSearchQuery(e.target.value)}
           aria-label="Search drills"
           placeholder="Search drills by name or description..."
-          className="w-full min-h-[44px] rounded-lg border border-port-border bg-port-card pl-9 pr-11 py-2 text-sm text-port-text placeholder-port-text-muted focus:border-port-accent focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+          className="w-full min-h-[44px] rounded-lg border border-port-border bg-port-card pl-9 pr-11 py-2 text-sm text-port-text placeholder-port-text-muted focus:border-port-accent focus:outline-hidden [&::-webkit-search-cancel-button]:hidden"
         />
         {searchQuery && (
           <button
