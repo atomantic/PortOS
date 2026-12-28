@@ -518,7 +518,7 @@ export default function SoftwareTab() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
             {hiddenCount > 0 || showAll
-              ? <button type="button" onClick={toggleAll} className="min-h-[36px] text-port-accent hover:text-white">{showAll ? 'Hide not installed' : `Show ${hiddenCount} not installed`}</button>
+              ? <button type="button" onClick={toggleAll} aria-expanded={showAll} className="min-h-[36px] text-port-accent hover:text-white">{showAll ? 'Hide not installed' : `Show ${hiddenCount} not installed`}</button>
               : <span />}
             {showAll && (
               <input id="software-filter" value={filter} onChange={(event) => setFilter(event.target.value)}

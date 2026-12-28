@@ -141,6 +141,7 @@ export function SharingTab() {
   // already have.
   const [visualCandidates, setVisualCandidates] = useState({ image: undefined, video: undefined });
   const [visualAttempt, setVisualAttempt] = useState(0);
+  const [bulkAnnouncement, setBulkAnnouncement] = useState('');
   const [retryingVisualCandidates, setRetryingVisualCandidates] = useState(false);
 
   // Readiness inspection can touch the model cache, so keep it off the
@@ -184,15 +185,21 @@ export function SharingTab() {
   // Bulk toggle: "all" selects every ready model (not-ready ones can't be
   // newly shared), "none" clears every selection including not-ready ones.
   const setAllModels = (enable) => {
-    setProviderModels(enable
+    const nextModels = enable
       ? musicEngines.flatMap((engine) => (engine.models || [])
         .filter((model) => modelReady(engine, model))
         .map((model) => ({ engine: engine.id, modelId: model.id })))
-      : []);
-    setProviderVisualModels(Object.fromEntries(VISUAL_KINDS.map(({ kind }) => [kind, enable
+      : [];
+    const nextVisualModels = Object.fromEntries(VISUAL_KINDS.map(({ kind }) => [kind, enable
       ? (visualCandidates[kind] || []).filter((candidate) => candidate.ready)
         .map((candidate) => ({ engine: candidate.engine, modelId: candidate.modelId }))
-      : []])));
+      : []]));
+    setProviderModels(nextModels);
+    setProviderVisualModels(nextVisualModels);
+    const selectedCount = nextModels.length + Object.values(nextVisualModels).reduce((count, models) => count + models.length, 0);
+    setBulkAnnouncement(enable
+      ? `${selectedCount} ready model${selectedCount === 1 ? '' : 's'} selected for sharing.`
+      : 'All models cleared from the sharing selection.');
   };
 
   const toggleVisualModel = (kind, candidate, checked) => {
@@ -355,6 +362,7 @@ export function SharingTab() {
               Disable all
             </button>
           </div>
+          <p role="status" className="sr-only">{bulkAnnouncement}</p>
 
           <fieldset>
             <legend className="block text-xs uppercase tracking-wider text-gray-500 mb-2">Allowed audio models</legend>

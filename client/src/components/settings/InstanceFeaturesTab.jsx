@@ -174,7 +174,7 @@ export function InstanceFeaturesTab() {
   if (error) {
     return (
       <div className="space-y-3 max-w-3xl">
-        <p className="text-sm text-port-error">{error.message || 'Failed to load instance features'}</p>
+        <p role="alert" className="text-sm text-port-error">{error.message || 'Failed to load instance features'}</p>
         <button
           type="button"
           onClick={reload}

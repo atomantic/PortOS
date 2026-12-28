@@ -36,6 +36,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Telegram forwarding settings', () => {
+  it('exposes headings for the integration method and notification types', async () => {
+    getTelegramStatus.mockResolvedValue({ connected: true, availableForwardTypes: choices });
+    render(<TelegramTab />, { wrapper: MemoryRouter });
+    expect(await screen.findByRole('heading', { level: 2, name: 'Integration Method' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Forward Notification Types' })).toBeInTheDocument();
+  });
+
   it('documents every manual bot command', async () => {
     getTelegramStatus.mockResolvedValue({ connected: false });
     render(<TelegramTab />, { wrapper: MemoryRouter });

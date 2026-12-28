@@ -137,7 +137,10 @@ describe('Settings › Software', () => {
     expect(screen.getByText('1 actionable')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Video download/ })).toHaveAttribute('href', '/devtools/video-download');
     expect(screen.queryByText('Codex CLI')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show 1 not installed' }));
+    const toggle = screen.getByRole('button', { name: 'Show 1 not installed' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByText('Codex CLI')).toBeInTheDocument();
   });
 
