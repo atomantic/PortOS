@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { setupTimeMachine } from '../setup-timemachine.js';
-import { confirmOnTty, createFilePreference, TIME_MACHINE_EXCLUDED_DIRS } from './timeMachineExclude.js';
+import { confirmOnTty, createFilePreference, excludeFromTimeMachine, TIME_MACHINE_EXCLUDED_DIRS } from './timeMachineExclude.js';
 
 const root = resolve(tmpdir(), 'portos-time-machine-fixture-not-created');
 const dataPaths = [
@@ -35,6 +35,10 @@ const setup = (options = {}) => setupTimeMachine(root, {
   platform: 'darwin', env: {}, log: vi.fn(), exists: () => true, mkdir: vi.fn(),
   preference: memoryPreference(), confirm: vi.fn(), ...options,
 });
+// Fake `tmutil isexcluded <paths...>`: one `[Excluded]|[Included]|[UNKNOWN] <path>` line per argument, as the real tool prints.
+const tmutilAnswers = (args, state = () => 'Included') => args.slice(1)
+  .map(path => `[${state(path)}] ${path}`).join('\n');
+const isExcludedCalls = run => run.mock.calls.filter(([command, args]) => command === 'tmutil' && args[0] === 'isexcluded');
 
 describe('Time Machine setup backup boundary', () => {
   it('does not spawn on unsupported platforms or when opted out', () => {
@@ -50,7 +54,7 @@ describe('Time Machine setup backup boundary', () => {
     const run = vi.fn((command, args) => {
       calls.push([command, ...args]);
       const path = args.at(-1);
-      if (command === 'tmutil') return { status: 0, stdout: `${excluded.has(path) ? '[Excluded]' : '[Included]'} ${path}` };
+      if (command === 'tmutil') return { status: 0, stdout: tmutilAnswers(args, p => excluded.has(p) ? 'Excluded' : 'Included') };
       if (args[0] === '-v') return { status: 0 };
       excluded.add(path);
       return { status: 0 };
@@ -136,7 +140,7 @@ describe('Time Machine setup backup boundary', () => {
 
     it('does not ask when everything is already excluded', () => {
       const confirm = vi.fn();
-      const run = vi.fn((command, args) => ({ status: 0, stdout: `[Excluded] ${args.at(-1)}` }));
+      const run = vi.fn((command, args) => ({ status: 0, stdout: tmutilAnswers(args, () => 'Excluded') }));
       expect(setup({ run, preference: memoryPreference(null), confirm }).status).toBe('present');
       expect(confirm).not.toHaveBeenCalled();
     });
@@ -163,7 +167,7 @@ describe('Time Machine setup backup boundary', () => {
     const preference = { ...memoryPreference(), added: () => new Set(added), markAdded: vi.fn(paths => paths.forEach(p => added.add(p))) };
     const present = new Set();
     const run = vi.fn((command, args) => command === 'tmutil'
-      ? { status: 0, stdout: present.has(args[1]) ? '[Excluded]' : '[UNKNOWN]' }
+      ? { status: 0, stdout: tmutilAnswers(args, p => present.has(p) ? 'Excluded' : 'UNKNOWN') }
       : { status: 0 });
     const mkdir = vi.fn(path => present.add(path));
     const exists = path => present.has(path);
@@ -183,7 +187,7 @@ describe('Time Machine setup backup boundary', () => {
     preference.markAdded([...TIME_MACHINE_EXCLUDED_DIRS, 'data/video-thumbnails']);
     let removalStatus = 1;
     const run = vi.fn((command, args) => {
-      if (command === 'tmutil') return { status: 0, stdout: '[Excluded]' };
+      if (command === 'tmutil') return { status: 0, stdout: tmutilAnswers(args, () => 'Excluded') };
       return args[0] === '-v' ? { status: 0 } : { status: removalStatus, stderr: 'Operation not permitted' };
     });
     const changes = () => run.mock.calls.filter(([command, args]) => command === 'sudo' && args[0] === '--').map(([, args]) => args);
@@ -205,8 +209,8 @@ describe('Time Machine setup backup boundary', () => {
   });
 
   it('retains missing-path and process errors as retryable setup warnings', () => {
-    const run = vi.fn((command) => command === 'tmutil'
-      ? { status: 1, stdout: '[Excluded]', stderr: 'No such file or directory' }
+    const run = vi.fn((command, args) => command === 'tmutil'
+      ? { status: 1, stdout: tmutilAnswers(args, () => 'Excluded'), stderr: 'No such file or directory' }
       : { status: null, error: new Error('spawn sudo ENOENT') });
     const result = setup({ run });
     expect(result.status).toBe('partial');
@@ -221,5 +225,85 @@ describe('Time Machine setup backup boundary', () => {
     expect(run.mock.calls.filter(([command, args]) => command === 'sudo' && args[0] === '--')).toHaveLength(TIME_MACHINE_EXCLUDED_DIRS.length);
     run.mockImplementation(() => { throw new Error('runner unavailable'); });
     expect(setup({ run }).failures[0].error).toBe('runner unavailable');
+  });
+
+  describe('one tmutil isexcluded call for all folders', () => {
+    it('starts at most one isexcluded process per setup run', () => {
+      const run = vi.fn((command, args) => command === 'tmutil'
+        ? { status: 0, stdout: tmutilAnswers(args, () => 'Excluded') } : { status: 0 });
+      setup({ run });
+      expect(isExcludedCalls(run)).toHaveLength(1);
+      expect(isExcludedCalls(run)[0][1]).toHaveLength(TIME_MACHINE_EXCLUDED_DIRS.length + 1);
+    });
+
+    it('starts no isexcluded process when no folder exists', () => {
+      const run = vi.fn(() => ({ status: 0 }));
+      expect(setup({ run, exists: () => false, preference: memoryPreference('declined') }).status).toBe('declined');
+      expect(isExcludedCalls(run)).toHaveLength(0);
+    });
+
+    it('treats excluded, included, unknown and missing folders as before, in one call', () => {
+      const excludedPath = resolve(root, 'data/cache');
+      const unknownPath = resolve(root, 'data/python');
+      const missingPath = resolve(root, 'tmp');
+      const run = vi.fn((command, args) => command === 'tmutil'
+        ? { status: 0, stdout: tmutilAnswers(args, p => p === excludedPath ? 'Excluded' : p === unknownPath ? 'UNKNOWN' : 'Included') }
+        : { status: 0 });
+      const exists = path => path !== missingPath;
+      const preference = { ...memoryPreference('accepted'), added: () => new Set(['tmp']), markAdded: vi.fn() };
+      const result = setup({ run, exists, preference });
+      expect(isExcludedCalls(run)).toHaveLength(1);
+      const added = run.mock.calls.filter(([command, args]) => command === 'sudo' && args[0] === '--').map(([, args]) => args.at(-1));
+      expect(added).not.toContain(excludedPath);
+      expect(added).toContain(unknownPath);
+      expect(added).toContain(resolve(root, 'data/browser-profile'));
+      expect(result.excluded).toBe(2);
+    });
+
+    it('matches on the whole path, so an excluded path that ends with a checked path does not count', () => {
+      const installRoot = resolve(tmpdir(), 'portos-tm-suffix');
+      const checked = resolve(installRoot, 'data/cache');
+      const run = vi.fn((command, args) => command === 'tmutil'
+        ? { status: 0, stdout: `[Excluded] ${resolve(tmpdir(), 'elsewhere', 'data/cache')}\n[Included] ${checked}` }
+        : { status: 0 });
+      const preference = { ...memoryPreference('declined'), added: () => new Set() };
+      const result = excludeFromTimeMachine(installRoot, { platform: 'darwin', env: {}, run, exists: () => true, preference });
+      expect(result.excluded).toBe(0);
+      expect(result.status).toBe('declined');
+    });
+
+    it('keeps a path with spaces intact in the single call and in the answers', () => {
+      const installRoot = resolve(tmpdir(), 'portos tm fixture with spaces');
+      const spaced = resolve(installRoot, 'data/cache');
+      const run = vi.fn((command, args) => command === 'tmutil'
+        ? { status: 0, stdout: tmutilAnswers(args, p => p === spaced ? 'Excluded' : 'Included') }
+        : { status: 0 });
+      const result = excludeFromTimeMachine(installRoot, { platform: 'darwin', env: {}, run, exists: () => true, preference: memoryPreference('accepted') });
+      expect(isExcludedCalls(run)).toHaveLength(1);
+      expect(isExcludedCalls(run)[0][1]).toContain(spaced);
+      expect(result.excluded).toBe(1);
+      expect(run.mock.calls.some(([command, args]) => command === 'sudo' && args.at(-1) === spaced)).toBe(false);
+    });
+
+    it('leaves every checked path pending when the single call exits nonzero', () => {
+      const run = vi.fn((command, args) => command === 'tmutil'
+        ? { status: 1, stdout: tmutilAnswers(args, () => 'Excluded'), stderr: 'tmutil failed' }
+        : { status: 0 });
+      const result = setup({ run });
+      expect(isExcludedCalls(run)).toHaveLength(1);
+      expect(result.excluded).toBe(0);
+      expect(run.mock.calls.filter(([command, args]) => command === 'sudo' && args[0] === '--')).toHaveLength(TIME_MACHINE_EXCLUDED_DIRS.length);
+    });
+
+    it('a throwing tmutil call records failures and does not stop setup', () => {
+      const run = vi.fn((command, args) => {
+        if (command === 'tmutil') throw new Error('tmutil missing');
+        return { status: 0 };
+      });
+      const result = setup({ run });
+      expect(isExcludedCalls(run)).toHaveLength(1);
+      expect(result.failures[0].error).toBe('tmutil missing');
+      expect(run.mock.calls.filter(([command, args]) => command === 'sudo' && args[0] === '--')).toHaveLength(TIME_MACHINE_EXCLUDED_DIRS.length);
+    });
   });
 });
