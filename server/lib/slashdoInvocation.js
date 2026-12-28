@@ -14,6 +14,7 @@
  * invocation when the prompt is built. Every host gets the bundled procedure
  * regardless of a global install; pinned reviewer choices prune unreachable variants.
  */
+import { dirname, join } from 'node:path';
 import { isTruthyMeta } from './metadataFlags.js';
 import { isClaudeProvider, isOpencodeProvider } from './provider/providerModels.js';
 import { inferTuiCommand } from './provider/providerVendors.js';
@@ -562,6 +563,7 @@ export function oversizedBodyPointer(bodyPath, body) {
  *   (restating would duplicate every suffix)
  * @param {string} [opts.reviewerEffortNote=''] - per-reviewer effort prose; non-empty
  *   only when `reviewWith` is NOT emitted (its `~effort=` suffix carries it otherwise)
+ * @param {boolean} [opts.nativeLane=false] - procedure carries the native Xcode helper (including transitive staged assets)
  * @param {boolean} [opts.includeTaskContext=false] - keep the task-context bridge
  *   even with explicit flags
  * @returns {string} markdown section, or '' when `resolved` is null
@@ -571,6 +573,7 @@ export function buildSlashdoSection(resolved, body = null, {
   delegatesPath = null,
   reviewWith = '',
   reviewerEffortNote = '',
+  nativeLane = false,
   includeTaskContext = false,
   explicitReviewWith = false,
 } = {}) {
@@ -612,8 +615,12 @@ export function buildSlashdoSection(resolved, body = null, {
   }
   // An eager fallback can carry the native recipe but not its executable.
   // Keep unrelated/non-native steps available; never bypass an unavailable lane.
-  if (body?.includes('native-xcode.')) {
-    lines.push('', 'If this workflow reaches native Xcode validation and its pinned native-xcode.sh helper is missing or unreadable, report native validation blocked and restage the workflow on a healthy PortOS install. Do not bypass the lane with raw xcodebuild.');
+  if (nativeLane) {
+    if (bodyPath) {
+      const helper = join(dirname(bodyPath), 'lib/native-xcode.sh');
+      lines.push('', `For native Xcode validation only, use the pinned helper at \`${helper}\`. When invoking a repository validation entrypoint that supports the override, set \`SLASHDO_NATIVE_XCODE\` to that exact absolute path (quoted for the shell) on the command; do not select a globally installed helper. Preserve the complete repository validation gate.`);
+    }
+    lines.push('', 'If this workflow reaches native Xcode validation and its pinned native-xcode.sh helper is not staged or is missing or unreadable, report native validation blocked and restage the workflow on a healthy PortOS install. Do not bypass the lane with raw xcodebuild or an unpinned helper.');
   }
   if (body && bodyPath) {
     lines.push('', oversizedBodyPointer(bodyPath, body),

@@ -167,7 +167,7 @@ export async function stageSlashdoDelegateIndex(command, { slashdoDir = DEFAULT_
       entries.push(`- /do:${name}: \`${path}\``);
     }
     if (!entries.length) return null;
-    const index = ['# Pinned slashdo delegation entrypoints', 'Read only the selected procedure and pass the original delegated arguments. Resolve each supporting path relative to the file containing it; invoke shell assets using the resolved absolute path without changing the managed repository working directory. Do not load installed workflow files, even when the procedure names an installed path.', ...entries.sort()].join('\n');
+    const index = ['# Pinned slashdo delegation entrypoints', 'Read only the selected procedure and pass the original delegated arguments. Resolve each supporting path relative to the file containing it; invoke shell assets using the resolved absolute path without changing the managed repository working directory. For native Xcode validation, use the delegated procedure pinned native-xcode.sh asset and set SLASHDO_NATIVE_XCODE to its resolved absolute path for repository validation entrypoints supporting that override. If the pinned helper cannot be resolved, report native validation blocked rather than using raw xcodebuild or another installed helper. Preserve the repository gate. Do not load installed workflow files, even when the procedure names an installed path.', ...entries.sort()].join('\n');
     return writeResolvedSlashdoBody('slashdo-delegates', index);
   })();
   delegateIndexes.set(key, work);
