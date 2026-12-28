@@ -32,7 +32,7 @@ export default function PlaylistLibrarySection({
       {canLoad && error && storedPlaylists.length === 0 ? (
         <ListLoadError what={errorWhat} error={error} onRetry={loadPlaylists} retrying={loading} />
       ) : canLoad && loading ? (
-        <StackedCardsSkeleton label={loadingLabel} cards={2} />
+        <StackedCardsSkeleton label={`${loadingLabel || 'Loading playlists'}`} cards={2} />
       ) : storedPlaylists.length > 0 ? (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500">
