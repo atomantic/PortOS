@@ -35,10 +35,17 @@ and the original perpetual mode available; it does not change their scheduling.
 
 Turn on **One PR per swarm** (next to Swarm Mode) to ship each swarm as a
 single PR instead of one PR per issue. Each fan-out agent claims its issue and
-commits locally after its local review, without pushing. The orchestrator then
-merges the finished `claim/issue-<num>` branches into one `claim/batch-…`
-branch, resolves conflicts between them locally, validates the combined head,
-runs the local reviewers on the combined diff, and opens one PR with a `Closes #<num>` line per issue. That PR goes through the
+commits locally after its local review, without pushing. Workers run focused
+checks for their own changes and defer redundant whole-project builds and test
+suites. The orchestrator then merges the finished `claim/issue-<num>` branches
+into one `claim/batch-…` branch, resolves conflicts locally, runs the local
+reviewers on the combined diff, and runs the repository’s aggregate local
+build/test gate once on the final combined head. This applies to Xcode and
+non-Xcode projects; native validation uses the shared build lane. Mandatory
+per-worktree checks and hosted CI remain required. A single finished child or
+a conflict-excluded child runs its deferred gate on its own final head before
+shipping. The orchestrator opens one PR with a `Closes #<num>` line per included
+issue. That PR goes through the
 task's configured PR, review and merge (or hand-off) settings. An issue whose
 conflict cannot be resolved without dropping its intended behavior ships on its
 own PR afterwards, under the same PR settings. This saves CI runs and avoids merge conflicts between sibling

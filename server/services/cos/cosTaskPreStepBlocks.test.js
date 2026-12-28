@@ -355,8 +355,35 @@ describe('resolveSwarmBlock', () => {
       expect(phaseC).toContain('even when every merge was clean');
     });
 
+    it.each([
+      ['claim-issue', false, false],
+      ['claim-issue', true, false],
+      ['claim-issue', false, true],
+      ['claim-issue-gitlab', false, false],
+      ['claim-issue-gitlab', true, false],
+      ['claim-issue-gitlab', false, true],
+    ])('bundles local validation for %s (handoff %s, review after merge %s)', (type, leaveOpen, reviewAfterMerge) => {
+      const block = resolveSwarmBlock(type, 3, { singlePr: true, leaveOpen, reviewAfterMerge });
+      const phaseB = block.slice(block.indexOf('## Phase B'), block.indexOf('## Phase C'));
+      const phaseC = block.slice(block.indexOf('## Phase C'), block.indexOf('## Phase D'));
+      const phaseD = block.slice(block.indexOf('## Phase D'));
+      expect(phaseB).toContain('focused checks actually run (and any deferred aggregate checks)');
+      expect(phaseB).toContain('Defer redundant whole-project builds, full test suites and broad simulator runs');
+      expect(phaseB).toContain('Keep repository-mandated per-worktree checks');
+      expect(phaseB).toContain('A failed or unavailable required focused check is not a successful handoff');
+      expect(phaseB).toContain('pinned shared native-Xcode lane');
+      expect(phaseC).toContain('first run its deferred repository-required aggregate local build/test gate on its final HEAD');
+      expect(phaseC).toContain('Run the aggregate local build/test gate once in the combined worktree after all children are integrated and review fixes are committed');
+      expect(phaseC).toContain('do not expand a focused/CI-only repository policy');
+      expect(phaseC).toContain('if it cannot pass, preserve the claims and checkout without publishing');
+      expect(phaseC).toContain('A HEAD change before or after publication invalidates affected verification');
+      expect(phaseD).toContain('after running its deferred repository-required aggregate local build/test gate on its final HEAD');
+      expect(phaseD).toContain('required CI on the exact published head');
+    });
+
     it('leaves the per-issue flow unchanged when off', () => {
       expect(resolveSwarmBlock('claim-issue', 3, { singlePr: false })).toBe(resolveSwarmBlock('claim-issue', 3));
+      expect(resolveSwarmBlock('claim-issue', 3)).not.toContain('Bundle local build and test work too');
     });
   });
 
