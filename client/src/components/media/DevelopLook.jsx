@@ -9,6 +9,8 @@ import { previewLookDevelopment } from '../../services/apiFilmStyles.js';
 import { applyLookChanges, LOOK_AXES, LOOK_OBSERVED_AXES } from '../../../../server/lib/film/look/lookDevelopment.js';
 import VisionProviderPicker from '../universe/VisionProviderPicker.jsx';
 import DataTable, { DataTableHead, DataTableHeaderCell } from '../ui/DataTable.jsx';
+import DraftNumber from '../ui/DraftNumber.jsx';
+import { FILM_LOOK_CONTROLS } from '../../lib/filmLook.js';
 
 const field = 'min-h-[44px] min-w-0 rounded border border-port-border bg-port-bg px-2 py-1 text-xs pointer-fine:sm:min-h-0';
 const AXIS_LABEL = Object.fromEntries(LOOK_AXES.map((axis) => [axis.id, axis.label]));
@@ -234,6 +236,7 @@ export default function DevelopLook({
             {!plan.filmLook.changes.length && <p className="text-port-text-muted">No Film Look change suggested.</p>}
             {plan.filmLook.changes.map((change) => {
               const check = checks[change.id];
+              const control = FILM_LOOK_CONTROLS.find((entry) => entry.id === change.id);
               return (
                 <div key={change.id} className="flex flex-wrap items-center gap-2">
                   <label className="inline-flex min-w-0 items-center gap-1">
@@ -242,8 +245,10 @@ export default function DevelopLook({
                   </label>
                   <span className="text-port-text-muted">{String(change.before)} →</span>
                   {typeof change.after === 'number' ? (
-                    <input aria-label={`${change.label} value`} type="number" step={0.01} className={`${field} w-20`} value={check.after}
-                      onChange={(e) => setChecks({ ...checks, [change.id]: { ...check, after: Number(e.target.value) } })} />
+                    <DraftNumber value={check.after} min={control?.min} max={control?.max}
+                      onCommit={(after) => setChecks({ ...checks, [change.id]: { ...check, after } })}>
+                      {(input) => <input aria-label={`${change.label} value`} type="number" step={0.01} className={`${field} w-20`} {...input} />}
+                    </DraftNumber>
                   ) : <span>{String(check.after)}</span>}
                   <span className="w-full text-[11px] text-port-text-muted">{change.evidence}</span>
                 </div>
