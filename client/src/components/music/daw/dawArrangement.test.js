@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { DAW_MAX_SECONDS, DAW_SAMPLE_RATE } from '../../../../../server/lib/daw/dawLimits.js';
-import { dawSessionSchema } from '../../../../../server/lib/daw/dawValidation.js';
 import {
   applyManualStripEdit, arrangementSeconds, audibleLaneIds, barSeconds, clipEnvelope,
   deleteAutomationPoint, duplicateClip, duplicateTimeRange, emptyHistory, evaluateAutomationCurve, HISTORY_LIMIT,
@@ -112,13 +111,13 @@ describe('clip edits', () => {
     const sample = 1 / DAW_SAMPLE_RATE;
     const slowed = clip({ playbackRate, outSec: 2, durationSec: 1 / playbackRate });
     const end = slowed.startSec + slowed.durationSec;
-    const sessionWith = (...clips) => session({ lanes: [lane('a', { clips })] });
-
-    expect(dawSessionSchema.parse(sessionWith(trimClipStart(slowed, end))).lanes[0].clips[0].durationSec).toBeCloseTo(sample);
+    const trimmed = trimClipStart(slowed, end);
+    expect(trimmed.durationSec).toBeCloseTo(sample);
+    expect(trimmed.outSec - trimmed.inSec).toBeGreaterThanOrEqual(sample);
     expect(splitClip(slowed, slowed.startSec + sample)).toBeNull();
     expect(splitClip(slowed, end - sample)).toBeNull();
     const parts = splitClip(slowed, slowed.startSec + slowed.durationSec / 2, ids('clip-b'));
-    expect(dawSessionSchema.parse(sessionWith(...parts)).lanes[0].clips).toHaveLength(2);
+    expect(parts).toHaveLength(2);
   });
 
   it('keeps fast one-sample clips and their fades within saveable bounds', () => {
@@ -126,8 +125,7 @@ describe('clip edits', () => {
     const single = clip({ inSec: 0, outSec: sample, durationSec: sample, fadeInSec: sample, fadeOutSec: sample });
     const edits = [setClipRate(single, 4), toggleClipLoop({ ...single, playbackRate: 4, loop: true }), trimClipEnd({ ...single, playbackRate: 4 }, single.startSec)];
     for (const edited of edits) {
-      const saved = dawSessionSchema.parse(session({ lanes: [lane('a', { clips: [edited] })] }));
-      expect(saved.lanes[0].clips[0].durationSec).toBe(sample);
+      expect(edited).toMatchObject({ durationSec: sample, fadeInSec: sample, fadeOutSec: sample });
     }
   });
 
@@ -142,7 +140,6 @@ describe('clip edits', () => {
       setClipRate(edge, 0.25),
     ];
     for (const edited of edits) {
-      expect(dawSessionSchema.parse(session({ lanes: [lane('a', { clips: [edited] })] })).lanes[0].clips).toHaveLength(1);
       expect(edited.startSec + edited.durationSec).toBeLessThanOrEqual(DAW_MAX_SECONDS);
     }
     expect(splitClip(edge, startSec + 1 + 0.45 / DAW_SAMPLE_RATE)).toBeNull();

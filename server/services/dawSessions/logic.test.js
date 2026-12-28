@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { DAW_MAX_CLIPS_PER_LANE, DAW_MAX_SECONDS, DAW_SAMPLE_RATE } from '../../lib/daw/dawLimits.js';
 import { dawSessionSchema } from '../../lib/daw/dawValidation.js';
 import {
+  moveClip, setClipRate, splitClip, toggleClipLoop, trimClipEnd, trimClipStart,
+} from '../../lib/daw/dawClipEdits.js';
+import {
   applySessionEdits, applySessionPatch, buildSession, createSessionMutation, normalizeSessionRecord, sessionRevision, stripSessionMeta, summarizeEditOp,
 } from './logic.js';
 
@@ -130,6 +133,29 @@ describe('DAW session revisions and client attribution', () => {
   it('summarizes single and multi-op edit labels cleanly', () => {
     expect(summarizeEditOp([{ op: 'mix-lane' }])).toBe('mix-lane');
     expect(summarizeEditOp([{ op: 'mix-lane' }, { op: 'move-clip' }, { op: 'update-master' }])).toBe('mix-lane (+2)');
+  });
+});
+
+describe('DAW autosave schema compatibility', () => {
+  it('accepts arrangement edits after clamping at sample and timeline limits', () => {
+    const session = stripSessionMeta(richSession());
+    const sample = 1 / DAW_SAMPLE_RATE;
+    const slow = clipFixture('slow', { inSec: 1, outSec: 2, playbackRate: 0.25 });
+    const fast = clipFixture('fast', { outSec: sample, durationSec: sample, fadeInSec: 0, fadeOutSec: 0 });
+    const edge = clipFixture('edge', { startSec: DAW_MAX_SECONDS - 1.5 * sample, durationSec: sample, fadeInSec: 0, fadeOutSec: 0 });
+
+    for (const clips of [
+      [trimClipStart(slow, 6)],
+      splitClip(slow, 4, () => 'second-half'),
+      [setClipRate(fast, 4)],
+      [toggleClipLoop({ ...fast, loop: true, playbackRate: 4 })],
+      [moveClip(edge, DAW_MAX_SECONDS + 1)],
+      [trimClipEnd(edge, DAW_MAX_SECONDS + 1, DAW_MAX_SECONDS + 1)],
+      [trimClipEnd({ ...edge, loop: true }, DAW_MAX_SECONDS + 1)],
+      [setClipRate(edge, 0.25)],
+    ]) {
+      expect(dawSessionSchema.parse({ ...session, lanes: [{ ...session.lanes[0], clips }] }).lanes[0].clips).toHaveLength(clips.length);
+    }
   });
 });
 
