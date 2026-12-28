@@ -31,6 +31,7 @@ import {
   __internal
 } from './installState.js';
 import { listPendingMigrations } from '../../scripts/lib/migrationLedger.js';
+import { writeDependencyHashes } from '../../scripts/lib/dependencyReceipts.js';
 import { PATHS } from '../lib/fileUtils.js';
 
 // All external effects are injected, so these tests never touch real git/fs.
@@ -470,5 +471,108 @@ describe('detectStaleDeps (direct)', () => {
     expect(byName.client.reason).toBe('manifest-newer');
     expect(byName.server.reason).toBe('not-installed');
     expect(result.stale).toBe(true);
+  });
+});
+
+describe('detectStaleDeps — saved dependency receipt (contents before file times)', () => {
+  let rootDir;
+  // Exact-path mtimes (no suffix matching), so each workspace's files are explicit.
+  let times;
+  const statFromTimes = async (p) => times[p] ?? null;
+  const p = (...parts) => join(rootDir, ...parts);
+  const write = (rel, text) => {
+    mkdirSync(join(rootDir, rel, '..'), { recursive: true });
+    writeFileSync(join(rootDir, rel), text);
+  };
+  // Both workspaces installed at t=200 (receipt), manifests written at t=100.
+  const installedTimes = () => ({
+    [p('client', 'package.json')]: 100,
+    [p('client', 'package-lock.json')]: 100,
+    [p('client', 'node_modules', '.package-lock.json')]: 200,
+    [p('server', 'package.json')]: 100,
+    [p('server', 'package-lock.json')]: 100,
+    [p('server', 'node_modules', '.package-lock.json')]: 200,
+    [p('client', 'dist', 'index.html')]: 500,
+  });
+  const optsFor = (overrides = {}) => ({
+    rootDir,
+    boot: 'abc',
+    getCurrentCommit: async () => 'abc',
+    isAncestor: async () => false,
+    statMtime: statFromTimes,
+    clientSourceNewer: async () => false,
+    listPending: async () => [],
+    getSubmoduleState: async () => ({ stale: false, paths: [] }),
+    ...overrides,
+  });
+  const recordInstall = () => {
+    write('client/package.json', '{"name":"client"}');
+    write('client/package-lock.json', '{"lockfileVersion":3}');
+    write('server/package.json', '{"name":"server"}');
+    write('server/package-lock.json', '{"lockfileVersion":3}');
+    writeDependencyHashes(rootDir);
+  };
+
+  beforeEach(() => {
+    rootDir = mkdtempSync(join(tmpdir(), 'deps-receipt-'));
+    times = installedTimes();
+  });
+  afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
+
+  it('treats a workspace with newer file times but unchanged contents as in sync', async () => {
+    recordInstall();
+    // git checkout rewrote the manifests: same bytes, newer times.
+    times[p('client', 'package.json')] = 300;
+    times[p('server', 'package.json')] = 300;
+    const state = await getInstallState(optsFor());
+    expect(state.staleDeps.stale).toBe(false);
+    expect(state.staleDeps.workspaces.every(w => !w.stale)).toBe(true);
+    expect(state.outOfSync).toBe(false);
+  });
+
+  it('still reports a changed manifest that was not installed as manifest-newer', async () => {
+    recordInstall();
+    write('server/package.json', '{"name":"server","dependencies":{"x":"1.0.0"}}');
+    times[p('server', 'package.json')] = 300;
+    const state = await getInstallState(optsFor());
+    expect(state.staleDeps.workspaces.find(w => w.name === 'server')).toEqual({ name: 'server', stale: true, reason: 'manifest-newer' });
+    expect(state.outOfSync).toBe(true);
+  });
+
+  it('still reports a changed lockfile that was not installed as lockfile-newer', async () => {
+    recordInstall();
+    write('client/package-lock.json', '{"lockfileVersion":3,"packages":{}}');
+    times[p('client', 'package-lock.json')] = 200 + 120000;
+    const state = await getInstallState(optsFor());
+    expect(state.staleDeps.workspaces.find(w => w.name === 'client')).toEqual({ name: 'client', stale: true, reason: 'lockfile-newer' });
+    expect(state.outOfSync).toBe(true);
+  });
+
+  it('still reports a changed .npmrc as stale even when the manifest times are unchanged', async () => {
+    recordInstall();
+    write('client/.npmrc', 'registry=https://registry.example.test/\n');
+    times[p('client', 'package.json')] = 300;
+    const state = await getInstallState(optsFor());
+    expect(state.staleDeps.workspaces.find(w => w.name === 'client')).toEqual({ name: 'client', stale: true, reason: 'manifest-newer' });
+  });
+
+  it('keeps a missing install receipt as not-installed even when the hashes match', async () => {
+    recordInstall();
+    delete times[p('server', 'node_modules', '.package-lock.json')];
+    const state = await getInstallState(optsFor());
+    expect(state.staleDeps.workspaces.find(w => w.name === 'server')).toEqual({ name: 'server', stale: true, reason: 'not-installed' });
+    expect(state.outOfSync).toBe(true);
+  });
+
+  it('uses file times as before when there is no saved record', async () => {
+    write('client/package.json', '{"name":"client"}');
+    write('server/package.json', '{"name":"server"}');
+    // In sync by time: receipts newer than manifests.
+    let state = await getInstallState(optsFor());
+    expect(state.staleDeps.stale).toBe(false);
+    // Manifest newer than receipt with no record: still stale.
+    times[p('server', 'package.json')] = 300;
+    state = await getInstallState(optsFor());
+    expect(state.staleDeps.workspaces.find(w => w.name === 'server')).toEqual({ name: 'server', stale: true, reason: 'manifest-newer' });
   });
 });
