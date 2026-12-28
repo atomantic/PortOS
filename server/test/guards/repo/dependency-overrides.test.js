@@ -1,11 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import { join } from 'node:path';
-import { discoverWorkspaces } from '../../../../scripts/trusted-rebuilds.js';
 import { guardCorpus, readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 const MANIFESTS = [
   'server/package.json',
-  'client/package.json'
+  'client/package.json',
+  'server/runtimes/remote-desktop/package.json',
+  'server/runtimes/signal-snapshot/package.json',
+  'server/runtimes/stitch/package.json',
+  'server/runtimes/telegram/package.json',
+  'server/runtimes/vivix-live/package.json',
+  'server/runtimes/whatsapp/package.json'
 ];
 
 const readOverrides = (rel) => {
@@ -52,10 +57,8 @@ const overrideTargetNames = (overrides, into = []) => {
 // working tree. What ships in the repo is the thing under governance.
 const trackedLockfiles = () => new Set(guardCorpus().indexed(['*package-lock.json']).map(({ path }) => path));
 
-const workspacePrefix = (label) => (label === 'root' ? '' : `${label}/`);
-
-// PortOS pins security fixes for transitive dependencies as `overrides` in three
-// independent manifests (root, server/, client/) — each with its own
+// PortOS pins security fixes for transitive dependencies as `overrides` in several
+// independent manifests (server/, client/, server/runtimes/*) — each with its own
 // lockfile, so npm resolves each tree separately. The recurring failure (issue #2848) is that a
 // CVE gets pinned in one manifest and the others quietly keep the vulnerable
 // version: `brace-expansion` sat at the patched 5.0.6 in server/ while root and
@@ -189,15 +192,14 @@ describe('dependency override parity across manifests (#2848)', () => {
   // root/server/client, so `autofixer/` (a fourth npm install prefix with its own
   // tracked lockfile) sat outside every one of them and quietly resolved
   // path-to-regexp@8.4.0 / qs@6.15.2 while server/ enforced 8.4.2 / 6.15.3
-  // (issue #5658). MANIFESTS is a hand-written list; this derives the roster from
-  // the same `discoverWorkspaces()` the install-script allowlist uses, so a new
-  // workspace added later fails here instead of silently inheriting no governance.
+  // (issue #5658). MANIFESTS is a hand-written list, so check it against every
+  // tracked lockfile: a new install prefix, nested ones such as server/runtimes/*
+  // included, fails here instead of silently inheriting no governance.
   it('governs every workspace manifest that ships its own lockfile', () => {
-    const tracked = trackedLockfiles();
-    const ungoverned = discoverWorkspaces()
-      .map(workspacePrefix)
-      .filter((prefix) => tracked.has(`${prefix}package-lock.json`))
-      .map((prefix) => `${prefix}package.json`)
+    const tracked = [...trackedLockfiles()];
+    expect(tracked.length).toBeGreaterThan(0);
+    const ungoverned = tracked
+      .map((lockRel) => lockRel.replace(/package-lock\.json$/, 'package.json'))
       .filter((manifest) => !MANIFESTS.includes(manifest));
 
     expect(ungoverned).toEqual([]);

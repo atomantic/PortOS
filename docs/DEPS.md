@@ -125,8 +125,8 @@ The Signal bridge installs upstream [signal-cli](https://github.com/AsamK/signal
 
 ## Override Pins (`overrides`)
 
-The [server](../server/package.json) and [client](../client/package.json)
-manifests declare current transitive pins. Check semver headroom before adding
+The [server](../server/package.json), [client](../client/package.json) and
+optional runtime (`server/runtimes/*`) manifests declare current transitive pins. Check semver headroom before adding
 an override. When an advisory raises a required minimum, update the manifest
 and its `MINIMUM_SAFE` entry in `server/test/guards/repo/dependency-overrides.test.js`.
 The guard checks version parity, advisory floors, lockfile resolution and
