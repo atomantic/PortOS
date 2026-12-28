@@ -100,8 +100,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/creative-director/:id/plan',
     '/api/creative-director/:id/treatment',
     '/api/datadog/instances/:id',
-    '/api/human-actions',
-    '/api/human-actions/plans',
     '/api/jira/instances/:id',
     '/api/jira/instances/:id/tickets',
     // server/services/eidoverse/eidoverseControllerDefinitions/riddleLedger.controller.js advertises this action.
