@@ -11,8 +11,8 @@
 import pg from 'pg';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isTestRunner } from './runtimeEnv.js';
-import { assertDatabaseAdmission, createDatabaseMaintenanceJournal } from './databaseMaintenanceJournal.js';
-import { assertDatabasePoolAuthority } from './databaseAuthority.js';
+import { assertDatabaseAdmission, assertDatabaseAdmissionAsync, createDatabaseMaintenanceJournal } from './databaseMaintenanceJournal.js';
+import { assertDatabasePoolAuthority, assertDatabasePoolAuthorityAsync } from './databaseAuthority.js';
 import { createDatabaseRestoreRecovery, databaseRestoreRecoveryError } from './databaseRestoreRecovery.js';
 import { normalizePgParams } from './pgJson.js';
 import { DATABASE_MAINTENANCE_SCHEMA_SQL, databaseMaintenanceSchemaHealthy } from './databaseMaintenanceSchema.js';
@@ -144,8 +144,9 @@ const NORMALIZING_CLIENT_HANDLER = {
   },
 };
 
-// Admission is synchronous, before any pool checkout. A maintenance operation
-// closes admission and drains existing operations (including whole transactions)
+// Admission runs coalesced async filesystem probes before any pool checkout,
+// then re-verifies in-memory maintenance state. A maintenance operation closes
+// admission and drains existing operations (including whole transactions)
 // before touching the schema. Only its async context can run reconciliation.
 const databaseContext = new AsyncLocalStorage();
 const DATABASE_DRAIN_TIMEOUT_MS = 120_000;
@@ -156,7 +157,9 @@ let maintenanceActive = false;
 // (#9725). It outlives this process: while the journal exists, only the
 // maintenance context that adopted the matching operation may use the pool.
 // Exported so the restore service writes the SAME journal this gate reads.
-const restoreRecovery = createDatabaseRestoreRecovery();
+const restoreRecovery = createDatabaseRestoreRecovery(undefined, {
+  onChange: () => invalidateAdmissionProbe(),
+});
 export const databaseRestoreRecovery = restoreRecovery;
 
 /**
@@ -221,26 +224,163 @@ function databaseRestoreBusyError() {
 // maintenance context (or work it started while live) carries one.
 const restoreRecoveryContext = (store) => (store?.active ? store.restoreRecoveryId : undefined);
 
+// Generation-tagged, microtask-sealed coalescing for concurrent admission
+// checks: callers arriving on the same tick share one parallel set of three
+// async stat calls (off-loading I/O and warming the authority cache so
+// readFileSync is avoided on the hot path), and the batch seals before fs I/O
+// begins so late callers arriving after a cutover or fence publication never
+// join an earlier wave's durable guard results. Before each individual
+// operation enters fn() (and with zero awaits in between), databaseOperation()
+// still runs fresh per-operation synchronous fence checks so a cross-process
+// fence published between two operations in the same wave always blocks the
+// second operation. During large concurrent bursts, cooperative turn yielding
+// keeps peak event-loop lag bounded before the final per-operation check runs.
+const ADMISSION_SLICE_BUDGET_MS = 2;
+const ADMISSION_SLICE_CHECK_INTERVAL = 16;
+let admissionGeneration = 0;
+let maintenanceGeneration = 0;
+let pendingAdmissionBatch = null;
+let admissionSliceOps = 0;
+let admissionSliceStart = 0;
+let admissionSliceResetScheduled = false;
+let pendingAdmissionYield = null;
+
+function invalidateAdmissionProbe({ maintenance = false } = {}) {
+  admissionGeneration += 1;
+  if (maintenance) maintenanceGeneration += 1;
+  pendingAdmissionBatch = null;
+}
+
+function ensureAdmissionSliceTracked() {
+  if (admissionSliceResetScheduled) return;
+  admissionSliceResetScheduled = true;
+  admissionSliceOps = 0;
+  admissionSliceStart = performance.now();
+  const handle = setImmediate(() => {
+    admissionSliceResetScheduled = false;
+    admissionSliceOps = 0;
+  });
+  handle.unref?.();
+}
+
+function shouldYieldBeforeFinalAdmission() {
+  if (pendingAdmissionYield) return true;
+  ensureAdmissionSliceTracked();
+  admissionSliceOps += 1;
+  if (admissionSliceOps < ADMISSION_SLICE_CHECK_INTERVAL) return false;
+  if (admissionSliceOps % ADMISSION_SLICE_CHECK_INTERVAL !== 0) return false;
+  return (performance.now() - admissionSliceStart) >= ADMISSION_SLICE_BUDGET_MS;
+}
+
+function yieldAdmissionTurn() {
+  if (!pendingAdmissionYield) {
+    pendingAdmissionYield = new Promise((resolve) => {
+      setImmediate(() => {
+        pendingAdmissionYield = null;
+        admissionSliceResetScheduled = false;
+        admissionSliceOps = 0;
+        resolve();
+      });
+    });
+  }
+  return pendingAdmissionYield;
+}
+
+async function captureGuardError(check) {
+  try {
+    await check();
+    return null;
+  } catch (err) {
+    return err;
+  }
+}
+
+function probeDatabaseAdmission() {
+  if (!pendingAdmissionBatch) {
+    const generation = admissionGeneration;
+    const { promise, resolve } = Promise.withResolvers();
+    const batch = { generation, promise };
+    pendingAdmissionBatch = batch;
+    queueMicrotask(() => {
+      if (pendingAdmissionBatch === batch) pendingAdmissionBatch = null;
+      Promise.all([
+        captureGuardError(() => assertDatabaseAdmissionAsync()),
+        captureGuardError(() => assertDatabasePoolAuthorityAsync(POOL_CONFIG)),
+        captureGuardError(() => restoreRecovery.assertAdmissionAsync()),
+      ]).then((errors) => resolve({ generation, errors }));
+    });
+  }
+  return pendingAdmissionBatch.promise;
+}
+
 async function databaseOperation(fn) {
   assertTestRunnerAdmission();
-  // A process-local restore context cannot bypass a durable cutover fence,
-  // and a pool still naming a cutover's retired backend never reaches it.
-  assertDatabaseAdmission();
-  assertDatabasePoolAuthority(POOL_CONFIG);
   const parent = databaseContext.getStore();
-  if (maintenanceActive && !parent?.active) throw maintenanceError();
-  const restoreRecoveryId = restoreRecoveryContext(parent);
-  if (!restoreRecoveryId) restoreRecovery.assertAdmission();
-  const context = { active: true, restoreRecoveryId };
-  activeOperations += 1;
+  const admittedByActiveParent = Boolean(parent?.active);
+  const initialRestoreRecoveryId = restoreRecoveryContext(parent);
+  const startMaintenanceGeneration = maintenanceGeneration;
+  if (admittedByActiveParent) activeOperations += 1;
+  let counted = admittedByActiveParent;
+  const context = { active: false, restoreRecoveryId: undefined };
   try {
-    return await databaseContext.run(context, () => fn());
-  } catch (err) {
-    throw translateConnectionError(translateExtensionLibraryError(err));
+    // A process-local restore context cannot bypass a durable cutover fence,
+    // and a pool still naming a cutover's retired backend never reaches it.
+    for (;;) {
+      const { generation, errors } = await probeDatabaseAdmission();
+      const [maintenanceErr, authorityErr, restoreRecoveryErr] = errors;
+      if (maintenanceErr) throw maintenanceErr;
+      if (authorityErr) throw authorityErr;
+      // Fail closed if maintenance is active or ran to completion while the
+      // async admission probe was in flight, so an ordinary caller never
+      // proceeds across a maintenance generation on stale probe results.
+      if (!admittedByActiveParent && !parent?.active
+        && (maintenanceActive || maintenanceGeneration !== startMaintenanceGeneration)) {
+        throw maintenanceError();
+      }
+      // If a restore fence changed while this wave was in flight, discard the
+      // stale durable guard results and re-probe before admitting.
+      if (generation !== admissionGeneration) continue;
+      const restoreRecoveryId = restoreRecoveryContext(parent) ?? initialRestoreRecoveryId;
+      if (!restoreRecoveryId && restoreRecoveryErr) throw restoreRecoveryErr;
+      let yieldedGenerationStale = false;
+      while (shouldYieldBeforeFinalAdmission()) {
+        await yieldAdmissionTurn();
+        if (generation !== admissionGeneration) {
+          yieldedGenerationStale = true;
+          break;
+        }
+      }
+      if (yieldedGenerationStale) continue;
+      // Fresh per-operation synchronous verification with zero awaits before
+      // entering fn(), so a fence published by another process or between two
+      // operations in the same wave always blocks subsequent pool operations.
+      assertDatabaseAdmission();
+      assertDatabasePoolAuthority(POOL_CONFIG);
+      if (!admittedByActiveParent && !parent?.active
+        && (maintenanceActive || maintenanceGeneration !== startMaintenanceGeneration)) {
+        throw maintenanceError();
+      }
+      const finalRestoreRecoveryId = restoreRecoveryContext(parent) ?? initialRestoreRecoveryId;
+      if (!finalRestoreRecoveryId) restoreRecovery.assertAdmission();
+      context.restoreRecoveryId = finalRestoreRecoveryId;
+      break;
+    }
+    context.active = true;
+    if (!counted) {
+      activeOperations += 1;
+      counted = true;
+    }
+    try {
+      return await databaseContext.run(context, () => fn());
+    } catch (err) {
+      throw translateConnectionError(translateExtensionLibraryError(err));
+    }
   } finally {
     context.active = false;
-    activeOperations -= 1;
-    if (activeOperations === 0) resolveDatabaseDrain?.();
+    if (counted) {
+      activeOperations -= 1;
+      if (activeOperations === 0) resolveDatabaseDrain?.();
+    }
   }
 }
 
@@ -277,10 +417,12 @@ export async function withDatabaseMaintenance(fn, { restoreRecoveryId } = {}) {
   if (restoreRecoveryId === undefined) restoreRecovery.assertAdmission();
   else if (restoreRecovery.read()?.id !== restoreRecoveryId) throw databaseRestoreRecoveryError();
   maintenanceActive = true;
+  invalidateAdmissionProbe({ maintenance: true });
   const context = { active: true, restoreRecoveryId };
   const adoptRestoreRecovery = (id) => {
     if (!context.active || restoreRecovery.read()?.id !== id) throw databaseRestoreRecoveryError();
     context.restoreRecoveryId = id;
+    invalidateAdmissionProbe();
   };
   try {
     // Each nested operation counts independently, including work that outlives
@@ -291,6 +433,7 @@ export async function withDatabaseMaintenance(fn, { restoreRecoveryId } = {}) {
     context.active = false;
     context.restoreRecoveryId = undefined;
     maintenanceActive = false;
+    invalidateAdmissionProbe({ maintenance: true });
   }
 }
 

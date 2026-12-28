@@ -14,6 +14,7 @@
  * fence. Lifecycle and recovery commands: docs/STORAGE.md#cutover-recovery.
  */
 import { existsSync, lstatSync, mkdirSync, linkSync, unlinkSync, openSync, closeSync, fsyncSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from './schema/index.js';
@@ -260,6 +261,19 @@ export function createDatabaseMaintenanceJournal(dataDir = PATHS.data) {
 
   const assertAdmission = () => {
     if (isFenced()) throw databaseMaintenanceError();
+  };
+
+  const isFencedAsync = async () => {
+    try {
+      await lstat(activeDir);
+      return true;
+    } catch (err) {
+      return err.code !== 'ENOENT';
+    }
+  };
+
+  const assertAdmissionAsync = async () => {
+    if (await isFencedAsync()) throw databaseMaintenanceError();
   };
 
   const read = () => {
@@ -612,7 +626,7 @@ export function createDatabaseMaintenanceJournal(dataDir = PATHS.data) {
     return { id, stage: 'released', source: current.source.mode, target: current.target.mode };
   };
 
-  return { isFenced, assertAdmission, read, begin, cancel, acquireCoordinator, transition, reconciledWritersDirectory,
+  return { isFenced, isFencedAsync, assertAdmission, assertAdmissionAsync, read, begin, cancel, acquireCoordinator, transition, reconciledWritersDirectory,
     recordTargetProof, readTargetProof, prepareRecovery, releaseAdmission,
     reserveCoordinatorWorker, coordinatorStatus, recoverCoordinator, assertCoordinatorWorker, enterCoordinatorWorker,
     readProducerSnapshot, recordProducerSnapshot, assertEnteredCoordinatorWorker, recordCoordinatorGroup,
@@ -622,3 +636,4 @@ export function createDatabaseMaintenanceJournal(dataDir = PATHS.data) {
 
 const journal = createDatabaseMaintenanceJournal();
 export const assertDatabaseAdmission = journal.assertAdmission;
+export const assertDatabaseAdmissionAsync = journal.assertAdmissionAsync;

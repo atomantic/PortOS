@@ -27,6 +27,7 @@
  * before reopening admission.
  */
 import { linkSync, lstatSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from './schema/index.js';
@@ -56,7 +57,7 @@ export const databaseRestoreRecoveryError = () => Object.assign(
   { status: 503, code: 'DATABASE_RESTORE_RECOVERY' },
 );
 
-export function createDatabaseRestoreRecovery(dataDir = PATHS.data) {
+export function createDatabaseRestoreRecovery(dataDir = PATHS.data, { onChange } = {}) {
   const recordPath = join(dataDir, DATABASE_RESTORE_RECOVERY_FILE);
   let pendingRelease = null;
   const pendingPath = () => join(dataDir, `.database-restore-recovery-${randomUUID()}.pending`);
@@ -76,6 +77,20 @@ export function createDatabaseRestoreRecovery(dataDir = PATHS.data) {
 
   const assertAdmission = () => {
     if (isFenced()) throw databaseRestoreRecoveryError();
+  };
+
+  const isFencedAsync = async () => {
+    if (pendingRelease) return true;
+    try {
+      await lstat(recordPath);
+      return true;
+    } catch (err) {
+      return Boolean(pendingRelease) || err.code !== 'ENOENT';
+    }
+  };
+
+  const assertAdmissionAsync = async () => {
+    if (await isFencedAsync()) throw databaseRestoreRecoveryError();
   };
 
   // null when no restore is pending; throws (fails closed) when the record
@@ -106,6 +121,7 @@ export function createDatabaseRestoreRecovery(dataDir = PATHS.data) {
     writeDurableExclusiveSync(pending, record);
     try {
       linkSync(pending, recordPath);
+      onChange?.();
     } catch (err) {
       if (err.code === 'EEXIST') throw databaseRestoreRecoveryError();
       throw err;
@@ -127,6 +143,7 @@ export function createDatabaseRestoreRecovery(dataDir = PATHS.data) {
     const pending = pendingPath();
     writeDurableExclusiveSync(pending, next);
     renameSync(pending, recordPath);
+    onChange?.();
     syncDirectorySync(dataDir);
     return next;
   };
@@ -141,10 +158,12 @@ export function createDatabaseRestoreRecovery(dataDir = PATHS.data) {
       // Unlink alone is not durable completion. Retain identity and admission
       // locally until the directory sync succeeds, including across retries.
       pendingRelease = current;
+      onChange?.();
     }
     syncDirectorySync(dataDir);
     pendingRelease = null;
+    onChange?.();
   };
 
-  return { path: recordPath, isFenced, assertAdmission, read, begin, markCommitted, release };
+  return { path: recordPath, isFenced, isFencedAsync, assertAdmission, assertAdmissionAsync, read, begin, markCommitted, release };
 }
