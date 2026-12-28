@@ -84,7 +84,7 @@ export const LOCAL_RUNTIMES = Object.freeze({
     // No Models page: weights and the compose project are an operator-owned prepare step.
     manageUrl: LOCAL_RUNTIME_MANAGE_URLS.vllm,
     docsUrl: 'https://github.com/atomantic/PortOS/blob/main/docs/features/local-llm-runtimes.md#vllm-on-rtx-3090',
-    modelsHint: 'Clone syv-ai/qwen38-27b-rtx3090 and run its prepare step once — or let the checklist do it, which is the only path that spends the ~30 GB.',
+    modelsHint: 'Point PortOS at an already-prepared vLLM project, or use llama.cpp for a new local setup. PortOS never builds or downloads this stack.',
     // Overrides `providerReadiness`'s model-cache prose: what is missing is a whole compose project, not a checkpoint.
     setupStateDetail: Object.freeze({
       empty: 'No prepared compose project was found — its image and the ~20 GB of weights are not on disk yet.',
