@@ -4,7 +4,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from '@babel/parser';
 import { EXPRESS_RANGE, REACT_PLUGIN_RANGE, ZOD_RANGE } from '../lib/scaffoldSnippets.js';
-import { scaffoldPortOS } from './scaffoldPortOS.js';
+import { AI_TOOLKIT_RANGE, AI_TOOLKIT_REACT_RANGE, scaffoldPortOS } from './scaffoldPortOS.js';
+
+const parseCaretSemver = (range) => {
+  const match = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(range);
+  if (!match) return null;
+  return match.slice(1).map(Number);
+};
+
+// Checks whether a generated caret range's minimum version satisfies a caret peer range (^major.minor.patch).
+const satisfiesCaretPeer = (generatedRange, peerRange) => {
+  const gen = parseCaretSemver(generatedRange);
+  const peer = parseCaretSemver(peerRange);
+  if (!gen || !peer || gen[0] !== peer[0]) return false;
+  if (gen[1] !== peer[1]) return gen[1] > peer[1];
+  return gen[2] >= peer[2];
+};
 
 // The route test mocks scaffoldPortOS, so this is the only coverage of what a new app actually receives.
 describe('scaffoldPortOS generated app', () => {
@@ -32,13 +47,11 @@ describe('scaffoldPortOS generated app', () => {
 
   it('pairs generated plugin and template majors with the live PortOS manifests', () => {
     // @vitejs/plugin-react 6.x peers on vite ^8; Tailwind v4 template (@import "tailwindcss" +
-    // @theme) pairs with tailwindcss/@tailwindcss/postcss ^4; React 19 entry point pairs with ^19;
-    // Vitest config pairs with ^5. A major bump in PortOS manifests must fail here immediately.
+    // @theme) pairs with tailwindcss/@tailwindcss/postcss ^4; Vitest config pairs with ^5.
+    // A major bump in PortOS manifests must fail here immediately.
     expect(`^${clientManifest.devDependencies.vite}`).toMatch(/^\^8\./);
     expect(`^${clientManifest.devDependencies.tailwindcss}`).toMatch(/^\^4\./);
     expect(`^${clientManifest.devDependencies['@tailwindcss/postcss']}`).toMatch(/^\^4\./);
-    expect(`^${clientManifest.dependencies.react}`).toMatch(/^\^19\./);
-    expect(`^${clientManifest.dependencies['react-dom']}`).toMatch(/^\^19\./);
     expect(`^${serverManifest.devDependencies.vitest}`).toMatch(/^\^5\./);
   });
 
@@ -52,8 +65,9 @@ describe('scaffoldPortOS generated app', () => {
     expect(serverPkg.engines?.node).toBe(rootManifest.engines.node);
     expect(expectedNodeMajor).toBeGreaterThanOrEqual(24);
 
-    expect(clientPkg.dependencies.react).toBe(`^${clientManifest.dependencies.react}`);
-    expect(clientPkg.dependencies['react-dom']).toBe(`^${clientManifest.dependencies['react-dom']}`);
+    expect(clientPkg.dependencies['portos-ai-toolkit']).toBe(AI_TOOLKIT_RANGE);
+    expect(clientPkg.dependencies.react).toBe(AI_TOOLKIT_REACT_RANGE);
+    expect(clientPkg.dependencies['react-dom']).toBe(AI_TOOLKIT_REACT_RANGE);
     expect(clientPkg.devDependencies).toEqual({
       '@tailwindcss/postcss': `^${clientManifest.devDependencies['@tailwindcss/postcss']}`,
       '@vitejs/plugin-react': REACT_PLUGIN_RANGE,
@@ -63,6 +77,7 @@ describe('scaffoldPortOS generated app', () => {
     });
     expect(clientPkg.devDependencies.autoprefixer).toBeUndefined();
 
+    expect(serverPkg.dependencies['portos-ai-toolkit']).toBe(AI_TOOLKIT_RANGE);
     expect(serverPkg.dependencies.express).toBe(EXPRESS_RANGE);
     expect(serverPkg.dependencies.zod).toBe(ZOD_RANGE);
     expect(serverPkg.devDependencies.vitest).toBe(`^${serverManifest.devDependencies.vitest}`);
@@ -79,6 +94,32 @@ describe('scaffoldPortOS generated app', () => {
     expect(release).toContain(`Use Node.js ${expectedNodeMajor}.x`);
     expect(release).toContain(`node-version: ${expectedNodeMajor}.x`);
     expect(release).not.toContain('20.x');
+  });
+
+  it('keeps generated dependencies peer-compatible with portos-ai-toolkit without peer-bypass flags', async () => {
+    const rootPkg = JSON.parse(await read('package.json'));
+    const clientPkg = JSON.parse(await read('client', 'package.json'));
+    const serverPkg = JSON.parse(await read('server', 'package.json'));
+    const ci = await read('.github', 'workflows', 'ci.yml');
+
+    // Published portos-ai-toolkit@0.8.4 peerDependencies:
+    // react ^18.3.1, react-dom ^18.3.1, express ^4.21.2 || ^5.2.1, socket.io ^4.8.3, socket.io-client ^4.8.3.
+    expect(satisfiesCaretPeer(clientPkg.dependencies.react, '^18.3.1')).toBe(true);
+    expect(satisfiesCaretPeer(clientPkg.dependencies['react-dom'], '^18.3.1')).toBe(true);
+    expect(satisfiesCaretPeer(clientPkg.dependencies['socket.io-client'], '^4.8.3')).toBe(true);
+    expect(satisfiesCaretPeer(clientPkg.devDependencies.vite, '^8.0.0')).toBe(true);
+
+    expect(
+      satisfiesCaretPeer(serverPkg.dependencies.express, '^4.21.2') ||
+      satisfiesCaretPeer(serverPkg.dependencies.express, '^5.2.1')
+    ).toBe(true);
+    expect(satisfiesCaretPeer(serverPkg.dependencies['socket.io'], '^4.8.3')).toBe(true);
+    expect(satisfiesCaretPeer(serverPkg.dependencies.zod, '^4.3.6')).toBe(true);
+
+    // Generated installs must resolve cleanly with plain `npm install` (no --legacy-peer-deps / --force).
+    expect(rootPkg.scripts['install:all']).toBe('cd client && npm install && cd ../server && npm install');
+    expect(rootPkg.scripts['install:all']).not.toMatch(/--legacy-peer-deps|--force/);
+    expect(ci).not.toMatch(/--legacy-peer-deps|--force/);
   });
 
   it('emits Tailwind CSS v4 configuration and custom app-* @theme color tokens', async () => {
@@ -105,7 +146,7 @@ describe('scaffoldPortOS generated app', () => {
     }
   });
 
-  it('emits React 19 named entry imports, node: built-in specifiers, and valid JS/JSX modules', async () => {
+  it('emits named React entry imports, node: built-in specifiers, and valid JS/JSX modules', async () => {
     const mainJsx = await read('client', 'src', 'main.jsx');
     expect(mainJsx).toContain("import { StrictMode } from 'react';");
     expect(mainJsx).toContain("import { createRoot } from 'react-dom/client';");

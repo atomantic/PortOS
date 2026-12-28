@@ -7,9 +7,12 @@ import { CORS_SNIPPET, buildDevRunnerSnippet, readScaffoldVersions } from '../li
 
 // A caret on a 0.x range admits only patch releases (^0.1.0 never reaches 0.2.0),
 // so this must name the current published minor when the toolkit releases one.
-// Verified against 0.8.4: supports Express ^5.2.1 and Zod ^4.3.6; react/react-dom peers
-// still list ^18.3.1 upstream, while generated apps track PortOS's React 19 manifest pin.
-const AI_TOOLKIT_RANGE = '^0.8.4';
+// Verified against portos-ai-toolkit@0.8.4: supports Express ^5.2.1 and Zod ^4.3.6,
+// but its peerDependencies still require react/react-dom ^18.3.1. Keep React pinned
+// to ^18.3.1 here so plain `npm install` succeeds without ERESOLVE until a published
+// toolkit release declares React 19 peer support.
+export const AI_TOOLKIT_RANGE = '^0.8.4';
+export const AI_TOOLKIT_REACT_RANGE = '^18.3.1';
 
 export async function scaffoldPortOS({ repoPath, name, dirName, uiPort, apiPort, addStep }) {
   const versions = await readScaffoldVersions();
@@ -57,8 +60,8 @@ export async function scaffoldPortOS({ repoPath, name, dirName, uiPort, apiPort,
     dependencies: {
       'lucide-react': '^0.562.0',
       'portos-ai-toolkit': AI_TOOLKIT_RANGE,
-      'react': versions.react,
-      'react-dom': versions.reactDom,
+      'react': AI_TOOLKIT_REACT_RANGE,
+      'react-dom': AI_TOOLKIT_REACT_RANGE,
       'react-hot-toast': '^2.6.0',
       'react-router-dom': '^7.1.1',
       'socket.io-client': '^4.8.3'
