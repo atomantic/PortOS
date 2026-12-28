@@ -1684,6 +1684,7 @@ describe('usePostSession — finishEarly()', () => {
         answered: null,
         correct: false,
         responseMs: 0,
+        unseen: true,
       }))
     );
 
@@ -1695,7 +1696,73 @@ describe('usePostSession — finishEarly()', () => {
     expect(submittedTask.questions).toHaveLength(8);
     expect(submittedTask.questions.filter(q => q.answered != null)).toHaveLength(1);
     expect(submittedTask.questions.filter(q => q.answered === null)).toHaveLength(7);
+    expect(submittedTask.questions.filter(q => q.unseen === true)).toHaveLength(7);
     expect(localStorage.getItem('post.activeRun')).toBeNull();
+  });
+
+  it('stamps unseen: true only on finishEarly padded rows, never on skipQuestion or timeExpired rows', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'learn-cards',
+      config: {},
+      questions: [
+        { prompt: 'Card 1', expected: 'Alpha', cardId: 'card-1' },
+        { prompt: 'Card 2', expected: 'Beta', cardId: 'card-2' },
+        { prompt: 'Card 3', expected: 'Gamma', cardId: 'card-3' },
+      ],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'learn-cards', config: {}, timeLimitSec: 60 }] });
+    });
+    // Answer card 1, deliberately skip visible card 2, then finish early before card 3 appears.
+    act(() => { result.current.submitAnswer('Alpha'); });
+    act(() => { result.current.skipQuestion(); });
+    act(() => { result.current.finishEarly(); });
+
+    const learnQuestions = result.current.drillResults[0].questions;
+    expect(learnQuestions).toHaveLength(3);
+    expect(learnQuestions[0]).toMatchObject({ cardId: 'card-1', answered: 'Alpha', correct: true });
+    expect(learnQuestions[0]).not.toHaveProperty('unseen');
+    expect(learnQuestions[1]).toMatchObject({ cardId: 'card-2', answered: null, correct: false });
+    expect(learnQuestions[1]).not.toHaveProperty('unseen');
+    expect(learnQuestions[2]).toMatchObject({ cardId: 'card-3', answered: null, correct: false, unseen: true });
+
+    // Contrast with timeExpired: padded remaining rows must NOT carry unseen: true.
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'memory-fill-blank',
+      memoryItemId: 'song-1',
+      config: {},
+      questions: [
+        {
+          prompt: 'The ____ fox',
+          expected: 'quick',
+          answers: [{ index: 1, word: 'quick', element: 'H' }],
+          chunkId: 'verse-1',
+        },
+        {
+          prompt: 'Jumps ____ the ____',
+          expected: 'over',
+          answers: [
+            { index: 1, word: 'over', element: 'He' },
+            { index: 2, word: 'dog', element: 'Li' },
+          ],
+          chunkId: 'verse-2',
+        },
+      ],
+    });
+
+    const timedOut = renderHook(() => usePostSession());
+    await act(async () => {
+      await timedOut.result.current.startSession({ drills: [{ type: 'memory-fill-blank', config: {}, timeLimitSec: 60 }] });
+    });
+    act(() => { timedOut.result.current.submitAnswer('quick'); });
+    act(() => { timedOut.result.current.timeExpired(); });
+
+    const timedOutQuestions = timedOut.result.current.drillResults[0].questions;
+    expect(timedOutQuestions).toHaveLength(2);
+    expect(timedOutQuestions[0]).not.toHaveProperty('unseen');
+    expect(timedOutQuestions[1]).not.toHaveProperty('unseen');
   });
 
   it('pads remaining questions without duplicating the feedback question when finishing a training drill early', async () => {

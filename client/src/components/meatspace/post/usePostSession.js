@@ -222,7 +222,7 @@ function countFillBlankAnswers(answers = []) {
   };
 }
 
-function buildUnansweredQuestions(drill, startIndex) {
+function buildUnansweredQuestions(drill, startIndex, { unseen = false } = {}) {
   return (drill?.questions || []).slice(startIndex).map(q => {
     const hasFillBlankAnswers = Array.isArray(q.answers) && q.answers.length > 0;
     const answered = hasFillBlankAnswers ? buildFillBlankAnswerEntries(q, null) : null;
@@ -232,6 +232,7 @@ function buildUnansweredQuestions(drill, startIndex) {
       answered,
       correct: false,
       responseMs: 0,
+      ...(unseen ? { unseen: true } : {}),
       ...(q.method ? { method: q.method } : {}),
       ...questionAttribution(q),
     };
@@ -855,9 +856,10 @@ export function usePostSession() {
         return true;
       }
       if (answers.length > 0) {
-        // Pad remaining questions as unanswered (matching timeExpired) so server
-        // scoring and deriveTaskCompletion preserve true partial completion.
-        const remaining = buildUnansweredQuestions(currentDrill, answers.length);
+        // Pad remaining unseen questions as unanswered so server scoring and
+        // deriveTaskCompletion preserve true partial completion, while flagging
+        // them unseen so Learn/Memory SRS handlers skip them.
+        const remaining = buildUnansweredQuestions(currentDrill, answers.length, { unseen: true });
         const finalAnswers = [...answers, ...remaining];
         setAnswers(finalAnswers);
         const partialResult = buildDrillResult(currentDrill, finalAnswers);

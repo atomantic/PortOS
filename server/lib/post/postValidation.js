@@ -101,7 +101,10 @@ const questionResultSchema = z.object({
   // The swatch shown with the prompt, so a result can show it again.
   color: z.string().regex(LEARN_COLOR).optional(),
   // An answer given after a hint never counts as first-attempt recall.
-  hintUsed: z.boolean().optional()
+  hintUsed: z.boolean().optional(),
+  // Remaining prompts padded on early finish were never shown and must not
+  // penalize or advance Learn/Memory spaced-repetition schedules.
+  unseen: z.boolean().optional()
 });
 
 // LLM drill response (text-based)
