@@ -242,7 +242,7 @@ function TimelineProjectEditor({ projectId }) {
                     {project.finishing && (
                       <span
                         className="inline-flex shrink-0 items-center gap-1 rounded-full border border-port-border px-2 py-0.5 text-xs text-port-text-muted"
-                        title="The render grades this cut with the film's look and its shots' own looks, timed to the prepared cut."
+                        title="The render grades this cut with the film's look. Remove leaves the shots' own looks. Clear those on each clip."
                       >
                         Film Look from Film
                         <button

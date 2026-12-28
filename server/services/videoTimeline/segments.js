@@ -31,6 +31,7 @@
 import { existsSync } from 'node:fs';
 import { join, resolve as resolvePath, sep } from 'node:path';
 import { PATHS, isTopLevelEntryName } from '../../lib/fileUtils.js';
+import { GALLERY_IMAGE_EXTENSIONS } from '../../lib/pathSafety.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { clamp } from '../../lib/vectorMath.js';
 import { fitFades } from '../../lib/video/videoTimelineFades.js';
@@ -41,8 +42,8 @@ import { CLIP_SPEED_FPS_RANGE, clipSpeedRate } from '../../lib/musicVideo/musicV
 import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
-import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_AUDIO_TRACK_SEC, MAX_VOLUME, MAX_HOLD_SEC, TRACK_LABEL_MAX } from '../../lib/video/videoTimelineConstraints.js';
-export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC } from '../../lib/video/videoTimelineConstraints.js';
+import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_AUDIO_TRACK_SEC, MAX_VOLUME, MAX_HOLD_SEC, TRACK_LABEL_MAX, OVERLAY_PLACE } from '../../lib/video/videoTimelineConstraints.js';
+export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC, OVERLAY_PLACE } from '../../lib/video/videoTimelineConstraints.js';
 
 export { fitFades } from '../../lib/video/videoTimelineFades.js';
 
@@ -86,11 +87,6 @@ export const ASSET_ROOTS = {
 
 const bad = (message, context) => new ServerError(message, { status: 400, code: 'VALIDATION_ERROR', context });
 
-/**
- * Resolve an `{ assetKind, assetFile }` pair to an absolute on-disk path, or
- * null when the kind is not allowlisted, the filename is not a safe basename,
- * or the file does not exist. Never returns a path outside the asset root.
- */
 /**
  * Resolve `{ assetKind, assetFile }` under its allowlisted root.
  *
@@ -162,7 +158,7 @@ const clampFades = (fadeInSec, fadeOutSec, duration, label) => {
 // whatever the user dropped there. Without an extension gate those are
 // acceptable asset references that only fail at render time as a bare
 // `ffmpeg exit 1`; refusing them here turns that into a 400 naming the field.
-const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'];
+const IMAGE_EXTENSIONS = [...GALLERY_IMAGE_EXTENSIONS, '.bmp'];
 const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg', '.opus'];
 const EXTENSIONS_BY_KIND = {
   images: IMAGE_EXTENSIONS,
@@ -269,8 +265,8 @@ export function validateOverlays(raw) {
       // Normalized to the canonical canvas so an overlay keeps its placement
       // when the project's canonical dimensions change (a different first
       // clip). Slight overscan is allowed so a graphic can bleed off-frame.
-      x: clamp(num(entry.x, 0), -1, 2),
-      y: clamp(num(entry.y, 0), -1, 2),
+      x: clamp(num(entry.x, 0), OVERLAY_PLACE.min, OVERLAY_PLACE.max),
+      y: clamp(num(entry.y, 0), OVERLAY_PLACE.min, OVERLAY_PLACE.max),
       width: clamp(num(entry.width, 0.25), 0.01, 4),
       opacity: clamp(num(entry.opacity, 1), 0, 1),
       fadeInSec,
@@ -433,8 +429,8 @@ export function normalizeProject(project) {
       assetFile: String(o.assetFile || ''),
       startSec: Math.max(0, num(o.startSec, 0)),
       durationSec: Math.max(0, num(o.durationSec, 0)),
-      x: clamp(num(o.x, 0), -1, 2),
-      y: clamp(num(o.y, 0), -1, 2),
+      x: clamp(num(o.x, 0), OVERLAY_PLACE.min, OVERLAY_PLACE.max),
+      y: clamp(num(o.y, 0), OVERLAY_PLACE.min, OVERLAY_PLACE.max),
       width: clamp(num(o.width, 0.25), 0.01, 4),
       opacity: clamp(num(o.opacity, 1), 0, 1),
       fadeInSec: clamp(num(o.fadeInSec, 0), 0, MAX_FADE_SEC),
