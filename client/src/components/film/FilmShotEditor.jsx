@@ -1,8 +1,10 @@
 // Slide-over Film Shot Studio drawer unifying visual take picking, live cut-window offset scrubbing, timing/speed/reverse, and comparison.
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatCount, formatDurationSec, formatTimecode } from '../../lib/formatters.js';
+import { focusGroup, passPointerFocusProps } from '../../lib/a11yKeyboard.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import useKeyCapture from '../../hooks/useKeyCapture.js';
 import Drawer from '../Drawer.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
@@ -177,10 +179,11 @@ function FilmAdjacentCuts({ previous, next, clock, finishing, frameAspect, sound
   );
 }
 
-function FilmComparison({ shot, scenes, left, right, choices, shortfalls, travel, onPickLeft, onPickRight, frameAspect, actions, finishingShots, repair, repairOwner }) {
+function FilmComparison({ shot, scenes, left, right, choices, shortfalls, travel, onPickLeft, onPickRight, frameAspect, actions, finishingShots, repair, repairOwner, playRef }) {
   const [durations, setDurations] = useState({});
   const { previous, next } = takeRepairNeighbors(scenes, shot.sceneId);
   const clock = useFilmCompareClock(shot, previous, next);
+  if (playRef) playRef.current = clock.toggle;
   const [sound, setSound] = useState('off');
   const settings = finishingShots[shot.sceneId];
   const clipStart = settings?.clipStartSec ?? 0;
@@ -261,6 +264,11 @@ export default function FilmShotEditor({
   const [playheadSec, setPlayheadSec] = useState(null);
   const [scrubStartSec, setScrubStartSec] = useState(null);
   const playerVideoRef = useRef(null);
+  // The play/pause toggle of whichever surface is mounted: the preview player, or the comparison's film clock.
+  const playRef = useRef(null);
+  const groupRef = useRef(null);
+  // The player area takes the first focus. Focus on the stepper's Jump to start would make Space press it (#27393).
+  useEffect(() => { focusGroup(groupRef.current); }, []);
 
   // The old version's take stays comparable after its TAKE note is gone; it has no actions of its own.
   const previousTake = versionCompare && !choices.some(item => item.src === versionCompare.before.src)
@@ -282,6 +290,18 @@ export default function FilmShotEditor({
   const activeStartSec = scrubStartSec ?? savedFinishing?.clipStartSec ?? 0;
   const previewDuration = preview?.src ? clipDurations[preview.src] ?? null : null;
   const shotSec = Math.max(0, shot.endSec - shot.startSec);
+  // Space plays and pauses the previewed take, or the comparison. Only a video has anything to play.
+  useKeyCapture({
+    enabledInDialog: true,
+    onKeyDown: (event) => {
+      if (event.code !== 'Space' || event.metaKey || event.ctrlKey || event.altKey) return false;
+      const toggle = playRef.current;
+      if (!toggle || (!comparing && !preview?.video)) return false;
+      // A held Space is claimed so the page does not act on it, but toggles only once.
+      if (!event.repeat) toggle();
+      return true;
+    },
+  });
 
   const toggleCompare = () => {
     if (!comparing) {
@@ -315,7 +335,7 @@ export default function FilmShotEditor({
   const previewRejected = Boolean(preview && !preview.file && preview.review === 'rejected');
 
   const header = (
-    <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border px-3 py-2">
+    <header {...passPointerFocusProps} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border px-3 py-2">
       <div className="flex min-w-0 items-center gap-2">
         <h2 className="min-w-0 truncate text-sm font-semibold">Shot editor · {shot.sceneId}</h2>
         <span className="shrink-0 font-mono text-[11px] tabular-nums text-port-text-muted">
@@ -334,7 +354,7 @@ export default function FilmShotEditor({
   );
 
   const footer = (
-    <div className="flex flex-wrap items-center gap-2">
+    <div {...passPointerFocusProps} className="flex flex-wrap items-center gap-2">
       <span className="mr-auto min-w-0 truncate text-xs text-port-text-muted" role="status">
         {dirty ? 'Unsaved draft changes' : 'In draft'} · {current?.name || 'No linked take'}
       </span>
@@ -355,178 +375,181 @@ export default function FilmShotEditor({
       footer={footer}
       bodyClassName="@container p-3"
     >
-      {comparing ? (
-        <FilmComparison shot={shot} scenes={scenes} left={left} right={right} choices={compareChoices} shortfalls={shortfalls} travel={travel}
-          onPickLeft={item => setCandidate(keyOf(item))} onPickRight={item => setOtherCandidate(keyOf(item))}
-          frameAspect={frameAspect} actions={actions} finishingShots={finishingShots} repair={repair} repairOwner={repairOwner} />
-      ) : (
-        <div className="grid min-w-0 gap-4 @3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @3xl:items-start">
-          <section className="min-w-0 space-y-3">
-            <ShotPreviewPlayer
-              take={preview}
-              aspect={frameRatio(frameAspect)}
-              shotSec={shotSec}
-              startSec={activeStartSec}
-              speedFps={savedFinishing?.speedFps ?? 0}
-              reverse={savedFinishing?.reverse === true}
-              mirror={savedFinishing?.mirror === true}
-              clipVolume={savedFinishing?.clipVolume ?? 0}
-              videoRef={playerVideoRef}
-              onDuration={(src, sec) => setClipDurations((prev) => (prev[src] === sec ? prev : { ...prev, [src]: sec }))}
-              onPlayheadChange={setPlayheadSec}
-              emptyMessage={choices.length ? 'No takes in this view.' : 'No takes linked to this shot.'}
-              audition={isPreviewingAlternate ? {
-                previewName: preview.name,
-                activeName: current.name,
-                onUse: () => onChoose(preview),
-                useDisabled: busy || previewRejected,
-                useTitle: previewRejected ? 'Clear the rejection first to use this take as default.' : undefined,
-                onBackToActive: () => { setGroup('all'); setCandidate(keyOf(current)); },
-              } : null}
-            />
-
-            {onPatchFinishing && (
-              <ShotEffects shot={shot} isLast={scenes.at(-1)?.sceneId === shot.sceneId} initialOpen={initialEffectsOpen}
-                onChange={busy ? null : patch => onPatchFinishing(shot.sceneId, patch)} />
-            )}
-
-            {preview?.video && onPatchFinishing && (
-              <ShotClipTimingBar
-                idPrefix="film-studio-clip"
-                clipSec={previewDuration}
+      <div ref={groupRef} role="group" aria-label="Shot preview and takes" {...passPointerFocusProps}>
+        {comparing ? (
+          <FilmComparison shot={shot} scenes={scenes} left={left} right={right} choices={compareChoices} shortfalls={shortfalls} travel={travel}
+            onPickLeft={item => setCandidate(keyOf(item))} onPickRight={item => setOtherCandidate(keyOf(item))}
+            frameAspect={frameAspect} actions={actions} finishingShots={finishingShots} repair={repair} repairOwner={repairOwner} playRef={playRef} />
+        ) : (
+          <div className="grid min-w-0 gap-4 @3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @3xl:items-start">
+            <section className="min-w-0 space-y-3">
+              <ShotPreviewPlayer
+                take={preview}
+                aspect={frameRatio(frameAspect)}
                 shotSec={shotSec}
                 startSec={activeStartSec}
                 speedFps={savedFinishing?.speedFps ?? 0}
                 reverse={savedFinishing?.reverse === true}
                 mirror={savedFinishing?.mirror === true}
-                holdLastFrame={savedFinishing?.holdLastFrame === true}
                 clipVolume={savedFinishing?.clipVolume ?? 0}
-                screenTravel={savedFinishing?.screenTravel ?? null}
-                playheadSec={playheadSec}
-                disabled={busy}
-                onPreviewStartSec={setScrubStartSec}
-                onChangeStartSec={(clipStartSec) => {
-                  setScrubStartSec(null);
-                  onPatchFinishing(shot.sceneId, { clipStartSec });
-                }}
-                onChangeSpeedFps={(speedFps) => onPatchFinishing(shot.sceneId, { speedFps: speedFps || null })}
-                onChangeReverse={(reverse) => onPatchFinishing(shot.sceneId, { reverse })}
-                onChangeMirror={(mirror) => onPatchFinishing(shot.sceneId, { mirror })}
-                onChangeHoldLastFrame={(holdLastFrame) => onPatchFinishing(shot.sceneId, { holdLastFrame })}
-                onPreviewVolume={onPreviewFinishing ? (clipVolume) => onPreviewFinishing(shot.sceneId, { clipVolume }) : null}
-                onSettleVolume={onSettleFinishing}
-                onScreenTravelChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
-                shotLength={shotLength}
-                offerFit={!isPreviewingAlternate}
+                videoRef={playerVideoRef}
+                playRef={playRef}
+                onDuration={(src, sec) => setClipDurations((prev) => (prev[src] === sec ? prev : { ...prev, [src]: sec }))}
+                onPlayheadChange={setPlayheadSec}
+                emptyMessage={choices.length ? 'No takes in this view.' : 'No takes linked to this shot.'}
+                audition={isPreviewingAlternate ? {
+                  previewName: preview.name,
+                  activeName: current.name,
+                  onUse: () => onChoose(preview),
+                  useDisabled: busy || previewRejected,
+                  useTitle: previewRejected ? 'Clear the rejection first to use this take as default.' : undefined,
+                  onBackToActive: () => { setGroup('all'); setCandidate(keyOf(current)); },
+                } : null}
               />
-            )}
 
-            {shotLength && !(preview?.video && onPatchFinishing) && (
-              <ShotLengthControl key={shot.sceneId} idPrefix="film-studio" shotSec={shotSec} shotLength={shotLength} disabled={busy} />
-            )}
+              {onPatchFinishing && (
+                <ShotEffects shot={shot} isLast={scenes.at(-1)?.sceneId === shot.sceneId} initialOpen={initialEffectsOpen}
+                  onChange={busy ? null : patch => onPatchFinishing(shot.sceneId, patch)} />
+              )}
 
-            {!preview?.video && onPatchFinishing && (
-              <ScreenTravelSelect
-                id="film-studio-screen-travel"
-                value={savedFinishing?.screenTravel ?? null}
-                disabled={busy}
-                onChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
-              />
-            )}
+              {preview?.video && onPatchFinishing && (
+                <ShotClipTimingBar
+                  idPrefix="film-studio-clip"
+                  clipSec={previewDuration}
+                  shotSec={shotSec}
+                  startSec={activeStartSec}
+                  speedFps={savedFinishing?.speedFps ?? 0}
+                  reverse={savedFinishing?.reverse === true}
+                  mirror={savedFinishing?.mirror === true}
+                  holdLastFrame={savedFinishing?.holdLastFrame === true}
+                  clipVolume={savedFinishing?.clipVolume ?? 0}
+                  screenTravel={savedFinishing?.screenTravel ?? null}
+                  playheadSec={playheadSec}
+                  disabled={busy}
+                  onPreviewStartSec={setScrubStartSec}
+                  onChangeStartSec={(clipStartSec) => {
+                    setScrubStartSec(null);
+                    onPatchFinishing(shot.sceneId, { clipStartSec });
+                  }}
+                  onChangeSpeedFps={(speedFps) => onPatchFinishing(shot.sceneId, { speedFps: speedFps || null })}
+                  onChangeReverse={(reverse) => onPatchFinishing(shot.sceneId, { reverse })}
+                  onChangeMirror={(mirror) => onPatchFinishing(shot.sceneId, { mirror })}
+                  onChangeHoldLastFrame={(holdLastFrame) => onPatchFinishing(shot.sceneId, { holdLastFrame })}
+                  onPreviewVolume={onPreviewFinishing ? (clipVolume) => onPreviewFinishing(shot.sceneId, { clipVolume }) : null}
+                  onSettleVolume={onSettleFinishing}
+                  onScreenTravelChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
+                  shotLength={shotLength}
+                  offerFit={!isPreviewingAlternate}
+                />
+              )}
 
-            {preview?.video && !preview.file && preview.filename && onTrimTake && (
-              <details className="rounded border border-port-border/80 bg-port-bg/40 p-2">
-                <summary className="cursor-pointer text-xs font-medium text-port-text">Trim clip into a new take</summary>
-                <div className="mt-2">
-                  <VideoTrimControl
-                    videoRef={playerVideoRef}
-                    sourceKey={preview.src}
-                    disabled={busy}
-                    onTrim={(range) => onTrimTake(preview, range)}
-                  />
-                </div>
-              </details>
-            )}
+              {shotLength && !(preview?.video && onPatchFinishing) && (
+                <ShotLengthControl key={shot.sceneId} idPrefix="film-studio" shotSec={shotSec} shotLength={shotLength} disabled={busy} />
+              )}
 
-            <div className="space-y-1">
-              {preview && <p className="break-words text-sm font-medium">{preview.name}</p>}
-              {preview?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(preview.filename)} />}
-              {preview?.filename && (
-                onPatchFinishing
-                  ? (
-                    <TakeTravel
-                      advice={travel?.get(preview.filename)}
-                      onMirror={() => onPatchFinishing(shot.sceneId, { mirror: savedFinishing?.mirror !== true })}
-                      onStartAt={(startSec) => onPatchFinishing(shot.sceneId, { clipStartSec: startSec })}
-                      onTrim={onTrimTake && !preview.file ? (range) => onTrimTake(preview, range) : null}
+              {!preview?.video && onPatchFinishing && (
+                <ScreenTravelSelect
+                  id="film-studio-screen-travel"
+                  value={savedFinishing?.screenTravel ?? null}
+                  disabled={busy}
+                  onChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
+                />
+              )}
+
+              {preview?.video && !preview.file && preview.filename && onTrimTake && (
+                <details className="rounded border border-port-border/80 bg-port-bg/40 p-2">
+                  <summary className="cursor-pointer text-xs font-medium text-port-text">Trim clip into a new take</summary>
+                  <div className="mt-2">
+                    <VideoTrimControl
+                      videoRef={playerVideoRef}
+                      sourceKey={preview.src}
+                      disabled={busy}
+                      onTrim={(range) => onTrimTake(preview, range)}
                     />
-                  )
-                  : <ClipTravelBadge advice={travel?.get(preview.filename)} />
+                  </div>
+                </details>
               )}
-              <p className="text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
-              <p className="whitespace-pre-line text-sm">{shot.action}</p>
-            </div>
-          </section>
 
-          <section className="min-w-0 space-y-3">
-            <ShotTakeBin
-              takes={normalizedTakes}
-              group={group}
-              onGroupChange={setGroup}
-              aspect={frameRatio(frameAspect)}
-              ariaLabel="Shot takes"
-              onPreview={(item) => { setScrubStartSec(null); setCandidate(keyOf(item.raw)); }}
-              onUse={(item) => onChoose(item.raw)}
-              isUseDisabled={(item) => busy || item.review === 'rejected' || (item.active && item.raw === choices[0])}
-              renderMeta={(item) => item.raw.filename && (
-                <>
-                  <FilmTakeShortfall shortfall={shortfalls?.get(item.raw.filename)} className="px-0.5" />
-                  <ClipTravelBadge advice={travel?.get(item.raw.filename)} className="px-0.5" />
-                </>
-              )}
-            />
-
-            <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*"
-                  onChange={event => { setCandidate(null); setGroup('all'); onTryFiles(event); }}>
-                  Try local files
-                </FilePickerButton>
-                <button type="button" className="port-studio-btn" onClick={onEditScript} disabled={busy}>Edit script</button>
-                {onOpenText && <button type="button" className="port-studio-btn" onClick={onOpenText}>{savedFinishing?.textEffect ? 'Edit text on shot' : 'Add text to shot'}</button>}
-                {startFromPrevious && (
-                  <button type="button" className="port-studio-btn" disabled={Boolean(startFromPrevious.blocked) || startFromPrevious.busy} onClick={startFromPrevious.onStart}>
-                    {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}
-                  </button>
+              <div className="space-y-1">
+                {preview && <p className="break-words text-sm font-medium">{preview.name}</p>}
+                {preview?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(preview.filename)} />}
+                {preview?.filename && (
+                  onPatchFinishing
+                    ? (
+                      <TakeTravel
+                        advice={travel?.get(preview.filename)}
+                        onMirror={() => onPatchFinishing(shot.sceneId, { mirror: savedFinishing?.mirror !== true })}
+                        onStartAt={(startSec) => onPatchFinishing(shot.sceneId, { clipStartSec: startSec })}
+                        onTrim={onTrimTake && !preview.file ? (range) => onTrimTake(preview, range) : null}
+                      />
+                    )
+                    : <ClipTravelBadge advice={travel?.get(preview.filename)} />
                 )}
-                {workId && onStoryboardTake && <FilmStoryboardPicks workId={workId} shotId={shot.sceneId} onPick={onStoryboardTake} />}
-                {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
+                <p className="text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
+                <p className="whitespace-pre-line text-sm">{shot.action}</p>
               </div>
-              {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
-              {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit unless you keep them.</p>}
-            </div>
+            </section>
 
-            {workId && inlineRender && (
-              <FilmShotInlineRender
-                workId={workId}
-                shot={shot}
-                revision={inlineRender.revision}
-                stable={inlineRender.stable}
-                blocked={inlineRender.blocked}
-                stillJobs={inlineRender.stillJobs}
-                clipJobs={inlineRender.clipJobs}
+            <section className="min-w-0 space-y-3">
+              <ShotTakeBin
+                takes={normalizedTakes}
+                group={group}
+                onGroupChange={setGroup}
+                aspect={frameRatio(frameAspect)}
+                ariaLabel="Shot takes"
+                onPreview={(item) => { setScrubStartSec(null); setCandidate(keyOf(item.raw)); }}
+                onUse={(item) => onChoose(item.raw)}
+                isUseDisabled={(item) => busy || item.review === 'rejected' || (item.active && item.raw === choices[0])}
+                renderMeta={(item) => item.raw.filename && (
+                  <>
+                    <FilmTakeShortfall shortfall={shortfalls?.get(item.raw.filename)} className="px-0.5" />
+                    <ClipTravelBadge advice={travel?.get(item.raw.filename)} className="px-0.5" />
+                  </>
+                )}
               />
-            )}
 
-            {onGenerate && promptContext && (
-              <ShotPrompt key={shot.sceneId} idPrefix="film-studio" shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />
-            )}
-            {(shot.notes?.length > 0 || onAddNote) && (
-              <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
-            )}
-          </section>
-        </div>
-      )}
+              <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*"
+                    onChange={event => { setCandidate(null); setGroup('all'); onTryFiles(event); }}>
+                    Try local files
+                  </FilePickerButton>
+                  <button type="button" className="port-studio-btn" onClick={onEditScript} disabled={busy}>Edit script</button>
+                  {onOpenText && <button type="button" className="port-studio-btn" onClick={onOpenText}>{savedFinishing?.textEffect ? 'Edit text on shot' : 'Add text to shot'}</button>}
+                  {startFromPrevious && (
+                    <button type="button" className="port-studio-btn" disabled={Boolean(startFromPrevious.blocked) || startFromPrevious.busy} onClick={startFromPrevious.onStart}>
+                      {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}
+                    </button>
+                  )}
+                  {workId && onStoryboardTake && <FilmStoryboardPicks workId={workId} shotId={shot.sceneId} onPick={onStoryboardTake} />}
+                  {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
+                </div>
+                {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
+                {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit unless you keep them.</p>}
+              </div>
+
+              {workId && inlineRender && (
+                <FilmShotInlineRender
+                  workId={workId}
+                  shot={shot}
+                  revision={inlineRender.revision}
+                  stable={inlineRender.stable}
+                  blocked={inlineRender.blocked}
+                  stillJobs={inlineRender.stillJobs}
+                  clipJobs={inlineRender.clipJobs}
+                />
+              )}
+
+              {onGenerate && promptContext && (
+                <ShotPrompt key={shot.sceneId} idPrefix="film-studio" shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />
+              )}
+              {(shot.notes?.length > 0 || onAddNote) && (
+                <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
+              )}
+            </section>
+          </div>
+        )}
+      </div>
     </Drawer>
   );
 }

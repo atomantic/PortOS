@@ -30,6 +30,7 @@ export default function ShotPreviewPlayer({
   onPlayheadChange = null,
   audition = null,
   emptyMessage = 'No takes linked to this shot.',
+  playRef = null, // a parent's Space key calls the play/pause toggle through this ref
 }) {
   const internalRef = useRef(null);
   const videoRef = externalVideoRef ?? internalRef;
@@ -160,6 +161,7 @@ export default function ShotPreviewPlayer({
     }
     setPlaying((was) => !was);
   };
+  if (playRef) playRef.current = togglePlay;
 
   const stepFrame = (delta) => {
     const video = videoRef.current;

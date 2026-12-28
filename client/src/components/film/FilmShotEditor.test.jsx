@@ -318,3 +318,17 @@ it('opens the Text panel for the shot', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Add text to shot' }));
   expect(onOpenText).toHaveBeenCalledOnce();
 });
+
+// #27393: the player area takes the first focus, so Space plays the take instead of pressing the stepper's Jump to start.
+it('plays and pauses the previewed take on Space without changing the shot (#27393)', () => {
+  const onSelect = vi.fn();
+  renderEditor([clip], { scenes: [shot], onSelect });
+  const area = screen.getByRole('group', { name: 'Shot preview and takes' });
+  expect(area).toHaveFocus();
+  const video = loadClip('Motion', 4);
+  fireEvent.keyDown(area, { code: 'Space', key: ' ' });
+  expect(video.paused).toBe(false);
+  fireEvent.keyDown(area, { code: 'Space', key: ' ' });
+  expect(video.paused).toBe(true);
+  expect(onSelect).not.toHaveBeenCalled();
+});
