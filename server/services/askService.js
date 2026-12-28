@@ -556,15 +556,14 @@ async function* streamCompletion(provider, model, effort, { persona, request }, 
   recordSession(provider.id, provider.name, model)
     .catch(err => console.error(`❌ Ask usage record failed: ${err.message}`));
   if (provider.type === 'api') {
-    // Never send the API key to an arbitrary/metadata host (SSRF / key
-    // exfiltration). Keyless local-LLM calls skip this guard entirely.
-    if (provider.apiKey) {
-      const guard = evaluateSecretEndpoint(provider.endpoint, {
-        allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
-      });
-      if (!guard.allowed) {
-        throw new Error(`Provider endpoint blocked: ${guard.reason}`);
-      }
+    // Always enforce URL protocol and cloud-metadata SSRF blocking; also
+    // enforce the secret-host allowlist whenever an API key is attached.
+    const guard = evaluateSecretEndpoint(provider.endpoint, {
+      hasSecret: Boolean(provider.apiKey),
+      allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
+    });
+    if (!guard.allowed) {
+      throw new Error(`Provider endpoint blocked: ${guard.reason}`);
     }
     const ready = await ensureManagedRuntimeReady(provider);
     if (!ready.success) {

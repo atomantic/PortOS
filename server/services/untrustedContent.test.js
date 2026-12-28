@@ -390,3 +390,30 @@ describe('automatic provider selection requires a resolvable model', () => {
     });
   });
 });
+
+describe('endpoint guard for keyless providers', () => {
+  it('blocks a keyless provider pointed at a cloud-metadata endpoint before calling fetch', async () => {
+    const keylessImds = {
+      id: 'keyless-imds', type: 'api', enabled: true, apiKey: '', contextWindow: 32768,
+      endpoint: 'http://169.254.169.254/latest/meta-data', defaultModel: 'example-text',
+    };
+    const result = await runUntrustedContentAnalysis({ ...args, source: 'github-issue', provider: keylessImds });
+    expect(result).toMatchObject({
+      ok: false,
+      safe: false,
+      code: 'untrusted-content-endpoint-blocked',
+      message: expect.stringContaining('cloud-metadata endpoint blocked'),
+    });
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it('allows a keyless custom https provider without allowCustomEndpoint', async () => {
+    const keylessCustom = {
+      id: 'keyless-custom', type: 'api', enabled: true, apiKey: '', contextWindow: 32768,
+      endpoint: 'https://custom-llm.example.com/v1', defaultModel: 'example-text',
+    };
+    const result = await runUntrustedContentAnalysis({ ...args, source: 'github-issue', provider: keylessCustom });
+    expect(result).toMatchObject({ ok: true, value: { action: 'review' } });
+    expect(mocks.fetch).toHaveBeenCalled();
+  });
+});

@@ -116,17 +116,18 @@ function hasReasoning(message, usage) {
  *   as usage-ledger fields.
  */
 async function requestChatCompletion(provider, model, prompt, { temperature, max_tokens, effort, timeout, signal }) {
+  // Always enforce URL protocol and cloud-metadata SSRF blocking; also
+  // enforce the secret-host allowlist whenever an API key is attached.
+  const guard = evaluateSecretEndpoint(provider.endpoint, {
+    hasSecret: Boolean(provider.apiKey),
+    allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
+  });
+  if (!guard.allowed) {
+    return { error: `Provider endpoint blocked: ${guard.reason}` };
+  }
   const wire = completionWire(provider, model, prompt, { temperature, max_tokens, effort });
   const headers = { 'Content-Type': 'application/json' };
   if (provider.apiKey) {
-    // Never send the API key to an arbitrary/metadata host (SSRF / key
-    // exfiltration). Keyless local-LLM calls skip this guard entirely.
-    const guard = evaluateSecretEndpoint(provider.endpoint, {
-      allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
-    });
-    if (!guard.allowed) {
-      return { error: `Provider endpoint blocked: ${guard.reason}` };
-    }
     headers['Authorization'] = `Bearer ${provider.apiKey}`;
   }
   const session = provider.apiKey ? await openPoolSession(provider, model).catch(() => null) : null;
