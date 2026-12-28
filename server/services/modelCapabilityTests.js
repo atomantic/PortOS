@@ -304,6 +304,11 @@ async function pruneSandboxes(root, keep = SANDBOX_KEEP) {
   }
 }
 
+// Run ids of sandbox tests in flight. Data Manager's `model-tests` busy probe reads
+// it: purging the sandboxes mid-run would empty the working copy the model is scored on.
+const activeSandboxRuns = new Set();
+export const sandboxTestRunning = () => activeSandboxRuns.size > 0;
+
 /**
  * Sandbox repair: the one test that watches a model work.
  *
@@ -404,9 +409,11 @@ async function runSandboxRepair({ backend, modelId, signal, emit, runId, provide
       timings: null,
     };
   };
+  activeSandboxRuns.add(runId);
   try {
     return await run();
   } finally {
+    activeSandboxRuns.delete(runId);
     await pruneSandboxes(sandboxRoot);
   }
 }

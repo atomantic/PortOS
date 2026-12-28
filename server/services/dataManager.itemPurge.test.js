@@ -284,3 +284,13 @@ describe('purgeCategory — backup keeps the service state (#11864)', () => {
     expect(existsSync(dataPath('backup', '.archive-inflight', 'partial.tar.gz'))).toBe(true);
   });
 });
+
+describe('purgeCategory — model-tests keeps coding trial scores (#27474)', () => {
+  it('refuses a single-item purge that names the coding trial results file', async () => {
+    mkdirSync(dataPath('model-tests'), { recursive: true });
+    writeFileSync(dataPath('model-tests', 'coding-trials.json'), '[]');
+    await expect(purgeCategory('model-tests', { subPath: 'coding-trials.json' }))
+      .rejects.toMatchObject({ status: 409, code: 'CATEGORY_ITEM_PROTECTED' });
+    expect(existsSync(dataPath('model-tests', 'coding-trials.json'))).toBe(true);
+  });
+});

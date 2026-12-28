@@ -27,11 +27,12 @@ const idle = () => Promise.resolve({ busy: false, reason: null });
 vi.mock('./dataManagerBusy.js', () => ({
   federatedMediaInboxBusy: vi.fn(idle),
   imageCleanTmpBusy: vi.fn(idle),
+  modelTestsBusy: vi.fn(idle),
   trainingRunsBusy: vi.fn(idle),
   updateDetachedBusy: vi.fn(idle),
 }));
 
-const { imageCleanTmpBusy, trainingRunsBusy, updateDetachedBusy } = await import('./dataManagerBusy.js');
+const { imageCleanTmpBusy, modelTestsBusy, trainingRunsBusy, updateDetachedBusy } = await import('./dataManagerBusy.js');
 const { purgeCategory, getDataOverview, getCategoryDetail, CATEGORIES } = await import('./dataManager.js');
 const { withUpdateControlLock } = await import('./updateControlActivity.js');
 
@@ -50,7 +51,10 @@ beforeEach(() => {
   seed('training-runs', 'run-0001');
   seed('update-detached', 'pid');
   seed('screenshots', 'shot.png');
+  seed('model-tests/sandboxes/run-0001', 'cart-totals.js');
+  seed('model-tests', 'coding-trials.json');
   imageCleanTmpBusy.mockReset().mockImplementation(idle);
+  modelTestsBusy.mockReset().mockImplementation(idle);
   trainingRunsBusy.mockReset().mockImplementation(idle);
   updateDetachedBusy.mockReset().mockImplementation(idle);
 });
@@ -76,6 +80,7 @@ describe('purgeCategory — CATEGORY_BUSY refusal', () => {
   const cases = [
     ['image-clean-tmp', () => imageCleanTmpBusy, 'init-0000.png', 'an image render is in flight'],
     ['update-detached', () => updateDetachedBusy, 'pid', 'an update is running'],
+    ['model-tests', () => modelTestsBusy, 'sandboxes/run-0001/cart-totals.js', 'a capability sandbox test is running'],
   ];
 
   it.each(cases)('refuses the whole-category purge for %s while its probe reports busy', async (key, probe, file, reason) => {
@@ -89,6 +94,12 @@ describe('purgeCategory — CATEGORY_BUSY refusal', () => {
     expect(result).toEqual({ category: key, subPath: null });
     expect(existsSync(dataPath(key, file))).toBe(false);
     expect(existsSync(dataPath(key))).toBe(true);
+  });
+
+  it('purges model-tests sandboxes but keeps the saved coding trial scores', async () => {
+    await purgeCategory('model-tests');
+    expect(existsSync(dataPath('model-tests', 'sandboxes'))).toBe(false);
+    expect(existsSync(dataPath('model-tests', 'coding-trials.json'))).toBe(true);
   });
 
   it('refuses legacy training purge even while idle; maintenance requires its own preview', async () => {
