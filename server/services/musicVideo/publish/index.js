@@ -38,7 +38,7 @@ import { sunoHookAdapter } from './sunoHook.js';
 import { distrokidAdapter } from './distrokid.js';
 import { musicVideoEvents } from '../events.js';
 import { CROSS_LINK_ADAPTERS } from './crossLinkEdits.js';
-import { carriedLinks, crossLinkBackfill, dropCarriedLink, mergeCarriedLinks } from '../../../lib/musicVideo/musicVideoCrossLinks.js';
+import { carriedLinks, crossLinkBackfill, crossLinkVideoLabel, dropCarriedLink, mergeCarriedLinks } from '../../../lib/musicVideo/musicVideoCrossLinks.js';
 
 const PUBLISH_ADAPTERS = Object.freeze({
   youtube: youtubeAdapter, shorts: shortsAdapter, tiktok: tiktokAdapter, instagram: instagramAdapter,
@@ -340,7 +340,7 @@ export async function prepareCrossLinkEdit(projectId, target, deps = {}) {
   const adapter = (deps.crossLinkAdapters || CROSS_LINK_ADAPTERS)[target];
   if (!adapter) throw new ServerError(`No cross-link edit for ${target}`, { status: 400, code: 'VALIDATION_ERROR' });
   const project = await requireProject(projectId);
-  const row = crossLinkBackfill(project.publishKit).find((r) => r.target === target);
+  const row = crossLinkBackfill(project.publishKit, { videoLabel: crossLinkVideoLabel(project) }).find((r) => r.target === target);
   if (!row) throw new ServerError(`Record the ${adapter.label} post's link first`, { status: 422, code: 'PUBLISH_ASSET_MISSING' });
   if (!row.missing.length) throw new ServerError(`The ${adapter.label} post already links every other post`, { status: 409, code: 'PUBLISH_CROSS_LINKS_CURRENT' });
   let tab = null;

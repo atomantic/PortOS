@@ -27,6 +27,7 @@ const kit = (over = {}) => ({
 });
 const evidence = () => captureMusicVideoEvidence({ scenes: [] }, { startSec: 0, endSec: 20 });
 const project = (over = {}, excerpts = [{ status: 'complete', aspect: '9:16', filename: 'cut-a.mp4', startSec: 10, endSec: 30, dependencies: evidence() }]) => ({ scenes: [], publishKit: kit(over), excerpts });
+const releaseOf = (kind) => ({ ...project(), source: { kind, timelineId: 't1' } });
 
 describe('buildPublishPayload (#9282)', () => {
   it.each(['youtube', 'shorts'])('previews the same disclosure that %s will send to Studio', (target) => {
@@ -195,6 +196,23 @@ describe('buildPublishPayload (#9282)', () => {
     expect(buildPublishPayload('reddit', project(), { subreddit: 'aimusic', kind: 'self' })).toMatchObject({ kind: 'self', url: '', video: null, body: 'Body' });
     expect(() => buildPublishPayload('reddit', project(), { subreddit: 'x' })).toThrow(/subreddit/);
     expect(() => buildPublishPayload('reddit', project({ copy: { reddit: { title: 'Song' } } }), { subreddit: 'SunoAI', kind: 'self' })).toThrow(/brackets/);
+  });
+
+  it('labels the full video in a Suno caption by what the release is', () => {
+    expect(buildPublishPayload('suno', releaseOf('film')).caption).toBe('The story. Full video: https://youtu.be/abc');
+    expect(buildPublishPayload('suno', releaseOf('timeline')).caption).toBe('The story. Full video: https://youtu.be/abc');
+    expect(buildPublishPayload('suno', project()).caption).toBe('The story. Music video: https://youtu.be/abc');
+  });
+
+  it('uploads a music video to the Music category, a film to Film & Animation, and leaves another timeline to the channel', () => {
+    expect(buildPublishPayload('youtube', project()).category).toBe('Music');
+    expect(buildPublishPayload('youtube', releaseOf('film')).category).toBe('Film & Animation');
+    expect(buildPublishPayload('shorts', project()).category).toBe('Music');
+    expect(buildPublishPayload('shorts', releaseOf('film')).category).toBe('Film & Animation');
+    expect(buildPublishPayload('youtube', releaseOf('timeline'))).not.toHaveProperty('category');
+    expect(buildPublishPayload('shorts', releaseOf('timeline'))).not.toHaveProperty('category');
+    expect(publishPreviewParts('youtube', releaseOf('film'), buildPublishPayload('youtube', releaseOf('film')))).toContainEqual({ label: 'Category', text: 'Film & Animation' });
+    expect(publishPreviewParts('youtube', releaseOf('timeline'), buildPublishPayload('youtube', releaseOf('timeline'))).map((r) => r.label)).not.toContain('Category');
   });
 
   it('needs a suno.com song URL and captions it with the full video', () => {

@@ -3,7 +3,7 @@
  * what its draft always linked, counted only when that link existed first.
  */
 import { describe, expect, it } from 'vitest';
-import { carriedLinks, crossLinkBackfill, dropCarriedLink, releaseLinks } from './musicVideoCrossLinks.js';
+import { carriedLinks, crossLinkBackfill, crossLinkVideoLabel, dropCarriedLink, releaseLinks } from './musicVideoCrossLinks.js';
 
 const song = 'https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc';
 
@@ -50,6 +50,20 @@ describe('cross-links between release posts', () => {
     expect(crossLinkBackfill(kit).find((r) => r.target === 'stackerNews').missing).toEqual([]);
     const dropped = { posts: dropCarriedLink(kit, kit.posts, 'youtube') };
     expect(crossLinkBackfill(dropped).find((r) => r.target === 'stackerNews').missing.map((l) => l.url)).toEqual(['https://youtu.be/new']);
+  });
+
+  it('names the YouTube link "Full video" for a Film or Timeline release and "Music video" otherwise', () => {
+    const kit = { posts: {
+      youtube: { url: 'https://youtu.be/abc', postedAt: '2026-01-01T00:00:00Z' },
+      // Posted before the video, so the X post does not already carry its link.
+      x: { url: 'https://x.com/example/status/1', postedAt: '2025-12-31T00:00:00Z' },
+    } };
+    expect(crossLinkVideoLabel({ source: { kind: 'film', timelineId: 't1' } })).toBe('Full video');
+    expect(crossLinkVideoLabel({ source: { kind: 'timeline', timelineId: 't2' } })).toBe('Full video');
+    expect(crossLinkVideoLabel({ name: 'Example Song' })).toBe('Music video');
+    expect(crossLinkBackfill(kit).find((r) => r.target === 'x').text).toBe('Music video: https://youtu.be/abc');
+    expect(crossLinkBackfill(kit, { videoLabel: 'Full video' }).find((r) => r.target === 'x').text).toBe('Full video: https://youtu.be/abc');
+    expect(releaseLinks(kit, { videoLabel: 'Full video' }).find((l) => l.target === 'youtube').label).toBe('Full video');
   });
 
   it('excludes skippedTargets from releaseLinks and crossLinkBackfill', () => {

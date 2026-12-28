@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, Link2, LogIn } from '../../icons';
 import PublishCard from './PublishCard.jsx';
-import { crossLinkBackfill, crossLinksEnabled } from '../../../../../server/lib/musicVideo/musicVideoCrossLinks.js';
+import { crossLinkBackfill, crossLinkVideoLabel, crossLinksEnabled } from '../../../../../server/lib/musicVideo/musicVideoCrossLinks.js';
 
 const LABELS = { youtube: 'YouTube description', suno: 'Suno caption', x: 'X reply', stackerNews: 'Stacker News comment', facebook: 'Facebook comment' };
 const ACTION = { youtube: 'Fill edit', suno: 'Fill edit', x: 'Fill reply', stackerNews: 'Fill comment', facebook: 'Fill comment' };
@@ -73,7 +73,7 @@ function BackfillRow({ row, publishing }) {
 export default function PublishCrossLinksPanel({ project, publishing }) {
   const kit = project?.publishKit || {};
   if (!kit.builtAt || !publishing?.prepareCrossLinks) return null;
-  const rows = crossLinkBackfill(kit);
+  const rows = crossLinkBackfill(kit, { videoLabel: crossLinkVideoLabel(project) });
   const enabled = crossLinksEnabled(kit);
   const pending = rows.filter((r) => r.missing.length).length;
   return (

@@ -251,7 +251,7 @@ export default function PublishVerticalPreview({
               <label htmlFor={`${id}-subtitle`} className="block text-port-text-muted">Header subtitle</label>
               <input id={`${id}-subtitle`} type="text" maxLength={160} value={frame.subtitle || ''} disabled={disabled}
                 onChange={(event) => onFrameChange({ subtitle: event.target.value })}
-                placeholder="Artist · Official Music Video"
+                placeholder={project?.source?.timelineId ? 'Optional' : 'Artist · Official Music Video'}
                 className="w-full rounded border border-port-border bg-port-bg px-2 py-1 min-h-11 pointer-fine:sm:min-h-0 disabled:opacity-50" />
             </div>
           </div>

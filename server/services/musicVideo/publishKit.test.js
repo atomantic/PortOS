@@ -279,6 +279,16 @@ describe('publishing kit build (#9281)', () => {
     expect(vertical).not.toHaveProperty('fitReason');
   });
 
+  // A Film or Timeline release has no composition or recorded dependencies, so its fitted 9:16 cut never claims a composition changed.
+  it.skipIf(!ffmpeg)('fits a release without a fit reason', { timeout: 120000 }, async () => {
+    const id = await documentRendered();
+    await projects.mutateProjectRecord(id, (current) => ({ project: { ...current, composition: undefined, renderDependencies: undefined, source: { kind: 'film', timelineId: 'timeline-1' } } }));
+    await buildKit(id);
+    const vertical = (await projects.getProject(id)).publishKit.exports.find((e) => e.kind === 'vertical-9x16');
+    expect(vertical).toMatchObject({ layout: 'fit' });
+    expect(vertical).not.toHaveProperty('fitReason');
+  });
+
   describe('frames from a shot, before or after a final exists', () => {
     // A 160x90 clip and a 64x48 still, so each source is recognizable from the frame it yields.
     async function shotProject({ final = false } = {}) {

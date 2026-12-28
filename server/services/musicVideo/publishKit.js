@@ -286,8 +286,11 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
     // cancels and leaves no partial file behind.
     const renderNative = async (encode, out) => {
       if (!matchesMaster) {
-        encode.fitReason = 'changed';
-        console.log(`📐 ${encode.label} [${tag}]: the composition changed since the final render (or was never recorded), fitting the master`);
+        // A release has no composition to change, so its fitted cut carries no reason.
+        if (!project.source?.timelineId) {
+          encode.fitReason = 'changed';
+          console.log(`📐 ${encode.label} [${tag}]: the composition changed since the final render (or was never recorded), fitting the master`);
+        }
         return false;
       }
       try {

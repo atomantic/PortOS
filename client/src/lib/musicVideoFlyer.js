@@ -58,6 +58,12 @@ export function flyerImagePath(kit, choice) {
 /** The first image choice this kit actually has, else 'none'. */
 const defaultImageChoice = (kit) => FLYER_IMAGE_CHOICES.find((c) => c.id !== 'none' && flyerImagePath(kit, c.id))?.id || 'none';
 
+// The flyer's top line names what it promotes: a film, another timeline's video, or a music video.
+const flyerKicker = (project) => {
+  if (!project?.source?.timelineId) return 'New music video';
+  return project.source.kind === 'film' ? 'New film' : 'New video';
+};
+
 /**
  * The flyer's fields: what the director saved (`kit.flyer`) over defaults from
  * the project. `qrUrl` is the link the QR encodes ('' = placeholder) and
@@ -74,7 +80,7 @@ export function resolveFlyer(project, { youtubeUrl = '' } = {}) {
   return {
     style: FLYER_STYLES.some((c) => c.id === saved.style) ? saved.style : '80s',
     layout: FLYER_LAYOUTS.some((c) => c.id === saved.layout) ? saved.layout : 'full',
-    kicker: pick('kicker', 'New music video'),
+    kicker: pick('kicker', flyerKicker(project)),
     title: pick('title', str(project?.name)),
     byline: pick('byline', ''),
     tagline: pick('tagline', ''),
