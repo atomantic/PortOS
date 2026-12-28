@@ -1,5 +1,8 @@
-// Clear a Paint or cover-art reservation whose render job the queue no longer knows.
-// Shared by Music Video project reads and Film or Timeline release reads, which both persist through mutateProjectRecord.
+/**
+ * Clears a Paint or cover-art reservation whose render job the queue no longer knows.
+ *
+ * Shared by Music Video project reads and Film or Timeline release reads, which both persist through mutateProjectRecord.
+ */
 export async function reconcileInterruptedImageRenders(project) {
   let current = project;
   if (current?.publishKit?.youtubeThumbnail?.pending) {
