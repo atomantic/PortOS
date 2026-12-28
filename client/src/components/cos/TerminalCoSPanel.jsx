@@ -187,7 +187,7 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
           <span className={`${termTextMuted} hidden cos-wide:block`}>~/portos/cos</span>
         </div>
         {/* Mobile control buttons */}
-        <div className="flex cos-wide:hidden gap-2 shrink-0">
+        <div className="flex flex-col sm:flex-row cos-wide:hidden gap-2 shrink-0">
           {running ? (
             <>
               {isPaused ? (
