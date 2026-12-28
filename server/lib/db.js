@@ -226,10 +226,14 @@ const restoreRecoveryContext = (store) => (store?.active ? store.restoreRecovery
 
 // Generation-tagged, microtask-sealed coalescing for concurrent admission
 // checks: callers arriving on the same tick share one parallel set of three
-// async stat calls, and the batch seals before fs I/O begins so late callers
-// arriving after a cutover or fence publication never join an earlier wave's
-// durable guard results. In-process maintenance and restore-fence transitions
-// also bump generations and invalidate any pending batch.
+// async stat calls (off-loading I/O and warming the authority cache), and the
+// batch seals before fs I/O begins so late callers arriving after a cutover or
+// fence publication never join an earlier wave's durable guard results. Right
+// before resolving a wave (and with zero awaits before callers enter fn()), a
+// single fresh synchronous verification per wave confirms no cross-process
+// maintenance, authority, or restore-recovery fence appeared during the async
+// I/O window. In-process maintenance and restore-fence transitions also bump
+// generations and invalidate any pending batch.
 let admissionGeneration = 0;
 let maintenanceGeneration = 0;
 let pendingAdmissionBatch = null;
@@ -249,6 +253,24 @@ async function captureGuardError(check) {
   }
 }
 
+function captureGuardErrorSync(check) {
+  try {
+    check();
+    return null;
+  } catch (err) {
+    return err;
+  }
+}
+
+function finalizeAdmissionErrors(asyncErrors) {
+  const maintenanceErr = asyncErrors[0] ?? captureGuardErrorSync(() => assertDatabaseAdmission());
+  if (maintenanceErr) return [maintenanceErr, asyncErrors[1], asyncErrors[2]];
+  const authorityErr = asyncErrors[1] ?? captureGuardErrorSync(() => assertDatabasePoolAuthority(POOL_CONFIG));
+  if (authorityErr) return [null, authorityErr, asyncErrors[2]];
+  const restoreRecoveryErr = asyncErrors[2] ?? captureGuardErrorSync(() => restoreRecovery.assertAdmission());
+  return [null, null, restoreRecoveryErr];
+}
+
 function probeDatabaseAdmission() {
   if (!pendingAdmissionBatch) {
     const generation = admissionGeneration;
@@ -261,7 +283,7 @@ function probeDatabaseAdmission() {
         captureGuardError(() => assertDatabaseAdmissionAsync()),
         captureGuardError(() => assertDatabasePoolAuthorityAsync(POOL_CONFIG)),
         captureGuardError(() => restoreRecovery.assertAdmissionAsync()),
-      ]).then((errors) => resolve({ generation, errors }));
+      ]).then((asyncErrors) => resolve({ generation, errors: finalizeAdmissionErrors(asyncErrors) }));
     });
   }
   return pendingAdmissionBatch.promise;
