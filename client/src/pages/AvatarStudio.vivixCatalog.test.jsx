@@ -149,7 +149,7 @@ describe('AvatarStudio + real Vivix catalog cache & Credentials round trip', () 
     await click(credentialsLink);
     const input = screen.getByLabelText('New Vivix key');
     fireEvent.change(input, { target: { value: 'key-a' } });
-    await click(screen.getByRole('button', { name: 'Save key' }));
+    await click(screen.getByRole('button', { name: 'Save key for Vivix' }));
     expect(screen.getByText('Key saved privately.')).toBeInTheDocument();
 
     await navigate(router, '/media/avatar-studio');
@@ -185,7 +185,7 @@ describe('AvatarStudio + real Vivix catalog cache & Credentials round trip', () 
     expect(backend.voiceRequests).toBe(1);
 
     await navigate(router, '/settings/credentials');
-    await click(screen.getByRole('button', { name: 'Clear saved key' }));
+    await click(screen.getByRole('button', { name: 'Clear saved key for Vivix' }));
     const confirmGroup = screen.getByRole('group', { name: 'Clear the saved Vivix key?' });
     await click(within(confirmGroup).getByRole('button', { name: 'Clear key' }));
     expect(screen.getByText('Saved key cleared. External credentials may still apply.')).toBeInTheDocument();

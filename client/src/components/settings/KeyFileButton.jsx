@@ -7,7 +7,7 @@ import FilePickerButton from '../ui/FilePickerButton';
 // the paste uses. The text never renders; the caller says which file loaded.
 const MAX_KEY_FILE_BYTES = 64 * 1024;
 
-export default function KeyFileButton({ id, accept, disabled, onLoad }) {
+export default function KeyFileButton({ id, accept, ariaLabel, disabled, onLoad }) {
   const [error, setError] = useState(null);
 
   const onChange = (event) => {
@@ -28,9 +28,10 @@ export default function KeyFileButton({ id, accept, disabled, onLoad }) {
       <FilePickerButton
         id={id}
         accept={accept}
+        ariaLabel={ariaLabel}
         disabled={disabled}
         onChange={onChange}
-        className="inline-flex items-center justify-center gap-2 px-3 py-2 min-h-[40px] rounded-lg bg-port-border text-gray-200 text-sm hover:bg-port-border/70 whitespace-nowrap"
+        className="inline-flex items-center justify-center gap-2 px-3 py-2 min-h-[40px] rounded-lg bg-port-border text-port-text/85 text-sm hover:bg-port-border/70 whitespace-nowrap"
       >
         <FileUp size={14} />
         Open {accept} key file

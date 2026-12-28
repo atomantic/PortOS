@@ -109,14 +109,23 @@ describe('Settings › Software › Homebrew', () => {
     holdHomebrewPackages.mockResolvedValue({ names: ['pgvector'], held: true });
     render(<HomebrewUpgrades />);
     expect(await screen.findByRole('alert')).toHaveTextContent(/pgvector does not load/);
-    const holds = screen.getAllByRole('button', { name: 'Hold' });
-    expect(holds).toHaveLength(2);
-    fireEvent.click(holds[0]);
+    expect(screen.getByRole('button', { name: 'Hold ffmpeg' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Hold pgvector' }));
     await waitFor(() => expect(holdHomebrewPackages).toHaveBeenCalledWith(['pgvector'], true));
     fireEvent.click(screen.getByRole('button', { name: 'Repair' }));
     await waitFor(() => expect(repairHomebrewFallout).toHaveBeenCalled());
     // While the job runs, nothing else can start.
     expect(screen.getByRole('button', { name: /Upgrade 2/ })).toBeDisabled();
+  });
+
+  it('names the pinned package on its Release button', async () => {
+    getHomebrewStatus.mockResolvedValue({
+      ...status,
+      packages: [{ ...status.packages[0], risk: 'pinned' }, status.packages[1]],
+    });
+    render(<HomebrewUpgrades />);
+    expect(await screen.findByRole('button', { name: 'Release pgvector' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Hold ffmpeg' })).toBeEnabled();
   });
 
   it('selects only safe packages, clears them, holds every breaking formula, and expands the log', async () => {

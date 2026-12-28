@@ -40,15 +40,16 @@ const githubBrowseUrl = (url) => {
   return parsed ? `https://github.com/${parsed.owner}/${parsed.repo}` : null;
 };
 
-const SourceChoiceButton = ({ active, children, disabled = false, onClick }) => (
+const SourceChoiceButton = ({ active, ariaLabel, children, disabled = false, onClick }) => (
   <button
     type="button"
     aria-pressed={active}
+    aria-label={ariaLabel}
     disabled={disabled}
     onClick={onClick}
     className={`min-h-[36px] px-3 py-1.5 text-xs rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${active
       ? 'bg-port-accent text-port-on-accent'
-      : 'text-gray-400 hover:text-white hover:bg-port-border/70'}`}
+      : 'text-port-text-muted hover:text-port-text hover:bg-port-border/70'}`}
   >
     {children}
   </button>
@@ -177,7 +178,7 @@ export function InstanceFeaturesTab() {
         <button
           type="button"
           onClick={reload}
-          className="inline-flex items-center justify-center min-h-[44px] px-3 text-sm bg-port-border hover:bg-port-border/70 text-white rounded transition-colors"
+          className="inline-flex items-center justify-center min-h-[44px] px-3 text-sm bg-port-border hover:bg-port-border/70 text-port-text rounded transition-colors"
         >
           Retry
         </button>
@@ -225,16 +226,16 @@ export function InstanceFeaturesTab() {
         className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 bg-port-card border border-port-border rounded-lg p-4"
       >
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-white">{feature.label}</h3>
-          <p className="text-sm text-gray-400 mt-1">{feature.description}</p>
-          <p className={`text-xs mt-2 ${feature.enabled ? 'text-port-success' : 'text-gray-500'}`}>
+          <h3 className="text-sm font-semibold text-port-text">{feature.label}</h3>
+          <p className="text-sm text-port-text-muted mt-1">{feature.description}</p>
+          <p className={`text-xs mt-2 ${feature.enabled ? 'text-port-success' : 'text-port-text-muted'}`}>
             {needsInstall
               ? (setup?.partial ? 'Installation needs to be resumed' : 'Not installed')
               : (feature.enabled
                 ? 'Active on this instance'
                 : (isEidoverse ? 'Installed but disabled on this instance' : 'Not used on this instance'))}
           </p>
-          {hint && !isRigging && <p className="text-xs text-gray-500 mt-1">{hint}</p>}
+          {hint && !isRigging && <p className="text-xs text-port-text-muted mt-1">{hint}</p>}
           {/* Rigging's own card states the runtime's status precisely; the
               generic "no <label> instance is configured" hint would talk about
               an integration this feature does not have. */}
@@ -244,22 +245,22 @@ export function InstanceFeaturesTab() {
           {setup?.installed && (
             <div className="flex flex-wrap items-center gap-3 mt-3 text-xs">
               {worldsBrowseUrl && (
-                <a className="text-port-accent hover:text-white transition-colors" href={worldsBrowseUrl} target="_blank" rel="noreferrer">
+                <a className="text-port-accent hover:text-port-text transition-colors" href={worldsBrowseUrl} target="_blank" rel="noreferrer">
                   Worlds repository
                 </a>
               )}
               {setup.appId && (
-                <Link className="text-port-accent hover:text-white transition-colors" to={`/apps/${setup.appId}`}>
+                <Link className="text-port-accent hover:text-port-text transition-colors" to={`/apps/${setup.appId}`}>
                   Manage app
                 </Link>
               )}
               {feature.enabled && setup.runtimeStatus === 'online' && launchUrl && (
-                <a className="text-port-accent hover:text-white transition-colors" href={launchUrl} target="_blank" rel="noreferrer">
+                <a className="text-port-accent hover:text-port-text transition-colors" href={launchUrl} target="_blank" rel="noreferrer">
                   Open world
                 </a>
               )}
               {feature.enabled && setup.runtimeStatus !== 'online' && (
-                <span className="text-gray-500">Start it from the managed app to enter the world.</span>
+                <span className="text-port-text-muted">Start it from the managed app to enter the world.</span>
               )}
             </div>
           )}
@@ -309,9 +310,9 @@ export function InstanceFeaturesTab() {
       <div key={`group-${group.id}`} className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-white">{group.label}</h3>
-            <p className="text-sm text-gray-400 mt-1">{group.description}</p>
-            <p className={`text-xs mt-2 ${group.enabled ? 'text-port-success' : 'text-gray-500'}`}>
+            <h3 className="text-sm font-semibold text-port-text">{group.label}</h3>
+            <p className="text-sm text-port-text-muted mt-1">{group.description}</p>
+            <p className={`text-xs mt-2 ${group.enabled ? 'text-port-success' : 'text-port-text-muted'}`}>
               {group.enabled
                 ? 'Group active — each member below follows its own state'
                 : 'Group off — members stay hidden unless individually overridden to On'}
@@ -332,13 +333,13 @@ export function InstanceFeaturesTab() {
             return (
               <div key={feature.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="min-w-0">
-                  <h4 className="text-sm font-medium text-white">{feature.label}</h4>
-                  <p className="text-xs text-gray-400 mt-0.5">{feature.description}</p>
-                  <p className={`text-xs mt-1 ${feature.enabled ? 'text-port-success' : 'text-gray-500'}`}>
+                  <h4 className="text-sm font-medium text-port-text">{feature.label}</h4>
+                  <p className="text-xs text-port-text-muted mt-0.5">{feature.description}</p>
+                  <p className={`text-xs mt-1 ${feature.enabled ? 'text-port-success' : 'text-port-text-muted'}`}>
                     {feature.enabled ? 'Active on this instance' : 'Not used on this instance'}
                     {feature.source === 'group-off' && ' — hidden by the group toggle above'}
                   </p>
-                  {hint && <p className="text-xs text-gray-500 mt-1">{hint}</p>}
+                  {hint && <p className="text-xs text-port-text-muted mt-1">{hint}</p>}
                 </div>
                 <div
                   role="group"
@@ -347,6 +348,7 @@ export function InstanceFeaturesTab() {
                 >
                   <SourceChoiceButton
                     active={override === 'inherit'}
+                    ariaLabel={`Inherit (${feature.label})`}
                     disabled={savingId !== null}
                     onClick={() => handleOverrideChange(feature, 'inherit')}
                   >
@@ -354,6 +356,7 @@ export function InstanceFeaturesTab() {
                   </SourceChoiceButton>
                   <SourceChoiceButton
                     active={override === 'on'}
+                    ariaLabel={`On (${feature.label})`}
                     disabled={savingId !== null}
                     onClick={() => handleOverrideChange(feature, 'on')}
                   >
@@ -361,6 +364,7 @@ export function InstanceFeaturesTab() {
                   </SourceChoiceButton>
                   <SourceChoiceButton
                     active={override === 'off'}
+                    ariaLabel={`Off (${feature.label})`}
                     disabled={savingId !== null}
                     onClick={() => handleOverrideChange(feature, 'off')}
                   >
@@ -382,8 +386,8 @@ export function InstanceFeaturesTab() {
       {Array.isArray(domains) && domains.length > 0 && (
         <section aria-labelledby="sidebar-domains-heading" className="space-y-3">
           <div>
-            <h2 id="sidebar-domains-heading" className="text-lg font-semibold text-white">Sidebar domains</h2>
-            <p className="text-sm text-gray-400 mt-1">
+            <h2 id="sidebar-domains-heading" className="text-lg font-semibold text-port-text">Sidebar domains</h2>
+            <p className="text-sm text-port-text-muted mt-1">
               Choose which optional domains appear in the sidebar and the ⌘K palette. Hiding a domain only changes navigation visibility — background sync, reminders, metrics, and direct links stay active.
             </p>
           </div>
@@ -394,9 +398,9 @@ export function InstanceFeaturesTab() {
                 className="flex items-start justify-between gap-4 bg-port-card border border-port-border rounded-lg p-3.5"
               >
                 <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-white">{domain.label}</h3>
-                  <p className="text-xs text-gray-400 mt-1">{domain.description}</p>
-                  <p className={`text-xs mt-1.5 ${domain.enabled ? 'text-port-success' : 'text-gray-500'}`}>
+                  <h3 className="text-sm font-semibold text-port-text">{domain.label}</h3>
+                  <p className="text-xs text-port-text-muted mt-1">{domain.description}</p>
+                  <p className={`text-xs mt-1.5 ${domain.enabled ? 'text-port-success' : 'text-port-text-muted'}`}>
                     {domain.enabled ? 'Shown in navigation' : 'Hidden from navigation'}
                   </p>
                 </div>
@@ -414,8 +418,8 @@ export function InstanceFeaturesTab() {
       )}
 
       <div>
-        <h2 className="text-lg font-semibold text-white">Instance features</h2>
-        <p className="text-sm text-gray-400 mt-1">
+        <h2 className="text-lg font-semibold text-port-text">Instance features</h2>
+        <p className="text-sm text-port-text-muted mt-1">
           Choose which optional PortOS features this install actively uses. A disabled feature drops out of the sidebar and the ⌘K palette, and stops contributing passive metrics, reminders, and proactive prompts — its pages stay reachable by direct link.
         </p>
       </div>
@@ -425,7 +429,7 @@ export function InstanceFeaturesTab() {
           row.kind === 'group' ? renderGroupCard(row.group, row.members) : renderFeatureCard(row.feature)
         ))}
         {features.length === 0 && (
-          <div className="bg-port-card border border-port-border rounded-lg p-4 text-sm text-gray-400">
+          <div className="bg-port-card border border-port-border rounded-lg p-4 text-sm text-port-text-muted">
             No optional features are registered for this version of PortOS.
           </div>
         )}

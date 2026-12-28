@@ -62,7 +62,7 @@ const renderTab = () => render(<MemoryRouter><AiAssignmentsTab /></MemoryRouter>
 
 // Clean rows render a one-line summary; activate it to mount the row's selects.
 const openRow = async (label) => {
-  await userEvent.click(await screen.findByRole('button', { name: `Edit ${label}` }));
+  await userEvent.click(await screen.findByRole('button', { name: (name) => name.includes(` — edit ${label} (`) }));
 };
 
 const WARNING = /recognized tool-calling model/i;
@@ -530,7 +530,7 @@ describe('AiAssignmentsTab unusable providers', () => {
     });
     render(<MemoryRouter><AiAssignmentsTab /></MemoryRouter>);
 
-    const closed = await screen.findByRole('button', { name: 'Edit Vector embeddings' });
+    const closed = await screen.findByRole('button', { name: 'Disabled — edit Vector embeddings (Creative Director)' });
     expect(closed).toHaveTextContent('Disabled');
     expect(closed).not.toHaveTextContent(/\bnone\b/);
     expect(rowOf('Vector embeddings').textContent).not.toMatch(MISSING);
@@ -561,7 +561,7 @@ describe('AiAssignmentsTab deferred row editors', () => {
   it('mounts no per-row selects until a row is activated, then closes it again', async () => {
     getAiAssignments.mockResolvedValue(payload(rows));
     renderTab();
-    await screen.findByRole('button', { name: 'Edit Alpha row' });
+    await screen.findByRole('button', { name: 'Ollama — edit Alpha row (Creative Director)' });
     expect(screen.queryByLabelText('Provider for Alpha row')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Model for Bravo row')).not.toBeInTheDocument();
     expect(screen.getByText('gemma2:9b')).toBeInTheDocument();
@@ -572,22 +572,38 @@ describe('AiAssignmentsTab deferred row editors', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByLabelText('Provider for Alpha row')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Edit Alpha row' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Ollama — edit Alpha row (Creative Director)' })).toHaveFocus();
   });
 
-  it('keeps a row with unsaved changes open and editable across other rows, and closes it once saved', async () => {
+  it('keeps dirty or saving rows open on Escape and restores focus after saving', async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers();
     getAiAssignments.mockResolvedValue(payload(rows));
-    updateAiAssignment.mockResolvedValue(payload([{ ...rows[0], providerId: 'openai', model: 'gpt-4o' }, rows[1]]));
+    updateAiAssignment.mockReturnValueOnce(pending.promise);
     renderTab();
     await openRow('Alpha row');
-    await userEvent.selectOptions(screen.getByLabelText('Provider for Alpha row'), 'openai');
+    const provider = screen.getByLabelText('Provider for Alpha row');
+    await user.selectOptions(provider, 'openai');
+    await user.keyboard('{Escape}');
+    expect(provider).toHaveValue('openai');
+    expect(provider).toHaveFocus();
+
     await openRow('Bravo row');
-    expect(screen.getByLabelText('Provider for Alpha row')).toHaveValue('openai');
+    expect(provider).toHaveValue('openai');
     expect(screen.getByLabelText('Provider for Bravo row')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Close' })[0]).toBeDisabled();
 
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
-    await waitFor(() => expect(screen.queryByLabelText('Provider for Alpha row')).not.toBeInTheDocument());
+    await user.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    // Restore the original provider while the request is pending to exercise the saving guard on a clean draft.
+    await user.selectOptions(provider, 'ollama');
+    await user.keyboard('{Escape}');
+    expect(provider).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Saving' })).toBeDisabled();
+
+    pending.resolve(payload([{ ...rows[0], providerId: 'openai', model: 'gpt-4o' }, rows[1]]));
+    const summary = await screen.findByRole('button', { name: 'OpenAI — edit Alpha row (Creative Director)' });
+    expect(summary).toHaveFocus();
+    expect(screen.queryByLabelText('Provider for Alpha row')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Provider for Bravo row')).toBeInTheDocument();
   });
 });
@@ -619,7 +635,7 @@ describe('AiAssignmentsTab responsive layout', () => {
     const provider = await screen.findByLabelText('Provider for Production planning model');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getAllByLabelText('Model for Production planning model')).toHaveLength(1);
-    expect(screen.getByRole('link', { name: 'Open' }).className).toMatch(/min-h-\[44px\]/);
+    expect(screen.getByRole('link', { name: 'Open Production planning model (Creative Director)' }).className).toMatch(/min-h-\[44px\]/);
 
     await userEvent.selectOptions(provider, 'openai');
     await userEvent.click(screen.getByRole('button', { name: /^Save$/ }));
@@ -628,6 +644,7 @@ describe('AiAssignmentsTab responsive layout', () => {
       { providerId: 'openai', model: 'gpt-4o', effort: null },
       { silent: true },
     ));
+    expect(await screen.findByRole('button', { name: 'OpenAI — edit Production planning model (Creative Director)' })).toHaveFocus();
   });
 
   it('at lg and up keeps the table with one set of labelled controls', async () => {
@@ -639,6 +656,36 @@ describe('AiAssignmentsTab responsive layout', () => {
     await screen.findByLabelText('Provider for Production planning model');
     expect(screen.getByRole('table')).toBeInTheDocument();
     expect(screen.getAllByLabelText('Model for Production planning model')).toHaveLength(1);
+  });
+
+  it.each([false, true])('names row controls and restores focus on Escape (wide: %s)', async (wide) => {
+    const user = userEvent.setup();
+    stubViewport(wide);
+    getAiAssignments.mockResolvedValue(payload([
+      { ...row, providerId: '' },
+      { ...row, id: 'settings.brain.plan', area: 'Brain', link: '/brain' },
+    ]));
+    renderTab();
+
+    const summary = await screen.findByRole('button', { name: 'Default — edit Production planning model (Creative Director)' });
+    expect(summary).toHaveTextContent('Default');
+    expect(screen.getByRole('button', { name: 'Ollama — edit Production planning model (Brain)' })).toHaveTextContent('Ollama');
+    expect(screen.getByRole('link', { name: 'Open Production planning model (Creative Director)' })).toHaveAttribute('href', '/creative-director');
+    expect(screen.getByRole('link', { name: 'Open Production planning model (Brain)' })).toHaveAttribute('href', '/brain');
+
+    summary.focus();
+    await user.keyboard('{Enter}');
+    const provider = screen.getByLabelText('Provider for Production planning model');
+    expect(provider).toHaveFocus();
+    await user.keyboard('{Shift>}{Escape}{/Shift}');
+    expect(provider).toHaveFocus();
+    provider.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+    await user.keyboard('{Escape}');
+    expect(provider).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(provider).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Default — edit Production planning model (Creative Director)' })).toHaveFocus();
   });
 });
 

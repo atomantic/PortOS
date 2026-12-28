@@ -73,7 +73,7 @@ export default function BackupSnapshotsSection({
               <button type="button" onClick={refreshSnapshots} className="px-3 py-2 border border-port-border rounded-lg hover:bg-port-border">Retry</button>
             </div>
           ) : snapshots.length === 0 ? (
-            <p className="text-sm text-gray-500">No snapshots have been recorded on this machine yet.</p>
+            <p className="text-sm text-port-text-muted">No snapshots have been recorded on this machine yet.</p>
           ) : (
             <>
               <ul className="space-y-1.5">
@@ -81,9 +81,10 @@ export default function BackupSnapshotsSection({
                   const identity = snap.selectionKey;
                   const report = rehearsal.reportFor(snap);
                   const { label, restoreBlockedReason } = getBackupSnapshotStatus(snap);
+                  const snapshotLabel = snap.sourceLabel ? `${snap.id} (${snap.sourceLabel})` : snap.id;
                   const statusClassName = snap.deletionPending || snap.interrupted
                     ? 'text-port-warning'
-                    : snap.failed ? 'text-port-error' : 'text-gray-500';
+                    : snap.failed ? 'text-port-error' : 'text-port-text-muted';
                   return (
                     <li key={identity}>
                       <CollapsibleListItem
@@ -93,8 +94,8 @@ export default function BackupSnapshotsSection({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-port-bg border border-port-border rounded-lg px-2.5 py-1.5">
                           <span className="min-w-0">
-                            <span className="block text-gray-300 truncate">{snap.id}</span>
-                            <span className="block text-gray-500 truncate">Source: {snap.sourceLabel}</span>
+                            <span className="block text-port-text/85 truncate">{snap.id}</span>
+                            <span className="block text-port-text-muted truncate">Source: {snap.sourceLabel}</span>
                             <span className={`block ${statusClassName}`}>{label}</span>
                           </span>
                           <span className="flex flex-wrap items-center gap-1.5">
@@ -103,7 +104,7 @@ export default function BackupSnapshotsSection({
                               onClick={() => handleDownloadSnapshot(snap)}
                               disabled={downloadingId !== null || snap.incomplete || snap.interrupted}
                               aria-label={`Download snapshot ${snap.id}`}
-                              className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-port-text rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               {downloadingId === identity ? <BrailleSpinner /> : <Download size={14} />}
                               Download
@@ -111,27 +112,30 @@ export default function BackupSnapshotsSection({
                             <button
                               type="button"
                               onClick={() => rehearsal.start(snap)}
+                              aria-label={`Rehearse restore for snapshot ${snapshotLabel}`}
                               disabled={actionsBlocked || saving || dirty || snap.failed || snap.incomplete || snap.interrupted}
                               title={dirty ? 'Save backup settings before rehearsing a restore' : undefined}
-                              className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-port-text rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               Rehearse restore
                             </button>
                             <button
                               type="button"
                               onClick={() => handleRestoreFiles(snap)}
+                              aria-label={`Restore files from snapshot ${snapshotLabel}`}
                               disabled={actionsBlocked || Boolean(restoreBlockedReason) || deletingIds.has(identity)}
                               title={restoreBlockedReason}
-                              className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-port-text rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               Restore files
                             </button>
                             <button
                               type="button"
                               onClick={() => handleRestoreDb(snap)}
+                              aria-label={`Restore DB from snapshot ${snapshotLabel}`}
                               disabled={actionsBlocked || Boolean(restoreBlockedReason)}
                               title={restoreBlockedReason}
-                              className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-port-text rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               Restore DB
                             </button>
@@ -141,7 +145,7 @@ export default function BackupSnapshotsSection({
                               disabled={actionsBlocked || snap.incomplete}
                               title={snap.deletionPending ? 'Retry snapshot deletion' : 'Permanently delete this snapshot'}
                               aria-label={`Delete snapshot ${snap.id}`}
-                              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] bg-port-border hover:bg-port-error/80 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] bg-port-border hover:bg-port-error/80 text-port-text rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               <Trash2 size={14} />
                             </button>
@@ -178,17 +182,17 @@ export default function BackupSnapshotsSection({
         ariaLabel="Restore database"
       >
         <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
-          <h3 className="text-white text-sm font-medium">Restore database?</h3>
-          <p className="text-sm text-gray-400">
-            This replays <code>portos-db.sql</code> from snapshot <code className="text-gray-300">{restoreTarget?.request.snapshotId}</code>
-            {' '}on <span className="text-gray-300">{restoreTarget?.sourceLabel}</span>
+          <h3 className="text-port-text text-sm font-medium">Restore database?</h3>
+          <p className="text-sm text-port-text-muted">
+            This replays <code>portos-db.sql</code> from snapshot <code className="text-port-text/85">{restoreTarget?.request.snapshotId}</code>
+            {' '}on <span className="text-port-text/85">{restoreTarget?.sourceLabel}</span>
             {restoreTarget?.preview && <> ({formatBytes(restoreTarget.preview.sizeBytes || 0)} · {pluralize(restoreTarget.preview.tableCount, 'table')})</>}
             {' '}as a full replacement of the live PostgreSQL database. All current application tables and rows are replaced, including tables added after this snapshot. Newer tables are recreated empty and current migrations run afterward.
           </p>
           {restoring && <BrailleSpinner text="Restoring database…" />}
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={closeRestore} disabled={restoring} className="px-3 py-2 text-sm text-gray-400 hover:text-white transition-colors disabled:opacity-50">Cancel</button>
-            <button type="button" onClick={confirmRestoreDb} disabled={restoring || saving} className="px-3 py-2 text-sm bg-port-warning hover:bg-port-warning/80 text-black font-medium rounded-lg transition-colors disabled:opacity-50">Restore</button>
+            <button type="button" onClick={closeRestore} disabled={restoring} className="px-3 py-2 text-sm text-port-text-muted hover:text-port-text transition-colors disabled:opacity-50">Cancel</button>
+            <button type="button" onClick={confirmRestoreDb} disabled={restoring || saving} className="px-3 py-2 text-sm bg-port-warning hover:bg-port-warning/80 text-port-on-warning font-medium rounded-lg transition-colors disabled:opacity-50">Restore</button>
           </div>
         </div>
       </Modal>
@@ -201,14 +205,14 @@ export default function BackupSnapshotsSection({
         ariaLabel="Delete snapshot"
       >
         <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
-          <h3 className="text-white text-sm font-medium">Delete snapshot?</h3>
-          <p className="text-sm text-gray-400">
-            This permanently deletes snapshot <code className="text-gray-300">{deleteTarget?.snapshotId}</code>
-            {' '}on <span className="text-gray-300">{deleteTarget?.sourceLabel}</span>, including its files and database dump. This cannot be undone.
+          <h3 className="text-port-text text-sm font-medium">Delete snapshot?</h3>
+          <p className="text-sm text-port-text-muted">
+            This permanently deletes snapshot <code className="text-port-text/85">{deleteTarget?.snapshotId}</code>
+            {' '}on <span className="text-port-text/85">{deleteTarget?.sourceLabel}</span>, including its files and database dump. This cannot be undone.
           </p>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={closeDelete} className="px-3 py-2 text-sm text-gray-400 hover:text-white transition-colors">Cancel</button>
-            <button type="button" onClick={confirmDeleteSnapshot} disabled={!!restoreAction || saving} className="px-3 py-2 text-sm bg-port-error hover:bg-port-error/80 text-white font-medium rounded-lg transition-colors disabled:opacity-50">Delete</button>
+            <button type="button" onClick={closeDelete} className="px-3 py-2 text-sm text-port-text-muted hover:text-port-text transition-colors">Cancel</button>
+            <button type="button" onClick={confirmDeleteSnapshot} disabled={!!restoreAction || saving} className="px-3 py-2 text-sm bg-port-error hover:bg-port-error/80 text-port-on-error font-medium rounded-lg transition-colors disabled:opacity-50">Delete</button>
           </div>
         </div>
       </Modal>

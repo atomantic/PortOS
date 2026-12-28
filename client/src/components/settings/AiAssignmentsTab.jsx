@@ -156,8 +156,8 @@ export default function AiAssignmentsTab() {
     setEditing((prev) => ({ ...prev, [id]: open }));
   };
 
-  // Move focus into the freshly mounted controls (or back to the summary
-  // button after Escape) once the row has re-rendered.
+  // Move focus into the freshly mounted controls or back to the summary
+  // button once the row has re-rendered.
   useEffect(() => {
     const request = focusRequest.current;
     if (!request) return;
@@ -316,7 +316,7 @@ export default function AiAssignmentsTab() {
     if (!next) return;
     setData(next);
     setDrafts((prev) => reconcileDrafts(prev, next.assignments, [entry.id]));
-    setEditing((prev) => ({ ...prev, [entry.id]: false }));
+    setRowEditing(entry.id, false, 'summary');
     toast.success('AI assignment saved');
   };
 
@@ -356,7 +356,7 @@ export default function AiAssignmentsTab() {
   };
 
   if (loading && !data.assignments?.length) {
-    return <div className="text-sm text-gray-400">Loading AI assignments...</div>;
+    return <div className="text-sm text-port-text-muted">Loading AI assignments...</div>;
   }
 
   if (loadError && !loading) return <ListLoadError what="AI assignments" error={loadError} onRetry={load} />;
@@ -369,6 +369,8 @@ export default function AiAssignmentsTab() {
     const providerOptions = assignmentProviderOptions(entry, data.providers);
     const modelOptions = assignmentModelOptions(entry, data.providers, draft.providerId, visionIdsByProvider);
     const dirty = !sameDraft(entry, draft);
+    const providerLabel = rowProviderName(data.providers, entry, draft.providerId);
+    const rowLabel = `${entry.label} (${entry.area})`;
     const providerWarning = (
       <ProviderStateWarning
         state={providerState(data.providers, draft.providerId, entry)}
@@ -391,25 +393,25 @@ export default function AiAssignmentsTab() {
       const canEdit = entry.editable !== false;
       const showEffort = entry.effortEditable && effortOptionsFor(selectedProvider, draft.model || selectedProvider?.defaultModel).length > 0;
       return {
+        rowLabel,
         provider: (
           <>
             {canEdit ? (
               <button
                 type="button"
                 onClick={() => setRowEditing(entry.id, true, 'controls')}
-                aria-label={`Edit ${entry.label}`}
-                title={`Edit ${entry.label}`}
-                className="max-w-full min-h-[36px] pointer-coarse:min-h-11 rounded border border-port-border bg-port-card px-2 py-1.5 text-left text-sm text-white hover:border-port-accent"
+                aria-label={`${providerLabel} — edit ${rowLabel}`}
+                className="max-w-full min-h-[36px] pointer-coarse:min-h-11 rounded border border-port-border bg-port-card px-2 py-1.5 text-left text-sm text-port-text hover:border-port-accent"
               >
-                {rowProviderName(data.providers, entry, draft.providerId)}
+                {providerLabel}
               </button>
-            ) : <div className="text-sm text-gray-300 py-2">{rowProviderName(data.providers, entry, draft.providerId)}</div>}
+            ) : <div className="text-sm text-port-text/85 py-2">{providerLabel}</div>}
             {providerWarning}
           </>
         ),
         model: (
           <>
-            <div className="text-sm text-gray-300 py-2">{draft.model || 'Default'}</div>
+            <div className="text-sm text-port-text/85 py-2">{draft.model || 'Default'}</div>
             {toolIncapable && (
               <ToolUseWarning model={effectiveModel} isProviderDefault={!draft.model} className="mt-1.5">
                 <Link to="/models/llms?source=recommended" className="underline hover:text-port-warning/80">Browse models</Link>.
@@ -418,15 +420,15 @@ export default function AiAssignmentsTab() {
           </>
         ),
         effort: showEffort
-          ? <div className="text-sm text-gray-300 py-2">{draft.effort || 'Default'}</div>
-          : <span className="text-sm text-gray-600">—</span>,
-        action: canEdit ? null : <span className="text-xs text-gray-600">Read only</span>,
+          ? <div className="text-sm text-port-text/85 py-2">{draft.effort || 'Default'}</div>
+          : <span className="text-sm text-port-text-subtle">—</span>,
+        action: canEdit ? null : <span className="text-xs text-port-text-subtle">Read only</span>,
       };
     }
     const provider = (
       <>
         {entry.providerEditable === false ? (
-          <div className="text-sm text-gray-300 py-2">{rowProviderName(data.providers, entry, draft.providerId)}</div>
+          <div className="text-sm text-port-text/85 py-2">{providerLabel}</div>
         ) : (
           // Provider-only: this row's model cell is a select OR a
           // free-text pin depending on what the entry's filter left
@@ -460,7 +462,7 @@ export default function AiAssignmentsTab() {
     const model = (
       <>
         {entry.modelEditable === false ? (
-          <div className="text-sm text-gray-300 py-2">{draft.model || 'Default'}</div>
+          <div className="text-sm text-port-text/85 py-2">{draft.model || 'Default'}</div>
         ) : modelOptions.length > 0 ? (
           <FormField label={`Model for ${entry.label}`} labelClassName="sr-only">
             <select
@@ -470,7 +472,7 @@ export default function AiAssignmentsTab() {
                 effort: effortSurvivingModel(selectedProvider, e.target.value, draft.effort),
               })}
               aria-label={`Model for ${entry.label}`}
-              className="w-full bg-port-card border border-port-border rounded px-2 py-2 text-sm text-white"
+              className="w-full bg-port-card border border-port-border rounded px-2 py-2 text-sm text-port-text"
             >
               <option value="">Default / auto</option>
               {modelOptions.map((m) => (
@@ -489,7 +491,7 @@ export default function AiAssignmentsTab() {
               onChange={(e) => setDraft(entry.id, { model: e.target.value })}
               placeholder="Default / auto"
               aria-label={`Model for ${entry.label}`}
-              className="w-full bg-port-card border border-port-border rounded px-2 py-2 text-sm text-white placeholder-gray-600"
+              className="w-full bg-port-card border border-port-border rounded px-2 py-2 text-sm text-port-text placeholder:text-port-text-subtle"
             />
           </FormField>
         )}
@@ -510,24 +512,24 @@ export default function AiAssignmentsTab() {
             onChange={(effort) => setDraft(entry.id, { effort })}
             label={`Effort for ${entry.label}`}
             labelClassName="sr-only"
-            className="w-full bg-port-card border border-port-border rounded px-2 py-2 text-sm text-white"
+            className="w-full bg-port-card border border-port-border rounded px-2 py-2 text-sm text-port-text"
           />
         ) : (
-          <span className="text-sm text-gray-600">—</span>
+          <span className="text-sm text-port-text-subtle">—</span>
         )}
       </>
     );
     const action = (
       <>
         {entry.editable === false ? (
-          <span className="text-xs text-gray-600">Read only</span>
+          <span className="text-xs text-port-text-subtle">Read only</span>
         ) : (
           <div className="inline-flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setRowEditing(entry.id, false, 'summary')}
               disabled={dirty || saving[entry.id]}
-              className="px-2.5 py-1.5 text-xs text-gray-400 hover:text-white disabled:opacity-50"
+              className="px-2.5 py-1.5 text-xs text-port-text-muted hover:text-port-text disabled:opacity-50"
             >
               Close
             </button>
@@ -544,7 +546,13 @@ export default function AiAssignmentsTab() {
         )}
       </>
     );
-    return { provider, model, effort, action };
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || dirty || saving[entry.id]) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      setRowEditing(entry.id, false, 'summary');
+    };
+    return { rowLabel, provider, model, effort, action, onKeyDown };
   };
 
   return (
@@ -560,11 +568,11 @@ export default function AiAssignmentsTab() {
       />
       <div className="flex min-w-0 flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-gray-200">
+          <div className="flex items-center gap-2 text-port-text/85">
             <Bot size={18} className="text-port-accent" />
             <div>
               <h2 className="text-lg font-semibold">AI Assignments</h2>
-              <p className="mt-0.5 text-sm text-gray-500">Manage persisted feature, workflow, and scheduled-task assignments.</p>
+              <p className="mt-0.5 text-sm text-port-text-muted">Manage persisted feature, workflow, and scheduled-task assignments.</p>
             </div>
           </div>
           <TabPills
@@ -581,7 +589,7 @@ export default function AiAssignmentsTab() {
         </div>
 
         <div className="w-full min-w-0 max-w-full shrink-0 bg-port-card border border-port-border rounded-lg p-3 space-y-2 xl:w-[720px]">
-          <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Replace assignments</div>
+          <div className="text-xs font-medium uppercase tracking-wide text-port-text-muted">Replace assignments</div>
           <fieldset disabled={confirmBulk} className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto_1fr_1fr]">
             <div className="min-w-0 flex-1">
               {/* No compose on either half. "From" names a provider some
@@ -607,13 +615,13 @@ export default function AiAssignmentsTab() {
                 onChange={(e) => setFromModel(e.target.value)}
                 aria-label="Replace from model"
                 disabled={!fromProvider}
-                className="w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-2 text-sm text-white disabled:opacity-50"
+                className="w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-2 text-sm text-port-text disabled:opacity-50"
               >
                 <option value="">Any model</option>
                 {sourceModels.map((model) => <option key={model} value={model}>{model}</option>)}
               </select>
             </FormField>
-            <div className="hidden sm:flex items-center justify-center text-gray-500">
+            <div className="hidden sm:flex items-center justify-center text-port-text-muted">
               <ArrowRight size={16} />
             </div>
             <div className="min-w-0 flex-1">
@@ -634,7 +642,7 @@ export default function AiAssignmentsTab() {
                 onChange={(e) => { setToModel(e.target.value); setToEffort(''); }}
                 aria-label="Replace with model"
                 disabled={!toProvider}
-                className="w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-2 text-sm text-white disabled:opacity-50"
+                className="w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-2 text-sm text-port-text disabled:opacity-50"
               >
                 <option value="">Default model</option>
                 {targetModels.map((model) => <option key={model} value={model}>{model}</option>)}
@@ -651,7 +659,7 @@ export default function AiAssignmentsTab() {
                 label="Target effort"
                 labelClassName="sr-only"
                 fieldClassName="min-w-0 sm:w-48"
-                className="w-full bg-port-bg border border-port-border rounded px-2 py-2 text-sm text-white"
+                className="w-full bg-port-bg border border-port-border rounded px-2 py-2 text-sm text-port-text"
               />
             </fieldset>
             {confirmBulk ? (
@@ -675,7 +683,7 @@ export default function AiAssignmentsTab() {
               </button>
             )}
           </div>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-port-text-muted">
             {fromProvider && toProvider ? `${bulkTargets.length} compatible match${bulkTargets.length === 1 ? '' : 'es'}. ` : ''}
             Match every persisted assignment on a provider, optionally narrow by model, then point compatible assignments to the new provider and model. Effort applies to scheduled assignments that persist it.
           </p>
@@ -692,16 +700,16 @@ export default function AiAssignmentsTab() {
           className="flex-1"
         />
         <FormField label="Filter by area" labelClassName="sr-only" className="contents">
-          <select value={area} onChange={(e) => setArea(e.target.value)} aria-label="Filter by area" className="bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white">
+          <select value={area} onChange={(e) => setArea(e.target.value)} aria-label="Filter by area" className="bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-port-text">
             {areas.map((a) => <option key={a} value={a}>{a === 'all' ? 'All areas' : a}</option>)}
           </select>
         </FormField>
         <FormField label="Filter by assignment type" labelClassName="sr-only" className="contents">
-          <select value={assignmentType} onChange={(e) => setAssignmentType(e.target.value)} aria-label="Filter by assignment type" className="bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white">
+          <select value={assignmentType} onChange={(e) => setAssignmentType(e.target.value)} aria-label="Filter by assignment type" className="bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-port-text">
             {assignmentTypes.map((type) => <option key={type} value={type}>{type === 'all' ? 'All assignment types' : type}</option>)}
           </select>
         </FormField>
-        <button type="button" onClick={load} disabled={loading} className="flex items-center justify-center gap-1.5 px-3 py-2 bg-port-border hover:bg-port-border/80 text-sm text-white rounded">
+        <button type="button" onClick={load} disabled={loading} className="flex items-center justify-center gap-1.5 px-3 py-2 bg-port-border hover:bg-port-border/80 text-sm text-port-text rounded">
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           Refresh
         </button>
@@ -712,7 +720,7 @@ export default function AiAssignmentsTab() {
         <table className="min-w-full divide-y divide-port-border">
           <caption className="sr-only">AI model assignments</caption>
           <thead className="bg-port-card">
-            <tr className="text-left text-xs uppercase tracking-wide text-gray-500">
+            <tr className="text-left text-xs uppercase tracking-wide text-port-text-muted">
               <th scope="col" className="px-3 py-2 font-medium">Area</th>
               <th scope="col" className="px-3 py-2 font-medium min-w-[220px]">Assignment</th>
               <th scope="col" className="px-3 py-2 font-medium min-w-[210px]">Provider</th>
@@ -724,24 +732,24 @@ export default function AiAssignmentsTab() {
           </thead>
           <tbody className="divide-y divide-port-border bg-port-bg">
             {filtered.map((entry) => {
-              const { provider, model, effort, action } = rowParts(entry);
+              const { rowLabel, provider, model, effort, action, onKeyDown } = rowParts(entry);
               return (
-                <tr key={entry.id} data-assignment-row={entry.id} className="align-top">
-                  <td className="px-3 py-3 text-sm text-gray-300 whitespace-nowrap">
+                <tr key={entry.id} data-assignment-row={entry.id} onKeyDown={onKeyDown} className="align-top">
+                  <td className="px-3 py-3 text-sm text-port-text/85 whitespace-nowrap">
                     <div>{entry.area}</div>
-                    <div className="mt-1 text-xs text-gray-600">{entry.assignmentType}</div>
+                    <div className="mt-1 text-xs text-port-text-subtle">{entry.assignmentType}</div>
                   </td>
                   <td className="px-3 py-3">
-                    <div className="text-sm text-white">{entry.label}</div>
-                    {entry.notes && <div className="mt-1 text-xs text-gray-500">{entry.notes}</div>}
+                    <div className="text-sm text-port-text">{entry.label}</div>
+                    {entry.notes && <div className="mt-1 text-xs text-port-text-muted">{entry.notes}</div>}
                   </td>
                   <td className="px-3 py-3">{provider}</td>
                   <td className="px-3 py-3">{model}</td>
                   <td className="px-3 py-3">{effort}</td>
-                  <td className="px-3 py-3 text-xs text-gray-500">
+                  <td className="px-3 py-3 text-xs text-port-text-muted">
                     <div className="break-all">{entry.source}</div>
                     {entry.link && (
-                      <Link to={entry.link} className="inline-block mt-1 text-port-accent hover:underline">Open</Link>
+                      <Link to={entry.link} aria-label={`Open ${rowLabel}`} className="inline-block mt-1 text-port-accent hover:underline">Open</Link>
                     )}
                   </td>
                   <td className="px-3 py-3 text-right">{action}</td>
@@ -750,7 +758,7 @@ export default function AiAssignmentsTab() {
             })}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan="7" className="px-3 py-8 text-center text-sm text-gray-500">No assignments match the current filters.</td>
+                <td colSpan="7" className="px-3 py-8 text-center text-sm text-port-text-muted">No assignments match the current filters.</td>
               </tr>
             )}
           </tbody>
@@ -759,8 +767,8 @@ export default function AiAssignmentsTab() {
       ) : (
       <div className="space-y-3">
         {filtered.map((entry) => {
-          const { provider, model, effort, action } = rowParts(entry);
-          const caption = 'mb-1 text-xs uppercase tracking-wide text-gray-500';
+          const { rowLabel, provider, model, effort, action, onKeyDown } = rowParts(entry);
+          const caption = 'mb-1 text-xs uppercase tracking-wide text-port-text-muted';
           // A group named by its caption gives read-only text and the em dash a field name; table cells get theirs from column headers.
           const field = (name, body) => (
             <div role="group" aria-labelledby={`cap-${name}-${entry.id}`}>
@@ -769,19 +777,19 @@ export default function AiAssignmentsTab() {
             </div>
           );
           return (
-            <div key={entry.id} data-assignment-row={entry.id} className="bg-port-card border border-port-border rounded-lg p-3 space-y-3">
+            <div key={entry.id} data-assignment-row={entry.id} onKeyDown={onKeyDown} className="bg-port-card border border-port-border rounded-lg p-3 space-y-3">
               <div className="min-w-0">
-                <div className="text-sm text-white">{entry.label}</div>
-                <div className="mt-0.5 text-xs text-gray-500">{entry.area} · {entry.assignmentType}</div>
-                {entry.notes && <div className="mt-1 text-xs text-gray-500">{entry.notes}</div>}
+                <div className="text-sm text-port-text">{entry.label}</div>
+                <div className="mt-0.5 text-xs text-port-text-muted">{entry.area} · {entry.assignmentType}</div>
+                {entry.notes && <div className="mt-1 text-xs text-port-text-muted">{entry.notes}</div>}
               </div>
               {field('Provider', provider)}
               {field('Model', model)}
               {entry.effortEditable && field('Effort', effort)}
               <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 text-xs text-gray-500 break-all">{entry.source}</div>
+                <div className="min-w-0 text-xs text-port-text-muted break-all">{entry.source}</div>
                 {entry.link && (
-                  <Link to={entry.link} className="inline-flex min-h-[44px] shrink-0 items-center px-2 text-sm text-port-accent hover:underline">Open</Link>
+                  <Link to={entry.link} aria-label={`Open ${rowLabel}`} className="inline-flex min-h-[44px] shrink-0 items-center px-2 text-sm text-port-accent hover:underline">Open</Link>
                 )}
               </div>
               <div className="flex justify-end">{action}</div>
@@ -789,7 +797,7 @@ export default function AiAssignmentsTab() {
           );
         })}
         {filtered.length === 0 && (
-          <div className="border border-port-border rounded-lg px-3 py-8 text-center text-sm text-gray-500">No assignments match the current filters.</div>
+          <div className="border border-port-border rounded-lg px-3 py-8 text-center text-sm text-port-text-muted">No assignments match the current filters.</div>
         )}
       </div>
       )}

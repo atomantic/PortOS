@@ -101,7 +101,7 @@ function ModeSwitch({ group, activeMode, onPick }) {
   return (
     <div
       role="group"
-      aria-label="Day/night mode"
+      aria-label={`${group.family} day/night mode`}
       className="inline-flex items-center bg-port-bg border border-port-border rounded-full p-0.5 shrink-0"
     >
       <button
