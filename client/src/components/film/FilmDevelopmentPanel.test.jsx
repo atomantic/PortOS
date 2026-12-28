@@ -82,6 +82,8 @@ describe('FilmDevelopmentPanel', () => {
     fireEvent.click(drawer.getByRole('button', { name: 'Make v1 current' }));
     await waitFor(() => expect(ops.restore).toHaveBeenCalledWith('fdv-map', 1));
     await waitFor(() => expect(screen.getByTestId('search').textContent).toBe('?dev=fdv-map'));
+    // The current version's file check must finish before the fetch stub is removed.
+    expect(await drawer.findByRole('img', { name: 'Seating v2' })).toBeInTheDocument();
   });
 
   it('edits links, keeping a shot that left the script listed until it is unchecked', async () => {
@@ -129,6 +131,8 @@ describe('FilmDevelopmentPanel', () => {
     fireEvent.change(drawer.getByLabelText('Add version'), { target: { files: [upload] } });
     expect(ops.upload).toHaveBeenCalledWith(upload, { artifactId: 'fdv-map' });
     await waitFor(() => expect(screen.getByTestId('search').textContent).toBe('?dev=fdv-map'));
+    // The current version's file check must finish before the fetch stub is removed.
+    expect(await drawer.findByRole('img', { name: 'Seating v2' })).toBeInTheDocument();
   });
 
   it('says a file is missing instead of showing it blank', async () => {

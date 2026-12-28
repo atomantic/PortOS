@@ -13,7 +13,7 @@ the impact job summary for selection and reasons.
 | Push to `main` (`push` tier) | Every server test (4 shards) and client test, the real-Chromium ones included (3 shards), combined `Lint & build`, direct-path `DB tests`, and merged server/client test-memo seeding. Browser and native/container jobs run on `schedule` and `release`. |
 | PR into `main` with a root version bump (`full` tier) | Full primary, native, DB and browser coverage |
 | Push to `main` with a root version bump | Release workflow reuses a full gate for the same tree or runs full CI before publishing |
-| Schedule or manual dispatch (`full` tier) | Full CI including all server/client browser suites, DB + live restore, Windows, macOS, containment, SuperCollider, Node minimum and strict guard/temp-leak budgets (scheduled at 09:17 and 21:17 UTC; in the 30 days before December 24, 2026 GitHub started them 6 hours late in the median and up to 12) |
+| Schedule or manual dispatch (`full` tier) | Full CI including all server/client browser suites, DB + live restore, Windows, macOS, containment, SuperCollider, Node minimum and strict guard/temp-leak budgets (scheduled at 05:43 and 17:43 UTC; in the 30 days before December 24, 2026 GitHub started them 6 hours late in the median and up to 12) |
 
 ## Seeded checkout
 
@@ -157,15 +157,6 @@ Hosted CI runs every case except the explicitly tagged `[local-performance]` one
 which local fidelity runs cover. Local pregate uses the smoke profile, which also
 leaves out the cases tagged `[fidelity]`. Render settings, tolerances and cleanup
 assertions apply in both profiles.
-
-The browser plan is pre-filtered in the impact job
-(`scripts/lib/browserShardPrune.js`): it restores the merged browser memo
-read-only, installs `ffmpeg` and plans each shard under the browser job's own
-keyed environment and profile, then drops the shards with nothing left to run.
-`browser_shard_count`, and so `CI_SHARD` and the shard memo lineages, never
-changes; the merged-memo publish uses the full count. If every shard is covered,
-the first one still runs, because the Full CI Gate needs the job to report
-`success`. A missing memo or tool, or any error, keeps the planned shards.
 
 ## Native jobs
 

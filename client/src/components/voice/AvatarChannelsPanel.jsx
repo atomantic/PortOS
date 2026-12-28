@@ -124,16 +124,24 @@ function ChannelRow({ index, channel, active, appearanceOpen, agentDefaults, tun
 export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null, appearanceRequest = null }) {
   const { data: library, error, loading, refetch, updateData } = useAvatarLibrary();
   const [appearanceState, setAppearanceState] = useState(() => (
-    appearanceRequest ? { index: appearanceRequest.index, needsRigPrompt: Boolean(appearanceRequest.needsRigPrompt), seq: appearanceRequest.seq } : null
+    appearanceRequest ? {
+      index: appearanceRequest.index,
+      needsRigPrompt: Boolean(appearanceRequest.needsRigPrompt),
+      rigError: appearanceRequest.rigError || '',
+      seq: appearanceRequest.seq,
+    } : null
   ));
   const [lastAppearanceSeq, setLastAppearanceSeq] = useState(appearanceRequest?.seq ?? 0);
   if ((appearanceRequest?.seq ?? 0) !== lastAppearanceSeq) {
-    setLastAppearanceSeq(appearanceRequest.seq);
-    setAppearanceState({
-      index: appearanceRequest.index,
-      needsRigPrompt: Boolean(appearanceRequest.needsRigPrompt),
-      seq: appearanceRequest.seq,
-    });
+    setLastAppearanceSeq(appearanceRequest?.seq ?? 0);
+    if (appearanceRequest) {
+      setAppearanceState({
+        index: appearanceRequest.index,
+        needsRigPrompt: Boolean(appearanceRequest.needsRigPrompt),
+        rigError: appearanceRequest.rigError || '',
+        seq: appearanceRequest.seq,
+      });
+    }
   }
   // One saved-humanoid list for all six channels, fetched only while the drawer is open.
   const humanoids = useVoiceHumanoids(appearanceState !== null);
@@ -221,7 +229,7 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null,
                 onLabel={(label) => editChannel(index, { label })}
                 onAgent={(agent) => editChannel(index, { agent })}
                 onOpenAppearance={() => setAppearanceState((current) => (
-                  current?.index === index ? null : { index, needsRigPrompt: false, seq: (current?.seq ?? 0) + 1 }
+                  current?.index === index ? null : { index, needsRigPrompt: false, rigError: '', seq: (current?.seq ?? 0) + 1 }
                 ))}
               />
             ))}
@@ -291,8 +299,13 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null,
         avatars={avatars}
         humanoids={humanoids}
         initialNeedsRigPrompt={Boolean(appearanceState?.needsRigPrompt)}
+        initialRigError={appearanceState?.rigError || ''}
         promptSeq={appearanceState?.seq ?? 0}
-        onRenderer={(renderer) => appearanceState !== null && editChannel(appearanceState.index, { renderer })}
+        onRenderer={(renderer) => (appearanceState !== null
+          ? (renderer === 'rigged'
+            ? patchAvatarChannel(appearanceState.index, { renderer }, { silent: true }).then(updateData)
+            : editChannel(appearanceState.index, { renderer }))
+          : Promise.resolve())}
         onLipSyncDriver={(lipSyncDriver) => appearanceState !== null && editChannel(appearanceState.index, { lipSyncDriver })}
         onAvatar={(avatar) => appearanceState !== null && editChannel(appearanceState.index, { avatar })}
         onSelectRig={(rig, opts) => (appearanceState !== null ? selectRig(appearanceState.index, rig, opts) : Promise.resolve())}

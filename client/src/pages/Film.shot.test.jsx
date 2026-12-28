@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import {
-  cabinLine, closeShotEditor, gradedStage, kodakTile, open, openFilm, openPanel, openPromptTools, savedWork, shotEditor, stepShot, visualPrompt,
+  cabinLine, closeShotEditor, gradedStage, kodakTile, open, openFilm, openPanel, openPromptTools, savedWork, shotEditor, slotsSaved, stepShot, visualPrompt,
 } from '../test/filmPageMocks.jsx';
 import { saveWritersRoomFinishing } from '../services/apiFilm.js';
 import { filmLookPreset } from '../lib/filmLook.js';
@@ -32,9 +32,12 @@ describe('Film shot prompt', () => {
 
 describe('Film look and start/mid/end shot effects', () => {
   // A finishing save that carries `shot` for the pier shot.
-  const savedPier = (shot, rest) => waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledWith('example', 'one', expect.objectContaining({
-    ...rest, shots: expect.objectContaining({ pier: expect.objectContaining(shot) }),
-  }), { silent: true }));
+  const savedPier = async (shot, rest) => {
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledWith('example', 'one', expect.objectContaining({
+      ...rest, shots: expect.objectContaining({ pier: expect.objectContaining(shot) }),
+    }), { silent: true }));
+    await slotsSaved();
+  };
 
   it('edits the selected shot’s entry, middle and exit from Shots and keeps them in sync with the Stage and Effects panel', async () => {
     let rev = 0;

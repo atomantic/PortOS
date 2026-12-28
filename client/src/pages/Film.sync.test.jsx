@@ -86,8 +86,8 @@ describe('Film changes made elsewhere', () => {
     const hash = 'c'.repeat(64);
     getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: filed, drafts: [{ ...base.drafts[0], contentHash: hash }] });
     await pushWorkChanged({ draftId: 'one', part: 'body' });
-    await waitFor(() => expect(getWritersRoomWork.mock.calls.length).toBeGreaterThan(1));
-    await act(async () => {});
+    // The pier shot shows the filed render once it has been replayed onto the unsaved text.
+    await waitFor(() => expect(document.querySelector('img[src$="/pier-2.webp"]')).toBeInTheDocument());
     expect(shotText().value).toContain('A boat sails.');
     expect(changedElsewhere()).not.toBeInTheDocument();
 

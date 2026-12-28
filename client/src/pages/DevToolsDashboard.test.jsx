@@ -1,13 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
 const isFeatureEnabled = vi.hoisted(() => ({ fn: () => true }));
+const getSystemHealth = vi.hoisted(() => vi.fn(() => Promise.resolve({ overallHealth: 'healthy' })));
 vi.mock('../hooks/useInstanceFeatures.js', () => ({
   useInstanceFeatures: () => ({ isFeatureEnabled: (id) => isFeatureEnabled.fn(id) }),
 }));
 vi.mock('../services/apiSystem.js', () => ({
-  getSystemHealth: vi.fn(() => Promise.resolve({ overallHealth: 'healthy' })),
+  getSystemHealth,
 }));
 vi.mock('../components/dashboard/widgetRegistry', () => {
   const probe = (label) => ({ dashboardState }) => (
@@ -60,5 +61,20 @@ describe('DevToolsDashboard', () => {
   it('uses plain user-facing copy for the Processes destination blurb', () => {
     expect(DEV_TOOL_BLURBS['/devtools/processes']).toMatch(/Background processes/i);
     expect(DEV_TOOL_BLURBS['/devtools/processes']).not.toMatch(/\bPM2\b/);
+  });
+
+  it('shows a descriptive checking label while system health is loading', async () => {
+    let resolveHealth;
+    getSystemHealth.mockReturnValueOnce(new Promise((resolve) => { resolveHealth = resolve; }));
+    renderPage();
+
+    const status = screen.getByRole('status', { name: 'Checking system health…' });
+    expect(within(status).getByText('System Health')).toBeInTheDocument();
+    expect(within(status).getByText('Checking system health…')).toBeInTheDocument();
+
+    await act(async () => {
+      resolveHealth({ overallHealth: 'warning' });
+    });
+    expect(screen.getByText('System Health:warning')).toBeInTheDocument();
   });
 });

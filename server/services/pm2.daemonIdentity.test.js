@@ -40,7 +40,7 @@ it('reads the process list from an existing daemon without starting or reconnect
   mock.socketExists = true;
   const client = {
     connect: vi.fn(), disconnect: vi.fn(callback => callback(null)),
-    Client: { launchRPC: vi.fn(callback => callback(null)), client_sock: { connected: true },
+    Client: { launchRPC: vi.fn(callback => callback(null)), client_sock: { connected: true, once: vi.fn() },
       client: { call: vi.fn((_method, _data, callback) => callback(null, [
         { name: 'portos-browser', pid: 42, pm2_env: { status: 'online' } },
       ])) }, executeRemote: vi.fn() },
@@ -59,7 +59,7 @@ it('reads an existing daemon over RPC without invoking PM2 connect or start', as
     disconnect: vi.fn((callback) => callback(null)),
     Client: {
       launchRPC: vi.fn((callback) => callback(null)),
-      client_sock: { connected: true },
+      client_sock: { connected: true, once: vi.fn() },
       client: { call: vi.fn((method, data, callback) => callback(null, {
         pm2_version: '7.1.0', node_version: '26.13.0',
         env: { PM2_DISCRETE_MODE: '', UNRELATED_ENV: 'example-secret' },
@@ -83,7 +83,7 @@ it('closes a disconnected RPC attempt at the deadline without starting a daemon'
   mock.socketExists = true;
   const client = {
     connect: vi.fn(), disconnect: vi.fn(),
-    Client: { launchRPC: vi.fn(), client_sock: { connected: false, close: vi.fn() } },
+    Client: { launchRPC: vi.fn(), client_sock: { connected: false, close: vi.fn(), once: vi.fn() } },
   };
   mock.clients.push(client);
   const pending = getDaemonIdentity();

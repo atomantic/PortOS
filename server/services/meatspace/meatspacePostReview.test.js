@@ -735,4 +735,96 @@ describe('getRetentionReport', () => {
       { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
     ]);
   });
+
+  it('excludes reviews dated after now from retentionForEntry and getRetentionReport stage buckets', async () => {
+    const now = new Date('2026-08-30T12:00:00.000Z');
+    const inWindowPass = new Date(now.getTime() - 10 * DAY).toISOString();
+    const atNowPass = now.toISOString();
+    const futureFail = new Date(now.getTime() + 5 * DAY).toISOString();
+
+    const entry = {
+      ...defaultReviewEntry(skill({ skillId: 'bounded-skill' }), new Date('2026-07-01T00:00:00.000Z')),
+      reviewStage: 2,
+      status: 'fresh',
+      nextReviewAt: new Date(now.getTime() + 30 * DAY).toISOString(),
+      reviewsTaken: 3,
+      reviewsPassed: 2,
+      reviewHistory: [
+        { date: inWindowPass, passed: true, stage: 0, intervalDays: 7 },
+        { date: atNowPass, passed: true, stage: 1, intervalDays: 30 },
+        { date: futureFail, passed: false, stage: 2, intervalDays: 90 },
+      ],
+    };
+
+    expect(retentionForEntry(entry, now)).toEqual({
+      reviewsTaken: 2,
+      reviewsPassed: 2,
+      retentionPct: 100,
+    });
+    expect(retentionForEntry(entry, now, undefined, { scheduledOnly: true })).toEqual({
+      reviewsTaken: 2,
+      reviewsPassed: 2,
+      retentionPct: 100,
+    });
+
+    store.skills['bounded-skill'] = entry;
+    const report = await getRetentionReport(now);
+    expect(report.reviewsTaken).toBe(2);
+    expect(report.reviewsPassed).toBe(2);
+    expect(report.retentionPct).toBe(100);
+    expect(report.refresh).toEqual({ reviewsTaken: 0, reviewsPassed: 0, retentionPct: null });
+    expect(report.unattributed).toEqual({ reviewsTaken: 0, reviewsPassed: 0 });
+    expect(report.stages).toEqual([
+      { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 },
+      { stage: 1, intervalDays: 30, tracked: 0, due: 0, reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 },
+      { stage: 2, intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+    ]);
+  });
+
+  it('filters future-dated reviews before advancing stage simulator state for later valid legacy checks', async () => {
+    const now = new Date('2026-08-30T12:00:00.000Z');
+    const future7dPass = new Date(now.getTime() + 5 * DAY).toISOString();
+    const validInWindowLegacy = new Date(now.getTime() - 2 * DAY).toISOString();
+    const futureFail = new Date(now.getTime() + 3 * DAY).toISOString();
+
+    store.skills['future-pass-before-legacy'] = {
+      ...defaultReviewEntry(skill({ skillId: 'future-pass-before-legacy' }), new Date('2026-08-01T00:00:00.000Z')),
+      reviewStage: 1,
+      status: 'fresh',
+      nextReviewAt: new Date(now.getTime() + 30 * DAY).toISOString(),
+      reviewsTaken: 2,
+      reviewsPassed: 2,
+      reviewHistory: [
+        // Future-dated 7d pass must NOT advance simStage from 0 -> 1 before the valid legacy check.
+        { date: future7dPass, passed: true, stage: 0, intervalDays: 7 },
+        { date: validInWindowLegacy, passed: true },
+      ],
+    };
+
+    store.skills['future-fail-before-legacy'] = {
+      ...defaultReviewEntry(skill({ skillId: 'future-fail-before-legacy' }), new Date('2026-08-01T00:00:00.000Z')),
+      reviewStage: 0,
+      status: 'fresh',
+      nextReviewAt: new Date(now.getTime() + 7 * DAY).toISOString(),
+      reviewsTaken: 2,
+      reviewsPassed: 1,
+      reviewHistory: [
+        // Future-dated failure must NOT flip simNeedsRefresh and misattribute the valid check as refresh.
+        { date: futureFail, passed: false, stage: 0, intervalDays: 7 },
+        { date: validInWindowLegacy, passed: true },
+      ],
+    };
+
+    const report = await getRetentionReport(now);
+    expect(report.reviewsTaken).toBe(2);
+    expect(report.reviewsPassed).toBe(2);
+    expect(report.retentionPct).toBe(100);
+    expect(report.refresh).toEqual({ reviewsTaken: 0, reviewsPassed: 0, retentionPct: null });
+    expect(report.unattributed).toEqual({ reviewsTaken: 0, reviewsPassed: 0 });
+    expect(report.stages).toEqual([
+      { stage: 0, intervalDays: 7, tracked: 1, due: 0, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+      { stage: 1, intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+    ]);
+  });
 });

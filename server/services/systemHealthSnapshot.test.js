@@ -82,6 +82,39 @@ describe('buildHealthWarnings', () => {
     expect(warnings.map(w => w.type)).toEqual(['health-settings', 'disk']);
     expect(warnings.every(w => w.dismissible === false)).toBe(true);
   });
+
+  it('deduplicates PM2 and degraded app-status warnings into one unified warning linking to /apps', () => {
+    const warnings = buildHealthWarnings(healthyInputs({
+      pm2Processes: null,
+      processStats: null,
+      appStats: { degraded: true, unknown: 4 }
+    }));
+    expect(warnings).toEqual([
+      {
+        type: 'probe-unavailable',
+        source: 'pm2',
+        status: 'unavailable',
+        severity: 'warning',
+        message: 'Process manager (PM2) status unavailable — app status unavailable for 4 app(s)',
+        dismissible: false,
+        action: { label: 'Apps', to: '/apps' },
+      }
+    ]);
+  });
+
+  it('keeps the apps warning when default PM2 succeeded but a custom app PM2 home failed', () => {
+    const warnings = buildHealthWarnings(healthyInputs({
+      pm2Processes: [],
+      appStats: { degraded: true, unknown: 2 }
+    }));
+    expect(warnings).toEqual([
+      {
+        type: 'apps',
+        severity: 'warning',
+        message: 'App status unavailable for 2 app(s) — PM2 read failed',
+      }
+    ]);
+  });
 });
 
 describe('reconcileDismissals', () => {

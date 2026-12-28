@@ -1,31 +1,23 @@
 /** Switch the on-air channel's video renderer without changing the conversation or voice transport. */
 import { useState } from 'react';
 import { getVoiceRigModelUrl } from '../../../../server/lib/voice/riggedAvatar.js';
-import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
-import { isWebGLAvailable } from '../../lib/webglSupport';
 import useMounted from '../../hooks/useMounted';
-import useVoiceHumanoids from '../../hooks/useVoiceHumanoids';
+import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 import { Link } from '../../lib/router/index.js';
+import { isWebGLAvailable } from '../../lib/webglSupport';
 import { patchAvatarChannel } from '../../services/apiVoiceAvatar';
-import { Box, ImageIcon, Video } from '../icons';
-import { editorPath, SavedHumanoids } from './ChannelHumanoidPicker';
+import { editorPath } from './ChannelHumanoidPicker';
+import ChannelRendererSelector from './ChannelRendererSelector';
 import { describeRigValidationError } from './riggedAvatarAuthoring';
 import VoiceLipSyncDriverSelector from './VoiceLipSyncDriverSelector.jsx';
 
-const modes = [
-  { id: 'auto', label: 'AvatarForcing', Icon: Video },
-  { id: 'rigged', label: '3D lip sync', Icon: Box },
-  { id: 'still', label: 'Still portrait', Icon: ImageIcon },
-];
 const link = 'inline-flex min-h-6 items-center text-xs text-port-accent-text underline underline-offset-2 pointer-coarse:min-h-11';
 
-export default function VideoFeedPicker({ library, channel, onManage }) {
-  const [choosing, setChoosing] = useState(false);
+export default function VideoFeedPicker({ library, channel, onManage, onOpenAppearance }) {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState('');
   const mounted = useMounted();
   const reduced = usePrefersReducedMotion();
-  const choices = useVoiceHumanoids(choosing);
   const { error, updateData, refetch } = library;
   if (error || !channel) {
     return error ? (
@@ -57,17 +49,17 @@ export default function VideoFeedPicker({ library, channel, onManage }) {
   const select = async id => {
     setFailure('');
     if (id === 'rigged' && !available) {
-      setChoosing(true);
+      onOpenAppearance?.(index, { needsRigPrompt: true });
       return;
     }
-    setChoosing(false);
     if (id === renderer) return;
     try {
       await save({ renderer: id });
     } catch (err) {
       if (!mounted.current) return;
-      setFailure(id === 'rigged' ? describeRigValidationError(err) : 'Could not change the video feed. Try again.');
-      if (id === 'rigged') setChoosing(true);
+      const reason = id === 'rigged' ? describeRigValidationError(err) : 'Could not change the video feed. Try again.';
+      setFailure(reason);
+      if (id === 'rigged') onOpenAppearance?.(index, { needsRigPrompt: true, rigError: reason });
     }
   };
 
@@ -79,31 +71,15 @@ export default function VideoFeedPicker({ library, channel, onManage }) {
         </h2>
         <button type="button" className={`${link} shrink-0`} onClick={onManage}>Manage channels</button>
       </div>
-      <div role="group" aria-label="Video source" className="grid grid-cols-[1.4fr_1fr_1fr] gap-1.5 @[420px]:grid-cols-3">
-        {modes.map(({ id, label, Icon }) => (
-          <button key={id} type="button" aria-pressed={renderer === id} disabled={saving}
-            onClick={() => select(id)}
-            className={`port-btn min-h-11 min-w-0 flex-col gap-1 whitespace-normal px-1 py-2 text-[11px] @[335px]:text-xs @[420px]:flex-row @[420px]:gap-2 ${renderer === id ? 'port-btn-tint border-port-accent font-semibold' : 'port-btn-secondary'}`}>
-            <Icon size={16} aria-hidden="true" className="shrink-0" />
-            {label}
-          </button>
-        ))}
-      </div>
+      <ChannelRendererSelector
+        value={renderer}
+        ariaLabel="Video source"
+        disabled={saving}
+        onChange={select}
+      />
       {saving && <p role="status" className="text-xs text-port-text-muted">Updating CH{number}…</p>}
       {failure && <p role="alert" className="text-xs text-port-error-text">{failure}</p>}
-      {choosing ? (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span>Choose a 3D model for CH{number}.</span>
-            <div className="flex gap-3">
-              <Link className={link} to={editorPath(number)}>Create or import</Link>
-              <button type="button" disabled={saving} className={link} onClick={() => { setChoosing(false); setFailure(''); }}>Cancel</button>
-            </div>
-          </div>
-          <SavedHumanoids channel={channel} number={number} choices={choices} onClose={() => setChoosing(false)}
-            onSelectRig={selected => save({ renderer: 'rigged', rig: { ...selected, sourceAvatar: channel.avatar ?? null } })} />
-        </>
-      ) : renderer === 'rigged' ? (
+      {renderer === 'rigged' ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 flex-1 basis-48 text-xs">
             <p className="truncate font-semibold">{available ? modelName : '3D model unavailable'}</p>
@@ -115,11 +91,11 @@ export default function VideoFeedPicker({ library, channel, onManage }) {
           <div className="flex items-center gap-3">
             {available && rig.humanoidAvatarId && <Link className={link} to={editorPath(number, rig.humanoidAvatarId)}>Edit model</Link>}
             <button type="button" className="port-btn port-btn-secondary min-h-11 text-xs" disabled={saving}
-              onClick={() => setChoosing(true)}>{available ? 'Change model' : 'Choose model'}</button>
+              onClick={() => onOpenAppearance?.(index, { needsRigPrompt: !available })}>{available ? 'Change model' : 'Choose model'}</button>
           </div>
         </div>
       ) : renderer === 'still' && <p className="text-xs text-port-text-muted">The channel portrait stays still during calls.</p>}
-      {!choosing && renderer === 'rigged' && available && <VoiceLipSyncDriverSelector value={channel.lipSyncDriver} disabled={saving}
+      {renderer === 'rigged' && available && <VoiceLipSyncDriverSelector value={channel.lipSyncDriver} disabled={saving}
         onChange={lipSyncDriver => save({ lipSyncDriver }).catch(() => setFailure('Could not change the lip-sync driver. Try again.'))} />}
     </section>
   );

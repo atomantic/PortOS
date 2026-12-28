@@ -812,23 +812,17 @@ describe('Dependabot maintainer release and auto-admission integration', () => {
     const runtimeSecurity = workflowJobs(runtimeSecurityWorkflow);
     expect(runtimeSecurity.plan).toMatch(/^\s+run:\s+node scripts\/ci-dependabot-admission\.js$/m);
     expect(runtimeSecurityWorkflow).not.toContain('--allow-auto-admit');
-    // Admission, base resolution, the scans and planning, and the entry-point check stay failure-intolerant. Only two
-    // optional steps may continue on error: the cached-repository seed before the checkout (#25504; its fallback is an
-    // ordinary checkout) and the browser shard pre-filter (#24522; its fallback is the planner's output).
+    // Admission, base resolution, the scans and planning, and the entry-point check stay failure-intolerant. Only the
+    // cached-repository seed before the checkout may continue on error (#25504; its fallback is an ordinary checkout).
     const seedStart = ci.impact.indexOf('- name: Seed the checkout from the cached repository');
     const checkoutStart = ci.impact.indexOf('- uses: actions/checkout@');
-    const prefilterStart = ci.impact.indexOf('- name: Decide the browser shard pre-filter');
-    const prefilterEnd = ci.impact.indexOf('- name: Check server entry-point syntax');
     expect(seedStart).toBeGreaterThan(-1);
     expect(seedStart).toBeLessThan(checkoutStart);
     // The seed is one step, directly before the checkout, so the exemption covers nothing else.
     expect(ci.impact.slice(seedStart, checkoutStart)).not.toMatch(/^ {6}- /m);
     expect(checkoutStart).toBeLessThan(ci.impact.indexOf('node scripts/ci-dependabot-admission.js'));
-    expect(ci.impact.indexOf('- name: Select affected test surfaces')).toBeLessThan(prefilterStart);
-    expect(prefilterStart).toBeLessThan(prefilterEnd);
     expect(ci.impact.slice(0, seedStart)).not.toContain('continue-on-error: true');
-    expect(ci.impact.slice(checkoutStart, prefilterStart)).not.toContain('continue-on-error: true');
-    expect(ci.impact.slice(prefilterEnd)).not.toContain('continue-on-error: true');
+    expect(ci.impact.slice(checkoutStart)).not.toContain('continue-on-error: true');
     for (const name of ['server', 'client', 'lint', 'database', 'browser', 'windows-server', 'node-minimum', 'linux-containment', 'docker-containment-live', 'macos-native', 'supercollider-live']) {
       expect(ci[name]).toContain('needs: impact');
     }

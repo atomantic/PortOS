@@ -1,4 +1,13 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+
+const timerState = vi.hoisted(() => ({ now: 1_000_000, delays: [] }));
+vi.mock('node:timers/promises', () => ({
+  setTimeout: vi.fn(async (ms = 0) => {
+    timerState.delays.push(ms);
+    timerState.now += ms;
+  }),
+}));
+
 import { sunoHookAdapter } from './sunoHook.js';
 import { pickSongRow } from '../../../lib/sunoSongPicker.js';
 import { buildPublishPayload } from './payloads.js';
@@ -97,8 +106,8 @@ describe('pickSongRow', () => {
 // moves the window one second (dragging right moves it earlier). `stuckAt` stops the window there.
 const fmt = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 const fmtMs = (sec) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(3).padStart(6, '0')}`;
-function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = false, delayedSongResults = false, failedSearch = false, searchStatus = 200, searchStatuses = [searchStatus], pageRetries = false, otherCall = null, songIdInRows = false, readoutBottom = 390, hoverTimes = false, cutSec = 26, nextDisabled = false, appliedAfterPoll = 1, ambiguousReadout = false, noWindowReadout = false, waveformKind = 'identified', ambiguousWaveform = false } = {}) {
-  const state = { windowAt, clicked: [], drags: 0, lyrics: true, songRows: [{ text: 'Night Drive 3:42', html: '' }], songPolls: 0, typed: 0, searches: 0, searchDue: false, appliedAt: null };
+function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = false, delayedSongResults = false, failedSearch = false, searchStatus = 200, searchStatuses = [searchStatus], pageRetries = false, otherCall = null, songIdInRows = false, readoutBottom = 390, hoverTimes = false, hoverDelayMs = 0, cutSec = 26, nextDisabled = false, appliedAfterPoll = 1, ambiguousReadout = false, noWindowReadout = false, waveformKind = 'identified', ambiguousWaveform = false } = {}) {
+  const state = { windowAt, clicked: [], drags: 0, lyrics: true, songRows: [{ text: 'Night Drive 3:42', html: '' }], songPolls: 0, typed: 0, searches: 0, searchDue: false, appliedAt: null, paintedHoverX: null, pendingHover: null };
   // A label is 26 px tall, like Suno's window pill.
   const rect = (bottom) => ({ left: 100, right: 200, top: bottom - 26, bottom });
   const leaf = (text, bottom, parentText = text) => ({ children: [], textContent: text,
@@ -108,13 +117,19 @@ function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = 
     getAttribute: (name) => name === 'aria-label' ? 'Audio window' : null, contains: () => false, setAttribute: () => {}, removeAttribute: () => {} };
 
   const dom = {
-    'body *': () => [
-      leaf('0:00', 399, '0:00 / 0:26'),
-      ...(noWindowReadout ? [] : [leaf(fmt(state.windowAt), readoutBottom)]),
-      leaf('3:42', ambiguousReadout ? 390 : 250), leaf('3:42', 500),
-      // The 2026-11 editor shows the song time under the pointer; the window box is centred on the pill (x = 150).
-      ...(hoverTimes && page.lastX != null ? [leaf(fmtMs(state.windowAt + cutSec / 2 + (page.lastX - 150) / pxPerSec), 470)] : []),
-    ],
+    'body *': () => {
+      if (state.pendingHover && Date.now() >= state.pendingHover.readyAt) {
+        state.paintedHoverX = state.pendingHover.x;
+        state.pendingHover = null;
+      }
+      return [
+        leaf('0:00', 399, '0:00 / 0:26'),
+        ...(noWindowReadout ? [] : [leaf(fmt(state.windowAt), readoutBottom)]),
+        leaf('3:42', ambiguousReadout ? 390 : 250), leaf('3:42', 500),
+        // The 2026-11 editor shows the song time under the pointer; the window box is centred on the pill (x = 150).
+        ...(hoverTimes && state.paintedHoverX != null ? [leaf(fmtMs(state.windowAt + cutSec / 2 + (state.paintedHoverX - 150) / pxPerSec), 470)] : []),
+      ];
+    },
     video: () => (hoverTimes ? [{ duration: cutSec }] : []),
     '[data-testid*="waveform" i]': () => waveformKind === 'identified' ? [waveform] : [],
     '[class*=waveform]': () => waveformKind === 'legacy' ? [waveform] : [],
@@ -153,46 +168,6 @@ function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = 
     url: () => 'https://suno.com/hooks/create',
     on: (name, handler) => pageEvents.set(name, [...(pageEvents.get(name) || []), handler]),
     off: (name, handler) => pageEvents.set(name, (pageEvents.get(name) || []).filter((candidate) => candidate !== handler)),
-    waitForTimeout: async (ms) => {
-      if (delayedSongResults && ms === 250) {
-        state.songPolls += 1;
-        if (state.songPolls === 1) {
-          state.songRowsRequest = { resourceType: () => 'fetch', url: () => '/api/search?q=Night%20Drive', postData: () => null };
-          emitPageEvent('request', state.songRowsRequest);
-          state.songRows = [{ text: 'Other Song 3:07', html: '' }];
-        }
-        if (state.songPolls === 2) {
-          emitPageEvent('response', { request: () => state.songRowsRequest, ok: () => true, status: () => 200, json: async () => ({ clips: [{ id: ID }] }) });
-          emitPageEvent('requestfinished', state.songRowsRequest);
-          state.songRows = [{ text: 'Night Drive 3:42', html: '' }, { text: 'Night Drive 3:07', html: '' }];
-        }
-      } else if (!delayedSongResults && ms === 250) {
-        state.songPolls += 1;
-        if (state.searchDue) {
-          state.searchDue = false;
-          const status = searchStatuses[Math.min(state.searches, searchStatuses.length - 1)];
-          state.searches += 1;
-          const request = { resourceType: () => 'fetch', url: () => '/api/search?q=Night%20Drive', postData: () => null };
-          emitPageEvent('request', request);
-          if (failedSearch) emitPageEvent('requestfailed', request);
-          else {
-            emitPageEvent('response', { request: () => request, ok: () => status === 200, status: () => status, headers: () => (status === 429 ? { 'retry-after': '1' } : {}), json: async () => ({ clips: [{ id: ID }] }) });
-            emitPageEvent('requestfinished', request);
-            if (status === 200) state.appliedAt = state.songPolls + appliedAfterPoll - 1;
-            // A page that retries a refused search does it without the box being typed in again.
-            else if (pageRetries) state.searchDue = true;
-          }
-          // Another call that carries the title (not the search) and is refused.
-          if (otherCall && state.searches === 1) {
-            const other = { resourceType: () => 'fetch', url: () => '/telemetry', postData: () => '{"query":"Night Drive"}' };
-            emitPageEvent('request', other);
-            emitPageEvent('response', { request: () => other, ok: () => false, status: () => otherCall, headers: () => ({}), json: async () => ({}) });
-            emitPageEvent('requestfinished', other);
-          }
-        }
-        if (state.songPolls === state.appliedAt) state.songRows = [{ text: 'Night Drive 3:42', html: songIdInRows ? `<a href="/song/${ID}">` : '<span>Search result</span>' }];
-      }
-    },
     locator: (sel) => locator(sel),
     viewportSize: () => ({ width: 1280, height: 800 }),
     getByRole: () => ({ or: () => ({
@@ -210,11 +185,54 @@ function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = 
       return { jsonValue: async () => value };
     },
     evaluate: async (fn, arg) => {
+      if (state.typed > 0 && fn.toString().includes('[role=dialog] button')) {
+        state.songPolls += 1;
+        if (delayedSongResults) {
+          if (state.songPolls === 1) {
+            state.songRowsRequest = { resourceType: () => 'fetch', url: () => '/api/search?q=Night%20Drive', postData: () => null };
+            emitPageEvent('request', state.songRowsRequest);
+            state.songRows = [{ text: 'Other Song 3:07', html: '' }];
+          }
+          if (state.songPolls === 2) {
+            emitPageEvent('response', { request: () => state.songRowsRequest, ok: () => true, status: () => 200, json: async () => ({ clips: [{ id: ID }] }) });
+            emitPageEvent('requestfinished', state.songRowsRequest);
+            state.songRows = [{ text: 'Night Drive 3:42', html: '' }, { text: 'Night Drive 3:07', html: '' }];
+          }
+        } else {
+          if (state.searchDue) {
+            state.searchDue = false;
+            const status = searchStatuses[Math.min(state.searches, searchStatuses.length - 1)];
+            state.searches += 1;
+            const request = { resourceType: () => 'fetch', url: () => '/api/search?q=Night%20Drive', postData: () => null };
+            emitPageEvent('request', request);
+            if (failedSearch) emitPageEvent('requestfailed', request);
+            else {
+              emitPageEvent('response', { request: () => request, ok: () => status === 200, status: () => status, headers: () => (status === 429 ? { 'retry-after': '1' } : {}), json: async () => ({ clips: [{ id: ID }] }) });
+              emitPageEvent('requestfinished', request);
+              if (status === 200) state.appliedAt = state.songPolls + appliedAfterPoll - 1;
+              // A page that retries a refused search does it without the box being typed in again.
+              else if (pageRetries) state.searchDue = true;
+            }
+            // Another call that carries the title (not the search) and is refused.
+            if (otherCall && state.searches === 1) {
+              const other = { resourceType: () => 'fetch', url: () => '/telemetry', postData: () => '{"query":"Night Drive"}' };
+              emitPageEvent('request', other);
+              emitPageEvent('response', { request: () => other, ok: () => false, status: () => otherCall, headers: () => ({}), json: async () => ({}) });
+              emitPageEvent('requestfinished', other);
+            }
+          }
+          if (state.songPolls === state.appliedAt) state.songRows = [{ text: 'Night Drive 3:42', html: songIdInRows ? `<a href="/song/${ID}">` : '<span>Search result</span>' }];
+        }
+      }
       globalThis.document = { querySelectorAll: (sel) => dom[sel]?.() ?? [] };
       return fn(arg);
     },
     mouse: {
-      move: async (x) => { page.lastX = x; },
+      move: async (x) => {
+        page.lastX = x;
+        if (hoverDelayMs > 0) state.pendingHover = { x, readyAt: Date.now() + hoverDelayMs };
+        else state.paintedHoverX = x;
+      },
       down: async () => { downX = page.lastX ?? 400; },
       up: async () => {
         state.drags += 1;
@@ -232,7 +250,17 @@ function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = 
 const hookPayload = (over = {}) => ({ video: { path: '/tmp/cut.mp4' }, songId: ID, title: 'Night Drive', durationSec: 222, startSec: 20, caption: 'Hook caption', showLyrics: false, cutLayout: 'native', ...over });
 
 describe('Suno Hook fill (#10860)', () => {
-  afterEach(() => { delete globalThis.document; delete globalThis.location; delete globalThis.getComputedStyle; });
+  beforeEach(() => {
+    timerState.now = 1_000_000;
+    timerState.delays = [];
+    vi.spyOn(Date, 'now').mockImplementation(() => timerState.now);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete globalThis.document;
+    delete globalThis.location;
+    delete globalThis.getComputedStyle;
+  });
 
   it('moves a window Suno opened at 2:38 to 0:20, reading the pill rather than the player clock', async () => {
     const page = hookPage({ windowAt: 158 });
@@ -268,6 +296,13 @@ describe('Suno Hook fill (#10860)', () => {
     await expect(sunoHookAdapter.prepare(stuck, hookPayload({ startSec: 35.41 })))
       .rejects.toThrow('Suno Hook: set the audio window (the window starts at 1:00.00, wanted 0:35.41)');
     expect(stuck.state.clicked).not.toContain('Next');
+  });
+
+  it('waits for an async hover tooltip repaint instead of reading the previous hover position', async () => {
+    const page = hookPage({ windowAt: 80.78, hoverTimes: true, hoverDelayMs: 120 });
+    const summary = await sunoHookAdapter.prepare(page, hookPayload({ startSec: 35.41 }));
+    expect(Math.abs(summary.windowStart - 35.41)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(page.state.windowAt - 35.41)).toBeLessThanOrEqual(0.1);
   });
 
   it('waits for Next instead of clicking it while Suno is still processing the upload', async () => {
@@ -339,6 +374,7 @@ describe('Suno Hook fill (#10860)', () => {
     await expect(sunoHookAdapter.prepare(page, hookPayload())).rejects.toThrow(
       'Suno Hook: select the song (Suno search failed (HTTP 429 from suno.com/api/search) on each of 3 tries. Suno is limiting requests: wait a minute, then Fill again)');
     expect(page.state.typed).toBe(3);
+    expect(timerState.delays.filter((ms) => ms >= 2000)).toEqual([2000, 2000]);
     expect(page.state.clicked).not.toContain('[role=dialog] button[0]');
   });
 

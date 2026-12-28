@@ -91,8 +91,12 @@ const patchHealth = (current, patch) => ({ ...current, health: { ...(current.hea
 
 const FAILED_PROBE = Symbol('failed health probe');
 
-const probeFailureWarning = (source, message) => ({
-  type: 'probe-unavailable', source, status: 'unavailable', severity: 'warning', message, dismissible: false
+// Interactive health reads cap PM2 RPC probes so an unreachable daemon degrades
+// quickly instead of stalling UI loads for the full 15s JLIST_TIMEOUT_MS budget.
+const INTERACTIVE_PM2_PROBE_TIMEOUT_MS = 1500;
+
+const probeFailureWarning = (source, message, extra = {}) => ({
+  type: 'probe-unavailable', source, status: 'unavailable', severity: 'warning', message, dismissible: false, ...extra
 });
 
 // Gather every probe in parallel. Per-probe error policy lives here: most
@@ -104,8 +108,8 @@ function probeHealthInputs() {
     (error) => { noteCosProbe(source, false, error); return FAILED_PROBE; }
   );
   return Promise.all([
-    listProcessesStrict().catch(() => null),
-    getAppStatusSummary().catch((error) => {
+    listProcessesStrict(null, { timeoutMs: INTERACTIVE_PM2_PROBE_TIMEOUT_MS }).catch(() => null),
+    getAppStatusSummary({ timeoutMs: INTERACTIVE_PM2_PROBE_TIMEOUT_MS }).catch((error) => {
       console.error(`❌ App health probe failed (operation=getAppStatusSummary, code=${probeErrorCode(error)})`);
       return FAILED_PROBE;
     }),
@@ -244,10 +248,28 @@ function databaseWarning(dbHealth) {
 
 // A degraded app summary means PM2 couldn't be read for one or more homes, so
 // those apps' online/stopped status is unknown — surface it rather than letting
-// the counts silently read as "everything not started."
-function appsWarning(appStatusSummary, appStats) {
+// the counts silently read as "everything not started." When the default PM2
+// probe itself already failed (`pm2Processes === null`), the unified PM2 warning
+// covers both so the user isn't shown two banners for the same PM2 outage.
+function pm2ProbeWarning(pm2Processes, appStatusSummary, appStats) {
+  if (pm2Processes !== null) return null;
+  if (appStatusSummary !== FAILED_PROBE && appStats?.degraded) {
+    const affected = appStats.unknown > 0
+      ? ` — app status unavailable for ${appStats.unknown} app(s)`
+      : ' and app status unavailable';
+    return probeFailureWarning(
+      'pm2',
+      `Process manager (PM2) status unavailable${affected}`,
+      { action: { label: 'Apps', to: '/apps' } },
+    );
+  }
+  return probeFailureWarning('pm2', 'Process manager (PM2) status unavailable');
+}
+
+function appsWarning(pm2Processes, appStatusSummary, appStats) {
   if (appStatusSummary === FAILED_PROBE) return probeFailureWarning('apps', 'Apps unavailable');
   if (!appStats.degraded) return null;
+  if (pm2Processes === null) return null;
   return { type: 'apps', severity: 'warning', message: `App status unavailable for ${appStats.unknown || 0} app(s) — PM2 read failed` };
 }
 
@@ -322,11 +344,11 @@ function buildHealthWarnings(inputs) {
     diskStats === FAILED_PROBE && probeFailureWarning('disk', 'Disk status unavailable'),
     !dataDisk && probeFailureWarning('data-disk', 'Runtime data disk status unavailable'),
     ...cosProbeWarnings(inputs),
-    pm2Processes === null && probeFailureWarning('pm2', 'Process manager (PM2) status unavailable'),
+    pm2ProbeWarning(pm2Processes, appStatusSummary, appStats),
     ...diskWarnings(inputs),
     descriptorWarning(inputs.fileDescriptors),
     ...processWarnings(processStats, supervised),
-    appsWarning(appStatusSummary, appStats),
+    appsWarning(pm2Processes, appStatusSummary, appStats),
     databaseWarning(dbHealth),
     forgeWarning(forgeHealth),
     reviewerConfigWarning(reviewerConfigHealth),

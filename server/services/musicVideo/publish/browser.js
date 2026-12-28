@@ -12,11 +12,61 @@
  *   that happens to match the same URL (a YouTube Studio edit page of an
  *   already-published video matched `studio.youtube.com` once and was edited).
  */
+import { setTimeout as delay } from 'node:timers/promises';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { isVitestRunner } from '../../../lib/runtimeEnv.js';
 
 export const PUBLISH_STEP_TIMEOUT_MS = 60_000;
+export const DEFAULT_POLL_MS = 250;
+const PASTE_SETTLE_MS = 500;
+const PASTE_POLL_MS = 50;
+const isTransientNavError = (err) => /execution context was destroyed|cannot find context/i.test(err?.message || '');
+
+/**
+ * Poll `check` on a fixed timer until it returns a truthy value or `timeoutMs`
+ * elapses. Time-based polling avoids Playwright's default rAF wait, which
+ * stalls in background tabs.
+ */
+export async function pollUntil(check, { timeoutMs = PUBLISH_STEP_TIMEOUT_MS, pollMs = DEFAULT_POLL_MS, timeoutMessage = 'condition was not met' } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error(`Timeout ${timeoutMs}ms exceeded: ${timeoutMessage}`);
+    await delay(Math.min(pollMs, remaining));
+  }
+}
+
+/**
+ * Wait after navigation until either a signed-out condition (`signed-out`) or
+ * a ready-state condition (`ready`) matches. A slow page load times out rather
+ * than being misclassified as signed out.
+ */
+export async function waitForPageReady(page, {
+  signedOutUrl = null,
+  signedOutSelector = null,
+  signedOut = null,
+  readySelector = null,
+  ready = null,
+  timeoutMs = PUBLISH_STEP_TIMEOUT_MS,
+  pollMs = DEFAULT_POLL_MS,
+} = {}) {
+  return pollUntil(async () => {
+    try {
+      if (signedOutUrl && signedOutUrl.test(page.url())) return 'signed-out';
+      if (signedOutSelector && (await page.locator(signedOutSelector).count()) > 0) return 'signed-out';
+      if (signedOut && (await signedOut(page))) return 'signed-out';
+      if (readySelector && (await page.locator(readySelector).count()) > 0) return 'ready';
+      if (ready && (await ready(page))) return 'ready';
+      return false;
+    } catch (err) {
+      if (isTransientNavError(err)) return false;
+      throw err;
+    }
+  }, { timeoutMs, pollMs, timeoutMessage: 'page did not become ready' });
+}
 
 /** The first non-empty line, which stays visible when the platform folds the post. */
 export const opening = (text) => String(text || '').split('\n').map((line) => line.trim()).find(Boolean) || '';
@@ -33,8 +83,12 @@ export async function pasteInto(page, locator, text) {
     data.setData('text/plain', txt);
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   }, text);
-  await page.waitForTimeout(500);
-  if ((await locator.innerText()).trim()) return;
+  if (!String(text ?? '').trim()) return;
+  const pasted = await pollUntil(async () => Boolean((await locator.innerText()).trim()), {
+    timeoutMs: PASTE_SETTLE_MS,
+    pollMs: PASTE_POLL_MS,
+  }).then(() => true, () => false);
+  if (pasted) return;
   for (const [i, line] of String(text).split('\n').entries()) {
     if (i > 0) await page.keyboard.press('Enter');
     if (line) await page.keyboard.insertText(line);

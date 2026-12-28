@@ -75,9 +75,7 @@ jobs:
       # its own. See FULL_SUITE_SHARDS in scripts/lib/ciPlanOutput.js.
       server_shards: ${{ steps.plan.outputs.server_shards }}
       client_shards: ${{ steps.plan.outputs.client_shards }}
-      # Pruned by the pre-filter when it ran; `browser_shard_count` stays the
-      # planner's so CI_SHARD and the shard memo keys do not move.
-      browser_shards: ${{ steps.browser-prune.outputs.browser_shards || steps.plan.outputs.browser_shards }}
+      browser_shards: ${{ steps.plan.outputs.browser_shards }}
       browser_shard_count: ${{ steps.plan.outputs.browser_shard_count }}
       # The DB job's `services:` image cannot run a script, so it reads the
       # reference docker-compose.yml pins through this job's output.
@@ -161,63 +159,6 @@ jobs:
           # complete cross-platform, browser and DB matrix (`full`).
           CI_EVENT_TIER: ${{ (inputs.full == true || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || (github.event_name == 'push' && 'push' || 'pr') }}
         run: node scripts/ci-test-plan.js
-
-      # Browser shard pre-filter (#24522). A shard the merged browser memo fully
-      # covers would boot a runner, install ffmpeg and run nothing. A run with
-      # browser jobs asks the memo here first; every other run pays nothing.
-      # Each step is continue-on-error and the job outputs fall back to the
-      # planner's, so a miss, a missing tool or an error keeps every shard.
-      - name: Decide the browser shard pre-filter
-        id: browser-prefilter
-        if: fromJSON(steps.plan.outputs.plan).native && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-full')
-        run: echo "run=true" >> "$GITHUB_OUTPUT"
-
-      # The memo key carries the Node version; the browser job runs 26.x.
-      - name: Use Node.js 26.x for the browser memo keys
-        if: steps.browser-prefilter.outputs.run == 'true'
-        continue-on-error: true
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26.x
-          package-manager-cache: false
-
-      # Read-only: the impact job never saves a memo.
-      - name: Restore the merged browser test memo
-        id: browser-memo
-        if: steps.browser-prefilter.outputs.run == 'true'
-        continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/portos-test-memo
-          key: test-memo-${{ runner.os }}-${{ runner.arch }}-browser-merged-${{ github.run_id }}
-          restore-keys: test-memo-${{ runner.os }}-${{ runner.arch }}-browser-merged-
-
-      # Memo verdicts are keyed on the verified ffmpeg/ffprobe pair.
-      - name: Install audio verification tools for the memo check
-        if: steps.browser-prefilter.outputs.run == 'true' && steps.browser-memo.outputs.cache-matched-key != ''
-        continue-on-error: true
-        timeout-minutes: 9
-        uses: ./.github/actions/db-tools
-        with:
-          include-postgres: 'false'
-          save-cache: 'false'
-
-      - name: Prune browser shards the memo covers
-        id: browser-prune
-        if: steps.browser-prefilter.outputs.run == 'true' && steps.browser-memo.outputs.cache-matched-key != ''
-        continue-on-error: true
-        timeout-minutes: 5
-        env:
-          PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo
-          CI_PLAN: ${{ steps.plan.outputs.plan }}
-          CI_BROWSER_SHARDS: ${{ steps.plan.outputs.browser_shards }}
-          CI_BROWSER_SHARD_COUNT: ${{ steps.plan.outputs.browser_shard_count }}
-          # The browser job's own profile and keyed environment.
-          PORTOS_BROWSER_TEST_PROFILE: full
-          PORTOS_CI_BROWSER_OWNER: browser
-          PORTOS_REQUIRE_BROWSER_SUITES: '1'
-          PORTOS_TEST_QUIET: 1
-        run: node scripts/ci-test-plan.js --prune-browser-shards
 
       # The entry-point syntax check must not ride a skippable job.
       - name: Check server entry-point syntax
@@ -1473,10 +1414,10 @@ jobs:
 
   publish-merged-memo-server:
     # Trusted default-branch non-PR runs merge each sharded suite's caches once
-    # so scoped PR jobs and the browser shard pre-filter restore a single merged
-    # entry instead of 5-8 sequential shard restores. Outside CI Gate so it never
-    # adds merge latency, and split per suite so server/client do not wait on
-    # browser or allocate runners when skipped (e.g. .quality.json snapshot pushes).
+    # so scoped PR jobs restore a single merged entry instead of 5-8 sequential
+    # shard restores. Outside CI Gate so it never
+    # adds merge latency, and split per suite so neither waits on the other or
+    # allocates a runner when skipped (e.g. .quality.json snapshot pushes).
     name: Publish merged test memo (server)
     needs: [impact, server]
     if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.impact.result == 'success' && needs.server.result == 'success' && fromJSON(needs.impact.outputs.plan).server_mode == 'full'
@@ -1523,30 +1464,3 @@ jobs:
         with:
           suite: client
           shards: ${{ needs.impact.outputs.client_shards }}
-
-  publish-merged-memo-browser:
-    # Also skipped on a cold-full dispatch, where the browser job runs with
-    # PORTOS_TEST_MEMO=off and writes no shard caches to merge.
-    name: Publish merged test memo (browser)
-    needs: [impact, browser]
-    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).native && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-full')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            scripts
-            .github/actions/publish-merged-memo
-            .github/actions/restore-memo-shard
-            .github/actions/save-test-memo
-
-      - name: Publish merged test memo
-        uses: ./.github/actions/publish-merged-memo
-        with:
-          suite: browser
-          # Every shard lineage, whichever ones the pre-filter pruned from this run.
-          shard-count: ${{ needs.impact.outputs.browser_shard_count }}
