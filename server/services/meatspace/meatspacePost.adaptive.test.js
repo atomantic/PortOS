@@ -318,6 +318,8 @@ describe('resolveDrillConfig — progressive applied-numeracy ladder', () => {
     const preview = await getAdaptivePreview();
     expect(preview.drills['applied-numeracy'].ladder).toBe(true);
     expect(preview.drills['applied-numeracy'].difficulty).toBe(3);
+    expect(preview.drills['applied-numeracy'].levels.map(r => r.level)).toEqual([0, 1, 2]);
+    expect(preview.drills['applied-numeracy'].levels.map(r => r.difficulty)).toEqual([1, 2, 3]);
   });
 
   it('preserves manual difficulty when progressive is turned off', async () => {
@@ -330,8 +332,7 @@ describe('resolveDrillConfig — progressive applied-numeracy ladder', () => {
     expect(resolved.config.difficulty).toBe(3);
 
     const preview = await getAdaptivePreview();
-    expect(preview.drills['applied-numeracy'].ladder).toBeUndefined();
-    expect(preview.drills['applied-numeracy'].reason).toBe('unsupported');
+    expect(preview.drills['applied-numeracy']).toBeNull();
   });
 });
 

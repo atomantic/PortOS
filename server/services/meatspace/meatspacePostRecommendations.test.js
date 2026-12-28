@@ -237,9 +237,9 @@ describe('stalledProgressions', () => {
       currentMastered: false,
       thresholds: { minSamples: 3 },
       levels: [
-        { level: 1, samples: 3, mastered: true },
-        { level: 2, samples: 1, mastered: false },
-        { level: 3, samples: 0, mastered: false },
+        { level: 0, difficulty: 1, samples: 3, mastered: true },
+        { level: 1, difficulty: 2, samples: 1, mastered: false },
+        { level: 2, difficulty: 3, samples: 0, mastered: false },
       ],
     };
 
@@ -293,8 +293,8 @@ describe('stalledProgressions', () => {
       floorLevel: 0,
       difficulty: 1,
       levels: [
-        { level: 1, samples: 0, mastered: false },
-        { level: 2, samples: 0, mastered: false },
+        { level: 0, difficulty: 1, samples: 0, mastered: false },
+        { level: 1, difficulty: 2, samples: 0, mastered: false },
       ],
     };
     expect(stalledProgressions(null, null, {}, {}, { estimation: mathLadders.estimation }, freshNumeracy)).toEqual([]);

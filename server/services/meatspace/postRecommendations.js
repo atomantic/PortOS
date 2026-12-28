@@ -282,9 +282,9 @@ export function formatStalledProgressionDetail(stall) {
 export function stalledProgressions(mulProgress, powersProgress, cogProgress, morse, mathLadders, appliedNumeracyProgress) {
   const out = [];
 
-  const ladderStall = (prog, drillType, label, deepLink, { currentRungLevel, formatNextLabel, sampleUnit: defaultSampleUnit } = {}) => {
+  const ladderStall = (prog, drillType, label, deepLink, { formatNextLabel, sampleUnit: defaultSampleUnit } = {}) => {
     if (!prog || prog.atHardest || prog.currentMastered) return null;
-    const rungLevel = currentRungLevel ?? prog.level;
+    const rungLevel = prog.level;
     const cur = (prog.levels || []).find((r) => r.level === rungLevel);
     if (!cur) return null;
     // Only surface a ladder the user has actually engaged with. A fresh install
@@ -331,16 +331,13 @@ export function stalledProgressions(mulProgress, powersProgress, cogProgress, mo
   }
 
   if (appliedNumeracyProgress) {
-    // getAppliedNumeracyProgress() stores 1-based difficulty values in levels[].level
-    // while keeping 0-based indices in level/floorLevel.
     const numeracy = ladderStall(
       appliedNumeracyProgress,
       APPLIED_NUMERACY_DRILL_TYPE,
       DRILL_LABEL(APPLIED_NUMERACY_DRILL_TYPE),
       '/post/launcher',
       {
-        currentRungLevel: appliedNumeracyProgress.difficulty ?? ((appliedNumeracyProgress.level ?? 0) + 1),
-        formatNextLabel: (next) => `Level ${next.level}`,
+        formatNextLabel: (next) => `Level ${next.difficulty ?? (next.level + 1)}`,
         sampleUnit: 'runs',
       },
     );

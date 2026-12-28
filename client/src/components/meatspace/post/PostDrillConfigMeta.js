@@ -26,6 +26,7 @@ export function describeAdaptive(info) {
   if (info.ladder) {
     return info.label ? { text: `Progressive: ${info.label}`, tone: 'hold' } : null;
   }
+  if (info.reason === 'unsupported' || info.field == null || info.from == null) return null;
   const field = ADAPTIVE_FIELD_LABELS[info.field] || info.field;
   const pct = info.score != null ? ` · ${info.score}% recent` : '';
   if (info.applied) {

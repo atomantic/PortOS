@@ -213,11 +213,9 @@ export async function getAdaptivePreview(history) {
       continue;
     }
     if (type === APPLIED_NUMERACY_DRILL_TYPE) {
-      if (progressive) {
-        drills[type] = { ladder: true, ...(await getAppliedNumeracyProgress(postHistory)) };
-      } else {
-        drills[type] = adaptDrillConfig(type, drillCfg, buildAdaptiveSignalFromStats(stats, type));
-      }
+      drills[type] = progressive
+        ? { ladder: true, ...(await getAppliedNumeracyProgress(postHistory)) }
+        : null;
       continue;
     }
     if (isMathLadderType(type) && progressive) {

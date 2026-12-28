@@ -306,13 +306,14 @@ export async function getAppliedNumeracyProgress(history, { now, timezone: provi
   let floorLevel = 0;
   for (let i = 0; i < APPLIED_NUMERACY_DIFFICULTIES.length; i += 1) {
     if (!everMastered[i]) break;
-    floorLevel = i;
+    floorLevel = Math.min(i + 1, APPLIED_NUMERACY_DIFFICULTIES.length - 1);
   }
 
   const res = appliedNumeracyProgression.resolveLevel(stats, {}, floorLevel);
   const difficulty = APPLIED_NUMERACY_DIFFICULTIES[res.level];
-  const levels = res.levels.map(({ descriptor, label, samples, attempts, accuracy, completion, incompleteSamples, mastered }) => ({
-    level: descriptor,
+  const levels = res.levels.map(({ level, descriptor, label, samples, attempts, accuracy, completion, incompleteSamples, mastered }) => ({
+    level,
+    difficulty: descriptor,
     label,
     samples,
     attempts,
@@ -434,13 +435,14 @@ export async function getMasteredSkills(history) {
 
   for (const rung of numeracy.levels || []) {
     if (!rung.mastered) continue;
+    const { difficulty } = rung;
     skills.push({
-      skillId: `applied-numeracy:D${rung.level}`,
+      skillId: `applied-numeracy:D${difficulty}`,
       kind: APPLIED_NUMERACY_DRILL_TYPE,
-      label: `Applied Numeracy level ${rung.level}`,
+      label: `Applied Numeracy level ${difficulty}`,
       drillType: APPLIED_NUMERACY_DRILL_TYPE,
       module: 'mental-math',
-      config: { difficulty: rung.level },
+      config: { difficulty },
     });
   }
 
@@ -1150,23 +1152,13 @@ export async function getMathProgress(history, options = {}) {
     getMathLaddersProgress(postHistory, clockOptions),
     getAppliedNumeracyProgress(postHistory, clockOptions),
   ]);
-  const normalizedAppliedNumeracy = {
-    ...appliedNumeracy,
-    sampleUnit: 'runs',
-    levels: (appliedNumeracy.levels || []).map((rung, idx) => ({
-      ...rung,
-      level: idx,
-      difficulty: rung.level,
-      label: rung.label || `Level ${rung.level}`,
-    })),
-  };
   return {
     multiplication: { ...multiplication, sampleUnit: 'questions' },
     powers: { ...powers, sampleUnit: 'questions' },
     ...Object.fromEntries(
       Object.entries(mathLadders).map(([type, prog]) => [type, { ...prog, sampleUnit: 'runs' }])
     ),
-    [APPLIED_NUMERACY_DRILL_TYPE]: normalizedAppliedNumeracy,
+    [APPLIED_NUMERACY_DRILL_TYPE]: { ...appliedNumeracy, sampleUnit: 'runs' },
   };
 }
 
