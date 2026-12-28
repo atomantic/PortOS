@@ -381,7 +381,7 @@ it('ends quietly when the client disconnects during a bake', async () => {
     expect(await pending).toBe('AbortError');
     await closed.promise;
     release.resolve();
-    await vi.waitFor(() => expect(log).toHaveBeenCalledWith('🛑 Film timeline export cancelled: the client disconnected'));
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`🛑 Request canceled [POST ${base}/film-otio-export]: the client disconnected`));
     expect(error).not.toHaveBeenCalled();
   } finally {
     tools.findFfmpeg = null;

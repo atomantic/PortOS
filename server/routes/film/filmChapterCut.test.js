@@ -2,11 +2,12 @@ import { afterAll, expect, it, vi } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import express from '../../lib/http/index.js';
-import { errorMiddleware } from '../../lib/errorHandler.js';
-import { request } from '../../lib/testHelper.js';
+import { errorEvents, errorMiddleware, ServerError } from '../../lib/errorHandler.js';
+import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/testHelper.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 
-const h = vi.hoisted(() => ({ history: [] }));
+const h = vi.hoisted(() => ({ history: [], renderCredits: null }));
+vi.mock('../../services/musicVideo/statsOutro.js', () => ({ renderStatsOutroClip: options => h.renderCredits(options) }));
 const ROOT = () => lazyTempDataRoot('portos-film-chapter-cut-');
 const isolated = { dataRoot: ROOT };
 vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
@@ -403,4 +404,45 @@ it('files a credits shot, edits its layout without moving other shots, and cuts 
     { assetFile: 'platform.png', durationSec: 3, textEffect },
     { assetFile: 'credits-two.png', durationSec: 8 },
   ]);
+});
+
+it('stops a credits render quietly when the tab closes, leaving the draft and the lock free', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Closed Tab Film', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const body = 'INT. ROOM\n[[SHOT a 2s]]\nWait.';
+  const saved = (await request(app).put(`${base}/draft`).send({ body })).body;
+  const revision = saved.drafts.find(draft => draft.id === saved.activeDraftVersionId);
+  const input = { baseDraft: { id: revision.id, contentHash: revision.contentHash }, credits: { durationSec: 6, title: 'Example' } };
+  const rendering = Promise.withResolvers();
+  // An encoder killed by the cancel reports its own failure, not an abort.
+  h.renderCredits = ({ signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new ServerError('ffmpeg failed')), { once: true });
+    rendering.resolve();
+  });
+  const log = vi.spyOn(console, 'log');
+  const error = vi.spyOn(console, 'error');
+  const event = vi.fn();
+  errorEvents.on('error', event);
+  const server = await startLoopbackServer(app);
+  try {
+    const client = new AbortController();
+    const pending = fetch(`http://127.0.0.1:${server.address().port}${base}/film/credits-shot`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal: client.signal,
+    }).catch(err => err.name);
+    await rendering.promise;
+    client.abort();
+    expect(await pending).toBe('AbortError');
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`🛑 Request canceled [PUT ${base}/film/credits-shot]: the client disconnected`));
+    expect(error).not.toHaveBeenCalled();
+    expect(event).not.toHaveBeenCalled();
+    expect((await request(app).get(base)).body.activeDraftBody).toBe(body);
+    await mkdir(join(ROOT(), 'images'), { recursive: true });
+    await writeFile(join(ROOT(), 'images', 'card.png'), 'fixture');
+    expect((await request(app).put(`${base}/film/credits-shot`).send({ ...input, artworkImageId: 'card.png' })).status).toBe(200);
+  } finally {
+    await closeLoopbackServer(server);
+    errorEvents.off('error', event);
+    log.mockRestore();
+    error.mockRestore();
+  }
 });
