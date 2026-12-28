@@ -224,10 +224,10 @@ jobs:
           path: ~/.cache/grype/db
           key: ${{ steps.grype-db-cache.outputs.cache-primary-key }}
 
-      # A finding only counts as actionable when the newest digest of the pinned
+      # A finding only counts as actionable when a newer digest of the pinned
       # tag (or base image for built targets) no longer carries it, so scan that
-      # digest too (skipped for direct images when the pin already is the newest).
-      # Runs after the target image is inventoried.
+      # digest too when it differs from the pin. Runs after the target image is
+      # inventoried.
       - name: Scan the newest digest of the pinned tag
         if: env.TARGET_LATEST_IMAGE_REF != ''
         run: |
@@ -235,7 +235,8 @@ jobs:
           latest_digests=$(docker image inspect --format '{{join .RepoDigests ","}}' "$TARGET_LATEST_IMAGE_REF")
           test -n "$latest_digests"
           echo "LATEST_REPO_DIGESTS=$latest_digests" >> "$GITHUB_ENV"
-          if [ -z "${TARGET_BASE_IMAGE_REF:-}" ] && [[ ",$latest_digests," == *"@${TARGET_IMAGE_REF##*@},"* ]]; then
+          pinned_ref="${TARGET_BASE_IMAGE_REF:-$TARGET_IMAGE_REF}"
+          if [[ ",$latest_digests," == *"@${pinned_ref##*@},"* ]]; then
             echo "The pin is already the newest digest of $TARGET_LATEST_IMAGE_REF; nothing to compare."
           else
             syft scan "docker:$TARGET_LATEST_IMAGE_REF" -o "syft-json=$EVIDENCE_DIR/sbom.latest.syft.json"
