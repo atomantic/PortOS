@@ -205,10 +205,11 @@ describe.skipIf(!runDb)('projectsDB round-trip', () => {
 
     await db.updateProject(a.id, { status: 'paused', failureReason: 'Needs a model' });
     const statuses = await db.getProjectStatusesByIds([a.id, 'cd-does-not-exist', gone.id, b.id]);
-    expect(statuses).toEqual([
-      { id: a.id, status: 'paused', failureReason: 'Needs a model' },
-      { id: b.id, status: 'draft', failureReason: null },
-    ]);
+    // The store orders by (created_at, id), so same-millisecond creates follow the random ids.
+    const inStoreOrder = [a, b].sort((x, y) => x.createdAt.localeCompare(y.createdAt) || x.id.localeCompare(y.id));
+    expect(statuses).toEqual(inStoreOrder.map(({ id }) => (id === a.id
+      ? { id, status: 'paused', failureReason: 'Needs a model' }
+      : { id, status: 'draft', failureReason: null })));
     expect(await db.getProjectStatusesByIds([])).toEqual([]);
   });
 
