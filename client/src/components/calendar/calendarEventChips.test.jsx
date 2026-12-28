@@ -235,6 +235,9 @@ describe.each([
     await renderView(<View accounts={ACCOUNTS} />);
     expectFullDayGrid();
     expect(positions('Ordinary meeting')).toEqual([{ top: 800, height: 80 }]);
+    const currentTime = screen.getByLabelText('Current time');
+    expect(currentTime).toBeInTheDocument();
+    expect(currentTime.className).toContain('z-10');
   });
 
   it('positions early and late events inside the grid and opens their details', async () => {

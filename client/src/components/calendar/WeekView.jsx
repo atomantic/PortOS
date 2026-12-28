@@ -1,17 +1,12 @@
 import { useRef, useMemo } from 'react';
-import {CalendarDays, ChevronLeft, ChevronRight} from '../icons';
 import { useCalendarWindowEvents } from '../../hooks/useCalendarWindowEvents';
-import CalendarWindowStatus from './CalendarWindowStatus';
-import EventDetail from './EventDetail';
-import CalendarDayEvents from './CalendarDayEvents';
-import ChronotypeOverlay from './ChronotypeOverlay';
-import { buildSubcalendarColorMap, bucketEventsByDay, eventChipStyle, calendarDateFromParam } from './calendarUtils';
-import { HOURS, PX_PER_HOUR, PX_PER_15MIN, START_HOUR, eventKey, getEventPosition, layoutEvents } from './calendarTimeGrid';
-import BrailleSpinner from '../BrailleSpinner';
+import CalendarViewShell from './CalendarViewShell';
+import CalendarTimeGrid from './CalendarTimeGrid';
+import { buildSubcalendarColorMap, bucketEventsByDay, eventChipStyle, eventKey, calendarDateFromParam } from './calendarUtils';
+import { PX_PER_HOUR, layoutEvents } from './calendarTimeGrid';
 import { useOpeningHour } from './useOpeningHour';
-import EmptyState from '../EmptyState';
 import { useThemeContext } from '../ThemeContext';
-import { formatMonthDay, formatWeekdayShort, formatDateShort, formatHourOfDay, formatDateFull, localDateKey } from '../../lib/formatters';
+import { formatMonthDay, formatWeekdayShort, formatDateShort, formatDateFull, localDateKey } from '../../lib/formatters';
 import useUrlParams from '../../hooks/useUrlParams';
 import { useTimeTick } from '../../hooks/useTimeTick';
 import { isGoogleEvent } from '../../lib/aiPrivate';
@@ -46,7 +41,7 @@ export default function WeekView({ accounts }) {
   const weekEndIso = weekEnd.toISOString();
 
   const windowEvents = useCalendarWindowEvents(weekStartIso, weekEndIso);
-  const { events, loading, complete, error } = windowEvents;
+  const { events, complete, error } = windowEvents;
 
   const navigate = (weeks) => {
     const d = new Date(weekStart);
@@ -84,41 +79,28 @@ export default function WeekView({ accounts }) {
   const weekLabel = `${formatMonthDay(weekDays[0])} - ${formatDateShort(weekDays[6])}`;
 
   return (
-    <div className="space-y-4">
-      {/* Nav header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <button aria-label="Previous week" onClick={() => navigate(-1)} className="p-1.5 min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-white rounded hover:bg-port-border transition-colors">
-            <ChevronLeft size={18} />
-          </button>
-          <button aria-label="Next week" onClick={() => navigate(1)} className="p-1.5 min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-white rounded hover:bg-port-border transition-colors">
-            <ChevronRight size={18} />
-          </button>
-          <h2 className="text-lg font-semibold text-white ml-2">{weekLabel}</h2>
-        </div>
-        <button onClick={goToday} className="px-3 py-1.5 text-sm text-gray-400 hover:text-white bg-port-card border border-port-border rounded hover:bg-port-border transition-colors">
-          Today
-        </button>
-      </div>
-
-      <CalendarWindowStatus {...windowEvents} />
-
-      {loading && events.length === 0 ? (
-        <div className="flex items-center justify-center py-12">
-          <BrailleSpinner text="Loading" />
-        </div>
-      ) : accounts.length === 0 ? (
-        <EmptyState
-          icon={CalendarDays}
-          title="No calendar connected"
-          message="Connect a calendar account to see your week."
-          actionTo="/calendar/config"
-          actionLabel="Add a calendar account"
-        />
-      ) : (
-        <div className="-mx-2 sm:mx-0 border border-port-border rounded-lg max-[24rem]:overflow-auto bg-port-card">
-          {/* Keep every row aligned even when seven touch targets need horizontal scrolling. */}
-          <div className="min-w-[324px] sm:min-w-[364px]">
+    <CalendarViewShell
+      heading={weekLabel}
+      prevLabel="Previous week"
+      nextLabel="Next week"
+      onPrev={() => navigate(-1)}
+      onNext={() => navigate(1)}
+      onToday={goToday}
+      windowEvents={windowEvents}
+      accounts={accounts}
+      emptyMessage="Connect a calendar account to see your week."
+      selectedDay={selectedDay}
+      selectedEvent={selectedEvent}
+      colorMap={colorMap}
+      themeMode={theme?.mode}
+      dayTriggerRef={dayTriggerRef}
+      onSelectEvent={openEvent}
+      onCloseDayEvents={() => updateParams({ day: null, event: null })}
+      onCloseEvent={() => updateParams({ event: null })}
+    >
+      <div className="-mx-2 sm:mx-0 border border-port-border rounded-lg max-[24rem]:overflow-auto bg-port-card">
+        {/* Keep every row aligned even when seven touch targets need horizontal scrolling. */}
+        <div className="min-w-[324px] sm:min-w-[364px]">
           {/* Day headers; the negative inset reaches over the padding of the page's scroll area */}
           <div ref={headerRef} className="flex border-b border-port-border rounded-t-lg sticky -top-4 bg-port-card z-20">
             <div className="w-4 sm:w-14 shrink-0" />
@@ -154,9 +136,10 @@ export default function WeekView({ accounts }) {
                     const adColor = colorMap.get(event.subcalendarId) || null;
                     return (
                       <button
+                        type="button"
                         data-ai-private={isGoogleEvent(event) || undefined}
                         key={eventKey(event)}
-                          onClick={() => openEvent(event)}
+                        onClick={() => openEvent(event)}
                         className="w-full text-left px-1 py-0.5 rounded text-[10px] pointer-coarse:min-h-11 truncate transition-colors hover:brightness-125"
                         style={eventChipStyle(adColor, theme?.mode)}
                       >
@@ -170,94 +153,20 @@ export default function WeekView({ accounts }) {
           )}
 
           {/* Time grid */}
-          <div ref={gridRef} className="relative">
-            {HOURS.map(hour => (
-              <div key={hour} className="flex border-b border-port-border/50 last:border-b-0" style={{ height: PX_PER_HOUR }}>
-                <div className="w-4 sm:w-14 shrink-0 text-[10px] text-gray-500 text-right pr-1 -mt-1.5">
-                  <span className="hidden sm:inline">{formatHourOfDay(hour)}</span>
-                  <span className="sm:hidden text-[8px]" aria-label={formatHourOfDay(hour)}>{hour}</span>
-                </div>
-                {weekDays.map((_, i) => (
-                  <div key={i} className="flex-1 border-l border-port-border/50 flex flex-col">
-                    {[0, 1, 2, 3].map(q => (
-                      <div
-                        key={q}
-                        className={`flex-1 ${q > 0 ? 'border-t border-port-border/20' : ''}`}
-                        style={{ height: PX_PER_15MIN }}
-                      />
-                    ))}
-                  </div>
-                ))}
-              </div>
-            ))}
-
-            {/* Chronotype energy zones (behind events) */}
-            <div className="absolute top-0 bottom-0 left-4 sm:left-14 right-0">
-              <ChronotypeOverlay startHour={START_HOUR} pxPerHour={PX_PER_HOUR} />
-            </div>
-
-            {/* Events overlay per column */}
-            <div className="absolute top-0 bottom-0 left-4 sm:left-14 right-0 flex">
-              {eventsByDay.map((dayEvents, dayIndex) => {
-                const isToday = weekDays[dayIndex].toDateString() === todayStr;
-                const layout = layoutsByDay[dayIndex];
-                return (
-                  <div key={dayIndex} className="flex-1 relative border-l border-port-border/50">
-                    {dayEvents.map(event => {
-                      const { top, height } = getEventPosition(event, weekDays[dayIndex]);
-                      const key = eventKey(event);
-                      const { column, totalColumns } = layout.get(key) || { column: 0, totalColumns: 1 };
-                      const widthPercent = 100 / totalColumns;
-                      const leftPercent = column * widthPercent;
-                      const evColor = colorMap.get(event.subcalendarId) || null;
-                      return (
-                        <button
-                          data-ai-private={isGoogleEvent(event) || undefined}
-                          key={key}
-                          onClick={() => openEvent(event)}
-                          className={`absolute px-0.5 py-0.5 border-l-2 rounded text-left overflow-hidden transition-colors ${evColor ? 'hover:brightness-125' : 'hover:bg-port-accent/30'}`}
-                          style={{
-                            top,
-                            height,
-                            left: `calc(${leftPercent}% + 1px)`,
-                            width: `calc(${widthPercent}% - 2px)`,
-                            ...eventChipStyle(evColor, theme?.mode)
-                          }}
-                        >
-                          {/* Title inherits the graded color from the block. It must NOT
-                              carry `text-white`: day mode remaps that utility with
-                              `!important`, which beats the inline color. */}
-                          <div className="text-[10px] leading-tight font-medium truncate">{event.title}</div>
-                        </button>
-                      );
-                    })}
-                    {/* Current time line */}
-                    {isToday && nowTop >= 0 && nowTop <= HOURS.length * PX_PER_HOUR && (
-                      <div className="absolute left-0 right-0 flex items-center pointer-events-none z-10" aria-label="Current time" style={{ top: nowTop }}>
-                        <div className="w-1.5 h-1.5 rounded-full bg-port-error -ml-0.5" />
-                        <div className="flex-1 h-px bg-port-error" />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-          </div>
+          <CalendarTimeGrid
+            days={weekDays}
+            eventsByDay={eventsByDay}
+            layoutsByDay={layoutsByDay}
+            colorMap={colorMap}
+            themeMode={theme?.mode}
+            onSelectEvent={openEvent}
+            gridRef={gridRef}
+            todayStr={todayStr}
+            nowTop={nowTop}
+            compact
+          />
         </div>
-      )}
-
-      <CalendarDayEvents
-        date={selectedDay}
-        windowEvents={windowEvents}
-        colorMap={colorMap}
-        themeMode={theme?.mode}
-        selectedEvent={selectedEvent}
-        triggerRef={dayTriggerRef}
-        onEvent={openEvent}
-        onClose={() => updateParams({ day: null, event: null })}
-      />
-      {selectedEvent && <EventDetail event={selectedEvent} onClose={() => updateParams({ event: null })} />}
-    </div>
+      </div>
+    </CalendarViewShell>
   );
 }
