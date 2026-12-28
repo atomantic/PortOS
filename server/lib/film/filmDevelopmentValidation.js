@@ -20,6 +20,7 @@ export const FILM_DEVELOPMENT_TYPES = Object.freeze({
   png: 'image/png',
   jpg: 'image/jpeg',
   svg: 'image/svg+xml',
+  zip: 'application/zip',
 });
 export const FILM_DEVELOPMENT_ID_PATTERN = /^fdv-[0-9a-f-]{36}$/;
 const FILM_DEVELOPMENT_MAX_SHOT_LINKS = 64;

@@ -86,6 +86,26 @@ describe('FilmDevelopmentPanel', () => {
     expect(await drawer.findByRole('img', { name: 'Seating v2' })).toBeInTheDocument();
   });
 
+  it('offers ZIP imports and downloads the selected archive without embedding or diffing its bytes', async () => {
+    const source = { ...plan, version: 2, mimeType: 'application/zip', versions: [...plan.versions, version(2, { mimeType: 'application/zip' })] };
+    renderPanel('/film/wr-work-1?dev=fdv-plan', [source]);
+    const drawer = within(await screen.findByRole('dialog'));
+    const url = '/api/writers-room/works/wr-work-1/development/fdv-plan/file?version=2';
+    expect(await drawer.findByRole('link', { name: 'Download ZIP v2' })).toHaveAttribute('href', url + '&download=1');
+    expect(drawer.getByLabelText('Add version')).toHaveAttribute('accept', expect.stringContaining('.zip'));
+    expect(drawer.queryByRole('link', { name: 'Open in a tab' })).toBeNull();
+    expect(document.querySelector('iframe')).toBeNull();
+    fireEvent.change(drawer.getByLabelText('Compare with'), { target: { value: '1' } });
+    expect(await drawer.findByText('red scarf')).toBeInTheDocument();
+    const download = drawer.getByRole('link', { name: 'Download ZIP v2' });
+    expect(download).toHaveAttribute('download');
+    expect(download).toHaveAttribute('data-native-download');
+    expect(fetch).toHaveBeenCalledWith(url, { method: 'HEAD' });
+    for (const [src, options] of fetch.mock.calls) {
+      if (src === url) expect(options?.method).toBe('HEAD');
+    }
+  });
+
   it('edits links, keeping a shot that left the script listed until it is unchecked', async () => {
     const ops = renderPanel('/film/wr-work-1?dev=fdv-map');
     const links = within(await screen.findByRole('group', { name: 'Links' }));

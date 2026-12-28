@@ -24,7 +24,7 @@ export const filmDevelopmentAdapter = (workId) => ({
   fileUrl: (artifactId, version = null, options) => filmDevelopmentFileUrl(workId, artifactId, version, options),
   kindLabels: FILM_DEVELOPMENT_KIND_LABELS,
   kindIcons: KIND_ICONS,
-  accept: '.png,.jpg,.jpeg,.svg,.md,.mp4,.html,.htm',
+  accept: '.png,.jpg,.jpeg,.svg,.md,.mp4,.html,.htm,.zip',
   idPrefix: 'film-dev',
   pdf: false,
   markdown: 'render',

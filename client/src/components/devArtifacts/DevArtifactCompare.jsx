@@ -80,8 +80,9 @@ function ImageCompare({ owner, artifact, left, right }) {
 export default function DevArtifactCompare({ projectId, artifact, left, right, adapter }) {
   const mime = left.mimeType || artifact.mimeType;
   const props = { owner: adapter, artifact, left, right };
-  if (isTextMime(mime) && !left.missing && !right.missing) return <TextCompare {...props} />;
-  if (mime?.startsWith('image/')) return <ImageCompare {...props} />;
+  const otherMime = right.mimeType || artifact.mimeType;
+  if (isTextMime(mime) && isTextMime(otherMime) && !left.missing && !right.missing) return <TextCompare {...props} />;
+  if (mime?.startsWith('image/') && otherMime?.startsWith('image/')) return <ImageCompare {...props} />;
   return (
     <div className="grid gap-2 lg:grid-cols-2">
       {[left, right].map((entry) => (

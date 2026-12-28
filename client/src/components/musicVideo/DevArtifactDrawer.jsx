@@ -61,6 +61,7 @@ export default function DevArtifactDrawer({
   const stageWorking = isStageSheet && ['directing', 'imaging', 'assembling'].includes(stage.status);
   const shown = (artifact.versions || []).some((v) => v.version === version) ? version : artifact.version;
   const shownEntry = (artifact.versions || []).find((v) => v.version === shown) || null;
+  const archive = (shownEntry?.mimeType || artifact.mimeType) === 'application/zip';
   const versionList = artifact.versions || [];
   const canCompare = !!onCompareChange && versionList.length >= 2;
   const compareEntry = canCompare && compareVersion !== shown ? versionList.find((v) => v.version === compareVersion) || null : null;
@@ -111,13 +112,13 @@ export default function DevArtifactDrawer({
               </>
             )}
             {/* A Home Screen app opens same-origin links in place with no back control. */}
-            {!isStandalonePwa() && (
+            {!archive && !isStandalonePwa() && (
               <a href={owner.fileUrl(artifact.id, shown === artifact.version ? null : shown)} target="_blank" rel="noreferrer noopener"
                 className="flex items-center gap-1 text-port-accent min-h-[44px] pointer-fine:sm:min-h-0">
                 <ExternalLink size={12} aria-hidden="true" /> Open in a tab
               </a>
             )}
-            {owner.canDownload && (
+            {owner.canDownload && !archive && (
               <a href={owner.fileUrl(artifact.id, shown, { download: true })} download
                 className="flex items-center gap-1 text-port-accent min-h-[44px] pointer-fine:sm:min-h-0">
                 <Download size={12} aria-hidden="true" /> Download original

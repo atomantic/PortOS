@@ -13,7 +13,6 @@ import { validateRequest } from '../../lib/validateRequest.js';
 import { uploadSingle } from '../../lib/multipart.js';
 import { resolveDevArtifactThumbnail } from '../../lib/devArtifacts/devArtifactThumbnail.js';
 import {
-  FILM_DEVELOPMENT_TYPES,
   filmDevelopmentFileQuerySchema,
   filmDevelopmentImportSchema,
   filmDevelopmentNoteSchema,
@@ -24,10 +23,10 @@ import {
   filmDevelopmentReviewSchema,
   filmDevelopmentUpdateSchema,
 } from '../../lib/film/filmDevelopmentValidation.js';
-import { canonicalDevArtifactExt } from '../../lib/devArtifacts/devArtifactModel.js';
 import {
   UNSUPPORTED_TYPE_MESSAGE,
   addFilmDevelopmentNote,
+  devArtifactTypeFor,
   getFilmDevelopmentLibrary,
   importFilmDevelopmentFile,
   removeFilmDevelopmentFile,
@@ -46,7 +45,7 @@ const developmentUpload = uploadSingle('file', {
   limits: { fileSize: FILM_DEVELOPMENT_MAX_BYTES },
   fileFilter: (_req, file, cb) => {
     const name = String(file.originalname || '');
-    if (name.includes('.') && FILM_DEVELOPMENT_TYPES[canonicalDevArtifactExt(name.split('.').pop())]) cb(null, true);
+    if (name.includes('.') && devArtifactTypeFor(name.split('.').pop())) cb(null, true);
     else cb(new ServerError(UNSUPPORTED_TYPE_MESSAGE, { status: 400, code: 'VALIDATION_ERROR' }));
   },
 });
@@ -106,13 +105,15 @@ router.get('/works/:id/development/:artifactId/file', asyncHandler(async (req, r
   const { version, download, size } = validateRequest(filmDevelopmentFileQuerySchema, req.query || {});
   const { path, mimeType, filename } = await resolveFilmDevelopmentDownload(req.params.id, req.params.artifactId, version ?? null);
   if (!existsSync(path)) throw new ServerError('The development file is not on this machine', { status: 404, code: 'DEV_ARTIFACT_FILE_MISSING' });
-  const thumb = size === 'thumb' && !download ? await resolveDevArtifactThumbnail(path, mimeType) : null;
+  // Preserve source folders as opaque attachments. Never extract or preview their contents.
+  const attachment = download || mimeType === 'application/zip';
+  const thumb = size === 'thumb' && !attachment ? await resolveDevArtifactThumbnail(path, mimeType) : null;
   res.setHeader('Content-Security-Policy', cspFor(mimeType));
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   res.setHeader('Cache-Control', 'private, no-cache');
-  if (download) res.attachment(filename);
+  if (attachment) res.attachment(filename);
   // Markdown is shown as text (a browser would otherwise download it); the
   // editor renders it itself without ever interpreting embedded HTML.
   res.type(thumb ? thumb.mimeType : mimeType === 'text/markdown' ? 'text/plain; charset=utf-8' : (mimeType === 'text/html' ? 'text/html; charset=utf-8' : mimeType));

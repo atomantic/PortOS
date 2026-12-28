@@ -37,7 +37,8 @@ const {
   resolveDevArtifactNote, reviewDevArtifact,
 } = filmDevelopmentModel;
 
-export const UNSUPPORTED_TYPE_MESSAGE = 'Unsupported file type — accepted: PNG, JPG, SVG, Markdown, MP4, HTML';
+export { devArtifactTypeFor };
+export const UNSUPPORTED_TYPE_MESSAGE = 'Unsupported file type — accepted: PNG, JPG, SVG, Markdown, MP4, HTML, ZIP';
 
 function publish(workId, artifactId = null) {
   writersRoomEvents.emit('film-development', { workId, artifactId });
