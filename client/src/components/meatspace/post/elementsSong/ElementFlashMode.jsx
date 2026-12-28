@@ -67,11 +67,8 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
       progressValueText={`Question ${session.idx + 1} of ${questions.length}`}
       cardClassName="p-8 text-center"
       prompt={q && (<><div className="text-3xl font-bold text-white mb-2">{q.prompt}</div><div className="text-gray-500 text-sm">{q.label}</div></>)}
-      verdict={q && (
-        <div className={`mt-6 text-lg font-medium ${session.showResult === 'correct' ? 'text-port-success' : 'text-port-error'}`}>
-          {session.showResult === 'correct' ? 'Correct!' : `Answer: ${q.expected}. Study this pairing before continuing.`}
-        </div>
-      )}
+      wrongVerdictText={q ? `Answer: ${q.expected}. Study this pairing before continuing.` : ''}
+      verdictClassName="mt-6 text-lg font-medium"
       inputPlaceholder="..."
       inputAriaLabel="Your answer"
       inputAutoComplete="off"

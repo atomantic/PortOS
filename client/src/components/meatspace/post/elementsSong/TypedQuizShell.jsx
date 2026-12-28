@@ -4,7 +4,8 @@ import PostCompletionActions from '../PostCompletionActions';
 
 export default function TypedQuizShell({
   session, totalCount, title, completeTitle, resultUnit, subtitle,
-  progressLabel, progressValueText, cardClassName = 'p-6', prompt, verdict,
+  progressLabel, progressValueText, cardClassName = 'p-6', prompt,
+  wrongVerdictText, verdictClassName = 'text-sm', verdictExtra,
   inputHint, inputPlaceholder, inputAriaLabel, inputClassName, inputAutoComplete,
   nextLabel = 'Next', completionExtra, onBack, onCheck,
 }) {
@@ -62,7 +63,18 @@ export default function TypedQuizShell({
             {prompt}
 
             <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none">
-              {showResult && verdict}
+              {showResult && (verdictExtra ? (
+                <div className="space-y-2 mt-4">
+                  <div className={`${verdictClassName} ${showResult === 'correct' ? 'text-port-success' : 'text-port-error'}`}>
+                    {showResult === 'correct' ? 'Correct!' : wrongVerdictText}
+                  </div>
+                  {verdictExtra}
+                </div>
+              ) : (
+                <div className={`${verdictClassName} ${showResult === 'correct' ? 'text-port-success' : 'text-port-error'}`}>
+                  {showResult === 'correct' ? 'Correct!' : wrongVerdictText}
+                </div>
+              ))}
             </div>
             {!showResult && (inputHint ? (
               <div className="mt-4">

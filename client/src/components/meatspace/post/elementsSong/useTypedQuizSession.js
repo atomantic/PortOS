@@ -1,8 +1,30 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { submitMemoryPractice } from '../../../../services/apiMeatspace.js';
+import { shouldIgnoreGlobalKey } from '../../../../lib/a11yKeyboard.js';
 import useCompletionSave from '../useCompletionSave';
 
-const INTERACTIVE_ENTER_SELECTOR = 'button, a, input, textarea, select, [role="dialog"], [role="menu"], [contenteditable="true"]';
+const INTERACTIVE_ENTER_SELECTOR = [
+  'button',
+  'a',
+  'summary',
+  'input',
+  'textarea',
+  'select',
+  '[contenteditable="true"]',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="tab"]',
+  '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+  '[role="option"]',
+  '[role="switch"]',
+  '[role="checkbox"]',
+  '[role="radio"]',
+  '[role="treeitem"]',
+  '[role="dialog"]',
+  '[role="menu"]',
+].join(', ');
 const defaultMapResult = r => ({ correct: r.correct, expected: r.expected, answered: r.answered });
 
 export default function useTypedQuizSession({ itemId, mode, totalCount, mapResult = defaultMapResult, onComplete }) {
@@ -45,9 +67,9 @@ export default function useTypedQuizSession({ itemId, mode, totalCount, mapResul
   useEffect(() => {
     if (!showResult) return undefined;
     const onKeyDown = (e) => {
-      if (e.key !== 'Enter' || e.repeat) return;
-      // Ignore Enter on interactive controls (Back/Next/Finish) and overlays
-      // because isButtonActivation in a11yKeyboard.js only checks Space.
+      if (e.key !== 'Enter' || shouldIgnoreGlobalKey(e)) return;
+      // shouldIgnoreGlobalKey's button activation guard only checks Space;
+      // also ignore Enter on interactive controls and custom ARIA roles.
       if (e.target?.closest?.(INTERACTIVE_ENTER_SELECTOR)) return;
       e.preventDefault();
       next();

@@ -707,5 +707,103 @@ describe('ElementsSong — FillBlankMode and typed-quiz session guards', () => {
     expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
     expect(submitMemoryPractice.mock.calls[0][1].results).toHaveLength(1);
   });
+
+  it.each([
+    ['fill-blank', 'Missing elements'],
+    ['element-flash', 'Your answer'],
+  ])('%s: ignores Cmd/Ctrl/Alt+Enter chords while preserving plain Enter advance', async (mode, inputLabel) => {
+    render(<ElementsSong item={lyricItem} mode={mode} onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+
+    const input = screen.getByLabelText(inputLabel);
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+
+    const region = screen.getByRole('status');
+    expect(document.activeElement).toBe(region);
+
+    for (const modifiers of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) {
+      fireEvent.keyDown(region, { key: 'Enter', ...modifiers });
+      fireEvent.keyDown(window, { key: 'Enter', ...modifiers });
+      await settle();
+      expect(screen.queryByLabelText(inputLabel)).not.toBeInTheDocument();
+    }
+
+    fireEvent.keyDown(region, { key: 'Enter' });
+    await settle();
+    expect(screen.getByLabelText(inputLabel)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['fill-blank', 'Missing elements'],
+    ['element-flash', 'Your answer'],
+  ])('%s: ignores Enter while an aria-modal dialog is open even before focus moves into it', async (mode, inputLabel) => {
+    render(<ElementsSong item={lyricItem} mode={mode} onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+
+    const input = screen.getByLabelText(inputLabel);
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+
+    const region = screen.getByRole('status');
+    expect(document.activeElement).toBe(region);
+
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    try {
+      // Focus is still on the quiz verdict region behind the modal.
+      fireEvent.keyDown(region, { key: 'Enter' });
+      fireEvent.keyDown(window, { key: 'Enter' });
+      await settle();
+      expect(screen.queryByLabelText(inputLabel)).not.toBeInTheDocument();
+    } finally {
+      modal.remove();
+    }
+
+    // Once the modal closes, plain Enter advances again.
+    fireEvent.keyDown(region, { key: 'Enter' });
+    await settle();
+    expect(screen.getByLabelText(inputLabel)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['fill-blank', 'Missing elements'],
+    ['element-flash', 'Your answer'],
+  ])('%s: ignores Enter from custom interactive ARIA roles and application widgets', async (mode, inputLabel) => {
+    render(<ElementsSong item={lyricItem} mode={mode} onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+
+    const input = screen.getByLabelText(inputLabel);
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      for (const role of ['button', 'link', 'menuitem', 'tab', 'application']) {
+        const el = document.createElement('div');
+        el.setAttribute('role', role);
+        const child = document.createElement('span');
+        el.appendChild(child);
+        host.appendChild(el);
+
+        fireEvent.keyDown(el, { key: 'Enter' });
+        fireEvent.keyDown(child, { key: 'Enter' });
+        await settle();
+        expect(screen.queryByLabelText(inputLabel)).not.toBeInTheDocument();
+      }
+    } finally {
+      host.remove();
+    }
+
+    fireEvent.keyDown(screen.getByRole('status'), { key: 'Enter' });
+    await settle();
+    expect(screen.getByLabelText(inputLabel)).toBeInTheDocument();
+  });
 });
 

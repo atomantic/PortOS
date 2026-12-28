@@ -56,14 +56,8 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
           <div className="text-gray-500 text-xs mb-2">Element symbols in this line: {line.elements?.join(', ')}</div>
         </>
       )}
-      verdict={line && (
-        <div className="space-y-2 mt-4">
-          <div className={`text-sm ${session.showResult === 'correct' ? 'text-port-success' : 'text-port-error'}`}>
-            {session.showResult === 'correct' ? 'Correct!' : `Expected: ${blankedWords.join(', ')}`}
-          </div>
-          <div className="text-sm text-gray-400">{line.text}</div>
-        </div>
-      )}
+      wrongVerdictText={`Expected: ${blankedWords.join(', ')}`}
+      verdictExtra={line && <div className="text-sm text-gray-400">{line.text}</div>}
       inputHint="Name the blanked elements (comma-separated):"
       inputPlaceholder={`${blankedWords.length} element${blankedWords.length > 1 ? 's' : ''}...`}
       inputAriaLabel="Missing elements"
