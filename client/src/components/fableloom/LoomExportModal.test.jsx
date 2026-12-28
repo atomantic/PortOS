@@ -116,8 +116,8 @@ describe('story export interaction', () => {
   });
 
 
-  it('recovers a missed terminal event after a failed initial status read by reopening', async () => {
-    api.getLoomExport.mockRejectedValueOnce(new Error('Status connection failed'))
+  it.each([undefined, 503])('recovers a failed initial status read (status %s) by reopening', async status => {
+    api.getLoomExport.mockRejectedValueOnce(Object.assign(new Error('Status connection failed'), { status }))
       .mockResolvedValue(snapshot('selected', 'completed', 2));
     const close = vi.fn();
     const { rerender } = render(<LoomExportModal loom={loom} onClose={close} />);
@@ -134,6 +134,52 @@ describe('story export interaction', () => {
     await act(async () => {});
   });
 
+
+  describe.each([
+    { status: 410, message: 'This export has expired. Start a new export.' },
+    { code: 'NOT_FOUND', message: 'Export job not found for this loom.' },
+  ])('unavailable exports ($message)', ({ message, ...details }) => {
+    const unavailable = Object.assign(new Error(message), details);
+
+    const expectSelectionCleared = async () => {
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      expect(screen.getByText('Build ZIP')).toBeEnabled();
+      expect(screen.getByLabelText('Media profile')).toBeEnabled();
+      expect(screen.queryByText('Cancel export')).toBeNull();
+      expect(screen.queryByText('Refresh selected job')).toBeNull();
+      expect(screen.queryByText('Download selected ZIP')).toBeNull();
+      expect(screen.queryByText(/Job selected:/)).toBeNull();
+      expect(api.getLatestLoomExport).toHaveBeenCalledTimes(1);
+    };
+
+    it('unlocks the options when a reattached job disappears before its first status read', async () => {
+      api.getLatestLoomExport.mockResolvedValue({ job: snapshot('selected', 'packing') });
+      api.getLoomExport.mockRejectedValueOnce(unavailable);
+      render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
+      await expectSelectionCleared();
+    });
+
+    it('clears a completed selection that disappears while closed', async () => {
+      api.getLatestLoomExport.mockResolvedValue({ job: snapshot('selected', 'completed') });
+      api.getLoomExport.mockResolvedValue(snapshot('selected', 'completed'));
+      const props = { loom, onClose: vi.fn() };
+      const { rerender } = render(<LoomExportModal {...props} />);
+      expect(await screen.findByText('Download selected ZIP')).toBeEnabled();
+      rerender(<LoomExportModal {...props} open={false} />);
+      api.getLoomExport.mockRejectedValueOnce(unavailable);
+      rerender(<LoomExportModal {...props} open />);
+      await expectSelectionCleared();
+    });
+
+    it('unlocks the options when cancellation reports a missing job', async () => {
+      api.getLatestLoomExport.mockResolvedValue({ job: snapshot('selected', 'packing') });
+      api.cancelLoomExport.mockRejectedValueOnce(unavailable);
+      render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
+      await screen.findByText(/selected: packing/);
+      fireEvent.click(screen.getByText('Cancel export'));
+      await expectSelectionCleared();
+    });
+  });
 
   it('reattaches to the latest server job on open and skips hydration while closed', async () => {
     api.getLatestLoomExport.mockResolvedValue({ job: snapshot('selected', 'packing') });

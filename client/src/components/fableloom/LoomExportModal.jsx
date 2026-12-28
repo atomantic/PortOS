@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import * as api from '../../services/apiFableLoom.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
@@ -9,6 +9,9 @@ import { formatBytes, formatCount } from '../../lib/formatters.js';
 
 const gates = ['graph', 'outline', 'production', 'media', 'approval', 'cast'];
 const terminal = job => ['completed', 'failed', 'cancelled'].includes(job?.status);
+
+const isMissingOrExpiredExportError = err =>
+  err?.status === 404 || err?.status === 410 || err?.code === 'NOT_FOUND' || err?.code === 'EXPORT_EXPIRED';
 
 export default function LoomExportModal({ loom, open = true, onClose }) {
   const [options, setOptions] = useState({ episodeIds: loom.episodes.map(e => e.id), includePlayer: true,
@@ -29,6 +32,15 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
   const canPreflight = open && !selectionNeedsPruning && episodeIds.length > 0;
   const identity = JSON.stringify([loom, options]);
   const controller = useRef(null);
+  const hydratedFor = useRef(null);
+  const clearUnavailableJob = useCallback(message => {
+    // Leave the modal ready to build, even if its initial hydration failed or was superseded.
+    hydratedFor.current = loom.id;
+    setJobId(null);
+    setJob(null);
+    setJobError('');
+    setError(message);
+  }, [loom.id]);
   useSocketSubscription('fableloom', { enabled: open || !!jobId, onResubscribe: () => controller.current?.() });
 
   useEffect(() => {
@@ -66,21 +78,22 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
       return api.getLoomExport(loom.id, jobId, { silent: true }).then(next => {
         if (requestedGeneration === generation) accept(next);
       }).catch(err => {
-        if (active && requestedGeneration === generation && requestedRevision === latestRevision) setJobError(err.message);
+        if (!active || requestedGeneration !== generation || requestedRevision !== latestRevision) return;
+        if (isMissingOrExpiredExportError(err)) clearUnavailableJob(err.message);
+        else setJobError(err.message);
       });
     };
     controller.current = read;
     const stopExportJob = subscribeSocketEvent('fableloom:export:job', accept);
     read();
     return () => { active = false; controller.current = null; stopExportJob(); };
-  }, [loom.id, jobId]);
+  }, [loom.id, jobId, clearUnavailableJob]);
 
   useEffect(() => {
     if (open) controller.current?.();
   }, [open]);
 
   // Reattach once per loom to a job started before a reload or in another tab.
-  const hydratedFor = useRef(null);
   useEffect(() => {
     if (!open || jobId || hydratedFor.current === loom.id) return;
     let active = true;
@@ -111,7 +124,11 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
     setError('');
     await api.cancelLoomExport(loom.id, jobId, { silent: true }).then(next => {
       if (mounted.current && next.jobId === jobId) setJob(previous => previous && previous.revision >= next.revision ? previous : next);
-    }).catch(err => { if (mounted.current) setError(err.message); });
+    }).catch(err => {
+      if (!mounted.current) return;
+      if (isMissingOrExpiredExportError(err)) clearUnavailableJob(err.message);
+      else setError(err.message);
+    });
     if (mounted.current) setBusy(false);
   };
   const download = async () => {
