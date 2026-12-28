@@ -7,7 +7,7 @@ import { createRecordStoreBackendSelector } from '../../lib/pgFileFacade.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { afterMusicCommit } from '../musicMembershipMutation.js';
 import { emitRecordInvalidated } from '../sharing/recordEvents.js';
-import { applySessionEdits, createSessionMutation, summarizeEditOp } from './logic.js';
+import { applySessionEdits, createSessionMutation, sessionRevision, summarizeEditOp } from './logic.js';
 
 const { selectBackend } = createRecordStoreBackendSelector({
   label: 'DAW sessions', loadFileBackend: () => import('./file.js'), loadDbBackend: () => import('./db.js'),
@@ -32,7 +32,15 @@ function announce(session, { deleted = false } = {}) {
   return session;
 }
 export const createDawSession = async (input, options) => announce(await (await selectBackend()).create(input, options));
-export const createDawSessionIfAbsent = async (record) => announce(await (await selectBackend()).createIfAbsent(record));
+/** Create the session under its stable id. A deleted one is replaced at a higher revision; a live one is returned. */
+export async function createDawSessionUnlessLive(record) {
+  const backend = await selectBackend();
+  let session = await backend.createIfAbsent(record);
+  if (session.deleted) {
+    session = await backend.replaceIfDeleted(record.id, (deleted) => ({ ...record, revision: sessionRevision(deleted) + 1 }));
+  }
+  return announce(session);
+}
 export const getDawImport = async (id, options) => (await selectBackend()).get(id, { ...options, includeDeleted: true });
 export const createDawImport = async (input, options) => announce(await (await selectBackend()).createImported(input, options));
 export async function patchDawSession(id, patch, options = {}) {

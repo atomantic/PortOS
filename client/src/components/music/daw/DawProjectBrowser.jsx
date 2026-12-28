@@ -235,6 +235,7 @@ function BrowserBody({
     setConfirmDeleteId(null);
     await deleteDawSession(id).then(() => {
       list.dropSession(id);
+      list.reload(); // the deleted project's track returns to the server-computed Music library
       if (id === currentSessionId) {
         onCloseProject?.({ deleted: true });
         onClose?.();

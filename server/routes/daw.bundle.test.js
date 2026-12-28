@@ -114,6 +114,9 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     const result = await imported.json();
     expect(result.id).not.toBe(session.id);
     expect(result.importedCodeInert).toBe(true);
+    const removed = await (await upload(zip)).json();
+    expect((await fetch(`${base}/sessions/${removed.id}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await upload(zip)).status).toBe(201);
     const patchFlag = await fetch(`${base}/sessions/${result.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ importedCodeInert: false }) });
     expect(patchFlag.status).toBe(400);
     expect((await (await fetch(`${base}/sessions/${result.id}`)).json()).importedCodeInert).toBe(true);

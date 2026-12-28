@@ -590,6 +590,19 @@ describe('<DawStudio>', () => {
     expect(patchDawSession).not.toHaveBeenCalled();
   });
 
+  it('returns a track to the Music library after its project is deleted', async () => {
+    listDawProjects
+      .mockResolvedValueOnce({ sessions: [{ id: SESSION_ID, title: 'Night drive', timeSignature: [4, 4] }], library: [] })
+      .mockResolvedValue({ sessions: [], library: [{ trackId: 'track-1', title: 'Night drive source', renderCount: 0 }] });
+    deleteDawSession.mockResolvedValue({});
+    renderAt('/music/daw');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Night drive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Night drive source')).toBeInTheDocument();
+  });
+
   it('leaves the arrow keys to a focused dock tab or splitter and seeks from anywhere else', async () => {
     await openSession();
     const press = (key) => fireEvent.keyDown(document.activeElement, { key });

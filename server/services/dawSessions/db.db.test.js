@@ -40,7 +40,7 @@ describe.skipIf(!run)('PostgreSQL DAW sessions', () => {
     expect(rows).toEqual([{ action: 'tombstone' }]);
   });
 
-  it('projects byte-equivalent summaries in SQL across edge cases and exposes tombstones via single-snapshot listSummaries({ includeDeleted: true })', async () => {
+  it('projects byte-equivalent summaries in SQL across edge cases and omits tombstones', async () => {
     const largeSource = `// ${'x'.repeat(128 * 1024)}\nPbind(\\degree, 0)`;
     const zeroLanes = await create({ title: 'Zero lanes', bpm: 127.5 });
     const repeatedKinds = await create({
@@ -70,11 +70,7 @@ describe.skipIf(!run)('PostgreSQL DAW sessions', () => {
     createdIds.push(zeroLanes.id, repeatedKinds.id, linked.id, tombstoned.id);
     await remove(tombstoned.id);
 
-    const [summaries, allSummaries, fullList] = await Promise.all([
-      listSummaries(),
-      listSummaries({ includeDeleted: true }),
-      list(),
-    ]);
+    const [summaries, fullList] = await Promise.all([listSummaries(), list()]);
 
     const testIds = new Set([zeroLanes.id, repeatedKinds.id, linked.id]);
     const projected = summaries.filter((row) => testIds.has(row.id));
@@ -95,15 +91,6 @@ describe.skipIf(!run)('PostgreSQL DAW sessions', () => {
       title: 'Linked session', trackId: 'track-summary-test', laneCount: 1, kinds: ['midi'],
     });
     expect(summaries.some((row) => row.id === tombstoned.id)).toBe(false);
-
-    const projectedAllLive = allSummaries
-      .filter((row) => testIds.has(row.id))
-      .map(({ deleted, ...summary }) => {
-        expect(deleted).toBe(false);
-        return summary;
-      });
-    expect(projectedAllLive).toEqual(expected);
-    expect(allSummaries.find((row) => row.id === tombstoned.id)).toEqual({ id: tombstoned.id, deleted: true });
   });
 
   it('observes a single coherent MVCC snapshot across concurrent conversion and deletion', async () => {
@@ -127,18 +114,18 @@ describe.skipIf(!run)('PostgreSQL DAW sessions', () => {
 
     await mutated;
     // Before commit: single snapshot sees neither the uncommitted conversion nor the uncommitted deletion.
-    const preCommit = await listSummaries({ includeDeleted: true });
+    const preCommit = await listSummaries();
     expect(preCommit.some((row) => row.id === convertedId)).toBe(false);
-    expect(preCommit.find((row) => row.id === existing.id)).toMatchObject({ id: existing.id, deleted: false });
+    expect(preCommit.some((row) => row.id === existing.id)).toBe(true);
 
     releaseCommit();
     await writer;
 
     // After commit: single snapshot sees both atomically.
-    const postCommit = await listSummaries({ includeDeleted: true });
+    const postCommit = await listSummaries();
     expect(postCommit.find((row) => row.id === convertedId)).toMatchObject({
-      id: convertedId, title: 'Converted in tx', trackId: 'track-pg-convert', deleted: false,
+      id: convertedId, title: 'Converted in tx', trackId: 'track-pg-convert',
     });
-    expect(postCommit.find((row) => row.id === existing.id)).toEqual({ id: existing.id, deleted: true });
+    expect(postCommit.some((row) => row.id === existing.id)).toBe(false);
   });
 });
