@@ -10,8 +10,19 @@ import useCompletionSave from '../useCompletionSave';
 // FILL BLANK MODE (lyrics-specific)
 // =============================================================================
 
+function findChunkForLineIndex(chunks, lineIndex) {
+  for (const chunk of chunks || []) {
+    const [start, end] = chunk.lineRange || [];
+    if (lineIndex >= start && lineIndex <= end) return chunk.id;
+  }
+  return null;
+}
+
 export default function FillBlankMode({ item, onBack, onComplete }) {
-  const lines = (item.content?.lines || []).filter(l => l.elements?.length > 0);
+  const chunks = item.content?.chunks || [];
+  const lines = (item.content?.lines || [])
+    .map((line, lineIndex) => ({ ...line, lineIndex, chunkId: findChunkForLineIndex(chunks, lineIndex) }))
+    .filter(l => l.elements?.length > 0);
   const [idx, setIdx] = useState(0);
   const [answer, setAnswer] = useState('');
   const [showResult, setShowResult] = useState(null);
@@ -23,7 +34,13 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
   const { ensureSaved, saveError } = useCompletionSave(results.length > 0 && idx >= lines.length, () => [
     () => submitMemoryPractice(item.id, {
       mode: 'fill-blank', chunkId: null,
-      results: results.map(r => ({ correct: r.correct, expected: r.expected, answered: r.answered })),
+      results: results.map(r => ({
+        correct: r.correct,
+        expected: r.expected,
+        answered: r.answered,
+        ...(r.chunkId ? { chunkId: r.chunkId } : {}),
+        ...(r.elements?.length ? { elements: r.elements } : {}),
+      })),
       totalMs: Date.now() - startTime,
     }),
   ]);
@@ -77,16 +94,21 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
   // Blank out element names
   const words = line.text.split(/\s+/);
   const blankedWords = [];
+  const blankedElements = [];
   const display = words.map(w => {
     const clean = w.toLowerCase().replace(/[,.\s]/g, '');
     for (const [sym, info] of Object.entries(elementMap)) {
       if (info.name.toLowerCase() === clean && line.elements?.includes(sym)) {
         blankedWords.push(info.name);
+        blankedElements.push(sym);
         return '________';
       }
     }
     return w;
   }).join(' ');
+  const resultElements = blankedElements.length > 0
+    ? [...new Set(blankedElements)]
+    : [...new Set(line.elements || [])];
 
   function check(skipped = false) {
     const userWords = skipped ? [] : answer.split(',').map(w => w.trim().toLowerCase());
@@ -96,6 +118,8 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
       correct: allCorrect,
       expected: blankedWords.join(', '),
       answered: skipped ? '' : answer,
+      chunkId: line.chunkId,
+      elements: resultElements,
     }]);
     setShowResult(allCorrect ? 'correct' : 'wrong');
   }

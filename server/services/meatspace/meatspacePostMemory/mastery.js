@@ -239,16 +239,30 @@ function hasDelayedRecallInterval(item, stat, now) {
   return now.getTime() - referenceMs >= DELAYED_RECALL_MIN_INTERVAL_MS;
 }
 
+function hasDelayedMasteredStat(item, result, now, defaultChunkId = null) {
+  const primaryStat = statForRecallResult(item, result, defaultChunkId);
+  if (primaryStat && isStatMastered(primaryStat) && hasDelayedRecallInterval(item, primaryStat, now)) {
+    return true;
+  }
+  if (Array.isArray(result?.elements)) {
+    for (const sym of result.elements) {
+      const elStat = sym ? item?.mastery?.elements?.[sym] : null;
+      if (elStat && isStatMastered(elStat) && hasDelayedRecallInterval(item, elStat, now)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Filter a due item's results to first-attempt reviews of already-mastered
  * chunks or elements that have waited at least 24 hours since last review.
  */
 export function collectDelayedRecallResults(item, results, now = new Date(), defaultChunkId = null) {
-  return (Array.isArray(results) ? results : []).filter(result => {
-    if (!result || result.retry === true) return false;
-    const stat = statForRecallResult(item, result, defaultChunkId);
-    return Boolean(stat && isStatMastered(stat) && hasDelayedRecallInterval(item, stat, now));
-  });
+  return (Array.isArray(results) ? results : []).filter(result => (
+    Boolean(result && result.retry !== true && hasDelayedMasteredStat(item, result, now, defaultChunkId))
+  ));
 }
 
 /** Expand the recurring spot-check audit interval (doubling up to 180 days). */

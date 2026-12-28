@@ -1,4 +1,5 @@
 import { shuffle } from '../../../../../../server/lib/arrayUtils.js';
+import { partitionElementFlashCandidates } from '../../../../../../server/lib/post/postElementFlash.js';
 
 // Standard periodic table layout: [row][col] = symbol or null
 export const PERIODIC_TABLE = [
@@ -125,32 +126,60 @@ function isDelayedRecallReady(stat, nowMs) {
 }
 
 /**
- * Select up to `count` [symbol, info] entries for Element Flash, mirroring the
- * server's 20% maintenance share: reserves 20% of the deck (3 of 15 cards) for
- * mastered elements when both mastered and unmastered pools are non-empty.
+ * Select up to `count` [symbol, info] entries for standalone Element Flash,
+ * scoping unmastered cards to the first 8 unmastered elements ordered by
+ * `atomicNumber` (mirroring server Element Flash drills) while preserving up to
+ * a 20% maintenance share of mastered elements when both pools are non-empty.
  * Mastered candidates at least 24 hours old are prioritized first, ordered by
  * oldest `lastPracticed` (falling back to `masteredAt` or 0).
  */
 export function selectElementFlashDeck(elementMap, mastery, count = 15, now = new Date()) {
-  const entries = Object.entries(elementMap || {});
-  const targetCount = Math.min(count, entries.length);
-  if (targetCount <= 0) return [];
+  if (count <= 0) return [];
 
   const elements = mastery?.elements || {};
-  const unmastered = [];
-  const mastered = [];
-  for (const entry of entries) {
-    const stat = elements[entry[0]] || null;
-    const progress = elementMasteryProgress(stat);
-    if (progress.mastered) mastered.push({ entry, stat, progress });
-    else unmastered.push({ entry, stat, progress });
-  }
+  const { unmastered: unmasteredEntries, mastered: masteredEntries } = partitionElementFlashCandidates(
+    elementMap,
+    elements,
+    stat => elementMasteryProgress(stat).mastered,
+  );
 
-  const desiredMaintenance = mastered.length > 0 && unmastered.length > 0 && targetCount >= 2
-    ? Math.min(mastered.length, targetCount - 1, Math.max(1, Math.floor(targetCount * ELEMENT_FLASH_MAINTENANCE_SHARE)))
-    : 0;
-  const unmasteredTake = Math.min(unmastered.length, targetCount - desiredMaintenance);
-  const masteredTake = Math.min(mastered.length, targetCount - unmasteredTake);
+  const totalCandidates = unmasteredEntries.length + masteredEntries.length;
+  const maxDeck = Math.min(count, totalCandidates);
+  if (maxDeck <= 0) return [];
+
+  const unmastered = unmasteredEntries.map(entry => {
+    const stat = elements[entry[0]] || null;
+    return { entry, stat, progress: elementMasteryProgress(stat) };
+  });
+  const mastered = masteredEntries.map(entry => {
+    const stat = elements[entry[0]] || null;
+    return { entry, stat, progress: elementMasteryProgress(stat) };
+  });
+
+  let unmasteredTake = 0;
+  let masteredTake = 0;
+  if (unmastered.length === 0) {
+    masteredTake = maxDeck;
+  } else if (mastered.length === 0 || maxDeck < 2) {
+    unmasteredTake = Math.min(unmastered.length, maxDeck);
+  } else {
+    const baseMaintenance = Math.min(
+      mastered.length,
+      maxDeck - 1,
+      Math.max(1, Math.floor(maxDeck * ELEMENT_FLASH_MAINTENANCE_SHARE)),
+    );
+    if (unmastered.length >= maxDeck - baseMaintenance) {
+      unmasteredTake = maxDeck - baseMaintenance;
+      masteredTake = baseMaintenance;
+    } else {
+      unmasteredTake = unmastered.length;
+      const proportionalMaintenance = Math.max(
+        1,
+        Math.floor((unmasteredTake * ELEMENT_FLASH_MAINTENANCE_SHARE) / (1 - ELEMENT_FLASH_MAINTENANCE_SHARE)),
+      );
+      masteredTake = Math.min(mastered.length, maxDeck - unmasteredTake, proportionalMaintenance);
+    }
+  }
 
   const pickedUnmastered = shuffle(unmastered)
     .sort((a, b) => a.progress.accuracy - b.progress.accuracy)
