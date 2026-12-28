@@ -7,6 +7,7 @@
 import { unlink } from 'node:fs/promises';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { assertCancelResult } from '../lib/cancelResponse.js';
 import { uploadSingle } from '../lib/multipart.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
@@ -143,7 +144,7 @@ router.post('/:id/scenes/:sceneId/code/render', asyncHandler(async (req, res) =>
 }));
 
 router.post('/:id/shot-code/jobs/:jobId/cancel', asyncHandler(async (req, res) => {
-  res.json({ ok: cancelShotCodeRender(await projectIdOf(req), req.params.jobId) });
+  res.json(assertCancelResult(cancelShotCodeRender(await projectIdOf(req), req.params.jobId)));
 }));
 
 router.get('/:id/shot-code/jobs/:jobId/log', asyncHandler(async (req, res) => {

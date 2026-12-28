@@ -16,6 +16,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stripAnsi } from '../../lib/ansiStrip.js';
 import { IS_WIN32, bufferedSpawn } from '../../lib/bufferedSpawn.js';
+import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir } from '../../lib/fileCore.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
@@ -213,17 +214,18 @@ export async function startShotCodeRender(projectId, sceneId, { run }) {
 }
 
 function cancelEntry(entry) {
+  if (!registry.isActive(entry)) return CANCEL_ALREADY_TERMINAL;
   // The movie is on its way to the shot by then.
-  if (!registry.isActive(entry) || entry.filing) return false;
+  if (entry.filing) return { ...CANCEL_ALREADY_TERMINAL, error: 'The movie is being added to the shot and can no longer be canceled.' };
   entry.abort.abort();
   if (entry.job.status === 'queued') update(entry, { status: 'canceled' });
   return true;
 }
 
-/** Cancel one job. False when it is over or was never there. */
+/** Cancel one job. True when canceled, false when it was never there, CANCEL_ALREADY_TERMINAL when it cannot be stopped any more. */
 export function cancelShotCodeRender(projectId, jobId) {
   const entry = registry.entry(ownerOf(projectId), jobId);
-  return Boolean(entry) && cancelEntry(entry);
+  return entry ? cancelEntry(entry) : false;
 }
 
 /** Cancel the active jobs of a project, or of one version of one shot. */
