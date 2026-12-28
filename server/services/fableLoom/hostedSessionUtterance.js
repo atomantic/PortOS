@@ -88,8 +88,9 @@ async function playStoryTurn(session, { loom, node, message, signal, isLive }) {
   }
 }
 
-async function resolveProtagonistVoice(loom, scene) {
+async function resolveProtagonistVoice(loom, scene, isLive) {
   const universe = await findLoomUniverse(loom);
+  if (!isLive()) return null;
   const char = protagonistVoiceCharacter(loom, universe, scene);
   return resolveCharacterVoice({
     universeId: universe?.id,
@@ -142,16 +143,17 @@ export async function processHostedUtterance(sessionId, {
   session.activeTurn = turn;
   session.turnPhase = 'thinking';
   const { signal } = turn.abortController;
+  const { sceneGeneration, episodeId, episodeSwitchGeneration } = session;
 
-  // This function holds `session` and `turn` across every provider await, but a
-  // teardown landing mid-turn (host "end", DELETE /sessions/:id, or the TTL
-  // sweep) aborts the controller, clears `activeTurn` and drops the map entry.
-  // Re-derive liveness at each boundary so no provider work starts — and no
-  // frame is emitted — after the terminal `hosted:session:ended` (#5786).
+  // Recheck after each await so provider work and room events stay bound to
+  // the scene and episode where the audience started the turn.
   const isLive = () => !signal.aborted
     && activeSessions.get(sessionId) === session
     && session.status === 'active'
-    && session.activeTurn === turn;
+    && session.activeTurn === turn
+    && session.sceneGeneration === sceneGeneration
+    && session.episodeId === episodeId
+    && session.episodeSwitchGeneration === episodeSwitchGeneration;
 
   const emitIfLive = (event, payload) => {
     if (io && isLive()) io.of('/fableloom-hosted').to(`session:${sessionId}`).emit(event, payload);
@@ -191,7 +193,10 @@ export async function processHostedUtterance(sessionId, {
     // 2. Run LLM Play Turn
     const loom = await getLoom(session.loomId);
     if (!isLive()) return abandonTurn('loom load');
-    const episode = loom.episodes?.find((e) => e.id === session.episodeId) || null;
+    if (!loom) {
+      throw new ServerError('Loom not found', { status: 404, code: 'NOT_FOUND' });
+    }
+    const episode = loom.episodes?.find((e) => e.id === episodeId) || null;
     const node = episode?.nodes?.find((n) => n.id === session.currentNodeId) || null;
 
     const story = await playStoryTurn(session, { loom, node, message, signal, isLive });
@@ -210,7 +215,7 @@ export async function processHostedUtterance(sessionId, {
 
     let ttsAudio = null;
     try {
-      const resolved = await resolveProtagonistVoice(loom, node);
+      const resolved = await resolveProtagonistVoice(loom, node, isLive);
       if (!isLive()) return abandonTurn('voice resolution');
       ttsAudio = await synthesizeNarration(narration, resolved, signal);
     } catch (err) {
@@ -252,14 +257,12 @@ export async function processHostedUtterance(sessionId, {
     }
     return { ok: true, playResult };
   } catch (err) {
-    takePendingSpeech(session);
-    // A failure that lands after teardown has no room left to tell: the session
-    // already emitted its terminal frame, so log and swallow rather than
-    // emitting `hosted:error` behind it.
+    // A superseded turn must leave the current turn's playback wait intact.
     if (!isLive()) {
-      console.warn(`⚠️ [HostedPlay] Hosted turn ${turn.id} failed after teardown: ${err?.message || err}`);
+      console.warn(`⚠️ [HostedPlay] Hosted turn ${turn.id} failed after cancellation: ${err?.message || err}`);
       return abandonedResult;
     }
+    takePendingSpeech(session);
     // Emit BEFORE clearing `activeTurn` — clearing it first makes the turn
     // non-live and would suppress the very error frame the client needs.
     emitIfLive('hosted:error', {

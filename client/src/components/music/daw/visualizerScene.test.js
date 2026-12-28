@@ -31,7 +31,9 @@ describe('visualizerTracks', () => {
         band: { validated: { engineScore: { seconds: 10, tracks: [{ name: 'bass', layers: [{}] }, { name: 'lift', layers: [{}], intensity: 0.7 }] } } },
       };
       const sources = { [key('duet')]: { trackPeaks: [flat, flat] }, [key('band')]: { trackPeaks: [flat, flat] } };
-      return Object.fromEntries(visualizerTracks({ lanes, groups }, live, sources, key).map((t) => [t.name, trackLevelAt(t, 1, true)]));
+      return Object.fromEntries(visualizerTracks({
+        lanes: lanes.map((lane) => ({ kind: 'synth', synthSource: 'score', ...lane })), groups,
+      }, live, sources, key).map((t) => [t.name, trackLevelAt(t, 1, true)]));
     };
 
     it('rests a muted reply and any voice outside a track solo', () => {

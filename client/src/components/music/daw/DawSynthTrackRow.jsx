@@ -136,11 +136,11 @@ const DawSynthTrackRow = memo(function DawSynthTrackRow({
   const toggleFlag = (key) => onEdit((current) => updateSynthTrackMix(current, lane.id, (prev) => {
     const list = prev[key];
     return { ...prev, [key]: list.includes(track.name) ? list.filter((item) => item !== track.name) : [...list, track.name] };
-  }));
+  }, allTrackNames));
 
   const setLevel = (next) => onEdit((current) => updateSynthTrackMix(current, lane.id, (prev) => ({
     ...prev, levels: { ...prev.levels, [track.name]: next },
-  })));
+  }), allTrackNames));
 
   const canEditWindows = useMemo(
     () => Array.isArray(track.windows) && track.windows.length > 0

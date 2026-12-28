@@ -611,6 +611,18 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(within(x).getByLabelText('Link to the X thread post')).toHaveValue('');
   });
 
+  it('renders an expanded posted destination without duplicate React keys', () => {
+    const duplicateKeyError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      render(<PublishPostingPanel project={project({ posts: { youtube: { url: 'https://youtu.be/abc' } } })} publishing={hook({ enabledTargets: ['youtube'] })} />);
+      expandAll();
+      expect(within(row('YouTube')).getByLabelText('Link to the YouTube post')).toHaveValue('https://youtu.be/abc');
+      expect(duplicateKeyError.mock.calls.flat().join(' ')).not.toContain('Encountered two children with the same key');
+    } finally {
+      duplicateKeyError.mockRestore();
+    }
+  });
+
   it('folds a done platform with its status, marks one done without a link, and undoes a mark', async () => {
     localStorage.clear();
     const publishing = hook({ enabledTargets: ['youtube', 'distrokid'], recordPost: vi.fn(async () => ({ postedAt: '2026-01-03T00:00:00.000Z' })), removePost: vi.fn(async () => true) });

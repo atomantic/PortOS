@@ -9,20 +9,26 @@ import { audibleLaneIds } from './dawArrangement.js';
 
 /** `{ synthScores, problem }` for the lanes a bounce of `laneIds` (default: all) renders, mirroring the server's lane selection. */
 export function bounceSynthScores(session, live = {}, laneIds = null) {
-  const audible = audibleLaneIds(session);
+  if (session.importedCodeInert) return { synthScores: {}, problem: '' };
+  const synthLanes = session.lanes.filter((lane) => lane.kind === 'synth' && lane.synthSource?.trim());
+  const currentEntries = new Map(synthLanes
+    .filter((lane) => live[lane.id]?.source === lane.synthSource && live[lane.id]?.raw)
+    .map((lane) => [lane.id, live[lane.id]]));
+  const audible = audibleLaneIds(session, (id) => (
+    currentEntries.get(id)?.validated?.engineScore?.tracks?.map((track) => track.name) ?? []
+  ));
   const selected = laneIds && new Set(laneIds);
   const synthScores = {};
-  if (session.importedCodeInert) return { synthScores, problem: '' };
-  for (const lane of session.lanes) {
-    if (lane.kind !== 'synth' || !lane.synthSource?.trim()) continue;
-    if (!audible.has(lane.id) || (selected && !selected.has(lane.id))) continue;
-    const entry = live[lane.id];
-    if (entry?.raw && entry.source === lane.synthSource) {
+  for (const lane of synthLanes) {
+    const entry = currentEntries.get(lane.id);
+    const renders = audible.has(lane.id) && (!selected || selected.has(lane.id));
+    // Track solos are session-wide even when their lane is outside the bounce selection.
+    if (entry && (renders || lane.synthMix?.solo?.length)) {
       synthScores[lane.id] = entry.raw;
-      continue;
     }
-    const problem = entry?.status === 'error'
-      ? `Synth lane “${lane.name}” does not compile: ${entry.error}`
+    if (!renders || entry) continue;
+    const problem = live[lane.id]?.status === 'error'
+      ? `Synth lane “${lane.name}” does not compile: ${live[lane.id].error}`
       : `Synth lane “${lane.name}” is still compiling.`;
     return { synthScores: null, problem: `${problem} The bounce renders the compiled lane, so fix or wait for it first.` };
   }

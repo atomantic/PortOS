@@ -158,6 +158,20 @@ describe.skipIf(!bin)('native FFmpeg DAW bounce', () => {
     expect(await duration(result.audioFilename)).toBeCloseTo(2, 4);
   });
 
+  it('bounces audible Synth and audio stems when the soloed track no longer exists', async () => {
+    const synthSource = 'import { note, song } from "portos-synth"; export default song({ bpm: 120, bars: 1 }, { lead: note("c4") });';
+    const synth = { id: 'synth', name: 'Synth', kind: 'synth', synthSource, synthMix: { solo: ['removed'] } };
+    const options = { format: 'wav', scope: 'stems', synthScores: { synth: compileSongSynth(synthSource) } };
+    const result = await bounce(options, session({ lanes: [synth, lane] }));
+    expect(result.stems.map(({ id }) => id)).toEqual(['synth', 'tone']);
+    const synthStem = await readFile(join(PATHS.music, result.stems[0].audioFilename));
+    // The last half of this short stem precedes the pad to the three-second audio lane.
+    expect(synthStem.subarray(48000 * 2 * 6 / 2, 48000 * 2 * 6).some((byte) => byte !== 0)).toBe(true);
+
+    const inert = await bounce({ format: 'wav', scope: 'stems' }, session({ lanes: [synth, lane], importedCodeInert: true }));
+    expect(inert.stems.map(({ id }) => id)).toEqual(['tone']);
+  });
+
   it('fails a queued Synth lane that carries no compiled score', async () => {
     const synth = { id: 'synth', name: 'Lead', kind: 'synth', synthSource: 'export default 1;' };
     await expect(bounce({ format: 'wav' }, session({ lanes: [synth] }))).rejects.toMatchObject({ code: 'DAW_SYNTH_SCORE_MISSING' });

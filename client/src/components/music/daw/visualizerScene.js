@@ -15,9 +15,11 @@ import { audibleLaneIds, dbToGain, synthTrackMixOf, synthTrackSilentNames } from
  * its lane's and its group's faders, or 0 when the track is silenced.
  */
 export function visualizerTracks(session, live, sources, bufferKey) {
-  if (!session) return [];
+  if (!session || session.importedCodeInert) return [];
   const groups = session.groups ?? [];
-  const audible = audibleLaneIds({ lanes: session.lanes, groups });
+  const audible = audibleLaneIds({ ...session, groups }, (id) => (
+    live?.[id]?.validated?.engineScore?.tracks?.map((track) => track.name) ?? []
+  ));
   const tracks = [];
   for (const lane of session.lanes) {
     const entry = live?.[lane.id];

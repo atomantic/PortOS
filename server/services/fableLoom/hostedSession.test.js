@@ -355,6 +355,17 @@ describe('fableLoom hostedSession', () => {
       await expect(startHostedListening(session.id)).resolves.toMatchObject({ ok: true });
       expect(getHostedSession(session.id).turnPhase).toBe('listening');
     });
+
+    it('refuses listening when the hosted loom has been deleted', async () => {
+      const { session } = await createHostedSession('loom-1', 'ep-1');
+      const io = makeIo();
+      vi.mocked(records.getLoom).mockResolvedValueOnce(null);
+
+      await expect(startHostedListening(session.id, { io }))
+        .rejects.toMatchObject({ name: 'ServerError', status: 404, code: 'NOT_FOUND' });
+      expect(getHostedSession(session.id).turnPhase).toBe('idle');
+      expect(io.emits).toEqual([]);
+    });
   });
 
   describe('half-duplex turn execution', () => {
@@ -699,6 +710,21 @@ describe('fableLoom hostedSession', () => {
       expect(_getInternalSession(session.id).activeTurn).toBeNull();
     });
 
+    it('reports a deleted loom during an utterance and returns the room to idle', async () => {
+      const { session, io } = await listen();
+      vi.mocked(records.getLoom).mockResolvedValueOnce(null);
+      const playTurn = vi.spyOn(weave, 'playTurn');
+
+      await expect(processHostedUtterance(session.id, { textMessage: 'hello', io }))
+        .rejects.toMatchObject({ name: 'ServerError', status: 404, code: 'NOT_FOUND', hostedReported: true });
+      expect(io.emits.slice(-2)).toEqual([
+        { room: `session:${session.id}`, event: 'hosted:error', payload: { code: 'NOT_FOUND', message: 'Loom not found' } },
+        { room: `session:${session.id}`, event: 'hosted:turn:phase', payload: { phase: 'idle', turnId: expect.any(String) } },
+      ]);
+      expect(getHostedSession(session.id).turnPhase).toBe('idle');
+      expect(playTurn).not.toHaveBeenCalled();
+    });
+
     it('swallows a failure that lands after teardown instead of reporting it behind ended', async () => {
       const { session, io } = await listen();
       const loomRead = deferred();
@@ -775,6 +801,80 @@ describe('fableLoom hostedSession', () => {
     };
 
     const transitions = (io) => io.emits.filter((event) => event.event === 'hosted:story:transition');
+
+    it.each(['listening', 'transcription', 'story generation', 'speech synthesis'])(
+      'aborts the audience turn when the host leaves the scene during %s',
+      async (stage) => {
+        const { session } = await createHostedSession('loom-1', 'ep-1');
+        const io = makeIo();
+        const { turnId } = await startHostedListening(session.id, { io });
+        const { signal } = _getInternalSession(session.id).activeTurn.abortController;
+        const held = deferred();
+        const playTurn = vi.spyOn(weave, 'playTurn').mockResolvedValue(move);
+        const stages = {
+          transcription: [stt.transcribe, { text: 'enter the forest' }],
+          'story generation': [playTurn, move],
+          'speech synthesis': [tts.synthesize, { wav: Buffer.from('RIFFmockwavdata') }],
+        };
+        const delayed = stages[stage];
+        let pending;
+        if (delayed) {
+          const [provider] = delayed;
+          const entered = deferred();
+          provider.mockImplementationOnce(() => {
+            entered.resolve();
+            return held.promise;
+          });
+          const input = stage === 'transcription'
+            ? { audioBuffer: Buffer.from('audio') }
+            : { textMessage: 'enter the forest' };
+          pending = processHostedUtterance(session.id, { ...input, io });
+          await entered.promise;
+        }
+
+        await expect(updateHostedSession(session.id, { currentNodeId: 'node-2' }, { io }))
+          .resolves.toMatchObject({ currentNodeId: 'node-2', turnPhase: 'idle' });
+        expect(signal.reason).toBe('node_changed');
+        expect(io.emits.at(-2)).toMatchObject({
+          event: 'hosted:turn:phase',
+          payload: { phase: 'idle', turnId, reason: 'node_changed' },
+        });
+        const emitted = io.emits.length;
+
+        if (delayed) {
+          held.resolve(delayed[1]);
+          await expect(pending).resolves.toMatchObject({ aborted: true, turnId });
+        }
+        if (stage === 'listening' || stage === 'transcription') expect(playTurn).not.toHaveBeenCalled();
+        if (stage !== 'speech synthesis') expect(tts.synthesize).not.toHaveBeenCalled();
+        expect(io.emits).toHaveLength(emitted);
+        expect(getHostedSession(session.id)).toMatchObject({ currentNodeId: 'node-2', turnPhase: 'idle' });
+        expect(_getInternalSession(session.id)).toMatchObject({ activeTurn: null, pendingSpeech: null });
+      },
+    );
+
+    it('preserves the new scene’s speech acknowledgement when an old turn fails late', async () => {
+      const { session } = await createHostedSession('loom-1', 'ep-1');
+      const io = makeIo();
+      const socketId = connectOutput(session);
+      await startHostedListening(session.id, { io });
+      const oldLoomRead = deferred();
+      vi.mocked(records.getLoom).mockReturnValueOnce(oldLoomRead.promise);
+      const oldTurn = processHostedUtterance(session.id, { textMessage: 'enter the forest', io });
+      await updateHostedSession(session.id, { currentNodeId: 'node-2' }, { io });
+
+      await startHostedListening(session.id, { io });
+      vi.spyOn(weave, 'playTurn').mockResolvedValue({ action: 'stay', narration: 'The woods are quiet.' });
+      const nextTurn = await processHostedUtterance(session.id, { textMessage: 'look around', io });
+      expect(nextTurn.awaitingSpeech).toBe(true);
+      oldLoomRead.reject(new Error('The old scene read failed'));
+      await expect(oldTurn).resolves.toMatchObject({ aborted: true });
+
+      await expect(acknowledgeHostedSpeech(session.id, {
+        turnId: nextTurn.turnId, role: 'host', socketId, status: 'ended', io,
+      })).resolves.toMatchObject({ accepted: true, committed: true });
+      expect(getHostedSession(session.id)).toMatchObject({ currentNodeId: 'node-2', turnPhase: 'listening' });
+    });
 
     it('keeps the old node and refuses overlapping input until the designated output ends playback', async () => {
       const { session } = await createHostedSession('loom-1', 'ep-1');
@@ -1314,6 +1414,47 @@ describe('fableLoom hostedSession', () => {
       const updated = await updateHostedSession(session.id, { currentNodeId: 'node-start', playbackPhase: 'hold' });
       expect(updated.playbackPhase).toBe('hold');
       expect(records.getLoom).not.toHaveBeenCalled();
+    });
+
+    it('rejects an update whose loom read resumes after the session ends', async () => {
+      const { session } = await createHostedSession('loom-1', 'ep-1');
+      const io = makeIo();
+      const loomRead = deferred();
+      vi.mocked(records.getLoom).mockReturnValueOnce(loomRead.promise);
+      const pending = updateHostedSession(session.id, { currentNodeId: 'node-2' }, { io });
+
+      endHostedSession(session.id, { io });
+      loomRead.resolve(mockLoom);
+
+      await expect(pending).rejects.toMatchObject({ status: 404, code: 'SESSION_NOT_FOUND' });
+      expect(io.emits.map(({ event }) => event)).toEqual(['hosted:session:ended']);
+    });
+
+    it.each(['while switching', 'after switching'])('ignores an update whose loom read resumes %s', async (timing) => {
+      const { session } = await createHostedSession('loom-1', 'ep-1');
+      const io = makeIo();
+      const updateRead = deferred();
+      const switchRead = deferred();
+      vi.mocked(records.getLoom).mockReturnValueOnce(updateRead.promise).mockReturnValueOnce(switchRead.promise);
+      const pending = updateHostedSession(session.id, { currentNodeId: 'node-2', audioTarget: 'audience' }, { io });
+      const switching = switchHostedEpisode(session.id, 'ep-2', { io });
+
+      if (timing === 'after switching') {
+        switchRead.resolve(mockLoom);
+        await switching;
+      }
+      const expected = getHostedSession(session.id);
+      expect(expected.audioTarget).toBe('host');
+      const emitted = io.emits.length;
+      updateRead.resolve(mockLoom);
+      await expect(pending).resolves.toEqual(expected);
+      expect(getHostedSession(session.id)).toEqual(expected);
+      expect(io.emits).toHaveLength(emitted);
+
+      switchRead.resolve(mockLoom);
+      await expect(switching).resolves.toMatchObject({
+        ok: true, session: { episodeId: 'ep-2', currentNodeId: 'node-ep2-start', audioTarget: 'host' },
+      });
     });
   });
 

@@ -238,9 +238,12 @@ export const mapClip = (session, laneId, clipId, change) => mapLane(session, lan
 }));
 
 /** The lanes that sound, by the same rules as the server bounce (`selectDawLanes`). */
-export function audibleLaneIds({ lanes, groups }) {
+export function audibleLaneIds({ lanes, groups, importedCodeInert }, synthTrackNames = () => []) {
   const byId = new Map(groups.map((group) => [group.id, group]));
-  const anySolo = lanes.some((lane) => lane.solo || lane.synthMix?.solo?.length > 0) || groups.some((group) => group.solo);
+  const laneSolo = (lane) => lane.solo || (!importedCodeInert && lane.kind === 'synth' && lane.synthSource?.trim()
+    && lane.synthMix?.solo?.length && synthTrackNames(lane.id).some((name) => lane.synthMix.solo.includes(name)));
+  const soloLanes = new Set(lanes.filter(laneSolo).map((lane) => lane.id));
+  const anySolo = soloLanes.size > 0 || groups.some((group) => group.solo);
   const staticallyMuted = (owner) => {
     const muteCurve = hasActiveAutomation(owner, 'muted') ? owner.automation.muted : null;
     if (muteCurve) return muteCurve.points.every((point) => point.value === 1);
@@ -248,8 +251,7 @@ export function audibleLaneIds({ lanes, groups }) {
   };
   return new Set(lanes.filter((lane) => {
     const group = byId.get(lane.groupId);
-    const laneSolo = lane.solo || lane.synthMix?.solo?.length > 0;
-    return !staticallyMuted(lane) && !staticallyMuted(group) && (!anySolo || laneSolo || group?.solo);
+    return !staticallyMuted(lane) && !staticallyMuted(group) && (!anySolo || soloLanes.has(lane.id) || group?.solo);
   }).map((lane) => lane.id));
 }
 
@@ -395,20 +397,22 @@ export function synthTrackSilentNames(lane, trackNames = []) {
   const { muted, solo } = synthTrackMixOf(lane);
   const mutedSet = new Set(muted);
   const soloSet = new Set(solo);
-  const anySolo = soloSet.size > 0;
+  const anySolo = trackNames.some((name) => soloSet.has(name));
   return trackNames.filter((name) => mutedSet.has(name) || (anySolo && !soloSet.has(name)));
 }
 
 /** Apply an undoable change to a Synth lane's per-track mix, omitting default values. */
-export function updateSynthTrackMix(session, laneId, change) {
+export function updateSynthTrackMix(session, laneId, change, trackNames) {
+  const names = trackNames && new Set(trackNames);
+  const keep = (name) => !names || names.has(name);
   return mapLane(session, laneId, (lane) => {
     const prev = synthTrackMixOf(lane);
     const raw = typeof change === 'function' ? change(prev) : { ...prev, ...change };
     const levels = Object.fromEntries(
-      Object.entries(raw.levels ?? {}).filter(([, val]) => typeof val === 'number' && Number.isFinite(val) && Math.abs(val - 1) > 0.001),
+      Object.entries(raw.levels ?? {}).filter(([name, val]) => keep(name) && typeof val === 'number' && Number.isFinite(val) && Math.abs(val - 1) > 0.001),
     );
-    const muted = [...new Set(raw.muted ?? [])];
-    const solo = [...new Set(raw.solo ?? [])];
+    const muted = [...new Set(raw.muted ?? [])].filter(keep);
+    const solo = [...new Set(raw.solo ?? [])].filter(keep);
     const intensity = typeof raw.intensity === 'number' && Number.isFinite(raw.intensity) ? Math.min(1, Math.max(0, raw.intensity)) : 1;
     const next = {
       ...(intensity < 0.999 ? { intensity } : {}),
