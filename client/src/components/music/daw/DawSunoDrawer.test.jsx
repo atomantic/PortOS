@@ -40,9 +40,10 @@ const ingredient = (fields = {}) => ({
   target: 'suno', createdAt: '2026-12-01T00:00:00.000Z', ...fields,
 });
 
-function Harness({ initial, live = {}, onImportTake = vi.fn(), flush = vi.fn(async () => {}), ...drawer }) {
+function Harness({ initial, live = {}, onImportTake = vi.fn(), flush = vi.fn(async () => {}), readSession = null, ...drawer }) {
   const [session, setSession] = useState(initial);
   const edit = (change) => setSession((current) => change(current));
+  const syncSession = async () => { if (readSession) setSession(await readSession()); };
   const importTake = async (take) => {
     const next = await onImportTake(take, session);
     setSession(next);
@@ -50,7 +51,7 @@ function Harness({ initial, live = {}, onImportTake = vi.fn(), flush = vi.fn(asy
   };
   return (
     <>
-      <DawSunoDrawer open onClose={() => {}} session={session} live={live} flush={flush} onEdit={edit} onImportTake={importTake} {...drawer} />
+      <DawSunoDrawer open onClose={() => {}} session={session} live={live} flush={flush} onSyncSession={syncSession} onEdit={edit} onImportTake={importTake} {...drawer} />
       <p data-testid="clip-rates">{session.lanes.flatMap((lane) => lane.clips.map((clip) => `${clip.id}@${clip.playbackRate}`)).join(' ')}</p>
     </>
   );
@@ -75,12 +76,15 @@ describe('DawSunoDrawer', () => {
     const flush = vi.fn(async () => {});
     bounceDawSession.mockResolvedValue({ jobId: 'job-1' });
     frames.set('/bounce/job-1', { type: 'complete', result: { audioFilename: 'daw-a.wav' } });
-    prepareDawIngredient.mockImplementation(async (_id, body) => ingredient({ audioFilename: body.audioFilename, laneIds: body.laneIds }));
-    render(<Harness initial={baseSession()} flush={flush} />);
+    const saved = ingredient();
+    const readSession = vi.fn(async () => baseSession({ ingredients: [saved] }));
+    prepareDawIngredient.mockResolvedValue(saved);
+    render(<Harness initial={baseSession()} flush={flush} readSession={readSession} />);
     fireEvent.click(screen.getByLabelText('Bass'));
     fireEvent.click(screen.getByRole('button', { name: /Bounce ingredient/ }));
     await screen.findByText(/Ingredient ready/);
     expect(flush).toHaveBeenCalled();
+    expect(readSession).toHaveBeenCalledTimes(1);
     expect(bounceDawSession).toHaveBeenCalledWith(expect.any(String), { range: { startSec: 4, endSec: 12 }, laneIds: ['drums'], format: 'wav' }, { silent: true });
     expect(prepareDawIngredient).toHaveBeenCalledWith(expect.any(String), { audioFilename: 'daw-a.wav', range: { startSec: 4, endSec: 12 }, laneIds: ['drums'] }, { silent: true });
     expect(screen.getByRole('link', { name: /Download/ })).toHaveAttribute('href', '/data/music/daw-a.wav');
@@ -112,7 +116,9 @@ describe('DawSunoDrawer', () => {
   });
 
   it('shows the exact style sent, uploads it and reuses the submission key on a retry', async () => {
-    render(<Harness initial={baseSession({ ingredients: [ingredient()] })} />);
+    const saved = ingredient({ songIds: [SONG] });
+    const readSession = vi.fn(async () => baseSession({ ingredients: [saved] }));
+    render(<Harness initial={baseSession({ ingredients: [ingredient()] })} readSession={readSession} />);
     fireEvent.change(screen.getByLabelText('Style prompt'), { target: { value: 'dusty boom bap' } });
     fireEvent.click(screen.getByRole('button', { name: /Meter · 4\/4 time/ }));
     expect(screen.getByRole('status', { name: 'Style sent to Suno' })).toHaveTextContent('dusty boom bap, 96 BPM, key of A minor, built from Drums');
@@ -120,13 +126,14 @@ describe('DawSunoDrawer', () => {
     submitDawSuno.mockRejectedValueOnce(new Error('Suno is showing a CAPTCHA'));
     fireEvent.click(screen.getByRole('button', { name: /Send to Suno/ }));
     await screen.findByText(/CAPTCHA/);
-    submitDawSuno.mockResolvedValueOnce({ songs: [{ id: SONG, songUrl: `https://suno.com/song/${SONG}` }], style: 'x', ingredient: ingredient({ songIds: [SONG] }) });
+    submitDawSuno.mockResolvedValueOnce({ songs: [{ id: SONG, songUrl: `https://suno.com/song/${SONG}` }], style: 'x', ingredient: saved });
     fireEvent.click(screen.getByRole('button', { name: /Send to Suno/ }));
     await screen.findByText(/Suno made 1 private draft/);
 
     const [[, first], [, second]] = submitDawSuno.mock.calls;
     expect(first).toMatchObject({ mode: 'browser-upload', ingredientId: 'ingredient-1', stylePrompt: 'dusty boom bap', chipIds: ['tempo', 'key', 'lanes'], title: 'Loop sketch' });
     expect(second.submissionId).toBe(first.submissionId);
+    expect(readSession).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('link', { name: `https://suno.com/song/${SONG}` })).toBeInTheDocument();
   });
 

@@ -20,6 +20,7 @@ vi.mock('../../../services/apiTracks.js', () => ({
 
 const session = { id: 'session-1', title: 'Night Drive', trackId: null, lanes: [], groups: [], loopRange: null };
 const ALERT = /Cancelling the bounce failed/;
+const syncSession = vi.fn(async () => {});
 
 // The SSE stream is a hook, so each test pushes frames by re-rendering with a new stream state.
 let view;
@@ -29,7 +30,7 @@ const pushFrame = (latest) => {
   view.rerender(dialogElement());
 };
 function dialogElement() {
-  return <DawBounceDialog open onClose={() => {}} session={session} live={{}} flush={vi.fn(async () => {})} onSavedToTrack={() => {}} />;
+  return <DawBounceDialog open onClose={() => {}} session={session} live={{}} flush={vi.fn(async () => {})} onBounceComplete={syncSession} />;
 }
 async function startBounce() {
   bounceDawSession.mockResolvedValue({ jobId: 'job-1' });
@@ -65,6 +66,7 @@ describe('DawBounceDialog cancel', () => {
     pushFrame({ type: 'complete', result: { durationSec: 3, audioFilename: 'mix.wav' } });
     expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Bounced');
+    expect(syncSession).toHaveBeenCalledTimes(1);
   });
 
   it.each([

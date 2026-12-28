@@ -18,6 +18,7 @@ vi.mock('../sharing/peerSync.js', async (original) => mockNoPeerSync(await origi
 const { dawSessionSchema } = await import('../../lib/daw/dawValidation.js');
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { bounceDaw, cancel } = await import('./bounce.js');
+const { createDawSession, getDawSession } = await import('./index.js');
 const { compileSongSynth } = await import('../../lib/songSynth/songSynthLanguage.js');
 const { getTrack, createTrack } = await import('../tracks/index.js');
 const bin = await findFfmpegWithLimiterLatency();
@@ -57,6 +58,32 @@ describe.skipIf(!bin)('native FFmpeg DAW bounce', () => {
     }
     const track = await getTrack(result.trackId);
     expect(track.renders).toEqual([expect.objectContaining({ id: result.renderId, audioFilename: result.audioFilename, source: 'daw-bounce' })]);
+  });
+
+  it('records a saved bounce and its output track in the same session revision', async () => {
+    const arrangement = session();
+    const project = await createDawSession(arrangement);
+    const run = (bounceOptions) => bounceDaw({
+      jobId: randomUUID(), arrangementVersion, arrangement, bounceOptions, sessionId: project.id,
+    });
+
+    const created = await run({ createTrackTitle: 'Bounce fixture' });
+    expect(await getDawSession(project.id)).toMatchObject({
+      revision: project.revision + 1, trackId: created.trackId,
+      bounces: [expect.objectContaining({ trackId: created.trackId, renderId: created.renderId })],
+    });
+
+    const track = await createTrack({ title: 'Existing bounce fixture' });
+    const appended = await run({ saveToTrackId: track.id });
+    const downloaded = await run({});
+    expect(await getDawSession(project.id)).toMatchObject({
+      revision: project.revision + 3, trackId: track.id,
+      bounces: [
+        expect.objectContaining({ trackId: created.trackId, renderId: created.renderId }),
+        expect.objectContaining({ trackId: track.id, renderId: appended.renderId }),
+        expect.objectContaining({ audioFilename: downloaded.audioFilename }),
+      ],
+    });
   });
 
   it('bounces wet-only stereo returns with audible tails and sample-aligned stems', async () => {

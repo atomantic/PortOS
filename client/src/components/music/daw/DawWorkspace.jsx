@@ -438,11 +438,13 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   const mergeInto = async (fromId, intoId) => {
     await daw.flush();
     const result = await mergeTrack(fromId, intoId, { silent: true });
-    daw.rewrite((current) => {
-      const patch = repointSessionTrack(current, fromId, intoId, result.renderIds);
-      return patch ? { ...current, ...patch } : current;
+    const synced = await daw.syncFromServer({
+      rewrite: (current) => {
+        const patch = repointSessionTrack(current, fromId, intoId, result.renderIds);
+        return patch ? { ...current, ...patch } : current;
+      },
     });
-    setTrackOverrideId(intoId);
+    if (synced) setTrackOverrideId(intoId);
     return result;
   };
 
@@ -999,14 +1001,14 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
           <DawAddLaneModal open={adding} onClose={() => setAdding(false)} onImportTake={importTake} engines={laneEngines} />
           {bouncing && (
             <DawBounceDialog open onClose={() => setBouncing(false)} session={session} live={live} flush={daw.flush}
-              onSavedToTrack={(trackId) => edit((current) => (current.trackId === trackId ? current : { ...current, trackId }))}
+              onBounceComplete={daw.syncFromServer}
               onOpenTrack={openTrackPanel} />
           )}
           {visualizing && (
             <DawVisualizer session={session} engine={engine} controls={controls} transport={transport} live={live} sources={sources}
               onClose={() => setVisualizing(false)} />
           )}
-          <DawSunoDrawer open={sunoOpen} onClose={() => setSunoOpen(false)} session={session} live={live} flush={daw.flush} onEdit={edit} onImportTake={importTake} openTrackId={activeTrackId} onMergeTrack={mergeInto} />
+          <DawSunoDrawer open={sunoOpen} onClose={() => setSunoOpen(false)} session={session} live={live} flush={daw.flush} onSyncSession={daw.syncFromServer} onEdit={edit} onImportTake={importTake} openTrackId={activeTrackId} onMergeTrack={mergeInto} />
         </>
       )}
       <iframe {...compiler.frameProps} />

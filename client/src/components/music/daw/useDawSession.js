@@ -10,26 +10,38 @@
  * `loadLatest()` and `overwriteWithMine()`.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useMounted from '../../../hooks/useMounted';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import { sameJsonShape } from '../../../lib/sameJsonShape';
 import { getDawSession, patchDawSession } from '../../../services/apiDaw.js';
 import { emptyHistory, pushHistory, redoHistory, rewriteHistory, sessionPatch, undoHistory } from './dawArrangement.js';
 
 const AUTOSAVE_DELAY_MS = 700;
 
 const knownRevision = (record) => (Number.isInteger(record?.revision) && record.revision >= 1 ? record.revision : null);
+const undoContent = ({ revision: _revision, updatedAt: _updatedAt, lastExternalEdit: _lastExternalEdit, ...content }) => content;
 
 export default function useDawSession(id) {
   const [load, setLoad] = useState({ id: id ?? null, status: id ? 'loading' : 'idle', error: '' });
-  const [history, setHistory] = useState(null);
+  const [history, setRenderedHistory] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  // Update the ref before React renders so a server response cannot replace an edit
+  // in the same batch before the autosave effect sees it.
+  const historyRef = useRef(null);
+  const setHistory = useCallback((update) => {
+    const next = typeof update === 'function' ? update(historyRef.current) : update;
+    historyRef.current = next;
+    setRenderedHistory(next);
+  }, []);
   const [save, setSave] = useState({ status: 'saved', error: '' });
   const [conflict, setConflict] = useState(null);
   const [lastExternalEdit, setLastExternalEdit] = useState(null);
 
   const mountedRef = useMounted();
-  const activeIdRef = useRef(id ?? null);
-  activeIdRef.current = id ?? null;
+  const scope = useMemo(() => ({ id: id ?? null, attempt }), [id, attempt]);
+  const activeScopeRef = useRef(scope);
+  activeScopeRef.current = scope;
   const saveRef = useRef(save);
   saveRef.current = save;
   const conflictRef = useRef(conflict);
@@ -46,11 +58,9 @@ export default function useDawSession(id) {
   const deferredRemoteRef = useRef(null);
   // Generation counter discarding superseded remote fetches or session switches.
   const syncGenRef = useRef(0);
-  const [attempt, setAttempt] = useState(0);
 
   const present = history?.present ?? null;
-  const presentRef = useRef(present);
-  presentRef.current = present;
+  const scheduledPresentRef = useRef(null);
 
   const enterConflict = useCallback(({ revision = null, lastExternalEdit: externalEdit = null } = {}) => {
     clearTimeout(timerRef.current);
@@ -65,7 +75,16 @@ export default function useDawSession(id) {
     setSave({ status: 'conflict', error: 'Project changed elsewhere while you had unsaved edits' });
   }, []);
 
-  const replace = useCallback((session) => {
+  const isDirty = useCallback(() => {
+    const current = historyRef.current?.present;
+    const unscheduled = current && current !== quietRef.current && current !== scheduledPresentRef.current;
+    return Boolean(
+      unscheduled || pendingRef.current || drainRef.current || timerRef.current
+      || saveRef.current.status === 'dirty' || saveRef.current.status === 'error' || conflictRef.current,
+    );
+  }, []);
+
+  const replace = useCallback((session, rewrite) => {
     const rev = knownRevision(session);
     if (rev !== null) revisionRef.current = rev;
     setLastExternalEdit(session?.lastExternalEdit ?? null);
@@ -76,6 +95,7 @@ export default function useDawSession(id) {
       const current = session?.importedCodeInert === false
         ? rewriteHistory(prior, (step) => (step.importedCodeInert ? { ...step, importedCodeInert: false } : step))
         : prior;
+      if (rewrite) return { ...rewriteHistory(current, rewrite), present: session };
       if (
         rev !== null
         && current.present?.id === session?.id
@@ -86,21 +106,17 @@ export default function useDawSession(id) {
       }
       return pushHistory(current, session);
     });
-  }, []);
+  }, [setHistory]);
 
   const syncRemote = useCallback(async (targetId, { checkOnlyIfDirty = false } = {}) => {
-    if (!targetId || activeIdRef.current !== targetId) return;
+    if (!targetId || activeScopeRef.current.id !== targetId) return;
     const gen = ++syncGenRef.current;
     try {
       const fresh = await getDawSession(targetId, { silent: true });
-      if (!mountedRef.current || activeIdRef.current !== targetId || syncGenRef.current !== gen) return;
+      if (!mountedRef.current || activeScopeRef.current.id !== targetId || syncGenRef.current !== gen) return;
       const freshRev = knownRevision(fresh);
       if (freshRev !== null && revisionRef.current !== null && freshRev <= revisionRef.current) return;
-      const dirty = Boolean(
-        pendingRef.current || drainRef.current || timerRef.current
-        || saveRef.current.status === 'dirty' || saveRef.current.status === 'error' || conflictRef.current,
-      );
-      if (dirty) {
+      if (isDirty()) {
         if (checkOnlyIfDirty && freshRev === null) return;
         enterConflict({ revision: freshRev, lastExternalEdit: fresh.lastExternalEdit ?? null });
         return;
@@ -110,7 +126,7 @@ export default function useDawSession(id) {
       setSave({ status: 'saved', error: '' });
       replace(fresh);
     } catch (err) {
-      if (!mountedRef.current || activeIdRef.current !== targetId || syncGenRef.current !== gen) return;
+      if (!mountedRef.current || activeScopeRef.current.id !== targetId || syncGenRef.current !== gen) return;
       if (err?.status === 404 && !pendingRef.current && !drainRef.current) {
         setHistory(null);
         conflictRef.current = null;
@@ -120,10 +136,49 @@ export default function useDawSession(id) {
         setSave({ status: 'saved', error: '' });
       }
     }
-  }, [enterConflict, mountedRef, replace]);
+  }, [enterConflict, isDirty, mountedRef, replace, setHistory]);
+
+  // A completed server action (bounce, ingredient, submission, or track merge)
+  // already wrote the session. Reconcile it without creating a local edit.
+  const syncFromServer = useCallback(async ({ rewrite } = {}) => {
+    const currentScope = () => mountedRef.current && activeScopeRef.current === scope;
+    if (!scope.id || !currentScope()) return false;
+    const fresh = await getDawSession(scope.id, { silent: true }).catch((error) => {
+      if (currentScope()) throw error;
+      return null;
+    });
+    if (!currentScope() || !fresh) return false;
+
+    const freshRev = knownRevision(fresh);
+    const newer = freshRev === null || revisionRef.current === null || freshRev > revisionRef.current;
+    if (isDirty()) {
+      const conflictRev = conflictRef.current?.revision ?? null;
+      if (newer && (conflictRev === null || freshRev > conflictRev)) {
+        enterConflict({ revision: freshRev, lastExternalEdit: fresh.lastExternalEdit ?? null });
+      }
+      // Keep the draft intact except for references to the track the merge removed.
+      if (rewrite) setHistory((current) => current && rewriteHistory(current, rewrite));
+    } else if (newer) {
+      replace(fresh, rewrite);
+    } else if (rewrite) {
+      // A socket update may have adopted this revision before the action returned.
+      setHistory((current) => {
+        if (!current) return current;
+        const past = current.past.map(rewrite);
+        const previous = past.at(-1);
+        // Remove the merge's undo step only if repointing made it identical
+        // to the present. A socket update can carry unrelated session changes.
+        if (previous && previous !== current.past.at(-1) && sameJsonShape(undoContent(previous), undoContent(current.present))) {
+          past.pop();
+        }
+        return { ...current, past, future: current.future.map(rewrite) };
+      });
+    }
+    return true;
+  }, [enterConflict, isDirty, mountedRef, replace, scope, setHistory]);
 
   const processRemoteEvent = useCallback((payload) => {
-    if (!payload || payload.id !== activeIdRef.current) return;
+    if (!payload || payload.id !== activeScopeRef.current.id) return;
     const targetId = payload.id;
     if (payload.deleted) {
       const dirty = Boolean(pendingRef.current || drainRef.current || timerRef.current);
@@ -151,11 +206,7 @@ export default function useDawSession(id) {
       }
       return;
     }
-    const dirty = Boolean(
-      pendingRef.current || timerRef.current
-      || saveRef.current.status === 'dirty' || saveRef.current.status === 'error' || conflictRef.current,
-    );
-    if (dirty) {
+    if (isDirty()) {
       if (remoteRev !== null || revisionRef.current === null) {
         enterConflict({ revision: remoteRev, lastExternalEdit: payload.lastExternalEdit ?? null });
       } else {
@@ -164,7 +215,7 @@ export default function useDawSession(id) {
       return;
     }
     syncRemote(targetId);
-  }, [enterConflict, syncRemote]);
+  }, [enterConflict, isDirty, setHistory, syncRemote]);
 
   useEffect(() => {
     syncGenRef.current += 1;
@@ -196,7 +247,7 @@ export default function useDawSession(id) {
         if (live) setLoad({ id, status: err?.status === 404 ? 'missing' : 'error', error: err?.message || 'Could not load the DAW session' });
       });
     return () => { live = false; };
-  }, [id, attempt]);
+  }, [id, attempt, setHistory]);
 
   // One drain at a time; callers that must see every edit saved await the same promise.
   const drain = useCallback(() => {
@@ -208,10 +259,10 @@ export default function useDawSession(id) {
         try {
           const patchBody = {
             ...sessionPatch(session),
-            ...(revisionRef.current !== null && activeIdRef.current === sessionId ? { expectedRevision: revisionRef.current } : {}),
+            ...(revisionRef.current !== null && activeScopeRef.current.id === sessionId ? { expectedRevision: revisionRef.current } : {}),
           };
           const saved = await patchDawSession(sessionId, patchBody, { silent: true });
-          if (activeIdRef.current === sessionId) {
+          if (activeScopeRef.current.id === sessionId) {
             const nextRev = knownRevision(saved);
             if (nextRev !== null) revisionRef.current = nextRev;
             if (mountedRef.current) {
@@ -222,7 +273,7 @@ export default function useDawSession(id) {
         } catch (err) {
           // Keep the unsaved state queued unless a newer edit replaced it; Retry or conflict resolution sends it.
           pendingRef.current ??= { sessionId, session };
-          if (err?.status === 409 && err?.code === 'REVISION_CONFLICT' && activeIdRef.current === sessionId) {
+          if (err?.status === 409 && err?.code === 'REVISION_CONFLICT' && activeScopeRef.current.id === sessionId) {
             const deferred = deferredRemoteRef.current;
             deferredRemoteRef.current = null;
             const currentRev = Number.isInteger(err.context?.revision) && err.context.revision >= 1
@@ -271,6 +322,7 @@ export default function useDawSession(id) {
   }, [id, drain]);
 
   useEffect(() => {
+    scheduledPresentRef.current = present;
     if (!present) return;
     // Skip only the adoption itself: undoing back to that state later must still save.
     if (present === quietRef.current) {
@@ -291,10 +343,10 @@ export default function useDawSession(id) {
     if (!current) return current;
     const next = typeof change === 'function' ? change(current.present) : { ...current.present, ...change };
     return next ? pushHistory(current, next) : current;
-  }), []);
+  }), [setHistory]);
 
   const loadLatest = useCallback(async () => {
-    const targetId = activeIdRef.current;
+    const targetId = activeScopeRef.current.id;
     if (!targetId) return null;
     const gen = ++syncGenRef.current;
     clearTimeout(timerRef.current);
@@ -307,14 +359,14 @@ export default function useDawSession(id) {
     }
     try {
       const fresh = await getDawSession(targetId, { silent: true });
-      if (!mountedRef.current || activeIdRef.current !== targetId || syncGenRef.current !== gen) return null;
+      if (!mountedRef.current || activeScopeRef.current.id !== targetId || syncGenRef.current !== gen) return null;
       conflictRef.current = null;
       setConflict(null);
       setSave({ status: 'saved', error: '' });
       replace(fresh);
       return fresh;
     } catch (err) {
-      if (!mountedRef.current || activeIdRef.current !== targetId) return null;
+      if (!mountedRef.current || activeScopeRef.current.id !== targetId) return null;
       if (err?.status === 404) {
         conflictRef.current = null;
         setConflict(null);
@@ -331,11 +383,11 @@ export default function useDawSession(id) {
       setSave({ status: 'error', error: err?.message || 'Could not load the latest session' });
       throw err;
     }
-  }, [mountedRef, replace]);
+  }, [mountedRef, replace, setHistory]);
 
   const overwriteWithMine = useCallback(async () => {
-    const targetId = activeIdRef.current;
-    const localSession = pendingRef.current?.session ?? presentRef.current;
+    const targetId = activeScopeRef.current.id;
+    const localSession = pendingRef.current?.session ?? historyRef.current?.present;
     if (!targetId || !localSession) return;
     clearTimeout(timerRef.current);
     timerRef.current = null;
@@ -348,10 +400,10 @@ export default function useDawSession(id) {
     if (targetRev === null) {
       try {
         const fresh = await getDawSession(targetId, { silent: true });
-        if (!mountedRef.current || activeIdRef.current !== targetId) return;
+        if (!mountedRef.current || activeScopeRef.current.id !== targetId) return;
         targetRev = knownRevision(fresh);
       } catch (err) {
-        if (!mountedRef.current || activeIdRef.current !== targetId) return;
+        if (!mountedRef.current || activeScopeRef.current.id !== targetId) return;
         if (conflictRef.current) {
           const next = { ...conflictRef.current, resolving: false };
           conflictRef.current = next;
@@ -376,10 +428,9 @@ export default function useDawSession(id) {
     canRedo: !!history?.future.length,
     edit,
     replace,
-    /** Change every undo step, for a reference that undo must not bring back. Saves like an edit. */
-    rewrite: useCallback((change) => setHistory((current) => current && rewriteHistory(current, change)), []),
-    undo: useCallback(() => setHistory((current) => current && undoHistory(current)), []),
-    redo: useCallback(() => setHistory((current) => current && redoHistory(current)), []),
+    syncFromServer,
+    undo: useCallback(() => setHistory((current) => current && undoHistory(current)), [setHistory]),
+    redo: useCallback(() => setHistory((current) => current && redoHistory(current)), [setHistory]),
     save,
     conflict,
     lastExternalEdit,
