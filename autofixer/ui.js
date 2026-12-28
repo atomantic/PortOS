@@ -176,10 +176,14 @@ export async function startAutofixerUi(stagedFixes, port = process.env.PORT || P
       // dispatching a command that will close this connection.
       if (controlsSelf) res.status(202).json({ success: true });
       console.log(`🔄 [Autofixer UI] Requested ${action} for ${processName}`);
-      const { stdout, stderr } = await execPm2([action, processName]).catch(error => ({ stdout: '', stderr: error.message }));
-      if (stderr && !stdout) {
-        console.error(`❌ [Autofixer UI] Could not ${action} ${processName}: ${stderr}`);
-        if (!controlsSelf) res.status(500).json({ success: false, error: stderr });
+      // execPm2 resolves only on exit code 0; stderr alone is a warning, not failure.
+      const failure = await execPm2([action, processName]).then(
+        () => null,
+        error => error?.message || `Failed to ${action} ${processName}`,
+      );
+      if (failure !== null) {
+        console.error(`❌ [Autofixer UI] Could not ${action} ${processName}: ${failure}`);
+        if (!controlsSelf) res.status(500).json({ success: false, error: failure });
         return;
       }
       console.log(`✅ [Autofixer UI] PM2 completed ${action} for ${processName}`);
