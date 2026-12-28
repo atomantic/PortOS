@@ -126,9 +126,10 @@ const basisInputs = (input) => ({ camera: input.camera ?? null, references: [...
 export const shotTestBasis = (input) => canonicalSnapshotChecksum(basisInputs(input));
 
 const SETTLED = new Set(['pass', 'fail', 'inconclusive']);
+export const isSettledShotTest = (test) => SETTLED.has(test.outcome);
 /** The newest settled result for `shotId` whose basis still matches, or null: the one to reuse. */
 export function currentShotTestResult(tests, shotId, basis) {
-  return [...tests].filter((test) => test.shotId === shotId && SETTLED.has(test.outcome) && test.basis === basis)
+  return [...tests].filter((test) => test.shotId === shotId && isSettledShotTest(test) && test.basis === basis)
     .sort((a, b) => String(b.recordedAt).localeCompare(String(a.recordedAt)))[0] ?? null;
 }
 
@@ -167,5 +168,5 @@ function remedyFor(outcome, findings) {
 
 /** Every test that no longer matches its shot's current inputs, with the shot it concerns. */
 export const staleShotTests = (tests, basisByShot) => tests
-  .filter((test) => SETTLED.has(test.outcome) && basisByShot[test.shotId] !== undefined && basisByShot[test.shotId] !== test.basis)
+  .filter((test) => isSettledShotTest(test) && basisByShot[test.shotId] !== undefined && basisByShot[test.shotId] !== test.basis)
   .map((test) => ({ testId: test.id, shotId: test.shotId }));

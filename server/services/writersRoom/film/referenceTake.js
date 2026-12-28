@@ -292,14 +292,14 @@ export function actOnFilmReferenceRun(workId, shotId, runId, { action }) {
  * What a shot test of this request depends on: the motion take, every image's bytes and role, the prompt and the
  * settings. A missing or unlisted file reads as null, so losing an input makes the test stale too.
  */
-export async function referenceTestBasis(shot, { source, images, prompt, ...settings }) {
+export async function referenceTestBasis(shot, { source, images, prompt, ...settings }, hashFile = sha256File) {
   const listed = shot.takes.some((take) => take.video && take.filename === source && take.review !== 'rejected');
   const path = listed ? resolveGalleryVideo(source) : null;
   return {
-    prompt, settings: settingsOf(settings), motion: [source, path ? await sha256File(path) : null],
+    prompt, settings: settingsOf(settings), motion: [source, path ? await hashFile(path) : null],
     images: await Promise.all(images.map(async ({ filename, role, name }) => {
       const file = locate(filename);
-      return [filename, role ?? null, name ?? null, file ? await sha256File(file.path) : null];
+      return [filename, role ?? null, name ?? null, file ? await hashFile(file.path) : null];
     })),
   };
 }
