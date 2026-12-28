@@ -404,8 +404,7 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
     // Keep the serial queue alive after one provider failure. The failed request
     // is shown on its own attempt, while the next answer still gets evaluated.
     evaluatorTailRef.current = queued.catch(() => null);
-    roundEvaluationPromisesRef.current.push(queued);
-    queued.then((result) => {
+    const settled = queued.then((result) => {
       const current = resultsByRoundRef.current.get(roundId) || [];
       replaceRoundResults(roundId, current.map((item) => item.id === attempt.id
         ? { ...item, evaluation: result.evaluation }
@@ -417,6 +416,7 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
         ? { ...item, evaluationError: message }
         : item));
     });
+    roundEvaluationPromisesRef.current.push(settled);
     return queued;
   }
 
@@ -438,22 +438,29 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
   }
 
   function finishRound(roundId, nextResults, roundStartedAt) {
+    const modeId = selectedMode.id;
+    const evaluatorWasEnabled = config?.rhetoricEvaluator?.enabled === true;
     const pendingEvaluations = roundEvaluationPromisesRef.current.slice();
     const roundTotalMs = Math.max(0, Date.now() - roundStartedAt);
     setSaving(true);
     setEvaluatorSaveError('');
-    Promise.allSettled(pendingEvaluations)
+    let ensureEntrySaved = null;
+    // Keep independent save ownership for this completed round so resetting or
+    // switching modes while evaluations are still in-flight cannot drop the write.
+    const saveReady = Promise.allSettled(pendingEvaluations)
       .then(() => {
-        if (roundId !== roundIdRef.current) return null;
         const finalResults = resultsByRoundRef.current.get(roundId) || nextResults;
+        if (roundId !== roundIdRef.current) {
+          resultsByRoundRef.current.delete(roundId);
+        }
         const entry = {
           module: TRAINING_MODULE,
-          drillType: TRAINING_TYPES[selectedMode.id],
+          drillType: TRAINING_TYPES[modeId],
           score: Math.round(finalResults.reduce((sum, result) => sum + result.rating, 0) / finalResults.length * 20),
           questionCount: finalResults.length,
           correctCount: finalResults.filter((result) => result.rating >= 4).length,
           totalMs: roundTotalMs,
-          scorerProvenance: config?.rhetoricEvaluator?.enabled === true
+          scorerProvenance: evaluatorWasEnabled
             ? 'post-rhetoric-self+ai'
             : 'post-rhetoric-self',
           questions: finalResults.map((result) => ({
@@ -470,7 +477,7 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
         };
         let settleInitial;
         const initialSettled = new Promise((resolve) => { settleInitial = resolve; });
-        roundSaveRef.current = startRetryableSave(
+        ensureEntrySaved = startRetryableSave(
           () => submitTrainingEntry(entry, { silent: true }).finally(() => settleInitial()),
           (error) => {
             if (roundId === roundIdRef.current) {
@@ -479,10 +486,14 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
           },
         );
         return initialSettled;
-      })
-      .finally(() => {
-        if (roundId === roundIdRef.current) setSaving(false);
       });
+    roundSaveRef.current = async () => {
+      await saveReady;
+      return ensureEntrySaved ? ensureEntrySaved() : undefined;
+    };
+    saveReady.finally(() => {
+      if (roundId === roundIdRef.current) setSaving(false);
+    });
   }
 
   function finishEarly() {
@@ -493,13 +504,13 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
     finishRound(roundIdRef.current, results, roundStart.current);
   }
 
-  async function handleContinue() {
+  async function runAfterSave(action) {
     const roundId = roundIdRef.current;
     setSaving(true);
     setEvaluatorSaveError('');
     try {
       await roundSaveRef.current();
-      if (roundId === roundIdRef.current) onContinue?.();
+      if (roundId === roundIdRef.current) action?.();
     } catch {
       // Error surfaced via startRetryableSave's onFailure callback.
     } finally {
@@ -603,7 +614,7 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
   const roundComplete = endedEarly || completed >= ROUND_SIZE;
   return <div className="max-w-3xl mx-auto space-y-5">
     <div className="flex items-center justify-between gap-3">
-      <button type="button" onClick={onExitMode} className="flex items-center gap-2 pointer-coarse:min-h-11 text-sm text-gray-400 hover:text-white"><ArrowLeft size={16} /> All rhetoric exercises</button>
+      <button type="button" onClick={() => (roundComplete ? runAfterSave(onExitMode) : onExitMode?.())} disabled={roundComplete && saving} className="flex items-center gap-2 pointer-coarse:min-h-11 text-sm text-gray-400 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"><ArrowLeft size={16} /> All rhetoric exercises</button>
       <div className="flex items-center gap-3">
         {!roundComplete && completed > 0 && (
           <button
@@ -633,8 +644,8 @@ export default function RhetoricTrainer({ mode, onSelectMode, onExitMode, onBack
         <EvaluatorReport results={results} enabled={savedEvaluator.enabled === true} />
         {evaluatorSaveError && <p className="mt-3 text-xs text-amber-400" role="alert">{evaluatorSaveError}</p>}
         <div className="flex gap-3 justify-center mt-6 flex-wrap">
-          <button type="button" onClick={resetRound} className="flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg border border-port-border text-gray-300 hover:text-white"><RotateCcw size={16} /> New round</button>
-          <button type="button" onClick={handleContinue} disabled={saving} className="port-btn port-btn-primary min-h-[44px] px-4 py-2">{saving ? 'Saving report…' : `Continue ${WORKSPACES.brainTraining.label}`}</button>
+          <button type="button" onClick={() => runAfterSave(resetRound)} disabled={saving} className="flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg border border-port-border text-gray-300 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"><RotateCcw size={16} /> New round</button>
+          <button type="button" onClick={() => runAfterSave(onContinue)} disabled={saving} className="port-btn port-btn-primary min-h-[44px] px-4 py-2">{saving ? 'Saving report…' : `Continue ${WORKSPACES.brainTraining.label}`}</button>
         </div>
       </div>}
     </div>
