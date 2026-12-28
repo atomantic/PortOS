@@ -3,13 +3,16 @@ import { join } from 'node:path';
 import { DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import { atomicWrite, ensureDir, ensureDirs } from '../lib/fileUtils.js';
 import { writeAgentInstructions } from '../lib/agent/agentInstructionsFile.js';
-import { CORS_SNIPPET, buildDevRunnerSnippet } from '../lib/scaffoldSnippets.js';
+import { CORS_SNIPPET, buildDevRunnerSnippet, readScaffoldVersions } from '../lib/scaffoldSnippets.js';
 
 // A caret on a 0.x range admits only patch releases (^0.1.0 never reaches 0.2.0),
 // so this must name the current published minor when the toolkit releases one.
+// Verified against 0.8.4: supports Express ^5.2.1 and Zod ^4.3.6; react/react-dom peers
+// still list ^18.3.1 upstream, while generated apps track PortOS's React 19 manifest pin.
 const AI_TOOLKIT_RANGE = '^0.8.4';
 
 export async function scaffoldPortOS({ repoPath, name, dirName, uiPort, apiPort, addStep }) {
+  const versions = await readScaffoldVersions();
   const clientDir = join(repoPath, 'client');
   const serverDir = join(repoPath, 'server');
   const workflowsDir = join(repoPath, '.github/workflows');
@@ -24,7 +27,7 @@ export async function scaffoldPortOS({ repoPath, name, dirName, uiPort, apiPort,
     description: `${name} - built with PortOS Stack`,
     type: 'module',
     engines: {
-      node: '>=20.11.0'
+      node: versions.nodeEngine
     },
     scripts: {
       'dev': 'node scripts/dev.js',
@@ -54,18 +57,18 @@ export async function scaffoldPortOS({ repoPath, name, dirName, uiPort, apiPort,
     dependencies: {
       'lucide-react': '^0.562.0',
       'portos-ai-toolkit': AI_TOOLKIT_RANGE,
-      'react': '^18.3.1',
-      'react-dom': '^18.3.1',
+      'react': versions.react,
+      'react-dom': versions.reactDom,
       'react-hot-toast': '^2.6.0',
       'react-router-dom': '^7.1.1',
       'socket.io-client': '^4.8.3'
     },
     devDependencies: {
-      '@vitejs/plugin-react': '^4.3.4',
-      'autoprefixer': '^10.4.20',
-      'postcss': '^8.4.49',
-      'tailwindcss': '^3.4.17',
-      'vite': '^6.0.6'
+      '@tailwindcss/postcss': versions.tailwindcssPostcss,
+      '@vitejs/plugin-react': versions.reactPlugin,
+      'postcss': versions.postcss,
+      'tailwindcss': versions.tailwindcss,
+      'vite': versions.vite
     }
   };
   await atomicWrite(join(clientDir, 'package.json'), clientPkg);
@@ -94,37 +97,12 @@ export default defineConfig({
 });
 `);
 
-  // === Client tailwind.config.js ===
-  await writeFile(join(clientDir, 'tailwind.config.js'), `/** @type {import('tailwindcss').Config} */
-export default {
-  content: [
-    "./index.html",
-    "./src/**/*.{js,ts,jsx,tsx}",
-  ],
-  theme: {
-    extend: {
-      colors: {
-        'app-bg': '#0f0f0f',
-        'app-card': '#1a1a1a',
-        'app-border': '#2a2a2a',
-        'app-accent': '#3b82f6',
-        'app-success': '#22c55e',
-        'app-warning': '#f59e0b',
-        'app-error': '#ef4444'
-      }
-    },
-  },
-  plugins: [],
-}
-`);
-
   // === Client postcss.config.js ===
   await writeFile(join(clientDir, 'postcss.config.js'), `export default {
   plugins: {
-    tailwindcss: {},
-    autoprefixer: {},
+    '@tailwindcss/postcss': {},
   },
-}
+};
 `);
 
   // === Client index.html ===
@@ -146,20 +124,20 @@ export default {
   const clientSrcDir = join(clientDir, 'src');
   await ensureDir(clientSrcDir);
 
-  await writeFile(join(clientSrcDir, 'main.jsx'), `import React from 'react';
-import ReactDOM from 'react-dom/client';
+  await writeFile(join(clientSrcDir, 'main.jsx'), `import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import App from './App';
 import './index.css';
 
-ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
     <BrowserRouter>
       <App />
       <Toaster position="bottom-right" />
     </BrowserRouter>
-  </React.StrictMode>
+  </StrictMode>
 );
 `);
 
@@ -230,9 +208,17 @@ export default function App() {
 }
 `);
 
-  await writeFile(join(clientSrcDir, 'index.css'), `@tailwind base;
-@tailwind components;
-@tailwind utilities;
+  await writeFile(join(clientSrcDir, 'index.css'), `@import "tailwindcss";
+
+@theme {
+  --color-app-bg: #0f0f0f;
+  --color-app-card: #1a1a1a;
+  --color-app-border: #2a2a2a;
+  --color-app-accent: #3b82f6;
+  --color-app-success: #22c55e;
+  --color-app-warning: #f59e0b;
+  --color-app-error: #ef4444;
+}
 
 body {
   margin: 0;
@@ -262,7 +248,7 @@ export default function AIProvidersPage() {
     private: true,
     type: 'module',
     engines: {
-      node: '>=20.11.0'
+      node: versions.nodeEngine
     },
     scripts: {
       'dev': 'node --watch index.js',
@@ -271,21 +257,21 @@ export default function AIProvidersPage() {
       'test:watch': 'vitest'
     },
     dependencies: {
-      'express': '^4.21.2',
+      'express': versions.express,
       'portos-ai-toolkit': AI_TOOLKIT_RANGE,
       'socket.io': '^4.8.3',
-      'zod': '^3.24.1'
+      'zod': versions.zod
     },
     devDependencies: {
-      'vitest': '^2.1.8'
+      'vitest': versions.vitest
     }
   };
   await atomicWrite(join(serverDir, 'package.json'), serverPkg);
 
   // === Server index.js ===
   await writeFile(join(serverDir, 'index.js'), `import express from 'express';
-import { createServer } from 'http';
-import { join } from 'path';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
 import { Server } from 'socket.io';
 import { createAIToolkit } from 'portos-ai-toolkit/server';
 
@@ -430,7 +416,7 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [20.x]
+        node-version: [${versions.nodeMajor}.x]
 
     steps:
       - uses: actions/checkout@v4
@@ -512,10 +498,10 @@ jobs:
           fetch-depth: 0
           token: \${{ secrets.GITHUB_TOKEN }}
 
-      - name: Use Node.js 20.x
+      - name: Use Node.js ${versions.nodeMajor}.x
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: ${versions.nodeMajor}.x
 
       - name: Configure git
         run: |
@@ -636,7 +622,7 @@ Built with PortOS Stack.
 
 ## Quick Start
 
-Requires Node.js 20.11+.
+Requires Node.js ${versions.nodeMajor}+ (\`${versions.nodeEngine}\`).
 
 \`\`\`bash
 npm run install:all
