@@ -5,6 +5,7 @@
  * with URLs and credential shapes removed and the length capped. It is shown as data and never followed.
  */
 import { scrubSecretTokens } from '../../lib/secretText.js';
+import { extractMcpJson, textBlocks } from './mcpJson.js';
 
 const REASON_LIMIT = 300;
 const REASON_KEYS = ['failure', 'failureReason', 'failureMessage', 'errorMessage', 'error', 'message', 'reason', 'detail'];
@@ -38,17 +39,11 @@ const first = (records, keys) => {
 /** The reply's data record, or the prose of a reply that carries none. */
 function readReply(value) {
   if (!isRecord(value)) return { data: null, prose: null };
-  if (isRecord(value.structuredContent) && Object.keys(value.structuredContent).length) return { data: value.structuredContent, prose: null };
+  const data = extractMcpJson(value);
+  if (data) return { data, prose: null };
   if (!Array.isArray(value.content)) return { data: value, prose: null };
-  const texts = value.content.filter((block) => block?.type === 'text' && typeof block.text === 'string').map((block) => block.text);
-  for (const text of texts) {
-    try {
-      const data = JSON.parse(text);
-      if (isRecord(data)) return { data, prose: null };
-    } catch { /* A plain-language reply. */ }
-  }
   // Identity and state lines say nothing about why it failed.
-  const prose = texts.join('\n').split('\n').filter((line) => !/^\W*(?:task id|status)\b/i.test(line)).join(' ');
+  const prose = textBlocks(value).join('\n').split('\n').filter((line) => !/^\W*(?:task id|status)\b/i.test(line)).join(' ');
   return { data: null, prose };
 }
 

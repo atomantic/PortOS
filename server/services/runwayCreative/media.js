@@ -6,8 +6,9 @@ import { saveUploadedGalleryImage } from '../imageGen/localGallery.js';
 import { saveUploadedGalleryVideoBuffer } from '../videoUpload.js';
 import { getRunwayCreativeAccessToken } from './auth.js';
 import { discoverCreativeModels, verifyCreativeSubmission } from './catalog.js';
-import { creativeError, openCreativeMcp } from './client.js';
+import { CREATIVE_AUDIO_TOOLS, creativeError, openCreativeMcp } from './client.js';
 import { runwayFailure, withRunwayReason } from './failureReason.js';
+import { extractMcpJson } from './mcpJson.js';
 
 const taskIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{8,120}$/);
 export async function withClient(fn) {
@@ -17,20 +18,14 @@ export async function withClient(fn) {
 
 /** Never execute instructions in MCP text or render its HTML. */
 export function payload(result) {
-  if (result.structuredContent && typeof result.structuredContent === 'object' && Object.keys(result.structuredContent).length) return result.structuredContent;
-  for (const block of result.content || []) {
-    if (block?.type !== 'text' || typeof block.text !== 'string') continue;
-    try {
-      const parsed = JSON.parse(block.text);
-      if (parsed && typeof parsed === 'object') return parsed;
-    } catch { /* Some Creative clients return a labeled text ID instead of JSON. */ }
-    const taskId = block.text.match(/^(?:\*\*)?Task ID:?(?:\*\*)? *:?[ \t]*`?([a-zA-Z0-9_-]{8,120})`?[ \t]*$/im)?.[1];
+  return extractMcpJson(result, text => {
+    const taskId = text.match(/^(?:\*\*)?Task ID:?(?:\*\*)? *:?[ \t]*`?([a-zA-Z0-9_-]{8,120})`?[ \t]*$/im)?.[1];
     // Only the explicitly labeled fields are data. Never follow HTML or prose links.
-    const status = block.text.match(/^(?:\*\*)?Status:?(?:\*\*)? *:?[ \t]*`?([a-zA-Z]+)`?[ \t]*$/im)?.[1];
-    const output = block.text.match(/^(?:\*\*)?(Video|Image)(?: URL| asset):?(?:\*\*)? *:?[ \t]*<?(https:\/\/[^\s>]+)>?[ \t]*$/im);
+    const status = text.match(/^(?:\*\*)?Status:?(?:\*\*)? *:?[ \t]*`?([a-zA-Z]+)`?[ \t]*$/im)?.[1];
+    const output = text.match(/^(?:\*\*)?(Video|Image)(?: URL| asset):?(?:\*\*)? *:?[ \t]*<?(https:\/\/[^\s>]+)>?[ \t]*$/im);
     if (taskId || status) return { taskId, status, ...(output ? { kind: output[1].toLowerCase(), assetUrl: output[2] } : {}) };
-  }
-  return {};
+    return null;
+  }) ?? {};
 }
 
 export function taskIdFrom(value) {
@@ -81,7 +76,7 @@ export async function previewRunwayCreative(request) {
   return withClient(async (client) => {
     const { args, imageReference, frames, estimateCredits } = await verifyCreativeSubmission(client, request);
     assertStageable(stills, imageReference ?? frames);
-    const credits = await estimateCredits().catch(() => null);
+    const credits = await estimateCredits();
     if (request.kind === 'image') {
       return {
         kind: 'image',
@@ -99,7 +94,7 @@ export async function previewRunwayCreative(request) {
         model: request.model,
         prompt: args.text,
         settings: {
-          mode: request.audioTool === 'generate_sound_effect' ? 'effects' : request.audioTool === 'generate_music' ? 'music'
+          mode: request.audioTool === CREATIVE_AUDIO_TOOLS.effects ? 'effects' : request.audioTool === CREATIVE_AUDIO_TOOLS.music ? 'music'
             : request.referenceTaskId || request.uploadedReference ? 'soundtrack' : 'voice',
           ...(request.audioSeconds ? { seconds: request.audioSeconds } : {}),
           ...(request.referenceTaskId ? { referenceTaskId: request.referenceTaskId } : {}),
@@ -168,7 +163,7 @@ export async function submitRunwayCreative(request, { owner } = {}) {
         throw creativeError(`Use a finished video with a verified duration of ${videoReference.min}–${videoReference.max} seconds. Split longer cuts into scenes.`, 'RUNWAY_CREATIVE_REFERENCE', 400);
       }
     }
-    const credits = await estimateCredits().catch(() => null);
+    const credits = await estimateCredits();
     const { chargeRunwayCreative } = await import('./credits.js');
     const reply = await chargeRunwayCreative(
       { kind: request.kind, model: request.model, credits, owner },
@@ -239,8 +234,8 @@ export async function getRunwayCreativeTask({ id, kind }) {
 }
 
 /** The remote result URL is never accepted from a caller, exposed, or sent an OAuth header. */
-const audioTitle = (tool, referenced) => tool === 'generate_sound_effect' ? 'Runway sound effects'
-  : tool === 'generate_music' ? 'Runway instrumental score' : referenced ? 'Runway soundtrack' : 'Runway voice take';
+const audioTitle = (tool, referenced) => tool === CREATIVE_AUDIO_TOOLS.effects ? 'Runway sound effects'
+  : tool === CREATIVE_AUDIO_TOOLS.music ? 'Runway instrumental score' : referenced ? 'Runway soundtrack' : 'Runway voice take';
 
 export async function importRunwayCreativeTask({
   id, kind, prompt, model, outputIndex = 0, audioTool, referenceTaskId, uploadedReference, ratio, referenceImages, duration, resolution, audio, startFrame, endFrame, history,
