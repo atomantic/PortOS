@@ -1,5 +1,5 @@
 import { afterAll, expect, it, vi } from 'vitest';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, savedRunSources, seedRuns } from '../../lib/mockPathsDataRoot.js';
 
 vi.mock('../../lib/fileUtils.js', async importOriginal =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('memory-purge-') }));
@@ -22,4 +22,14 @@ it('erases a purged memory from saved Ask conversations, pinned ones included', 
   const [erased, kept] = (await asks.getConversation(conv.id)).turns[0].sources;
   expect(erased).toEqual({ id: `memory:${id}`, kind: 'memory', title: '', snippet: '', erased: true });
   expect(kept.snippet).toBe('Keep me');
+});
+
+it('purges the saved embedding summaries, and no other run', async () => {
+  const { PATHS } = await import('../../lib/fileUtils.js');
+  const { finishMemoryPurge } = await import('./purgeEffects.js');
+  seedRuns(PATHS.runs, ['memory-embedding-summary', 'brain-brain-classifier']);
+
+  await finishMemoryPurge('purged-memory-id', { status: 'active' });
+
+  expect(savedRunSources(PATHS.runs)).toEqual(['brain-brain-classifier']);
 });

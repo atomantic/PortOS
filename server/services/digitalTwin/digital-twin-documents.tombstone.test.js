@@ -11,7 +11,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { existsSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { createTempDataRoot, makePathsProxy, savedRunSources, seedRuns } from '../../lib/mockPathsDataRoot.js';
 
 // `digital-twin-sync.js` and `digital-twin-helpers.js` both capture
 // PATHS.digitalTwin at module load, so the root is fixed for the whole file and
@@ -360,5 +360,35 @@ describe('newer peer document text replaces an existing file (#14160)', () => {
     const meta = { documents: [{ id: 'x', filename: 'MEMORIES.md', title: 'Memories', createdAt: '2026-01-01T00:00:00.000Z' }], deletedDocuments: [] };
     ensureDocumentInMeta(meta, 'MEMORIES.md', 'Memories', 'enrichment');
     expect(Date.parse(meta.documents[0].updatedAt)).toBeGreaterThan(Date.parse('2026-01-01T00:00:00.000Z'));
+  });
+});
+
+describe('saved AI runs of a deleted document', () => {
+  const runsDir = join(tempRoot, 'runs');
+  const KEPT = ['taste-summary'];
+  const seed = () => seedRuns(runsDir, ['digital-twin', 'taste-deep-question', ...KEPT]);
+
+  it('purges the runs that quote documents, and keeps the test history', async () => {
+    const created = await newDoc();
+    const historyPath = join(twinDir, 'test-history.json');
+    writeFileSync(historyPath, '[{"runId":"made-up"}]');
+    seed();
+
+    await deleteDocument(created.id);
+
+    expect(savedRunSources(runsDir)).toEqual(KEPT);
+    expect(existsSync(historyPath)).toBe(true);
+  });
+
+  it('purges for a delete from another machine, and not for a sync that only adds', async () => {
+    seed();
+    await applyDigitalTwinRemote({ meta: { documents: [], deletedDocuments: [] }, documents: { [FILENAME]: CONTENT } });
+    expect(savedRunSources(runsDir)).toHaveLength(3);
+
+    await applyDigitalTwinRemote({
+      meta: { documents: [], deletedDocuments: [{ filename: FILENAME, deletedAt: new Date(Date.now() + 60_000).toISOString() }] },
+      documents: {},
+    });
+    expect(savedRunSources(runsDir)).toEqual(KEPT);
   });
 });

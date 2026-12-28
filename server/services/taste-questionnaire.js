@@ -32,6 +32,7 @@ import {
   addMissingAestheticsAnswers, answerBlocks, appendToAestheticsDoc, removeAestheticsAnswers, writeAestheticsMemory,
 } from './tasteAestheticsDoc.js';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
+import { purgeRunsAfterDelete } from './privacy/runPurge.js';
 
 // Existing importers read the section catalog from this module.
 export { TASTE_SECTIONS };
@@ -563,6 +564,8 @@ export async function getSectionResponses(sectionId) {
   });
 }
 
+export const purgeTasteAnswerRuns = () => purgeRunsAfterDelete(/^(taste-summary|taste-deep-question)$/, 'Taste');
+
 /**
  * Reset a section: clear its answers here and in AESTHETICS.md. `resetAt` carries the reset to other machines.
  */
@@ -585,6 +588,7 @@ export async function resetSection(sectionId) {
     });
     console.log(`🎨 Taste section reset: ${sectionId}`);
   }));
+  await purgeTasteAnswerRuns();
   return { section: sectionId, status: 'reset' };
 }
 
