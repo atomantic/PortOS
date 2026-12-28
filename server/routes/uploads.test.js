@@ -238,6 +238,23 @@ describe('uploads routes (#4101)', () => {
     expect(after.body.uploads).toEqual([]);
     expect(after.body.totalSizeFormatted).toBe('0 B');
   });
+
+  // Runs last on purpose: removes the temp uploads dir (PATHS.uploads is mocked
+  // to a mkdtemp root above, never the real data/ directory) to hit the
+  // absent-directory early returns.
+  it('absent uploads dir returns the same envelope keys as the populated path', async () => {
+    const app = buildApp();
+    rmSync(PATHS.uploads, { recursive: true, force: true });
+    expect(existsSync(PATHS.uploads)).toBe(false);
+
+    const list = await request(app).get('/api/uploads');
+    expect(list.status).toBe(200);
+    expect(list.body).toEqual({ uploads: [], count: 0, totalSize: 0, totalSizeFormatted: '0 B' });
+
+    const cleared = await request(app).delete('/api/uploads?confirm=true');
+    expect(cleared.status).toBe(200);
+    expect(cleared.body).toEqual({ success: true, deleted: 0, freedSpace: 0, freedSpaceFormatted: '0 B' });
+  });
 });
 
 
