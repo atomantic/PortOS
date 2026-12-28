@@ -1,6 +1,6 @@
 /** Interactive SVG breakpoint automation overlay for DAW lanes, buses, and master. */
 
-import { memo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
   AUTOMATION_META, SNAP_MODES, automationCurveOf, automationRange, clampAutomationValue,
   deleteAutomationPoint, moveAutomationPoint, snapSeconds, toggleAutomationPointShape,
@@ -27,6 +27,9 @@ export function AutomationGestureBar({ snap = 'beat' }) {
 }
 
 const DRAG_SLOP_PX = 3;
+// A click toggles a point's shape only after this window, so a double-click can cancel it before it lands.
+// Matches the common OS double-click interval.
+const DOUBLE_CLICK_WINDOW_MS = 500;
 const TOP_PAD = 8;
 const BOTTOM_PAD = 92;
 const USABLE_SPAN = BOTTOM_PAD - TOP_PAD;
@@ -86,7 +89,29 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
 }) {
   const containerRef = useRef(null);
   const [drag, setDrag] = useState(null); // { index, startX, startY, startPoint, preview, moved }
+  // The one click toggle waiting out the double-click window: { index, timer, run }.
+  const pendingToggle = useRef(null);
   const curve = automationCurveOf(owner, target);
+  const takePendingToggle = () => {
+    const pending = pendingToggle.current;
+    pendingToggle.current = null;
+    if (pending) clearTimeout(pending.timer);
+    return pending;
+  };
+  // A click on another point in the window lands now; the same point is a double-click in progress.
+  const dismissPendingToggle = (index) => {
+    if (pendingToggle.current?.index === index) takePendingToggle();
+    else takePendingToggle()?.run();
+  };
+  const scheduleToggle = (index) => {
+    const run = () => onCommit(toggleAutomationPointShape(curve, index, target));
+    const timer = setTimeout(() => {
+      pendingToggle.current = null;
+      run();
+    }, DOUBLE_CLICK_WINDOW_MS);
+    pendingToggle.current = { index, timer, run };
+  };
+  useEffect(() => () => takePendingToggle(), []);
   const activeCurve = drag?.preview ?? curve;
   const points = activeCurve?.points ?? [];
   const enabled = activeCurve ? activeCurve.enabled : true;
@@ -115,6 +140,7 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
   };
 
   const handlePointPointerDown = (index) => (event) => {
+    dismissPendingToggle(index);
     if (!interactive || event.button > 0) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -152,9 +178,11 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
     const finished = drag;
     setDrag(null);
     if (finished.moved) {
+      takePendingToggle();
       onCommit(finished.preview);
     } else if (target !== 'muted') {
-      onCommit(toggleAutomationPointShape(curve, finished.index, target));
+      dismissPendingToggle(finished.index);
+      scheduleToggle(finished.index);
     }
   };
 
@@ -163,12 +191,14 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       event.stopPropagation();
+      dismissPendingToggle(index);
       onCommit(deleteAutomationPoint(curve, index));
       return;
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       event.stopPropagation();
+      dismissPendingToggle(index);
       if (target !== 'muted') onCommit(toggleAutomationPointShape(curve, index, target));
       return;
     }
@@ -247,11 +277,13 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
             onDoubleClick={(event) => {
               event.stopPropagation();
               setDrag(null);
+              dismissPendingToggle(index);
               onCommit(deleteAutomationPoint(curve, index));
             }}
             onContextMenu={(event) => {
               event.preventDefault();
               event.stopPropagation();
+              dismissPendingToggle(index);
               if (target !== 'muted') onCommit(toggleAutomationPointShape(curve, index, target));
             }}
             onKeyDown={handlePointKeyDown(index)}

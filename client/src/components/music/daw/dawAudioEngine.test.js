@@ -246,6 +246,19 @@ describe('createDawEngine', () => {
     expect(analyser.links.map((link) => link.target.type)).toEqual(['destination']);
   });
 
+  it('applies master level before the limiter, as the bounce does, so a louder master is limited too', () => {
+    const { engine, context } = setup([lane('a')], { master: { gainDb: 6, limiterTruePeak: true, eq: { lowDb: 0, midDb: 0, highDb: 0 } } });
+    void engine.decode({ seconds: 1 }); // creates the context, as the first decode does
+    const nodes = context().nodes;
+    const analyser = engine.analyser();
+    const limiter = nodes.find((node) => node.type === 'compressor');
+    const masterGain = nodes.find((node) => node.type === 'gain' && node.links.some((link) => link.target === limiter));
+    expect(masterGain).toBeDefined();
+    expect(limiter.links.map((link) => link.target)).toEqual([analyser]);
+    expect(masterGain.links.map((link) => link.target)).toEqual([limiter]);
+    expect(nodes.filter((node) => node.links.some((link) => link.target === masterGain))).toHaveLength(1);
+  });
+
   it('cannot capture where the browser has no media stream destination', () => {
     const { engine } = setup([lane('a')]);
     expect(engine.captureStream()).toBeNull();

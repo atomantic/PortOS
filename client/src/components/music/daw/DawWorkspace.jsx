@@ -215,6 +215,7 @@ function LaneInspector({ ref, session, lane, synthTrack, live, studio, onEdit, o
           <CommitSlider
             label={`${lane.name} duck amount`}
             value={lane.duckAmount}
+            defaultValue={0}
             min={0}
             max={1}
             step={0.05}

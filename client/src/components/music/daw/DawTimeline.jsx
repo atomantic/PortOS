@@ -255,6 +255,12 @@ function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop, audit
           {at + 1}
         </span>
       ))}
+      {(session.sections ?? []).map((section) => (
+        <span key={section.id} data-section className="pointer-events-none absolute bottom-0 max-w-full truncate border-l-2 border-port-accent px-1 font-mono text-[10px] leading-4 text-port-accent"
+          style={{ left: section.startSec * pxPerSec }}>
+          {section.label}
+        </span>
+      ))}
     </div>
   );
 }

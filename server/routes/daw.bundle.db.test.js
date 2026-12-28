@@ -76,6 +76,7 @@ const { findFfmpeg, findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg
 const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
 const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
 const { default: routes } = await import('./daw.js');
+const { authGate, hostControlRouteGate } = await import('../services/authGate.js');
 
 afterAll(async () => {
   if (ready) {
