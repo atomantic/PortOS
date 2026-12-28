@@ -76,9 +76,184 @@ export function isAllowlisted(repoPath, termName) {
   return entries.some((entry) => (entry.endsWith('/') ? normalized.startsWith(entry) : normalized === entry));
 }
 
+const REGEX_PRECEDING_CHARS = new Set(['(', '[', '{', ',', ';', ':', '=', '!', '&', '|', '?', '+', '-', '*', '%', '^', '~', '\n']);
+const REGEX_PRECEDING_KEYWORDS = new Set(['return', 'throw', 'case', 'in', 'of', 'typeof', 'void', 'delete', 'new', 'yield', 'await']);
+
+/**
+ * Heuristic check for whether a `/` at `index` can begin a JS regex literal
+ * rather than a division operator or JSX closing tag (`</tag>`).
+ */
+function canStartRegex(source, index) {
+  let k = index - 1;
+  while (k >= 0 && (source[k] === ' ' || source[k] === '\t' || source[k] === '\r')) {
+    k -= 1;
+  }
+  if (k < 0) return true;
+  const prev = source[k];
+  if (REGEX_PRECEDING_CHARS.has(prev)) return true;
+  if (/[A-Za-z_$]/.test(prev)) {
+    let start = k;
+    while (start > 0 && /[A-Za-z0-9_$]/.test(source[start - 1])) start -= 1;
+    return REGEX_PRECEDING_KEYWORDS.has(source.slice(start, k + 1));
+  }
+  return false;
+}
+
+/**
+ * Look ahead on the same line for a closed JS regex literal `/pattern/flags`.
+ * Returns the exclusive end index if closed on the same line, or -1 otherwise.
+ */
+function findClosedRegexEnd(source, start) {
+  if (!canStartRegex(source, start)) return -1;
+  const n = source.length;
+  let j = start + 1;
+  if (j >= n || source[j] === '/' || source[j] === '*' || source[j] === '\n') return -1;
+  let inClass = false;
+  while (j < n && source[j] !== '\n') {
+    const ch = source[j];
+    if (ch === '\\') {
+      if (j + 1 < n && source[j + 1] === '\n') return -1;
+      j += 2;
+      continue;
+    }
+    if (ch === '[' && !inClass) {
+      inClass = true;
+      j += 1;
+      continue;
+    }
+    if (ch === ']' && inClass) {
+      inClass = false;
+      j += 1;
+      continue;
+    }
+    if (ch === '/' && !inClass) {
+      j += 1;
+      while (j < n && /[a-zA-Z]/.test(source[j])) j += 1;
+      return j;
+    }
+    j += 1;
+  }
+  return -1;
+}
+
+/**
+ * Look ahead on the same line for a matching closing quote (`'` or `"`).
+ * Returns the exclusive end index if closed on the same line, or -1 if unclosed
+ * (e.g. a stray apostrophe in JSX prose like `don't`).
+ */
+function findClosedQuoteEnd(source, start) {
+  const quote = source[start];
+  const n = source.length;
+  let j = start + 1;
+  while (j < n && source[j] !== '\n') {
+    if (source[j] === '\\') {
+      if (j + 1 < n && source[j + 1] === '\n') return -1;
+      j += 2;
+      continue;
+    }
+    if (source[j] === quote) return j + 1;
+    j += 1;
+  }
+  return -1;
+}
+
+/**
+ * Scan a backtick template literal starting at `start`, preserving template text
+ * verbatim (including `//`, `/*`, and newlines) while stripping comments inside
+ * nested `${...}` expressions. Returns `{ closed: false }` if unclosed before EOF.
+ */
+function stripTemplateLiteral(source, start) {
+  const n = source.length;
+  let buf = '`';
+  let i = start + 1;
+
+  while (i < n) {
+    const ch = source[i];
+    if (ch === '\\') {
+      buf += source.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    if (ch === '$' && source[i + 1] === '{') {
+      buf += '${';
+      i += 2;
+      let depth = 1;
+      while (i < n && depth > 0) {
+        const c = source[i];
+        const next = source[i + 1];
+        if (c === "'" || c === '"') {
+          const end = findClosedQuoteEnd(source, i);
+          if (end !== -1) {
+            buf += source.slice(i, end);
+            i = end;
+            continue;
+          }
+          buf += c;
+          i += 1;
+          continue;
+        }
+        if (c === '`') {
+          const nested = stripTemplateLiteral(source, i);
+          if (nested.closed) {
+            buf += nested.text;
+            i = nested.end;
+            continue;
+          }
+          buf += c;
+          i += 1;
+          continue;
+        }
+        if (c === '/' && next === '/') {
+          while (i < n && source[i] !== '\n') {
+            buf += ' ';
+            i += 1;
+          }
+          continue;
+        }
+        if (c === '/' && next === '*') {
+          buf += '  ';
+          i += 2;
+          while (i < n) {
+            if (source[i] === '*' && source[i + 1] === '/') {
+              buf += '  ';
+              i += 2;
+              break;
+            }
+            buf += source[i] === '\n' ? '\n' : ' ';
+            i += 1;
+          }
+          continue;
+        }
+        if (c === '/') {
+          const end = findClosedRegexEnd(source, i);
+          if (end !== -1) {
+            buf += source.slice(i, end);
+            i = end;
+            continue;
+          }
+        }
+        if (c === '{') depth += 1;
+        else if (c === '}') depth -= 1;
+        buf += c;
+        i += 1;
+      }
+      if (depth !== 0) return { closed: false };
+      continue;
+    }
+    if (ch === '`') {
+      buf += '`';
+      return { closed: true, end: i + 1, text: buf };
+    }
+    buf += ch;
+    i += 1;
+  }
+
+  return { closed: false };
+}
+
 /**
  * Strip JS line comments (`//...`) and block/JSX comments (`/*...* /`, `{/*...* /}`)
- * while preserving newlines so reported line numbers stay exact.
+ * while preserving newlines and string/template literals so reported line numbers stay exact.
  */
 function stripComments(source) {
   let out = '';
@@ -90,18 +265,23 @@ function stripComments(source) {
     // Preserve single-line JS string literals so `https://...` isn't treated as a comment,
     // but never let a stray apostrophe in JSX text (e.g. `don't`) span past a newline.
     if (ch === "'" || ch === '"') {
-      const quote = ch;
-      // Look ahead on the same line for a matching closing quote; if none, it's prose (e.g. `don't`).
-      let j = i + 1;
-      let closed = false;
-      while (j < n && source[j] !== '\n') {
-        if (source[j] === '\\') { j += 2; continue; }
-        if (source[j] === quote) { closed = true; break; }
-        j += 1;
+      const end = findClosedQuoteEnd(source, i);
+      if (end !== -1) {
+        out += source.slice(i, end);
+        i = end;
+        continue;
       }
-      if (closed) {
-        out += source.slice(i, j + 1);
-        i = j + 1;
+      out += ch;
+      i += 1;
+      continue;
+    }
+    // Preserve backtick template literals verbatim across newlines while stripping
+    // comments inside `${...}` expressions; ignore unclosed backticks in JSX prose.
+    if (ch === '`') {
+      const template = stripTemplateLiteral(source, i);
+      if (template.closed) {
+        out += template.text;
+        i = template.end;
         continue;
       }
       out += ch;
@@ -129,6 +309,14 @@ function stripComments(source) {
       }
       continue;
     }
+    if (ch === '/') {
+      const end = findClosedRegexEnd(source, i);
+      if (end !== -1) {
+        out += source.slice(i, end);
+        i = end;
+        continue;
+      }
+    }
     out += ch;
     i += 1;
   }
@@ -136,9 +324,326 @@ function stripComments(source) {
 }
 
 /**
- * Scan single-line string and template literals on a line, tracking nested `${...}`
- * expressions inside backtick templates so interpolated routes like
- * `` `/meatspace/genome/markers/${id}/notes` `` stay intact.
+ * Parse a backtick template literal starting at `start` (1-based `startLine`, 0-based `startCol`).
+ * Collects per-line text chunks, full `routeText`/`copyText`, `${...}` expression spans,
+ * and any nested template tokens inside `${...}` expressions.
+ * Returns `{ closed: false }` if unclosed before EOF.
+ */
+function parseTemplateLiteral(source, start, startLine, startCol) {
+  const n = source.length;
+  let i = start + 1;
+  let line = startLine;
+  let col = startCol + 1;
+  let routeText = '';
+  let copyText = '';
+  let currentChunk = '';
+  const chunks = [];
+  const expressions = [];
+  const nested = [];
+
+  const flushChunk = () => {
+    chunks.push({ line, text: currentChunk });
+    currentChunk = '';
+  };
+
+  while (i < n) {
+    const ch = source[i];
+    if (ch === '\\') {
+      if (i + 1 < n && source[i + 1] === '\n') {
+        flushChunk();
+        routeText += '\\\n';
+        copyText += '\\\n';
+        i += 2;
+        line += 1;
+        col = 0;
+        continue;
+      }
+      const esc = source.slice(i, i + 2);
+      routeText += esc;
+      copyText += esc;
+      currentChunk += esc;
+      i += esc.length;
+      col += esc.length;
+      continue;
+    }
+    if (ch === '$' && source[i + 1] === '{') {
+      const exprStartLine = line;
+      i += 2;
+      col += 2;
+      const exprStart = i;
+      let exprEnd = i;
+      let depth = 1;
+      while (i < n && depth > 0) {
+        const c = source[i];
+        if (c === "'" || c === '"') {
+          const end = findClosedQuoteEnd(source, i);
+          if (end !== -1) {
+            col += end - i;
+            i = end;
+            continue;
+          }
+          i += 1;
+          col += 1;
+          continue;
+        }
+        if (c === '/') {
+          const end = findClosedRegexEnd(source, i);
+          if (end !== -1) {
+            col += end - i;
+            i = end;
+            continue;
+          }
+        }
+        if (c === '`') {
+          const inner = parseTemplateLiteral(source, i, line, col);
+          if (inner.closed) {
+            nested.push(inner.token);
+            i = inner.end;
+            line = inner.endLine;
+            col = inner.endCol;
+            continue;
+          }
+          i += 1;
+          col += 1;
+          continue;
+        }
+        if (c === '\n') {
+          line += 1;
+          col = 0;
+          i += 1;
+          continue;
+        }
+        if (c === '{') {
+          depth += 1;
+        } else if (c === '}') {
+          depth -= 1;
+          if (depth === 0) exprEnd = i;
+        }
+        i += 1;
+        col += 1;
+      }
+      if (depth !== 0) return { closed: false };
+      expressions.push({ start: exprStart, end: exprEnd });
+      routeText += '_';
+      copyText += ' ';
+      if (line > exprStartLine) {
+        chunks.push({ line: exprStartLine, text: currentChunk });
+        currentChunk = '';
+      } else {
+        currentChunk += ' ';
+      }
+      continue;
+    }
+    if (ch === '\n') {
+      flushChunk();
+      routeText += '\n';
+      copyText += '\n';
+      i += 1;
+      line += 1;
+      col = 0;
+      continue;
+    }
+    if (ch === '`') {
+      flushChunk();
+      const end = i + 1;
+      const endCol = col + 1;
+      return {
+        closed: true,
+        end,
+        endLine: line,
+        endCol,
+        token: {
+          start,
+          end,
+          startLine,
+          startCol,
+          endLine: line,
+          endCol,
+          routeText,
+          copyText,
+          chunks,
+          expressions,
+          nested,
+        },
+      };
+    }
+    routeText += ch;
+    copyText += ch;
+    currentChunk += ch;
+    i += 1;
+    col += 1;
+  }
+
+  return { closed: false };
+}
+
+/**
+ * Scan closed backtick template literals across the comment-stripped source,
+ * returning top-level parsed template tokens (with nested templates attached).
+ */
+function scanTemplateLiterals(source) {
+  const tokens = [];
+  const n = source.length;
+  let i = 0;
+  let line = 1;
+  let col = 0;
+
+  while (i < n) {
+    const ch = source[i];
+    if (ch === "'" || ch === '"') {
+      const end = findClosedQuoteEnd(source, i);
+      if (end !== -1) {
+        col += end - i;
+        i = end;
+        continue;
+      }
+      i += 1;
+      col += 1;
+      continue;
+    }
+    if (ch === '/') {
+      const end = findClosedRegexEnd(source, i);
+      if (end !== -1) {
+        col += end - i;
+        i = end;
+        continue;
+      }
+    }
+    if (ch === '`') {
+      const parsed = parseTemplateLiteral(source, i, line, col);
+      if (parsed.closed) {
+        tokens.push(parsed.token);
+        i = parsed.end;
+        line = parsed.endLine;
+        col = parsed.endCol;
+        continue;
+      }
+      i += 1;
+      col += 1;
+      continue;
+    }
+    if (ch === '\n') {
+      line += 1;
+      col = 0;
+    } else {
+      col += 1;
+    }
+    i += 1;
+  }
+
+  return tokens;
+}
+
+/**
+ * Check whether a parsed template token sits in an excluded non-copy context
+ * (import/export, non-copy JSX prop, comparison, dynamic import, HTTP verb,
+ * route/code path, or object property key).
+ */
+function isExcludedTemplateToken(token, lines) {
+  const startLineText = lines[token.startLine - 1];
+  if (IMPORT_EXPORT_RE.test(startLineText.trim())) return true;
+  const before = startLineText.slice(0, token.startCol);
+  const after = lines[token.endLine - 1].slice(token.endCol).trimStart();
+  const trimmedRoute = token.routeText.trim();
+  const trimmedCopy = token.copyText.trim();
+
+  if (NON_COPY_ATTR_RE.test(before)) return true;
+  if (COMPARISON_RE.test(before)) return true;
+  if (DYNAMIC_IMPORT_RE.test(before)) return true;
+  if (HTTP_METHOD_STRING_RE.test(trimmedCopy)) return true;
+  if (ROUTE_OR_CODE_STRING_RE.test(trimmedRoute)) return true;
+  // Ignore object property keys like `cron: { ... }` or `{ cron: value }`
+  if (after.startsWith(':') && !before.trimEnd().endsWith('?')) return true;
+  return false;
+}
+
+/**
+ * Filter parsed template tokens (and their nested templates) using opening-line
+ * prefix and closing-line suffix context checks:
+ * - Excluded templates are masked in full (including their `${...}` expressions).
+ * - Non-excluded templates emit their literal text chunks, mask only their own
+ *   literal spans and `${`/`}` delimiters so interpolated normal strings and JSX
+ *   remain visible to the line scanner, and recurse into nested templates.
+ */
+function collectTemplateSegments(tokens, lines, segments, maskIntervals) {
+  for (const token of tokens) {
+    if (isExcludedTemplateToken(token, lines)) {
+      maskIntervals.push({ start: token.start, end: token.end });
+      continue;
+    }
+
+    for (const chunk of token.chunks) {
+      if (chunk.text.trim()) segments.push({ line: chunk.line, text: chunk.text });
+    }
+
+    let cursor = token.start;
+    for (const expr of token.expressions) {
+      if (expr.start > cursor) {
+        maskIntervals.push({ start: cursor, end: expr.start });
+      }
+      cursor = expr.end;
+    }
+    if (token.end > cursor) {
+      maskIntervals.push({ start: cursor, end: token.end });
+    }
+
+    if (token.nested.length > 0) {
+      collectTemplateSegments(token.nested, lines, segments, maskIntervals);
+    }
+  }
+}
+
+/**
+ * Replace each `[start, end)` span in `intervals` with spaces while preserving
+ * newlines, returning the masked source and the set of 1-based line numbers
+ * where at least one non-newline character was masked.
+ */
+function applyMaskIntervals(source, intervals) {
+  if (intervals.length === 0) {
+    return { masked: source, linesWithTemplates: new Set() };
+  }
+
+  const sorted = [...intervals].sort((a, b) => a.start - b.start);
+  const linesWithTemplates = new Set();
+  let masked = '';
+  let pos = 0;
+  let line = 1;
+
+  const advanceRaw = (until) => {
+    if (until <= pos) return;
+    const segment = source.slice(pos, until);
+    masked += segment;
+    for (let k = 0; k < segment.length; k += 1) {
+      if (segment[k] === '\n') line += 1;
+    }
+    pos = until;
+  };
+
+  for (const interval of sorted) {
+    if (interval.start > pos) {
+      advanceRaw(interval.start);
+    }
+    const end = Math.max(pos, interval.end);
+    while (pos < end) {
+      const ch = source[pos];
+      if (ch === '\n') {
+        masked += '\n';
+        line += 1;
+      } else {
+        masked += ' ';
+        linesWithTemplates.add(line);
+      }
+      pos += 1;
+    }
+  }
+
+  advanceRaw(source.length);
+  return { masked, linesWithTemplates };
+}
+
+/**
+ * Scan single-line single-quoted and double-quoted string literals on a line.
+ * Backtick template literals are scanned statefully across the full source.
  */
 function scanLineStrings(line) {
   const results = [];
@@ -147,86 +652,18 @@ function scanLineStrings(line) {
 
   while (i < n) {
     const ch = line[i];
-    if (ch !== "'" && ch !== '"' && ch !== '`') {
+    if (ch !== "'" && ch !== '"') {
       i += 1;
       continue;
     }
-
-    const quote = ch;
-    const start = i;
+    const end = findClosedQuoteEnd(line, i);
+    if (end !== -1) {
+      const raw = line.slice(i + 1, end - 1);
+      results.push({ index: i, end, routeText: raw, copyText: raw });
+      i = end;
+      continue;
+    }
     i += 1;
-
-    if (quote !== '`') {
-      let closed = false;
-      while (i < n) {
-        if (line[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (line[i] === quote) {
-          closed = true;
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      if (closed) {
-        const raw = line.slice(start + 1, i - 1);
-        results.push({ index: start, end: i, routeText: raw, copyText: raw });
-      }
-      continue;
-    }
-
-    // Backtick template literal: balance `${...}` including nested braces and inner quotes/templates.
-    let routeText = '';
-    let copyText = '';
-    let closed = false;
-    while (i < n) {
-      if (line[i] === '\\') {
-        routeText += line.slice(i, i + 2);
-        copyText += line.slice(i, i + 2);
-        i += 2;
-        continue;
-      }
-      if (line[i] === '$' && line[i + 1] === '{') {
-        i += 2;
-        let depth = 1;
-        while (i < n && depth > 0) {
-          const c = line[i];
-          if (c === '\\') {
-            i += 2;
-            continue;
-          }
-          if (c === "'" || c === '"') {
-            const innerQuote = c;
-            i += 1;
-            while (i < n) {
-              if (line[i] === '\\') { i += 2; continue; }
-              if (line[i] === innerQuote) { i += 1; break; }
-              i += 1;
-            }
-            continue;
-          }
-          if (c === '{') depth += 1;
-          else if (c === '}') depth -= 1;
-          i += 1;
-        }
-        routeText += '_';
-        copyText += ' ';
-        continue;
-      }
-      if (line[i] === '`') {
-        closed = true;
-        i += 1;
-        break;
-      }
-      routeText += line[i];
-      copyText += line[i];
-      i += 1;
-    }
-    if (closed) {
-      results.push({ index: start, end: i, routeText, copyText });
-    }
   }
 
   return results;
@@ -239,9 +676,16 @@ function scanLineStrings(line) {
  *   2. Raw JSX text outside tags and JS expressions (between `>` and `<`).
  */
 function extractUserCopySegments(source) {
-  const cleaned = stripComments(source);
-  const lines = cleaned.split(/\r?\n/);
+  const cleaned = stripComments(source).replace(/\r\n/g, '\n');
+  const rawLines = cleaned.split('\n');
+  const templateTokens = scanTemplateLiterals(cleaned);
   const segments = [];
+  const maskIntervals = [];
+
+  collectTemplateSegments(templateTokens, rawLines, segments, maskIntervals);
+
+  const { masked, linesWithTemplates } = applyMaskIntervals(cleaned, maskIntervals);
+  const lines = masked.split('\n');
 
   for (let idx = 0; idx < lines.length; idx += 1) {
     const line = lines[idx];
@@ -249,7 +693,7 @@ function extractUserCopySegments(source) {
     const trimmed = line.trim();
     if (!trimmed || IMPORT_EXPORT_RE.test(trimmed)) continue;
 
-    // 1. Check string literals and template chunks on this line.
+    // 1. Check single-quoted and double-quoted string literals on this line.
     for (const token of scanLineStrings(line)) {
       const trimmedRoute = token.routeText.trim();
       const trimmedCopy = token.copyText.trim();
@@ -279,7 +723,8 @@ function extractUserCopySegments(source) {
     // 3. Standalone or expression-prefixed JSX text line (skip pure JS statements, calls,
     // object/array literals, spread properties, quoted keys/items, & comparisons).
     if (
-      !/^(?:const|let|var|function|return|if|else|for|while|switch|case|break|continue|throw|try|catch|finally|export|import)\b/.test(trimmed)
+      !linesWithTemplates.has(lineNumber)
+      && !/^(?:const|let|var|function|return|if|else|for|while|switch|case|break|continue|throw|try|catch|finally|export|import)\b/.test(trimmed)
       && !trimmed.startsWith('<')
       && !trimmed.startsWith('...')
       && !trimmed.startsWith('[')
