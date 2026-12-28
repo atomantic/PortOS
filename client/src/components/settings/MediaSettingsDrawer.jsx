@@ -89,7 +89,7 @@ function AudioTrackLimitSection({ onDirtyStateChange }) {
 // Closing the drawer only changes a search param, which the router guard inside ImageGenTab ignores,
 // so the drawer guards its own dismissal: while any form is dirty or saving, Esc and the backdrop are
 // inert; the X waits out a save (a failed save keeps the edits) and asks before dropping dirty edits.
-export default function MediaSettingsDrawer({ open, onClose, title = 'Media Generation Settings' }) {
+export default function MediaSettingsDrawer({ open, onClose, title = 'Media Gen Settings' }) {
   const [imageGenState, setImageGenState] = useState(CLEAN);
   const [videoEditingState, setVideoEditingState] = useState(CLEAN);
   const [confirming, setConfirming] = useState(false);

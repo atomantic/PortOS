@@ -88,7 +88,7 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
             type="button"
             onClick={actions.onOpenSettings}
             className="flex items-center gap-1.5 px-2 py-1 pointer-coarse:min-h-11 text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50"
-            title="Image Gen settings"
+            title="Media Gen Settings"
           >
             <SettingsIcon className="w-3.5 h-3.5" /> Settings
           </button>

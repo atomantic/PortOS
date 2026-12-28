@@ -92,7 +92,7 @@ export function classifyMidiFailure(reason, model) {
       repo,
       error:
         `Access to ${repo} is gated on HuggingFace. Accept the license at `
-        + `https://huggingface.co/${repo} and add your HuggingFace token in Image Gen settings, then retry.`,
+        + `https://huggingface.co/${repo} and add your HuggingFace token in Media Gen Settings → Tokens, then retry.`,
     };
   }
   return { error: text || 'MIDI transcription failed' };
