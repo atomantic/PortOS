@@ -22,7 +22,12 @@ function fakePage({
   const element = (sel) => {
     const el = {
       first: () => el,
-      count: async () => (/artistName/.test(sel) && !hasForm ? 0 : 1),
+      count: async () => {
+        if (/input\[type=password\]/.test(sel)) return hasForm ? 0 : 1;
+        if (/artistName/.test(sel)) return hasForm ? 1 : 0;
+        return 1;
+      },
+      waitFor: async () => {},
       setInputFiles: async (path) => { log.push(['setFiles', sel, path]); },
       check: async () => {
         log.push(['check', sel]);
@@ -36,7 +41,6 @@ function fakePage({
     log,
     url: () => url,
     goto: async (to) => { log.push(['goto', to]); },
-    waitForTimeout: async () => {},
     locator: (sel) => element(sel),
     evaluate: async (fn, arg) => {
       if (fn === setDistrokidArtist) return artist;

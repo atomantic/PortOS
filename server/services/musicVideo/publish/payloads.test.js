@@ -119,6 +119,11 @@ describe('buildPublishPayload (#9282)', () => {
     expect(shorts.video.name).toBe('new.mp4');
     expect(shorts.description).toBe('Hook\n\nFull video: https://youtu.be/abc');
     expect(buildPublishPayload('tiktok', project({}, excerpts))).toMatchObject({ video: { name: 'new.mp4' }, coverAtSec: 10 });
+    expect(buildPublishPayload('tiktok', project({ posts: { tiktok: { url: 'https://www.tiktok.com/@me/video/111111' } } }, excerpts))).toMatchObject({
+      video: { name: 'new.mp4' },
+      coverAtSec: 10,
+      existingUrls: ['https://www.tiktok.com/@me/video/111111'],
+    });
     expect(buildPublishPayload('instagram', project({}, excerpts)).caption).toBe('made with portos and suno');
     expect(() => buildPublishPayload('tiktok', project({}, []))).toThrow(/9:16 social cut/);
   });

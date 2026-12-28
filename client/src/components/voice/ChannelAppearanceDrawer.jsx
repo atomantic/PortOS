@@ -1,11 +1,13 @@
 /** Shared Channel Appearance drawer: Renderer, 3D avatar (Saved humanoid / Build from portrait), and Fallback portrait. */
 import { useId, useState } from 'react';
+import useMounted from '../../hooks/useMounted';
 import Drawer from '../Drawer';
 import TabPills, { TabPanel } from '../ui/TabPills';
 import AvatarPortrait from './AvatarPortrait';
 import ChannelHumanoidPicker from './ChannelHumanoidPicker';
 import ChannelRendererSelector from './ChannelRendererSelector';
 import RiggedAvatarAuthoring from './RiggedAvatarAuthoring.jsx';
+import { describeRigValidationError } from './riggedAvatarAuthoring';
 import VoiceLipSyncDriverSelector from './VoiceLipSyncDriverSelector.jsx';
 
 const SOURCE_TABS = [
@@ -26,6 +28,7 @@ function DrawerContent({
   avatars,
   humanoids,
   initialNeedsRigPrompt,
+  initialRigError,
   promptSeq,
   onRenderer,
   onLipSyncDriver,
@@ -34,30 +37,64 @@ function DrawerContent({
   onDetachRig,
 }) {
   const tabPrefix = useId();
+  const mounted = useMounted();
   const [sourceTab, setSourceTab] = useState('humanoid');
   const [needsRigPrompt, setNeedsRigPrompt] = useState(initialNeedsRigPrompt);
+  const [rigError, setRigError] = useState(initialRigError);
+  const [savingRenderer, setSavingRenderer] = useState(false);
   const [lastPromptSeq, setLastPromptSeq] = useState(promptSeq);
   if (promptSeq !== lastPromptSeq) {
     setLastPromptSeq(promptSeq);
-    if (initialNeedsRigPrompt) setNeedsRigPrompt(true);
+    setNeedsRigPrompt(Boolean(initialNeedsRigPrompt));
+    setRigError(initialRigError || '');
   }
 
   const hasAvailableRig = Boolean(channel.rig && !channel.rig.unavailable);
-  const showRigPrompt = needsRigPrompt && !hasAvailableRig;
   const status = rigStatusLabel(channel.rig);
 
-  const handleRendererChange = (next) => {
+  const handleRendererChange = async (next) => {
     if (next === 'rigged' && !hasAvailableRig) {
+      setRigError('');
       setNeedsRigPrompt(true);
       return;
     }
-    setNeedsRigPrompt(false);
-    onRenderer(next);
+    if (next === (channel.renderer || 'auto')) {
+      setNeedsRigPrompt(false);
+      setRigError('');
+      return;
+    }
+    setRigError('');
+    if (next !== 'rigged') {
+      setNeedsRigPrompt(false);
+      onRenderer(next);
+      return;
+    }
+    setSavingRenderer(true);
+    try {
+      await onRenderer(next);
+      if (mounted.current) {
+        setNeedsRigPrompt(false);
+        setRigError('');
+      }
+    } catch (err) {
+      if (mounted.current) {
+        setRigError(describeRigValidationError(err));
+        setNeedsRigPrompt(true);
+      }
+    } finally {
+      if (mounted.current) setSavingRenderer(false);
+    }
+  };
+
+  const handleSelectHumanoidRig = async (rig) => {
+    setRigError('');
+    await onSelectRig(rig, { activate: true });
   };
 
   const handleSelectPortraitRig = async (rig) => {
-    await onSelectRig(rig, { activate: showRigPrompt });
-    setNeedsRigPrompt(false);
+    setRigError('');
+    await onSelectRig(rig, { activate: needsRigPrompt });
+    if (mounted.current) setNeedsRigPrompt(false);
   };
 
   return (
@@ -69,6 +106,7 @@ function DrawerContent({
         <ChannelRendererSelector
           value={channel.renderer || 'auto'}
           ariaLabel={`Channel ${number} avatar renderer`}
+          disabled={savingRenderer}
           onChange={handleRendererChange}
         />
       </section>
@@ -93,7 +131,10 @@ function DrawerContent({
           {channel.rig && (
             <button
               type="button"
-              onClick={onDetachRig}
+              onClick={() => {
+                setRigError('');
+                onDetachRig();
+              }}
               aria-label={`Detach 3D avatar from channel ${number}`}
               className="port-btn port-btn-secondary min-h-8 px-2 py-1 text-xs"
             >
@@ -102,7 +143,13 @@ function DrawerContent({
           )}
         </div>
 
-        {showRigPrompt && (
+        {rigError && (
+          <p role="alert" className="rounded-lg border border-port-error/50 bg-port-error/10 px-3 py-2 text-xs text-port-error-text">
+            {rigError}
+          </p>
+        )}
+
+        {needsRigPrompt && (
           <p role="status" className="rounded-lg border border-port-accent/50 bg-port-accent/10 px-3 py-2 text-xs text-port-accent-text">
             Pick a saved humanoid or switch to Build from portrait below to enable 3D avatar mode.
           </p>
@@ -125,8 +172,11 @@ function DrawerContent({
               channel={channel}
               number={number}
               choices={humanoids}
-              onSelectRig={(rig) => onSelectRig(rig, { activate: true })}
-              onApplied={() => setNeedsRigPrompt(false)}
+              onSelectRig={handleSelectHumanoidRig}
+              onApplied={() => {
+                setNeedsRigPrompt(false);
+                setRigError('');
+              }}
             />
           ) : (
             <RiggedAvatarAuthoring
@@ -188,6 +238,7 @@ export default function ChannelAppearanceDrawer({
   avatars,
   humanoids,
   initialNeedsRigPrompt = false,
+  initialRigError = '',
   promptSeq = 0,
   onRenderer,
   onLipSyncDriver,
@@ -215,6 +266,7 @@ export default function ChannelAppearanceDrawer({
           avatars={avatars}
           humanoids={humanoids}
           initialNeedsRigPrompt={initialNeedsRigPrompt}
+          initialRigError={initialRigError}
           promptSeq={promptSeq}
           onRenderer={onRenderer}
           onLipSyncDriver={onLipSyncDriver}

@@ -102,7 +102,13 @@ export default function DevToolsDashboard() {
         <section aria-label="Live status" className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
           {WIDGET_IDS.map((id) => {
             const { Component, label, needs } = WIDGETS_BY_ID[id];
-            if (needs && health === undefined) return <div key={id} className="h-40"><WidgetSkeleton label={label} /></div>;
+            if (needs && health === undefined) {
+              return (
+                <div key={id} className="h-40">
+                  <WidgetSkeleton label={label} status={`Checking ${label.toLowerCase()}…`} />
+                </div>
+              );
+            }
             return (
               <Suspense key={id} fallback={<div className="h-40"><WidgetSkeleton label={label} /></div>}>
                 {needs ? <Component dashboardState={dashboardState} /> : <Component />}

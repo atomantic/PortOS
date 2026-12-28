@@ -50,9 +50,12 @@ vi.mock('../pipeline/MediaJobThumb', () => ({
   ),
 }));
 vi.mock('./RiggedAvatarAuthoring.jsx', () => ({
-  default: ({ avatarFilename, defaultOpen }) => (
+  default: ({ avatarFilename, defaultOpen, onSelectRig }) => (
     <div data-testid="rigged-avatar-authoring" data-avatar={avatarFilename || ''} data-open={String(Boolean(defaultOpen))}>
       Rigged authoring
+      <button type="button" onClick={() => onSelectRig?.({ mediaKey: 'rebuilt.glb' }).catch(() => {})}>
+        Use built 3D avatar
+      </button>
     </div>
   ),
 }));
@@ -443,4 +446,67 @@ it('clears a choice removed in another tab instead of applying the next model', 
   await waitFor(() => expect(select).toHaveValue(''));
   expect(apply).toBeDisabled();
   expect(patchAvatarChannel).not.toHaveBeenCalled();
+});
+
+it('opens Channel Appearance directly from appearanceRequest with Saved humanoid, Build from portrait, and Detach', async () => {
+  stored = library();
+  stored.channels[0] = { label: 'Lead', avatar: 'face.png', renderer: 'rigged', rig: { humanoidAvatarId: 'gone', unavailable: true } };
+  fetchAvatarLibrary.mockResolvedValue(stored);
+  renderPanel({ appearanceRequest: { index: 0, needsRigPrompt: true, seq: 1 } });
+
+  const drawer = await screen.findByRole('dialog', { name: 'Channel Appearance' });
+  expect(within(drawer).getByText(/Pick a saved humanoid or switch to Build from portrait/)).toBeInTheDocument();
+  expect(within(drawer).getByRole('tab', { name: 'Saved humanoid' })).toBeInTheDocument();
+  expect(within(drawer).getByRole('tab', { name: 'Build from portrait' })).toBeInTheDocument();
+  expect(within(drawer).getByRole('button', { name: 'Detach 3D avatar from channel 1' })).toBeInTheDocument();
+});
+
+it('shows carried validation error and replacement guidance for a stale rig and activates 3D mode when built from portrait', async () => {
+  stored = library();
+  stored.channels[0] = { label: 'Lead', avatar: 'face.png', renderer: 'still', rig: { mediaKey: 'stale.glb' } };
+  fetchAvatarLibrary.mockResolvedValue(stored);
+  patchAvatarChannel.mockImplementation(patchStored);
+  renderPanel({
+    appearanceRequest: {
+      index: 0,
+      needsRigPrompt: true,
+      rigError: 'This 3D model is missing the facial animation shapes needed for talking and blinking. Rebuild it with the 3D avatar builder.',
+      seq: 1,
+    },
+  });
+
+  const drawer = await screen.findByRole('dialog', { name: 'Channel Appearance' });
+  expect(within(drawer).getByRole('alert')).toHaveTextContent('facial animation shapes');
+  expect(within(drawer).getByText(/Pick a saved humanoid or switch to Build from portrait/)).toBeInTheDocument();
+  expect(within(drawer).getByRole('button', { name: 'Still portrait' })).toHaveAttribute('aria-pressed', 'true');
+
+  fireEvent.click(within(drawer).getByRole('tab', { name: 'Build from portrait' }));
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Use built 3D avatar' }));
+
+  await waitFor(() => expect(patchAvatarChannel).toHaveBeenCalledWith(0, { renderer: 'rigged', rig: { mediaKey: 'rebuilt.glb' } }, { silent: true }));
+  await waitFor(() => expect(within(drawer).getByRole('button', { name: '3D avatar' })).toHaveAttribute('aria-pressed', 'true'));
+  expect(within(drawer).queryByRole('alert')).toBeNull();
+  expect(within(drawer).queryByText(/Pick a saved humanoid or switch to Build from portrait/)).toBeNull();
+});
+
+it('keeps still renderer and shows replacement guidance when clicking 3D avatar inside the drawer fails validation on a stale rig', async () => {
+  stored = library();
+  stored.channels[0] = { label: 'Lead', avatar: 'face.png', renderer: 'still', rig: { mediaKey: 'stale.glb' } };
+  fetchAvatarLibrary.mockResolvedValue(stored);
+  patchAvatarChannel.mockRejectedValueOnce(new Error('OpenXR targets missing')).mockImplementationOnce(patchStored);
+  renderPanel();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Appearance for channel 1' }));
+  const drawer = screen.getByRole('dialog', { name: 'Channel Appearance' });
+  fireEvent.click(within(drawer).getByRole('button', { name: '3D avatar' }));
+
+  expect(await within(drawer).findByRole('alert')).toHaveTextContent('facial animation shapes');
+  expect(within(drawer).getByText(/Pick a saved humanoid or switch to Build from portrait/)).toBeInTheDocument();
+  expect(within(drawer).getByRole('button', { name: 'Still portrait' })).toHaveAttribute('aria-pressed', 'true');
+
+  fireEvent.click(within(drawer).getByRole('tab', { name: 'Build from portrait' }));
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Use built 3D avatar' }));
+
+  await waitFor(() => expect(patchAvatarChannel).toHaveBeenLastCalledWith(0, { renderer: 'rigged', rig: { mediaKey: 'rebuilt.glb' } }, { silent: true }));
+  await waitFor(() => expect(within(drawer).getByRole('button', { name: '3D avatar' })).toHaveAttribute('aria-pressed', 'true'));
 });

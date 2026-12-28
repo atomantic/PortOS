@@ -66,7 +66,7 @@ it('asks first, deletes the file, and saves the script without it', async () => 
   fireEvent.click(question.getByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(page.body).toBe(without));
   expect(api.deleteVideoHistoryItem).toHaveBeenCalledWith('old', expect.objectContaining({ force: true }));
-  expect(page.onSave.mock.calls).toEqual([[without]]);
+  await waitFor(() => expect(page.onSave.mock.calls).toEqual([[without]]));
 });
 
 // Uniquely catches a delete saving the director's other unsaved edits for them.

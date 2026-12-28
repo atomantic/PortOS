@@ -1,6 +1,6 @@
 // Starts image generation from a prompt on the dashboard.
 
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { generateImage } from '../../../services/apiImageVideo.js';
 import { Link, useNavigate } from '../../../lib/router/index.js';
 import { Sparkles, Pencil, ChevronDown, ChevronRight } from '../../icons';
@@ -13,6 +13,7 @@ import { useLocalStoragePersisted } from '../../../hooks/useLocalStorageBool';
 import useMounted from '../../../hooks/useMounted';
 import ResolutionField from '../../media/ResolutionField';
 import MediaJobThumb from '../../pipeline/MediaJobThumb';
+import RenderPracticeOffer from '../../meatspace/post/RenderPracticeOffer.jsx';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
 import toast from '../../ui/Toast';
 
@@ -36,9 +37,12 @@ export default function QuickImagePrompt() {
   // final image, exactly like the Universe asset slots. `filename` only →
   // sync external backend returned a completed render directly.
   const [job, setJob] = useState(null);
+  const [jobStatus, setJobStatus] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const navigate = useNavigate();
+  const handleJobStatus = useCallback((status) => { setJobStatus(status); }, []);
+  const isJobActive = Boolean(job?.jobId) && (jobStatus === 'queued' || jobStatus === 'running');
 
   // Every row is selectable — the endpoint already drops universes with no
   // style tokens. Failure is non-fatal: the picker stays hidden and the widget
@@ -97,9 +101,11 @@ export default function QuickImagePrompt() {
       // wipe out new input on resolve.
       setPrompt((current) => (current === text ? '' : current));
       if (result.jobId) {
+        setJobStatus(null);
         setJob({ jobId: result.jobId, filename: null });
         toast.success('Image queued');
       } else if (result.filename) {
+        setJobStatus(null);
         setJob({ jobId: null, filename: result.filename });
         toast.success('Image generated');
       }
@@ -127,11 +133,14 @@ export default function QuickImagePrompt() {
 
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-4 h-full flex flex-col min-h-0 overflow-y-auto">
-      <div className="flex items-center justify-between mb-3 shrink-0">
-        <h2 className="text-sm font-semibold text-white">Quick Image</h2>
-        <Link to="/media/image" className="text-xs text-gray-500 hover:text-port-accent transition-colors">
-          Image Gen &rarr;
-        </Link>
+      <div className="flex items-center justify-between gap-2 mb-3 shrink-0 flex-wrap">
+        <h2 className="text-sm font-semibold text-port-text">Quick Image</h2>
+        <div className="flex items-center gap-2 flex-wrap">
+          {isJobActive && <RenderPracticeOffer />}
+          <Link to="/media/image" className="text-xs text-port-text-muted hover:text-port-accent transition-colors">
+            Image Gen &rarr;
+          </Link>
+        </div>
       </div>
       <form onSubmit={handleGenerate} className="flex flex-col gap-2 flex-1 min-h-0">
         <label htmlFor="quick-image-prompt" className="sr-only">Image prompt</label>
@@ -256,6 +265,7 @@ export default function QuickImagePrompt() {
               fallbackFilename={job.jobId ? null : job.filename}
               size="fill"
               label="Quick image"
+              onStatus={handleJobStatus}
             />
           </div>
         )}

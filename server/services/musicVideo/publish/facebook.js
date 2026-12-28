@@ -8,7 +8,7 @@
  * Like LinkedIn's share box, everything goes through Playwright locators
  * (they pierce open shadow roots), never `document` queries.
  */
-import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, opening, pasteInto, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, opening, pasteInto, pollUntil, step, waitForPageReady } from './browser.js';
 
 const label = 'Facebook';
 const HOME_URL = 'https://www.facebook.com/';
@@ -16,7 +16,7 @@ const SIGN_IN = /facebook\.com\/(?:login|checkpoint|recover|r\.php)/;
 const TEXTBOX = '[role=textbox][contenteditable=true]';
 // The composer is the dialog holding the post's text box (a notification can be another dialog).
 const COMPOSER = `[role=dialog]:visible:has(${TEXTBOX}:visible)`;
-const COMMENT_BOX = `${TEXTBOX}[aria-label*="comment" i]`;
+export const FACEBOOK_COMMENT_BOX = `${TEXTBOX}[aria-label*="comment" i]`;
 // Drafts whose first comment was already typed: a reload of the post page must not type it twice.
 const commented = new WeakSet();
 const UPLOAD_WAIT_MS = 600_000;
@@ -42,8 +42,12 @@ async function uploadSettled(page) {
 
 async function openComposer(page) {
   await step(label, 'open Facebook', () => page.goto(HOME_URL, { waitUntil: 'domcontentloaded', timeout: T }));
-  await page.waitForTimeout(4000);
-  if (await facebookSignedOut(page)) throw loginRequired(label, 'https://www.facebook.com/login');
+  const readiness = await step(label, 'wait for Facebook', () => waitForPageReady(page, {
+    signedOut: facebookSignedOut,
+    ready: async (p) => (await p.locator('[role=button]:visible', { hasText: /on your mind/i }).count()) > 0,
+    timeoutMs: T,
+  }));
+  if (readiness === 'signed-out') throw loginRequired(label, 'https://www.facebook.com/login');
   await step(label, 'open the post composer', async () => {
     await page.locator('[role=button]:visible', { hasText: /on your mind/i }).first().click({ timeout: T });
     await page.locator(`${COMPOSER} ${TEXTBOX}`).first().waitFor({ timeout: T });
@@ -85,7 +89,7 @@ async function labelAsAi(composer) {
 }
 
 /** Type `text` into the open post's comment box (never sent: the director presses Enter). */
-export const typeFacebookComment = (page, text) => pasteInto(page, page.locator(COMMENT_BOX).first(), text);
+export const typeFacebookComment = (page, text) => pasteInto(page, page.locator(FACEBOOK_COMMENT_BOX).first(), text);
 
 /** Whether a page shows Facebook's sign-in form instead of the signed-in site. */
 export const facebookSignedOut = async (page) => SIGN_IN.test(page.url()) || (await page.locator('input[name=pass]').count()) > 0;
@@ -95,13 +99,10 @@ export const facebookAdapter = {
   async prepare(page, payload) {
     await openComposer(page);
     if (payload.video) await attachVideo(page, payload.video);
-    if (payload.video) await step(label, 'wait for the upload', async () => {
-      const deadline = Date.now() + UPLOAD_WAIT_MS;
-      while (!(await uploadSettled(page))) {
-        if (Date.now() > deadline) throw new Error('the upload did not finish');
-        await page.waitForTimeout(2000);
-      }
-    });
+    if (payload.video) await step(label, 'wait for the upload', () => pollUntil(
+      () => uploadSettled(page),
+      { timeoutMs: UPLOAD_WAIT_MS, pollMs: 2000, timeoutMessage: 'the upload did not finish' },
+    ));
     const composer = page.locator(COMPOSER).last();
     const caption = composer.locator(`${TEXTBOX}:visible`).first();
     // Facebook replaces the post editor during upload and can drop later paragraphs.

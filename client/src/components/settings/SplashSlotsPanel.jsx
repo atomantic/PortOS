@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { Link } from '../../lib/router/index.js';
 import RuntimeInstance from './RuntimeInstance.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 import { SPLASH_MODELS, SPLASH_CONTEXT_WINDOWS, SPLASH_CACHE_DISK_GIB_OPTIONS, isLocalSplashModelId, splashModelById } from '../../../../server/lib/splashRuntime.js';
 import { saveSplashSlot, removeSplashSlot, controlSplashSlot, cancelSplashSlot } from '../../services/apiLocalLlm.js';
+import { invalidateProviderCatalog } from '../../hooks/useProviderCatalog.js';
 import SplashPresetAction, { SplashLinkedPresets } from './SplashPresetAction.jsx';
 import { formatBytes, formatContextTokens } from '../../lib/formatters.js';
 import { FormField } from '../ui/FormField.jsx';
@@ -18,7 +20,7 @@ const input = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-2 
 function fallbackDetail(slot) {
   if (slot.state === 'port-in-use') {
     return slot.canEdit === true
-      ? `Another HTTP service is using port ${slot.port}. PortOS will not stop it. Edit this instance to choose a free port (existing provider presets pointing to port ${slot.port} will need to be updated), or remove the saved configuration.`
+      ? `Another HTTP service is using port ${slot.port}. PortOS will not stop it. Edit this instance to choose a free port (linked Splash presets move automatically), or remove the saved configuration.`
       : `Port ${slot.port} is occupied, but PortOS could not verify whether the listener is a stalled Splash server or another process. PortOS keeps this configuration to protect served model files. Stop the listener or wait for it to respond, then refresh.`;
   }
   if (slot.state === 'not-ready') {
@@ -89,10 +91,12 @@ export default function SplashSlotsPanel({ resource, blocked }) {
   const [editingPort, setEditingPort] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [moveNotice, setMoveNotice] = useState(null);
   const { isConfirming: isConfirmingDelete, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const run = async (label, operation) => {
     setBusy(label);
     setError('');
+    setMoveNotice(null);
     try { await operation(); await refresh(); }
     catch (err) { setError(err.message); }
     finally { setBusy(''); }
@@ -131,14 +135,61 @@ export default function SplashSlotsPanel({ resource, blocked }) {
       {data.localModels === null && <p className="text-xs text-port-warning">Could not read the local Ollama model store. Refresh to retry.</p>}
       {!data.installed && <p className="text-xs text-port-warning">Install or update primary Splash before configuring instances.</p>}
       {(busy || bundleOperation) && <p role="status" className="text-sm text-port-text-muted">{busy || bundleOperation?.message || 'Splash operation in progress'}…</p>}
+      {moveNotice && (() => {
+        const hasIssue = moveNotice.skippedPresetIds.length > 0
+          || moveNotice.migrationStatus === 'failed'
+          || moveNotice.migrationStatus === 'partial'
+          || Boolean(moveNotice.migrationError);
+        return (
+          <p
+            role="status"
+            className={`rounded-lg border px-3 py-2 text-xs ${hasIssue ? 'border-port-warning/30 bg-port-warning/10 text-port-warning' : 'border-port-success/30 bg-port-success/10 text-port-success'}`}
+          >
+            {moveNotice.skippedPresetIds.length > 0 ? (
+              <>
+                Moved instance from port {moveNotice.fromPort} to port {moveNotice.toPort}.{' '}
+                {moveNotice.migratedPresets > 0
+                  ? `Migrated ${moveNotice.migratedPresets} linked Splash ${moveNotice.migratedPresets === 1 ? 'preset' : 'presets'}, but ${moveNotice.skippedPresetIds.length} could not be updated automatically (${moveNotice.skippedPresetIds.join(', ')}).`
+                  : `${moveNotice.skippedPresetIds.length} linked Splash ${moveNotice.skippedPresetIds.length === 1 ? 'preset' : 'presets'} could not be updated automatically (${moveNotice.skippedPresetIds.join(', ')}).`}
+                {moveNotice.migrationError ? ` ${moveNotice.migrationError}` : ''}{' '}
+                <Link className="text-port-accent underline" to="/ai">Review in Providers</Link>
+              </>
+            ) : hasIssue ? (
+              <>
+                Moved instance from port {moveNotice.fromPort} to port {moveNotice.toPort}, but linked Splash preset migration failed
+                {moveNotice.migrationError ? `: ${moveNotice.migrationError}` : '.'}{' '}
+                <Link className="text-port-accent underline" to="/ai">Review in Providers</Link>
+              </>
+            ) : moveNotice.migratedPresets > 0 ? (
+              <>Moved instance from port {moveNotice.fromPort} to port {moveNotice.toPort} and migrated {moveNotice.migratedPresets} linked Splash {moveNotice.migratedPresets === 1 ? 'preset' : 'presets'}.</>
+            ) : (
+              <>Moved instance from port {moveNotice.fromPort} to port {moveNotice.toPort}. No linked Splash presets needed migration.</>
+            )}
+          </p>
+        );
+      })()}
       {data.lastError && !data.lastErrorPort && <p role="alert" className="text-xs text-port-error">{data.lastError}</p>}
       {(error || loadError) && <p role="alert" className="text-xs text-port-error">{error || loadError.message}</p>}
       {editing && (
         <form className="space-y-3 rounded-xl border border-port-border bg-port-card p-4" onSubmit={event => {
           event.preventDefault();
           if (data.slots.some(slot => slot.port === draft.port && slot.port !== editingPort)) { setError('Choose a distinct port.'); return; }
-          const payload = editingPort !== null && editingPort !== draft.port ? { ...draft, previousPort: editingPort } : draft;
-          void run('Saving instance', async () => { await saveSplashSlot(payload); closeForm(); });
+          const moving = editingPort !== null && editingPort !== draft.port;
+          const payload = moving ? { ...draft, previousPort: editingPort } : draft;
+          void run('Saving instance', async () => {
+            const result = await saveSplashSlot(payload);
+            closeForm();
+            if (moving) {
+              invalidateProviderCatalog();
+              const skippedPresetIds = Array.isArray(result?.skippedPresetIds) ? result.skippedPresetIds : [];
+              const migratedPresets = Number.isInteger(result?.migratedPresets)
+                ? result.migratedPresets
+                : (Array.isArray(result?.migratedPresetIds) ? result.migratedPresetIds.length : 0);
+              const migrationStatus = typeof result?.migrationStatus === 'string' ? result.migrationStatus : 'ok';
+              const migrationError = typeof result?.migrationError === 'string' && result.migrationError.trim() ? result.migrationError.trim() : null;
+              setMoveNotice({ fromPort: editingPort, toPort: draft.port, migratedPresets, skippedPresetIds, migrationStatus, migrationError });
+            }
+          });
         }}>
           <div className="grid gap-3 @min-[30rem]:grid-cols-2 @min-[52rem]:grid-cols-3">
             <FormField label="Name"><input className={input} required maxLength={80} value={draft.name} onChange={event => change('name', event.target.value)} /></FormField>
@@ -151,10 +202,10 @@ export default function SplashSlotsPanel({ resource, blocked }) {
             <FormField label="SSD cache quota"><select className={input} value={draft.cacheDiskGib} onChange={event => change('cacheDiskGib', event.target.value === 'auto' ? 'auto' : Number(event.target.value))}>{SPLASH_CACHE_DISK_GIB_OPTIONS.map(size => <option key={size} value={size}>{size === 'auto' ? 'Automatic (runtime default)' : `${size} GiB`}</option>)}</select></FormField>
           </div>
           {editingSlot?.state === 'port-in-use' && (
-            <p className="text-xs text-port-warning">Port {editingSlot.port} is currently occupied by another process. Enter a free port to move this configuration without affecting the external process. Existing provider presets bound to port {editingSlot.port} will need to be updated after moving.</p>
+            <p className="text-xs text-port-warning">Port {editingSlot.port} is currently occupied by another process. Enter a free port to move this configuration without affecting the external process. Linked Splash presets will move to the new port automatically.</p>
           )}
           {editingPort !== null && draft.port !== editingPort && (
-            <p className="text-xs text-port-warning">Moving this instance from port {editingPort} to port {draft.port} does not update existing provider presets bound to port {editingPort}. Update those presets in Providers after saving.</p>
+            <p className="text-xs text-port-text-muted">Moving this instance from port {editingPort} to port {draft.port} will automatically move linked Splash presets to port {draft.port}.</p>
           )}
           {localSelected && <LocalSplashInfo model={selectedLocal} />}
           <div className="flex gap-2"><button className={btn} type="submit" disabled={formLocked || (localSelected && !selectedLocal)}>Save instance</button><button className={btn} type="button" onClick={closeForm}>Cancel</button></div>

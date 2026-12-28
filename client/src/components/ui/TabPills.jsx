@@ -33,6 +33,7 @@ import { useRef, useEffect, useLayoutEffect, useState, useCallback, useId } from
 import { ChevronLeft, ChevronRight, Loader2 } from '../icons';
 import SectionErrorBoundary from '../SectionErrorBoundary';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
+import { SurfaceVisibilityContext, useSurfaceVisible } from '../../hooks/useSurfaceVisibility.js';
 
 const SIZE = {
   xs: { text: 'text-[11px]', icon: 11, padding: 'px-2 py-2', gap: 'gap-1' },
@@ -115,11 +116,18 @@ export function TabPanel({
   resetKey,
   ref,
   id,
+  hidden,
   'aria-labelledby': ariaLabelledBy,
   'aria-label': ariaLabel,
   ...rest
 }) {
-  if (tabId == null) return <div ref={ref} id={id} {...rest}>{children}</div>;
+  const parentVisible = useSurfaceVisible();
+  const content = (
+    <SurfaceVisibilityContext value={parentVisible && !hidden}>
+      {children}
+    </SurfaceVisibilityContext>
+  );
+  if (tabId == null) return <div ref={ref} id={id} hidden={hidden} {...rest}>{content}</div>;
   const resolvedId = id ?? (prefix != null ? tabPanelId(prefix, tabId) : undefined);
   const resolvedLabelledBy = ariaLabelledBy !== undefined
     ? (ariaLabelledBy || undefined)
@@ -130,14 +138,15 @@ export function TabPanel({
       ref={ref}
       role="tabpanel"
       id={resolvedId}
+      hidden={hidden}
       aria-labelledby={resolvedLabelledBy}
       aria-label={ariaLabel}
     >
       {isolate ? (
         <SectionErrorBoundary variant="panel" label={errorLabel} resetKey={resetKey ?? tabId}>
-          {children}
+          {content}
         </SectionErrorBoundary>
-      ) : children}
+      ) : content}
     </div>
   );
 }

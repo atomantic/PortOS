@@ -230,4 +230,18 @@ describe('getAppStatusSummary', () => {
       unmanaged: 1,
     });
   });
+
+  it('forwards optional timeoutMs through getAppStatusSummary and getAppStatuses to PM2 reads', async () => {
+    setApps({ id: 'web', name: 'Web', type: 'express', pm2ProcessNames: ['web'] });
+    mocks.processes = [{ name: 'web', status: 'online' }];
+
+    await getAppStatuses({ timeoutMs: 1500 });
+    expect(listProcessesStrict).toHaveBeenLastCalledWith(null, { timeoutMs: 1500 });
+
+    await getAppStatusSummary({ timeoutMs: 1500 });
+    expect(listProcessesStrict).toHaveBeenLastCalledWith(null, { timeoutMs: 1500 });
+
+    await getAppStatusSummary();
+    expect(listProcessesStrict).toHaveBeenLastCalledWith(null);
+  });
 });

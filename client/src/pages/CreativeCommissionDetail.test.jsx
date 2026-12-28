@@ -13,6 +13,24 @@ import { render, screen, waitFor, act, fireEvent, within } from '@testing-librar
 import { MemoryRouter, Route, Routes, Link } from '../lib/router/index.js';
 import { SatPhoneFaceplate } from '../components/voice/SatPhoneFaceplate.jsx';
 import { useImperativeHandle } from 'react';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../components/meatspace/post/RenderPracticeOffer.jsx';
+
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(() => Promise.resolve({ features: [] })),
+  getPostStats: vi.fn(() => Promise.resolve({ completedToday: true })),
+  reportPostFunnelStep: vi.fn(),
+}));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 
 const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../services/socket', () => ({
@@ -661,5 +679,48 @@ describe('CreativeCommissionDetail on a device without host control (#26473)', (
     await act(async () => { render(<MemoryRouter><CreativeCommissionDetail /></MemoryRouter>); });
     expect(await screen.findByText('Use the PortOS computer or sign in')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+});
+
+describe('CreativeCommissionDetail — RenderPracticeOffer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    __resetInstanceFeatureCache();
+    __resetRenderPracticeOfferCache();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    getCommission.mockResolvedValue(COMMISSION);
+    getCreativeDirectorProjectsByIds.mockResolvedValue([]);
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows RenderPracticeOffer while a manual commission run is in flight and hides it when idle', async () => {
+    let resolveRun;
+    runCommissionNow.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveRun = resolve; }),
+    );
+
+    await renderPage();
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: `Run commission ${COMMISSION.name} now` }));
+    const offerLink = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(offerLink).toHaveAttribute('target', '_blank');
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    await act(async () => {
+      resolveRun({ status: 'started', commission: COMMISSION });
+    });
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
 });

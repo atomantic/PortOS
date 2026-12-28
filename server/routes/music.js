@@ -57,8 +57,10 @@ const router = Router();
 router.post('/mrt3', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const command = validateRequest(mrtSchema, req.body);
+  const disconnect = new AbortController();
+  onClientDisconnect(req, res, () => disconnect.abort());
   const { liveMusic } = await import('../services/music/mrt3.js');
-  res.json(await liveMusic(command));
+  res.json(await liveMusic(command, { signal: disconnect.signal }));
 }));
 router.use('/suno', sunoMcp);
 

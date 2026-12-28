@@ -10,7 +10,7 @@
  * never presses Continue or Publish: sending to subscribers stays with the director.
  */
 import { escapeRegExp } from '../../../lib/textUtils.js';
-import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, pasteText, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, pasteText, step, waitForPageReady } from './browser.js';
 
 const label = 'Substack';
 const TITLE = '[data-testid="post-title"], textarea#post-title, textarea.post-title, textarea[placeholder="Title"]';
@@ -22,8 +22,12 @@ export const substackAdapter = {
   async prepare(page, payload) {
     const editorUrl = `https://${payload.publication}/publish/post?type=newsletter`;
     await step(label, 'open a new post', () => page.goto(editorUrl, { waitUntil: 'domcontentloaded', timeout: T }));
-    await page.waitForTimeout(4000);
-    if (/\/sign-?in|\/account\/login/.test(page.url())) throw loginRequired(label, editorUrl);
+    const readiness = await step(label, 'wait for the editor', () => waitForPageReady(page, {
+      signedOutUrl: /\/sign-?in|\/account\/login/,
+      readySelector: TITLE,
+      timeoutMs: T,
+    }));
+    if (readiness === 'signed-out') throw loginRequired(label, editorUrl);
     await step(label, 'write the title', async () => {
       await page.locator(TITLE).first().waitFor({ timeout: T });
       await page.locator(TITLE).first().fill(payload.title);
@@ -34,7 +38,11 @@ export const substackAdapter = {
     await step(label, 'embed the video', async () => {
       await page.locator(BODY).first().click({ timeout: T });
       await pasteText(page, BODY, payload.videoUrl);
-      await page.waitForTimeout(3000);
+      await page.waitForFunction(
+        (sel) => Boolean(document.querySelector(sel)?.querySelector('iframe[src*="youtube"], [class*="youtube"]')),
+        BODY,
+        { timeout: 3000, polling: 250 },
+      ).catch(() => {});
     });
     if (payload.body) {
       await step(label, 'write the body', async () => {

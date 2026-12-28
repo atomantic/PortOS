@@ -1,19 +1,55 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../../../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../../meatspace/post/RenderPracticeOffer.jsx';
 import QuickImagePrompt from './QuickImagePrompt';
+import CosDashboardWidget from './CosDashboardWidget.jsx';
 
 // generateImage + listUniverseStyles are the only network calls; MediaJobThumb
-// subscribes to sockets (irrelevant here) so stub it to a marker.
-const generateImage = vi.fn();
-const listUniverseStyles = vi.fn();
+// subscribes to sockets (irrelevant here) so stub it with a controllable onStatus bridge.
+const { generateImage, listUniverseStyles, postMock, mockUseSocketResource, thumbBridge } = vi.hoisted(() => ({
+  generateImage: vi.fn(),
+  listUniverseStyles: vi.fn(),
+  postMock: {
+    getInstanceFeatures: vi.fn(),
+    getPostStats: vi.fn(),
+    reportPostFunnelStep: vi.fn(),
+  },
+  mockUseSocketResource: vi.fn(),
+  thumbBridge: { onStatus: null },
+}));
 vi.mock('../../../services/apiImageVideo.js', () => ({
   generateImage: (...args) => generateImage(...args),
 }));
 vi.mock('../../../services/apiUniverseBuilder.js', () => ({
   listUniverseStyles: (...args) => listUniverseStyles(...args),
 }));
-vi.mock('../../pipeline/MediaJobThumb', () => ({ default: () => <div data-testid="job-thumb" /> }));
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../../../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
+vi.mock('../../../hooks/useSocketResource', () => ({
+  useSocketResource: (...args) => mockUseSocketResource(...args),
+}));
+vi.mock('../../../services/apiAgents.js', () => ({
+  getCosQuickSummary: vi.fn(),
+  getCosLearningSummary: vi.fn(),
+  getCosRecentTasks: vi.fn(),
+  getCosActivityCalendar: vi.fn(),
+}));
+vi.mock('../../pipeline/MediaJobThumb', () => ({
+  default: ({ onStatus }) => {
+    thumbBridge.onStatus = onStatus || null;
+    return <div data-testid="job-thumb" />;
+  },
+}));
 vi.mock('../../ui/Toast');
 
 // Settles the mount fetch before returning so no test has to remember to — a
@@ -28,11 +64,40 @@ const renderWidget = async () => {
 };
 
 beforeEach(() => {
+  vi.clearAllMocks();
   localStorage.clear();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
+  thumbBridge.onStatus = null;
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback([{ isIntersecting: true }]); }
+    disconnect() {}
+  });
   generateImage.mockReset();
   generateImage.mockResolvedValue({ jobId: 'job-1', status: 'queued' });
   listUniverseStyles.mockReset();
   listUniverseStyles.mockResolvedValue([]);
+  postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+  postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  mockUseSocketResource.mockReturnValue({
+    data: {
+      summary: {
+        today: { completed: 1, succeeded: 1, failed: 0, running: 1, timeWorked: '4m' },
+        queue: { total: 0, pendingApprovals: 0 },
+        status: { running: true, paused: false, lastEvaluation: '2026-07-13T10:00:00.000Z' },
+      },
+      learningSummary: { status: 'good', overallSuccessRate: 100, skipped: 0, totalCompleted: 1 },
+      recentTasks: { tasks: [], summary: { total: 0, succeeded: 0 } },
+      activityCalendar: { weeks: [], maxTasks: 1, summary: { totalTasks: 0, activeDays: 0, avgTasksPerActiveDay: 0 } },
+    },
+    loading: false,
+    error: null,
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('QuickImagePrompt — resolution control', () => {
@@ -127,5 +192,48 @@ describe('QuickImagePrompt — universe styling', () => {
 
     await waitFor(() => expect(generateImage).toHaveBeenCalled());
     expect(generateImage.mock.calls[0][0].prompt).toBe('a quiet harbor');
+  });
+});
+
+describe('QuickImagePrompt — RenderPracticeOffer', () => {
+  it('shows RenderPracticeOffer while an async job reports queued or running and hides it when idle or settled', async () => {
+    await renderWidget();
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Image prompt'), { target: { value: 'a neon alley' } });
+    fireEvent.click(screen.getByTitle('Generate with these settings'));
+    await screen.findByTestId('job-thumb');
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+
+    await act(async () => { thumbBridge.onStatus?.('queued'); });
+    const offerLink = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(offerLink).toHaveAttribute('target', '_blank');
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    await act(async () => { thumbBridge.onStatus?.('running'); });
+    expect(screen.getByRole('link', { name: 'One-minute drill' })).toBeInTheDocument();
+
+    await act(async () => { thumbBridge.onStatus?.('completed'); });
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+  });
+
+  it('renders at most one RenderPracticeOffer when mounted alongside CosDashboardWidget', async () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <QuickImagePrompt />
+        <CosDashboardWidget />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(listUniverseStyles).toHaveBeenCalled());
+    await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+
+    fireEvent.change(screen.getByLabelText('Image prompt'), { target: { value: 'a quiet harbor' } });
+    fireEvent.click(screen.getByTitle('Generate with these settings'));
+    await screen.findByTestId('job-thumb');
+    await act(async () => { thumbBridge.onStatus?.('running'); });
+
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
   });
 });

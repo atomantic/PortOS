@@ -367,7 +367,7 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
           <Link
             to="/system-resources/overview#file-descriptor-pressure"
             aria-label="Open file usage history"
-            className="block rounded-lg bg-port-bg/50 p-3 transition-colors hover:bg-port-bg/80 focus:outline-none focus:ring-2 focus:ring-port-accent/60"
+            className="block rounded-lg bg-port-bg/50 p-3 transition-colors hover:bg-port-bg/80 focus:outline-hidden focus:ring-2 focus:ring-port-accent/60"
           >
             <div className="flex min-w-0 items-center gap-2 mb-1">
               <Files size={14} className="hidden shrink-0 text-teal-400 @2xs:block" aria-hidden="true" />

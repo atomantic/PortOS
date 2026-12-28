@@ -183,21 +183,7 @@ export function buildCiTestPlan(changedFiles, options = {}) {
   };
 }
 
-/**
- * `--prune-browser-shards`: the impact job's second pass, after the plan step. Never fails the job: any
- * error leaves the planner's matrix in place, because ci.yml reads the pruned outputs only when set.
- */
-async function pruneBrowserShardsMain() {
-  try {
-    const { pruneBrowserShardsFromEnv } = await import('./lib/browserShardPrune.js');
-    pruneBrowserShardsFromEnv();
-  } catch (error) {
-    console.log(`🧠 Browser shard pre-filter skipped, keeping the planned shards: ${String(error?.message ?? error).split('\n')[0]}`);
-  }
-}
-
 async function main() {
-  if (process.argv.includes('--prune-browser-shards')) return pruneBrowserShardsMain();
   const eventTier = process.env.CI_EVENT_TIER;
   if (!CI_TIERS.includes(eventTier)) throw new Error(`CI_EVENT_TIER must be one of ${CI_TIERS.join(', ')}.`);
   // A pull-request checkout is GitHub's merge ref; its first parent is the base used for this exact plan.

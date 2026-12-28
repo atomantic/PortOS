@@ -150,7 +150,8 @@ export function reviewState(entry, now = new Date()) {
  * (7/30/90d), 3-day refresh retries, and ambiguous unattributed legacy entries.
  */
 function classifyReviewHistory(entry, now = new Date(), windowDays = RETENTION_WINDOW_DAYS) {
-  const cutoff = now.getTime() - windowDays * DAY_MS;
+  const nowMs = now.getTime();
+  const cutoff = nowMs - windowDays * DAY_MS;
   const stages = REVIEW_INTERVALS_DAYS.map(() => ({ reviewsTaken: 0, reviewsPassed: 0 }));
   const refresh = { reviewsTaken: 0, reviewsPassed: 0 };
   const unattributed = { reviewsTaken: 0, reviewsPassed: 0 };
@@ -163,6 +164,7 @@ function classifyReviewHistory(entry, now = new Date(), windowDays = RETENTION_W
 
   for (const h of history) {
     const t = Date.parse(h?.date ?? '');
+    if (!Number.isNaN(t) && t > nowMs) continue;
     const hasInterval = typeof h?.intervalDays === 'number' && Number.isFinite(h.intervalDays);
     const isExplicitRefresh = h?.refresh === true || (hasInterval && h.intervalDays < REVIEW_INTERVALS_DAYS[0] - 0.5);
     let reviewStageIdx = null;
@@ -266,13 +268,14 @@ export function retentionForEntry(entry, now = new Date(), windowDays = RETENTIO
   if (scheduledOnly) {
     return classifyReviewHistory(entry, now, windowDays).scheduled;
   }
-  const cutoff = now.getTime() - windowDays * DAY_MS;
+  const nowMs = now.getTime();
+  const cutoff = nowMs - windowDays * DAY_MS;
   const history = Array.isArray(entry?.reviewHistory) ? entry.reviewHistory : [];
   let taken = 0;
   let passed = 0;
   for (const h of history) {
     const t = Date.parse(h?.date ?? '');
-    if (Number.isNaN(t) || t < cutoff) continue;
+    if (Number.isNaN(t) || t < cutoff || t > nowMs) continue;
     taken += 1;
     if (h.passed) passed += 1;
   }

@@ -37,7 +37,7 @@ const health = message => ({
   overallHealth: 'warning',
   warnings: [{ type: 'process', message }],
   system: {
-    uptimeFormatted: '1h',
+    uptimeFormatted: message,
     memory: { usagePercent: 30, usedFormatted: '3 GB', totalFormatted: '10 GB' },
     cpu: { usagePercent: 5, cores: 4, loadAvg1m: 0.2 },
     disk: null,
