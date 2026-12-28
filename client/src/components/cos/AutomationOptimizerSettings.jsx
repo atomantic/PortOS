@@ -86,7 +86,12 @@ export default function AutomationOptimizerSettings() {
   const [running, setRunning] = useState(false);
 
   if (loading && !state) return <p role="status" className="text-xs text-port-text-muted">Loading optimizer settings…</p>;
-  if (!state) return <ListLoadError what="optimizer settings" error={error} onRetry={refetch} />;
+  if (!state) {
+    // Only a failed read alerts; an empty answer is not an error.
+    return error
+      ? <ListLoadError what="optimizer settings" error={error} onRetry={refetch} />
+      : <p role="status" className="text-xs text-port-text-muted">Optimizer settings are not available yet.</p>;
+  }
 
   const { settings, maintainer, apps } = state;
   const excluded = new Set(settings.excludedAppIds);
