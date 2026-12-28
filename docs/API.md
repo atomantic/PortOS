@@ -190,13 +190,14 @@ library by basename.
 | --- | --- |
 | `GET /sessions` | Array of live session summaries with lane counts |
 | `GET /projects` | `{ sessions, library }`: live DAW project summaries, and Music Library tracks that have no project yet |
-| `POST /projects/open-track` | The project for a library track, created from the track on first open. Send `{ trackId }` for the active take or `{ trackId, renderId }` for a specific take. `409 DAW_PROJECT_DELETED` if the project was deleted. |
+| `POST /projects/open-track` | The project for a library track, created from the track on first open. Send `{ trackId }` for the active take or `{ trackId, renderId }` for a specific take. A track whose project was deleted gets a fresh project at the same id and a higher revision, so this call is how a deleted project is opened again. |
 | `POST /sessions` | `201` and the session. Supply a `title` and optionally a `trackId` to seed an audio lane from its active take. |
 | `GET /sessions/:id` | Full session with arrangement and mixer settings, including its `revision` |
 | `PATCH /sessions/:id` | Updated session. Send the top-level fields to replace. Optional `expectedRevision` (the `revision` you read) and `client` (the editor's name, shown to other open windows) apply as in [batched edits](#batched-edits). |
 | `POST /sessions/:id/edits` | Updated session after applying a batch of [edit operations](#batched-edits) in order |
 | `DELETE /sessions/:id` | `{ id }` after soft deletion |
 | `POST /sessions/:id/import-track` | Updated session after adding aligned audio lanes at time zero |
+| `POST /sessions/:id/trust-imported-source` | Updated session. Send an empty body. `409 DAW_SOURCE_NOT_INERT` when the session holds no inert imported source to trust. This is the only call that clears `importedCodeInert`, it is meant for after you have reviewed the imported code, and it is local to this install: trusting the source starts nothing. See [DAW bundles](features/daw-bundles.md). |
 | `POST /sessions/:id/bounce` | `202 { jobId }` for the saved arrangement at submission time |
 | `GET /bounces/:jobId/events` | Media queue SSE. The `complete` event carries the export in `result`. |
 | `POST /bounces/:jobId/cancel` | Queue cancellation status |
