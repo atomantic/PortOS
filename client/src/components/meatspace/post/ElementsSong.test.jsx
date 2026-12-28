@@ -602,3 +602,110 @@ describe('ElementsSong periodic table accessibility (issue #17716)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Second line.');
   });
 });
+
+describe('ElementsSong — FillBlankMode and typed-quiz session guards', () => {
+  const lyricItem = {
+    ...item,
+    content: {
+      ...item.content,
+      lines: [
+        { text: 'Hydrogen and Helium sing.', elements: ['H', 'He'] },
+        { text: 'Hydrogen again.', elements: ['H'] },
+      ],
+    },
+  };
+
+  it('does not hijack Enter fired from a focused Back, Next, or Finish button in FillBlankMode', async () => {
+    render(<ElementsSong item={lyricItem} mode="fill-blank" onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+    expect(screen.getByText('1 / 2')).toBeInTheDocument();
+
+    const input1 = screen.getByLabelText('Missing elements');
+    fireEvent.change(input1, { target: { value: 'Hydrogen, Helium' } });
+    fireEvent.keyDown(input1, { key: 'Enter' });
+    await settle();
+
+    const nextBtn = screen.getByRole('button', { name: 'Next' });
+    const backBtn = screen.getByRole('button', { name: 'Back' });
+    fireEvent.keyDown(nextBtn, { key: 'Enter' });
+    fireEvent.keyDown(backBtn, { key: 'Enter' });
+    await settle();
+    expect(screen.getByText('1 / 2')).toBeInTheDocument();
+
+    fireEvent.click(nextBtn);
+    await settle();
+    expect(screen.getByText('2 / 2')).toBeInTheDocument();
+
+    const input2 = screen.getByLabelText('Missing elements');
+    fireEvent.change(input2, { target: { value: 'Hydrogen' } });
+    fireEvent.keyDown(input2, { key: 'Enter' });
+    await settle();
+
+    const finishBtn = screen.getByRole('button', { name: 'Finish' });
+    fireEvent.keyDown(finishBtn, { key: 'Enter' });
+    await settle();
+    expect(screen.getByText('2 / 2')).toBeInTheDocument();
+
+    fireEvent.click(finishBtn);
+    await settle();
+    expect(screen.getByText('Fill the Lyrics Complete')).toBeInTheDocument();
+  });
+
+  it('renders 0% instead of NaN% when FillBlankMode opens with zero eligible lines', async () => {
+    const emptyLinesItem = {
+      ...item,
+      content: {
+        ...item.content,
+        lines: [{ text: 'Instrumental intro', elements: [] }],
+      },
+    };
+    const onExitMode = vi.fn();
+    render(<ElementsSong item={emptyLinesItem} mode="fill-blank" onBack={() => {}} onExitMode={onExitMode} />);
+    await settle();
+
+    expect(screen.getByText('Fill the Lyrics Complete')).toBeInTheDocument();
+    expect(screen.getByText('0%')).toBeInTheDocument();
+    expect(screen.queryByText('NaN%')).not.toBeInTheDocument();
+    expect(screen.getByText('0 of 0 lines correct')).toBeInTheDocument();
+    expect(submitMemoryPractice).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onExitMode).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['fill-blank', 'Missing elements', 'Finish', 'Fill the Lyrics Complete'],
+    ['element-flash', 'Your answer', 'Next', 'Element Flash Complete'],
+  ])('%s: ignores repeat submit calls before advancing so only one result is recorded', async (mode, inputLabel, advanceLabel, completeHeading) => {
+    const singleItem = {
+      ...item,
+      content: {
+        ...item.content,
+        lines: [{ text: 'Hydrogen again.', elements: ['H'] }],
+        elementMap: { H: { name: 'Hydrogen', atomicNumber: 1 } },
+      },
+    };
+    render(<ElementsSong item={singleItem} mode={mode} onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+
+    const input = screen.getByLabelText(inputLabel);
+    const skipBtn = screen.getByRole('button', { name: 'Skip' });
+    // Trigger two submits in the same turn before React unmounts the controls.
+    act(() => {
+      skipBtn.click();
+      skipBtn.click();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    await settle();
+
+    fireEvent.click(screen.getByRole('button', { name: advanceLabel }));
+    await settle();
+    expect(screen.getByText(completeHeading)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Save Progress'));
+    await settle();
+    expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+    expect(submitMemoryPractice.mock.calls[0][1].results).toHaveLength(1);
+  });
+});
+
