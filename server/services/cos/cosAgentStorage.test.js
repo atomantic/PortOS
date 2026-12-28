@@ -216,6 +216,16 @@ it('requires purge confirmation and retained evidence, keeps metadata and expose
   await expect(storage.getAgentRecordingDownload(date, 'agent-example')).rejects.toMatchObject({ status: 404 });
 });
 
+it('answers 404 NOT_FOUND over HTTP when a recording directory is absent', async () => {
+  const missing = { date, id: 'agent-missing' };
+  const pin = await request(app).put('/api/data/cos/storage/pin').send({ ...missing, pinned: true });
+  expect(pin.status).toBe(404);
+  expect(pin.body).toMatchObject({ code: 'NOT_FOUND' });
+  const download = await request(app).get(`/api/data/cos/storage/recording/${missing.date}/${missing.id}`);
+  expect(download.status).toBe(404);
+  expect(download.body).toMatchObject({ code: 'NOT_FOUND' });
+});
+
 it('revalidates stale previews, pins during compression, and fails closed on unreadable live state', async () => {
   const dir = await seed();
   const stale = await storage.previewAgentStorage({});
