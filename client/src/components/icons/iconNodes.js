@@ -156,6 +156,15 @@ export const ArrowLeft = {
   ],
 };
 
+export const ArrowLeftToLine = {
+  name: 'arrow-left-to-line',
+  node: [
+    ['path', { d: 'M3 19V5' }],
+    ['path', { d: 'm13 6-6 6 6 6' }],
+    ['path', { d: 'M7 12h14' }],
+  ],
+};
+
 export const ArrowLeftRight = {
   name: 'arrow-left-right',
   node: [
@@ -171,6 +180,15 @@ export const ArrowRight = {
   node: [
     ['path', { d: 'M5 12h14' }],
     ['path', { d: 'm12 5 7 7-7 7' }],
+  ],
+};
+
+export const ArrowRightToLine = {
+  name: 'arrow-right-to-line',
+  node: [
+    ['path', { d: 'M17 12H3' }],
+    ['path', { d: 'm11 18 6-6-6-6' }],
+    ['path', { d: 'M21 5v14' }],
   ],
 };
 

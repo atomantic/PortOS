@@ -3,6 +3,7 @@ import { cleanup, render, screen, fireEvent, within, waitFor, act } from '@testi
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import ShotTimeline from './ShotTimeline.jsx';
+import { ArrowLeftToLine, Trash2 } from '../../icons';
 
 // The effect tiles paint with the render's canvas painter, which needs a real 2D canvas.
 vi.mock('../../../../../server/lib/musicVideo/musicVideoGlitchCanvas.js', () => ({ createMusicVideoGlitchPainter: () => () => {} }));
@@ -50,6 +51,21 @@ describe('ShotTimeline', () => {
     // A shot with no time is still reachable, apart from the clock.
     fireEvent.click(within(screen.getByRole('group', { name: 'Shots off the timeline' })).getByRole('button', { name: 'Shot s3' }));
     expect(onOpenShot).toHaveBeenLastCalledWith(project.scenes[2]);
+  });
+
+  // #27408: below 60rem the toolbar drops the text, so each icon-only action keeps its accessible name and tooltip, and Remove shot keeps its danger tone.
+  it('names and titles each icon-only toolbar action and keeps the danger tone on Remove shot', () => {
+    const shotActions = [
+      { id: 'merge-previous', label: 'Merge with previous', icon: ArrowLeftToLine, title: 'Shot s2: merge with the previous shot', onSelect: () => {} },
+      { id: 'remove', label: 'Remove shot', icon: Trash2, tone: 'danger', title: 'Shot s2: delete it', onSelect: () => {} },
+    ];
+    render(<ShotTimeline project={project} activeSceneId="s2" shotName={shotName} onOpenShot={() => {}} onSeek={() => {}}
+      shotActions={shotActions} onReorder={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Merge with previous' })).toHaveAttribute('title', 'Shot s2: merge with the previous shot');
+    expect(screen.getByRole('button', { name: 'Remove shot' })).toHaveClass('text-port-error');
+    expect(screen.getByRole('button', { name: 'Move earlier' })).toHaveAttribute('title', 'Move shot earlier in the timeline');
+    expect(screen.getByRole('button', { name: 'Move later' })).toHaveAttribute('title', 'Move shot later in the timeline');
+    expect(screen.getByRole('group', { name: 'Reorder shot' })).toBeInTheDocument();
   });
 
   // Uniquely catches the ruler seeking to the wrong song time at a zoom, and a zoom that loses the playhead.

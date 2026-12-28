@@ -57,7 +57,8 @@ supported avatar still appear as capsule figures.
 
 To join two shots, select one and use **Merge with previous** or **Merge with
 next** on the Timeline toolbar or in the Shots panel's **More shot actions**
-menu. The other shot goes away, its script text joins this one, and its stills
+menu. On a narrow Timeline the toolbar shows these actions as icons; each keeps
+its name as a tooltip. The other shot goes away, its script text joins this one, and its stills
 and clips become alternate takes here. **Remove shot** deletes a shot, its takes
 and its text; the files stay in the gallery. Undo reverses both, and **Save
 script** keeps them.

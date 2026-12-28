@@ -574,6 +574,33 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     }
   }, 60000);
 
+  // #27408: on a laptop with the sidebar open, the timeline toolbar stays within two rows and the Shots lane stays in view.
+  it.each([[1280, 720], [1440, 900]])('keeps the Film timeline toolbar to two rows and the Shots lane in view at %d×%d with the sidebar open', async (width, height) => {
+    const page = await fixture.browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+    try {
+      await wireRoutes(page);
+      await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=classic-midnight&sidebar=1`, { waitUntil: 'networkidle' });
+      await page.getByRole('region', { name: 'Timeline' }).waitFor();
+      const layout = await page.evaluate(() => {
+        const toolbar = document.querySelector('[role="group"][aria-label="Zoom"]').closest('.flex-wrap');
+        const controls = [...toolbar.querySelectorAll('button, output')].filter((el) => el.getBoundingClientRect().width > 1);
+        // Controls in one row differ by a few pixels of baseline, so a new row starts only after a 10px gap.
+        const tops = controls.map((el) => el.getBoundingClientRect().top).sort((x, y) => x - y);
+        const rows = tops.filter((top, i) => i === 0 || top - tops[i - 1] > 10).length;
+        const lane = document.querySelector('[role="group"][aria-label="Shots"]').getBoundingClientRect();
+        const pane = document.querySelector('[role="group"][aria-label="Shots"]').closest('[data-pane-id]')?.getBoundingClientRect();
+        const bottomLimit = Math.min(window.innerHeight, pane?.bottom ?? Infinity);
+        return { rows, laneTop: lane.top, laneBottom: lane.bottom, bottomLimit, sidebarLeft: document.querySelector('main').getBoundingClientRect().left };
+      });
+      expect(layout.sidebarLeft).toBeGreaterThanOrEqual(255);
+      expect(layout.rows).toBeLessThanOrEqual(2);
+      expect(layout.laneTop).toBeGreaterThanOrEqual(0);
+      expect(layout.laneBottom).toBeLessThanOrEqual(layout.bottomLimit + 0.5);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+
   it('supports pointer tab drag-to-dock, splitter dragging, rail collapse, and mobile fallback', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     try {
