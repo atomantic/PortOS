@@ -420,7 +420,7 @@ describe('ActiveProcessingWidget — RenderPracticeOffer', () => {
     expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render' });
     // PostPromptShown reports from a passive useEffect, which can flush after the link commits to the DOM.
     await waitFor(() => expect(mockReportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
   });

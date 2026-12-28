@@ -97,7 +97,7 @@ describe('MediaJobsQueue — RenderPracticeOffer', () => {
     const link = await screen.findByRole('link', { name: 'One-minute drill' });
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/media/image' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render' });
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
