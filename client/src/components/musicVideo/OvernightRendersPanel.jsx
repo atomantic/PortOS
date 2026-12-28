@@ -10,7 +10,7 @@ const BUTTON = 'inline-flex min-h-[44px] items-center gap-1 rounded border borde
 const STATUS_LABEL = { queued: 'Waiting', running: 'Rendering', completed: 'Done', failed: 'Failed', canceled: 'Canceled' };
 
 /** Local models that take a shot's clip references: LTX 2.5 (References) and FastH3 Omni. */
-export const overnightModels = (models = []) => models.filter((model) => model.runtime === 'ltx25' || model.fastvideoFamily === 'fasth3omni');
+const overnightModels = (models = []) => models.filter((model) => model.runtime === 'ltx25' || model.fastvideoFamily === 'fasth3omni');
 
 /** The next moment a "HH:MM" clock time comes round, at or after `after`. */
 export function nextClockTime(clock, after = new Date()) {

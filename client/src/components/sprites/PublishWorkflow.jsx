@@ -26,7 +26,7 @@ const DEFAULT_COMPILE_GEOMETRY = Object.freeze({
   targetMaxWidth: 86,
 });
 
-export function geometryForCellSize(currentGeometry, requestedCellSize) {
+function geometryForCellSize(currentGeometry, requestedCellSize) {
   if (!Number.isInteger(requestedCellSize)) return {};
   const base = Number.isInteger(currentGeometry?.cellSize)
     ? currentGeometry

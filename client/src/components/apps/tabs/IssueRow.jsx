@@ -40,7 +40,7 @@ function issueRowTint(issue) {
  * A label with no color — or a color we can't parse — gets no inline style, so
  * the chip keeps its own neutral look (the `muted` Pill tone on a row chip).
  */
-export function LabelChip({ label }) {
+function LabelChip({ label }) {
   const { theme } = useThemeContext();
   const style = chipColors(label.color, theme?.mode);
   return (

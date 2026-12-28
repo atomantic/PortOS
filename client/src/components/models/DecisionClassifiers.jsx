@@ -19,7 +19,7 @@ import { publishInstanceFeatures, useInstanceFeatures } from '../../hooks/useIns
 import { useSocketResource } from '../../hooks/useSocketResource';
 
 // Selection is route-backed and stays discoverable while integrations are off.
-export const CLASSIFIERS = [
+const CLASSIFIERS = [
   { id: 'jev', label: LOCAL_MODEL_ENGINES.jev.name, icon: Scale },
   { id: 'laya-mlx', label: LOCAL_MODEL_ENGINES['laya-mlx'].name, icon: Gauge },
   { id: 'embedding-head', label: LOCAL_MODEL_ENGINES['embedding-head'].name, icon: Sigma },

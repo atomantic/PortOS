@@ -19,7 +19,7 @@ export const MAX_MIDI_BYTES = 8 * 1024 * 1024;
 const safeName = (title) => (String(title || '').trim().replace(/[^a-z0-9 _-]+/gi, '').trim().replace(/\s+/g, '-') || 'portos-synth').slice(0, 80);
 
 /** Convert MIDI bytes and describe what was kept and left out. */
-export function convertMidi(bytes, { title, quantizeSubdivision }) {
+function convertMidi(bytes, { title, quantizeSubdivision }) {
   const parsed = parseMidiFile(bytes);
   const result = midiToSynthScore(parsed, { title, quantizeSubdivision });
   const lost = result.dropped.notes

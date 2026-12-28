@@ -13,7 +13,7 @@ import CastAndSetsItemActions from './CastAndSetsItemActions.jsx';
 const imageSource = ({ kind, filename }) => `/data/${kind === 'template' ? 'templates' : kind === 'image-ref' ? 'image-refs' : 'images'}/${encodeURIComponent(filename)}`;
 // Uploaded references and shipped templates use their own key prefixes so
 // same-named gallery images cannot take their preview route (usePreviewRoute).
-export const castAndSetsPreviewKey = ({ kind, filename }) => `${kind === 'template' ? 'template' : kind === 'image-ref' ? 'image-ref' : 'image'}:${filename}`;
+const castAndSetsPreviewKey = ({ kind, filename }) => `${kind === 'template' ? 'template' : kind === 'image-ref' ? 'image-ref' : 'image'}:${filename}`;
 
 function previewItem(ref, prompt) {
   const item = normalizeImage({ filename: ref.filename, path: imageSource(ref), prompt });

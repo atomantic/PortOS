@@ -7,9 +7,9 @@ export const PROMPT_TABS = [
   { id: 'variables', label: 'Variables', icon: Variable },
 ];
 
-export const DEFAULT_PROMPT_TAB = 'stages';
+const DEFAULT_PROMPT_TAB = 'stages';
 
-export const isPromptTab = (id) => PROMPT_TABS.some((t) => t.id === id);
+const isPromptTab = (id) => PROMPT_TABS.some((t) => t.id === id);
 
 // The canonical URL for a Prompt Manager location, or null when it already is
 // one. `/prompts` and an unknown tab land on Stages, and a pre-route `?tab=`

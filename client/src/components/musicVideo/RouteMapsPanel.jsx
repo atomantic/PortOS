@@ -14,7 +14,7 @@ import {
   draftRouteMapStops, projectRouteMaps, routeMapProblems, routeMapStopShots, shotRangesText,
 } from '../../../../server/lib/musicVideo/musicVideoRouteMaps.js';
 
-export const ROUTE_MAPS_ANCHOR = 'mv-route-maps';
+const ROUTE_MAPS_ANCHOR = 'mv-route-maps';
 const iconButtonCls = 'flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-port-border text-port-text-muted disabled:opacity-40 pointer-fine:sm:min-h-8 pointer-fine:sm:min-w-8';
 const HEADING_DEGREES = Object.fromEntries(ROUTE_MAP_HEADINGS.map((heading, at) => [heading, at * 45]));
 const newStopId = () => `rstop-${uuidv4().slice(0, 8)}`;

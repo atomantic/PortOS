@@ -14,7 +14,7 @@ import MediaImage from '../MediaImage';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 
 // Extra pictures to draw from (a place, a prop, a face) beside the edited image.
-export const QUICK_EDIT_MAX_REFERENCES = 3;
+const QUICK_EDIT_MAX_REFERENCES = 3;
 // Instructions typed but not sent, by item key: Next, Previous and closing the viewer must not drop the text.
 const unsentInstructions = new Map();
 const thumbUrl = (filename) => `/data/images/${encodeURIComponent(filename)}`;

@@ -51,7 +51,7 @@ import useReviewerModelOptions from '../../hooks/useReviewerModelOptions.js';
 
 const TASK_DESCRIPTION_DRAFT_KEY = 'portos-cos-task-description-draft';
 const QUICK_TEMPLATES_EXPANDED_KEY = 'portos-cos-quick-templates-expanded';
-export const LAST_TARGET_APP_KEY = 'portos-cos-last-target-app';
+const LAST_TARGET_APP_KEY = 'portos-cos-last-target-app';
 const INVALID_DRAFT = Symbol('invalid task description draft');
 
 const REVIEW_PICKER_TO_PAYLOAD_KEY = {
@@ -140,7 +140,7 @@ const templateProfile = (profile) => ({
   },
 });
 
-export function createTaskAddFormState({ initialDraft, defaultApp = '', apps, queueFirst = false }) {
+function createTaskAddFormState({ initialDraft, defaultApp = '', apps, queueFirst = false }) {
   return {
     newTask: {
       description: initialDraft.description,
@@ -196,7 +196,7 @@ export function createTaskAddFormState({ initialDraft, defaultApp = '', apps, qu
   };
 }
 
-export function taskAddFormReducer(state, action) {
+function taskAddFormReducer(state, action) {
   if (action.type === 'patch') {
     const patch = typeof action.patch === 'function' ? action.patch(state) : action.patch;
     return { ...state, ...patch };

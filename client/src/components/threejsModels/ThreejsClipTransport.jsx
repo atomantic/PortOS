@@ -7,7 +7,7 @@ import { Pause, Play, Square } from '../icons';
  * selection, and the cue callback all live in the preview, so this stays a pure
  * render of the transport state and never owns a clock.
  */
-export const CLIP_SPEEDS = [0.25, 0.5, 1, 2];
+const CLIP_SPEEDS = [0.25, 0.5, 1, 2];
 
 export default function ThreejsClipTransport({
   clips,

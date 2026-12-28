@@ -6,7 +6,7 @@ import { isContinuous, isWebSpeechCapturing } from '../../services/voiceClient';
 export const ACTIVE_STAGES = new Set(['listening', 'capturing', 'handsfree']);
 
 /** Where the widget rests between turns: still listening, live in hands-free mode, or idle. */
-export const restStage = ({ handsFree, webSpeechCapturing }) => {
+const restStage = ({ handsFree, webSpeechCapturing }) => {
   if (webSpeechCapturing) return 'listening';
   return handsFree ? 'handsfree' : 'idle';
 };

@@ -18,7 +18,7 @@ import { validateStudioScore } from '../../../../server/lib/songSynth/songSynthS
 import { songSynthPreview } from '../../../../server/lib/songSynth/songSynthScore.js';
 import { acquireAudioSession, resumeAudioContext } from '../../lib/audioContext.js';
 
-export const SYNTH_DEFAULT_INTENSITY = 1;
+const SYNTH_DEFAULT_INTENSITY = 1;
 const RENDER_SAMPLE_RATE = 48000;
 
 /**

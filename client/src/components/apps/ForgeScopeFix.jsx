@@ -5,7 +5,7 @@ import useForgeScopeRefresh from './useForgeScopeRefresh';
 import GitHubAccountSwitch from '../github/GitHubAccountSwitch';
 import { copyToClipboard } from '../../lib/clipboard';
 
-export const FORGE_SCOPE_MISSING_CODE = 'FORGE_TOKEN_SCOPE_MISSING';
+const FORGE_SCOPE_MISSING_CODE = 'FORGE_TOKEN_SCOPE_MISSING';
 
 /** The `{ host, scopes, command, refreshable, message }` a scope-missing API error carries, or null for any other error. */
 export const forgeScopeFailureFrom = err => (err?.code === FORGE_SCOPE_MISSING_CODE && err.context?.host

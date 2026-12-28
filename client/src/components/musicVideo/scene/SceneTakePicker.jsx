@@ -21,7 +21,7 @@ const POOL_KIND = { image: 'image', video: 'video', endImage: 'image' };
 const SLOT_FIELD = { image: 'referenceImageId', video: 'videoHistoryId', endImage: 'endImageId' };
 
 /** Which tab a pool item belongs on for this shot: its own takes, another shot's, or the floor. */
-export const poolGroup = (item, sceneId) => (!item.sceneId ? 'floor' : item.sceneId === sceneId ? 'shot' : 'others');
+const poolGroup = (item, sceneId) => (!item.sceneId ? 'floor' : item.sceneId === sceneId ? 'shot' : 'others');
 
 // The director's sort of the video's assets: ★ ingredients (good, not placed), unsorted, ✕ bad (to clean up).
 const MARK_FILTERS = [

@@ -37,7 +37,7 @@ export { FINDING_CATEGORY_LABELS as CATEGORY_LABEL } from '../../../../../server
 // `dialogue.on-the-nose` sets one (exposition / emotion-tell / relationship-report)
 // so writers get specific, actionable feedback. An unmapped subtype renders its
 // raw value; a `null` subtype renders no badge.
-export const SUBTYPE_LABEL = {
+const SUBTYPE_LABEL = {
   exposition: 'Exposition',
   'emotion-tell': 'Emotion-tell',
   'relationship-report': 'Relationship-report',

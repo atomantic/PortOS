@@ -16,7 +16,7 @@ export function takeSrc(take, nonce = 0) {
   return null;
 }
 
-export const ASPECT_CLASS = Object.freeze({
+const ASPECT_CLASS = Object.freeze({
   '16:9': 'aspect-video',
   '9:16': 'aspect-[9/16]',
   '1:1': 'aspect-square',

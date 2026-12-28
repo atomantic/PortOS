@@ -131,7 +131,7 @@ function ExampleHint({ example }) {
   return <div className="text-xs text-gray-600 mt-3 italic">e.g. &quot;{example}&quot;</div>;
 }
 
-export function MissedExamplesDisplay({ examples }) {
+function MissedExamplesDisplay({ examples }) {
   if (!examples?.length) return null;
   return (
     <div className="pt-2 border-t border-port-border">

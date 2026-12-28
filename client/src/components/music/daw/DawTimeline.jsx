@@ -30,7 +30,7 @@ export const MIN_PX_PER_SEC = 4;
 export const MAX_PX_PER_SEC = 200;
 export const clampPxPerSec = (value) => Math.min(MAX_PX_PER_SEC, Math.max(MIN_PX_PER_SEC, value));
 
-export function timelineHeaderPx(container) {
+function timelineHeaderPx(container) {
   const corner = container?.querySelector('[data-daw-corner]');
   const measured = corner?.getBoundingClientRect?.().width ?? 0;
   if (measured > 0) return measured;

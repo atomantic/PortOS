@@ -1,7 +1,7 @@
 import { MUSIC_VIDEO_FRAME_FITS } from '../../../lib/musicVideoLayers.js';
 import { matchesMusicVideoAspect } from '../../../../../server/lib/musicVideo/musicVideoAspect.js';
 
-export const FRAME_FIT_LABELS = Object.freeze({
+const FRAME_FIT_LABELS = Object.freeze({
   fill: 'Zoom to fill',
   still: 'Keep ratio, still at the edges',
   vhs: 'Keep ratio, VHS edges',

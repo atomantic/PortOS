@@ -19,7 +19,7 @@ import {
 } from './createShellTerminal';
 import { attachDictationBridge } from '../../lib/terminalDictation';
 
-export const ITERM_SHELL_PATH = '/shell/iterm';
+const ITERM_SHELL_PATH = '/shell/iterm';
 
 /**
  * useItermSession — socket + terminal state for the Shell page's iTerm2 view

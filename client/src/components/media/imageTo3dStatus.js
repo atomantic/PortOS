@@ -5,7 +5,7 @@
 // (Media3DDetail) can't drift out of sync (they already had, before this).
 // Mirrors the `sceneStatus.js` precedent for the creative-director runner.
 
-export const IMAGE_TO_3D_STATUS = Object.freeze({
+const IMAGE_TO_3D_STATUS = Object.freeze({
   ready: { label: 'Ready', className: 'text-port-success' },
   generating: { label: 'Rendering on-device…', className: 'text-port-accent' },
   draft: { label: 'Queued', className: 'text-gray-400' },

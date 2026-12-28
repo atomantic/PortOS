@@ -6,7 +6,7 @@ import useSwapFocus from '../../../hooks/useSwapFocus.js';
 const BTN = 'inline-flex min-h-[44px] items-center gap-1 rounded px-2 py-1 text-xs disabled:opacity-50 pointer-fine:sm:min-h-0';
 
 /** How many of a shot's takes are neither its selected frame, end frame nor clip, nor already rejected. */
-export const unusedTakeCount = (scene) => (Array.isArray(scene?.takes) ? scene.takes : [])
+const unusedTakeCount = (scene) => (Array.isArray(scene?.takes) ? scene.takes : [])
   .filter((take) => take?.takeId && TAKE_SLOT[take.kind] && take.status !== 'rejected' && scene[TAKE_SLOT[take.kind]] !== take.assetId).length;
 
 /**

@@ -18,7 +18,7 @@ export const DAW_ARRANGE_LAYOUT = createDockSplit('root', 'row', [
 ], [0.21, 0.51, 0.28]);
 
 /** Mix-focused layout: wide Arrangement over tall Mixer + Inspector/Code/Track, compact Transport/Intel rail. */
-export const DAW_MIX_LAYOUT = createDockSplit('root', 'row', [
+const DAW_MIX_LAYOUT = createDockSplit('root', 'row', [
   createDockSplit('mix-left', 'col', [
     createDockPane('mix-transport', ['transport'], 'transport'),
     createDockPane('mix-intel', ['intel'], 'intel'),
@@ -30,7 +30,7 @@ export const DAW_MIX_LAYOUT = createDockSplit('root', 'row', [
 ], [0.21, 0.79]);
 
 /** Synth & Code layout: wide Code editor on the left beside Arrangement & Inspector/Transport/Mixer/Track. */
-export const DAW_SYNTH_LAYOUT = createDockSplit('root', 'row', [
+const DAW_SYNTH_LAYOUT = createDockSplit('root', 'row', [
   createDockPane('synth-code', ['code'], 'code'),
   createDockSplit('synth-right', 'col', [
     createDockPane('synth-arrangement', ['arrangement'], 'arrangement'),

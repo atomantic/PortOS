@@ -32,7 +32,7 @@ export function mergeUpdatedTaskInterval(schedule, taskType, interval, status) {
   };
 }
 
-export function removeFailurePark(schedule, taskType, appId) {
+function removeFailurePark(schedule, taskType, appId) {
   const config = schedule?.tasks?.[taskType];
   if (!config?.failureParks?.length) return schedule;
   return {

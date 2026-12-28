@@ -4,7 +4,7 @@ import { Loader2, Download } from '../icons';
 import { formatExecutionProfile } from './musicEngineModels.js';
 import { instrumentalHint } from './musicGenLabels.js';
 
-export const REMOTE_AUDIO_OPTIONS = Object.freeze({
+const REMOTE_AUDIO_OPTIONS = Object.freeze({
   style: ['ambient', 'cinematic', 'classical', 'electronic', 'folk', 'hip-hop', 'jazz', 'metal', 'orchestral', 'pop', 'rock', 'synthwave'],
   mood: ['bright', 'calm', 'dark', 'dreamy', 'energetic', 'hopeful', 'melancholic', 'mysterious', 'playful', 'tense', 'triumphant', 'warm'],
   tempo: ['slow', 'moderate', 'fast'],

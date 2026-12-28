@@ -86,5 +86,3 @@ export default function CoSCanvasGuard({
     </WebGLCanvasGuard>
   );
 }
-
-export { WebGLUnavailableHint };

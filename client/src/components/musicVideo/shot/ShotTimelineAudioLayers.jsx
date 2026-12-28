@@ -28,7 +28,7 @@ export const AUDIO_LAYER_ACCEPT = 'audio/*,.mp3,.wav,.m4a,.ogg,.flac';
 const roundMs = (t) => Math.round(t * 1000) / 1000;
 
 /** `t` pulled onto the nearest snap point within `tolerance` seconds, or left as is. */
-export function snapLayerStart(t, snapPoints, tolerance) {
+function snapLayerStart(t, snapPoints, tolerance) {
   let best = null;
   for (const point of [0, ...(snapPoints || [])]) {
     const gap = Math.abs(point - t);

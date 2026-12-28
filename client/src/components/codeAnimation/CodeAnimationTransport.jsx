@@ -5,7 +5,7 @@ import useMounted from '../../hooks/useMounted';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage';
 
 // Mute and volume carry over between animations.
-export const TRANSPORT_AUDIO_KEY = 'portos.codeAnimation.previewAudio';
+const TRANSPORT_AUDIO_KEY = 'portos.codeAnimation.previewAudio';
 
 const buttonCls = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-lg border border-port-border bg-port-bg px-2 text-sm text-gray-200 hover:border-port-accent disabled:cursor-not-allowed disabled:opacity-40';
 

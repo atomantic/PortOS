@@ -7,7 +7,7 @@
 import { Box, FileText, Film, Image as ImageIcon, Map as MapIcon, Network, Shirt } from '../icons';
 import { filmDevelopmentFileUrl } from '../../services/apiFilmDevelopment.js';
 
-export const FILM_DEVELOPMENT_KIND_LABELS = {
+const FILM_DEVELOPMENT_KIND_LABELS = {
   map: 'Map',
   plan: 'Plan',
   diagram: 'Diagram',

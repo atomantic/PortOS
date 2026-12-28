@@ -11,7 +11,7 @@ import { newlineWithIndent } from '../../../lib/codeIndent.js';
 import { formatBytes, formatCount } from '../../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls, primaryCls } from './blenderStyles.js';
 
-export const BLENDER_FILE_PARAM = 'bfile';
+const BLENDER_FILE_PARAM = 'bfile';
 // What the empty states and hints say for a film; the model page passes its own.
 const FILM_COPY = {
   empty: <>No source files yet. Create the starter workspace under Settings, or add <code className="font-mono">film.py</code> below.</>,

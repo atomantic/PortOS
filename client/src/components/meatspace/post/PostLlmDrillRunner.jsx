@@ -559,7 +559,7 @@ export function getPrompts(drill) {
   }
 }
 
-export function buildUnansweredLlmResponses(drillType, prompts, startIndex) {
+function buildUnansweredLlmResponses(drillType, prompts, startIndex) {
   return prompts.slice(startIndex).map((prompt, offset) => {
     const questionIndex = startIndex + offset;
     if (drillType === 'story-recall') {

@@ -28,7 +28,7 @@ import { PREVIZ_CAMERA_STYLES, PREVIZ_PAWN_COLORS, PREVIZ_VEHICLES_MAX, VEHICLE_
 import InlineStatus from '../../ui/InlineStatus';
 import DraftNumber from '../../ui/DraftNumber';
 
-export const PREVIZ_ANCHOR = 'mv-previz';
+const PREVIZ_ANCHOR = 'mv-previz';
 const selectCls = 'min-h-[44px] min-w-0 max-w-full rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-port-text pointer-fine:sm:min-h-0';
 const chipCls = (on) => `inline-flex min-h-[44px] items-center gap-1 rounded-full border px-2 text-xs pointer-fine:sm:min-h-7 ${on ? 'border-port-accent text-port-accent' : 'border-port-border text-port-text-muted'}`;
 

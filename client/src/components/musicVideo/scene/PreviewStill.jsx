@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { shotImageUrl, shotPreviewImageUrl } from './sceneImageTreatmentUrls.js';
 
 // Past this stage width the 1920px derivative would be upscaled, so the original draws instead.
-export const PREVIEW_COVER_MAX_WIDTH = 1920;
+const PREVIEW_COVER_MAX_WIDTH = 1920;
 
 // True once the element is wider than the cover derivative; the docked preview stays on it.
 export function useWiderThanCover(ref) {

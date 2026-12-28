@@ -1,6 +1,6 @@
 // One compact line naming the fix for an iTerm2 view that isn't showing
 // sessions (#8114). `state` is the bridge status (see docs/ITERM.md).
-export const ITERM_STATUS_HINTS = {
+const ITERM_STATUS_HINTS = {
   'unsupported-platform': 'iTerm2 sessions are only available on macOS.',
   'not-installed': 'iTerm2 isn’t installed in /Applications or ~/Applications.',
   'api-disabled': 'Enable iTerm2 Settings → General → Magic → Enable Python API.',

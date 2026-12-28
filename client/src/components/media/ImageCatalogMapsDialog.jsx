@@ -31,7 +31,7 @@ import { LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_LABELS } from '../../../../server/l
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // The menu offers depth and normals; cutout masks stay on the catalog 3D tab.
-export const MENU_MAP_TYPES = Object.freeze(['depth', 'normals']);
+const MENU_MAP_TYPES = Object.freeze(['depth', 'normals']);
 const EVENTS = ['catalog:primitive-changed', 'media-jobs:changed'];
 const imageUrl = (key) => `/data/images/${encodeURIComponent(key)}`;
 const sourceLabel = (map) => map.source?.model || (map.source?.mode === LOCAL_SURFACE_MAP_MODE ? 'Depth Anything' : map.source?.mode) || 'unknown model';

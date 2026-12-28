@@ -202,7 +202,7 @@ function useHarnessSelection(recommendation) {
   return { selectedOption, setSelectedHarnessId };
 }
 
-export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, onInstallRuntime, onApplied, embedded = false, configured = false }) {
+function RecommendedLocalSteps({ status, loadError, refetch, runtimes, onInstallRuntime, onApplied, embedded = false, configured = false }) {
   const [confirmation, setConfirmation] = useState(null);
   const confirmAction = (description, action, label) => {
     if (embedded) setConfirmation({ description, action, label });

@@ -13,7 +13,7 @@
  *
  * Exported so the page test can enumerate the views without a second list.
  */
-export const PROVIDER_PAGE_TABS = Object.freeze([
+const PROVIDER_PAGE_TABS = Object.freeze([
   { id: 'presets', label: 'Presets', to: '/ai/presets' },
   { id: 'harnesses', label: 'Harnesses', to: '/ai/harnesses' },
   { id: 'services', label: 'Services', to: '/ai/services' },

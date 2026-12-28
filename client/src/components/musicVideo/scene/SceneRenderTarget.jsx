@@ -134,7 +134,7 @@ const isLtx25 = (model) => /^ltx25/.test(model?.runtime || '');
  * for a lip-sync or music-driven shot the audio-to-video models PortOS hands
  * the song slice (LTX-2.x, MiniMax H3 Ref2VA). Same rule the server checks.
  */
-export const localModelChoices = (models, performance) => localMusicVideoModels(models, performance);
+const localModelChoices = (models, performance) => localMusicVideoModels(models, performance);
 
 /**
  * The local model a shot renders on unless the director picks another: the

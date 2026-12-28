@@ -32,7 +32,7 @@ const TOKEN_CLASS = {
   },
 };
 
-export function buildTokenIndex({ characters = [], places = [], objects = [] } = {}) {
+function buildTokenIndex({ characters = [], places = [], objects = [] } = {}) {
   const entries = [];
   const push = (kind, refId, label, term) => {
     if (!term || typeof term !== 'string') return;
@@ -59,7 +59,7 @@ export function buildTokenIndex({ characters = [], places = [], objects = [] } =
   return entries;
 }
 
-export function tokenizeParagraph(text, entries) {
+function tokenizeParagraph(text, entries) {
   if (!text || !entries?.length) return [];
   const lower = text.toLowerCase();
   const candidates = [];

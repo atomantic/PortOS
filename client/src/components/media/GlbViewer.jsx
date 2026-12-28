@@ -46,7 +46,7 @@ function CanvasHandle({ handleRef }) {
  * Renders the current frame and returns a PNG data URL with the backdrop
  * painted in (the canvas itself is alpha-clear) and monochrome applied.
  */
-export function captureStudioPng(handle, { background = '#000000', monochrome = false } = {}) {
+function captureStudioPng(handle, { background = '#000000', monochrome = false } = {}) {
   if (!handle?.gl) return null;
   const { gl, scene, camera } = handle;
   const gizmos = scene.children.filter((child) => child.visible && child.userData?.[GLB_POSE_HANDLES]);

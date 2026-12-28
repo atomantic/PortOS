@@ -10,7 +10,7 @@ import MediaImage from '../MediaImage.jsx';
 const NOT_LOADED = Object.freeze({ status: 'loading', pictures: [], error: null });
 
 /** The storyboard's pictures in scene order: `[{ sceneId, heading, filename }]`. */
-export function storyboardPictures(analysis) {
+function storyboardPictures(analysis) {
   const images = analysis?.sceneImages || {};
   return (analysis?.result?.scenes || []).flatMap((scene, index) => {
     const sceneId = scene.id || `scene-${index}`;

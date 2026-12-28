@@ -9,7 +9,7 @@ import { SHOT_CODE_LIMITS, isShotCodePath } from '../../../../../server/lib/musi
 import { formatCount } from '../../../lib/formatters.js';
 import { buttonCls, inputCls, labelCls } from '../blender/blenderStyles.js';
 
-export const STARTER_SCRIPT_CONTENT = `"""Starter Music Video shot script.
+const STARTER_SCRIPT_CONTENT = `"""Starter Music Video shot script.
 
 PortOS passes the output movie path ({out}) and optional shot times ({start} {end}).
 """

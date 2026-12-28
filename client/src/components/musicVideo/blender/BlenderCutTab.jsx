@@ -8,7 +8,7 @@ import { useFilmApi } from './FilmApiContext.jsx';
 import { formatCount, formatDateTime, formatDurationSec, timeAgo } from '../../../lib/formatters.js';
 import { buttonCls, noticeCls, primaryCls } from './blenderStyles.js';
 
-export const BLENDER_CUT_PARAM = 'bcut';
+const BLENDER_CUT_PARAM = 'bcut';
 const QUALITY_LABELS = { preview: 'Preview', final: 'Final' };
 const shotList = (ids) => (ids.length > 6 ? `${ids.slice(0, 6).join(', ')} and ${formatCount(ids.length - 6)} more` : ids.join(', '));
 

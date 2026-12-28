@@ -90,7 +90,7 @@ export function latestSyncAttempt(accounts) {
  * from `[]` ("loaded, and there are genuinely no accounts"). A null
  * `lastAttempt` means the view has no recorded sync attempt.
  */
-export function InboxEmptyState({ accounts, lastAttempt, hasFilters, syncing, onSync, onClearFilters, syncMode = 'unread' }) {
+function InboxEmptyState({ accounts, lastAttempt, hasFilters, syncing, onSync, onClearFilters, syncMode = 'unread' }) {
   const navigate = useNavigate();
   const lastSyncAt = lastAttempt?.lastSyncAt;
   const lastOutcome = lastAttempt?.lastSyncStatus

@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export const FIRST_TOUCH_HINT_DURATION_MS = 2500;
+const FIRST_TOUCH_HINT_DURATION_MS = 2500;
 
 /**
  * Shows a short-lived hint once, when a canvas first receives a touch gesture.

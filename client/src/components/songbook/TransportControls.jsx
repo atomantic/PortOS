@@ -19,12 +19,12 @@ import { ctrlBtnClass, activeCtrlClass, smallSelectClass } from './constants.js'
 
 // The tempo steppers move in fives — a phone user nudging 96→76 shouldn't need
 // twenty taps, and the ±1 fine trim is on the keyboard and the number input.
-export const BPM_STEP = 5;
+const BPM_STEP = 5;
 
 // Practice speeds as a percentage of the reference tempo.
-export const PERCENTS = [50, 75, 90, 100, 110];
+const PERCENTS = [50, 75, 90, 100, 110];
 
-export const COUNT_IN_OPTIONS = [0, 1, 2];
+const COUNT_IN_OPTIONS = [0, 1, 2];
 
 /**
  * Play/stop. `hasMusic` false disables it: a transport that silently does

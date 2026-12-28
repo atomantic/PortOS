@@ -2,7 +2,7 @@ import { Link } from '../../lib/router/index.js';
 import { ChevronRight } from '../icons';
 
 // What a usage row says: "Music video · Example Song · Shot 4".
-export const usageText = (u) => [u.label, u.title, u.role].filter(Boolean).join(' · ');
+const usageText = (u) => [u.label, u.title, u.role].filter(Boolean).join(' · ');
 
 /**
  * The records using one media file, each a link to where it is used (the shot,

@@ -12,7 +12,7 @@ import { Bot, Copy, ExternalLink } from '../icons';
 const CODE_WHERE_RE = /^([^\s:]+?)(?::(\d+)(?:[-:]\d+)?)?$/;
 
 /** Extract `{ path, line }` from a review finding's `where` (e.g. `scenes/s1/shot.py:4`) or `code-replace` edit. */
-export function parseCodeLocation(where, edit = null) {
+function parseCodeLocation(where, edit = null) {
   if (typeof where === 'string') {
     const match = where.trim().match(CODE_WHERE_RE);
     if (match) {
@@ -44,7 +44,7 @@ const FINDING_STATUS = { applied: 'Applied', dismissed: 'Dismissed', queued: 'Wi
 const FIELD_LABEL = { prompt: 'Clip prompt', framePrompt: 'Frame prompt', endFramePrompt: 'End frame prompt', visualIntent: 'Visual intent', label: 'Shot name' };
 
 /** A one-line description of an edit PortOS can apply, and its new text when there is one. */
-export function describeEdit(edit) {
+function describeEdit(edit) {
   if (!edit) return null;
   if (edit.type === 'shot-text') return { label: `${FIELD_LABEL[edit.field] || edit.field} of shot ${edit.sceneId}`, text: edit.value };
   if (edit.type === 'retime-shot') return { label: `Shot ${edit.sceneId} to ${edit.startSec}s–${edit.endSec}s` };

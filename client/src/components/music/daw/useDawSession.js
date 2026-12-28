@@ -16,7 +16,7 @@ import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { getDawSession, patchDawSession } from '../../../services/apiDaw.js';
 import { emptyHistory, pushHistory, redoHistory, rewriteHistory, sessionPatch, undoHistory } from './dawArrangement.js';
 
-export const AUTOSAVE_DELAY_MS = 700;
+const AUTOSAVE_DELAY_MS = 700;
 
 const knownRevision = (record) => (Number.isInteger(record?.revision) && record.revision >= 1 ? record.revision : null);
 

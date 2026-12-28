@@ -2,7 +2,7 @@ import GraphCanvas from '../graphCanvas/GraphCanvas';
 import { RECIPE_NODE_PORTS, RECIPE_PORT_LABELS } from '../../../../server/lib/storyboard/storyboardRecipe.js';
 import { jobStatusTone } from '../../lib/jobStatusTone.js';
 
-export const RECIPE_NODE_W = 200;
+const RECIPE_NODE_W = 200;
 const HEADER_H = 40;
 const PORT_GAP = 24;
 const nodeHeight = (node) => HEADER_H + Math.max(1, Object.keys(RECIPE_NODE_PORTS[node.type].inputs).length) * PORT_GAP + 12;

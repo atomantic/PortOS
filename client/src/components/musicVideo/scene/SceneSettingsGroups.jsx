@@ -69,7 +69,7 @@ function SceneOrderActions({ index, isLast, manifestOwnsShots, shotOrderOwner, o
  * Timing editor group: pre-music toggle, frame-stepped start/duration, start/end fields,
  * beat-aligned/loop checkboxes, split/merge controls, and shot order/delete actions.
  */
-export function SceneTimelineActions({
+function SceneTimelineActions({
   scene, layer, preMusic, loops, performance, timing, renderLane, project,
   position, composition, actions, fieldId, applyPatch, markDirty, saveIfDirty, moveStart, moveEnd,
 }) {

@@ -61,7 +61,7 @@ function usageExtras(row) {
   return parts.join(' · ');
 }
 
-export function ProviderCostRows({ provider }) {
+function ProviderCostRows({ provider }) {
   return (
     <>
       <tr className="border-t border-port-border text-white">
@@ -111,7 +111,7 @@ export function ProviderCostRows({ provider }) {
   );
 }
 
-export function CostReportTable({ report }) {
+function CostReportTable({ report }) {
   if (!report?.providers?.length) {
     return <div className="text-gray-500 text-sm py-4">No per-provider usage recorded in this period.</div>;
   }

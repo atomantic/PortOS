@@ -123,7 +123,7 @@ const emptyPendingCanon = () => ({ characters: [], places: [], objects: [] });
  * and create/update/delete flows. LLM expansion/refinement and rendering stay
  * separate consumers of this contract.
  */
-export const RUNS_STATUS = { LOADING: 'loading', READY: 'ready', ERROR: 'error' };
+const RUNS_STATUS = { LOADING: 'loading', READY: 'ready', ERROR: 'error' };
 
 export default function useUniverseDraft({ selectedId, goToWorld }) {
   const visitRef = useRef({ id: selectedId });

@@ -12,7 +12,7 @@ const inputClass = 'w-full rounded-lg border border-port-border bg-port-bg px-3 
 const labelClass = 'mb-1 block text-xs text-gray-400';
 
 /** The animation's own words, offered as the coding model's script. */
-export function animationScript(job) {
+function animationScript(job) {
   const input = job?.input || {};
   return [
     input.title || job?.title || '',

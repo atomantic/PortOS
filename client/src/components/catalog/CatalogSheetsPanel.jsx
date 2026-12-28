@@ -24,7 +24,7 @@ import InlineStatus from '../ui/InlineStatus';
 // Universe-canon sheets live on the payload as pointers into /data/image-refs.
 // `[variant, filename]` pairs, with the legacy pointer de-duplicated against a
 // named variant that carries the same file.
-export function pointerSheetsOf(payload) {
+function pointerSheetsOf(payload) {
   const legacy = readSheetPointer(payload, LEGACY_SHEET_VARIANT_ID);
   return listSheetPointers(payload)
     .filter(({ filename }, index) => typeof filename === 'string'

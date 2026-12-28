@@ -25,7 +25,7 @@ const MAX_NAMES = 6;
 const names = (list) => (list.length > MAX_NAMES ? `${list.slice(0, MAX_NAMES).join(', ')} and ${list.length - MAX_NAMES} more` : list.join(', '));
 
 /** The query string form of print settings, as the `print.pdf` routes read it. */
-export function printQuery(settings) {
+function printQuery(settings) {
   const flag = (v) => (v ? '1' : '0');
   return {
     paper: settings.paper,

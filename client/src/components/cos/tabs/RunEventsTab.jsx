@@ -72,7 +72,7 @@ export function summarizeEventData(data) {
  * ids are precise but not self-explanatory — "ledger-open" is meaningless until
  * you know it is the ledger that is missing something, not the run.
  */
-export const RECONCILE_FINDINGS = {
+const RECONCILE_FINDINGS = {
   'record-open': {
     label: 'Record still open',
     hint: 'The ledger holds a verdict this run record never received. Repairable.'

@@ -27,11 +27,11 @@ const themeColor = (element, name, fallback) => {
 
 const minCutGap = (totalFrames) => (totalFrames > 0 ? Math.min(1e-4, Math.max(1e-6, 1 / totalFrames)) : 1e-4);
 
-export function effectiveCuts(sample) {
+function effectiveCuts(sample) {
   return Array.isArray(sample?.cuts) && sample.cuts.length >= 2 ? sample.cuts : SINGLE_SLICE_CUTS;
 }
 
-export function maxRootForChops(sliceCount) {
+function maxRootForChops(sliceCount) {
   return Math.max(0, 128 - Math.max(1, sliceCount));
 }
 
@@ -107,7 +107,7 @@ export function computeZoomWindow(mode, cuts, focused, totalFrames) {
   return { start, end };
 }
 
-export function drawChopWaveform(ctx, pcm, { viewStart, viewEnd, cuts, focused, displayGain, colors }) {
+function drawChopWaveform(ctx, pcm, { viewStart, viewEnd, cuts, focused, displayGain, colors }) {
   const { width, height } = ctx.canvas;
   ctx.clearRect(0, 0, width, height);
   const span = Math.max(1e-6, viewEnd - viewStart);

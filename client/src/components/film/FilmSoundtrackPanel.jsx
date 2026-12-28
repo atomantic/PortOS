@@ -20,7 +20,7 @@ import VoicePicker from '../voice/VoicePicker';
 
 const NO_BROKEN_FILES = Object.freeze({});
 
-export const SOUNDTRACK_ROLES = [
+const SOUNDTRACK_ROLES = [
   { role: 'master', label: 'Master' },
   { role: 'score', label: 'Score' },
   { role: 'effects', label: 'Effects' },

@@ -108,7 +108,7 @@ function WorldGround({ center: [cx, cz], size, indoor }) {
 }
 
 /** The world's extent on the ground: its middle and a size that covers every set and path. */
-export function worldExtent(world) {
+function worldExtent(world) {
   const points = [...world.sets.map((set) => set.position), ...world.paths.flatMap((path) => path.points)];
   if (!points.length) return { center: [0, 0], size: 200 };
   const xs = points.map((p) => p[0]);

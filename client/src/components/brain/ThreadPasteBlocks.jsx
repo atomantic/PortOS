@@ -7,7 +7,7 @@ import { copyToClipboard } from '../../lib/clipboard.js';
 // at least as long as the opening one, so a block holding ``` survives.
 const BLOCK_RE = /(?:^\*\*(.+?)\*\*\n)?^(`{3,})[^\n]*\n([\s\S]*?)\n\2`*$/gm;
 
-export function pasteBlocks(notes) {
+function pasteBlocks(notes) {
   if (typeof notes !== 'string' || !notes.includes('```')) return [];
   return [...notes.matchAll(BLOCK_RE)]
     .map(([, label, , text], i) => ({ label: label?.trim() || `Text ${i + 1}`, text }))
@@ -15,7 +15,7 @@ export function pasteBlocks(notes) {
 }
 
 // A scheduled step's numbered instructions: the list before its first heading.
-export function stepLines(notes) {
+function stepLines(notes) {
   if (typeof notes !== 'string') return [];
   const head = notes.split(/^## /m)[0];
   return [...head.matchAll(/^\d+\.\s+(.+)$/gm)].map(([, line]) => line.trim());

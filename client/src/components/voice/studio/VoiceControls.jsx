@@ -64,13 +64,13 @@ const SECONDARY_RATE_PARENTS = {
   ringHz: s => Boolean(s.ringMod),
 };
 
-export function isControlActive(field, settings) {
+function isControlActive(field, settings) {
   const parentCheck = SECONDARY_RATE_PARENTS[field];
   if (parentCheck && !parentCheck(settings)) return false;
   return (settings[field] ?? NEUTRAL_VOICE[field]) !== NEUTRAL_VOICE[field];
 }
 
-export function formatControlValue(field, rawValue) {
+function formatControlValue(field, rawValue) {
   const { min, unit, initial } = SAMPLE_CONTROLS[field];
   const value = rawValue ?? initial ?? 0;
   if (field === 'pace') return `${value}×`;

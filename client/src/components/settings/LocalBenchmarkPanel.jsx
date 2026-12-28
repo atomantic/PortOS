@@ -65,7 +65,7 @@ const COLUMNS = [
 const numberOrNull = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
 /** The value a column compares: the spread median when the record has one, else the stored mean. */
-export const columnValue = (perf, col) => numberOrNull(perf?.spread?.[col.spread]?.median) ?? numberOrNull(perf?.[col.field]);
+const columnValue = (perf, col) => numberOrNull(perf?.spread?.[col.spread]?.median) ?? numberOrNull(perf?.[col.field]);
 
 /** Whether a record was measured with the current benchmark prompt (`workload` was added with it). */
 const evidenceLabel = (record) => {

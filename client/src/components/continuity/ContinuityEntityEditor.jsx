@@ -17,7 +17,7 @@ export const continuityButton = 'rounded border border-port-border px-2 py-1 hov
 export const continuityInput = 'w-full rounded border border-port-border bg-port-bg p-2';
 
 // A body's own side stays put when the camera reverses; a screen side is a side of the frame.
-export const CONTINUITY_SIDES = {
+const CONTINUITY_SIDES = {
   'anatomical:left': "Subject's own left (anatomical)",
   'anatomical:right': "Subject's own right (anatomical)",
   'screen:left': 'Screen left',
@@ -32,7 +32,7 @@ const sideOf = key => {
 
 const emptyDetails = { description: '', dimensions: '', negatives: [], referenceImages: [], side: null };
 
-export function continuityDetails(entity) {
+function continuityDetails(entity) {
   const { description, dimensions, negatives, referenceImages, side = null } = entity;
   return { description, dimensions, negatives, referenceImages, side };
 }
