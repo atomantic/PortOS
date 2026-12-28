@@ -410,23 +410,46 @@ export function renderOnlyEffects(segments, finishing) {
 
 const projectSegments = (project) => Array.isArray(project?.segments) ? project.segments : (project?.clips || []);
 
-export const firstProjectClipId = (project) => projectSegments(project).find(
-  segment => segment.type !== 'still' && segment.clipId,
-)?.clipId;
+const isProjectSummaryRow = (project) => (
+  Boolean(project)
+  && !Array.isArray(project.segments)
+  && !Array.isArray(project.clips)
+  && typeof project.blockCount === 'number'
+  && typeof project.totalSec === 'number'
+);
+
+export const firstProjectClipId = (project) => {
+  if (project && (Object.hasOwn(project, 'firstClipId') || Object.hasOwn(project, 'firstStill'))) {
+    return project.firstClipId || null;
+  }
+  return projectSegments(project).find(
+    segment => segment.type !== 'still' && segment.clipId,
+  )?.clipId;
+};
 
 /**
  * Summary a project index needs: how many blocks the timeline holds, how long
  * it runs, and a thumbnail for the card.
  *
- * Reads the `segments` lane, NEVER the derived `clips` mirror — the mirror
- * carries only clip segments, so a project built from stills would report zero
- * blocks and zero seconds while playing back perfectly in the editor. A v1
- * project that predates the lane falls back to `clips`, which for it IS the
- * lane. `thumbnailFor(clipId)` resolves a video clip's thumbnail filename;
- * the optional `sourceDurationFor(clipId)` (seconds or null) makes the total
+ * Reads server-projected summary fields (`blockCount`, `totalSec`, `firstClipId`,
+ * `firstStill`) when present: `firstClipId` is populated only when a clip
+ * precedes any valid still, and `firstStill` holds either the primary still
+ * (when `firstClipId` is null) or the fallback still (when `firstClipId`'s
+ * thumbnail is missing). For full project payloads, reads the `segments`
+ * lane — NEVER the derived `clips` mirror — because the mirror carries only
+ * clip segments, so a project built from stills would report zero blocks and
+ * zero seconds while playing back perfectly in the editor. A v1 project that
+ * predates the lane falls back to `clips`, which for it IS the lane.
+ * `thumbnailFor(clipId)` resolves a video clip's thumbnail filename; the
+ * optional `sourceDurationFor(clipId)` (seconds or null) makes the total
  * source-aware, matching what the editor previews and the export renders.
  */
 export const projectSummary = (project, thumbnailFor, sourceDurationFor = null) => {
+  if (isProjectSummaryRow(project)) {
+    const firstThumb = (project.firstClipId ? assetUrl('video-thumbnails', thumbnailFor(project.firstClipId)) : null)
+      || (project.firstStill ? assetUrl(project.firstStill.assetKind, project.firstStill.assetFile) : null);
+    return { totalSec: project.totalSec, blockCount: project.blockCount, firstThumb };
+  }
   const segments = projectSegments(project);
   let totalSec = 0;
   let firstThumb = null;

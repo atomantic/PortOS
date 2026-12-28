@@ -6,7 +6,7 @@
  * lands in the existing video-history.json with a `timelineProjectId` flag.
  */
 
-import { createBodySchema, renderBodySchema, updateBodySchema, releaseSongSchema } from '../lib/video/videoTimelineValidation.js';
+import { createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema } from '../lib/video/videoTimelineValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -14,6 +14,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import {
   listProjects,
+  listProjectSummaries,
   getProject,
   createProject,
   updateProject,
@@ -49,12 +50,11 @@ router.patch('/releases/:id/song', asyncHandler(async (req, res) => {
   res.json(await setReleaseSong(req.params.id, trackId));
 }));
 
-// Backward-compatible by default: returns the full projects array. When a client
-// passes `limit`/`offset`, the response becomes the bounded
-// `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
+// Backward-compatible by default: returns the full projects array. Pass `view=summary`
+// for lightweight card rows, and `limit`/`offset` for the bounded `{ items, total, limit, offset }` envelope.
 router.get('/projects', asyncHandler(async (req, res) => {
-  const page = validateRequest(paginationQuerySchema, req.query);
-  const projects = await listProjects();
+  const { view, ...page } = validateRequest(projectListQuerySchema, req.query);
+  const projects = view === 'summary' ? await listProjectSummaries() : await listProjects();
   if (!isPaginationRequested(page)) {
     return res.json(projects);
   }

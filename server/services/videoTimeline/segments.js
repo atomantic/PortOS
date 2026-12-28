@@ -319,6 +319,11 @@ export const deriveLegacyClips = (segments) => segments
   .filter((s) => s.type === 'clip')
   .map((s) => ({ clipId: s.clipId, inSec: s.inSec, outSec: s.outSec }));
 
+const parseLegacyMirror = (storedClips) => storedClips
+  .filter((c) => c && typeof c === 'object')
+  .map((c) => ({ clipId: String(c.clipId || ''), inSec: Math.max(0, num(c.inSec, 0)), outSec: num(c.outSec, NaN) }))
+  .filter((c) => c.clipId && Number.isFinite(c.outSec) && c.outSec > c.inSec);
+
 const sameMirror = (a, b) => a.length === b.length
   && a.every((c, i) => c.clipId === b[i].clipId && c.inSec === b[i].inSec && c.outSec === b[i].outSec);
 
@@ -329,7 +334,7 @@ const sameMirror = (a, b) => a.length === b.length
  * v1 build editing the project after a rollback: that build knows only `clips`
  * and leaves `segments` untouched, so trusting `segments` would silently
  * discard the user's legacy edits. Take the mirror as the authority for order
- * and trims, carrying each clip's fades and volume across from the segment
+ * and trims, carrying each clip's prior attributes across from the segment
  * that still matches it by id (matched in order, so a clip used twice keeps
  * both of its treatments).
  *
@@ -337,31 +342,30 @@ const sameMirror = (a, b) => a.length === b.length
  * represent them, so honouring it would delete work the old build never saw.
  * The lane wins there and the mirror is rebuilt.
  */
-const reconcileLegacyMirror = (segments, storedClips) => {
+const reconcileMirrorLane = (segments, storedClips, buildSegment) => {
   if (!Array.isArray(storedClips)) return segments;
   if (segments.some((s) => s.type !== 'clip')) return segments;
-  const mirror = storedClips
-    .filter((c) => c && typeof c === 'object')
-    .map((c) => ({ clipId: String(c.clipId || ''), inSec: Math.max(0, num(c.inSec, 0)), outSec: num(c.outSec, NaN) }))
-    .filter((c) => c.clipId && Number.isFinite(c.outSec) && c.outSec > c.inSec);
-  if (sameMirror(deriveLegacyClips(segments), mirror)) return segments;
+  const mirror = parseLegacyMirror(storedClips);
+  if (sameMirror(segments, mirror)) return segments;
 
-  const effectsById = new Map();
+  const priorById = new Map();
   for (const s of segments) {
-    if (!effectsById.has(s.clipId)) effectsById.set(s.clipId, []);
-    effectsById.get(s.clipId).push({ fadeInSec: s.fadeInSec, fadeOutSec: s.fadeOutSec, volume: s.volume, ...holdFields(s), ...clipTimingFields(s), ...segmentFinish(s) });
+    if (!priorById.has(s.clipId)) priorById.set(s.clipId, []);
+    priorById.get(s.clipId).push(s);
   }
-  return mirror.map((c) => {
-    const effects = effectsById.get(c.clipId)?.shift();
-    // The v1 build may have SHORTENED this clip; a fade pair sized against the
-    // old trim would then be longer than the segment, which validateSegments
-    // refuses — leaving the layered editor unable to save until the user
-    // repaired it by hand.
-    const timing = clipTimingFields(effects);
-    const fades = fitFades(effects?.fadeInSec, effects?.fadeOutSec, (c.outSec - c.inSec) / clipSpeedRate(timing) + (effects?.holdSec ?? 0));
-    return { type: 'clip', ...c, ...holdFields(effects), ...timing, volume: effects?.volume ?? 1, ...fades, ...segmentFinish(effects) };
-  });
+  return mirror.map((c) => buildSegment(c, priorById.get(c.clipId)?.shift()));
 };
+
+const reconcileLegacyMirror = (segments, storedClips) => reconcileMirrorLane(segments, storedClips, (c, prior) => {
+  // The v1 build may have SHORTENED this clip; a fade pair sized against the
+  // old trim would then be longer than the segment, which validateSegments
+  // refuses — leaving the layered editor unable to save until the user
+  // repaired it by hand.
+  const hold = holdFields(prior);
+  const timing = clipTimingFields(prior);
+  const fades = fitFades(prior?.fadeInSec, prior?.fadeOutSec, (c.outSec - c.inSec) / clipSpeedRate(timing) + (hold.holdSec ?? 0));
+  return { type: 'clip', ...c, ...hold, ...timing, volume: prior?.volume ?? 1, ...fades, ...segmentFinish(prior) };
+});
 
 /**
  * Upgrade a persisted project to the v2 lane shape in memory. Idempotent, and
@@ -472,6 +476,89 @@ export function normalizeProject(project) {
 export const segmentDuration = (segment) => (segment.type === 'still'
   ? segment.durationSec
   : Math.max(0, segment.outSec - segment.inSec) / clipSpeedRate(segment) + (segment.holdSec || 0));
+
+const coerceSummaryLane = (project) => {
+  const hasSegments = Array.isArray(project.segments);
+  const rawLane = hasSegments
+    ? project.segments
+    : (Array.isArray(project.clips) ? project.clips : []);
+  const coerced = [];
+  for (const entry of rawLane) {
+    if (!entry || typeof entry !== 'object') continue;
+    const type = entry.type || (hasSegments ? (entry.clipId ? 'clip' : null) : 'clip');
+    if (type === 'clip') {
+      const inSec = Math.max(0, num(entry.inSec, 0));
+      const outSec = num(entry.outSec, NaN);
+      if (!Number.isFinite(outSec) || outSec <= inSec) continue;
+      coerced.push({
+        type: 'clip',
+        clipId: String(entry.clipId || ''),
+        inSec,
+        outSec,
+        ...holdFields(entry),
+        ...clipTimingFields(entry),
+      });
+    } else if (type === 'still') {
+      const durationSec = num(entry.durationSec, NaN);
+      if (!Number.isFinite(durationSec) || durationSec <= 0) continue;
+      coerced.push({
+        type: 'still',
+        assetKind: String(entry.assetKind || ''),
+        assetFile: String(entry.assetFile || ''),
+        durationSec,
+      });
+    }
+  }
+  return hasSegments
+    ? reconcileMirrorLane(coerced, project.clips, (c, prior) => ({
+      type: 'clip',
+      ...c,
+      ...holdFields(prior),
+      ...clipTimingFields(prior),
+    }))
+    : coerced;
+};
+
+/**
+ * Lightweight card projection for index views (`GET /api/video-timeline/projects?view=summary`).
+ * Reconciles diverged legacy `clips` mirrors on clip-only lanes (matching `normalizeProject`),
+ * while skipping overlay/audio parsing, per-segment effects, fade fitting, and `deriveLegacyClips()`.
+ *
+ * Cover-candidate order contract:
+ * - Still before any clip → `firstClipId: null`, `firstStill` set (no clip history lookup needed).
+ * - Clip before any still → `firstClipId` set, plus `firstStill` set to the first valid still (if any)
+ *   so the client can fall back to the still when the clip's thumbnail is missing.
+ */
+export function summarizeProject(project) {
+  if (!project || typeof project !== 'object') return project;
+  const lane = coerceSummaryLane(project);
+
+  let blockCount = 0;
+  let totalSec = 0;
+  let firstClipId = null;
+  let firstStill = null;
+
+  for (const segment of lane) {
+    blockCount += 1;
+    totalSec += segmentDuration(segment);
+    if (segment.type === 'clip') {
+      if (!firstClipId && !firstStill && segment.clipId) firstClipId = segment.clipId;
+    } else if (!firstStill && IMAGE_ASSET_KINDS.includes(segment.assetKind) && segment.assetFile) {
+      firstStill = { assetKind: segment.assetKind, assetFile: segment.assetFile };
+    }
+  }
+
+  return {
+    id: project.id,
+    name: project.name,
+    ...(project.createdAt !== undefined ? { createdAt: project.createdAt } : {}),
+    ...(project.updatedAt !== undefined ? { updatedAt: project.updatedAt } : {}),
+    blockCount,
+    totalSec,
+    firstClipId,
+    firstStill,
+  };
+}
 
 /**
  * The `{ filmLook, scenes }` shape the film-look pass reads, built from the

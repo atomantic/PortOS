@@ -19,7 +19,7 @@ import { focusGroup } from '../lib/a11yKeyboard';
 import { formatDateTime, formatDurationSec, plural, timeAgo } from '../lib/formatters';
 import { firstProjectClipId, projectSummary } from '../lib/videoTimelineModel';
 
-const loadTimelineProjects = () => listTimelineProjects({ silent: true });
+const loadTimelineProjects = () => listTimelineProjects({ view: 'summary', silent: true });
 
 export default function VideoTimeline() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();

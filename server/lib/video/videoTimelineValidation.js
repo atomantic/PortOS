@@ -1,6 +1,7 @@
 // Zod request schemas for the video timeline routes.
 
 import { z } from '../schema/index.js';
+import { listViewSchema, paginationQuerySchema } from '../queryValidation.js';
 import {
   IMAGE_ASSET_KINDS,
   AUDIO_ASSET_KINDS,
@@ -155,6 +156,10 @@ export const timelineFinishingSchema = z.object({
   }).strict().refine((scene) => scene.endSec > scene.startSec, { message: 'endSec must be > startSec', path: ['endSec'] }))
     .max(MAX_SEGMENTS).optional(),
 }).strict();
+
+export const projectListQuerySchema = paginationQuerySchema.extend({
+  view: listViewSchema.default('full'),
+});
 
 export const createBodySchema = z.object({
   name: z.string().min(1).max(TIMELINE_NAME_MAX),

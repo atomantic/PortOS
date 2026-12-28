@@ -6,6 +6,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 
 vi.mock('../services/videoTimeline/local.js', () => ({
   listProjects: vi.fn(),
+  listProjectSummaries: vi.fn(),
   getProject: vi.fn(),
   createProject: vi.fn(),
   updateProject: vi.fn(),
@@ -54,6 +55,52 @@ describe('videoTimeline routes', () => {
       expect(r.body.total).toBe(5);
       expect(r.body.limit).toBe(2);
       expect(r.body.offset).toBe(1);
+    });
+
+    it('returns project summaries when view=summary is requested', async () => {
+      const summary = [{ id: 'a', name: 'A', blockCount: 2, totalSec: 5, firstClipId: 'c1', firstStill: null }];
+      svc.listProjectSummaries.mockResolvedValueOnce(summary);
+      const r = await request(app).get('/api/video-timeline/projects?view=summary');
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual(summary);
+      expect(svc.listProjectSummaries).toHaveBeenCalledTimes(1);
+      expect(svc.listProjects).not.toHaveBeenCalled();
+    });
+
+    it('paginates summary rows when view=summary is combined with limit and offset', async () => {
+      svc.listProjectSummaries.mockResolvedValueOnce(
+        Array.from({ length: 4 }, (_, i) => ({
+          id: `p${i}`, name: `P${i}`, blockCount: 1, totalSec: 3, firstClipId: `c${i}`, firstStill: null,
+        }))
+      );
+      const r = await request(app).get('/api/video-timeline/projects?view=summary&limit=2&offset=1');
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({
+        items: [
+          { id: 'p1', name: 'P1', blockCount: 1, totalSec: 3, firstClipId: 'c1', firstStill: null },
+          { id: 'p2', name: 'P2', blockCount: 1, totalSec: 3, firstClipId: 'c2', firstStill: null },
+        ],
+        total: 4,
+        limit: 2,
+        offset: 1,
+      });
+      expect(svc.listProjectSummaries).toHaveBeenCalledTimes(1);
+      expect(svc.listProjects).not.toHaveBeenCalled();
+    });
+
+    it('uses full project list when view=full is explicitly passed', async () => {
+      svc.listProjects.mockResolvedValueOnce([{ id: 'a', name: 'A', segments: [] }]);
+      const r = await request(app).get('/api/video-timeline/projects?view=full');
+      expect(r.status).toBe(200);
+      expect(svc.listProjects).toHaveBeenCalledTimes(1);
+      expect(svc.listProjectSummaries).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid view parameter with 400', async () => {
+      const r = await request(app).get('/api/video-timeline/projects?view=invalid');
+      expect(r.status).toBe(400);
+      expect(svc.listProjects).not.toHaveBeenCalled();
+      expect(svc.listProjectSummaries).not.toHaveBeenCalled();
     });
   });
 
