@@ -331,7 +331,7 @@ describe('Film', () => {
       button.click();
     });
     observer.observe(document.body, { childList: true, subtree: true });
-    open('/film/example/shot/pier');
+    open('/film/example/shot/pier', savedWork());
     expect(await waitFor(durationField)).toBeInTheDocument();
   });
 

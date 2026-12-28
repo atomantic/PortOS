@@ -263,6 +263,8 @@ export default function FilmWorkspace({
   const auditionFrom = (startSec) => {
     const left = changeDockLayout((prev) => focusDockPanel(prev, 'stage'), undefined, timelineShotAt(plan.scenes, startSec)?.sceneId);
     if (left) resumeAuditionAt.current = startSec;
+    // A phone shows one panel at a time, and the dock layout alone does not move it.
+    onFocusPanel?.('stage');
     playback.preview(startSec, true);
   };
   const startAudition = (cue, gain) => {
