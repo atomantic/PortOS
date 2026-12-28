@@ -145,7 +145,7 @@ export default function ThreejsModels() {
               onChange={(event) => setName(event.target.value)}
               maxLength={120}
               placeholder="Clockwork courier"
-              className="w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-none"
+              className="w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden"
             />
           </div>
           <SubjectFamilySelect
@@ -170,7 +170,7 @@ export default function ThreejsModels() {
               limit={DIRECTION_LIMIT}
               rows={3}
               placeholder="Prioritize the silhouette, articulated shoulder joints, and worn brass trim."
-              className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-none"
+              className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden"
             />
           </div>
           <ReferenceImagesEditor value={referenceImages} onChange={setReferenceImages} disabled={creating} primaryFilename={selectedImage?.filename || ''} />

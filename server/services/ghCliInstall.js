@@ -11,7 +11,7 @@ import { emitToOperatorsOn } from './socketIo.js';
 import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { acquireSoftwareJob } from './softwareJobLock.js';
 
-export const GH_CLI_EVENT = 'software:gh';
+const GH_CLI_EVENT = 'software:gh';
 const PROBE_TIMEOUT_MS = 10_000;
 const INSTALL_TIMEOUT_MS = 20 * 60 * 1000;
 const WINGET_FLAGS = ['--exact', '--disable-interactivity', '--accept-source-agreements', '--accept-package-agreements'];

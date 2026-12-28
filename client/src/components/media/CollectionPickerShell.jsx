@@ -305,7 +305,7 @@ export default function CollectionPickerShell({
             }}
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder}
-            className="w-full bg-port-bg border border-port-border rounded pl-7 pr-2 py-1 text-[11px] text-white focus:outline-none focus:border-port-accent"
+            className="w-full bg-port-bg border border-port-border rounded pl-7 pr-2 py-1 text-[11px] text-white focus:outline-hidden focus:border-port-accent"
           />
         </div>
       )}
@@ -346,7 +346,7 @@ export default function CollectionPickerShell({
           aria-label={newCollectionPlaceholder}
           maxLength={80}
           disabled={busy}
-          className="min-w-0 flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+          className="min-w-0 flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
         />
         <button
           type="submit"

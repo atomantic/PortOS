@@ -176,7 +176,7 @@ export default function ReferenceAudioAttach({ reference, onUpdate, roundId }) {
               onChange={(e) => setMidiModel(e.target.value)}
               aria-label="MuScriptor model size"
               title="MuScriptor model size — larger is higher quality but slower and a bigger first-use download"
-              className="bg-port-bg border border-port-border rounded-lg px-1.5 py-1 text-xs text-white capitalize focus:border-port-accent focus:outline-none"
+              className="bg-port-bg border border-port-border rounded-lg px-1.5 py-1 text-xs text-white capitalize focus:border-port-accent focus:outline-hidden"
             >
               {MUSCRIPTOR_MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>

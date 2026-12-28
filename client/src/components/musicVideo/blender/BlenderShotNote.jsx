@@ -24,7 +24,7 @@ export default function BlenderShotNote({ blender, shotId }) {
           <LimitedTextarea id="mv-blender-note-text" rows={3} limit={BLENDER_NOTE_MAX_LENGTH} value={text} disabled={saving}
             onChange={(event) => blender.editNote(shotId, { text: event.target.value })}
             placeholder="What to change or keep in this shot"
-            className="w-full min-w-0 rounded border border-port-border bg-port-bg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-port-accent disabled:opacity-50" />
+            className="w-full min-w-0 rounded border border-port-border bg-port-bg p-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-port-accent disabled:opacity-50" />
         </div>
         <div className="min-w-0">
           <label htmlFor="mv-blender-note-status" className={labelCls}>Status</label>

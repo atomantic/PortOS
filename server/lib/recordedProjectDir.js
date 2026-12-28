@@ -12,7 +12,7 @@ import { PORTOS_ENV_PATH, readPortosEnvValue, upsertPortosEnvLine } from './port
  * @param {string} envVar
  * @param {string} [envPath]
  */
-export function readRecordedProjectDir(envVar, envPath = PORTOS_ENV_PATH) {
+function readRecordedProjectDir(envVar, envPath = PORTOS_ENV_PATH) {
   return readPortosEnvValue(envVar, envPath) || '';
 }
 

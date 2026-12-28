@@ -11,20 +11,20 @@
  */
 
 /** Bytes per cached element for Ollama's `OLLAMA_KV_CACHE_TYPE` spellings (GGML block sizes). */
-export const KV_CACHE_BYTES_PER_ELEMENT = Object.freeze({ f16: 2, q8_0: 34 / 32, q4_0: 18 / 32 });
+const KV_CACHE_BYTES_PER_ELEMENT = Object.freeze({ f16: 2, q8_0: 34 / 32, q4_0: 18 / 32 });
 
 /** Windows offered as choices, smallest first. */
-export const CONTEXT_WINDOW_STEPS = Object.freeze([8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576]);
+const CONTEXT_WINDOW_STEPS = Object.freeze([8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576]);
 
 /**
  * Share of unified memory a Mac GPU may wire by default (macOS caps Metal's
  * working set near three quarters of RAM); on other hosts the caller passes
  * VRAM or RAM it already knows.
  */
-export const APPLE_GPU_MEMORY_SHARE = 0.75;
+const APPLE_GPU_MEMORY_SHARE = 0.75;
 
 /** Room kept free beside one loaded model for compute buffers, the OS and PortOS. */
-export const CONTEXT_PLAN_HEADROOM_BYTES = 6 * 1024 ** 3;
+const CONTEXT_PLAN_HEADROOM_BYTES = 6 * 1024 ** 3;
 
 /**
  * Architectures whose sliding-window layers the GGUF doesn't list: the runtime

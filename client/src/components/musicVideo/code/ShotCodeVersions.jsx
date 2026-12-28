@@ -14,7 +14,7 @@ function VersionClip({ name, clip, onOpenPreview }) {
   if (!clip) return <span className={`${FRAME} flex items-center justify-center border-dashed p-1 text-center text-[10px] leading-tight text-port-text-muted`}>Not drawn yet</span>;
   return (
     <button type="button" onClick={() => onOpenPreview?.(takePreviewKey(clip))} aria-label={`View the clip of ${name} full size`}
-      className={`${FRAME} block min-h-[44px] min-w-[44px] focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent`}>
+      className={`${FRAME} block min-h-[44px] min-w-[44px] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent`}>
       <TakeMediaImage take={clip} alt="" loading="lazy" className="block h-full w-full bg-black object-cover" />
     </button>
   );

@@ -25,7 +25,7 @@ import { Link2, X } from './icons';
 import TagPicker from './TagPicker';
 import IngredientPicker from './IngredientPicker';
 
-const sharedInput = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent';
+const sharedInput = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent';
 
 // A single `ref` field — stores a catalog ingredient id in payload[key]. Opens
 // the shared IngredientPicker modal to choose the target.

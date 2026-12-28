@@ -69,7 +69,7 @@ export default function StylePresetPicker({
         value={value || ''}
         onChange={handleChange}
         disabled={disabled || grouped.length === 0}
-        className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+        className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
       >
         <option value="">{placeholder}</option>
         {grouped.map(([cat, items]) => (

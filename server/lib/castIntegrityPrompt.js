@@ -23,7 +23,7 @@
  * The issue is explicit that these are EXPLAINED requirements, not silent
  * excuses: a depth the prompt cannot justify reads as inconsistent scoring.
  */
-export const INTEGRITY_DEPTH_NOTES = Object.freeze({
+const INTEGRITY_DEPTH_NOTES = Object.freeze({
   explained: 'interior declared unknown/not-applicable with an author note — a finished assessment, ask nothing further',
   light: 'declared minor role or flat arc — conscious pursuit only, no origin-damage chain',
   full: 'full framework expected',

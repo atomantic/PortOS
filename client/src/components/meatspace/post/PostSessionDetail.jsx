@@ -5,7 +5,9 @@ import { getPostSession } from '../../../services/apiMeatspace.js';
 import { returnPageLabel } from '../../../lib/returnPath.js';
 import ListLoadError from '../../ui/ListLoadError';
 import { SkeletonCard, SkeletonRegion, SkeletonRows } from '../../ui/Skeleton';
+import useMounted from '../../../hooks/useMounted';
 import PostSessionSummary from './PostSessionSummary';
+import WeakDrillPracticeCard, { findLowestScoringWeakDrill } from './WeakDrillPracticeCard';
 
 // Deep-linkable view of ANY saved session (/post/session/:id). Reached after a
 // just-completed session saves, and from a History row — the same summary the
@@ -21,20 +23,39 @@ export default function PostSessionDetail({
   justCompleted = false,
   onContinue,
   onOpenLauncher,
+  onPracticeDrill,
 }) {
   const [session, setSession] = useState(null);
   const [status, setStatus] = useState('loading'); // loading | ready | notfound | error
   const [loadError, setLoadError] = useState(null);
   const [retryKey, setRetryKey] = useState(0);
   const [continuing, setContinuing] = useState(false);
+  const [practicingWeakDrill, setPracticingWeakDrill] = useState(false);
+  const mountedRef = useMounted();
+
+  const weakDrill = findLowestScoringWeakDrill(session?.tasks);
 
   function handleContinue() {
-    if (continuing || !onContinue) return;
+    if (continuing || practicingWeakDrill || !onContinue) return;
     setContinuing(true);
     Promise.resolve()
       .then(onContinue)
       .catch(() => {})
-      .finally(() => setContinuing(false));
+      .finally(() => {
+        if (mountedRef.current) setContinuing(false);
+      });
+  }
+
+  async function handlePracticeWeakDrill() {
+    if (!weakDrill || !onPracticeDrill || practicingWeakDrill) return;
+    setPracticingWeakDrill(true);
+    try {
+      await onPracticeDrill(weakDrill);
+    } catch {
+      // Errors from starting the drill are surfaced by the API/session layer.
+    } finally {
+      if (mountedRef.current) setPracticingWeakDrill(false);
+    }
   }
 
   useEffect(() => {
@@ -123,6 +144,12 @@ export default function PostSessionDetail({
         sessionScore={session.score || 0}
         plan={session.plan}
         actualDurationMs={session.actualDurationMs}
+      />
+
+      <WeakDrillPracticeCard
+        weakDrill={weakDrill}
+        onPractice={onPracticeDrill ? handlePracticeWeakDrill : null}
+        starting={practicingWeakDrill}
       />
 
       {justCompleted ? (

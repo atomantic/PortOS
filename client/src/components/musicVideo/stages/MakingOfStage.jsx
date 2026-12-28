@@ -305,7 +305,7 @@ export default function MakingOfStage({ board }) {
             <span className="sr-only">Search Making-Of posts and captured media</span>
             <input id={idFor('search')} type="search" value={query} onChange={(e) => setQuery(e.target.value)}
               placeholder="Search titles, notes, tags, or filenames…"
-              className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm outline-none pointer-fine:sm:min-h-[32px]" />
+              className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm outline-hidden pointer-fine:sm:min-h-[32px]" />
           </label>
           {tagFilter && (
             <button type="button" onClick={() => setTagFilter('')}

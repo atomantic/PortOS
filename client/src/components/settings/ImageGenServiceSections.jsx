@@ -191,7 +191,7 @@ export default function ImageGenServiceSections({ mediaTab, form }) {
               placeholder="hf_…"
               autoComplete="off"
               spellCheck={false}
-              className="w-full flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+              className="w-full flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
             />
           </FormField>
           <button
@@ -246,7 +246,7 @@ export default function ImageGenServiceSections({ mediaTab, form }) {
             value={effectiveTestMode}
             onChange={(e) => setTestMode(e.target.value)}
             disabled={rendering}
-            className="w-full sm:w-64 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+            className="w-full sm:w-64 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
           >
             {testModeOptions.map((b) => (
               <option key={b.id} value={b.id}>
@@ -265,7 +265,7 @@ export default function ImageGenServiceSections({ mediaTab, form }) {
             onChange={(e) => setTestPrompt(e.target.value)}
             rows={2}
             disabled={rendering}
-            className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50 resize-y"
+            className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50 resize-y"
             placeholder="Describe the image you want..."
           />
         </FormField>

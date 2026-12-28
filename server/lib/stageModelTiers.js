@@ -8,9 +8,9 @@
 
 import { MODEL_TIERS } from './aiToolkit/constants.js';
 
-export const STAGE_MODEL_TIERS = Object.freeze(['default', ...Object.values(MODEL_TIERS)]);
+const STAGE_MODEL_TIERS = Object.freeze(['default', ...Object.values(MODEL_TIERS)]);
 
-export const LEGACY_STAGE_MODEL_TIERS = Object.freeze({ quick: 'light', coding: 'medium' });
+const LEGACY_STAGE_MODEL_TIERS = Object.freeze({ quick: 'light', coding: 'medium' });
 
 /** Picker options, in the order every stage model select shows them. */
 export const STAGE_MODEL_TIER_OPTIONS = Object.freeze([

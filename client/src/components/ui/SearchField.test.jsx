@@ -50,7 +50,8 @@ describe('SearchField', () => {
     const input = screen.getByRole('searchbox', { name: 'Search decks' });
     expect(input.className).toContain('text-port-text');
     expect(input.className).not.toContain('text-white');
-    expect(input.className).not.toContain('focus:outline-none');
+    expect(input.className).not.toContain('focus:outline-hidden');
+    expect(input.className).not.toContain(`focus:${['outline', 'none'].join('-')}`);
     expect(input.className).not.toContain('focus-visible:ring-2');
   });
 

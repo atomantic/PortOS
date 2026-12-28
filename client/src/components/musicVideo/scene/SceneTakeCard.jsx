@@ -39,7 +39,7 @@ function TakeThumbnail({ take, name, kind, isSelected, rejected, bad, playback, 
       onMouseEnter={() => setPlayingId(playKey)}
       onFocus={() => setPlayingId(playKey)}
       aria-label={`${described}: view ${kind === 'video' ? 'clip' : 'frame'} full size`}
-      className={`relative block w-full rounded overflow-hidden focus:outline-none focus:ring-2 focus:ring-port-accent ${isSelected ? 'border-2 border-port-accent ring-4 ring-port-accent/50' : 'border border-port-border'} ${rejected ? 'opacity-40' : ''}`}
+      className={`relative block w-full rounded overflow-hidden focus:outline-hidden focus:ring-2 focus:ring-port-accent ${isSelected ? 'border-2 border-port-accent ring-4 ring-port-accent/50' : 'border border-port-border'} ${rejected ? 'opacity-40' : ''}`}
     >
       <TakeMediaImage take={take} alt="" loading="lazy" className="w-full aspect-video object-cover block bg-black" />
       {playing && <video src={takeClipUrl(take)} autoPlay muted loop playsInline className="absolute inset-0 w-full h-full object-cover bg-black" />}

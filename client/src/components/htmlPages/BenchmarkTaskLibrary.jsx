@@ -11,7 +11,7 @@ const MAX_SEC = 300;
 const TITLE_MAX = 80;
 const BRIEF_MAX = 20_000;
 
-const fieldClass = 'block min-h-[44px] w-full rounded-lg border border-port-border bg-port-bg px-3 text-sm text-white focus:border-port-accent focus:outline-none';
+const fieldClass = 'block min-h-[44px] w-full rounded-lg border border-port-border bg-port-bg px-3 text-sm text-white focus:border-port-accent focus:outline-hidden';
 const smallButton = 'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-40';
 
 const KINDS = [

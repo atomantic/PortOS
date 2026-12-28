@@ -67,7 +67,7 @@ export default function UniverseStylePicker({
         value={value || ''}
         onChange={handleChange}
         disabled={disabled}
-        className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+        className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
       >
         <option value="">None — use prompt as-is</option>
         {sortByLabel(styles).map((universe) => (

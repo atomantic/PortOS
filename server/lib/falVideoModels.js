@@ -98,7 +98,7 @@ const h3 = (id, label, rates, extra = {}) => ({
  * with it is not published, so the Music Video hook compares the delivered length with `EXTEND_SEC` and sets
  * the child take's in-point from that (musicVideoSceneVideoHook.js).
  */
-export const FAL_EXTEND_SEC = 7;
+const FAL_EXTEND_SEC = 7;
 const EXTEND_SOURCE_ASPECTS = Object.freeze(['16:9', '9:16']);
 
 /** The curated catalog, one frozen row per fal endpoint. */

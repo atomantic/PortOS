@@ -7,8 +7,6 @@ import { join } from 'node:path';
 import { parsePm2JlistStdout } from '../server/lib/pm2Jlist.js';
 import { PM2_BIN } from '../scripts/lib/pm2Resolve.js';
 
-const __dirname = import.meta.dirname;
-
 // The server workspace owns the only PM2 install; the repo root declares no
 // dependencies, so resolving `pm2` from autofixer/ fails on a fresh install.
 // Spawning its JS entry point also avoids pm2.cmd's visible CMD windows on Windows.
@@ -52,7 +50,7 @@ export async function listProcessesStrict() {
 
 // Paths. Resolved from THIS module's location (both consumers are siblings in
 // `autofixer/`), so every process agrees on one `data/` directory.
-export const DATA_DIR = join(__dirname, '../data');
+export const DATA_DIR = join(import.meta.dirname, '../data');
 export const APPS_FILE = join(DATA_DIR, 'apps.json');
 export const AUTOFIXER_DIR = join(DATA_DIR, 'autofixer');
 export const INDEX_FILE = join(AUTOFIXER_DIR, 'index.json');

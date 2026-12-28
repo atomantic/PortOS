@@ -16,13 +16,13 @@ const execFileAsync = promisify(execFile);
 const GB = 2 ** 30;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1']);
 
-export function isLocalBackendUrl(url) {
+function isLocalBackendUrl(url) {
   if (!url || !URL.canParse(url)) return false;
   const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
   return LOOPBACK_HOSTS.has(host) || host.startsWith('127.');
 }
 
-export async function unloadResidentModels() {
+async function unloadResidentModels() {
   const unloaded = [];
   if (isLocalBackendUrl(ollamaBaseUrl())) {
     const models = await ollamaLoadedModels().catch(() => []);
@@ -48,7 +48,7 @@ export async function unloadResidentModels() {
  * container that needs longer than this to reply is not the thing about to lose
  * the VRAM race.
  */
-export const GPU_BLOCKER_PROBE_TIMEOUT_MS = 1_500;
+const GPU_BLOCKER_PROBE_TIMEOUT_MS = 1_500;
 
 /**
  * The refusal prose for a serving vLLM container. Written the way

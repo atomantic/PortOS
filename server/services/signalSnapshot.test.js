@@ -10,7 +10,9 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { withConsistentSnapshot, SQLCIPHER_DRIVER_PACKAGE } from './signalSnapshot.js';
+import { withConsistentSnapshot } from './signalSnapshot.js';
+
+const EXPECTED_DRIVER_PACKAGE = 'better-sqlite3-multiple-ciphers';
 
 const runtimeRoot = await vi.hoisted(async () => (await import('../lib/mockPathsDataRoot.js')).createTempDataRoot('portos-signal-driver-'));
 vi.mock('../lib/paths.js', async importOriginal => {
@@ -173,7 +175,7 @@ describe('withConsistentSnapshot', () => {
     });
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('setup');
-    expect(result.remediation).toContain(SQLCIPHER_DRIVER_PACKAGE);
+    expect(result.remediation).toContain(EXPECTED_DRIVER_PACKAGE);
     expect(readdirSync(dir)).toEqual(['present.sqlite']);
   });
 
@@ -196,7 +198,7 @@ describe('withConsistentSnapshot', () => {
         },
       });
       expect(result).toMatchObject({ ok: false, reason: 'setup' });
-      expect(result.remediation).toContain(SQLCIPHER_DRIVER_PACKAGE);
+      expect(result.remediation).toContain(EXPECTED_DRIVER_PACKAGE);
     } finally {
       writer.close();
     }

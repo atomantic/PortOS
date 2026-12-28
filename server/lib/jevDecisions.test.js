@@ -5,7 +5,7 @@ import { JEV_MAX_HYPOTHESES } from './jev.js';
 import {
   JEV_DECISIONS,
   JEV_DECISION_IDS,
-  JEV_MAX_CHOICE_WORDS,
+  __JEV_MAX_CHOICE_WORDSForTests,
   getJevDecision,
   jevHypotheses,
   jevLayaWording,
@@ -53,7 +53,7 @@ describe('shipped jev decisions', () => {
       // Validation trims: wording that changed here would not match the labels in the reply.
       expect(parsed.questions[0], id).toMatchObject({ instructions: wording.question, options: wording.choices });
       for (const choice of wording.choices) {
-        expect(choice.split(/\s+/).length, `${id}: ${choice}`).toBeLessThanOrEqual(JEV_MAX_CHOICE_WORDS);
+        expect(choice.split(/\s+/).length, `${id}: ${choice}`).toBeLessThanOrEqual(__JEV_MAX_CHOICE_WORDSForTests);
         expect(choice.length, `${id}: ${choice}`).toBeLessThanOrEqual(200);
       }
       expect(wording.question.length, id).toBeLessThanOrEqual(1000);

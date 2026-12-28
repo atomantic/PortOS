@@ -23,7 +23,7 @@ export const SOUNDTRACK_CHOICE_KEY = 'portos.codeAnimation.soundtrackChoice';
 // Long-form engines first when nothing has been picked yet.
 const PREFERRED_ENGINES = ['acestep15', 'acestep', 'minimax-music3-mlx', 'minimax-music3'];
 
-const inputClass = 'w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-none';
+const inputClass = 'w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden';
 const labelClass = 'mb-1 block text-xs text-gray-400';
 const buttonGhost = 'inline-flex items-center gap-2 rounded-lg border border-port-border px-3 py-1.5 text-sm text-gray-300 hover:text-white disabled:cursor-not-allowed disabled:opacity-40';
 const buttonPrimary = 'port-btn port-btn-primary gap-2';

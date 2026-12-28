@@ -62,7 +62,7 @@ export { EPIC_DECOMPOSED_LABEL };
 // claim skips is the task's configured `taskMetadata.issueExcludeLabels`,
 // which ships as DEFAULT_ISSUE_EXCLUDE_LABELS and can be edited globally or
 // overridden per managed app.
-export const LOCKED_CLAIM_EXCLUDE_LABELS = new Set([IN_PROGRESS_LABEL]);
+const LOCKED_CLAIM_EXCLUDE_LABELS = new Set([IN_PROGRESS_LABEL]);
 
 // Shipped default for `issueExcludeLabels` on claim-issue / claim-work: the
 // labels that used to be hard-coded in NON_ACTIONABLE_ISSUE_LABELS (minus the

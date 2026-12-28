@@ -148,13 +148,129 @@ export function weakestSkillsFromStats(stats) {
   return ranked.sort((a, b) => a.accuracy - b.accuracy);
 }
 
+const BLOCKING_GATE_KEYS = new Set(['samples', 'accuracy', 'speed']);
+
+// Dedicated normalized closeness rank for ladders that already have enough
+// samples on the current rung (`remainingSamples === 0`) and are only blocked
+// by accuracy and/or speed gates — strictly ahead of sample-deficit ladders
+// whose ratios lie in `(0, 1]`.
+export const STALLED_GATE_BLOCKED_RATIO = 0;
+
+function firstPositiveFinite(...values) {
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  }
+  return null;
+}
+
+function firstFinite(...values) {
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+  }
+  return null;
+}
+
+function deriveBlockingGates(prog, cur, minSamples, remainingSamples, targetAccuracy, targetMs) {
+  if (Array.isArray(prog?.decision?.reasons)) {
+    const seen = new Set();
+    const out = [];
+    for (const reason of prog.decision.reasons) {
+      if (BLOCKING_GATE_KEYS.has(reason) && !seen.has(reason)) {
+        seen.add(reason);
+        out.push(reason);
+      }
+    }
+    return out;
+  }
+
+  const gates = [];
+  if (minSamples > 0 && remainingSamples > 0) gates.push('samples');
+
+  const hasAccuracy = typeof cur?.accuracy === 'number' && Number.isFinite(cur.accuracy);
+  if (prog?.recovery?.active || (targetAccuracy != null && hasAccuracy && cur.accuracy < targetAccuracy)) {
+    gates.push('accuracy');
+  }
+
+  if (cur?.criteria?.speed != null) {
+    if (!cur.criteria.speed.met) gates.push('speed');
+  } else if (targetMs != null) {
+    const hasAvgMs = typeof cur?.avgResponseMs === 'number' && Number.isFinite(cur.avgResponseMs);
+    const missingTimedSamples = typeof cur?.timedSamples === 'number'
+      && Number.isFinite(cur.timedSamples)
+      && minSamples > 0
+      && cur.timedSamples < minSamples;
+    if (missingTimedSamples || (hasAvgMs && (cur.avgResponseMs <= 0 || cur.avgResponseMs > targetMs))) {
+      gates.push('speed');
+    }
+  }
+
+  return gates;
+}
+
+function formatTargetSeconds(targetMs) {
+  const seconds = targetMs / 1000;
+  return Number.isInteger(seconds) ? String(seconds) : String(Number(seconds.toFixed(1)));
+}
+
+/**
+ * Shared pure formatter for stalled-progression recommendation copy used by
+ * both `getPostRecommendations` and `composePostRecommendations`.
+ *
+ * Names the true unit (`answered question(s)` vs `qualifying run(s)`) when
+ * samples remain, and names the active accuracy/speed gate(s) when
+ * `remainingSamples === 0` instead of promising "1 more clean rep".
+ */
+export function formatStalledProgressionDetail(stall) {
+  const nextLabel = stall?.nextLabel || 'the next level';
+  const remainingSamples = typeof stall?.remainingSamples === 'number'
+    ? stall.remainingSamples
+    : (typeof stall?.remaining === 'number' ? stall.remaining : null);
+
+  if (remainingSamples == null) {
+    return `Advance to ${nextLabel}`;
+  }
+
+  if (remainingSamples > 0) {
+    const sampleUnit = stall?.sampleUnit
+      ?? ((stall?.drillType === 'multiplication' || stall?.drillType === 'powers') ? 'questions' : 'runs');
+    const unitLabel = sampleUnit === 'questions'
+      ? (remainingSamples === 1 ? 'answered question' : 'answered questions')
+      : (remainingSamples === 1 ? 'qualifying run' : 'qualifying runs');
+    return `${remainingSamples} more ${unitLabel} to reach ${nextLabel}`;
+  }
+
+  const gates = Array.isArray(stall?.blockingGates) ? stall.blockingGates : [];
+  const needsAccuracy = gates.includes('accuracy');
+  const needsSpeed = gates.includes('speed');
+  const targetAccuracy = firstFinite(stall?.targetAccuracy);
+  const targetMs = firstPositiveFinite(stall?.targetMs);
+  const accText = targetAccuracy != null
+    ? `${Math.round(targetAccuracy * 100)}% accuracy`
+    : 'accuracy target';
+  const speedText = targetMs != null
+    ? `≤${formatTargetSeconds(targetMs)}s avg response`
+    : 'speed target';
+
+  if (needsAccuracy && needsSpeed) {
+    return `Hit ${accText} and ${speedText} to reach ${nextLabel}`;
+  }
+  if (needsAccuracy) {
+    return `Hit ${accText} to reach ${nextLabel}`;
+  }
+  if (needsSpeed) {
+    return `Hit ${speedText} to reach ${nextLabel}`;
+  }
+  return `Meet mastery targets to reach ${nextLabel}`;
+}
+
 /**
  * Stalled-progression descriptors from the resolved multiplication, Powers,
  * numeric math, applied numeracy, and cognitive ladders: a laddered drill the
- * user is partway up but not yet advancing, with how many more clean/fast reps
- * remain to reach the next rung. Pure — takes the already-resolved progress
- * objects. A ladder that's mastered-and-advancing or at its hardest rung
- * contributes nothing.
+ * user is partway up but not yet advancing, with sample unit, unclamped
+ * remaining samples, normalized closeness ratio, and blocking gates needed to
+ * reach the next rung. Pure — takes the already-resolved progress objects. A
+ * ladder that's mastered-and-advancing or at its hardest rung contributes
+ * nothing.
  *
  * @param {object} mulProgress - getMultiplicationProgress() result
  * @param {object} powersProgress - getPowersProgress() result
@@ -166,7 +282,7 @@ export function weakestSkillsFromStats(stats) {
 export function stalledProgressions(mulProgress, powersProgress, cogProgress, morse, mathLadders, appliedNumeracyProgress) {
   const out = [];
 
-  const ladderStall = (prog, drillType, label, deepLink, { currentRungLevel, formatNextLabel } = {}) => {
+  const ladderStall = (prog, drillType, label, deepLink, { currentRungLevel, formatNextLabel, sampleUnit: defaultSampleUnit } = {}) => {
     if (!prog || prog.atHardest || prog.currentMastered) return null;
     const rungLevel = currentRungLevel ?? prog.level;
     const cur = (prog.levels || []).find((r) => r.level === rungLevel);
@@ -179,25 +295,38 @@ export function stalledProgressions(mulProgress, powersProgress, cogProgress, mo
     if (!engaged) return null;
     const next = (prog.levels || []).find((r) => r.level === rungLevel + 1);
     const minSamples = prog.thresholds?.minSamples ?? 0;
-    const remaining = Math.max(1, minSamples - (cur.samples || 0));
+    const remainingSamples = Math.max(0, minSamples - (cur.samples || 0));
+    const sampleUnit = prog.sampleUnit ?? defaultSampleUnit ?? null;
+    const targetAccuracy = firstFinite(prog.thresholds?.targetAccuracy, cur.criteria?.accuracy?.target);
+    const targetMs = firstPositiveFinite(cur.targetMs, cur.criteria?.speed?.targetMs, prog.thresholds?.targetMs);
+    const blockingGates = deriveBlockingGates(prog, cur, minSamples, remainingSamples, targetAccuracy, targetMs);
+    const remainingRatio = remainingSamples === 0
+      ? STALLED_GATE_BLOCKED_RATIO
+      : (minSamples > 0 ? remainingSamples / minSamples : null);
     const nextLabel = next?.label || (next && formatNextLabel ? formatNextLabel(next) : null);
     return {
       drillType,
       label,
-      remaining,
+      sampleUnit,
+      remaining: remainingSamples,
+      remainingSamples,
+      remainingRatio,
+      blockingGates,
+      targetAccuracy,
+      targetMs,
       nextLabel,
       deepLink,
     };
   };
 
-  const mul = ladderStall(mulProgress, 'multiplication', 'Multiplication', '/post/launcher');
+  const mul = ladderStall(mulProgress, 'multiplication', 'Multiplication', '/post/launcher', { sampleUnit: 'questions' });
   if (mul) out.push(mul);
 
-  const powers = ladderStall(powersProgress, 'powers', 'Powers', '/post/launcher');
+  const powers = ladderStall(powersProgress, 'powers', 'Powers', '/post/launcher', { sampleUnit: 'questions' });
   if (powers) out.push(powers);
 
   for (const [type, prog] of Object.entries(mathLadders || {})) {
-    const stall = ladderStall(prog, type, DRILL_LABEL(type), '/post/launcher');
+    const stall = ladderStall(prog, type, DRILL_LABEL(type), '/post/launcher', { sampleUnit: 'runs' });
     if (stall) out.push(stall);
   }
 
@@ -212,13 +341,14 @@ export function stalledProgressions(mulProgress, powersProgress, cogProgress, mo
       {
         currentRungLevel: appliedNumeracyProgress.difficulty ?? ((appliedNumeracyProgress.level ?? 0) + 1),
         formatNextLabel: (next) => `Level ${next.level}`,
+        sampleUnit: 'runs',
       },
     );
     if (numeracy) out.push(numeracy);
   }
 
   for (const [type, prog] of Object.entries(cogProgress || {})) {
-    const stall = ladderStall(prog, type, DRILL_LABEL(type), '/post/launcher');
+    const stall = ladderStall(prog, type, DRILL_LABEL(type), '/post/launcher', { sampleUnit: 'runs' });
     if (stall) out.push(stall);
   }
 
@@ -229,7 +359,13 @@ export function stalledProgressions(mulProgress, powersProgress, cogProgress, mo
     out.push({
       drillType: 'morse-copy',
       label: 'Morse',
+      sampleUnit: null,
       remaining: null,
+      remainingSamples: null,
+      remainingRatio: null,
+      blockingGates: [],
+      targetAccuracy: null,
+      targetMs: null,
       nextLabel: `Koch level ${morse.kochLevel + 1}`,
       deepLink: '/post/morse/copy',
     });
@@ -501,14 +637,11 @@ export function composePostRecommendations({
   }
 
   for (const stall of stalled) {
-    const remainText = stall.remaining != null
-      ? `${stall.remaining} more clean rep${stall.remaining === 1 ? '' : 's'} to reach ${stall.nextLabel || 'the next level'}`
-      : `Advance to ${stall.nextLabel || 'the next level'}`;
     recs.push({
       id: `stalled:${stall.drillType}`,
       kind: 'stalled-progression',
       title: `${stall.label}: keep climbing`,
-      detail: remainText,
+      detail: formatStalledProgressionDetail(stall),
       deepLink: stall.deepLink,
       drillType: stall.drillType,
     });

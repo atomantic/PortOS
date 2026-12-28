@@ -162,7 +162,7 @@ export default function IntakeForm({
           value={intake.source}
           onChange={(e) => setIntake({ ...intake, source: e.target.value })}
           placeholder="Paste the full text here…"
-          className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm font-mono focus:outline-none focus:border-port-accent min-h-[280px]"
+          className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm font-mono focus:outline-hidden focus:border-port-accent min-h-[280px]"
         />
         {sourceOver && (
           <p role="alert" className="text-xs text-port-error mt-1 flex items-center gap-1">
@@ -187,7 +187,7 @@ export default function IntakeForm({
             value={intake.targetIssueCount}
             onChange={(e) => setIntake({ ...intake, targetIssueCount: e.target.value })}
             placeholder="LLM decides"
-            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm focus:outline-none focus:border-port-accent"
+            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm focus:outline-hidden focus:border-port-accent"
           />
           <p className="text-xs text-port-text-muted mt-1">Leave blank to let the LLM split based on natural chapter/issue/act boundaries.</p>
         </div>

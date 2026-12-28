@@ -5,7 +5,6 @@
 import { randomUUID } from 'node:crypto';
 import { getUserTimezone, userLocalToday } from '../../userTimezone.js';
 import { advanceSchedule, mergeScheduleAdvance } from '../../../lib/spacedRepetition.js';
-import { normalizeRecall } from '../../../lib/post/postMemoryText.js';
 import { saveStoredTrainingRun } from '../../postRunStore.js';
 import { loadMemoryItems, saveMemoryItems, getMemoryItem, queueMemoryWrite } from './store.js';
 import {
@@ -20,6 +19,7 @@ import {
   promoteCompletedMastery,
   pushRecent,
   recordRecallCheck,
+  resolveElementOutcomes,
   resumeTrainingAfterFailedSpotCheck,
 } from './mastery.js';
 
@@ -50,45 +50,6 @@ function recordElementOutcome(item, symbol, correct, nowIso) {
   el.lastPracticed = nowIso;
   pushRecent(el, correct);
   preserveStatMastery(el, nowIso);
-}
-
-/**
- * Resolve per-element mastery outcomes for a single question/practice result.
- * Hinted answers never promote element mastery. For multi-element sequence
- * lines, each target element is credited individually when its normalized
- * element name appears in the user's recalled text.
- */
-function resolveElementOutcomes(item, result) {
-  if (!result || result.hintUsed === true) return [];
-
-  const outcomes = new Map();
-  if (result.element) {
-    outcomes.set(result.element, Boolean(result.correct));
-  }
-
-  if (Array.isArray(result.elements) && result.elements.length > 0) {
-    const elementMap = item?.content?.elementMap;
-    const hasAnsweredText = typeof result.answered === 'string';
-    const givenWords = hasAnsweredText
-      ? new Set(normalizeRecall(result.answered).split(' ').filter(Boolean))
-      : null;
-
-    for (const sym of result.elements) {
-      if (!sym || outcomes.has(sym)) continue;
-      if (givenWords && elementMap?.[sym]?.name) {
-        const elementNameNorm = normalizeRecall(elementMap[sym].name);
-        const recalled = elementNameNorm
-          ? elementNameNorm.split(' ').every(word => givenWords.has(word))
-          : Boolean(result.correct);
-        outcomes.set(sym, recalled);
-      } else {
-        const recalled = result.answered === null && result.correct !== true ? false : Boolean(result.correct);
-        outcomes.set(sym, recalled);
-      }
-    }
-  }
-
-  return [...outcomes.entries()];
 }
 
 async function saveMemoryPracticeRun({ memoryItemId, mode, chunkId, results, totalMs, date, timestamp, exposure = false }) {
@@ -324,11 +285,11 @@ function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
 // In-place mastery merge shared by mergeMasteryFromSession and
 // applySessionToMemoryItems — same single-core-of-truth rationale as
 // applyScheduleAdvanceToItem above.
-function applyMasteryMergeToItem(item, questions, now) {
+function applyMasteryMergeToItem(item, questions, now, { skipSpotCheck = false } = {}) {
   const nowIso = now.toISOString();
   const correct = questions.filter(q => q.correct).length;
   const ratio = questions.length ? correct / questions.length : 0;
-  const spotCheckDue = isMemorySpotCheckDue(item, now);
+  const spotCheckDue = !skipSpotCheck && isMemorySpotCheckDue(item, now);
   if (spotCheckDue && ratio < MASTERY_TARGET_ACCURACY) {
     resumeTrainingAfterFailedSpotCheck(item, now);
   }
@@ -389,9 +350,12 @@ async function mergeMasteryFromSessionLocked(memoryItemId, questions, now) {
   const item = items.find(i => i.id === memoryItemId);
   if (!item) return null;
 
-  const attempts = expandMemoryQuestionResults(questions);
+  const expanded = expandMemoryQuestionResults(questions);
+  const attempts = expanded.filter(q => q?.unseen !== true);
   if (!attempts.length) return null;
-  applyMasteryMergeToItem(item, attempts, now);
+  const hasUnseen = (Array.isArray(questions) && questions.some(q => q?.unseen === true))
+    || attempts.length < expanded.length;
+  applyMasteryMergeToItem(item, attempts, now, { skipSpotCheck: hasUnseen });
   await saveMemoryItems(items);
 
   console.log(`🧠 POST session mastery merged: ${item.id} ${attempts.length} answers → ${item.mastery.overallPct}% overall`);
@@ -426,20 +390,27 @@ async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
   for (const task of memoryTasks) {
     const item = items.find(i => i.id === task.memoryItemId);
     if (!item) continue;
-    const questions = expandMemoryQuestionResults(task.questions);
+    const expanded = expandMemoryQuestionResults(task.questions);
+    const questions = expanded.filter(q => q?.unseen !== true);
+    if (!questions.length) continue;
+    const hasUnseen = (Array.isArray(task.questions) && task.questions.some(q => q?.unseen === true))
+      || questions.length < expanded.length;
+    const spotCheckDue = isMemorySpotCheckDue(item, now);
+    // Partial early-finish spot-checks lack whole-item evidence: record only
+    // seen per-unit mastery and keep the audit due without completing, lapsing,
+    // recording a recall check, or advancing the schedule.
+    const partialSpotCheck = spotCheckDue && hasUnseen;
     const total = questions.length;
     const correct = questions.filter(q => q?.correct).length;
-    const ratio = total ? correct / total : 0;
-    if (isMemorySpotCheckDue(item, now)) {
-      recordRecallCheck(item, questions, now);
+    const ratio = correct / total;
+    if (spotCheckDue) {
+      if (!partialSpotCheck) recordRecallCheck(item, questions, now);
     } else if (isMemoryItemDue(item, now)) {
       const delayedResults = collectDelayedRecallResults(item, questions, now);
       if (delayedResults.length) recordRecallCheck(item, delayedResults, now);
     }
-    applyScheduleAdvanceToItem(item, ratio, now, timezone);
-    // mergeMasteryFromSession is a no-op on empty questions; mirror that so the
-    // one-pass path stays identical to the legacy schedule+mastery sequence.
-    if (questions.length) applyMasteryMergeToItem(item, questions, now);
+    if (!partialSpotCheck) applyScheduleAdvanceToItem(item, ratio, now, timezone);
+    applyMasteryMergeToItem(item, questions, now, { skipSpotCheck: partialSpotCheck });
     updated += 1;
     console.log(`🧠 POST session reviewed ${item.id} → next review in ${item.schedule.intervalDays}d`);
   }

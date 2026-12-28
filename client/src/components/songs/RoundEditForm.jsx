@@ -14,7 +14,7 @@ import { PARTNERS_MAX, TEMPO_MAX, TEMPO_MIN, clampTempo, parseTempo } from '../.
 import { isHttpUrl, tiktokVideoId } from '../../lib/urlNormalize';
 
 const labelCls = 'block text-xs text-gray-400 mb-1';
-const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none';
+const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden';
 
 // --- Editing workbench ------------------------------------------------------
 // The `?mode=edit` surface: metadata, AI assist, lyric sections, voice layers,
@@ -105,7 +105,7 @@ export default function RoundEditForm({
                     onChange={(e) => updateSection(s.id, 'label', e.target.value)}
                     placeholder="Section label (Verse 1, Chorus…)"
                     aria-label="Section label"
-                    className="flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-none"
+                    className="flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-hidden"
                   />
                   <button type="button" onClick={() => removeSection(s.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-500 hover:text-port-error" aria-label="Remove section">
                     <Trash2 size={15} />
@@ -117,7 +117,7 @@ export default function RoundEditForm({
                   placeholder="Lyrics…"
                   aria-label="Section lyrics"
                   rows={3}
-                  className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none font-mono leading-relaxed"
+                  className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden font-mono leading-relaxed"
                 />
               </div>
             ))}
@@ -167,7 +167,7 @@ export default function RoundEditForm({
                     onChange={(e) => updateLayer(l.id, 'label', e.target.value)}
                     placeholder="Layer (Lead, Bass, Harmony…)"
                     aria-label="Layer label"
-                    className="flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-none"
+                    className="flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-hidden"
                   />
                   <input
                     type="text"
@@ -175,7 +175,7 @@ export default function RoundEditForm({
                     onChange={(e) => updateLayer(l.id, 'part', e.target.value)}
                     placeholder="Voice (Alto…)"
                     aria-label="Layer voice"
-                    className="w-32 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-none"
+                    className="w-32 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-hidden"
                   />
                   <button type="button" onClick={() => removeLayer(l.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-500 hover:text-port-error" aria-label="Remove layer">
                     <Trash2 size={15} />
@@ -187,7 +187,7 @@ export default function RoundEditForm({
                   placeholder="Notes for learning this part — intervals, entrances, breaths…"
                   aria-label="Layer notes"
                   rows={2}
-                  className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none leading-relaxed"
+                  className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden leading-relaxed"
                 />
               </div>
             ))}
@@ -273,7 +273,7 @@ export default function RoundEditForm({
                     onChange={(e) => updateReference(r.id, 'url', e.target.value)}
                     placeholder="https://www.tiktok.com/@user/video/…"
                     aria-label="Reference URL"
-                    className="flex-1 min-w-0 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-none"
+                    className="flex-1 min-w-0 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-hidden"
                   />
                   <button type="button" onClick={() => removeReference(r.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-500 hover:text-port-error shrink-0" aria-label="Remove reference">
                     <Trash2 size={15} />
@@ -286,7 +286,7 @@ export default function RoundEditForm({
                     onChange={(e) => updateReference(r.id, 'label', e.target.value)}
                     placeholder="Label (e.g. TikTok · @user)"
                     aria-label="Reference label"
-                    className="bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-none"
+                    className="bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-hidden"
                   />
                   <input
                     type="text"
@@ -294,7 +294,7 @@ export default function RoundEditForm({
                     onChange={(e) => updateReference(r.id, 'note', e.target.value)}
                     placeholder="Note (what to listen for…)"
                     aria-label="Reference note"
-                    className="bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-none"
+                    className="bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-hidden"
                   />
                 </div>
                 {tiktokVideoId(r.url) && <p className="text-xs text-port-success">✓ TikTok video — embeds in View</p>}

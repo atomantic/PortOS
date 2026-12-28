@@ -24,6 +24,7 @@ vi.mock('../services/userTimezone.js', async (importOriginal) => {
 import { PATHS } from '../lib/fileUtils.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { getPostProgress } from '../services/meatspace/meatspacePost.js';
+import { getUserTimezone } from '../services/userTimezone.js';
 import { buildPortosMetricsReport } from '../services/portosMetrics/report.js';
 import meatspacePostRoutes from './meatspacePostRoutes.js';
 
@@ -86,6 +87,7 @@ async function metrics() {
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
+  vi.mocked(getUserTimezone).mockResolvedValue('UTC');
   at(0);
   await rm(PATHS.data, { recursive: true, force: true });
   await mkdir(PATHS.data, { recursive: true });
@@ -251,6 +253,74 @@ describe('Learn scheduling and scoring', () => {
     expect((await request(app).get(`${POST}/learn/decks`)).body[0].dueCount).toBe(0);
   });
 
+  it('leaves unseen early-finish Learn cards untouched while preserving partial completion and deliberate skip penalties', async () => {
+    const tenCards = Array.from({ length: 10 }, (_, idx) => ({
+      prompt: `Prompt ${idx + 1}`,
+      answer: `Answer ${idx + 1}`,
+    }));
+    const deck = await createDeck(tenCards);
+
+    // Training run: answer 1 of 10 cards and pad the remaining 9 as unseen.
+    const trainDrill = (await drill()).body;
+    expect(trainDrill.questions).toHaveLength(10);
+    const trainQuestions = trainDrill.questions.map((q, idx) => (
+      idx === 0
+        ? { prompt: q.prompt, expected: q.expected, answered: q.expected, correct: true, responseMs: 500, cardId: q.cardId }
+        : { prompt: q.prompt, expected: q.expected, answered: null, correct: false, responseMs: 0, cardId: q.cardId, unseen: true }
+    ));
+    const trainRes = await train({ questions: trainQuestions });
+    expect(trainRes.status).toBe(201);
+    expect(trainRes.body.attempts[0].completion).toBeCloseTo(0.1, 5);
+
+    const afterTrainDeck = (await request(app).get(`${POST}/learn/decks/${deck.id}`)).body;
+    expect(afterTrainDeck.dueCount).toBe(9);
+    expect(afterTrainDeck.cards.find(c => c.id === trainQuestions[0].cardId).state).toBe('scheduled');
+    for (const card of afterTrainDeck.cards.filter(c => c.id !== trainQuestions[0].cardId)) {
+      expect(card.state).toBe('new');
+    }
+    const storedAfterTrain = JSON.parse(await readFile(decksFile(), 'utf8')).decks.find(d => d.id === deck.id);
+    const seenCard = storedAfterTrain.cards.find(c => c.id === trainQuestions[0].cardId);
+    const unseenCards = storedAfterTrain.cards.filter(c => c.id !== trainQuestions[0].cardId);
+    expect(seenCard.firstPracticedAt).toBeTruthy();
+    expect(seenCard.review.reviewHistory).toHaveLength(1);
+    for (const card of unseenCards) {
+      expect(card.firstPracticedAt).toBeNull();
+      expect(card.weekCheck).toBeNull();
+      expect(card.review.reviewHistory).toHaveLength(0);
+    }
+
+    // Scored session: deliberately skip 1 visible card (no unseen flag) and finish early on the other 8 unseen cards.
+    const scoredDrill = (await drill()).body;
+    expect(scoredDrill.questions).toHaveLength(9);
+    const scoredQuestions = scoredDrill.questions.map((q, idx) => (
+      idx === 0
+        ? { prompt: q.prompt, expected: q.expected, answered: null, correct: false, responseMs: 800, cardId: q.cardId }
+        : { prompt: q.prompt, expected: q.expected, answered: null, correct: false, responseMs: 0, cardId: q.cardId, unseen: true }
+    ));
+    const sessionRes = await request(app).post(`${POST}/sessions`).send({
+      id: randomUUID(),
+      cadence: 'daily',
+      modules: ['learn'],
+      tasks: [{ module: 'learn', type: 'learn-cards', config: scoredDrill.config, questions: scoredQuestions, score: 0, totalMs: 800 }],
+    });
+    expect(sessionRes.status).toBe(201);
+
+    const afterScoredDeck = (await request(app).get(`${POST}/learn/decks/${deck.id}`)).body;
+    expect(afterScoredDeck.dueCount).toBe(8);
+    const storedAfterScored = JSON.parse(await readFile(decksFile(), 'utf8')).decks.find(d => d.id === deck.id);
+    const skippedCard = storedAfterScored.cards.find(c => c.id === scoredQuestions[0].cardId);
+    expect(skippedCard.firstPracticedAt).toBeTruthy();
+    expect(skippedCard.review.reviewHistory).toHaveLength(1);
+    expect(skippedCard.review.reviewHistory[0].passed).toBe(false);
+    const stillUnseen = storedAfterScored.cards.filter(c => !new Set([trainQuestions[0].cardId, scoredQuestions[0].cardId]).has(c.id));
+    expect(stillUnseen).toHaveLength(8);
+    for (const card of stillUnseen) {
+      expect(card.firstPracticedAt).toBeNull();
+      expect(card.weekCheck).toBeNull();
+      expect(card.review.reviewHistory).toHaveLength(0);
+    }
+  });
+
   it('suggests Learn only while cards are due', async () => {
     const suggested = async () => (await request(app).get(`${POST}/recommendations?limit=20`)).body.recommendations
       .filter(rec => rec.kind === 'learn-due');
@@ -267,7 +337,25 @@ describe('learning outcome in the PortOS Metrics report', () => {
     const { learning } = (await metrics()).post;
     expect(learning.memory).toMatchObject({ delayedRecallPct: null, delayedRecallReviews: 0 });
     expect(learning.newMaterial).toEqual({
-      status: 'ok', windowDays: 30, cardsAdded: 0, reviews: 0, recallPct: null, cardsCheckedAt7Days: 0, cardsRetainedAt7Days: null,
+      status: 'ok',
+      windowDays: 30,
+      deckCount: 0,
+      totalCards: 0,
+      newCards: 0,
+      dueCards: 0,
+      learnedCards: 0,
+      cardsAdded: 0,
+      reviews: 0,
+      recallPct: null,
+      cardsCheckedAt7Days: 0,
+      cardsRetainedAt7Days: null,
+    });
+    expect(learning.recallHorizons.learn).toMatchObject({
+      status: 'ok',
+      windowDays: 30,
+      totalCards: 0,
+      dueCount: 0,
+      states: { new: 0, due: 0, scheduled: 0, learned: 0 },
     });
   });
 
@@ -284,11 +372,141 @@ describe('learning outcome in the PortOS Metrics report', () => {
     await recall({ [CARDS[0].prompt]: 'Alpha' });
     const report = await metrics();
     expect(report.post.learning.newMaterial).toEqual({
-      status: 'ok', windowDays: 30, cardsAdded: 2, reviews: 4, recallPct: 75, cardsCheckedAt7Days: 2, cardsRetainedAt7Days: 1,
+      status: 'ok',
+      windowDays: 30,
+      deckCount: 1,
+      totalCards: 2,
+      newCards: 0,
+      dueCards: 0,
+      learnedCards: 0,
+      cardsAdded: 2,
+      reviews: 4,
+      recallPct: 75,
+      cardsCheckedAt7Days: 2,
+      cardsRetainedAt7Days: 1,
     });
     expect(JSON.stringify(report)).not.toMatch(/Example deck|Example prompt|Alpha|Beta/);
     at(60);
-    expect((await metrics()).post.learning.newMaterial).toMatchObject({ cardsAdded: 0, reviews: 0, recallPct: null, cardsRetainedAt7Days: null });
+    expect((await metrics()).post.learning.newMaterial).toMatchObject({
+      deckCount: 1,
+      totalCards: 2,
+      newCards: 0,
+      dueCards: 2,
+      learnedCards: 0,
+      cardsAdded: 0,
+      reviews: 0,
+      recallPct: null,
+      cardsRetainedAt7Days: null,
+    });
+  });
+
+  it('keeps an unpracticed 94-card backlog visible after 30 days without leaking text', async () => {
+    const backlogCards = Array.from({ length: 94 }, (_, index) => ({
+      prompt: `Backlog prompt ${index}`,
+      answer: `Backlog answer ${index}`,
+    }));
+    await createDeck(backlogCards);
+    at(45);
+
+    const report = await metrics();
+    expect(report.post.learning.recallHorizons.learn).toMatchObject({
+      status: 'ok',
+      windowDays: 30,
+      totalCards: 94,
+      dueCount: 94,
+      states: { new: 94, due: 0, scheduled: 0, learned: 0 },
+    });
+    expect(report.post.learning.newMaterial).toEqual({
+      status: 'ok',
+      windowDays: 30,
+      deckCount: 1,
+      totalCards: 94,
+      newCards: 94,
+      dueCards: 94,
+      learnedCards: 0,
+      cardsAdded: 0,
+      reviews: 0,
+      recallPct: null,
+      cardsCheckedAt7Days: 0,
+      cardsRetainedAt7Days: null,
+    });
+    expect(JSON.stringify(report)).not.toMatch(/Backlog prompt|Backlog answer|Example deck/);
+  });
+
+  it('tracks mutually exclusive states across new, scheduled, due, and learned lifecycle stages', async () => {
+    const deckCards = [
+      { prompt: 'Lifecycle card 1', answer: 'One' },
+      { prompt: 'Lifecycle card 2', answer: 'Two' },
+      { prompt: 'Lifecycle card 3', answer: 'Three' },
+      { prompt: 'Lifecycle card 4', answer: 'Four' },
+    ];
+    await createDeck(deckCards);
+
+    // Introduce card 1 and advance it all the way through permanent (learned).
+    let day = 0;
+    for (const interval of [1, 3, 7, 30, 90]) {
+      await recall({ 'Lifecycle card 1': 'One' }, { count: 1 });
+      day += interval;
+      at(day);
+    }
+    await recall({ 'Lifecycle card 1': 'One' }, { count: 1 });
+
+    // Introduce card 2 now, then advance 1 day so it becomes due.
+    await recall({ 'Lifecycle card 2': 'Two' }, { count: 1 });
+    day += 1;
+    at(day);
+    // Introduce card 3 today so it is scheduled (not due yet), leaving card 4 as new.
+    await recall({ 'Lifecycle card 2': 'Two', 'Lifecycle card 3': 'Three' }, { count: 2 });
+    // Now card 2 is scheduled (3d out) and card 3 is scheduled (1d out). Advance 1 day so card 3 is due while card 2 stays scheduled.
+    day += 1;
+    at(day);
+
+    const report = await metrics();
+    const { learn } = report.post.learning.recallHorizons;
+    expect(learn.totalCards).toBe(4);
+    expect(learn.states).toEqual({ new: 1, due: 1, scheduled: 1, learned: 1 });
+    expect(learn.states.new + learn.states.due + learn.states.scheduled + learn.states.learned).toBe(learn.totalCards);
+    expect(learn.dueCount).toBe(2);
+    expect(report.post.learning.newMaterial).toMatchObject({
+      deckCount: 1,
+      totalCards: 4,
+      newCards: 1,
+      dueCards: 2,
+      learnedCards: 1,
+    });
+  });
+
+  it('uses the user local timezone for due counts to match listLearnDecks', async () => {
+    // 2026-03-02T20:00:00Z is 2026-03-02 12:00 PST in America/Los_Angeles.
+    await createDeck([CARDS[0]]);
+    await recall({ [CARDS[0].prompt]: 'Alpha' });
+
+    // At 2026-03-03T02:00:00Z:
+    // - In UTC it is already 2026-03-03 (next day -> card is due).
+    // - In America/Los_Angeles it is still 2026-03-02 18:00 PST (same day -> card is scheduled).
+    vi.setSystemTime(Date.parse('2026-03-03T02:00:00.000Z'));
+
+    vi.mocked(getUserTimezone).mockResolvedValue('UTC');
+    const utcReport = await metrics();
+    const utcDecks = (await request(app).get(`${POST}/learn/decks`)).body;
+    expect(utcDecks[0].dueCount).toBe(1);
+    expect(utcReport.post.learning.recallHorizons.learn).toMatchObject({
+      totalCards: 1,
+      dueCount: 1,
+      states: { new: 0, due: 1, scheduled: 0, learned: 0 },
+    });
+    expect(utcReport.post.learning.newMaterial).toMatchObject({ totalCards: 1, dueCards: 1, newCards: 0, learnedCards: 0 });
+
+    vi.mocked(getUserTimezone).mockResolvedValue('America/Los_Angeles');
+    const laReport = await metrics();
+    const laDecks = (await request(app).get(`${POST}/learn/decks`)).body;
+    expect(laDecks[0].dueCount).toBe(0);
+    expect(laReport.post.learning.recallHorizons.learn).toMatchObject({
+      totalCards: 1,
+      dueCount: 0,
+      states: { new: 0, due: 0, scheduled: 1, learned: 0 },
+    });
+    expect(laReport.post.learning.newMaterial).toMatchObject({ totalCards: 1, dueCards: 0, newCards: 0, learnedCards: 0 });
   });
 
   it('says Learn cards are unavailable when their file cannot be read, and keeps the rest', async () => {

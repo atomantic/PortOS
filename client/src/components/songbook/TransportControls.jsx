@@ -73,7 +73,7 @@ export const TempoControls = ({ idPrefix, bpm, onBpmChange }) => (
       max={METRONOME_BPM_MAX}
       value={bpm}
       onChange={(e) => onBpmChange(e.target.value)}
-      className="w-14 bg-port-bg border border-port-border rounded px-1 py-2 min-h-[44px] text-sm text-center text-white focus:border-port-accent focus:outline-none"
+      className="w-14 bg-port-bg border border-port-border rounded px-1 py-2 min-h-[44px] text-sm text-center text-white focus:border-port-accent focus:outline-hidden"
       title="Practice tempo (BPM)"
     />
     <button

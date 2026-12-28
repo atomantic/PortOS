@@ -45,7 +45,7 @@ export default function MoodBoardPickerPane({ excluded, onPick, initialBoardId =
       <div className="sm:w-64">
         <label htmlFor="mood-board-picker-board" className="sr-only">Mood board</label>
         <select id="mood-board-picker-board" value={boardId} onChange={(e) => setChosenId(e.target.value)}
-          className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-port-accent">
+          className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-hidden focus:border-port-accent">
           {boards.map((b) => <option key={b.id} value={b.id}>{b.name || b.id}</option>)}
         </select>
       </div>

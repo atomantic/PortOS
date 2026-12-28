@@ -108,7 +108,7 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
           maxLength={2048}
           placeholder="https://www.pinterest.com/pin/1234567890/"
           onChange={(e) => setPinUrl(e.target.value)}
-          className="block w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-2 text-white text-sm focus:border-port-accent outline-none"
+          className="block w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-2 text-white text-sm focus:border-port-accent outline-hidden"
         />
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -221,7 +221,7 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
               maxLength={2048}
               placeholder="https://x.com/user/status/1234567890"
               onChange={(e) => setXPostUrl(e.target.value)}
-              className="w-full @sm/post-import:flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-2 text-white text-sm focus:border-port-accent outline-none"
+              className="w-full @sm/post-import:flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-2 text-white text-sm focus:border-port-accent outline-hidden"
             />
             <button
               type="button"

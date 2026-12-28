@@ -5,7 +5,7 @@
  */
 
 /** The codes `scoreAdherence` adds on top of the shared `JEV_FAILURE_CODES` and untrusted-content ones (forwarded unchanged). Declared HERE rather than in the service: the sibling test asserts every code has a label, and importing the service would drag its closure into a leaf test (the shape `lib/importScoping.test.js` budgets against); the service imports this. */
-export const SCOPE_ADHERENCE_FAILURE_CODES = Object.freeze([
+export const __SCOPE_ADHERENCE_FAILURE_CODESForTests = Object.freeze([
   'scope-adherence-disabled',
   // The availability read's codes (`lib/decisionEngineSettings.js`), spelled out because this leaf has no imports: the feature is on and no engine can answer.
   'classifiers-not-installed',

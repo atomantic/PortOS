@@ -149,7 +149,7 @@ export default function IcLoraPanel({
             value={referenceVideoId}
             onChange={(e) => onPickHistory(e.target.value)}
             aria-label={`Pick a previous render as the ${spec.label} reference`}
-            className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white focus:outline-none focus:border-port-accent"
+            className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white focus:outline-hidden focus:border-port-accent"
           >
             <option value="">…or pick a previous render</option>
             {visibleHistory.slice(0, 50).map((v) => (

@@ -21,11 +21,13 @@ describe('ProseEditor', () => {
     expect(screen.getByPlaceholderText('Draft here')).toBeTruthy();
   });
 
-  it('does not bake in focus:outline-none (focus treatment is the caller’s)', () => {
+  it('does not bake in focus:outline-hidden (focus treatment is the caller’s)', () => {
     // A shared primitive must not silently strip the focus outline — bordered
     // callers rely on the browser default unless they opt into their own ring.
     render(<ProseEditor value="" onChange={() => {}} />);
-    expect(screen.getByRole('textbox').className).not.toContain('outline-none');
+    const { className } = screen.getByRole('textbox');
+    expect(className).not.toContain('outline-hidden');
+    expect(className).not.toContain(['outline', 'none'].join('-'));
   });
 
   it('forwards onChange events', () => {

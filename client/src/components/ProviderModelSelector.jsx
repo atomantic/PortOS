@@ -119,6 +119,7 @@ import { isCompositeProviderId } from '../lib/providers/providerRef.js';
 import useToolUseModelIds from '../hooks/useToolUseModelIds.js';
 import useVisionModelIds from '../hooks/useVisionModelIds.js';
 import useProviderCatalog from '../hooks/useProviderCatalog.js';
+import { AlertTriangle } from './icons';
 import ExecutionOptionsSelect from './providers/ExecutionOptionsSelect.jsx';
 import EffortSelect from './cos/EffortSelect.jsx';
 import ProviderComposePopover from './providers/ProviderComposePopover.jsx';
@@ -134,8 +135,8 @@ import {
 } from './providers/providerSelectorModel.js';
 import { useMissingPreset, useProviderSelectorRouting, useSelectablePresets } from './providers/useProviderSelectorRouting.js';
 
-const SELECT_CLASS =
-  'w-full px-3 py-1.5 min-h-[36px] bg-port-bg border border-port-border rounded-lg text-port-text text-sm';
+const SELECT_BASE_CLASS =
+  'w-full py-1.5 min-h-[36px] bg-port-bg border border-port-border rounded-lg text-port-text text-sm';
 
 function ProviderOption({ provider, providerAllowed }) {
   const { unavailable, suffix } = providerOptionState(provider, providerAllowed);
@@ -297,6 +298,7 @@ export default function ProviderModelSelector(props) {
     selectedProviderId, effectiveProviderId, knownProviders, selectedModel = '', availableModels = [],
     onProviderChange, onModelChange, id: idProp, 'aria-describedby': describedBy,
     label = 'Provider', modelLabel = 'Model', disabled = false, loading = false, modelDisabled = false,
+    error = null, onRetry,
     compact = false, dense = false, emptyProviderOption, emptyModelOption,
     alwaysShowModel = false, includeDefaultModel = false, compose = true, composeMethods,
     layout = 'row', highlightToolUse = false, highlightVision = false,
@@ -348,27 +350,59 @@ export default function ProviderModelSelector(props) {
     selectPreset(value);
   };
 
-  // Compact selects wrap by their own container's width, never the viewport: a
-  // field keeps at least 9rem so a narrow card puts each select on its own line (#11894).
+  // Compact selects stack full-width below `sm` so long labels stay readable on
+  // narrow mobile viewports, and wrap by their own container's width at `sm+`
+  // where a field keeps at least 9rem so a narrow desktop card still puts each
+  // select on its own line (#11894).
   const rowClass = compact
-    ? 'flex flex-wrap items-center gap-2'
+    ? 'flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2'
     : 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),24rem))] items-start gap-2';
-  const fieldClass = compact ? 'flex-1 min-w-[min(100%,9rem)]' : 'flex-1 min-w-0';
-  const selectClass = `${SELECT_CLASS}${dense ? ' sm:min-h-8 sm:py-1 sm:text-xs' : ''} pointer-coarse:min-h-11`;
+  const fieldClass = compact ? 'w-full sm:w-auto sm:flex-1 sm:min-w-[min(100%,9rem)]' : 'flex-1 min-w-0';
+  const selectClass = `${SELECT_BASE_CLASS} ${compact ? 'pl-3 pr-8 truncate' : 'px-3'}${dense ? ' sm:min-h-8 sm:py-1 sm:text-xs' : ''} pointer-coarse:min-h-11`;
   const modelLoading = compact && (loading || catalog.loading) && Boolean(onModelChange);
   const fieldStyle = { compact, fieldClass, selectClass };
+  const errorMessage = typeof error === 'string' ? error : error?.message;
+  const hideSelectsOnError = Boolean(error) && providerList.length === 0 && !selectedProviderId;
   return (
     <div className={layout === 'stacked' ? 'flex flex-col gap-1' : rowClass}>
-      <ProviderSelectField {...fieldStyle} id={providerSelectId} {...{ label, describedBy, disabled, loading,
-        selectedProviderId, effectiveProviderId, selectedProvider, emptyProviderOption, providerAllowed,
-        missingPreset, presetGroups, selectedComposite, composeEnabled }} onChange={handleProviderSelect} />
-      <ModelEffortFields {...fieldStyle} {...{ modelSelectId, effortSelectId, modelLabel, selectedModel, selectedProvider,
-        effectiveModel, modelOptions, unlistedModel, showModel, modelLoading, showEffort, emptyModelOption, modelAllowed,
-        capability, toolHint, effort, effortAllowed, disabled, modelDisabled, loading }} onModelChange={handleModelChange}
-        onEffortChange={(value) => { beginSelection(); onEffortChange(value); }} />
-      <ProviderExecutionOptions {...{ compact, loading, catalogLoading: catalog.loading,
-        fieldClass, selectClass, selectedProvider, effectiveModel, onExecutionOptionsChange, executionOptions,
-        changeExecutionOptions, disabled, executionOptionsSaving, composingSelection, providerAllowed }} />
+      {error && (
+        <div
+          role="alert"
+          className="w-full col-span-full flex items-center justify-between gap-2 rounded-lg border border-port-warning/30 bg-port-warning/10 px-3 py-2 text-xs text-port-text"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <AlertTriangle size={14} className="text-port-warning shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">
+              Could not load AI providers{errorMessage ? ` — ${errorMessage}` : '.'}
+            </span>
+          </span>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              disabled={loading}
+              aria-busy={loading || undefined}
+              className="shrink-0 px-2.5 py-1 min-h-7 pointer-coarse:min-h-9 rounded-md border border-port-border bg-port-bg text-xs text-port-text-muted hover:text-port-text hover:bg-port-border/60 disabled:opacity-50"
+            >
+              {loading ? 'Retrying…' : 'Retry'}
+            </button>
+          )}
+        </div>
+      )}
+      {!hideSelectsOnError && (
+        <>
+          <ProviderSelectField {...fieldStyle} id={providerSelectId} {...{ label, describedBy, disabled, loading,
+            selectedProviderId, effectiveProviderId, selectedProvider, emptyProviderOption, providerAllowed,
+            missingPreset, presetGroups, selectedComposite, composeEnabled }} onChange={handleProviderSelect} />
+          <ModelEffortFields {...fieldStyle} {...{ modelSelectId, effortSelectId, modelLabel, selectedModel, selectedProvider,
+            effectiveModel, modelOptions, unlistedModel, showModel, modelLoading, showEffort, emptyModelOption, modelAllowed,
+            capability, toolHint, effort, effortAllowed, disabled, modelDisabled, loading }} onModelChange={handleModelChange}
+            onEffortChange={(value) => { beginSelection(); onEffortChange(value); }} />
+          <ProviderExecutionOptions {...{ compact, loading, catalogLoading: catalog.loading,
+            fieldClass, selectClass, selectedProvider, effectiveModel, onExecutionOptionsChange, executionOptions,
+            changeExecutionOptions, disabled, executionOptionsSaving, composingSelection, providerAllowed }} />
+        </>
+      )}
       {composeEnabled && (
         <ProviderComposePopover
           open={composeOpen}

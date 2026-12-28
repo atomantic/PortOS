@@ -77,7 +77,7 @@ export default function MediaHostsChip({ entry, disabled = false }) {
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         title={`Held by ${names(holders)}`}
-        className={`${CHIP} pointer-coarse:min-h-11 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 focus:outline-none focus-visible:ring-1 focus-visible:ring-port-warning`}
+        className={`${CHIP} pointer-coarse:min-h-11 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-warning`}
       >
         <Server className="w-2.5 h-2.5" aria-hidden="true" />{holders.length} hosts
       </button>

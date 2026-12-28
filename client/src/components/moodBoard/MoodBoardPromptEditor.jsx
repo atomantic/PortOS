@@ -41,7 +41,7 @@ export default function MoodBoardPromptEditor({
           limit={STYLE_PROMPT_LIMIT}
           onChange={(e) => setPrompt(e.target.value)}
           placeholder="Compose a style from the item analyses, or write one."
-          className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-none resize-y"
+          className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-hidden resize-y"
         />
       </div>
       {negativeShown ? (
@@ -54,7 +54,7 @@ export default function MoodBoardPromptEditor({
             rows={2}
             limit={STYLE_PROMPT_LIMIT}
             onChange={(e) => setNegative(e.target.value)}
-            className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-none resize-y"
+            className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-hidden resize-y"
           />
         </div>
       ) : (
@@ -87,7 +87,7 @@ export default function MoodBoardPromptEditor({
             value={resolvedMode}
             onChange={(e) => setRendererMode(e.target.value)}
             disabled={busy || Boolean(jobId) || rendererOptions.length === 0}
-            className="w-full min-h-[40px] bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-none"
+            className="w-full min-h-[40px] bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-hidden"
           >
             {rendererOptions.length === 0 ? <option value="">Loading renderers…</option> : null}
             {rendererOptions.map((backend) => (

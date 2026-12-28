@@ -6,8 +6,7 @@ import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { safeJSONParse } from '../../server/lib/jsonIo.js';
 
-const __dirname = import.meta.dirname;
-export const REPO_ROOT = join(__dirname, '..', '..');
+export const REPO_ROOT = join(import.meta.dirname, '..', '..');
 
 /**
  * Require the next argv element as the value for a CLI option flag.

@@ -120,10 +120,13 @@ export default function CoverArtPanel({ project, publishKit }) {
           </label>
           {lettering && <div className="grid grid-cols-2 gap-2">
             <div>
-              <label htmlFor={idFor('title')} className="block text-[11px] text-port-text-muted">Title on the cover</label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor={idFor('title')} className="text-[11px] text-port-text-muted">Title on the cover</label>
+                <span className={`shrink-0 text-[10px] font-mono ${title.length > ARTWORK_TITLE_MAX ? 'text-port-error' : 'text-port-text-muted'}`}>{title.length}/{ARTWORK_TITLE_MAX}</span>
+              </div>
               <input id={idFor('title')} value={title} maxLength={ARTWORK_TITLE_MAX} onChange={(e) => setTitle(e.target.value)}
                 className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
-              {initialTitle.truncated && <p className="text-xs text-port-text-muted">Artwork title shortened to fit; release name unchanged.</p>}
+              {initialTitle.truncated && title === initialTitle.text && <p className="text-xs text-port-text-muted">Artwork title shortened to fit; release name unchanged.</p>}
             </div>
             <div>
               <label htmlFor={idFor('tag')} className="block text-[11px] text-port-text-muted">Artist tag</label>

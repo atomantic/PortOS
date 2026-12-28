@@ -20,7 +20,7 @@ import {
 } from '../../lib/imageGenResolutions';
 import { formatCount } from '../../lib/formatters';
 
-const DEFAULT_INPUT_CLS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50';
+const DEFAULT_INPUT_CLS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50';
 
 export default function ResolutionField({
   presets = [],

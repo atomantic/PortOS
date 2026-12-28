@@ -8,7 +8,7 @@ import { ensureCodeAnimationSoundtrackTrack } from '../../services/apiCodeAnimat
 // Mirrors MAX_SCENE in server/services/musicCode.js.
 const SCRIPT_MAX = 20000;
 
-const inputClass = 'w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-none';
+const inputClass = 'w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden';
 const labelClass = 'mb-1 block text-xs text-gray-400';
 
 /** The animation's own words, offered as the coding model's script. */

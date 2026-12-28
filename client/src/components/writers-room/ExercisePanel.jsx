@@ -227,7 +227,7 @@ export default function ExercisePanel({ activeWork, onClose, editorDirty = false
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Just write…"
-            className="flex-1 resize-none bg-port-bg text-gray-100 px-3 py-2 text-sm focus:outline-none"
+            className="flex-1 resize-none bg-port-bg text-gray-100 px-3 py-2 text-sm focus:outline-hidden"
             spellCheck
           />
         </div>

@@ -26,7 +26,7 @@ import { DECK_LAYOUT_PROMPT_MAX, DECK_SAMPLE_PROMPT_MAX, DECK_SAMPLE_TITLE_MAX }
 import { STYLE_NOTES_MAX } from '../lib/universe/universeBibleLimits.js';
 import { universeVisualStyleTokens } from '../lib/universe/universeVisualStyle.js';
 
-export function buildDeckSamplePrompt({ deck, title }) {
+function buildDeckSamplePrompt({ deck, title }) {
   const kindLabel = DECK_KIND_LABELS[deck.kind] || deck.kind;
   const context = JSON.stringify({
     deckName: deck.name,

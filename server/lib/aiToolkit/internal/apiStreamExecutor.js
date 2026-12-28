@@ -166,11 +166,12 @@ export function createApiStreamExecutor({
       messageContent = prompt;
     }
 
-    // Never send the API key to an arbitrary/metadata host (SSRF / key
-    // exfiltration). Keyless local-LLM runs are unaffected.
-    const endpointGuard = provider.apiKey
-      ? evaluateSecretEndpoint(provider.endpoint, { allowCustomEndpoint: providerAllowsCustomEndpoint(provider) })
-      : { allowed: true, reason: null };
+    // Always enforce URL protocol and cloud-metadata SSRF blocking; also
+    // enforce the secret-host allowlist whenever an API key is attached.
+    const endpointGuard = evaluateSecretEndpoint(provider.endpoint, {
+      hasSecret: Boolean(provider.apiKey),
+      allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
+    });
 
     const ensureProviderReady = hooks.ensureProviderReady || (async () => ({ success: true }));
     const ready = endpointGuard.allowed

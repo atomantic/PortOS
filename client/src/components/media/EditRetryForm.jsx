@@ -18,7 +18,7 @@ import {
 } from './retryOverrides';
 
 const LABEL_CLS = 'block text-xs font-medium text-gray-400 mb-1';
-const INPUT_CLS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+const INPUT_CLS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
 // Inline form for the Edit-and-retry flow of an image job. The knob grid is the
 // Image Gen compose grid (ImageGenControls) and the model control is the shared

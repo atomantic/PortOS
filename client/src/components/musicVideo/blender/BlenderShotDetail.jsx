@@ -164,7 +164,7 @@ function BlenderShotDetail({ blender, shot, audioUrl, blocker, playheadSec = nul
             {renders.stills.map((still) => (
               <li key={still.file}>
                 <button type="button" onClick={() => onOpenPreview(blenderStillPreviewKey(shot.id, still.file))}
-                  className="block w-full overflow-hidden rounded border border-port-border focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent">
+                  className="block w-full overflow-hidden rounded border border-port-border focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent">
                   <img src={musicVideoBlenderMediaUrl(projectId, still.thumbnail || still.file)} alt={`Still at ${formatTimecode(still.timeSec ?? shot.start)}`} loading="lazy" decoding="async"
                     className="aspect-video w-full bg-black object-cover" />
                   {/* Made from scripts or options that have changed since: the shot no longer looks like this. */}
@@ -189,7 +189,7 @@ function BlenderShotDetail({ blender, shot, audioUrl, blocker, playheadSec = nul
             {renders.sheets.map((sheet) => (
               <li key={sheet.file}>
                 <button type="button" onClick={() => onOpenPreview(blenderSheetPreviewKey(shot.id, sheet.file))}
-                  className="block w-full overflow-hidden rounded border border-port-border focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent">
+                  className="block w-full overflow-hidden rounded border border-port-border focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent">
                   <img src={musicVideoBlenderMediaUrl(projectId, sheet.file)} alt={`Contact sheet frames ${sheet.firstFrame}–${sheet.lastFrame} (every ${sheet.every})`} loading="lazy" decoding="async"
                     className="w-full bg-black object-contain" />
                   <span className="flex items-center justify-between gap-2 px-1.5 py-0.5 text-left text-[11px] text-port-text-muted">

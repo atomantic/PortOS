@@ -40,6 +40,17 @@ describe('createDerivedJobRunner', () => {
     expect(runner.isActive('example')).toBe(false);
   });
 
+  it('passes a refused submit\'s evidence on the failed event, but not once canceled', async () => {
+    const refused = Object.assign(new Error('HTTP 429'), { upstreamStatus: 429, notRendered: true });
+    const { runner, frames } = fixture(() => { throw refused; });
+    await runner.start('example', {});
+    expect(frames.at(-1)).toEqual({ type: 'failed', generationId: 'example', error: 'HTTP 429', notRendered: true, upstreamStatus: 429 });
+
+    const canceled = fixture(async ({ jobId }) => { canceled.runner.cancel(jobId); throw refused; });
+    await canceled.runner.start('example', {});
+    expect(canceled.frames.at(-1)).toEqual({ type: 'failed', generationId: 'example', error: 'Canceled while running' });
+  });
+
   it('signals a running job and reports cancellation through the terminal event', async () => {
     const { runner, frames } = fixture(({ signal }) =>
       new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })));

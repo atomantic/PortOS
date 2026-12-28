@@ -222,7 +222,7 @@ export function DrillItemListBuilder({
           placeholder={placeholder}
           aria-label={ariaLabel}
           autoFocus
-          className="flex-1 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
+          className="flex-1 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
         />
         <button type="submit" disabled={!inputValue.trim()} className="port-btn port-btn-primary">
           Add
@@ -316,7 +316,7 @@ export function BridgeWordUI({ puzzle, inputValue, setInputValue, onSubmit, inpu
           placeholder="The bridge word is..."
           aria-label="Bridge word"
           autoFocus
-          className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white text-center text-lg placeholder-gray-600 focus:border-port-accent focus:outline-none"
+          className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white text-center text-lg placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
         />
         <button
           type="submit"
@@ -351,7 +351,7 @@ export function DoubleMeaningUI({ challenge, inputValue, setInputValue, onSubmit
         placeholder="Write a sentence using both meanings..."
         rows={3}
         autoFocus
-        className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none resize-none"
+        className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden resize-none"
       />
       <button
         type="submit"
@@ -402,7 +402,7 @@ export function IdiomTwistUI({ challenge, inputValue, setInputValue, onSubmit, i
         placeholder="Your twisted idiom..."
         rows={3}
         autoFocus
-        className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none resize-none"
+        className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden resize-none"
       />
       <button
         type="submit"

@@ -223,7 +223,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
             id="fableloom-production-scope"
             value={assetScope}
             onChange={(event) => setAssetScope(event.target.value)}
-            className="text-xs bg-port-card border border-port-border rounded px-2 py-1 text-port-text focus:outline-none focus:border-port-accent"
+            className="text-xs bg-port-card border border-port-border rounded px-2 py-1 text-port-text focus:outline-hidden focus:border-port-accent"
           >
             <option value="images">Storyboard images only</option>
             <option value="all">Images + video assets</option>

@@ -471,7 +471,7 @@ export default function LocalLlmPlayground() {
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
                     rows={7}
-                    className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-port-accent resize-y"
+                    className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent resize-y"
                   />
                 </div>
 
@@ -535,7 +535,7 @@ export default function LocalLlmPlayground() {
                       value={systemPrompt}
                       onChange={(e) => setSystemPrompt(e.target.value)}
                       rows={3}
-                      className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-port-accent resize-y"
+                      className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent resize-y"
                       placeholder="Optional"
                     />
                   </div>

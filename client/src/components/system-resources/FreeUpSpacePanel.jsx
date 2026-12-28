@@ -10,6 +10,24 @@ import { freeDiskReclaimCategory, scanDiskReclaim } from '../../services/apiSyst
 import { formatBytes, formatDateTime } from '../../lib/formatters.js';
 
 const sizeText = (bytes) => (Number.isFinite(bytes) ? formatBytes(bytes) : 'Size unknown');
+const confirmSizeSentence = (bytes) => (Number.isFinite(bytes) ? `About ${formatBytes(bytes)}.` : 'Size unknown.');
+
+const formatUnavailableSource = (key) => {
+  const text = String(key ?? '').replace(/[-_]+/g, ' ').trim();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+};
+
+function unavailableSourceLabels(catalog) {
+  if (Array.isArray(catalog?.unavailableSources) && catalog.unavailableSources.length > 0) {
+    return catalog.unavailableSources
+      .map((source) => (typeof source === 'string' ? formatUnavailableSource(source) : source?.label || formatUnavailableSource(source?.id)))
+      .filter(Boolean);
+  }
+  if (Array.isArray(catalog?.unavailable) && catalog.unavailable.length > 0) {
+    return catalog.unavailable.map(formatUnavailableSource).filter(Boolean);
+  }
+  return [];
+}
 
 export function resultText(result) {
   if (result.status !== 'cleared') return `${result.label} was not cleared: ${result.reason || 'unknown reason'}`;
@@ -31,9 +49,9 @@ function CategoryRow({ category, confirming, busy, locked, onRequest, onCancel, 
       </div>
       {category.busy ? (
         <span className="text-xs text-port-warning">In use</span>
-      ) : confirming ? (
+      ) : confirming || busy ? (
         <ConfirmButtonPair
-          prompt={`${category.consequence} About ${size}.`}
+          prompt={`${category.consequence} ${confirmSizeSentence(category.estimatedBytes)}`}
           confirmText="Free"
           busyText="Freeing"
           busy={busy}
@@ -100,28 +118,35 @@ export default function FreeUpSpacePanel({ id = 'free-up-space', onChanged, auto
 
   const free = async (category) => {
     if (busyId) return;
-    setConfirmingId(null);
     setBusyId(category.id);
     setResult(null);
-    const outcome = await freeDiskReclaimCategory(category.id, { silent: true })
-      .then((value) => ({ value }), (error) => ({ error }));
-    if (outcome.error) {
-      setResult({ status: 'failed', text: `${category.label} was not cleared: ${outcome.error?.message || 'request failed'}` });
-      await scan();
-    } else {
-      generationRef.current += 1;
-      setScanning(false);
-      setCatalog(outcome.value.catalog);
-      const { result: cleared } = outcome.value;
-      setResult({ status: cleared.status, text: resultText(cleared) });
-      if (cleared.status === 'cleared') await onChanged?.();
+    try {
+      const outcome = await freeDiskReclaimCategory(category.id, { silent: true })
+        .then((value) => ({ value }), (error) => ({ error }));
+      if (outcome.error) {
+        setResult({ status: 'failed', text: `${category.label} was not cleared: ${outcome.error?.message || 'request failed'}` });
+        await scan();
+      } else {
+        const { result: cleared, catalog: nextCatalog } = outcome.value;
+        try {
+          if (cleared.status === 'cleared') await onChanged?.();
+        } finally {
+          generationRef.current += 1;
+          setScanning(false);
+          setCatalog(nextCatalog);
+          setResult({ status: cleared.status, text: resultText(cleared) });
+        }
+      }
+    } finally {
+      setBusyId(null);
+      setConfirmingId(null);
     }
-    setBusyId(null);
   };
 
   const locked = Boolean(busyId) || scanning;
   const safe = catalog?.categories.filter((category) => category.group === 'safe') ?? [];
   const review = catalog?.categories.filter((category) => category.group === 'review') ?? [];
+  const unavailableLabels = unavailableSourceLabels(catalog);
 
   return (
     <section
@@ -129,7 +154,7 @@ export default function FreeUpSpacePanel({ id = 'free-up-space', onChanged, auto
       ref={sectionRef}
       tabIndex={-1}
       aria-labelledby={`${id}-title`}
-      className="rounded-2xl border border-port-border bg-port-card p-4 outline-none sm:p-5"
+      className="rounded-2xl border border-port-border bg-port-card p-4 outline-hidden sm:p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
@@ -159,9 +184,9 @@ export default function FreeUpSpacePanel({ id = 'free-up-space', onChanged, auto
 
       {catalog && (
         <div className="mt-4 space-y-5">
-          {catalog.unavailable.length > 0 && (
+          {unavailableLabels.length > 0 && (
             <p role="status" className="text-sm text-port-warning">
-              Some categories could not be read: {catalog.unavailable.join(', ')}. Scan again to retry.
+              Some categories could not be read: {unavailableLabels.join(', ')}. Scan again to retry.
             </p>
           )}
           <div>
@@ -171,7 +196,7 @@ export default function FreeUpSpacePanel({ id = 'free-up-space', onChanged, auto
             </h4>
             {safe.length === 0 ? (
               <p className="mt-2 text-sm text-port-text-muted">
-                {catalog.unavailable.length > 0 ? 'Nothing listed from the categories that could be read.' : 'No rebuildable caches or scratch files are large enough to clear.'}
+                {unavailableLabels.length > 0 ? 'Nothing listed from the categories that could be read.' : 'No rebuildable caches or scratch files are large enough to clear.'}
               </p>
             ) : (
               <ul className="mt-2 space-y-2">
@@ -183,7 +208,7 @@ export default function FreeUpSpacePanel({ id = 'free-up-space', onChanged, auto
                     busy={busyId === category.id}
                     locked={locked}
                     onRequest={() => setConfirmingId(category.id)}
-                    onCancel={() => setConfirmingId(null)}
+                    onCancel={() => { if (!busyId) setConfirmingId(null); }}
                     onConfirm={() => free(category)}
                   />
                 ))}
@@ -204,7 +229,7 @@ export default function FreeUpSpacePanel({ id = 'free-up-space', onChanged, auto
                     busy={busyId === category.id}
                     locked={locked}
                     onRequest={() => setConfirmingId(category.id)}
-                    onCancel={() => setConfirmingId(null)}
+                    onCancel={() => { if (!busyId) setConfirmingId(null); }}
                     onConfirm={() => free(category)}
                   />
                 ))}

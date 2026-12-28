@@ -639,11 +639,10 @@ describe('cosTaskStore.getAllTasks / getTaskById', () => {
   });
 });
 
-const __dirname = import.meta.dirname;
-const STORE_SRC = realReadFileSync(join(__dirname, 'cosTaskStore.js'), 'utf-8');
+const STORE_SRC = realReadFileSync(join(import.meta.dirname, 'cosTaskStore.js'), 'utf-8');
 
 describe('working-set cache — no bypass (source guards, #3497)', () => {
-  const readSource = name => realReadFileSync(join(__dirname, name), 'utf-8');
+  const readSource = name => realReadFileSync(join(import.meta.dirname, name), 'utf-8');
   const codeLines = source => source.split('\n')
     .filter(line => !line.trim().startsWith('//') && !line.trim().startsWith('*'));
   const workingSet = codeLines(readSource('cosTaskWorkingSet.js')).join('\n');

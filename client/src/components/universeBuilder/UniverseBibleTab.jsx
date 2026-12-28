@@ -146,7 +146,7 @@ export default function BibleTab({
               value={draft.starterPrompt}
               onChange={(e) => updateDraft({ starterPrompt: e.target.value })}
               placeholder="moebius and scavengers reign meets Prophet inspired sci fi universe"
-              className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-port-accent"
+              className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-hidden focus:border-port-accent"
               rows={2}
             />
           </div>
@@ -257,7 +257,7 @@ export default function BibleTab({
               placeholder="e.g. lean grimmer and more spiritual; pull style toward Moebius + Tarkovsky; avoid neon and cyberpunk clichés."
               rows={3}
               disabled={refining}
-              className="w-full bg-port-bg border border-port-border rounded p-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent resize-y disabled:opacity-60"
+              className="w-full bg-port-bg border border-port-border rounded p-2 text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent resize-y disabled:opacity-60"
             />
             {/* Optional visual style reference from the gallery — when set, the
                 server refines through a vision-capable API provider. */}
@@ -367,7 +367,7 @@ export default function BibleTab({
             value={draft.logline || ''}
             onChange={(e) => updateDraft({ logline: e.target.value })}
             placeholder="One-sentence hook — A foundry city goes silent, and the only survivor is a child."
-            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-port-accent"
+            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-hidden focus:border-port-accent"
             maxLength={WORLD_LOGLINE_MAX}
           />
         </div>
@@ -381,7 +381,7 @@ export default function BibleTab({
               value={draft.premise || ''}
               onChange={(e) => updateDraft({ premise: e.target.value })}
               placeholder="Elevator pitch — 1-3 short paragraphs about the setting, central conflict, stakes, and tone."
-              className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-port-accent"
+              className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-hidden focus:border-port-accent"
               rows={6}
               limit={WORLD_PREMISE_MAX}
             />
@@ -395,7 +395,7 @@ export default function BibleTab({
               value={draft.styleNotes || ''}
               onChange={(e) => updateDraft({ styleNotes: e.target.value })}
               placeholder="Narrative style: references (artists / films / comics), mood, palette, pacing, voice. Prose, not tokens."
-              className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-port-accent"
+              className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-hidden focus:border-port-accent"
               rows={6}
               limit={WORLD_STYLE_NOTES_MAX}
             />

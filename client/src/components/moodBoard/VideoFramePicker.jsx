@@ -210,7 +210,7 @@ export default function VideoFramePicker({ src, poster, busy = false, onAdd, onE
           <label className="flex items-center gap-2 text-xs text-port-text-muted">
             Evenly spaced
             <DraftNumber integer min={1} max={MAX_PICKS} value={spacedCount} onCommit={setSpacedCount}>
-              {(field) => <input type="number" aria-label="Number of evenly spaced frames" className="min-h-[44px] w-14 rounded border border-port-border bg-port-bg px-2 text-xs text-port-text outline-none focus:border-port-accent" {...field} />}
+              {(field) => <input type="number" aria-label="Number of evenly spaced frames" className="min-h-[44px] w-14 rounded border border-port-border bg-port-bg px-2 text-xs text-port-text outline-hidden focus:border-port-accent" {...field} />}
             </DraftNumber>
           </label>
           <button type="button" onClick={() => onExtract(spacedCount)} disabled={busy} className="port-btn port-btn-secondary min-h-[44px]">

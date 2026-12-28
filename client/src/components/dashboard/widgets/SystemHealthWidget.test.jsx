@@ -226,9 +226,27 @@ it('shows Finder-style estimated capacity and immediate free space separately', 
 });
 
 
-it('links measured descriptor pressure to the detailed local history', () => {
+it('links measured open-file usage to the detailed history with matching tile styling and grid columns', () => {
   const sample = { status: 'ok', used: '95000', limit: '100000', usagePercent: 95, severity: 'critical', thresholds: { warn: 75, critical: 90 } };
   renderWidget({ health: { ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } } });
-  expect(screen.getByRole('link', { name: 'Open descriptor pressure history' })).toHaveAttribute('href', '/system-resources/overview#file-descriptor-pressure');
-  expect(screen.getByText('95,000 / 100,000')).toBeInTheDocument();
+  const link = screen.getByRole('link', { name: 'Open file usage history' });
+  expect(link).toHaveAttribute('href', '/system-resources/overview#file-descriptor-pressure');
+  expect(link).toHaveTextContent('Open files');
+  expect(link).toHaveTextContent('95,000 / 100,000');
+  expect(link).toHaveClass('transition-colors', 'hover:bg-port-bg/80', 'focus:ring-2');
+  expect(link.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+  expect(link.parentElement).toHaveClass('@2xl:grid-cols-6');
+  expect(link.parentElement).not.toHaveClass('@2xl:grid-cols-5');
+});
+
+it('shows plain-language exhausted limits instead of raw POSIX codes on the dashboard tile', () => {
+  const exhaustedSystem = { status: 'unavailable', reason: 'system-file-table-exhausted', severity: 'critical', thresholds: { warn: 75, critical: 90 } };
+  const { rerender } = renderWidget({ health: { ...HEALTH, system: { ...HEALTH.system, fileDescriptors: exhaustedSystem } } });
+  expect(screen.getByText('System limit reached')).toBeInTheDocument();
+  expect(screen.queryByText('ENFILE')).not.toBeInTheDocument();
+
+  const exhaustedApp = { status: 'unavailable', reason: 'process-file-limit-exhausted', severity: 'critical', thresholds: { warn: 75, critical: 90 } };
+  rerender(<MemoryRouter><SystemHealthWidget dashboardState={{ health: { ...HEALTH, system: { ...HEALTH.system, fileDescriptors: exhaustedApp } } }} /></MemoryRouter>);
+  expect(screen.getByText('App limit reached')).toBeInTheDocument();
+  expect(screen.queryByText('EMFILE')).not.toBeInTheDocument();
 });

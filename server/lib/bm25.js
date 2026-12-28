@@ -433,7 +433,5 @@ export {
   createEmptyIndex,
   serializeIndex,
   deserializeIndex,
-  STOP_WORDS,
-  DEFAULT_K1,
-  DEFAULT_B
+  STOP_WORDS
 }

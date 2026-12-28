@@ -36,7 +36,7 @@ let gateway = null;
 let setupRunning = false;
 const startFleetLlmHostFlight = createSingleFlight({ exclusive: true });
 
-export function recommendFleetLlmHost(specs) {
+function recommendFleetLlmHost(specs) {
   const gpu = specs.cuda?.gpus?.find((item) => /RTX 3090\b/i.test(item.name || '') && item.vramGb >= 23);
   if (gpu && ['win32', 'linux'].includes(specs.platform)) return {
     runtime: 'vllm', supported: true, title: 'Qwen3.8-27B · vLLM + DFlash 2',

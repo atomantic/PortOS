@@ -33,7 +33,7 @@ import { findFfmpeg } from './ffmpeg/discovery.js';
 import { FFMPEG_SCAN_TIMEOUT_MS, runFfmpegProcess } from './ffmpeg/process.js';
 import { requireFfmpeg } from './ffmpeg/missing.js';
 
-export const AUDIO_FINGERPRINT_VERSION = 1;
+const AUDIO_FINGERPRINT_VERSION = 1;
 export const FINGERPRINT_RATE_HZ = 100;
 const DECODE_RATE_HZ = 8000;
 const SAMPLES_PER_FRAME = DECODE_RATE_HZ / FINGERPRINT_RATE_HZ;
@@ -50,8 +50,8 @@ const MIN_SHAPE_STD_DB = 1;
 // mean moves only 0.2–0.3 dB (measured on a real re-mastered song whose
 // windows were otherwise identical). 0.95 keeps those; a real edit is caught
 // by the mean-delta and local-change rules, which a re-encode never trips.
-export const FINGERPRINT_MIN_CORRELATION = 0.95;
-export const FINGERPRINT_MAX_MEAN_DELTA_DB = 1.5;
+const FINGERPRINT_MIN_CORRELATION = 0.95;
+const FINGERPRINT_MAX_MEAN_DELTA_DB = 1.5;
 // A window-wide mean dilutes a short local change (a silenced second of a
 // 30 s steady window moves the mean ~1.3 dB), so a quarter second of frames
 // that each moved by 10 dB or more is a change on its own.
@@ -181,7 +181,7 @@ export function compareWindowFingerprint(fingerprint, envelope) {
 const OFFSET_MIN_LAG_SEC = -0.5;
 const OFFSET_MAX_LAG_SEC = 1.5;
 // Below this the two contours are not the same performance shifted in time.
-export const OFFSET_MIN_CORRELATION = 0.6;
+const OFFSET_MIN_CORRELATION = 0.6;
 
 /**
  * Where `reference`'s sound sits inside `candidate`: the lag (seconds) at which

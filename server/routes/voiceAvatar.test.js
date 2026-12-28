@@ -140,26 +140,32 @@ it('propagates pre-header stream errors as JSON and closes cleanly on mid-stream
   expect(midStream.text).toBe(JSON.stringify(frame) + '\n');
 });
 
-it('keeps optional Callable status, install and immutable asset reads operator-only', async () => {
+it('keeps optional Callable status, install, removal and immutable asset reads operator-only', async () => {
   expect(isHostControlRoute('GET', base + '/callable/status')).toBe(true);
   expect(isHostControlRoute('POST', base + '/callable/install')).toBe(true);
+  expect(isHostControlRoute('DELETE', base + '/callable')).toBe(true);
   expect(isHostControlRoute('GET', base + '/callable/assets/models/tiny/fe.onnx')).toBe(true);
   expect(isHostControlRoute('HEAD', base + '/callable/assets/js/index.js')).toBe(true);
   expect((await request(app).post(base + '/callable/install').send({ url: 'https://example.com/' })).status).toBe(400);
+  expect((await request(app).delete(base + '/callable?force=1')).status).toBe(400);
   expect((await request(app).get(base + '/callable/assets/private/credentials.json')).status).toBe(404);
   // The notices remain installed on disk; the browser has no root asset caller.
   expect((await request(app).get(base + '/callable/assets/LICENSE')).status).toBe(404);
 });
 
-it('exposes verified availability without an install and performs setup only for an explicit operator request', async () => {
+it('exposes verified availability without an install and performs setup or removal only for an explicit operator request', async () => {
   const status = vi.spyOn(callableRuntime, 'callableRuntimeStatus').mockResolvedValue({ available: true, installed: false });
   const install = vi.spyOn(callableRuntime, 'installCallableRuntime').mockResolvedValue({ available: true, installed: true });
+  const remove = vi.spyOn(callableRuntime, 'removeCallableRuntime').mockResolvedValue({ available: true, installed: false, version: '0.9.0' });
   try {
     expect((await request(app).get(base + '/callable/status')).body).toMatchObject({ available: true, installed: false });
     expect(install).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
     expect((await request(app).post(base + '/callable/install').send({})).body).toMatchObject({ available: true, installed: true });
     expect(install).toHaveBeenCalledOnce();
-  } finally { status.mockRestore(); install.mockRestore(); }
+    expect((await request(app).delete(base + '/callable')).body).toMatchObject({ available: true, installed: false, version: '0.9.0' });
+    expect(remove).toHaveBeenCalledOnce();
+  } finally { status.mockRestore(); install.mockRestore(); remove.mockRestore(); }
 });
 
 

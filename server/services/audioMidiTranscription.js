@@ -42,10 +42,9 @@ import { runSidecarProcess, parseSidecarResult } from '../lib/sidecarProcess.js'
 import { ServerError } from '../lib/errorHandler.js';
 import { requireFfmpeg } from '../lib/ffmpeg/missing.js';
 
-const __dirname = import.meta.dirname;
 // The sidecar lives at the repo root — resolve module-relative so the path is
 // correct regardless of the server process's cwd (mirrors pipeline/musicGen.js).
-const MUSCRIPTOR_SCRIPT = join(__dirname, '../../scripts/ml/transcribe_muscriptor.py');
+const MUSCRIPTOR_SCRIPT = join(import.meta.dirname, '../../scripts/ml/transcribe_muscriptor.py');
 
 // MuScriptor model sizes (weights auto-download on first use). Medium is the
 // library default — a quality/speed balance; small is the CPU-friendly tier.

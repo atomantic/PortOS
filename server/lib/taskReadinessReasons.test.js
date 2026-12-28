@@ -3,7 +3,7 @@ import { isTaskTypeEnabledForApp } from '../services/apps.js';
 import { inputsUnchangedSince } from '../services/taskInputGate.js';
 import { INTERVAL_TYPES } from '../services/taskScheduleConstants.js';
 import { shouldRunTask } from '../services/taskScheduleEvaluator.js';
-import { TASK_READINESS_REASONS, TASK_READINESS_REASON_SET } from './taskReadinessReasons.js';
+import { TASK_READINESS_REASONS } from './taskReadinessReasons.js';
 
 vi.mock('../services/apps.js', () => ({
   getAppById: vi.fn(async () => ({ repoPath: '/example/repo' })),
@@ -61,6 +61,6 @@ describe('scheduled-task readiness wire reasons', () => {
 
   it('covers every declared wire reason exactly once', () => {
     expect(cases.map(([reason]) => reason).sort()).toEqual([...TASK_READINESS_REASONS].sort());
-    expect(new Set(TASK_READINESS_REASONS)).toEqual(TASK_READINESS_REASON_SET);
+    expect(new Set(TASK_READINESS_REASONS).size).toBe(TASK_READINESS_REASONS.length);
   });
 });

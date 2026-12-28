@@ -165,7 +165,7 @@ export default function MoodBoardDemoRefine({ board, onBoardChange, onDone }) {
           rows={4}
           disabled={running}
           placeholder="What to change, and what to take from the picked images"
-          className="block w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white outline-none focus:border-port-accent"
+          className="block w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white outline-hidden focus:border-port-accent"
         />
       </div>
 

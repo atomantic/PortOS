@@ -170,7 +170,7 @@ export default function ShellProviderLauncher({ providers, onLaunch, onOpen, loa
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Filter providers…"
                 aria-label="Filter providers"
-                className="w-full bg-transparent text-sm text-white placeholder-gray-500 focus:outline-none"
+                className="w-full bg-transparent text-sm text-white placeholder-gray-500 focus:outline-hidden"
               />
             </div>
           )}

@@ -15,8 +15,8 @@
  * Pure: no filesystem, process, or settings access.
  */
 
-export const PREVIEW_SEATBELT = '/usr/bin/sandbox-exec';
-export const PREVIEW_BUBBLEWRAP = '/usr/bin/bwrap';
+const PREVIEW_SEATBELT = '/usr/bin/sandbox-exec';
+const PREVIEW_BUBBLEWRAP = '/usr/bin/bwrap';
 
 // Header policy for a generated page whose scripts and media are same-origin
 // files or data/blob URLs. connect-src and frame-src stay closed; the OS jail

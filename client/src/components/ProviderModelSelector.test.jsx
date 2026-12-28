@@ -906,3 +906,47 @@ describe('ProviderModelSelector provider-only mode', () => {
     expect(screen.queryByLabelText('Model')).toBeNull();
   });
 });
+
+describe('ProviderModelSelector inline error recovery', () => {
+  it('renders an inline warning and Retry button instead of silent Auto fallback when loading fails', () => {
+    const onRetry = vi.fn();
+    const { rerender } = renderSelector({
+      providers: [],
+      selectedProviderId: '',
+      availableModels: [],
+      emptyProviderOption: 'Auto (default)',
+      error: new Error('Provider registry unavailable'),
+      onRetry,
+    });
+
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('Could not load AI providers');
+    expect(alert.textContent).toContain('Provider registry unavailable');
+    expect(screen.queryByLabelText('Provider')).toBeNull();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ProviderModelSelector
+        providers={PROVIDERS}
+        selectedProviderId="p1"
+        selectedModel="m1"
+        availableModels={['m1', 'm2']}
+        onProviderChange={() => {}}
+        onModelChange={() => {}}
+        emptyProviderOption="Auto (default)"
+        error={null}
+        onRetry={onRetry}
+      />
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Provider')).toHaveValue('p1');
+  });
+
+  it('preserves backward compatibility when error and onRetry are omitted', () => {
+    renderSelector();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Provider')).toHaveValue('p1');
+  });
+});

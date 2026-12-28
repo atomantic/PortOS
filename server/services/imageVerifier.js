@@ -25,7 +25,7 @@ import {
 } from '../lib/image/imageVerification.js';
 
 export const isAdvisoryVisionReviewer = isOllamaBackedProvider;
-export const imageVerifierEvents = new EventEmitter();
+const imageVerifierEvents = new EventEmitter();
 
 /**
  * Returns the current Image Verifier settings.

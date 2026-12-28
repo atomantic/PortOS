@@ -258,7 +258,7 @@ function backoffReason(peer, deps) {
 }
 
 /** Drops the sleeping-peer skip for one peer. Detail reads and peer recovery call this. */
-export function clearQualityPeerBackoff(peerId) {
+function clearQualityPeerBackoff(peerId) {
   if (peerId) peerBackoff.delete(peerId);
 }
 

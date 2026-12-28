@@ -49,7 +49,7 @@ export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, o
   const revisable = !!sketch.idea_id && sketch.revisable !== false && ['ready', 'failed'].includes(status);
   return (
     <div className="space-y-3 text-sm text-port-text">
-      <div tabIndex={-1} className="flex flex-wrap items-center gap-2 outline-none">
+      <div tabIndex={-1} className="flex flex-wrap items-center gap-2 outline-hidden">
         {['ready', 'kept'].includes(status) && (
           <button type="button" aria-pressed={kept} onClick={() => onToggleKeep(sketch)} title="Keep (K)" className={`port-btn min-h-11 gap-1.5 ${kept ? 'port-btn-tint' : 'port-btn-secondary'}`}>
             <Bookmark className={`h-4 w-4 ${kept ? 'fill-current' : ''}`} aria-hidden="true" /> {kept ? 'Kept' : 'Keep'}

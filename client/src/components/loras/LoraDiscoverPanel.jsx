@@ -1,6 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Download, ExternalLink, Sparkles, Check, RefreshCw, Wand2, Search } from '../icons';
-import BrailleSpinner from '../BrailleSpinner';
+import { useState, useEffect, useCallback } from 'react';
+import { Check, RefreshCw, Wand2 } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
 import { formatCount } from '../../lib/formatters';
@@ -8,6 +7,14 @@ import { RUNNER_FAMILIES } from '../../lib/runnerFamilies';
 import { searchCivitaiLoras } from '../../services/apiImageVideo.js';
 import VideoSuggestionsSection from './VideoLoraSuggestions';
 import { RUNNER_BADGE_CLASS, RUNNER_LABEL, cardKey, suggestionKey } from './loraDisplay';
+import useCursorSearch from './useCursorSearch';
+import {
+  LoraCardGrid,
+  LoraLoadMoreButton,
+  LoraSearchBar,
+  LoraSuggestionCardShell,
+  QuickInstallButton,
+} from './LoraDiscoverPrimitives';
 
 // civitai.com hides mature models in its web UI since the April 2026 split, so
 // with "Show mature" on the model page link opens on civitai.red instead (same
@@ -124,19 +131,25 @@ function SuggestionsSection({ label, hint, cards, alwaysShow = false, runner = n
   // keyword ('' = top ranking); `cursor` is Civitai's next-page token.
   const [query, setQuery] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
-  const [liveCards, setLiveCards] = useState(null);
-  const [cursor, setCursor] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const requestIdRef = useRef(0);
+  const {
+    items: liveCards,
+    cursor,
+    loading,
+    fetchPage: runCursorFetch,
+    reset: resetCursorSearch,
+  } = useCursorSearch({
+    getKey: cardKey,
+    defaultError: 'Civitai search failed',
+    onError: (msg) => toast.error(msg),
+  });
 
   // Drop any live search/pagination so the section falls back to the cached
   // top-N. Shared by Clear, the empty-box submit, and the Refresh effect.
-  // Stable identity (setters never change) so the effect can depend on it.
+  // Stable identity (setters/reset never change) so the effect can depend on it.
   const resetToCached = useCallback(() => {
-    requestIdRef.current += 1;
-    setActiveQuery(''); setLiveCards(null); setCursor(null);
-    setLoading(false);
-  }, []);
+    resetCursorSearch();
+    setActiveQuery('');
+  }, [resetCursorSearch]);
 
   // A global Refresh (new fetchedAt) re-seeds the cached top-N — drop live
   // results so the section doesn't show stale ones under the new header. Also
@@ -145,30 +158,10 @@ function SuggestionsSection({ label, hint, cards, alwaysShow = false, runner = n
   // other flag, and the cached top-N has already been re-fetched for the new one.
   useEffect(() => { setQuery(''); resetToCached(); }, [resetSignal, showMature, resetToCached]);
 
-  const fetchPage = useCallback(async (q, { append, useCursor }) => {
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
-    setLoading(true);
-    await searchCivitaiLoras({ runner, query: q, cursor: useCursor, limit: 12, nsfw: showMature })
-      .then((res) => {
-        if (requestIdRef.current !== requestId) return;
-        const items = res?.items || [];
-        setCursor(res?.nextCursor || null);
-        setActiveQuery(q);
-        setLiveCards((prev) => {
-          if (!append || prev === null) return items;
-          // Dedup by modelId-versionId — re-fetched leaders can repeat.
-          const seen = new Set(prev.map(cardKey));
-          return [...prev, ...items.filter((c) => !seen.has(cardKey(c)))];
-        });
-      })
-      .catch((err) => {
-        if (requestIdRef.current === requestId) toast.error(err?.message || 'Civitai search failed');
-      })
-      .finally(() => {
-        if (requestIdRef.current === requestId) setLoading(false);
-      });
-  }, [runner, showMature]);
+  const fetchPage = useCallback((q, { append, useCursor }) => runCursorFetch(
+    () => searchCivitaiLoras({ runner, query: q, cursor: useCursor, limit: 12, nsfw: showMature }),
+    { append, onSuccess: () => setActiveQuery(q) },
+  ), [runner, showMature, runCursorFetch]);
 
   const handleSearch = (e) => {
     e?.preventDefault?.();
@@ -205,36 +198,17 @@ function SuggestionsSection({ label, hint, cards, alwaysShow = false, runner = n
       </div>
       {hint && <p className="text-xs text-gray-500 mb-2">{hint}</p>}
       {searchable && (
-        <form onSubmit={handleSearch} className="flex flex-wrap items-start gap-2 mb-3">
-          <div className="relative min-w-0 flex-1 basis-40 max-w-md">
-            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-600 pointer-events-none" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Search ${RUNNER_LABEL[runner] || runner} LoRAs on Civitai…`}
-              aria-label={`Search ${RUNNER_LABEL[runner] || runner} LoRAs on Civitai`}
-              className="min-h-11 w-full bg-port-bg border border-port-border rounded pl-8 pr-3 py-1.5 text-xs text-gray-200 placeholder:text-gray-600"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={loading}
-            className="port-btn port-btn-primary min-h-11 px-3 text-xs"
-          >
-            {loading ? 'Searching…' : 'Search'}
-          </button>
-          {activeQuery && (
-            <button
-              type="button"
-              onClick={clearSearch}
-              className="min-h-11 px-3 rounded text-xs text-gray-400 hover:text-gray-200 border border-port-border"
-              title="Clear search — back to top ranking"
-            >
-              Clear
-            </button>
-          )}
-        </form>
+        <LoraSearchBar
+          query={query}
+          onQueryChange={setQuery}
+          onSubmit={handleSearch}
+          onClear={clearSearch}
+          showClear={Boolean(activeQuery)}
+          loading={loading}
+          placeholder={`Search ${RUNNER_LABEL[runner] || runner} LoRAs on Civitai…`}
+          ariaLabel={`Search ${RUNNER_LABEL[runner] || runner} LoRAs on Civitai`}
+          clearTitle="Clear search — back to top ranking"
+        />
       )}
       {list.length === 0 ? (
         <p className="text-xs text-gray-600 italic">
@@ -243,7 +217,7 @@ function SuggestionsSection({ label, hint, cards, alwaysShow = false, runner = n
             : 'No LoRAs found on Civitai for this base model yet.'}
         </p>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+        <LoraCardGrid>
           {list.map((card) => (
             <SuggestionCard
               key={cardKey(card)}
@@ -254,25 +228,14 @@ function SuggestionsSection({ label, hint, cards, alwaysShow = false, runner = n
               onInstall={onInstall}
             />
           ))}
-        </div>
+        </LoraCardGrid>
       )}
       {/* "Load more" sits OUTSIDE the empty/non-empty branch on purpose: a live
           Civitai page can come back empty yet carry a nextCursor (later pages
           hold matches for some keyword + base-model combos), so the control
           must stay reachable to advance past empty pages instead of trapping
           the user on a false "no matches" state. */}
-      {canLoadMore && (
-        <div className="mt-3 flex justify-center">
-          <button
-            type="button"
-            onClick={loadMore}
-            disabled={loading}
-            className="text-xs text-gray-300 hover:text-white px-4 py-1.5 rounded border border-port-border hover:border-port-accent/40 disabled:opacity-50 flex items-center gap-1.5"
-          >
-            {loading ? <BrailleSpinner text="Loading…" /> : <><Download size={12} /> Load more</>}
-          </button>
-        </div>
-      )}
+      {canLoadMore && <LoraLoadMoreButton onClick={loadMore} loading={loading} />}
     </div>
   );
 }
@@ -290,91 +253,78 @@ function SuggestionCard({ card, installedFilenames, installingSuggestionKey, sho
     && [...installedFilenames].some((f) => f.endsWith(`-v${versionId}.safetensors`));
   const isInstalling = (versionId) => installingSuggestionKey === suggestionKey(card.modelId, versionId);
   return (
-    <div className="bg-port-card border border-port-border rounded-lg overflow-hidden flex flex-col">
-      {card.previewImageUrl ? (
+    <LoraSuggestionCardShell
+      preview={card.previewImageUrl ? (
         <img src={card.previewImageUrl} alt="" className="w-full h-64 object-cover bg-port-bg" loading="lazy" referrerPolicy="no-referrer" />
-      ) : (
-        <div className="w-full h-64 bg-port-bg flex items-center justify-center text-gray-700">
-          <Sparkles size={32} />
-        </div>
+      ) : null}
+      title={card.name}
+      badge={card.curated && (
+        <span className="text-[10px] px-1.5 py-0.5 rounded bg-port-warning/20 text-port-warning border border-port-warning/30 whitespace-nowrap">curated</span>
       )}
-      <div className="p-3 flex-1 flex flex-col gap-2">
-        <div className="flex items-start justify-between gap-2">
-          <h4 className="font-semibold text-white text-sm flex-1 break-words">{card.name}</h4>
-          {card.curated && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-port-warning/20 text-port-warning border border-port-warning/30 whitespace-nowrap">curated</span>
+      body={(
+        <>
+          {badgeFamilies.length > 0 && !installs && (
+            <div className="flex flex-wrap gap-1">
+              {badgeFamilies.map((f) => (
+                <span key={f} className={`text-[10px] px-1.5 py-0.5 rounded border whitespace-nowrap ${RUNNER_BADGE_CLASS[f] || 'bg-gray-600/20 text-gray-300 border-gray-500/30'}`}>
+                  {RUNNER_LABEL[f] || f}
+                </span>
+              ))}
+            </div>
           )}
-        </div>
-        {badgeFamilies.length > 0 && !installs && (
-          <div className="flex flex-wrap gap-1">
-            {badgeFamilies.map((f) => (
-              <span key={f} className={`text-[10px] px-1.5 py-0.5 rounded border whitespace-nowrap ${RUNNER_BADGE_CLASS[f] || 'bg-gray-600/20 text-gray-300 border-gray-500/30'}`}>
-                {RUNNER_LABEL[f] || f}
-              </span>
-            ))}
-          </div>
-        )}
-        {card.note && <p className="text-[11px] text-gray-400 italic break-words">{card.note}</p>}
-        {card.samplePrompt && (
-          <details className="text-[11px] text-gray-500">
-            <summary className="cursor-pointer hover:text-gray-300">Sample prompt</summary>
-            <p className="mt-1 font-mono text-[10px] leading-snug bg-port-bg p-1.5 rounded border border-port-border line-clamp-4">{card.samplePrompt}</p>
-          </details>
-        )}
+          {card.note && <p className="text-[11px] text-gray-400 italic break-words">{card.note}</p>}
+          {card.samplePrompt && (
+            <details className="text-[11px] text-gray-500">
+              <summary className="cursor-pointer hover:text-gray-300">Sample prompt</summary>
+              <p className="mt-1 font-mono text-[10px] leading-snug bg-port-bg p-1.5 rounded border border-port-border line-clamp-4">{card.samplePrompt}</p>
+            </details>
+          )}
+        </>
+      )}
+      metadata={(
         <div className="text-[10px] text-gray-600 flex items-center gap-3 mt-auto">
           {card.creator && <span className="truncate" title={card.creator}>by {card.creator}</span>}
           {typeof card.downloads === 'number' && <span>↓ {formatCount(card.downloads)}</span>}
         </div>
-        {installs ? (
-          <div className="flex flex-col gap-1">
-            <p className="text-[10px] uppercase tracking-wide text-gray-500">Install for</p>
-            <div className="flex flex-wrap gap-1.5">
-              {Object.entries(installs).map(([family, info]) => {
-                const installed = isInstalled(info.versionId);
-                const installing = isInstalling(info.versionId);
-                const baseClass = installed
-                  ? 'bg-port-success/20 text-port-success border-port-success/30'
-                  : (RUNNER_BADGE_CLASS[family] || 'bg-port-accent/20 text-port-accent border-port-accent/30');
-                return (
-                  <button
-                    key={family}
-                    type="button"
-                    onClick={() => onInstall(card, info.installUrl, info.versionId)}
-                    disabled={installed || installing}
-                    title={installed ? 'Already installed' : `Install ${info.baseModel || family} version`}
-                    className={`text-[11px] px-2 py-1 rounded border flex items-center gap-1 ${baseClass} hover:brightness-125 disabled:opacity-60 disabled:cursor-not-allowed`}
-                  >
-                    {installed ? <Check size={11} /> : null}
-                    {installing ? 'Installing…' : (RUNNER_LABEL[family] || family)}
-                  </button>
-                );
-              })}
-            </div>
+      )}
+      installAction={installs ? (
+        <div className="flex flex-col gap-1">
+          <p className="text-[10px] uppercase tracking-wide text-gray-500">Install for</p>
+          <div className="flex flex-wrap gap-1.5">
+            {Object.entries(installs).map(([family, info]) => {
+              const installed = isInstalled(info.versionId);
+              const installing = isInstalling(info.versionId);
+              const baseClass = installed
+                ? 'bg-port-success/20 text-port-success border-port-success/30'
+                : (RUNNER_BADGE_CLASS[family] || 'bg-port-accent/20 text-port-accent border-port-accent/30');
+              return (
+                <button
+                  key={family}
+                  type="button"
+                  onClick={() => onInstall(card, info.installUrl, info.versionId)}
+                  disabled={installed || installing}
+                  title={installed ? 'Already installed' : `Install ${info.baseModel || family} version`}
+                  className={`text-[11px] px-2 py-1 rounded border flex items-center gap-1 ${baseClass} hover:brightness-125 disabled:opacity-60 disabled:cursor-not-allowed`}
+                >
+                  {installed ? <Check size={11} /> : null}
+                  {installing ? 'Installing…' : (RUNNER_LABEL[family] || family)}
+                </button>
+              );
+            })}
           </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            {isInstalled(card.versionId) ? (
-              <button disabled className="flex-1 bg-port-success/20 text-port-success border border-port-success/30 px-3 py-1.5 rounded text-xs font-medium flex items-center justify-center gap-1">
-                <Check size={12} /> Installed
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onInstall(card, card.installUrl, card.versionId)}
-                disabled={isInstalling(card.versionId)}
-                className="port-studio-btn port-studio-btn-primary flex-1"
-              >
-                {isInstalling(card.versionId) ? 'Installing…' : 'Quick install'}
-              </button>
-            )}
-          </div>
-        )}
-        {card.civitaiUrl && (
-          <a href={civitaiPageUrl(card.civitaiUrl, showMature)} target="_blank" rel="noopener noreferrer" className="text-[10px] text-gray-500 hover:text-gray-300 inline-flex items-center gap-1 self-start" title="Open on Civitai">
-            <ExternalLink size={11} /> View on Civitai
-          </a>
-        )}
-      </div>
-    </div>
+        </div>
+      ) : (
+        <QuickInstallButton
+          installed={isInstalled(card.versionId)}
+          installing={isInstalling(card.versionId)}
+          onClick={() => onInstall(card, card.installUrl, card.versionId)}
+        />
+      )}
+      footerLink={card.civitaiUrl ? {
+        href: civitaiPageUrl(card.civitaiUrl, showMature),
+        label: 'View on Civitai',
+        title: 'Open on Civitai',
+      } : null}
+    />
   );
 }

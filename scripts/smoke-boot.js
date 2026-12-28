@@ -47,8 +47,7 @@ import { checkOpenReads, seedPrivateFiles } from './lib/openReadPrivacy.js';
 import { seedDataDir } from './lib/seedDataDir.js';
 import { rewriteAppsPortosRoot } from './lib/rewriteAppsPortosRoot.js';
 
-const __dirname = import.meta.dirname;
-const CODE_ROOT = join(__dirname, '..');
+const CODE_ROOT = join(import.meta.dirname, '..');
 const SERVER_ENTRY = join(CODE_ROOT, 'server', 'start.js');
 
 /** Ends in `_test`, so `server/lib/db.js` treats it as a test database. */

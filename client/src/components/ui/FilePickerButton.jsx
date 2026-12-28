@@ -3,7 +3,7 @@
 import { useId } from 'react';
 
 const DISABLED_CLS = 'opacity-50 cursor-not-allowed pointer-events-none';
-const FOCUS_RING = 'peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-port-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-port-bg';
+const FOCUS_RING = 'peer-focus-visible:outline-hidden peer-focus-visible:ring-2 peer-focus-visible:ring-port-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-port-bg';
 
 /**
  * A control that opens the OS file picker — styled as a button, or as a whole

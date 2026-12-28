@@ -4,14 +4,13 @@ import { join } from 'node:path';
 import { setupProcessErrorHandlers } from './lib/errorHandler.js';
 import { blankLiterals } from './lib/sourceScan.js';
 
-const __dirname = import.meta.dirname;
 // Read CODE, not prose: `blankLiterals` blanks comment/string/regex content to
 // spaces (preserving line structure), so a rule *described* in a comment can
 // neither satisfy nor defeat the scan. Without it the cos-runner arm below was
 // green on the explanatory comment above the real call, and deleting the call
 // changed nothing (#5685).
 const toCode = (src) => blankLiterals(src.replace(/\r\n/g, '\n'));
-const read = (rel) => toCode(readFileSync(join(__dirname, rel), 'utf8'));
+const read = (rel) => toCode(readFileSync(join(import.meta.dirname, rel), 'utf8'));
 
 // A top-level call statement — the only shape that actually arms the net in an
 // entry file that boots on import.

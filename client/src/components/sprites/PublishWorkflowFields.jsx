@@ -2,7 +2,7 @@ import AppContextPicker from '../AppContextPicker.jsx';
 import { FormField } from '../ui/FormField.jsx';
 import { describeRuntimeAtlas } from './publishRuntimeContract.js';
 
-const inputClass = 'w-full px-2 py-1 text-xs bg-port-bg border border-port-border rounded text-gray-200 focus:border-port-accent focus:outline-none';
+const inputClass = 'w-full px-2 py-1 text-xs bg-port-bg border border-port-border rounded text-gray-200 focus:border-port-accent focus:outline-hidden';
 const fieldLabelClass = 'block text-xs text-gray-400 mb-1';
 
 export function PublishBindingFields({ apps, binding, setBindingField }) {

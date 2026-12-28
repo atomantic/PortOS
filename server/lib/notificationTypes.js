@@ -4,7 +4,7 @@
  */
 
 /** Notification vocabulary and labels shared by producers and forwarding settings. */
-export const NOTIFICATION_CATALOG = {
+const NOTIFICATION_CATALOG = {
   TASK_APPROVAL: { key: 'task_approval', label: 'Task Approvals' },
   REQUIRED_CI_MIGRATION: { key: 'required_ci_migration', label: 'Required CI Check Changes' },
   CODE_REVIEW: { key: 'code_review', label: 'Code Reviews' },

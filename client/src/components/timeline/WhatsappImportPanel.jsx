@@ -63,7 +63,7 @@ export default function WhatsappImportPanel({ onImported }) {
               onChange={(e) => setYourName(e.target.value)}
               disabled={disabled}
               placeholder="e.g. how your contacts saved you"
-              className="w-full max-w-xs rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-gray-200 placeholder:text-gray-600 focus:border-port-accent focus:outline-none disabled:opacity-40"
+              className="w-full max-w-xs rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-gray-200 placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden disabled:opacity-40"
             />
           </div>
           <div className="flex flex-col gap-1">
@@ -77,7 +77,7 @@ export default function WhatsappImportPanel({ onImported }) {
               onChange={(e) => setChatLabel(e.target.value)}
               disabled={disabled}
               placeholder="e.g. Family group"
-              className="w-full max-w-xs rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-gray-200 placeholder:text-gray-600 focus:border-port-accent focus:outline-none disabled:opacity-40"
+              className="w-full max-w-xs rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-gray-200 placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden disabled:opacity-40"
             />
           </div>
         </div>

@@ -406,30 +406,114 @@ describe('MemoryPractice daily routine actions', () => {
     await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
   });
 
-  it('hides hints while a recall check is due and reports the ones shown otherwise', async () => {
-    getChunkMastery.mockResolvedValue([{ id: 'chunk-a', label: 'Chunk A', lineRange: [0, 0], accuracy: 10, hintLevel: 0 }]);
+  it('hides hints by default, reveals them on opt-in, resets per line, and disables them during a due recall check', async () => {
+    getChunkMastery.mockResolvedValue([{ id: 'chunk-a', label: 'Chunk A', lineRange: [0, 1], accuracy: 10, hintLevel: 0 }]);
     const item = (retention) => ({
       id: 'example-memory',
       title: 'Example Memory',
-      content: { lines: [{ text: 'First line.' }], chunks: [{ id: 'chunk-a', label: 'Chunk A', lineRange: [0, 0] }] },
+      content: {
+        lines: [{ text: 'First line.' }, { text: 'Second line.' }],
+        chunks: [{ id: 'chunk-a', label: 'Chunk A', lineRange: [0, 1] }],
+      },
       mastery: { overallPct: 100, chunks: {}, elements: {}, retention },
     });
-    const answerOnce = async (retention) => {
-      submitMemoryPractice.mockClear();
-      const { unmount } = render(<MemoryPractice itemId="example-memory" item={item(retention)} mode="spaced" onSelectMode={() => {}} onExitMode={() => {}} onBack={() => {}} onContinue={() => {}} />);
-      const input = await screen.findByPlaceholderText('Type the line...');
-      const hintLevel = screen.getByText(/Hint level:/).textContent;
-      fireEvent.change(input, { target: { value: 'First line.' } });
-      fireEvent.click(screen.getByText('Check'));
-      fireEvent.click(screen.getByText('Next'));
-      fireEvent.click(await screen.findByText('Save Progress'));
-      await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
-      unmount();
-      return [hintLevel, submitMemoryPractice.mock.calls[0][1].results[0].hintUsed];
+
+    // Due recall check (spotCheckDue): no hint text, no "Show hint" button, no hintUsed.
+    const { unmount: unmountSpot } = render(
+      <MemoryPractice
+        itemId="example-memory"
+        item={item({ status: 'mastered', spotCheckAt: '2000-01-01T00:00:00.000Z', spotCheckCompletedAt: null })}
+        mode="spaced"
+        onSelectMode={() => {}}
+        onExitMode={() => {}}
+        onBack={() => {}}
+        onContinue={() => {}}
+      />
+    );
+    const spotInput = await screen.findByPlaceholderText('Type the line...');
+    expect(screen.getByText(/Hint level:/).textContent).toBe('Hint level: None');
+    expect(screen.queryByRole('button', { name: 'Show hint' })).not.toBeInTheDocument();
+    expect(screen.queryByText(generateHint('First line.', 0))).not.toBeInTheDocument();
+    fireEvent.change(spotInput, { target: { value: 'First line.' } });
+    fireEvent.click(screen.getByText('Check'));
+    fireEvent.click(screen.getByText('Next'));
+    fireEvent.change(await screen.findByPlaceholderText('Type the line...'), { target: { value: 'Second line.' } });
+    fireEvent.click(screen.getByText('Check'));
+    fireEvent.click(screen.getByText('Next'));
+    fireEvent.click(await screen.findByText('Save Progress'));
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+    expect(submitMemoryPractice.mock.calls[0][1].results.every(r => !('hintUsed' in r))).toBe(true);
+    unmountSpot();
+
+    // Learning mode: hint hidden by default; revealing on line 1 stamps hintUsed only on line 1,
+    // then advancing to line 2 hides the hint again so unaided line 2 omits hintUsed.
+    submitMemoryPractice.mockClear();
+    const { unmount: unmountLearning } = render(
+      <MemoryPractice
+        itemId="example-memory"
+        item={item({ status: 'learning' })}
+        mode="spaced"
+        onSelectMode={() => {}}
+        onExitMode={() => {}}
+        onBack={() => {}}
+        onContinue={() => {}}
+      />
+    );
+    const line1Input = await screen.findByPlaceholderText('Type the line...');
+    expect(screen.getByText(/Hint level:/).textContent).toBe('Hint level: Full');
+    const line1Hint = generateHint('First line.', 0);
+    const line2Hint = generateHint('Second line.', 0);
+    expect(screen.queryByText(line1Hint)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show hint' }));
+    expect(screen.getByText(line1Hint)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show hint' })).not.toBeInTheDocument();
+
+    fireEvent.change(line1Input, { target: { value: 'First line.' } });
+    fireEvent.click(screen.getByText('Check'));
+    fireEvent.click(screen.getByText('Next'));
+
+    const line2Input = await screen.findByPlaceholderText('Type the line...');
+    expect(screen.queryByText(line2Hint)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show hint' })).toBeInTheDocument();
+
+    fireEvent.change(line2Input, { target: { value: 'Second line.' } });
+    fireEvent.click(screen.getByText('Check'));
+    fireEvent.click(screen.getByText('Next'));
+
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+    const submittedResults = submitMemoryPractice.mock.calls[0][1].results;
+    expect(submittedResults).toHaveLength(2);
+    expect(submittedResults[0].hintUsed).toBe(true);
+    expect('hintUsed' in submittedResults[1]).toBe(false);
+    unmountLearning();
+  });
+
+  it('omits the Show hint button when chunk hintLevel is 3 (no hints)', async () => {
+    getChunkMastery.mockResolvedValue([{ id: 'chunk-a', label: 'Chunk A', lineRange: [0, 0], accuracy: 95, hintLevel: 3 }]);
+    const item = {
+      id: 'example-memory',
+      title: 'Example Memory',
+      content: {
+        lines: [{ text: 'Mastered line.' }],
+        chunks: [{ id: 'chunk-a', label: 'Chunk A', lineRange: [0, 0] }],
+      },
+      mastery: { overallPct: 95, chunks: {}, elements: {}, retention: { status: 'learning' } },
     };
-    expect(await answerOnce({ status: 'mastered', spotCheckAt: '2000-01-01T00:00:00.000Z', spotCheckCompletedAt: null }))
-      .toEqual(['Hint level: None', undefined]);
-    expect(await answerOnce({ status: 'learning' })).toEqual(['Hint level: Full', true]);
+    render(
+      <MemoryPractice
+        itemId={item.id}
+        item={item}
+        mode="spaced"
+        onSelectMode={() => {}}
+        onExitMode={() => {}}
+        onBack={() => {}}
+        onContinue={() => {}}
+      />
+    );
+    await screen.findByPlaceholderText('Type the line...');
+    expect(screen.getByText(/Hint level:/).textContent).toBe('Hint level: None');
+    expect(screen.queryByRole('button', { name: 'Show hint' })).not.toBeInTheDocument();
   });
 
   it('times each saved chunk on its own, so a spaced run is not counted more than once', async () => {

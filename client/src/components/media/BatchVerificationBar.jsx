@@ -67,7 +67,7 @@ export default function BatchVerificationBar({
           value={selectedProfile}
           onChange={(e) => onProfileChange?.(e.target.value)}
           disabled={isVerifying}
-          className="text-xs bg-port-bg border border-port-border rounded px-2 py-1 text-gray-200 focus:outline-none focus:border-port-accent disabled:opacity-50"
+          className="text-xs bg-port-bg border border-port-border rounded px-2 py-1 text-gray-200 focus:outline-hidden focus:border-port-accent disabled:opacity-50"
           title="Select verification profile"
         >
           {VERIFICATION_PROFILES.map((p) => (

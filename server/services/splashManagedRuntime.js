@@ -47,7 +47,7 @@ export const splashRoot = () => join(PATHS.data, 'cache', 'runtimes', 'splash');
 const releaseDirectory = (version) => join(splashRoot(), `runtime-${version}`);
 const activeFile = () => join(splashRoot(), 'active-version');
 const python = (directory) => join(directory, 'python', 'bin', 'python3');
-export const splashLauncher = (version) => join(releaseDirectory(version), 'install', 'launcher.py');
+const splashLauncher = (version) => join(releaseDirectory(version), 'install', 'launcher.py');
 const VERSION = /^\d+\.\d+\.\d+$/;
 const preparedFile = (version) => join(releaseDirectory(version), 'portos-prepared-models.json');
 // Hugging Face hub cache directory for a repo (huggingface_hub layout, which

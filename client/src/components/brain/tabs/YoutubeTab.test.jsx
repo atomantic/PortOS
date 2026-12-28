@@ -17,11 +17,14 @@ vi.mock('../../../services/apiTimeline.js', () => ({
   syncYoutubePlaylists: api.syncYoutubePlaylists,
 }));
 vi.mock('../../ui/Toast', () => ({ default: toast }));
+const syncSettings = vi.hoisted(() => vi.fn());
+const defaultSyncSettings = () => ({
+  loading: false, loadError: null, retry: vi.fn(), enabled: false, setEnabled: vi.fn(), intervalMinutes: 480,
+  setIntervalMinutes: vi.fn(), saving: false, status: null, setStatus: vi.fn(), statusError: null, loadStatus: vi.fn(),
+  dirty: false, save: vi.fn(),
+});
 vi.mock('../../../hooks/useSyncSourceSettings', () => ({
-  useSyncSourceSettings: () => ({
-    loading: false, loadError: null, retry: vi.fn(), enabled: false, setEnabled: vi.fn(), intervalMinutes: 480,
-    setIntervalMinutes: vi.fn(), saving: false, status: null, setStatus: vi.fn(), dirty: false, save: vi.fn(),
-  }),
+  useSyncSourceSettings: (...args) => syncSettings(...args),
 }));
 vi.mock('../../../hooks/useVideoDownload.js', () => ({
   default: () => ({ active: false, percent: 0, stage: null, context: null, start: vi.fn(), cancel: vi.fn() }),
@@ -32,6 +35,7 @@ import { YoutubeTab } from './YoutubeTab';
 describe('YoutubeTab setup check', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    syncSettings.mockReturnValue(defaultSyncSettings());
     api.getYoutubePlaylists.mockResolvedValue({ snapshot: null });
   });
 
@@ -54,13 +58,60 @@ describe('YoutubeTab setup check', () => {
 });
 
 describe('YoutubeTab load errors and download button (#17971)', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    syncSettings.mockReturnValue(defaultSyncSettings());
+  });
 
-  it('shows ListLoadError with Retry when the playlist read fails', async () => {
-    api.getYoutubePlaylists.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce({ snapshot: null });
+  it('shows ListLoadError with Retry when status loading fails without cached status', async () => {
+    const loadStatus = vi.fn();
+    syncSettings.mockReturnValue({
+      ...defaultSyncSettings(),
+      status: null,
+      statusError: new Error('Offline'),
+      loadStatus,
+    });
+    api.getYoutubePlaylists.mockResolvedValue({ snapshot: null });
+    await act(async () => { render(<YoutubeTab />); });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load YouTube status — Offline');
+    expect(screen.queryByRole('button', { name: 'Check setup' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(loadStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows inline ListLoadError with Retry when status refresh fails with existing status', async () => {
+    const loadStatus = vi.fn();
+    syncSettings.mockReturnValue({
+      ...defaultSyncSettings(),
+      status: { state: { lastResult: { ok: true, recorded: 2, scanned: 5 } } },
+      statusError: new Error('Timed out'),
+      loadStatus,
+    });
+    api.getYoutubePlaylists.mockResolvedValue({ snapshot: null });
+    await act(async () => { render(<YoutubeTab />); });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load YouTube status — Timed out');
+    expect(screen.getByRole('button', { name: 'Check setup' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(loadStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows ListLoadError with Retry and retrying indicator when the playlist read fails', async () => {
+    let resolveRetry;
+    api.getYoutubePlaylists
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve; }));
     render(<YoutubeTab />);
+
     expect(await screen.findByText(/Could not load YouTube playlists — boom/)).toBeInTheDocument();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    const retryingBtn = screen.getByRole('button', { name: 'Retrying…' });
+    expect(retryingBtn).toBeDisabled();
+    expect(retryingBtn).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => { resolveRetry({ snapshot: null }); });
     expect(await screen.findByText(/Sync playlists to build/)).toBeInTheDocument();
   });
 
@@ -77,6 +128,7 @@ describe('YoutubeTab load errors and download button (#17971)', () => {
 describe('YoutubeTab manual sync', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    syncSettings.mockReturnValue(defaultSyncSettings());
     api.getYoutubePlaylists.mockResolvedValue({ snapshot: null });
   });
 

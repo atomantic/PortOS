@@ -98,7 +98,7 @@ const trim = (s) => (typeof s === 'string' ? s.trim() : '');
 
 // Style line a sheet carries when no universe supplies one (a catalog-only
 // record). Exported so the catalog renderer can list it as a prompt addition.
-export const DEFAULT_CHARACTER_SHEET_STYLE = 'Style: contemporary illustrated character design with confident line work and saturated, intentional color.';
+const DEFAULT_CHARACTER_SHEET_STYLE = 'Style: contemporary illustrated character design with confident line work and saturated, intentional color.';
 // The photographic sheet's style when no universe supplies one.
 export const DEFAULT_PHOTOGRAPHIC_SHEET_STYLE = 'Style: natural studio photography with true-to-life color, real skin texture and soft, even key light.';
 
@@ -219,7 +219,7 @@ export function buildCharacterReferenceSheetPrompt(universe, character) {
  *
  * Returned as `{ accent, base }`; both are non-empty strings.
  */
-export function pickBlueprintColors(palette) {
+function pickBlueprintColors(palette) {
   const cleaned = Array.isArray(palette)
     ? palette
       .map((c) => trim(c?.name) || trim(c?.hex))
@@ -245,7 +245,7 @@ export function pickBlueprintColors(palette) {
  * character on a clean white sheet, with technical annotations + close-up
  * studies framing the multi-view turnaround), not a cyanotype.
  */
-export function buildCharacterBlueprintSheetPrompt(universe, character) {
+function buildCharacterBlueprintSheetPrompt(universe, character) {
   if (!universe || !character) {
     throw new ServerError('buildCharacterBlueprintSheetPrompt: universe and character are required', {
       status: 400, code: 'VALIDATION_ERROR',

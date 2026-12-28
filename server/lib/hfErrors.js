@@ -10,7 +10,7 @@ import { ServerError } from './errorHandler.js';
 // Gated message shapes: "Access to [model] <repo> is restricted", "Cannot access gated repo for url
 // https://huggingface.co/<repo>/…", or any huggingface.co/<owner>/<repo> URL (backticks tolerated).
 // Only called on already-gated failures, so matching an HF URL is the gated repo by construction.
-export const GATED_REPO_RE = /(?:Access to (?:model )?|huggingface\.co\/)`?([\w.-]+\/[\w.-]+)/i;
+const GATED_REPO_RE = /(?:Access to (?:model )?|huggingface\.co\/)`?([\w.-]+\/[\w.-]+)/i;
 
 export function extractGatedRepo(text = '') {
   const match = String(text).match(GATED_REPO_RE);
@@ -20,7 +20,7 @@ export function extractGatedRepo(text = '') {
 // A *gated-access* failure (403 on a restricted repo). Deliberately narrow (no bare "403 Client Error",
 // which fires on unrelated auth failures) so `extractGatedRepo` only runs on gated errors; the LoRA
 // trainer keeps its own HF_AUTH_RE to also match bare 401.
-export const GATED_ERROR_RE = /GatedRepoError|Access to (?:model )?[\w.@/-]+ is restricted|Cannot access gated repo|Repo.*is gated/i;
+const GATED_ERROR_RE = /GatedRepoError|Access to (?:model )?[\w.@/-]+ is restricted|Cannot access gated repo|Repo.*is gated/i;
 
 export function isGatedRepoError(text = '') {
   return GATED_ERROR_RE.test(String(text));

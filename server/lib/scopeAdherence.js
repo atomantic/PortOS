@@ -23,7 +23,7 @@ export const SCOPE_ADHERENCE_TOP_K = 3;
  * Per-premise cap on the CHANGE half, close to `PRD_MAX_CLAUSE_CHARS` rather than the scorer's 32k bound: the change text is byte-identical in all k × 3 forward passes, so an unbounded body makes each pass prefill
  * thousands of identical tokens to tell apart clauses differing by at most 2,000 chars (a 20,000-char issue body turned a ~5 s click into ~40 s, none of it informative).
  */
-export const SCOPE_ADHERENCE_MAX_CHANGE_CHARS = 4_000;
+const SCOPE_ADHERENCE_MAX_CHANGE_CHARS = 4_000;
 
 /** Weights for the two retrieval views fused below. Narrative leads; code confirms. */
 const NARRATIVE_WEIGHT = 1;

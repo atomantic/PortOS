@@ -560,7 +560,7 @@ describe('Media3D — RenderPracticeOffer', () => {
     const link = await screen.findByRole('link', { name: 'One-minute drill' });
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/3d?image=example-robot.png&target=trellis2' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render' });
     expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
 
     getImageTo3dModel.mockResolvedValue({ id: 'm-active', status: 'ready' });

@@ -42,7 +42,7 @@ export default function CommitField({
     maxLength,
     onChange: (event) => { editingRef.current = true; setDraft(event.target.value); },
     onBlur: commit,
-    className: `w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-none ${className}`,
+    className: `w-full min-w-0 bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden ${className}`,
   };
   const nearLimit = maxLength && draft.length > maxLength * 0.9;
 
