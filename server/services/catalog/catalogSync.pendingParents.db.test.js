@@ -124,4 +124,16 @@ describe.skipIf(!ready)('durable Catalog parent deferral', () => {
     expect(await pending(row.id)).toEqual([]);
     expect((await saved('tags', row.id)).parent_id).toBe(row.parentId);
   });
+
+  it('keeps a deferred scrap chunk pending when its parent is missing again', async () => {
+    const id = `${prefix}-scraps-refer-again`;
+    const parentId = `${id}-parent`;
+    await query('INSERT INTO catalog_scraps (id, raw_text, updated_at) VALUES ($1, $2, $3)', [id, 'Local chunk text', clock]);
+    const incoming = childRow('scraps', id, parentId, later);
+    await query('INSERT INTO catalog_pending_applies (kind, id, parent_id, source_updated_at, payload) VALUES ($1, $2, $3, $4, $5::jsonb)',
+      ['scraps', id, parentId, clock, JSON.stringify(incoming)]);
+    await applyRemoteChanges({});
+    expect(await pending(id)).toHaveLength(1);
+    expect((await saved('scraps', id)).parent_scrap_id).toBeNull();
+  });
 });
