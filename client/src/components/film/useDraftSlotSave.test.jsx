@@ -46,6 +46,22 @@ describe('useDraftSlotSave', () => {
     expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ body: { a: 1, b: 2 }, baseRevision: 2 }));
   });
 
+  it('does not carry a failed edit into another draft version', async () => {
+    const save = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 }))
+      .mockResolvedValueOnce({ revision: 2 });
+    const { result, rerender } = renderHook(({ draftId }) => useDraftSlotSave({
+      work, draftId, slot: 'finishing', baseRevision: 1, save, onChange: vi.fn(), label: 'Finishing',
+    }), { initialProps: { draftId: 'one' } });
+    act(() => result.current.commit(() => ({ a: 1 }), { base: {} }));
+    await waitFor(() => expect(result.current.error).toBe('boom'));
+
+    rerender({ draftId: 'two' });
+    expect(result.current.pending).toBeNull();
+    await act(async () => result.current.commit((body) => ({ ...body, b: 2 }), { base: {} }));
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ draftId: 'two', body: { b: 2 } }));
+  });
+
   it('reports a save in flight while the request runs', async () => {
     let finish;
     const save = vi.fn(() => new Promise((resolve) => { finish = resolve; }));

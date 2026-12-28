@@ -110,12 +110,13 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
 
   const commit = (transform, { base, meta } = {}) => {
     if (!draftId) return;
-    const from = desired.current ?? base;
+    // A kept body belongs to the version it was edited on; another version starts from its own `base`.
+    const from = desired.current?.draftId === draftId ? desired.current.body : base;
     const body = transform(from);
     if (body == null || body === from) return;
     clearError();
-    desired.current = body;
-    setPending(body);
+    desired.current = { draftId, body };
+    setPending(desired.current);
     enqueue({ draftId, body, meta, baseRevision: baseRevision ?? null });
   };
 
@@ -129,5 +130,5 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   const retryRef = useRef(retry);
   retryRef.current = retry;
 
-  return { pending, inFlight, commit, retry, error };
+  return { pending: pending?.draftId === draftId ? pending.body : null, inFlight, commit, retry, error };
 }
