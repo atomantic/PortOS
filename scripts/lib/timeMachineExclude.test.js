@@ -186,9 +186,12 @@ describe('Time Machine setup backup boundary', () => {
     preference.set('accepted');
     preference.markAdded([...TIME_MACHINE_EXCLUDED_DIRS, 'data/video-thumbnails']);
     let removalStatus = 1;
+    let fixedPath = true;
     const run = vi.fn((command, args) => {
-      if (command === 'tmutil') return { status: 0, stdout: tmutilAnswers(args, () => 'Excluded') };
-      return args[0] === '-v' ? { status: 0 } : { status: removalStatus, stderr: 'Operation not permitted' };
+      if (command === 'tmutil') return { status: 0, stdout: tmutilAnswers(args, path => fixedPath || !path.endsWith('video-thumbnails') ? 'Excluded' : 'Included') };
+      if (args[0] === '-v') return { status: 0 };
+      if (removalStatus === 0) fixedPath = false;
+      return { status: removalStatus, stderr: 'Operation not permitted' };
     });
     const changes = () => run.mock.calls.filter(([command, args]) => command === 'sudo' && args[0] === '--').map(([, args]) => args);
     const removal = ['--', 'tmutil', 'removeexclusion', '-p', resolve(root, 'data/video-thumbnails')];
@@ -206,6 +209,52 @@ describe('Time Machine setup backup boundary', () => {
     run.mockClear();
     expect(setup({ run, preference }).status).toBe('present');
     expect(run.mock.calls.some(([command]) => command === 'sudo')).toBe(false);
+  });
+
+  // Fake macOS: a fixed-path entry needs sudo, a folder-attached one does not.
+  const fakeTmutil = ({ kind, terminal = true }) => {
+    const target = resolve(root, 'data/video-thumbnails');
+    let excluded = true;
+    return vi.fn((command, args) => {
+      if (command === 'tmutil') {
+        if (args[0] === 'removeexclusion' && kind === 'folder') excluded = false;
+        return { status: 0, stdout: tmutilAnswers(args, path => excluded || path !== target ? 'Excluded' : 'Included') };
+      }
+      if (!terminal) return { status: 1, stderr: 'sudo: a terminal is required' };
+      if (args[0] !== '-v' && kind === 'fixed') excluded = false;
+      return { status: 0 };
+    });
+  };
+  const sudoChanges = run => run.mock.calls.filter(([command, args]) => command === 'sudo' && args[0] === '--').map(([, args]) => args);
+  const fixedRemoval = ['--', 'tmutil', 'removeexclusion', '-p', resolve(root, 'data/video-thumbnails')];
+
+  it('removes an unrecorded withdrawn exclusion on an accepted Mac, once', () => {
+    const run = fakeTmutil({ kind: 'fixed' });
+    expect(setup({ run })).toMatchObject({ status: 'updated', removed: 1, failures: [] });
+    expect(sudoChanges(run)).toEqual([fixedRemoval]);
+    run.mockClear();
+    expect(setup({ run })).toMatchObject({ status: 'present', removed: 0 });
+    expect(sudoChanges(run)).toEqual([]);
+  });
+
+  it('removes a folder-attached exclusion with neither sudo nor a terminal', () => {
+    const run = fakeTmutil({ kind: 'folder', terminal: false });
+    expect(setup({ run })).toMatchObject({ status: 'updated', removed: 1, failures: [] });
+    expect(run.mock.calls.some(([command]) => command === 'sudo')).toBe(false);
+  });
+
+  it('keeps a recorded fixed-path exclusion on record when there is no terminal', () => {
+    const preference = { ...memoryPreference(), added: () => new Set(['data/video-thumbnails']), unmarkAdded: vi.fn() };
+    const log = vi.fn();
+    expect(setup({ run: fakeTmutil({ kind: 'fixed', terminal: false }), preference, log })).toMatchObject({ status: 'partial', removed: 0 });
+    expect(preference.unmarkAdded).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join('\n')).toContain('a terminal is required');
+  });
+
+  it.each(['declined', null])('changes nothing when the saved decision is %s', (decision) => {
+    const run = fakeTmutil({ kind: 'fixed' });
+    setup({ run, preference: memoryPreference(decision), confirm: () => null });
+    expect(run.mock.calls.filter(([, args]) => args[0] !== 'isexcluded')).toEqual([]);
   });
 
   it('retains missing-path and process errors as retryable setup warnings', () => {
@@ -230,7 +279,7 @@ describe('Time Machine setup backup boundary', () => {
   describe('one tmutil isexcluded call for all folders', () => {
     it('starts at most one isexcluded process per setup run', () => {
       const run = vi.fn((command, args) => command === 'tmutil'
-        ? { status: 0, stdout: tmutilAnswers(args, () => 'Excluded') } : { status: 0 });
+        ? { status: 0, stdout: tmutilAnswers(args, path => path.endsWith('video-thumbnails') ? 'Included' : 'Excluded') } : { status: 0 });
       setup({ run });
       expect(isExcludedCalls(run)).toHaveLength(1);
       expect(isExcludedCalls(run)[0][1]).toHaveLength(TIME_MACHINE_EXCLUDED_DIRS.length + 1);

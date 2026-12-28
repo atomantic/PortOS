@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rename, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addTimeMachineExclusions, checkTimeMachineExclusions } from './timeMachineQuickExclusions.js';
+import { addTimeMachineExclusions, checkTimeMachineExclusions, includeInTimeMachine } from './timeMachineQuickExclusions.js';
 
 describe('Time Machine quick exclusions', () => {
   let root;
@@ -36,7 +36,7 @@ describe('Time Machine quick exclusions', () => {
     expect(folders.map(folder => [folder.label, folder.status])).toEqual([
       ['Image covers', 'included'], ['Codex plugin cache', 'included'],
     ]);
-    expect(run.mock.calls.map(([, [verb]]) => verb)).toEqual(['isexcluded', 'isexcluded']);
+    expect(run.mock.calls.map(([, [verb]]) => verb)).toEqual(['isexcluded', 'isexcluded', 'isexcluded']);
     await expect(checkTimeMachineExclusions({ ...config, platform: 'win32' })).resolves.toEqual({ supported: false, folders: [] });
   });
 
@@ -80,5 +80,26 @@ describe('Time Machine quick exclusions', () => {
       ['addexclusion', included.path],
     ]);
     expect(result.folders.map(folder => folder.status)).toEqual(['included', 'unknown']);
+  });
+
+  it.each([['folder-attached', null], ['fixed-path', 'excluded']])('tries to include a %s exclusion and reports what macOS says', async (kind, remaining) => {
+    const path = await realpath(join(config.installRoot, 'data', 'video-thumbnails'));
+    excluded.add(path);
+    const ordinary = run.getMockImplementation();
+    run.mockImplementation(async (bin, args) => {
+      if (args[0] !== 'removeexclusion') return ordinary(bin, args);
+      if (kind === 'folder-attached') excluded.delete(args[1]);
+      return { code: 0, stdout: '' };
+    });
+    const before = await checkTimeMachineExclusions(config);
+    expect(before.shouldBackUp).toMatchObject({ path, status: 'excluded' });
+    expect(before.folders.map(folder => folder.path)).not.toContain(path);
+    await expect(includeInTimeMachine(before.folders[0].id, config)).rejects.toMatchObject({ code: 'TIME_MACHINE_SELECTION_CHANGED' });
+    await expect(addTimeMachineExclusions([before.shouldBackUp.id], config)).rejects.toMatchObject({ code: 'TIME_MACHINE_SELECTION_CHANGED' });
+    const after = await includeInTimeMachine(before.shouldBackUp.id, config);
+    expect(run.mock.calls.filter(([, [verb]]) => verb !== 'isexcluded')).toEqual([
+      ['/usr/bin/tmutil', ['removeexclusion', path], { timeoutMs: 25000 }],
+    ]);
+    expect(after.shouldBackUp?.status ?? null).toBe(remaining);
   });
 });
