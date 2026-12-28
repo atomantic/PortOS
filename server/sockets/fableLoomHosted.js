@@ -154,6 +154,8 @@ export function createFableLoomHostedHandlers(io, ns) {
     let micChunks = [];
     let micBytes = 0;
     let micOverflow = false;
+    let pendingMicStart = null;
+    let micStopQueued = false;
 
     const resetMicBuffer = () => {
       micChunks = [];
@@ -233,12 +235,29 @@ export function createFableLoomHostedHandlers(io, ns) {
 
     // --- Audience actions ---
     socket.on('hosted:mic:start', async () => {
-      if (socket.hostedRole !== 'audience') return;
+      if (socket.hostedRole !== 'audience' || pendingMicStart) return;
       resetMicBuffer();
+      micStopQueued = false;
+      const start = hostedSession.startHostedListening(sessionId, { io })
+        .then(({ turnId }) => {
+          const live = liveSession();
+          if (live?.audienceSocketId === socket.id) return turnId;
+
+          // The loom read may outlast this socket. Clean up only its own turn.
+          if (live?.activeTurn?.id === turnId) {
+            hostedSession.abortHostedTurn(sessionId, { reason: 'audience_disconnected', io });
+          }
+          return null;
+        })
+        .catch((err) => {
+          socket.emit('hosted:error', { code: err.code || 'MIC_START_FAILED', message: err.message });
+          return null;
+        });
+      pendingMicStart = start;
       try {
-        await hostedSession.startHostedListening(sessionId, { io });
-      } catch (err) {
-        socket.emit('hosted:error', { code: err.code || 'MIC_START_FAILED', message: err.message });
+        await start;
+      } finally {
+        if (pendingMicStart === start) pendingMicStart = null;
       }
     });
 
@@ -270,8 +289,14 @@ export function createFableLoomHostedHandlers(io, ns) {
 
     socket.on('hosted:mic:stop', async (completeBuffer) => {
       if (socket.hostedRole !== 'audience') return;
+      const start = pendingMicStart;
+      // Keep at most one stop payload waiting on the loom read.
+      if (start && micStopQueued) return;
+      micStopQueued = !!start;
+      const turnId = start ? await start : null;
       const live = liveSession();
-      if (!live || live.turnPhase !== 'listening') return;
+      if (!live || live.audienceSocketId !== socket.id || live.turnPhase !== 'listening') return;
+      if (start && (!turnId || live.activeTurn?.id !== turnId)) return;
 
       const overflowed = micOverflow;
       let finalAudio = null;
@@ -352,12 +377,17 @@ export function createFableLoomHostedHandlers(io, ns) {
       });
     });
 
-    socket.on('hosted:turn:abort', () => {
+    socket.on('hosted:turn:abort', async () => {
+      if (pendingMicStart) {
+        const turnId = await pendingMicStart;
+        if (!turnId || liveSession()?.activeTurn?.id !== turnId) return;
+      }
       hostedSession.abortHostedTurn(sessionId, { reason: 'client_aborted', io });
     });
 
     // --- Disconnect lifecycle ---
     socket.on('disconnect', () => {
+      pendingMicStart = null;
       hostedSession.releaseHostedSpeechOutput(sessionId, socket.id, { io });
       if (socket.hostedRole === 'host' && session.hostSocketId === socket.id) {
         session.hostSocketId = null;
