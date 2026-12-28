@@ -59,56 +59,111 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
   // to show: while the first load is pending, and once it settles on an empty
   // day. Failures and incomplete checks keep the card so they stay visible.
   if (summary && !lowerBound && (!data || items.length === 0)) return null;
-  const allActions = <Link to="/review?view=today" onClick={onSelect} className="inline-flex items-center min-h-[44px] text-sm text-port-accent">{summary ? 'View all actions' : 'Open Actions'}</Link>;
+  const allActions = (
+    <Link
+      to="/review?view=today"
+      onClick={onSelect}
+      className="port-hit-target-24 inline-flex items-center rounded text-xs text-port-accent underline-offset-4 transition-colors hover:text-port-accent-text hover:underline focus:outline-hidden focus:ring-2 focus:ring-port-accent pointer-coarse:min-h-[44px]"
+    >
+      {summary ? 'View all actions' : 'Open Actions'}
+    </Link>
+  );
+  const retryButton = (
+    <button
+      type="button"
+      onClick={live.refetch}
+      className="port-hit-target-24 inline-flex items-center justify-center rounded border border-port-warning/40 bg-port-warning/10 px-2.5 py-1 text-xs font-medium text-port-warning-text transition-colors hover:bg-port-warning/20 focus:outline-hidden focus:ring-2 focus:ring-port-accent pointer-coarse:min-h-[44px]"
+    >
+      Retry
+    </button>
+  );
   return (
-    <section className={compact ? '@container p-4' : `@container bg-port-card border border-port-border rounded-xl ${summary ? 'px-3 py-1.5' : 'p-4'}`} aria-labelledby={heading}>
-      <div className={`flex flex-wrap items-center justify-between gap-x-2 ${summary ? 'gap-y-0' : 'gap-y-2 mb-3'}`}>
+    <section
+      className={compact
+        ? '@container flex flex-col p-4'
+        : `@container h-full flex flex-col bg-port-card border border-port-border rounded-xl ${summary ? 'px-3 py-1.5' : 'p-4'}`}
+      aria-labelledby={heading}
+    >
+      <div className={`shrink-0 flex flex-wrap items-center justify-between gap-x-3 ${summary ? 'gap-y-0.5' : 'gap-y-1.5 mb-3'}`}>
         <h2 id={heading} className="text-sm font-semibold text-port-text">{title}</h2>
-        {data && checksIncomplete && <span className="text-xs text-port-text-muted">Checks incomplete</span>}
-        {data && !checksIncomplete && ((!compact && !summary) || required.length > 0) && <span className="text-xs text-port-warning">{lowerBound ? 'At least ' : ''}{formatCount(required.length)} {summary ? 'required in this view' : 'required'}</span>}
-        {summary && allActions}
-      </div>
-      {loading && !data && <p role="status" className="text-sm text-port-text-muted">Loading actions…</p>}
-      {error && <p role="alert" className="text-sm text-port-warning">{data ? 'Actions could not refresh. Showing the last known actions.' : 'Actions unavailable.'} <button type="button" onClick={live.refetch} className="underline min-h-[44px]">Retry</button></p>}
-      {unavailable.length > 0 && <p role="status" className="text-xs text-port-warning mb-2">Some action sources are unavailable. <button type="button" onClick={live.refetch} className="underline min-h-[44px]">Retry</button> <Link to="/review?view=today" onClick={onSelect} className="underline">View source details</Link></p>}
-      {incomplete.length > 0 && <p role="status" className="text-xs text-port-text-muted mb-2">Some action checks are unverified; automatic checks will retry.</p>}
-      {limited.length > 0 && <p className="text-xs text-port-text-muted mb-2">Showing a limited preview of available actions. Open Actions for source details.</p>}
-      {unknownPartial && <p role="status" className="text-xs text-port-text-muted mb-2">Action counts are incomplete. Open Actions for source details.</p>}
-      {morePages && <p className="text-xs text-port-text-muted mb-2">More actions are available in Open Actions.</p>}
-      {data && !lowerBound && items.length === 0 && <p className="text-sm text-port-text-muted">{compact ? 'No action items' : 'All caught up!'}</p>}
-      {groups.map((group) => group.items.length > 0 && (
-        <div key={group.label} className={summary ? 'mb-1' : 'mb-3'}>
-          {(!summary || group.label === 'Required') && <h3 className="text-xs text-port-text-muted mb-1">{group.label}</h3>}
-          <ul aria-label={group.label} className="space-y-1">
-            {selectPreviewItems(group.items, summary ? 3 : 5).map((item) => (item.id === DAILY_POST_ID ? (
-              // Starts the drill itself instead of opening the action's details first.
-              <li key={item.id} data-action-id={item.id} className="flex items-center gap-1">
-                <PostPromptShown surface={surface} />
-                <Link to={buildPostLauncherLink({ from: surface, returnTo })} onClick={onSelect} className="block min-h-[44px] min-w-0 flex-1 p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
-                  <span className="block text-sm text-port-text break-words">{item.title}</span>
-                  <span className="block text-xs text-port-text-muted">{item.drillLabel}</span>
-                </Link>
-                <PostMoreOptionsLink from={surface} returnTo={returnTo} onClick={onSelect} />
-              </li>
-            ) : (
-              <li key={item.id} data-action-id={item.id}>
-                {isBrainQuestion(item) ? (
-                  <BrainQuestionCard onLeave={onSelect} question={{
-                    id: item.id.slice('brain-question:'.length), title: item.title, summary: item.summary,
-                    link: { to: item.drillTo, label: item.drillLabel },
-                  }} />
-                ) : (
-                  <Link to={actionSelectionLink(item.id)} onClick={onSelect} className="block min-h-[44px] p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
-                    <span className="block text-sm text-port-text break-words">{item.title}</span>
-                    {(!summary || item.required) && <span className="block text-xs text-port-text-muted line-clamp-2">{item.reason || item.summary}</span>}
-                  </Link>
-                )}
-              </li>
-            )))}
-          </ul>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {data && checksIncomplete && <span className="text-xs text-port-text-muted">Checks incomplete</span>}
+          {data && !checksIncomplete && ((!compact && !summary) || required.length > 0) && (
+            <span className="text-xs text-port-warning">{lowerBound ? 'At least ' : ''}{formatCount(required.length)} {summary ? 'required in this view' : 'required'}</span>
+          )}
+          {allActions}
         </div>
-      ))}
-      {!summary && allActions}
+      </div>
+      <div className={compact ? 'min-w-0' : 'min-h-0 flex-1 overflow-y-auto'}>
+        {loading && !data && <p role="status" className="text-sm text-port-text-muted">Loading actions…</p>}
+        {error && (
+          <div role="alert" className="mb-2 flex flex-col gap-2 rounded-lg border border-port-warning/30 bg-port-warning/10 px-3 py-2 @sm:flex-row @sm:items-center @sm:justify-between">
+            <p className="min-w-0 text-xs leading-snug text-port-warning">
+              {data ? 'Actions could not refresh. Showing the last known actions.' : 'Actions unavailable.'}
+            </p>
+            <div className="flex shrink-0 items-center gap-3">{retryButton}</div>
+          </div>
+        )}
+        {unavailable.length > 0 && (
+          <div role="status" className="mb-2 flex flex-col gap-2 rounded-lg border border-port-warning/30 bg-port-warning/10 px-3 py-2 @sm:flex-row @sm:items-center @sm:justify-between">
+            <div className="min-w-0 space-y-0.5 text-xs leading-snug">
+              <p className="text-port-warning">Some action sources are unavailable.</p>
+              {incomplete.length > 0 && (
+                <p className="text-port-text-muted">Some action checks are unverified; automatic checks will retry.</p>
+              )}
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-3">
+              {retryButton}
+              <Link
+                to="/review?view=today"
+                onClick={onSelect}
+                className="port-hit-target-24 inline-flex items-center rounded text-xs text-port-accent underline underline-offset-4 transition-colors hover:text-port-accent-text focus:outline-hidden focus:ring-2 focus:ring-port-accent pointer-coarse:min-h-[44px]"
+              >
+                View source details
+              </Link>
+            </div>
+          </div>
+        )}
+        {unavailable.length === 0 && incomplete.length > 0 && (
+          <p role="status" className="text-xs text-port-text-muted mb-2">Some action checks are unverified; automatic checks will retry.</p>
+        )}
+        {limited.length > 0 && <p className="text-xs text-port-text-muted mb-2">Showing a limited preview of available actions. Open Actions for source details.</p>}
+        {unknownPartial && <p role="status" className="text-xs text-port-text-muted mb-2">Action counts are incomplete. Open Actions for source details.</p>}
+        {morePages && <p className="text-xs text-port-text-muted mb-2">More actions are available in Open Actions.</p>}
+        {data && !lowerBound && items.length === 0 && <p className="text-sm text-port-text-muted">{compact ? 'No action items' : 'All caught up!'}</p>}
+        {groups.map((group) => group.items.length > 0 && (
+          <div key={group.label} className={summary ? 'mb-1' : 'mb-3'}>
+            {(!summary || group.label === 'Required') && <h3 className="text-xs text-port-text-muted mb-1">{group.label}</h3>}
+            <ul aria-label={group.label} className="space-y-1">
+              {selectPreviewItems(group.items, summary ? 3 : 5).map((item) => (item.id === DAILY_POST_ID ? (
+                // Starts the drill itself instead of opening the action's details first.
+                <li key={item.id} data-action-id={item.id} className="flex items-center gap-1">
+                  <PostPromptShown surface={surface} />
+                  <Link to={buildPostLauncherLink({ from: surface, returnTo })} onClick={onSelect} className="block min-h-[44px] min-w-0 flex-1 p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
+                    <span className="block text-sm text-port-text break-words">{item.title}</span>
+                    <span className="block text-xs text-port-text-muted">{item.drillLabel}</span>
+                  </Link>
+                  <PostMoreOptionsLink from={surface} returnTo={returnTo} onClick={onSelect} />
+                </li>
+              ) : (
+                <li key={item.id} data-action-id={item.id}>
+                  {isBrainQuestion(item) ? (
+                    <BrainQuestionCard onLeave={onSelect} question={{
+                      id: item.id.slice('brain-question:'.length), title: item.title, summary: item.summary,
+                      link: { to: item.drillTo, label: item.drillLabel },
+                    }} />
+                  ) : (
+                    <Link to={actionSelectionLink(item.id)} onClick={onSelect} className="block min-h-[44px] p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
+                      <span className="block text-sm text-port-text break-words">{item.title}</span>
+                      {(!summary || item.required) && <span className="block text-xs text-port-text-muted line-clamp-2">{item.reason || item.summary}</span>}
+                    </Link>
+                  )}
+                </li>
+              )))}
+            </ul>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
