@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NARRATIVE_EVENT_KINDS } from '../../../../../server/lib/musicVideo/musicVideoNarrativeEvents.js';
 import { uuidv4 } from '../../../lib/uuid.js';
+import DraftNumber from '../../ui/DraftNumber.jsx';
 
 const inputCls = 'w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1 text-xs';
 
@@ -27,14 +28,19 @@ export default function NarrativeEventsEditor({ project, sections = [], disabled
         <p className="text-port-text-muted">Bind exact graphics to a song time, measured onset, or aligned word. Silence holds the picture. Save, then revise events to retain accepted footage.</p>
         {events.map((event) => {
           const prefix = `mv-event-${event.id}`;
-          const field = (key, label, numeric = false) => <div key={key}>
+          const field = (key, label) => <div key={key}>
             <label htmlFor={`${prefix}-${key}`}>{label}</label>
-            <input id={`${prefix}-${key}`} className={inputCls} type={numeric ? 'number' : 'text'}
-              required={['name', 'narrativeFunction', 'mediumRationale', 'durationSec'].includes(key)}
+            <input id={`${prefix}-${key}`} className={inputCls} type="text"
+              required={['name', 'narrativeFunction', 'mediumRationale'].includes(key)}
               maxLength={key === 'text' ? 500 : key === 'narrativeFunction' || key === 'mediumRationale' ? 1000 : 120}
-              min={key === 'durationSec' ? 0.042 : numeric ? -1000000 : undefined} max={key === 'durationSec' ? 900 : numeric ? 1000000 : undefined}
-              step={numeric ? 'any' : undefined} value={event[key] ?? ''}
-              onChange={(e) => edit(event.id, { [key]: numeric ? Number(e.target.value) : e.target.value })} />
+              value={event[key] ?? ''}
+              onChange={(e) => edit(event.id, { [key]: e.target.value })} />
+          </div>;
+          const numberField = (key, label, { min = -1000000, max = 1000000, blankable = false, required = false } = {}) => <div key={key}>
+            <label htmlFor={`${prefix}-${key}`}>{label}</label>
+            <DraftNumber value={event[key]} min={min} max={max} blankable={blankable} onCommit={(value) => edit(event.id, { [key]: value })}>
+              {(input) => <input id={`${prefix}-${key}`} className={inputCls} type="number" step="any" required={required} {...input} />}
+            </DraftNumber>
           </div>;
           return <div key={event.id} className="space-y-2 rounded border border-port-border p-2">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -53,14 +59,17 @@ export default function NarrativeEventsEditor({ project, sections = [], disabled
                   <option value="onset">Band onset</option><option value="word" disabled={!words.length}>Aligned word</option>
                 </select></div>
               {event.anchor?.kind === 'time' && <div><label htmlFor={`${prefix}-time`}>Song seconds</label>
-                <input id={`${prefix}-time`} className={inputCls} type="number" min="0" max="36000" step="any" required value={event.anchor.atSec}
-                  onChange={(e) => edit(event.id, { anchor: { ...event.anchor, atSec: Number(e.target.value) } })} /></div>}
+                <DraftNumber value={event.anchor.atSec} min={0} max={36000} onCommit={(atSec) => edit(event.id, { anchor: { ...event.anchor, atSec } })}>
+                  {(input) => <input id={`${prefix}-time`} className={inputCls} type="number" step="any" required {...input} />}
+                </DraftNumber></div>}
               {event.anchor?.kind === 'onset' && <>
                 <div><label htmlFor={`${prefix}-band`}>Onset band</label><select id={`${prefix}-band`} className={inputCls} value={event.anchor.band}
                   onChange={(e) => edit(event.id, { anchor: { ...event.anchor, band: e.target.value } })}>
                   {['low', 'mid', 'high'].map((band) => <option key={band}>{band}</option>)}</select></div>
-                <div><label htmlFor={`${prefix}-index`}>Onset index (from 0)</label><input id={`${prefix}-index`} className={inputCls} type="number" min="0" max="100000" required value={event.anchor.index}
-                  onChange={(e) => edit(event.id, { anchor: { ...event.anchor, index: Number(e.target.value) } })} /></div>
+                <div><label htmlFor={`${prefix}-index`}>Onset index (from 0)</label>
+                  <DraftNumber value={event.anchor.index} min={0} max={100000} onCommit={(index) => edit(event.id, { anchor: { ...event.anchor, index } })}>
+                    {(input) => <input id={`${prefix}-index`} className={inputCls} type="number" required {...input} />}
+                  </DraftNumber></div>
               </>}
               {event.anchor?.kind === 'word' && <div><label htmlFor={`${prefix}-word`}>Aligned word</label><select id={`${prefix}-word`} className={inputCls}
                 value={JSON.stringify([event.anchor.cueId, event.anchor.wordIndex])} onChange={(e) => {
@@ -68,11 +77,11 @@ export default function NarrativeEventsEditor({ project, sections = [], disabled
                 }}>
                 {words.map((word) => <option key={`${word.cueId}-${word.wordIndex}`} value={JSON.stringify([word.cueId, word.wordIndex])}>{word.label}</option>)}
               </select></div>}
-              {field('durationSec', 'Duration seconds', true)}
+              {numberField('durationSec', 'Duration seconds', { min: 0.042, max: 900, required: true })}
               {field('text', 'Graphic text')}
               {field('narrativeFunction', 'Narrative function')}
               {field('mediumRationale', 'Medium rationale')}
-              {event.kind === 'counter-change' && <>{field('fromValue', 'Counter before', true)}{field('toValue', 'Counter after', true)}</>}
+              {event.kind === 'counter-change' && <>{numberField('fromValue', 'Counter before', { blankable: true })}{numberField('toValue', 'Counter after', { blankable: true })}</>}
               {event.kind === 'motif-transformation' && <>{field('motif', 'Motif')}{field('before', 'Motif before')}{field('after', 'Motif after')}</>}
             </div>
             <button type="button" className="min-h-[44px] text-port-error" onClick={() => setEvents((events) => events.filter((other) => other.id !== event.id))}>Remove {event.name}</button>
@@ -84,8 +93,10 @@ export default function NarrativeEventsEditor({ project, sections = [], disabled
           return <div key={section.id} className="flex flex-wrap items-end gap-2">
             <span>{section.label || section.id}</span>
             {['gain', 'maxGain'].map((key) => <div key={key}><label htmlFor={`mv-reactive-${section.id}-${key}`}>{key === 'gain' ? 'Reactive gain' : 'Gain cap'}</label>
-              <input id={`mv-reactive-${section.id}-${key}`} className={`${inputCls} max-w-24`} type="number" min="0" max="1" step="0.05" required value={current[key]}
-                onChange={(e) => setReactiveSections((entries) => [...entries.filter((entry) => entry.sectionId !== section.id), { ...current, [key]: Number(e.target.value) }])} /></div>)}
+              <DraftNumber value={current[key]} min={0} max={1}
+                onCommit={(value) => setReactiveSections((entries) => [...entries.filter((entry) => entry.sectionId !== section.id), { ...current, [key]: value }])}>
+                {(input) => <input id={`mv-reactive-${section.id}-${key}`} className={`${inputCls} max-w-24`} type="number" step="0.05" required {...input} />}
+              </DraftNumber></div>)}
           </div>;
         })}
         <button className="min-h-[44px] rounded border border-port-border px-2" type="submit" disabled={!dirty || events.some((event) => !event.anchor)}>Save event bindings</button>
