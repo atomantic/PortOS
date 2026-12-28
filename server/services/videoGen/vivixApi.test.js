@@ -1,7 +1,12 @@
+import { existsSync } from 'node:fs';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn() }));
 vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn() } }));
+vi.mock('../../lib/ffmpeg.js', () => ({ stripMediaContainerMetadata: vi.fn() }));
+const { stripMediaContainerMetadata } = await import('../../lib/ffmpeg.js');
 const { fetchWithTimeout } = await import('../../lib/fetchWithTimeout.js');
 const { maintenance } = await import('../../lib/maintenanceAdmission.js');
 const { awaitVivixVideoJob, createVivixJobEntry, resolveVivixApiKey, submitVivixAvatarJob, submitVivixVideoJob, uploadVivixAudio, uploadVivixFile, vivixGet } = await import('./vivixApi.js');
@@ -11,6 +16,7 @@ const json = (status, payload) => ({ ok: status >= 200 && status < 300, status, 
 beforeEach(() => {
   fetchWithTimeout.mockReset();
   maintenance.markCurrentUnsettled.mockReset();
+  stripMediaContainerMetadata.mockReset().mockImplementation((_from, to) => writeFile(to, 'stripped'));
 });
 
 describe('resolveVivixApiKey', () => {
@@ -102,5 +108,34 @@ describe('uploadVivixAudio', () => {
     expect(fetchWithTimeout.mock.calls[0][1].body.get('file').type).toBe('audio/mpeg');
     expect(fetchWithTimeout.mock.calls[0][1].body.get('file').name).toBe('voice.mp3');
     await expect(uploadVivixAudio({ apiKey: 'k', bytes: Buffer.from('OggS0000000000000000') })).rejects.toThrow(/WAV, MP3 or M4A/);
+  });
+
+  it('uploads only the stripped bytes, from owner-only temp files it then removes', async () => {
+    fetchWithTimeout.mockResolvedValue(json(200, { code: 0, data: { url: 'https://cdn.example/a' } }));
+    let dir;
+    stripMediaContainerMetadata.mockImplementationOnce(async (from, to, options) => {
+      dir = dirname(from);
+      expect(options).toMatchObject({ kind: 'audio' });
+      expect(await readFile(from, 'utf8')).toBe('ID3-example-private-tags');
+      if (process.platform !== 'win32') {
+        expect((await stat(dir)).mode & 0o777).toBe(0o700);
+        expect((await stat(from)).mode & 0o777).toBe(0o600);
+      }
+      await writeFile(to, 'stripped');
+    });
+    await uploadVivixAudio({ apiKey: 'k', bytes: Buffer.from('ID3-example-private-tags') });
+    await expect(fetchWithTimeout.mock.calls[0][1].body.get('file').text()).resolves.toBe('stripped');
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('uploads nothing when stripping fails, and still removes its temp dir', async () => {
+    let dir;
+    stripMediaContainerMetadata.mockImplementationOnce(async (from) => {
+      dir = dirname(from);
+      throw new Error('strip failed');
+    });
+    await expect(uploadVivixAudio({ apiKey: 'k', bytes: Buffer.from('ID3-example-private-tags') })).rejects.toThrow('strip failed');
+    expect(fetchWithTimeout).not.toHaveBeenCalled();
+    expect(existsSync(dir)).toBe(false);
   });
 });

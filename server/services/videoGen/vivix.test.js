@@ -1,6 +1,6 @@
 import { EventEmitter, once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import sharp from 'sharp';
@@ -33,6 +33,7 @@ vi.mock('../../lib/ffmpeg.js', async (load) => ({
   probeVideoDuration: vi.fn(),
   probeVideoGeometry: vi.fn(),
   runFfmpegProcess: vi.fn(),
+  stripMediaContainerMetadata: async (from, to) => copyFile(from, to),
 }));
 vi.mock('./vivixModelCatalog.js', async (load) => ({ ...await load(), assertVivixCatalogModel: vi.fn() }));
 
