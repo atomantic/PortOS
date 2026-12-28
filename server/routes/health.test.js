@@ -479,9 +479,33 @@ describe('System Health Routes', () => {
     expect(response.body.processes).toBeNull();
     expect(response.body.topProcesses).toBeNull();
     expect(response.body.overallHealth).toBe('warning');
+    expect(listProcessesStrict).toHaveBeenCalledWith(null, { timeoutMs: 1500 });
+    expect(getAppStatusSummary).toHaveBeenCalledWith({ timeoutMs: 1500 });
     expect(response.body.warnings).toContainEqual(
       { type: 'probe-unavailable', source: 'pm2', status: 'unavailable', severity: 'warning', message: 'Process manager (PM2) status unavailable', dismissible: false }
     );
+  });
+
+  it('deduplicates PM2 and degraded app-status warnings into one unified warning', async () => {
+    listProcessesStrict.mockResolvedValueOnce(null);
+    getAppStatusSummary.mockResolvedValueOnce({
+      total: 3, online: 0, stopped: 0, notStarted: 0, unknown: 3, unmanaged: 0, degraded: true
+    });
+    checkHealth.mockResolvedValueOnce({ connected: true, hasSchema: true });
+
+    const response = await request(app).get('/api/system/health/details');
+    expect(response.status).toBe(200);
+    expect(response.body.warnings).toEqual([
+      {
+        type: 'probe-unavailable',
+        source: 'pm2',
+        status: 'unavailable',
+        severity: 'warning',
+        message: 'Process manager (PM2) status unavailable — app status unavailable for 3 app(s)',
+        dismissible: false,
+        action: { label: 'Apps', to: '/apps' },
+      }
+    ]);
   });
 
   it('serves the running build on its own route (#4694)', async () => {

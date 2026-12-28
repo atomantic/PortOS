@@ -97,6 +97,10 @@ const renderPage = (path = '/system-resources/overview') => render(
   </MemoryRouter>
 );
 
+const expandAlertDetails = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: /Show details/i }));
+};
+
 describe('SystemHealthPage remediation links', () => {
   it('uses the server-provided folder access action', async () => {
     getSystemHealth.mockResolvedValueOnce(withWarnings([{
@@ -106,6 +110,7 @@ describe('SystemHealthPage remediation links', () => {
       action: { label: 'Show steps', to: '/settings/backup?snapshots=1' },
     }]));
     renderPage();
+    await expandAlertDetails();
     expect(await screen.findByRole('link', { name: /Show steps/ })).toHaveAttribute('href', '/settings/backup?snapshots=1');
   });
 
@@ -113,24 +118,67 @@ describe('SystemHealthPage remediation links', () => {
     vi.clearAllMocks();
   });
 
+  it('renders a compact collapsed alert strip by default and expands to reveal details and actions', async () => {
+    const user = userEvent.setup();
+    getSystemHealth.mockResolvedValue(withWarnings([
+      {
+        type: 'probe-unavailable',
+        source: 'pm2',
+        status: 'unavailable',
+        severity: 'warning',
+        message: 'Process manager (PM2) status unavailable — app status unavailable for 3 app(s)',
+        dismissible: false,
+        action: { label: 'Apps', to: '/apps' },
+      },
+      { type: 'database', severity: 'warning', message: 'PostgreSQL disconnected: connection refused' },
+      { type: 'forge', severity: 'warning', message: 'GitHub CLI unusable (unauthenticated)' },
+    ]));
+    renderPage();
+
+    const strip = await screen.findByRole('region', { name: 'Active health warnings' });
+    expect(within(strip).getByText('3 active warnings')).toBeInTheDocument();
+    expect(within(strip).getByText('Processes & Apps unavailable · PostgreSQL disconnected · GitHub CLI unusable')).toBeInTheDocument();
+    expect(screen.queryByText('Process manager (PM2) status unavailable — app status unavailable for 3 app(s)')).not.toBeInTheDocument();
+
+    const toggle = within(strip).getByRole('button', { name: /Show details/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    expect(screen.getByText('Process manager (PM2) status unavailable — app status unavailable for 3 app(s)')).toBeInTheDocument();
+    expect(within(strip).getByRole('link', { name: /Apps/ })).toHaveAttribute('href', '/apps');
+    const retryWarning = within(strip).getByRole('button', {
+      name: 'Retry check for: Process manager (PM2) status unavailable — app status unavailable for 3 app(s)',
+    });
+    await user.click(retryWarning);
+    expect(getSystemHealth).toHaveBeenCalledTimes(2);
+
+    await user.click(within(strip).getByRole('button', { name: /Hide details/i }));
+    expect(screen.queryByText('Process manager (PM2) status unavailable — app status unavailable for 3 app(s)')).not.toBeInTheDocument();
+  });
+
   it('links a disk alert to the disk usage breakdown', async () => {
     getSystemHealth.mockResolvedValue(withWarnings([
       { type: 'disk', message: 'Disk usage at or above 90%' },
     ]));
     renderPage();
+    await expandAlertDetails();
 
     const banner = (await screen.findByText('Disk usage at or above 90%')).parentElement;
     // The alert itself carries the link, not just the drill-in nav below it.
     expect(within(banner).getByRole('link', { name: /Disk usage breakdown/ })).toHaveAttribute('href', '/system-resources/storage');
   });
 
-  it('shows the app probe warning without offering dismissal', async () => {
+  it('shows the app probe warning with retry instead of dismissal', async () => {
     getSystemHealth.mockResolvedValue(withWarnings([
       { type: 'probe-unavailable', source: 'apps', status: 'unavailable', severity: 'warning', message: 'Apps unavailable', dismissible: false },
     ]));
     renderPage();
-    expect(await screen.findByText('Apps unavailable')).toBeInTheDocument();
+    await expandAlertDetails();
+    const detailsList = screen.getByRole('list');
+    expect(within(detailsList).getByText('Apps unavailable')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Dismiss warning: Apps unavailable' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry check for: Apps unavailable' })).toBeInTheDocument();
   });
 
   it('renders an unavailable disk card when the disk probe fails', async () => {
@@ -142,6 +190,7 @@ describe('SystemHealthPage remediation links', () => {
     renderPage();
 
     expect(await screen.findByLabelText('Disk status unavailable')).toHaveTextContent('Unavailable');
+    await expandAlertDetails();
     expect(screen.queryByRole('button', { name: 'Dismiss warning: Disk status unavailable' })).not.toBeInTheDocument();
   });
 
@@ -152,6 +201,7 @@ describe('SystemHealthPage remediation links', () => {
       { type: 'database', message: 'PostgreSQL disconnected' },
     ]));
     renderPage();
+    await expandAlertDetails();
 
     await screen.findByText('Memory usage at or above 85%');
     expect(screen.getByRole('link', { name: /Database settings/ })).toHaveAttribute('href', '/settings/database');
@@ -164,8 +214,9 @@ describe('SystemHealthPage remediation links', () => {
       { type: 'forge', message: 'GitHub CLI unusable (unauthenticated)' },
     ]));
     renderPage();
+    await expandAlertDetails();
 
-    const banner = (await screen.findByText('GitHub CLI unusable (unauthenticated)')).closest('div');
+    const banner = (await screen.findByText('GitHub CLI unusable (unauthenticated)')).closest('li');
     expect(within(banner).queryByRole('link')).toBeNull();
     // The drill-in nav is unaffected — it always offers its three destinations.
     const nav = screen.getByRole('navigation', { name: 'System drill-downs' });
@@ -184,6 +235,7 @@ describe('SystemHealthPage remediation links', () => {
       ],
     });
     renderPage();
+    await expandAlertDetails();
 
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.getByText('Configured thresholds unavailable')).toBeInTheDocument();
@@ -228,6 +280,7 @@ describe('SystemHealthPage remediation links', () => {
       .mockResolvedValueOnce(withWarnings([]));
     renderPage();
 
+    await expandAlertDetails();
     await screen.findByText('Disk usage at or above 90%');
     await user.click(screen.getByRole('button', { name: 'Dismiss warning: Disk usage at or above 90%' }));
 
@@ -241,6 +294,7 @@ describe('SystemHealthPage remediation links', () => {
     dismissHealthWarning.mockRejectedValueOnce(new Error('offline'));
     renderPage();
 
+    await expandAlertDetails();
     await screen.findByText('Disk usage at or above 90%');
     await user.click(screen.getByRole('button', { name: 'Dismiss warning: Disk usage at or above 90%' }));
 
@@ -476,6 +530,7 @@ describe('SystemHealthPage free up space', () => {
   it('offers Free up space on the disk warning and the disk card, and scans when asked', async () => {
     const { scanDiskReclaim } = await import('../services/apiSystem.js');
     renderPage();
+    await expandAlertDetails();
     const buttons = await screen.findAllByRole('button', { name: /Free up space/ });
     expect(buttons.length).toBeGreaterThanOrEqual(2);
     expect(scanDiskReclaim).not.toHaveBeenCalled();

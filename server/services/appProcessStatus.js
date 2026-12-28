@@ -60,10 +60,13 @@ export async function annotateExpectedExit(processes) {
   return processes.map(p => ({ ...p, expectedExit: desktopNames.has(p?.name) }));
 }
 
-export async function getAppStatuses() {
+export async function getAppStatuses({ timeoutMs } = {}) {
   const apps = await getAllApps({ includeArchived: false });
 
-  const { procMaps, failedHomes } = await readPm2HomeMaps(apps.filter(usesAppPm2));
+  const { procMaps, failedHomes } = await readPm2HomeMaps(
+    apps.filter(usesAppPm2),
+    timeoutMs != null ? { timeoutMs } : undefined,
+  );
 
   return Promise.all(apps.map(async app => {
     const managed = usesAppPm2(app);
@@ -84,8 +87,8 @@ export async function getAppStatuses() {
   }));
 }
 
-export async function getAppStatusSummary() {
-  const statuses = await getAppStatuses();
+export async function getAppStatusSummary({ timeoutMs } = {}) {
+  const statuses = await getAppStatuses(timeoutMs != null ? { timeoutMs } : undefined);
   const managed = statuses.filter(s => s.managed);
   // Only a failed read is "unavailable": a process in a transient PM2 state
   // (launching, waiting restart) is `unknown` but not degraded.
