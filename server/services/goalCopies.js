@@ -4,7 +4,6 @@
  * prompts quote goals.
  */
 
-import { PATHS } from '../lib/fileUtils.js';
 import { forgetScorecardGoals, forgetScorecardRules } from './goalScorecardStore.js';
 import { purgeStoredRunsBySource } from './privacy/runPurge.js';
 import { forgetCheckinGoals } from './telegramCheckins.js';
@@ -19,7 +18,7 @@ export async function forgetGoalCopies(goalIds) {
     ['check-in log', () => forgetCheckinGoals(ids)],
     ['scorecard', () => forgetScorecardGoals(ids)],
     ['scorecard rules', () => forgetScorecardRules(ids)],
-    ['AI runs', () => purgeStoredRunsBySource((source) => source.startsWith('goal-'), { runsPath: PATHS.runs })],
+    ['AI runs', () => purgeStoredRunsBySource((source) => source.startsWith('goal-'))],
   ];
   for (const [store, forget] of steps) {
     await forget().catch((err) => console.error(`🧹 Deleted goal cleanup failed for ${store}: ${err.code || err.name}`));
