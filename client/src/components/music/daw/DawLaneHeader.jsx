@@ -1,4 +1,4 @@
-/** One lane's header: engine badge, name, color swatch, reorder, mute/solo, level, pan, live meter and removal. */
+/** One lane's header: engine badge, name, color swatch, reorder, mute/solo, mix controls, live meter and removal. */
 
 import { memo, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, RotateCcw, Trash2 } from '../../icons';
@@ -9,7 +9,7 @@ import {
   hasActiveAutomation, hasOverriddenAutomation, LANE_KIND_LABELS, mapLane,
   setAutomationEnabled, setDawSend, setOwnerAutomation,
 } from './dawArrangement.js';
-import { CommitSlider } from './DawFields';
+import DawLaneMixControls from './DawLaneMixControls';
 import { DawSendPopover } from './DawSendControls';
 
 const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11';
@@ -143,32 +143,26 @@ const DawLaneHeader = memo(function DawLaneHeader({
           }}
         />
       )}
-      <div className="flex items-center gap-1">
-        <button type="button" className={TOGGLE} aria-label={`Mute ${lane.name}`} aria-pressed={lane.muted} onClick={() => change({ muted: !lane.muted })}>M</button>
-        <button type="button" className={TOGGLE} aria-label={`Solo ${lane.name}`} aria-pressed={lane.solo} onClick={() => change({ solo: !lane.solo })}>S</button>
-        {onMoveUp && onMoveDown && (
-          <div className="flex items-center gap-0.5">
-            <button type="button" className={REORDER_BTN} aria-label={`Move ${lane.name} up`} disabled={!canMoveUp} onClick={onMoveUp}>
-              <ChevronUp className="h-3 w-3" aria-hidden="true" />
-            </button>
-            <button type="button" className={REORDER_BTN} aria-label={`Move ${lane.name} down`} disabled={!canMoveDown} onClick={onMoveDown}>
-              <ChevronDown className="h-3 w-3" aria-hidden="true" />
-            </button>
-          </div>
+      <DawLaneMixControls
+        lane={lane} groups={groups} onChange={change}
+        before={(
+          <>
+            <button type="button" className={TOGGLE} aria-label={`Mute ${lane.name}`} aria-pressed={lane.muted} onClick={() => change({ muted: !lane.muted })}>M</button>
+            <button type="button" className={TOGGLE} aria-label={`Solo ${lane.name}`} aria-pressed={lane.solo} onClick={() => change({ solo: !lane.solo })}>S</button>
+            {onMoveUp && onMoveDown && (
+              <div className="flex items-center gap-0.5">
+                <button type="button" className={REORDER_BTN} aria-label={`Move ${lane.name} up`} disabled={!canMoveUp} onClick={onMoveUp}>
+                  <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                </button>
+                <button type="button" className={REORDER_BTN} aria-label={`Move ${lane.name} down`} disabled={!canMoveDown} onClick={onMoveDown}>
+                  <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </>
         )}
-        {groups.length > 0 && (
-          <select aria-label={`${lane.name} mix group`} className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-1 text-[10px]"
-            value={lane.groupId ?? ''} onChange={(event) => change({ groupId: event.target.value || null })}>
-            <option value="">Master</option>
-            {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-          </select>
-        )}
-        <RemoveLane lane={lane} className={`${TOGGLE} ml-auto`} onEdit={onEdit} />
-      </div>
-      <CommitSlider label={`${lane.name} level`} value={lane.gainDb} defaultValue={0} min={-60} max={12} step={0.5}
-        format={(db) => `${db > 0 ? '+' : ''}${db}`} onCommit={(gainDb) => change({ gainDb })} />
-      <CommitSlider label={`${lane.name} pan`} value={lane.pan} defaultValue={0} min={-1} max={1} step={0.05}
-        format={(pan) => (pan === 0 ? 'C' : `${pan < 0 ? 'L' : 'R'}${Math.round(Math.abs(pan) * 100)}`)} onCommit={(pan) => change({ pan })} />
+        after={<RemoveLane lane={lane} className={`${TOGGLE} ml-auto`} onEdit={onEdit} />}
+      />
       <DawSendPopover owner={lane} returns={returns}
         onSend={(id, gain) => onEdit((session) => mapLane(session, lane.id, (current) => setDawSend(current, id, gain)))} />
       {(automationMode || overriddenTargets.length > 0) && (
