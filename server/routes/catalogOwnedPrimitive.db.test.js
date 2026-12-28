@@ -758,6 +758,8 @@ describe.skipIf(!runDb)('catalog universe membership rules', () => {
     const refused = await request(app).post('/api/catalog/ingredients').send({ type: 'idea', name, payload: {}, universeId: universe.id });
     expect(refused.status).toBe(404);
     expect((await query('SELECT id FROM catalog_ingredients WHERE name = $1', [name])).rows).toEqual([]);
+    const late = await request(app).post(`/api/catalog/ingredients/${source.id}/fork`).send({ universeId: universe.id, operationKey: randomUUID() });
+    expect(late.status).toBe(404);
   });
 
   it('a universe merge moves live memberships only, and its rehearsal moves nothing', async () => {
