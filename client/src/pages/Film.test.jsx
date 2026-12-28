@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {
   activeVersion, addChapter, allDraftsLink, boatLine, cabinLine, chapterRow, closeButton, closeShotEditor, cutLink, defaultButton, doneButton,
   draft, durationField, editButton, editFullText, editShot, errorAlert, expectShotEditor, exportButtons, finishEditing, fullCutButton,
@@ -20,6 +21,43 @@ import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 
 describe('Film', () => {
   const shotEntry = (id) => shotList().queryByRole('button', { name: new RegExp(id) });
+
+  it('stays on the script when Space follows a Film header click (#27493)', async () => {
+    const user = userEvent.setup();
+    await openFilm(draft, '/film/example/shot/pier');
+
+    await user.click(screen.getByRole('button', { name: 'Read & edit script' }));
+    expect(rehearseButton()).toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(boatLine(screenplay())).toBeInTheDocument();
+    expect(rehearseButton()).toBeInTheDocument();
+  });
+
+  it('plays when Space follows a Rehearse click in the Film header (#27493)', async () => {
+    const user = userEvent.setup();
+    await openFilm(draft, '/film/example/script/pier');
+    const transport = () => within(screen.getByRole('group', { name: 'Stage transport' }));
+
+    await user.click(rehearseButton());
+    expect(transport().getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(screen.getByRole('button', { name: 'Read & edit script' })).toBeInTheDocument();
+    expect(transport().getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+  });
+
+  it.each([' ', '{Enter}'])('activates both Film header view buttons with %j after Tab (#27493)', async (key) => {
+    const user = userEvent.setup();
+    await openFilm(draft, '/film/example/shot/pier');
+    const editScript = () => screen.getByRole('button', { name: 'Read & edit script' });
+
+    allDraftsLink().focus();
+    await user.tab();
+    expect(editScript()).toHaveFocus();
+    await user.keyboard(key);
+    expect(rehearseButton()).toHaveFocus();
+    await user.keyboard(key);
+    expect(editScript()).toHaveFocus();
+  });
 
   it('previews earlier frames and clips and saves a choice without losing the other attempts or changing other shots', async () => {
     const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
