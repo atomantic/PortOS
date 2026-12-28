@@ -240,7 +240,7 @@ export const CATEGORIES = {
   'universes': { label: 'Universes', description: 'Universe Builder records — bibles, canon, and style references', archivable: true, deletable: false },
   'update-detached': { label: 'Update Control', description: 'Control files for a detached self-update run — safe to purge when no update is running', archivable: false, deletable: true, purgeScope: 'category', busyCheck: async (state) => (await import('./dataManagerBusy.js')).updateDetachedBusy(state) },
   'uploads': { label: 'Uploads', description: 'Files uploaded through the UI and referenced by records', archivable: true, deletable: false },
-  'video-thumbnails': { label: 'Video Thumbnails', description: 'JPEG thumbnails for generated videos', archivable: false, deletable: true, purgeScope: 'category' },
+  'video-thumbnails': { label: 'Video Thumbnails', description: 'Cover art, YouTube thumbnails, publishing frames and video posters — not regenerated on demand, so they are not purgeable', archivable: false, deletable: false },
   'dev-artifact-previews': { label: 'Development File Previews', description: 'Regenerable tile previews of development-file versions', archivable: false, deletable: true, purgeScope: 'category' },
   'video-poster-thumbnails': { label: 'Video Poster Thumbnails', description: 'Regenerable WebP previews for video posters', archivable: false, deletable: true, purgeScope: 'category' },
   'image-covers': { label: 'Image Covers', description: 'Regenerable 1920px WebP covers for generated images', archivable: false, deletable: true, purgeScope: 'category' },
