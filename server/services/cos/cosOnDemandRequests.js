@@ -114,9 +114,13 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   const appId = targetApp?.id || null;
   const parkInfo = await taskScheduleMod.getPerpetualParkInfo(request.taskType, appId).catch(() => null);
   const isDetectorDriven = taskConfig?.perpetual === true || request.taskType === 'branch-reconcile';
+  // A completed PR preflight supersedes an earlier park or perpetual cadence;
+  // an actual park refusal still retains the scheduling feedback.
+  const explicitReviewOutcome = request.taskType === 'pr-reviewer'
+    && ['security-preflight', 'review-withheld'].includes(skip?.gate) && skip.reason && skip.reason !== 'parked';
   const outcome = skip?.gate === 'reviewer-identity'
     ? 'transient'
-    : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
+    : explicitReviewOutcome ? 'idle' : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
 
   let reason = null;
   if (skip?.gate === 'reviewer-identity') reason = skip.reason;
@@ -211,6 +215,9 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     outcome,
     reason,
     forge,
+    // Only a server-authored untrusted-content assessment failure detail is
+    // carried to the toast; never raw forge diagnostics or provider replies.
+    ...(securityFailure && reason.startsWith('untrusted-content-') && skip.detail ? { note: skip.detail } : {}),
     parkReason: parkInfo?.parkReason || null,
     parkedUntil: parkInfo?.parkedUntil || null,
     nextAutoRecheckAt,

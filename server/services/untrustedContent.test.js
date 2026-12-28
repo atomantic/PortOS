@@ -200,6 +200,16 @@ describe('shared external-content boundary', () => {
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('names a refused Splash connection and its manual start location without leaking transport diagnostics', async () => {
+    const splash = { ...local, id: 'splash', endpoint: 'http://127.0.0.1:8001/v1', splashBacked: true,
+      modelContextWindows: { 'example-text': 1_000_000 } };
+    mocks.fetch.mockRejectedValue(new TypeError('private transport message', { cause: { code: 'ECONNREFUSED', message: 'private cause' } }));
+    const result = await screenUntrustedContent({ content: 'Example PR', source: 'github-pr', provider: splash });
+    expect(result).toMatchObject({ ok: false, safe: false, screening: { message: expect.stringMatching(/Splash refused the connection.*start it.*Runtimes/) } });
+    expect(JSON.stringify(result)).not.toMatch(/private transport message|private cause/);
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects prose, extra actions, oversized output, tool calls and incomplete responses without retry', async () => {
     for (const text of ['Answer: {"action":"review"}', '{"action":"delete"}', '{"action":"review","command":"example"}', 'x'.repeat(32_001)]) {
       mocks.fetch.mockImplementation(async () => response(text));

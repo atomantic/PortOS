@@ -334,12 +334,54 @@ describe('emitOnDemandEmpty', () => {
         targetApp: { id: 'app-1', name: 'Example App' },
         skip: { gate: 'security-preflight', reason, detail },
       });
-      expect(emit).toHaveBeenCalledWith('schedule:on-demand-empty', expect.objectContaining({ reason, outcome: 'idle' }));
+      expect(emit).toHaveBeenCalledWith('schedule:on-demand-empty', expect.objectContaining({ reason, outcome: 'idle', note: detail }));
       expect(persist).toHaveBeenCalledWith(expect.objectContaining({
         status: 'completed', metadata: expect.objectContaining({
           targetPullRequest: 42, preflightFailure: reason, note: expect.stringContaining(detail),
         }),
       }), 'internal', { raw: true, suppressDequeue: true });
+    } finally {
+      persist.mockRestore();
+    }
+  });
+
+  it.each([false, true])('keeps an explicit security failure over generic cadence/park feedback (old park: %s)', async hasPark => {
+    const persist = vi.spyOn(taskStore, 'addTask').mockResolvedValue({ id: 'diagnostic' });
+    try {
+      const reason = 'untrusted-content-reasoner-failed';
+      await emitOnDemandEmpty({
+        taskScheduleMod: { ...stubMod,
+          getPerpetualParkInfo: async () => hasPark ? { parkReason: 'empty', parkedUntil: '2020-01-01T00:00:00Z' } : null,
+          loadActiveTypeCheck: async () => () => false,
+          shouldRunTask: async () => ({ shouldRun: false }),
+        },
+        request: { id: 'req-reasoner', taskType: 'pr-reviewer', targetPullRequest: 42 },
+        targetApp: { id: 'app-1', name: 'Example App' }, taskConfig: { perpetual: true },
+        skip: { gate: 'security-preflight', reason },
+      });
+      expect(emit).toHaveBeenCalledWith('schedule:on-demand-empty', expect.objectContaining({ outcome: 'idle', reason }));
+      expect(persist).toHaveBeenCalledWith(expect.objectContaining({ status: 'completed',
+        metadata: expect.objectContaining({ preflightFailure: reason }) }), 'internal', { raw: true, suppressDequeue: true });
+    } finally {
+      persist.mockRestore();
+    }
+  });
+
+  it('preserves actual PR reviewer parks without minting a security failure', async () => {
+    const persist = vi.spyOn(taskStore, 'addTask').mockResolvedValue({ id: 'diagnostic' });
+    try {
+      await emitOnDemandEmpty({
+        taskScheduleMod: { ...stubMod,
+          getPerpetualParkInfo: async () => ({ parkReason: 'churn', parkedUntil: '2099-01-01T00:00:00Z' }),
+          loadActiveTypeCheck: async () => () => false,
+          shouldRunTask: async () => ({ shouldRun: false }),
+        },
+        request: { id: 'req-parked', taskType: 'pr-reviewer', targetPullRequest: 42 },
+        targetApp: { id: 'app-1', name: 'Example App' }, taskConfig: { perpetual: true },
+        skip: { gate: 'security-preflight', reason: 'parked' },
+      });
+      expect(emit).toHaveBeenCalledWith('schedule:on-demand-empty', expect.objectContaining({ outcome: 'parked', parkReason: 'churn' }));
+      expect(persist).not.toHaveBeenCalled();
     } finally {
       persist.mockRestore();
     }

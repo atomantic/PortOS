@@ -63,6 +63,13 @@ describe('useOnDemandTaskToast — idle outcome', () => {
     expect(opts.icon).toBe('⚠️');
   });
 
+  it('shows the safe server-authored reasoner detail in the toast', () => {
+    renderHook(() => useOnDemandTaskToast());
+    fire({ taskType: 'pr-reviewer', appName: 'PortOS', outcome: 'idle', reason: 'untrusted-content-reasoner-failed',
+      note: 'Splash refused the connection. Start it in Models → Runtimes → Splash.' });
+    expect(toastSpy.mock.calls[0][0]).toMatch(/Splash refused the connection.*Start it.*failure record/);
+  });
+
   it('falls back to the raw reason string for an unglossed pr-reviewer code', () => {
     renderHook(() => useOnDemandTaskToast());
     fire({ taskType: 'pr-reviewer', appName: 'PortOS', outcome: 'idle', reason: 'some-future-code' });

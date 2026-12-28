@@ -8,7 +8,7 @@ import { safeJSONParse } from '../lib/fileUtils.js';
 import { evaluateSecretEndpoint, providerAllowsCustomEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { getAllProviders } from './provider/providers.js';
 import { modelAbuseContentFingerprint } from '../lib/modelAbuseGuard.js';
-import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
+import { ABUSE_GUARD_PAGE_BREADCRUMB, RUNTIMES_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { formatUntrustedContent, resolveActorPreset, resolveUntrustedContentDefaults, resolveUntrustedContentPolicy, selectUntrustedContentProvider, UNTRUSTED_CONTENT_INSTRUCTIONS } from '../lib/untrustedContent.js';
 import { z } from '../lib/schema/index.js';
 import { resolveUntrustedContentWindow } from '../lib/untrustedContentWindow.js';
@@ -511,7 +511,9 @@ async function analyzeScreenedContent({ provider, model, content, prompt, source
   // arbitrary finish reasons, error text or contribution data.
   const reasonerFailed = detail => failure('untrusted-content-reasoner-failed',
     `${detail} Check the selected text provider in ${ABUSE_GUARD_PAGE_BREADCRUMB}. No fallback or action was attempted.`);
+  let requestSignal;
   const result = await withAbortTimeout(Math.min(Math.max(Number(selected.timeout) || 300_000, 1000), 300_000), async signal => {
+    requestSignal = signal;
     const response = await fetch(nativeUrl || `${selected.endpoint.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST', redirect: 'error', signal,
       headers: { 'Content-Type': 'application/json', ...(selected.apiKey ? { Authorization: `Bearer ${selected.apiKey}` } : {}) },
@@ -540,8 +542,15 @@ async function analyzeScreenedContent({ provider, model, content, prompt, source
     if (choice.finish_reason === 'length') return reasonerFailed('The selected text provider exhausted its output token budget.');
     if (choice.finish_reason !== 'stop' || choice.message?.tool_calls?.length || choice.message?.function_call) return reasonerFailed('The selected text provider did not return a complete, tool-free response.');
     return { text: choice.message?.content };
-  }).catch(error => reasonerFailed(error?.name === 'TimeoutError'
-    ? 'The selected text provider timed out.' : 'The selected text provider request failed or was blocked by the transport.'));
+  }).catch(error => {
+    if (requestSignal?.aborted || error?.name === 'TimeoutError') return reasonerFailed('The selected text provider timed out.');
+    if (error?.cause?.code === 'ECONNREFUSED' || error?.code === 'ECONNREFUSED') {
+      return reasonerFailed(selected.splashBacked === true
+        ? `Splash refused the connection. If this is the managed instance, start it in ${RUNTIMES_PAGE_BREADCRUMB} → Splash, or restore its endpoint.`
+        : 'The selected text provider refused the connection. Check whether its server is running.');
+    }
+    return reasonerFailed('The selected text provider request failed or was blocked by the transport.');
+  });
   if (result.ok === false) return result;
   if (typeof result.text !== 'string') return reasonerFailed('The selected text provider returned no textual response.');
   if (result.text.length > config.maxOutputChars) return failure('untrusted-content-output-too-large', 'The model response exceeded the configured limit.');
