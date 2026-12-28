@@ -591,6 +591,26 @@ describe('cutClip', () => {
     expect(segmentDuration(first) + segmentDuration(second)).toBeCloseTo(4, 9);
   });
 
+  const effects = {
+    transitionIn: 'fade-black', transitionOut: 'fade-black', cutEffect: { style: 'fade-black' },
+    glitches: [{ atSec: 0.5, kind: 'a' }, { atSec: 2.75, kind: 'b' }],
+  };
+  it.each([
+    ['a clip', clip(1, 5)],
+    ['a reversed clip', { ...clip(1, 5), reverse: true }],
+    ['a still', { type: 'still', durationSec: 4 }],
+  ])('gives each effect of %s to one part, at the same time of the film', (_name, base) => {
+    const [first, second] = cut({ ...base, ...effects, textEffect: { text: 'Early', startSec: 0.5, endSec: 2.5 } }, 1.5, 'split');
+    expect(first).toMatchObject({ transitionIn: 'fade-black', glitches: [{ atSec: 0.5, kind: 'a' }], textEffect: { text: 'Early', startSec: 0.5, endSec: 2.5 } });
+    for (const key of ['transitionOut', 'cutEffect']) expect(first[key]).toBeUndefined();
+    expect(second).toMatchObject({ transitionOut: 'fade-black', cutEffect: { style: 'fade-black' }, glitches: [{ atSec: 1.25, kind: 'b' }] });
+    for (const key of ['transitionIn', 'textEffect']) expect(second[key]).toBeUndefined();
+
+    const [before, after] = cut({ ...base, textEffect: { text: 'Late', startSec: 2, endSec: 3 } }, 1.5, 'split');
+    expect(before.textEffect).toBeUndefined();
+    expect(after.textEffect).toEqual({ text: 'Late', startSec: 0.5, endSec: 1.5 });
+  });
+
   it('begins or ends the clip with the picture on screen', () => {
     expect(cut(full, 1.51, 'start')[0]).toMatchObject({ inSec: 2.5, outSec: 5, fadeInSec: 0.5, fadeOutSec: 0.5 });
     expect(cut(full, 1.51, 'end')[0].outSec).toBeCloseTo(1 + 37 / 24, 9);
