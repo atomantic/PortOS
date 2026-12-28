@@ -676,11 +676,11 @@ function createDomStub() {
   return { doc, header, container, loginOverlay, loginForm, loginPassword, loginSubmit, loginError, logoutLink, processList, restartBtn, stopBtn, pauseBtn, logsTab, historyTab, logs, historyPanel, toast, intervals };
 }
 
-function mountUiScript(html, fetchImpl) {
+function mountUiScript(html, fetchImpl, location = { protocol: 'http:', hostname: 'localhost' }) {
   const match = html.match(/<script>([\s\S]*?)<\/script>/);
   if (!match) throw new Error('Expected inline script in autofixer UI HTML');
   const dom = createDomStub();
-  const win = { location: { protocol: 'http:', hostname: 'localhost' } };
+  const win = { location };
   const context = {
     document: dom.doc,
     window: win,
@@ -856,5 +856,25 @@ describe('Autofixer UI accessibility DOM and markup contracts', () => {
       expect(dom.doc.activeElement.textContent).toBe('Discarded');
     });
     expect(dom.doc.activeElement.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('points the PortOS Dashboard link at the API port (5555) on the active protocol and hostname', async () => {
+    await loadUi();
+    const res = response();
+    harness.routes.get('/').at(-1)({}, res);
+
+    const fetchMock = vi.fn(async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () => (url === '/api/auth/status' ? { enabled: false } : []),
+    }));
+    const cases = [
+      [{ protocol: 'http:', hostname: 'localhost' }, 'http://localhost:5555'],
+      [{ protocol: 'https:', hostname: 'portos.example.ts.net' }, 'https://portos.example.ts.net:5555'],
+    ];
+    for (const [location, expected] of cases) {
+      const { dom } = mountUiScript(res.body, fetchMock, location);
+      expect(dom.doc.getElementById('portosDashboardLink').href).toBe(expected);
+    }
   });
 });
