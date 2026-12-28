@@ -16,7 +16,7 @@ import JobProgress from '../../ui/JobProgress.jsx';
 import { DISTROKID_GENRES, DISTROKID_REMEMBERED_OPTIONS, suggestDistrokidGenres } from '../../../../../server/lib/distrokidGenres.js';
 import { publishRowAnchor } from '../../../lib/musicVideoStages.js';
 import { onRadioGroupKeyDown } from '../../../lib/a11yKeyboard.js';
-import { formatDurationSec as fmtSec } from '../../../lib/formatters.js';
+import { formatDateTime, localDateKey, formatDurationSec as fmtSec } from '../../../lib/formatters.js';
 
 // Where the release goes, in posting order: the full video first so every
 // other post can link to it.
@@ -107,7 +107,7 @@ function FittedCutNotice({ project, cut, excerpts }) {
   const canRender = SEEKED_MODES.includes(project?.composition?.mode) && excerpts?.startExcerpt;
   const failed = (project?.excerpts || []).filter((e) => e?.aspect === '9:16' && e.status === 'error' && e.error).at(-1);
   return (
-    <div className="sm:col-span-2 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs space-y-1.5">
+    <div className="@sm:col-span-2 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs space-y-1.5">
       <p role="status">
         This cut is fitted: the frame over a blurred copy of itself, so it reads as a square on a phone
         {FIT_REASONS[cut.fitReason] ? ` (${FIT_REASONS[cut.fitReason]})` : ''}.
@@ -147,7 +147,7 @@ function StoryImagePicker({ idFor, thumbnails, frame, galleryFile, onFrame, onGa
   return (
     <div className="space-y-0.5 min-w-0">
       <span id={idFor('storyImage')} className="block text-[11px] text-port-text-muted">Image on the story reply (optional)</span>
-      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+      <div className="grid grid-cols-3 @sm:grid-cols-4 gap-2">
         <div role="radiogroup" aria-labelledby={idFor('storyImage')} onKeyDown={onRadioGroupKeyDown} className="contents">
           <button type="button" role="radio" aria-checked={none} tabIndex={roving === 'none' ? 0 : -1} onClick={() => onFrame('')}
             className={`${tile(none)} flex items-center justify-center gap-1 bg-port-bg text-xs text-port-text-muted`}>
@@ -212,7 +212,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   const vertical = VERTICAL_TARGETS.includes(target);
   if (target === 'youtube' || target === 'shorts') {
     return (
-      <div className="grid sm:grid-cols-2 gap-2 items-end">
+      <div className="grid @sm:grid-cols-2 gap-2 items-end">
         {vertical && cutPicker()}
         {fitted}
         {field('youtubeAiDisclosure', 'AI disclosure', (
@@ -239,10 +239,10 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
       </div>
     );
   }
-  if (vertical) return <div className="grid sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}</div>;
+  if (vertical) return <div className="grid @sm:grid-cols-2 gap-2 items-end">{cutPicker()}{fitted}</div>;
   if (target === 'sunoHook') {
     return (
-      <div className="grid sm:grid-cols-2 gap-2 items-end">
+      <div className="grid @sm:grid-cols-2 gap-2 items-end">
         {text('songUrl', 'Song URL (the take the Hook plays)', 'https://suno.com/song/…', defaultSongUrl)}
         {cutPicker()}
         <label className="flex items-center gap-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
@@ -254,7 +254,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   }
   if (target === 'reddit') {
     return (
-      <div className="grid sm:grid-cols-2 gap-2">
+      <div className="grid @sm:grid-cols-2 gap-2">
         {text('subreddit', 'Subreddit', 'aivideo')}
         {field('kind', 'Post type',
           <select id={idFor('kind')} aria-label="Post type" value={options.kind || 'video'} onChange={(e) => setOption('kind', e.target.value)} className={inputCls}>
@@ -267,7 +267,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
             <option value="">No flair</option>
             {flairs.map((f) => <option key={f.id} value={f.id}>{f.text}</option>)}
           </select>)}
-        <div className="sm:col-span-2">{area('firstComment', 'First comment (optional)')}</div>
+        <div className="@sm:col-span-2">{area('firstComment', 'First comment (optional)')}</div>
       </div>
     );
   }
@@ -294,14 +294,14 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
     );
   }
   if (target === 'stackerNews') {
-    return <div className="grid sm:grid-cols-2 gap-2">{text('territory', 'Territory', 'art')}<div className="sm:col-span-2">{area('firstComment', 'First comment (optional)')}</div></div>;
+    return <div className="grid @sm:grid-cols-2 gap-2">{text('territory', 'Territory', 'art')}<div className="@sm:col-span-2">{area('firstComment', 'First comment (optional)')}</div></div>;
   }
   if (target === 'substack') {
     return text('publication', 'Publication', account || 'name.substack.com');
   }
   if (target === 'suno') {
     return (
-      <div className="grid sm:grid-cols-2 gap-2 items-end">
+      <div className="grid @sm:grid-cols-2 gap-2 items-end">
         {text('songUrl', 'Song URL (the take to publish)', 'https://suno.com/song/…', defaultSongUrl)}
         <label className="flex items-center gap-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
           <input type="checkbox" checked={options.pin !== false} onChange={(e) => setOption('pin', e.target.checked)} /> Pin to profile
@@ -327,7 +327,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
     return (
       <div className="space-y-2">
         <p className="text-[11px] text-port-text-muted">Your name, role, language and credits are kept for the next release, on any device.</p>
-        <div className="grid sm:grid-cols-2 gap-2">
+        <div className="grid @sm:grid-cols-2 gap-2">
           {text('artistName', 'Artist name', account || 'Your artist name')}
           {field('releaseDate', 'Release date (blank = as soon as possible)',
             <input id={idFor('releaseDate')} type="date" aria-label="Release date" value={options.releaseDate || ''} onChange={(e) => setOption('releaseDate', e.target.value)} className={inputCls} />)}
@@ -348,7 +348,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
           {check('instrumental', 'Instrumental', !hasLyrics)}
           {check('newArtistProfile', 'First release as this artist (new store profiles)', false)}
         </div>
-        <div role="group" aria-label="Apple Music credits" className="grid sm:grid-cols-3 gap-2">
+        <div role="group" aria-label="Apple Music credits" className="grid @sm:grid-cols-3 gap-2">
           {text('performerName', 'Apple performer (real name)', fullName === 'Songwriter legal name' ? 'Same as the songwriter' : fullName)}
           {text('performerRole', 'Performer role', 'Other instrument')}
           {text('producerName', 'Apple producer (real name)', fullName === 'Songwriter legal name' ? 'Same as the songwriter' : fullName)}
@@ -363,13 +363,40 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
     );
   }
   if (target === 'x') {
+    const scheduled = new Date(options.xScheduleAt);
+    const localTime = Number.isFinite(scheduled.getTime())
+      ? `${localDateKey(scheduled)}T${String(scheduled.getHours()).padStart(2, '0')}:${String(scheduled.getMinutes()).padStart(2, '0')}`
+      : '';
     return (
       <div className="space-y-2">
-        {area('prompt', 'Prompt reply (optional, e.g. the prompt that started it)')}
-        {/* A frame and a gallery image are one choice: picking either clears the other. */}
-        <StoryImagePicker idFor={idFor} thumbnails={kit.thumbnails || []} frame={options.storyImage || ''} galleryFile={options.storyImageFile || ''}
-          onFrame={(name) => { setOption('storyImageFile', ''); setOption('storyImage', name); }}
-          onGallery={(file) => { setOption('storyImage', ''); setOption('storyImageFile', file); }} />
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={options.singlePost === true} onChange={e => setOption('singlePost', e.target.checked)} />
+          Single video post for X scheduling
+        </label>
+        {options.singlePost ? (
+          <>
+            <div className="min-w-0 space-y-1">
+              <label className="block" htmlFor={idFor('xScheduleAt')}>Schedule in X (optional) · {Intl.DateTimeFormat().resolvedOptions().timeZone}</label>
+              <input type="datetime-local" id={idFor('xScheduleAt')} className={`${inputCls} min-w-0 max-w-full`} value={localTime}
+                onChange={event => {
+                  const next = event.target.value;
+                  setOption('xScheduleAt', next ? new Date(next).toISOString() : '');
+                }} />
+            </div>
+            <p className="text-port-text-muted">Only the hook and video go to X. No replies or added links.
+              {localTime && ` Fill draft sets ${formatDateTime(scheduled)}. Review the time and press Schedule in X.`}
+            </p>
+            {localTime && scheduled.getTime() <= Date.now() && <p className="text-port-warning">Choose a future time or clear it to post manually.</p>}
+          </>
+        ) : (
+          <>
+            {area('prompt', 'Prompt reply (optional, e.g. the prompt that started it)')}
+            {/* A frame and a gallery image are one choice: picking either clears the other. */}
+            <StoryImagePicker idFor={idFor} thumbnails={kit.thumbnails || []} frame={options.storyImage || ''} galleryFile={options.storyImageFile || ''}
+              onFrame={(name) => { setOption('storyImageFile', ''); setOption('storyImage', name); }}
+              onGallery={(file) => { setOption('storyImage', ''); setOption('storyImageFile', file); }} />
+          </>
+        )}
       </div>
     );
   }
@@ -476,6 +503,7 @@ function usePostPreview({ open, target, options, project, publishing, defaultSon
   useEffect(() => {
     if (!open || !publishing.preview) return undefined;
     let active = true;
+    setPreview(null);
     const timer = setTimeout(() => {
       publishing.preview(target, options).then((res) => { if (active) setPreview(res); });
     }, 400);
@@ -509,7 +537,7 @@ function PostPreview({ label, preview }) {
 
 const STATUS = { posted: ['Done', 'bg-port-success/15 text-port-success border-port-success/60 font-medium'], draft: ['Draft open', 'text-port-warning border-port-warning/40'], none: ['To do', 'text-port-text-muted border-port-border'] };
 
-function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, copySaving }) {
+function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, copySaving, children }) {
   const { target, label, note, linkPlaceholder } = entry;
   const idFor = (key) => `mv-post-${project.id}-${target}-${key}`;
   const [options, setOptions] = useState(() => {
@@ -611,9 +639,10 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, c
   const status = posted ? 'posted' : draft ? 'draft' : 'none';
   const Chevron = open ? ChevronDown : ChevronRight;
   const clean = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== '' && v != null));
+  if (target === 'x' && !clean.singlePost) delete clean.xScheduleAt;
   const fill = (extra) => publishing.prepare(target, { ...clean, ...extra });
   // A release-copy save still in flight would leave the browser draft filled from the stale server copy.
-  const fillBlocked = !!busy || !!copySaving;
+  const fillBlocked = !!busy || !!copySaving || (!!clean.xScheduleAt && !(Date.parse(clean.xScheduleAt) > Date.now()));
   // A linked take is a live fallback, not a saved answer. Only send explicit edits;
   // preview and fill both resolve the current master again on the server.
   const defaultSongUrl = target === 'suno' || target === 'sunoHook'
@@ -621,25 +650,26 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, c
   const preview = usePostPreview({ open, target, options: clean, project, publishing, defaultSongUrl });
 
   return (
-    <li id={publishRowAnchor(target)} data-fold className="rounded border border-port-border p-2 space-y-2 scroll-mt-4">
+    <li id={publishRowAnchor(target)} data-fold className="@container min-w-0 space-y-2 [overflow-wrap:anywhere] scroll-mt-[calc(var(--mv-header-h,0px)+1rem)]">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 grow basis-40">
           <h4 className="text-xs font-medium">
             <button type="button" data-fold-toggle aria-expanded={open} aria-controls={open ? idFor('body') : undefined} onClick={() => setOpen(!open)}
+              aria-label={children ? `${label} posting · ${STATUS[status][0]}` : undefined}
               className="flex max-w-full items-center gap-1 min-h-[44px] text-left pointer-fine:sm:min-h-0">
               <Chevron size={13} className="shrink-0" />
-              <span className="min-w-0 [overflow-wrap:anywhere]">{label}{account && <span className="font-normal text-port-text-muted"> as {entry.accountPlaceholder ? '' : '@'}{account}</span>}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{children ? 'Posting' : label}{!children && account && <span className="font-normal text-port-text-muted"> as {entry.accountPlaceholder ? '' : '@'}{account}</span>}</span>
               <span className={`ml-1 shrink-0 inline-flex items-center gap-0.5 rounded border px-1 text-[10px] ${status === 'posted' ? '' : 'font-normal'} ${STATUS[status][1]}`}>{status === 'posted' && <Check size={10} aria-hidden="true" />}{STATUS[status][0]}</span>
             </button>
           </h4>
-          {open && <div className="text-[11px] text-port-text-muted">{note}</div>}
+          {open && <div className="text-[11px] text-port-text-muted">{target === 'x' && options.singlePost ? 'Hook with the social video (up to 1080p)' : note}</div>}
           {posted?.url && (
             <a href={posted.url} target="_blank" rel="noreferrer" className="text-[11px] text-port-accent flex items-center gap-1 break-all">
-              <ExternalLink size={11} /> Posted {posted.postedAt ? new Date(posted.postedAt).toLocaleDateString() : ''}: {posted.url}
+              <ExternalLink size={11} /> Posted {posted.postedAt ? formatDateTime(posted.postedAt) : ''}: {posted.url}
             </a>
           )}
           {posted && !posted.url && (
-            <div className="text-[11px] text-port-text-muted flex items-center gap-1"><Check size={11} /> Marked done {posted.postedAt ? new Date(posted.postedAt).toLocaleDateString() : ''}</div>
+            <div className="text-[11px] text-port-text-muted flex items-center gap-1"><Check size={11} /> Marked done {posted.postedAt ? formatDateTime(posted.postedAt) : ''}</div>
           )}
         </div>
         {/* Already posted: a second draft would repeat the post, so it takes a confirm (and the server refuses without `again`). */}
@@ -668,7 +698,7 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, c
             {busy === 'prepare' ? 'Filling…' : (draft ? 'Fill again' : 'Fill draft')}
           </button>
         )}
-        {publishing.setTargetSkipped && (
+        {!children && publishing.setTargetSkipped && (
           <button type="button" onClick={() => publishing.setTargetSkipped(target, true)} disabled={!!busy}
             className="text-xs text-port-text-muted hover:text-port-text disabled:opacity-50 px-1.5 py-1 min-h-[44px] pointer-fine:sm:min-h-0">
             Skip for this release
@@ -676,6 +706,7 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, c
         )}
       </div>
       {open && <div id={idFor('body')} className="space-y-2">
+      {children?.(options)}
       {posted && (
         <>
           <PostFeedback key={posted.url || 'post'} idFor={idFor} label={label} post={posted} onSave={(body) => publishing.recordPost(target, body)} />
@@ -757,13 +788,18 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, c
  * a new tab, with the director's signed-in sessions) and shown back here as
  * a screenshot and summary. Publication is performed manually on the platform.
  */
-export default function PublishPostingPanel({ project, publishing, excerpts = null, copySaving = false }) {
+export default function PublishPostingPanel({ project, publishing, excerpts = null, copySaving = false, children }) {
   const kit = project?.publishKit || {};
   // Only the platforms the director turned on (#9287), in posting order.
   const targets = PUBLISH_TARGETS.filter((entry) => publishing.enabledTargets?.includes(entry.target));
   const needsSong = kit.builtAt && targets.some(({ target }) => target === 'suno' || target === 'sunoHook');
   const { track } = useTrackRecord(needsSong ? project.trackId : null);
   const sourceSongUrl = activeTrackSunoUrl(track);
+  const renderPost = (entry, copy) => (
+    <TargetRow key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing}
+      excerpts={excerpts} sourceSongUrl={sourceSongUrl} copySaving={copySaving}>{copy}</TargetRow>
+  );
+  if (children) return children(kit.builtAt ? renderPost : null);
   if (!kit.builtAt) return null;
   const done = targets.filter(({ target }) => kit.posts?.[target]).length;
   return (
@@ -773,7 +809,7 @@ export default function PublishPostingPanel({ project, publishing, excerpts = nu
       {publishing.draftsError && <ListLoadError what="the drafts already filled" error={publishing.draftsError} onRetry={publishing.retryDrafts} />}
       {!targets.length && publishing.enabledTargets && <p className="text-port-text-muted">Turn on the platforms you use under Release destinations to prepare drafts. Final publication happens on each platform.</p>}
       <ul className="space-y-2">
-        {targets.map((entry) => <TargetRow key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing} excerpts={excerpts} sourceSongUrl={sourceSongUrl} copySaving={copySaving} />)}
+        {targets.map(entry => renderPost(entry))}
       </ul>
       {(() => {
         const skippedSet = new Set(publishing.skippedTargets || kit.skippedTargets || []);

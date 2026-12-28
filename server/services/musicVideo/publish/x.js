@@ -28,6 +28,34 @@ async function composerScope(page) {
   return inDialog ? '[role=dialog] ' : '';
 }
 
+// X uses the managed browser's zone, which may differ from the editor's.
+// Confirm only the picker. The final Schedule button stays with the operator.
+async function stageSchedule(page, scope, iso) {
+  const date = new Date(iso);
+  if (!(date.getTime() > Date.now())) throw new Error('The requested time passed during upload.');
+  const timeZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
+  }).formatToParts(date);
+  const { weekday, month, day, year, hour, minute, dayPeriod } = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  const monthNumber = new Intl.DateTimeFormat('en-US', { timeZone, month: 'numeric' }).format(date);
+  const expected = `Will send on ${weekday}, ${month} ${day}, ${year} at ${hour}:${minute} ${dayPeriod}`;
+  const composer = scope ? page.getByRole('dialog').filter({ has: page.locator('[data-testid=tweetTextarea_0]') }) : page;
+  const button = (host, name) => host.getByRole('button', { name, exact: true });
+  await button(composer, 'Schedule post').click({ timeout: T });
+  const picker = page.getByRole('dialog', { name: 'Schedule', exact: true });
+  // Use day one while switching out of a longer month or leap year.
+  for (const [name, value] of [['Day', '1'], ['Year', year], ['Month', monthNumber], ['Day', day],
+    ['Hour', hour], ['Minute', String(Number(minute))], ['AM/PM', dayPeriod.toLowerCase()]]) {
+    await picker.getByRole('combobox', { name, exact: true }).selectOption(value, { timeout: T });
+  }
+  if (!(await picker.innerText()).includes(expected)) throw new Error('The X schedule preview did not match the selected time.');
+  await button(picker, 'Confirm').click({ timeout: T });
+  await button(composer, expected).waitFor({ state: 'visible', timeout: T });
+  await button(composer, 'Schedule').waitFor({ state: 'visible', timeout: T });
+  return `${expected} (${timeZone}) · Confirm Schedule in X`;
+}
+
 export const xAdapter = {
   label,
   async prepare(page, payload) {
@@ -66,9 +94,13 @@ export const xAdapter = {
       return button && button.getAttribute('aria-disabled') !== 'true' && !uploading;
     }, scope, { timeout: 600_000 }), { status: 'uploading media to X (this can take a few minutes)' });
     const lengths = await page.evaluate(([n, sc]) => Array.from({ length: n }, (_, i) => document.querySelector(`${sc}[data-testid=tweetTextarea_${i}]`)?.innerText.length ?? 0), [payload.posts.length, scope]);
-    return { account, posts: payload.posts.length, lengths };
+    const schedule = payload.xScheduleAt
+      ? await step(label, 'set the schedule for review', () => stageSchedule(page, scope, payload.xScheduleAt))
+      : null;
+    return { account, posts: payload.posts.length, lengths, ...(schedule ? { schedule } : {}) };
   },
   async submit(page, payload) {
+    if (payload.xScheduleAt) throw new Error('Confirm Schedule in X after reviewing the time and video.');
     const scope = await composerScope(page);
     await step(label, 'post the thread', () => page.locator(`${scope}[data-testid=tweetButton]`).click({ timeout: T }));
     await step(label, 'wait for it to send', () => page.waitForURL((url) => !/compose/.test(url.toString()), { timeout: 180_000 }));

@@ -157,6 +157,16 @@ describe('buildPublishPayload (#9282)', () => {
     expect(() => buildPublishPayload('tiktok', project({}, [stale]))).toThrow(expect.objectContaining({ code: 'PUBLISH_CUT_STALE' }));
   });
 
+  it('prepares a schedulable X video without replies or claiming cross-links', () => {
+    const payload = buildPublishPayload('x', project(), { singlePost: true, prompt: 'unused', storyImage: 'still.png' });
+    expect(payload.posts).toEqual([{ text: 'Watch this', media: { dir: 'videos', name: 'x.mp4' } }]);
+    expect(payload.crossLinks).toEqual([]);
+    const xScheduleAt = '2099-01-01T17:30:00Z';
+    expect(buildPublishPayload('x', project(), { singlePost: true, xScheduleAt }).xScheduleAt).toBe(xScheduleAt);
+    expect(() => buildPublishPayload('x', project(), { xScheduleAt })).toThrow(/single X post/);
+    expect(() => buildPublishPayload('x', project(), { singlePost: true, xScheduleAt: '2000-01-01T17:30:00Z' })).toThrow(/future time/);
+  });
+
   it('threads X: hook with the 1080p encode, story, prompt, then links with the full video last', () => {
     const { posts } = buildPublishPayload('x', project(), { prompt: 'the prompt', storyImage: 'still.png' });
     expect(posts.map((p) => p.text)).toEqual(['Watch this', 'How it was made', 'the prompt', 'The song: https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc\nFull video: https://youtu.be/abc']);

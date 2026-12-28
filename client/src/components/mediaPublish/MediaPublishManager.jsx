@@ -28,9 +28,15 @@ export default function MediaPublishManager({ board }) {
   const makingOfPosts = project?.makingOfStory?.posts?.length || 0;
   return (
     <fieldset id="mv-publish-kit" disabled={locked} className="min-w-0 space-y-3">
-      {publishing && <PublishPlatformsPanel projectId={project?.id} publishing={publishing} project={project} replaceProject={board.replaceProject} />}
-      <PublishKitPanel project={project} publishKit={publishKit} enabledTargets={publishing?.enabledTargets} />
-      {publishing && <PublishPostingPanel project={project} publishing={publishing} excerpts={excerpts} copySaving={!!publishKit?.saving} />}
+      <PublishKitPanel project={project} publishKit={publishKit} enabledTargets={publishing?.enabledTargets}>
+        {publishing && (save => (
+          <PublishPostingPanel project={project} publishing={publishing} excerpts={excerpts} copySaving={!!publishKit.saving}>
+            {renderPost => (
+              <PublishPlatformsPanel publishing={publishing} project={project} replaceProject={board.replaceProject} save={save} renderPost={renderPost} />
+            )}
+          </PublishPostingPanel>
+        ))}
+      </PublishKitPanel>
       {publishing && <PublishCrossLinksPanel project={project} publishing={publishing} />}
       {goToStage && (
         <PublishCard projectId={project?.id} cardId="making-of" label="Making of & behind the scenes" icon={Bookmark}

@@ -685,6 +685,7 @@ describe('Film', () => {
       expect(link).toHaveAttribute('download', 'Harbor.mp4');
       expect(screen.getByRole('link', { name: 'Share MP4 of Harbor' })).toHaveAttribute('data-share-file');
       expect(screen.getAllByRole('link', { name: /Share MP4/ })).toHaveLength(1);
+      expect(screen.getByRole('link', { name: 'Publish renders' })).toHaveAttribute('href', '/media/publish');
       expect(screen.getByRole('link', { name: 'Publish Harbor' })).toHaveAttribute('href', '/media/publish/mp-h1');
       expect(screen.queryByRole('link', { name: /Publish (River|Lake)/ })).not.toBeInTheDocument();
       expect(screen.getAllByRole('link', { name: /Download older MP4/ })).toHaveLength(2);
@@ -844,6 +845,7 @@ describe('Film', () => {
     listWritersRoomWorks.mockResolvedValueOnce({ items: [], nextCursor: null, total: 0 });
     getWritersRoomWork.mockResolvedValue(draft);
     open('/film');
+    expect(screen.getByRole('link', { name: 'Publish renders' })).toHaveAttribute('href', '/media/publish');
     fireEvent.click(screen.getByRole('button', { name: 'New screenplay' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Start from an idea' }));
     fireEvent.click(screen.getByRole('button', { name: /Moon garden/ }));

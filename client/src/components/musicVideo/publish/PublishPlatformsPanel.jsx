@@ -1,7 +1,11 @@
+import PostReminder from './PostReminder.jsx';
+import { unfoldToAnchor } from '../../../lib/unfoldToAnchor.js';
+import { publishRowAnchor } from '../../../lib/musicVideoStages.js';
 import { useState } from 'react';
 import { Globe } from '../../icons';
 import { PUBLISH_TARGETS } from './PublishPostingPanel.jsx';
-import PublishCard from './PublishCard.jsx';
+import { DestinationCopy } from './PublishCopyCard.jsx';
+import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 import ListLoadError from '../../ui/ListLoadError.jsx';
 import OverflowMenu from '../../ui/OverflowMenu.jsx';
 import { listTrackSummaries } from '../../../services/apiTracks.js';
@@ -57,27 +61,18 @@ function AccountInput({ id, label, initial, placeholder, onSave }) {
   const [value, setValue] = useState(initial || '');
   return (
     <input id={id} value={value} aria-label={`${label} account`} placeholder={placeholder || '@handle (optional)'}
-      onChange={(e) => setValue(e.target.value)}
+      onChange={(e) => setValue(e.target.value)} onKeyDown={commitOnEnter}
       onBlur={() => { if (value.trim() !== (initial || '')) onSave(value.trim() || null); }}
-      className="w-full sm:w-40 bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50" />
+      className="min-w-0 w-36 grow bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50" />
   );
 }
 
-/**
- * Release destinations: one card for where a release goes. Each platform you
- * post to (#9287) is one row: the per-release "include" checkbox, the account
- * you post as (a global setting, so a draft filled while signed in as someone
- * else is refused where the platform shows who is signed in), and how your
- * posts there were received across every project. Platforms you turned off
- * wait in a folded "More platforms" list, where turning one on moves it up.
- */
-export default function PublishPlatformsPanel({ projectId, publishing, project, replaceProject }) {
+export default function PublishPlatformsPanel({ publishing, project, replaceProject, save, renderPost }) {
   // Folded unless nothing is on yet, so the way to turn a platform on is visible.
   const [moreChoice, setMoreChoice] = useState(null);
   const { platforms, platformsError, retryPlatforms, history, setPlatform, enabledTargets, setTargetSkipped } = publishing;
   if (!platforms) {
     if (!platformsError) return null;
-    // Outside PublishCard: a fold the director remembered for this card must not hide the failure.
     return (
       <section aria-label="Release destinations" className="rounded-lg border border-port-border bg-port-card p-3 text-xs">
         <ListLoadError what="release destinations" error={platformsError} onRetry={retryPlatforms} />
@@ -89,35 +84,78 @@ export default function PublishPlatformsPanel({ projectId, publishing, project, 
   const includedCount = on.filter(({ target }) => enabledTargets?.includes(target)).length;
   const moreOpen = moreChoice ?? !on.length;
   const songServices = ['suno', 'sunoHook', 'distrokid'].some(key => enabledTargets?.includes(key));
+  const jump = target => {
+    const card = document.getElementById(`destination-${target}`);
+    if (!card) return;
+    const row = document.getElementById(publishRowAnchor(target));
+    if (row) unfoldToAnchor(row);
+    card.querySelector('input')?.focus({ preventScroll: true });
+    card.scrollIntoView?.({ block: 'start' });
+  };
+  const done = on.filter(({ target }) => enabledTargets?.includes(target) && project?.publishKit?.posts?.[target]).length;
   return (
-    <PublishCard projectId={projectId} cardId="destinations" label="Release destinations" icon={Globe}
-      summary={on.length ? `${includedCount} of ${on.length} included` : 'None on yet'}>
+    <section aria-label="Release destinations" className="min-w-0 space-y-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <Globe size={16} aria-hidden="true" />
+        <h3 className="text-sm font-semibold">Release destinations</h3>
+        <span className="text-port-text-muted">{includedCount} of {on.length} included · {done} done</span>
+        {includedCount > 0 && <progress className="h-1.5 w-24 accent-port-accent" aria-label="Destinations completed" value={done} max={includedCount} />}
+        {on.length > 1 && (
+          <select aria-label="Jump to destination" className="ml-auto min-h-9 max-w-full rounded border border-port-border bg-port-bg px-2" value=""
+            onChange={e => jump(e.target.value)}>
+            <option value="" disabled>Jump to destination…</option>
+            {on.map(({ target, label }) => (
+              <option key={target} value={target}>{label} · {!enabledTargets?.includes(target) ? 'Skipped' : project?.publishKit?.posts?.[target] ? 'Done' : 'To do'}</option>
+            ))}
+          </select>
+        )}
+      </div>
       <p className="text-port-text-muted">
-        Check where to prepare drafts for this release. You review and post each one yourself. Account names apply across all releases.
+        Check a destination to edit its draft. Accounts apply across releases. Edits save when you leave a field.{' '}
+        {renderPost ? 'Fill draft opens the PortOS Browser. Review and post there, then record the link here.' : 'Build release assets to fill drafts.'}
       </p>
+      {save && publishing.draftsError && <ListLoadError what="the drafts already filled" error={publishing.draftsError} onRetry={publishing.retryDrafts} />}
+      {songServices && project?.source?.timelineId && <Soundtrack project={project} replaceProject={replaceProject} />}
       {on.length > 0 && (
-        <ul className="divide-y divide-port-border">
-          {on.map(({ target, label, accountPlaceholder }) => {
+        <ul className="grid items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr))]">
+          {on.map(entry => {
+            const { target, label, accountPlaceholder } = entry;
             const p = platforms[target] || {};
             const checked = enabledTargets?.includes(target) === true;
+            const sharesDescription = target === 'suno' && enabledTargets?.includes('youtube');
+            const copy = options => checked && save && (
+              <>
+                {sharesDescription ? <p className="text-port-text-muted">Uses the YouTube description.</p> :
+                  <DestinationCopy project={project} singlePost={options?.singlePost} platform={target === 'suno' ? 'youtube' : target} save={save} />}
+              </>
+            );
             return (
-              <li key={target} className="py-1.5 flex flex-wrap items-center gap-2">
-                <label className={`flex items-center gap-2 min-w-[9rem] min-h-[44px] cursor-pointer pointer-fine:sm:min-h-0 ${checked ? '' : 'text-port-text-muted'}`}>
-                  <input type="checkbox" aria-label={`Include ${label}`} className="accent-port-accent" checked={checked}
-                    onChange={(e) => setTargetSkipped(target, !e.target.checked)} />
-                  <span className="font-medium">{label}</span>
-                </label>
-                <AccountInput key={`${target}-${p.account || ''}`} id={`mv-platform-${target}-account`} label={label} initial={p.account} placeholder={accountPlaceholder}
-                  onSave={(account) => setPlatform(target, { account })} />
-                <History h={history?.[target]} />
-                <OverflowMenu label={`${label} options`}
-                  items={[{ id: 'turn-off', label: `Turn off ${label} for all releases`, onSelect: () => setPlatform(target, { enabled: false }) }]} />
+              <li key={target} id={`destination-${target}`} className={`min-w-0 scroll-mt-[calc(var(--mv-header-h,0px)+1rem)] rounded-lg border bg-port-card px-3 py-2 space-y-2 ${checked ? 'border-port-accent/50' : 'border-port-border'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <label className={`flex items-center gap-2 text-sm min-h-[44px] cursor-pointer pointer-fine:sm:min-h-0 ${checked ? '' : 'text-port-text-muted'}`}>
+                    <input type="checkbox" aria-label={`Include ${label}`} className="accent-port-accent" checked={checked}
+                      onChange={(e) => setTargetSkipped(target, !e.target.checked)} />
+                    <span className="font-medium">{label}</span>
+                  </label>
+                  <OverflowMenu label={`${label} options`}
+                    items={[{ id: 'turn-off', label: `Turn off ${label} for all releases`, onSelect: () => setPlatform(target, { enabled: false }) }]} />
+                </div>
+                {checked && (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <AccountInput key={`${target}-${p.account || ''}`} id={`mv-platform-${target}-account`} label={label} initial={p.account} placeholder={accountPlaceholder}
+                        onSave={(account) => setPlatform(target, { account })} />
+                      <History h={history?.[target]} />
+                    </div>
+                    {project && !project.publishKit?.posts?.[target] && <PostReminder key={project.id} project={project} entry={entry} />}
+                    {renderPost ? <ul>{renderPost(entry, copy)}</ul> : copy()}
+                  </>
+                )}
               </li>
             );
           })}
         </ul>
       )}
-      {songServices && project?.source?.timelineId && <Soundtrack project={project} replaceProject={replaceProject} />}
       {off.length > 0 && (
         <details open={moreOpen} onToggle={(e) => setMoreChoice(e.currentTarget.open)} className="rounded border border-port-border px-2">
           <summary className="flex min-h-[44px] cursor-pointer items-center font-medium pointer-fine:sm:min-h-8">More platforms ({off.length})</summary>
@@ -135,6 +173,6 @@ export default function PublishPlatformsPanel({ projectId, publishing, project, 
           </ul>
         </details>
       )}
-    </PublishCard>
+    </section>
   );
 }

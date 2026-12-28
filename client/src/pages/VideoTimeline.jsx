@@ -87,7 +87,7 @@ export default function VideoTimeline() {
             onChange={(e) => setName(e.target.value)}
             placeholder="New project name…"
             aria-label="New project name"
-            className="min-w-0 flex-1 sm:max-w-sm px-3 py-2 bg-port-card border border-port-border rounded-md text-white text-sm placeholder-gray-500 focus:outline-hidden focus:border-port-accent"
+            className="min-w-0 flex-1 sm:max-w-sm px-3 py-2 bg-port-card border border-port-border rounded-md text-port-text text-sm placeholder-port-text-muted focus:outline-hidden focus:border-port-accent"
             disabled={creating}
           />
           <button
@@ -98,6 +98,7 @@ export default function VideoTimeline() {
             <Plus size={16} /> New project
           </button>
         </form>
+        <Link className="port-btn port-btn-tint" to="/media/publish">Publish renders</Link>
         <button
           type="button"
           onClick={openSettings}
@@ -119,7 +120,7 @@ export default function VideoTimeline() {
       )}
 
       {!loading && projectsState === 'ready' && projects.length === 0 && (
-        <div className="text-center py-12 text-gray-500">
+        <div className="text-center py-12 text-port-text-muted">
           <Film className="w-10 h-10 mx-auto mb-3 opacity-40" />
           <p className="text-sm">No timeline projects yet. Create one above to start compositing clips.</p>
         </div>
@@ -139,7 +140,7 @@ export default function VideoTimeline() {
                   {firstThumb ? (
                     <MediaImage thumbnail src={firstThumb} alt="" className="w-full h-full object-cover" />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-gray-600">
+                    <div className="w-full h-full flex items-center justify-center text-port-text-muted">
                       <Film className="w-10 h-10" />
                     </div>
                   )}
@@ -149,7 +150,7 @@ export default function VideoTimeline() {
                     <Link
                       to={`/media/timeline/${project.id}`}
                       title={project.name}
-                      className="flex-1 min-w-0 text-left text-sm font-medium text-white hover:text-port-accent transition-colors line-clamp-3 break-words"
+                      className="flex-1 min-w-0 text-left text-sm font-medium text-port-text hover:text-port-accent transition-colors line-clamp-3 break-words"
                     >
                       {project.name}
                     </Link>
@@ -164,14 +165,14 @@ export default function VideoTimeline() {
                       <button
                         type="button"
                         onClick={() => requestDelete(project.id)}
-                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-error transition-colors"
+                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-error transition-colors"
                         title="Delete project" aria-label="Delete project"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-400">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-port-text-muted">
                     <span className="flex items-center gap-1"><Film className="w-3 h-3" />{plural(blockCount, 'clip')}</span>
                     <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{formatDurationSec(totalSec)}</span>
                     {project.updatedAt && <span title={timeAgo(project.updatedAt)}>edited {formatDateTime(project.updatedAt)}</span>}

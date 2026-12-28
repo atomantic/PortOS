@@ -6,14 +6,24 @@ export default function WorkspaceStageChecklist({
   runChecklistAction, nextAction,
 }) {
   const { publishBuildBlockedReason, publishKit } = publishStage;
-  return (
+  const items = stageChecklist(activeStage, stageProject, productionReview.readiness, publish);
+  const checklist = (
     <StageChecklist
-      items={stageChecklist(activeStage, stageProject, productionReview.readiness, publish).map((item) => publishBuildBlockedReason && item.id === 'kit' && !item.done
+      items={items.map((item) => publishBuildBlockedReason && item.id === 'kit' && !item.done
         ? { ...item, detail: publishBuildBlockedReason } : item)}
       onAction={runChecklistAction}
       busy={castSets.busy || productionReview.busy || publishKit.building}
       onRevert={productionReview.revert}
       headerAnchor={nextAction?.kind === 'goto' ? nextAction.anchor : null}
     />
+  );
+  if (activeStage !== 'publish') return checklist;
+  const remaining = items.filter(item => !item.done && !item.optional);
+  if (!remaining.length) return null;
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm text-port-text-muted py-1">Release checklist · {remaining.length} remaining</summary>
+      {checklist}
+    </details>
   );
 }
