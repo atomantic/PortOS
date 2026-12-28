@@ -28,7 +28,6 @@ export const TIME_MACHINE_EXCLUDED_DIRS = [
   'data/model-tests/sandboxes',
   'data/image-thumbnails',
   'data/image-covers',
-  'data/video-thumbnails',
   'data/video-poster-thumbnails',
   'data/python',
   'data/repos',
@@ -46,6 +45,10 @@ export const TIME_MACHINE_EXCLUDED_DIRS = [
   'scripts/node_modules',
   'browser/node_modules',
 ];
+
+// Paths PortOS once excluded and has since found to hold irreplaceable files. A fixed-path
+// exclusion outlives the list above, so setup removes the ones it recorded adding.
+const WITHDRAWN_DIRS = ['data/video-thumbnails'];
 
 const PREFERENCE_FILE = 'data/time-machine-exclusions.json';
 
@@ -82,6 +85,9 @@ export function createFilePreference(installRoot) {
     },
     markAdded(relativePaths) {
       write({ ...read(), added: [...new Set([...this.added(), ...relativePaths])].sort() });
+    },
+    unmarkAdded(relativePaths) {
+      write({ ...read(), added: [...this.added()].filter(path => !relativePaths.includes(path)) });
     },
   };
 }
@@ -120,10 +126,54 @@ export function excludeFromTimeMachine(installRoot, {
 } = {}) {
   if (platform !== 'darwin') return { status: 'unsupported' };
   if (env.PORTOS_SKIP_TIMEMACHINE_EXCLUDE === '1') return { status: 'skipped' };
-  const result = { status: 'present', added: 0, excluded: 0, created: 0, failures: [] };
+  const result = { status: 'present', added: 0, removed: 0, excluded: 0, created: 0, failures: [] };
   const options = { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], timeout: 30_000 };
   const pending = [];
   const recorded = preference.added?.() ?? new Set();
+
+  let authenticated = false;
+  let authenticationError = null;
+  // Changes one fixed-path exclusion with a single shared sudo authentication.
+  const changeExclusion = (verb, path) => {
+    if (authenticationError) {
+      result.failures.push({ path, error: authenticationError });
+      return false;
+    }
+    const failure = outcome => outcome.error?.message || outcome.stderr?.trim() || `sudo exited with status ${outcome.status}`;
+    try {
+      // tmutil cannot change a path that does not exist; the fixed-path exclusion
+      // then survives the directory being deleted and recreated.
+      if (!exists(path)) {
+        mkdir(path, { recursive: true });
+        result.created++;
+      }
+      if (!authenticated) {
+        const auth = run('sudo', ['-v'], options);
+        if (auth.status !== 0) {
+          authenticationError = failure(auth);
+          result.failures.push({ path, error: authenticationError });
+          return false;
+        }
+        authenticated = true;
+      }
+      const change = run('sudo', ['--', 'tmutil', verb, '-p', path], options);
+      if (change.status === 0) return true;
+      result.failures.push({ path, error: failure(change) });
+    } catch (error) {
+      result.failures.push({ path, error: error.message });
+    }
+    return false;
+  };
+
+  // A failed removal stays recorded, so the next setup run tries it again.
+  const removed = WITHDRAWN_DIRS.filter(relativePath => recorded.has(relativePath)
+    && changeExclusion('removeexclusion', resolve(installRoot, relativePath)));
+  if (removed.length) {
+    result.removed = removed.length;
+    try { preference.unmarkAdded?.(removed); } catch (error) { result.failures.push({ path: PREFERENCE_FILE, error: error.message }); }
+  }
+  const settledStatus = () => result.failures.length ? 'partial' : result.added || result.removed ? 'updated' : 'present';
+
   for (const relativePath of TIME_MACHINE_EXCLUDED_DIRS) {
     const path = resolve(installRoot, relativePath);
     try {
@@ -144,10 +194,7 @@ export function excludeFromTimeMachine(installRoot, {
       result.failures.push({ path, error: error.message });
     }
   }
-  if (!pending.length) {
-    result.status = result.failures.length ? 'partial' : 'present';
-    return result;
-  }
+  if (!pending.length) return { ...result, status: settledStatus() };
 
   let decision = preference.get();
   if (!decision) {
@@ -159,43 +206,14 @@ export function excludeFromTimeMachine(installRoot, {
   if (decision === 'declined') return { ...result, status: 'declined', pending: pending.length };
 
   const addedRelative = [];
-  let authenticated = false;
-  let authenticationError = null;
   for (const path of pending) {
-    if (authenticationError) {
-      result.failures.push({ path, error: authenticationError });
-      continue;
-    }
-    try {
-      // tmutil cannot exclude a path that does not exist; the fixed-path exclusion
-      // then survives the directory being deleted and recreated.
-      if (!exists(path)) {
-        mkdir(path, { recursive: true });
-        result.created++;
-      }
-      if (!authenticated) {
-        const auth = run('sudo', ['-v'], options);
-        if (auth.status !== 0) {
-          authenticationError = auth.error?.message || auth.stderr?.trim() || `sudo exited with status ${auth.status}`;
-          result.failures.push({ path, error: authenticationError });
-          continue;
-        }
-        authenticated = true;
-      }
-      const add = run('sudo', ['--', 'tmutil', 'addexclusion', '-p', path], options);
-      if (add.status === 0) {
-        result.added++;
-        addedRelative.push(relative(installRoot, path));
-      } else {
-        result.failures.push({ path, error: add.error?.message || add.stderr?.trim() || `sudo exited with status ${add.status}` });
-      }
-    } catch (error) {
-      result.failures.push({ path, error: error.message });
-    }
+    if (!changeExclusion('addexclusion', path)) continue;
+    result.added++;
+    addedRelative.push(relative(installRoot, path));
   }
   if (addedRelative.length) {
     try { preference.markAdded?.(addedRelative); } catch (error) { result.failures.push({ path: PREFERENCE_FILE, error: error.message }); }
   }
-  result.status = result.failures.length ? 'partial' : result.added ? 'updated' : 'present';
+  result.status = settledStatus();
   return result;
 }
