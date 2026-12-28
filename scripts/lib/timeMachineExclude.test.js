@@ -35,9 +35,9 @@ const setup = (options = {}) => setupTimeMachine(root, {
   platform: 'darwin', env: {}, log: vi.fn(), exists: () => true, mkdir: vi.fn(),
   preference: memoryPreference(), confirm: vi.fn(), ...options,
 });
-// Fake `tmutil isexcluded <paths...>`: one `[Excluded]|[Included]|[UNKNOWN] <path>` line per argument, as the real tool prints.
+// Fake `tmutil isexcluded <paths...>`: one tag per argument, padded to a column as the real tool prints.
 const tmutilAnswers = (args, state = () => 'Included') => args.slice(1)
-  .map(path => `[${state(path)}] ${path}`).join('\n');
+  .map(path => `${`[${state(path)}]`.padEnd(12)}${path}`).join('\n');
 const isExcludedCalls = run => run.mock.calls.filter(([command, args]) => command === 'tmutil' && args[0] === 'isexcluded');
 
 describe('Time Machine setup backup boundary', () => {
@@ -264,7 +264,7 @@ describe('Time Machine setup backup boundary', () => {
       const installRoot = resolve(tmpdir(), 'portos-tm-suffix');
       const checked = resolve(installRoot, 'data/cache');
       const run = vi.fn((command, args) => command === 'tmutil'
-        ? { status: 0, stdout: `[Excluded] ${resolve(tmpdir(), 'elsewhere', 'data/cache')}\n[Included] ${checked}` }
+        ? { status: 0, stdout: `[Excluded]  ${resolve(tmpdir(), 'elsewhere', 'data/cache')}\n[Included]  ${checked}` }
         : { status: 0 });
       const preference = { ...memoryPreference('declined'), added: () => new Set() };
       const result = excludeFromTimeMachine(installRoot, { platform: 'darwin', env: {}, run, exists: () => true, preference });
@@ -303,7 +303,7 @@ describe('Time Machine setup backup boundary', () => {
       const result = setup({ run });
       expect(isExcludedCalls(run)).toHaveLength(1);
       expect(result.failures[0].error).toBe('tmutil missing');
-      expect(run.mock.calls.filter(([command, args]) => command === 'sudo' && args[0] === '--')).toHaveLength(TIME_MACHINE_EXCLUDED_DIRS.length);
+      expect(run.mock.calls.some(([command]) => command === 'sudo')).toBe(false);
     });
   });
 });

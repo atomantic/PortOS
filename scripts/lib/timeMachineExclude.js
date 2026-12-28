@@ -115,13 +115,13 @@ export function confirmOnTty(count, { open = openSync, write = writeSync, read =
 }
 
 /**
- * Parses `tmutil isexcluded` output, one `[Excluded] <path>` line per argument. The whole path after the
- * tag is compared, so an excluded path that merely ends with a checked path cannot match it.
+ * Parses `tmutil isexcluded` output, one `[Excluded]  <path>` line per argument, space-padded after the tag.
+ * The whole path is compared, so an excluded path that merely ends with a checked path cannot match it.
  */
 function excludedPaths(stdout = '') {
   const excluded = new Set();
   for (const line of stdout.split('\n')) {
-    const match = /^\[Excluded\] (.+)$/.exec(line.replace(/\r$/, ''));
+    const match = /^\[Excluded\] +(.+)$/.exec(line.replace(/\r$/, ''));
     if (match) excluded.add(match[1]);
   }
   return excluded;
@@ -189,16 +189,20 @@ export function excludeFromTimeMachine(installRoot, {
   }
   const settledStatus = () => result.failures.length ? 'partial' : result.added || result.removed ? 'updated' : 'present';
 
-  // One tmutil process answers for every existing folder. A nonzero exit or a
-  // failed call leaves all of them pending, as a failed per-folder check did.
+  // One tmutil process answers for every existing folder. A nonzero exit leaves
+  // all of them pending; a thrown call records them as failures instead.
   let excludedNow = new Set();
+  const unchecked = new Set();
   if (present.length) {
     try {
       const check = run('tmutil', ['isexcluded', ...present], options);
       if (check.status === 0) excludedNow = excludedPaths(check.stdout);
     } catch (error) {
       // An unavailable process runner is also a best-effort setup failure.
-      for (const path of present) result.failures.push({ path, error: error.message });
+      for (const path of present) {
+        unchecked.add(path);
+        result.failures.push({ path, error: error.message });
+      }
     }
   }
   for (const path of paths) {
@@ -207,7 +211,7 @@ export function excludeFromTimeMachine(installRoot, {
       result.excluded++;
     } else if (excludedNow.has(path)) {
       result.excluded++;
-    } else {
+    } else if (!unchecked.has(path)) {
       pending.push(path);
     }
   }
