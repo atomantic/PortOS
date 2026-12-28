@@ -16,6 +16,7 @@ import {
   textMatcher, runGenerateSubprocess, probePythonModules, runInstallSteps,
 } from './laneRunner.js';
 import { validateRenderOptions } from './renderOptions.js';
+import { pinRmbgRevision } from './rmbgRevision.js';
 
 const HOME = homedir();
 
@@ -372,6 +373,7 @@ export function runPixal3dCudaGenerate({
     steps,
     seed,
   });
+  pinRmbgRevision(join(pixal3dRepoDir(base, exists), 'pixal3d', 'pipelines', 'rembg', 'BiRefNet.py'));
   return runGenerateSubprocess({
     command,
     args,

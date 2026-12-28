@@ -43,6 +43,9 @@ import {
 } from './trellis2MeshQuality.js';
 import { getTarget } from './targets.js';
 
+// Fake installs have no wrapper on disk; the pin is covered in rmbgRevision.test.js.
+vi.mock('./rmbgRevision.js', () => ({ pinRmbgRevision: vi.fn() }));
+
 const BASE = '/tmp/portos-test-home';
 
 describe('trellis2 path resolution', () => {

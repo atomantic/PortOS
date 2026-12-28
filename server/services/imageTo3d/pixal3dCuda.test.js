@@ -19,6 +19,9 @@ import {
 } from './pixal3dCuda.js';
 import { trellis2CudaRoot } from './trellis2Cuda.js';
 
+// Fake installs have no wrapper on disk; the pin is covered in rmbgRevision.test.js.
+vi.mock('./rmbgRevision.js', () => ({ pinRmbgRevision: vi.fn() }));
+
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // Paths are composed with join() rather than posix literals so these assertions hold
