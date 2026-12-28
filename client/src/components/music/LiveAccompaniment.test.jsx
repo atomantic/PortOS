@@ -185,4 +185,61 @@ describe('LiveAccompaniment', () => {
     expect(await screen.findByRole('button', { name: 'Stop' })).toBeTruthy();
     expect(startSpy).toHaveBeenCalledTimes(2);
   });
+
+  it('gates new sessions and hides Retry while reviewing an unsaved partial take after a recording error, and retries save on save error', async () => {
+    liveMusic.mockResolvedValueOnce({ supported: true, ready: true, installed: true });
+    const wavBlob = new File(['RIFF'], 'accompaniment.wav', { type: 'audio/wav' });
+    const makeFile = vi.fn(() => wavBlob);
+    const run = vi.fn()
+      .mockRejectedValueOnce(new Error('Disk full'))
+      .mockImplementationOnce(async (_title, _file, done) => done());
+    const drop = vi.fn();
+    createAudioSave.mockReturnValue({ run, drop });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:partial-take');
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    let finishSession;
+    createMrtSession.mockImplementation(({ onState, finish }) => {
+      finishSession = finish;
+      return {
+        mix: vi.fn(),
+        start: async () => {
+          onState?.('starting_audio');
+          onState?.('warming_up');
+          onState?.('recording');
+        },
+        stop: vi.fn(),
+      };
+    });
+
+    render(<LiveAccompaniment />);
+    fireEvent.click(screen.getByText(/Live accompaniment/));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start and record' }));
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeTruthy();
+
+    // Simulate mid-recording error that leaves a partial unsaved take.
+    act(() => {
+      finishSession(makeFile, 'MRT3 fell behind by one second. Check the host load and connection.');
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/MRT3 fell behind/i);
+    // Retry and Start and record must NOT be offered while the unsaved partial take is pending.
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start and record' })).toBeNull();
+    expect(screen.getByText(/Save or discard the latest take before starting a new recording/i)).toBeTruthy();
+    expect(screen.getByLabelText('Latest take audio preview')).toHaveAttribute('src', 'blob:partial-take');
+    expect(createMrtSession).toHaveBeenCalledTimes(1);
+
+    // If saving fails, Retry IS offered and retries saving (not starting a new recording).
+    fireEvent.click(screen.getByRole('button', { name: 'Save as new track' }));
+    expect(await screen.findByText('Disk full')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/Saved as a new track/)).toBeTruthy();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(createMrtSession).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:partial-take');
+    // After saving clears the take, Start and record is available again.
+    expect(screen.getByRole('button', { name: 'Start and record' })).toBeTruthy();
+  });
 });

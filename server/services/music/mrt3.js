@@ -53,7 +53,7 @@ async function install() {
   }
 }
 
-function connect() {
+function connect(startupToken = null) {
   const child = spawn(python, ['-I', '-u', worker], { ...options(true), stdio: ['pipe', 'pipe', 'ignore'] });
   const lines = createInterface({ input: child.stdout });
   let pending;
@@ -91,10 +91,10 @@ function connect() {
       child.stdin.write(data + '\n');
     });
   }
-  return { session, warming: true, close, exchange };
+  return { session, startupToken, warming: true, close, exchange };
 }
 
-export async function liveMusic({ action, role, style, session, pcm }, { signal } = {}) {
+export async function liveMusic({ action, role, style, session, pcm, startupToken }, { signal } = {}) {
   const supported = isAppleSilicon();
   const status = () => ({
     supported, installed: supported && existsSync(root),
@@ -104,7 +104,9 @@ export async function liveMusic({ action, role, style, session, pcm }, { signal 
   if (action === 'status') return status();
   if (!supported) throw failure('MRT3 requires Apple Silicon.');
   if (action === 'cancel') {
-    if (live?.warming) live.close('Startup cancelled.');
+    if (startupToken && live?.warming && live.startupToken === startupToken) {
+      live.close('Startup cancelled.');
+    }
     return status();
   }
   if (action === 'stop' || action === 'frame') {
@@ -119,7 +121,7 @@ export async function liveMusic({ action, role, style, session, pcm }, { signal 
   if (action === 'start') {
     if (!status().ready) throw failure('Install MRT3 first.');
     if (signal?.aborted) throw failure('Startup cancelled.', 499);
-    const current = connect();
+    const current = connect(startupToken || null);
     live = current;
     const onAbort = () => {
       if (live?.session === current.session && current.warming) current.close('Startup cancelled.');

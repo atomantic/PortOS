@@ -1,6 +1,7 @@
 /** Send ordered PCM frames to the local model and retain the dry stereo return for the DAW. */
 import { liveMusic } from '../../services/apiMusic.js';
 import { trackAudioUrl } from '../../services/apiTracks.js';
+import { uuidv4 } from '../../lib/uuid.js';
 import worklet from './mrtWorklet.js?worker&url';
 import { audioBufferToWav } from './daw/dawWav.js';
 
@@ -84,6 +85,7 @@ export function createMrtSession({ filename, role, style, offset, onState, onMet
   let session;
   let stopped = false;
   let warming = false;
+  let startupToken = null;
   let startAbort = null;
   let metricsTimer = null;
   let recordingStartedAt = 0;
@@ -126,13 +128,16 @@ export function createMrtSession({ filename, role, style, offset, onState, onMet
     if (stopped) return;
     stopped = true;
     const wasWarming = warming;
+    const activeStartupToken = startupToken;
     clearMetricsTimer();
     startAbort?.abort();
     onState?.('stopping');
     stream?.getTracks().forEach(track => track.stop());
     await ctx.close().catch(() => {});
     if (session) await liveMusic({ action: 'stop', session }).catch(() => {});
-    else if (wasWarming) await liveMusic({ action: 'cancel' }).catch(() => {});
+    else if (wasWarming && activeStartupToken) {
+      await liveMusic({ action: 'cancel', startupToken: activeStartupToken }).catch(() => {});
+    }
     finish(frames.length ? file : null, error);
   }
 
@@ -186,15 +191,18 @@ export function createMrtSession({ filename, role, style, offset, onState, onMet
     }
     if (stopped) return;
     onState?.('warming_up');
+    const token = uuidv4();
+    startupToken = token;
     warming = true;
     startAbort = new AbortController();
     try {
-      ({ session } = await liveMusic({ action: 'start', role, style }, { signal: startAbort.signal }));
+      ({ session } = await liveMusic({ action: 'start', role, style, startupToken: token }, { signal: startAbort.signal }));
     } catch (err) {
       if (stopped) return;
       throw err;
     } finally {
       warming = false;
+      startupToken = null;
       startAbort = null;
     }
     if (stopped) {

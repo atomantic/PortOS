@@ -133,6 +133,7 @@ export default function LiveAccompaniment() {
   }
 
   async function start() {
+    if (take || sessionRef.current || runtimeAction) return;
     setSaved(false);
     setError('');
     setErrorSource('');
@@ -210,7 +211,7 @@ export default function LiveAccompaniment() {
   }
 
   async function saveTake() {
-    if (!take || !take.title.trim()) return;
+    if (!take || !take.title.trim() || sessionState !== 'reviewing') return;
     setConfirmDiscard(false);
     setSessionState('saving');
     setError('');
@@ -233,32 +234,43 @@ export default function LiveAccompaniment() {
   }
 
   function discardTake() {
+    if (!take || sessionState !== 'reviewing') return;
     setConfirmDiscard(false);
     audioRef.current?.drop();
     audioRef.current = null;
     clearTakePreview();
     setTake(null);
+    setError('');
+    setErrorSource('');
     setSessionState('idle');
   }
 
   function handleRetry() {
-    if (errorSource === 'session' && health?.ready && !health.busy) {
-      void start();
-      return;
-    }
-    if (errorSource === 'save' && take) {
+    if (errorSource === 'save' && take && sessionState === 'reviewing') {
       void saveTake();
       return;
     }
-    void setup(lastRuntimeAction || 'status');
+    if (errorSource === 'session' && !take && health?.ready && !health.busy) {
+      void start();
+      return;
+    }
+    if (errorSource === 'runtime' && !take) {
+      void setup(lastRuntimeAction || 'status');
+    }
   }
 
   const isStartup = sessionState === 'starting_audio' || sessionState === 'warming_up';
   const isRecording = sessionState === 'recording';
   const isStopping = sessionState === 'stopping';
+  const isReviewing = sessionState === 'reviewing';
   const isSaving = sessionState === 'saving';
   const isBusy = Boolean(runtimeAction) || sessionState !== 'idle';
   const runtimeBusy = Boolean(runtimeAction);
+  const canRetry = Boolean(error) && (
+    (errorSource === 'save' && Boolean(take) && isReviewing)
+    || (errorSource === 'session' && !take && Boolean(health?.ready && !health.busy))
+    || (errorSource === 'runtime' && !take)
+  );
   const statusMessage = runtimeAction
     ? (RUNTIME_STATUS_COPY[runtimeAction] || 'Checking runtime…')
     : (SESSION_STATUS_COPY[sessionState] || '');
@@ -319,7 +331,7 @@ export default function LiveAccompaniment() {
             tone="error"
             icon={AlertCircle}
             align="center"
-            actions={
+            actions={canRetry ? (
               <button
                 type="button"
                 className={`${GHOST_BTN} min-h-8 px-2.5 py-1 text-xs`}
@@ -328,7 +340,7 @@ export default function LiveAccompaniment() {
               >
                 Retry
               </button>
-            }
+            ) : null}
           >
             {error}
           </Banner>
@@ -531,7 +543,9 @@ export default function LiveAccompaniment() {
                 </>
               ) : (
                 <p className="text-xs text-port-text-muted flex-1 min-w-[200px]">
-                  Use headphones. Audio streams to this PortOS host. Stop to keep up to five minutes of accompaniment.
+                  {take
+                    ? 'Save or discard the latest take before starting a new recording.'
+                    : 'Use headphones. Audio streams to this PortOS host. Stop to keep up to five minutes of accompaniment.'}
                 </p>
               )}
 
@@ -626,7 +640,7 @@ export default function LiveAccompaniment() {
                     id={titleId}
                     type="text"
                     maxLength={200}
-                    disabled={isSaving}
+                    disabled={!isReviewing}
                     placeholder="Track title"
                     className={FIELD_CLASS}
                     value={take.title}
@@ -635,7 +649,7 @@ export default function LiveAccompaniment() {
                 </div>
                 <button
                   type="button"
-                  disabled={isSaving || !take.title.trim()}
+                  disabled={!isReviewing || !take.title.trim()}
                   className={PRIMARY_BTN}
                   onClick={saveTake}
                 >
@@ -644,7 +658,7 @@ export default function LiveAccompaniment() {
                 <button
                   ref={discardBtnRef}
                   type="button"
-                  disabled={isSaving}
+                  disabled={!isReviewing}
                   className={`${GHOST_BTN} hover:border-port-error/60 hover:text-port-error`}
                   onClick={() => setConfirmDiscard(true)}
                 >
@@ -653,7 +667,7 @@ export default function LiveAccompaniment() {
               </div>
             </div>
 
-            {confirmDiscard && (
+            {confirmDiscard && isReviewing && (
               <InlineConfirmRow
                 tone="error"
                 dismissOnEscape

@@ -80,9 +80,11 @@ describe('createMrtSession', () => {
     });
 
     let startSignal;
+    let startCommand;
     let rejectStart;
     liveMusic.mockImplementation((cmd, opts) => {
       if (cmd.action === 'start') {
+        startCommand = cmd;
         startSignal = opts?.signal;
         return new Promise((_resolve, reject) => {
           rejectStart = reject;
@@ -109,7 +111,8 @@ describe('createMrtSession', () => {
     await startPromise;
 
     expect(startSignal.aborted).toBe(true);
-    expect(liveMusic).toHaveBeenCalledWith({ action: 'cancel' });
+    expect(startCommand.startupToken).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(liveMusic).toHaveBeenCalledWith({ action: 'cancel', startupToken: startCommand.startupToken });
     expect(trackStop).toHaveBeenCalledOnce();
     expect(finish).toHaveBeenCalledWith(null, undefined);
     expect(rejectStart).toBeTypeOf('function');
