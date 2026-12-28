@@ -318,14 +318,41 @@ describe('runVerifyCommand — contained, credential-free verify', () => {
     try {
       await writeFile(join(worktree, 'package-lock.json'), '{}');
       const run = vi.fn(async ({ phase }) => ({ status: 'completed', exitCode: 0, log: `${phase} ok`, contained: true }));
-      const result = await runVerifyCommand('npm test', worktree, { probe: noBubblewrap, docker: { enabled: true, run } });
+      const { signal } = new AbortController();
+      const result = await runVerifyCommand('npm test', worktree, { probe: noBubblewrap, docker: { enabled: true, run }, signal });
       expect(run.mock.calls.map(([opts]) => [opts.phase, opts.command, opts.timeoutMs])).toEqual([['install', 'npm ci', undefined], ['validate', 'npm test', 300000]]);
+      expect(run.mock.calls.map(([opts]) => opts.signal)).toEqual([signal, signal]);
       expect(result).toMatchObject({ ok: true, contained: true, output: 'install ok\nvalidate ok' });
       run.mockImplementationOnce(async () => ({ status: 'completed', exitCode: 1, log: 'ERESOLVE', contained: true }));
       const broken = await runVerifyCommand('npm test', worktree, { probe: noBubblewrap, docker: { enabled: true, run } });
       expect(broken).toMatchObject({ ok: false, code: 1, contained: true });
       expect(broken.output).toContain('the contained npm ci failed');
       expect(run).toHaveBeenCalledTimes(3);
+    } finally {
+      await rm(worktree, { recursive: true, force: true });
+    }
+  });
+
+  it('skips Docker validation if shutdown aborts during install cleanup', async () => {
+    const worktree = await mkdtemp(join(tmpdir(), 'autofix-docker-abort-'));
+    try {
+      await writeFile(join(worktree, 'package-lock.json'), '{}');
+      const controller = new AbortController();
+      const installing = Promise.withResolvers();
+      const install = Promise.withResolvers();
+      const run = vi.fn((options) => {
+        installing.resolve(options);
+        return install.promise;
+      });
+      const verifying = runVerifyCommand('npm test', worktree, {
+        probe: noBubblewrap, docker: { enabled: true, run }, signal: controller.signal,
+      });
+      expect(await installing.promise).toMatchObject({ phase: 'install', signal: controller.signal });
+      controller.abort();
+      // Install can have exited successfully before the signal, with cleanup still pending.
+      install.resolve({ status: 'completed', exitCode: 0, log: 'installed' });
+      expect(await verifying).toMatchObject({ ok: false, code: -1, mechanism: 'docker', output: 'installed\n[verify] cancelled' });
+      expect(run).toHaveBeenCalledOnce();
     } finally {
       await rm(worktree, { recursive: true, force: true });
     }
@@ -391,6 +418,30 @@ describe('runVerifyCommand — contained, credential-free verify', () => {
       expect(kill).toHaveBeenCalledWith(-4242, 'SIGKILL');
     } finally {
       vi.unstubAllEnvs();
+      await rm(worktree, { recursive: true, force: true });
+    }
+  });
+
+  it('kills the bubblewrap group on abort and finishes after it closes', async () => {
+    const worktree = await mkdtemp(join(tmpdir(), 'autofix-bwrap-abort-'));
+    const controller = new AbortController();
+    const spawned = Promise.withResolvers();
+    const child = Object.assign(new EventEmitter(), { pid: 4242, stdio: [null, null, null, { on: vi.fn(), end: vi.fn() }] });
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    spawnMock.mockImplementation(() => { spawned.resolve(); return child; });
+    try {
+      const verifying = runVerifyCommand('npm test', worktree, {
+        probe: async () => ({ id: 'linux-bubblewrap', supported: true }), signal: controller.signal,
+      });
+      await spawned.promise;
+      controller.abort();
+      expect(kill).toHaveBeenCalledExactlyOnceWith(-4242, 'SIGKILL');
+      child.emit('close', null);
+      expect(await verifying).toMatchObject({ ok: false, code: -1, contained: true, mechanism: 'linux-bubblewrap', output: expect.stringContaining('cancelled') });
+    } finally {
+      controller.abort();
+      child.emit('close', null);
+      kill.mockRestore();
       await rm(worktree, { recursive: true, force: true });
     }
   });

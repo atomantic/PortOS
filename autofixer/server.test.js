@@ -421,8 +421,8 @@ describe('Autofixer daemon repair input boundary', () => {
 });
 
 describe('Autofixer daemon shutdown', () => {
-  const shutdown = () => {
-    const handle = process.on.mock.calls.find(([signal]) => signal === 'SIGTERM')[1];
+  const shutdown = (name = 'SIGTERM') => {
+    const handle = process.on.mock.calls.find(([signal]) => signal === name)[1];
     return handle();
   };
   const permitPromotion = () => {
@@ -431,6 +431,49 @@ describe('Autofixer daemon shutdown', () => {
     harness.validate.mockReturnValue({ ok: true, files: ['example.js'] });
   };
   const never = () => new Promise(() => {});
+
+  it('aborts a running repair CLI without waiting on the provider promise', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {});
+    harness.provider.mockImplementation(never);
+    await start();
+    const { signal } = harness.provider.mock.calls[0][0];
+    expect(signal.aborted).toBe(false);
+
+    await shutdown();
+
+    expect(signal.aborted).toBe(true);
+    expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it('aborts Docker verification and waits for containment cleanup before exiting', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {});
+    const cleanup = Promise.withResolvers();
+    const onAbort = vi.fn();
+    permitPromotion();
+    harness.settings.autofixer.verifyCommand = 'npm test';
+    harness.settings.instanceFeatures = { 'docker-containment': { enabled: true } };
+    harness.verify.mockImplementation(async (_command, _cwd, { signal }) => {
+      signal.addEventListener('abort', onAbort, { once: true });
+      await cleanup.promise;
+      return { ok: false, contained: true, mechanism: 'docker', code: -1, output: 'cancelled' };
+    });
+    await start();
+    const { signal, docker } = harness.verify.mock.calls[0][2];
+    expect(docker.enabled).toBe(true);
+    expect(signal).toBe(harness.provider.mock.calls[0][0].signal);
+
+    const done = shutdown('SIGINT');
+    expect(onAbort).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(exit).not.toHaveBeenCalled();
+    cleanup.resolve();
+    await done;
+
+    expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+    expect(harness.apply).not.toHaveBeenCalled();
+    const meta = writeFile.mock.calls.find(([file]) => file.endsWith('metadata.json.tmp'));
+    expect(JSON.parse(meta[1])).toMatchObject({ interrupted: true });
+  });
 
   it('forces exit after 15 seconds when a non-patch mutation drain stalls', async () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation(() => {});

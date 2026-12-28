@@ -14,6 +14,7 @@ import {
 } from '../server/lib/autofixVerifyContainment.js';
 
 const canExecute = (path) => access(path, fsConstants.X_OK).then(() => true, () => false);
+const cancelledVerify = { ok: false, code: -1, output: '[verify] cancelled' };
 
 /**
  * Verification needs filesystem/network AND descendant lifecycle containment.
@@ -43,7 +44,8 @@ export async function probeVerifyContainment() {
 
 // Run a contained command as its own process group so a timeout reaches every
 // process the test runner started, not just the sandbox launcher.
-function runGroup(file, args, { cwd, env, timeoutMs, seccomp = null }) {
+function runGroup(file, args, { cwd, env, timeoutMs, seccomp = null, signal }) {
+  if (signal?.aborted) return Promise.resolve(cancelledVerify);
   return new Promise((resolve) => {
     let output = '';
     let settled = false;
@@ -59,7 +61,13 @@ function runGroup(file, args, { cwd, env, timeoutMs, seccomp = null }) {
     const killGroup = () => {
       try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
     };
-    const done = (result) => { if (settled) return; settled = true; clearTimeout(timer); resolve(result); };
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', killGroup);
+      resolve(signal?.aborted ? { ...cancelledVerify, output: `${output}\n${cancelledVerify.output}` } : result);
+    };
     const timer = setTimeout(() => {
       killGroup();
       done({ ok: false, code: -1, output: `${output}\n[verify] timed out after ${timeoutMs}ms` });
@@ -73,7 +81,12 @@ function runGroup(file, args, { cwd, env, timeoutMs, seccomp = null }) {
     child.stdout?.on('data', (d) => { output += d.toString(); });
     child.stderr?.on('data', (d) => { output += d.toString(); });
     child.on('error', (err) => done({ ok: false, code: -1, output: `${output}\n[verify] ${err.message}` }));
-    child.on('close', (code) => { killGroup(); done({ ok: code === 0, code, output }); });
+    child.on('close', (code) => {
+      if (!signal?.aborted) killGroup();
+      done({ ok: code === 0, code, output });
+    });
+    if (signal?.aborted) killGroup();
+    else signal?.addEventListener('abort', killGroup, { once: true });
   });
 }
 
@@ -96,15 +109,18 @@ function runGroup(file, args, { cwd, env, timeoutMs, seccomp = null }) {
  * @param {object} [opts]
  * @param {string} [opts.dataDir]  PortOS data directory to hide from the command
  * @param {number} [opts.timeoutMs=300000]
+ * @param {AbortSignal} [opts.signal]
  * @param {string} [opts.homeDir]  host home whose credential stores are hidden (default: os.homedir())
  * @param {() => Promise<{ id: string|null, supported: boolean, reason: string|null }>} [opts.probe]
  * @param {{ enabled: boolean, settings?: object, run?: Function }} [opts.docker]  the Docker containment feature flag and settings slice
  * @returns {Promise<{ ok: boolean, code: number, output: string, contained: boolean, mechanism?: string }>}
  */
-export async function runVerifyCommand(command, cwd, { dataDir = null, homeDir = homedir(), timeoutMs = 300000, probe = probeVerifyContainment, docker = null } = {}) {
+export async function runVerifyCommand(command, cwd, { dataDir = null, homeDir = homedir(), timeoutMs = 300000, probe = probeVerifyContainment, docker = null, signal } = {}) {
+  if (signal?.aborted) return { ...cancelledVerify, contained: false };
   const mechanism = await probe();
+  if (signal?.aborted) return { ...cancelledVerify, contained: false };
   if (!mechanism.supported || mechanism.id !== 'linux-bubblewrap') {
-    if (docker?.enabled) return runDockerVerify(command, cwd, { dataDir, homeDir, timeoutMs, docker, bubblewrapReason: mechanism.reason });
+    if (docker?.enabled) return runDockerVerify(command, cwd, { dataDir, homeDir, timeoutMs, docker, signal, bubblewrapReason: mechanism.reason });
     return { ok: false, code: -1, contained: false, output: `[verify] refused: no enforced containment for the verify command — ${mechanism.reason}` };
   }
   const scratchDir = await mkdtemp(join(tmpdir(), 'portos-autofix-verify-'));
@@ -131,7 +147,7 @@ export async function runVerifyCommand(command, cwd, { dataDir = null, homeDir =
       protectedDirs: present.filter(([, info]) => info?.isDirectory()).map(([path]) => path),
       protectedFiles: present.filter(([, info]) => !info.isDirectory()).map(([path]) => path),
     });
-    const result = await runGroup(CODE_ANIMATION_BUBBLEWRAP, [...bwrapArgs, ...shell], { cwd: worktree, env, timeoutMs, seccomp });
+    const result = await runGroup(CODE_ANIMATION_BUBBLEWRAP, [...bwrapArgs, ...shell], { cwd: worktree, env, timeoutMs, seccomp, signal });
     return { ...result, contained: true, mechanism: mechanism.id };
   } finally {
     await rm(scratchDir, { recursive: true, force: true }).catch(() => {});
@@ -148,14 +164,16 @@ export async function runVerifyCommand(command, cwd, { dataDir = null, homeDir =
 // The install allowlist includes the worktree's .npmrc registries; that file
 // is the repository's committed one, because validateProposedDiff refuses any
 // .npmrc edit before a verify runs.
-async function runDockerVerify(command, cwd, { dataDir, homeDir, timeoutMs, docker, bubblewrapReason }) {
+async function runDockerVerify(command, cwd, { dataDir, homeDir, timeoutMs, docker, signal, bubblewrapReason }) {
   const run = docker.run ?? (await import('../server/services/dockerContainment.js')).runContained;
-  const common = { worktree: cwd, settings: docker.settings ?? {}, dataDir, homeDir };
+  const common = { worktree: cwd, settings: docker.settings ?? {}, dataDir, homeDir, signal };
   const hasLockfile = await lstat(join(cwd, 'package-lock.json')).then((info) => info.isFile(), () => false);
+  if (signal?.aborted) return { ...cancelledVerify, contained: false };
   let installLog = '';
   if (hasLockfile) {
     const install = await run({ ...common, phase: 'install', command: 'npm ci' });
     if (install.status !== 'refused') installLog = `${install.log ?? ''}\n`;
+    if (signal?.aborted) return { ...cancelledVerify, output: `${installLog}${cancelledVerify.output}`, contained: true, mechanism: 'docker' };
     if (install.status !== 'refused' && !(install.status === 'completed' && install.exitCode === 0)) {
       return { ok: false, code: Number.isInteger(install.exitCode) ? install.exitCode : -1, contained: true, mechanism: 'docker', output: `${installLog}[verify] the contained npm ci failed (${install.reason ?? install.error ?? `exit ${install.exitCode}`})` };
     }

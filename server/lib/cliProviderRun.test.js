@@ -487,6 +487,39 @@ describe('runCliProviderPrompt — credential-bootstrap process-group teardown',
     expect(result.text).toBe('wrapped round-trip');
   });
 
+  it('cancels a pre-aborted call before dispatch', async () => {
+    const result = await runCliProviderPrompt({
+      provider: cli('example-missing-cli'), prompt: 'example prompt', signal: AbortSignal.abort(),
+    });
+    expect(result).toEqual({ error: 'Provider call cancelled' });
+  });
+
+  it.skipIf(process.platform === 'win32').each([
+    ['unwrapped CLI', cli('example-cli', { command: 'sh', args: ['-c', 'echo $$; exec sleep 30'] })],
+    ['wrapped harness', { ...bootstrapProvider, credentialBootstrap: { command: 'sh', args: ['-c', 'trap ":" TERM; sleep 30 & echo $!; wait'] } }],
+  ])('terminates the %s on abort', async (_kind, provider) => {
+    const controller = new AbortController();
+    let pid;
+    let output = '';
+    try {
+      const result = await runCliProviderPrompt({
+        provider, prompt: 'example prompt', signal: controller.signal, timeoutMs: 3000,
+        onData: (chunk, stream) => {
+          if (stream !== 'stdout') return;
+          output += chunk;
+          if (!output.includes('\n')) return;
+          pid = Number(output.trim());
+          controller.abort();
+        },
+      });
+      expect(result.error).toBe('Provider call cancelled');
+      expect(pid).toBeGreaterThan(0);
+      await vi.waitFor(() => expect(isProcessAlive(pid)).toBe(false));
+    } finally {
+      if (pid > 0 && isProcessAlive(pid)) process.kill(pid, 'SIGKILL');
+    }
+  });
+
   // The end-to-end proof of the whole change: a wrapper that IGNORES SIGTERM
   // and leaves a live grandchild is exactly the shape the issue describes.
   // Under the old per-pid kill the `sleep` outlived the run; the group kill
