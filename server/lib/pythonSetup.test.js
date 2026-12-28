@@ -34,6 +34,10 @@ const mockState = {
   spawnCalls: [],
   // Every [bin, '-m', 'venv', …] createVenv ran, in order.
   venvCalls: [],
+  // Optional error to reject `python -m venv` with, or flag to skip creating
+  // the resulting interpreter file so createVenv's post-check triggers.
+  venvExecError: null,
+  venvSkipInterpreter: false,
   // x64 Node on Apple Silicon hardware (Rosetta). Intel tests leave this false
   // so they do not call the real sysctl probe.
   appleSiliconHardware: false,
@@ -93,13 +97,16 @@ vi.mock('./childProcess.js', async () => {
     }
     const probeArg = args?.[1] || '';
     if (args?.[0] === '-m' && probeArg === 'venv') {
-      // Mimic `python -m venv`: record the invocation and make the resulting
-      // interpreter exist, so createVenv's post-condition check passes.
       mockState.venvCalls.push([bin, ...args]);
-      // presentPaths holds POSIX spellings; `join` gives the mock a
-      // backslashed targetDir on a Windows runner, so normalize like the
-      // existsSync mock does or the created interpreter never "exists".
-      mockState.presentPaths.add(toPosix(`${args[args.length - 1]}/bin/python3`));
+      if (mockState.venvExecError) {
+        reject(mockState.venvExecError);
+        return;
+      }
+      // Mimic `python -m venv`: make the resulting interpreter exist unless the
+      // test exercises the missing-interpreter post-condition check.
+      if (!mockState.venvSkipInterpreter) {
+        mockState.presentPaths.add(toPosix(`${args[args.length - 1]}/bin/python3`));
+      }
       resolve({ stdout: '', stderr: '' });
     } else if (probeArg.includes('sys.version_info')) {
       const key = toPosix(bin);
@@ -208,6 +215,8 @@ const resetState = () => {
   mockState.spawnExitByArgs = new Map();
   mockState.spawnCalls = [];
   mockState.venvCalls = [];
+  mockState.venvExecError = null;
+  mockState.venvSkipInterpreter = false;
   mockState.appleSiliconHardware = false;
   mockState.scriptRuns = [];
   mockState.scriptExit = 0;
@@ -747,5 +756,69 @@ describe('isMuscriptorRuntimeReady', () => {
     expect(await isMuscriptorRuntimeReady()).toBe(false);
     mockState.installedMuscriptor = '0.4.0';
     expect(await isMuscriptorRuntimeReady()).toBe(true);
+  });
+});
+
+describe('createVenv', () => {
+  beforeEach(resetState);
+
+  it.each(['ENOENT', 'EACCES'])('maps %s to 400 INVALID_BASE_PYTHON', async (code) => {
+    const { createVenv } = await loadModule();
+    mockState.venvExecError = Object.assign(new Error(`spawn /missing/python3 ${code}`), { code });
+
+    await expect(createVenv('/missing/python3', '/data/python/venv')).rejects.toMatchObject({
+      name: 'ServerError',
+      status: 400,
+      code: 'INVALID_BASE_PYTHON',
+      message: 'Base Python interpreter was not found or is not executable.',
+    });
+  });
+
+  it.each([
+    ['killed: true', { killed: true, signal: null }],
+    ['signal: SIGTERM', { killed: false, signal: 'SIGTERM' }],
+    ['code: ETIMEDOUT', { code: 'ETIMEDOUT' }],
+  ])('maps timeout (%s) to 504 VENV_CREATE_TIMEOUT', async (_label, fields) => {
+    const { createVenv } = await loadModule();
+    mockState.venvExecError = Object.assign(new Error('Command timed out'), fields);
+
+    await expect(createVenv('/usr/bin/python3', '/data/python/venv')).rejects.toMatchObject({
+      name: 'ServerError',
+      status: 504,
+      code: 'VENV_CREATE_TIMEOUT',
+      message: 'Creating the Python virtual environment timed out.',
+    });
+  });
+
+  it('maps non-zero exit codes to 502 VENV_CREATE_FAILED with a string code and bounded single-line stderr hint', async () => {
+    const { createVenv } = await loadModule();
+    const longNoise = 'x'.repeat(350);
+    mockState.venvExecError = Object.assign(new Error('Command failed'), {
+      code: 1,
+      stderr: `  Error: ensurepip is not\n  available\n  ${longNoise}  `,
+    });
+
+    const err = await createVenv('/usr/bin/python3', '/data/python/venv').catch((e) => e);
+    expect(err).toMatchObject({
+      name: 'ServerError',
+      status: 502,
+      code: 'VENV_CREATE_FAILED',
+    });
+    expect(typeof err.code).toBe('string');
+    expect(err.message).toMatch(/^Creating the Python virtual environment failed: Error: ensurepip is not available/);
+    expect(err.message).not.toContain('\n');
+    expect(err.message.length).toBeLessThanOrEqual('Creating the Python virtual environment failed: '.length + 300);
+  });
+
+  it('maps missing post-creation interpreter to 502 VENV_CREATE_FAILED', async () => {
+    const { createVenv } = await loadModule();
+    mockState.venvSkipInterpreter = true;
+
+    await expect(createVenv('/usr/bin/python3', '/data/python/venv')).rejects.toMatchObject({
+      name: 'ServerError',
+      status: 502,
+      code: 'VENV_CREATE_FAILED',
+      message: expect.stringContaining('interpreter missing'),
+    });
   });
 });
