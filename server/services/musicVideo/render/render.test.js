@@ -776,3 +776,25 @@ describe('beat-graphic medium cutting (#14244)', () => {
   });
 });
 
+
+describe('buildMusicVideoFfmpegArgs — storyboard pictures', () => {
+  const still = (imagePath) => ({ sceneId: 's1', layer: 'still', imagePath, move: 'hold', inSec: 0, outSec: 2, duration: 2, sourceSec: 2 });
+  const stillInputs = (imagePath) => {
+    const { args } = buildMusicVideoFfmpegArgs([still(imagePath)], '/music/track.wav', '/out.mp4', { audioDurationSec: 30 });
+    return args.slice(0, args.indexOf('-filter_complex'));
+  };
+
+  it('streams a GIF storyboard picture with -stream_loop and no -loop', () => {
+    const inputs = stillInputs('/data/images/board.gif');
+    expect(inputs).not.toContain('-loop');
+    const at = inputs.indexOf('/data/images/board.gif');
+    expect(inputs.slice(at - 5, at + 1)).toEqual(['-stream_loop', '-1', '-framerate', '24', '-i', '/data/images/board.gif']);
+  });
+
+  it('keeps the PNG storyboard picture on -loop 1 with its frame rate', () => {
+    const inputs = stillInputs('/data/images/board.png');
+    expect(inputs).not.toContain('-stream_loop');
+    const at = inputs.indexOf('/data/images/board.png');
+    expect(inputs.slice(at - 5, at + 1)).toEqual(['-loop', '1', '-framerate', '24', '-i', '/data/images/board.png']);
+  });
+});

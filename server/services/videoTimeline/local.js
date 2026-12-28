@@ -71,6 +71,7 @@ import { validTimelineCanvas, DEFAULT_CANVAS } from '../../lib/video/videoTimeli
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
 import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
+import { stillInputOptions } from '../../lib/ffmpeg/stillInput.js';
 
 const PROJECTS_FILE = join(PATHS.data, 'video-projects.json');
 
@@ -539,9 +540,9 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
 
     const vIdx = inputIdx++;
     if (isStill) {
-      // -loop 1 turns a single image into an endless stream; -t bounds it to
-      // the segment's held duration so concat receives a finite input.
-      inputs.push('-loop', '1', '-t', fmt(duration), ...inputOptions(seg.assetPath), '-i', seg.assetPath);
+      // The still input is an endless stream; -t bounds it to the segment's
+      // held duration so concat receives a finite input.
+      inputs.push(...stillInputOptions(seg.assetPath), '-t', fmt(duration), ...inputOptions(seg.assetPath), '-i', seg.assetPath);
     } else {
       inputs.push(...inputOptions(seg.videoPath), '-i', seg.videoPath);
     }
@@ -655,7 +656,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
   let overlayIn = '[cv]';
   overlays.forEach((ov, j) => {
     const oIdx = inputIdx++;
-    inputs.push('-loop', '1', '-t', fmt(totalDuration), '-i', ov.assetPath);
+    inputs.push(...stillInputOptions(ov.assetPath), '-t', fmt(totalDuration), '-i', ov.assetPath);
     // -2 keeps the auto-derived height even — libx264 rejects odd dimensions
     // once the overlay is composited back into yuv420p.
     const w = Math.max(2, Math.round((ov.width * canonW) / 2) * 2);
