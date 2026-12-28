@@ -99,7 +99,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
   const chosen = source ? `${source.kind}:${source.filename}` : null;
   const needsTitle = lettering && (!title.trim() || title.trim().length > ARTWORK_TITLE_MAX);
   const look = () => ({ ...(lettering ? { title: title.trim() } : {}), focusX, focusY, lettering });
-  const dirty = Boolean(thumb.filename) && (title.trim() !== savedTitle || focusX !== (thumb.focusX ?? 0.5) || focusY !== (thumb.focusY ?? 0.5) || lettering !== (thumb.lettering !== false));
+  const dirty = Boolean(thumb.filename) && (title.trim() !== initialTitle.text.trim() || focusX !== (thumb.focusX ?? 0.5) || focusY !== (thumb.focusY ?? 0.5) || lettering !== (thumb.lettering !== false));
   const make = (s) => {
     setPicked(s);
     return publishKit.composeThumbnail({ source: { kind: s.kind, filename: s.filename }, ...look() });
@@ -170,10 +170,13 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
           </label>
           {lettering && (
             <div>
-              <label htmlFor={idFor('title')} className="block text-[11px] text-port-text-muted">Title on the thumbnail (short reads best)</label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor={idFor('title')} className="text-[11px] text-port-text-muted">Title on the thumbnail (short reads best)</label>
+                <span className={`shrink-0 text-[10px] font-mono ${title.length > ARTWORK_TITLE_MAX ? 'text-port-error' : 'text-port-text-muted'}`}>{title.length}/{ARTWORK_TITLE_MAX}</span>
+              </div>
               <input id={idFor('title')} value={title} maxLength={ARTWORK_TITLE_MAX} onChange={(e) => setTitle(e.target.value)}
                 className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
-              {initialTitle.truncated && <p className="text-xs text-port-text-muted">Artwork title shortened to fit; release name unchanged.</p>}
+              {initialTitle.truncated && title === initialTitle.text && <p className="text-xs text-port-text-muted">Artwork title shortened to fit; release name unchanged.</p>}
             </div>
           )}
           {source && (
@@ -242,6 +245,9 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
             {inTest ? 'This one is in the test' : 'Add this one to the test'}
           </button>
         </div>
+        {Boolean(thumb.filename) && dirty && (
+          <p className="text-port-text-muted">Apply your thumbnail changes before adding this one to the A/B test.</p>
+        )}
         <p className="text-port-text-muted">Make a thumbnail, add it, then make the next. Upload the set in YouTube Studio under Test &amp; Compare.</p>
         {tests.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
