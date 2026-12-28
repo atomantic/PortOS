@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { execFile } from '../../lib/childProcess.js';
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { PATHS } from '../../lib/paths.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -10,7 +10,9 @@ import { CALLABLE_ASSETS, CALLABLE_VERSION, CALLABLE_BROWSER_VERIFIED } from '..
 import { createSingleFlight } from '../../lib/singleFlight.js';
 
 const exec = promisify(execFile);
-const installFlights = createSingleFlight();
+// Exclusive single-flight serializes installs against removals while coalescing
+// concurrent calls of the same operation.
+const installFlights = createSingleFlight({ exclusive: true });
 const root = join(PATHS.tools, 'callable-lipsync');
 const versionDir = join(root, 'tiny-0.9.0-ort-1.31.1');
 const ARCHIVES = Object.freeze({
@@ -121,5 +123,22 @@ export async function installCallableAssets({ fetchImpl = fetch, base = root, ta
 
 export async function installCallableRuntime() {
   if (!CALLABLE_BROWSER_VERIFIED) throw new ServerError('Callable Tiny browser isolation verification is pending', { status: 503 });
-  return { available: true, ...await installFlights.run('tiny', installCallableAssets) };
+  return { available: true, ...await installFlights.run('install', installCallableAssets) };
+}
+
+export async function removeCallableAssets({ target = versionDir, allowedRoot = PATHS.tools } = {}) {
+  const resolvedRoot = resolve(allowedRoot);
+  const resolvedTarget = resolve(target);
+  if (!resolvedTarget.startsWith(resolvedRoot + sep)) {
+    throw new ServerError('Refusing to remove Callable runtime outside tools directory', { status: 400 });
+  }
+  await rm(resolvedTarget, { recursive: true, force: true });
+  return describeCallableRuntime(resolvedTarget);
+}
+
+export async function removeCallableRuntime() {
+  return installFlights.run('remove', async () => ({
+    available: CALLABLE_BROWSER_VERIFIED,
+    ...await removeCallableAssets(),
+  }));
 }

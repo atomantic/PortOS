@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describeCallableRuntime, installCallableAssets, readVerifiedCallableAsset } from './callableRuntime.js';
+import { describeCallableRuntime, installCallableAssets, readVerifiedCallableAsset, removeCallableAssets } from './callableRuntime.js';
 
 let root;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'callable-runtime-test-')); });
@@ -45,5 +45,28 @@ describe('optional Callable runtime', () => {
     );
     expect(await readdir(base)).toEqual(['version']);
     expect(await readFile(join(target, 'marker'), 'utf8')).toBe('old runtime');
+  });
+  it('removes only the target directory inside allowedRoot and returns uninstalled status', async () => {
+    const toolsDir = join(root, 'tools');
+    const siblingDir = join(root, 'tools-sibling');
+    const target = join(toolsDir, 'callable-lipsync', 'tiny-0.9.0-ort-1.31.1');
+    const keepFile = join(toolsDir, 'keep.txt');
+    await mkdir(target, { recursive: true });
+    await mkdir(siblingDir, { recursive: true });
+    await writeFile(join(target, 'marker'), 'installed');
+    await writeFile(keepFile, 'keep');
+    await writeFile(join(siblingDir, 'outside'), 'safe');
+
+    await expect(removeCallableAssets({ target: toolsDir, allowedRoot: toolsDir })).rejects.toMatchObject({ status: 400 });
+    await expect(removeCallableAssets({ target: siblingDir, allowedRoot: toolsDir })).rejects.toMatchObject({ status: 400 });
+    await expect(removeCallableAssets({ target: join(toolsDir, '..', 'tools-sibling'), allowedRoot: toolsDir })).rejects.toMatchObject({ status: 400 });
+    expect(await readFile(join(siblingDir, 'outside'), 'utf8')).toBe('safe');
+
+    const result = await removeCallableAssets({ target, allowedRoot: toolsDir });
+    expect(result).toMatchObject({ installed: false, version: '0.9.0' });
+    expect(await readdir(join(toolsDir, 'callable-lipsync'))).toEqual([]);
+    expect(await readFile(keepFile, 'utf8')).toBe('keep');
+    // Removing an already-absent target stays idempotent.
+    expect(await removeCallableAssets({ target, allowedRoot: toolsDir })).toMatchObject({ installed: false, version: '0.9.0' });
   });
 });
