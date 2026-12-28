@@ -27,7 +27,7 @@ const SourceChoiceButton = ({ active, children, disabled = false, onClick }) => 
     onClick={onClick}
     className={`min-h-[36px] px-3 py-1.5 text-xs rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${active
       ? 'bg-port-accent text-port-on-accent'
-      : 'text-gray-400 hover:text-white hover:bg-port-border/70'}`}
+      : 'text-port-text-muted hover:text-port-text hover:bg-port-border/70'}`}
   >
     {children}
   </button>
@@ -115,6 +115,7 @@ export default function EidoverseSetupDrawer({
           onConfirm={resetAndClose}
           onCancel={() => setConfirming(false)}
           autoFocus
+          dismissOnEscape
         />
       ) : null}
       footer={feature ? (
@@ -141,15 +142,15 @@ export default function EidoverseSetupDrawer({
       ) : null}
     >
       {feature && (
-        <div className="space-y-4 text-xs text-gray-400">
+        <div className="space-y-4 text-xs text-port-text-muted">
           {needsInstall && (
-            <p className="text-sm text-gray-300">
+            <p className="text-sm text-port-text/85">
               PortOS will install Bun if needed, clone your selected Worlds repository and the upstream video runtime as separate AGPL-3.0 repositories, install their dependencies, and register Worlds under Apps. It will not start the server automatically.
             </p>
           )}
 
           <div>
-            <label className="block text-gray-300 mb-1" htmlFor="eidoverse-worlds-repo">
+            <label className="block text-port-text/85 mb-1" htmlFor="eidoverse-worlds-repo">
               Worlds GitHub repository
             </label>
             <div className="flex flex-wrap gap-2 mb-2">
@@ -205,7 +206,7 @@ export default function EidoverseSetupDrawer({
               disabled={saving}
               aria-invalid={!repoIsValid}
               aria-describedby={!repoIsValid ? 'eidoverse-worlds-repo-error' : undefined}
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden disabled:opacity-50"
+              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden disabled:opacity-50"
               placeholder="https://github.com/example-owner/eidoverse-worlds"
             />
             {!repoIsValid && (
@@ -218,7 +219,7 @@ export default function EidoverseSetupDrawer({
           </div>
 
           <div>
-            <label className="block text-gray-300 mb-1" htmlFor="eidoverse-worlds-branch">
+            <label className="block text-port-text/85 mb-1" htmlFor="eidoverse-worlds-branch">
               Worlds runtime / tracking branch
             </label>
             <input
@@ -230,7 +231,7 @@ export default function EidoverseSetupDrawer({
               maxLength={255}
               placeholder="Repository default branch"
               aria-describedby="eidoverse-worlds-branch-help"
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden disabled:opacity-50"
+              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden disabled:opacity-50"
             />
             <p id="eidoverse-worlds-branch-help" className="mt-1">
               Select the branch used by app updates. Update source switches a clean checkout to that branch; restart the app to load it. Leave blank to follow the repository default on the next app update.

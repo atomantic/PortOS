@@ -1,5 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { pressControl } from '../../test/pressControl.js';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 const mock = vi.hoisted(() => ({
@@ -300,6 +302,7 @@ describe('InstanceFeaturesTab', () => {
   });
 
   it('guards unsaved Eidoverse source edits before closing the drawer', async () => {
+    const user = userEvent.setup();
     const installed = {
       ...EIDOVERSE_FEATURE,
       enabled: true,
@@ -328,7 +331,16 @@ describe('InstanceFeaturesTab', () => {
     expect(screen.queryByText('Discard unsaved Eidoverse source changes?')).toBeNull();
     expect(screen.getByRole('dialog', { name: 'Configure Eidoverse source' })).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: /Close Eidoverse setup/i }));
+    const close = within(dialog).getByRole('button', { name: /Close Eidoverse setup/i });
+    await pressControl(user, close);
+    expect(within(dialog).getByRole('group', { name: 'Discard unsaved Eidoverse source changes?' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('Discard unsaved Eidoverse source changes?')).toBeNull();
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByDisplayValue('dev-branch')).toBeInTheDocument();
+    expect(close).toHaveFocus();
+
+    fireEvent.click(close);
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });

@@ -1,6 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createProductionRule, deleteProductionRule, getKeepRates, getProductionRules, updateProductionRule } from '../../services/apiProductionRules';
+import userEvent from '@testing-library/user-event';
+import useBusyControlFocus from '../../hooks/useBusyControlFocus.js';
+import { pressControl } from '../../test/pressControl.js';
 import HouseRulesTab from './HouseRulesTab.jsx';
 
 vi.mock('../../services/apiProductionRules', () => ({
@@ -31,6 +34,25 @@ it('changes a rule in place and says which takes led to it', async () => {
   await act(async () => { fireEvent.click(row.getByRole('button', { name: 'Delete' })); });
   expect(deleteProductionRule).toHaveBeenCalledWith('r1', { silent: true });
   await waitFor(() => expect(screen.getByText('No rules yet.')).toBeInTheDocument());
+});
+
+it('cancels deleting a rule with Escape and returns focus to the delete button', async () => {
+  function Settings() {
+    useBusyControlFocus();
+    return <HouseRulesTab />;
+  }
+  const user = userEvent.setup();
+  deleteProductionRule.mockClear();
+  render(<Settings />);
+  const remove = await screen.findByRole('button', { name: /Delete rule/ });
+
+  await pressControl(user, remove);
+  expect(screen.getByRole('group', { name: 'Delete this rule?' })).toHaveFocus();
+  await user.keyboard('{Escape}');
+
+  expect(screen.queryByRole('group', { name: 'Delete this rule?' })).toBeNull();
+  expect(remove).toHaveFocus();
+  expect(deleteProductionRule).not.toHaveBeenCalled();
 });
 
 it('adds an own rule and shows no rate for a model with too few takes', async () => {
