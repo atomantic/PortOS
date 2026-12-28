@@ -9,6 +9,7 @@ import {
   Cpu,
   HardDrive,
   Database,
+  Files,
   ChevronRight,
   AlertTriangle,
   Clock,
@@ -203,7 +204,7 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
       </div>
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-2 @sm:grid-cols-3 @2xl:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 @sm:grid-cols-3 @2xl:grid-cols-6 gap-3">
         {/* Memory Usage */}
         <div className="bg-port-bg/50 rounded-lg p-3">
           <div className="flex min-w-0 items-center gap-2 mb-1">
@@ -363,14 +364,21 @@ const SystemHealthWidget = memo(function SystemHealthWidget({ dashboardState }) 
         ) : null
         ))}
         {system.fileDescriptors && system.fileDescriptors.status !== 'unsupported' && (
-          <Link to="/system-resources/overview#file-descriptor-pressure" aria-label="Open descriptor pressure history" className="block rounded-lg bg-port-bg/50 p-3">
-            <div className="text-xs text-port-text-muted">Host file table</div>
-            <div className={`text-lg @sm:text-xl font-bold ${system.fileDescriptors.severity === 'critical' ? 'text-port-error' : system.fileDescriptors.severity === 'warning' ? 'text-port-warning' : 'text-port-text'}`}>
+          <Link
+            to="/system-resources/overview#file-descriptor-pressure"
+            aria-label="Open file usage history"
+            className="block rounded-lg bg-port-bg/50 p-3 transition-colors hover:bg-port-bg/80 focus:outline-none focus:ring-2 focus:ring-port-accent/60"
+          >
+            <div className="flex min-w-0 items-center gap-2 mb-1">
+              <Files size={14} className="hidden shrink-0 text-teal-400 @2xs:block" aria-hidden="true" />
+              <span className="truncate text-xs text-port-text-muted">Open files</span>
+            </div>
+            <div className={`text-lg @sm:text-xl font-bold ${system.fileDescriptors.severity === 'critical' || system.fileDescriptors.reason === 'system-file-table-exhausted' || system.fileDescriptors.reason === 'process-file-limit-exhausted' ? 'text-port-error' : system.fileDescriptors.severity === 'warning' ? 'text-port-warning' : 'text-port-text'}`}>
               {fileDescriptorRatio(system.fileDescriptors)}
             </div>
             <div className="text-xs text-port-text-muted break-words">{fileDescriptorCountLabel(system.fileDescriptors)}</div>
             {system.fileDescriptors.status === 'ok' && <ProgressBar percent={Math.min(100, system.fileDescriptors.usagePercent)}
-              label="Host file table pressure" role="meter" track="border" className="mt-2"
+              label="Open files usage" role="meter" track="border" className="mt-2"
               tone={healthMeterTone(system.fileDescriptors.usagePercent, system.fileDescriptors.thresholds.warn, system.fileDescriptors.thresholds.critical)} />}
           </Link>
         )}
