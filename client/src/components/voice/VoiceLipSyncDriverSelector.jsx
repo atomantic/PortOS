@@ -60,10 +60,10 @@ export default function VoiceLipSyncDriverSelector({ value = 'baseline', onChang
     setConfirmingRemove(false);
     try {
       const result = await installCallableRuntime();
+      if (result?.installed) reloadVoiceRigCallable();
       if (!mounted.current) return;
       setStatus(result);
       setCheckState('ready');
-      if (result?.installed) reloadVoiceRigCallable();
     } catch (err) {
       if (!mounted.current) return;
       setError(formatRuntimeError(err, mode === 'repairing' ? 'Verification and repair failed.' : 'Enhanced mouth movement setup failed.'));
@@ -77,11 +77,11 @@ export default function VoiceLipSyncDriverSelector({ value = 'baseline', onChang
     setError('');
     try {
       const result = await removeCallableRuntime();
+      reloadVoiceRigCallable();
       if (!mounted.current) return;
       setStatus(result);
       setCheckState('ready');
       setConfirmingRemove(false);
-      reloadVoiceRigCallable();
     } catch (err) {
       if (!mounted.current) return;
       setConfirmingRemove(false);

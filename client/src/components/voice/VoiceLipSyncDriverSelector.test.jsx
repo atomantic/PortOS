@@ -120,6 +120,22 @@ it('surfaces server error details when removal fails', async () => {
   expect(reloadVoiceRigCallable).not.toHaveBeenCalled();
 });
 
+it('refreshes the loaded voice rig worker after successful removal even if the selector unmounts first', async () => {
+  let resolveRemove;
+  fetchCallableRuntime.mockResolvedValue({ available: true, installed: true, version: '0.9.0' });
+  removeCallableRuntime.mockReturnValue(new Promise(resolve => { resolveRemove = resolve; }));
+
+  const { unmount } = render(<VoiceLipSyncDriverSelector value="callable-tiny" onChange={vi.fn()} />);
+  await screen.findByText(/Installed and verified · v0\.9\.0/);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove (~53 MB)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm remove' }));
+  unmount();
+
+  resolveRemove({ available: true, installed: false, version: '0.9.0' });
+  await waitFor(() => expect(reloadVoiceRigCallable).toHaveBeenCalledOnce());
+});
+
 it('keeps the saved experimental setting on unsupported browsers without probing or installing the runtime', () => {
   supportsCallableBrowser.mockReturnValue(false);
   const onChange = vi.fn();
