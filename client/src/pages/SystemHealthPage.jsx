@@ -478,7 +478,7 @@ function HealthAlertsStrip({
             type="button"
             onClick={onToggle}
             aria-expanded={expanded}
-            aria-controls="system-health-alert-details"
+            aria-controls={expanded ? 'system-health-alert-details' : undefined}
             className="inline-flex min-h-[32px] pointer-coarse:min-h-11 items-center gap-1 rounded-lg border border-port-border px-2.5 py-1 text-xs font-medium text-port-text-muted transition-colors hover:border-port-accent/50 hover:text-port-text"
           >
             <span>{expanded ? 'Hide details' : 'Show details'}</span>

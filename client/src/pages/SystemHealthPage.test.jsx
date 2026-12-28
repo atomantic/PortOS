@@ -494,6 +494,44 @@ describe('SystemHealthPage — no dangling aria-controls/aria-labelledby', () =>
     await waitFor(() => expect(screen.getByRole('tabpanel')).toBeInTheDocument());
     expectNoDanglingAriaRefs(container);
   });
+
+  it('has no dangling aria-controls on the health alert strip when collapsed or expanded', async () => {
+    const user = userEvent.setup();
+    getSystemHealth.mockResolvedValue(withWarnings([
+      {
+        type: 'probe-unavailable',
+        source: 'pm2',
+        status: 'unavailable',
+        severity: 'warning',
+        message: 'Process manager (PM2) status unavailable — app status unavailable for 2 app(s)',
+        dismissible: false,
+        action: { label: 'Apps', to: '/apps' },
+      },
+      { type: 'disk', severity: 'warning', message: 'Disk usage at or above 90%' },
+    ]));
+
+    const { container } = renderPage('/system-resources/overview');
+    const toggle = await screen.findByRole('button', { name: /Show details/i });
+
+    // Collapsed state: omit aria-controls while the details list is unmounted.
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).not.toHaveAttribute('aria-controls');
+    expectNoDanglingAriaRefs(container);
+
+    // Expanded state: aria-controls resolves to the mounted details list.
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-controls', 'system-health-alert-details');
+    expect(document.getElementById('system-health-alert-details')).toBeInTheDocument();
+    expectNoDanglingAriaRefs(container);
+
+    // Re-collapsed state: aria-controls is omitted again with no dangling refs.
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).not.toHaveAttribute('aria-controls');
+    expect(document.getElementById('system-health-alert-details')).toBeNull();
+    expectNoDanglingAriaRefs(container);
+  });
 });
 
 
