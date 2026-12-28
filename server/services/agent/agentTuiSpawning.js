@@ -695,6 +695,9 @@ export async function spawnTuiAgent({
     providerId: provider.id,
     tuiSessionId: sessionId,
     refuseScanner: controller.refuseScanner,
+    // killAgent awaits this before it completes the run, so the waiting
+    // output.txt/raw.txt batches land before the run folder is archived.
+    flushOutput: spooler.flushOutput,
   });
 
   // Arm prompt delivery, the provider-signal gates and the sentinel watcher.
