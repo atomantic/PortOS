@@ -129,5 +129,33 @@ describe('Catalog idea assessment', () => {
     await checkQueuedIdeaReviews();
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
     expect((await expectStatus(request(app).get(route), 200)).body).toMatchObject({ status: 'queued' });
+
+    // Text edited after queueing is never sent: the consent was for the saved version.
+    await query("UPDATE catalog_ingredients SET name = 'Edited while queued' WHERE id = $1", [id]);
+    emitToOperators.mockClear();
+    await checkQueuedIdeaReviews();
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    expect(emitToOperators).toHaveBeenCalledWith('catalog:idea-review-changed', { id });
+
+    // Overlapping ticks run one job once, at the origin the probe verified; a deleted idea is never sent.
+    getProviderById.mockResolvedValue({ ...provider, endpoint: `${SPLASH_ORIGIN.replace('127.0.0.1', 'localhost')}/v1` });
+    await expectStatus(request(app).post(`${route}/queue`).send({}), 202);
+    const gate = Promise.withResolvers();
+    runPromptThroughProvider.mockReturnValue(gate.promise);
+    const first = checkQueuedIdeaReviews();
+    await vi.waitFor(() => expect(runPromptThroughProvider).toHaveBeenCalled());
+    const second = checkQueuedIdeaReviews();
+    // Only a second model call would keep this tick waiting on the gate.
+    await Promise.race([second, vi.waitFor(() => expect(runPromptThroughProvider).toHaveBeenCalledTimes(2))]);
+    gate.resolve({ text: JSON.stringify(assessment) });
+    await Promise.all([first, second]);
+    expect(runPromptThroughProvider).toHaveBeenCalledOnce();
+    expect(runPromptThroughProvider.mock.calls[0][0].provider.endpoint).toBe(`${SPLASH_ORIGIN}/v1`);
+    await query("UPDATE catalog_ingredients SET name = 'Deleted while queued' WHERE id = $1", [id]);
+    await expectStatus(request(app).post(`${route}/queue`).send({}), 202);
+    await query('UPDATE catalog_ingredients SET deleted = true WHERE id = $1', [id]);
+    runPromptThroughProvider.mockClear();
+    await checkQueuedIdeaReviews();
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 });

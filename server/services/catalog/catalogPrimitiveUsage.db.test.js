@@ -4,7 +4,7 @@ import { toPgJson } from '../../lib/pgJson.js';
 vi.mock('../../lib/db.js', async (io) => { const db = await io(); return { ...db, query: vi.fn(db.query) }; });
 const { checkHealth, ensureSchema, close, query } = await import('../../lib/db.js');
 const { requireDbOrSkip } = await import('../../lib/dbTestGate.js');
-const { listPrimitiveUsages } = await import('./catalogPrimitiveUsage.js');
+const { listPrimitiveUsages, assertUniversePrimitivesRemovable } = await import('./catalogPrimitiveUsage.js');
 const health = await checkHealth().catch(error => ({ connected: false, error: error.message }));
 const ready = requireDbOrSkip('services/catalog/catalogPrimitiveUsage.db.test', health.connected, health.error);
 if (ready) await ensureSchema();
@@ -45,5 +45,41 @@ describe.skipIf(!ready)('batched creative primitive usage SQL', () => {
   it('finds exact FableLoom objectIds without inheriting character voice bindings', async () => {
     const uses = await listPrimitiveUsages(ids.object, [{ refKind: 'universe', refId: ids.universe }]);
     expect(uses.map(use => use.refKind)).toEqual(['fableloom', 'series', 'issue']);
+  });
+  it('lists no deleted or retired consumer, and only whole-name prose mentions', async () => {
+    await query('UPDATE universes SET data = $2::jsonb WHERE id = $1', [ids.universe,
+      toPgJson({ characters: [{ ...character(0), name: 'Courier', aliases: ['Runner'] }] })]);
+    const kinds = async () => (await listPrimitiveUsages(ids.character, [{ refKind: 'universe', refId: ids.universe }])).map(use => use.refKind);
+    const prose = text => query(`UPDATE pipeline_issues SET data = jsonb_set(data, '{stages,prose,output}', to_jsonb($2::text)) WHERE id = $1`, [ids.issue, text]);
+    await prose('The Couriers arrive.');
+    expect(await kinds()).toEqual(['fableloom', 'voice-profile']);
+    await prose('The Runner arrives.');
+    expect(await kinds()).toEqual(['fableloom', 'voice-profile', 'series', 'issue']);
+    await query('UPDATE pipeline_series SET deleted = true WHERE id = $1', [ids.series]);
+    expect(await kinds()).toEqual(['fableloom', 'voice-profile']);
+    await query('UPDATE pipeline_series SET deleted = false WHERE id = $1', [ids.series]);
+    for (const [table, id] of [['pipeline_issues', ids.issue], ['fableloom_stories', ids.story]]) {
+      await query(`UPDATE ${table} SET deleted = true WHERE id = $1`, [id]);
+    }
+    await query("UPDATE voice_profiles SET approval_status = 'retired' WHERE id = $1", [ids.voice]);
+    expect(await kinds()).toEqual([]);
+  });
+  it('blocks universe deletion only while something live still uses it', async () => {
+    const blocked = () => assertUniversePrimitivesRemovable(ids.universe).then(() => false, error => error.code);
+    await query("INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role) VALUES ($1, 'universe', $2, 'owner')", [ids.object, ids.universe]);
+    const set = (table, id, assignment) => query(`UPDATE ${table} SET ${assignment} WHERE id = $1`, [id]);
+    await set('fableloom_stories', ids.story, 'deleted = true');
+    await set('voice_profiles', ids.voice, "approval_status = 'retired'");
+    expect(await blocked()).toBe('UNIVERSE_PRIMITIVES_IN_USE');
+    await set('catalog_ingredients', ids.object, 'deleted = true');
+    expect(await blocked()).toBe(false);
+    for (const [table, id, live, gone] of [
+      ['fableloom_stories', ids.story, 'deleted = false', 'deleted = true'],
+      ['voice_profiles', ids.voice, "approval_status = 'approved'", "approval_status = 'retired'"],
+    ]) {
+      await set(table, id, live);
+      expect(await blocked()).toBe('UNIVERSE_PRIMITIVES_IN_USE');
+      await set(table, id, gone);
+    }
   });
 });

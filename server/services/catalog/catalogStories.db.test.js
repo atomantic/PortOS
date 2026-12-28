@@ -198,6 +198,32 @@ describe.skipIf(!ready)('catalog stories', () => {
     expect(runPrompt.mock.calls[0][0]).toMatchObject({ prompt: res.sentPrompt, source: 'catalog-story-draft' });
   });
 
+  it('leaves deleted stories, members and universes out of the filter', async () => {
+    const tables = [['storyboards', ids.board], ['music_video_projects', ids.video], ['pipeline_series', ids.series], ['writers_room_works', ids.screenplay]];
+    const setDeleted = (value) => Promise.all(tables.map(([table, id]) => query(`UPDATE ${table} SET deleted = $2 WHERE id = $1`, [id, value])));
+    await query('UPDATE universes SET deleted = true WHERE id = $1', [ids.universe]);
+    await query('UPDATE catalog_ingredients SET deleted = true WHERE id = $1', [ids.friend]);
+    const before = await ours('character');
+    expect(before.find((s) => s.kind === 'work')).toMatchObject({ count: 1, universeIds: [] });
+    await expect(draftStoryMember({ type: 'character', prompt: 'x', universeId: ids.universe })).rejects.toMatchObject({ status: 404 });
+    await setDeleted(true);
+    expect(await ours('character')).toEqual([]);
+    await setDeleted(false);
+    await query('UPDATE universes SET deleted = false WHERE id = $1', [ids.universe]);
+    await query('UPDATE catalog_ingredients SET deleted = false WHERE id = $1', [ids.friend]);
+  });
+
+  it('sends the picked effort, and refuses a vanished context or an unreadable answer instead of drafting', async () => {
+    const runPrompt = vi.fn(async () => ({ text: 'no record here' }));
+    __setStoryDepsForTests({ resolveProvider: async () => ({ provider: { id: 'example-api', enabled: true }, selectedModel: 'example-model' }), runPrompt });
+    const draft = (context) => draftStoryMember({ type: 'character', prompt: 'x', ...context });
+    await expect(draft({ universeId: `${ids.universe}-gone` })).rejects.toMatchObject({ status: 404 });
+    await expect(draft({ storyKind: 'storyboard', storyId: `${ids.board}-gone` })).rejects.toMatchObject({ status: 404 });
+    expect(runPrompt).not.toHaveBeenCalled();
+    await expect(draft({ effort: 'high' })).rejects.toMatchObject({ status: 422, code: 'STORY_DRAFT_UNREADABLE' });
+    expect(runPrompt).toHaveBeenCalledWith(expect.objectContaining({ effort: 'high' }));
+  });
+
   it('drafts a relative with the picked family as a visible block', async () => {
     __setStoryDepsForTests({ resolveProvider: async () => ({ provider: { id: 'example-api', enabled: true }, selectedModel: 'example-model' }),
       runPrompt: async () => ({ text: '{"name":"Example Mother","description":"Red hair."}' }) });
