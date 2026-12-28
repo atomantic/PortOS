@@ -3,6 +3,7 @@ import {
   addTask,
   cleanupAgentWorktree,
   execGitMock,
+  findMergeRequestForBranchMock,
   findPullRequestForBranchMock,
   forceSpawnTask,
   getAgent,
@@ -10,6 +11,7 @@ import {
   git,
   mockWorktreeAgent,
   removeWorktree,
+  resolveForgeForRepoMock,
   updateAgent,
   usePrCreationDefaults,
   validatePublication,
@@ -120,6 +122,26 @@ describe('cleanupAgentWorktree - PR-creation path', () => {
     expect(warnings).toEqual([]);
     findPullRequestForBranchMock.mockReset().mockResolvedValue({ status: 'unavailable' });
     execGitMock.mockReset().mockResolvedValue({ exitCode: 128, stdout: '', stderr: '' });
+  });
+
+  it('retires a failed GitLab run whose exact head is already merged as delivered without asking GitHub', async () => {
+    resolveForgeForRepoMock.mockResolvedValue({ cli: 'glab', env: null });
+    findMergeRequestForBranchMock.mockResolvedValue({ status: 'found', detail: 'merged', headRefOid: '2'.repeat(40),
+      url: 'https://gitlab.example.com/team/repo/-/merge_requests/2' });
+    execGitMock.mockResolvedValue({ exitCode: 0, stdout: `${'2'.repeat(40)}\n`, stderr: '' });
+    removeWorktree.mockResolvedValue({ removed: true, merged: false, warnings: [] });
+    try {
+      const warnings = await cleanupAgentWorktree('agent-1', false, { prCreation: 'if-missing',
+        originalTask: { id: 'original', metadata: { prCompletion: 'review-then-merge' } } });
+      expect(findPullRequestForBranchMock).not.toHaveBeenCalled();
+      expect(removeWorktree).toHaveBeenCalledWith('agent-1', '/mock/workspace', 'cos/task-abc123', { merge: false });
+      expect(addTask).not.toHaveBeenCalled();
+      expect(warnings).toEqual([]);
+    } finally {
+      resolveForgeForRepoMock.mockResolvedValue({ cli: 'gh', env: process.env, host: 'github.com', owner: null, account: null });
+      findMergeRequestForBranchMock.mockResolvedValue({ status: 'unavailable' });
+      execGitMock.mockReset().mockResolvedValue({ exitCode: 128, stdout: '', stderr: '' });
+    }
   });
 
   it.each([true, false])('verifies a server-created draft before completing cleanup: %s', async ok => {
@@ -481,6 +503,21 @@ describe('cleanupAgentWorktree - PR-creation path', () => {
       expect(removeWorktree).toHaveBeenCalledTimes(1);
       expect(removeWorktree.mock.invocationCallOrder[0])
         .toBeLessThan(addTask.mock.invocationCallOrder[0]);
+      expect(warnings.some(w => w.includes('a follow-up was queued to land it'))).toBe(true);
+    });
+
+    it('hands a failed run’s open GitLab MR to a follow-up without asking GitHub', async () => {
+      resolveForgeForRepoMock.mockResolvedValueOnce({ cli: 'glab', env: null });
+      findMergeRequestForBranchMock.mockResolvedValueOnce({ status: 'found', detail: 'opened',
+        url: 'https://gitlab.example.com/team/repo/-/merge_requests/1' });
+      addTask.mockResolvedValue({ id: 'sys-rl-glab-orphan' });
+
+      const warnings = await cleanupAgentWorktree('agent-1', false, netOpts);
+
+      expect(findMergeRequestForBranchMock).toHaveBeenCalledWith('cos/task-abc123', '/mock/root/data/cos/worktrees/agent-1');
+      expect(findPullRequestForBranchMock).not.toHaveBeenCalled();
+      expect(addTask).toHaveBeenCalledTimes(1);
+      expect(addTask.mock.calls[0][0].metadata.reviewLoopPRUrl).toBe('https://gitlab.example.com/team/repo/-/merge_requests/1');
       expect(warnings.some(w => w.includes('a follow-up was queued to land it'))).toBe(true);
     });
 

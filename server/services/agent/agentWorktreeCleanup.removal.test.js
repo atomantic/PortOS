@@ -321,6 +321,7 @@ describe('resolveWorktreeDisposition', () => {
     [true, 'if-missing', { category: 'forge-unreachable' }, {}, 'stand-down-uncertain', true],
     [true, 'if-missing', null, {}, 'stand-down-uncertain', true],
     [false, 'if-missing', { status: 'found', detail: 'OPEN', url: 'https://github.com/test/repo/pull/1' }, {}, 'stranded-pr-handoff', false],
+    [false, 'if-missing', { status: 'found', detail: 'opened', url: 'https://gitlab.example.com/team/repo/-/merge_requests/1' }, {}, 'stranded-pr-handoff', false],
     [false, 'if-missing', { status: 'found', detail: 'MERGED', url: 'https://github.com/test/repo/pull/1' }, {}, 'merge-or-preserve', false],
     [false, 'if-missing', { status: 'found', detail: 'CLOSED', url: 'https://github.com/test/repo/pull/1' }, {}, 'merge-or-preserve', false],
     [false, 'if-missing', { status: 'found' }, {}, 'merge-or-preserve', false],
