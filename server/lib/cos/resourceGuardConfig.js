@@ -1,5 +1,5 @@
 /**
- * CoS resource guard settings: low-disk detection, slowdown alerts and the grant to clear rebuildable caches.
+ * CoS resource guard settings: low-disk detection, slowdown alerts, scheduled-claim CPU admission and the grant to clear rebuildable caches.
  *
  * Detection only reads the host, so it is on by default. `autoClearCaches` lets CoS delete files,
  * so it stays off until the user turns it on.

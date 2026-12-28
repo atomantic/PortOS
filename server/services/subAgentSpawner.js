@@ -39,6 +39,7 @@ import { isUpdateInProgress } from './updateChecker.js';
 import { loadState } from './cos/cosState.js';
 import { acquireLocalEndpointSpawnSlot } from './cos/cosLocalEndpointSlots.js';
 import { checkoutOwnerHoldReason } from './checkoutOwnership.js';
+import { isScheduledClaimTask, scheduledClaimCpuHoldReason } from '../lib/cos/scheduledClaimCpuAdmission.js';
 import { acquireCosGlobalSlot } from './cos/cosAdmissionReservations.js';
 import { releaseAgentReservation } from './agent/agentMaintenanceReservations.js';
 import { parseRunnerSecurityScanEvidence } from '../lib/securityScanEvidence.js';
@@ -117,7 +118,7 @@ let spawnerInitPromise = null;
  * awaits nor catches an async listener, so the awaits ahead of the `try` below would otherwise escape as an
  * unhandled rejection and silently leave a queued task undispatched.
  */
-async function handleTaskReady(task) {
+async function handleTaskReady(task, { manualRun = false } = {}) {
   // The on-demand generator normally clears approval for a user-triggered Run, but a task type can retain a
     // non-bypassable approval marker (e.g. a public review that would let a later coordinator act on external PRs).
     // Checked at the shared chokepoint so every emitter honors it.
@@ -160,6 +161,9 @@ async function handleTaskReady(task) {
   // 4. Global capacity. Reserve across the spawn window so direct persistent turns and ordinary agents cannot both
     //    pass a stale pre-registration snapshot.
   const capacityState = await loadState();
+  const scheduledClaim = !manualRun && isScheduledClaimTask(task);
+  const cpuHold = scheduledClaim && scheduledClaimCpuHoldReason(capacityState.config);
+  if (cpuHold) return holdTask(task, cpuHold);
   const globalSlot = acquireCosGlobalSlot({
     agents: capacityState.agents,
     limit: capacityState.config?.maxConcurrentAgents,
@@ -178,6 +182,8 @@ async function handleTaskReady(task) {
     if (isHostShuttingDown()) return holdTask(task, HOST_SHUTDOWN_HOLD);
     try {
       const { spawnAgentForTask } = await import('./agent/agentOrchestrator.js');
+      const finalCpuHold = scheduledClaim && scheduledClaimCpuHoldReason((await loadState()).config);
+      if (finalCpuHold) return holdTask(task, finalCpuHold);
       await spawnAgentForTask(task);
     } catch (err) {
       if (isMaintenanceHold(err)) return holdTask(task, err.message);
@@ -387,8 +393,8 @@ async function runInitSpawner() {
     // guarded orphan sweep below). `emitLog` rather than `console.error`: the CoS Logs tab is where an operator looks
     // for a task that never started.
     // The settled promise is RETURNED though EventEmitter discards it, so a test can `await` a dispatch.
-  cosEvents.on('task:ready', (task) =>
-    handleTaskReady(task).catch(err =>
+  cosEvents.on('task:ready', (task, context) =>
+    handleTaskReady(task, context).catch(err =>
       emitLog('error', `Task ${task?.id} could not be dispatched: ${err?.message || err}`, { taskId: task?.id })));
 
   // Clean up orphaned agents after a short delay (let other services finish init).

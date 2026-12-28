@@ -89,6 +89,20 @@ afterEach(() => {
 
 describe('forceSpawnTask — stale running holder (#14039)', () => {
 
+  it('preserves explicit manual Run when the queued task is a clocked claim', async () => {
+    const tick = '2026-12-27T23:00:00.000Z';
+    const app = 'example-app';
+    const id = `sys-claim-batch-${app.slice(0, 8)}-${Date.parse(tick).toString(36)}`;
+    const readyTask = {
+      id, status: 'pending', taskType: 'internal',
+      metadata: { app, analysisType: 'claim-issue', claimFlow: true, swarmCount: 6, scheduledClaimBatchAt: tick },
+    };
+    persisted.agents = {};
+    vi.mocked(getTaskById).mockResolvedValue(readyTask);
+    expect(await forceSpawnTask(id)).toEqual({ success: true, taskId: id });
+    expect(taskReadyEmits(emit)).toEqual([['task:ready', readyTask, { manualRun: true }]]);
+  });
+
   it('answers with a named hold and launches nothing when the holder cannot be proven dead', async () => {
     const result = await forceSpawnTask(TASK_ID);
 

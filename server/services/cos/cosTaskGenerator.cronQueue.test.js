@@ -8,11 +8,12 @@ vi.mock('../apps.js', async (original) => ({
 vi.mock('../appActivity.js', async (original) => ({
   ...(await original()), loadAppActivity: vi.fn(async () => ({ apps: {} }))
 }));
+vi.mock('../../lib/cos/scheduledClaimCpuAdmission.js', async original => ({ ...(await original()), scheduledClaimCpuHoldReason: vi.fn(() => null) }));
 vi.mock('../taskSchedule.js', async (original) => ({
-  ...(await original()), getDueTasks: vi.fn(), loadSchedule: vi.fn(async () => ({ tasks: {}, executions: {} })), claimIssueBatchCron: vi.fn(async () => true), getTaskInterval: vi.fn(), recordExecution: vi.fn(async () => {})
+  ...(await original()), getDueTasks: vi.fn(), loadSchedule: vi.fn(async () => ({ tasks: {}, executions: {} })), claimIssueBatchCron: vi.fn(async (_app, now) => ({ slotAt: new Date(now).toISOString() })), settleIssueBatchCron: vi.fn(async () => true), getTaskInterval: vi.fn(), recordExecution: vi.fn(async () => {})
 }));
 vi.mock('./cosTaskStore.js', async (original) => ({
-  ...(await original()), getTaskById: vi.fn(async () => null), getTaskView: vi.fn(),
+  ...(await original()), getTaskById: vi.fn(async () => null), findScheduledClaimBatchById: vi.fn(async () => null), getTaskView: vi.fn(),
   updateTask: vi.fn(async (_id, updates) => updates),
 }));
 vi.mock('./cosState.js', async original => ({ ...(await original()), loadState: vi.fn() }));
@@ -22,12 +23,13 @@ vi.mock('./cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () =>
 
 import { queueEligibleImprovementTasks } from './cosImprovementTasks.js';
 import { acquireCosGlobalSlot } from './cosAdmissionReservations.js';
+import { scheduledClaimCpuHoldReason } from '../../lib/cos/scheduledClaimCpuAdmission.js';
 import { scheduledClaimBatchTaskId } from '../../lib/cos/scheduledClaimBatches.js';
-import { claimIssueBatchCron, getDueTasks, getTaskInterval, recordExecution } from '../taskSchedule.js';
+import { claimIssueBatchCron, settleIssueBatchCron, getDueTasks, getTaskInterval, recordExecution } from '../taskSchedule.js';
 import { loadAppActivity } from '../appActivity.js';
 import { getActiveApps, getAppTaskTypeOverrides } from '../apps.js';
 import { cosEvents, emitLog } from './cosEvents.js';
-import { getTaskById, getTaskView, updateTask } from './cosTaskStore.js';
+import { getTaskById, findScheduledClaimBatchById, getTaskView, updateTask } from './cosTaskStore.js';
 import { getAgentsWithArchive } from './cosAgentHistory.js';
 import { settleCheckedSlots } from './cosHeldScheduleSlots.js';
 import { loadState } from './cosState.js';
@@ -48,6 +50,7 @@ let persistTask;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  scheduledClaimCpuHoldReason.mockReset().mockReturnValue(null);
   due = [dueCron('do-release')];
   getDueTasks.mockImplementation(async appId => appId ? due : []);
   loadAppActivity.mockResolvedValue({ apps: {} });
@@ -57,6 +60,7 @@ beforeEach(() => {
   }));
   persistTask = vi.fn(async task => ({ ...task }));
   getTaskById.mockResolvedValue(null);
+  findScheduledClaimBatchById.mockResolvedValue(null);
 });
 const run = (tasks = [], options = {}) => queueEligibleImprovementTasks(state, { tasks }, { prepareTask, persistTask, ...options });
 
@@ -139,6 +143,7 @@ describe('scheduled managed-app queue admission', () => {
       expect(prepareTask).toHaveBeenCalledExactlyOnceWith('claim-issue', expect.anything(), state, { ignoreTaskId: null });
       expect(persistTask).toHaveBeenCalledWith(expect.objectContaining({
         description: 'Custom claim instructions', id: expect.stringMatching(/^sys-example--claim-issue-/),
+        metadata: expect.objectContaining({ scheduledClaimCronAt: expect.any(String) }),
       }), 'internal', expect.anything());
       expect(recordExecution).toHaveBeenCalledExactlyOnceWith('task:claim-issue', 'example-app');
     });
@@ -180,7 +185,7 @@ describe('scheduled managed-app queue admission', () => {
     it('queues one overlapping swarm agent while an earlier swarm is running instead of single-issue tasks', async () => {
       detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }, { number: 8 }, { number: 9 }] });
       await run([runningSwarm]);
-      expect(claimIssueBatchCron).toHaveBeenCalledWith('example-app', expect.any(Number), { hasActiveTask: expect.any(Function) });
+      expect(claimIssueBatchCron).toHaveBeenCalledWith('example-app', expect.any(Number), { hasActiveTask: expect.any(Function), provisional: true });
       expect(prepareTask).toHaveBeenCalledOnce();
       expect(prepareTask.mock.calls[0]).toHaveLength(3);
       expect(persistTask).toHaveBeenCalledOnce();
@@ -191,6 +196,94 @@ describe('scheduled managed-app queue admission', () => {
       });
       expect(persisted.metadata.claimTarget).toBeUndefined();
       expect(recordExecution).not.toHaveBeenCalled();
+      expect(settleIssueBatchCron).toHaveBeenCalledWith(expect.any(Object), { deferred: false });
+    });
+
+    it('defers an overloaded clocked claim before consuming its slot or probing GitHub, then resumes on the next eligible tick', async () => {
+      scheduledClaimCpuHoldReason.mockReturnValue('CPU remains overloaded');
+      detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }] });
+      await run([runningSwarm]);
+      expect(claimIssueBatchCron).not.toHaveBeenCalled();
+      expect(detectActionableWork).not.toHaveBeenCalled();
+      expect(prepareTask).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+      expect(recordExecution).not.toHaveBeenCalled();
+      expect(settleIssueBatchCron).not.toHaveBeenCalled();
+      expect(emitLog).toHaveBeenCalledWith('debug', expect.stringContaining('Scheduled claim batch deferred'), { appId: 'example-app' });
+
+      scheduledClaimCpuHoldReason.mockReturnValue(null);
+      await run([runningSwarm]);
+      expect(claimIssueBatchCron).toHaveBeenCalledOnce();
+      expect(persistTask).toHaveBeenCalledOnce();
+    });
+
+    it('preserves a dependency-held claim slot while host CPU admission is deferred', async () => {
+      due = [{ ...dueCron('claim-issue'), interval, heldSlotAt: '2026-12-01T12:00:00.000Z' }];
+      scheduledClaimCpuHoldReason.mockReturnValue('CPU remains overloaded');
+      await run([runningSwarm]);
+      expect(claimIssueBatchCron).not.toHaveBeenCalled();
+      expect(settleCheckedSlots).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+    });
+
+    it('does not release a dependency-held slot when another queue pass owns its provisional reservation', async () => {
+      due = [{ ...dueCron('claim-issue'), interval, heldSlotAt: '2026-12-01T12:00:00.000Z' }];
+      claimIssueBatchCron.mockResolvedValueOnce(false);
+      await run([runningSwarm]);
+      expect(settleCheckedSlots).not.toHaveBeenCalled();
+      expect(settleIssueBatchCron).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+    });
+
+    it('reconciles an existing completed swarm by exact clock ID without probing or adding a duplicate', async () => {
+      const slotAt = '2026-12-01T12:15:00.000Z';
+      due = [{ ...dueCron('claim-issue'), interval, heldSlotAt: slotAt }];
+      const completed = { ...swarmBatchTask(slotAt, 'completed'), taskType: 'internal' };
+      claimIssueBatchCron.mockResolvedValueOnce({ slotAt });
+      findScheduledClaimBatchById.mockResolvedValueOnce(completed);
+      await run([runningSwarm]);
+      expect(findScheduledClaimBatchById).toHaveBeenCalledWith(completed.id);
+      expect(detectActionableWork).not.toHaveBeenCalled();
+      expect(prepareTask).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+      expect(settleIssueBatchCron).toHaveBeenCalledExactlyOnceWith({ slotAt }, { alreadyStored: true });
+      expect(cosEvents.emit).not.toHaveBeenCalledWith('cos:dequeue-requested');
+    });
+
+    it('refuses to persist when the clock receipt no longer belongs to this planner', async () => {
+      detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }] });
+      settleIssueBatchCron.mockResolvedValueOnce(false);
+      await run([runningSwarm]);
+      expect(prepareTask).toHaveBeenCalledOnce();
+      expect(persistTask).not.toHaveBeenCalled();
+      expect(settleIssueBatchCron).toHaveBeenCalledOnce();
+      expect(cosEvents.emit).not.toHaveBeenCalledWith('cos:dequeue-requested');
+      expect(emitLog).toHaveBeenCalledWith('debug', expect.stringContaining('clock slot changed before persistence'), { appId: 'example-app' });
+    });
+
+    it('keeps the durable queued batch if CPU pressure rises after the clock has been consumed', async () => {
+      detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }] });
+      persistTask.mockImplementationOnce(async task => {
+        expect(settleIssueBatchCron).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { deferred: false });
+        scheduledClaimCpuHoldReason.mockReturnValue('CPU remains overloaded');
+        return task;
+      });
+      await run([runningSwarm]);
+      expect(persistTask).toHaveBeenCalledOnce();
+      expect(settleIssueBatchCron).toHaveBeenCalledOnce();
+      // The pending task, not another clock claim, is now the retry owner.
+      expect(cosEvents.emit).toHaveBeenCalledWith('cos:dequeue-requested');
+    });
+
+    it('rechecks CPU pressure immediately before persisting the prepared stack', async () => {
+      detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }] });
+      scheduledClaimCpuHoldReason.mockReturnValueOnce(null).mockReturnValueOnce(null).mockReturnValueOnce(null)
+        .mockReturnValue('CPU remains overloaded');
+      await run([runningSwarm]);
+      expect(prepareTask).toHaveBeenCalledOnce();
+      expect(persistTask).not.toHaveBeenCalled();
+      expect(settleIssueBatchCron).toHaveBeenCalledWith(expect.any(Object), { deferred: true });
+      expect(emitLog).toHaveBeenCalledWith('debug', expect.stringContaining('Scheduled claim batch deferred'), { appId: 'example-app' });
     });
 
     it('skips when a previous scheduled claim swarm is still pending', async () => {

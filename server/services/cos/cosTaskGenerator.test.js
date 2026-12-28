@@ -12,12 +12,14 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { scheduledClaimCpuHoldReason } from '../../lib/cos/scheduledClaimCpuAdmission.js';
 import * as taskStore from './cosTaskStore.js';
 import * as appActivity from '../appActivity.js';
 import * as apps from '../apps.js';
 import { resolveTaskDataInputs } from '../taskDataInputs.js';
 import * as taskSchedule from '../taskSchedule.js';
 
+vi.mock('../../lib/cos/scheduledClaimCpuAdmission.js', async original => ({ ...(await original()), scheduledClaimCpuHoldReason: vi.fn(() => null) }));
 vi.mock('./cosHeldScheduleSlots.js', () => ({ holdBlockedSlots: vi.fn(async () => {}), settleCheckedSlots: vi.fn(async () => {}) }));
 vi.mock('../scheduledHandlers/index.js', () => ({ runScheduledHandler: vi.fn() }));
 
@@ -1422,6 +1424,38 @@ describe('admitAutoApprovedSystemTasks dry-run/execute parity', () => {
       );
       expect(legacyAdmitted.map(t => t.id)).toEqual([legacyId(124)]);
     } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('defers only clocked claims under CPU pressure in both dry-run and execution without consuming other capacity', async () => {
+    vi.spyOn(appActivity, 'isAppOnCooldown').mockResolvedValue(false);
+    const persist = vi.spyOn(taskStore, 'updateTask').mockResolvedValue({});
+    const tick = '2026-12-27T23:00:00.000Z';
+    const app = 'appB';
+    const batchId = `sys-claim-batch-${app}-${Date.parse(tick).toString(36)}`;
+    const ordinaryId = 'sys-appB-claim-issue-clock';
+    const tasks = [
+      task(batchId, { app, analysisType: 'claim-issue', claimFlow: true, swarmCount: 6, scheduledClaimBatchAt: tick }),
+      task(ordinaryId, { app, analysisType: 'claim-issue', scheduledClaimCronAt: tick }),
+      task('manual-claim', { app: 'appC', analysisType: 'claim-issue' }),
+      task('cleanup', { app: 'appD', analysisType: 'enabled-type' }),
+    ];
+    try {
+      scheduledClaimCpuHoldReason.mockReturnValue('CPU remains overloaded');
+      for (const mode of ['dry-run', 'execute']) {
+        const ctx = ctxFor(mode, tasks);
+        ctx.taskSchedule.tasks['claim-issue'] = { enabled: true };
+        const admitted = await admitAutoApprovedSystemTasks(ctx, execAdapter(4));
+        expect(admitted.map(t => t.id)).toEqual(['manual-claim', 'cleanup']);
+      }
+      expect(persist).not.toHaveBeenCalled();
+      scheduledClaimCpuHoldReason.mockReturnValue(null);
+      const ctx = ctxFor('execute', tasks);
+      ctx.taskSchedule.tasks['claim-issue'] = { enabled: true };
+      expect((await admitAutoApprovedSystemTasks(ctx, execAdapter(4))).map(t => t.id)).toEqual([batchId, ordinaryId, 'manual-claim', 'cleanup']);
+    } finally {
+      scheduledClaimCpuHoldReason.mockReturnValue(null);
       vi.restoreAllMocks();
     }
   });

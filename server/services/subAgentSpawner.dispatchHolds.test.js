@@ -59,6 +59,7 @@ vi.mock('./agent/agentManagement.js', () => ({ cleanupOrphanedAgents: vi.fn().mo
 vi.mock('./agent/agentRunTracking.js', () => ({ completeAgentRun: vi.fn() }));
 vi.mock('./appActivity.js', () => ({ releaseAppReviewMarker: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('./updateChecker.js', () => ({ isUpdateInProgress: vi.fn().mockReturnValue(false) }));
+vi.mock('../lib/cos/scheduledClaimCpuAdmission.js', async original => ({ ...(await original()), scheduledClaimCpuHoldReason: vi.fn(() => null) }));
 vi.mock('./cos/cosState.js', () => ({ loadState: vi.fn().mockResolvedValue({ agents: {} }) }));
 // The real slot module is covered end-to-end in cos.test.js (resolvers, running
 // tally, reservations). Mocked here so this suite stays about the LISTENER's
@@ -82,6 +83,8 @@ vi.mock('node:fs', () => ({ existsSync: vi.fn().mockReturnValue(false) }));
 
 const taskHandlers = new Map();
 
+import { scheduledClaimCpuHoldReason } from '../lib/cos/scheduledClaimCpuAdmission.js';
+import { scheduledClaimBatchTaskId } from '../lib/cos/scheduledClaimBatches.js';
 import { initSpawner } from './subAgentSpawner.js';
 import { cosEvents, emitLog } from './cos/cosEvents.js';
 import { isRunnerReachable } from './cos/cosRunnerClient.js';
@@ -94,7 +97,7 @@ import { acquireLocalEndpointSpawnSlot } from './cos/cosLocalEndpointSlots.js';
 import { forgeSpawnHoldReason } from './cos/cosForgeSpawnGate.js';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../lib/hostShutdown.js';
 
-const dispatch = (task) => taskHandlers.get('task:ready')(task);
+const dispatch = (task, context) => taskHandlers.get('task:ready')(task, context);
 
 describe('subAgentSpawner — runner-down hold', () => {
   beforeEach(async () => {
@@ -499,5 +502,52 @@ describe('subAgentSpawner — release signals for unpersisted tasks', () => {
     spawnAgentForTask.mockRejectedValueOnce(new Error('worktree failed'));
     await dispatch({ id: 'fa-run-2', metadata: {} });
     expect(cosEvents.emit).toHaveBeenCalledWith('agent:error', { taskId: 'fa-run-2', error: 'worktree failed' });
+  });
+});
+
+describe('scheduled claim CPU admission at the shared dispatch gate', () => {
+  const tick = '2026-12-27T23:00:00.000Z';
+  const app = 'example-app';
+  const batch = {
+    id: scheduledClaimBatchTaskId(app, Date.parse(tick)),
+    metadata: { app, analysisType: 'claim-issue', claimFlow: true, swarmCount: 6, scheduledClaimBatchAt: tick },
+  };
+  beforeEach(async () => {
+    await initSpawner();
+    vi.clearAllMocks();
+    vi.useRealTimers();
+    resetHostShutdownFlagForTests();
+    setUseRunner(true);
+    isRunnerReachable.mockResolvedValue(true);
+    isUpdateInProgress.mockReturnValue(false);
+    forgeSpawnHoldReason.mockResolvedValue(null);
+    acquireLocalEndpointSpawnSlot.mockResolvedValue({ ok: true, release: vi.fn() });
+    scheduledClaimCpuHoldReason.mockReset().mockReturnValue('CPU remains overloaded');
+  });
+  it('holds an existing queued batch, releases its marker, and admits it after current load recovers', async () => {
+    await dispatch(batch);
+    expect(spawnAgentForTask).not.toHaveBeenCalled();
+    expect(releaseAppReviewMarker).toHaveBeenCalledWith(app);
+    expect(cosEvents.emit).toHaveBeenCalledWith('task:held', { taskId: batch.id, reason: 'CPU remains overloaded' });
+    expect(cosEvents.emit).not.toHaveBeenCalledWith('agent:error', expect.anything());
+    scheduledClaimCpuHoldReason.mockReturnValue(null);
+    await dispatch(batch);
+    expect(spawnAgentForTask).toHaveBeenCalledOnce();
+  });
+  it('leaves manual Run, user claims and cleanup unaffected', async () => {
+    await dispatch(batch, { manualRun: true });
+    await dispatch({ id: 'user-claim', metadata: { app, analysisType: 'claim-issue', claimFlow: true } });
+    await dispatch({ id: 'sys-cleanup', metadata: { app, analysisType: 'repo-sync' } });
+    expect(spawnAgentForTask).toHaveBeenCalledTimes(3);
+    expect(scheduledClaimCpuHoldReason).not.toHaveBeenCalled();
+  });
+  it('rechecks after the local inference slot and releases reservations when pressure rises', async () => {
+    const release = vi.fn();
+    acquireLocalEndpointSpawnSlot.mockResolvedValueOnce({ ok: true, release });
+    scheduledClaimCpuHoldReason.mockReturnValueOnce(null);
+    await dispatch(batch);
+    expect(spawnAgentForTask).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledOnce();
+    expect(cosEvents.emit).toHaveBeenCalledWith('task:held', { taskId: batch.id, reason: 'CPU remains overloaded' });
   });
 });

@@ -329,8 +329,8 @@ async function evaluateTaskReadiness(taskType, appId, { featureEnabled, continui
         result = { shouldRun: false, reason: TASK_READINESS_REASON.INVALID_CRON, cronExpression: cronExpr };
         break;
       }
-      // A slot that a dependency blocked stays due until the next slot replaces
-      // it. Matching it to the current cadence also drops a slot that a schedule
+      // A held slot (dependency or provisional claim preflight) stays due until
+      // the next slot replaces it. Matching it to the current cadence also drops a slot that a schedule
       // or timezone edit moved.
       const heldSlotAt = safeDate(appExecution.heldSlotAt);
       if (now >= nextRun?.getTime()) {
