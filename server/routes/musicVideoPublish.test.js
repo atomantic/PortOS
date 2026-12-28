@@ -125,6 +125,15 @@ describe('post records and cross-link toggle', () => {
     expect((await request(app).put(`${base}/publish/cross-links`).send({ enabled: 'yes' })).status).toBe(400);
   });
 
+  it('validates the X format and follow-up caption before preview', async () => {
+    const preview = body => request(app).post(`${base}/publish/x/preview`).send(body);
+    const answers = { xAspect: '9:16', cutId: 'portrait', xFollowup: true, xFollowupText: 'One more version', xScheduleAt: '2099-01-01T08:00:00-08:00' };
+    expect((await preview(answers)).status).toBe(200);
+    expect(sinks.previewPublishPost).toHaveBeenCalledWith(projectId, 'x', answers);
+    expect((await preview({ xAspect: 'square' })).status).toBe(400);
+    expect((await preview({ xFollowupText: 'x'.repeat(281) })).status).toBe(400);
+  });
+
   it('previews a post read-only and refuses a bad target or option', async () => {
     const res = await request(app).post(`${base}/publish/reddit/preview`).send({ subreddit: 'example' });
     expect(res.status).toBe(200);
