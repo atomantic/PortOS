@@ -36,7 +36,7 @@ import { autopilotEvents, AUTOPILOT_TERMINAL_TYPES } from '../pipeline/seriesAut
 import { cancelSeriesAutopilot, isAutopilotActive } from '../pipeline/seriesAutopilot/session.js';
 import { getSeries, ERR_NOT_FOUND as SERIES_NOT_FOUND } from '../pipeline/series.js';
 import { nullIfMissing } from '../../lib/codedError.js';
-import { MAX_REPLAN_ROUNDS, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creative/creativeDirectorPresets.js';
+import { MAX_REPLAN_ROUNDS, PLAN_STEP_TERMINAL_SUCCESS, RUN_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
 import { blockedStageReason, closeDeliverableStreak, exhaustedDeliverableStreak } from './deliverableGate.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { failedJobHold } from './sceneRetryPolicy.js';
@@ -390,7 +390,7 @@ async function plannerBlockedOnEmptyRuns(project) {
 async function enqueuePlannerOnce(project) {
   const projectId = project.id;
   const hasInflightPlanRun = (project.runs || []).some(
-    (r) => r.kind === 'plan' && r.status !== 'completed' && r.status !== 'failed',
+    (r) => r.kind === 'plan' && !RUN_TERMINAL_STATUSES.has(r.status),
   );
   if (hasInflightPlanRun || inflightPlanner.has(projectId)) return;
   if (await plannerBlockedOnEmptyRuns(project)) return;
@@ -678,13 +678,14 @@ async function handlePlanStepFailure(projectId, step) {
   }
   if (!project || project.status === 'paused' || project.status === 'failed') return;
   const rounds = project.plan?.replanRounds || 0;
-  if (rounds < (project.workspace === 'video' ? project.videoExecution?.limits?.maxReplans ?? 0 : MAX_REPLAN_ROUNDS) && !inflightPlanner.has(projectId)) {
+  const maxReplans = project.workspace === 'video' ? project.videoExecution?.limits?.maxReplans ?? 0 : MAX_REPLAN_ROUNDS;
+  if (rounds < maxReplans && !inflightPlanner.has(projectId)) {
     // MAX_REPLAN_ROUNDS alone cannot bound this path: `replanRounds` is bumped by
     // applyPlan, so a planner that never PATCHes leaves it at the same value and
     // this branch would re-fire forever (#4146). The empty-run gate is what
     // terminates that loop.
     if (await plannerBlockedOnEmptyRuns(project)) return;
-    console.log(`🔁 CD plan ${projectId}: step "${step.stepId}" failed — re-planning (round ${rounds + 1}/${MAX_REPLAN_ROUNDS})`);
+    console.log(`🔁 CD plan ${projectId}: step "${step.stepId}" failed — re-planning (round ${rounds + 1}/${maxReplans})`);
     inflightPlanner.add(projectId);
     await dispatchPlanner(projectId);
     return;

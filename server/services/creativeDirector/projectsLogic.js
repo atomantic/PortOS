@@ -18,7 +18,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { creativeDirectorVideoDraftSchema, creativeDirectorTreatmentSchema, creativeDirectorPlanSchema } from '../../lib/creative/creativeDirectorValidation.js';
-import { PROJECT_STATUSES, PROJECT_RUNNING_STATUSES, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creative/creativeDirectorPresets.js';
+import { PROJECT_STATUSES, PROJECT_RUNNING_STATUSES, PLAN_STEP_TERMINAL_SUCCESS, RUN_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { pickLlmRoutePinLayer } from '../../lib/llmRoutePin.js';
 import { localImageFilename } from '../../lib/localImageFilename.js';
@@ -26,9 +26,6 @@ import { sanitizeProjectForSync } from '../../lib/projectStoreKit.js';
 import { summarizeCreativeDirectorProject } from '../../lib/creative/creativeDirectorProjectSummary.js';
 import { isStr } from '../../lib/textUtils.js';
 import { interruptedScenePatch } from './sceneRetryPolicy.js';
-
-// Preserve the existing validation export for callers on the project-store surface.
-
 
 // Per-project AI model override (per-project CD provider/model pins). Stored on
 // the project record as `modelOverrides.{treatment,plan,evaluation}` — each an
@@ -125,14 +122,13 @@ export { mirrorTimestamp } from '../../lib/pgTimestamp.js';
 // the oldest TERMINAL entries. (DB backend stores runs[] inside the project
 // row's JSONB, so the same cap keeps that row from bloating too.)
 export const MAX_PERSISTED_RUNS = 200;
-const TERMINAL_RUN_STATUSES = new Set(['completed', 'failed']);
 
 export function trimRuns(runs) {
   if (!Array.isArray(runs)) return [];
   if (runs.length <= MAX_PERSISTED_RUNS) return runs;
   let inflightCount = 0;
   for (const r of runs) {
-    if (!(r && TERMINAL_RUN_STATUSES.has(r.status))) inflightCount += 1;
+    if (!(r && RUN_TERMINAL_STATUSES.has(r.status))) inflightCount += 1;
   }
   const terminalBudget = Math.max(0, MAX_PERSISTED_RUNS - inflightCount);
   // Walk backwards keeping every in-flight run + the most-recent `terminalBudget`
@@ -143,7 +139,7 @@ export function trimRuns(runs) {
   let terminalsKept = 0;
   for (let i = runs.length - 1; i >= 0; i -= 1) {
     const r = runs[i];
-    const isTerminal = r && TERMINAL_RUN_STATUSES.has(r.status);
+    const isTerminal = r && RUN_TERMINAL_STATUSES.has(r.status);
     if (!isTerminal) {
       kept.push(r);
     } else if (terminalsKept < terminalBudget) {
@@ -341,15 +337,6 @@ export function startingImageFilename(startingImageFile) {
   return localImageFilename(startingImageFile);
 }
 
-/**
- * Normalize a raw project record into the canonical stored shape for a sync
- * round-trip. Returns null for a non-object or a record without a usable id
- * (mirrors the other sanitizers' "drop on the floor" contract so a malformed
- * peer payload can't land). The project body (treatment/scenes/runs/scalars) is
- * passed through verbatim — it is all app-authored data — while the LWW key
- * (`updatedAt`) and the soft-delete trio are normalized so the wire/hash shape
- * is stable regardless of on-disk key position.
- */
 /**
  * LWW merge decision for one incoming project record against the local copy —
  * mirrors `mergeAuthorRecord` (services/authors/logic.js):
@@ -604,18 +591,6 @@ export function applyTreatment(project, treatmentInput, sourceRevisions) {
   };
 }
 
-/**
- * Validate + apply a production plan to a project (CDO Phase 2, #2184). Returns
- * the next record. Normalizes each step's runtime fields (status→pending unless
- * the agent supplied one, retryCount→0, result→null) and, on a RE-PLAN (a plan
- * already exists), PRESERVES the status/result/retryCount of any incoming step
- * whose `stepId` matches an already terminal-SUCCESS local step — so the bounded
- * re-planner can revise remaining steps without re-running work already done.
- * `plan.replanRounds` counts how many times a plan has been (re)written: 0 for
- * the first plan, +1 each subsequent one — the advance loop's MAX_REPLAN_ROUNDS
- * gate reads it. Flips a draft/planning project to `rendering` so the advance
- * loop starts executing; preserves paused/failed (a human parked it).
- */
 function validateVideoPlanSteps(project, steps) {
   if (steps.some((step) => step.toolName !== 'media_enqueueVideoJob')) {
     throw new ServerError('Video production plans support bounded media_enqueueVideoJob steps. Use the saved reference and audio choices for other media.', { status: 400, code: 'VIDEO_PLAN_TOOL_UNSUPPORTED' });
@@ -674,6 +649,18 @@ function normalizePlanStep(step, prior, { isVideo, isInvalidated }) {
   };
 }
 
+/**
+ * Validate + apply a production plan to a project (CDO Phase 2, #2184). Returns
+ * the next record. Normalizes each step's runtime fields (status→pending unless
+ * the agent supplied one, retryCount→0, result→null) and, on a RE-PLAN (a plan
+ * already exists), PRESERVES the status/result/retryCount of any incoming step
+ * whose `stepId` matches an already terminal-SUCCESS local step — so the bounded
+ * re-planner can revise remaining steps without re-running work already done.
+ * `plan.replanRounds` counts how many times a plan has been (re)written: 0 for
+ * the first plan, +1 each subsequent one — the advance loop's MAX_REPLAN_ROUNDS
+ * gate reads it. Flips a draft/planning project to `rendering` so the advance
+ * loop starts executing; preserves paused/failed (a human parked it).
+ */
 export function applyPlan(project, planInput, { expectedPlanningRunId, expectedUpdatedAt } = {}) {
   if (expectedPlanningRunId && (project.status !== 'planning' || project.updatedAt !== expectedUpdatedAt
       || project.runs?.findLast(run => run.kind === 'plan')?.runId !== expectedPlanningRunId
