@@ -247,6 +247,7 @@ export function SecurityTab() {
         <FormField label="New password" labelClassName="block text-sm text-port-text/85 mb-1">
           <input
             id="security-new"
+            aria-describedby="security-new-hint"
             type="password"
             autoComplete="new-password"
             minLength={8}
@@ -254,7 +255,7 @@ export function SecurityTab() {
             onChange={(e) => setNewPassword(e.target.value)}
             className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-port-text focus:border-port-accent focus:outline-hidden"
           />
-          <p className="text-xs text-port-text-muted mt-1">Minimum 8 characters.</p>
+          <p id="security-new-hint" className="text-xs text-port-text-muted mt-1">Minimum 8 characters.</p>
         </FormField>
         <FormField label="Confirm new password" labelClassName="block text-sm text-port-text/85 mb-1">
           <input

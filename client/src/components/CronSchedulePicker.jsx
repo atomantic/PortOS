@@ -213,6 +213,7 @@ function CronExpressionPicker({ value, onChange, className, showAdvanced, defaul
 
 function RecurrenceRulePicker({ value, onChange, className, showAdvanced = true, timezone }) {
   const [advanced, setAdvanced] = useState(showAdvanced);
+  const advancedContainerId = useId();
   const customCronId = useId();
   const anchorDateId = useId();
   const rule = normalizeRule(value);
@@ -353,12 +354,12 @@ function RecurrenceRulePicker({ value, onChange, className, showAdvanced = true,
       <p className="text-xs text-port-text-muted">{describeRecurrence(rule)}</p>
       {showAdvanced && rule.frequency !== 'custom' && (
         <>
-          <button type="button" onClick={() => setAdvanced(current => !current)} className="port-hit-target-24 text-xs text-port-text-muted underline decoration-dotted hover:text-port-text/85">
+          <button type="button" onClick={() => setAdvanced(current => !current)} aria-expanded={advanced} aria-controls={advancedContainerId} className="port-hit-target-24 text-xs text-port-text-muted underline decoration-dotted hover:text-port-text/85">
             {advanced ? 'Hide cron preview' : 'Show cron preview'}
           </button>
+          <p id={advancedContainerId} hidden={!advanced} className="text-[11px] text-port-text-subtle">Compatibility preview; anchored intervals run from the calendar rule.</p>
           {advanced && (
             <>
-              <p className="text-[11px] text-port-text-subtle">Compatibility preview; anchored intervals run from the calendar rule.</p>
               <p className="rounded border border-port-border/60 bg-port-bg/60 px-2 py-1.5 font-mono text-xs text-port-text-muted">{buildCronFromRecurrence(rule) || 'No equivalent cron preview'}</p>
             </>
           )}

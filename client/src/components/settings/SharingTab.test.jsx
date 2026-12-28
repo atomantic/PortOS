@@ -321,10 +321,12 @@ describe('SharingTab — bulk enable/disable and loading state', () => {
     const imgA = await screen.findByLabelText(/img-a/);
     await awaitEnabled(() => screen.getByLabelText('Display name'));
     fireEvent.click(screen.getByRole('button', { name: 'Enable all' }));
+    expect(screen.getByRole('status')).toHaveTextContent('2 ready models selected for sharing.');
     expect(imgA).toBeChecked();
     expect(screen.getByLabelText(/vid-a/)).toBeChecked();
     expect(screen.getByLabelText(/img-b/)).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Disable all' }));
+    expect(screen.getByRole('status')).toHaveTextContent('All models cleared from the sharing selection.');
     expect(imgA).not.toBeChecked();
     expect(screen.getByLabelText(/vid-a/)).not.toBeChecked();
   });

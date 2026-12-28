@@ -22,6 +22,7 @@ import {
   getDatadogInstances,
   getAppWorkTracker,
   updateApp,
+  upgradeAppTls,
 } from '../../services/apiApps.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 import { PORTOS_APP_ID } from '../../services/apiCore';
@@ -69,6 +70,7 @@ beforeEach(() => {
     source: 'origin',
   });
   updateApp.mockResolvedValue({});
+  upgradeAppTls.mockResolvedValue({ helperPath: 'lib/tailscale-https.js', snippet: 'startTls()', certDirHint: '/certs' });
 });
 
 afterEach(() => {
@@ -173,6 +175,31 @@ describe('EditAppDrawer tabbed layout', () => {
 });
 
 describe('EditAppDrawer unsaved changes', () => {
+  it('closes cleanly after the TLS upgrade persists its port', async () => {
+    const onClose = vi.fn();
+    renderDrawer({ app: { ...APP, uiPort: 3000 }, onClose });
+    await openTab('Ports & TLS');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade to TLS' }));
+    await waitFor(() => expect(upgradeAppTls).toHaveBeenCalledWith(APP.id, { tlsPort: 4000, force: false }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('group', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
+  });
+
+  it('keeps unrelated edits dirty and excludes the persisted TLS port from save', async () => {
+    renderDrawer({ app: { ...APP, uiPort: 3000 } });
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Updated App' } });
+    await openTab('Ports & TLS');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade to TLS' }));
+    await waitFor(() => expect(upgradeAppTls).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(updateApp).toHaveBeenCalledWith(APP.id, { name: 'Updated App' }, { silent: true }));
+  });
+
   it.each(['Close settings', 'Cancel'])('closes a clean drawer immediately via %s', async (action) => {
     const onClose = vi.fn();
     renderDrawer({ onClose });

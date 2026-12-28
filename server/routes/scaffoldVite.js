@@ -1,10 +1,10 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite, ensureDir, ensureDirs } from '../lib/fileUtils.js';
-import { CORS_SNIPPET, buildDevRunnerSnippet, readScaffoldVersions } from '../lib/scaffoldSnippets.js';
+import { CORS_SNIPPET, buildDevRunnerSnippet, buildServeUiSnippet, readScaffoldVersions } from '../lib/scaffoldSnippets.js';
 
 // The template is owned here so scaffolding never downloads and runs an unpinned generator.
-export async function scaffoldVite({ repoPath, dirName, template, uiPort, apiPort, addStep }) {
+export async function scaffoldVite({ repoPath, dirName, template, addStep }) {
   const withExpress = template === 'vite-express';
   // Generated apps start on the React and Vite versions PortOS itself pins and reviews.
   const versions = await readScaffoldVersions();
@@ -36,15 +36,23 @@ export async function scaffoldVite({ repoPath, dirName, template, uiPort, apiPor
   await atomicWrite(join(repoPath, 'package.json'), pkg);
   await writeFile(join(repoPath, '.gitignore'), 'node_modules\n.env\ndist\n');
 
-  // PM2 only exports VITE_PORT, which Vite ignores, so the config carries the allocated port.
   await writeFile(join(repoPath, 'vite.config.js'), `import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import ecosystem from './ecosystem.config.cjs';
 
 export default defineConfig({
   plugins: [react()],
   server: {
     host: '0.0.0.0',
-    port: ${uiPort}
+    port: Number(process.env.VITE_PORT) || ecosystem.PORTS.UI,
+    strictPort: true,
+    allowedHosts: ['.ts.net']${withExpress ? `,
+    proxy: {
+      '/api': {
+        target: \`http://127.0.0.1:\${process.env.PORT || ecosystem.PORTS.API}\`,
+        changeOrigin: true
+      }
+    }` : ''}
   }
 });
 `);
@@ -107,9 +115,11 @@ main {
     await ensureDirs([join(repoPath, 'server'), join(repoPath, 'scripts')]);
 
     await writeFile(join(repoPath, 'server', 'index.js'), `import express from 'express';
+import { extname, join } from 'node:path';
+import ecosystem from '../ecosystem.config.cjs';
 
 const app = express();
-const PORT = process.env.PORT || ${apiPort || 3001};
+const PORT = process.env.PORT || ecosystem.PORTS.API;
 
 ${CORS_SNIPPET}
 app.use(express.json());
@@ -117,6 +127,8 @@ app.use(express.json());
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
+
+${buildServeUiSnippet('dist')}
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(\`Server running on port \${PORT}\`);

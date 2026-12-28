@@ -104,6 +104,9 @@ describe('SecurityTab', () => {
     expect(screen.getByText('Set a password')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enable login' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
+    const newPassword = screen.getByLabelText('New password');
+    expect(newPassword).toHaveAttribute('aria-describedby', 'security-new-hint');
+    expect(document.getElementById(newPassword.getAttribute('aria-describedby'))).toHaveTextContent('Minimum 8 characters.');
   });
 
   it('keeps both password flows hidden when the status request rejects', async () => {

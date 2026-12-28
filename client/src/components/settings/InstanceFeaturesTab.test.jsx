@@ -426,6 +426,7 @@ describe('InstanceFeaturesTab', () => {
 
     try {
       render(<InstanceFeaturesTab />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('offline');
       const retry = await screen.findByRole('button', { name: 'Retry' });
       mock.getInstanceFeatures.mockResolvedValue({ features: [POST_FEATURE] });
       fireEvent.click(retry);

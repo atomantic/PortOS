@@ -273,7 +273,7 @@ export default function BackupFileRestoreModal({ snapshot, onClose, onStaged, on
               </ul>
             </div>
           )}
-          <p className="text-xs text-gray-500 mb-1">
+          <p role={preview.verification?.status === 'verified' ? undefined : 'status'} className="text-xs text-gray-500 mb-1">
             {preview.changedFiles?.length ?? 0} file(s) would change:
           </p>
           {preview.changedFiles?.length > 0 ? (

@@ -47,8 +47,8 @@ const MODES = [
   ['mcp-cover', 'Cover a Suno song (Suno MCP)'],
   ['mcp-extend', 'Extend a Suno song (Suno MCP)'],
 ];
-const SMALL_BTN = 'inline-flex min-h-9 items-center gap-1 rounded border border-port-border px-2 text-xs text-gray-200 hover:border-port-accent disabled:opacity-40 pointer-coarse:min-h-11';
-const CHIP = 'min-h-8 rounded-full border border-port-border px-2.5 text-xs text-gray-300 hover:border-port-accent aria-pressed:border-port-accent aria-pressed:bg-port-accent/20 aria-pressed:text-white pointer-coarse:min-h-11';
+const SMALL_BTN = 'inline-flex min-h-9 items-center gap-1 rounded border border-port-border px-2 text-xs text-port-text hover:border-port-accent disabled:opacity-40 pointer-coarse:min-h-11';
+const CHIP = 'min-h-8 rounded-full border border-port-border px-2.5 text-xs text-port-text hover:border-port-accent aria-pressed:border-port-accent aria-pressed:bg-port-accent/20 aria-pressed:text-port-text pointer-coarse:min-h-11';
 
 /** The clip rate that plays `importedBpm` at the session tempo, or null when it is unknown or more than 15% away. */
 export function tempoMatchRate(sessionBpm, importedBpm) {
@@ -57,16 +57,9 @@ export function tempoMatchRate(sessionBpm, importedBpm) {
   return Math.abs(rate - 1) <= TEMPO_MATCH_LIMIT ? Math.round(rate * 10000) / 10000 : null;
 }
 
-const upsertIngredient = (session, ingredient) => ({
-  ...session,
-  ingredients: session.ingredients.some((item) => item.id === ingredient.id)
-    ? session.ingredients.map((item) => (item.id === ingredient.id ? ingredient : item))
-    : [...session.ingredients, ingredient],
-});
-
 const failure = (frame, fallback) => new Error(String(frame?.error || frame?.message || fallback));
 
-export default function DawSunoDrawer({ open, onClose, session, live, flush, onEdit, onImportTake, openTrackId = null, onMergeTrack }) {
+export default function DawSunoDrawer({ open, onClose, session, live, flush, onSyncSession, onEdit, onImportTake, openTrackId = null, onMergeTrack }) {
   const lanes = session.lanes.filter((lane) => lane.kind !== 'lyrics');
   const loop = session.loopRange;
   const loopSeconds = loop ? loop.endSec - loop.startSec : 0;
@@ -158,7 +151,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
     const frame = await waitFor(dawBounceEventsUrl(jobId));
     if (frame.type !== 'complete') throw failure(frame, 'The bounce did not finish');
     const next = await prepareDawIngredient(session.id, { audioFilename: frame.result.audioFilename, range: loop, laneIds }, { silent: true });
-    onEdit((current) => upsertIngredient(current, next));
+    await onSyncSession();
     setIngredientId(next.id);
     setNotice('Ingredient ready. Check the prompt, then send it.');
   });
@@ -174,9 +167,9 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
     const submissionId = retry.current?.key === key ? retry.current.id : uuidv4();
     retry.current = { key, id: submissionId };
     const result = await submitDawSuno(session.id, { ...body, submissionId }, { silent: true });
+    if (result.ingredient) await onSyncSession();
     retry.current = null;
-    if (result.ingredient) onEdit((current) => upsertIngredient(current, result.ingredient));
-    else setResults((prev) => [...result.songs, ...prev.filter((song) => !result.songs.some((made) => made.id === song.id))]);
+    if (!result.ingredient) setResults((prev) => [...result.songs, ...prev.filter((song) => !result.songs.some((made) => made.id === song.id))]);
     setNotice(`${result.reused ? 'Already sent' : 'Sent'}: Suno made ${result.songs.length} private draft${result.songs.length === 1 ? '' : 's'}. Audition on Suno; import a keeper once it finishes.`);
   });
 
@@ -264,11 +257,11 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
 
   return (
     <Drawer open={open} onClose={busy ? () => setCloseRefused((times) => times + 1) : onClose} closeLabel="Close Suno" title="Suno" subtitle={session.title} size="md">
-      <div className="space-y-5 text-sm text-gray-300">
+      <div className="space-y-5 text-sm text-port-text">
         {!besideImport && status}
 
         <section aria-labelledby="daw-suno-ingredient" className="space-y-2">
-          <h3 id="daw-suno-ingredient" className="text-xs font-semibold uppercase tracking-wider text-gray-400">1 · Audio ingredient</h3>
+          <h3 id="daw-suno-ingredient" className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">1 · Audio ingredient</h3>
           <p>
             Loop range: {loop ? `${formatTimecode(loop.startSec)}–${formatTimecode(loop.endSec)} (${loopSeconds.toFixed(1)} s)` : 'none — set one in the timeline'}.
             {loop && !loopFits && ` Suno takes ${DAW_SUNO_INGREDIENT_MIN_SEC} to ${DAW_SUNO_INGREDIENT_MAX_SEC} s.`}
@@ -322,7 +315,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
         </section>
 
         <section aria-labelledby="daw-suno-prompt" className="space-y-2">
-          <h3 id="daw-suno-prompt" className="text-xs font-semibold uppercase tracking-wider text-gray-400">2 · Prompt</h3>
+          <h3 id="daw-suno-prompt" className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">2 · Prompt</h3>
           <div>
             <label htmlFor="daw-suno-mode" className={LABEL_CLASS}>Send as</label>
             <select id="daw-suno-mode" className={FIELD_CLASS} value={mode} onChange={(event) => setMode(event.target.value)}>
@@ -343,7 +336,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
           </div>
           <div>
             <span className={LABEL_CLASS}>Sent to Suno exactly ({style.length} / {DAW_SUNO_STYLE_MAX})</span>
-            <output aria-label="Style sent to Suno" className={`block whitespace-pre-wrap rounded border p-2 text-xs ${tooLong ? 'border-port-error text-port-error' : 'border-port-border text-gray-200'}`}>
+            <output aria-label="Style sent to Suno" className={`block whitespace-pre-wrap rounded border p-2 text-xs ${tooLong ? 'border-port-error text-port-error' : 'border-port-border text-port-text'}`}>
               {style || 'Write a style or keep a chip on.'}
             </output>
           </div>
@@ -370,7 +363,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
                   ))}
                 </div>
               )}
-              {sources?.length === 0 && <p className="text-xs text-gray-500">No lane in this session came from a Suno song. Paste a song link instead.</p>}
+              {sources?.length === 0 && <p className="text-xs text-port-text-muted">No lane in this session came from a Suno song. Paste a song link instead.</p>}
             </div>
           )}
           {mode === 'mcp-extend' && (
@@ -382,8 +375,8 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
         </section>
 
         <section aria-labelledby="daw-suno-send" className="space-y-2">
-          <h3 id="daw-suno-send" className="text-xs font-semibold uppercase tracking-wider text-gray-400">3 · Send</h3>
-          <p className="text-xs text-gray-500">
+          <h3 id="daw-suno-send" className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">3 · Send</h3>
+          <p className="text-xs text-port-text-muted">
             {upload
               ? 'PortOS uploads the selected ingredient in the PortOS Browser, where you are signed in to Suno, fills the form and presses Create. It stops if Suno asks for sign-in, a challenge, credits or a policy check. Upload only audio you have the rights to.'
               : 'Suno MCP sends the prompt from your connected account. Connect it in Music → Generate → Render → Suno.'}
@@ -398,11 +391,11 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
             </button>
             <a className={GHOST_BTN} href={SUNO_CREATE_URL} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /> Open Suno Create</a>
           </div>
-          <p className="text-xs text-gray-500">By hand: download an ingredient above, copy the prompt, and upload it on Suno Create yourself.</p>
+          <p className="text-xs text-port-text-muted">By hand: download an ingredient above, copy the prompt, and upload it on Suno Create yourself.</p>
         </section>
 
         <section aria-labelledby="daw-suno-results" className="space-y-2">
-          <h3 id="daw-suno-results" className="text-xs font-semibold uppercase tracking-wider text-gray-400">4 · Bring a result back</h3>
+          <h3 id="daw-suno-results" className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">4 · Bring a result back</h3>
           <div>
             <label htmlFor="daw-suno-target" className={LABEL_CLASS}>Import as</label>
             <select id="daw-suno-target" className={FIELD_CLASS} value={target} disabled={!!busy} onChange={(event) => setTakeOf(event.target.value)}>

@@ -166,7 +166,7 @@ export function TelegramTab() {
       />
       {/* Method Selector */}
       <div className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-4">
-        <p className="block text-sm text-gray-400">Integration Method</p>
+        <h2 className="block text-sm text-gray-400">Integration Method</h2>
         <div role="group" aria-label="Integration Method" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
             type="button"
@@ -217,13 +217,13 @@ export function TelegramTab() {
             <div className="text-sm">
               {tgStatus?.connected && (
                 <span className="flex items-center gap-2 text-port-success break-all">
-                  <span className="w-2 h-2 rounded-full bg-port-success shrink-0" />
+                  <span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-success shrink-0" />
                   @{tgStatus.botUsername}
                 </span>
               )}
               {tgStatus && !tgStatus.connected && tgStatus.hasToken && (
                 <span className="flex items-center gap-2 text-port-error">
-                  <span className="w-2 h-2 rounded-full bg-port-error shrink-0" />
+                  <span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-error shrink-0" />
                   Disconnected
                 </span>
               )}
@@ -324,12 +324,12 @@ export function TelegramTab() {
             <div className="text-sm">
               {tgStatus?.connected ? (
                 <span className="flex items-center gap-2 text-port-success">
-                  <span className="w-2 h-2 rounded-full bg-port-success" />
+                  <span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-success" />
                   @{tgStatus.botUsername}{tgStatus.hasChatId ? ' → chat configured' : ''}
                 </span>
               ) : (
                 <span className="flex items-center gap-2 text-port-warning">
-                  <span className="w-2 h-2 rounded-full bg-port-warning" />
+                  <span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-warning" />
                   Not connected
                 </span>
               )}
@@ -372,7 +372,7 @@ export function TelegramTab() {
       {/* Forward types (shared between both methods) */}
       {(tgStatus?.connected || availableForwardTypes === null) && (
         <div className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-2">
-          <p className="block text-sm text-gray-400">Forward Notification Types</p>
+          <h2 className="block text-sm text-gray-400">Forward Notification Types</h2>
           {availableForwardTypes === null ? (
             <p role="status" className="text-sm text-gray-400">Notification choices unavailable. Saved forwarding selections are unchanged. Reload to try again.</p>
           ) : (

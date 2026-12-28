@@ -113,6 +113,15 @@ describe('ApiAccessTab', () => {
     expect(screen.queryByText('Image Gen (A1111-compatible)')).toBeNull();
   });
 
+  it('announces saved API access settings and manual OpenAPI refreshes', async () => {
+    getSettings.mockResolvedValue({ apiAccess: { voice: { exposed: false, requireAuth: false } } });
+    await renderTab();
+    fireEvent.click(screen.getByLabelText('Expose on the network'));
+    expect(await screen.findByRole('status')).toHaveTextContent('API access setting saved.');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('OpenAPI spec refreshed.'));
+  });
+
   it('CONTRACT: toggling voice preserves retired SDAPI settings', async () => {
     // The server PUT /api/settings shallow-merges top-level keys, so the client
     // MUST send the full apiAccess map. Toggling voice must not wipe sdapi.

@@ -36,10 +36,10 @@ function bounceRequest({ scope, range, loopRange, format, destination, trackTitl
   };
 }
 
-export default function DawBounceDialog({ open, onClose, session, live, flush, onSavedToTrack, onOpenTrack }) {
+export default function DawBounceDialog({ open, onClose, session, live, flush, onBounceComplete, onOpenTrack }) {
   const [options, setOptions] = useState({ scope: 'mix', range: 'full', format: 'wav', destination: 'new', trackTitle: session.title, trackId: session.trackId ?? '' });
   const [tracks, setTracks] = useState(null);
-  const [job, setJob] = useState(null); // { jobId }
+  const [job, setJob] = useState(null); // { jobId, syncSession }
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   // A failed cancel request is not the job's error: the bounce is still running.
@@ -68,12 +68,13 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
     if (isTerminalSseFrame(latest)) setCancelError('');
     if (latest.type === 'complete') {
       setResult(latest.result);
-      // The track a bounce was saved to becomes the session's output track.
-      if (latest.result?.trackId) onSavedToTrack?.(latest.result.trackId);
+      job?.syncSession().catch(() => {
+        if (handledRef.current === key) setError('The bounce was saved, but the project could not be refreshed.');
+      });
     }
     else if (latest.type === 'canceled') setError('Bounce canceled');
     else if (latest.type === 'error') setError(String(latest.error || 'The bounce failed'));
-  }, [job?.jobId, latest]);
+  }, [job, latest]);
   useEffect(() => {
     if (running && closed && !isTerminalSseFrame(latest)) {
       setCancelError('');
@@ -82,6 +83,8 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
   }, [running, closed, latest]);
 
   const start = async () => {
+    handledRef.current = null;
+    setJob(null);
     setStarting(true);
     setError('');
     setCancelError('');
@@ -90,7 +93,8 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
       await flush();
       const { synthScores, problem } = bounceSynthScores(session, live);
       if (problem) throw new Error(problem);
-      setJob(await bounceDawSession(session.id, bounceRequest({ ...options, loopRange: session.loopRange, synthScores }), { silent: true }));
+      const { jobId } = await bounceDawSession(session.id, bounceRequest({ ...options, loopRange: session.loopRange, synthScores }), { silent: true });
+      setJob({ jobId, syncSession: onBounceComplete });
     } catch (err) {
       setError(err?.message || 'Could not start the bounce');
     } finally {
@@ -102,6 +106,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
     cancelDawBounce(job.jobId, { silent: true }).catch((err) => setCancelError(err?.message || 'The server did not accept the request'));
   };
   const close = () => {
+    handledRef.current = null;
     setJob(null);
     setResult(null);
     setError('');

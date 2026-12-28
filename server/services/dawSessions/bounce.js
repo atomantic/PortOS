@@ -122,7 +122,7 @@ async function publishBounce({ scratch, outputs, options, job, jobId, sessionId,
           const bounces = current.bounces ?? [];
           if (bounces.length >= 512) throw new ServerError('This session has reached its bounce history limit', { status: 409, code: 'DAW_BOUNCE_HISTORY_FULL' });
           if (bounces.some(item => item.id === jobId)) throw new ServerError('DAW bounce already exists', { status: 409, code: 'DAW_BOUNCE_CONFLICT' });
-          return { bounces: [...bounces, entry] };
+          return { bounces: [...bounces, entry], ...(trackFields.trackId ? { trackId: trackFields.trackId } : {}) };
         }, { client: musicMutationClient() });
       }
       return trackFields;

@@ -69,6 +69,14 @@ const renderTab = async () => {
 };
 
 describe('DatabaseTab sync and replacement', () => {
+  it('exposes a section heading and headings for both backends and migration', async () => {
+    await renderTab();
+    expect(screen.getByRole('heading', { level: 2, name: 'Database' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Docker' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Native' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Migration' })).toBeInTheDocument();
+  });
+
   it.each([[false, 'Install Native'], [true, 'Setup Native']])('names the Native setup action when installed is %s', async (installed, name) => {
     getDatabaseStatus.mockResolvedValue({ ...dbStatus, native: { ...dbStatus.native, installed } });
     render(<DatabaseTab />);

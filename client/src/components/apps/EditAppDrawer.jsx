@@ -39,7 +39,7 @@ const loadDatadogInstances = () => getDatadogInstances({ silent: true })
 export default function EditAppDrawer({ app, onClose, onSave }) {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useDrawerTab('appTab', 'general', TAB_IDS);
-  const [initialForm] = useState(() => buildInitialAppForm(app));
+  const [initialForm, setInitialForm] = useState(() => buildInitialAppForm(app));
   const [formData, setFormData] = useState(initialForm);
   const { features: instanceFeatures, error: instanceFeaturesError } = useInstanceFeatures();
   const [saving, setSaving] = useState(false);
@@ -181,7 +181,12 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
 
           {activeTab === 'ports' && (
             showPorts
-              ? <PortsTlsTab app={app} formData={formData} setFormData={setFormData} />
+              ? <PortsTlsTab
+                app={app}
+                formData={formData}
+                setFormData={setFormData}
+                onTlsUpgraded={(port) => setInitialForm(prev => ({ ...prev, tlsPort: String(port) }))}
+              />
               : <p className="text-sm text-port-text-muted">To configure launch ports for this app, select “Use the app’s own commands” under Commands.</p>
           )}
 

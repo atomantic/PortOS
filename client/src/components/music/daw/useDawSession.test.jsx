@@ -4,6 +4,7 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 import useDawSession from './useDawSession.js';
 import DawWorkspace from './DawWorkspace.jsx';
 import { getDawSession, patchDawSession } from '../../../services/apiDaw.js';
+import { repointSessionTrack } from '../../../../../server/lib/daw/dawRepoint.js';
 
 const socketListeners = new Map();
 
@@ -235,6 +236,124 @@ describe('useDawSession live sync, optimistic revisions, and conflict recovery',
     );
     expect(result.current.conflict).toBeNull();
     expect(result.current.save.status).toBe('saved');
+  });
+
+  it.each([
+    ['bounce to track', { trackId: 'saved-track', bounces: [{ audioFilename: 'mix.wav' }] }, false],
+    ['ingredient prepare', { ingredients: [{ id: 'ingredient' }], bounces: [{ audioFilename: 'mix.wav' }] }, true],
+    ['browser upload', { ingredients: [{ id: 'ingredient', songIds: ['draft'] }] }, false],
+  ])('quietly adopts the server revision for %s', async (_action, mutation, socketFirst) => {
+    const saved = makeSession({ ...mutation, revision: 3, updatedAt: '2026-12-01T00:02:00.000Z' });
+    getDawSession.mockResolvedValueOnce(makeSession()).mockResolvedValue(saved);
+    patchDawSession.mockResolvedValue(makeSession({ revision: 4 }));
+
+    const { result } = renderHook(() => useDawSession(SESSION_ID));
+    await waitFor(() => expect(result.current.session?.revision).toBe(1));
+
+    if (socketFirst) await act(async () => emitDawChanged({ id: SESSION_ID, revision: 2 }));
+    await act(async () => { await result.current.syncFromServer(); });
+    act(() => emitDawChanged({ id: SESSION_ID, revision: 3 }));
+    expect(result.current.session).toMatchObject({ ...mutation, revision: 3 });
+    expect(result.current.conflict).toBeNull();
+    await act(async () => { await result.current.flush(); });
+    expect(patchDawSession).not.toHaveBeenCalled();
+
+    act(() => result.current.edit({ bpm: 125 }));
+    await act(async () => { await result.current.flush(); });
+    expect(patchDawSession).toHaveBeenCalledWith(
+      SESSION_ID, expect.objectContaining({ bpm: 125, expectedRevision: 3 }), { silent: true },
+    );
+  });
+
+  it.each([
+    ['merge response first', false, null],
+    ['merge socket first', true, null],
+    ['merge socket includes a separate edit', true, 'Another title'],
+  ])('repoints undo history when the %s', async (_case, socketFirst, remoteTitle) => {
+    const original = makeSession({ trackId: 'removed' });
+    const edited = { ...original, bpm: 125, revision: 2 };
+    const merged = {
+      ...edited, trackId: 'kept', revision: 3, updatedAt: '2026-12-01T00:02:00.000Z',
+      ...(remoteTitle ? { title: remoteTitle } : {}),
+    };
+    getDawSession.mockResolvedValueOnce(original).mockResolvedValue(merged);
+    patchDawSession.mockResolvedValueOnce(edited).mockResolvedValue({ ...merged, revision: 4 });
+    const { result } = renderHook(() => useDawSession(SESSION_ID));
+    await waitFor(() => expect(result.current.session).toBe(original));
+    act(() => result.current.edit({ bpm: 125 }));
+    await act(async () => { await result.current.flush(); });
+    patchDawSession.mockClear();
+
+    const rewrite = (current) => {
+      const patch = repointSessionTrack(current, 'removed', 'kept');
+      return patch ? { ...current, ...patch } : current;
+    };
+    if (socketFirst) await act(async () => emitDawChanged({ id: SESSION_ID, revision: 3 }));
+    await act(async () => { await result.current.syncFromServer({ rewrite }); });
+    act(() => emitDawChanged({ id: SESSION_ID, revision: 3 }));
+    await act(async () => { await result.current.flush(); });
+    expect(result.current.session).toBe(merged);
+    expect(result.current.conflict).toBeNull();
+    expect(patchDawSession).not.toHaveBeenCalled();
+
+    if (remoteTitle) {
+      act(() => result.current.undo());
+      expect(result.current.session).toMatchObject({ trackId: 'kept', title: original.title, bpm: 125 });
+    }
+    act(() => result.current.undo());
+    expect(result.current.session).toMatchObject({ trackId: 'kept', bpm: 120 });
+    expect(result.current.canUndo).toBe(false);
+    await act(async () => { await result.current.flush(); });
+    expect(patchDawSession).toHaveBeenCalledWith(
+      SESSION_ID, expect.objectContaining({ trackId: 'kept', bpm: 120, expectedRevision: 3 }), { silent: true },
+    );
+  });
+
+  it('preserves edits made while a mutation refresh is in flight', async () => {
+    const original = makeSession();
+    const bounced = makeSession({ trackId: 'output', revision: 2 });
+    const response = Promise.withResolvers();
+    getDawSession.mockResolvedValueOnce(original).mockReturnValueOnce(response.promise);
+    const { result } = renderHook(() => useDawSession(SESSION_ID));
+    await waitFor(() => expect(result.current.session).toBe(original));
+
+    const refresh = result.current.syncFromServer();
+    await act(async () => {
+      result.current.edit({ bpm: 142 });
+      response.resolve(bounced);
+      await refresh;
+    });
+
+    expect(result.current.session.bpm).toBe(142);
+    expect(result.current.conflict).toMatchObject({ revision: 2 });
+    expect(patchDawSession).not.toHaveBeenCalled();
+  });
+
+  it('discards a mutation refresh from a previous visit to the same session', async () => {
+    const original = makeSession();
+    const refreshed = makeSession({ bpm: 125, revision: 2 });
+    const secondId = 'daw-22222222-2222-4222-8222-222222222222';
+    const response = Promise.withResolvers();
+    getDawSession.mockResolvedValueOnce(original).mockReturnValueOnce(response.promise)
+      .mockResolvedValueOnce(makeSession({ id: secondId })).mockResolvedValueOnce(refreshed);
+    const { result, rerender } = renderHook(({ id }) => useDawSession(id), { initialProps: { id: SESSION_ID } });
+    await waitFor(() => expect(result.current.session).toBe(original));
+    const previousSync = result.current.syncFromServer;
+    const pending = previousSync();
+
+    rerender({ id: secondId });
+    await waitFor(() => expect(result.current.session?.id).toBe(secondId));
+    rerender({ id: SESSION_ID });
+    await waitFor(() => expect(result.current.session).toBe(refreshed));
+    await act(async () => {
+      response.resolve(makeSession({ trackId: 'old output', revision: 3 }));
+      expect(await pending).toBe(false);
+      expect(await previousSync()).toBe(false);
+    });
+
+    expect(result.current.session).toBe(refreshed);
+    expect(getDawSession).toHaveBeenCalledTimes(4);
+    expect(patchDawSession).not.toHaveBeenCalled();
   });
 
   it('renders the header attribution badge and conflict actions in DawWorkspace', async () => {

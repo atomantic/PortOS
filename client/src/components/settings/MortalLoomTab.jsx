@@ -84,7 +84,7 @@ function RecoveryCopies({ status, disabled, refreshStatus }) {
   };
   return (
     <section className="space-y-2 border-t border-port-border pt-3">
-      <h4 className="text-sm font-semibold">Private recovery copies</h4>
+      <h3 className="text-sm font-semibold">Private recovery copies</h3>
       <p className="text-xs text-gray-400">PortOS keeps the previous file before each save. Restoring replaces the shared file, not just one record.</p>
       {!status.revision && <p className="text-xs text-port-warning">PortOS cannot verify that it is safe to replace the shared file. Download a verified copy and use Restore from File in MortalLoom, or recheck sync here.</p>}
       <ul className="space-y-1">
@@ -215,7 +215,7 @@ export function MortalLoomTab() {
       />
       <div className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-5">
         <div>
-          <h3 className="text-lg font-semibold text-white mb-1">MortalLoom iCloud Sync</h3>
+          <h2 className="text-lg font-semibold text-white mb-1">MortalLoom iCloud Sync</h2>
           <p className="text-sm text-gray-400">
             Share Goals and {WORKSPACES.health.label} data with the MortalLoom iOS/macOS app. MortalLoom writes
             a canonical <code className="text-port-accent">MortalLoom.json</code> to its iCloud
@@ -291,7 +291,7 @@ export function MortalLoomTab() {
 
       <div className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-white">iCloud file status</h3>
+          <h2 className="text-sm font-semibold text-white">iCloud file status</h2>
           {status && <button type="button" disabled={saveDisabled} onClick={refreshStatus}
             className="rounded border border-port-border px-3 py-2 text-xs hover:border-port-accent disabled:opacity-50">
             Recheck status
