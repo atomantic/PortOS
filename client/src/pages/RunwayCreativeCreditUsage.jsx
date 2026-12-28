@@ -17,7 +17,7 @@ export default function RunwayCreativeCreditUsage({ usage, listedIds, busy, onRe
         Credits used on this computer
         <span>{creditsText(usage.used)}</span>
       </h3>
-      <p className="text-port-muted">
+      <p className="text-port-text-muted">
         {runwayCreditsDetail(usage)}{usage.since ? ` · since ${formatDateTime(usage.since)}` : ''}. These are the quotes received at submit; Runway&apos;s billing page is the source of truth.
       </p>
       <details open={usage.recent.some((job) => job.status === 'submitted' && retrievable(job))}>
@@ -26,7 +26,7 @@ export default function RunwayCreativeCreditUsage({ usage, listedIds, busy, onRe
           {usage.recent.map((job) => (
             <li key={job.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <span className="min-w-0 break-words">{`${job.model} · ${job.kind} · ${STATUS_LABELS[job.status] ?? job.status} · ${formatDateTime(job.at)}`}</span>
-              <span className="flex items-center gap-3 text-port-muted">
+              <span className="flex items-center gap-3 text-port-text-muted">
                 {creditsText(job.credits)}
                 {retrievable(job) && (
                   <button type="button" className="port-btn port-btn-secondary" disabled={busy} aria-label={`Retrieve ${job.model} ${job.kind} from ${formatDateTime(job.at)}`} onClick={() => onRetrieve(job)}>Retrieve</button>
