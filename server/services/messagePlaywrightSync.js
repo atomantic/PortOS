@@ -95,6 +95,10 @@ const pageLocks = { outlook: createMutex(), teams: createMutex(), gmail: createM
 
 const LIST_SELECTORS = { outlook: outlookRowSelector, teams: teamsMessageSelector };
 
+// A tab that never reached the site shows Chrome's error page, or stays blank. Its address is not http(s).
+const PAGE_NOT_LOADED_ERROR = 'The page did not load in the browser. Check the connection and sync again.';
+const isLoadedPage = page => /^https?:/.test(page?.url || '');
+
 async function listSelectorFor(type) {
   const { [type]: selectors } = await getSelectors();
   return LIST_SELECTORS[type]?.(selectors || {}) ?? null;
@@ -150,7 +154,7 @@ export async function openProviderPage(type, url, { waitForList = true } = {}) {
     const opened = openedPages.get(type);
     // Leave the tab alone once the person has taken it to an unrelated site.
     const reusable = !onSite && opened
-      && tabs.find(tab => tab.id === opened.id && (isAuthPage(tab) || matchesTargetOrigin(tab.url, opened.url)));
+      && tabs.find(tab => tab.id === opened.id && (isAuthPage(tab) || !isLoadedPage(tab) || matchesTargetOrigin(tab.url, opened.url)));
     const page = reusable || await findOrOpenPage(url);
     if (!page?.id) return page;
 
@@ -159,8 +163,9 @@ export async function openProviderPage(type, url, { waitForList = true } = {}) {
     const needsList = waitForList && !listSeen;
     const settled = await waitForProviderPage(page, needsList ? await listSelectorFor(type) : null);
     if (settled && (isOpened || !onSite)) {
-      // An empty mailbox never shows the list, so a full wait counts as seen.
-      openedPages.set(type, { id: page.id, url: settled.url, listSeen: listSeen || (needsList && !isAuthPage(settled)) });
+      // An empty mailbox never shows the list, so a full wait counts as seen. A tab that did not load did not show it.
+      const loaded = isLoadedPage(settled);
+      openedPages.set(type, { id: page.id, url: loaded ? settled.url : url, listSeen: listSeen || (needsList && loaded && !isAuthPage(settled)) });
     }
     return settled;
   });
@@ -204,6 +209,11 @@ export async function syncPlaywright(account, cache, io, options = {}) {
     console.log(`📧 Auth required for ${account.type} — login page detected`);
     emitToOperatorsOn(io, 'messages:sync:auth-required', { accountId: account.id });
     return { messages: [], status: 'auth-required' };
+  }
+
+  if (!isLoadedPage(page)) {
+    console.log(`📧 ${account.type} page did not load — reading it would show an empty list`);
+    return { messages: [], status: 'extraction-failed', error: PAGE_NOT_LOADED_ERROR };
   }
 
   // Load selectors for this provider
@@ -735,6 +745,10 @@ export async function testSelectors(provider) {
 
   if (isAuthPage(page)) {
     return { provider, results: {}, status: 'auth-required', error: 'Login required — sign into the provider first' };
+  }
+
+  if (!isLoadedPage(page)) {
+    return { provider, results: {}, status: 'page-not-loaded', error: PAGE_NOT_LOADED_ERROR };
   }
 
   const allSelectors = await getSelectors({ strict: true });

@@ -174,3 +174,35 @@ describe('browser message sync, signed in', () => {
     expect(chrome.tabs).toHaveLength(1);
   });
 });
+
+describe('browser message sync, page did not load', () => {
+  const ERROR_PAGE = 'chrome-error://chromewebdata/';
+  const failedLoad = () => ({ url: ERROR_PAGE });
+  const reason = 'The page did not load in the browser. Check the connection and sync again.';
+
+  it('reports extraction-failed for a tab that stays on the error page, then reads the list in the same tab', async () => {
+    chrome.load = failedLoad;
+    expect(await finish(sync.syncPlaywright(teams, cache()))).toMatchObject({ status: 'extraction-failed', messages: [], error: reason });
+
+    chrome.load = tab => ({ url: tab.target, rows: ROWS });
+    expect(await finish(sync.syncPlaywright(teams, cache()))).toMatchObject({ status: 'success', messages: [expect.any(Object)] });
+    expect(chrome.tabs).toHaveLength(1);
+  });
+
+  it('waits for the list after a failed load, even when it appears 3 seconds late', async () => {
+    chrome.load = failedLoad;
+    await finish(sync.syncPlaywright(teams, cache()));
+
+    const retryAt = Date.now();
+    chrome.load = tab => ({ url: tab.target, rows: Date.now() - retryAt >= 3_000 ? ROWS : [] });
+    const result = await finish(sync.syncPlaywright(teams, cache()));
+    expect(result).toMatchObject({ status: 'success', messages: [expect.any(Object)] });
+    expect(chrome.tabs).toHaveLength(1);
+  });
+
+  it('reports page-not-loaded from Test instead of blaming the selectors', async () => {
+    chrome.load = failedLoad;
+    expect(await finish(sync.testSelectors('outlook'))).toEqual({ provider: 'outlook', results: {}, status: 'page-not-loaded', error: reason });
+    expect(chrome.tabs).toHaveLength(1);
+  });
+});
