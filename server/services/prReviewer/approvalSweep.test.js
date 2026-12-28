@@ -74,6 +74,7 @@ vi.mock('../apps.js', () => ({
 
 import { MAX_CONCURRENT_SWEEP_APPS, sweepPendingApprovals } from './approvalSweep.js';
 import {
+  MAX_CONCURRENT_FORGE_READS,
   MAX_CONCURRENT_PULL_REQUESTS,
   MAX_PENDING_APPROVAL_TICKS,
   processPendingApprovals,
@@ -330,19 +331,25 @@ describe('approvalSweep bounded concurrency', () => {
     expect(removeNotificationMock).toHaveBeenCalledTimes(warningCount);
   });
 
-  it('reuses PR metadata fetched for warning checks during the approval loop', async () => {
-    const pr7 = pullRequest(7, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
-    const app = createApp(1, [approvalFor(pr7)]);
+  it('re-reads PR authority state at approval evaluation when warning removal observes CLOSED and the PR reopens', async () => {
+    const pr7Open = pullRequest(7, { state: 'OPEN', statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
+    const pr7Closed = { ...pr7Open, state: 'CLOSED' };
+    const app = createApp(1, [approvalFor(pr7Open)]);
     apps.set(app.id, app);
     getNotificationsMock.mockResolvedValue([
       { id: 'warn-7', type: 'agent_warning', metadata: { appId: app.id, issueWatcherPrNumber: 7 } },
     ]);
 
+    let currentPrState = 'CLOSED';
     let prViewCalls = 0;
+    removeNotificationMock.mockImplementation(async (id) => {
+      if (id === 'warn-7') currentPrState = 'OPEN';
+      return true;
+    });
     execGhMock.mockImplementation(async (args) => {
       if (args[0] === 'pr' && args[1] === 'view') {
         prViewCalls += 1;
-        return JSON.stringify(pr7);
+        return JSON.stringify(currentPrState === 'CLOSED' ? pr7Closed : pr7Open);
       }
       if (args[0] === 'pr' && args[1] === 'diff') return DIFF;
       return '{}';
@@ -351,16 +358,83 @@ describe('approvalSweep bounded concurrency', () => {
     const ctx = { cwd: app.repoPath, env: {}, host: 'github.com', repoSpec: 'o/app-1', repoFullName: 'o/app-1' };
     await processPendingApprovals(app, ctx);
 
-    // 1 initial cached read shared by warning + approval, plus 1 fresh read inside
-    // assessCurrentPullRequest's compareCurrent() verification.
-    expect(prViewCalls).toBe(2);
-    expect(removeNotificationMock).not.toHaveBeenCalled();
+    // 1 warning view (CLOSED) + 1 fresh approval view (OPEN) + 1 compareCurrent() view inside assessCurrentPullRequest.
+    expect(prViewCalls).toBe(3);
+    expect(removeNotificationMock).toHaveBeenCalledWith('warn-7');
     expect(apps.get(app.id).issueWatcherState.approvedPullRequests).toEqual([
       expect.objectContaining({ number: 7, ticks: 1 }),
     ]);
   });
 
-  it('fetches readPullRequest and readDiff in parallel, and runs assessCurrentPullRequest and eligibilityFactsStillCurrent in parallel', async () => {
+  it('immediately revokes legacy armed auto-merge before fetching PR diff on both success and failure', async () => {
+    // Sub-case A: revocation succeeds — --disable-auto must finish before pr diff starts.
+    const prSuccess = pullRequest(7, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
+    const appA = createApp(1, [approvalFor(prSuccess, { autoMergeEnabled: true })]);
+    apps.set(appA.id, appA);
+
+    const events = [];
+    let disableAutoCompleted = false;
+    execGhMock.mockImplementation(async (args) => {
+      if (args[0] === 'pr' && args[1] === 'view') {
+        events.push('view');
+        return JSON.stringify(prSuccess);
+      }
+      if (args[0] === 'pr' && args[1] === 'merge' && args.includes('--disable-auto')) {
+        events.push('disable-auto:start');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        disableAutoCompleted = true;
+        events.push('disable-auto:end');
+        return '';
+      }
+      if (args[0] === 'pr' && args[1] === 'diff') {
+        events.push(disableAutoCompleted ? 'diff:after-revoke' : 'diff:before-revoke');
+        return DIFF;
+      }
+      return '{}';
+    });
+
+    const ctxA = { cwd: appA.repoPath, env: {}, host: 'github.com', repoSpec: 'o/app-1', repoFullName: 'o/app-1' };
+    await processPendingApprovals(appA, ctxA);
+
+    expect(events.slice(0, 4)).toEqual(['view', 'disable-auto:start', 'disable-auto:end', 'diff:after-revoke']);
+    expect(events).not.toContain('diff:before-revoke');
+    expect(apps.get(appA.id).issueWatcherState.approvedPullRequests).toEqual([
+      expect.objectContaining({ number: 7, autoMergeEnabled: false, ticks: 1 }),
+    ]);
+
+    // Sub-case B: revocation fails — pr diff must never be fetched at all.
+    const prFail = pullRequest(8, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
+    const appB = createApp(2, [approvalFor(prFail, { autoMergeEnabled: true })]);
+    apps.set(appB.id, appB);
+
+    const failEvents = [];
+    execGhMock.mockImplementation(async (args) => {
+      if (args[0] === 'pr' && args[1] === 'view') {
+        failEvents.push('view');
+        return JSON.stringify(prFail);
+      }
+      if (args[0] === 'pr' && args[1] === 'merge' && args.includes('--disable-auto')) {
+        failEvents.push('disable-auto');
+        throw new Error('auto-merge revoke failed');
+      }
+      if (args[0] === 'pr' && args[1] === 'diff') {
+        failEvents.push('diff');
+        return DIFF;
+      }
+      return '{}';
+    });
+
+    const ctxB = { cwd: appB.repoPath, env: {}, host: 'github.com', repoSpec: 'o/app-2', repoFullName: 'o/app-2' };
+    await processPendingApprovals(appB, ctxB);
+
+    expect(failEvents).toEqual(['view', 'disable-auto']);
+    expect(replaceByMetadataMock).toHaveBeenCalledTimes(1);
+    expect(apps.get(appB.id).issueWatcherState.approvedPullRequests).toEqual([
+      expect.objectContaining({ number: 8, autoMergeEnabled: true, autoMergeRevocationFailed: true }),
+    ]);
+  });
+
+  it('runs assessCurrentPullRequest and eligibilityFactsStillCurrent in parallel after fresh readPullRequest and readDiff', async () => {
     const pr = pullRequest(7, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
     const approval = approvalFor(pr, {
       eligibilityFacts: {
@@ -374,18 +448,11 @@ describe('approvalSweep bounded concurrency', () => {
     const app = createApp(1, [approval]);
     apps.set(app.id, app);
 
-    const viewDiffBarrier = createBarrier(2);
     const assessEligibilityBarrier = createBarrier(2);
 
     execGhMock.mockImplementation(async (args) => {
-      if (args[0] === 'pr' && args[1] === 'view') {
-        await viewDiffBarrier.arrive();
-        return JSON.stringify(pr);
-      }
-      if (args[0] === 'pr' && args[1] === 'diff') {
-        await viewDiffBarrier.arrive();
-        return DIFF;
-      }
+      if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify(pr);
+      if (args[0] === 'pr' && args[1] === 'diff') return DIFF;
       if (args[0] === 'api' && args.some((arg) => String(arg).endsWith('/issues/42'))) {
         await assessEligibilityBarrier.arrive();
         return JSON.stringify({ number: 42, state: 'open', assignees: [{ login: 'contributor' }] });
@@ -499,6 +566,62 @@ describe('approvalSweep bounded concurrency', () => {
     expect(apps.get('app-2').issueWatcherState.approvedPullRequests).toEqual([]);
   });
 
+  it('serializes mergePR by actual repository when multiple apps share the same repo while allowing distinct repos concurrently', async () => {
+    const pr1 = pullRequest(1);
+    const pr2 = pullRequest(2);
+    const pr3 = pullRequest(3);
+    apps.set('app-shared-a', { ...createApp(1, [approvalFor(pr1)]), id: 'app-shared-a', repoPath: '/repos/shared-a' });
+    apps.set('app-shared-b', { ...createApp(2, [approvalFor(pr2)]), id: 'app-shared-b', repoPath: '/repos/shared-b' });
+    apps.set('app-other', { ...createApp(3, [approvalFor(pr3)]), id: 'app-other', repoPath: '/repos/other' });
+
+    getOriginInfoMock.mockImplementation(async (repoPath) => {
+      if (repoPath === '/repos/shared-a' || repoPath === '/repos/shared-b') {
+        return { hasOrigin: true, host: 'github.com', owner: 'o', repo: 'shared-repo', fullName: 'o/shared-repo', isGithub: true };
+      }
+      return { hasOrigin: true, host: 'github.com', owner: 'o', repo: 'other-repo', fullName: 'o/other-repo', isGithub: true };
+    });
+
+    const allPrs = new Map([[1, pr1], [2, pr2], [3, pr3]]);
+    execGhMock.mockImplementation(async (args) => {
+      if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify(allPrs.get(Number(args[2])));
+      if (args[0] === 'pr' && args[1] === 'diff') return DIFF;
+      return '{}';
+    });
+
+    const activeByActualRepo = new Map();
+    const peakByActualRepo = new Map();
+    let totalActive = 0;
+    let peakTotalActive = 0;
+    const distinctRepoBarrier = createBarrier(2);
+    const seenDistinctRepos = new Set();
+
+    mergePrMock.mockImplementation(async (repoPath) => {
+      const actualRepo = repoPath.startsWith('/repos/shared-') ? 'o/shared-repo' : 'o/other-repo';
+      const nextActive = (activeByActualRepo.get(actualRepo) || 0) + 1;
+      activeByActualRepo.set(actualRepo, nextActive);
+      peakByActualRepo.set(actualRepo, Math.max(peakByActualRepo.get(actualRepo) || 0, nextActive));
+      totalActive += 1;
+      peakTotalActive = Math.max(peakTotalActive, totalActive);
+
+      if (!seenDistinctRepos.has(actualRepo)) {
+        seenDistinctRepos.add(actualRepo);
+        await distinctRepoBarrier.arrive();
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15));
+
+      activeByActualRepo.set(actualRepo, activeByActualRepo.get(actualRepo) - 1);
+      totalActive -= 1;
+      return { success: true };
+    });
+
+    await sweepPendingApprovals();
+
+    expect(mergePrMock).toHaveBeenCalledTimes(3);
+    expect(peakByActualRepo.get('o/shared-repo')).toBe(1);
+    expect(peakByActualRepo.get('o/other-repo')).toBe(1);
+    expect(peakTotalActive).toBe(2);
+  });
+
   it('serializes updatePullRequestBranch per app when multiple approvals require rebase', async () => {
     const prs = [11, 12, 13].map((num) => pullRequest(num));
     const app = createApp(1, prs.map((pr) => approvalFor(pr, { rebaseRequired: true })));
@@ -596,7 +719,7 @@ describe('approvalSweep bounded concurrency', () => {
     expect(apps.get(app.id).issueWatcherState.approvedPullRequests).toEqual([]);
   });
 
-  it('achieves bounded parallel speedup on a 10-app x (2 warnings + 4 approvals) workload', async () => {
+  it('bounds unqueued view/diff traffic across nested app and PR concurrency on a 10-app x (2 warnings + 4 approvals) workload', async () => {
     const appCount = 10;
     const warningsPerApp = 2;
     const approvalsPerApp = 4;
@@ -613,7 +736,6 @@ describe('approvalSweep bounded concurrency', () => {
         approvals.push(approvalFor(pr, { ticks: MAX_PENDING_APPROVAL_TICKS - 2 }));
       }
       for (let wIdx = 1; wIdx <= warningsPerApp; wIdx++) {
-        // First warning overlaps with approval #1 (tests cache reuse), second is a separate closed PR.
         const number = wIdx === 1 ? appIdx * 100 + 1 : appIdx * 100 + 50 + wIdx;
         if (!prByKey.has(`${appId}:${number}`)) {
           prByKey.set(`${appId}:${number}`, pullRequest(number, { state: 'CLOSED' }));
@@ -628,7 +750,7 @@ describe('approvalSweep bounded concurrency', () => {
     }
     getNotificationsMock.mockResolvedValue(notifications);
 
-    const ioDelayMs = 15;
+    const ioDelayMs = 10;
     let ghCalls = 0;
     let activeGhCalls = 0;
     let peakGhCalls = 0;
@@ -646,16 +768,13 @@ describe('approvalSweep bounded concurrency', () => {
       return '{}';
     });
 
-    const startedAt = Date.now();
     await sweepPendingApprovals();
-    const elapsedMs = Date.now() - startedAt;
 
-    // Per app: 2 warning pr views + (4 approval pr views - 1 cached from warning) + 4 approval pr diffs
-    // + 4 * 2 fresh compareCurrent() reads inside assessCurrentPullRequest = 17 gh calls per app (170 total).
-    expect(ghCalls).toBe(appCount * (warningsPerApp + approvalsPerApp * 4 - 1));
-    expect(peakGhCalls).toBeGreaterThan(1);
-    expect(peakGhCalls).toBeLessThanOrEqual(MAX_CONCURRENT_SWEEP_APPS * MAX_CONCURRENT_PULL_REQUESTS * 2);
-    expect(elapsedMs).toBeLessThan((ghCalls * ioDelayMs) / 4);
+    // Per app: 2 warning pr views + 4 fresh approval pr views + 4 approval pr diffs
+    // + 4 * 2 fresh compareCurrent() reads inside assessCurrentPullRequest = 18 gh calls per app (180 total).
+    expect(ghCalls).toBe(appCount * (warningsPerApp + approvalsPerApp * 4));
+    // Nested app x PR concurrency never multiplies unqueued view/diff calls beyond MAX_CONCURRENT_FORGE_READS.
+    expect(peakGhCalls).toBe(MAX_CONCURRENT_FORGE_READS);
     expect(removeNotificationMock).toHaveBeenCalledTimes(appCount);
   });
 });

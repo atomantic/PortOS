@@ -1,4 +1,5 @@
 /** Recheck screened pull requests and advance fresh and previously queued approvals through CI, rebase, and merge. */
+import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { MODEL_ABUSE_GUARD_MAX_INPUT_CHARS, issuePrerequisiteWaived, linkedIssueAssignmentFact, linkedIssueAssignmentsAllowReview, linkedIssueIntentFingerprint } from '../../lib/modelAbuseGuard.js';
@@ -22,18 +23,27 @@ export const MAX_PENDING_APPROVAL_TICKS = 12;
 
 export const MAX_CONCURRENT_PULL_REQUESTS = 3;
 
+// Cap simultaneous unqueued `gh pr view` / `gh pr diff` reads across nested
+// app and PR concurrency so multi-app sweeps do not multiply GitHub CLI traffic.
+export const MAX_CONCURRENT_FORGE_READS = 3;
+
+const forgeReadGate = createConcurrencyGate(MAX_CONCURRENT_FORGE_READS);
+
+const readPullRequestGuarded = (ctx, number) => forgeReadGate.run(() => readPullRequest(ctx, number));
+const readDiffGuarded = (ctx, number) => forgeReadGate.run(() => readDiff(ctx, number));
+
 // Serialize repository-mutating actions (`mergePR` and `updatePullRequestBranch`)
-// per app so two concurrent approvals on one repository do not race on the base branch.
+// per actual repository so concurrent approvals (even across multiple apps
+// pointing to the same repository) do not race on the base branch.
 const queueRepoMutation = createKeyedFileWriteQueue();
 
-function readPullRequestCached(ctx, number, cache) {
-  if (!cache) return readPullRequest(ctx, number);
-  let pending = cache.get(number);
-  if (!pending) {
-    pending = Promise.resolve().then(() => readPullRequest(ctx, number)).catch(() => null);
-    cache.set(number, pending);
+function repoMutationKey(app, ctx) {
+  if (ctx?.host && ctx?.repoFullName) {
+    return `${String(ctx.host).toLowerCase()}/${String(ctx.repoFullName).toLowerCase()}`;
   }
-  return pending;
+  if (ctx?.repoSpec) return String(ctx.repoSpec).toLowerCase();
+  if (app?.repoPath) return String(app.repoPath);
+  return app?.id || null;
 }
 
 // Two paths reach the same outcome — the review pass and the merge poller both
@@ -154,13 +164,10 @@ async function keepPendingApproval(app, approval, reason, { patch = {}, ctx = nu
   return next;
 }
 
-async function evaluatePendingApproval({ app, ctx, approval, pullRequestCache, initialHandbackLedger }) {
+async function evaluatePendingApproval({ app, ctx, approval, initialHandbackLedger }) {
   const tracker = { ledger: [...initialHandbackLedger], written: new Map() };
   try {
-    const [pr, approvedDiff] = await Promise.all([
-      readPullRequestCached(ctx, approval.number, pullRequestCache),
-      readDiff(ctx, approval.number),
-    ]);
+    const pr = await readPullRequestGuarded(ctx, approval.number);
     if (!pr) {
       const remainingEntry = await keepPendingApproval(app, approval, 'it could not be read from GitHub', { tracker });
       return { remainingEntry, drop: null, tracker };
@@ -185,6 +192,7 @@ async function evaluatePendingApproval({ app, ctx, approval, pullRequestCache, i
     if (pr.headRefOid !== currentApproval.headSha) {
       return { remainingEntry: null, drop: { number: pr.number, reason: 'a new head commit replaced the approved one' }, tracker };
     }
+    const approvedDiff = await readDiffGuarded(ctx, pr.number);
     // A failed read says nothing about the content, so it cannot discard the approval.
     if (approvedDiff === null) {
       const remainingEntry = await keepPendingApproval(app, currentApproval, 'its diff could not be read from GitHub');
@@ -232,8 +240,7 @@ async function evaluatePendingApproval({ app, ctx, approval, pullRequestCache, i
 }
 
 export async function processPendingApprovals(app, ctx) {
-  const pullRequestCache = new Map();
-  await withdrawClosedPullRequestWarnings(app, ctx, { pullRequestCache });
+  await withdrawClosedPullRequestWarnings(app, ctx);
   const approvals = approvalEntries(readState(app));
   const remaining = [];
   const drops = createDropLog();
@@ -241,7 +248,7 @@ export async function processPendingApprovals(app, ctx) {
   const initialHandbackLedger = [...handbacks.ledger];
 
   const results = await mapWithConcurrency(approvals, MAX_CONCURRENT_PULL_REQUESTS, (approval) => (
-    evaluatePendingApproval({ app, ctx, approval, pullRequestCache, initialHandbackLedger })
+    evaluatePendingApproval({ app, ctx, approval, initialHandbackLedger })
   ));
 
   for (const result of results) {
@@ -264,7 +271,7 @@ export async function processPendingApprovals(app, ctx) {
   }
 }
 
-export async function withdrawClosedPullRequestWarnings(app, ctx, { pullRequestCache = new Map() } = {}) {
+export async function withdrawClosedPullRequestWarnings(app, ctx) {
   const notifications = await getNotifications();
   const warnings = notifications.filter((notification) => (
     notification.type === NOTIFICATION_TYPES.AGENT_WARNING
@@ -273,7 +280,7 @@ export async function withdrawClosedPullRequestWarnings(app, ctx, { pullRequestC
   ));
   await mapWithConcurrency(warnings, MAX_CONCURRENT_PULL_REQUESTS, async (notification) => {
     try {
-      const pr = await readPullRequestCached(ctx, notification.metadata.issueWatcherPrNumber, pullRequestCache);
+      const pr = await readPullRequestGuarded(ctx, notification.metadata.issueWatcherPrNumber);
       if (pr && pr.state !== 'OPEN') await removeNotification(notification.id);
     } catch (err) {
       console.error(`❌ pr-reviewer: failed to check warning for PR #${notification.metadata.issueWatcherPrNumber}: ${err.message}`);
@@ -351,7 +358,8 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
     return true;
   };
   if (policy.releaseHeldRuns === 'after-approve' && !await releaseHeldRuns()) return DROPPED;
-  const serializeRepoMutation = (fn) => (app?.id ? queueRepoMutation(app.id, fn) : fn());
+  const mutationKey = repoMutationKey(app, ctx);
+  const serializeRepoMutation = (fn) => (mutationKey ? queueRepoMutation(mutationKey, fn) : fn());
   if (approval.rebaseRequired) {
     const behindBy = await readBehindBy(ctx, pr);
     if (behindBy === null) return hold('its base relationship could not be read');
@@ -439,8 +447,8 @@ export async function assessCurrentPullRequest(ctx, pr, diff) {
   const { assessPullRequestForAction } = await import('../prReviewerSecurity.js');
   return assessPullRequestForAction({
     pr, diff, repoFullName: ctx.repoFullName,
-    readPr: () => readPullRequest(ctx, pr.number),
-    readDiff: () => readDiff(ctx, pr.number),
+    readPr: () => readPullRequestGuarded(ctx, pr.number),
+    readDiff: () => readDiffGuarded(ctx, pr.number),
     readIssue: (number) => runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/issues/${number}`), ctx),
   }).catch(() => ({ ok: false }));
 }
