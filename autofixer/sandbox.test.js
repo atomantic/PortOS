@@ -429,6 +429,47 @@ index 111..222 100644
     expect(r.reason).toMatch(/forbidden/);
   });
 
+  it.each([
+    '.githooks/pre-push',
+    '.Githooks/pre-push',
+    'packages/app/.githooks/pre-commit',
+    '.husky/pre-commit',
+    '.Husky/pre-commit',
+    '.gitmodules',
+    '.GitModules',
+    'packages/app/.gitmodules',
+    '.gitattributes',
+    '.GitAttributes',
+    '.gitlab-ci.yml',
+    '.GitLab-CI.yml',
+    'services/api/.gitlab-ci.yml',
+  ])('rejects git hook, submodule, attribute, and GitLab CI config %s', path => {
+    const r = validateProposedDiff(goodDiff.replace(/src\/index\.js/g, path));
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/forbidden/);
+  });
+
+  it('rejects a rename or copy whose destination is git hook or attribute config', () => {
+    const renameDiff = `diff --git a/src/a.js b/.githooks/pre-push
+similarity index 100%
+rename from src/a.js
+rename to .githooks/pre-push
+`;
+    const copyDiff = `diff --git a/src/b.js b/.gitattributes
+similarity index 100%
+copy from src/b.js
+copy to .gitattributes
+`;
+    expect(validateProposedDiff(renameDiff).ok).toBe(false);
+    expect(validateProposedDiff(copyDiff).ok).toBe(false);
+  });
+
+  it('still accepts source files whose names merely contain git-config words', () => {
+    expect(validateProposedDiff(goodDiff.replace(/src\/index\.js/g, 'src/githooks-docs.js')).ok).toBe(true);
+    expect(validateProposedDiff(goodDiff.replace(/src\/index\.js/g, 'src/husky.config.js')).ok).toBe(true);
+    expect(validateProposedDiff(goodDiff.replace(/src\/index\.js/g, 'docs/gitattributes.md')).ok).toBe(true);
+  });
+
   it('rejects edits to VCS/CI internals (.git, .github)', () => {
     expect(validateProposedDiff(goodDiff.replace(/src\/index\.js/g, '.git/config')).ok).toBe(false);
     expect(validateProposedDiff(goodDiff.replace(/src\/index\.js/g, '.github/workflows/ci.yml')).ok).toBe(false);
