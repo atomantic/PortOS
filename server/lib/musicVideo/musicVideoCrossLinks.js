@@ -21,6 +21,12 @@ const CROSS_LINK_LABELS = Object.freeze({
   reddit: 'Reddit', stackerNews: 'Stacker News', substack: 'Substack', distrokid: 'Streaming',
 });
 
+/**
+ * What the YouTube link is called in another post: "Music video" for a music video, "Full video" for a
+ * Film or Timeline release (`project.source.timelineId`), the wording its new drafts use.
+ */
+export const crossLinkVideoLabel = (project) => (project?.source?.timelineId ? 'Full video' : CROSS_LINK_LABELS.youtube);
+
 /** Posts whose text can still take links after posting: an edit, or a reply/comment under it. */
 export const CROSS_LINK_EDIT_TARGETS = Object.freeze(['youtube', 'suno', 'x', 'stackerNews', 'facebook']);
 
@@ -41,12 +47,12 @@ export function releaseLinkUrl(kit, target, { songUrl } = {}) {
 /** Whether new drafts list the release's other posts (on unless the director turned it off). */
 export const crossLinksEnabled = (kit) => kitOf(kit).crossLinks !== false;
 
-/** `[{ target, label, url }]` for every linkable post except `exclude`. */
-export function releaseLinks(kit, { exclude = [], songUrl } = {}) {
+/** `[{ target, label, url }]` for every linkable post except `exclude`; the YouTube label is `videoLabel`. */
+export function releaseLinks(kit, { exclude = [], songUrl, videoLabel = CROSS_LINK_LABELS.youtube } = {}) {
   const skipped = Array.isArray(kitOf(kit).skippedTargets) ? kitOf(kit).skippedTargets : [];
   return Object.keys(CROSS_LINK_LABELS)
     .filter((target) => !exclude.includes(target) && !skipped.includes(target))
-    .map((target) => ({ target, label: CROSS_LINK_LABELS[target], url: releaseLinkUrl(kit, target, { songUrl }) }))
+    .map((target) => ({ target, label: target === 'youtube' ? videoLabel : CROSS_LINK_LABELS[target], url: releaseLinkUrl(kit, target, { songUrl }) }))
     .filter((link) => link.url);
 }
 
@@ -79,13 +85,13 @@ export function carriedLinks(kit, target) {
  * Per posted, still-editable platform: the links it lacks and the text that
  * adds them (`Label: url` lines). `[{ target, url, missing, text }]`.
  */
-export function crossLinkBackfill(kit) {
+export function crossLinkBackfill(kit, { videoLabel } = {}) {
   const k = kitOf(kit);
   const posts = k.posts || {};
   const skipped = Array.isArray(k.skippedTargets) ? k.skippedTargets : [];
   return CROSS_LINK_EDIT_TARGETS.filter((target) => !skipped.includes(target) && str(posts[target]?.url)).map((target) => {
     const exclude = [target, ...carriedLinks(kit, target)];
-    const missing = releaseLinks(kit, { exclude });
+    const missing = releaseLinks(kit, { exclude, videoLabel });
     return { target, url: str(posts[target].url), missing, text: missing.map((l) => `${l.label}: ${l.url}`).join('\n') };
   });
 }

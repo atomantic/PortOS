@@ -459,10 +459,12 @@ function legacyDistrokid() {
   return Object.fromEntries(Object.entries(LEGACY_REMEMBERED).filter(([, k]) => typeof saved[k] === 'string' && saved[k].trim()).map(([opt, k]) => [opt, saved[k].trim()]));
 }
 
-// The kit fields a post is built from: a change to any of them refreshes the preview.
+// Whatever the server's payload builder reads: a change to any of it refreshes the preview.
+// postOptions is left out because each row's own answers already refresh it through optionsKey.
 const kitStamp = (project) => {
-  const kit = project?.publishKit || {};
-  return JSON.stringify([project?.name, project?.renderHistoryId, kit.copy, kit.links, kit.posts, kit.thumbnail, kit.coverArt?.filename, kit.master, kit.exports, kit.chapters, project?.excerpts?.length]);
+  const { postOptions, ...kit } = project?.publishKit || {};
+  const cuts = (project?.excerpts || []).map((e) => [e?.id, e?.status, e?.filename, e?.dependencyState?.status]);
+  return JSON.stringify([project?.name, project?.renderHistoryId, project?.songTitle, project?.trackId, kit, cuts]);
 };
 
 /** What Fill draft would post for this row, re-read (briefly debounced) when its options or the kit change. */

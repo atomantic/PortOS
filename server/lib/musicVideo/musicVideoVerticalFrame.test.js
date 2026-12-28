@@ -47,6 +47,13 @@ describe('musicVideoVerticalFrame', () => {
     expect(withoutMasterLyrics.subtitle).toContain('Example Artist');
   });
 
+  it('headers a music video "Official Music Video" and leaves a film or timeline release header subtitle empty', () => {
+    const song = { title: 'Example Song', artistName: 'Example Artist' };
+    expect(defaultVerticalFrameOptions(song).subtitle).toBe('Example Artist · Official Music Video');
+    expect(defaultVerticalFrameOptions({ ...song, source: { kind: 'film', timelineId: 't1' } }).subtitle).toBe('');
+    expect(defaultVerticalFrameOptions({ ...song, source: { kind: 'timeline', timelineId: 't2' } }).subtitle).toBe('');
+  });
+
   it('escapes XML special characters and renders valid static, dynamic, and safe-zone SVGs', () => {
     expect(escapeSvgText('A & B <"C"> \'D\'')).toBe('A &amp; B &lt;&quot;C&quot;&gt; &apos;D&apos;');
     const staticSvg = verticalFrameStaticSvg({ theme: 'analog-16mm', title: 'Lights & Shadows', subtitle: 'Artist <1986>' });
