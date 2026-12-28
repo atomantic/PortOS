@@ -93,8 +93,18 @@ function expandPanPoints(points) {
   return expanded;
 }
 
-function scheduleParamCurve(param, curve, from, at, until, mapValue, fallbackValue, cancelFrom = at) {
-  param.cancelScheduledValues?.(cancelFrom);
+function scheduleParamCurve(param, curve, from, at, until, mapValue, fallbackValue, { cancelFrom = at, exponential = false } = {}) {
+  if (cancelFrom !== null) param.cancelScheduledValues?.(cancelFrom);
+  const scheduleLinear = (value, time, previousValue) => {
+    if (!exponential) {
+      param.linearRampToValueAtTime(mapValue(value), time);
+    } else if (value === previousValue) {
+      param.setValueAtTime(mapValue(value), time);
+    } else {
+      // An exponential amplitude ramp is linear in dB. Mapped dB values are strictly positive.
+      param.exponentialRampToValueAtTime(mapValue(value), time);
+    }
+  };
   const pts = curve.points;
   const startVal = evaluateAutomationCurve(curve, from, fallbackValue);
   param.setValueAtTime(mapValue(startVal), at);
@@ -104,7 +114,7 @@ function scheduleParamCurve(param, curve, from, at, until, mapValue, fallbackVal
     const prev = i > 0 ? pts[i - 1] : null;
     const time = at + (point.atSec - from);
     if (prev && prev.shape === 'linear') {
-      param.linearRampToValueAtTime(mapValue(point.value), time);
+      scheduleLinear(point.value, time, prev.value);
     } else {
       param.setValueAtTime(mapValue(point.value), time);
     }
@@ -114,7 +124,7 @@ function scheduleParamCurve(param, curve, from, at, until, mapValue, fallbackVal
     const prev = pts[nextIdx - 1];
     if (prev.atSec < until && prev.shape === 'linear') {
       const endVal = evaluateAutomationCurve(curve, until, fallbackValue);
-      param.linearRampToValueAtTime(mapValue(endVal), at + (until - from));
+      scheduleLinear(endVal, at + (until - from), prev.value);
     }
   }
 }
@@ -233,11 +243,11 @@ export function createDawEngine({
     strip, owner, open, from, at, until,
     { includeGain = true, includePan = true, includeMute = true, gainParam = strip.input.gain, cancelFrom = at } = {},
   ) => {
-    const immediate = cancelFrom <= context.currentTime;
+    const immediate = cancelFrom !== null && cancelFrom <= context.currentTime;
     if (includeGain) {
       if (hasActiveAutomation(owner, 'gainDb')) {
-        scheduleParamCurve(gainParam, owner.automation.gainDb, from, at, until, dbToGain, owner.gainDb ?? 0, cancelFrom);
-      } else {
+        scheduleParamCurve(gainParam, owner.automation.gainDb, from, at, until, dbToGain, owner.gainDb ?? 0, { cancelFrom, exponential: true });
+      } else if (cancelFrom !== null) {
         gainParam.cancelScheduledValues?.(cancelFrom);
         if (immediate) gainParam.value = dbToGain(owner.gainDb ?? 0);
       }
@@ -245,9 +255,9 @@ export function createDawEngine({
     if (includePan) {
       if (hasActiveAutomation(owner, 'pan')) {
         const panCurve = { enabled: true, points: expandPanPoints(owner.automation.pan.points) };
-        scheduleParamCurve(strip.left.gain, panCurve, from, at, until, (pan) => 1 - Math.max(0, pan), owner.pan ?? 0, cancelFrom);
-        scheduleParamCurve(strip.right.gain, panCurve, from, at, until, (pan) => 1 + Math.min(0, pan), owner.pan ?? 0, cancelFrom);
-      } else {
+        scheduleParamCurve(strip.left.gain, panCurve, from, at, until, (pan) => 1 - Math.max(0, pan), owner.pan ?? 0, { cancelFrom });
+        scheduleParamCurve(strip.right.gain, panCurve, from, at, until, (pan) => 1 + Math.min(0, pan), owner.pan ?? 0, { cancelFrom });
+      } else if (cancelFrom !== null) {
         strip.left.gain.cancelScheduledValues?.(cancelFrom);
         strip.right.gain.cancelScheduledValues?.(cancelFrom);
         if (immediate) {
@@ -259,8 +269,8 @@ export function createDawEngine({
     }
     if (includeMute) {
       if (open && hasActiveAutomation(owner, 'muted')) {
-        scheduleParamCurve(strip.gate.gain, owner.automation.muted, from, at, until, (m) => (m === 1 ? 0 : 1), owner.muted ? 1 : 0, cancelFrom);
-      } else {
+        scheduleParamCurve(strip.gate.gain, owner.automation.muted, from, at, until, (m) => (m === 1 ? 0 : 1), owner.muted ? 1 : 0, { cancelFrom });
+      } else if (cancelFrom !== null) {
         strip.gate.gain.cancelScheduledValues?.(cancelFrom);
         if (immediate) strip.gate.gain.value = open ? 1 : 0;
       }
@@ -383,8 +393,12 @@ export function createDawEngine({
     if (state === 'playing' && currentPass) {
       const now = context.currentTime;
       const from = position();
-      if (from < currentPass.until) {
-        scheduleAutomation(from, now, currentPass.until, now);
+      if (now < currentPass.at && anchors.length > 1) {
+        // A loop wrap is already queued. Rebuild the remaining automation on both sides of it.
+        scheduleAutomation(from, now, currentPass.until);
+        scheduleAutomation(currentPass.from, currentPass.at, currentPass.until, null);
+      } else if (from < currentPass.until) {
+        scheduleAutomation(from, now, currentPass.until);
       }
     }
   };
@@ -504,7 +518,7 @@ export function createDawEngine({
   };
 
   /** Play one pass from `from`, landing at audio time `at`, and arrange what follows it. */
-  const playPass = (from, at, continueLinearly = false) => {
+  const playPass = (from, at, { continueLinearly = false, appendAutomation = false } = {}) => {
     if (auditionLoop && (from < auditionLoop.startSec || from >= auditionLoop.endSec)) from = auditionLoop.startSec;
     const range = continueLinearly ? null : loopRange();
     const looping = range && from >= range.startSec && from < range.endSec;
@@ -516,7 +530,8 @@ export function createDawEngine({
     schedule(from, at, until);
     const passEnd = at + (until - from);
     currentPass = { from, at, until, passEnd };
-    scheduleAutomation(from, at, until, at);
+    // Canceling at the wrap would also remove the preceding pass's ramp endpoint.
+    scheduleAutomation(from, at, until, appendAutomation ? null : at);
     anchors = [...anchors.slice(-1), { position: from, time: at }];
     const wake = Math.max(0, (passEnd - (looping ? LOOP_LOOKAHEAD_SEC : 0) - context.currentTime) * 1000);
     timer = setTimer(() => {
@@ -524,7 +539,7 @@ export function createDawEngine({
       if (state !== 'playing') return;
       if (looping) {
         loopCount += 1;
-        playPass(range.startSec, passEnd);
+        playPass(range.startSec, passEnd, { appendAutomation: true });
       } else {
         finish();
       }
@@ -545,7 +560,7 @@ export function createDawEngine({
     if (returnOrder.length) syncMix(true);
     anchors = [];
     setState('playing');
-    playPass(from, at, continueLinearly);
+    playPass(from, at, { continueLinearly });
   };
 
   const playFrom = async (from) => {

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { findFfmpeg } from '../ffmpeg/discovery.js';
+import { runFfmpegProcess } from '../ffmpeg/process.js';
 import { dawSessionSchema, dawPatchSchema } from './dawValidation.js';
 import { orderDawReturns } from './dawReturnRouting.js';
 import { buildAutomationExpr, planDawLaneGraph, planDawMixGraph, selectDawLanes } from './dawMixGraph.js';
 
+const ffmpeg = await findFfmpeg();
 const clip = { id: 'clip', label: 'Loop', audioFilename: 'tone.wav', startSec: 1, durationSec: 3, inSec: 0.5, outSec: 1.5 };
 const lane = (id, extra = {}) => ({ id, name: id, kind: 'audio', clips: [clip], ...extra });
 const session = (settings = {}) => dawSessionSchema.parse({ title: 'Mix', ...settings });
@@ -173,6 +176,7 @@ describe('DAW automation validation and FFmpeg filter graphs', () => {
       },
     });
     const lanePlan = planDawLaneGraph(mix.lanes[0]);
+    expect(lanePlan.graph).toContain("volume='pow(10,(if(lt(t,");
     expect(lanePlan.graph).toContain("volume='if(lt(t,");
     expect(lanePlan.graph).toContain(':eval=frame');
     expect(lanePlan.graph).toContain('channelsplit=channel_layout=stereo[lane_pl0][lane_pr0]');
@@ -185,6 +189,41 @@ describe('DAW automation validation and FFmpeg filter graphs', () => {
     expect(mixPlan.graph).toContain('channelsplit=channel_layout=stereo[master_pl0][master_pr0]');
     expect(mixPlan.graph).toContain('join=inputs=2:channel_layout=stereo');
     expect(mixPlan.stems).toEqual([{ id: 'g', kind: 'group', label: '[stem0]' }]);
+  });
+
+  it.skipIf(!ffmpeg)('renders -30 dB at the midpoint of a -60 dB to 0 dB gain ramp', async () => {
+    const [track] = session({
+      lanes: [lane('a', {
+        clips: [{ ...clip, startSec: 0, durationSec: 4, inSec: 0, outSec: 4 }],
+        automation: {
+          gainDb: { enabled: true, points: [{ atSec: 0, value: -60, shape: 'linear' }, { atSec: 4, value: 0, shape: 'linear' }] },
+        },
+      })],
+    }).lanes;
+    const { graph } = planDawLaneGraph(track);
+    const chunks = [];
+    const result = await runFfmpegProcess({
+      bin: ffmpeg,
+      args: ['-f', 'lavfi', '-i', 'aevalsrc=0.5|0.5:s=48000:n=480:d=4', '-filter_complex', graph,
+        '-map', '[out]', '-f', 'f32le', 'pipe:1'],
+      onStdout: (chunk) => chunks.push(chunk),
+    });
+    expect(result.ok).toBe(true);
+    const samples = Buffer.concat(chunks);
+    const midpoint = samples.readFloatLE(2 * 48000 * 2 * 4);
+    expect(midpoint / 0.5).toBeCloseTo(10 ** (-30 / 20), 5);
+  });
+
+  it('uses the single gain breakpoint as a static dB filter', () => {
+    const [track] = session({
+      lanes: [lane('a', {
+        gainDb: -4,
+        automation: { gainDb: { enabled: true, points: [{ atSec: 1, value: -12, shape: 'hold' }] } },
+      })],
+    }).lanes;
+    const { graph } = planDawLaneGraph(track);
+    expect(graph).toContain('volume=-12dB');
+    expect(graph).not.toContain('eval=frame');
   });
 
   it('falls back to static filters when automation is disabled and builds balanced expressions for large curves', () => {
