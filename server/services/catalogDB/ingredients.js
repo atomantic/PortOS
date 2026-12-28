@@ -627,6 +627,16 @@ export async function getIngredientRevision(revisionId) {
 
 export async function deleteIngredient(id, { hard = false } = {}) {
   id = await assertCatalogIdentityWritable(id);
+  // Explain the refusal up front; trg_catalog_merged_ingredient still enforces it.
+  const merge = await query(
+    `SELECT 1 FROM catalog_ingredient_merges
+      WHERE restored_at IS NULL AND (source_id = $1 OR survivor_id = $1) LIMIT 1`,
+    [id],
+  );
+  if (merge.rows.length) {
+    throw new ServerError('This record was consolidated with another one. Undo that under Local consolidation on its page, then delete it.',
+      { status: 409, code: 'CATALOG_INGREDIENT_MERGED' });
+  }
   if (hard) {
     await query(`DELETE FROM catalog_ingredients WHERE id = $1`, [id]);
   } else {

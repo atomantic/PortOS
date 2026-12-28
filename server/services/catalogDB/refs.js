@@ -16,6 +16,7 @@
  */
 
 import { query, withTransaction } from '../../lib/db.js';
+import { ServerError } from '../../lib/errorHandler.js';
 import { resolveRefs } from '../catalog/catalogRefResolver.js';
 import { assertCatalogIdentityWritable, assertCatalogIdentitiesWritable, assertCatalogAssociationRemovable, assertCatalogRelationRemovable } from './identityAccess.js';
 import { survivingIngredientPredicate } from './identitySql.js';
@@ -326,7 +327,7 @@ export async function listIngredientsForRef(refKind, refId, { preserveIdentity =
 export async function linkIngredientRelation(fromId, toId, kind, { client } = {}) {
   fromId = await assertCatalogIdentityWritable(fromId, { client });
   toId = await assertCatalogIdentityWritable(toId, { client });
-  if (fromId === toId) throw new Error('cannot relate an ingredient to itself');
+  if (fromId === toId) throw new ServerError('Cannot relate an ingredient to itself', { status: 400 });
   const exec = client ? client.query.bind(client) : query;
   const result = await exec(
     `INSERT INTO catalog_ingredient_relations (from_id, to_id, kind)
@@ -336,7 +337,7 @@ export async function linkIngredientRelation(fromId, toId, kind, { client } = {}
        SET deleted = false, deleted_at = NULL RETURNING from_id`,
     [fromId, toId, kind],
   );
-  if (result.rowCount === 0) throw new Error('cannot relate an ingredient identity to itself');
+  if (result.rowCount === 0) throw new ServerError('Cannot relate an ingredient to itself', { status: 400 });
 }
 
 export async function unlinkIngredientRelation(fromId, toId, kind) {

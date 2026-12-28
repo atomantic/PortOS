@@ -68,7 +68,7 @@ describe.skipIf(!ready)('recoverable local catalog merge', () => {
     expect(exported.ingredients.map(row => row.id)).toEqual(expect.arrayContaining([sourceId, survivorId]));
     expect(exported.ingredients.find(row => row.id === sourceId).media.map(row => row.mediaKey)).toEqual(['source-sheet.png']);
     expect(result.scope).toBe('local');
-    await expect(linkIngredientRelation(sourceId, survivorId, 'related-to')).rejects.toThrow('identity to itself');
+    await expect(linkIngredientRelation(sourceId, survivorId, 'related-to')).rejects.toMatchObject({ status: 400 });
     expect((await getIngredient(sourceId)).id).toBe(survivorId);
     expect((await getIngredient(sourceId)).payload.imageRefs).toEqual(['cast.png', 'original.png']);
     expect((await resolveIngredientsByIds([sourceId, survivorId])).map(row => row.id)).toEqual([survivorId]);
