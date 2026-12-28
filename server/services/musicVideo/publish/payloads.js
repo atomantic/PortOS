@@ -4,6 +4,7 @@
  * Pure: project + kit + the director's per-platform options in, a payload of text and file NAMES
  * out (the service resolves names to paths), or a 422 naming what is missing.
  */
+import { round3 } from '../../../lib/primitives/roundNumber.js';
 import { publishExportLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { chaptersText } from '../../../lib/primitives/chapterTimes.js';
@@ -335,7 +336,11 @@ const BUILDERS = {
     const caption = text(kit.copy?.sunoHook?.caption) || text(kit.copy?.tiktok?.caption) || text(kit.copy?.shorts?.description).slice(0, 300);
     const duration = Number(project?.audioAnalysis?.durationSec);
     if (!Number.isFinite(duration) || duration <= 0) throw missing('Analyze the song audio first so the Suno Hook window can be checked against its duration');
-    const startSec = Math.max(0, Number(cut.startSec) || 0);
+    // The kit cuts its vertical on the final's clock, where the song opens `leadSec` in; Review cuts are already song time.
+    const leadSec = cut.id === 'kit-vertical' ? Math.max(0, Number(options.leadSec) || 0) : 0;
+    const songSec = round3((Number(cut.startSec) || 0) - leadSec);
+    if (leadSec && songSec < 0) throw missing('This cut opens before the song. Choose Hook slice or Song only and rebuild the publishing kit.');
+    const startSec = Math.max(0, songSec);
     const latestStart = latestSunoHookStartSec(duration);
     // Keep the rendered video and its audio together. A 60-second window must
     // fit; for shorter songs, only zero is eligible. Never shift only the audio.
