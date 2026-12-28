@@ -10,8 +10,8 @@ export function formatFileDescriptorCount(value) {
 
 export function fileDescriptorRatio(sample) {
   if (sample?.status === 'ok') return formatPercent(sample.usagePercent, { decimals: 1 });
-  if (sample?.reason === 'system-file-table-exhausted') return 'ENFILE';
-  if (sample?.reason === 'process-file-limit-exhausted') return 'EMFILE';
+  if (sample?.reason === 'system-file-table-exhausted') return 'System limit reached';
+  if (sample?.reason === 'process-file-limit-exhausted') return 'App limit reached';
   if (sample?.status === 'unsupported') return 'Unsupported';
   if (sample?.status === 'stale') return 'Stale';
   return 'Unavailable';
