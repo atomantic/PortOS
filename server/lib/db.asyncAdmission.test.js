@@ -79,7 +79,7 @@ vi.mock('pg', async (importOriginal) => ({
   },
 }));
 
-const { POOL_CONFIG, query, withTransaction, withDatabaseMaintenance } = await import('./db.js');
+const { POOL_CONFIG, query, withTransaction, withDatabaseMaintenance, databaseRestoreRecovery } = await import('./db.js');
 const { createDatabaseAuthority } = await import('./databaseAuthority.js');
 
 const maintenanceDir = join(fixture.dataRoot, 'database-maintenance');
@@ -231,5 +231,117 @@ describe('coalesced async database admission', () => {
     // Subsequent queries succeed once maintenance finishes
     await expect(query('SELECT after')).resolves.toEqual({ rows: [{ ok: 1 }] });
     expect(pool.query).toHaveBeenCalledOnce();
+  });
+
+  it('rejects early and late queries when maintenance publishes a durable restore journal and fails repair while lstat is held', async () => {
+    fixture.lstatGate = Promise.withResolvers();
+    const earlyQuery = query('SELECT early');
+
+    // Wait for the early wave to enter maintenance-marker lstat and for its
+    // async restore-recovery probe to observe ENOENT before the journal exists.
+    await vi.waitFor(() => {
+      expect(fixture.asyncCalls.some(c => c.path === maintenanceDir && c.name === 'lstat')).toBe(true);
+      expect(fixture.asyncCalls.some(c => c.path === restoreRecoveryFile && c.name === 'lstat')).toBe(true);
+    });
+    // Flush one turn so the restore-recovery ENOENT promise settles while lstatGate stays held.
+    await new Promise(resolve => setImmediate(resolve));
+
+    let record;
+    await expect(withDatabaseMaintenance(async ({ adoptRestoreRecovery }) => {
+      record = databaseRestoreRecovery.begin({
+        snapshotId: 'snap-race-1',
+        dumpSha256: 'a'.repeat(64),
+        feedPositions: [{ sequencename: 'memories_sync_feed_seq', last_value: '100' }],
+      });
+      adoptRestoreRecovery(record.id);
+      throw new Error('synthetic repair failure');
+    })).rejects.toThrow('synthetic repair failure');
+
+    // maintenanceActive is now false again, while the real durable restore journal remains on disk.
+    expect(databaseRestoreRecovery.read()?.id).toBe(record.id);
+
+    // Start a late query AFTER the fence is published and maintenance has returned.
+    const lateQuery = query('SELECT late');
+    await vi.waitFor(() => {
+      expect(fixture.asyncCalls.filter(c => c.path === maintenanceDir && c.name === 'lstat')).toHaveLength(2);
+    });
+
+    // Unblock the held maintenance-marker lstat for both waves.
+    fixture.lstatGate.resolve();
+
+    // Early query spanned an entire maintenance generation -> fails closed.
+    await expect(earlyQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_MAINTENANCE' });
+    // Late query must NOT join the stale wave -> observes the durable restore journal.
+    await expect(lateQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RESTORE_RECOVERY' });
+    expect(pool.query).not.toHaveBeenCalled();
+
+    // Clean up durable restore journal via the matching recovery operation.
+    databaseRestoreRecovery.release(record.id);
+    await expect(query('SELECT recovered')).resolves.toEqual({ rows: [{ ok: 1 }] });
+    expect(pool.query).toHaveBeenCalledOnce();
+  });
+
+  it('does not admit a late caller on stale durable authority results across cutover while an earlier wave is held', async () => {
+    fixture.lstatGate = Promise.withResolvers();
+    const earlyQuery = query('SELECT before_cutover');
+
+    await vi.waitFor(() => {
+      expect(fixture.asyncCalls.some(c => c.path === maintenanceDir && c.name === 'lstat')).toBe(true);
+      expect(fixture.asyncCalls.some(c => c.path === authorityFile && c.name === 'stat')).toBe(true);
+    });
+    await new Promise(resolve => setImmediate(resolve));
+
+    // Simulate a cross-process cutover publishing a retired authority record.
+    const retiredSource = {
+      mode: 'native',
+      host: POOL_CONFIG.host,
+      port: POOL_CONFIG.port,
+      database: POOL_CONFIG.database,
+      user: POOL_CONFIG.user,
+    };
+    const activeTarget = { ...retiredSource, mode: 'docker', port: POOL_CONFIG.port + 100 };
+    writeFileSync(authorityFile, JSON.stringify({
+      version: 1,
+      operationId: '44444444-4444-4444-8444-444444444444',
+      releasedAt: new Date().toISOString(),
+      source: retiredSource,
+      target: activeTarget,
+    }));
+
+    // Late caller arrives after cutover while earlyQuery's lstat is still held.
+    const lateQuery = query('SELECT after_cutover');
+    await vi.waitFor(() => {
+      expect(fixture.asyncCalls.filter(c => c.path === authorityFile && c.name === 'stat')).toHaveLength(2);
+    });
+
+    fixture.lstatGate.resolve();
+
+    await expect(lateQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RETIRED_BACKEND' });
+    await earlyQuery;
+    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect(pool.query).toHaveBeenCalledWith('SELECT before_cutover', undefined);
+  });
+
+  it('re-probes and rejects an in-flight query when databaseRestoreRecovery.begin() publishes a fence mid-probe', async () => {
+    fixture.lstatGate = Promise.withResolvers();
+    const pendingQuery = query('SELECT during_begin');
+
+    await vi.waitFor(() => {
+      expect(fixture.asyncCalls.some(c => c.path === maintenanceDir && c.name === 'lstat')).toBe(true);
+      expect(fixture.asyncCalls.some(c => c.path === restoreRecoveryFile && c.name === 'lstat')).toBe(true);
+    });
+    await new Promise(resolve => setImmediate(resolve));
+
+    const record = databaseRestoreRecovery.begin({
+      snapshotId: 'snap-direct-begin',
+      dumpSha256: 'b'.repeat(64),
+      feedPositions: [],
+    });
+
+    fixture.lstatGate.resolve();
+    await expect(pendingQuery).rejects.toMatchObject({ status: 503, code: 'DATABASE_RESTORE_RECOVERY' });
+    expect(pool.query).not.toHaveBeenCalled();
+
+    databaseRestoreRecovery.release(record.id);
   });
 });

@@ -57,7 +57,7 @@ export const databaseRestoreRecoveryError = () => Object.assign(
   { status: 503, code: 'DATABASE_RESTORE_RECOVERY' },
 );
 
-export function createDatabaseRestoreRecovery(dataDir = PATHS.data) {
+export function createDatabaseRestoreRecovery(dataDir = PATHS.data, { onChange } = {}) {
   const recordPath = join(dataDir, DATABASE_RESTORE_RECOVERY_FILE);
   let pendingRelease = null;
   const pendingPath = () => join(dataDir, `.database-restore-recovery-${randomUUID()}.pending`);
@@ -121,6 +121,7 @@ export function createDatabaseRestoreRecovery(dataDir = PATHS.data) {
     writeDurableExclusiveSync(pending, record);
     try {
       linkSync(pending, recordPath);
+      onChange?.();
     } catch (err) {
       if (err.code === 'EEXIST') throw databaseRestoreRecoveryError();
       throw err;
@@ -142,6 +143,7 @@ export function createDatabaseRestoreRecovery(dataDir = PATHS.data) {
     const pending = pendingPath();
     writeDurableExclusiveSync(pending, next);
     renameSync(pending, recordPath);
+    onChange?.();
     syncDirectorySync(dataDir);
     return next;
   };
@@ -156,9 +158,11 @@ export function createDatabaseRestoreRecovery(dataDir = PATHS.data) {
       // Unlink alone is not durable completion. Retain identity and admission
       // locally until the directory sync succeeds, including across retries.
       pendingRelease = current;
+      onChange?.();
     }
     syncDirectorySync(dataDir);
     pendingRelease = null;
+    onChange?.();
   };
 
   return { path: recordPath, isFenced, isFencedAsync, assertAdmission, assertAdmissionAsync, read, begin, markCommitted, release };

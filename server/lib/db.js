@@ -157,7 +157,9 @@ let maintenanceActive = false;
 // (#9725). It outlives this process: while the journal exists, only the
 // maintenance context that adopted the matching operation may use the pool.
 // Exported so the restore service writes the SAME journal this gate reads.
-const restoreRecovery = createDatabaseRestoreRecovery();
+const restoreRecovery = createDatabaseRestoreRecovery(undefined, {
+  onChange: () => invalidateAdmissionProbe(),
+});
 export const databaseRestoreRecovery = restoreRecovery;
 
 /**
@@ -222,10 +224,21 @@ function databaseRestoreBusyError() {
 // maintenance context (or work it started while live) carries one.
 const restoreRecoveryContext = (store) => (store?.active ? store.restoreRecoveryId : undefined);
 
-// Single-flight coalescing for concurrent admission checks: simultaneous queries
-// on the same wave share one parallel set of three async stat calls, and the
-// slot clears before callers resume so later waves always re-probe disk.
-let admissionProbeInFlight = null;
+// Generation-tagged, microtask-sealed coalescing for concurrent admission
+// checks: callers arriving on the same tick share one parallel set of three
+// async stat calls, and the batch seals before fs I/O begins so late callers
+// arriving after a cutover or fence publication never join an earlier wave's
+// durable guard results. In-process maintenance and restore-fence transitions
+// also bump generations and invalidate any pending batch.
+let admissionGeneration = 0;
+let maintenanceGeneration = 0;
+let pendingAdmissionBatch = null;
+
+function invalidateAdmissionProbe({ maintenance = false } = {}) {
+  admissionGeneration += 1;
+  if (maintenance) maintenanceGeneration += 1;
+  pendingAdmissionBatch = null;
+}
 
 async function captureGuardError(check) {
   try {
@@ -237,17 +250,21 @@ async function captureGuardError(check) {
 }
 
 function probeDatabaseAdmission() {
-  if (!admissionProbeInFlight) {
-    const probe = Promise.all([
-      captureGuardError(() => assertDatabaseAdmissionAsync()),
-      captureGuardError(() => assertDatabasePoolAuthorityAsync(POOL_CONFIG)),
-      captureGuardError(() => restoreRecovery.assertAdmissionAsync()),
-    ]).finally(() => {
-      if (admissionProbeInFlight === probe) admissionProbeInFlight = null;
+  if (!pendingAdmissionBatch) {
+    const generation = admissionGeneration;
+    const { promise, resolve } = Promise.withResolvers();
+    const batch = { generation, promise };
+    pendingAdmissionBatch = batch;
+    queueMicrotask(() => {
+      if (pendingAdmissionBatch === batch) pendingAdmissionBatch = null;
+      Promise.all([
+        captureGuardError(() => assertDatabaseAdmissionAsync()),
+        captureGuardError(() => assertDatabasePoolAuthorityAsync(POOL_CONFIG)),
+        captureGuardError(() => restoreRecovery.assertAdmissionAsync()),
+      ]).then((errors) => resolve({ generation, errors }));
     });
-    admissionProbeInFlight = probe;
   }
-  return admissionProbeInFlight;
+  return pendingAdmissionBatch.promise;
 }
 
 async function databaseOperation(fn) {
@@ -255,22 +272,34 @@ async function databaseOperation(fn) {
   const parent = databaseContext.getStore();
   const admittedByActiveParent = Boolean(parent?.active);
   const initialRestoreRecoveryId = restoreRecoveryContext(parent);
+  const startMaintenanceGeneration = maintenanceGeneration;
   if (admittedByActiveParent) activeOperations += 1;
   let counted = admittedByActiveParent;
   const context = { active: false, restoreRecoveryId: undefined };
   try {
     // A process-local restore context cannot bypass a durable cutover fence,
     // and a pool still naming a cutover's retired backend never reaches it.
-    const [maintenanceErr, authorityErr, restoreRecoveryErr] = await probeDatabaseAdmission();
-    if (maintenanceErr) throw maintenanceErr;
-    if (authorityErr) throw authorityErr;
-    // Re-check in-memory maintenance and restore-recovery state after the async
-    // probe resolves so a drain that started mid-probe rejects ordinary queries.
-    if (maintenanceActive && !admittedByActiveParent && !parent?.active) throw maintenanceError();
-    const restoreRecoveryId = restoreRecoveryContext(parent) ?? initialRestoreRecoveryId;
-    if (!restoreRecoveryId && restoreRecoveryErr) throw restoreRecoveryErr;
+    for (;;) {
+      const { generation, errors } = await probeDatabaseAdmission();
+      const [maintenanceErr, authorityErr, restoreRecoveryErr] = errors;
+      if (maintenanceErr) throw maintenanceErr;
+      if (authorityErr) throw authorityErr;
+      // Fail closed if maintenance is active or ran to completion while the
+      // async admission probe was in flight, so an ordinary caller never
+      // proceeds across a maintenance generation on stale probe results.
+      if (!admittedByActiveParent && !parent?.active
+        && (maintenanceActive || maintenanceGeneration !== startMaintenanceGeneration)) {
+        throw maintenanceError();
+      }
+      // If a restore fence changed while this wave was in flight, discard the
+      // stale durable guard results and re-probe before admitting.
+      if (generation !== admissionGeneration) continue;
+      const restoreRecoveryId = restoreRecoveryContext(parent) ?? initialRestoreRecoveryId;
+      if (!restoreRecoveryId && restoreRecoveryErr) throw restoreRecoveryErr;
+      context.restoreRecoveryId = restoreRecoveryId;
+      break;
+    }
     context.active = true;
-    context.restoreRecoveryId = restoreRecoveryId;
     if (!counted) {
       activeOperations += 1;
       counted = true;
@@ -322,10 +351,12 @@ export async function withDatabaseMaintenance(fn, { restoreRecoveryId } = {}) {
   if (restoreRecoveryId === undefined) restoreRecovery.assertAdmission();
   else if (restoreRecovery.read()?.id !== restoreRecoveryId) throw databaseRestoreRecoveryError();
   maintenanceActive = true;
+  invalidateAdmissionProbe({ maintenance: true });
   const context = { active: true, restoreRecoveryId };
   const adoptRestoreRecovery = (id) => {
     if (!context.active || restoreRecovery.read()?.id !== id) throw databaseRestoreRecoveryError();
     context.restoreRecoveryId = id;
+    invalidateAdmissionProbe();
   };
   try {
     // Each nested operation counts independently, including work that outlives
@@ -336,6 +367,7 @@ export async function withDatabaseMaintenance(fn, { restoreRecoveryId } = {}) {
     context.active = false;
     context.restoreRecoveryId = undefined;
     maintenanceActive = false;
+    invalidateAdmissionProbe({ maintenance: true });
   }
 }
 
