@@ -64,12 +64,15 @@ it('edits the global LLM until the on-air channel takes its own, then edits only
   const scope = await screen.findByRole('group', { name: 'Voice brain applies to' });
   expect(within(scope).getByRole('button', { name: 'All channels' })).toHaveAttribute('aria-pressed', 'true');
 
+  // Scope chips must stay non-silent so the central toast reports a failed save.
+  const lastOptions = () => mocks.patchAvatarChannel.mock.lastCall[2];
+
   fireEvent.click(within(scope).getByRole('button', { name: 'CH2 only' }));
-  await waitFor(() => expect(mocks.patchAvatarChannel).toHaveBeenLastCalledWith(
-    1, { agent: { provider: 'lmstudio', model: 'model-a' } }, { silent: true },
-  ));
+  await waitFor(() => expect(mocks.patchAvatarChannel.mock.lastCall?.[1]).toEqual({ agent: { provider: 'lmstudio', model: 'model-a' } }));
+  expect(lastOptions()?.silent).toBeFalsy();
   await waitFor(() => expect(within(scope).getByRole('button', { name: 'CH2 only' })).toHaveAttribute('aria-pressed', 'true'));
 
+  // The quick picker's onSave path stays silent because VoiceLlmQuickPicker reports its own failure.
   const providerSelect = screen.getByRole('combobox', { name: 'Voice LLM provider' });
   await within(providerSelect).findByRole('option', { name: 'Ollama' });
   fireEvent.change(providerSelect, { target: { value: 'ollama' } });
@@ -79,5 +82,6 @@ it('edits the global LLM until the on-air channel takes its own, then edits only
   expect(mocks.updateVoiceConfig).not.toHaveBeenCalled();
 
   fireEvent.click(within(scope).getByRole('button', { name: 'All channels' }));
-  await waitFor(() => expect(mocks.patchAvatarChannel).toHaveBeenLastCalledWith(1, { agent: { provider: null } }, { silent: true }));
+  await waitFor(() => expect(mocks.patchAvatarChannel.mock.lastCall?.[1]).toEqual({ agent: { provider: null } }));
+  expect(lastOptions()?.silent).toBeFalsy();
 });
