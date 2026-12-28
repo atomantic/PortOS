@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { collectUnusedExports } from '../../../../scripts/audit/exports.js';
-import { REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
+import { REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 const COMPONENTS_PREFIX = 'client/src/components/';
 const SELF_FILE = 'server/test/guards/repo/clientComponentInternalExports.test.js';
@@ -32,14 +32,15 @@ const findingKey = ({ file, name }) => `${file}:${name}`;
 function collectComponentInternalOnlyExports({ root = REPO_ROOT, files = null } = {}) {
   // Exclude this guard file itself so naming allowlisted symbols here does not
   // count as an external identifier reference in `collectUnusedExports`.
-  const targetFiles = files ?? trackedFiles(root).filter((file) => file !== SELF_FILE);
   const report = collectUnusedExports({
     root,
-    files: targetFiles,
+    files,
+    excludeFiles: files ? null : [SELF_FILE],
     pathPrefix: COMPONENTS_PREFIX,
     skipDays: 0,
+    internalOnly: true,
   });
-  return report.findings.filter((finding) => finding.reason === 'internal only');
+  return report.findings;
 }
 
 function findUnexpectedInternalOnlyExports({

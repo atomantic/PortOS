@@ -135,6 +135,35 @@ describe('collectUnusedExports', () => {
       expect(report.findings.map((f) => f.file)).toEqual(['server/services/other.js']);
     }));
 
+  it('internalOnly and excludeFiles filter candidates accurately without missing distant consumers', () =>
+    withFixtureTree({
+      'client/src/components/sample/Widget.jsx': [
+        'export const ONLY_INTERNAL = 1;',
+        'export const USED_BY_OWN_TEST = 2;',
+        'export const USED_BY_SERVER = 3;',
+        'export const DEAD_SYMBOL = 4;',
+        'export const $dollarInternal = 5;',
+        'export default function Widget() { return ONLY_INTERNAL + USED_BY_OWN_TEST + USED_BY_SERVER + $dollarInternal; }',
+      ].join('\n'),
+      'client/src/components/sample/Widget.test.jsx': 'import { USED_BY_OWN_TEST } from "./Widget.jsx";\nUSED_BY_OWN_TEST;\n',
+      'server/lib/mirror.test.js': 'const ref = "USED_BY_SERVER";\n',
+      'server/test/guards/self.test.js': 'const allow = ["ONLY_INTERNAL", "$dollarInternal"];\n',
+    }, (root, files) => {
+      const report = collectUnusedExports({
+        root,
+        files,
+        excludeFiles: ['server/test/guards/self.test.js'],
+        pathPrefix: 'client/src/components/',
+        skipDays: 0,
+        internalOnly: true,
+        now: NOW,
+      });
+      expect(report.findings.map((f) => [f.name, f.reason])).toEqual([
+        ['ONLY_INTERNAL', 'internal only'],
+        ['$dollarInternal', 'internal only'],
+      ]);
+    }));
+
   it('--area keeps only files owned by that feature area', () =>
     withFixtureTree({
       'server/lib/musicVideoThing.js': 'export function Orphan() {}\n',
