@@ -149,10 +149,15 @@ export default function VoiceCallConsole({
     selectStationTab('avatars');
     setTuneRequest((prev) => ({ index, seq: (prev?.seq ?? 0) + 1 }));
   };
-  const openChannelAppearance = (index, { needsRigPrompt = false } = {}) => {
+  const openChannelAppearance = (index, { needsRigPrompt = false, rigError = '' } = {}) => {
     selectStationTab('avatars');
     appearanceSeqRef.current += 1;
-    setAppearanceRequest({ index, needsRigPrompt: Boolean(needsRigPrompt), seq: appearanceSeqRef.current });
+    setAppearanceRequest({
+      index,
+      needsRigPrompt: Boolean(needsRigPrompt),
+      rigError: rigError || '',
+      seq: appearanceSeqRef.current,
+    });
   };
   const runningAvatar = Boolean(!error && data?.supported && data.phase === 'running');
   // The on-air channel may run its own LLM; the server reads the same channel.

@@ -57,8 +57,9 @@ export default function VideoFeedPicker({ library, channel, onManage, onOpenAppe
       await save({ renderer: id });
     } catch (err) {
       if (!mounted.current) return;
-      setFailure(id === 'rigged' ? describeRigValidationError(err) : 'Could not change the video feed. Try again.');
-      if (id === 'rigged') onOpenAppearance?.(index, { needsRigPrompt: true });
+      const reason = id === 'rigged' ? describeRigValidationError(err) : 'Could not change the video feed. Try again.';
+      setFailure(reason);
+      if (id === 'rigged') onOpenAppearance?.(index, { needsRigPrompt: true, rigError: reason });
     }
   };
 

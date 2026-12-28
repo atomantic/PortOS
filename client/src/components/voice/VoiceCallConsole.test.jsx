@@ -61,6 +61,7 @@ vi.mock('./AvatarChannelsPanel', () => ({
       data-tune={tuneRequest?.index}
       data-appearance-index={appearanceRequest?.index}
       data-appearance-prompt={appearanceRequest ? String(Boolean(appearanceRequest.needsRigPrompt)) : undefined}
+      data-appearance-error={appearanceRequest?.rigError || undefined}
     />
   ),
 }));
@@ -203,6 +204,7 @@ describe('VoiceCallConsole', () => {
     const panel = await screen.findByTestId('avatar-channels-panel');
     expect(panel).toHaveAttribute('data-appearance-index', '0');
     expect(panel).toHaveAttribute('data-appearance-prompt', 'true');
+    expect(panel).toHaveAttribute('data-appearance-error', expect.stringContaining('facial animation shapes'));
     expect(mocks.library.updateData).not.toHaveBeenCalled();
   });
 
