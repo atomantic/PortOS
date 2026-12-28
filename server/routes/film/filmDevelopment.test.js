@@ -98,6 +98,29 @@ describe('Film Development library', () => {
     expect((await request(app).get(`${base(work.id)}/nope/file?size=thumb`)).status).toBe(404);
   });
 
+  it('keeps project ZIPs as versioned attachments even for inline and thumbnail requests', async () => {
+    const work = await createFilm();
+    const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 5, 6]), Buffer.alloc(18)]);
+    const created = await upload(work.id, { name: 'Sources.ZIP', body: zip, type: 'text/html', fields: { kind: 'other' } });
+    expect(created.status).toBe(201);
+    const { id } = created.body.artifact;
+    const next = await upload(work.id, { name: 'index.html', body: VIEWER, fields: { artifactId: id } });
+    expect(next.status).toBe(201);
+    const file = `${base(work.id)}/${id}/file`;
+    for (const query of ['version=1', 'version=1&size=thumb', 'version=1&download=1']) {
+      const saved = await binary(`${file}?${query}`);
+      expect(saved.status).toBe(200);
+      expect(saved.headers['content-disposition']).toMatch(/^attachment;.*Sources-v1\.zip/);
+      expect(saved.headers['content-type']).toBe('application/zip');
+      expect(saved.headers['x-content-type-options']).toBe('nosniff');
+      expect(saved.body).toEqual(zip);
+    }
+    expect((await binary(file)).headers['content-disposition']).toBeUndefined();
+    const restored = await request(app).post(`${base(work.id)}/${id}/restore`).send({ version: 1 });
+    expect(restored.body.artifact).toMatchObject({ version: 3, mimeType: 'application/zip' });
+    expect((await binary(file)).body).toEqual(zip);
+  });
+
   it('imports maps, plans, viewers, diagrams and clips, and serves each one isolated', async () => {
     const work = await createFilm();
     const before = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
@@ -301,6 +324,7 @@ describe('Film Development library', () => {
     const gif = await upload(work.id, { name: 'anim.gif', body: PNG, fields: { kind: 'map' } });
     expect(gif.status).toBe(400);
     expect(gif.body.error).toMatch(/Unsupported file type/);
+    expect((await upload(work.id, { name: 'file.constructor', body: PNG, fields: { kind: 'other' } })).status).toBe(400);
     const noKind = await upload(work.id, { name: 'map.png', body: PNG });
     expect(noKind.status).toBe(400);
     const badId = await upload(work.id, { name: 'map.png', body: PNG, fields: { artifactId: '../../etc' } });

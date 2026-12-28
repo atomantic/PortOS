@@ -184,7 +184,7 @@ Working files (maps, plans, diagrams, viewers) under `.../development`. They are
 | Method and path (after `.../development`) | Purpose |
 | --- | --- |
 | `GET /` | The active library with `missing` flags. `?view=summary` gives counts and bytes (mutations accept it too); `?view=page` takes `q`, `kind`, `status`, `shotId`, `removed=1`, `sort=largest`, `cursor`; `?view=detail&artifactId=ID` returns one artifact or `artifact:null`. |
-| `POST /` | Multipart `file` plus `kind` (map, plan, diagram, reference, comparison, viewer, other), optional `title`, `status`, `draftId`, and `shotIds`/`notes` as JSON arrays. Send `artifactId` instead of `kind` to add a version. PNG, JPEG, SVG, Markdown, MP4 or single-file HTML up to 512 MiB. |
+| `POST /` | Multipart `file` plus `kind` (map, plan, diagram, reference, comparison, viewer, other), optional `title`, `status`, `draftId`, and `shotIds`/`notes` as JSON arrays. Send `artifactId` instead of `kind` to add a version. PNG, JPEG, SVG, Markdown, MP4, single-file HTML or ZIP up to 512 MiB. Use a ZIP for source folders and a self-contained HTML viewer for playback. ZIP versions always download as attachments. |
 | `GET /:artifactId/file?version=N` | The bytes, sandboxed by type; `&download=1` returns the original. |
 | `PATCH /:artifactId` | `{title?, draftId?, shotIds?}`; `draftId:null` or `shotIds:[]` clears a link. `{deleted:false}` on its own restores a removed entry. |
 | `POST /:artifactId/restore` | `{version}` copies that version forward as current. |

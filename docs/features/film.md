@@ -228,6 +228,17 @@ still or take. It only reads and calls no model.
 - A soundtrack upload is at most 256 MB, and a track keeps up to 24 alternative
   takes. A development file is at most 512 MiB.
 
+## Keep a production folder with the film
+
+Compress the folder as a ZIP and choose **Development → Import**. Use **Other**
+for a mix of scripts, sound, source footage and review files. Each upload can
+be up to 512 MiB. Choose **Add version** to keep an earlier copy available.
+
+Use **Download ZIP** on the version you want to inspect. PortOS stores the
+archive intact. For playback inside the editor, import an MP4 or an HTML
+viewer with its own embedded media. Development files stay on this machine,
+including when you export a Film bundle.
+
 ## What travels between machines
 
 Syncing Writers Room works to another of your machines moves the work: its

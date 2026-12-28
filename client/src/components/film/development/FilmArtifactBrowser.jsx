@@ -98,6 +98,7 @@ export default function FilmArtifactBrowser({ workId, development, adapter, curr
         {!removed && <details className="min-w-0">
           <summary className="cursor-pointer py-1 text-port-accent pointer-coarse:min-h-11">Import</summary>
           <div className="space-y-2 rounded border border-port-border p-2">
+            <p className="text-port-text-muted">For a whole folder, import a ZIP up to 512 MiB. Download a version to inspect its files.</p>
             {importLinks}
             <DevArtifactImport owner={adapter} idPrefix={adapter.idPrefix + '-' + workId} onUpload={onUpload} busy={busy} />
           </div>

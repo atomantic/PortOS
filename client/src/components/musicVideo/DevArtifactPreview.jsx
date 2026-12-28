@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FileArchive } from '../icons';
 import MarkdownOutput from '../cos/MarkdownOutput.jsx';
 import DevArtifactImageZoom from '../devArtifacts/DevArtifactImageZoom.jsx';
 import { musicVideoDevArtifactAdapter } from '../devArtifacts/devArtifactAdapter.js';
@@ -33,6 +34,18 @@ export default function DevArtifactPreview({ projectId, artifact, version = arti
   const title = `${artifact.title} v${version || 1}`;
   const fail = () => { onReady?.(false); setResponse({ url, available: false }); };
   const props = { onLoad: () => onReady?.(true), onError: fail, className: 'w-full min-w-0 rounded border border-port-border' };
+  if (mimeType === 'application/zip') {
+    return (
+      <div className="flex flex-col items-center gap-3 rounded border border-port-border bg-port-bg p-6 text-center text-sm">
+        <FileArchive size={32} aria-hidden="true" className="text-port-text-muted" />
+        <p className="break-words max-w-full font-medium">{title}</p>
+        <p className="text-port-text-muted">Download the ZIP to inspect the files in their original folders.</p>
+        <a href={owner.fileUrl(artifact.id, version, { download: true })} download data-native-download className="port-btn port-btn-primary">
+          Download ZIP v{version}
+        </a>
+      </div>
+    );
+  }
   if (renderMarkdown) {
     return (
       <article aria-label={title} className="min-w-0 max-h-[calc(100vh-11rem)] overflow-auto rounded border border-port-border bg-port-bg p-3 text-sm">

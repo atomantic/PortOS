@@ -71,7 +71,10 @@ export function createDevArtifactModel({
   }
 
   /** The media type for a filename extension, or null when the format is not accepted. */
-  const devArtifactTypeFor = (ext) => types[canonicalDevArtifactExt(ext)] || null;
+  const devArtifactTypeFor = (ext) => {
+    const key = canonicalDevArtifactExt(ext);
+    return Object.hasOwn(types, key) ? types[key] : null;
+  };
 
   /** A fresh artifact id (also the per-artifact folder name on disk). */
   const newDevArtifactId = () => `${idPrefix}${randomUUID()}`;
