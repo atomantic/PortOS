@@ -93,6 +93,8 @@ export async function applyGoalsRemote(remoteData) {
     return { applied: false, count: 0 };
   }, { localOnly: true });
   if (removedIds.length > 0) {
+    const { forgetGoalCopies } = await import('../../goalCopies.js');
+    await forgetGoalCopies(removedIds);
     const { eraseSourceIds } = await import('../../askConversations.js');
     await eraseSourceIds(removedIds.map((id) => askSourceId('goal', id)));
   }

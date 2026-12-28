@@ -620,6 +620,24 @@ describe('goalScorecard write serialization and stale-snapshot guard (#24308)', 
     expect(onDisk.narrative).toBeNull();
   });
 
+  it('drops a narrative written while one of its goals was deleted', async () => {
+    const card = {
+      weekStart: '2026-07-06',
+      totals: { alignedSeconds: 3600, unalignedSeconds: 0, totalSeconds: 3600, alignedHours: 1, unalignedHours: 0, alignedShare: 1, eventCount: 1 },
+      goals: [{ id: 'g1', title: 'Example Goal', alignedSeconds: 3600 }],
+      trend: [],
+      narrative: null,
+    };
+    writeFileSync(scorecardFile(), JSON.stringify(card));
+    llmStub.runPrompt.mockImplementationOnce(async () => {
+      writeFileSync(scorecardFile(), JSON.stringify({ ...card, goals: [] }));
+      return { text: 'You spent an hour on Example Goal.' };
+    });
+
+    expect(await refreshScorecardNarrative()).toEqual({ available: false, reason: 'goals_changed' });
+    expect((await getScorecard()).narrative).toBeNull();
+  });
+
   it('skips commit without recreating the file if the scorecard is removed during the LLM call', async () => {
     writeFileSync(scorecardFile(), JSON.stringify({
       weekStart: '2026-07-06',

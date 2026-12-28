@@ -514,7 +514,51 @@ describe('telegram service', () => {
       await msgHandler({ chat: { id: 42 }, text: 'Made good progress' });
 
       expect(fu.writes).toHaveLength(1);
-      expect(fu.writes[0].data.checkins[0]).toMatchObject({ goalId: 'g1', response: 'Made good progress' });
+      // Ids and times only: the question and the answer stay out of the log.
+      expect(Object.keys(fu.writes[0].data.checkins[0]).sort()).toEqual(['answeredAt', 'askedAt', 'goalId', 'id']);
+    });
+
+    const row = (goalId, askedAt, extra = {}) => ({ id: `row-${goalId}`, goalId, askedAt, answeredAt: askedAt, ...extra });
+
+    it('drops rows of deleted goals on the next answer, and keeps older text of live ones', async () => {
+      const telegram = await loadTelegramActive();
+      await armPendingCheckin(telegram);
+      const old = row('g1', '2026-01-02T00:00:00.000Z', { question: 'Old question', response: 'Old answer' });
+      fu.store = { checkins: [old, row('gone', '2026-01-01T00:00:00.000Z', { response: 'Removed' })] };
+
+      await h.eventHandlers.message[0]({ chat: { id: 42 }, text: 'Made good progress' });
+
+      expect(fu.store.checkins).toHaveLength(2);
+      expect(fu.store.checkins[0]).toEqual(old);
+      expect(fu.store.checkins[1].goalId).toBe('g1');
+    });
+
+    it('keeps every row when the goals cannot be read', async () => {
+      const telegram = await loadTelegramActive();
+      await armPendingCheckin(telegram);
+      const { getGoals } = await import('./identity.js');
+      getGoals.mockRejectedValueOnce(new Error('Durable data store is unreadable'));
+      fu.store = { checkins: [row('g0', '2026-01-01T00:00:00.000Z')] };
+
+      await h.eventHandlers.message[0]({ chat: { id: 42 }, text: 'Made good progress' });
+
+      expect(fu.store.checkins.map((c) => c.goalId)).toEqual(['g0', 'g1']);
+    });
+
+    it('asks about the goal that waited longest across old and new rows', async () => {
+      const telegram = await loadTelegramActive();
+      const { getGoals } = await import('./identity.js');
+      getGoals.mockResolvedValue({ goals: [
+        { id: 'g1', title: 'Recent Goal', status: 'active' },
+        { id: 'g2', title: 'Waiting Goal', status: 'active' },
+      ] });
+      fu.store = { checkins: [
+        row('g1', '2026-03-01T00:00:00.000Z'),
+        row('g2', '2026-02-01T00:00:00.000Z', { question: 'Old question', response: 'Old answer' }),
+      ] };
+      await telegram.init(false);
+      await sendCheckinCommand();
+      expect(h.sendMessage).toHaveBeenLastCalledWith('42', expect.stringContaining('Waiting Goal'), expect.anything());
     });
 
     it('logs the answer on the goal with the day of the user, cut to what the field holds', async () => {
@@ -524,7 +568,7 @@ describe('telegram service', () => {
       addProgressEntry.mockClear();
       await h.eventHandlers.message[0]({ chat: { id: 42 }, text: 'x'.repeat(1200) });
       expect(addProgressEntry).toHaveBeenCalledExactlyOnceWith('g1', { date: '2026-05-04', note: 'x'.repeat(1000) });
-      expect(h.sendMessage).toHaveBeenCalledWith('42', expect.stringContaining('Check-in recorded'), expect.anything());
+      expect(h.sendMessage).toHaveBeenCalledWith('42', expect.stringContaining('Only the first 1000 characters were kept'), expect.anything());
     });
 
     it('says that the goal was deleted meanwhile instead of "recorded"', async () => {
@@ -640,7 +684,10 @@ describe('telegram service', () => {
     it('preserves prior history and records exactly one answer when two responses race the same question', async () => {
       const telegram = await loadTelegramActive();
       const { getGoals } = await import('./identity.js');
-      getGoals.mockResolvedValue({ goals: [{ id: 'g1', title: 'Example Goal', status: 'active', progress: 40 }] });
+      getGoals.mockResolvedValue({ goals: [
+        { id: 'g0', title: 'Done Goal', status: 'completed' },
+        { id: 'g1', title: 'Example Goal', status: 'active', progress: 40 },
+      ] });
       await telegram.init(false);
       await sendCheckinCommand();
       h.sendMessage.mockClear();
@@ -668,7 +715,9 @@ describe('telegram service', () => {
       const finalCheckins = fu.writes[0].data.checkins;
       expect(finalCheckins).toHaveLength(2);
       expect(finalCheckins[0]).toMatchObject({ id: 'seed', response: 'Old A' });
-      expect(finalCheckins[1]).toMatchObject({ goalId: 'g1', response: 'first response' });
+      expect(finalCheckins[1]).toMatchObject({ goalId: 'g1' });
+      const { addProgressEntry } = await import('./identity.js');
+      expect(addProgressEntry).toHaveBeenLastCalledWith('g1', expect.objectContaining({ note: 'first response' }));
     });
 
     it('keeps the pending question intact for a retry when the save itself fails', async () => {
@@ -695,7 +744,7 @@ describe('telegram service', () => {
       await msgHandler({ chat: { id: 42 }, text: 'retry attempt' });
 
       expect(fu.writes).toHaveLength(1);
-      expect(fu.writes[0].data.checkins[0]).toMatchObject({ goalId: 'g1', response: 'retry attempt' });
+      expect(fu.writes[0].data.checkins[0]).toMatchObject({ goalId: 'g1' });
       expect(h.sendMessage).toHaveBeenCalledWith('42', expect.stringContaining('Check-in recorded'), expect.anything());
     });
 
@@ -728,7 +777,10 @@ describe('telegram service', () => {
 
       // While that read is still in flight, a new question is armed for the
       // SAME chat (only the first read is deferred, so this one isn't blocked).
-      getGoals.mockResolvedValue({ goals: [{ id: 'g2', title: 'Second Goal', status: 'active', progress: 20 }] });
+      getGoals.mockResolvedValue({ goals: [
+        { id: 'g1', title: 'First Goal', status: 'completed', progress: 100 },
+        { id: 'g2', title: 'Second Goal', status: 'active', progress: 20 },
+      ] });
       await sendCheckinCommand();
       expect(h.sendMessage).toHaveBeenCalledWith('42', expect.stringContaining('Second Goal'), expect.anything());
 
@@ -739,14 +791,14 @@ describe('telegram service', () => {
       // g1's answer still recorded (captured synchronously at dispatch, before
       // g2 was armed) …
       expect(fu.writes).toHaveLength(1);
-      expect(fu.writes[0].data.checkins[0]).toMatchObject({ goalId: 'g1', response: 'g1 answer' });
+      expect(fu.writes[0].data.checkins[0]).toMatchObject({ goalId: 'g1' });
 
       // … and g2's pending question survived — an unconditional delete here
       // would have wiped it, silencing the still-unanswered second prompt.
       fu.writes = [];
       await msgHandler({ chat: { id: 42 }, text: 'g2 answer' });
       expect(fu.writes).toHaveLength(1);
-      expect(fu.writes[0].data.checkins[1]).toMatchObject({ goalId: 'g2', response: 'g2 answer' });
+      expect(fu.writes[0].data.checkins[1]).toMatchObject({ goalId: 'g2' });
     });
   });
 

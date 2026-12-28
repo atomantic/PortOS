@@ -500,14 +500,18 @@ async function handleCheckinResponse(msg) {
     // (the compare-and-delete below leaves that new entry untouched either way).
     if (!checkins) return 'unreadable';
 
+    // Ids and times only: the answer lives on the goal, so deleting the goal removes it.
     checkins.checkins.push({
       id: uuidv4(),
-      question: pending.question,
-      response: msg.text,
       goalId: pending.goalId,
       askedAt: pending.askedAt,
       answeredAt: new Date().toISOString()
     });
+
+    // Drop rows left by deleted goals. Strict: an unreadable goals file is not "no goals".
+    const liveIds = await getGoals({ strict: true })
+      .then((data) => new Set(data.goals.map((goal) => goal.id)), () => null);
+    if (liveIds) checkins.checkins = checkins.checkins.filter((c) => liveIds.has(c.goalId));
 
     // Cap at MAX_CHECKINS entries
     if (checkins.checkins.length > MAX_CHECKINS) {
@@ -541,7 +545,10 @@ async function handleCheckinResponse(msg) {
     return;
   }
 
-  await bot.sendMessage(chatId, '✅ Check-in recorded. Thanks!', { parse_mode: 'HTML' });
+  const cut = msg.text.length > GOAL_PROGRESS_NOTE_MAX_CHARS
+    ? ` Only the first ${GOAL_PROGRESS_NOTE_MAX_CHARS} characters were kept.`
+    : '';
+  await bot.sendMessage(chatId, `✅ Check-in recorded. Thanks!${cut}`, { parse_mode: 'HTML' });
 }
 
 // Process signal handlers to prevent orphan polling

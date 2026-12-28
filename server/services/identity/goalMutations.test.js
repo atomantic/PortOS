@@ -28,6 +28,7 @@ vi.mock('../mortalLoomStore.js', () => ({
 }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'instance-a', UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../askConversations.js', () => ({ eraseSourceIds: async () => 0 }));
+vi.mock('../goalCopies.js', () => ({ forgetGoalCopies: async () => {} }));
 vi.mock('../userTimezone.js', () => ({ userLocalToday: async () => '2026-01-01' }));
 vi.mock('../meatspace/meatspaceCalendar.js', () => ({ getActivities: async () => [] }));
 vi.mock('../genome.js', () => ({ getGenomeSummary: async () => null }));
