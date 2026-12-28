@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   describeRuntime: vi.fn(),
   resolveInvocation: vi.fn(),
   run: vi.fn(),
+  actual: null,
 }));
 
 vi.mock('../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => tempDataDir }));
@@ -19,11 +20,15 @@ vi.mock('../services/imageGen/index.js', async original => ({
   ...await original(),
   local: await import('../services/imageGen/localGallery.js'),
 }));
-vi.mock('../services/videoGen/realesrganRuntime.js', async original => ({
-  ...await original(),
-  describeRealesrganRuntime: mocks.describeRuntime,
-  resolveRealesrganInvocation: mocks.resolveInvocation,
-}));
+vi.mock('../services/videoGen/realesrganRuntime.js', async original => {
+  const actual = await original();
+  mocks.actual = actual;
+  return {
+    ...actual,
+    describeRealesrganRuntime: mocks.describeRuntime,
+    resolveRealesrganInvocation: mocks.resolveInvocation,
+  };
+});
 vi.mock('../lib/ffmpeg/process.js', async original => ({ ...await original(), runFfmpegProcess: mocks.run }));
 vi.mock('../services/mediaCollections.js', () => ({
   listCollections: async () => [], addItem: async () => {}, ERR_DUPLICATE: 'DUPLICATE',
@@ -86,6 +91,27 @@ describe('Image Gen gallery upscale', () => {
     expect(mocks.resolveInvocation).not.toHaveBeenCalled();
     expect(mocks.run).not.toHaveBeenCalled();
     expect((await api.get(jobsRoute)).body).toEqual([]);
+  });
+
+  it('omits host installDir from runtime.installTarget on GET upscale-plan', async () => {
+    mocks.describeRuntime.mockImplementationOnce(mocks.actual.describeRealesrganRuntime);
+    const target = mocks.actual.realesrganInstallTarget();
+    const res = await api.get(planPath);
+    expect(res.status).toBe(200);
+    if (res.body.plan.runtime.supported) {
+      expect(res.body.plan.runtime.installTarget).toEqual({
+        version: target.version,
+        archive: target.archive,
+        url: target.url,
+        releasePage: target.releasePage,
+        sha256: target.sha256,
+        sizeBytes: target.sizeBytes,
+      });
+      expect(res.body.plan.runtime.installTarget).not.toHaveProperty('installDir');
+      expect(JSON.stringify(res.body)).not.toContain(target.installDir);
+    } else {
+      expect(res.body.plan.runtime.installTarget).toBeNull();
+    }
   });
 
   it('waits for GPU quiet hours, runs one native image, and publishes the measured gallery variant', async () => {

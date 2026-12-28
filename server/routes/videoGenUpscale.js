@@ -2,6 +2,7 @@
 
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, failValidation, ServerError } from '../lib/errorHandler.js';
+import { withoutPaths } from '../lib/objects.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { upscaleHistoryItem, planUpscaleHistoryItem } from '../services/videoGen/local.js';
 import { enqueueLtxUpscale } from '../services/videoGen/upscaleJob.js';
@@ -72,7 +73,8 @@ router.get('/upscale/:id/plan', asyncHandler(async (req, res) => {
   if (!parsed.success) failValidation(parsed);
   const query = upscaleMethodSchema.safeParse(req.query ?? {});
   if (!query.success) failValidation(query);
-  res.json({ ok: true, plan: await planUpscaleHistoryItem(parsed.data, query.data) });
+  const plan = await planUpscaleHistoryItem(parsed.data, query.data);
+  res.json({ ok: true, plan: withoutPaths(plan, 'baseModel.path') });
 }));
 
 // The two methods answer with materially different things, so they answer with
