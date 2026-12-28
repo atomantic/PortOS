@@ -1673,3 +1673,35 @@ describe.skipIf(!runDb)('POST /api/catalog/ingredients/:id/media/generated (#138
       .send({ mediaKey: `generated-route-${NONCE}-c.png` })).status).toBe(404);
   });
 });
+
+describe.skipIf(!runDb)('deleting a consolidated catalog record', () => {
+  it('refuses with a recovery instruction until the merge is undone', async () => {
+    const make = () => catalogDB.createIngredient({ type: 'character', name: `Consolidated example ${NONCE}`, payload: { locked: false } });
+    const [source, survivor] = [await make(), await make()];
+    createdIngredientIds.add(source.id);
+    createdIngredientIds.add(survivor.id);
+    const app = makeApp();
+    const input = { sourceId: source.id, survivorId: survivor.id };
+    const preview = await request(app).post('/api/catalog/ingredients/merge').send(input);
+    const merged = await request(app).post('/api/catalog/ingredients/merge')
+      .send({ ...input, dryRun: false, previewToken: preview.body.previewToken });
+    expect(merged.status).toBe(200);
+    mergeIds.add(merged.body.id);
+
+    for (const id of [survivor.id, source.id]) {
+      const refused = await request(app).delete(`/api/catalog/ingredients/${id}`);
+      expect(refused.status).toBe(409);
+      expect(refused.body).toMatchObject({
+        code: 'CATALOG_INGREDIENT_MERGED',
+        error: 'This record was consolidated with another one. Undo that under Local consolidation on its page, then delete it.',
+      });
+    }
+    const self = await request(app).post(`/api/catalog/ingredients/${survivor.id}/relations`)
+      .send({ toId: source.id, kind: 'related-to' });
+    expect(self.status).toBe(400);
+    expect(self.body.error).toBe('Cannot relate an ingredient to itself');
+
+    expect((await request(app).post(`/api/catalog/ingredient-merges/${merged.body.id}/recover`)).status).toBe(200);
+    expect((await request(app).delete(`/api/catalog/ingredients/${survivor.id}`)).status).toBe(204);
+  });
+});
