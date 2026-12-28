@@ -966,8 +966,19 @@ describe('<DawStudio>', () => {
   });
 
   it('adds a Synth lane, plays its browser compile live and bounces that compiled score', async () => {
-    getDawSession.mockResolvedValue(session());
-    bounceDawSession.mockResolvedValue({ jobId: 'job-synth' });
+    let saved = { ...session(), revision: 1 };
+    getDawSession.mockImplementation(async () => saved);
+    patchDawSession.mockImplementation(async (_id, { expectedRevision: _expectedRevision, ...patch }) => {
+      saved = { ...saved, ...patch, revision: saved.revision + 1 };
+      return saved;
+    });
+    bounceDawSession.mockImplementationOnce(async () => {
+      saved = {
+        ...saved, revision: saved.revision + 1, trackId: 'track-synth',
+        bounces: [{ id: 'job-synth', audioFilename: 'mix.wav', durationSec: 8, trackId: 'track-synth' }],
+      };
+      return { jobId: 'job-synth' };
+    });
     compiler.compile = vi.fn(async (source) => {
       const raw = compileSongSynth(source);
       return { ...validateSynthScore({ score: raw }, source), raw };
@@ -987,7 +998,7 @@ describe('<DawStudio>', () => {
     expect(engine.current.setBuffer).not.toHaveBeenCalledWith(`synth:${synthLane.id}`, expect.anything());
 
     useSseProgress.mockImplementation((url) => (url
-      ? { latest: { type: 'complete', result: { audioFilename: 'mix.wav', durationSec: 8 } }, closed: true }
+      ? { latest: { type: 'complete', result: { audioFilename: 'mix.wav', durationSec: 8, trackId: 'track-synth' } }, closed: true }
       : { latest: null, closed: false }));
     fireEvent.click(screen.getByRole('button', { name: 'Tools and layout' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Bounce' }));
@@ -1046,13 +1057,20 @@ describe('<DawStudio>', () => {
     expect(await dialog.findByRole('button', { name: 'Done' })).toHaveFocus();
   });
 
-  it('saves pending edits, bounces stems of the loop range, and opens the Track details panel inside the DAW', async () => {
-    getDawSession.mockResolvedValue({ ...session(), loopRange: { startSec: 2, endSec: 6 } });
+  it('bounces loop stems, adopts the saved track, and opens its details inside the DAW', async () => {
+    const initial = { ...session(), revision: 1, loopRange: { startSec: 2, endSec: 6 } };
+    const result = {
+      audioFilename: 'mix.flac', durationSec: 4, trackId: 'track-9',
+      stems: [{ id: 'lane-vox', kind: 'lane', audioFilename: 'vox.flac' }],
+    };
+    getDawSession.mockResolvedValue(initial);
     getTrack.mockResolvedValue({ id: 'track-9', title: 'Bounced Track', artist: 'Test Artist', prompt: 'Warm keys', lyrics: '', audioFilename: 'mix.flac', renders: [] });
-    bounceDawSession.mockResolvedValue({ jobId: 'job-1' });
+    bounceDawSession.mockImplementationOnce(async () => {
+      getDawSession.mockResolvedValue({ ...initial, revision: 2, trackId: result.trackId, bounces: [{ id: 'job-1', ...result }] });
+      return { jobId: 'job-1' };
+    });
     useSseProgress.mockImplementation((url) => (url ? {
-      latest: { type: 'complete', result: { audioFilename: 'mix.flac', durationSec: 4, trackId: 'track-9', stems: [{ id: 'lane-vox', kind: 'lane', audioFilename: 'vox.flac' }] } },
-      closed: true,
+      latest: { type: 'complete', result }, closed: true,
     } : { latest: null, closed: false }));
     renderAt(`/music/daw/${SESSION_ID}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Tools and layout' }));
@@ -1073,7 +1091,9 @@ describe('<DawStudio>', () => {
     const downloads = within(dialog).getAllByRole('link', { name: /Download/ }).map((link) => link.getAttribute('href'));
     expect(downloads).toEqual(['/data/music/mix.flac', '/data/music/vox.flac']);
     expect(within(dialog).getByText('Lane Vocal')).toBeInTheDocument();
-    await waitFor(() => expect(patchDawSession.mock.calls.at(-1)?.[1].trackId).toBe('track-9'), { timeout: 2000 });
+    await waitFor(() => expect(getDawSession).toHaveBeenCalledTimes(2));
+    expect(getDawSession).toHaveBeenLastCalledWith(SESSION_ID, { silent: true });
+    expect(patchDawSession).not.toHaveBeenCalled();
 
     // Opening the saved track focuses the in-DAW Track panel instead of navigating away.
     fireEvent.click(within(done.closest('div')).getByRole('button', { name: 'the track' }));
