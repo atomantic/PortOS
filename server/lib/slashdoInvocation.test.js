@@ -335,12 +335,23 @@ describe('buildSlashdoSection — inline budget vs file pointer', () => {
     expect(section).not.toContain(small);
     expect(section).toContain(PATH);
     expect(section).toContain('relative to the file containing that reference');
+    expect(section).toContain('Invoke shell assets by their resolved absolute path, without changing the managed repository working directory');
   });
 
   it('inlines an over-budget body when no path is offered (an api provider has no file tools)', () => {
     const section = buildSlashdoSection(codex(), big);
     expect(section).toContain(big);
     expect(section).not.toContain('slashdo-resolved');
+  });
+
+  it('reports missing native lane assets as a native validation blocker in both staged and eager workflows', () => {
+    const nativeBody = 'Read lib/native-xcode.md before native validation.';
+    for (const options of [{ bodyPath: PATH }, {}]) {
+      const section = buildSlashdoSection(codex(), nativeBody, options);
+      expect(section).toContain('report native validation blocked');
+      expect(section).toContain('Do not bypass the lane with raw xcodebuild');
+    }
+    expect(buildSlashdoSection(codex(), small)).not.toContain('native validation blocked');
   });
 
   it('pins --review-with whenever the body was pruned, so the run matches the body it got', () => {

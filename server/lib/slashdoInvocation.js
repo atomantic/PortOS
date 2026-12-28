@@ -610,9 +610,14 @@ export function buildSlashdoSection(resolved, body = null, {
   if (reviewerEffortNote) {
     lines.push('', reviewerEffortNote);
   }
+  // An eager fallback can carry the native recipe but not its executable.
+  // Keep unrelated/non-native steps available; never bypass an unavailable lane.
+  if (body?.includes('native-xcode.')) {
+    lines.push('', 'If this workflow reaches native Xcode validation and its pinned native-xcode.sh helper is missing or unreadable, report native validation blocked and restage the workflow on a healthy PortOS install. Do not bypass the lane with raw xcodebuild.');
+  }
   if (body && bodyPath) {
     lines.push('', oversizedBodyPointer(bodyPath, body),
-      'Resolve each supporting-file path relative to the file containing that reference. Read each required reference only when its phase or condition applies; do not preload the bundle.');
+      'Resolve each supporting-file path relative to the file containing that reference. Invoke shell assets by their resolved absolute path, without changing the managed repository working directory. Read each required reference only when its phase or condition applies; do not preload the bundle.');
   } else if (body) {
     lines.push(
       '',

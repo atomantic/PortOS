@@ -133,6 +133,35 @@ describe.skipIf(!hasSubmodule)('slashdo rendering adapter', () => {
     expect(eager).not.toContain('!read');
   });
 
+  it('resolves root and nested shell references without changing staged executable bytes', async () => {
+    const script = '#!/usr/bin/env bash\nprintf "synthetic fixture\\n"\n';
+    write(join(fixtureRoot, 'lib/fixture-runner.sh'), script);
+    write(join(fixtureRoot, 'lib/native-helper.md'), 'Run `bash ~/.claude/lib/fixture-runner.sh`; leave `lib/not-shipped.sh` as an example.');
+    write(join(fixtureRoot, 'commands/do/native-test.md'), 'Run `bash ~/.claude/lib/fixture-runner.sh`.\n!read lib/native-helper.md');
+    const bundle = await loadSlashdoBundle('native-test', fixtureOptions);
+    const staged = await writeResolvedSlashdoBody('native-test', bundle.body, { files: bundle.files });
+    const nested = join(dirname(staged), 'lib/native-helper.md');
+    const rootRef = readFileSync(staged, 'utf8').match(/bash (lib\/fixture-runner\.sh)/)[1];
+    const nestedRef = readFileSync(nested, 'utf8').match(/bash (\.\/fixture-runner\.sh)/)[1];
+    expect(join(dirname(staged), rootRef)).toBe(join(dirname(nested), nestedRef));
+    expect(readFileSync(join(dirname(nested), nestedRef), 'utf8')).toBe(script);
+    expect(readFileSync(nested, 'utf8')).toContain('lib/not-shipped.sh');
+  });
+
+  it.each(['next', 'pr', 'better-swift'])('stages the real native lane and existing runner for %s', async (command) => {
+    const root = join(import.meta.dirname, '../../lib/slashdo');
+    const bundle = await loadSlashdoBundle(command, { stripFrontmatter: true });
+    const staged = await writeResolvedSlashdoBody(command, bundle.body, { files: bundle.files });
+    const docPath = join(dirname(staged), 'lib/native-xcode.md');
+    const doc = readFileSync(docPath, 'utf8');
+    const helperRef = doc.match(/bash (\.\/native-xcode\.sh)/)[1];
+    expect(readFileSync(join(dirname(docPath), helperRef), 'utf8')).toBe(readFileSync(join(root, 'lib/native-xcode.sh'), 'utf8'));
+    expect(existsSync(join(dirname(docPath), 'lib/native-xcode.sh'))).toBe(false);
+    const reviewDocPath = join(dirname(staged), 'lib/local-cli-runner.md');
+    const reviewRef = readFileSync(reviewDocPath, 'utf8').match(/bash (\.\/local-cli-runner\.sh)/)[1];
+    expect(readFileSync(join(dirname(reviewDocPath), reviewRef), 'utf8')).toBe(readFileSync(join(root, 'lib/local-cli-runner.sh'), 'utf8'));
+  });
+
   it('distinguishes absent commands from missing required dependencies', async () => {
     expect(await loadSlashdoFile('no-such-command', fixtureOptions)).toBeNull();
     write(join(fixtureRoot, 'commands/do/broken.md'), '!read lib/no-such-library.md');
