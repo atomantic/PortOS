@@ -143,11 +143,12 @@
     ]
   },
   "stages/cd-evaluate.md": {
-    "current": "83138277c4d54fb657dd5332ce60e90d",
+    "current": "47a571d5b3ae72be0f802b254269d8aa",
     "retired": [
       "c986613edbb595cece674403db0f069d",
       "e9b413b85d410c41dc8d7fd9254d9fff",
-      "a86de29e186581d3508662569c8acbf6"
+      "a86de29e186581d3508662569c8acbf6",
+      "83138277c4d54fb657dd5332ce60e90d"
     ]
   },
   "stages/cd-plan.md": {

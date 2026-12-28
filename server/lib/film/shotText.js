@@ -115,3 +115,21 @@ export function splitShotText(effect, firstSec) {
   const shift = (sec) => Math.round((sec - firstSec) * 1000) / 1000;
   return [undefined, { ...effect, startSec: shift(effect.startSec), ...(effect.endSec == null ? {} : { endSec: shift(effect.endSec) }) }];
 }
+
+/**
+ * The effects of the two halves of a shot split `firstSec` in, as `[first, second]`, for Film and the Video Timeline.
+ * The way in stays with the first half and the way out goes to the second; glitches and text follow their own time.
+ * A field a half does not get is `undefined`, so spreading a half over the shot clears it.
+ */
+export function splitShotEffects(effects, firstSec) {
+  const { transitionIn, transitionOut, wipeOut, cutEffect, textEffect } = effects;
+  const glitches = Array.isArray(effects.glitches) ? effects.glitches : [];
+  const earlier = glitches.filter((glitch) => glitch.atSec < firstSec);
+  const later = glitches.filter((glitch) => glitch.atSec >= firstSec)
+    .map((glitch) => ({ ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 }));
+  const [firstText, secondText] = splitShotText(textEffect, firstSec);
+  return [
+    { transitionIn, transitionOut: undefined, wipeOut: undefined, cutEffect: undefined, glitches: earlier.length ? earlier : undefined, textEffect: firstText },
+    { transitionIn: undefined, transitionOut, wipeOut, cutEffect, glitches: later.length ? later : undefined, textEffect: secondText },
+  ];
+}

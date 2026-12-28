@@ -7,7 +7,7 @@ import {
   openProjectMenu, openPromptTools, openShotEditor, pickMotionTake, promptTools, rehearseButton, removeFromShot, removeNarrationButton,
   saveDraftButton, savedStatus, savedWork, saveScript, saveScriptButton, screenplay, shotEditor, shotList, shotTakes, shotTakesRegion, shotText,
   staleBadges, stepShot, switchVersion, timeline, tryClip, visualPrompt, compareSide,
-  projectSummary, workspaceLayoutButton, exportBundleSummary, REQUEST_REVIEW, requestReviewButton,
+  projectSummary, workspaceLayoutButton, exportBundleSummary, REQUEST_REVIEW, requestReviewButton, settleFilm,
 } from '../test/filmPageMocks.jsx';
 import { deleteWritersRoomWork, getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, importFilmBundle, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomFinishing, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut, listFilmStills } from '../services/apiFilm.js';
@@ -311,6 +311,7 @@ describe('Film', () => {
   it('retimes a shot without rewriting take notes, line endings or neighbouring shots', async () => {
     const original = draft.activeDraftBody.replaceAll('\n', '\r\n');
     open('/film/example/script/pier', { ...draft, activeDraftBody: original });
+    await settleFilm();
     await waitFor(editButton);
     editShot();
     fireEvent.change(durationField(), { target: { value: '8.5' } });
@@ -336,6 +337,7 @@ describe('Film', () => {
   it('turns a provisional shot into a uniquely named stable shot when retiming it from the rail', async () => {
     const original = 'EXT. SEA\nA boat drifts.\n\nINT. CABIN\n[[SHOT shot-1 5s]]\nA door opens.';
     open('/film/example/shot/auto-1', { ...draft, activeDraftBody: original });
+    await settleFilm();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit shot', exact: true }));
     fireEvent.change(await waitFor(durationField), { target: { value: '0' } });
     expect(doneButton()).not.toBeDisabled();
@@ -434,6 +436,7 @@ describe('Film', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Import Film bundle' }));
     fireEvent.change(screen.getByLabelText('Choose bundle file'), { target: { files: [file] } });
     await waitFor(() => expect(boatLine()).toBeInTheDocument());
+    await settleFilm();
     expect(importFilmBundle).toHaveBeenCalledWith(file, { silent: true });
     expect(screen.getByText(/reference media is retained/i)).toBeInTheDocument();
     expect(screen.getByText(/voice bindings have not been verified/i)).toBeInTheDocument();
@@ -840,6 +843,7 @@ describe('Film', () => {
     const next = { ...first, contentHash: 'b'.repeat(64) };
     const work = { ...draft, activeDraftVersionId: first.id, drafts: [first] };
     open('/film/example/script', work);
+    await settleFilm();
     await waitFor(editFullText);
     const input = fullScreenplay();
     const body = draft.activeDraftBody.replace('My return.', 'I came back.');
@@ -887,7 +891,8 @@ describe('Film', () => {
 describe('Film threads', () => {
   it('shows the Writers Room work threads in the project drawer', async () => {
     open('/film/example', savedWork({ contentHash: 'a'.repeat(64) }));
-    const strip = await screen.findByTestId('thread-strip');
+    await settleFilm();
+    const strip = screen.getByTestId('thread-strip');
     expect(strip.dataset.kind).toBe('work');
     expect(strip.dataset.id).toBe('example');
   });
@@ -910,7 +915,8 @@ describe('Film header (#25818)', () => {
   it('keeps the secondary actions in Project and returns focus there on Escape', async () => {
     getWritersRoomWork.mockResolvedValue(work);
     open('/film/example');
-    const summary = await waitFor(() => projectSummary());
+    await settleFilm();
+    const summary = projectSummary();
     fireEvent.click(summary);
     const menu = summary.closest('details');
     const group = (name) => within(within(menu).getByRole('region', { name }));

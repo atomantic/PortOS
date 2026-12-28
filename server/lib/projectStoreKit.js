@@ -7,6 +7,9 @@ import { sanitizeSoftDeleteFields } from './syncWire.js';
 
 /**
  * Field-shape-agnostic project normalization shared by every project domain.
+ * Returns null for a non-object or a record without a usable id (mirrors the
+ * other sanitizers' "drop on the floor" contract so a malformed peer payload
+ * can't land).
  */
 export function sanitizeProjectForSync(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;

@@ -69,7 +69,7 @@ function ReleaseEditor({ project, replaceProject }) {
           <p className="text-port-text-muted">{sourceLabel(source)} · {formatDurationSec(project.audioAnalysis.durationSec)} · Rendered {formatDateTime(source.renderedAt)}</p>
           <p className="break-all text-xs text-port-text-muted">{source.filename}</p>
           <div className="flex flex-wrap gap-4 text-port-accent">
-            <Link to={`/media/timeline/${encodeURIComponent(source.timelineId)}`}>Open timeline</Link>
+            {!source.timelineMissing && <Link to={`/media/timeline/${encodeURIComponent(source.timelineId)}`}>Open timeline</Link>}
             {source.workId && <Link to={`/film/${encodeURIComponent(source.workId)}`}>Open film</Link>}
           </div>
         </div>

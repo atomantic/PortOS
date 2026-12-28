@@ -21,20 +21,24 @@ const sourceOf = (timeline, item) => ({
   ...(timeline.source?.workId ? { workId: timeline.source.workId } : {}),
   filename: item.filename, renderedAt: item.createdAt,
 });
+// A saved row speaks only for the exact cut and file it was written for.
+const savedFor = (source, entry) => source?.timelineId === entry.timelineProjectId && source?.filename === entry.filename;
+// A saved release stands on its own row once its timeline is deleted. The flag is derived on read, never stored.
+const orphanedSource = source => ({ ...source, timelineMissing: true });
 
 async function renderFor(id) {
   if (!/^mp-[a-zA-Z0-9_-]{1,128}$/.test(id)) throw unavailable();
   const { entry } = await resolveRenderVideoFile(id.slice(3)) || {};
   if (!entry?.timelineProjectId || releaseId(entry) !== id) throw unavailable();
   const timeline = await getProject(entry.timelineProjectId);
-  if (!timeline) throw unavailable();
   return { timeline, entry };
 }
 
 // Source and duration come only from server-owned records. No filename or music-video project id from a request is trusted.
 function present({ timeline, entry }, saved) {
-  const source = sourceOf(timeline, entry);
-  if (saved && (saved.source?.filename !== source.filename || saved.source?.timelineId !== source.timelineId)) throw unavailable();
+  // Without a timeline, only a saved row can open the render.
+  if (saved ? !savedFor(saved.source, entry) : !timeline) throw unavailable();
+  const source = timeline ? sourceOf(timeline, entry) : orphanedSource(saved.source);
   const durationSec = entry.durationSec || (entry.fps > 0 && entry.numFrames > 0 ? entry.numFrames / entry.fps : null);
   const aspectRatio = entry.width && entry.width === entry.height ? '1:1' : entry.width < entry.height ? '9:16' : '16:9';
   return {
@@ -60,7 +64,8 @@ export async function editRelease(id, change) {
     const outcome = await change(current);
     if (outcome.skipPersist) return outcome;
     const { publishKit, festivalPacket, dcpExports, trackId, songTitle } = outcome.project;
-    const data = { name: current.name, source: current.source, renderHistoryId: current.renderHistoryId,
+    const { timelineMissing: _derived, ...source } = current.source;
+    const data = { name: current.name, source, renderHistoryId: current.renderHistoryId,
       publishKit, festivalPacket, dcpExports, trackId, songTitle, updatedAt: new Date().toISOString() };
     await client.query(`INSERT INTO media_releases (id, data) VALUES ($1, $2::jsonb)
       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`, [id, toPgJson(data)]);
@@ -89,19 +94,24 @@ export async function setReleaseSong(id, trackId) {
 /** Current renders are ready to start. Keep saved releases reachable after another render, under their own names. */
 export async function listReleases() {
   const [timelines, history, { rows }] = await Promise.all([
-    listProjects(), readHistorySnapshot(), query('SELECT id, data->>\'name\' AS name FROM media_releases'),
+    listProjects(), readHistorySnapshot(), query('SELECT id, data->>\'name\' AS name, data->\'source\' AS source FROM media_releases'),
   ]);
-  const saved = new Map(rows.map(row => [row.id, row.name]));
+  const saved = new Map(rows.map(row => [row.id, row]));
   const cuts = new Map(timelines.map(t => [t.id, t]));
   const latest = latestTimelineRenders(history);
   const releases = [];
   for (const entry of history) {
     const timeline = cuts.get(entry.timelineProjectId);
-    if (!timeline || !entry.id || !entry.filename) continue;
+    if (!entry.timelineProjectId || !entry.id || !entry.filename) continue;
     const id = releaseId(entry);
+    const row = saved.get(id);
+    if (!timeline) {
+      if (row && savedFor(row.source, entry)) releases.push({ id, name: row.name, source: orphanedSource(row.source), older: true, started: true });
+      continue;
+    }
     const older = latest.get(timeline.id)?.id !== entry.id || !!lastRenderOf(entry, timeline).lastRender.olderCut;
-    if (older && !saved.has(id)) continue;
-    releases.push({ id, name: saved.get(id) ?? timeline.name, source: sourceOf(timeline, entry), older, started: saved.has(id) });
+    if (older && !row) continue;
+    releases.push({ id, name: row?.name ?? timeline.name, source: sourceOf(timeline, entry), older, started: !!row });
   }
   return releases.sort((a, b) => String(b.source.renderedAt).localeCompare(String(a.source.renderedAt)));
 }

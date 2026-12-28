@@ -28,6 +28,7 @@ import {
 } from '../../../server/lib/video/videoTimelineSourceSpans.js';
 import { validTimelineCanvas } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { clipSpeedRate } from '../../../server/lib/musicVideo/musicVideoLayers.js';
+import { splitShotEffects } from '../../../server/lib/film/shotText.js';
 
 export { historySourceDuration };
 
@@ -523,11 +524,12 @@ export function cutClip(segment, within, edit, { fps, sourceDur, sourceFps }) {
 
   if (edit === 'start') return { clips: [after(segment)] };
   if (edit === 'end') return { clips: [before(withoutHold(segment))] };
-  // The join gets no fade, and the held frame stays at the end.
+  // The join gets no fade, the held frame stays at the end, and each effect stays with its end or moment of the shot.
+  const [firstEffects, secondEffects] = splitShotEffects(segment, cut);
   return {
     clips: [
-      before({ ...withoutHold(segment), fadeOutSec: 0 }),
-      after({ ...segment, fadeInSec: 0, _key: laneKey('seg', 1) }),
+      before({ ...withoutHold(segment), ...firstEffects, fadeOutSec: 0 }),
+      after({ ...segment, ...secondEffects, fadeInSec: 0, _key: laneKey('seg', 1) }),
     ],
   };
 }

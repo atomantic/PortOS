@@ -173,12 +173,6 @@ export async function handleCreativeDirectorCompletion(task, agentId, success) {
   return advanceAfterSceneSettled(fresh.id);
 }
 
-/**
- * Look at the project's scene state and decide what to do next.
- * Called from:
- *   - completionHook on `treatment` and `evaluate` task completion.
- *   - sceneRunner when a render fails terminally (no evaluate task spawned).
- */
 // In-memory dedup. The status field doesn't fully cover this — `planning`
 // gets set just before enqueueing the treatment task, and `stitching` just
 // before runStitch starts the timeline render. A second concurrent
@@ -283,7 +277,7 @@ const SAFE_JOB_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const isSafeJobId = (id) => typeof id === 'string' && SAFE_JOB_ID_RE.test(id);
 const sortScenes = (scenes) => (scenes || []).slice().sort((a, b) => a.order - b.order);
 const hasLiveEvaluateRun = (runs, sceneId) => (runs || []).some(
-  (r) => r.kind === 'evaluate' && r.sceneId === sceneId && r.status !== 'completed' && r.status !== 'failed',
+  (r) => r.kind === 'evaluate' && r.sceneId === sceneId && !RUN_TERMINAL_STATUSES.has(r.status),
 );
 
 async function dispatchTreatmentIfNeeded(project, projectId) {
@@ -297,7 +291,7 @@ async function dispatchTreatmentIfNeeded(project, projectId) {
   // startCreativeDirectorProject, so checking status here would cause
   // brand-new projects to get stuck (treatment task never enqueued).
   const hasInflightTreatmentRun = (project.runs || []).some(
-    (r) => r.kind === 'treatment' && r.status !== 'completed' && r.status !== 'failed'
+    (r) => r.kind === 'treatment' && !RUN_TERMINAL_STATUSES.has(r.status)
   );
   if (hasInflightTreatmentRun || inflightTreatment.has(projectId)) return true;
   // #4146 — bounded blocked-stage gate. Once the treatment agent has come back
@@ -607,6 +601,12 @@ async function settleTerminalScenes(project, projectId, scenes) {
   }
 }
 
+/**
+ * Look at the project's scene state and decide what to do next.
+ * Called from:
+ *   - completionHook on `treatment` and `evaluate` task completion.
+ *   - sceneRunner when a render fails terminally (no evaluate task spawned).
+ */
 export async function advanceAfterSceneSettled(projectId, opts = {}) {
   // #1929: when a seed-frame defer's wait resolves, the re-advance passes the
   // scene id here so this pass renders it immediately instead of re-arming a

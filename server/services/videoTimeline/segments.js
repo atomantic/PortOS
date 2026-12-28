@@ -146,16 +146,23 @@ const num = (value, fallback = 0) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+// Float slack for a fade pair that `fitFades` scaled to exactly the duration (its sum can exceed
+// the duration by one ulp). Far below any frame, so a genuinely over-long pair is still refused.
+const FADE_FIT_TOLERANCE_SEC = 1e-6;
+
 // Fades are stored per segment/overlay/track and always land inside their
 // own duration — a fade longer than the thing it fades produces an ffmpeg
 // `fade` with a negative start time, which silently renders black.
 const clampFades = (fadeInSec, fadeOutSec, duration, label) => {
   const fin = clamp(num(fadeInSec, 0), 0, MAX_FADE_SEC);
   const fout = clamp(num(fadeOutSec, 0), 0, MAX_FADE_SEC);
-  if (fin + fout > duration) {
+  // The editor fits fades with `fitFades`, whose scaled pair can sum to the duration plus one
+  // float ulp. Refuse only a pair that really outlasts the segment, and store the fitted pair so
+  // the saved value matches what the editor previews.
+  if (fin + fout > duration + FADE_FIT_TOLERANCE_SEC) {
     throw bad(`${label}: fadeInSec + fadeOutSec (${(fin + fout).toFixed(2)}s) exceeds its duration (${duration.toFixed(2)}s)`);
   }
-  return { fadeInSec: fin, fadeOutSec: fout };
+  return fitFades(fin, fout, duration);
 };
 
 // `data/images` also holds `*.metadata.json` sidecars, and `data/music` holds
