@@ -26,8 +26,9 @@
  */
 
 import { join } from 'node:path';
-import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
+import { atomicWrite, ensureDir, readJSONFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { INSIGHTS_DIR, SCORECARD_FILE, queueScorecardWrite } from './goalScorecardStore.js';
 import { getGoals } from './identity/goals.js';
 import { createSettingsStore } from '../lib/settingsStore.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -42,8 +43,6 @@ import { estimateTokens } from '../lib/contextBudget.js';
 import { assertRequestFitsContext } from './promptRunner/localBudget.js';
 import { keepLocalRunLocal } from '../lib/provider/localOnlyModel.js';
 
-const INSIGHTS_DIR = join(PATHS.data, 'insights');
-const SCORECARD_FILE = join(INSIGHTS_DIR, 'goal-scorecard.json');
 const RULES_FILE = join(INSIGHTS_DIR, 'goal-scorecard-rules.json');
 const SETTINGS_FILE = join(INSIGHTS_DIR, 'goal-scorecard-settings.json');
 
@@ -385,7 +384,6 @@ export function formatScorecardDigestLine(scorecard) {
 // unreadable file would otherwise write DEFAULT_SETTINGS over the user's
 // configured provider/model/week-start on the next settings PATCH.
 const settingsStore = createSettingsStore(SETTINGS_FILE, DEFAULT_SETTINGS);
-const queueScorecardWrite = createFileWriteQueue();
 const queueRulesWrite = createFileWriteQueue();
 
 export const getSettings = settingsStore.get;
@@ -622,6 +620,9 @@ export async function refreshScorecardNarrative(providerId, model) {
     const fresh = await readJSONFile(SCORECARD_FILE, null, { strict: true });
     if (!fresh) return { available: false, reason: 'not_computed' };
     if (fresh.weekStart !== scorecard.weekStart) return { available: false, reason: 'week_changed' };
+    // A goal deleted while the model wrote must not come back through its text.
+    const kept = new Set((fresh.goals || []).map((g) => g.id));
+    if ((scorecard.goals || []).some((g) => !kept.has(g.id))) return { available: false, reason: 'goals_changed' };
     const updated = { ...fresh, narrative: text, narrativeGeneratedAt, narrativeModel: selectedModel };
     await ensureDir(INSIGHTS_DIR);
     await atomicWrite(SCORECARD_FILE, updated);

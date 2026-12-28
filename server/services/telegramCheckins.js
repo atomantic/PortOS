@@ -39,5 +39,15 @@ export async function loadCheckins() {
 }
 
 export async function saveCheckins(data) {
-  await atomicWrite(CHECKINS_FILE, data);
+  await atomicWrite(CHECKINS_FILE, data, { mode: 0o600, dirMode: 0o700 });
+}
+
+/** Remove deleted goals' rows. An unreadable log is left as it is. */
+export function forgetCheckinGoals(goalIds) {
+  return queueCheckinsWrite(async () => {
+    const data = await loadCheckins();
+    if (!data) return;
+    const checkins = data.checkins.filter((c) => !goalIds.has(c.goalId));
+    if (checkins.length !== data.checkins.length) await saveCheckins({ ...data, checkins });
+  });
 }
