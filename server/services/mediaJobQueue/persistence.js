@@ -609,7 +609,9 @@ function canRemoveArchivedJob(job) {
 export function removeArchivedJob(jobId) {
   const idx = archive.findIndex((j) => j.id === jobId);
   if (idx < 0 || !canRemoveArchivedJob(archive[idx])) return false;
-  archive.splice(idx, 1);
+  const [removed] = archive.splice(idx, 1);
+  // A painted mask kept for an open request goes with its row. Only the mask: a retried row never shares one.
+  if (canCheckAgain(removed)) void releaseStagedUploads({ maskFilename: removed.params?.maskFilename });
   closeArchivedJobSse(jobId);
   persist().catch((e) => console.error(`❌ media-job [${jobId.slice(0, 8)}] mediaJobQueue persist on archive prune failed: ${e.message}`));
   return true;

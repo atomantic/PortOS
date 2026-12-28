@@ -42,6 +42,9 @@ export function withAccountHint(reason, entry, providerName) {
   return `${reason}. This render may be billed: look for ${id} in your ${providerName} account before you render it again`;
 }
 
+/** Appended to a failure that keeps the accepted request with its queue job. */
+export const CHECK_AGAIN = 'Retry in the Render Queue checks this render again and does not pay for a new one';
+
 /** The failure of a run after its submit: a result the provider has, but that was not saved here, says where to look. */
 export const unsavedResultReason = (reason, err, entry, providerName) => (
   entry.remoteTerminal && !err?.renderFailed ? withAccountHint(reason, entry, providerName) : reason);

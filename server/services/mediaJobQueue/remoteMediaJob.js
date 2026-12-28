@@ -29,7 +29,12 @@ export const REMOTE_MEDIA_MODULES = {
 export const isRemoteMediaJob = (job) =>
   Object.hasOwn(REMOTE_MEDIA_MODULES, job?.kind ?? '') && job.params?.remoteMedia !== undefined;
 
-// A hosted video render that its provider accepted: `remoteRequest` (videoGen/hostedJobRunner.js) is saved with the
-// job, so a restart or a Retry collects that render instead of paying for a second one.
-export const continuesRemoteRequest = (job) => job.kind === 'video' && !isRemoteMediaJob(job)
+// The hosted renders that collect a saved request: clips (videoGen/hostedJobRunner.js), and the fal.ai upscale and
+// object removal (videoGen/falDerivedVideoJob.js). A Topaz upscale recovers on its own path.
+const savesRemoteRequest = (job) => job.kind === 'video'
+  || ((job.kind === 'video-upscale' || job.kind === 'video-erase') && job.params?.mode === 'fal');
+
+// A hosted render that its provider accepted: `remoteRequest` is saved with the job, so a restart or a Retry
+// collects that render instead of paying for a second one.
+export const continuesRemoteRequest = (job) => savesRemoteRequest(job) && !isRemoteMediaJob(job)
   && Boolean(job.remoteRequest?.request && job.remoteRequest.meta);

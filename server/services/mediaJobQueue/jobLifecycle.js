@@ -117,7 +117,7 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
         });
       }
     },
-    // A hosted provider accepted the request (hostedJobRunner.js). Saved now, because a restart ends the
+    // A hosted provider accepted the request (lib/hostedJobRunner.js, derivedJobRunner.js). Saved now, because a restart ends the
     // render without a terminal event and spend must still count it. `remoteRequest` lets the next process collect it.
     submitted: ({ remoteSubmittedAt, remoteRequest }) => {
       if (!canReceiveProgress(job)) return;

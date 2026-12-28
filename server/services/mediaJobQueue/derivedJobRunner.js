@@ -33,6 +33,10 @@ const releaseAccelerator = (claim, label, jobId) => maintenance.continueSettleme
  * machine-wide accelerator claim and frees resident models before `run`. A busy
  * claim rejects `start` with `HEAVY_LOCAL_JOB_BUSY`, with no event emitted, so
  * the media queue can requeue the job.
+ *
+ * A worker that pays a hosted provider calls `markSubmitted(remoteRequest)` once
+ * the request is accepted, and throws with `remoteRequestOpen` when a failure
+ * leaves the outcome open: the queue then keeps the request for another check.
  */
 export function createDerivedJobRunner({ label, events, run, started, heavyJobKind }) {
   const active = new Map();
@@ -53,6 +57,7 @@ export function createDerivedJobRunner({ label, events, run, started, heavyJobKi
     const emit = (type, payload) => events.emit(type, { ...payload, generationId: jobId });
     let result;
     let failure;
+    let remoteRequestOpen = false;
     let claim;
     try {
       if (heavyJobKind) claim = await claimAccelerator(heavyJobKind, jobId);
@@ -67,6 +72,8 @@ export function createDerivedJobRunner({ label, events, run, started, heavyJobKi
         // A detached child outlives this server, so the claim must name its PID.
         handoffTo: pid => claim?.handoffTo?.(pid),
         emitProgress: payload => emit('progress', payload),
+        // Saved with the queue job at once, so a restart collects this request instead of paying again.
+        markSubmitted: remoteRequest => emit('submitted', { remoteSubmittedAt: new Date().toISOString(), remoteRequest }),
         // A worker can close cancellation when an admitted write must finish.
         beginPublication: () => {
           signal.throwIfAborted();
@@ -76,6 +83,7 @@ export function createDerivedJobRunner({ label, events, run, started, heavyJobKi
     } catch (err) {
       if (err?.code === 'HEAVY_LOCAL_JOB_BUSY' && !signal.aborted) throw err;
       failure = signal.aborted ? 'Canceled while running' : (err?.message || `${label} failed`);
+      remoteRequestOpen = !signal.aborted && err?.remoteRequestOpen === true;
       if (signal.aborted) console.log(`🛑 ${label} canceled [${jobId.slice(0, 8)}]: ${failure}`);
     } finally {
       // Released before the terminal event, so the next job finds the GPU free.
@@ -84,7 +92,7 @@ export function createDerivedJobRunner({ label, events, run, started, heavyJobKi
     }
     // The dispatcher consumes failed events for both errors and canceled runs.
     if (failure) {
-      emit('failed', { error: failure });
+      emit('failed', { error: failure, ...(remoteRequestOpen ? { remoteRequestOpen } : {}) });
       return null;
     }
     emit('completed', result);
