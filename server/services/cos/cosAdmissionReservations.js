@@ -5,6 +5,7 @@
  */
 
 import { remainingActionBudget } from '../../lib/domainBudgets.js';
+import { isNativeClaimCoordinator, nativeClaimLaneHoldReason } from './cosNativeClaimAdmission.js';
 
 const globalReservations = new Map();
 const actionReservations = new Map();
@@ -33,20 +34,41 @@ export function pendingCosGlobalReservations(agents = {}, excludeIds = []) {
   const countedIds = new Set(runningAgentEntries(agents).map((agent) => agent.taskId).filter(Boolean));
   for (const id of excludeIds) countedIds.add(id);
   let count = 0;
-  for (const reservationId of globalReservations.values()) {
+  for (const { reservationId } of globalReservations.values()) {
     if (!reservationId || !countedIds.has(reservationId)) count += 1;
   }
   return count;
 }
 
-export function acquireCosGlobalSlot({ agents = {}, limit, reservationId = null } = {}) {
+/** Count the registered native coordinators and their pre-registration
+ * reservations once. The existing global token bridges the asynchronous
+ * dispatch window; restarting the process reconstructs occupancy from agents.
+ */
+export function nativeClaimOccupancy(agents = {}, nativeAppIds = new Set()) {
+  const registered = runningAgentEntries(agents).filter(agent => isNativeClaimCoordinator(agent, nativeAppIds));
+  // Do not discard a pending reservation merely because an agent with the
+  // same task id exists: its native classification must actually be present.
+  const registeredTaskIds = new Set(registered.map(agent => agent.taskId).filter(Boolean));
+  const pending = [...globalReservations.values()].filter(({ reservationId, nativeClaim }) =>
+    nativeClaim && !registeredTaskIds.has(reservationId)).length;
+  return registered.length + pending;
+}
+
+export function acquireCosGlobalSlot({
+  agents = {}, limit, reservationId = null,
+  nativeClaim = false, nativeClaimLimit = Infinity, nativeAppIds = new Set(),
+} = {}) {
   const max = Number(limit);
   const running = runningAgentEntries(agents).length;
   const pending = pendingCosGlobalReservations(agents);
   if (Number.isSafeInteger(max) && max > 0 && running + pending >= max) {
     return { ok: false, reason: `CoS agent capacity exhausted (${running + pending}/${max})` };
   }
-  return { ok: true, release: reserve(globalReservations, reservationId) };
+  if (nativeClaim) {
+    const reason = nativeClaimLaneHoldReason(nativeClaimOccupancy(agents, nativeAppIds), nativeClaimLimit);
+    if (reason) return { ok: false, reason };
+  }
+  return { ok: true, release: reserve(globalReservations, { reservationId, nativeClaim }) };
 }
 
 export function pendingCosActionReservations() {

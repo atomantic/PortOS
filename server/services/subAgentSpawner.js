@@ -41,6 +41,7 @@ import { acquireLocalEndpointSpawnSlot } from './cos/cosLocalEndpointSlots.js';
 import { checkoutOwnerHoldReason } from './checkoutOwnership.js';
 import { isScheduledClaimTask, scheduledClaimCpuHoldReason } from '../lib/cos/scheduledClaimCpuAdmission.js';
 import { acquireCosGlobalSlot } from './cos/cosAdmissionReservations.js';
+import { isNativeClaimWork, isNativeClaimCoordinator, loadNativeClaimLane, nativeClaimLimit, nativeClaimClassificationHoldReason } from './cos/cosNativeClaimAdmission.js';
 import { releaseAgentReservation } from './agent/agentMaintenanceReservations.js';
 import { parseRunnerSecurityScanEvidence } from '../lib/securityScanEvidence.js';
 
@@ -160,14 +161,28 @@ async function handleTaskReady(task, { manualRun = false } = {}) {
   if (ownerHold) return holdTask(task, ownerHold);
   // 4. Global capacity. Reserve across the spawn window so direct persistent turns and ordinary agents cannot both
     //    pass a stale pre-registration snapshot.
-  const capacityState = await loadState();
+  let capacityState = await loadState();
   const scheduledClaim = !manualRun && isScheduledClaimTask(task);
+  // Native app classification is a cached registry read; refresh the live
+  // agent snapshot after awaiting it, then reserve synchronously with the
+  // global slot. Manual claim/release work can enter, but its pending and
+  // running coordinator counts against subsequent scheduled claim admission.
+  const nativeLane = isNativeClaimWork(task)
+    ? await loadNativeClaimLane(capacityState.config) : { limit: Infinity, nativeAppIds: new Set() };
+  if (Number.isFinite(nativeLane.limit)) capacityState = await loadState();
+  const nativeClaim = isNativeClaimCoordinator(task, nativeLane.nativeAppIds);
   const cpuHold = scheduledClaim && scheduledClaimCpuHoldReason(capacityState.config);
   if (cpuHold) return holdTask(task, cpuHold);
+  const scheduledNativeLimit = scheduledClaim ? nativeClaimLimit(capacityState.config) : Infinity;
+  const classificationHold = scheduledClaim && nativeClaimClassificationHoldReason(task, { ...nativeLane, limit: scheduledNativeLimit });
+  if (classificationHold) return holdTask(task, classificationHold);
   const globalSlot = acquireCosGlobalSlot({
     agents: capacityState.agents,
     limit: capacityState.config?.maxConcurrentAgents,
     reservationId: task.id,
+    nativeClaim,
+    nativeAppIds: nativeLane.nativeAppIds,
+    nativeClaimLimit: scheduledNativeLimit,
   });
   if (!globalSlot.ok) return holdTask(task, globalSlot.reason);
 

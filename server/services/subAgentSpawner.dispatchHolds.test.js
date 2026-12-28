@@ -60,6 +60,7 @@ vi.mock('./agent/agentRunTracking.js', () => ({ completeAgentRun: vi.fn() }));
 vi.mock('./appActivity.js', () => ({ releaseAppReviewMarker: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('./updateChecker.js', () => ({ isUpdateInProgress: vi.fn().mockReturnValue(false) }));
 vi.mock('../lib/cos/scheduledClaimCpuAdmission.js', async original => ({ ...(await original()), scheduledClaimCpuHoldReason: vi.fn(() => null) }));
+vi.mock('./cos/cosNativeClaimAdmission.js', async original => ({ ...(await original()), loadNativeClaimLane: vi.fn(async () => ({ limit: Infinity, nativeAppIds: new Set() })), nativeClaimLimit: vi.fn(() => Infinity) }));
 vi.mock('./cos/cosState.js', () => ({ loadState: vi.fn().mockResolvedValue({ agents: {} }) }));
 // The real slot module is covered end-to-end in cos.test.js (resolvers, running
 // tally, reservations). Mocked here so this suite stays about the LISTENER's
@@ -84,6 +85,8 @@ vi.mock('node:fs', () => ({ existsSync: vi.fn().mockReturnValue(false) }));
 const taskHandlers = new Map();
 
 import { scheduledClaimCpuHoldReason } from '../lib/cos/scheduledClaimCpuAdmission.js';
+import { loadNativeClaimLane, nativeClaimLimit } from './cos/cosNativeClaimAdmission.js';
+import { loadState } from './cos/cosState.js';
 import { scheduledClaimBatchTaskId } from '../lib/cos/scheduledClaimBatches.js';
 import { initSpawner } from './subAgentSpawner.js';
 import { cosEvents, emitLog } from './cos/cosEvents.js';
@@ -550,4 +553,86 @@ describe('scheduled claim CPU admission at the shared dispatch gate', () => {
     expect(release).toHaveBeenCalledOnce();
     expect(cosEvents.emit).toHaveBeenCalledWith('task:held', { taskId: batch.id, reason: 'CPU remains overloaded' });
   });
+});
+
+describe('native claim coordinator admission at shared dispatch', () => {
+  const tick = '2026-12-27T23:00:00.000Z';
+  const batch = app => ({
+    id: scheduledClaimBatchTaskId(app, Date.parse(tick)),
+    metadata: { app, analysisType: 'claim-issue', claimFlow: true, swarmCount: 6, scheduledClaimBatchAt: tick },
+  });
+  const ios = batch('ios-app');
+  const mac = batch('mac-app');
+  const web = batch('web-app');
+  const nativeAppIds = new Set(['ios-app', 'mac-app']);
+  beforeEach(async () => {
+    await initSpawner();
+    vi.clearAllMocks();
+    vi.useRealTimers();
+    resetHostShutdownFlagForTests();
+    setUseRunner(true);
+    isRunnerReachable.mockResolvedValue(true);
+    isUpdateInProgress.mockReturnValue(false);
+    forgeSpawnHoldReason.mockResolvedValue(null);
+    acquireLocalEndpointSpawnSlot.mockResolvedValue({ ok: true, release: vi.fn() });
+    scheduledClaimCpuHoldReason.mockReturnValue(null);
+    loadState.mockResolvedValue({ agents: {}, config: { maxConcurrentAgents: 8 } });
+    loadNativeClaimLane.mockResolvedValue({ limit: 1, nativeAppIds, knownAppIds: new Set([...nativeAppIds, 'web-app']) });
+    nativeClaimLimit.mockReturnValue(1);
+  });
+
+  it('blocks an overlapping native spawn even before registration, not unrelated or explicit manual work, then releases', async () => {
+    let signalEntered, finish;
+    const entered = new Promise(resolve => { signalEntered = resolve; });
+    const wait = new Promise(resolve => { finish = resolve; });
+    spawnAgentForTask.mockImplementationOnce(async () => { signalEntered(); await wait; return 'ios-agent'; });
+    const first = dispatch(ios);
+    try {
+      await entered;
+      await dispatch(mac);
+      expect(spawnAgentForTask).toHaveBeenCalledTimes(1);
+      expect(cosEvents.emit).toHaveBeenCalledWith('task:held', { taskId: mac.id, reason: expect.stringContaining('Native claim coordinators at capacity') });
+      expect(releaseAppReviewMarker).toHaveBeenCalledWith('mac-app');
+      expect(cosEvents.emit).not.toHaveBeenCalledWith('agent:error', expect.anything());
+      await dispatch(web);
+      await dispatch(mac, { manualRun: true });
+      expect(spawnAgentForTask).toHaveBeenCalledTimes(3);
+    } finally {
+      finish();
+      await first;
+    }
+    await dispatch(mac);
+    expect(spawnAgentForTask).toHaveBeenCalledTimes(4);
+  });
+
+  it('holds against recovered running native claim agent records, releases on completion', async () => {
+    const state = { agents: { old: { taskId: ios.id, status: 'running', metadata: { taskApp: 'ios-app', taskAnalysisType: 'claim-issue' } } }, config: { maxConcurrentAgents: 8 } };
+    loadState.mockResolvedValue(state);
+    await dispatch(mac);
+    expect(spawnAgentForTask).not.toHaveBeenCalled();
+    state.agents.old.status = 'completed';
+    await dispatch(mac);
+    expect(spawnAgentForTask).toHaveBeenCalledOnce();
+  });
+  it('holds scheduled claims while app types cannot be classified, without blocking manual or cleanup', async () => {
+    loadNativeClaimLane.mockResolvedValue({ limit: 1, nativeAppIds: new Set(), unavailable: true });
+    await dispatch(mac);
+    expect(cosEvents.emit).toHaveBeenCalledWith('task:held', { taskId: mac.id, reason: expect.stringContaining('Managed app types unavailable') });
+    expect(spawnAgentForTask).not.toHaveBeenCalled();
+    await dispatch(mac, { manualRun: true });
+    await dispatch({ id: 'cleanup', metadata: { app: 'mac-app', analysisType: 'repo-sync' } });
+    expect(spawnAgentForTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds only a scheduled claim of a missing app, not known nonnative or manual work', async () => {
+    const missing = batch('missing-app');
+    await dispatch(missing);
+    expect(cosEvents.emit).toHaveBeenCalledWith('task:held', { taskId: missing.id, reason: expect.stringContaining('not in the registry') });
+    expect(spawnAgentForTask).not.toHaveBeenCalled();
+    await dispatch(web);
+    await dispatch(missing, { manualRun: true });
+    await dispatch({ id: 'cleanup', metadata: { app: 'missing-app', analysisType: 'repo-sync' } });
+    expect(spawnAgentForTask).toHaveBeenCalledTimes(3);
+  });
+
 });

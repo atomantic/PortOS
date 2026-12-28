@@ -13,6 +13,8 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { scheduledClaimCpuHoldReason } from '../../lib/cos/scheduledClaimCpuAdmission.js';
+import { loadNativeClaimLane } from './cosNativeClaimAdmission.js';
+import { scheduledClaimBatchTaskId } from '../../lib/cos/scheduledClaimBatches.js';
 import * as taskStore from './cosTaskStore.js';
 import * as appActivity from '../appActivity.js';
 import * as apps from '../apps.js';
@@ -20,6 +22,7 @@ import { resolveTaskDataInputs } from '../taskDataInputs.js';
 import * as taskSchedule from '../taskSchedule.js';
 
 vi.mock('../../lib/cos/scheduledClaimCpuAdmission.js', async original => ({ ...(await original()), scheduledClaimCpuHoldReason: vi.fn(() => null) }));
+vi.mock('./cosNativeClaimAdmission.js', async original => ({ ...(await original()), loadNativeClaimLane: vi.fn(async () => ({ limit: Infinity, nativeAppIds: new Set() })) }));
 vi.mock('./cosHeldScheduleSlots.js', () => ({ holdBlockedSlots: vi.fn(async () => {}), settleCheckedSlots: vi.fn(async () => {}) }));
 vi.mock('../scheduledHandlers/index.js', () => ({ runScheduledHandler: vi.fn() }));
 
@@ -1456,6 +1459,43 @@ describe('admitAutoApprovedSystemTasks dry-run/execute parity', () => {
       expect((await admitAutoApprovedSystemTasks(ctx, execAdapter(4))).map(t => t.id)).toEqual([batchId, ordinaryId, 'manual-claim', 'cleanup']);
     } finally {
       scheduledClaimCpuHoldReason.mockReturnValue(null);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('admits one native coordinator across apps in both modes, leaves unrelated work free, and resumes after completion', async () => {
+    vi.spyOn(appActivity, 'isAppOnCooldown').mockResolvedValue(false);
+    const persist = vi.spyOn(taskStore, 'updateTask').mockResolvedValue({});
+    const tick = '2026-12-27T23:00:00.000Z';
+    const nativeAppIds = new Set(['ios-app', 'mac-app']);
+    const clocked = app => task(scheduledClaimBatchTaskId(app, Date.parse(tick)), {
+      app, analysisType: 'claim-issue', claimFlow: true, swarmCount: 6, scheduledClaimBatchAt: tick,
+    });
+    const ios = clocked('ios-app');
+    const mac = clocked('mac-app');
+    const web = clocked('web-app');
+    const cleanup = task('native-cleanup', { app: 'other-app', analysisType: 'enabled-type' });
+    const missing = clocked('missing-app');
+    try {
+      loadNativeClaimLane.mockResolvedValue({ limit: 1, nativeAppIds, knownAppIds: new Set([...nativeAppIds, 'web-app']) });
+      for (const mode of ['dry-run', 'execute']) {
+        const ctx = ctxFor(mode, [ios, mac, missing, web, cleanup]);
+        ctx.taskSchedule.tasks['claim-issue'] = { enabled: true };
+        expect((await admitAutoApprovedSystemTasks(ctx, execAdapter(4))).map(t => t.id)).toEqual([ios.id, web.id, cleanup.id]);
+        ctx.state.agents = { existing: { status: 'running', taskId: ios.id, metadata: { taskApp: 'ios-app', taskAnalysisType: 'claim-issue' } } };
+        ctx.cosTaskData.autoApproved = [mac, missing, web, cleanup];
+        expect((await admitAutoApprovedSystemTasks(ctx, execAdapter(4))).map(t => t.id)).toEqual([web.id, cleanup.id]);
+        ctx.state.agents.existing.status = 'completed';
+        expect((await admitAutoApprovedSystemTasks(ctx, execAdapter(4))).map(t => t.id)).toEqual([mac.id, web.id, cleanup.id]);
+      }
+      expect(persist).not.toHaveBeenCalled();
+      expect(ios.metadata.swarmCount).toBe(6); // coordinator lane, not a child fan-out rewrite
+      loadNativeClaimLane.mockResolvedValue({ limit: 1, nativeAppIds: new Set(), unavailable: true });
+      const unavailable = ctxFor('execute', [ios, web, cleanup]);
+      unavailable.taskSchedule.tasks['claim-issue'] = { enabled: true };
+      expect((await admitAutoApprovedSystemTasks(unavailable, execAdapter(4))).map(t => t.id)).toEqual([cleanup.id]);
+    } finally {
+      loadNativeClaimLane.mockResolvedValue({ limit: Infinity, nativeAppIds: new Set() });
       vi.restoreAllMocks();
     }
   });
