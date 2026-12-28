@@ -23,10 +23,10 @@
  * anything else yields no part, and its frame renders as nothing rather than as
  * noise.
  */
-export const eventPart = (event) => event?.part || event?.properties?.part || event?.data?.part || null;
+const eventPart = (event) => event?.part || event?.properties?.part || event?.data?.part || null;
 
 /** Part types that mean "the agent called a tool", across envelope versions. */
-export const TOOL_PART_TYPES = new Set(['tool', 'tool_use', 'tool-call']);
+const TOOL_PART_TYPES = new Set(['tool', 'tool_use', 'tool-call']);
 
 export const isToolEvent = (event) => TOOL_PART_TYPES.has(eventPart(event)?.type || event?.type)
   || event?.type === 'tool_use';

@@ -12,7 +12,7 @@ import { safeJSONParse } from './jsonIo.js';
 const REPORT_PREFIX = 'QUALITY_AUDIT_JSON: ';
 const SLICE_PREFIX = 'AUDIT_SLICE: ';
 export const MAX_SLICE_CHARS = MAX_AUDIT_SLICE_CHARS;
-export const BROAD_COVERAGE_MIN_RATIO = 0.95;
+const BROAD_COVERAGE_MIN_RATIO = 0.95;
 const broadCoverageMinPercent = BROAD_COVERAGE_MIN_RATIO * 100;
 
 // Each lens must explain how to find candidates before choosing a slice.

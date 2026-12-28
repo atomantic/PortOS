@@ -7,8 +7,8 @@
  */
 import { ServerError } from './errorHandler.js';
 
-export const PG_UNIQUE_VIOLATION = '23505';
-export const PG_FOREIGN_KEY_VIOLATION = '23503';
+const PG_UNIQUE_VIOLATION = '23505';
+const PG_FOREIGN_KEY_VIOLATION = '23503';
 
 export async function mapPgConstraintErrors(work, { conflict, missing }) {
   try {

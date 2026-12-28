@@ -52,7 +52,7 @@ export function syncMaintenanceDirectory(path, io = fs) {
   try { io.fsyncSync(fd); } finally { io.closeSync(fd); }
 }
 
-export async function syncMaintenanceDirectoryAsync(path, ioPromises = fsPromises) {
+async function syncMaintenanceDirectoryAsync(path, ioPromises = fsPromises) {
   if (process.platform === 'win32') return;
   const handle = await ioPromises.open(path, 'r');
   try { await handle.sync(); } finally { await handle.close(); }

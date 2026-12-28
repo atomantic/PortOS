@@ -42,7 +42,7 @@ import { isNonBlankStr } from './textUtils.js';
 // Structural bounds on ONE peer-supplied quota payload. Same reasoning as the
 // usage digest's caps in services/peer/peerUsage.js: the wire shape is fixed and
 // shallow, so it is rebuilt field-by-field rather than stored as it arrived.
-export const MAX_FLEET_QUOTA_CARDS = 16;
+const MAX_FLEET_QUOTA_CARDS = 16;
 const MAX_LIMITS_PER_CARD = 24;
 const MAX_ACTIVITY_PER_CARD = 12;
 const MAX_NOTES_PER_ACTIVITY = 8;
@@ -225,7 +225,7 @@ const nameList = (contributions) => {
  * on screen is falsifiable — a meter attributed to one instance and a summed
  * activity count are different claims.
  */
-export function fleetNote(contributions, { hasActivity }) {
+function fleetNote(contributions, { hasActivity }) {
   const count = contributions.length;
   const what = hasActivity
     ? 'meters show the freshest reading, activity is summed'

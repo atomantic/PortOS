@@ -14,7 +14,7 @@ export const CURRENT_COMPARISON_ANCHOR = 'Artificial Analysis Intelligence Index
 export const LATEST_COMPARISON_ANCHOR = 'latest';
 const AA_INTELLIGENCE_INDEX = /^Artificial Analysis Intelligence Index v\d+\.\d+(?:\.\d+)?$/;
 const newestIndexFirst = (a, b) => b.localeCompare(a, 'en', { numeric: true });
-export const COMPARISON_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const COMPARISON_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const effortKey = effort => effort === 'non-reasoning' ? 'none' : effort;
 const slug = model => catalogSlugForProviderModel(model.replace(/:(free|batch)$/, '')) || model.replace(/^opencode\//, '');
 const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;

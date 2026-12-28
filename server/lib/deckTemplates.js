@@ -83,7 +83,7 @@ export function deckCardOrientationPrompt(deck) {
 }
 
 /** The matching built-in negative guard; custom positive prompts own their negatives. */
-export function deckCardOrientationNegativePrompt(deck) {
+function deckCardOrientationNegativePrompt(deck) {
   if (trimmed(deck?.cardOrientationPrompt)) return '';
   const orientation = deckCardOrientation(deck);
   return orientation ? BUILT_IN_CARD_ORIENTATION_NEGATIVES[orientation] : '';

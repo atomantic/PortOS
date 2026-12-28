@@ -6,7 +6,7 @@
 
 import { scrubSecretTokens } from './secretText.js';
 
-export const INCIDENT_STATES = Object.freeze({
+const INCIDENT_STATES = Object.freeze({
   DETECTED: 'detected',
   ALERTED: 'alerted',
   ACKNOWLEDGED: 'acknowledged',
@@ -16,7 +16,7 @@ export const INCIDENT_STATES = Object.freeze({
 export const DEFAULT_REMINDER_COOLDOWN_HOURS = 6;
 export const MAX_EXCERPT_CHARS = 500;
 /** Resolved incidents kept per job so the file stays bounded. */
-export const MAX_RESOLVED_PER_JOB = 5;
+const MAX_RESOLVED_PER_JOB = 5;
 
 const OPEN_STATES = new Set([INCIDENT_STATES.DETECTED, INCIDENT_STATES.ALERTED, INCIDENT_STATES.ACKNOWLEDGED]);
 

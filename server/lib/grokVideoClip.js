@@ -41,7 +41,7 @@ export const nearestGrokDuration = (requested) => {
 };
 
 /** Longest chain one Grok job will render. Four 15s clips cover up to 60s. */
-export const GROK_CHAIN_MAX_CLIPS = 4;
+const GROK_CHAIN_MAX_CLIPS = 4;
 
 /**
  * Lengths a Grok video request offers. Up to 15s is one clip; a longer length is

@@ -20,11 +20,11 @@ import { z } from './schema/index.js';
 import { GREYBOX_LIMITS } from './greybox/greyboxScene.js';
 import { extractJson } from './jsonExtract.js';
 
-export const PHOTOREAL_LOOK_VERSION = 1;
-export const PHOTOREAL_LOOK_LIMITS = Object.freeze({ MATERIALS: 200, LIGHTS: 64 });
+const PHOTOREAL_LOOK_VERSION = 1;
+const PHOTOREAL_LOOK_LIMITS = Object.freeze({ MATERIALS: 200, LIGHTS: 64 });
 
 // One line each: what the model reads and what the Blender script builds.
-export const PHOTOREAL_MATERIAL_PRESETS = Object.freeze({
+const PHOTOREAL_MATERIAL_PRESETS = Object.freeze({
   'wood-floor': 'varnished hardwood boards with grain and wax sheen',
   'painted-wall': 'matte or eggshell painted plaster',
   'painted-metal': 'enamel-painted steel (rails, lockers, doors)',
@@ -39,8 +39,8 @@ export const PHOTOREAL_MATERIAL_PRESETS = Object.freeze({
   chrome: 'polished chrome or bright metal',
   neon: 'glowing neon tube or lit sign face (uses emission)',
 });
-export const PHOTOREAL_PRESET_IDS = Object.freeze(Object.keys(PHOTOREAL_MATERIAL_PRESETS));
-export const PHOTOREAL_LIGHT_TYPES = Object.freeze(['point', 'spot', 'area']);
+const PHOTOREAL_PRESET_IDS = Object.freeze(Object.keys(PHOTOREAL_MATERIAL_PRESETS));
+const PHOTOREAL_LIGHT_TYPES = Object.freeze(['point', 'spot', 'area']);
 // Presets a downloaded CC0 photo texture can replace; glass, mirror, chrome and
 // neon stay procedural because their look is reflection or glow, not a surface.
 export const PHOTOREAL_TEXTURED_PRESETS = Object.freeze(['wood-floor', 'painted-wall', 'painted-metal', 'carpet', 'tile', 'concrete', 'plastic', 'vinyl', 'fabric']);

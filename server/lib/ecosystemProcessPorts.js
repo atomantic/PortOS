@@ -29,7 +29,7 @@ const ROLE_SUFFIXES = ['server', 'api', 'backend', 'ui', 'client', 'web', 'front
  * The product surface of a PM2 process: its name minus one trailing role suffix.
  * Only a `-`/`_`-preceded suffix leaving a non-empty stem is stripped.
  */
-export function processSurface(name) {
+function processSurface(name) {
   if (typeof name !== 'string' || name.length === 0) return '';
   for (const suffix of ROLE_SUFFIXES) {
     const match = name.match(new RegExp(`^(.+)[-_]${suffix}$`, 'i'));

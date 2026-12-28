@@ -23,7 +23,7 @@ export function splashServingOrigin(provider) {
   } catch { return null; }
 }
 
-export function readSplashServingModels(origin) {
+function readSplashServingModels(origin) {
   if (!origin || isVitestRunner() || !usesInstallSidecars()) return Promise.resolve(null);
   return flights.run(origin, async () => {
     const response = await fetch(`${origin}/v1/models`, {

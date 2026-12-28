@@ -14,7 +14,7 @@ export const LOCAL_PERSISTENT_MIND_MODEL = 'qwen2.5:7b-instruct';
  * Installed ids that satisfy the recommendation. Ollama's library also ships
  * `qwen2.5:7b` as the instruct build; either tag is fine once pulled.
  */
-export const LOCAL_PERSISTENT_MIND_MODEL_ALIASES = Object.freeze([
+const LOCAL_PERSISTENT_MIND_MODEL_ALIASES = Object.freeze([
   'qwen2.5:7b-instruct',
   'qwen2.5:7b',
   'qwen2.5:7b-instruct-q4_0',
@@ -24,10 +24,10 @@ export const LOCAL_PERSISTENT_MIND_MODEL_ALIASES = Object.freeze([
 export const LOCAL_PERSISTENT_MIND_PROVIDER_ID = 'ollama';
 
 /** Rough ceiling for "low RAM" warnings and the Grok-box default path. */
-export const LOCAL_PERSISTENT_MIND_LOW_RAM_GB = 20;
+const LOCAL_PERSISTENT_MIND_LOW_RAM_GB = 20;
 
 /** Catalog / UI size claim for the recommended pull (Q4). */
-export const LOCAL_PERSISTENT_MIND_MODEL_SIZE = '~4.7 GB';
+const LOCAL_PERSISTENT_MIND_MODEL_SIZE = '~4.7 GB';
 
 const positiveNumber = (value) => {
   const number = Number(value);

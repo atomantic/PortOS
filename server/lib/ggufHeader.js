@@ -50,7 +50,7 @@ const FIXED_SIZE = new Map([
  * type traits. Retired ids (31-33, 36-38) are absent on purpose: a file naming
  * one has no size a current runtime would read, so its end cannot be derived.
  */
-export const GGML_TYPE_SIZES = Object.freeze(new Map([
+const GGML_TYPE_SIZES = Object.freeze(new Map([
   [0, [1, 4]], // F32
   [1, [1, 2]], // F16
   [2, [32, 18]], // Q4_0

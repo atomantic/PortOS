@@ -24,8 +24,8 @@ export const LAYA_MAX_INSTRUCTIONS_CHARS = 1_000;
 export const LAYA_MAX_OPTION_CHARS = 200;
 export const LAYA_MAX_OPTIONS = 12;
 // One round trip may carry several questions about the same premise.
-export const LAYA_MAX_QUESTIONS = 8;
-export const LAYA_DEFAULT_MIN_MARGIN = 0.15;
+const LAYA_MAX_QUESTIONS = 8;
+const LAYA_DEFAULT_MIN_MARGIN = 0.15;
 // Measured on the pinned checkpoint: about 2 s to load, about 2 s for the first
 // inference and under 10 ms warm. These bound a wedged process, not a slow one.
 export const LAYA_START_TIMEOUT_MS = 2 * 60 * 1000;

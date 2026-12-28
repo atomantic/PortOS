@@ -115,7 +115,7 @@ async function resolveUpstreamRef(checkoutPath, branch) {
  * treating that as "no comparison available" makes the guard read every commit since the baseline
  * as stranded.
  */
-export async function resolveRemoteDefaultRef(checkoutPath) {
+async function resolveRemoteDefaultRef(checkoutPath) {
   for (const ref of ['origin/HEAD', 'origin/main', 'origin/master']) {
     const result = await execGit(
       ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`],

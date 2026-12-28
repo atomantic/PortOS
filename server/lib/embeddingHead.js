@@ -44,10 +44,10 @@ export const EMBEDDING_HEAD_SCHEMA_VERSION = 1;
 export const EMBEDDING_HEAD_MAX_PREMISE_CHARS = 5_000;
 
 /** The Jev head's corpus minimum, spread over its three labels: every option of the decision needs this many rows. */
-export const EMBEDDING_HEAD_MIN_PER_OPTION = Math.ceil(JEV_CORPUS_MIN_EXAMPLES / JEV_LABELS.length);
+const EMBEDDING_HEAD_MIN_PER_OPTION = Math.ceil(JEV_CORPUS_MIN_EXAMPLES / JEV_LABELS.length);
 
 /** The zero-shot engine a head was measured against: Jev where it was ready, else the embeddings model's own similarity to each hypothesis. */
-export const EMBEDDING_HEAD_ZERO_SHOT_ENGINES = Object.freeze(['jev', 'embedding-similarity']);
+const EMBEDDING_HEAD_ZERO_SHOT_ENGINES = Object.freeze(['jev', 'embedding-similarity']);
 
 /** The share of the training split that fits the temperature, chosen by each row's own content hash. */
 const CALIBRATION_FRACTION = 1 / 4;
@@ -65,14 +65,14 @@ const tallySchema = z.object({
  * The held-out split judged at the decision's shipped floors, in the wording evaluation's own table shape: totals,
  * per option, and each decided-wrong item by its position in the split. Counts, option values and margins only.
  */
-export const embeddingHeadHeldOutSchema = tallySchema.extend({
+const embeddingHeadHeldOutSchema = tallySchema.extend({
   options: z.record(z.string(), tallySchema),
   wrong: z.array(z.object({
     case: count(), expected: z.string(), decided: z.string(), margin: finite(), floor: finite(), guarded: z.boolean(),
   }).strict()),
 }).strict();
 
-export const embeddingHeadSchema = z.object({
+const embeddingHeadSchema = z.object({
   schemaVersion: z.literal(EMBEDDING_HEAD_SCHEMA_VERSION),
   decisionId: z.enum(JEV_DECISION_IDS),
   // The decision's option values, in the order the weights' rows answer them.

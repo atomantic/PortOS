@@ -148,7 +148,7 @@ export const findCachedIcLoraWeight = async (spec) => {
 //
 // Returns `{ path, cached, spec, repo? }`; `cached` is true only for a real local file, so callers can warn that
 // an un-cached weight means a silent multi-hundred-MB pull at render time.
-export const resolveIcLoraWeightSpec = async (spec) => {
+const resolveIcLoraWeightSpec = async (spec) => {
   if (!spec) return null;
   const cached = await findCachedIcLoraWeight(spec);
   if (cached) return { path: cached.path, cached: true, spec, repo: cached.repo };
