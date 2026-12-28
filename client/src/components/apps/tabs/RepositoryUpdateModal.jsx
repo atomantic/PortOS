@@ -33,8 +33,7 @@ export default function RepositoryUpdateModal({
           {canRecoverWorldSave && <li>Check the selected world and recover an eligible legacy save with a verified backup</li>}
           <li>Pull the application checkout from its configured origin</li>
           {companionCount > 0 && <li>Pull {companionCount} independent companion checkout{companionCount === 1 ? '' : 's'}</li>}
-          <li>Install dependencies and run the app&apos;s setup script when configured</li>
-          <li>Rebuild the production UI when a build script is configured</li>
+          <li>Run the app&apos;s configured update command, portos:update script, or update.sh/update.ps1 when present</li>
           {restartsApp && <li>Restart the app&apos;s managed processes</li>}
         </ul>
       </div>

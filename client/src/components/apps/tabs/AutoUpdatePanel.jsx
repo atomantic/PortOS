@@ -32,7 +32,7 @@ const STATUS_EVENTS = ['portos:auto-update:changed', 'portos:update:checked', 's
 
 const CHANNELS = [
   { id: 'release', label: 'Releases', icon: Tag, hint: 'Same as “Update Now” — installs each newer GitHub release at its tagged commit.' },
-  { id: 'main', label: 'origin/main', icon: GitBranch, hint: 'Installs the newest commit on origin’s default branch that CI passed. App Management’s “Update app” takes the latest commit without waiting.' },
+  { id: 'main', label: 'origin/main', icon: GitBranch, hint: 'Installs the newest commit on origin’s default branch that CI passed. Apps → Git’s “Update app” (or Overview’s “Update”) takes the latest commit without waiting.' },
 ];
 
 /**

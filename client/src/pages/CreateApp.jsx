@@ -511,7 +511,7 @@ export default function CreateApp() {
                     className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden font-mono text-sm"
                   />
                   <p className="text-xs text-port-text-muted mt-1">
-                    Optional. Updates otherwise only check out the origin default branch and restart. A <code>portos:update</code> package script is also recognized.
+                    Optional. Updates otherwise pull the origin default branch and restart only processes that were already running. A <code>portos:update</code> package script or executable <code>update.sh</code>/<code>update.ps1</code> is also recognized.
                   </p>
                 </div>
 
