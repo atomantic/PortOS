@@ -589,6 +589,57 @@ describe('fableLoomHosted Socket.IO namespace', () => {
       expect(roomEvent('hosted:turn:transcript')?.data).toMatchObject({ text });
     });
 
+    const startMicDuringLoomRead = () => {
+      const { promise, resolve } = Promise.withResolvers();
+      records.getLoom.mockReturnValueOnce(promise);
+      const start = audience.listeners['hosted:mic:start']();
+      expect(getHostedSession(session.id).turnPhase).toBe('idle');
+      return { start, finishRead: () => resolve(mockLoom) };
+    };
+
+    it('transcribes a complete recording released before the loom read finishes', async () => {
+      const { start, finishRead } = startMicDuringLoomRead();
+      const audio = Buffer.from('quick utterance');
+      const stop = audience.listeners['hosted:mic:stop'](new Uint8Array(audio));
+      expect(stt.transcribe).not.toHaveBeenCalled();
+
+      finishRead();
+      await Promise.all([start, stop]);
+
+      expect(stt.transcribe).toHaveBeenCalledExactlyOnceWith(audio, { signal: expect.any(AbortSignal) });
+      expect(weave.playTurn).toHaveBeenCalledOnce();
+    });
+
+    it('drops a queued recording when the listening gate refuses the start', async () => {
+      const host = connectHost();
+      await host.listeners['hosted:playback:update']({ phase: 'entry' });
+      const { start, finishRead } = startMicDuringLoomRead();
+      const stop = audience.listeners['hosted:mic:stop'](Buffer.from('quick utterance'));
+
+      finishRead();
+      await Promise.all([start, stop]);
+
+      expect(audience.emitted.find((e) => e.event === 'hosted:error')?.data)
+        .toMatchObject({ code: 'PLAYBACK_NOT_IN_HOLD_PHASE' });
+      expect(stt.transcribe).not.toHaveBeenCalled();
+      expect(getHostedSession(session.id).turnPhase).toBe('idle');
+    });
+
+    it.each([
+      ['hosted:turn:abort', 'client_aborted'],
+      ['disconnect', 'audience_disconnected'],
+    ])('cancels the pending listening turn on %s', async (event, reason) => {
+      const { start, finishRead } = startMicDuringLoomRead();
+      const cancel = audience.listeners[event]();
+
+      finishRead();
+      await Promise.all([start, cancel]);
+
+      expect(getHostedSession(session.id).turnPhase).toBe('idle');
+      expect(roomEvents.filter((e) => e.event === 'hosted:turn:phase').at(-1)?.data)
+        .toMatchObject({ phase: 'idle', reason });
+    });
+
     it('buffers mic frames while listening and transcribes them on mic:stop', async () => {
       await audience.listeners['hosted:mic:start']();
       audience.listeners['hosted:mic:frame'](Buffer.from('aa'));
