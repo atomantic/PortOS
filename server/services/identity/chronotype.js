@@ -1,7 +1,7 @@
 import { getGenomeSummary } from '../genome.js';
 import { CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE, loadJSON, saveJSON, queueDerivedIdentityWrite } from './store.js';
 import {
-  MARKER_WEIGHTS, extractSleepMarkers, extractCaffeineMarkers, foundMarkers, holdsMissingMarkers, holdsOldSignals, withCurrentSignals
+  MARKER_WEIGHTS, extractSleepMarkers, extractCaffeineMarkers, foundMarkers, hasAnyFoundMarkers, holdsMissingMarkers, holdsOldSignals, withCurrentSignals
 } from './markers.js';
 
 const SCHEDULE_TEMPLATES = {
@@ -241,11 +241,18 @@ function writeChronotype({ withoutGenetics, initialize, overrides }) {
     const useSyncedMarkers = !withoutGenetics && !genomeSummary?.uploaded;
     const geneticMarkers = useSyncedMarkers ? withCurrentSignals(existing.geneticMarkers) : extractSleepMarkers(savedMarkers);
     const caffeineMarkers = useSyncedMarkers ? foundMarkers(existing.caffeineMarkers) : extractCaffeineMarkers(savedMarkers);
-    // A later derivation of a cleared record keeps its erasure stamp; real markers drop it.
+    const hasMarkersNow = hasAnyFoundMarkers(geneticMarkers, caffeineMarkers);
+    const hadMarkers = hasAnyFoundMarkers(existing.geneticMarkers, existing.caffeineMarkers);
+    const derivedAt = new Date().toISOString();
+    // Explicit erasure marker: lets a peer merge prefer this marker-free record over
+    // older populated snapshots (see signalAwareLWW in syncMerge.js). A later
+    // derivation of a cleared record keeps it; real markers drop it.
     const geneticsClearedAt = withoutGenetics
-      ? new Date().toISOString()
-      : useSyncedMarkers ? existing.geneticsClearedAt : undefined;
-    return saveChronotype(geneticMarkers, caffeineMarkers, behavioralData, geneticsClearedAt);
+      ? derivedAt
+      : useSyncedMarkers
+        ? (hasMarkersNow ? undefined : existing.geneticsClearedAt)
+        : (!hasMarkersNow && (hadMarkers || existing.geneticsClearedAt) ? derivedAt : undefined);
+    return saveChronotype(geneticMarkers, caffeineMarkers, behavioralData, geneticsClearedAt, derivedAt);
   });
 }
 
@@ -258,10 +265,10 @@ function chronotypeFields(geneticMarkers, caffeineMarkers, behavioralData) {
   return { type, confidence, scores, geneticMarkers, caffeineMarkers, behavioralData, recommendations };
 }
 
-async function saveChronotype(geneticMarkers, caffeineMarkers, behavioralData, geneticsClearedAt) {
+async function saveChronotype(geneticMarkers, caffeineMarkers, behavioralData, geneticsClearedAt, derivedAt = new Date().toISOString()) {
   const chronotype = {
     ...chronotypeFields(geneticMarkers, caffeineMarkers, behavioralData),
-    derivedAt: new Date().toISOString()
+    derivedAt
   };
   if (geneticsClearedAt) chronotype.geneticsClearedAt = geneticsClearedAt;
 

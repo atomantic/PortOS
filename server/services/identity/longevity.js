@@ -14,6 +14,7 @@ import {
   extractLongevityMarkers,
   extractCardiovascularMarkers,
   foundMarkers,
+  hasAnyFoundMarkers,
   holdsMissingMarkers
 } from './markers.js';
 import { readEffectiveBirthDate } from '../meatspace/effectiveProfile.js';
@@ -114,10 +115,11 @@ async function saveLongevity(birthDate, { withoutGenetics = false } = {}) {
   const genomeSummary = withoutGenetics ? null : await getGenomeSummary();
   const savedMarkers = genomeSummary?.savedMarkers || {};
 
+  const existing = withoutGenetics ? null : await loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY, { strict: true });
   // A machine without the genome still uses the markers synced from the one that has it.
-  const synced = withoutGenetics || genomeSummary?.uploaded ? null : await loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY, { strict: true });
-  const longevityMarkers = synced ? foundMarkers(synced.longevityMarkers) : extractLongevityMarkers(savedMarkers);
-  const cardiovascularMarkers = synced ? foundMarkers(synced.cardiovascularMarkers) : extractCardiovascularMarkers(savedMarkers);
+  const useSyncedMarkers = !withoutGenetics && !genomeSummary?.uploaded;
+  const longevityMarkers = useSyncedMarkers ? foundMarkers(existing.longevityMarkers) : extractLongevityMarkers(savedMarkers);
+  const cardiovascularMarkers = useSyncedMarkers ? foundMarkers(existing.cardiovascularMarkers) : extractCardiovascularMarkers(savedMarkers);
 
   // Use the provided birthDate, else the effective one over goals.json
   const goals = await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true });
@@ -136,10 +138,16 @@ async function saveLongevity(birthDate, { withoutGenetics = false } = {}) {
     confidence,
     derivedAt: new Date().toISOString()
   };
+  const hasMarkersNow = hasAnyFoundMarkers(longevityMarkers, cardiovascularMarkers);
+  const hadMarkers = hasAnyFoundMarkers(existing?.longevityMarkers, existing?.cardiovascularMarkers);
   // Explicit erasure marker: lets a peer merge prefer this marker-free record over
-  // older populated snapshots (see signalAwareLWW in digital-twin-sync.js). A later
+  // older populated snapshots (see signalAwareLWW in syncMerge.js). A later
   // derivation of the cleared record keeps it; real markers drop it.
-  const geneticsClearedAt = withoutGenetics ? longevity.derivedAt : synced?.geneticsClearedAt;
+  const geneticsClearedAt = withoutGenetics
+    ? longevity.derivedAt
+    : useSyncedMarkers
+      ? (hasMarkersNow ? undefined : existing?.geneticsClearedAt)
+      : (!hasMarkersNow && (hadMarkers || existing?.geneticsClearedAt) ? longevity.derivedAt : undefined);
   if (geneticsClearedAt) longevity.geneticsClearedAt = geneticsClearedAt;
 
   await saveJSON(LONGEVITY_FILE, longevity);

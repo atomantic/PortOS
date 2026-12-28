@@ -419,18 +419,38 @@ export async function updateMarkerNotes(id, notes) {
  * Delete a saved marker.
  */
 export async function deleteMarker(id) {
-  return queueMetaWrite(async () => {
+  let removedRsid = null;
+  const result = await queueMetaWrite(async () => {
     const meta = await loadMeta({ forWrite: true });
-    if (meta.uploaded !== true || !ownRecord(meta.savedMarkers, id)) {
+    const marker = ownRecord(meta.savedMarkers, id);
+    if (meta.uploaded !== true || !marker) {
       return { error: 'Marker not found' };
     }
 
+    removedRsid = marker.rsid;
     delete meta.savedMarkers[id];
     await saveMeta(meta);
     console.log('🧬 Marker deleted');
 
     return { success: true };
   });
+
+  if (result.error) return result;
+
+  if (removedRsid) {
+    // Lazy-import identity dependencies so ordinary genome reads do not load them.
+    const { isChronotypeMarker, isLongevityMarker } = await import('./identity/markers.js');
+    if (isChronotypeMarker(removedRsid)) {
+      const { deriveChronotype } = await import('./identity/chronotype.js');
+      await deriveChronotype();
+    }
+    if (isLongevityMarker(removedRsid)) {
+      const { deriveLongevity } = await import('./identity/longevity.js');
+      await deriveLongevity();
+    }
+  }
+
+  return result;
 }
 
 /**

@@ -58,6 +58,12 @@ export const LONGEVITY_SIGNAL = { beneficial: 1, typical: 0, concern: -1 };
 // Cardiovascular risk: concern = +1 (adds risk), beneficial = -1 (reduces risk)
 export const CARDIO_SIGNAL = { beneficial: -1, typical: 0, concern: 1, major_concern: 1.5 };
 
+export const isChronotypeMarker = (rsid) =>
+  typeof rsid === 'string' && (Object.hasOwn(SLEEP_MARKERS, rsid) || Object.hasOwn(CAFFEINE_MARKERS, rsid));
+
+export const isLongevityMarker = (rsid) =>
+  typeof rsid === 'string' && (Object.hasOwn(LONGEVITY_MARKERS, rsid) || Object.hasOwn(CARDIOVASCULAR_MARKERS, rsid));
+
 // === Pure Functions (exported for testing) ===
 
 // A scan also saves the curated markers that the genome file does not contain. They say nothing about the user.
@@ -65,6 +71,10 @@ const isFound = (marker) => marker?.status !== 'not_found';
 
 export const foundMarkers = (markers) =>
   Object.fromEntries(Object.entries(markers ?? {}).filter(([, marker]) => isFound(marker)));
+
+/** True when any marker map contains at least one found marker. */
+export const hasAnyFoundMarkers = (...markerMaps) =>
+  markerMaps.some((markers) => Object.keys(foundMarkers(markers)).length > 0);
 
 /** How many curated markers the genome file holds, from a `getGenomeSummary()` result. */
 export const foundMarkerCount = (genomeSummary) =>
