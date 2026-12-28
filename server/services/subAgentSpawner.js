@@ -41,7 +41,7 @@ import { acquireLocalEndpointSpawnSlot } from './cos/cosLocalEndpointSlots.js';
 import { checkoutOwnerHoldReason } from './checkoutOwnership.js';
 import { isScheduledClaimTask, scheduledClaimCpuHoldReason } from '../lib/cos/scheduledClaimCpuAdmission.js';
 import { acquireCosGlobalSlot } from './cos/cosAdmissionReservations.js';
-import { isNativeClaimWork, isNativeClaimCoordinator, loadNativeClaimLane, nativeClaimLimit, NATIVE_CLAIM_REGISTRY_HOLD } from './cos/cosNativeClaimAdmission.js';
+import { isNativeClaimWork, isNativeClaimCoordinator, loadNativeClaimLane, nativeClaimLimit, nativeClaimClassificationHoldReason } from './cos/cosNativeClaimAdmission.js';
 import { releaseAgentReservation } from './agent/agentMaintenanceReservations.js';
 import { parseRunnerSecurityScanEvidence } from '../lib/securityScanEvidence.js';
 
@@ -174,7 +174,8 @@ async function handleTaskReady(task, { manualRun = false } = {}) {
   const cpuHold = scheduledClaim && scheduledClaimCpuHoldReason(capacityState.config);
   if (cpuHold) return holdTask(task, cpuHold);
   const scheduledNativeLimit = scheduledClaim ? nativeClaimLimit(capacityState.config) : Infinity;
-  if (Number.isFinite(scheduledNativeLimit) && nativeLane.unavailable) return holdTask(task, NATIVE_CLAIM_REGISTRY_HOLD);
+  const classificationHold = scheduledClaim && nativeClaimClassificationHoldReason(task, { ...nativeLane, limit: scheduledNativeLimit });
+  if (classificationHold) return holdTask(task, classificationHold);
   const globalSlot = acquireCosGlobalSlot({
     agents: capacityState.agents,
     limit: capacityState.config?.maxConcurrentAgents,

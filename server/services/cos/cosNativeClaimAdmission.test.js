@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isNativeClaimCoordinator, loadNativeClaimLane, nativeClaimLimit } from './cosNativeClaimAdmission.js';
+import { isNativeClaimCoordinator, loadNativeClaimLane, nativeClaimLimit, nativeClaimClassificationHoldReason } from './cosNativeClaimAdmission.js';
 
 describe('native claim lane', () => {
   it('uses canonical native types on a Mac, not project names, and defaults to one coordinator', async () => {
@@ -8,7 +8,9 @@ describe('native claim lane', () => {
       { id: 'multi', type: 'xcode' }, { id: 'web', type: 'node', name: 'Xcode' },
     ]);
     const lane = await loadNativeClaimLane({}, { platform: 'darwin', getApps });
-    expect(lane).toEqual({ limit: 1, nativeAppIds: new Set(['ios', 'mac', 'multi']) });
+    expect(lane).toEqual({ limit: 1, nativeAppIds: new Set(['ios', 'mac', 'multi']), knownAppIds: new Set(['ios', 'mac', 'multi', 'web']) });
+    expect(nativeClaimClassificationHoldReason({ metadata: { app: 'web' } }, lane)).toBeNull();
+    expect(nativeClaimClassificationHoldReason({ metadata: { app: 'missing' } }, lane)).toMatch(/not in the registry/);
     expect(isNativeClaimCoordinator({ metadata: { app: 'ios', analysisType: 'claim-issue' } }, lane.nativeAppIds)).toBe(true);
     expect(isNativeClaimCoordinator({ metadata: { taskApp: 'mac', taskAnalysisType: 'do-release' } }, lane.nativeAppIds)).toBe(true);
     expect(isNativeClaimCoordinator({ metadata: { app: 'web', analysisType: 'claim-issue' } }, lane.nativeAppIds)).toBe(false);

@@ -29,7 +29,7 @@ import { getDomainMode } from '../../lib/domainAutonomy.js';
 import { remainingActionBudget } from '../../lib/domainBudgets.js';
 import { getDomainBudgetStatus } from '../domainUsage.js';
 import { nativeClaimOccupancy, pendingCosActionReservations } from './cosAdmissionReservations.js';
-import { isNativeClaimCoordinator, loadNativeClaimLane, nativeClaimLaneHoldReason, NATIVE_CLAIM_REGISTRY_HOLD } from './cosNativeClaimAdmission.js';
+import { isNativeClaimCoordinator, loadNativeClaimLane, nativeClaimLaneHoldReason, nativeClaimClassificationHoldReason } from './cosNativeClaimAdmission.js';
 import { emitLog } from './cosEvents.js';
 import { updateTask, getAllTasks, reconcileLegacyForgeMaintenanceTasks } from './cosTaskStore.js';
 import { recordDecision, DECISION_TYPES } from '../decisionLog.js';
@@ -444,9 +444,9 @@ export async function admitAutoApprovedSystemTasks(ctx, adapter) {
   const onNativeAdmit = task => {
     if (isNativeClaimCoordinator(task, nativeLane.nativeAppIds)) nativePicks++;
   };
-  const nativeHold = task => nativeLane.unavailable ? NATIVE_CLAIM_REGISTRY_HOLD
-    : isNativeClaimCoordinator(task, nativeLane.nativeAppIds)
-      && nativeClaimLaneHoldReason(initialNative + nativePicks, nativeLane.limit);
+  const nativeHold = task => nativeClaimClassificationHoldReason(task, nativeLane)
+    || (isNativeClaimCoordinator(task, nativeLane.nativeAppIds)
+      && nativeClaimLaneHoldReason(initialNative + nativePicks, nativeLane.limit));
 
   // One hook set feeds both walks, so the dry-run plan and the execute pass
   // cannot disagree about what each gate means.

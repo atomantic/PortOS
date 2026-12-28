@@ -577,7 +577,7 @@ describe('native claim coordinator admission at shared dispatch', () => {
     acquireLocalEndpointSpawnSlot.mockResolvedValue({ ok: true, release: vi.fn() });
     scheduledClaimCpuHoldReason.mockReturnValue(null);
     loadState.mockResolvedValue({ agents: {}, config: { maxConcurrentAgents: 8 } });
-    loadNativeClaimLane.mockResolvedValue({ limit: 1, nativeAppIds });
+    loadNativeClaimLane.mockResolvedValue({ limit: 1, nativeAppIds, knownAppIds: new Set([...nativeAppIds, 'web-app']) });
     nativeClaimLimit.mockReturnValue(1);
   });
 
@@ -622,6 +622,17 @@ describe('native claim coordinator admission at shared dispatch', () => {
     await dispatch(mac, { manualRun: true });
     await dispatch({ id: 'cleanup', metadata: { app: 'mac-app', analysisType: 'repo-sync' } });
     expect(spawnAgentForTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds only a scheduled claim of a missing app, not known nonnative or manual work', async () => {
+    const missing = batch('missing-app');
+    await dispatch(missing);
+    expect(cosEvents.emit).toHaveBeenCalledWith('task:held', { taskId: missing.id, reason: expect.stringContaining('not in the registry') });
+    expect(spawnAgentForTask).not.toHaveBeenCalled();
+    await dispatch(web);
+    await dispatch(missing, { manualRun: true });
+    await dispatch({ id: 'cleanup', metadata: { app: 'missing-app', analysisType: 'repo-sync' } });
+    expect(spawnAgentForTask).toHaveBeenCalledTimes(3);
   });
 
 });

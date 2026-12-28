@@ -45,12 +45,13 @@ export function pendingCosGlobalReservations(agents = {}, excludeIds = []) {
  * dispatch window; restarting the process reconstructs occupancy from agents.
  */
 export function nativeClaimOccupancy(agents = {}, nativeAppIds = new Set()) {
-  const active = runningAgentEntries(agents);
-  const registeredTaskIds = new Set(active.map(agent => agent.taskId).filter(Boolean));
-  const registered = active.filter(agent => isNativeClaimCoordinator(agent, nativeAppIds)).length;
+  const registered = runningAgentEntries(agents).filter(agent => isNativeClaimCoordinator(agent, nativeAppIds));
+  // Do not discard a pending reservation merely because an agent with the
+  // same task id exists: its native classification must actually be present.
+  const registeredTaskIds = new Set(registered.map(agent => agent.taskId).filter(Boolean));
   const pending = [...globalReservations.values()].filter(({ reservationId, nativeClaim }) =>
     nativeClaim && !registeredTaskIds.has(reservationId)).length;
-  return registered + pending;
+  return registered.length + pending;
 }
 
 export function acquireCosGlobalSlot({

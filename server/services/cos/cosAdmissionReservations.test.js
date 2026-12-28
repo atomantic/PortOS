@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { buildAgentRegistration } from '../../lib/agent/agentRegistrationRecord.js';
 import {
   __resetCosAdmissionReservations,
   acquireCosActionReservation,
@@ -86,4 +87,38 @@ describe('native claim coordinators share the global reservation lifetime', () =
     manual.release();
     expect(nativeClaimOccupancy(agents, nativeAppIds)).toBe(2);
   });
+  it.each([
+    ['custom', { analysisType: 'custom-claim', claimFlow: true }],
+    ['legacy', { claimFlow: true }],
+    ['resumed', { analysisType: 'custom-claim', claimFlow: true, resumedFromAgentId: 'predecessor-agent' }],
+  ])('counts the actual registered %s claim record after its pending token is released', (_kind, taskMeta) => {
+    const task = { id: 'manual-native', description: 'claim fixture', taskType: 'user', priority: 'normal', metadata: { app: 'ios', ...taskMeta } };
+    const registration = buildAgentRegistration({
+      task, provider: { id: 'claude', command: 'claude' },
+      instanceId: 'instance-1', workspacePath: '/tmp/ws',
+      sourceWorkspace: null, primaryCheckoutBaseline: null, worktreeInfo: null,
+      explicitWorktree: false, jiraBranchName: null, providerEndpoint: null,
+      localPromptBudget: null, leanMode: false, prOpenedBy: 'portos',
+      claimFlowTask: true, selectedModel: 'opus', modelSelection: { tier: 'heavy', reason: 'pinned' },
+      runId: 'run-1', dispatchUseRunner: false, executionMode: 'direct',
+      publicReviewPosture: null, resolvedAppName: null,
+    });
+    expect(registration).toMatchObject({ configClaimFlow: true, taskApp: 'ios' });
+    expect(registration.claimFlow).toBeUndefined();
+    const first = acquireCosGlobalSlot({ limit: 4, nativeClaim: true, nativeAppIds, reservationId: task.id });
+    expect(first.ok).toBe(true);
+    // A currently incomplete projection is not proof that the pending token
+    // has been counted. The registration handoff must never erase occupancy.
+    expect(nativeClaimOccupancy({ a1: { status: 'running', taskId: task.id, metadata: {} } }, nativeAppIds)).toBe(1);
+    const agents = { a1: { status: 'running', taskId: task.id, metadata: registration } };
+    expect(nativeClaimOccupancy(agents, nativeAppIds)).toBe(1);
+    first.release();
+    expect(nativeClaimOccupancy(agents, nativeAppIds)).toBe(1);
+    expect(acquireCosGlobalSlot({ agents, limit: 4, nativeClaim: true, nativeClaimLimit: 1, nativeAppIds, reservationId: 'next' })).toMatchObject({ ok: false });
+    agents.a1.status = 'completed';
+    const next = acquireCosGlobalSlot({ agents, limit: 4, nativeClaim: true, nativeClaimLimit: 1, nativeAppIds, reservationId: 'next' });
+    expect(next.ok).toBe(true);
+    next.release();
+  });
+
 });

@@ -5,6 +5,7 @@
  */
 import { normalizeResourceGuard } from '../../lib/cos/resourceGuardConfig.js';
 import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
+import { isTruthyMeta } from '../../lib/metadataFlags.js';
 
 const NATIVE_APP_TYPES = new Set(['ios-native', 'macos-native', 'xcode']);
 export const NATIVE_CLAIM_REGISTRY_HOLD = 'Managed app types unavailable; waiting for the native claim admission check';
@@ -20,12 +21,25 @@ export function nativeClaimLimit(config, platform = process.platform) {
 export function isNativeClaimWork(task) {
   const meta = task?.metadata;
   return hasClaimFlowContract(task)
+    // The registered/recovered agent record projects the trusted claim-flow
+    // contract into configClaimFlow instead of copying the task's claimFlow.
+    || isTruthyMeta(meta?.configClaimFlow)
     || (meta?.analysisType || meta?.taskAnalysisType) === 'do-release';
 }
 
 export function isNativeClaimCoordinator(task, nativeAppIds) {
   return nativeAppIds.has(task?.metadata?.taskApp || task?.metadata?.app)
     && isNativeClaimWork(task);
+}
+
+/** Missing/deleted app rows cannot be assumed nonnative. This is called only
+ * for clocked claim admission; other work remains unaffected. */
+export function nativeClaimClassificationHoldReason(task, lane) {
+  if (!Number.isFinite(lane.limit)) return null;
+  if (lane.unavailable) return NATIVE_CLAIM_REGISTRY_HOLD;
+  const appId = task?.metadata?.taskApp || task?.metadata?.app;
+  return lane.knownAppIds?.has(appId) ? null
+    : 'Managed app is not in the registry; waiting for native claim classification';
 }
 
 export function nativeClaimLaneHoldReason(occupancy, limit) {
@@ -45,7 +59,11 @@ export async function loadNativeClaimLane(config, {
   if (!Number.isFinite(limit)) return { limit, nativeAppIds: new Set() };
   try {
     const apps = await getApps();
-    return { limit, nativeAppIds: new Set(apps.filter(app => NATIVE_APP_TYPES.has(app.type)).map(app => app.id)) };
+    return {
+      limit,
+      knownAppIds: new Set(apps.map(app => app.id)),
+      nativeAppIds: new Set(apps.filter(app => NATIVE_APP_TYPES.has(app.type)).map(app => app.id)),
+    };
   } catch {
     // A registry outage must neither let an unknown native claim overcommit
     // nor break the scheduler walk (manual and nonclaim work can proceed).
