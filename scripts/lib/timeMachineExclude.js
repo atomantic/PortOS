@@ -46,9 +46,10 @@ export const TIME_MACHINE_EXCLUDED_DIRS = [
   'browser/node_modules',
 ];
 
-// Paths PortOS once excluded and has since found to hold irreplaceable files. A fixed-path
-// exclusion outlives the list above, so setup removes the ones it recorded adding.
-const WITHDRAWN_DIRS = ['data/video-thumbnails'];
+// Paths PortOS once excluded and has since found to hold irreplaceable files. An exclusion
+// outlives the list above, so setup removes it.
+export const VIDEO_THUMBNAILS_DIR = 'data/video-thumbnails';
+const WITHDRAWN_DIRS = [VIDEO_THUMBNAILS_DIR];
 
 const PREFERENCE_FILE = 'data/time-machine-exclusions.json';
 
@@ -165,12 +166,38 @@ export function excludeFromTimeMachine(installRoot, {
     return false;
   };
 
-  // A failed removal stays recorded, so the next setup run tries it again.
-  const removed = WITHDRAWN_DIRS.filter(relativePath => recorded.has(relativePath)
-    && changeExclusion('removeexclusion', resolve(installRoot, relativePath)));
-  if (removed.length) {
-    result.removed = removed.length;
-    try { preference.unmarkAdded?.(removed); } catch (error) { result.failures.push({ path: PREFERENCE_FILE, error: error.message }); }
+  const isExcluded = path => {
+    const check = run('tmutil', ['isexcluded', path], options);
+    return check.status === 0 && Boolean(check.stdout?.includes('[Excluded]'));
+  };
+
+  // macOS, not the record, says what is excluded: the record is missing on early installs and
+  // never held folder-attached exclusions. A failed removal is tried again on the next setup.
+  const accepted = preference.get() === 'accepted';
+  const forgotten = [];
+  for (const relativePath of WITHDRAWN_DIRS) {
+    const path = resolve(installRoot, relativePath);
+    const wasRecorded = recorded.has(relativePath);
+    try {
+      const found = accepted && exists(path) && isExcluded(path);
+      if (!found && !wasRecorded) continue;
+      // Without -p or sudo this clears a folder-attached exclusion, also with no terminal.
+      if (found) run('tmutil', ['removeexclusion', path], options);
+      if (wasRecorded || isExcluded(path)) {
+        if (!changeExclusion('removeexclusion', path)) continue;
+        if (exists(path) && isExcluded(path)) {
+          result.failures.push({ path, error: 'still excluded; remove it in System Settings > Time Machine > Options' });
+          continue;
+        }
+      }
+      result.removed++;
+      if (wasRecorded) forgotten.push(relativePath);
+    } catch (error) {
+      result.failures.push({ path, error: error.message });
+    }
+  }
+  if (forgotten.length) {
+    try { preference.unmarkAdded?.(forgotten); } catch (error) { result.failures.push({ path: PREFERENCE_FILE, error: error.message }); }
   }
   const settledStatus = () => result.failures.length ? 'partial' : result.added || result.removed ? 'updated' : 'present';
 
@@ -181,12 +208,9 @@ export function excludeFromTimeMachine(installRoot, {
         result.excluded++;
         continue;
       }
-      if (exists(path)) {
-        const check = run('tmutil', ['isexcluded', path], options);
-        if (check.status === 0 && check.stdout?.includes('[Excluded]')) {
-          result.excluded++;
-          continue;
-        }
+      if (exists(path) && isExcluded(path)) {
+        result.excluded++;
+        continue;
       }
       pending.push(path);
     } catch (error) {

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Archive, Copy, ExternalLink, RefreshCw } from '../icons';
 import Banner from '../ui/Banner';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import TimeMachineBackupWarning from './TimeMachineBackupWarning';
 import { addTimeMachineExclusions, checkTimeMachineExclusions } from '../../services/apiSystem';
 import { copyToClipboard } from '../../lib/clipboard';
 
@@ -69,6 +70,7 @@ export default function TimeMachinePanel() {
       {result && !result.supported && <p className="mt-3 text-sm text-port-text-muted">Time Machine is only available on macOS.</p>}
       {result?.supported && (
         <div className="mt-3 space-y-3">
+          <TimeMachineBackupWarning result={result} onResult={setResult} />
           {result.folders.length === 0 && <p className="text-sm text-port-text-muted">No supported cache folders were found.</p>}
           <ul className="divide-y divide-port-border">
             {result.folders.map(folder => (
