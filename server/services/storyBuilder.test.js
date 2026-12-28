@@ -11,6 +11,7 @@ vi.mock('../lib/fileUtils.js', () => ({
   sleep: vi.fn().mockResolvedValue(undefined),
   tryReadFile: vi.fn().mockResolvedValue(null),
   PATHS: { data: '/mock/data' },
+  dataPath: (...segments) => ['/mock/data', ...segments].join('/'),
   ensureDir: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn(async (path, data) => { fileStore.set(path, data); }),
   readJSONFile: vi.fn(async (path, fallback) => (fileStore.has(path) ? fileStore.get(path) : fallback)),
@@ -156,6 +157,8 @@ describe('storyBuilder — CRUD', () => {
     expect(updated.title).toBe('Renamed');
     await sb.deleteStorySession(s.id);
     await expect(sb.getStorySession(s.id)).rejects.toMatchObject({ code: sb.ERR_NOT_FOUND });
+    // Callers without the router's error map (AI Assignments) need the status on the error.
+    await expect(sb.updateStorySession(s.id, { llm: {} })).rejects.toMatchObject({ status: 404, code: sb.ERR_NOT_FOUND });
     expect((await sb.listStorySessions()).map((x) => x.id)).not.toContain(s.id);
   });
 });

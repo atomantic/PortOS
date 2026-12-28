@@ -9,6 +9,7 @@ vi.mock('../lib/fileUtils.js', () => ({
   sleep: vi.fn().mockResolvedValue(undefined),
   tryReadFile: vi.fn().mockResolvedValue(null),
   PATHS: { data: '/mock/data' },
+  dataPath: (...segments) => ['/mock/data', ...segments].join('/'),
   ensureDir: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn(async (path, data) => { fileStore.set(path, data); }),
   readJSONFile: vi.fn(async (path, fallback) => (fileStore.has(path) ? fileStore.get(path) : fallback)),

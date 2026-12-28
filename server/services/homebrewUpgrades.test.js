@@ -293,6 +293,41 @@ describe('startHomebrewJob', () => {
   });
 });
 
+describe('readJson', () => {
+  const ARGS = ['outdated', '--json=v2'];
+  const failure = (fields) => vi.fn(async () => { throw Object.assign(new Error('Command failed'), fields); });
+
+  it('parses brew JSON output', async () => {
+    const run = vi.fn(async () => ({ stdout: '{"formulae":[]}' }));
+    expect(await __testing.readJson(BREW, ARGS, run)).toEqual({ formulae: [] });
+  });
+
+  it('maps a non-zero brew exit to a 502 string code instead of the numeric exit code', async () => {
+    const run = failure({ code: 1, stderr: 'Error: lock held\n  by another process' });
+    const error = await __testing.readJson(BREW, ARGS, run).catch((e) => e);
+    expect(error).toMatchObject({ status: 502, code: 'HOMEBREW_READ_FAILED' });
+    expect(error.message).toBe('brew outdated failed: Error: lock held by another process');
+  });
+
+  it('maps a timed-out brew run to a 504 timeout', async () => {
+    const run = failure({ killed: true, signal: 'SIGTERM', code: null });
+    expect(await __testing.readJson(BREW, ARGS, run).catch((e) => e))
+      .toMatchObject({ status: 504, code: 'HOMEBREW_TIMEOUT', message: 'brew outdated timed out' });
+  });
+
+  it('reports an oversized output as a read failure, not a timeout', async () => {
+    const run = failure({ code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', killed: true, signal: 'SIGTERM' });
+    expect(await __testing.readJson(BREW, ARGS, run).catch((e) => e))
+      .toMatchObject({ status: 502, code: 'HOMEBREW_READ_FAILED' });
+  });
+
+  it('maps unparseable stdout to a 502 string code', async () => {
+    const run = vi.fn(async () => ({ stdout: 'Warning: tap is stale\n{"formulae":[]}' }));
+    expect(await __testing.readJson(BREW, ARGS, run).catch((e) => e))
+      .toMatchObject({ status: 502, code: 'HOMEBREW_READ_FAILED', message: expect.stringMatching(/^brew outdated returned invalid JSON/) });
+  });
+});
+
 describe('setHomebrewHold', () => {
   it('pins and unpins through brew and announces the change', async () => {
     const run = vi.fn(async () => ({ stdout: '' }));

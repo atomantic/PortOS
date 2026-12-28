@@ -1,4 +1,4 @@
-import { getSettings, updateSettings, updateSettingsWith } from './settings.js';
+import { getSettings, updateSettingsWith } from './settings.js';
 import { getProviderById, getSelectableProviders, isOllamaBackedProvider } from './provider/providers.js';
 import * as brainStorage from './brain/brainStorage.js';
 import * as universeService from './universeBuilder.js';
@@ -11,6 +11,8 @@ import * as autonomousJobsService from './autonomousJobs.js';
 import { getVoiceConfig, updateVoiceConfig } from './voice/config.js';
 import { isPlainObject } from '../lib/objects.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { validateRequest } from '../lib/validateRequest.js';
+import { settingsEmbeddingsSchema } from '../lib/instanceSettingsValidation.js';
 import { effortLevelsForProvider } from '../lib/provider/providerModels.js';
 import { isToolFreeOneShotProvider } from '../lib/provider/providerVendors.js';
 import { isAutofixerProvider } from '../lib/provider/providerOneShotArgs.js';
@@ -113,20 +115,6 @@ const makeEntry = ({
   notes,
 });
 
-const patchSettingsPath = async (path, value) => {
-  const settings = await getSettings();
-  const segments = path.split('.');
-  const top = segments[0];
-  const root = isPlainObject(settings[top]) ? { ...settings[top] } : {};
-  let cur = root;
-  for (const segment of segments.slice(1, -1)) {
-    cur[segment] = isPlainObject(cur[segment]) ? { ...cur[segment] } : {};
-    cur = cur[segment];
-  }
-  cur[segments[segments.length - 1]] = value;
-  await updateSettings({ [top]: root });
-};
-
 const automationSettingsHandlers = [
   { key: 'autofixer', label: 'Autofixer', link: '/settings/autofixer' },
 ].map(({ key, label, link }) => ({
@@ -184,8 +172,12 @@ const creativeDirectorHandlers = [
     notes,
     link: '/creative-director',
   }),
-  update: ({ providerId, model, effortPatch }) => patchSettingsPath(`creativeDirector.${stage}`, {
-    providerId, model, ...(stage === 'evaluation' ? {} : effortPatch),
+  update: ({ providerId, model, effortPatch }) => updateSettingsWith(current => {
+    const stages = current.creativeDirector;
+    const next = { ...stages?.[stage], providerId, model, ...(stage === 'evaluation' ? {} : effortPatch) };
+    // The stage schema has no null: a cleared pin is an absent key.
+    const pinned = Object.fromEntries(Object.entries(next).filter(([, value]) => value != null));
+    return { ...current, creativeDirector: { ...stages, [stage]: pinned } };
   }),
 }));
 
@@ -200,13 +192,10 @@ const messageHandlers = ['triage', 'reply'].map(action => ({
     model: messages[action]?.model || messages.model,
     link: '/messages/config',
   }),
-  update: async ({ providerId, model }) => {
-    const settings = await getSettings();
-    const messages = isPlainObject(settings.messages) ? { ...settings.messages } : {};
-    const current = isPlainObject(messages[action]) ? messages[action] : {};
-    messages[action] = { ...current, providerId, model };
-    await updateSettings({ messages });
-  },
+  update: ({ providerId, model }) => updateSettingsWith(current => ({
+    ...current,
+    messages: { ...current.messages, [action]: { ...current.messages?.[action], providerId, model } },
+  })),
 }));
 
 const codeReviewHandlers = ['lmstudio', 'ollama'].map(backend => ({
@@ -222,7 +211,10 @@ const codeReviewHandlers = ['lmstudio', 'ollama'].map(backend => ({
     notes: 'Model used when the local reviewer is in the default review chain.',
     link: '/models/code-reviewers',
   }),
-  update: ({ model }) => patchSettingsPath(`codeReview.${backend}Model`, model),
+  update: ({ model }) => updateSettingsWith(current => ({
+    ...current,
+    codeReview: { ...current.codeReview, [`${backend}Model`]: model },
+  })),
 }));
 
 const settingsHandlers = [
@@ -239,7 +231,10 @@ const settingsHandlers = [
       notes: 'Powers semantic search for the creative catalog and memory (Brain, Chief of Staff retrieval). Until saved, memory keeps the legacy Chief of Staff embedding config.',
       link: '/models/embeddings',
     }),
-    update: ({ providerId, model }) => updateSettings({ embeddings: { provider: providerId || 'none', model } }),
+    update: ({ providerId, model }) => {
+      const embeddings = validateRequest(settingsEmbeddingsSchema, { provider: providerId || 'none', model });
+      return updateSettingsWith(current => ({ ...current, embeddings }));
+    },
   },
   {
     id: 'settings.tasteMemory',

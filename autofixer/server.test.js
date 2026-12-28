@@ -369,6 +369,55 @@ describe('Autofixer daemon repair input boundary', () => {
     await nextCycle();
     expect(harness.provider).toHaveBeenCalledOnce();
   });
+
+  const twoErroredApps = () => {
+    harness.apps.mockResolvedValue([
+      { id: 'first', name: 'First app', repoPath: '/example/first', pm2ProcessNames: ['first-process'] },
+      { id: 'second', name: 'Second app', repoPath: '/example/second', pm2ProcessNames: ['second-process'] },
+    ]);
+    harness.list.mockResolvedValue([
+      { name: 'first-process', pm2_env: { status: 'errored' } },
+      { name: 'second-process', pm2_env: { status: 'errored' } },
+    ]);
+  };
+
+  it('keeps repairing the remaining crashed processes when one process log collection fails', async () => {
+    twoErroredApps();
+    harness.pm2.mockImplementation(async args => {
+      if (args.includes('first-process') && args.includes('--err')) throw new Error('private command output and path');
+      return { stdout: '' };
+    });
+    await start();
+    expect(errorLog.mock.calls.flat().join('\n')).toContain('PM2 stderr logs unavailable for first-process');
+    expect(progressLog.mock.calls.flat().join('\n')).toContain('Starting isolated fix for second-process');
+    expect(harness.provider).toHaveBeenCalledOnce();
+  });
+
+  it('removes the disposable worktree and clears the active repair when a verifier throws mid-repair', async () => {
+    const { removeWorktree } = await import('./sandbox.js');
+    twoErroredApps();
+    harness.settings = { autofixer: { verifyCommand: 'npm test' } };
+    harness.provider.mockResolvedValue({ text: 'repaired', partial: false, exitCode: 0 });
+    harness.validate.mockReturnValue({ ok: true, files: ['a.js'] });
+    harness.verify
+      .mockRejectedValueOnce(new Error('verifier could not start'))
+      .mockResolvedValueOnce({ ok: false, contained: false, code: -1, output: 'refused' });
+    await start();
+
+    expect(harness.provider).toHaveBeenCalledTimes(2);
+    expect(progressLog.mock.calls.flat().join('\n')).toContain('Starting isolated fix for second-process');
+    expect(errorLog.mock.calls.flat().join('\n')).toContain('Repair cycle failed for first-process: verifier could not start');
+    expect(removeWorktree).toHaveBeenCalledWith('/example/first', '/example/worktree');
+    expect(removeWorktree).toHaveBeenCalledWith('/example/second', '/example/worktree');
+
+    vi.spyOn(process, 'exit').mockImplementation(() => {});
+    await process.on.mock.calls.find(([signal]) => signal === 'SIGTERM')[1]();
+    const interrupted = writeFile.mock.calls
+      .filter(([file]) => String(file).endsWith('metadata.json.tmp'))
+      .map(([, content]) => JSON.parse(content))
+      .filter(meta => meta.interrupted);
+    expect(interrupted).toEqual([]);
+  });
 });
 
 describe('Autofixer daemon shutdown', () => {

@@ -15,12 +15,14 @@ import { getActiveCatalogType, payloadSnippet } from '../../lib/catalog/catalogT
 import { createUniverse, deleteUniverse } from '../universeBuilder.js';
 import { createSeries } from '../pipeline/series.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
-import { codedError } from '../../lib/codedError.js';
+import { codedErrorFor } from '../../lib/codedError.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 import { emitRecordInvalidated } from '../sharing/recordEvents.js';
 
 export const ERR_NOT_FOUND = 'STORY_BUILDER_NOT_FOUND';
 export const ERR_VALIDATION = 'STORY_BUILDER_VALIDATION';
+// Callers outside the Story Builder router (AI Assignments, record merge) rely on the status.
+export const storyError = codedErrorFor({ [ERR_NOT_FOUND]: 404, [ERR_VALIDATION]: 400 });
 
 export const TITLE_MAX = 200;
 export const SEED_MAX = 4000;
@@ -200,8 +202,8 @@ export async function listStorySessions({ includeDeleted = false } = {}) {
 
 export async function getStorySession(id, { includeDeleted = false } = {}) {
   const found = await store().loadOne(id);
-  if (!found) throw codedError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
-  if (found.deleted && !includeDeleted) throw codedError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
+  if (!found) throw storyError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
+  if (found.deleted && !includeDeleted) throw storyError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
   return found;
 }
 
@@ -213,7 +215,7 @@ export async function getStorySession(id, { includeDeleted = false } = {}) {
  */
 export async function createStorySession(input = {}) {
   const title = trimTo(input.title, TITLE_MAX);
-  if (!title) throw codedError(`Title is required (1..${TITLE_MAX} chars)`, ERR_VALIDATION);
+  if (!title) throw storyError(`Title is required (1..${TITLE_MAX} chars)`, ERR_VALIDATION);
   const intakeMode = INTAKE_MODES.includes(input.intakeMode) ? input.intakeMode : 'seed';
   const seedIdea = trimTo(input.seedIdea, SEED_MAX);
 
@@ -314,7 +316,7 @@ export async function createStorySession(input = {}) {
 export async function updateStorySession(id, patch = {}) {
   return store().queueRecordWrite(id, async () => {
     const cur = await store().loadOne(id);
-    if (!cur || cur.deleted) throw codedError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
+    if (!cur || cur.deleted) throw storyError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
     const next = sanitizeSession({
       ...cur,
       ...('title' in patch ? { title: patch.title } : {}),
@@ -326,7 +328,7 @@ export async function updateStorySession(id, patch = {}) {
       ...('llm' in patch ? { llm: { ...(cur.llm || {}), ...(patch.llm || {}) } } : {}),
       updatedAt: nowIso(),
     });
-    if (!next) throw codedError('Invalid session payload', ERR_VALIDATION);
+    if (!next) throw storyError('Invalid session payload', ERR_VALIDATION);
     await saveSessionNow(next.id, next);
     return next;
   });
@@ -335,7 +337,7 @@ export async function updateStorySession(id, patch = {}) {
 export async function deleteStorySession(id) {
   return store().queueRecordWrite(id, async () => {
     const cur = await store().loadOne(id);
-    if (!cur || cur.deleted) throw codedError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
+    if (!cur || cur.deleted) throw storyError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
     const now = nowIso();
     await saveSessionNow(id, { ...cur, deleted: true, deletedAt: now, updatedAt: now });
     return { id };
@@ -353,17 +355,17 @@ export async function deleteStorySession(id) {
  * underlying record (arc, readerMap, …) still refuses regeneration.
  */
 export async function setCurrentStep(id, stepId) {
-  if (!isValidStepId(stepId)) throw codedError(`Unknown step: ${stepId}`, ERR_VALIDATION);
+  if (!isValidStepId(stepId)) throw storyError(`Unknown step: ${stepId}`, ERR_VALIDATION);
   return updateStorySession(id, { currentStep: stepId });
 }
 
 // ── Per-issue locks (issues step loop) ────────────────────────────────────
 
 export async function setIssueLock(id, issueId, locked) {
-  if (!isStr(issueId) || !issueId) throw codedError('issueId is required', ERR_VALIDATION);
+  if (!isStr(issueId) || !issueId) throw storyError('issueId is required', ERR_VALIDATION);
   return store().queueRecordWrite(id, async () => {
     const cur = await store().loadOne(id);
-    if (!cur || cur.deleted) throw codedError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
+    if (!cur || cur.deleted) throw storyError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
     const steps = { ...cur.steps };
     const issueLocks = { ...(steps.issues?.issueLocks || {}) };
     if (locked) issueLocks[issueId] = { locked: true, lockedAt: nowIso(), upstreamHash: null };

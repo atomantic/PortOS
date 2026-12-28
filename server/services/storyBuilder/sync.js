@@ -11,10 +11,10 @@ import { hashUpstream, computeStaleSteps, computeSyncDrift } from '../../lib/sto
 import { getStoryBuilderStore } from '../storyBuilderStore/store.js';
 import { ERR_NOT_FOUND as UNIVERSE_NOT_FOUND, getUniverse, updateUniverse } from '../universeBuilder.js';
 import { getSeries, updateSeries, setArcFieldLock } from '../pipeline/series.js';
-import { codedError } from '../../lib/codedError.js';
 import {
   ERR_NOT_FOUND,
   ERR_VALIDATION,
+  storyError,
   AESTHETIC_LOCK_FIELDS,
   sanitizeSession,
   getStorySession,
@@ -280,7 +280,7 @@ export async function getStorySessionView(id) {
 async function writeSyncState(id, enabled, hashes) {
   return store().queueRecordWrite(id, async () => {
     const cur = await store().loadOne(id);
-    if (!cur || cur.deleted) throw codedError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
+    if (!cur || cur.deleted) throw storyError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
     const next = sanitizeSession({
       ...cur,
       sync: enabled === true,
@@ -304,7 +304,7 @@ async function writeSyncState(id, enabled, hashes) {
 export async function reconcileStorySession(id) {
   const session = await getStorySession(id);
   if (session.sync !== true) {
-    throw codedError('Cross-machine resume is off for this session — enable it before reconciling', ERR_VALIDATION);
+    throw storyError('Cross-machine resume is off for this session — enable it before reconciling', ERR_VALIDATION);
   }
   const { hashes } = await computeCurrentHashes(session);
   return writeSyncState(id, true, hashes);
@@ -361,13 +361,13 @@ async function applyUnderlyingLock(session, stepId, locked) {
 }
 
 export async function lockStep(id, stepId) {
-  if (!isValidStepId(stepId)) throw codedError(`Unknown step: ${stepId}`, ERR_VALIDATION);
+  if (!isValidStepId(stepId)) throw storyError(`Unknown step: ${stepId}`, ERR_VALIDATION);
   const session = await getStorySession(id);
   const { hashes } = await computeCurrentHashes(session);
   await applyUnderlyingLock(session, stepId, true);
   return store().queueRecordWrite(id, async () => {
     const cur = await store().loadOne(id);
-    if (!cur || cur.deleted) throw codedError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
+    if (!cur || cur.deleted) throw storyError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
     const steps = { ...cur.steps };
     steps[stepId] = {
       ...steps[stepId],
@@ -398,12 +398,12 @@ export async function lockStep(id, stepId) {
 }
 
 export async function unlockStep(id, stepId) {
-  if (!isValidStepId(stepId)) throw codedError(`Unknown step: ${stepId}`, ERR_VALIDATION);
+  if (!isValidStepId(stepId)) throw storyError(`Unknown step: ${stepId}`, ERR_VALIDATION);
   const session = await getStorySession(id);
   await applyUnderlyingLock(session, stepId, false);
   return store().queueRecordWrite(id, async () => {
     const cur = await store().loadOne(id);
-    if (!cur || cur.deleted) throw codedError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
+    if (!cur || cur.deleted) throw storyError(`Story Builder session not found: ${id}`, ERR_NOT_FOUND);
     const steps = { ...cur.steps };
     steps[stepId] = { status: 'ready', locked: false, lockedAt: null, upstreamHash: null };
     const next = sanitizeSession({ ...cur, steps, updatedAt: nowIso() });

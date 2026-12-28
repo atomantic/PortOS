@@ -105,7 +105,7 @@ router.get('/', asyncHandler(async (req, res) => {
   const paginated = isPaginationRequested(query);
   const exists = await pathExists(UPLOADS_DIR);
   if (!exists && !paginated) {
-    return res.json({ uploads: [], totalSize: 0, totalSizeFormatted: '0 B' });
+    return res.json({ uploads: [], count: 0, totalSize: 0, totalSizeFormatted: '0 B' });
   }
 
   const files = exists ? await readdir(UPLOADS_DIR) : [];
@@ -175,7 +175,7 @@ router.delete('/', asyncHandler(async (req, res) => withBackupAssetPublication(a
   }
 
   if (!(await pathExists(UPLOADS_DIR))) {
-    return res.json({ success: true, deleted: 0, freedSpace: 0 });
+    return res.json({ success: true, deleted: 0, freedSpace: 0, freedSpaceFormatted: '0 B' });
   }
 
   const files = await readdir(UPLOADS_DIR);

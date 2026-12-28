@@ -21,7 +21,7 @@ import {
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from '../../lib/universe/universeBibleLimits.js';
 import { codedError } from '../../lib/codedError.js';
-import { getStorySession, ERR_VALIDATION } from './crud.js';
+import { getStorySession, ERR_VALIDATION, storyError } from './crud.js';
 
 // ── Seed issues from the arc (issues step) ─────────────────────────────────
 
@@ -57,18 +57,18 @@ import { getStorySession, ERR_VALIDATION } from './crud.js';
  */
 export async function generateIssuesFromArc(id, options = {}) {
   const session = await getStorySession(id);
-  if (!session.seriesId) throw codedError('No series linked', ERR_VALIDATION);
+  if (!session.seriesId) throw storyError('No series linked', ERR_VALIDATION);
   const series = await getSeries(session.seriesId);
   const seasons = Array.isArray(series?.seasons) ? series.seasons : [];
   if (seasons.length === 0) {
-    throw codedError('No seasons on the arc yet — generate the plot arc first', ERR_VALIDATION);
+    throw storyError('No seasons on the arc yet — generate the plot arc first', ERR_VALIDATION);
   }
 
   const targetSeasons = options.seasonId
     ? seasons.filter((s) => s.id === options.seasonId)
     : seasons;
   if (options.seasonId && targetSeasons.length === 0) {
-    throw codedError(`Season not found on series: ${options.seasonId}`, ERR_VALIDATION);
+    throw storyError(`Season not found on series: ${options.seasonId}`, ERR_VALIDATION);
   }
 
   const reqProviderId = options.providerId || session.llm?.provider || undefined;
@@ -132,7 +132,7 @@ export async function generateStep(id, stepId, options = {}) {
     if (options.fromDownstream) emit('Reading existing issues…', 'collect');
     const sourceMaterial = options.fromDownstream ? await collectIssueSourceText(session.seriesId) : '';
     if (options.fromDownstream && !sourceMaterial) {
-      throw codedError(
+      throw storyError(
         'No issue content to backfill the idea from — write a comic script, teleplay, or prose on at least one issue first',
         ERR_VALIDATION,
       );
@@ -160,7 +160,7 @@ export async function generateStep(id, stepId, options = {}) {
     return { result: content, runId, providerId, model };
   }
   if (stepId === 'universeAesthetic') {
-    if (!session.universeId) throw codedError('No universe linked', ERR_VALIDATION);
+    if (!session.universeId) throw storyError('No universe linked', ERR_VALIDATION);
     const universe = await getUniverse(session.universeId);
     emit('Expanding the aesthetic…', 'generate');
     const { preservedVariations, preservedCompositeSheets } = extractPreservedFromDraft(universe);
@@ -200,7 +200,7 @@ export async function generateStep(id, stepId, options = {}) {
     return { result: updated, providerId: expanded.providerId, model: expanded.model };
   }
   if (stepId === 'plotArc') {
-    if (!session.seriesId) throw codedError('No series linked', ERR_VALIDATION);
+    if (!session.seriesId) throw storyError('No series linked', ERR_VALIDATION);
     let arcGenResult;
     if (options.fromDownstream) {
       // Backfill: extract the arc + seasons from the issues that already exist
@@ -209,7 +209,7 @@ export async function generateStep(id, stepId, options = {}) {
       emit('Reading existing issues…', 'collect');
       const sourceText = await collectIssueSourceText(session.seriesId);
       if (!sourceText) {
-        throw codedError(
+        throw storyError(
           'No issue content to backfill the arc from — write a comic script, teleplay, or prose on at least one issue first',
           ERR_VALIDATION,
         );
@@ -227,7 +227,7 @@ export async function generateStep(id, stepId, options = {}) {
     const { arc, arcFields, seasons, runId, providerId, model } = arcGenResult;
     // A null arc means the LLM returned nothing identifying — refuse rather
     // than wiping a previously-generated arc with `updateSeries({ arc: null })`.
-    if (!arc) throw codedError('LLM returned an empty arc — try regenerating', ERR_VALIDATION);
+    if (!arc) throw storyError('LLM returned an empty arc — try regenerating', ERR_VALIDATION);
     // Route through commitSeasonsWithRemap so per-field arc locks, per-season
     // locks, and orphaned child issues are all honored — same path the Arc
     // Canvas's regenerate uses. A plain updateSeries({ arc, seasons }) would
@@ -239,7 +239,7 @@ export async function generateStep(id, stepId, options = {}) {
     return { result: updated, runId, providerId, model };
   }
   if (stepId === 'readerMap') {
-    if (!session.seriesId) throw codedError('No series linked', ERR_VALIDATION);
+    if (!session.seriesId) throw storyError('No series linked', ERR_VALIDATION);
     emit('Mapping reader emotion…', 'generate');
     const { readerMap, runId, providerId, model } = await generateReaderMap(session.seriesId, {
       providerOverride: reqProviderId, modelOverride: reqModel,
@@ -249,7 +249,7 @@ export async function generateStep(id, stepId, options = {}) {
     const updated = await updateSeries(session.seriesId, { arc: { ...(series.arc || {}), readerMap } });
     return { result: updated, runId, providerId, model };
   }
-  throw codedError(`Generate is not supported for step "${stepId}"`, ERR_VALIDATION);
+  throw storyError(`Generate is not supported for step "${stepId}"`, ERR_VALIDATION);
 }
 
 export async function refineStep(id, stepId, { feedback, entryId, providerId, model, onProgress } = {}) {
@@ -259,7 +259,7 @@ export async function refineStep(id, stepId, { feedback, entryId, providerId, mo
   const reqModel = model || session.llm?.model || undefined;
   const emit = (label, phase) => onProgress?.({ label, phase });
   if (stepId === 'universeAesthetic') {
-    if (!session.universeId) throw codedError('No universe linked', ERR_VALIDATION);
+    if (!session.universeId) throw storyError('No universe linked', ERR_VALIDATION);
     const universe = await getUniverse(session.universeId);
     emit('Refining the aesthetic…', 'generate');
     const originals = {
@@ -297,7 +297,7 @@ export async function refineStep(id, stepId, { feedback, entryId, providerId, mo
     return { result: updated, changes: refined.changes || [], rationale: refined.rationale || '' };
   }
   if (stepId === 'plotArc') {
-    if (!session.seriesId) throw codedError('No series linked', ERR_VALIDATION);
+    if (!session.seriesId) throw storyError('No series linked', ERR_VALIDATION);
     emit('Refining the plot arc…', 'generate');
     const { arc, arcFields, changes, rationale, runId, providerId: usedProviderId, model: usedModel } = await refineArc(session.seriesId, feedback, { providerId: reqProviderId, model: reqModel });
     emit('Saving…', 'persist');
@@ -310,7 +310,7 @@ export async function refineStep(id, stepId, { feedback, entryId, providerId, mo
     return { result: updated, changes, rationale, runId, providerId: usedProviderId, model: usedModel };
   }
   if (stepId === 'readerMap') {
-    if (!session.seriesId) throw codedError('No series linked', ERR_VALIDATION);
+    if (!session.seriesId) throw storyError('No series linked', ERR_VALIDATION);
     emit('Refining the reader map…', 'generate');
     const { readerMap, changes, rationale, runId, providerId: usedProviderId, model: usedModel } = await refineReaderMap(session.seriesId, feedback, { providerId: reqProviderId, model: reqModel });
     emit('Saving…', 'persist');
@@ -319,11 +319,11 @@ export async function refineStep(id, stepId, { feedback, entryId, providerId, mo
     return { result: updated, changes, rationale, runId, providerId: usedProviderId, model: usedModel };
   }
   if (stepId === 'characters') {
-    if (!session.universeId) throw codedError('No universe linked', ERR_VALIDATION);
-    if (!isStr(entryId)) throw codedError('entryId is required to refine a character', ERR_VALIDATION);
+    if (!session.universeId) throw storyError('No universe linked', ERR_VALIDATION);
+    if (!isStr(entryId)) throw storyError('entryId is required to refine a character', ERR_VALIDATION);
     emit('Refining the character…', 'generate');
     const out = await refineUniverseCharacter(session.universeId, entryId, { providerId: reqProviderId, model: reqModel });
     return { result: out.universe, changes: out.changes || [], rationale: out.rationale || '' };
   }
-  throw codedError(`Refine is not supported for step "${stepId}"`, ERR_VALIDATION);
+  throw storyError(`Refine is not supported for step "${stepId}"`, ERR_VALIDATION);
 }

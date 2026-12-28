@@ -93,9 +93,28 @@ const brewEnv = () => ({
   ...softwareInstallerEnv(), HOMEBREW_NO_ENV_HINTS: '1', HOMEBREW_NO_COLOR: '1', NO_COLOR: '1',
 });
 
-async function readJson(brew, args) {
-  const { stdout } = await runFile(brew, args, safeChildProcessOptions({ env: brewEnv(), timeout: READ_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 }));
-  return JSON.parse(stdout);
+/**
+ * Run a read-only `brew` query and parse its JSON. Failures become typed upstream
+ * errors: a timeout is 504, a non-zero exit or unparseable output is 502. An
+ * oversized output (`maxBuffer`) also kills the child, so it is checked first and
+ * reported as a read failure rather than a timeout.
+ */
+async function readJson(brew, args, run = runFile) {
+  let stdout;
+  try {
+    ({ stdout } = await run(brew, args, safeChildProcessOptions({ env: brewEnv(), timeout: READ_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 })));
+  } catch (error) {
+    const detail = String(error.stderr || error.message).replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' && error.killed) {
+      throw new ServerError(`brew ${args[0]} timed out`, { status: 504, code: 'HOMEBREW_TIMEOUT' });
+    }
+    throw new ServerError(`brew ${args[0]} failed: ${detail}`, { status: 502, code: 'HOMEBREW_READ_FAILED' });
+  }
+  try {
+    return JSON.parse(stdout);
+  } catch (error) {
+    throw new ServerError(`brew ${args[0]} returned invalid JSON: ${error.message}`, { status: 502, code: 'HOMEBREW_READ_FAILED' });
+  }
 }
 
 async function defaultQuery(sql) {
@@ -569,4 +588,5 @@ export const __testing = {
   },
   getJob: () => getJobs().job,
   linkedFormulae,
+  readJson,
 };
