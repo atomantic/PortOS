@@ -701,4 +701,120 @@ describe('shared snapshot admission between real server and runner processes', (
     expect(syncStartedAt).not.toHaveBeenCalled();
     cut.release();
   });
+
+  it('bounds concurrent lstat/readFile calls in publicationsAsync and reclaimDeadPublicationsAsync while preserving order and nonce/uncertain checks', async () => {
+    const path = await root();
+    const directory = join(path, 'data/backup-admission');
+    const fsPromises = await import('node:fs/promises');
+    const totalLeases = 32;
+    for (let i = 0; i < totalLeases; i++) {
+      const name = `lease-${String(i).padStart(2, '0')}`;
+      const dir = await seedLease(path, {
+        name,
+        owner: { pid: 4000 + i, processStartedAt: 1000 },
+        uncertain: i === 3 || i === 11,
+      });
+      if (i === 7 || i === 11) await writeFile(join(dir, 'owner.json'), '{broken');
+    }
+
+    let readdirOrder = [];
+    let activeLstats = 0;
+    let maxActiveLstats = 0;
+    let activeReads = 0;
+    let maxActiveReads = 0;
+    let activeFsOps = 0;
+    let maxActiveFsOps = 0;
+    const delayFor = target => {
+      const match = /lease-(\d+)/.exec(target);
+      const index = match ? Number(match[1]) : 0;
+      // Make earlier leases resolve slower than later ones to verify output order preservation.
+      return index % 2 === 0 ? 12 : 3;
+    };
+    const ioPromises = {
+      ...fsPromises,
+      async readdir(target, ...args) {
+        const names = await fsPromises.readdir(target, ...args);
+        if (target === leasesDir(path)) readdirOrder = [...names];
+        return names;
+      },
+      async lstat(target, ...args) {
+        activeLstats += 1;
+        activeFsOps += 1;
+        maxActiveLstats = Math.max(maxActiveLstats, activeLstats);
+        maxActiveFsOps = Math.max(maxActiveFsOps, activeFsOps);
+        try {
+          await new Promise(resolve => setTimeout(resolve, 4));
+          return await fsPromises.lstat(target, ...args);
+        } finally {
+          activeLstats -= 1;
+          activeFsOps -= 1;
+        }
+      },
+      async readFile(target, ...args) {
+        activeReads += 1;
+        activeFsOps += 1;
+        maxActiveReads = Math.max(maxActiveReads, activeReads);
+        maxActiveFsOps = Math.max(maxActiveFsOps, activeFsOps);
+        try {
+          await new Promise(resolve => setTimeout(resolve, delayFor(target)));
+          return await fsPromises.readFile(target, ...args);
+        } finally {
+          activeReads -= 1;
+          activeFsOps -= 1;
+        }
+      },
+    };
+
+    const admission = createBackupSharedAdmission(directory, {
+      io: syncFs,
+      ioPromises,
+      liveness: () => 'alive',
+      startedAtAsync: async pid => {
+        // Mutate lease-00 (nonce changed) and lease-01 (marked uncertain) mid-reclamation
+        // to confirm re-verification skips both before deletion.
+        if (pid === 4000) {
+          await writeFile(join(leasesDir(path), 'lease-00', 'owner.json'), JSON.stringify({
+            version: 1, id: 'id-lease-00-replaced', generation: 'g', pid: 4000, kind: 'publication', startedAt: new Date().toISOString(),
+          }) + '\n');
+        }
+        if (pid === 4001) {
+          await writeFile(join(leasesDir(path), 'lease-01', 'uncertain'), 'x');
+        }
+        // Treat PIDs 4000..4005 as recycled (probed start != 1000); keep all others live.
+        return pid <= 4005 ? 2000 : 1000;
+      },
+    });
+
+    const leases = await admission.publicationsAsync();
+    expect(leases).toHaveLength(totalLeases);
+    expect(leases.map(lease => lease.path)).toEqual(readdirOrder.map(name => join(leasesDir(path), name)));
+    expect(maxActiveReads).toBeGreaterThan(1);
+    expect(maxActiveReads).toBeLessThanOrEqual(4);
+    expect(maxActiveLstats).toBeGreaterThan(1);
+    expect(maxActiveLstats).toBeLessThanOrEqual(4);
+    expect(maxActiveFsOps).toBeLessThanOrEqual(4);
+
+    const byName = new Map(leases.map(lease => [lease.path.slice(leasesDir(path).length + 1), lease]));
+    expect(byName.get('lease-03')).toMatchObject({ id: 'id-lease-03', uncertain: true });
+    expect(byName.get('lease-07')).toEqual({ path: join(leasesDir(path), 'lease-07'), unreadable: true });
+    expect(byName.get('lease-11')).toEqual({ path: join(leasesDir(path), 'lease-11'), unreadable: true, uncertain: true });
+
+    // Reclaim pass must also keep concurrent FS operations bounded and honor nonce/uncertain re-checks.
+    maxActiveReads = 0;
+    maxActiveLstats = 0;
+    maxActiveFsOps = 0;
+    const reclaimed = await admission.reclaimDeadPublicationsAsync();
+    // PIDs 4000 (nonce replaced), 4001 (marked uncertain), 4003 (already uncertain) skipped;
+    // only lease-02, lease-04, lease-05 are reclaimed.
+    expect(reclaimed.map(lease => lease.id).sort()).toEqual(['id-lease-02', 'id-lease-04', 'id-lease-05']);
+    expect(maxActiveReads).toBeLessThanOrEqual(4);
+    expect(maxActiveLstats).toBeLessThanOrEqual(4);
+    expect(maxActiveFsOps).toBeLessThanOrEqual(4);
+    const remaining = readdirSync(leasesDir(path));
+    expect(remaining).toContain('lease-00');
+    expect(remaining).toContain('lease-01');
+    expect(remaining).toContain('lease-03');
+    expect(remaining).toContain('lease-07');
+    expect(remaining).toContain('lease-11');
+  });
 });

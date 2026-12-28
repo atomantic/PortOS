@@ -19,8 +19,24 @@ const busy = (message, details = {}) => Object.assign(new Error(message), {
 const BOOT_MARGIN_MS = 60_000;
 const CUT_REMAINS_MS = 60 * 60_000;
 const PROBE_CONCURRENCY = 4;
+const LEASE_SCAN_CONCURRENCY = 4;
 
 const nextTickYield = () => new Promise(resolve => setImmediate(resolve));
+
+async function mapBounded(items, fn, concurrency) {
+  if (!items.length) return [];
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await fn(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
 
 async function probePidsBounded(pids, probe, concurrency = PROBE_CONCURRENCY) {
   const results = new Map();
@@ -365,7 +381,7 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
   const publicationsAsync = async () => {
     try {
       const names = await ioPromises.readdir(readers);
-      return await Promise.all(names.map(name => describeAsync(join(readers, name))));
+      return await mapBounded(names, name => describeAsync(join(readers, name)), LEASE_SCAN_CONCURRENCY);
     } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
   };
   const reclaimDeadPublicationsAsync = async () => {
