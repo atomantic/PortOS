@@ -90,7 +90,7 @@ async function pickLocalSongEngine({ instrumental, targetDurationSec, engineId =
     }
     const healthy = await isEngineHealthy(specified.id);
     if (!healthy) {
-      throw fail(409, 'LOCAL_SONG_ENGINE_UNHEALTHY', `Selected local music engine '${specified.name || specified.id}' is not ready — check its install in Music Studio`);
+      throw fail(409, 'LOCAL_SONG_ENGINE_UNHEALTHY', `Selected local music engine '${specified.name || specified.id}' is not ready — check its install in Music → Generate`);
     }
     if (!instrumental && specified.lyrics !== true) {
       throw fail(409, 'LOCAL_SONG_ENGINE_NO_LYRICS', `Selected local music engine '${specified.name || specified.id}' cannot sing lyrics — make the song instrumental or select a lyric-capable engine (e.g. ACE-Step)`);
@@ -109,8 +109,8 @@ async function pickLocalSongEngine({ instrumental, targetDurationSec, engineId =
   const picked = fitting || eligible[0];
   if (picked) return picked;
   throw fail(409, 'LOCAL_SONG_NO_ENGINE', instrumental || !healthy.length
-    ? 'No local music engine is ready — install one in Music Studio, or use the Suno source'
-    : 'No ready local music engine can sing lyrics — install a lyric-capable one (e.g. ACE-Step) in Music Studio, make the song instrumental, or use the Suno source');
+    ? 'No local music engine is ready — install one in Music → Generate, or use the Suno source'
+    : 'No ready local music engine can sing lyrics — install a lyric-capable one (e.g. ACE-Step) in Music → Generate, make the song instrumental, or use the Suno source');
 }
 
 /** The render window for an engine: automatic when it supports that, else a full song clamped to its limits. */
@@ -142,7 +142,7 @@ export async function generateLocalSong({
     if (localMusic.language === 'supercollider') {
       const status = await deps.getSuperColliderStatus().catch(() => ({ ready: false, message: 'Status check failed' }));
       if (!status?.ready) {
-        throw fail(409, 'LOCAL_SONG_SUPERCOLLIDER_UNAVAILABLE', `SuperCollider is not ready: ${status?.message || 'runtime unavailable'} — check its install in Music Studio`);
+        throw fail(409, 'LOCAL_SONG_SUPERCOLLIDER_UNAVAILABLE', `SuperCollider is not ready: ${status?.message || 'runtime unavailable'} — check its install in Music → Generate`);
       }
       const codeJobId = jobId || `sc-${randomUUID()}`;
       await onSubmitted?.(codeJobId);

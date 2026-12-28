@@ -2,7 +2,6 @@
 
 import { useCallback, useMemo, useRef } from 'react';
 import { formatDurationSec } from '../../lib/formatters.js';
-import { noPointerFocusSurfaceProps } from '../../lib/a11yKeyboard.js';
 import { Box, ChevronLeft, ChevronRight, Orbit, Pause, Play } from '../icons';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
 import CutEffectOverlay from './CutEffectOverlay.jsx';
@@ -77,7 +76,7 @@ export function FilmStagePanel({
   const transport = <StageTransport shot={shot} scenes={scenes} duration={duration} position={position} read={read} preview={preview} onSelectShot={onSelectShot} />;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-port-bg/30" {...noPointerFocusSurfaceProps}>
+    <div className="flex h-full min-h-0 flex-col bg-port-bg/30">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border/60 px-2.5 py-1 text-[11px] text-port-text-muted">
         <div className="flex min-w-0 items-center gap-2">
           <span className="shrink-0 font-mono font-semibold text-port-accent">

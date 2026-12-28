@@ -9,7 +9,10 @@
  *   2. stale-deps           — a workspace's package.json/lockfile is newer than
  *      npm's install receipt (`node_modules/.package-lock.json`), or the
  *      receipt is missing entirely (deps never installed). `update.sh` runs
- *      `npm install`; a bare pull does not.
+ *      `npm install`; a bare pull does not. Contents win over times: when the
+ *      saved dependency receipt (`data/deps-hashes.json`) matches the current
+ *      manifest, lockfile and .npmrc, the file times are ignored, because git
+ *      rewrites files on checkout without changing them.
  *   3. stale-build          — the served client bundle (`client/dist`) is older
  *      than the client source (a pull touched the UI but it was never rebuilt).
  *   4. pending-migrations   — migration files exist on disk that aren't in the
@@ -25,10 +28,12 @@
  *
  * Detection is deliberately mtime/receipt-based rather than reading a marker
  * `update.sh` would have to write: that keeps it backward-compatible with every
- * install that updated before this shipped.
+ * install that updated before this shipped. The one content check reads the
+ * dependency receipt update.mjs already saves; without it, file times decide.
  */
 
 import { dependencyWorkspaces } from '../../scripts/lib/workspaceDependencies.js';
+import { dependencyHash, npmConfigHash, readDependencyHashes } from '../../scripts/lib/dependencyReceipts.js';
 import { join } from 'node:path';
 import { stat, readdir } from 'node:fs/promises';
 import { PATHS } from '../lib/fileUtils.js';
@@ -155,13 +160,32 @@ async function isClientSourceNewer(rootDir, buildMtimeMs, { statMtime = statMtim
 }
 
 /**
- * Classify each workspace's dependency freshness by comparing its manifest /
+ * True when the workspace's manifest, lockfile and .npmrc still match what the
+ * saved dependency receipt recorded at the last install (the same comparison
+ * update.mjs uses to reuse node_modules). Any read failure counts as no match,
+ * so the file-time rules below decide.
+ */
+function matchesSavedReceipt(dir, label, savedHashes) {
+  try {
+    const hash = dependencyHash(dir);
+    if (hash === null || savedHashes[label] !== hash) return false;
+    return (savedHashes.npmrc[label] ?? null) === npmConfigHash(dir);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Classify each workspace's dependency freshness. Contents first: a workspace
+ * whose manifest, lockfile and .npmrc match the saved dependency receipt is
+ * installed, whatever its file times say. Otherwise compare the manifest /
  * lockfile mtime against npm's install receipt (`node_modules/.package-lock.json`,
- * rewritten on every `npm install`). A workspace with no package.json is skipped
- * (not present in this install).
+ * rewritten on every `npm install`). A missing install receipt is always
+ * stale. A workspace with no package.json is skipped (not present in this install).
  */
 async function detectStaleDeps(rootDir, { statMtime = statMtimeMs } = {}) {
   const workspaces = [];
+  const savedHashes = readDependencyHashes(rootDir);
   for (const { dir, label } of dependencyWorkspaces(rootDir)) {
     const manifestMtime = await statMtime(join(dir, 'package.json'));
     if (manifestMtime == null) continue; // workspace absent
@@ -174,12 +198,14 @@ async function detectStaleDeps(rootDir, { statMtime = statMtimeMs } = {}) {
     if (receiptMtime == null) {
       stale = true;
       reason = 'not-installed';
-    } else if (manifestMtime > receiptMtime) {
-      stale = true;
-      reason = 'manifest-newer';
-    } else if (lockMtime != null && lockMtime - receiptMtime > LOCKFILE_NEWER_SLACK_MS) {
-      stale = true;
-      reason = 'lockfile-newer';
+    } else if (!matchesSavedReceipt(dir, label, savedHashes)) {
+      if (manifestMtime > receiptMtime) {
+        stale = true;
+        reason = 'manifest-newer';
+      } else if (lockMtime != null && lockMtime - receiptMtime > LOCKFILE_NEWER_SLACK_MS) {
+        stale = true;
+        reason = 'lockfile-newer';
+      }
     }
     workspaces.push({ name: label, stale, reason });
   }

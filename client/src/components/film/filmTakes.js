@@ -22,14 +22,15 @@ export function hasUnsavedDefaultTake(scenes, takes) {
 }
 
 // Each shot's rail poster: the shown still for the open shot, else the shot's picture (`shotPicture`).
-export function shotPosters(scenes, shot, take, src) {
+export function shotPosters(scenes, shot, take, src, clipStarts = {}) {
   const map = new Map();
   for (const scene of scenes) {
-    if (shot && scene.sceneId === shot.sceneId && take && !take.video && take.review !== 'rejected' && src) {
+    const shown = scene.sceneId === shot?.sceneId && take?.review !== 'rejected' ? take : null;
+    if (shown && !shown.video && src) {
       map.set(scene.sceneId, src);
       continue;
     }
-    const picture = shotPicture(scene);
+    const picture = shotPicture(scene, { clipStartSec: clipStarts[scene.sceneId], shownClip: shown?.video && !shown.file ? shown : null });
     if (picture) map.set(scene.sceneId, picture);
   }
   return map;
@@ -59,10 +60,21 @@ const filmClipPosterSrc = (take) => `/data/video-thumbnails/${encodeURIComponent
  * A shot's picture: its default still, else the poster of its first clip that is not rejected (and
  * not in `failed`, the poster or still URLs that did not load). Null when neither exists.
  */
-export function shotPicture(shot, failed = []) {
+export function shotPicture(shot, { failed = [], clipStartSec = 0, shownClip = null } = {}) {
   const takes = (shot?.takes ?? []).filter(take => take.review !== 'rejected' && !failed.includes(take.src));
   const still = takes.find(take => !take.video);
   if (still) return still.src;
-  const clip = takes.find(take => take.video && !failed.includes(filmClipPosterSrc(take)));
-  return clip ? filmClipPosterSrc(clip) : null;
+  const timed = Number.isFinite(clipStartSec) && clipStartSec > 0;
+  const clips = timed && shownClip ? [shownClip, ...takes] : takes;
+  for (const clip of clips) {
+    if (!clip.video || failed.includes(clip.src)) continue;
+    if (timed) {
+      const id = encodeURIComponent(filmTakeAssetId(clip));
+      const frame = `/data/video-poster-thumbnails/${id}.at-${Math.round(clipStartSec * 10)}.webp`;
+      if (!failed.includes(frame)) return frame;
+    }
+    const poster = filmClipPosterSrc(clip);
+    if (!failed.includes(poster)) return poster;
+  }
+  return null;
 }

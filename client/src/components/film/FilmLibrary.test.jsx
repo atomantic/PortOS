@@ -25,12 +25,35 @@ vi.mock('../../hooks/useSocketResource', () => ({
     ? { data: { threads: openThreads }, error: null, refetch: vi.fn() }
     : { data: featured, error: null, refetch: vi.fn() }),
 }));
-vi.mock('../../lib/filmScript.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  filmScript: () => ({ scenes: [scene('door', 0), scene('table', 4)], sections: [], duration: 8, issues: [] }),
-}));
+vi.mock('../../lib/filmScript.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    filmScript: (body) => body === 'x'
+      ? { scenes: [scene('door', 0), scene('table', 4)], sections: [], duration: 8, issues: [] }
+      : actual.filmScript(body),
+  };
+});
 
 describe('FilmLibrary preview stills', () => {
+  it('uses the active draft’s clip starts in the preview strip', () => {
+    const previous = featured;
+    featured = {
+      activeDraftBody: '[[SHOT a 4s]]\n[[TAKE long.mp4]]\nOne.\n\n[[SHOT b 4s]]\n[[TAKE long.mp4]]\nTwo.',
+      activeDraftVersionId: 'd1',
+      drafts: [{ id: 'd1', finishing: { shots: { a: { clipStartSec: 0.5 }, b: { clipStartSec: 4.5 } } } }],
+    };
+    try {
+      render(<MemoryRouter><FilmLibrary /></MemoryRouter>);
+      const strip = screen.getByRole('group', { name: 'Preview stills' });
+      const [first, second] = strip.querySelectorAll('img');
+      expect(first).toHaveAttribute('src', '/data/video-poster-thumbnails/long.at-5.webp');
+      expect(second).toHaveAttribute('src', '/data/video-poster-thumbnails/long.at-45.webp');
+      fireEvent.error(second);
+      expect(second).toHaveAttribute('src', '/data/video-poster-thumbnails/long.webp');
+    } finally { featured = previous; }
+  });
+
   it('uses thumbnails for the strip and the cover derivative, then the original, for the featured cover', () => {
     render(<MemoryRouter><FilmLibrary /></MemoryRouter>);
     const cover = document.querySelector('.film-cover');

@@ -126,7 +126,7 @@ describe('buildPublishPayload (#9282)', () => {
       existingUrls: ['https://www.tiktok.com/@me/video/111111'],
     });
     expect(buildPublishPayload('instagram', project({}, excerpts)).caption).toBe('made with portos and suno');
-    expect(() => buildPublishPayload('tiktok', project({}, []))).toThrow(/9:16 social cut/);
+    expect(() => buildPublishPayload('tiktok', project({}, []))).toThrow(/9:16 social cut in the Final render step/);
   });
 
   it('tells a release to build the kit, and posts its kit vertical in either layout', () => {

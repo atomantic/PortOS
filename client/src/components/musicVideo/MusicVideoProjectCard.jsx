@@ -139,7 +139,7 @@ export default function MusicVideoProjectCard({
       >
         {project.songAudioChange || thread ? (
           <>
-            {project.songAudioChange && <p className="text-port-warning">The song audio was replaced. Check the timing in Setup.</p>}
+            {project.songAudioChange && <p className="text-port-warning">The song audio was replaced. Check the timing in the Song step.</p>}
             {thread && <ThreadNextStepLine thread={thread} />}
           </>
         ) : null}

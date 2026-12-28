@@ -19,6 +19,7 @@ import BackupExclusionsSection from './BackupExclusionsSection';
 import BackupFileRestoreModal from './BackupFileRestoreModal';
 import BackupFileRestoreStatus from './BackupFileRestoreStatus';
 import BackupSnapshotsSection from './BackupSnapshotsSection';
+import BackupTimeMachineCheck from './BackupTimeMachineCheck';
 import {
   getSettings,
   getBackupStatus,
@@ -515,6 +516,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
       <BackupFileRestoreStatus fileRestore={fileRestore} onChange={setFileRestore} />
       <div className="space-y-2 text-sm text-gray-400">
         <p>Time Machine is an external Mac-wide backup. PortOS rehearsal verifies local PortOS snapshots only. You can leave scheduled PortOS backups off if you&apos;ve verified that your backups can restore both the PortOS data folder and PostgreSQL. Use PortOS snapshots if you want an app-only restore or a portable PostgreSQL dump.</p>
+        <BackupTimeMachineCheck />
         <p>PortOS snapshots cover app data and, when successful, a PostgreSQL dump, not your whole installation or Mac. Defaults exclude some large data, such as Blender film render frames and training checkpoints. Some exclusions are optional and others always apply, so even disabling every optional exclusion does not make a complete backup.</p>
         <button type="button" onClick={reviewExclusions} className="min-h-[40px] px-3 py-2 border border-port-border rounded-lg hover:bg-port-border text-gray-300">Review backup exclusions</button>
       </div>

@@ -60,7 +60,7 @@ describe('a shot whose only takes are clips', () => {
 
   it('keeps a still ahead of a clip when the shot has both', () => {
     const shot = shotOf(['EXT. PIER', '[[SHOT pier 4s]]', '[[TAKE pier-1.mp4 | Video Gen clip]]', '[[TAKE first.png]]', 'Rain.'].join('\n'));
-    expect(shotPicture(shot)).toBe(shot.takes[1].src);
+    expect(shotPicture(shot, { clipStartSec: 3 })).toBe(shot.takes[1].src);
   });
 
   it('never uses a rejected clip as the picture', () => {
@@ -71,6 +71,17 @@ describe('a shot whose only takes are clips', () => {
 
   it('moves to the next clip when a poster frame is known not to load', () => {
     const shot = shotOf(clipBody);
-    expect(shotPicture(shot, ['/data/video-thumbnails/pier-1.jpg'])).toBe('/data/video-thumbnails/pier-2.jpg');
+    expect(shotPicture(shot, { failed: ['/data/video-thumbnails/pier-1.jpg'] })).toBe('/data/video-thumbnails/pier-2.jpg');
+  });
+
+  it('gives shots sharing a clip their own start frames and uses the shown clip for an audition', () => {
+    const shot = shotOf(clipBody);
+    const other = { ...shot, sceneId: 'other' };
+    expect([...shotPosters([shot, other], shot, shot.takes[1], shot.takes[1].src, { pier: 1.26, other: 4.8 })]).toEqual([
+      ['pier', '/data/video-poster-thumbnails/pier-2.at-13.webp'],
+      ['other', '/data/video-poster-thumbnails/pier-1.at-48.webp'],
+    ]);
+    expect(shotPicture(shot, { clipStartSec: 1.26, failed: ['/data/video-poster-thumbnails/pier-1.at-13.webp'] }))
+      .toBe('/data/video-thumbnails/pier-1.jpg');
   });
 });

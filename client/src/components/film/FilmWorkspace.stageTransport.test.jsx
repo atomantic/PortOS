@@ -19,6 +19,34 @@ const text = '[[SHOT a 4s]]\nOne.\n\n[[SHOT b 6s]]\nTwo.';
 describe('Film Stage transport in one column (#27405)', () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+  it.each(['dissolve', 'beat-toggle'])('previews a %s with the incoming shot frame and clears it on selection', (style) => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const body = '[[SHOT a 4s]]\n[[TAKE long.mp4]]\nOne.\n\n[[SHOT b 6s]]\n[[TAKE long.mp4]]\nTwo.';
+    render(
+      <MemoryRouter>
+        <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId={null} reading={false}
+          onReplaceBody={vi.fn()} onChange={vi.fn()} onSave={vi.fn()} onView={vi.fn()} takes={{}} setTakes={vi.fn()}
+          dockLayout={createDockPane('main', ['stage', 'timeline'], 'stage')} onDockLayoutChange={vi.fn()}
+          soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }}
+          finishing={{ shots: { a: { cutEffect: { style, overlapSec: 1 } }, b: { clipStartSec: 7 } } }} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+    act(() => timeline.props.onPreview(3.1, false));
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage' }));
+    const incoming = screen.getByTestId('film-cut-incoming');
+    expect(incoming).toHaveAttribute('src', '/data/video-poster-thumbnails/long.at-70.webp');
+    fireEvent.error(incoming);
+    expect(incoming.style.visibility).toBe('hidden');
+    Object.defineProperties(incoming, { complete: { value: true }, naturalWidth: { value: 512 } });
+    fireEvent.load(incoming);
+    expect(incoming.style.visibility).toBe('visible');
+    fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
+    expect(screen.getByTestId('film-cut-incoming').style.visibility).toBe('hidden');
+    expect(screen.getByRole('status', { name: 'Stage playhead time' })).toHaveTextContent('0:04 / 0:10');
+  });
+
   it('plays, pauses and steps shots on the Stage, on the same playback as the Timeline', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
     vi.useFakeTimers();

@@ -31,8 +31,8 @@ vi.mock('../services/catalogIdentity/index.js', () => ({
   getIdentityOperation: async id => ({ id }),
   previewIdentity: async input => { fixture.calls.push(input); return { conflicts: [], planHash: 'a'.repeat(64) }; },
   createIdentity: async input => ({ id: input.operationId, sourceId: input.sourceId, survivorId: input.survivorId }),
-  importIdentity: async () => ({}), acceptIdentity: async () => ({}), advanceIdentity: async () => ({}),
-  abortIdentity: async () => ({}), prepareIdentityRecovery: async () => ({}),
+  ...Object.fromEntries(['importIdentity', 'acceptIdentity', 'advanceIdentity', 'abortIdentity', 'prepareIdentityRecovery']
+    .map(name => [name, async (...args) => { fixture.calls.push([name, ...args]); return { id: 'fixture-operation' }; }])),
   ownerSnapshot: async id => ({ ingredients: [{ id, origin_instance_id: 'fixture-local' }] }),
   peerIdentityStatus: async id => ({ id, state: 'prepared' }),
 }));
@@ -83,5 +83,19 @@ describe('canonical identity authorization and route contract', () => {
     });
     expect(valid.status).toBe(200);
     expect((await authed(api, headers).post('/api/catalog/identity/fixture/accept').send({ planHash: 'bad' })).status).toBe(400);
+  });
+  it('sends each operator action to its own transition and refuses a peer that cannot prove the pair secret', async () => {
+    const api = app(); const operator = authed(api, { Authorization: 'Bearer fixture-operator' }); fixture.enabled = true;
+    const planHash = 'a'.repeat(64);
+    for (const [path, body] of [['/import', { peerId: 'fixture-peer', operationId: 'op' }], ['/op/accept', { planHash }],
+      ['/op/advance', {}], ['/op/abort', {}], ['/op/recover', { planHash }]]) {
+      expect((await operator.post(`/api/catalog/identity${path}`).send(body)).status, path).toBe(200);
+    }
+    expect(fixture.calls).toEqual([['importIdentity', { peerId: 'fixture-peer', operationId: 'op' }], ['acceptIdentity', 'op', planHash],
+      ['advanceIdentity', 'op'], ['abortIdentity', 'op'], ['prepareIdentityRecovery', 'op', planHash]]);
+    fixture.enabled = false; fixture.calls.length = 0;
+    const forged = authed(api, { ...peerHeaders(), 'X-PortOS-Peer-Auth': derivePeerAuthToken('not-the-shared-pair-secret', fixture.peer.instanceId) });
+    expect((await forged.get(`/api/catalog/identity/peer/status?operationId=op&challenge=${planHash}`)).status).toBe(403);
+    expect((await forged.get(`/api/catalog/identity/peer/snapshot?ingredientId=op&challenge=${planHash}`)).status).toBe(403);
   });
 });

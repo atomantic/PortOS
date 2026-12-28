@@ -27,7 +27,7 @@ export default function EidoverseVideoPanel({ project, onProject }) {
   return (
     <section aria-label="Eidoverse Video" className="min-w-0 space-y-2 border-t border-port-border pt-3">
       <h3 className="text-sm font-medium">Eidoverse Video</h3>
-      <p className="text-xs text-port-text-muted">Render an authored 3D scene with the optional Eidoverse Video runtime. The master song supplies the audio. Save the scene, then render a draft in Review &amp; Export before approving production.</p>
+      <p className="text-xs text-port-text-muted">Render an authored 3D scene with the optional Eidoverse Video runtime. The master song supplies the audio. Save the scene, then render a draft in the Final render step before approving production.</p>
       <p className="text-xs text-port-text-muted">Requires Docker and the PortOS Eidoverse render image; setup is documented in docs/EIDOVERSE_VIDEO.md. The runtime is separate AGPL-3.0 software. Rendering uses software WebGPU; long scenes can take time.</p>
       <label htmlFor="mv-eidoverse-scene" className="block text-xs text-port-text-muted">Scene JSON (inlineScript and optional bundled assets)</label>
       <textarea id="mv-eidoverse-scene" value={source} disabled={busy} rows={12}

@@ -290,15 +290,13 @@ export default function FilmShotEditor({
   const activeStartSec = scrubStartSec ?? savedFinishing?.clipStartSec ?? 0;
   const previewDuration = preview?.src ? clipDurations[preview.src] ?? null : null;
   const shotSec = Math.max(0, shot.endSec - shot.startSec);
-  // Space plays and pauses the previewed take, or the comparison. Only a video has anything to play.
+  // Keep Space in the editor even when there is no clip to play.
   useKeyCapture({
     enabledInDialog: true,
     onKeyDown: (event) => {
       if (event.code !== 'Space' || event.metaKey || event.ctrlKey || event.altKey) return false;
-      const toggle = playRef.current;
-      if (!toggle || (!comparing && !preview?.video)) return false;
-      // A held Space is claimed so the page does not act on it, but toggles only once.
-      if (!event.repeat) toggle();
+      const hasVideo = comparing ? left?.video || right?.video : preview?.video;
+      if (!event.repeat && hasVideo) playRef.current?.();
       return true;
     },
   });
@@ -332,7 +330,6 @@ export default function FilmShotEditor({
   }));
 
   const isPreviewingAlternate = Boolean(preview && current && (preview.file || preview.src !== current.src));
-  const previewRejected = Boolean(preview && !preview.file && preview.review === 'rejected');
 
   const header = (
     <header {...passPointerFocusProps} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border px-3 py-2">
@@ -403,9 +400,6 @@ export default function FilmShotEditor({
                 audition={isPreviewingAlternate ? {
                   previewName: preview.name,
                   activeName: current.name,
-                  onUse: () => onChoose(preview),
-                  useDisabled: busy || previewRejected,
-                  useTitle: previewRejected ? 'Clear the rejection first to use this take in the cut.' : undefined,
                   onBackToActive: () => { setGroup('all'); setCandidate(keyOf(current)); },
                 } : null}
               />

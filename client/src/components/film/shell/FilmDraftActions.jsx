@@ -1,5 +1,6 @@
 // The Film header's actions, including a shortcut to the cut controls in Project.
 import { useCallback, useRef } from 'react';
+import { passPointerFocusProps } from '../../../lib/a11yKeyboard.js';
 import { formatCount } from '../../../lib/formatters.js';
 import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../FilmChapters.jsx';
@@ -85,6 +86,7 @@ export default function FilmDraftActions({
       )}
       {script ? (
         <button
+          {...passPointerFocusProps}
           type="button"
           className="port-studio-btn"
           disabled={!ready}
@@ -94,6 +96,7 @@ export default function FilmDraftActions({
         </button>
       ) : (
         <button
+          {...passPointerFocusProps}
           type="button"
           className="port-studio-btn"
           onClick={() => onView(ready && (!shotId || selected) ? playingShotRef.current : undefined, true)}

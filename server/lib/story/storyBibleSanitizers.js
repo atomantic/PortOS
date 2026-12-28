@@ -767,10 +767,14 @@ export function sanitizePlace(raw, { idPrefix = DEFAULT_ID_PREFIX.place, preserv
   if (!name && !slugline) return null;
   const created = preserveTimestamps && isStr(raw.createdAt) ? raw.createdAt : nowIso();
   const imageRefs = cleanStringArray(raw.imageRefs, BIBLE_LIMITS.IMAGE_REF_MAX, BIBLE_LIMITS.IMAGE_REFS_PER_ENTRY_MAX);
+  const aliases = cleanStringArray(raw.aliases, BIBLE_LIMITS.ALIAS_MAX, BIBLE_LIMITS.ALIASES_PER_ENTRY_MAX);
   return {
     id: ensureId(raw.id, idPrefix),
     name,
     slugline,
+    // Names a merge absorbed stay matchable (#27483). Kept only when non-empty so places
+    // without aliases keep their stored shape.
+    ...(aliases.length ? { aliases } : {}),
     description: trimTo(raw.description, BIBLE_LIMITS.PLACE_DESCRIPTION_MAX),
     palette: trimTo(raw.palette, BIBLE_LIMITS.PALETTE_MAX),
     era: trimTo(raw.era, BIBLE_LIMITS.ERA_MAX),

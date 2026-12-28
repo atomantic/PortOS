@@ -35,6 +35,7 @@ vi.mock('../lib/spotlightIndexing.js', async (importOriginal) => ({ ...(await im
 vi.mock('../lib/backup/timeMachineQuickExclusions.js', () => ({
   checkTimeMachineExclusions: vi.fn(async () => ({ supported: true, folders: [] })),
   addTimeMachineExclusions: vi.fn(async () => ({ supported: true, folders: [] })),
+  includeInTimeMachine: vi.fn(async () => ({ supported: true, folders: [] })),
 }));
 const timeMachine = await import('../lib/backup/timeMachineQuickExclusions.js');
 const apps = await import('../services/apps.js');
@@ -104,6 +105,9 @@ describe('system resources routes', () => {
     const ids = ['a'.repeat(64)];
     expect((await request(makeApp()).post(`${base}/exclusions`).send({ ids })).status).toBe(200);
     expect(timeMachine.addTimeMachineExclusions).toHaveBeenCalledExactlyOnceWith(ids, expect.objectContaining({ installRoot: expect.any(String) }));
+    expect((await request(makeApp()).post(`${base}/inclusions`).send({ id: '/example/data' })).status).toBe(400);
+    expect((await request(makeApp()).post(`${base}/inclusions`).send({ id: ids[0] })).status).toBe(200);
+    expect(timeMachine.includeInTimeMachine).toHaveBeenCalledExactlyOnceWith(ids[0], expect.objectContaining({ installRoot: expect.any(String) }));
   });
 
   it('runs a fresh report only when explicitly requested', async () => {

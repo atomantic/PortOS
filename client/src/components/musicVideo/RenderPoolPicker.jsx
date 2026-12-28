@@ -38,7 +38,7 @@ export default function RenderPoolPicker({ settings, change, disabled }) {
           <p className="text-xs text-port-text-muted">{summarizePeerMediaQueue(snapshot?.queue).join(' · ') || 'Capacity unknown'}{snapshot?.queue?.maintenanceHeld ? ' · maintenance held' : ''}. Fresh memory and capacity are checked at submission.</p>
         </div>;
       })}
-      {!peers.length && <p className="text-xs text-port-text-muted">No opted-in media peers. Configure sharing and model grants in Instances first.</p>}
+      {!peers.length && <p className="text-xs text-port-text-muted">No opted-in media peers. On the other machine, configure sharing and allowed models in Settings → Sharing. Here, enable “Use this peer for remote media” in Instances.</p>}
       {pool.peers.filter((entry) => !peers.some((peer) => peer.id === entry.peerId)).map((entry) =>
         <button type="button" key={entry.peerId} onClick={() => save({ mode: 'local', peers: pool.peers.filter((candidate) => candidate !== entry) })}>
           Remove unavailable selection ({entry.modelId})
