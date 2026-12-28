@@ -137,14 +137,16 @@ function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake }) 
  * One project or track row. The name takes the first line at full width so a narrow window never
  * cuts it to a few letters; the meta text, the rating and the actions follow on the second line.
  * Embedded cards always stack. The modal list keeps one line from a 40rem container. `children`
- * stay direct flex children so CreativeRating's note box wraps to its own full line.
+ * stay direct flex children so CreativeRating's note box wraps to its own full line. The meta line
+ * opens the row for the mouse too; the name stays the one tab stop.
  */
-function BrowserRow({ embedded, name, meta, children }) {
+function BrowserRow({ embedded, name, meta, onOpen, disabled, children }) {
   const oneLine = !embedded;
   return (
     <div className={`${oneLine ? '@container ' : ''}flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2`}>
       <div className={`flex min-w-0 basis-full items-center ${oneLine ? '@[40rem]:flex-1 @[40rem]:basis-0' : ''}`}>{name}</div>
-      <div className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 ${oneLine ? '@[40rem]:flex-none' : ''}`}>{meta}</div>
+      <button type="button" tabIndex={-1} disabled={disabled} onClick={onOpen}
+        className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-left ${oneLine ? '@[40rem]:flex-none' : ''}`}>{meta}</button>
       {children}
     </div>
   );
@@ -396,19 +398,22 @@ function BrowserBody({
                   <ul className={listClass}>
                     {filteredSessions.map((session) => {
                       const active = session.id === currentSessionId;
+                      const open = () => {
+                        onOpenSession(session.id);
+                        onClose?.();
+                      };
                       return (
                         <li key={session.id} className={`${itemClass} ${active ? 'bg-port-accent/10' : ''}`}>
                           <BrowserRow
                             embedded={embedded}
+                            disabled={!!busyKey}
+                            onOpen={open}
                             name={(
                               <button
                                 type="button"
                                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
                                 disabled={!!busyKey}
-                                onClick={() => {
-                                  onOpenSession(session.id);
-                                  onClose?.();
-                                }}
+                                onClick={open}
                               >
                                 <AudioWaveform className="h-3.5 w-3.5 shrink-0 text-port-accent" aria-hidden="true" />
                                 <span className="min-w-0 truncate text-sm font-medium text-port-text" title={session.title}>{session.title}</span>
@@ -468,6 +473,8 @@ function BrowserBody({
                         <li key={item.trackId} className={itemClass}>
                           <BrowserRow
                             embedded={embedded}
+                            disabled={!!busyKey}
+                            onOpen={() => handleOpenTrack(item.trackId)}
                             name={(
                               <button
                                 type="button"
