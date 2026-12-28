@@ -12,7 +12,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
-  updateSettings: vi.fn(),
   updateSettingsWith: vi.fn(),
   getProviderById: vi.fn(),
   getSelectableProviders: vi.fn(),
@@ -40,7 +39,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('./settings.js', () => ({
   getSettings: mocks.getSettings,
-  updateSettings: mocks.updateSettings,
   updateSettingsWith: mocks.updateSettingsWith,
 }));
 vi.mock('./provider/providers.js', async () => ({
@@ -67,6 +65,7 @@ vi.mock('./voice/config.js', () => ({ getVoiceConfig: mocks.getVoiceConfig, upda
 vi.mock('./autonomousJobs.js', () => ({ getAllJobs: mocks.getAllJobs, updateJob: mocks.updateJob }));
 
 const { getAiAssignments, updateAiAssignment } = await import('./aiAssignments.js');
+const { creativeDirectorSettingsSchema } = await import('../lib/settingsValidation.js');
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -276,18 +275,66 @@ describe('updateAiAssignment routing', () => {
 
   it('settings.creativeDirector.evaluation writes the vision provider/model under creativeDirector', async () => {
     await updateAiAssignment('settings.creativeDirector.evaluation', { providerId: 'ollama', model: 'qwen2.5-vl' });
-    expect(mocks.updateSettings).toHaveBeenCalledWith({ creativeDirector: { evaluation: { providerId: 'ollama', model: 'qwen2.5-vl' } } });
+    expect((await mocks.getSettings()).creativeDirector).toEqual({ evaluation: { providerId: 'ollama', model: 'qwen2.5-vl' } });
   });
 
   it.each(['treatment', 'plan'])('settings.creativeDirector.%s writes that agent stage provider/model', async (stage) => {
     await updateAiAssignment(`settings.creativeDirector.${stage}`, { providerId: 'claude', model: 'sonnet', effort: 'high' });
-    expect(mocks.updateSettings).toHaveBeenCalledWith({ creativeDirector: { [stage]: { providerId: 'claude', model: 'sonnet', effort: 'high' } } });
+    expect((await mocks.getSettings()).creativeDirector).toEqual({ [stage]: { providerId: 'claude', model: 'sonnet', effort: 'high' } });
   });
 
   it('settings.creativeDirector.<unknown> rejects with a 400 instead of writing a bogus stage', async () => {
     await expect(updateAiAssignment('settings.creativeDirector.bogus', { providerId: 'claude', model: 'sonnet' }))
       .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
-    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(mocks.updateSettingsWith).not.toHaveBeenCalled();
+  });
+
+  it('clears a creativeDirector stage to absent keys and keeps saved effort when omitted', async () => {
+    mocks.getSettings.mockResolvedValue({ creativeDirector: { plan: { providerId: 'claude', model: 'opus', effort: 'high' } } });
+    await updateAiAssignment('settings.creativeDirector.plan', { providerId: null, model: null });
+    const { creativeDirector } = await mocks.getSettings();
+    expect(creativeDirector).toStrictEqual({ plan: { effort: 'high' } });
+    expect(creativeDirectorSettingsSchema.safeParse(creativeDirector).success).toBe(true);
+  });
+
+  it('keeps every sibling key when assignment writes overlap', async () => {
+    // Writes serialize like the real settings queue; an outside-the-queue read sees a stale snapshot.
+    let store = { codeReview: { reviewers: ['codex'] } };
+    let tail = Promise.resolve();
+    mocks.getSettings.mockImplementation(async () => structuredClone(store));
+    mocks.updateSettingsWith.mockImplementation((mutate) => {
+      tail = tail.then(async () => { store = await mutate(structuredClone(store)); });
+      return tail;
+    });
+
+    await Promise.all([
+      ['creativeDirector.treatment', 'claude'], ['creativeDirector.plan', 'claude'],
+      ['codeReview.lmstudio', null], ['codeReview.ollama', null],
+      ['messages.triage', 'openai'], ['messages.reply', 'openai'],
+    ].map(([key, providerId]) => updateAiAssignment(`settings.${key}`, { providerId, model: 'example-model' })));
+
+    const pin = (providerId) => ({ providerId, model: 'example-model' });
+    expect(store).toEqual({
+      creativeDirector: { treatment: pin('claude'), plan: pin('claude') },
+      codeReview: { reviewers: ['codex'], lmstudioModel: 'example-model', ollamaModel: 'example-model' },
+      messages: { triage: pin('openai'), reply: pin('openai') },
+    });
+  });
+
+  it.each([
+    ['an LLM provider', { providerId: 'openai', model: 'example-model' }],
+    ['an over-length model', { providerId: 'ollama', model: 'm'.repeat(101) }],
+  ])('rejects %s for embeddings without writing', async (_name, payload) => {
+    await expect(updateAiAssignment('settings.embeddings', payload))
+      .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+    expect(mocks.updateSettingsWith).not.toHaveBeenCalled();
+  });
+
+  it('saves a supported embeddings pin and disables on a cleared provider', async () => {
+    await updateAiAssignment('settings.embeddings', { providerId: 'lmstudio', model: 'example-model' });
+    expect((await mocks.getSettings()).embeddings).toEqual({ provider: 'lmstudio', model: 'example-model' });
+    await updateAiAssignment('settings.embeddings', { providerId: null, model: null });
+    expect((await mocks.getSettings()).embeddings).toEqual({ provider: 'none', model: null });
   });
 
   it('inventories and updates the fallback without changing primary stage pins', async () => {
@@ -331,9 +378,8 @@ describe('updateAiAssignment routing', () => {
     const result = await getAiAssignments();
     expect(result.assignments).toContainEqual(expect.objectContaining({ id, model: codeReview[field], link: '/models/code-reviewers' }));
     await updateAiAssignment(id, { model: 'replacement-model' });
-    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
-      codeReview: { ...codeReview, [field]: 'replacement-model' },
-    });
+    expect(mocks.updateSettingsWith).toHaveBeenCalledTimes(1);
+    expect((await mocks.getSettings()).codeReview).toEqual({ ...codeReview, [field]: 'replacement-model' });
   });
 });
 
@@ -368,6 +414,6 @@ describe('updateAiAssignment guards', () => {
   it.each(['custom', 'ollama.extra'])('rejects unsupported reviewer assignment %s before writing settings', async (suffix) => {
     await expect(updateAiAssignment(`settings.codeReview.${suffix}`, { model: 'example-model' }))
       .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
-    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(mocks.updateSettingsWith).not.toHaveBeenCalled();
   });
 });
