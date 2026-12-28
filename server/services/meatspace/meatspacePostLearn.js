@@ -26,6 +26,7 @@ import { LEARN_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
 import { LEARN_LIMITS, isLearnAnswerCorrect, learnCardKey } from '../../lib/post/postLearnCards.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
+import { scrubLearnCardContent } from '../postRunStore.js';
 import { applyReviewResult, isReviewDue } from './meatspacePostReview.js';
 // Shipped decks, added only when the user asks for one.
 import starterDecks from '../../../data.reference/meatspace/post-starter-decks.json' with { type: 'json' };
@@ -194,17 +195,25 @@ export async function addLearnCards(deckId, cards, now = new Date()) {
 }
 
 export async function deleteLearnCard(deckId, cardId, now = new Date()) {
-  return editDecks((decks) => {
-    const deck = findDeck(decks, deckId);
-    const index = deck.cards.findIndex(card => card.id === cardId);
+  const deck = await editDecks((decks) => {
+    const target = findDeck(decks, deckId);
+    const index = target.cards.findIndex(card => card.id === cardId);
     if (index < 0) throw notFound('Learn card');
-    deck.cards.splice(index, 1);
-    return deck;
+    target.cards.splice(index, 1);
+    return target;
   }, now);
+  await scrubLearnCardContent({ cardIds: [cardId] });
+  return deck;
 }
 
 export async function deleteLearnDeck(deckId, now = new Date()) {
-  await editDecks((decks) => { decks.splice(decks.indexOf(findDeck(decks, deckId)), 1); }, now);
+  let cardIds = [];
+  await editDecks((decks) => {
+    const deck = findDeck(decks, deckId);
+    cardIds = deck.cards.map(card => card.id);
+    decks.splice(decks.indexOf(deck), 1);
+  }, now);
+  if (cardIds.length) await scrubLearnCardContent({ cardIds });
   console.log(`🗂️ Learn deck deleted: ${deckId}`);
   return { id: deckId };
 }

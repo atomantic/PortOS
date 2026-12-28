@@ -461,6 +461,30 @@ async function updateReviewSchedule(masteredSkills, practicedSkillIds, reviewRes
   return { added, reviewed, refreshed };
 }
 
+/**
+ * Remove legacy `kind === 'memory'` review-schedule entries for a deleted
+ * custom memory item so its title/label does not persist in post-review-schedule.json.
+ */
+export async function removeMemoryReviewEntries(memoryItemId) {
+  if (!memoryItemId) return { removed: 0 };
+  return queueReviewScheduleWrite(async () => {
+    const schedule = await loadReviewSchedule();
+    const skills = schedule.skills;
+    let removed = 0;
+    for (const [skillId, entry] of Object.entries(skills)) {
+      if (entry?.kind === 'memory' && entry?.memoryItemId === memoryItemId) {
+        delete skills[skillId];
+        removed += 1;
+      }
+    }
+    if (removed > 0) {
+      await saveReviewSchedule(schedule);
+      console.log(`🔁 POST review schedule: removed ${removed} legacy memory ${removed === 1 ? 'entry' : 'entries'} for ${memoryItemId}`);
+    }
+    return { removed };
+  });
+}
+
 // =============================================================================
 // READ API
 // =============================================================================

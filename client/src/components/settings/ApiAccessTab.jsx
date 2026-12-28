@@ -85,10 +85,14 @@ export function ApiAccessTab() {
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
   const loadSpec = useCallback(async ({ announce = false } = {}) => {
+    if (announce) setAnnouncement('');
     try {
       const nextSpec = await getOpenApiSpec({ silent: true });
       setSpec(nextSpec);
-      if (announce) setAnnouncement('OpenAPI spec refreshed.');
+      if (announce) {
+        const pathCount = Object.keys(nextSpec?.paths || {}).length;
+        setAnnouncement(`OpenAPI spec refreshed (${pluralize(pathCount, 'path')}).`);
+      }
     } catch {
       setSpec(null);
       if (announce) setAnnouncement('OpenAPI spec could not be refreshed.');
@@ -111,37 +115,38 @@ export function ApiAccessTab() {
 
   // Applies `next` to one field, saves `patch` for it, and puts the field back to the saved value if the
   // save fails.
-  const commit = async (scope, field, next, patch, slicePath) => {
+  const commit = async (scope, field, next, patch, slicePath, description = 'API access setting') => {
+    setAnnouncement('');
     set(field, next);
     const ok = await save({ scope, slicePath, fields: [field], patch, normalize: (submitted) => ({ ...submitted, [field]: next }) });
     if (!ok) discard([field]);
-    else setAnnouncement('API access setting saved.');
+    else setAnnouncement(`${description} saved.`);
     return ok;
   };
 
-  const patchAccess = async (id, partial) => {
+  const patchAccess = async (id, partial, description) => {
     const entry = { ...entryFor(id), ...partial };
     // The slice PATCH merges this entry into the stored apiAccess map, so the other APIs' flags are
     // untouched; the entry itself is replaced as a value, so both of its flags ride.
-    if (await commit(id, 'access', { ...access, [id]: entry }, { [id]: entry }, 'apiAccess')) loadSpec(); // exposed-set changed → refresh the documented paths
+    if (await commit(id, 'access', { ...access, [id]: entry }, { [id]: entry }, 'apiAccess', description)) loadSpec(); // exposed-set changed → refresh the documented paths
   };
 
-  const patchAgentContext = (partial) => {
+  const patchAgentContext = (partial, description) => {
     const next = { ...agentContext, ...partial };
     // Only the changed setting is sent; the server resolves defaults when it reads the config.
-    return commit('agent-context', 'agentContext', next, partial, 'agentContext');
+    return commit('agent-context', 'agentContext', next, partial, 'agentContext', description);
   };
 
-  const patchAgentContextScope = (scope, checked) => {
+  const patchAgentContextScope = (scope, checked, label) => {
     const scopes = checked
       ? [...new Set([...agentContext.scopes, scope])]
       : agentContext.scopes.filter((candidate) => candidate !== scope);
-    if (scopes.length > 0) patchAgentContext({ scopes });
+    if (scopes.length > 0) patchAgentContext({ scopes }, `${label} scope ${checked ? 'enabled' : 'disabled'}`);
   };
 
-  const patchAgentContextAction = (action, checked) => patchAgentContext({
+  const patchAgentContextAction = (action, checked, label) => patchAgentContext({
     actions: { ...agentContext.actions, [action]: checked },
-  });
+  }, `${label} ${checked ? 'enabled' : 'disabled'}`);
 
   if (state === 'loading') return <PageSkeleton header="none" label="Loading API access settings" cards={3} sidebar={false} />;
   // Both editors save complete settings slices. Defaults are safe only after
@@ -217,7 +222,7 @@ export function ApiAccessTab() {
                 id={`api-${card.id}-exposed`}
                 checked={entry.exposed}
                 disabled={busy}
-                onChange={(v) => patchAccess(settingsKey, { exposed: v })}
+                onChange={(v) => patchAccess(settingsKey, { exposed: v }, `${card.label} network exposure ${v ? 'enabled' : 'disabled'}`)}
                 label="Expose on the network"
                 hint="Off by default. Nothing is reachable until you turn this on."
               />
@@ -225,7 +230,7 @@ export function ApiAccessTab() {
                 id={`api-${card.id}-auth`}
                 checked={entry.requireAuth}
                 disabled={busy || !entry.exposed}
-                onChange={(v) => patchAccess(settingsKey, { requireAuth: v })}
+                onChange={(v) => patchAccess(settingsKey, { requireAuth: v }, `${card.label} auth requirement ${v ? 'enabled' : 'disabled'}`)}
                 label="Require auth (password)"
                 hint="When off, this API is callable without the PortOS password."
               />
@@ -282,7 +287,7 @@ export function ApiAccessTab() {
           id="agent-context-enabled"
           checked={agentContext.enabled}
           disabled={saving}
-          onChange={(enabled) => patchAgentContext({ enabled })}
+          onChange={(enabled) => patchAgentContext({ enabled }, `Local MCP context ${enabled ? 'enabled' : 'disabled'}`)}
           label="Enable local MCP context"
           hint="Off by default. Enabling does not expose the endpoint beyond this machine."
         />
@@ -298,7 +303,7 @@ export function ApiAccessTab() {
                   id={`agent-context-scope-${scope.id}`}
                   checked={checked}
                   disabled={saving || (checked && agentContext.scopes.length === 1)}
-                  onChange={(value) => patchAgentContextScope(scope.id, value)}
+                  onChange={(value) => patchAgentContextScope(scope.id, value, scope.label)}
                   label={scope.label}
                   hint={scope.hint}
                 />
@@ -314,7 +319,7 @@ export function ApiAccessTab() {
               id="agent-context-action-read"
               checked={agentContext.actions.readPortos}
               disabled={saving}
-              onChange={(value) => patchAgentContextAction('readPortos', value)}
+              onChange={(value) => patchAgentContextAction('readPortos', value, 'Allow semantic PortOS reads')}
               label="Allow semantic PortOS reads"
               hint="Brain, goals, journal, calendar, health, feed, catalog, and runtime adapters."
             />
@@ -322,7 +327,7 @@ export function ApiAccessTab() {
               id="agent-context-action-write"
               checked={agentContext.actions.writePortos}
               disabled={saving}
-              onChange={(value) => patchAgentContextAction('writePortos', value)}
+              onChange={(value) => patchAgentContextAction('writePortos', value, 'Allow semantic PortOS updates')}
               label="Allow semantic PortOS updates"
               hint="Typed Brain, journal, goals, health-log, and feed-state actions; no raw routes or shell."
             />
@@ -330,7 +335,7 @@ export function ApiAccessTab() {
               id="agent-context-action-recipes"
               checked={agentContext.actions.callToolRecipes}
               disabled={saving}
-              onChange={(value) => patchAgentContextAction('callToolRecipes', value)}
+              onChange={(value) => patchAgentContextAction('callToolRecipes', value, 'Allow saved read recipes')}
               label="Allow saved read recipes"
               hint="Invoke eligible Persistent Mind recipes with these Agent Tools grants. Recipe authoring stays Mind-only."
             />
@@ -338,7 +343,7 @@ export function ApiAccessTab() {
               id="agent-context-action-eidoverse-travel"
               checked={agentContext.actions.visitEidoversePeers}
               disabled={saving}
-              onChange={(value) => patchAgentContextAction('visitEidoversePeers', value)}
+              onChange={(value) => patchAgentContextAction('visitEidoversePeers', value, 'Allow federated Eidoverse guest travel and chat')}
               label="Allow federated Eidoverse guest travel and chat"
               hint="Visit registered peers as a guest and exchange live chat. This explicitly allows cross-instance messaging."
             />
@@ -346,7 +351,7 @@ export function ApiAccessTab() {
               id="agent-context-action-eidoverse"
               checked={agentContext.actions.manageEidoverse}
               disabled={saving}
-              onChange={(value) => patchAgentContextAction('manageEidoverse', value)}
+              onChange={(value) => patchAgentContextAction('manageEidoverse', value, 'Allow private Eidoverse world management')}
               label="Allow private Eidoverse world management"
               hint="Project resources, build bounded content, manage world roles, and speak as the persistent Chief of Staff identity."
             />
@@ -354,7 +359,7 @@ export function ApiAccessTab() {
               id="agent-context-action-browser-vault-fill"
               checked={agentContext.actions.browserVaultFill}
               disabled={saving}
-              onChange={(value) => patchAgentContextAction('browserVaultFill', value)}
+              onChange={(value) => patchAgentContextAction('browserVaultFill', value, 'Allow website login fill')}
               label="Allow website login fill"
               hint="List saved Privacy Center website logins and have PortOS type one into a managed-browser tab whose origin matches exactly. Agents never see the password, 2FA key or code."
             />
@@ -370,7 +375,7 @@ export function ApiAccessTab() {
             id="agent-context-profile"
             value={agentContext.profile}
             disabled={saving}
-            onChange={(event) => patchAgentContext({ profile: event.target.value })}
+            onChange={(event) => patchAgentContext({ profile: event.target.value }, `Disclosure profile set to ${event.target.value}`)}
             className="block w-full sm:max-w-md bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white disabled:opacity-50"
           >
             <option value="metadata">Metadata only (recommended)</option>

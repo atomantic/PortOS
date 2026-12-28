@@ -24,6 +24,7 @@ import {
   getReviewSchedule,
   getDueReviews,
   getRetentionReport,
+  removeMemoryReviewEntries,
 } from './meatspacePostReview.js';
 
 const DAY = 86400000;
@@ -826,5 +827,52 @@ describe('getRetentionReport', () => {
       { stage: 1, intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
       { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
     ]);
+  });
+});
+
+describe('removeMemoryReviewEntries (#27601)', () => {
+  it('deletes only legacy kind=memory entries matching memoryItemId and preserves other entries', async () => {
+    const now = new Date('2026-08-01T00:00:00.000Z');
+    store.skills = {
+      'memory:item-1:c1': defaultReviewEntry({
+        skillId: 'memory:item-1:c1',
+        kind: 'memory',
+        label: 'Secret Poem — Stanza 1',
+        drillType: 'memory-fill-blank',
+        memoryItemId: 'item-1',
+        chunkId: 'c1',
+      }, now),
+      'memory:item-1:c2': defaultReviewEntry({
+        skillId: 'memory:item-1:c2',
+        kind: 'memory',
+        label: 'Secret Poem — Stanza 2',
+        drillType: 'memory-sequence',
+        memoryItemId: 'item-1',
+        chunkId: 'c2',
+      }, now),
+      'memory:item-2:c1': defaultReviewEntry({
+        skillId: 'memory:item-2:c1',
+        kind: 'memory',
+        label: 'Other Poem — Stanza 1',
+        drillType: 'memory-fill-blank',
+        memoryItemId: 'item-2',
+        chunkId: 'c1',
+      }, now),
+      'multiplication:L0': defaultReviewEntry(skill(), now),
+    };
+
+    const result = await removeMemoryReviewEntries('item-1');
+    expect(result).toEqual({ removed: 2 });
+    expect(Object.keys(store.skills).sort()).toEqual(['memory:item-2:c1', 'multiplication:L0']);
+  });
+
+  it('is a no-op when no matching legacy memory entry exists', async () => {
+    const now = new Date('2026-08-01T00:00:00.000Z');
+    store.skills = {
+      'multiplication:L0': defaultReviewEntry(skill(), now),
+    };
+    const result = await removeMemoryReviewEntries('nonexistent');
+    expect(result).toEqual({ removed: 0 });
+    expect(Object.keys(store.skills)).toEqual(['multiplication:L0']);
   });
 });

@@ -122,7 +122,12 @@ export async function askTasteQuestion({ domain, text, why }) {
   changed();
 }
 
-export const deleteTasteEntry = (id) => changeEntry(id, removed);
+export async function deleteTasteEntry(id) {
+  const deleted = await changeEntry(id, removed);
+  const { clearInsightsNarrativeAfterDelete } = await import('../insightsNarrativeCache.js');
+  await clearInsightsNarrativeAfterDelete('taste memory');
+  return deleted;
+}
 
 // ---------------------------------------------------------------------------
 // Learning

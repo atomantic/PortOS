@@ -9,9 +9,14 @@
  *   2. Cross-domain narrative (INS-04) — LLM generation with diff support
  */
 
-import { join } from 'node:path';
-import { atomicWrite, PATHS, readJSONFile, unlinkGuarded } from '../lib/fileUtils.js';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
+import {
+  NARRATIVE_FILE,
+  queueNarrativeWrite,
+  getNarrativeEpoch,
+  clearCrossDomainNarrative,
+  clearInsightsNarrativeAfterDelete,
+} from './insightsNarrativeCache.js';
 import { getGenomeSummary } from './genome.js';
 import { getBloodTests } from './meatspace/meatspaceHealth.js';
 import { MARKER_CATEGORIES, CURATED_MARKERS } from '../lib/curatedGenomeMarkers.js';
@@ -26,12 +31,9 @@ import { estimateTokens } from '../lib/contextBudget.js';
 import { stripCodeFences } from './aiProvider.js';
 import { runPrivatePrompt } from './privatePrompt.js';
 
-const MARKER_BY_RSID = new Map(CURATED_MARKERS.map(m => [m.rsid, m]));
+export { clearCrossDomainNarrative, clearInsightsNarrativeAfterDelete };
 
-const INSIGHTS_DIR = join(PATHS.data, 'insights');
-const NARRATIVE_FILE = join(INSIGHTS_DIR, 'narrative.json');
-const queueNarrativeWrite = createFileWriteQueue();
-let narrativeEpoch = 0;
+const MARKER_BY_RSID = new Map(CURATED_MARKERS.map(m => [m.rsid, m]));
 
 // =============================================================================
 // CATEGORY → BLOOD ANALYTE MAPPING
@@ -325,21 +327,6 @@ export async function getCrossDomainNarrative() {
   return { ...cached, available: true };
 }
 
-/**
- * INS-04: Remove the cached cross-domain narrative (e.g. when genome data is deleted).
- * Idempotent: ignores ENOENT and rethrows unexpected filesystem errors.
- * When supplied, afterClear removes the source data while new refreshes wait.
- */
-export function clearCrossDomainNarrative(afterClear) {
-  return queueNarrativeWrite(async () => {
-    narrativeEpoch++;
-    await unlinkGuarded(NARRATIVE_FILE).catch(error => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    await afterClear?.();
-  });
-}
-
 const mean = values => values.reduce((sum, v) => sum + v, 0) / values.length;
 
 /** Every marker category with markers: status, genotype and matched blood values. */
@@ -395,7 +382,7 @@ function buildAppleHealthSection(dailyData) {
 export async function refreshCrossDomainNarrative(providerId, model) {
   // Capture the epoch and diff baseline together, after any pending deletion.
   const { epoch, existingNarrative } = await queueNarrativeWrite(async () => ({
-    epoch: narrativeEpoch,
+    epoch: getNarrativeEpoch(),
     existingNarrative: await readJSONFile(NARRATIVE_FILE, null, { strict: true })
   }));
 
@@ -467,7 +454,7 @@ Respond with only the narrative text, no JSON, no headings, no markdown.`;
   return queueNarrativeWrite(async () => {
     // The provider ran outside the queue. Recheck inside it before writing or
     // returning text (including the prior narrative used for comparison).
-    if (epoch !== narrativeEpoch) return { available: false, reason: 'not_generated' };
+    if (epoch !== getNarrativeEpoch()) return { available: false, reason: 'not_generated' };
 
     const output = {
       text: newText,

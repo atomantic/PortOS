@@ -172,6 +172,10 @@ export function createSubstanceLog({ key, itemsField, totalField, mlCollection, 
       if (!id) return null;
       const removed = await mlRemoveById(mlCollection, id, { expectedDate: date });
       invalidate();
+      if (removed) {
+        const { clearInsightsNarrativeAfterDelete } = await import('../insightsNarrativeCache.js');
+        await clearInsightsNarrativeAfterDelete(`${key} log`);
+      }
       return removed;
     }
     const result = await mutateDailyLog((dailyLog) => {
@@ -186,6 +190,8 @@ export function createSubstanceLog({ key, itemsField, totalField, mlCollection, 
     }, { label });
     if (!result) return null;
     invalidate();
+    const { clearInsightsNarrativeAfterDelete } = await import('../insightsNarrativeCache.js');
+    await clearInsightsNarrativeAfterDelete(`${key} log`);
     console.log(`🗑️ Removed ${describe.noun} ${result.id} from ${date}[${index}]`);
     return result;
   }

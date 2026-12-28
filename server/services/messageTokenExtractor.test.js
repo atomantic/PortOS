@@ -11,7 +11,13 @@ vi.mock('./messagePlaywrightSync.js', () => ({
   evaluateOnPage: mocks.evaluateOnPage,
 }));
 
-import { clearTokenCache, getToken } from './messageTokenExtractor.js';
+vi.mock('../lib/fetchWithTimeout.js', () => ({
+  fetchWithTimeout: vi.fn(),
+}));
+
+import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
+import { mockJsonResponse } from '../lib/testHelper.js';
+import { clearTokenCache, getToken, testApi } from './messageTokenExtractor.js';
 
 function makeJwt(expSeconds = Math.floor(Date.now() / 1000) + 3600) {
   const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
@@ -105,5 +111,38 @@ describe('messageTokenExtractor strict HTTPS origin matching', () => {
     const result = await getToken('teams');
     expect(result).toMatchObject({ token: teamsToken, fresh: true, provider: 'teams' });
     expect(mocks.evaluateOnPage).toHaveBeenCalledWith(legitTeamsPage, expect.any(String));
+  });
+});
+
+describe('messageTokenExtractor testApi redirect guard', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('passes redirect: error when testing Outlook and Teams bearer tokens', async () => {
+    fetchWithTimeout.mockResolvedValue(mockJsonResponse({ value: [] }));
+
+    await testApi('outlook', 'outlook-token', 3);
+    await testApi('teams', 'teams-token');
+
+    expect(fetchWithTimeout).toHaveBeenCalledTimes(2);
+    expect(fetchWithTimeout).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('https://outlook.office.com/api/v2.0/me/mailfolders/inbox/messages'),
+      expect.objectContaining({
+        headers: { Authorization: 'Bearer outlook-token' },
+        redirect: 'error',
+      }),
+      expect.any(Number)
+    );
+    expect(fetchWithTimeout).toHaveBeenNthCalledWith(
+      2,
+      'https://graph.microsoft.com/v1.0/me?$select=displayName,mail,userPrincipalName',
+      expect.objectContaining({
+        headers: { Authorization: 'Bearer teams-token' },
+        redirect: 'error',
+      }),
+      expect.any(Number)
+    );
   });
 });

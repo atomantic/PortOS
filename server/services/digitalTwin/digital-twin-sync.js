@@ -67,6 +67,7 @@ import {
   mergeChronotype, mergeLongevity, mergeObjectLWW, mergeTaste, mergeTasteObserved, mergeChronotypeObserved,
   mergeMeta, mergeSocialAccounts, mergeAutobiographyStories, newerStamp, documentContentStamp, safeMdName, withoutDocumentAttestation,
 } from '../../lib/digitalTwin/syncMerge.js';
+import { liveEntries } from '../../lib/digitalTwin/tasteMemory.js';
 import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { basename, join } from 'node:path';
 import { readdir, readFile, unlink } from 'node:fs/promises';
@@ -367,6 +368,14 @@ export async function applyDigitalTwinRemote(remoteData) {
   if (tasteChanged && Object.entries(await readTasteSections())
     .some(([id, section]) => section?.resetAt && section.resetAt !== sectionsBefore?.[id]?.resetAt)) {
     await purgeTasteAnswerRuns();
+  }
+  if (tasteChanged) {
+    const tasteAfter = await readTasteMemory();
+    const liveIdsAfter = new Set(liveEntries(tasteAfter).map((entry) => entry.id));
+    if (liveEntries(tasteBefore).some((entry) => !liveIdsAfter.has(entry.id))) {
+      const { clearInsightsNarrativeAfterDelete } = await import('../insightsNarrativeCache.js');
+      await clearInsightsNarrativeAfterDelete('taste memory');
+    }
   }
   // Observed evidence (Phase 7): regenerated derived records — body is LWW on
   // derivedAt; taste also preserves the newest user-triggered AI interpretation.

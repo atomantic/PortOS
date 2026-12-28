@@ -87,4 +87,60 @@ describe('syncOutlookApi — malformed-body masquerade guard', () => {
     expect(result.inboxComplete).toBe(false);
   });
 
+  it('passes redirect: error on every Outlook API fetch', async () => {
+    fetchWithTimeout
+      .mockResolvedValueOnce(mockJsonResponse({
+        value: [{ Id: 'a' }],
+        '@odata.nextLink': 'https://outlook.office.com/api/v2.0/me/messages?$skip=1',
+      }))
+      .mockResolvedValueOnce(mockJsonResponse({ value: [{ Id: 'b' }] }));
+
+    const result = await syncOutlookApi(ACCOUNT, {}, null, { mode: 'full' });
+    expect(result.inboxComplete).toBe(true);
+    expect(fetchWithTimeout).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetchWithTimeout.mock.calls) {
+      expect(init.redirect).toBe('error');
+    }
+  });
+
+  it.each([
+    ['http downgrade', 'http://outlook.office.com/api/v2.0/me/messages?$skip=10'],
+    ['off-origin HTTPS', 'https://attacker.example/steal-token'],
+    ['lookalike host', 'https://outlook.office.com.attacker.test/api/v2.0/me/messages'],
+    ['non-default port', 'https://outlook.office.com:8443/api/v2.0/me/messages'],
+    ['loopback IP', 'https://127.0.0.1/api/v2.0/me/messages'],
+    ['empty string', ''],
+    ['non-string value', 12345],
+  ])('refuses %s @odata.nextLink without issuing a second fetch or logging URL/token', async (_label, badNextLink) => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      fetchWithTimeout.mockResolvedValueOnce(mockJsonResponse({
+        value: [{ Id: 'a' }],
+        '@odata.nextLink': badNextLink,
+      }));
+
+      const result = await syncOutlookApi(ACCOUNT, {}, null, { mode: 'full' });
+      expect(fetchWithTimeout).toHaveBeenCalledTimes(1);
+      expect(result.status).toBe('success');
+      expect(result.messages).toHaveLength(1);
+      expect(result.inboxComplete).toBe(false);
+
+      const logged = [...logSpy.mock.calls, ...warnSpy.mock.calls, ...errorSpy.mock.calls]
+        .flat()
+        .join('\n');
+      expect(logged).toContain('refused invalid @odata.nextLink');
+      expect(logged).not.toContain('fake-token');
+      if (typeof badNextLink === 'string' && badNextLink) {
+        expect(logged).not.toContain(badNextLink);
+      }
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
 });

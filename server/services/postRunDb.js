@@ -7,6 +7,82 @@
  */
 
 import { toPgJson } from '../lib/pgJson.js';
+import { LEARN_DRILL_TYPES } from '../lib/post/postDrillTypes.js';
+import {
+  deriveTaskAccuracy,
+  deriveTaskAvgResponseMs,
+  deriveTaskCompletion,
+} from './meatspace/postSkillEvidence.js';
+
+const SCRUBBABLE_MEMORY_DRILL_TYPES = Object.freeze(['memory-fill-blank', 'memory-sequence']);
+const SCRUBBABLE_MEMORY_DRILL_TYPE_SET = new Set(SCRUBBABLE_MEMORY_DRILL_TYPES);
+const LEARN_DRILL_TYPE_SET = new Set(LEARN_DRILL_TYPES);
+
+function materializeSummaryMetrics(record) {
+  const normalized = record.type ? record : { ...record, type: record.drillType };
+  const next = { ...record };
+  if (!(typeof next.accuracy === 'number' && !Number.isNaN(next.accuracy))) {
+    const accuracy = deriveTaskAccuracy(normalized);
+    if (accuracy != null) next.accuracy = accuracy;
+  }
+  if (!(typeof next.completion === 'number' && !Number.isNaN(next.completion))) {
+    const completion = deriveTaskCompletion(normalized);
+    if (completion != null) next.completion = completion;
+  }
+  if (!(typeof next.avgResponseMs === 'number' && !Number.isNaN(next.avgResponseMs))) {
+    const avgResponseMs = deriveTaskAvgResponseMs(normalized);
+    if (avgResponseMs != null) next.avgResponseMs = avgResponseMs;
+  }
+  const questions = Array.isArray(record.questions) ? record.questions : [];
+  if (!(typeof next.questionCount === 'number' && Number.isFinite(next.questionCount))) {
+    next.questionCount = questions.length;
+  }
+  if (!(typeof next.correctCount === 'number' && Number.isFinite(next.correctCount))) {
+    next.correctCount = questions.filter((q) => q?.correct === true).length;
+  }
+  return next;
+}
+
+export function scrubLearnCardRecord(record, cardIdSet) {
+  const drillType = record?.type ?? record?.drillType;
+  if (!LEARN_DRILL_TYPE_SET.has(drillType) || !Array.isArray(record?.questions)) {
+    return { record, changed: false };
+  }
+  if (!record.questions.some((q) => cardIdSet.has(q?.cardId))) {
+    return { record, changed: false };
+  }
+  const materialized = materializeSummaryMetrics(record);
+  const remaining = record.questions.filter((q) => !cardIdSet.has(q?.cardId));
+  return { record: { ...materialized, questions: remaining }, changed: true };
+}
+
+export function scrubMemoryItemRecord(record, memoryItemId) {
+  const drillType = record?.type ?? record?.drillType;
+  if (!SCRUBBABLE_MEMORY_DRILL_TYPE_SET.has(drillType) || record?.memoryItemId !== memoryItemId) {
+    return { record, changed: false };
+  }
+  const hasTitle = Object.hasOwn(record, 'memoryItemTitle');
+  const hasQuestions = Array.isArray(record.questions) && record.questions.length > 0;
+  if (!hasTitle && !hasQuestions) {
+    return { record, changed: false };
+  }
+  const materialized = materializeSummaryMetrics(record);
+  const { memoryItemTitle: _title, ...rest } = materialized;
+  return { record: { ...rest, questions: [] }, changed: true };
+}
+
+export function scrubSessionTasks(session, scrubRecord) {
+  if (!Array.isArray(session?.tasks) || !session.tasks.length) {
+    return { session, changed: false };
+  }
+  let changed = false;
+  const tasks = session.tasks.map((task) => {
+    const result = scrubRecord(task);
+    if (result.changed) changed = true;
+    return result.record;
+  });
+  return changed ? { session: { ...session, tasks }, changed: true } : { session, changed: false };
+}
 
 const asIso = (value) => value instanceof Date ? value.toISOString() : value;
 const asDay = (value) => value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10);
@@ -159,4 +235,124 @@ export async function listTrainingEntries(db, { strict: _strict = false } = {}) 
       ORDER BY r.started_at, r.id, a.position, a.id`,
   );
   return result.rows.map((row) => row.data);
+}
+
+/**
+ * Scrub deleted Learn card content from stored sessions and training attempts
+ * using an already-open transaction client.
+ */
+export async function scrubLearnCardContentWithClient(client, { cardIds } = {}) {
+  const uniqueIds = [...new Set((cardIds || []).filter((id) => typeof id === 'string' && id.length > 0))];
+  if (!uniqueIds.length) return { sessionsUpdated: 0, attemptsUpdated: 0 };
+  const cardIdSet = new Set(uniqueIds);
+  const learnTypes = [...LEARN_DRILL_TYPES];
+
+  const runRows = await client.query(
+    `SELECT id, data
+       FROM post_runs
+      WHERE mode = 'test'
+        AND jsonb_typeof(data->'tasks') = 'array'
+        AND EXISTS (
+          SELECT 1
+            FROM jsonb_array_elements(data->'tasks') AS task
+           WHERE task->>'type' = ANY($1::text[])
+        )
+      FOR UPDATE`,
+    [learnTypes],
+  );
+  let sessionsUpdated = 0;
+  for (const row of runRows.rows) {
+    const result = scrubSessionTasks(row.data, (task) => scrubLearnCardRecord(task, cardIdSet));
+    if (!result.changed) continue;
+    await client.query(
+      `UPDATE post_runs SET data = $2::jsonb, updated_at = NOW() WHERE id = $1`,
+      [row.id, toPgJson(result.session)],
+    );
+    sessionsUpdated += 1;
+  }
+
+  const attemptRows = await client.query(
+    `SELECT id, data
+       FROM post_attempts
+      WHERE drill_type = ANY($1::text[])
+      FOR UPDATE`,
+    [learnTypes],
+  );
+  let attemptsUpdated = 0;
+  for (const row of attemptRows.rows) {
+    const result = scrubLearnCardRecord(row.data, cardIdSet);
+    if (!result.changed) continue;
+    await client.query(
+      `UPDATE post_attempts SET data = $2::jsonb, updated_at = NOW() WHERE id = $1`,
+      [row.id, toPgJson(result.record)],
+    );
+    attemptsUpdated += 1;
+  }
+
+  return { sessionsUpdated, attemptsUpdated };
+}
+
+export function scrubLearnCardContent(db, options) {
+  return db.withTransaction((client) => scrubLearnCardContentWithClient(client, options));
+}
+
+/**
+ * Scrub deleted custom Memory item content from stored sessions and training
+ * attempts using an already-open transaction client.
+ */
+export async function scrubMemoryItemContentWithClient(client, { memoryItemId } = {}) {
+  if (typeof memoryItemId !== 'string' || !memoryItemId) {
+    return { sessionsUpdated: 0, attemptsUpdated: 0 };
+  }
+  const memoryTypes = [...SCRUBBABLE_MEMORY_DRILL_TYPES];
+
+  const runRows = await client.query(
+    `SELECT id, data
+       FROM post_runs
+      WHERE mode = 'test'
+        AND jsonb_typeof(data->'tasks') = 'array'
+        AND EXISTS (
+          SELECT 1
+            FROM jsonb_array_elements(data->'tasks') AS task
+           WHERE task->>'type' = ANY($1::text[])
+             AND task->>'memoryItemId' = $2
+        )
+      FOR UPDATE`,
+    [memoryTypes, memoryItemId],
+  );
+  let sessionsUpdated = 0;
+  for (const row of runRows.rows) {
+    const result = scrubSessionTasks(row.data, (task) => scrubMemoryItemRecord(task, memoryItemId));
+    if (!result.changed) continue;
+    await client.query(
+      `UPDATE post_runs SET data = $2::jsonb, updated_at = NOW() WHERE id = $1`,
+      [row.id, toPgJson(result.session)],
+    );
+    sessionsUpdated += 1;
+  }
+
+  const attemptRows = await client.query(
+    `SELECT id, data
+       FROM post_attempts
+      WHERE drill_type = ANY($1::text[])
+        AND data->>'memoryItemId' = $2
+      FOR UPDATE`,
+    [memoryTypes, memoryItemId],
+  );
+  let attemptsUpdated = 0;
+  for (const row of attemptRows.rows) {
+    const result = scrubMemoryItemRecord(row.data, memoryItemId);
+    if (!result.changed) continue;
+    await client.query(
+      `UPDATE post_attempts SET data = $2::jsonb, updated_at = NOW() WHERE id = $1`,
+      [row.id, toPgJson(result.record)],
+    );
+    attemptsUpdated += 1;
+  }
+
+  return { sessionsUpdated, attemptsUpdated };
+}
+
+export function scrubMemoryItemContent(db, options) {
+  return db.withTransaction((client) => scrubMemoryItemContentWithClient(client, options));
 }

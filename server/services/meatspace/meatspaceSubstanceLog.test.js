@@ -3,8 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('../../lib/fileUtils.js', () => ({
   tryReadFile: vi.fn().mockResolvedValue(null),
   readJSONFile: vi.fn(),
-  PATHS: { root: '/mock', data: '/mock/data', meatspace: '/mock/data/meatspace' },
+  PATHS: { root: '/mock', data: '/mock/data', meatspace: '/mock/data/meatspace', runs: '/mock/data/runs' },
   ensureDir: vi.fn().mockResolvedValue(undefined),
+  unlinkGuarded: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn().mockResolvedValue(undefined)
 }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn() }));

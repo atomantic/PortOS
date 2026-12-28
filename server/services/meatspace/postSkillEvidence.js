@@ -2,7 +2,7 @@
 
 import { nBackBalancedAccuracy } from '../../lib/post/postScoring.js';
 import { filterPostEvidenceRecords, isLapsedPostRecord } from '../../lib/post/postStreak.js';
-import { expandMemoryQuestionResults } from './meatspacePostMemory.js';
+import { expandMemoryQuestionResults } from './meatspacePostMemory/mastery.js';
 
 /**
  * Answered-only accuracy for a scored task, tolerant of legacy sessions that

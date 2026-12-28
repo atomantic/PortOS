@@ -141,7 +141,7 @@ export function SharingTab() {
   // already have.
   const [visualCandidates, setVisualCandidates] = useState({ image: undefined, video: undefined });
   const [visualAttempt, setVisualAttempt] = useState(0);
-  const [bulkAnnouncement, setBulkAnnouncement] = useState('');
+  const [bulkAnnouncement, setBulkAnnouncement] = useState({ id: 0, text: '' });
   const [retryingVisualCandidates, setRetryingVisualCandidates] = useState(false);
 
   // Readiness inspection can touch the model cache, so keep it off the
@@ -174,9 +174,12 @@ export function SharingTab() {
     failureLabel: 'Could not save strict pull authorization',
   });
 
+  const clearBulkAnnouncement = () => setBulkAnnouncement((prev) => (prev.text ? { id: prev.id + 1, text: '' } : prev));
+
   const toggleProviderModel = (engine, modelId, checked) => {
     const selected = { engine, modelId };
     const key = modelKey(selected);
+    clearBulkAnnouncement();
     setProviderModels((current) => checked
       ? (current.some((model) => modelKey(model) === key) ? current : [...current, selected])
       : current.filter((model) => modelKey(model) !== key));
@@ -197,13 +200,17 @@ export function SharingTab() {
     setProviderModels(nextModels);
     setProviderVisualModels(nextVisualModels);
     const selectedCount = nextModels.length + Object.values(nextVisualModels).reduce((count, models) => count + models.length, 0);
-    setBulkAnnouncement(enable
-      ? `${selectedCount} ready model${selectedCount === 1 ? '' : 's'} selected for sharing.`
-      : 'All models cleared from the sharing selection.');
+    setBulkAnnouncement((prev) => ({
+      id: prev.id + 1,
+      text: enable
+        ? `${selectedCount} ready model${selectedCount === 1 ? '' : 's'} selected for sharing.`
+        : 'All models cleared from the sharing selection.',
+    }));
   };
 
   const toggleVisualModel = (kind, candidate, checked) => {
     const key = modelKey(candidate);
+    clearBulkAnnouncement();
     setProviderVisualModels((current) => ({
       ...current,
       [kind]: checked
@@ -362,7 +369,9 @@ export function SharingTab() {
               Disable all
             </button>
           </div>
-          <p role="status" className="sr-only">{bulkAnnouncement}</p>
+          <p role="status" className="sr-only">
+            {bulkAnnouncement.text ? <span key={bulkAnnouncement.id}>{bulkAnnouncement.text}</span> : null}
+          </p>
 
           <fieldset>
             <legend className="block text-xs uppercase tracking-wider text-gray-500 mb-2">Allowed audio models</legend>

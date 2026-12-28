@@ -9,9 +9,11 @@ import { v4 as uuidv4 } from '../lib/uuid.js';
 import crypto from 'node:crypto';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
+import { matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
 import { getToken, clearTokenCache } from './messageTokenExtractor.js';
 
 const GRAPH_API_TIMEOUT_MS = 30000;
+const OUTLOOK_API_HOST = 'outlook.office.com';
 
 function makeExternalId(prefix, id) {
   // For API sync, use a stable ID from the API response
@@ -48,7 +50,7 @@ export async function syncOutlookApi(account, cache, io, options = {}) {
 
   const select = '$select=Subject,From,ToRecipients,CcRecipients,ReceivedDateTime,IsRead,BodyPreview,Body,Flag,Categories,ConversationId,Importance,IsDeliveryReceiptRequested';
   const orderBy = '$orderby=ReceivedDateTime desc';
-  const baseUrl = `https://outlook.office.com/api/v2.0/me/mailfolders/inbox/messages?${select}&${orderBy}&$top=${maxMessages}${filter}`;
+  const baseUrl = `https://${OUTLOOK_API_HOST}/api/v2.0/me/mailfolders/inbox/messages?${select}&${orderBy}&$top=${maxMessages}${filter}`;
 
   const messages = [];
   let url = baseUrl;
@@ -60,7 +62,8 @@ export async function syncOutlookApi(account, cache, io, options = {}) {
     emitToOperatorsOn(io, 'messages:sync:progress', { accountId: account.id, current: messages.length, total: maxMessages, page });
 
     const response = await fetchWithTimeout(url, {
-      headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.body-content-type="Text"' }
+      headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.body-content-type="Text"' },
+      redirect: 'error'
     }, GRAPH_API_TIMEOUT_MS);
 
     if (!response.ok) {
@@ -124,10 +127,17 @@ export async function syncOutlookApi(account, cache, io, options = {}) {
       messages.push(msg);
     }
 
-    // Follow @odata.nextLink for pagination
+    // Pin @odata.nextLink pagination to https://outlook.office.com so a tampered response cannot redirect the bearer token
     const nextLink = data['@odata.nextLink'];
-    if (nextLink != null && (typeof nextLink !== 'string' || !nextLink)) validMembership = false;
-    url = typeof nextLink === 'string' ? nextLink : null;
+    if (nextLink == null) {
+      url = null;
+    } else if (matchesHttpsOriginHost(nextLink, OUTLOOK_API_HOST)) {
+      url = nextLink;
+    } else {
+      validMembership = false;
+      url = null;
+      console.log(`📧 API sync refused invalid @odata.nextLink on page ${page} for account ${account.id}`);
+    }
     if (messages.length >= maxMessages) break;
   }
 

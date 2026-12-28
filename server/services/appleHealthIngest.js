@@ -101,6 +101,8 @@ export async function deleteHealthDay(dateStr) {
   });
   if (removed) {
     invalidateMeatspace(['healthBody']);
+    const { clearInsightsNarrativeAfterDelete } = await import('./insightsNarrativeCache.js');
+    await clearInsightsNarrativeAfterDelete('Apple Health day');
     console.log(`🗑️ Apple Health day removed: ${dateStr}`);
   }
   return removed;
