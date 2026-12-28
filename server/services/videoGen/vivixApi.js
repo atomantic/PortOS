@@ -136,8 +136,11 @@ export async function uploadVivixAudio({ apiKey, bytes, name = 'audio', signal }
 
 export const createVivixJobEntry = (apiKey) => createRemoteJobEntry({ apiKey, requestId: null });
 
-/** No remote cancel exists: abandoning only records that the paid job may still finish. */
-export const abandonVivixJob = (entry) => cancelRemoteJobOnce(entry, null);
+/**
+ * No remote cancel exists: abandoning only records that the paid job may still finish.
+ * Without an accepted job id (a refused upload or submit) there is no paid job to record.
+ */
+export const abandonVivixJob = (entry) => (entry?.requestId ? cancelRemoteJobOnce(entry, null) : undefined);
 
 /** Submit one paid W1.2 job. Resolves to `{ jobId }`. */
 export async function submitVivixVideoJob({ apiKey, body, signal }) {

@@ -153,10 +153,8 @@ afterAll(() => {
   if (originalPaths) Object.assign(PATHS, originalPaths);
 });
 
-// Only the run holds the media queue's permit, so what the cancel request itself marks does not count.
 const cancel = (jobId) => {
   expect(vivix.cancel(jobId)).toBe(true);
-  unsettled.mockClear();
 };
 const submittedBody = (submit) => JSON.parse(fetchWithTimeout.mock.calls[requests.indexOf(submit)][1].body);
 
@@ -344,6 +342,45 @@ describe.each([
     cancel(job.jobId);
     expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: 'Canceled', remoteSubmittedAt: expect.any(String) });
     expect(await loadHistory()).toEqual([]);
+  });
+});
+
+// Abandoning a run marks the maintenance operation unsettled only once Vivix has accepted a job.
+describe.each([['W1.2', w12, clip], ['A1', a1, avatar]])('a %s render that Vivix never accepted', (_model, api, params) => {
+  const withAudio = () => ({ audioFilePath: audioPath, uploadedTempPaths: [audioPath] });
+  const refused = (status, payload) => () => Response.json(payload, { status });
+
+  it.each([
+    ['an image upload is refused', 'POST /v1/files/images', refused(400, { code: 40001, message: 'file too large' })],
+    ['an audio upload is refused', 'POST /v1/files/audios', refused(415, { code: 40002, message: 'unsupported format' })],
+    [`the submit refused with HTTP 400`, api.submit, refused(400, { code: 10010, message: 'model not enabled' })],
+    [`the submit refused with HTTP 429`, api.submit, refused(429, { code: 10008, message: 'rate limited' })],
+  ])('fails without marking the run unsettled after %s', async (_case, request, reply) => {
+    replies[request] = reply;
+    const job = await vivix.generateVideo(params(withAudio()));
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed' });
+    expect(await waitForTerminal(job.jobId)).not.toHaveProperty('remoteSubmittedAt');
+    expect(unsettled).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a lost answer', () => { throw new TypeError('fetch failed'); }],
+    ['an HTTP 503', refused(503, { code: 30008, message: 'capacity exhausted' })],
+  ])('marks the run unsettled when the submit gives %s', async (_case, reply) => {
+    replies[api.submit] = reply;
+    const job = await vivix.generateVideo(params(withAudio()));
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed' });
+    expect(unsettled).toHaveBeenCalled();
+  });
+
+  it('marks the run unsettled when the render deadline passes after Vivix accepted it', async () => {
+    replies[api.poll] = () => api.status({ status: 'processing' });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const job = await vivix.generateVideo(params());
+    // Step the clock past the 30-minute render deadline in poll-sized moves until the run ends.
+    for (let i = 0; i < 400 && !terminalEvents.get(job.jobId); i += 1) await vi.advanceTimersByTimeAsync(10_000);
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', remoteSubmittedAt: expect.any(String) });
+    expect(unsettled).toHaveBeenCalled();
   });
 });
 
