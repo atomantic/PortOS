@@ -444,6 +444,8 @@ const GMAIL_DELIVERY_UNKNOWN = {
 const isDefinitiveRefusal = (status) => Number.isInteger(status) && status >= 400 && status < 500 && status !== 408;
 
 const replyRefusal = (code, error, status = 422) => ({ refusal: { success: false, status, code, error } });
+const invalidGmailSubject = () =>
+  replyRefusal('GMAIL_HEADERS_INVALID', 'The email subject must be a single line without NUL characters.');
 
 // Serialize one bare dot-atom mailbox per entry. The optional display name is
 // accepted on input but never copied into the outgoing MIME address list.
@@ -474,7 +476,7 @@ export function validateGmailDraftHeaders(draft, delivery) {
     return replyRefusal('GMAIL_HEADERS_INVALID', 'Enter one valid email address per recipient and include at least one To address.');
   }
   if (!isSingleLineEmailHeader(draftSubject) || !isSingleLineEmailHeader(subject)) {
-    return replyRefusal('GMAIL_HEADERS_INVALID', 'The email subject must be a single line without NUL characters.');
+    return invalidGmailSubject();
   }
   return { headers: { to, cc, subject } };
 }
@@ -508,6 +510,7 @@ export async function prepareGmailReply(account, draft, original) {
   if (!/^<[^<>\s@]+@[^<>\s@]+>$/.test(messageId)) {
     return replyRefusal('GMAIL_REPLY_METADATA_INVALID', 'The original message lacks valid reply headers. Select a different message or send a new email.');
   }
+  if (!isSingleLineEmailHeader(subject)) return invalidGmailSubject();
   // RFC 2822: use the parent's References, falling back to its single
   // In-Reply-To when References is absent, then append the parent's Message-ID.
   const parentReferences = getHeader(headers, 'References');
@@ -517,8 +520,6 @@ export async function prepareGmailReply(account, draft, original) {
     accountId: account.id, replyToMessageId: original.id, localThreadId: draft.threadId,
     messageId, references: [...references, messageId].join(' '), threadId: metadata.threadId, subject
   });
-  const { refusal: headerRefusal } = validateGmailDraftHeaders(draft, delivery);
-  if (headerRefusal) return { refusal: headerRefusal };
   const refusal = gmailReplyDraftRefusal(account, draft, delivery);
   return refusal ? { refusal } : { delivery };
 }

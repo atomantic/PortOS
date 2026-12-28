@@ -1155,7 +1155,8 @@ describe('outbound mail dispatch authority (#11273)', () => {
       vi.doMock('../services/messageAccounts.js', () => ({
         getAccount: vi.fn().mockResolvedValue({ id: approvedDraft.accountId, type: 'gmail', canSend: true }),
       }));
-      vi.doMock('../services/messageGmailSync.js', () => ({
+      vi.doMock(import('../services/messageGmailSync.js'), async (importOriginal) => ({
+        ...await importOriginal(),
         sendGmail: vi.fn().mockResolvedValue({ success: true }),
       }));
       const { default: messagesRoutes } = await import('../routes/messages.js');
