@@ -346,10 +346,19 @@ function summarizeLearnIntervals(cards, now) {
 
 /** Aggregate learning outcome over the window. Counts and percentages only, never card or deck text. */
 export async function getLearnMetrics(now = new Date()) {
-  const cards = (await loadDecks()).flatMap(deck => deck.cards);
+  const [decks, timezone] = await Promise.all([loadDecks(), getUserTimezone()]);
+  const cards = decks.flatMap(deck => deck.cards);
+  const states = { new: 0, due: 0, scheduled: 0, learned: 0 };
+  for (const card of cards) {
+    states[cardState(card, now, timezone)] += 1;
+  }
   const checked = cards.filter(card => Date.parse(card.weekCheck?.at ?? '') >= windowStart(now));
   return {
     windowDays: METRICS_WINDOW_DAYS,
+    deckCount: decks.length,
+    totalCards: cards.length,
+    dueCount: states.new + states.due,
+    states,
     cardsAdded: cards.filter(card => Date.parse(card.addedAt) >= windowStart(now)).length,
     cardsCheckedAt7Days: checked.length,
     cardsRetainedAt7Days: checked.length ? checked.filter(card => card.weekCheck.passed).length : null,
