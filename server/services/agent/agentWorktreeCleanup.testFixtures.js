@@ -172,8 +172,9 @@ vi.mock('../git/cleanup.js', () => ({
 vi.mock('../git/branchEvidence.js', () => ({
   hasBranchMergeEvidence: vi.fn().mockResolvedValue(false),
 }));
+const resolveForgeForRepoMock = vi.hoisted(() => vi.fn().mockResolvedValue({ cli: 'gh', env: process.env, host: 'github.com', owner: null, account: null }));
 vi.mock('../forgeAuth.js', () => ({
-  resolveForgeForRepo: vi.fn().mockResolvedValue({ cli: 'gh', env: process.env, host: 'github.com', owner: null, account: null }),
+  resolveForgeForRepo: (...args) => resolveForgeForRepoMock(...args),
 }));
 vi.mock('../../lib/gitForge.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -193,6 +194,11 @@ vi.mock('../mergeQueue.js', () => ({
 // before it died, and cleanup hands that orphan to the same follow-up machinery.
 const getPullRequestStateMock = vi.fn();
 const findPullRequestForBranchMock = vi.fn().mockResolvedValue({ status: 'unavailable' });
+// GitLab's counterpart: probeWorktreePr dispatches here when the forge is glab.
+const findMergeRequestForBranchMock = vi.hoisted(() => vi.fn().mockResolvedValue({ status: 'unavailable' }));
+vi.mock('../gitlab.js', () => ({
+  findMergeRequestForBranch: (...args) => findMergeRequestForBranchMock(...args),
+}));
 // Reviewer-identity preflight lookups: resolves = the forge knows the login.
 const execGhMock = vi.fn().mockResolvedValue('{}');
 vi.mock('../github/github.js', () => ({
@@ -290,6 +296,7 @@ export {
   execGhMock,
   execGitMock,
   existsSyncMock,
+  findMergeRequestForBranchMock,
   findPullRequestForBranchMock,
   forceSpawnTask,
   getAgent,
@@ -309,6 +316,7 @@ export {
   releaseRetryHold,
   removeWorktree,
   resolveResumePointer,
+  resolveForgeForRepoMock,
   resolveReviewerConfig,
   resolveWorktreeDisposition,
   resumePointerMetadata,

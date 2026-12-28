@@ -15,6 +15,7 @@ import { resolveTaskRemoteBranch } from '../../lib/taskTargetBranch.js';
 import { PR_COMPLETIONS, PR_COMPLETION_VALUES, PR_CREATION, PR_MISSING_CATEGORY, leavesPrForHuman, prClaimWasVerified } from '../../lib/prDisposition.js';
 import { DEFAULT_REVIEW_STOP_MODE } from '../../lib/reviewerConfig.js';
 import { findPullRequestForBranch } from '../github/github.js';
+import { findMergeRequestForBranch } from '../gitlab.js';
 import { lockfileDeliverable } from './agentResumePointers.js';
 import { cleanupClaimBranchWorktrees } from './agentClaimBranchCleanup.js';
 import { readCheckoutPathPresence } from '../repoCleanupObservation.js';
@@ -109,7 +110,7 @@ export function resolveWorktreeDisposition({ isWorktree, success, prCreation, di
       else name = prClaimWasVerified(prClaimVerdict) ? 'stand-down' : 'stand-down-uncertain';
     } else if (prClaimVerdict?.mergedExactHead === true) {
       name = 'delivered-pr';
-    } else if (prClaimVerdict?.status === 'found' && prClaimVerdict.url && String(prClaimVerdict.detail).toUpperCase() === 'OPEN') {
+    } else if (prClaimVerdict?.status === 'found' && prClaimVerdict.url && ['OPEN', 'OPENED'].includes(String(prClaimVerdict.detail).toUpperCase())) {
       name = 'stranded-pr-handoff';
     }
   } else if (success && prCreation === PR_CREATION.ALWAYS) name = 'open-pr';
@@ -186,8 +187,10 @@ async function probeWorktreePr(context, success) {
   }
   const forge = await resolveForgeForRepo(worktreePath).catch(() => null);
   if (!forge) return { status: 'unavailable' };
-  const found = await findPullRequestForBranch(worktreeBranch, { cwd: worktreePath, env: forge.env || null })
-    .catch(() => ({ status: 'unavailable' }));
+  const found = forge.cli === 'glab'
+    ? await findMergeRequestForBranch(worktreeBranch, worktreePath).catch(() => ({ status: 'unavailable' }))
+    : await findPullRequestForBranch(worktreeBranch, { cwd: worktreePath, env: forge.env || null })
+      .catch(() => ({ status: 'unavailable' }));
   if (found.status === 'found' && String(found.detail).toUpperCase() === 'MERGED' && found.headRefOid
     && !leavesPrForHuman(context.originalTask)) {
     const tip = await execGit(['rev-parse', '--verify', `refs/heads/${worktreeBranch}`], context.sourceWorkspace,
