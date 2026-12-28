@@ -177,6 +177,28 @@ it('keeps the Software link and refuses an inline update on unverified evidence'
   expect(routerState.navigate).toHaveBeenCalledWith('/settings/software');
 });
 
+it('rebuilds SuperCollider from its alert and follows the job', async () => {
+  routerState.actionId = undefined;
+  getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [{
+    id: 'updates:software:supercollider', source: 'updates', sourceLabel: 'Software updates', superColliderRebuild: true,
+    title: 'SuperCollider runtime needs a rebuild', summary: 'The image is out of date.', operations: [],
+    drillTo: '/music/generate/render?engine=code&lang=supercollider', drillLabel: 'Open SuperCollider',
+  }] });
+  const write = vi.fn(async () => Response.json({ started: true, jobId: 'my-job' }, { status: 202 }));
+  vi.stubGlobal('fetch', write);
+  render(<Review />);
+  const rebuild = await screen.findByRole('button', { name: 'Rebuild SuperCollider' });
+  await act(async () => { fireEvent.click(rebuild); });
+  expect(write).toHaveBeenCalledWith('/api/update/software/supercollider', expect.objectContaining({ method: 'POST' }));
+  expect(rebuild).toBeDisabled();
+  const notify = (frame) => act(async () => socketHandler('software:supercollider')({ kind: 'supercollider-rebuild', jobId: 'my-job', ...frame }));
+  await notify({ event: 'progress', message: '#7 [build 3/5] RUN cmake' });
+  expect(screen.getByText('#7 [build 3/5] RUN cmake')).toBeInTheDocument();
+  await notify({ event: 'error', message: 'Docker stopped.' });
+  expect(screen.getByRole('alert')).toHaveTextContent('Docker stopped.');
+  expect(rebuild).toBeEnabled();
+});
+
 it('starts the offered Node.js update in place and shows the restart status', async () => {
   const request = vi.fn(async (url) => Response.json(url.endsWith('/node-runtime')
     ? { started: true, restart: true } : { version: '1.7.1', uptime: 60 }));

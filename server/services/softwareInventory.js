@@ -41,7 +41,7 @@ const HOMES = Object.freeze({
   ytdlp: { path: '/devtools/video-download', label: 'Video download' },
   github: { path: '/devtools/github', label: 'GitHub' },
   codeAnimation: { path: '/code-animation/production', label: 'Code animation' },
-  music: { path: '/music', label: 'Music' },
+  supercollider: { path: '/music/generate/render?engine=code&lang=supercollider', label: 'SuperCollider' },
   models3d: { path: '/models/3d', label: '3D models' },
   promptGuard: { path: ABUSE_GUARD_PAGE_PATH, label: 'Abuse Guard' },
   // Each engine's own page owns Install and Repair.
@@ -464,19 +464,30 @@ async function readBlender({ fresh }) {
   return blenderRow(status, { offer, candidates, job: installer.getBlenderJob(), lastJob: installer.getLastBlenderJob(), checkedVersion: execution.lastCheckedBlenderVersion() });
 }
 
+const superColliderBusyLabel = (job) => job ? 'Rebuilding SuperCollider' : null;
+
 const SUPERCOLLIDER_STATES = Object.freeze({
   ready: 'current', 'image-missing': 'missing', 'image-stale': 'update', 'docker-missing': 'missing',
   'docker-stopped': 'attention', 'docker-unsupported': 'unsupported', unverified: 'attention', 'smoke-failed': 'attention',
 });
 
-function superColliderRows(status) {
+function superColliderRows(status, { job = null, lastJob = null } = {}) {
   const docker = status.docker || {};
+  // A stale image is a PortOS runtime revision behind, usually with the same
+  // SuperCollider inside, so its row compares runtime versions.
+  const stale = status.state === 'image-stale';
   return [
     entry({
-      id: 'supercollider', name: 'SuperCollider', group: 'Media tools', home: HOMES.music,
-      installed: Boolean(status.image), version: status.image ? status.runtime?.supercollider : null,
-      latest: status.runtime?.supercollider || null, state: SUPERCOLLIDER_STATES[status.state] || 'unknown',
+      id: 'supercollider', name: 'SuperCollider', group: 'Media tools', home: HOMES.supercollider,
+      installed: Boolean(status.image),
+      version: stale ? status.image.runtimeVersion : status.image ? status.runtime?.supercollider : null,
+      latest: (stale ? status.runtime?.version : status.runtime?.supercollider) || null,
+      state: SUPERCOLLIDER_STATES[status.state] || 'unknown',
       summary: status.message,
+      hint: stale ? 'The rebuild compiles SuperCollider in Docker and can take 10–30 minutes.' : null,
+      ...jobLines(job, lastJob),
+      busy: superColliderBusyLabel(job),
+      action: stale && !job ? { kind: 'supercollider-rebuild', label: 'Rebuild SuperCollider', restarts: false } : null,
     }),
     entry({
       id: 'docker', name: 'Docker', group: 'Environments', installed: Boolean(docker.installed),
@@ -581,8 +592,11 @@ const COLLECTORS = [
     read: async () => [ytDlpRow(await (await import('./ytdlpUpdate.js')).getYtDlpUpdateStatus())] },
   { id: 'blender', name: 'Blender', group: 'Media tools', home: HOMES.codeAnimation,
     read: async ({ fresh }) => [await readBlender({ fresh })] },
-  { id: 'supercollider', name: 'SuperCollider / Docker', group: 'Media tools', home: HOMES.music,
-    read: async ({ fresh }) => superColliderRows(await (await import('./superColliderRuntime.js')).getSuperColliderStatus({ fresh })) },
+  { id: 'supercollider', name: 'SuperCollider / Docker', group: 'Media tools', home: HOMES.supercollider,
+    read: async ({ fresh }) => {
+      const [{ getSuperColliderStatus }, { superColliderJobs }] = await Promise.all([import('./superColliderRuntime.js'), import('./superColliderRebuild.js')]);
+      return superColliderRows(await getSuperColliderStatus({ fresh }), superColliderJobs.status());
+    } },
   { id: 'conda', name: 'conda environments', group: 'Environments', home: null,
     read: async () => condaRows() },
 ];
@@ -728,6 +742,11 @@ const JOB_OVERLAY_SOURCES = [
     apply: applyJobOverlay(blenderBusyLabel),
   },
   {
+    ids: ['supercollider'],
+    read: async () => (await import('./superColliderRebuild.js')).superColliderJobs.status(),
+    apply: applyJobOverlay(superColliderBusyLabel),
+  },
+  {
     ids: ['splash'],
     read: async () => {
       const { getSplashOperation } = await import('./splashServerManager.js');
@@ -829,6 +848,6 @@ export async function getAdditionalSoftwareUpdateEvidence() {
 
 export const __testing = {
   COLLECTORS, HOMES, UPDATE_COLLECTOR_IDS, managedRuntimeRow, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows,
-  decisionEngineRow, promptGuardRow, guardCandidateRow, ghCliRow, ffmpegRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows,
+  decisionEngineRow, promptGuardRow, guardCandidateRow, ghCliRow, ffmpegRow, superColliderRows, ytDlpRow, readBlenderVersion, blenderRow, condaRows,
   inventoryRefresh: () => inventoryRefresh?.promise || null,
 };

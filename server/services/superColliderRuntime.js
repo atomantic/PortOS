@@ -35,6 +35,7 @@ import {
   SUPERCOLLIDER_CONTAINER_PATHS,
   SUPERCOLLIDER_FALLBACK_USER,
   SUPERCOLLIDER_IMAGE,
+  SUPERCOLLIDER_IMAGE_REPOSITORY,
   SUPERCOLLIDER_POLICY_FINGERPRINT,
   SUPERCOLLIDER_POLICY_VERSION,
   SUPERCOLLIDER_RECIPE_DIR,
@@ -78,6 +79,19 @@ async function inspectSuperColliderImage(cli, image = SUPERCOLLIDER_IMAGE) {
   return result.success ? parseDockerImage(result.stdout) : null;
 }
 
+/**
+ * The newest managed image left from an earlier runtime version, or null. The
+ * version is part of the tag, so after a version bump the current tag is absent
+ * while the older build is still here: that is an update, not a first install.
+ */
+async function inspectOlderSuperColliderImage(cli) {
+  const result = await cli.capture(['image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', SUPERCOLLIDER_IMAGE_REPOSITORY]);
+  // Newest first; an untagged leftover (`<none>`) is not a build PortOS can name.
+  const newest = result.success && result.stdout.split('\n').map((line) => line.trim())
+    .find((ref) => ref.startsWith(`${SUPERCOLLIDER_IMAGE_REPOSITORY}:`) && !ref.endsWith(':<none>'));
+  return newest ? inspectSuperColliderImage(cli, newest) : null;
+}
+
 /** Hash of the checked-in recipe directory (`docker/supercollider/`). */
 async function readSuperColliderRecipeHash({ codeRoot = PATHS.root } = {}) {
   const dir = join(codeRoot, SUPERCOLLIDER_RECIPE_DIR);
@@ -102,7 +116,7 @@ export async function getSuperColliderStatus(options = {}) {
   const cli = await dockerFor(deps);
   const docker = await probeDocker(cli, { fresh: options.fresh });
   const [image, evidence, recipeHash] = await Promise.all([
-    docker.running ? inspectSuperColliderImage(cli) : null,
+    docker.running ? inspectSuperColliderImage(cli).then((current) => current ?? inspectOlderSuperColliderImage(cli)) : null,
     readSuperColliderEvidence(deps),
     readSuperColliderRecipeHash(deps),
   ]);

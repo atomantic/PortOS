@@ -110,6 +110,27 @@ describe('runtime update review monitor', () => {
     expect(monitor.items()).toEqual([]);
   });
 
+  it('says what is behind when only the SuperCollider image is out of date, and keeps the offer while it rebuilds', async () => {
+    const superCollider = {
+      id: 'supercollider', name: 'SuperCollider', installed: true, state: 'update', version: '3.14.1-portos.3', latest: '3.14.1-portos.4',
+      summary: 'The runtime image is 3.14.1-portos.3 and PortOS needs 3.14.1-portos.4.',
+      home: { path: '/music/generate/render?engine=code&lang=supercollider', label: 'SuperCollider' }, action: { kind: 'supercollider-rebuild' },
+    };
+    const { monitor, deps } = fixture({ node: status(), harnesses: [], software: [superCollider] });
+    await monitor.refresh();
+    const expected = {
+      title: 'SuperCollider runtime needs a rebuild', summary: superCollider.summary, superColliderRebuild: true,
+      drillTo: superCollider.home.path, drillLabel: 'Open SuperCollider',
+    };
+    expect(monitor.items()).toMatchObject([expected]);
+    deps.readSoftware.mockResolvedValue([{ ...superCollider, action: null, busy: 'Rebuilding SuperCollider' }]);
+    await monitor.refresh();
+    expect(monitor.items()).toMatchObject([expected]);
+    deps.readSoftware.mockResolvedValue([{ ...superCollider, state: 'attention', summary: 'Docker is stopped.' }]);
+    await monitor.refresh();
+    expect(monitor.items()[0]).not.toHaveProperty('superColliderRebuild');
+  });
+
   it('fixes the link on the cached Blender alert before the first probe completes', async () => {
     const firstProbe = Promise.withResolvers();
     const { monitor, deps } = fixture({ node: status(), harnesses: [], software: [], cached: [{

@@ -21,6 +21,7 @@ import {
 } from '../icons';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import HarnessUpdateControl from './HarnessUpdateControl';
+import SuperColliderRebuildControl from './SuperColliderRebuildControl';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
 import QuestionActions from '../brain/QuestionActions';
 import XDraftAttachments from '../x/XDraftAttachments';
@@ -455,6 +456,7 @@ export default function ActionQueueRow({
         )}
         {item.source === 'updates' && item.harnessUpdate?.updatable && !item.unverified && onHarnessUpdate && <HarnessUpdateControl
           harness={item.harnessUpdate} warningDays={harnessWarningDays} onWarningDays={onHarnessWarningDays} onUpdate={onHarnessUpdate} disabled={resolving || harnessUpdatePending} />}
+        {item.source === 'updates' && item.superColliderRebuild && !item.unverified && !detailOpen && <SuperColliderRebuildControl />}
         <QueueInvestigation item={item} />
         {onResolve && inlineActions.map(action => (
           <button

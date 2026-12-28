@@ -40,6 +40,7 @@ export const SOFTWARE_SOCKET_CONTRACTS = {
     ...softwareStepProperties, version: { type: 'string' },
   }, ['step', 'status', 'version']),
   'software:ffmpeg': softwareProgress('FFmpeg installation output.'),
+  'software:supercollider': softwareProgress('SuperCollider runtime image rebuild output.'),
   'software:gh': softwareProgress('GitHub CLI installation output.'),
   'software:rigging': softwareProgress('Character rigging runtime install and removal output.'),
   'software:facetime': softwareProgress('FaceTime Audio helper and call-audio install and removal output.'),

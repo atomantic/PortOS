@@ -16,7 +16,7 @@ vi.mock('./layaMlx.js', () => ({ getLayaStatus: statusReads.laya }));
 vi.mock('./modelAbuseGuard.js', () => ({ getModelAbuseGuardStatus: statusReads.guard }));
 vi.mock('./modelAbuseGuardCandidate.js', () => ({ getModelAbuseGuardCandidateStatus: statusReads.candidate }));
 
-const { COLLECTORS, HOMES, blenderRow, browserRow, postgresRow, condaRows, decisionEngineRow, ffmpegRow, ghCliRow, guardCandidateRow, harnessRows, localLlmRows, nodeRows, promptGuardRow, readBlenderVersion, ytDlpRow } = __testing;
+const { COLLECTORS, HOMES, blenderRow, browserRow, postgresRow, condaRows, decisionEngineRow, ffmpegRow, ghCliRow, guardCandidateRow, superColliderRows, harnessRows, localLlmRows, nodeRows, promptGuardRow, readBlenderVersion, ytDlpRow } = __testing;
 
 const runtime = (overrides = {}) => ({
   node: { version: 'v26.12.1', inSupportedRange: true, securityBaseline: { compliant: true }, pinned: '/x/node' },
@@ -624,8 +624,22 @@ describe('component rows', () => {
     const declaredPaths = new Set(NAV_COMMANDS.map((command) => command.path));
     for (const [key, home] of Object.entries(HOMES)) {
       if (key === 'update') continue;
-      expect(declaredPaths.has(home.path), `HOMES.${key}.path (${home.path}) should match NAV_COMMANDS`).toBe(true);
+      // Music Designer's step is a route param under its declared page.
+      const path = key === 'supercollider' ? home.path.replace(/\/render\?.*$/, '') : home.path;
+      expect(declaredPaths.has(path), `HOMES.${key}.path (${home.path}) should match NAV_COMMANDS`).toBe(true);
     }
+  });
+
+  it('compares runtime image versions for an out-of-date SuperCollider image and offers its rebuild', () => {
+    const status = {
+      state: 'image-stale', message: 'The SuperCollider runtime image is out of date.', docker: { installed: true, running: true },
+      image: { runtimeVersion: '3.14.1-portos.3' }, runtime: { version: '3.14.1-portos.4', supercollider: '3.14.1' },
+    };
+    expect(superColliderRows(status)[0]).toMatchObject({
+      installed: true, state: 'update', version: '3.14.1-portos.3', latest: '3.14.1-portos.4', action: { kind: 'supercollider-rebuild' },
+    });
+    expect(superColliderRows(status, { job: { id: 'job-1', lines: [] } })[0]).toMatchObject({ busy: 'Rebuilding SuperCollider', action: null });
+    expect(superColliderRows({ ...status, state: 'ready' })[0]).toMatchObject({ state: 'current', version: '3.14.1', latest: '3.14.1', action: null });
   });
 
   it('offers yt-dlp updates only when its updater can run', () => {

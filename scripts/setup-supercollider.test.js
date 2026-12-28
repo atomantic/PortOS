@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   BUILD_LINE_BUFFER_LIMIT,
   exitCodeForOutcome,
-  isBuildStepLine,
   main,
   parseSuperColliderSetupArgs,
 } from './setup-supercollider.js';
+import { isBuildStepLine } from '../server/lib/superColliderRuntime.js';
 
 describe('SuperCollider setup CLI', () => {
   it('accepts only the documented flags', () => {

@@ -293,6 +293,13 @@ router.post('/software/ffmpeg', asyncHandler(async (req, res) => {
   res.status(202).json(startFfmpegInstall({ io: req.app.get('io') }));
 }));
 
+// POST /api/update/software/supercollider — rebuild the managed SuperCollider image
+// for this PortOS and re-prove it. Progress streams on `software:supercollider`.
+router.post('/software/supercollider', asyncHandler(async (req, res) => {
+  const { startSuperColliderRebuild } = await import('../services/superColliderRebuild.js');
+  res.status(202).json(startSuperColliderRebuild({ io: req.app.get('io') }));
+}));
+
 // GET /api/update/software/homebrew — outdated Homebrew packages with the risk each
 // upgrade carries for PortOS, and problems visible now (macOS). `fresh=1` runs
 // `brew update` first.

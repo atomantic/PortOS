@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'no
 import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SUPERCOLLIDER_IMAGE_LABELS, SUPERCOLLIDER_RUNTIME_VERSION } from '../lib/superColliderRuntime.js';
+import { SUPERCOLLIDER_IMAGE, SUPERCOLLIDER_IMAGE_LABELS, SUPERCOLLIDER_IMAGE_REPOSITORY, SUPERCOLLIDER_RUNTIME_VERSION } from '../lib/superColliderRuntime.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from './superColliderRuntime.js';
 
 // Interleaved int16 stereo WAV at 48 kHz.
@@ -120,6 +120,28 @@ describe('SuperCollider runtime setup', () => {
     const timedOut = await setupSuperColliderRuntime({ docker, dataDir });
     expect(timedOut.status.smoke.error).toBe('the probe render failed: timed out after 120s');
     expect(docker.calls.slice(-4)).toEqual(['run', 'rm', 'version', 'inspect']); // container force-removed after the timeout
+  });
+
+  it('reports an image left from an earlier runtime version as out of date and rebuilds it without discarding layers', async () => {
+    const docker = fakeDocker();
+    const olderTag = `${SUPERCOLLIDER_IMAGE_REPOSITORY}:3.14.1-portos.1`;
+    const older = { Id: 'sha256:older', Os: 'linux', Architecture: 'arm64', Config: { Labels: { [SUPERCOLLIDER_IMAGE_LABELS.runtimeVersion]: '3.14.1-portos.1' } } };
+    const { capture, stream } = docker;
+    let buildArgs;
+    docker.capture = async (args) => {
+      if (args[1] === 'ls') return { success: true, stdout: `${SUPERCOLLIDER_IMAGE_REPOSITORY}:<none>\n${olderTag}\n`, stderr: '' };
+      if (args.at(-1) === olderTag) return { success: true, stdout: JSON.stringify(older), stderr: '' };
+      return capture(args);
+    };
+    docker.stream = async (args, ...rest) => { if (args[0] === 'build') buildArgs = args; return stream(args, ...rest); };
+
+    const status = await getSuperColliderStatus({ docker, dataDir });
+    expect(status).toMatchObject({ state: 'image-stale', image: { runtimeVersion: '3.14.1-portos.1', current: false } });
+    expect(status.message).toContain(`is 3.14.1-portos.1 and PortOS needs ${SUPERCOLLIDER_RUNTIME_VERSION}`);
+
+    expect(await setupSuperColliderRuntime({ docker, dataDir })).toMatchObject({ outcome: 'ready', built: true, probed: true });
+    expect(buildArgs).toContain(SUPERCOLLIDER_IMAGE);
+    expect(buildArgs).not.toContain('--no-cache');
   });
 
   it('stops before building when Docker is unavailable or the build is declined', async () => {
