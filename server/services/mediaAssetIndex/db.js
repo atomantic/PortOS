@@ -80,20 +80,6 @@ export async function upsertAsset(row) {
   );
 }
 
-/** Insert a published image into the derived gallery index without changing an existing row. */
-export async function insertImageIfAbsent(row, client) {
-  if (!client || !row || row.kind !== 'image') throw new Error('A transaction and image row are required');
-  const inserted = await client.query(`INSERT INTO media_assets (media_key, kind, ref, data, provenance_refs, created_at, indexed_at)
-    VALUES ($1, $2, $3, $4::jsonb, $5::text[], $6, NOW()) ON CONFLICT (media_key) DO NOTHING RETURNING media_key`,
-  [row.mediaKey, row.kind, row.ref, toPgJson(row.data), row.provenanceRefs ?? [], row.createdAt]);
-  if (!inserted.rowCount) {
-    const existing = await client.query('SELECT kind, ref FROM media_assets WHERE media_key = $1 FOR UPDATE', [row.mediaKey]);
-    if (existing.rows[0]?.kind !== row.kind || existing.rows[0]?.ref !== row.ref) {
-      throw new ServerError('Film image conflicts with an existing gallery entry', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
-    }
-  }
-}
-
 // Chunk size for multi-row INSERTs on media_assets (bulk import + reconcile).
 const UPSERT_CHUNK = 500;
 
