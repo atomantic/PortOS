@@ -7,6 +7,7 @@ import {
   cancelMidiTranscription,
   classifyMidiFailure,
 } from './audioMidiTranscription.js';
+import { MUSCRIPTOR_BEAT_CHECKPOINT, MUSCRIPTOR_REVISIONS } from '../lib/muscriptorModels.js';
 
 describe('resolveMuscriptorModel', () => {
   it('accepts every known model size', () => {
@@ -35,7 +36,16 @@ describe('buildMuscriptorArgs', () => {
       '--audio', '/data/uploads/song.wav',
       '--output', '/tmp/out.mid',
       '--model', 'large',
+      '--revision', MUSCRIPTOR_REVISIONS.large,
+      '--beat-revision', MUSCRIPTOR_BEAT_CHECKPOINT.revision,
+      '--beat-sha256', MUSCRIPTOR_BEAT_CHECKPOINT.sha256,
     ]);
+  });
+
+  it('pins every model size and the beat checkpoint to immutable revisions', () => {
+    for (const size of MUSCRIPTOR_MODELS) expect(MUSCRIPTOR_REVISIONS[size]).toMatch(/^[0-9a-f]{40}$/);
+    expect(MUSCRIPTOR_BEAT_CHECKPOINT.revision).toMatch(/^[0-9a-f]{40}$/);
+    expect(MUSCRIPTOR_BEAT_CHECKPOINT.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('defaults the script path and clamps an unknown model', () => {
