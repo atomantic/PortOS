@@ -47,8 +47,7 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
   const [referenceFile, setReferenceFile] = useState(null);
   const [ratio, setRatio] = useState('');
   const [stills, setStills] = useState([]);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerTarget, setPickerTarget] = useState('still');
+  const [pickerTarget, setPickerTarget] = useState(null);
   const [videoRatio, setVideoRatio] = useState('');
   const [resolution, setResolution] = useState('');
   const [duration, setDuration] = useState('');
@@ -271,15 +270,20 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
       return;
     }
     const picked = { filename: item.filename, thumbnailUrl: item.thumbnailUrl };
-    if (pickerTarget === 'start') setStartFrame(picked);
-    else if (pickerTarget === 'end') {
+    if (pickerTarget === 'start') {
+      setStartFrame(picked);
+      if (endFrame?.filename === picked.filename) setEndFrame(null);
+    } else if (pickerTarget === 'end') {
       if (sentStart?.filename === picked.filename) setStillError('Choose a different still for the end frame.');
       else setEndFrame(picked);
     } else if (stills.some(still => still.filename === item.filename)) {
       setStillError('That still is already a reference.');
     } else setStills([...sentStills, picked]);
   };
-  const openPicker = (target) => { setPickerTarget(target); setPickerOpen(true); };
+  const clearStartFrame = () => {
+    setStartFrame(null);
+    setEndFrame(null);
+  };
   const moveStill = (index, offset) => {
     const next = [...sentStills];
     [next[index], next[index + offset]] = [next[index + offset], next[index]];
@@ -441,7 +445,7 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
                           ))}
                         </ol>
                       )}
-                      <button type="button" className={button} disabled={sentStills.length >= stillLimits.max} onClick={() => setPickerOpen(true)}>Add gallery still</button>
+                      <button type="button" className={button} disabled={sentStills.length >= stillLimits.max} onClick={() => setPickerTarget('still')}>Add gallery still</button>
                       <p className="text-sm text-port-muted">Use up to {stillLimits.max} PNG, JPEG or WebP stills, such as a previz capture or a cast sheet. PortOS uploads each one to your Runway workspace before generating.</p>
                       {tooFewStills && <FormAlert as="p" id="runway-too-few-stills" className="text-sm text-port-error">{choice.label} needs at least {stillLimits.min} references, or none.</FormAlert>}
                       <FormAlert as="p" id="runway-still-error" className="text-sm text-port-error">{stillError}</FormAlert>
@@ -454,9 +458,9 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
                   <legend>Shot settings</legend>
                   {frameLimits ? (
                     <>
-                      <FramePicker label="Start frame" frame={sentStart} onChoose={() => openPicker('start')} onClear={() => setStartFrame(null)} />
+                      <FramePicker label="Start frame" frame={sentStart} onChoose={() => setPickerTarget('start')} onClear={clearStartFrame} />
                       {frameLimits.end
-                        ? <FramePicker label="End frame" frame={sentEnd} disabled={!sentStart} onChoose={() => openPicker('end')} onClear={() => setEndFrame(null)} />
+                        ? <FramePicker label="End frame" frame={sentEnd} disabled={!sentStart} onChoose={() => setPickerTarget('end')} onClear={() => setEndFrame(null)} />
                         : <p className="text-sm text-port-muted">{choice.label} uses a start frame only.</p>}
                     </>
                   ) : <p className="text-sm text-port-muted">{choice.label} generates from the prompt only.</p>}
@@ -541,7 +545,7 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
               <div><button type="submit" className={button} disabled={busy || !canGenerate}>Generate with Runway credits</button></div>
             </form>
           )}
-          <GalleryImagePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={addStill} />
+          <GalleryImagePicker open={pickerTarget !== null} onClose={() => setPickerTarget(null)} onSelect={addStill} />
           {tasks.map(item => (
             <RunwayCreativeTaskCard key={item.id} task={item} busy={busy} act={act} onChange={(value) => changeTask(item.id, value)} onRemix={() => remixResult(item)} />
           ))}

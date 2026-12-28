@@ -9,6 +9,7 @@ vi.mock('../services/apiCore.js', () => ({ request: api }));
 const gallery = [
   { filename: 'previz.png', thumbnailUrl: '/data/image-thumbnails/previz.webp', fileSizeBytes: 1024 },
   { filename: 'cast.png', thumbnailUrl: '/data/image-thumbnails/cast.webp', fileSizeBytes: 2048 },
+  { filename: 'landscape.png', fileSizeBytes: 1024 },
   { filename: 'loop.gif', thumbnailUrl: '/data/images/loop.gif', fileSizeBytes: 512 },
 ];
 vi.mock('../components/imageGen/GalleryImagePicker.jsx', () => ({
@@ -213,6 +214,54 @@ describe('Runway Creative video frames and shot settings', () => {
     await screen.findByRole('link', { name: 'Open result' });
     // The take keeps its prompt, model, settings and frame filenames; the stills stay where they were saved.
     expect(bodies('/import')).toEqual([{ id: task.id, ...sent }]);
+  });
+
+  it.each(['start', 'end'])('adds an image reference after using the video %s picker', async (target) => {
+    mockApi({
+      models: { catalog: { status: 'ready' }, models: {
+        video: [prime], image: [{ id: 'seedream-5-pro', label: 'Seedream 5.0 Pro', references: { min: 1, max: 2 } }],
+      } },
+    });
+    await load();
+    await choose('Choose start frame', 'previz.png');
+    await choose('Choose end frame', 'cast.png');
+    if (target === 'start') await choose('Change start frame', 'previz.png');
+
+    const output = screen.getByRole('combobox', { name: 'Output' });
+    fireEvent.change(output, { target: { value: 'image' } });
+    await choose('Add gallery still', 'landscape.png');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Dawn' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Preview exact request' })));
+    expect(bodies('/preview')).toEqual([{
+      kind: 'image', model: 'seedream-5-pro', prompt: 'Dawn', referenceImages: ['landscape.png'],
+    }]);
+
+    fireEvent.change(output, { target: { value: 'video' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await screen.findByText('Submitted to Runway.');
+    expect(bodies('/generate')).toEqual([{
+      kind: 'video', model: prime.id, prompt: 'Dawn', ratio: '16:9', startFrame: 'previz.png', endFrame: 'cast.png',
+    }]);
+  });
+
+  it.each([
+    ['removing Start', 'landscape.png'],
+    ['replacing Start with End', 'cast.png'],
+  ])('clears End after %s', async (action, nextStart) => {
+    mockApi();
+    await load();
+    await choose('Choose start frame', 'previz.png');
+    await choose('Choose end frame', 'cast.png');
+    if (action === 'removing Start') fireEvent.click(screen.getByRole('button', { name: 'Remove start frame' }));
+    await choose(action === 'removing Start' ? 'Choose start frame' : 'Change start frame', nextStart);
+
+    expect(screen.queryByRole('button', { name: 'Remove end frame' })).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Dawn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await screen.findByText('Submitted to Runway.');
+    expect(bodies('/generate')).toEqual([{
+      kind: 'video', model: prime.id, prompt: 'Dawn', ratio: '16:9', startFrame: nextStart,
+    }]);
   });
 
   it('offers only a start frame on a start-only model and drops an end frame when switching to it', async () => {
