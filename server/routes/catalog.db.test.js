@@ -431,6 +431,18 @@ describe.skipIf(!runDb)('POST /api/catalog/bulk-import — export-bundle ref rec
 });
 
 
+describe.skipIf(!runDb)('POST /api/catalog/bulk-import — edited scraps', () => {
+  it('refuses a changed title or source kind on a scrap ID that already exists', async () => {
+    const scrap = await catalogDB.createScrap({ rawText: 'Shared notes', title: 'Original', sourceKind: 'paste' });
+    createdScrapIds.add(scrap.id);
+    for (const edit of [{ title: 'Edited' }, { sourceKind: 'import' }]) {
+      const res = await request(makeApp()).post('/api/catalog/bulk-import').send({ format: 'json',
+        payload: JSON.stringify([{ type: 'idea', name: `Scrap edit ${NONCE}`, scraps: [{ id: scrap.id, rawText: 'Shared notes', ...edit }] }]) });
+      expect(res.status, JSON.stringify(edit)).toBe(409);
+    }
+  });
+});
+
 describe.skipIf(!runDb)('catalog relation, merge-undo and picture workflows over HTTP', () => {
   const make = async (label, description) => {
     const record = await catalogDB.createIngredient({ type: 'character', name: `${label} ${NONCE}`, payload: { description, locked: false } });
@@ -470,6 +482,10 @@ describe.skipIf(!runDb)('catalog relation, merge-undo and picture workflows over
     expect(await catalogDB.getIngredient(source.id)).toMatchObject({ id: source.id, name: source.name });
     expect(await catalogDB.getIngredient(survivor.id)).toMatchObject({ payload: { physicalDescription: 'Survivor text.' } });
     expect(await catalogDB.listMediaForIngredient(survivor.id)).toEqual([]);
+    // Once recovered, the original ID is importable again.
+    const reimport = await api().post('/api/catalog/bulk-import').send({ format: 'json',
+      payload: JSON.stringify([{ id: source.id, type: 'character', name: source.name }]) });
+    expect(reimport.status).toBe(201);
   });
 
   it('attaches pictures, sets the portrait, edits the library fields, filters and detaches', async () => {
