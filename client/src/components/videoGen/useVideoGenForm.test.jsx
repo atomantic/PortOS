@@ -1192,6 +1192,44 @@ describe('useVideoGenForm', () => {
     expect(result.current.isRunway).toBe(false);
   });
 
+  it.each(['video-edit', 'character-performance'])('keeps Runway %s picks when its active lane is clicked again', (mode) => {
+    const { result } = render({ runwayEnabled: true });
+    act(() => result.current.handleBackendChange('runway'));
+    act(() => result.current.handleModeChange(mode));
+    act(() => result.current.setRunwayInputs({ targetAspectRatio: '9:16', bodyControl: 0.7 }));
+    const runwayModelId = mode === 'video-edit' ? 'aleph2' : 'act_two';
+
+    expect(result.current.runwayClip.modelId).toBe(runwayModelId);
+    act(() => result.current.handleBackendChange('runway'));
+
+    expect(result.current.mode).toBe(mode);
+    expect(result.current.runwayInputs).toEqual({ targetAspectRatio: '9:16', bodyControl: 0.7 });
+    expect(result.current.runwayClip.modelId).toBe(runwayModelId);
+  });
+
+  it.each(['local', 'fal'])('leaving Runway special mode for %s clears its inputs and returns to text once', (backend) => {
+    const { result } = render({ runwayEnabled: true, falEnabled: true });
+    act(() => result.current.handleBackendChange('runway'));
+    act(() => result.current.handleModeChange('video-edit'));
+    act(() => result.current.setRunwayInputs({ targetAspectRatio: '9:16', bodyControl: 0.7 }));
+
+    act(() => result.current.handleBackendChange(backend));
+
+    expect(result.current.backend).toBe(backend);
+    expect(result.current.mode).toBe('text');
+    expect(result.current.runwayInputs).toEqual({});
+  });
+
+  it.each([false, true])('switches local-only modes to hosted backends with source image present: %s', (hasSourceImage) => {
+    const { result } = render({ runwayEnabled: true });
+    if (hasSourceImage) act(() => result.current.pickSourceImage('start.png'));
+    act(() => result.current.handleModeChange('fflf'));
+
+    act(() => result.current.handleBackendChange('runway'));
+
+    expect(result.current.mode).toBe(hasSourceImage ? 'image' : 'text');
+  });
+
   it('applyFinish is inert without a record or a delivery model — it never starts a render', async () => {
     const { result } = render();
     await waitFor(() => expect(result.current.modelId).toBe(MLX.id));
