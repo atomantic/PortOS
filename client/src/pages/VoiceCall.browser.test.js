@@ -29,9 +29,9 @@ const config = {
 };
 function sampleWave({ articulation = false } = {}) {
   const rate = 16_000;
-  // 4s keeps playback active long enough for slower CI runners to assert
-  // speaking state and click Interrupt before natural audio drain.
-  const count = 4 * rate;
+  // Must outlast the phase that waits on a speaking reply. Interrupt unmounts when audio
+  // drains naturally, so a slow render wait followed by a click would hang.
+  const count = 60 * rate;
   const wave = Buffer.alloc(44 + count * 2);
   wave.write('RIFF');
   wave.writeUInt32LE(wave.length - 8, 4);
@@ -1080,7 +1080,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
         await page.waitForFunction(() => window.fixtureRigMetrics.blink > .1);
         expect(await page.evaluate(() => window.fixtureRigMetrics.height)).toBeCloseTo(model.portraitCamera.height);
       });
-      await step('speech morphs to render and playback to stop', async () => {
+      await step('speech morphs to render', async () => {
         await speakLine(page);
         await page.getByText('Speaking', { exact: true }).waitFor();
         await page.waitForFunction(() => window.fixtureRigMetrics.jaw > .02);
@@ -1088,7 +1088,10 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
           window.fixtureRigMetrics.jaw > .02 && window.fixtureRigMetrics.tongue > .02
         ));
         else await page.waitForFunction(() => window.fixtureRigMetrics.jaw > .35 && window.fixtureRigMetrics.contact);
+      });
+      await step('playback to stop after Interrupt', async () => {
         await page.getByRole('button', { name: /interrupt/i }).click();
+        await page.getByText('Speaking', { exact: true }).waitFor({ state: 'hidden' });
       });
       available = false;
       await voiceCallPhase('the still portrait after reloading with a missing rig', BROWSER_FIXTURE_PHASE_MS.warmup, async () => {
