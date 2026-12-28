@@ -199,10 +199,10 @@ export function SecurityTab() {
             ? <ShieldCheck className="w-6 h-6 text-port-success shrink-0" />
             : <ShieldOff className="w-6 h-6 text-port-warning shrink-0" />}
           <div>
-            <h2 className="text-lg font-semibold text-white">
+            <h2 className="text-lg font-semibold text-port-text">
               Login password {enabled ? 'enabled' : 'disabled'}
             </h2>
-            <p className="text-sm text-gray-400 mt-1">
+            <p className="text-sm text-port-text-muted mt-1">
               PortOS can execute commands and access files on this computer.
               Without a password, host control stays restricted to loopback on this
               machine, while ordinary reads remain open to reachable LAN or Tailscale
@@ -217,29 +217,29 @@ export function SecurityTab() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
       <form onSubmit={handleSubmit} className="bg-port-card border border-port-border rounded-lg p-4 space-y-4">
-        <h3 className="text-md font-semibold text-white flex items-center gap-2">
+        <h3 className="text-md font-semibold text-port-text flex items-center gap-2">
           <Lock className="w-4 h-4" /> {enabled ? 'Change password' : 'Set a password'}
         </h3>
         {!enabled && (
-          <p className="text-xs text-gray-400">
+          <p className="text-xs text-port-text-muted">
             First-time setup requires a loopback URL on the PortOS host (for example{' '}
-            <code className="text-gray-300">http://localhost:5555</code> or{' '}
-            <code className="text-gray-300">http://localhost:5553</code> with HTTPS).
+            <code className="text-port-text/85">http://localhost:5555</code> or{' '}
+            <code className="text-port-text/85">http://localhost:5553</code> with HTTPS).
           </p>
         )}
         {enabled && (
-          <FormField label="Current password" labelClassName="block text-sm text-gray-300 mb-1">
+          <FormField label="Current password" labelClassName="block text-sm text-port-text/85 mb-1">
             <input
               id="security-current"
               type="password"
               autoComplete="current-password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white focus:border-port-accent focus:outline-hidden"
+              className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-port-text focus:border-port-accent focus:outline-hidden"
             />
           </FormField>
         )}
-        <FormField label="New password" labelClassName="block text-sm text-gray-300 mb-1">
+        <FormField label="New password" labelClassName="block text-sm text-port-text/85 mb-1">
           <input
             id="security-new"
             type="password"
@@ -247,18 +247,18 @@ export function SecurityTab() {
             minLength={8}
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
-            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white focus:border-port-accent focus:outline-hidden"
+            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-port-text focus:border-port-accent focus:outline-hidden"
           />
-          <p className="text-xs text-gray-500 mt-1">Minimum 8 characters.</p>
+          <p className="text-xs text-port-text-muted mt-1">Minimum 8 characters.</p>
         </FormField>
-        <FormField label="Confirm new password" labelClassName="block text-sm text-gray-300 mb-1">
+        <FormField label="Confirm new password" labelClassName="block text-sm text-port-text/85 mb-1">
           <input
             id="security-confirm"
             type="password"
             autoComplete="new-password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
-            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white focus:border-port-accent focus:outline-hidden"
+            className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-port-text focus:border-port-accent focus:outline-hidden"
           />
         </FormField>
         <button
@@ -272,8 +272,8 @@ export function SecurityTab() {
 
       {enabled && (
         <div className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
-          <h3 className="text-md font-semibold text-white">Disable login password</h3>
-          <p className="text-sm text-gray-400">
+          <h3 className="text-md font-semibold text-port-text">Disable login password</h3>
+          <p className="text-sm text-port-text-muted">
             Turn auth back off. PortOS will be reachable without a password again.
           </p>
           {!showDisable ? (
@@ -287,7 +287,7 @@ export function SecurityTab() {
             </button>
           ) : (
             <div className="space-y-3">
-              <FormField label="Enter current password to confirm" labelClassName="block text-sm text-gray-300 mb-1">
+              <FormField label="Enter current password to confirm" labelClassName="block text-sm text-port-text/85 mb-1">
                 <input
                   ref={disableRef}
                   id="security-disable"
@@ -295,7 +295,7 @@ export function SecurityTab() {
                   autoComplete="current-password"
                   value={disablePassword}
                   onChange={(e) => setDisablePassword(e.target.value)}
-                  className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white focus:border-port-accent focus:outline-hidden"
+                  className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-port-text focus:border-port-accent focus:outline-hidden"
                 />
               </FormField>
               <div className="flex gap-2">
@@ -303,14 +303,14 @@ export function SecurityTab() {
                   type="button"
                   onClick={handleDisable}
                   disabled={disabling || !disablePassword}
-                  className="bg-port-error text-white px-3 py-2 rounded disabled:opacity-50 hover:opacity-90"
+                  className="bg-port-error text-port-on-error px-3 py-2 rounded disabled:opacity-50 hover:opacity-90"
                 >
                   {disabling ? 'Disabling…' : 'Confirm disable'}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setShowDisable(false); setDisablePassword(''); }}
-                  className="bg-port-bg border border-port-border text-gray-300 px-3 py-2 rounded"
+                  className="bg-port-bg border border-port-border text-port-text/85 px-3 py-2 rounded"
                 >
                   Cancel
                 </button>
@@ -330,19 +330,19 @@ export function SecurityTab() {
       {enabled && agentSessions.length > 0 && (
         <div className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-md font-semibold text-white">
+            <h3 className="text-md font-semibold text-port-text">
               {agentSessions.length} agent session{agentSessions.length === 1 ? '' : 's'}
             </h3>
             {confirmRevokeAll ? (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm text-gray-300">
+                <span className="text-sm text-port-text/85">
                   Revoke all {agentSessions.length}? Running agents lose API access.
                 </span>
                 <button
                   type="button"
                   onClick={handleRevokeAll}
                   disabled={revokingAll}
-                  className="min-h-9 pointer-coarse:min-h-11 text-sm bg-port-error text-white px-3 py-1.5 rounded hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="min-h-9 pointer-coarse:min-h-11 text-sm bg-port-error text-port-on-error px-3 py-1.5 rounded hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {revokingAll ? 'Revoking…' : 'Confirm revoke all'}
                 </button>
@@ -351,7 +351,7 @@ export function SecurityTab() {
                   type="button"
                   onClick={() => setConfirmRevokeAll(false)}
                   disabled={revokingAll}
-                  className="min-h-9 pointer-coarse:min-h-11 text-sm bg-port-bg border border-port-border text-gray-300 px-3 py-1.5 rounded hover:border-gray-400 disabled:opacity-50"
+                  className="min-h-9 pointer-coarse:min-h-11 text-sm bg-port-bg border border-port-border text-port-text/85 px-3 py-1.5 rounded hover:border-port-text-muted disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -367,44 +367,49 @@ export function SecurityTab() {
               </button>
             )}
           </div>
-          <p className="text-sm text-gray-400">
+          <p className="text-sm text-port-text-muted">
             Loopback API credentials PortOS minted for spawned agents. Revoking one does not
             sign you out of the browser.
           </p>
-          <p className="text-sm text-gray-400">
+          <p className="text-sm text-port-text-muted">
             PortOS shares one session between agents and creates another after a server restart, or
             when that one is revoked or about to expire. Older ones stay valid until they expire
             because an agent started earlier may still be using them.
           </p>
           <ul className={`space-y-2 ${showAllSessions ? 'max-h-72 overflow-y-auto' : ''}`} aria-label="Agent sessions">
-            {(showAllSessions ? agentSessions : collapseSessions(agentSessions)).map((session) => (
-              <li
-                key={session.id}
-                className="flex items-center justify-between gap-3 bg-port-bg border border-port-border rounded px-3 py-2"
-              >
-                <span className="text-sm text-gray-300">
-                  {session.createdAt
-                    ? `Started ${formatDateTime(session.createdAt)}, expires ${formatDateShort(session.expiresAt)}`
-                    : `Expires ${formatDateShort(session.expiresAt)}`}
-                  {session.current && <span className="block text-port-success">Given to new agents</span>}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleRevokeSession(session.id)}
-                  disabled={revokingId === session.id}
-                  className="min-h-9 pointer-coarse:min-h-11 text-sm bg-port-bg border border-port-border text-port-error px-3 py-1.5 rounded hover:border-port-error disabled:opacity-50 disabled:cursor-not-allowed"
+            {(showAllSessions ? agentSessions : collapseSessions(agentSessions)).map((session, index) => {
+              const sessionLabel = session.createdAt
+                ? `Started ${formatDateTime(session.createdAt)}, expires ${formatDateShort(session.expiresAt)}`
+                : `Expires ${formatDateShort(session.expiresAt)}`;
+              const revokeLabel = revokingId === session.id ? 'Revoking…' : 'Revoke';
+              return (
+                <li
+                  key={session.id}
+                  className="flex items-center justify-between gap-3 bg-port-bg border border-port-border rounded px-3 py-2"
                 >
-                  {revokingId === session.id ? 'Revoking…' : 'Revoke'}
-                </button>
-              </li>
-            ))}
+                  <span className="text-sm text-port-text/85">
+                    {sessionLabel}
+                    {session.current && <span className="block text-port-success">Given to new agents</span>}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`${revokeLabel} ${session.current ? 'current ' : ''}agent session ${index + 1} (${sessionLabel})`}
+                    onClick={() => handleRevokeSession(session.id)}
+                    disabled={revokingId === session.id}
+                    className="min-h-9 pointer-coarse:min-h-11 text-sm bg-port-bg border border-port-border text-port-error px-3 py-1.5 rounded hover:border-port-error disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {revokeLabel}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
           {agentSessions.length > COLLAPSED_SESSION_COUNT && (
             <button
               type="button"
               onClick={() => setShowAllSessions((prev) => !prev)}
               aria-expanded={showAllSessions}
-              className="min-h-9 pointer-coarse:min-h-11 text-sm bg-port-bg border border-port-border text-gray-300 px-3 py-1.5 rounded hover:border-gray-400"
+              className="min-h-9 pointer-coarse:min-h-11 text-sm bg-port-bg border border-port-border text-port-text/85 px-3 py-1.5 rounded hover:border-port-text-muted"
             >
               {showAllSessions ? 'Show fewer' : `Show all ${agentSessions.length}`}
             </button>

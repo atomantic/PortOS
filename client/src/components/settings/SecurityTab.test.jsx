@@ -155,19 +155,19 @@ describe('SecurityTab', () => {
     expect(await screen.findByText('1 agent session')).toBeInTheDocument();
     expect(screen.getByText(/^Expires /)).toBeInTheDocument();
     // Only the labeled agent session gets a row — not the caller's own browser session.
-    expect(screen.getAllByRole('button', { name: 'Revoke' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Revoke agent session 1 \(Expires / })).toHaveLength(1);
   });
 
   it('revokes an agent session without signing the user out', async () => {
     getAuthStatus.mockResolvedValue({ enabled: true });
     listAuthSessions.mockResolvedValue({
-      sessions: [{ id: 'agent-1', label: 'agent', expiresAt: Date.parse('2026-10-01T00:00:00Z') }],
+      sessions: [{ id: 'agent-1', label: 'agent', current: true, createdAt: Date.parse('2026-09-30T00:00:00Z'), expiresAt: Date.parse('2026-10-01T00:00:00Z') }],
     });
     revokeAuthSession.mockResolvedValue({ ok: true });
 
     render(<SecurityTab />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Revoke current agent session 1 \(Started / }));
 
     await waitFor(() => expect(revokeAuthSession).toHaveBeenCalledWith('agent-1'));
     await waitFor(() => expect(screen.queryByText('1 agent session')).not.toBeInTheDocument());

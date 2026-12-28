@@ -52,7 +52,7 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
   const statusLabel = isRunning ? 'Running'
     : (backend === 'docker' ? (data?.installed ? dockerStoppedLabel : 'Not installed')
       : (data?.configured ? 'Stopped' : data?.installed ? 'Not configured' : 'Not installed'));
-  const statusColor = isRunning ? 'bg-port-success' : (data?.installed || data?.configured) ? 'bg-port-warning' : 'bg-gray-600';
+  const statusColor = isRunning ? 'bg-port-success' : (data?.installed || data?.configured) ? 'bg-port-warning' : 'bg-port-text-muted';
   const displayLabel = backend === 'docker' ? 'Docker' : 'Native';
   const activeLabel = backend === 'docker' ? 'Native' : 'Docker';
 
@@ -61,7 +61,7 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
   return (
     <div className="bg-port-bg border border-port-border rounded-lg p-3 space-y-2">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-sm text-gray-400">
+        <div className="flex items-center gap-2 text-sm text-port-text-muted">
           <Icon size={14} />
           {label}
         </div>
@@ -73,22 +73,22 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
         </div>
       </div>
 
-      <div className="text-sm text-white">{statusLabel}</div>
+      <div className="text-sm text-port-text">{statusLabel}</div>
 
       {/* Resource stats */}
       {data?.stats && (
-        <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs text-gray-400 pt-1 border-t border-port-border/50">
-          <span>CPU: <span className="text-gray-300">{data.stats.cpu}</span></span>
-          <span>Memory: <span className="text-gray-300">{data.stats.memUsage}</span></span>
-          <span>Mem%: <span className="text-gray-300">{data.stats.memPercent}</span></span>
-          <span>PIDs: <span className="text-gray-300">{data.stats.pids}</span></span>
-          {data.stats.netIO && <span>Net I/O: <span className="text-gray-300">{data.stats.netIO}</span></span>}
-          {data.stats.blockIO && <span>Block I/O: <span className="text-gray-300">{data.stats.blockIO}</span></span>}
+        <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs text-port-text-muted pt-1 border-t border-port-border/50">
+          <span>CPU: <span className="text-port-text/85">{data.stats.cpu}</span></span>
+          <span>Memory: <span className="text-port-text/85">{data.stats.memUsage}</span></span>
+          <span>Mem%: <span className="text-port-text/85">{data.stats.memPercent}</span></span>
+          <span>PIDs: <span className="text-port-text/85">{data.stats.pids}</span></span>
+          {data.stats.netIO && <span>Net I/O: <span className="text-port-text/85">{data.stats.netIO}</span></span>}
+          {data.stats.blockIO && <span>Block I/O: <span className="text-port-text/85">{data.stats.blockIO}</span></span>}
         </div>
       )}
       {data?.diskUsage && (
-        <div className="text-xs text-gray-400">
-          Disk: <span className="text-gray-300">{data.diskUsage}</span>
+        <div className="text-xs text-port-text-muted">
+          Disk: <span className="text-port-text/85">{data.diskUsage}</span>
         </div>
       )}
 
@@ -97,9 +97,10 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
         {/* Start / Stop */}
         {isRunning && !isActive && (
           <button
+            aria-label={`Stop ${displayLabel}`}
             onClick={() => runAction(`stop-${backend}`, () => stopDatabase(backend), `${displayLabel} stopped`)}
             disabled={busy}
-            className={`${btnClass} bg-port-border hover:bg-port-border/70 text-white`}
+            className={`${btnClass} bg-port-border hover:bg-port-border/70 text-port-text`}
           >
             {actionInProgress === `stop-${backend}` ? <BrailleSpinner /> : <Square size={12} />}
             Stop
@@ -107,6 +108,7 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
         )}
         {canStart && (
           <button
+            aria-label={`Start ${displayLabel}`}
             onClick={() => runAction(`start-${backend}`, () => startDatabase(backend), `${displayLabel} started`)}
             disabled={busy}
             className={`${btnClass} bg-port-success/20 hover:bg-port-success/30 text-port-success`}
@@ -119,9 +121,10 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
         {/* Export/Backup from this backend */}
         {isRunning && (
           <button
+            aria-label={`Backup ${displayLabel}`}
             onClick={() => runAction(`export-${backend}`, () => exportDb(backend), (r) => `Backed up to ${r.dumpFile}`)}
             disabled={busy}
-            className={`${btnClass} bg-port-border hover:bg-port-border/70 text-white`}
+            className={`${btnClass} bg-port-border hover:bg-port-border/70 text-port-text`}
             title={`Export ${displayLabel} database to SQL dump`}
           >
             {actionInProgress === `export-${backend}` ? <BrailleSpinner /> : <Download size={12} />}
@@ -144,7 +147,7 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
                   action: () => runAction(`sync-${backend}`, syncDatabase, `Data synced from ${activeLabel} to ${displayLabel}`)
                 }, event.currentTarget)}
                 disabled={busy}
-                className={`${btnClass} bg-port-border hover:bg-port-border/70 text-white`}
+                className={`${btnClass} bg-port-border hover:bg-port-border/70 text-port-text`}
               >
                 <RotateCw size={12} />
                 Replace data from {activeLabel}...
@@ -153,13 +156,13 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
               <div className="flex items-center gap-2">
                 <button
                   disabled
-                  className={`${btnClass} bg-port-border/50 text-gray-500 cursor-not-allowed`}
+                  className={`${btnClass} bg-port-border/50 text-port-text-muted cursor-not-allowed`}
                   title={`${displayLabel} must be running to replace its data`}
                 >
                   <RotateCw size={12} />
                   Replace data from {activeLabel}...
                 </button>
-                <span className="text-xs text-gray-500">Start {displayLabel} before replacing its data</span>
+                <span className="text-xs text-port-text-muted">Start {displayLabel} before replacing its data</span>
               </div>
             )}
 
@@ -167,6 +170,7 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
             {canDestroy && (
               <button
                 type="button"
+                aria-label={backend === 'docker' ? `Destroy ${displayLabel}` : undefined}
                 onClick={(event) => setConfirmAction({
                   type: 'destroy',
                   label: backend === 'native' ? 'Delete the inactive Native database?' : 'Destroy Docker database and all its data?',
@@ -189,9 +193,10 @@ function BackendCard({ label, icon: Icon, backend, isActive, dbStatus, runAction
         {/* Setup native (when not configured) */}
         {backend === 'native' && !data?.configured && (
           <button
+            aria-label={`${data?.installed ? 'Setup' : 'Install'} ${displayLabel}`}
             onClick={() => runAction('setup', setupNativeDatabase, 'Native PostgreSQL installed and configured')}
             disabled={busy}
-            className={`${btnClass} bg-port-border hover:bg-port-border/70 text-white`}
+            className={`${btnClass} bg-port-border hover:bg-port-border/70 text-port-text`}
           >
             {actionInProgress === 'setup' ? <BrailleSpinner /> : <HardDrive size={12} />}
             {data?.installed ? 'Setup' : 'Install'}
@@ -216,7 +221,7 @@ function MigrationPanel({ dbStatus, maintenance, maintenanceLoading, downtimeMs,
   }
   if (!maintenance) {
     return (
-      <p role="alert" className="text-sm text-gray-500">Unable to check migration status. Use Refresh above to retry.</p>
+      <p role="alert" className="text-sm text-port-text-muted">Unable to check migration status. Use Refresh above to retry.</p>
     );
   }
 
@@ -236,7 +241,7 @@ function MigrationPanel({ dbStatus, maintenance, maintenanceLoading, downtimeMs,
         </div>
         {needsRecovery ? (
           <>
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-port-text-muted">
               The cutover worker exited before finishing. It is safe to resume — the operation resumes from its recorded
               stage and will not reverse direction or repeat completed work.
             </p>
@@ -250,7 +255,7 @@ function MigrationPanel({ dbStatus, maintenance, maintenanceLoading, downtimeMs,
             </button>
           </>
         ) : (
-          <p className="text-xs text-gray-400">
+          <p className="text-xs text-port-text-muted">
             PortOS will stop and restart itself to complete this. Other database actions are disabled until it finishes.
           </p>
         )}
@@ -277,12 +282,12 @@ function MigrationPanel({ dbStatus, maintenance, maintenanceLoading, downtimeMs,
         type="button"
         onClick={(event) => onMigrate({ source: dbStatus?.mode, target }, event.currentTarget)}
         disabled={busy || !dbStatus?.mode}
-        className="flex items-center gap-2 px-3 py-1.5 bg-port-border hover:bg-port-border/70 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
+        className="flex items-center gap-2 px-3 py-1.5 bg-port-border hover:bg-port-border/70 text-port-text text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
       >
         <ArrowRightLeft size={14} />
         Migrate {sourceLabel} &rarr; {targetLabel}
       </button>
-      <p className="text-xs text-gray-500">
+      <p className="text-xs text-port-text-muted">
         Stops PortOS, transfers data, commits the new backend, and restarts — verifying the restarted server before
         reporting success. Expect brief downtime. Backups remain available regardless.
       </p>
@@ -500,7 +505,7 @@ export function DatabaseTab() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <span className={`w-2 h-2 rounded-full ${dbStatus?.connected ? 'bg-port-success' : 'bg-port-error'}`} />
-            <span className="text-sm text-gray-300">
+            <span className="text-sm text-port-text/85">
               {dbStatus?.connected ? 'Connected' : dbStatus ? 'Disconnected' : ''}
               {dbStatus?.memoryCount != null && ` — ${formatCount(dbStatus.memoryCount)} memories`}
               {dbStatus?.dbBytes != null && ` — ${formatBytes(dbStatus.dbBytes)}`}
@@ -510,7 +515,7 @@ export function DatabaseTab() {
           <button
             onClick={() => { loadStatus(); reconcileMaintenance(); }}
             disabled={dbLoading}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white transition-colors"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-port-text-muted hover:text-port-text transition-colors"
             title="Refresh status" aria-label="Refresh status"
           >
             <RefreshCw size={14} className={dbLoading ? 'animate-spin' : ''} />
@@ -604,7 +609,7 @@ export function DatabaseTab() {
             )}
           </>
         ) : (
-          <p role="alert" className="text-sm text-gray-500">Unable to load database status</p>
+          <p role="alert" className="text-sm text-port-text-muted">Unable to load database status</p>
         )}
       </div>
     </div>

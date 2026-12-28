@@ -459,16 +459,16 @@ describe('InstanceFeaturesTab', () => {
       // Every member gets a three-way override control instead of a switch.
       for (const label of ['iMessage', 'Signal', 'FaceTime Audio']) {
         const control = screen.getByRole('group', { name: `${label} override` });
-        expect(within(control).getByRole('button', { name: 'Inherit' })).toBeInTheDocument();
-        expect(within(control).getByRole('button', { name: 'On' })).toBeInTheDocument();
-        expect(within(control).getByRole('button', { name: 'Off' })).toBeInTheDocument();
+        expect(within(control).getByRole('button', { name: `Inherit (${label})` })).toBeInTheDocument();
+        expect(within(control).getByRole('button', { name: `On (${label})` })).toBeInTheDocument();
+        expect(within(control).getByRole('button', { name: `Off (${label})` })).toBeInTheDocument();
         expect(screen.queryByRole('switch', { name: new RegExp(label, 'i') })).toBeNull();
       }
 
       // Effective state and the inherited default both show through.
       expect(screen.getByText('FaceTime Audio')).toBeInTheDocument();
       const facetimeRow = screen.getByRole('group', { name: 'FaceTime Audio override' }).closest('div.flex');
-      expect(within(facetimeRow).getByRole('button', { name: 'Inherit' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(facetimeRow).getByRole('button', { name: 'Inherit (FaceTime Audio)' })).toHaveAttribute('aria-pressed', 'true');
       const imessageRow = screen.getByRole('group', { name: 'iMessage override' }).closest('div.flex');
       expect(within(imessageRow).getByText('Active on this instance')).toBeInTheDocument();
     });
@@ -502,10 +502,10 @@ describe('InstanceFeaturesTab', () => {
       render(<InstanceFeaturesTab />);
 
       const control = await screen.findByRole('group', { name: 'FaceTime Audio override' });
-      fireEvent.click(within(control).getByRole('button', { name: 'On' }));
+      fireEvent.click(within(control).getByRole('button', { name: 'On (FaceTime Audio)' }));
 
       await waitFor(() => expect(mock.updateInstanceFeature).toHaveBeenCalledWith('facetime', true, { silent: true }));
-      expect(within(control).getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(control).getByRole('button', { name: 'On (FaceTime Audio)' })).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('sets a grouped feature override to Off', async () => {
@@ -516,10 +516,10 @@ describe('InstanceFeaturesTab', () => {
       render(<InstanceFeaturesTab />);
 
       const control = await screen.findByRole('group', { name: 'iMessage override' });
-      fireEvent.click(within(control).getByRole('button', { name: 'Off' }));
+      fireEvent.click(within(control).getByRole('button', { name: 'Off (iMessage)' }));
 
       await waitFor(() => expect(mock.updateInstanceFeature).toHaveBeenCalledWith('imessage', false, { silent: true }));
-      expect(within(control).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(control).getByRole('button', { name: 'Off (iMessage)' })).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('clears an explicit override back to Inherit with enabled: null', async () => {
@@ -534,11 +534,11 @@ describe('InstanceFeaturesTab', () => {
       render(<InstanceFeaturesTab />);
 
       const control = await screen.findByRole('group', { name: 'iMessage override' });
-      expect(within(control).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
-      fireEvent.click(within(control).getByRole('button', { name: 'Inherit' }));
+      expect(within(control).getByRole('button', { name: 'Off (iMessage)' })).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(within(control).getByRole('button', { name: 'Inherit (iMessage)' }));
 
       await waitFor(() => expect(mock.updateInstanceFeature).toHaveBeenCalledWith('imessage', null, { silent: true }));
-      expect(within(control).getByRole('button', { name: 'Inherit' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(control).getByRole('button', { name: 'Inherit (iMessage)' })).toHaveAttribute('aria-pressed', 'true');
     });
 
     // Regression: a response that carries grouped features but an

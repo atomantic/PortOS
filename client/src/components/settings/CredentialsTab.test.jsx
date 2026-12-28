@@ -62,6 +62,8 @@ describe('CredentialsTab', () => {
     expect(screen.getByText('Configured')).toBeTruthy();
     expect(screen.getByText('Settings')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open Hugging Face settings' })).toHaveAttribute('href', '/media/image?settings=1');
+    expect(screen.getByRole('link', { name: 'Get a key for Hugging Face' })).toHaveAttribute('href', PAYLOAD.credentials[0].getUrl);
+    expect(screen.getByRole('link', { name: 'Get a key for JIRA' })).toHaveAttribute('href', PAYLOAD.credentials[1].getUrl);
     expect(screen.getByText('Currently unavailable: JIRA')).toBeTruthy();
     expect(screen.queryByText(/hf_/)).toBeNull();
     expect(JSON.stringify(PAYLOAD)).not.toMatch(/hf_this/);
@@ -146,16 +148,16 @@ it('saves and clears a write-only key with immediate feedback and no displayed s
   const input = await screen.findByLabelText('New Hugging Face key');
   expect(input.value).toBe('');
   fireEvent.change(input, { target: { value: 'hf_example' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save key for Hugging Face' }));
   expect(screen.getByRole('status').textContent).toBe('Saving…');
   await waitFor(() => expect(input.value).toBe(''));
   expect(mock.saveCredential).toHaveBeenCalledWith('huggingface', 'hf_example', { silent: true });
-  fireEvent.click(screen.getByRole('button', { name: 'Clear saved key' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Clear saved key for Hugging Face' }));
   const confirmation = () => within(screen.getByRole('group', { name: 'Clear the saved Hugging Face key?' }));
   expect(mock.saveCredential).toHaveBeenCalledTimes(1);
   fireEvent.click(confirmation().getByRole('button', { name: 'Cancel' }));
   expect(mock.saveCredential).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Clear saved key' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Clear saved key for Hugging Face' }));
   fireEvent.click(confirmation().getByRole('button', { name: 'Clear key' }));
   await waitFor(() => expect(mock.saveCredential).toHaveBeenCalledWith('huggingface', '', { silent: true }));
   expect(await screen.findByText('Saved key cleared. External credentials may still apply.')).toBeInTheDocument();
@@ -169,11 +171,11 @@ it('loads a downloaded key file into the write-only draft and saves its contents
   const input = await screen.findByLabelText('New Example Cloud key');
   const keyJson = '{"type":"service_account","project_id":"example-project"}';
   const file = new File([`${keyJson}\n`], 'example-key.json', { type: 'application/json' });
-  fireEvent.change(document.getElementById('credential-example-cloud-file'), { target: { files: [file] } });
+  fireEvent.change(screen.getByLabelText('Open .json key file for Example Cloud'), { target: { files: [file] } });
   await waitFor(() => expect(input.value).toBe(keyJson));
   expect(screen.getByRole('status').textContent).toMatch(/Loaded example-key\.json/);
   expect(screen.queryByText(/example-project/)).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save key for Example Cloud' }));
   await waitFor(() => expect(mock.saveCredential).toHaveBeenCalledWith('example-cloud', keyJson, { silent: true }));
 });
 
