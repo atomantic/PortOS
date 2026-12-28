@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { checkHealth, ensureSchema, query, close } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { mergeIngredients, recoverIngredientMerge, getIngredientMergeHistory, getIngredientMergeReceipt } from '../catalogDB/merge.js';
-import { getIngredient, getIngredientTimestamps, listIngredients, resolveIngredientsByIds, listIngredientRevisions, updateIngredient } from '../catalogDB/ingredients.js';
+import { findIngredientsByName, getIngredient, getIngredientTimestamps, listIngredients, resolveIngredientsByIds, listIngredientRevisions, updateIngredient } from '../catalogDB/ingredients.js';
 import { attachMedia, listMediaForIngredient } from '../catalogDB/media.js';
 import { linkIngredientRelation, listRelationsForIngredient, listRefsForIngredient, listSourcesForIngredient } from '../catalogDB/refs.js';
 import { exportSliceForRef, getCatalogFacets, getCatalogStats } from '../catalogDB/facets.js';
@@ -33,6 +33,21 @@ async function pair() {
       VALUES ($1, $2, $3, $4::jsonb)`, [`rev-${randomUUID()}`, id, name, JSON.stringify(payload)]);
   }
   return { sourceId, survivorId, fieldChoices: { '/name': 'survivor', '/payload/description': 'source' } };
+}
+async function placePair(survivorAliases = []) {
+  const sourceId = `merge-test-${randomUUID()}`;
+  const survivorId = `merge-test-${randomUUID()}`;
+  ids.push(sourceId, survivorId);
+  for (const [id, name, payload] of [
+    [sourceId, 'Harbor', { locked: false, description: 'Pier edge' }],
+    [survivorId, 'Old Harbor', { locked: false, description: 'Waterfront', aliases: survivorAliases }],
+  ]) {
+    await query(`INSERT INTO catalog_ingredients (id, type, name, payload, origin_instance_id)
+      VALUES ($1, 'place', $2, $3::jsonb, 'example-local-instance')`, [id, name, JSON.stringify(payload)]);
+    await query(`INSERT INTO catalog_ingredient_revisions (id, ingredient_id, name, payload)
+      VALUES ($1, $2, $3, $4::jsonb)`, [`rev-${randomUUID()}`, id, name, JSON.stringify(payload)]);
+  }
+  return { sourceId, survivorId, fieldChoices: { '/name': 'survivor', '/payload/description': 'survivor' } };
 }
 async function apply(input) {
   const preview = await mergeIngredients(input);
@@ -353,5 +368,21 @@ describe.skipIf(!ready)('recoverable local catalog merge', () => {
     const result = await apply(input);
     await updateIngredient(input.survivorId, { payload: { ...(await getIngredient(input.survivorId)).payload, locked: true } });
     await expect(recoverIngredientMerge(result.id)).rejects.toMatchObject({ code: 'CATALOG_INGREDIENT_LOCKED' });
+  });
+
+  it('keeps the absorbed name of a merged place as an alias through later edits and lookups', async () => {
+    const { sourceId, survivorId, fieldChoices } = await placePair();
+    await apply({ sourceId, survivorId, fieldChoices });
+    expect((await getIngredient(survivorId)).payload.aliases).toEqual(['Harbor']);
+    await updateIngredient(survivorId, { payload: { ...(await getIngredient(survivorId)).payload, description: 'edited' } });
+    expect((await getIngredient(survivorId)).payload.aliases).toEqual(['Harbor']);
+    expect((await findIngredientsByName('place', ['Harbor'])).map(row => row.id)).toEqual([survivorId]);
+  });
+
+  it('refuses a place merge whose combined aliases exceed the capacity', async () => {
+    const aliases = Array.from({ length: 12 }, (_, i) => `Alias ${i}`);
+    const { sourceId, survivorId, fieldChoices } = await placePair(aliases);
+    await expect(mergeIngredients({ sourceId, survivorId, fieldChoices, dryRun: true }))
+      .rejects.toThrow('exceeds the supported capacity');
   });
 });

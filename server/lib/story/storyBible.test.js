@@ -1142,6 +1142,12 @@ describe('storyBible — sanitizePlace', () => {
     expect(sanitizePlace({ slugline: 'INT. BAR — NIGHT' }).slugline).toBe('INT. BAR — NIGHT');
   });
 
+  it('keeps aliases only when present, so alias-free places keep their shape', () => {
+    expect(sanitizePlace({ name: 'Harbor' })).not.toHaveProperty('aliases');
+    expect(sanitizePlace({ name: 'Harbor', aliases: [] })).not.toHaveProperty('aliases');
+    expect(sanitizePlace({ name: 'Old Harbor', aliases: ['Harbor'] }).aliases).toEqual(['Harbor']);
+  });
+
   it('preserves all fields and caps lengths', () => {
     const out = sanitizePlace({
       slugline: 'INT. BAR — NIGHT',
