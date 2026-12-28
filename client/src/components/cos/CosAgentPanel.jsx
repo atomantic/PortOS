@@ -17,7 +17,7 @@ import TerminalCoSPanel from './TerminalCoSPanel';
 import StatusIndicator from './StatusIndicator';
 import StatusBubble, { StatusPill, isGenericStatusMessage } from './StatusBubble';
 import EventLog from './EventLog';
-import CosStatsCards from './CosStatsCards';
+import CosStatsCards, { CosDaemonControls } from './CosStatsCards';
 
 // Three.js-based avatars lazy-loaded so the 3D stack isn't bundled unless the
 // user's chosen avatar style actually needs it. `core` is a plain 2D canvas
@@ -89,7 +89,7 @@ function Avatar({ avatarStyle, agentState, speaking, riggedAvatars, background =
 export function CosStatusPlaceholder({ failed, onRetry }) {
   if (failed) {
     return (
-      <div role="alert" className="p-3 text-sm text-gray-400">
+      <div role="alert" className="p-3 text-sm text-port-text-muted">
         Could not load {WORKSPACES.chiefOfStaff.label} status.
         <button type="button" onClick={onRetry} className="ml-2 text-port-accent">Retry {WORKSPACES.chiefOfStaff.label} status</button>
       </div>
@@ -115,7 +115,7 @@ function MobilePanelToggle({ status, agentState, collapsed, onToggle, controls, 
         <span className="text-base font-bold" style={COS_TITLE_STYLE}>{WORKSPACES.chiefOfStaff.label}</span>
         <StatusIndicator running={status?.running} paused={status?.paused} />
       </div>
-      <div className="flex items-center gap-1.5 text-gray-400">
+      <div className="flex items-center gap-1.5 text-port-text-muted">
         <StateLabel state={agentState} compact />
         {collapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
       </div>
@@ -148,7 +148,7 @@ function TerminalPanel({ cos, desktopCollapsed, onToggleDesktop, desktopToggleRe
             ref={desktopToggleRef}
             type="button"
             onClick={onToggleDesktop}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute top-2 right-2 z-10 p-1.5 text-gray-500 hover:text-white transition-colors rounded-md hover:bg-white/5"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute top-2 right-2 z-10 p-1.5 text-port-text-muted hover:text-port-text transition-colors rounded-md hover:bg-port-card/60"
             aria-label={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
             title={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
           >
@@ -207,7 +207,7 @@ function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobi
         ref={desktopToggleRef}
         type="button"
         onClick={onToggleDesktop}
-        className="min-h-[44px] min-w-[44px] items-center justify-center hidden cos-wide:flex absolute top-2 right-2 z-20 p-1.5 text-gray-500 hover:text-white transition-colors rounded-md hover:bg-white/5"
+        className="min-h-[44px] min-w-[44px] items-center justify-center hidden cos-wide:flex absolute top-2 right-2 z-20 p-1.5 text-port-text-muted hover:text-port-text transition-colors rounded-md hover:bg-port-card/60"
         aria-label={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
         title={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
       >
@@ -276,6 +276,7 @@ function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobi
           {/* Desktop Stats Grid - integrated into CoS sidebar (matches mobile compressed layout) */}
           <div className="hidden cos-wide:grid grid-cols-2 gap-1.5 w-full min-w-0 mt-3 relative z-10">
             <CosStatsCards cos={cos} variant="sidebar" />
+            <CosDaemonControls cos={cos} className="col-span-2" />
           </div>
 
           {status?.running && (
@@ -288,6 +289,7 @@ function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobi
         {/* Mobile Stats Grid - shows core stats in compact 2-column layout */}
         <div className={`${hasCanvasAvatar ? 'ml-[46%] w-[54%] flex-none self-start content-start' : 'flex-1 content-center'} grid grid-cols-2 gap-1.5 p-2 cos-wide:hidden relative z-10`}>
           <CosStatsCards cos={cos} variant="sidebar" />
+          <CosDaemonControls cos={cos} className="col-span-2" />
         </div>
       </div>
     </div>

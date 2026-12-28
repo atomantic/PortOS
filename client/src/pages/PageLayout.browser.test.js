@@ -245,6 +245,70 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
     } finally { await page.close(); }
   });
 
+  it.each([
+    ['dashboard', 1280, 800, true],
+    ['dashboard', 390, 844, true],
+    ['dashboard', 320, 568, true],
+    ['tasks', 1280, 800, true],
+    ['dashboard', 1280, 800, false],
+    ['dashboard', 320, 568, false],
+    ['tasks', 1280, 800, false],
+  ])('fits CoS %s controls at %sx%s when running is %s', async (tab, width, height, running) => {
+    const page = await fixture.browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+    try {
+      await page.route('**/api/**', route => {
+        const key = new URL(route.request().url()).pathname.slice(4);
+        const json = key === '/cos'
+          ? { ...responses[key], running, stats: { tasksCompleted: 12345 } }
+          : Object.hasOwn(responses, key) ? responses[key] : {};
+        return route.fulfill({ json });
+      });
+      await page.goto(`${fixture.origin}layout-test?route=/cos/${tab}`, { waitUntil: 'domcontentloaded' });
+      if (tab === 'dashboard' && width === 1280) {
+        await page.getByRole('button', { name: 'Collapse Call rail' }).waitFor();
+      }
+      const group = page.getByRole('group', { name: 'Chief of Staff controls', exact: true });
+      await group.waitFor();
+      const actions = running ? ['Pause Chief of Staff scheduling', 'Stop Chief of Staff agent'] : ['Start Chief of Staff agent'];
+      const [first, second] = await Promise.all(actions.map(name => group.getByRole('button', { name }).boundingBox()));
+      const bounds = await group.boundingBox();
+      const layout = await group.evaluate(el => {
+        const layout = el.parentElement;
+        return {
+          scrollWidth: layout.scrollWidth,
+          clientWidth: layout.clientWidth,
+          pageScrollWidth: document.documentElement.scrollWidth,
+        };
+      });
+
+      expect(layout.scrollWidth).toBe(layout.clientWidth);
+      expect(layout.pageScrollWidth).toBe(width);
+      expect(first.x).toBeCloseTo(bounds.x, 0);
+      if (running) {
+        expect(second.y).toBeCloseTo(first.y, 0);
+        expect(second.x).toBeGreaterThan(first.x + first.width);
+        expect(second.x + second.width).toBeCloseTo(bounds.x + bounds.width, 0);
+      } else {
+        expect(first.width).toBeCloseTo(bounds.width, 0);
+      }
+
+      const learning = await page.getByRole('button', { name: /^Learning:/ }).boundingBox();
+      const done = await page.getByRole('group', { name: 'Done: 12,345' }).boundingBox();
+      if (tab === 'dashboard' && width === 1280) {
+        expect(learning.y).toBeCloseTo(done.y, 0);
+        const statusRow = page.getByRole('region', { name: 'Chief of Staff status', exact: true });
+        const status = await statusRow.getByText(running ? 'Running' : 'Stopped', { exact: true }).boundingBox();
+        expect(status.y).toBeGreaterThanOrEqual(bounds.y);
+        expect(status.y + status.height).toBeLessThanOrEqual(bounds.y + bounds.height);
+      } else if (tab === 'tasks') {
+        expect(learning.width).toBeCloseTo(bounds.width, 0);
+        expect(learning.y + learning.height).toBeLessThan(bounds.y);
+      } else {
+        expect(learning.width).toBeCloseTo(bounds.width, 0);
+      }
+    } finally { await page.close(); }
+  });
+
   it('keeps multi-tab strips scrollable and labeled at 375px phone width with edge fades and conditional chevrons', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce' });
     try {

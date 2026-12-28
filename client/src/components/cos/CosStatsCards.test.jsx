@@ -1,19 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
-import CosStatsCards from './CosStatsCards';
+import CosStatsCards, { CosDaemonControls } from './CosStatsCards';
 
 // Sub-labels on tinted Queue/Agent controls must use text-port-text to clear WCAG AA 4.5:1 across all themes.
-describe('CosStatsCards sidebar control labels', () => {
+describe('CosDaemonControls labels and grouping', () => {
   it('uses text-port-text on running Queue and Agent sub-labels', () => {
     const cos = { status: { running: true, paused: false }, activeAgentCount: 0, pendingTaskCount: 0 };
     render(
       <MemoryRouter>
-        <CosStatsCards cos={cos} variant="sidebar" />
+        <CosDaemonControls cos={cos} />
       </MemoryRouter>
     );
+    const controls = within(screen.getByRole('group', { name: 'Chief of Staff controls' }));
+    expect(controls.getAllByRole('button')).toHaveLength(2);
     for (const name of ['Queue', 'Agent']) {
-      const label = screen.getByText(name);
+      const label = controls.getByText(name);
       expect(label.className).toContain('text-port-text');
       expect(label.className).not.toContain('text-port-text-muted');
       expect(label.className).not.toContain('text-gray-600');
@@ -24,11 +26,23 @@ describe('CosStatsCards sidebar control labels', () => {
     const cos = { status: { running: false, paused: false }, activeAgentCount: 0, pendingTaskCount: 0 };
     render(
       <MemoryRouter>
-        <CosStatsCards cos={cos} variant="sidebar" />
+        <CosDaemonControls cos={cos} />
       </MemoryRouter>
     );
-    const label = screen.getByText('Agent');
+    const controls = within(screen.getByRole('group', { name: 'Chief of Staff controls' }));
+    expect(controls.getAllByRole('button')).toEqual([controls.getByRole('button', { name: 'Start Chief of Staff agent' })]);
+    const label = controls.getByText('Agent');
     expect(label.className).toContain('text-port-text');
     expect(label.className).not.toContain('text-port-success/80');
+  });
+});
+
+describe('CosStatsCards', () => {
+  it.each([[true, 12345, '12,345'], [false, undefined, '0']])('formats Done when running is %s', (running, tasksCompleted, formatted) => {
+    const cos = { status: { running, stats: { tasksCompleted } }, activeAgentCount: 0, pendingTaskCount: 0 };
+    render(<MemoryRouter><CosStatsCards cos={cos} variant="sidebar" /></MemoryRouter>);
+
+    expect(screen.getByRole('group', { name: `Done: ${formatted}` })).toHaveTextContent(formatted);
+    expect(screen.queryByRole('group', { name: 'Chief of Staff controls' })).not.toBeInTheDocument();
   });
 });

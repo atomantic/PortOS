@@ -1,8 +1,4 @@
-/**
- * The Chief of Staff stat tiles (Active, Pending, Done, Issues, Learning) in the four layouts the page uses, plus the queue and daemon controls the sidebar and the dashboard carry.
- *
- * One list serves every placement so a tile change cannot drift between them: `sidebar` is the avatar panel's compact grid with the Pause/Resume/Stop/Start buttons, `dashboard` is the same set as the dashboard's status row (the dashboard renders no avatar panel), `collapsed` is the four-tile grid under the mobile header when the desktop rail is collapsed, and `bar` is the mini row the ascii/terminal avatar keeps in the content panel.
- */
+import { formatCount } from '../../lib/formatters.js';
 import { useNavigate } from '../../lib/router/index.js';
 import { Play, Pause, Square, Clock, CheckCircle, AlertCircle, Cpu, Brain } from '../icons';
 import StatCard from '../ui/StatCard';
@@ -12,6 +8,15 @@ const ICON_SIZE = {
   compact: 'w-4 h-4',
   mini: 'w-3 h-3 sm:w-4 sm:h-4 lg:w-5 lg:h-5',
 };
+
+export function CosDaemonControls({ cos, className = '' }) {
+  const { status, handleStart, handleStop, handlePause, handleResume } = cos;
+  return (
+    <div role="group" aria-label="Chief of Staff controls" className={`grid gap-1.5 ${status?.running ? 'grid-cols-2' : 'grid-cols-1'} ${className}`}>
+      <QueueControls status={status} onStart={handleStart} onStop={handleStop} onPause={handlePause} onResume={handleResume} />
+    </div>
+  );
+}
 
 function QueueControls({ status, onStart, onStop, onPause, onResume }) {
   if (!status?.running) {
@@ -109,7 +114,8 @@ export default function CosStatsCards({ cos, variant }) {
       />
       <StatCard
         label="Done"
-        value={status?.stats?.tasksCompleted || 0}
+        value={formatCount(status?.stats?.tasksCompleted ?? 0)}
+        valueClass="text-port-text [overflow-wrap:anywhere]"
         icon={<CheckCircle className={`${iconSize} text-port-success`} />}
         {...sizeProp}
       />
@@ -135,17 +141,8 @@ export default function CosStatsCards({ cos, variant }) {
           onClick={() => navigate('/cos/learning')}
           value={learningRate ?? (bar ? '—' : 'No data')}
           icon={<Brain className={bar ? iconSize : 'w-4 h-4'} />}
-          className={bar || variant === 'dashboard' ? undefined : 'hidden lg:flex'}
+          className={variant === 'sidebar' ? 'hidden cos-wide:flex col-span-2' : undefined}
           {...sizeProp}
-        />
-      )}
-      {(variant === 'sidebar' || variant === 'dashboard') && (
-        <QueueControls
-          status={status}
-          onStart={cos.handleStart}
-          onStop={cos.handleStop}
-          onPause={cos.handlePause}
-          onResume={cos.handleResume}
         />
       )}
     </>

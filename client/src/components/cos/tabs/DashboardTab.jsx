@@ -1,4 +1,4 @@
-import CosStatsCards from '../CosStatsCards';
+import CosStatsCards, { CosDaemonControls } from '../CosStatsCards';
 import { CosStatusPlaceholder } from '../CosAgentPanel';
 import StateLabel from '../StateLabel';
 import StatusIndicator from '../StatusIndicator';
@@ -46,9 +46,12 @@ export default function DashboardTab({ cos }) {
           ) : <CosStatusPlaceholder failed={statusReadFailed} onRetry={fetchData} />}
         </div>
         {statusKnown && (
-          <div className="cos-dashboard__stats" data-running={status.running ? 'true' : 'false'}>
-            <CosStatsCards cos={cos} variant="dashboard" />
-          </div>
+          <>
+            <CosDaemonControls cos={cos} className="cos-dashboard__controls" />
+            <div className="cos-dashboard__stats">
+              <CosStatsCards cos={cos} variant="dashboard" />
+            </div>
+          </>
         )}
       </section>
       <div className="cos-dashboard__grid">
