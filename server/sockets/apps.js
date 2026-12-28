@@ -175,9 +175,10 @@ export const registerAppHandlers = (socket, io) => {
           emitToOperatorsOn(io, 'app:standardize:error', { appId: app.id, message: flow.error });
           return;
         }
-        const { processes } = flow.result;
-        if (processes) {
-          await appsService.updateApp(data.appId, { pm2ProcessNames: processes.map(p => p.name) });
+        const { filesModified, processes, pm2ProcessNames, uiPort, devUiPort, apiPort, pm2Home } = flow.result;
+        if (filesModified?.includes('ecosystem.config.cjs')) {
+          const updated = await appsService.updateApp(app.id, { processes, pm2ProcessNames, uiPort, devUiPort, apiPort, pm2Home });
+          if (updated) appsService.notifyAppsChanged('standardize', app.id);
         }
 
         emitToOperatorsOn(io, 'app:standardize:complete', { appId: app.id, success: true, result: flow.result });

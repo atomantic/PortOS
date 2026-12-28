@@ -9,7 +9,8 @@ import { runPromptThroughProvider } from './promptRunner.js';
 import { getReservedPorts, getAllApps } from './apps.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { usesAppLifecycle, usesPm2 } from './appProcessTypes.js';
-import { isStandardizable } from './streamingDetect.js';
+import { isStandardizable, parseEcosystemFromPath } from './streamingDetect.js';
+import { deriveUiPort } from '../lib/ecosystemProcessPorts.js';
 import { getListeningPorts } from '../lib/platform.js';
 import { isBrowserUnsafePort } from '../lib/browserUnsafePorts.js';
 import { DEFAULT_PORT_RANGE_START } from './ports.js';
@@ -778,7 +779,8 @@ export async function applyStandardization(
  * Resolves to the terminal outcome the caller should report as
  * `standardize:complete`:
  *   - `{ success: false, error }` on any failed step
- *   - `{ success: true, result: { backupBranch, filesModified, processes } }`
+ *   - `{ success: true, result: { backupBranch, filesModified, filesPreserved } }`,
+ *     plus parsed app metadata when ecosystem.config.cjs was written.
  *
  * @param {string} repoPath - Absolute path to the repo being standardized
  * @param {string|null} providerId - Optional AI provider id (else the active one)
@@ -853,6 +855,29 @@ export async function runStandardizeFlow(
     return { success: false, error: result.errors.join(', ') };
   }
 
+  let metadata;
+  if (result.filesModified.includes('ecosystem.config.cjs')) {
+    try {
+      const { processes, pm2Home } = await parseEcosystemFromPath(repoPath, { ecosystemFile: 'ecosystem.config.cjs' });
+      if (processes.length === 0) throw new Error('No processes found');
+      const uiPort = processes.find(p => p.ports?.ui)?.ports.ui ?? null;
+      const devUiPort = processes.find(p => p.ports?.devUi)?.ports.devUi ?? null;
+      const apiPort = processes.find(p => p.ports?.api)?.ports.api ?? null;
+      metadata = {
+        processes,
+        pm2ProcessNames: processes.map(p => p.name),
+        uiPort: deriveUiPort(uiPort, apiPort, devUiPort),
+        devUiPort,
+        apiPort,
+        pm2Home
+      };
+    } catch (err) {
+      const error = `Could not read the written ecosystem.config.cjs: ${err.message}`;
+      emit('apply', 'error', { message: error });
+      return { success: false, error };
+    }
+  }
+
   const preserved = result.filesPreserved || [];
   emit('apply', 'done', {
     message: preserved.length
@@ -871,7 +896,7 @@ export async function runStandardizeFlow(
       backupBranch: backupResult.branch || null,
       filesModified: result.filesModified,
       filesPreserved: preserved,
-      processes: analysis.proposedChanges.processes
+      ...metadata
     }
   };
 }
