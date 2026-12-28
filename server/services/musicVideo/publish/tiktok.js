@@ -110,15 +110,16 @@ const extractKnownExclusions = (payload) => mergeIdSets(
 
 /**
  * A genuinely complete pre-submit snapshot of the account's content list.
- * Returns null if no complete snapshot was provided or if the snapshot is
- * marked incomplete/failed or contains unparseable entries.
+ * Returns null if no complete snapshot was provided, if explicit completeness
+ * (`complete: true` / `preSubmitVideoIdsComplete: true`) is not asserted, or
+ * if the snapshot contains unparseable entries.
  */
 const extractCompletePreSubmitSnapshot = (payload) => {
   if (payload?.preSubmitSnapshot != null) {
     if (payload.preSubmitSnapshot.complete !== true) return null;
     return collectIdsFromIterable(payload.preSubmitSnapshot.ids, { strict: true });
   }
-  if (payload?.preSubmitVideoIds != null && payload?.preSubmitVideoIdsComplete !== false) {
+  if (payload?.preSubmitVideoIds != null && payload?.preSubmitVideoIdsComplete === true) {
     return collectIdsFromIterable(payload.preSubmitVideoIds, { strict: true });
   }
   return null;

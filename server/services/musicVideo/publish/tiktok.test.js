@@ -270,7 +270,7 @@ describe('TikTok submit post identity', () => {
     expect(page.listenerCount('response')).toBe(0);
   });
 
-  it('waits for the fresh post by excluding pre-submit row IDs, even with an identical caption', async () => {
+  it('waits for the fresh post by excluding pre-submit row IDs when explicitly marked complete, even with an identical caption', async () => {
     const caption = 'Night Drive official cut #synthwave';
     const page = submitPage({
       initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption }],
@@ -280,8 +280,39 @@ describe('TikTok submit post identity', () => {
     const result = await tiktokAdapter.submit(page, {
       caption: `${caption}\nSecond line`,
       preSubmitVideoIds: ['https://www.tiktok.com/@me/video/111111'],
+      preSubmitVideoIdsComplete: true,
     });
     expect(result).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
+  });
+
+  it('treats legacy preSubmitVideoIds without explicit preSubmitVideoIdsComplete: true strictly as known exclusions', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const omittedCompletePage = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+    });
+    expect(await tiktokAdapter.submit(omittedCompletePage, {
+      caption,
+      preSubmitVideoIds: ['111111'],
+    })).toEqual({ url: null });
+
+    const falseCompletePage = submitPage({
+      initialPosts: [
+        { href: 'https://www.tiktok.com/@me/video/111111', caption },
+        { href: 'https://www.tiktok.com/@me/video/333333', caption },
+      ],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+    });
+    expect(await tiktokAdapter.submit(falseCompletePage, {
+      caption,
+      preSubmitVideoIds: ['111111'],
+      preSubmitVideoIdsComplete: false,
+    })).toEqual({ url: null });
   });
 
   it('waits for the fresh post using row creation timestamp evidence, ignoring an older post with an identical caption', async () => {
@@ -342,6 +373,7 @@ describe('TikTok submit post identity', () => {
     const result = await tiktokAdapter.submit(page, {
       caption: 'Night Drive official cut',
       preSubmitVideoIds: ['111111'],
+      preSubmitVideoIdsComplete: true,
     });
     expect(result).toEqual({ url: null });
   });
@@ -441,6 +473,7 @@ describe('TikTok submit post identity', () => {
     expect(await tiktokAdapter.submit(ambiguousRowsPage, {
       caption,
       preSubmitVideoIds: ['111111'],
+      preSubmitVideoIdsComplete: true,
     })).toEqual({ url: null });
   });
 
