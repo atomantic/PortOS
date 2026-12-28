@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { shortsAdapter, youtubeAdapter } from './youtube.js';
 
-function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, link = null, thumbnailInput = false, published = true, radioChecked = true, menuOpensOnClick = 1, panelsSlow = false } = {}) {
+function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, link = null, thumbnailInput = false, published = true, radioChecked = true, menuOpensOnClick = 1, panelsSlow = false, category = 'Music' } = {}) {
   const log = [];
   let menuClicks = 0;
   let visibilityWaits = 0;
@@ -37,18 +37,18 @@ function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, 
     locator: (sel) => element(sel),
     evaluate: async (_fn, arg) => {
       if (typeof arg === 'string' && arg.includes('category')) { menuClicks += 1; log.push(['openMenu']); return undefined; }
-      if (arg === 'Music') return true;
+      if (arg === category) return true;
       if (typeof arg === 'string' && arg.startsWith('(https?')) return link;
       return undefined;
     },
     waitForFunction: async (_fn, arg) => {
-      if (arg === 'Music') { if (menuClicks < menuOpensOnClick) throw new Error('Timeout'); return; }
+      if (arg === category) { if (menuClicks < menuOpensOnClick) throw new Error('Timeout'); return; }
       if (!published) throw new Error('timeout');
     },
   };
 }
 
-const payload = { title: 'Song', description: 'About', video: { path: '/v/song.mp4' }, tags: ['a', 'b'] };
+const payload = { title: 'Song', description: 'About', video: { path: '/v/song.mp4' }, tags: ['a', 'b'], category: 'Music' };
 const clicked = (page) => page.log.filter(([kind]) => kind === 'click').map(([, sel]) => sel);
 
 describe.each([['YouTube', youtubeAdapter], ['YouTube Shorts', shortsAdapter]])('%s adapter', (label, adapter) => {
@@ -91,6 +91,20 @@ describe.each([['YouTube', youtubeAdapter], ['YouTube Shorts', shortsAdapter]])(
       return el;
     };
     await expect(adapter.prepare(page, { ...payload, youtubeAiDisclosure: 'yes' })).rejects.toThrow(/set AI disclosure to yes/);
+  });
+
+  it.each([['Film & Animation'], ['Music']])('sets the %s category from the payload', async (category) => {
+    const page = fakePage({ category });
+    await adapter.prepare(page, { ...payload, category });
+    expect(page.log).toContainEqual(['openMenu']);
+  });
+
+  it('leaves the channel category alone when the payload names none', async () => {
+    const { category, ...withoutCategory } = payload;
+    const page = fakePage();
+    await adapter.prepare(page, withoutCategory);
+    expect(page.log.some(([kind]) => kind === 'openMenu')).toBe(false);
+    expect(page.log).toContainEqual(['setFiles', 'input[type=file][name=Filedata]', '/v/song.mp4']);
   });
 
   it('waits for a slow category menu and reopens it once when it never shows', async () => {

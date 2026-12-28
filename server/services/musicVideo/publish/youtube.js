@@ -99,7 +99,8 @@ function adapter(label) {
         await page.keyboard.insertText(`${payload.tags.join(', ')},`);
       });
     }
-    await step(label, 'set the Music category', () => selectDropdownItem(page, 'ytcp-form-select#category ytcp-dropdown-trigger', 'Music'));
+    // A payload without a category (another timeline's release) leaves the channel's default.
+    if (payload.category) await step(label, `set the ${payload.category} category`, () => selectDropdownItem(page, 'ytcp-form-select#category ytcp-dropdown-trigger', payload.category));
     await step(label, 'go to Video elements', () => page.locator('#next-button').click({ timeout: T }));
     let captions = false;
     const leftForYou = [];

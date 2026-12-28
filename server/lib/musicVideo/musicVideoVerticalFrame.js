@@ -130,7 +130,8 @@ export function masterBurnsOverlayLyrics(project) {
 export function defaultVerticalFrameOptions(project) {
   const title = String(project?.titleCard?.title || project?.title || project?.name || '').trim().slice(0, 120);
   const artist = String(project?.titleCard?.artist || project?.artistName || '').trim();
-  const subtitle = (artist ? `${artist} · Official Music Video` : 'Official Music Video').slice(0, 160);
+  // A Film or Timeline release is not a music video and has no artist line to add: its header starts empty.
+  const subtitle = project?.source?.timelineId ? '' : (artist ? `${artist} · Official Music Video` : 'Official Music Video').slice(0, 160);
   const hasLyrics = projectTimedLyricLines(project).length > 0;
   // Avoid duplicating lyrics if the 16:9 master already renders overlay lyrics; enable by default when the master is lyric-free.
   const showLyrics = hasLyrics && !masterBurnsOverlayLyrics(project);

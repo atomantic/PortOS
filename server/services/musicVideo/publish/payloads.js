@@ -11,7 +11,7 @@ import { chaptersText } from '../../../lib/primitives/chapterTimes.js';
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
 import { suggestDistrokidGenres } from '../../../lib/distrokidGenres.js';
 import { kitCutWindows, latestSunoHookStartSec, suggestSocialCuts } from '../socialCuts.js';
-import { crossLinkLines, crossLinksEnabled, releaseLinkUrl, releaseLinks } from '../../../lib/musicVideo/musicVideoCrossLinks.js';
+import { crossLinkLines, crossLinkVideoLabel, crossLinksEnabled, releaseLinkUrl, releaseLinks } from '../../../lib/musicVideo/musicVideoCrossLinks.js';
 
 const TITLE_LIMITS = { youtube: 100, shorts: 100, reddit: 300, stackerNews: 80, substack: 100 };
 const DEFAULT_SUBREDDIT = 'aivideo';
@@ -116,9 +116,9 @@ function youtubeDescription(kit, options) {
 
 const SUNO_CAPTION_MAX = 500;
 /** The Suno caption: the story's lead, the video, then the other posts while they fit (a link is never cut). */
-function sunoCaption(kit, options) {
+function sunoCaption(kit, options, videoLabel) {
   const video = fullVideoUrl(kit);
-  const tail = video ? `Music video: ${video}` : '';
+  const tail = video ? `${videoLabel}: ${video}` : '';
   const lead = text(kit.copy?.youtube?.description).split(/\n\s*\n/)[0] || '';
   let caption = [lead.slice(0, Math.max(0, SUNO_CAPTION_MAX - tail.length - 1)), tail].filter(Boolean).join(' ');
   const links = otherPosts(kit, options, caption, { exclude: ['suno', 'youtube'], always: video ? ['youtube'] : [] });
@@ -208,6 +208,15 @@ function linksComment(kit, options, self) {
   return { firstComment: lines.join('\n') || null, crossLinks: [...lead.map((l) => l.target), ...others.carried] };
 }
 
+/**
+ * The YouTube category a post names: Music for a music video, Film & Animation for a film release, and none
+ * for another timeline's release, so the channel's own default stands.
+ */
+function youtubeCategory(project) {
+  if (!project?.source?.timelineId) return { category: 'Music' };
+  return project.source.kind === 'film' ? { category: 'Film & Animation' } : {};
+}
+
 function youtubeDisclosure(options) {
   const { youtubeAiDisclosure } = options;
   return youtubeAiDisclosure === 'yes' || youtubeAiDisclosure === 'no' ? { youtubeAiDisclosure } : {};
@@ -223,6 +232,7 @@ const BUILDERS = {
       ...youtubeDescription(kit, options),
       ...youtubeDisclosure(options),
       tags: (kit.copy?.youtube?.tags || []).map(text).filter(Boolean),
+      ...youtubeCategory(project),
       thumbnail: youtubeThumbnailFile(kit),
       captions: kit.captionsFilename ? { dir: 'videos', name: kit.captionsFilename } : null,
     };
@@ -231,7 +241,7 @@ const BUILDERS = {
     const cut = pickVerticalCut(project, options);
     const url = fullVideoUrl(kit);
     const description = [text(kit.copy?.shorts?.description), url && !text(kit.copy?.shorts?.description).includes(url) ? `Full video: ${url}` : ''].filter(Boolean).join('\n\n');
-    return { video: { dir: 'videos', name: cut.filename }, title: requireTitle('shorts', text(kit.copy?.shorts?.title)), description, ...youtubeDisclosure(options), tags: [], thumbnail: null, captions: null };
+    return { video: { dir: 'videos', name: cut.filename }, title: requireTitle('shorts', text(kit.copy?.shorts?.title)), description, ...youtubeCategory(project), ...youtubeDisclosure(options), tags: [], thumbnail: null, captions: null };
   },
   tiktok: (project, kit, options = {}) => {
     const cut = pickVerticalCut(project, options);
@@ -327,7 +337,7 @@ const BUILDERS = {
     const song = songUrl(kit, options);
     // The adapter finds the song's own menu by its id, so the URL must carry it.
     if (!/^https:\/\/(www\.)?suno\.com\/song\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(song)) throw missing('Give the Suno song URL to publish (suno.com/song/… or a suno.com/s/… share link)');
-    return { songUrl: song, ...sunoCaption(kit, options), cover: releaseCover(kit), pin: options.pin !== false };
+    return { songUrl: song, ...sunoCaption(kit, options, crossLinkVideoLabel(project)), cover: releaseCover(kit), pin: options.pin !== false };
   },
   // A Suno Hook (#10375): the vertical cut set to a window of the project's song.
   sunoHook: (project, kit, options = {}) => {
@@ -509,6 +519,7 @@ export function publishPreviewParts(platform, project, payload) {
       break;
   }
   if (platform === 'youtube' || platform === 'shorts') {
+    add('Category', p.category);
     add('AI disclosure', p.youtubeAiDisclosure ? yesNo(p.youtubeAiDisclosure === 'yes') : 'Leave unchanged in YouTube Studio');
   }
   return rows;
