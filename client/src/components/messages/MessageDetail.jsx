@@ -20,78 +20,71 @@ import { supportedMessageActions } from './messageActionCapabilities';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { isGmailMessage } from '../../lib/aiPrivate';
 
-// Any src/href/poster/url()/@import that points at a remote http(s) or
-// protocol-relative (`//host/...`) resource — the load vectors a tracking
-// pixel or remote stylesheet rides in on. Used only to decide whether to show
-// the "remote images blocked" notice; the CSP meta below is what actually
-// blocks the fetch (for every scheme, including a bare `//`), regardless of
-// what this matches.
+// Detect remote images and styles for the opt-in notice. The iframe's CSP
+// controls what the browser can load independently of this heuristic.
 const REMOTE_REF_RE = /(?:<(?:img|source|video)\b[^>]*\bsrc\s*=\s*["']?(?:https?:)?\/\/)|(?:<link\b[^>]*\bhref\s*=\s*["']?(?:https?:)?\/\/)|(?:\burl\(\s*["']?(?:https?:)?\/\/)|(?:@import\s+(?:url\()?["']?(?:https?:)?\/\/)|(?:\bposter\s*=\s*["']?(?:https?:)?\/\/)/i;
 
-// `default-src 'none'` blocks every fetch the sanitizer regex above doesn't
-// catch (background-image, @import, <link>, <source>, <video poster>, …);
-// img-src only widens to https: once the user opts in for this message, and
-// stays data:/cid: (inline + attachment-referenced) otherwise.
-const buildContentSecurityPolicy = (allowRemote) =>
-  `default-src 'none'; img-src data: cid:${allowRemote ? ' https:' : ''}; style-src 'unsafe-inline'; font-src data:`;
+const BLOCKED_EMAIL_TAGS = 'base, embed, fencedframe, frame, frameset, iframe, link, math, meta, object, portal, script, svg, template';
+const BLOCKED_EMAIL_ATTRIBUTES = new Set(['attributionsrc', 'ping', 'referrerpolicy']);
+const EMAIL_URL_ATTRIBUTES = new Set(['action', 'formaction', 'href', 'src']);
 
-/**
- * Renders HTML email content in a sandboxed iframe.
- * Strips scripts, sets sandbox restrictions, blocks remote loads (images,
- * stylesheets, @import) behind a CSP until the user opts in per message, and
- * auto-resizes to content height.
- */
+function sanitizeEmailHtml(html) {
+  // Template parsing is inert. Discard sender-controlled metadata and embedded
+  // documents here, then move the sanitized nodes without parsing them again.
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const { content } = template;
+  content.querySelectorAll(BLOCKED_EMAIL_TAGS).forEach(node => node.remove());
+  for (const node of content.querySelectorAll('*')) {
+    for (const { name, value } of Array.from(node.attributes)) {
+      if (name.startsWith('on') || BLOCKED_EMAIL_ATTRIBUTES.has(name) ||
+          (EMAIL_URL_ATTRIBUTES.has(name) && URL.parse(value)?.protocol === 'javascript:')) {
+        node.removeAttribute(name);
+      }
+    }
+  }
+  return content;
+}
+
+const buildContentSecurityPolicy = (allowRemote) =>
+  `default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; img-src data: cid:${allowRemote ? ' https:' : ''}; style-src 'unsafe-inline'; font-src data:`;
+
 function SafeHtmlBody({ html }) {
   const iframeRef = useRef(null);
-  const [allowRemote, setAllowRemote] = useState(false);
+  const [allowedHtml, setAllowedHtml] = useState(null);
+  const allowRemote = allowedHtml === html;
   const hasRemoteRefs = useMemo(() => REMOTE_REF_RE.test(html || ''), [html]);
 
-  // Consent is per rendered body, not per component instance: if this
-  // instance gets reused for a different message/refreshed content (list
-  // position reuse, not a remount), a prior "Load remote images" click must
-  // not silently carry over to content the user never opted into.
+  // Check consent against this body before writing the frame. Clear it when
+  // the body changes so switching back also requires a fresh opt-in.
   useEffect(() => {
-    setAllowRemote(false);
+    setAllowedHtml(null);
   }, [html]);
 
   const writeContent = useCallback(() => {
     const iframe = iframeRef.current;
     if (!iframe) return;
 
-    // Strip script tags, event handlers, meta tags, SVG content, and javascript: URIs
-    const sanitized = html
-      .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-      .replace(/<meta\b[^>]*>/gi, '')
-      .replace(/<svg\b[^<]*(?:(?!<\/svg>)<[^<]*)*<\/svg>/gi, '')
-      .replace(/\s+on\w+\s*=\s*["'][^"']*["']/gi, '')
-      .replace(/\s+on\w+\s*=\s*\S+/gi, '')
-      // Match the full quoted attribute value (capture the quote char so we
-      // consume the closing quote too) — prevents leaving a stray trailing
-      // quote in the output like `href="#""`.
-      .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"')
-      // Also handle unquoted attributes, which end at whitespace or `>`.
-      .replace(/(href|src)\s*=\s*javascript:[^\s>]*/gi, '$1="#"');
-
     const doc = iframe.contentDocument;
     if (!doc) return;
 
     doc.open();
-    doc.write(`<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${buildContentSecurityPolicy(allowRemote)}"><style>
+    doc.write(`<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${buildContentSecurityPolicy(allowRemote)}"><meta name="referrer" content="no-referrer"><style>
       body { margin: 0; padding: 8px; font-family: -apple-system, sans-serif; font-size: 14px; color: #d1d5db; background: transparent; word-wrap: break-word; overflow-wrap: break-word; }
       a { color: #3b82f6; }
       img { max-width: 100%; height: auto; }
       table { max-width: 100% !important; }
-    </style></head><body>${sanitized}</body></html>`);
+    </style></head><body></body></html>`);
     doc.close();
 
-    // Auto-resize iframe to content height
+    const content = sanitizeEmailHtml(html);
     const resize = () => {
       const h = doc.documentElement?.scrollHeight || doc.body?.scrollHeight;
       if (h) iframe.style.height = `${h + 16}px`;
     };
+    content.querySelectorAll('img').forEach(img => img.addEventListener('load', resize, { once: true }));
+    doc.body.append(content);
     resize();
-    // Resize again after images load
-    doc.querySelectorAll('img').forEach(img => img.addEventListener('load', resize, { once: true }));
   }, [html, allowRemote]);
 
   useEffect(() => {
@@ -101,24 +94,23 @@ function SafeHtmlBody({ html }) {
   return (
     <div>
       <iframe
+        // A policy change needs a fresh document because CSPs are cumulative.
+        key={allowRemote ? 'remote' : 'inline'}
         ref={iframeRef}
-        // allow-same-origin is required to write/resize via contentDocument;
-        // scripts remain blocked (no allow-scripts), and we sanitize HTML upstream
-        // before injecting so the email body cannot execute JS. The written
-        // document's own CSP meta blocks remote image/stylesheet loads until
-        // allowRemote is set.
+        // Same-origin access lets the parent populate and size the sandbox.
         sandbox="allow-same-origin"
+        referrerPolicy="no-referrer"
         className="w-full border-0 min-h-[100px]"
         style={{ background: 'transparent' }}
         title="Email content"
       />
       {hasRemoteRefs && !allowRemote && (
-        <div className="mt-2 flex items-center gap-2 text-xs text-gray-500">
+        <div className="mt-2 flex items-center gap-2 text-xs text-port-text-muted">
           <ImageOff size={14} className="shrink-0" />
           <span>Remote images blocked</span>
           <button
             type="button"
-            onClick={() => setAllowRemote(true)}
+            onClick={() => setAllowedHtml(html)}
             className="text-port-accent hover:underline"
           >
             Load remote images
@@ -312,18 +304,18 @@ export default function MessageDetail({ message, accounts, onBack }) {
     <div className="space-y-4">
       {/* Header: back + subject + actions — single compact row */}
       <div className="flex items-center gap-3 px-3 py-2 bg-port-card rounded-lg border border-port-border">
-        <button onClick={onBack} aria-label="Back" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-400 hover:text-white transition-colors shrink-0">
+        <button onClick={onBack} aria-label="Back" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted hover:text-port-text transition-colors shrink-0">
           <ArrowLeft size={16} />
         </button>
         <div data-ai-private={aiPrivate} className="flex-1 min-w-0">
-          <h2 className="text-sm font-medium text-white truncate">{displayedMessage.subject || '(no subject)'}</h2>
+          <h2 className="text-sm font-medium text-port-text truncate">{displayedMessage.subject || '(no subject)'}</h2>
           {hasThread && (
-            <span className="text-xs text-gray-500">{formatCount(visibleThread.length)} {visibleThread.length === 1 ? 'message' : 'messages'}</span>
+            <span className="text-xs text-port-text-muted">{formatCount(visibleThread.length)} {visibleThread.length === 1 ? 'message' : 'messages'}</span>
           )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1">
           <button onClick={() => setShowReply(!showReply)} aria-label="Reply" className="p-1.5 min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-port-accent hover:bg-port-accent/10 rounded transition-colors" title="Reply"><Reply size={14} /></button>
-          <button onClick={() => setVoiceOverride(!useVoice)} aria-label={useVoice ? 'Conversational tone ON — private identity documents stay separate' : 'Conversational tone OFF — replies use professional tone'} className={`p-1.5 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded transition-colors ${useVoice ? 'text-port-accent-2 bg-port-accent-2/10' : 'text-gray-500 hover:text-gray-300'}`} title={useVoice ? 'Conversational tone ON — private identity documents stay separate' : 'Conversational tone OFF — replies use professional tone'}><User size={14} /></button>
+          <button onClick={() => setVoiceOverride(!useVoice)} aria-label={useVoice ? 'Conversational tone ON — private identity documents stay separate' : 'Conversational tone OFF — replies use professional tone'} className={`p-1.5 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded transition-colors ${useVoice ? 'text-port-accent-2 bg-port-accent-2/10' : 'text-port-text-muted hover:text-port-text'}`} title={useVoice ? 'Conversational tone ON — private identity documents stay separate' : 'Conversational tone OFF — replies use professional tone'}><User size={14} /></button>
           {account?.canSend !== false && <button onClick={handleGenerateReply} disabled={generating} aria-label="AI Reply" className="p-1.5 min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-port-accent-2 hover:bg-port-accent-2/10 rounded transition-colors disabled:opacity-50" title="AI Reply"><Sparkles size={14} className={generating ? 'animate-pulse' : ''} /></button>}
           {supportsBodyRefresh && (
             <button onClick={handleRefresh} disabled={refreshing} aria-label="Refresh" className="p-1.5 min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-port-accent hover:bg-port-accent/10 rounded transition-colors disabled:opacity-50" title="Refresh"><RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} /></button>
@@ -339,7 +331,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
         <div className="p-4 bg-port-card rounded-lg border border-port-border space-y-3">
           {needsReplyEmail && (
             <div>
-              <label htmlFor={replyEmailId} className="block text-xs text-gray-400 mb-1">Recipient email</label>
+              <label htmlFor={replyEmailId} className="block text-xs text-port-text-muted mb-1">Recipient email</label>
               <input
                 id={replyEmailId}
                 type="email"
@@ -347,9 +339,9 @@ export default function MessageDetail({ message, accounts, onBack }) {
                 value={replyEmail}
                 onChange={e => setReplyEmail(e.target.value)}
                 aria-describedby={`${replyEmailId}-help`}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white focus:outline-hidden focus:border-port-accent"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-port-text focus:outline-hidden focus:border-port-accent"
               />
-              <p id={`${replyEmailId}-help`} className="mt-1 text-xs text-gray-400">Enter a valid email address for the Teams recipient.</p>
+              <p id={`${replyEmailId}-help`} className="mt-1 text-xs text-port-text-muted">Enter a valid email address for the Teams recipient.</p>
             </div>
           )}
           <textarea
@@ -359,7 +351,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
             placeholder="Write your reply..."
             aria-label="Reply message body"
             rows={6}
-            className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent resize-y"
+            className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-port-text placeholder-port-text-subtle focus:outline-hidden focus:border-port-accent resize-y"
           />
           <div className="flex gap-2">
             <button
@@ -371,7 +363,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
             </button>
             <button
               onClick={closeReply}
-              className="px-4 py-2 bg-port-border text-gray-300 rounded-lg text-sm hover:bg-port-border/80 transition-colors"
+              className="px-4 py-2 bg-port-border text-port-text/85 rounded-lg text-sm hover:bg-port-border/80 transition-colors"
             >
               Cancel
             </button>
@@ -384,7 +376,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
         <ListLoadError what="the conversation" error={threadError} onRetry={retryThread} />
       )}
       {threadLoading ? (
-        <div className="text-sm text-gray-500 animate-pulse">Loading conversation...</div>
+        <div className="text-sm text-port-text-muted animate-pulse">Loading conversation...</div>
       ) : (
         <div data-ai-private={aiPrivate} className="space-y-3">
           {displayMessages.map((msg, i) => (
@@ -393,19 +385,19 @@ export default function MessageDetail({ message, accounts, onBack }) {
               className="p-4 bg-port-card rounded-lg border border-port-border space-y-2"
             >
               <div className="flex items-center gap-4 text-sm">
-                <span className="text-gray-400">
-                  From: <span className="text-white">{messageSender(msg)}</span>
+                <span className="text-port-text-muted">
+                  From: <span className="text-port-text">{messageSender(msg)}</span>
                 </span>
                 {msg.date && (
-                  <span className="text-gray-500">{formatDateTime(msg.date)}</span>
+                  <span className="text-port-text-muted">{formatDateTime(msg.date)}</span>
                 )}
               </div>
               {msg.to?.length > 0 && (
-                <div className="text-xs text-gray-500">
+                <div className="text-xs text-port-text-muted">
                   To: {msg.to.map(t => typeof t === 'string' ? t : t.email || t).join(', ')}
                 </div>
               )}
-              <div className="pt-2 border-t border-port-border text-sm text-gray-300">
+              <div className="pt-2 border-t border-port-border text-sm text-port-text/85">
                 {msg.bodyHtml ? (
                   <SafeHtmlBody html={msg.bodyHtml} />
                 ) : (
@@ -413,7 +405,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
                 )}
               </div>
               {supportsBodyRefresh && !msg.bodyFull && msg.bodyText && (
-                <div className="text-xs text-gray-600 italic">Preview only — re-sync for full content</div>
+                <div className="text-xs text-port-text-subtle italic">Preview only — re-sync for full content</div>
               )}
             </div>
           ))}
