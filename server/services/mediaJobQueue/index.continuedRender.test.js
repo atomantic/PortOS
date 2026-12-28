@@ -441,9 +441,13 @@ describe('a fal.ai upscale or object removal accepted before a restart', () => {
   });
 
   it('keeps one history entry when the restart hits between the history and the queue writes', async () => {
-    api.status = falStatus('COMPLETED');
+    // Held until the snapshot is taken: a finished job drops `remoteRequest` before it can be read.
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    api.status = () => held;
     const id = await accept(KINDS.upscale);
     const snapshot = readFileSync(jobsFile());
+    answer(falStatus('COMPLETED')());
     await settles(id, 'completed');
     api.status = () => { throw new Error('a saved result needs no status read'); };
     await restart(snapshot);
