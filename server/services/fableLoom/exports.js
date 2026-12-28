@@ -475,7 +475,7 @@ async function run(job, context, permit) {
       await build(job, context.snapshot, context.episodes, context.history, context.universe, controllers.get(job.jobId).signal);
     } catch (failure) {
       job.status = 'failed';
-      job.error = failure.code?.startsWith('EXPORT_')
+      job.error = failure.code?.startsWith('EXPORT_') || failure.code === 'FFMPEG_MISSING'
         ? { code: failure.code, message: failure.message }
         : { code: 'EXPORT_MEDIA_INVALID', message: 'A source media file is missing, unreadable or invalid. Check its attached media and start a new export.' };
     }
