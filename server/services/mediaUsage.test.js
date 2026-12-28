@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const db = vi.hoisted(() => ({ query: vi.fn(), stamp: 'a' }));
@@ -30,11 +31,12 @@ vi.mock('../lib/paths.js', async (orig) => {
   const wrapped = makePathsProxy(actual, { dataRoot });
   return { ...actual, PATHS: new Proxy({}, { get: (_target, key) => wrapped.PATHS[key] }) };
 });
-vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorks: async () => works.rows }) }));
+vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorkHeaders: async () => works.rows }) }));
 vi.mock('node:fs/promises', async (orig) => {
   const actual = await orig();
   return {
     ...actual,
+    readFile: vi.fn(actual.readFile),
     stat: vi.fn((file) => {
       for (const [suffix, stamp] of fsStamps.entries()) {
         if (String(file).endsWith(suffix)) return Promise.resolve(stamp);
@@ -276,6 +278,14 @@ describe('a synced script whose text is still on its way', () => {
   beforeEach(() => { original = film.rows; invalidateMediaUsageCache(); });
   afterEach(() => { film.rows = original; film.listFilmTakeUsageRows.mockImplementation(async () => film.rows); });
 
+  it('refuses single-file deletion when a saved Film draft cannot be read', async () => {
+    film.rows = [{ id: 'wr-work-2', title: 'Unreadable Film', unreadable: true, data: { shots: [] } }];
+    expect((await readUsage()).unreadableTitles).toEqual(['Unreadable Film']);
+    await expect(assertMediaDeletable('image:unused.png')).rejects.toMatchObject({
+      status: 409, code: 'MEDIA_IN_USE', message: expect.stringContaining('A saved draft of "Unreadable Film" cannot be read'),
+    });
+  });
+
   it('refuses a file with no known use, unless forced or the caller vets Film itself', async () => {
     film.rows = [{ id: 'wr-work-2', title: 'Late Film', textPending: true, data: { shots: [] } }];
     await expect(assertMediaDeletable('image:unused.png')).rejects.toMatchObject({
@@ -333,6 +343,21 @@ describe('Writers Room scene pictures', () => {
     expect(await usageStamp()).not.toBe(settled);
   });
 
+  it('reuses unchanged scene projections across index rebuilds', async () => {
+    const path = join(dataRoot, 'writers-room', 'works', WORK, 'analysis', 'script.json');
+    await attach('first.png');
+    vi.mocked(readFile).mockClear();
+    expect((await getMediaUsageIndex())['image:first.png']).toHaveLength(1);
+    invalidateMediaUsageCache();
+    expect((await getMediaUsageIndex())['image:first.png']).toHaveLength(1);
+    expect(vi.mocked(readFile).mock.calls.filter(([file]) => file === path)).toHaveLength(1);
+    await attach('second.png');
+    const next = await getMediaUsageIndex();
+    expect(next['image:first.png']).toBeUndefined();
+    expect(next['image:second.png']).toHaveLength(1);
+    expect(vi.mocked(readFile).mock.calls.filter(([file]) => file === path)).toHaveLength(2);
+  });
+
   it('names a work whose analysis cannot be parsed, until the file is readable again', async () => {
     const dir = join(dataRoot, 'writers-room', 'works', WORK, 'analysis');
     mkdirSync(dir, { recursive: true });
@@ -384,6 +409,17 @@ describe('Film scene studies', () => {
     mkdirSync(join(dataRoot, 'film-development', WORK), { recursive: true });
     writeFileSync(join(dataRoot, 'film-development', WORK, 'library.json'), '{"devArtifacts":');
     expect((await readUsage()).unreadableTitles).toEqual(['Example Film']);
+
+    const path = join(dataRoot, 'film-development', WORK, 'library.json');
+    rmSync(path);
+    await saveStudy([{ target: 'Study frame', text: 'recovered.png' }]);
+    vi.mocked(readFile).mockClear();
+    const repaired = await readUsage();
+    expect(repaired.unreadableTitles).toEqual([]);
+    expect(repaired.index['image:recovered.png']).toHaveLength(1);
+    invalidateMediaUsageCache();
+    expect((await getMediaUsageIndex())['image:recovered.png']).toHaveLength(1);
+    expect(vi.mocked(readFile).mock.calls.filter(([file]) => file === path)).toHaveLength(1);
   });
 });
 

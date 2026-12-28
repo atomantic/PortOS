@@ -217,6 +217,16 @@ describe.skipIf(!runDb)('Writers Room DB adapter round-trip', () => {
     expect(await db.listWorkIds({ includeDeleted: true })).toEqual(expect.arrayContaining(['wr-work-1', 'wr-work-2']));
   });
 
+  it('projects only live work headers with canonical timestamps and nullable links', async () => {
+    await db.writeWork(manifest('wr-work-1', { mediaCollectionId: 'collection-1', updatedAt: '2026-01-02T01:00:00+01:00' }));
+    await db.writeWork(manifest('wr-work-2', { drafts: [], activeDraftVersionId: null }));
+    await db.writeWork(manifest('wr-work-3', { drafts: [], deleted: true }));
+    expect((await db.listWorkHeaders()).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+      { id: 'wr-work-1', title: 'wr-work-1', activeDraftVersionId: 'wr-draft-a', updatedAt: '2026-01-02T00:00:00.000Z', mediaCollectionId: 'collection-1' },
+      { id: 'wr-work-2', title: 'wr-work-2', activeDraftVersionId: null, updatedAt: '2026-01-02T00:00:00.000Z', mediaCollectionId: null },
+    ]);
+  });
+
   it('countWorks counts the live set without rebuilding any manifest', async () => {
     // The cheap tally the character skill registry reads (#2729) instead of
     // listWorks().length — which runs the drafts query and reassembles every

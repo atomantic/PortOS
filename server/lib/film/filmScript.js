@@ -485,10 +485,12 @@ export function writeFilmCreditsShot(body, shotId, { credits, artworkImageId = n
 }
 
 /** `[{ shotId, file, use }]` for each gallery picture a credits card names; saving the card again needs them. */
-export const filmCreditsImages = (body) => filmScript(body).scenes.flatMap(({ sceneId, creditsCard }) => (creditsCard
+export const filmCreditsImages = (body) => filmScript(body).scenes.flatMap(filmSceneCreditsImages);
+
+export const filmSceneCreditsImages = ({ sceneId, creditsCard }) => (creditsCard
   ? [['background', creditsCard.credits.backgroundImageId], ['artwork', creditsCard.artworkImageId]]
     .flatMap(([use, file]) => (file ? [{ shotId: sceneId, file, use }] : []))
-  : []));
+  : []);
 
 /** Rename the pictures inside each credits card with `rename(file) => file`, keeping its other fields as written. */
 export function renameFilmCreditsImages(body, rename) {

@@ -52,16 +52,16 @@ export function assertWorkId(workId) {
   }
 }
 
-const libraryPath = (workId) => {
+export const libraryPath = (workId) => {
   assertWorkId(workId);
   return join(filmDevelopmentFiles.devArtifactRoot(), workId, 'library.json');
 };
 
 /** The work's library, `{ workId, devArtifacts, updatedAt }`; an absent file is an empty library. */
 export async function readLibrary(workId) {
-  const doc = await readJSONFile(libraryPath(workId), null, { strict: true, allowArray: false });
-  if (doc == null) return { workId, devArtifacts: [], updatedAt: null };
-  if (typeof doc !== 'object' || doc.workId !== workId || !Array.isArray(doc.devArtifacts)) {
+  const empty = { workId, devArtifacts: [], updatedAt: null };
+  const doc = await readJSONFile(libraryPath(workId), empty, { strict: true, allowArray: false });
+  if (!doc || typeof doc !== 'object' || doc.workId !== workId || !Array.isArray(doc.devArtifacts)) {
     throw new ServerError('The Development library on this machine is unreadable', { status: 500, code: 'UNREADABLE_STORE' });
   }
   return doc;

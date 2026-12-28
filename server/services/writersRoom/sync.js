@@ -48,7 +48,7 @@ export async function listWorkIdsForSync(options = {}) {
  * old confirmation look fresh and report a changed manuscript as fully mirrored.
  */
 export async function listWorksForSync() {
-  const works = await store().listWorks();
+  const works = await store().listWorkHeaders();
   return works
     .filter((w) => w && typeof w.id === 'string')
     .map((w) => ({ id: w.id, updatedAt: w.updatedAt }));

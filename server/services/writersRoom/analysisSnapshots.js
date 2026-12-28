@@ -20,13 +20,12 @@ const analysisDir = (workId) => {
   assertValidWorkId(workId);
   return join(root(), 'works', workId, 'analysis');
 };
-const analysisPath = (workId, id) => join(analysisDir(workId), `${id}.json`);
+export const analysisPath = (workId, id) => join(analysisDir(workId), `${id}.json`);
 
 // ---------- storage ----------
 
 export async function listAnalysisIds(workId) {
   const dir = analysisDir(workId);
-  await ensureDir(dir);
   // A directory that cannot be listed must not read as "no analyses": media cleanup deletes on that answer.
   const entries = await readdir(dir, { withFileTypes: true }).catch((err) => {
     if (err.code === 'ENOENT') return [];
