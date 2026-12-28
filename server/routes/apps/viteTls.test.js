@@ -249,6 +249,7 @@ describe('Apps Vite Dev-UI host guard', () => {
 
       expect(response.status).toBe(409);
       expect(response.body.code).toBe('COS_NOT_RUNNING');
+      expect(response.body.error || response.body.message).toContain('Chief of Staff is not running');
     });
   });
 });

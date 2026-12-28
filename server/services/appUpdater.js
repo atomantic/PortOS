@@ -16,6 +16,7 @@ import { startPortosSelfUpdate } from './portosSelfUpdate.js';
 import { syncManagedAppFork } from './managedAppRepositories.js';
 import { assertEidoverseWorldUpdateReady } from './eidoverse/eidoverseWorldUpgradePreflight.js';
 import { eidoverseRecoveryHeld } from './eidoverse/eidoverseRecoveryFence.js';
+import { WORKSPACES } from '../lib/ui/copyGlossary.js';
 
 const CMD_TIMEOUT_MS = 5 * 60 * 1000;
 const RESTART_WATCH_MS = 10_000;
@@ -52,7 +53,7 @@ function runCommand(cmd, args, cwd) {
 async function failWithGitConflict({ app, repoPath, pullResult, stepId, emit, steps }) {
   const error = pullResult.error || 'unknown git error';
   const message = `Could not update ${repoPath}: ${error}. `
-    + `A CoS agent has been queued to resolve it.`;
+    + `A ${WORKSPACES.chiefOfStaff.label} agent has been queued to resolve it.`;
   emit(stepId, 'error', message);
   steps.push({ step: stepId, success: false, message });
   const label = app?.name || repoPath;
@@ -333,7 +334,7 @@ async function preflightEidoverseUpdate(app, emit, steps, processNames, { syncFo
     steps.push({ step: 'eidoverse-world-check', success: true, warning: inactiveWarning });
   } else {
     emit('eidoverse-world-check', 'done', managedRecovery ? 'Legacy save and existing owner verified for this update'
-      : 'No incompatible save markers found (world join and CoS not checked)');
+      : `No incompatible save markers found (world join and ${WORKSPACES.chiefOfStaff.label} status not checked)`);
   }
   return { managedRecovery, processNames };
 }

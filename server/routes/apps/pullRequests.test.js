@@ -399,6 +399,7 @@ describe('app pull-request routes', () => {
 
     expect(response.status).toBe(503);
     expect(response.body.code).toBe('AGENT_ACTION_UNAVAILABLE');
+    expect(response.body.error || response.body.message).toContain('Chief of Staff actions');
     expect(spawnReviewLoopFollowUp).not.toHaveBeenCalled();
   });
 
@@ -828,6 +829,7 @@ describe('app pull-request routes', () => {
 
     expect(response.status).toBe(503);
     expect(response.body.code).toBe('AGENT_ACTION_UNAVAILABLE');
+    expect(response.body.error || response.body.message).toContain('Chief of Staff actions');
     expect(spawnPrDoReviewTask).not.toHaveBeenCalled();
   });
 

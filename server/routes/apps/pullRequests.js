@@ -36,6 +36,7 @@ import { reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { claimSafeReviewers, normalizeReviewers } from '../../lib/reviewerConfig.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { parsePullRequestUrl } from '../../lib/gitForge.js';
+import { WORKSPACES } from '../../lib/ui/copyGlossary.js';
 import { canResolvePullRequestOnHost, canRunHostPrRemediation, resolvePullRequestWriteAccess } from '../../lib/prHandbackPolicy.js';
 import { PR_COMPLETIONS, isSelfReviewMode } from '../../lib/prDisposition.js';
 import { isTruthyMeta } from '../../services/agent/agentState.js';
@@ -267,7 +268,7 @@ router.post('/:id/pull-requests/:number/resolve', loadApp, asyncHandler(async (r
   throwForgeReadError(result);
 
   if (tasks === null && result.pullRequests.length > 0) {
-    throw new ServerError('Could not inspect existing CoS actions before queueing this request', {
+    throw new ServerError(`Could not inspect existing ${WORKSPACES.chiefOfStaff.label} actions before queueing this request`, {
       status: 503,
       code: 'AGENT_ACTION_UNAVAILABLE',
     });
@@ -534,7 +535,7 @@ router.post('/:id/pull-requests/:number/do-review', loadApp, asyncHandler(async 
   // it as "nothing in flight" would spend a second full review roster on a
   // request an agent is already reviewing.
   if (tasks === null) {
-    throw new ServerError('Could not inspect existing CoS actions before queueing this review', {
+    throw new ServerError(`Could not inspect existing ${WORKSPACES.chiefOfStaff.label} actions before queueing this review`, {
       status: 503,
       code: 'AGENT_ACTION_UNAVAILABLE',
     });

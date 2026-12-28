@@ -372,18 +372,27 @@ describe('<DawStudio>', () => {
     expect(within(chips).getByRole('button', { name: 'bass' })).toBeInTheDocument();
     expect(within(chips).getByRole('button', { name: 'lead' })).toBeInTheDocument();
 
-    // Muting a single sub-track persists synthMix on the lane.
-    fireEvent.click(screen.getByRole('button', { name: 'Mute bass' }));
-    await waitFor(() => expect(patchDawSession).toHaveBeenCalledWith(SESSION_ID, expect.objectContaining({
-      lanes: [expect.objectContaining({ id: 'lane-synth', synthMix: expect.objectContaining({ muted: ['bass'] }) })],
-    }), { silent: true }), { timeout: 2000 });
+    // Advance the autosave debounce without making either edit depend on wall-clock time.
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Mute bass' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+      expect(patchDawSession).toHaveBeenLastCalledWith(SESSION_ID, expect.objectContaining({
+        lanes: [expect.objectContaining({ id: 'lane-synth', synthMix: expect.objectContaining({ muted: ['bass'] }) })],
+      }), { silent: true });
 
-    fireEvent.click(within(codePanel).getByRole('button', { name: 'New ambient sketch' }));
-    await waitFor(() => {
-      const [updated] = patchDawSession.mock.calls.at(-1)[1].lanes;
-      expect(updated.synthSource).not.toBe(MULTI_TRACK_SYNTH_SONG);
+      fireEvent.click(within(codePanel).getByRole('button', { name: 'New ambient sketch' }));
+      const sketch = within(codePanel).getByLabelText('PortOS Synth source').value;
+      expect(sketch).not.toBe(MULTI_TRACK_SYNTH_SONG);
+      await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+      expect(patchDawSession).toHaveBeenLastCalledWith(SESSION_ID, expect.objectContaining({
+        lanes: [expect.objectContaining({ id: 'lane-synth', synthSource: sketch })],
+      }), { silent: true });
+      const [updated] = patchDawSession.mock.lastCall[1].lanes;
       expect(updated.synthMix).toBeUndefined();
-    }, { timeout: 2000 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('displays Tone.js and Strudel code in the DAW Code panel and keeps imported sessions inert', async () => {

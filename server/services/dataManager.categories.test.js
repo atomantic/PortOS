@@ -127,6 +127,18 @@ describe('dataManager purge scope (#3327)', () => {
   });
 });
 
+describe('dataManager purge confirmation notes (#27583)', () => {
+  it.each(['backup', 'local-llm', 'model-tests', 'repos', 'screenshots'])('%s explains which entries survive purge', category => {
+    expect(CATEGORIES[category].purgeConfirmNote).toBeTruthy();
+  });
+
+  it('points SuperCollider setup to PortOS and qualifies when its data is safe to purge', () => {
+    expect(CATEGORIES.supercollider.description).toContain('Music → Generate');
+    expect(CATEGORIES.supercollider.description).toContain('Settings → Software');
+    expect(CATEGORIES.supercollider.description).toContain('when no SuperCollider render or rebuild is running');
+  });
+});
+
 describe('dataManager secret-bearing category archiving (#18128)', () => {
   it.each(['spotify', 'openclaw'])('refuses archiving secret-bearing category %s', async (key) => {
     expect(CATEGORIES[key].archivable).toBe(false);

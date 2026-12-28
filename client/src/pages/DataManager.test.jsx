@@ -264,6 +264,18 @@ describe('DataManager per-item purge (#3327)', () => {
     expandRow('Legacy');
     await waitFor(() => expect(screen.getByRole('button', { name: /Purge/ })).toBeInTheDocument());
   });
+
+  it('explains preserved entries in a category purge confirmation', async () => {
+    getDataOverview.mockResolvedValue({ ...scopedOverview, categories: [
+      { ...scopedOverview.categories[1], purgeConfirmNote: 'Persistent Mind attachments are preserved.' },
+    ] });
+    render(<DataManager />);
+    await screen.findAllByText('Screenshots');
+
+    expandRow('Screenshots');
+    fireEvent.click(await screen.findByRole('button', { name: 'Purge' }));
+    expect(screen.getByText('Purge removable entries in Screenshots? Persistent Mind attachments are preserved. Deleted files cannot be recovered.')).toBeInTheDocument();
+  });
 });
 
 describe('DataManager runtime storage and rebuildable caches', () => {
