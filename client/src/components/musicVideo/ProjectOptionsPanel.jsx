@@ -135,8 +135,8 @@ export default function ProjectOptionsPanel({
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
           <Pill size="xs" tone={automation ? 'accent' : 'muted'}>{automation ? 'Autopilot' : 'Director (hands-on)'}</Pill>
           <span>{automation
-            ? 'The autopilot plans and produces from its brief. Guidance, models and limits are under Produce.'
-            : 'You build the board by hand. Saving an autopilot brief under Produce hands it to the autopilot.'}</span>
+            ? 'The autopilot plans and produces from its brief. Guidance, models and limits are on the Autopilot tab.'
+            : 'You build the board by hand. Saving an autopilot brief on the Autopilot tab hands it to the autopilot.'}</span>
         </div>
       </div>
       <div className={rowCls}>
@@ -147,7 +147,7 @@ export default function ProjectOptionsPanel({
         <span className={headCls} aria-hidden="true">Render style</span>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <RenderStyleSelect project={project} onRenderStyle={changeRenderStyle} />
-          <span className="text-xs text-port-text-muted">How the final video is put together; Compose holds its details.</span>
+          <span className="text-xs text-port-text-muted">Choose how to assemble the final video. See Shots for details.</span>
           <p className="w-full text-xs text-port-text-muted" id="mv-setup-render-style-help">{RENDER_STYLE_HELP[compositionDraft(project).mode] || RENDER_STYLE_HELP.concat}</p>
           {styleNotice && <p role="status" className="w-full text-xs text-port-warning">{styleNotice}</p>}
         </div>
@@ -249,7 +249,7 @@ export default function ProjectOptionsPanel({
                 <option value="auto">Auto-approve</option>
               </select>
               <span className="text-xs text-port-text-muted">
-                Budget cap: {automation.budgetUsd != null ? formatUsd(automation.budgetUsd) : 'none'} (set under Produce)
+                Budget cap: {automation.budgetUsd != null ? formatUsd(automation.budgetUsd) : 'none'} (set on the Autopilot tab)
               </span>
             </div>
           </div>

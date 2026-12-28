@@ -245,8 +245,8 @@ Sync validates and mirrors the manifest to one Board scene per shot. Failed
 sync preserves the prior edit. Re-sync after changing the shot list, declared
 options or frame rate. Iterate with stills, contact sheets and previews. Play
 the whole film against the master or assemble a preview cut to review it.
-Use current final shots for delivery. Full coverage, creative approvals and
-current final renders are required for the final join. Re-rendering a shot or
+Use current final shots for delivery. The final join requires full coverage and current final shot renders.
+Only unattended runs, including Autopilot, wait for storyboard approval. Re-rendering a shot or
 making it stale invalidates the existing final's basis. Review excerpts can
 use current finals or fitted previews.
 

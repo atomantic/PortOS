@@ -371,7 +371,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
 export function DeleteConfirm({ count, noun, working, inUse = null, onConfirm, onCancel, returnFocusRef }) {
   return (
     <InlineConfirmRow
-      question={inUse || `Delete ${count === 1 ? `this ${noun}` : `${formatCount(count)} ${noun}s`} from the media library? This can't be undone.`}
+      question={inUse || `Delete ${count === 1 ? `this ${noun}` : `${formatCount(count)} ${noun}s`} from the media library? Files move to the Trash on the PortOS host.`}
       confirmText={inUse ? 'Delete anyway' : 'Yes, delete'}
       cancelText="Keep"
       confirmDisabled={working}

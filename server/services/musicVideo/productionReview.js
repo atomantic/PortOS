@@ -633,7 +633,7 @@ export function productionReadiness(project) {
     proof: { ...proof, stale: proof.approved ? null : staleApproval(project, 'proof', basis.proof, inputs) },
     castAndSets: castAndSetsApproval(project),
     selectedTakeMarkedBad,
-    // The animated proof is optional review evidence: the approved storyboard is what the final render needs.
+    // The animated proof is optional review evidence for the unattended final render gate.
     readyForProduction: storyboardApproved,
     // The storyboard has no technical problem: what a render the director starts needs (approvals are advice there).
     renderable: boardProblems.every(i => !TECHNICAL_PROBLEM_CODES.has(i.code)) };

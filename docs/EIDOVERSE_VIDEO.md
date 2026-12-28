@@ -1,6 +1,6 @@
 # Eidoverse Video in Music Video Studio
 
-Choose **Compose → Render style → Eidoverse Video** to render an authored
+Choose **Project settings → Project → Render style → Eidoverse Video** to render an authored
 [Eidoverse Video](https://github.com/anima-research/eidoverse-video) scene over
 an analyzed master song. This is a separate renderer from Code Animation,
 HTML composition documents and video-generation models. No provider call runs
@@ -46,12 +46,11 @@ PortOS supplies width/height from the project's aspect ratio, 24 fps, the analyz
 song duration rounded to a frame, and the output location. Other JSON fields are
 rejected rather than silently overriding the project.
 
-Render a draft in **Review & Export**. Eidoverse simulations start at zero;
+Render a draft in **Final render**. Eidoverse simulations start at zero;
 draft rendering runs the scene's full song timeline and then trims the requested
 window, including the corresponding master-song offset. This preserves the same
-simulation state in the proof and final film. The existing art/storyboard/proof
-review requirements still apply to final rendering. Asset autopilot does not
-queue scene media for this mode; author the scene in Compose.
+simulation state in the proof and final film. Only unattended runs wait for art, storyboard and proof reviews.
+For this mode, author the scene in **Shots**. Asset Autopilot skips scene media.
 
 Scene changes invalidate the existing proof through the normal composition
 review basis. The scene source and bundled asset references can sync to another

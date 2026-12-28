@@ -33,7 +33,7 @@ function requireFreshKit(project, kit) {
 }
 
 const SUNO_SONG_URL = /^https:\/\/(?:www\.)?suno\.com\/song\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
-const VERTICAL_NEEDS = 'Render a 9:16 social cut on the Review stage (or rebuild the publishing kit for a 16:9 render) first';
+const VERTICAL_NEEDS = 'Render a 9:16 social cut in the Final render step (or rebuild the publishing kit for a 16:9 render) first';
 const RELEASE_VERTICAL_NEEDS = 'Build the publishing kit first: it makes the 9:16 cut';
 const isVerticalCut = (e) => e?.status === 'complete' && e.aspect === '9:16' && e.filename;
 
@@ -69,7 +69,7 @@ function pickVerticalCut(project, options) {
   const fresh = cuts.filter((c) => !c.stale);
   if (fresh.length) return fresh[fresh.length - 1];
   if (cuts.length) throw new ServerError('Every 9:16 cut was rendered before the project changed — render a fresh one', { status: 409, code: 'PUBLISH_CUT_STALE' });
-  // A Film or Timeline release has no Review stage to render a cut on.
+  // A Film or Timeline release has no Final render step for rendering a cut.
   throw missing(project?.source?.timelineId ? RELEASE_VERTICAL_NEEDS : VERTICAL_NEEDS);
 }
 
