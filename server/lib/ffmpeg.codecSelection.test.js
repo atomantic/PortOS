@@ -12,6 +12,8 @@ import {
   resetFfmpegCache,
   __setPlatformCandidatesForTest,
   trimVideoFromFrame,
+  filterVideoFrames,
+  cutVideoSegment,
   upscaleVideo2x,
   runFfmpegProcess,
   supportsSetparamsFilter,
@@ -360,7 +362,7 @@ exit 0
       expect(res.ok).toBe(true);
     });
 
-    it('trimVideoFromFrame reports prerequisite error when libx264 is unavailable', async () => {
+    it('trimVideoFromFrame reports prerequisite error with 503 FFMPEG_CODEC_MISSING when libx264 is unavailable', async () => {
       const nox264 = createScript('nox264', `cat <<'EOF'\nEncoders:\n V..... a64multi\nEOF\nexit 0\n`);
       __setPlatformCandidatesForTest([nox264]);
 
@@ -368,11 +370,15 @@ exit 0
       writeFileSync(vid, 'dummy');
 
       const res = await trimVideoFromFrame(vid, join(tmpDir, 'out.mp4'), { startFrame: 1, fps: 24 });
-      expect(res.ok).toBe(false);
-      expect(res.reason).toMatch(/libx264/);
+      expect(res).toMatchObject({
+        ok: false,
+        status: 503,
+        code: 'FFMPEG_CODEC_MISSING',
+        reason: expect.stringMatching(/libx264/),
+      });
     });
 
-    it('upscaleVideo2x reports prerequisite error when libx264 is unavailable', async () => {
+    it('upscaleVideo2x reports prerequisite error with 503 FFMPEG_CODEC_MISSING when libx264 is unavailable', async () => {
       const nox264 = createScript('nox264', `cat <<'EOF'\nEncoders:\n V..... a64multi\nEOF\nexit 0\n`);
       __setPlatformCandidatesForTest([nox264]);
 
@@ -380,8 +386,54 @@ exit 0
       writeFileSync(vid, 'dummy');
 
       const res = await upscaleVideo2x(vid);
-      expect(res.ok).toBe(false);
-      expect(res.reason).toMatch(/libx264/);
+      expect(res).toMatchObject({
+        ok: false,
+        status: 503,
+        code: 'FFMPEG_CODEC_MISSING',
+        reason: expect.stringMatching(/libx264/),
+      });
+    });
+
+    it('filterVideoFrames and cutVideoSegment preserve 503 prerequisite codes when ffmpeg or libx264 is unavailable', async () => {
+      const vid = join(tmpDir, 'video.mp4');
+      writeFileSync(vid, 'dummy');
+
+      const nox264 = createScript('nox264', `cat <<'EOF'\nEncoders:\n V..... a64multi\nEOF\nexit 0\n`);
+      __setPlatformCandidatesForTest([nox264]);
+
+      expect(await filterVideoFrames(vid, join(tmpDir, 'filtered.mp4'), { filter: 'null' })).toMatchObject({
+        ok: false,
+        status: 503,
+        code: 'FFMPEG_CODEC_MISSING',
+        reason: expect.stringMatching(/libx264/),
+      });
+      expect(await cutVideoSegment(vid, join(tmpDir, 'cut.mp4'), { startSec: 0, endSec: 1 })).toMatchObject({
+        ok: false,
+        status: 503,
+        code: 'FFMPEG_CODEC_MISSING',
+        reason: expect.stringMatching(/libx264/),
+      });
+
+      resetFfmpegCache();
+      __setPlatformCandidatesForTest([join(tmpDir, 'nonexistent-ffmpeg')]);
+      const originalPath = process.env.PATH;
+      process.env.PATH = tmpDir;
+      try {
+        for (const res of [
+          await trimVideoFromFrame(vid, join(tmpDir, 'trim-missing.mp4'), { startFrame: 1, fps: 24 }),
+          await filterVideoFrames(vid, join(tmpDir, 'filter-missing.mp4'), { filter: 'null' }),
+          await cutVideoSegment(vid, join(tmpDir, 'cut-missing.mp4'), { startSec: 0, endSec: 1 }),
+          await upscaleVideo2x(vid),
+        ]) {
+          expect(res).toMatchObject({
+            ok: false,
+            status: 503,
+            code: 'FFMPEG_MISSING',
+          });
+        }
+      } finally {
+        process.env.PATH = originalPath;
+      }
     });
 
     it('upscaleVideo2x surfaces the exit status and diagnostic while preserving the source', async () => {

@@ -131,6 +131,26 @@ const appendFilter = (chain, filter) => {
   return chain ? `${chain},${filter}` : filter;
 };
 
+// Discover an ffmpeg build for a re-encoding transform, preserving 503
+// prerequisite metadata (missing binary, missing codec, probe timeout/failure)
+// so route-facing callers can surface HTTP 503 instead of HTTP 500.
+const findFfmpegForTransform = async (requiredEncoder = 'libx264') => {
+  try {
+    const ffmpeg = await findFfmpeg({ requiredEncoder });
+    if (!ffmpeg) {
+      return { ok: false, reason: FFMPEG_MISSING_MESSAGE, code: 'FFMPEG_MISSING', status: 503 };
+    }
+    return { ok: true, ffmpeg };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: err?.message || FFMPEG_MISSING_MESSAGE,
+      code: err?.code || 'FFMPEG_MISSING',
+      status: err?.status || 503,
+    };
+  }
+};
+
 // Keep frames [startFrame, endFrame) of a clip (endFrame omitted = to the end).
 //
 // Both halves of the chained-render context window need exactly this cut: the
@@ -163,13 +183,9 @@ export const trimVideoFromFrame = async (videoPath, outPath, { startFrame, endFr
   if (end !== null && !(end > start)) return { ok: false, reason: `invalid end frame: ${endFrame}` };
   const rate = Number(fps);
   if (!Number.isFinite(rate) || rate <= 0) return { ok: false, reason: `invalid fps: ${fps}` };
-  let ffmpeg;
-  try {
-    ffmpeg = await findFfmpeg({ requiredEncoder: 'libx264' });
-  } catch (err) {
-    return { ok: false, reason: err.message };
-  }
-  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
+  const discovered = await findFfmpegForTransform('libx264');
+  if (!discovered.ok) return discovered;
+  const { ffmpeg } = discovered;
 
   const inPlace = resolvePath(videoPath) === resolvePath(outPath);
   const encodePath = inPlace ? `${videoPath}.trim.mp4` : outPath;
@@ -212,13 +228,9 @@ export const filterVideoFrames = async (videoPath, outPath, { filter, filterComp
   // `filterComplex` is a full graph whose single video output is labelled
   // `[outv]` (lib/verticalReframe.js); the audio stream is mapped through as is.
   if (typeof (filterComplex || filter) !== 'string' || !(filterComplex || filter)) return { ok: false, reason: 'no filter' };
-  let ffmpeg;
-  try {
-    ffmpeg = await findFfmpeg({ requiredEncoder: 'libx264' });
-  } catch (err) {
-    return { ok: false, reason: err.message };
-  }
-  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
+  const discovered = await findFfmpegForTransform('libx264');
+  if (!discovered.ok) return discovered;
+  const { ffmpeg } = discovered;
   await ensureDir(dirname(outPath));
   const audio = await hasAudioStream(videoPath);
   const tag = await bt709TagFilter();
@@ -255,13 +267,9 @@ export const cutVideoSegment = async (videoPath, outPath, { startSec, endSec } =
   const start = Number(startSec);
   const end = Number(endSec);
   if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) return { ok: false, reason: `invalid span ${startSec}-${endSec}` };
-  let ffmpeg;
-  try {
-    ffmpeg = await findFfmpeg({ requiredEncoder: 'libx264' });
-  } catch (err) {
-    return { ok: false, reason: err.message };
-  }
-  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
+  const discovered = await findFfmpegForTransform('libx264');
+  if (!discovered.ok) return discovered;
+  const { ffmpeg } = discovered;
   await ensureDir(dirname(outPath));
   const audio = await hasAudioStream(videoPath);
   const colorFilter = await bt709TagFilter();
@@ -580,13 +588,9 @@ export const upscaleVideo2x = async (videoPath) => {
   if (!existsSync(videoPath)) {
     return { ok: false, reason: 'video file missing' };
   }
-  let ffmpeg;
-  try {
-    ffmpeg = await findFfmpeg({ requiredEncoder: 'libx264' });
-  } catch (err) {
-    return { ok: false, reason: err.message };
-  }
-  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
+  const discovered = await findFfmpegForTransform('libx264');
+  if (!discovered.ok) return discovered;
+  const { ffmpeg } = discovered;
   // -2 keeps the dimension on an even multiple (libx264 requires even
   // dimensions); pairing iw*2:-2 with the lanczos flag gives a clean
   // exact 2× width and the matching height. Avoiding `iw*2:ih*2` because

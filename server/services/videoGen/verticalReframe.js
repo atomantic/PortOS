@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { filterVideoFrames, generateThumbnail, probeFrameCount, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
+import { filterVideoFrames, findFfmpeg, generateThumbnail, probeFrameCount, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
+import { ffmpegMissingError, ffmpegTransformError } from '../../lib/ffmpeg/missing.js';
 import { isAlreadyTallEnough, verticalFilterGraph, verticalTargetSize } from '../../lib/verticalReframe.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { omitDerivedRenderFields, renderTimingFields } from '../../lib/renderTiming.js';
@@ -20,7 +21,10 @@ export async function verticalReframeHistoryItem(historyId, ratioId, { id = rand
   const item = await resolveHistoryItem(historyId);
   const sourcePath = resolveSourcePath(item);
   const { width, height } = await probeVideoStreamInfo(sourcePath);
-  if (!(width > 0) || !(height > 0)) throw new ServerError('Could not read the clip size', { status: 422, code: 'SIZE_UNKNOWN' });
+  if (!(width > 0) || !(height > 0)) {
+    if (!await findFfmpeg()) throw ffmpegMissingError();
+    throw new ServerError('Could not read the clip size', { status: 422, code: 'SIZE_UNKNOWN' });
+  }
   if (isAlreadyTallEnough(width, height, ratioId)) {
     throw new ServerError(`This clip is already as tall as ${ratioId}`, { status: 400, code: 'ALREADY_VERTICAL' });
   }
@@ -33,7 +37,7 @@ export async function verticalReframeHistoryItem(historyId, ratioId, { id = rand
   const result = await filterVideoFrames(sourcePath, newPath, { filterComplex: verticalFilterGraph(ratioId), signal, label: 'vertical' });
   if (!result.ok) {
     await discardUnpublishedVideo({ jobId: id, outputPath: newPath });
-    throw new ServerError(`Vertical export failed: ${result.reason}`, { status: 500, code: 'FFMPEG_FAILED' });
+    throw ffmpegTransformError('Vertical export failed', result);
   }
   return withBackupAssetPublication(async () => {
     let committed = false;

@@ -5,8 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
-  generateThumbnail, probeFrameCount, probeVideoStreamInfo, trimVideoFromFrame,
+  findFfmpeg, generateThumbnail, probeFrameCount, probeVideoStreamInfo, trimVideoFromFrame,
 } from '../../lib/ffmpeg.js';
+import { ffmpegMissingError, ffmpegTransformError } from '../../lib/ffmpeg/missing.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { omitDerivedRenderFields, renderTimingFields } from '../../lib/renderTiming.js';
 import { discardUnpublishedVideo } from './generateVideoHelpers.js';
@@ -23,6 +24,7 @@ export const resolveClipFps = async (item, sourcePath) => {
   if (Number.isFinite(recorded) && recorded > 0) return recorded;
   const probed = (await probeVideoStreamInfo(sourcePath))?.fps;
   if (Number.isFinite(probed) && probed > 0) return probed;
+  if (!await findFfmpeg()) throw ffmpegMissingError();
   throw new ServerError('Could not read the clip frame rate', { status: 422, code: 'FPS_UNKNOWN' });
 };
 
@@ -67,7 +69,7 @@ export async function trimHistoryItem(historyId, { startSec, endSec } = {}) {
   const result = await trimVideoFromFrame(sourcePath, newPath, { startFrame, endFrame, fps });
   if (!result.ok) {
     await discardUnpublishedVideo({ jobId: newId, outputPath: newPath });
-    throw new ServerError(`Trim failed: ${result.reason}`, { status: 500, code: 'FFMPEG_FAILED' });
+    throw ffmpegTransformError('Trim failed', result);
   }
   return withBackupAssetPublication(async () => {
     let committed = false;

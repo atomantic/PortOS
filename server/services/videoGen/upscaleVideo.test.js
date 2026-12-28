@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
@@ -37,6 +37,7 @@ vi.mock('./history.js', () => ({
 }));
 
 vi.mock('../../lib/ffmpeg.js', () => ({
+  findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
   safeUnder: vi.fn((base, file) => (file ? `${base}/${file}` : null)),
   generateThumbnail: vi.fn(async () => 'thumb.jpg'),
   upscaleVideo2x: vi.fn(async () => ({ ok: true })),
@@ -167,12 +168,45 @@ describe('upscaleHistoryItem — method selection', () => {
     }
   });
 
-it('keeps the missing-id, missing-row and missing-file statuses', async () => {
+  it('keeps the missing-id, missing-row and missing-file statuses', async () => {
     await expect(upscaleHistoryItem('bad..id')).rejects.toMatchObject({ status: 400 });
     state.history = [];
     await expect(upscaleHistoryItem(SOURCE_ID)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
     state.history = [sourceRow({ filename: 'never-written.mp4' })];
     await expect(upscaleHistoryItem(SOURCE_ID)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+  });
+
+  it('returns 503 FFMPEG_MISSING without copying the source video when ffmpeg is absent', async () => {
+    const filesBefore = readdirSync(PATHS.videos).sort();
+    ffmpeg.findFfmpeg.mockResolvedValueOnce(null);
+
+    await expect(upscaleHistoryItem(SOURCE_ID))
+      .rejects.toMatchObject({ status: 503, code: 'FFMPEG_MISSING' });
+    expect(ffmpeg.upscaleVideo2x).not.toHaveBeenCalled();
+    expect(readdirSync(PATHS.videos).sort()).toEqual(filesBefore);
+  });
+
+  it('returns 503 FFMPEG_CODEC_MISSING without copying the source video when libx264 is missing', async () => {
+    const filesBefore = readdirSync(PATHS.videos).sort();
+    ffmpeg.findFfmpeg.mockRejectedValueOnce(Object.assign(
+      new Error('ffmpeg build does not support required encoder: libx264'),
+      { code: 'FFMPEG_CODEC_MISSING' },
+    ));
+
+    await expect(upscaleHistoryItem(SOURCE_ID))
+      .rejects.toMatchObject({ status: 503, code: 'FFMPEG_CODEC_MISSING' });
+    expect(ffmpeg.upscaleVideo2x).not.toHaveBeenCalled();
+    expect(readdirSync(PATHS.videos).sort()).toEqual(filesBefore);
+  });
+
+  it('returns 500 FFMPEG_FAILED and removes the copied clip on a genuine encode failure', async () => {
+    const filesBefore = readdirSync(PATHS.videos).sort();
+    ffmpeg.upscaleVideo2x.mockResolvedValueOnce({ ok: false, reason: 'ffmpeg upscale failed: ffmpeg exit 1' });
+
+    await expect(upscaleHistoryItem(SOURCE_ID))
+      .rejects.toMatchObject({ status: 500, code: 'FFMPEG_FAILED' });
+    expect(readdirSync(PATHS.videos).sort()).toEqual(filesBefore);
+    expect(mutateVideoHistory).not.toHaveBeenCalled();
   });
 });
 
@@ -184,6 +218,32 @@ describe('planUpscaleHistoryItem', () => {
     });
     expect(plan.source).toEqual({ width: 768, height: 512, fps: 24, frameCount: 121, durationSeconds: 5.04, hasAudio: false });
     expect(plan.target).toEqual({ width: 1536, height: 1024, frameCount: 121 });
+    expect(plan.runtime).toEqual({ id: 'ffmpeg', label: 'ffmpeg (Lanczos)', supported: true, installed: true, reason: null });
+  });
+
+  it('reports lanczos runtime installed:false with actionable reason when ffmpeg or libx264 is missing', async () => {
+    ffmpeg.findFfmpeg.mockResolvedValueOnce(null);
+    const missingBin = await planUpscaleHistoryItem(SOURCE_ID, { method: 'lanczos' });
+    expect(missingBin.runtime).toMatchObject({
+      id: 'ffmpeg',
+      label: 'ffmpeg (Lanczos)',
+      supported: true,
+      installed: false,
+      reason: expect.stringMatching(/not installed/i),
+    });
+
+    ffmpeg.findFfmpeg.mockRejectedValueOnce(Object.assign(
+      new Error('ffmpeg build does not support required encoder: libx264'),
+      { code: 'FFMPEG_CODEC_MISSING' },
+    ));
+    const missingCodec = await planUpscaleHistoryItem(SOURCE_ID, { method: 'lanczos' });
+    expect(missingCodec.runtime).toMatchObject({
+      id: 'ffmpeg',
+      label: 'ffmpeg (Lanczos)',
+      supported: true,
+      installed: false,
+      reason: expect.stringMatching(/libx264/i),
+    });
   });
 
   it('reports zero padding for a generative source that already conforms', async () => {
