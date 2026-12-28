@@ -34,6 +34,17 @@ describe('FilmShotsPanel rail', () => {
   });
 });
 
+describe('FilmShotsPanel missing picture', () => {
+  it('shows the empty box when a clip poster file does not load', () => {
+    renderRail(new Map([['door', '/data/video-thumbnails/c1.jpg']]));
+    const row = screen.getAllByRole('listitem')[0];
+    fireEvent.error(row.querySelector('img')); // the WebP derivative, which falls back to the file
+    fireEvent.error(row.querySelector('img'));
+    expect(row.querySelector('img')).toBeNull();
+    expect(row).not.toHaveTextContent('Syncing');
+  });
+});
+
 describe('FilmShotsPanel clip failures', () => {
   it('shows a Clip failed chip with the error on a shot whose clip failed', () => {
     const failed = new Map([['table', { status: 'failed', shotId: 'table', error: 'provider said no' }]]);

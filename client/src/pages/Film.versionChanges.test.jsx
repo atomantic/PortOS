@@ -80,7 +80,8 @@ describe('Film version changes', () => {
     expect(projectMenu().open).toBe(false);
     // Shot b runs 4 s to 8 s, so playback starts at 3 s, inside shot a.
     // The transport reads the clock on animation frames, which this test drives.
-    await waitFor(() => { advance(0); screen.getByRole('button', { name: 'Pause' }); });
+    // jsdom applies no CSS, so the one-column Stage transport is present beside the Timeline's button.
+    await waitFor(() => { advance(0); screen.getAllByRole('button', { name: 'Pause' }); });
     expect(stageShot('a')).toBe(true);
     advance(1.5);
     expect(stageShot('b')).toBe(true);
@@ -88,7 +89,7 @@ describe('Film version changes', () => {
     expect(stageShot('c')).toBe(true);
     advance(1);
     advance(0);
-    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: 'Pause' })).toHaveLength(0);
     advance(5);
     expect(stageShot('c')).toBe(true);
     expect(stageShot('d')).toBe(false);

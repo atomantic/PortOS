@@ -226,5 +226,5 @@ export function pickContinueRow(rows, visits) {
 /** A Film row's poster and progress line from its saved summary; null for a work without one. */
 export function creativeFilmGlance(project) {
   const film = filmLibrarySummary(project?.film);
-  return film ? { poster: film.poster, detail: film.detail } : null;
+  return film ? { poster: film.picture, detail: film.detail } : null;
 }
