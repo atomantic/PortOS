@@ -324,11 +324,11 @@ function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
 // In-place mastery merge shared by mergeMasteryFromSession and
 // applySessionToMemoryItems — same single-core-of-truth rationale as
 // applyScheduleAdvanceToItem above.
-function applyMasteryMergeToItem(item, questions, now) {
+function applyMasteryMergeToItem(item, questions, now, { skipSpotCheck = false } = {}) {
   const nowIso = now.toISOString();
   const correct = questions.filter(q => q.correct).length;
   const ratio = questions.length ? correct / questions.length : 0;
-  const spotCheckDue = isMemorySpotCheckDue(item, now);
+  const spotCheckDue = !skipSpotCheck && isMemorySpotCheckDue(item, now);
   if (spotCheckDue && ratio < MASTERY_TARGET_ACCURACY) {
     resumeTrainingAfterFailedSpotCheck(item, now);
   }
@@ -389,9 +389,12 @@ async function mergeMasteryFromSessionLocked(memoryItemId, questions, now) {
   const item = items.find(i => i.id === memoryItemId);
   if (!item) return null;
 
-  const attempts = expandMemoryQuestionResults(questions).filter(q => q?.unseen !== true);
+  const expanded = expandMemoryQuestionResults(questions);
+  const attempts = expanded.filter(q => q?.unseen !== true);
   if (!attempts.length) return null;
-  applyMasteryMergeToItem(item, attempts, now);
+  const hasUnseen = (Array.isArray(questions) && questions.some(q => q?.unseen === true))
+    || attempts.length < expanded.length;
+  applyMasteryMergeToItem(item, attempts, now, { skipSpotCheck: hasUnseen });
   await saveMemoryItems(items);
 
   console.log(`🧠 POST session mastery merged: ${item.id} ${attempts.length} answers → ${item.mastery.overallPct}% overall`);
@@ -426,19 +429,27 @@ async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
   for (const task of memoryTasks) {
     const item = items.find(i => i.id === task.memoryItemId);
     if (!item) continue;
-    const questions = expandMemoryQuestionResults(task.questions).filter(q => q?.unseen !== true);
+    const expanded = expandMemoryQuestionResults(task.questions);
+    const questions = expanded.filter(q => q?.unseen !== true);
     if (!questions.length) continue;
+    const hasUnseen = (Array.isArray(task.questions) && task.questions.some(q => q?.unseen === true))
+      || questions.length < expanded.length;
+    const spotCheckDue = isMemorySpotCheckDue(item, now);
+    // Partial early-finish spot-checks lack whole-item evidence: record only
+    // seen per-unit mastery and keep the audit due without completing, lapsing,
+    // recording a recall check, or advancing the schedule.
+    const partialSpotCheck = spotCheckDue && hasUnseen;
     const total = questions.length;
     const correct = questions.filter(q => q?.correct).length;
     const ratio = correct / total;
-    if (isMemorySpotCheckDue(item, now)) {
-      recordRecallCheck(item, questions, now);
+    if (spotCheckDue) {
+      if (!partialSpotCheck) recordRecallCheck(item, questions, now);
     } else if (isMemoryItemDue(item, now)) {
       const delayedResults = collectDelayedRecallResults(item, questions, now);
       if (delayedResults.length) recordRecallCheck(item, delayedResults, now);
     }
-    applyScheduleAdvanceToItem(item, ratio, now, timezone);
-    applyMasteryMergeToItem(item, questions, now);
+    if (!partialSpotCheck) applyScheduleAdvanceToItem(item, ratio, now, timezone);
+    applyMasteryMergeToItem(item, questions, now, { skipSpotCheck: partialSpotCheck });
     updated += 1;
     console.log(`🧠 POST session reviewed ${item.id} → next review in ${item.schedule.intervalDays}d`);
   }

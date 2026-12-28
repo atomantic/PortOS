@@ -1276,6 +1276,181 @@ describe('applySessionToMemoryItems (consolidated one-pass, issue #2098)', () =>
     expect(merged).toBeNull();
     expect(atomicWrite).not.toHaveBeenCalled();
   });
+
+  it('keeps a due attested four-chunk spot-check due on partial early finish without verifying unseen chunks or advancing schedule', async () => {
+    const attestedAt = '2026-07-01T00:00:00.000Z';
+    const firstDue = new Date('2026-08-01T00:00:00.000Z');
+    const chunkIds = ['verse-1', 'verse-2', 'verse-3', 'verse-4'];
+    const makeAttestedItem = () => ({
+      id: 'four-chunk-attested',
+      type: 'poem',
+      title: 'Four Chunk Attested',
+      content: {
+        text: 'One\nTwo\nThree\nFour',
+        lines: chunkIds.map((id, idx) => ({ text: `Line ${idx + 1}`, words: [`Line`, `${idx + 1}`], index: idx })),
+        chunks: chunkIds.map((id, idx) => ({ id, label: `Verse ${idx + 1}`, lineRange: [idx, idx] })),
+      },
+      schedule: { ease: 2.5, intervalDays: 31, nextReview: firstDue.toISOString(), lastReviewed: null },
+      mastery: {
+        overallPct: 100,
+        chunks: Object.fromEntries(chunkIds.map(id => [id, {
+          correct: 0, attempts: 0, lastPracticed: null, masteredAt: attestedAt, masterySource: 'attested',
+        }])),
+        elements: {},
+        retention: {
+          status: 'attested',
+          attestedAt,
+          spotCheckAt: firstDue.toISOString(),
+          spotCheckCompletedAt: null,
+          lapsedAt: null,
+        },
+      },
+      updatedAt: attestedAt,
+    });
+
+    readJSONFile.mockResolvedValueOnce({ items: [makeAttestedItem()] });
+
+    const res = await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'four-chunk-attested',
+      questions: [
+        { prompt: 'Line 1', expected: 'Line 2', answered: 'Line 2', correct: true, chunkId: 'verse-1' },
+        { prompt: 'Line 2', expected: 'Line 3', answered: null, correct: false, chunkId: 'verse-2', unseen: true },
+        { prompt: 'Line 3', expected: 'Line 4', answered: null, correct: false, chunkId: 'verse-3', unseen: true },
+        { prompt: 'Line 4', expected: 'Line 1', answered: null, correct: false, chunkId: 'verse-4', unseen: true },
+      ],
+    }], firstDue);
+
+    expect(res).toEqual({ updated: 1 });
+    const written = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'four-chunk-attested');
+    // Whole-item retention audit stays due and attested (neither completed nor lapsed).
+    expect(written.mastery.retention).toEqual({
+      status: 'attested',
+      attestedAt,
+      spotCheckAt: firstDue.toISOString(),
+      spotCheckCompletedAt: null,
+      lapsedAt: null,
+    });
+    expect(written.schedule).toEqual({
+      ease: 2.5,
+      intervalDays: 31,
+      nextReview: firstDue.toISOString(),
+      lastReviewed: null,
+    });
+    expect(written.mastery.recallChecks).toBeUndefined();
+    expect(isMemorySpotCheckDue(written, firstDue)).toBe(true);
+    expect(isMemoryItemDue(written, firstDue)).toBe(true);
+    // Seen chunk recorded per-unit evidence; unattempted chunks remain 0 attempts and attested (not verified).
+    expect(written.mastery.chunks['verse-1']).toMatchObject({
+      attempts: 1,
+      correct: 1,
+      recent: [1],
+      lastPracticed: firstDue.toISOString(),
+      masteredAt: attestedAt,
+      masterySource: 'attested',
+    });
+    for (const id of ['verse-2', 'verse-3', 'verse-4']) {
+      expect(written.mastery.chunks[id]).toEqual({
+        correct: 0,
+        attempts: 0,
+        lastPracticed: null,
+        masteredAt: attestedAt,
+        masterySource: 'attested',
+      });
+    }
+  });
+
+  it('does not complete or lapse a due mastered spot-check on partial early finish (both applySession and mergeMastery)', async () => {
+    const masteredAt = '2026-07-01T00:00:00.000Z';
+    const dueDate = new Date('2026-08-01T00:00:00.000Z');
+    const chunkIds = ['verse-1', 'verse-2', 'verse-3', 'verse-4'];
+    const makeMasteredItem = () => ({
+      id: 'four-chunk-mastered',
+      type: 'poem',
+      title: 'Four Chunk Mastered',
+      content: {
+        text: 'One\nTwo\nThree\nFour',
+        lines: chunkIds.map((_, idx) => ({ text: `Line ${idx + 1}`, words: ['Line', `${idx + 1}`], index: idx })),
+        chunks: chunkIds.map((id, idx) => ({ id, label: `Verse ${idx + 1}`, lineRange: [idx, idx] })),
+      },
+      schedule: { ease: 2.5, intervalDays: 31, nextReview: dueDate.toISOString(), lastReviewed: masteredAt },
+      mastery: {
+        overallPct: 100,
+        chunks: Object.fromEntries(chunkIds.map(id => [id, {
+          correct: 3, attempts: 3, recent: [1, 1, 1], lastPracticed: masteredAt, masteredAt, masterySource: 'verified',
+        }])),
+        elements: {},
+        retention: {
+          status: 'mastered',
+          masteredAt,
+          spotCheckAt: dueDate.toISOString(),
+          spotCheckCompletedAt: null,
+          lapsedAt: null,
+        },
+      },
+      updatedAt: masteredAt,
+    });
+
+    // Failing the 1 seen question on a partial early finish must not lapse the mastered item.
+    readJSONFile.mockResolvedValueOnce({ items: [makeMasteredItem()] });
+    const res = await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'four-chunk-mastered',
+      questions: [
+        { prompt: 'Line 1', expected: 'Line 2', answered: 'wrong', correct: false, chunkId: 'verse-1' },
+        { prompt: 'Line 2', expected: 'Line 3', answered: null, correct: false, chunkId: 'verse-2', unseen: true },
+        { prompt: 'Line 3', expected: 'Line 4', answered: null, correct: false, chunkId: 'verse-3', unseen: true },
+        { prompt: 'Line 4', expected: 'Line 1', answered: null, correct: false, chunkId: 'verse-4', unseen: true },
+      ],
+    }], dueDate);
+
+    expect(res).toEqual({ updated: 1 });
+    const written = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'four-chunk-mastered');
+    expect(written.mastery.retention).toEqual({
+      status: 'mastered',
+      masteredAt,
+      spotCheckAt: dueDate.toISOString(),
+      spotCheckCompletedAt: null,
+      lapsedAt: null,
+    });
+    expect(written.schedule).toEqual({
+      ease: 2.5,
+      intervalDays: 31,
+      nextReview: dueDate.toISOString(),
+      lastReviewed: masteredAt,
+    });
+    expect(written.mastery.recallChecks).toBeUndefined();
+    expect(isMemorySpotCheckDue(written, dueDate)).toBe(true);
+    expect(written.mastery.chunks['verse-1']).toMatchObject({
+      attempts: 4,
+      correct: 3,
+      recent: [1, 1, 1, 0],
+      lastPracticed: dueDate.toISOString(),
+      masteredAt,
+      masterySource: 'verified',
+    });
+    expect(written.mastery.chunks['verse-2'].attempts).toBe(3);
+
+    // Direct mergeMasteryFromSession with unseen rows also leaves the spot-check due without completing or lapsing.
+    vi.clearAllMocks();
+    readJSONFile.mockResolvedValueOnce({ items: [makeMasteredItem()] });
+    const merged = await mergeMasteryFromSession('four-chunk-mastered', [
+      { prompt: 'Line 1', expected: 'Line 2', answered: 'Line 2', correct: true, chunkId: 'verse-1' },
+      { prompt: 'Line 2', expected: 'Line 3', answered: null, correct: false, chunkId: 'verse-2', unseen: true },
+    ], dueDate);
+    expect(merged.retention).toEqual({
+      status: 'mastered',
+      masteredAt,
+      spotCheckAt: dueDate.toISOString(),
+      spotCheckCompletedAt: null,
+      lapsedAt: null,
+    });
+    expect(merged.chunks['verse-1'].attempts).toBe(4);
+    expect(merged.chunks['verse-2'].attempts).toBe(3);
+    const writtenMerged = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'four-chunk-mastered');
+    expect(writtenMerged.schedule.intervalDays).toBe(31);
+    expect(isMemorySpotCheckDue(writtenMerged, dueDate)).toBe(true);
+  });
 });
 
 // =============================================================================
