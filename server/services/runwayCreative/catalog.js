@@ -466,8 +466,10 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt, au
   return {
     tool: row.tool, args, videoReference,
     setReference: (value, reference) => {
-      if (tool.name === CREATIVE_AUDIO_TOOLS.effects) value[effectsVideoField(tool)] = reference;
-      else value.seedAudio.referenceVideo = reference;
+      const properties = referenceNode(tool)?.properties ?? {};
+      const projected = Object.fromEntries(Object.entries(reference).filter(([key]) => Object.hasOwn(properties, key)));
+      if (tool.name === CREATIVE_AUDIO_TOOLS.effects) value[effectsVideoField(tool)] = projected;
+      else value.seedAudio.referenceVideo = projected;
     }, imageReference: referenceImages.length ? references : null,
     frames: frames ? controls.frames : null, frameArg: (name, url) => frameValue(tool, name, url),
     acceptsArgs: value => supportsCall(tool, value),
