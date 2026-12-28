@@ -26,10 +26,11 @@ vi.mock('./mortalLoomStore.js', () => ({
 const { cleanupTempDataRoots } = await import('../lib/mockPathsDataRoot.js');
 const { PATHS, atomicWrite, readJSONFileStrict, tryReadFile, unlinkGuarded } = await import('../lib/fileUtils.js');
 const { holdsBackupAssetPublication, acquireBackupSnapshotCut } = await import('../lib/backupSnapshotBoundary.js');
-const { deleteGenome, getGenomeSummary, getSnpIndex, saveMarker, scanCuratedMarkers } = await import('./genome.js');
+const { deleteGenome, deleteMarker, getGenomeSummary, getSnpIndex, saveMarker, scanCuratedMarkers } = await import('./genome.js');
 const { deriveChronotype, getChronotype } = await import('./identity/chronotype.js');
 const { deriveLongevity, getLongevity } = await import('./identity/longevity.js');
-const { CHRONOTYPE_FILE, LONGEVITY_FILE, GOALS_FILE } = await import('./identity/store.js');
+const { CHRONOTYPE_FILE, LONGEVITY_FILE, GOALS_FILE, SSA_BASELINE_LIFE_EXPECTANCY } = await import('./identity/store.js');
+const { mergeChronotype, mergeLongevity } = await import('../lib/digitalTwin/syncMerge.js');
 const { getCrossDomainNarrative } = await import('./insightsService.js');
 const { createSnapshot, getSnapshot, listSnapshots } = await import('./timeCapsule.js');
 const { meatspaceEvents } = await import('./meatspace/meatspaceEvents.js');
@@ -394,5 +395,134 @@ describe('genome deletion erases derived identity', () => {
 
     expect(existsSync(narrativeRunDir)).toBe(false);
     expect(existsSync(unrelatedRunDir)).toBe(true);
+  });
+});
+
+describe('individual marker deletion re-derives identity (#27600)', () => {
+  it('re-derives chronotype when deleting a sleep or caffeine marker without rewriting longevity', async () => {
+    const longevityBefore = await readJSON(LONGEVITY_FILE);
+    expect((await getChronotype()).geneticMarkers.mtnr1b).toMatchObject({ rsid: 'rs4753426', genotype: 'GG' });
+    expect((await getChronotype()).caffeineMarkers.cyp1a2).toMatchObject({ rsid: 'rs762551', genotype: 'GG' });
+    expect((await getChronotype()).recommendations).toMatchObject({ lastMealCutoff: '19:00', caffeineCutoff: '12:00' });
+
+    await expect(deleteMarker('rs4753426')).resolves.toEqual({ success: true });
+    const afterSleepDelete = await readJSON(CHRONOTYPE_FILE);
+    expect(afterSleepDelete.geneticMarkers).toEqual({});
+    expect(afterSleepDelete.caffeineMarkers.cyp1a2).toMatchObject({ rsid: 'rs762551', genotype: 'GG' });
+    expect(afterSleepDelete.recommendations).toMatchObject({ lastMealCutoff: '20:30', caffeineCutoff: '12:00' });
+    expect(afterSleepDelete.geneticsClearedAt).toBeUndefined();
+    expect(await readJSON(LONGEVITY_FILE)).toEqual(longevityBefore);
+
+    await expect(deleteMarker('rs762551')).resolves.toEqual({ success: true });
+    const afterCaffeineDelete = await readJSON(CHRONOTYPE_FILE);
+    expect(afterCaffeineDelete.geneticMarkers).toEqual({});
+    expect(afterCaffeineDelete.caffeineMarkers).toEqual({});
+    expect(afterCaffeineDelete.recommendations).toMatchObject({ lastMealCutoff: '20:30', caffeineCutoff: '14:00' });
+    expect(afterCaffeineDelete.geneticsClearedAt).toBe(afterCaffeineDelete.derivedAt);
+    expect(await readJSON(LONGEVITY_FILE)).toEqual(longevityBefore);
+  });
+
+  it('re-derives longevity when deleting a longevity or cardiovascular marker without rewriting chronotype', async () => {
+    const chronotypeBefore = await readJSON(CHRONOTYPE_FILE);
+    expect((await getLongevity()).longevityMarkers.foxo3a).toMatchObject({ rsid: 'rs2802292', genotype: 'GG' });
+    expect((await getLongevity()).cardiovascularMarkers.cad9p21).toMatchObject({ rsid: 'rs1333049', genotype: 'GG' });
+
+    await expect(deleteMarker('rs2802292')).resolves.toEqual({ success: true });
+    const afterLongevityDelete = await readJSON(LONGEVITY_FILE);
+    expect(afterLongevityDelete.longevityMarkers).toEqual({});
+    expect(afterLongevityDelete.cardiovascularMarkers.cad9p21).toMatchObject({ rsid: 'rs1333049', genotype: 'GG' });
+    expect(afterLongevityDelete.longevityScore).toBe(0);
+    expect(afterLongevityDelete.lifeExpectancy.longevityAdjustment).toBe(0);
+    expect(afterLongevityDelete.cardiovascularRisk).toBe(1);
+    expect(afterLongevityDelete.geneticsClearedAt).toBeUndefined();
+    expect(await readJSON(CHRONOTYPE_FILE)).toEqual(chronotypeBefore);
+
+    await expect(deleteMarker('rs1333049')).resolves.toEqual({ success: true });
+    const afterCardioDelete = await readJSON(LONGEVITY_FILE);
+    expect(afterCardioDelete.longevityMarkers).toEqual({});
+    expect(afterCardioDelete.cardiovascularMarkers).toEqual({});
+    expect(afterCardioDelete.cardiovascularRisk).toBe(0);
+    expect(afterCardioDelete.confidence).toBe(0);
+    expect(afterCardioDelete.lifeExpectancy).toMatchObject({
+      adjusted: SSA_BASELINE_LIFE_EXPECTANCY,
+      longevityAdjustment: 0,
+      cardiovascularAdjustment: 0,
+    });
+    expect(afterCardioDelete.geneticsClearedAt).toBe(afterCardioDelete.derivedAt);
+    expect(await readJSON(CHRONOTYPE_FILE)).toEqual(chronotypeBefore);
+  });
+
+  it('does not rewrite chronotype or longevity when deleting an unrelated marker', async () => {
+    const { id } = await saveMarker({ rsid: 'rs9999999', genotype: 'AA', name: 'Unrelated', category: 'traits' });
+    const chronotypeBefore = await readFile(CHRONOTYPE_FILE, 'utf8');
+    const longevityBefore = await readFile(LONGEVITY_FILE, 'utf8');
+
+    await expect(deleteMarker(id)).resolves.toEqual({ success: true });
+
+    expect(await readFile(CHRONOTYPE_FILE, 'utf8')).toBe(chronotypeBefore);
+    expect(await readFile(LONGEVITY_FILE, 'utf8')).toBe(longevityBefore);
+  });
+
+  it('converges last-marker deletion across peers and lets a later re-addition supersede geneticsClearedAt', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // Seed marker-only records (no behavioral overrides, no birthDate) so marker-free records have hasSignal === false.
+      vi.setSystemTime(new Date('2026-06-01T12:00:00.000Z'));
+      await atomicWrite(CHRONOTYPE_FILE, { behavioralData: null });
+      await atomicWrite(GOALS_FILE, { ...originalGoals, birthDate: null });
+      await deriveChronotype();
+      await deriveLongevity();
+      const stalePeerChronotype = await readJSON(CHRONOTYPE_FILE);
+      const stalePeerLongevity = await readJSON(LONGEVITY_FILE);
+
+      // Delete all chronotype and longevity markers individually at a later timestamp.
+      vi.setSystemTime(new Date('2026-06-01T12:05:00.000Z'));
+      await deleteMarker('rs4753426');
+      await deleteMarker('rs762551');
+      await deleteMarker('rs2802292');
+      await deleteMarker('rs1333049');
+      const clearedChronotype = await readJSON(CHRONOTYPE_FILE);
+      const clearedLongevity = await readJSON(LONGEVITY_FILE);
+
+      expect(clearedChronotype.geneticsClearedAt).toBe(clearedChronotype.derivedAt);
+      expect(clearedLongevity.geneticsClearedAt).toBe(clearedLongevity.derivedAt);
+
+      // Neither peer resurrects the deleted markers; both converge to the marker-free state.
+      expect(mergeChronotype(clearedChronotype, stalePeerChronotype)).toEqual({ merged: clearedChronotype, changed: false });
+      expect(mergeChronotype(stalePeerChronotype, clearedChronotype)).toEqual({ merged: clearedChronotype, changed: true });
+      expect(mergeLongevity(clearedLongevity, stalePeerLongevity, SSA_BASELINE_LIFE_EXPECTANCY)).toEqual({
+        merged: clearedLongevity,
+        changed: false,
+      });
+      expect(mergeLongevity(stalePeerLongevity, clearedLongevity, SSA_BASELINE_LIFE_EXPECTANCY)).toEqual({
+        merged: clearedLongevity,
+        changed: true,
+      });
+
+      // Re-adding markers later drops geneticsClearedAt and supersedes the cleared peer copy.
+      vi.setSystemTime(new Date('2026-06-01T12:10:00.000Z'));
+      await saveMarker({ rsid: 'rs4753426', genotype: 'GG', status: 'concern', name: 'MTNR1B', category: 'sleep' });
+      await saveMarker({ rsid: 'rs2802292', genotype: 'GG', status: 'beneficial', name: 'FOXO3A', category: 'longevity' });
+      const readdedChronotype = await deriveChronotype();
+      const readdedLongevity = await deriveLongevity();
+
+      expect(readdedChronotype.geneticsClearedAt).toBeUndefined();
+      expect(readdedChronotype.geneticMarkers.mtnr1b).toMatchObject({ rsid: 'rs4753426', genotype: 'GG' });
+      expect(readdedLongevity.geneticsClearedAt).toBeUndefined();
+      expect(readdedLongevity.longevityMarkers.foxo3a).toMatchObject({ rsid: 'rs2802292', genotype: 'GG' });
+
+      expect(mergeChronotype(clearedChronotype, readdedChronotype)).toEqual({ merged: readdedChronotype, changed: true });
+      expect(mergeChronotype(readdedChronotype, clearedChronotype)).toEqual({ merged: readdedChronotype, changed: false });
+      expect(mergeLongevity(clearedLongevity, readdedLongevity, SSA_BASELINE_LIFE_EXPECTANCY)).toEqual({
+        merged: readdedLongevity,
+        changed: true,
+      });
+      expect(mergeLongevity(readdedLongevity, clearedLongevity, SSA_BASELINE_LIFE_EXPECTANCY)).toEqual({
+        merged: readdedLongevity,
+        changed: false,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
