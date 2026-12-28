@@ -332,7 +332,6 @@ export default function FilmShotEditor({
   }));
 
   const isPreviewingAlternate = Boolean(preview && current && (preview.file || preview.src !== current.src));
-  const previewRejected = Boolean(preview && !preview.file && preview.review === 'rejected');
 
   const header = (
     <header {...passPointerFocusProps} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border px-3 py-2">
@@ -403,9 +402,6 @@ export default function FilmShotEditor({
                 audition={isPreviewingAlternate ? {
                   previewName: preview.name,
                   activeName: current.name,
-                  onUse: () => onChoose(preview),
-                  useDisabled: busy || previewRejected,
-                  useTitle: previewRejected ? 'Clear the rejection first to use this take in the cut.' : undefined,
                   onBackToActive: () => { setGroup('all'); setCandidate(keyOf(current)); },
                 } : null}
               />

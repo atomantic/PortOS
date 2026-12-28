@@ -96,7 +96,7 @@ describe('Film', () => {
     const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
     const work = { ...draft, activeDraftVersionId: 'one', drafts: [baseDraft] };
     open('/film/example/shot/pier', work);
-    const hint = "The cut uses each shot's default take.";
+    const hint = 'The cut uses the take marked In cut on each shot, not the one you are trying.';
     await openChapters();
     expect(screen.queryByText(hint)).not.toBeInTheDocument();
     await waitFor(pickMotionTake);
@@ -207,7 +207,8 @@ describe('Film', () => {
       const field = await editPierShot();
       const dialog = openShotEditor();
       fireEvent.click(dialog.getByRole('button', { name: /Clips · 1/ }));
-      fireEvent.click(defaultButton(dialog));
+      expect(dialog.getByRole('button', { name: 'Back to cut take' })).toBeEnabled();
+      fireEvent.click(dialog.getByRole('button', { name: 'Use in cut' }));
       closeShotEditor();
       expect(shotText()).toBe(field);
       typeOne(field);
