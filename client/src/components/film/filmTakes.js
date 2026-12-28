@@ -21,7 +21,7 @@ export function hasUnsavedDefaultTake(scenes, takes) {
   });
 }
 
-// Each shot's rail poster: the shown still for the open shot, else the still its default take names.
+// Each shot's rail poster: the shown still for the open shot, else the shot's picture (`shotPicture`).
 export function shotPosters(scenes, shot, take, src) {
   const map = new Map();
   for (const scene of scenes) {
@@ -29,8 +29,8 @@ export function shotPosters(scenes, shot, take, src) {
       map.set(scene.sceneId, src);
       continue;
     }
-    const still = filmDefaultTake(scene, { kind: 'still' });
-    if (still) map.set(scene.sceneId, still.src);
+    const picture = shotPicture(scene);
+    if (picture) map.set(scene.sceneId, picture);
   }
   return map;
 }
@@ -51,3 +51,18 @@ export const failedClipShots = (scenes, rendering, failed) => failedShotRenders(
 
 /** A take's media library id: a still's filename, or a clip's history id, which is its file's stem. */
 export const filmTakeAssetId = (take) => (take.video ? take.filename.replace(/\.[^.]+$/, '') : take.filename);
+
+/** A clip's poster frame, kept under the video-thumbnails folder by its history id. */
+const filmClipPosterSrc = (take) => `/data/video-thumbnails/${encodeURIComponent(filmTakeAssetId(take))}.jpg`;
+
+/**
+ * A shot's picture: its default still, else the poster of its first clip that is not rejected (and
+ * not in `failed`, the poster or still URLs that did not load). Null when neither exists.
+ */
+export function shotPicture(shot, failed = []) {
+  const takes = (shot?.takes ?? []).filter(take => take.review !== 'rejected' && !failed.includes(take.src));
+  const still = takes.find(take => !take.video);
+  if (still) return still.src;
+  const clip = takes.find(take => take.video && !failed.includes(filmClipPosterSrc(take)));
+  return clip ? filmClipPosterSrc(clip) : null;
+}

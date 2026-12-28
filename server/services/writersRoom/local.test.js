@@ -302,7 +302,7 @@ describe('draft body and versioning', () => {
     await saveDraftBody(work.id, script);
     const row = async () => (await local.listWorksPage({ kind: 'screenplay' })).items.find(item => item.id === work.id);
     expect((await row()).film).toEqual({
-      shots: 2, runtimeSec: 6, poster: null,
+      shots: 2, runtimeSec: 6, poster: null, clip: null,
       byStatus: { none: 2, still: 0, 'still-approved': 0, clip: 0, 'clip-approved': 0 },
     });
     const draftId = (await local.getWork(work.id)).activeDraftVersionId;

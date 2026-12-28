@@ -16,8 +16,10 @@ export function filmLibrarySummary(film) {
   const approved = byStatus['clip-approved'] + byStatus['still-approved'];
   const withPicture = Math.min(shots, shots - byStatus.none);
   const poster = typeof film.poster === 'string' && film.poster ? `/data/images/${encodeURIComponent(film.poster)}` : null;
+  // A film whose shots are all clips has no still: its cover is the first clip's poster frame.
+  const clipPoster = typeof film.clip === 'string' && film.clip ? `/data/video-thumbnails/${encodeURIComponent(film.clip)}.jpg` : null;
   return {
-    shots, runtimeSec: film.runtimeSec, byStatus, withPicture, approved, poster,
+    shots, runtimeSec: film.runtimeSec, byStatus, withPicture, approved, poster, picture: poster ?? clipPoster,
     text: `${plural(shots, 'shot')} · ${withPicture} with picture · ${approved} approved`,
     detail: `${withPicture} of ${plural(shots, 'shot')} ${withPicture === 1 ? 'has' : 'have'} a picture`,
   };

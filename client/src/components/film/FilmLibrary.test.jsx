@@ -132,6 +132,12 @@ describe('FilmLibrary row summary', () => {
     expect(row.querySelectorAll('[data-testid="film-card-coverage"] > span')).toHaveLength(4);
   });
 
+  it('covers a film with no still by the poster frame of its first clip', () => {
+    libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay', film: { ...film, poster: null, clip: 'quay-1' } }];
+    renderAt('/film?kind=all');
+    expect(screen.getByText('Quay').closest('li').querySelector('img').getAttribute('src')).toBe('/data/video-poster-thumbnails/quay-1.webp');
+  });
+
   it('shows the matching script line under a row found by its script', () => {
     libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay', scriptMatch: 'A beam from the lighthouse sweeps the water.' }];
     renderAt('/film?kind=all&q=lighthouse');
