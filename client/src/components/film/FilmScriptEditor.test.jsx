@@ -51,3 +51,23 @@ describe('FilmScriptEditor camera direction', () => {
     expect(onChange).toHaveBeenLastCalledWith('[[SHOT A1 4s | Wide shot]]\nThe last train leaves.');
   });
 });
+
+describe('FilmScriptEditor full text', () => {
+  it('opens at the marker of the selected shot, and at the top without one', () => {
+    const long = `Cold open.\r\n\r\n${body}`;
+    const at = { ...shot, markerStart: long.indexOf('[[SHOT'), sourceStart: long.indexOf('The last') };
+    const props = { body: long, plan: { ...plan, scenes: [{ ...at, sourceEnd: long.length }] }, editShotId: null };
+    for (const [shotId, caret] of [['A1', 'Cold open.\n\n'.length], [undefined, 0]]) {
+      const { unmount } = renderEditor({ ...props, shotId });
+      fireEvent.click(screen.getByRole('button', { name: 'Edit full text' }));
+      const field = screen.getByLabelText('Full screenplay');
+      if (shotId) {
+        expect(field).toHaveFocus();
+        expect(field.selectionStart).toBe(caret);
+      } else {
+        expect(field.scrollTop).toBe(0);
+      }
+      unmount();
+    }
+  });
+});

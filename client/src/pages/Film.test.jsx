@@ -149,7 +149,7 @@ describe('Film', () => {
       return saveWritersRoomDraft.mock.calls.at(-1)[1];
     }
 
-    it('keeps "Use as default" when the next keystroke lands in the open editor', async () => {
+    it('keeps "Use in cut" when the next keystroke lands in the open editor', async () => {
       const field = await editPierShot();
       pickMotionTake();
       fireEvent.click(defaultButton());
@@ -202,7 +202,7 @@ describe('Film', () => {
       expect(await savedBody()).toBe(typed(kept));
     });
 
-    it('keeps "Use as default" (dialog) from the takes dialog when the next keystroke lands in the open editor', async () => {
+    it('keeps "Use in cut" (dialog) from the takes dialog when the next keystroke lands in the open editor', async () => {
       const field = await editPierShot();
       const dialog = openShotEditor();
       fireEvent.click(dialog.getByRole('button', { name: /Clips · 1/ }));

@@ -254,7 +254,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
 
   // What the frame loop reads: kept in a ref so the loop is started once.
   const live = useRef({});
-  live.current = { pxPerSec, originPx: leadPx, shots, songClock, durationSec, recording, range: validRange && !recording ? range : null, onPreview };
+  live.current = { pxPerSec, originPx: leadPx, shots, splitShots: savedShots, songClock, durationSec, recording, range: validRange && !recording ? range : null, onPreview };
   const playhead = useTimelinePlayheadLoop({ live, scrollerRef });
   const { playheadRef, rulerRef, onScreenId, playing, previewMessage, pointMessage, loopRef, timeRef } = playhead;
   const clipSoundRow = useMemo(() => clipSoundShots(project.scenes), [project.scenes]);

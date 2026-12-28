@@ -1,6 +1,6 @@
 // Renders and edits a Film screenplay either per-shot or as full Fountain text inside the Film workspace.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatDurationSec as time, plural } from '../../lib/formatters.js';
 import useMounted from '../../hooks/useMounted';
 import FilePickerButton from '../ui/FilePickerButton';
@@ -106,6 +106,21 @@ function replaceExcerpt(editing) {
   return before.slice(0, shot.markerStart) + marker + notes + passage + after;
 }
 
+// Puts the caret at `index` of the body and scrolls that line into view. A textarea does not scroll to a caret
+// set from script, so the text before it is measured in the field itself, collapsed for the reading.
+function revealCaret(field, caret) {
+  const text = field.value;
+  const { height, minHeight, flex } = field.style;
+  Object.assign(field.style, { height: '0px', minHeight: '0px', flex: 'none' });
+  field.value = text.slice(0, caret);
+  const offset = field.scrollHeight;
+  field.value = text;
+  Object.assign(field.style, { height, minHeight, flex });
+  field.focus({ preventScroll: true });
+  field.setSelectionRange(caret, caret);
+  field.scrollTop = Math.max(0, offset - field.clientHeight / 2);
+}
+
 // Only mounted for a clean draft. If typing begins while the file is being
 // read, the late result must not replace those keystrokes.
 function ScriptImport({ onChange }) {
@@ -185,6 +200,16 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
   });
   const current = useRef(null);
   const editRef = useSwapFocus(!!editing);
+  const textRef = useRef(null);
+  // The shot "Edit full text" should open at, until the field is on screen.
+  const openAt = useRef(null);
+  useLayoutEffect(() => {
+    const target = openAt.current;
+    if (!target || !textRef.current) return;
+    openAt.current = null;
+    // A textarea's value holds LF only, so the offset is counted the same way.
+    revealCaret(textRef.current, body.slice(0, target.markerStart).replace(/\r\n/g, '\n').length);
+  });
   const selected = plan.scenes.find((shot) => shot.sceneId === shotId) || plan.scenes[0];
   const ready = plan.scenes.length > 0 && !plan.issues.length;
   useEffect(() => {
@@ -208,6 +233,10 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
     onChange(written);
     if (editedShotId(next) !== editedShotId(editing)) onSelect(editedShotId(next));
   }
+  function editFullText(sceneId) {
+    openAt.current = plan.scenes.find((item) => item.sceneId === sceneId) ?? null;
+    setEditing({});
+  }
   const label = shot ? `Shot ${editedShotId(editing)} text` : 'Full screenplay';
   async function finishEditing() {
     if (!dirty || await onSave()) setEditing(null);
@@ -222,7 +251,7 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
         {editing ? (
           <div className="flex flex-wrap items-center gap-1.5">
             {shot && (
-              <button type="button" className="port-studio-btn" disabled={disabled || saving} onClick={() => setEditing({})}>
+              <button type="button" className="port-studio-btn" disabled={disabled || saving} onClick={() => editFullText(editedShotId(editing))}>
                 Edit full text
               </button>
             )}
@@ -251,7 +280,7 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
                 </option>
               ))}
             </select>
-            <button ref={editRef} type="button" className="port-studio-btn" disabled={disabled} onClick={() => setEditing({})}>
+            <button ref={editRef} type="button" className="port-studio-btn" disabled={disabled} onClick={() => editFullText(shotId)}>
               Edit full text
             </button>
           </div>
@@ -282,7 +311,9 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
             </label>
           </div>}
           <textarea
-            ref={editRef}
+            // The shot field and the full screenplay are two fields: a fresh one starts with its own caret and scroll.
+            key={shot ? 'shot' : 'full'}
+            ref={(node) => { editRef.current = node; textRef.current = node; }}
             id="film-text"
             className="min-h-48 w-full flex-1 resize-none rounded border border-port-border bg-port-bg p-3 font-mono text-xs leading-relaxed focus:border-port-accent"
             rows={shot ? 10 : 20}

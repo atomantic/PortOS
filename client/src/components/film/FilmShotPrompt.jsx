@@ -280,7 +280,7 @@ export function FilmTakesPromptPanel({
             {take ? take.name : `Shot ${shot.sceneId}`}
           </span>
           <button type="button" className="port-studio-btn shrink-0" onClick={() => onOpenEditor(shot)}>
-            <Maximize2 size={12} aria-hidden="true" /> Open Shot Studio
+            <Maximize2 size={12} aria-hidden="true" /> Shot editor
           </button>
         </div>
       )}
@@ -303,7 +303,7 @@ export function FilmTakesPromptPanel({
           <div className="flex shrink-0 flex-wrap items-center gap-1">
             {onUseDefault && take.review !== 'rejected' && (
               <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={() => onUseDefault(take)}>
-                Use as default
+                Use in cut
               </button>
             )}
             <button
@@ -314,7 +314,7 @@ export function FilmTakesPromptPanel({
                 if (activeChoice) changeTakes([activeChoice, ...choices.filter((other) => other !== activeChoice)]);
               }}
             >
-              Back to active
+              Back to cut take
             </button>
           </div>
         </div>
@@ -349,7 +349,7 @@ export function FilmTakesPromptPanel({
           )}
           <FilmTakeDelete take={take} workId={workId} shotId={shot.sceneId} inUse={take.src === defaultTake?.src} onDelete={onDelete} className="port-studio-btn text-[11px] text-port-error" />
           {!take.file && take.filename && onUseDefault && take.review !== 'rejected' && !defaultTake && (
-            <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
+            <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use in cut</button>
           )}
           {take.file && onKeep && (
             <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={() => onKeep(take)}>Keep this take</button>

@@ -436,7 +436,7 @@ export default function ShotClipTimingBar({
         )}
 
         {clipVolume != null && onPreviewVolume && (
-          <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor={`${idPrefix}-volume`}>
+          <label className="flex flex-wrap items-center gap-1.5 text-xs text-port-text-muted" htmlFor={`${idPrefix}-volume`}>
             Clip sound
             <input
               id={`${idPrefix}-volume`}

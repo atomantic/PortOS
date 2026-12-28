@@ -308,7 +308,7 @@ export default function ShotPreviewPlayer({
         >
           <span className="min-w-0 truncate">
             Previewing <strong>{audition.previewName}</strong>
-            {audition.activeName ? ` · Active in cut: ${audition.activeName}` : ''}
+            {audition.activeName ? ` · In cut: ${audition.activeName}` : ''}
           </span>
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             {audition.onUse && (
@@ -324,7 +324,7 @@ export default function ShotPreviewPlayer({
             )}
             {audition.onBackToActive && (
               <button type="button" className="port-studio-btn" onClick={audition.onBackToActive}>
-                Back to active
+                Back to cut take
               </button>
             )}
           </div>

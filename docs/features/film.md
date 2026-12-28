@@ -130,7 +130,7 @@ the release link to the project.
 
 A take is one still or clip filed under a shot. The first take that you have not
 rejected is the one rehearsal and the cut use. Approving a later take does not
-move it forward.
+move it forward. **Use in cut** does, and that take is then marked **In cut**.
 
 Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your

@@ -391,7 +391,7 @@ export default function FilmWorkspace({
   const setDefaultTake = (saved) => {
     if (!shot || !saved.filename) return;
     const next = moveFilmTakeFirst(body, shot.sceneId, saved.filename);
-    if (next !== body) onChange(next, 'Use as default take');
+    if (next !== body) onChange(next, 'Use take in cut');
   };
   // Upload a local audition into the gallery, then list it in the shot's TAKE notes under its original name.
   const keepTake = async (item) => {
@@ -437,7 +437,7 @@ export default function FilmWorkspace({
       return;
     }
     if (next !== bodyRef.current) onChange(next, 'Trim take');
-    toast.success('Trimmed clip is now the default take. Save script to keep it.');
+    toast.success('Trimmed clip is now in the cut. Save script to keep it.');
   };
   // A storyboard picture becomes a take of the open shot, an unsaved script edit like Keep this take.
   const addStoryboardTake = (filename, label = 'Storyboard') => {
@@ -571,7 +571,7 @@ export default function FilmWorkspace({
     dialogue: { current: voiceStatus === 'current', lines: dialogue?.lines, offsetSec: dialogue?.offsetSec },
     clipStarts, finishing, transcript, marks, preferences, locks,
   });
-  // A checked plan becomes one undoable script edit (Split, the cut handles, Use as default) plus the clip starts and
+  // A checked plan becomes one undoable script edit (Split, the cut handles, Use in cut) plus the clip starts and
   // finishing a split carries; nothing renders. `run` refuses if the script changed after the edits were listed.
   const prepareCoverageApply = (coveragePlan) => {
     const text = bodyRef.current;

@@ -25,16 +25,16 @@ function renderEditor(choices, props = {}) {
 }
 
 describe('FilmShotEditor default take (#24803)', () => {
-  it('disables Use as default on a rejected saved take and names the fix', () => {
+  it('disables Use in cut on a rejected saved take and names the fix', () => {
     renderEditor([saved('rejected')]);
-    const button = screen.getByRole('button', { name: 'Use as default' });
+    const button = screen.getByRole('button', { name: 'Use in cut' });
     expect(button).toBeDisabled();
-    expect(button).toHaveAttribute('title', 'Clear the rejection first to use this take as default.');
+    expect(button).toHaveAttribute('title', 'Clear the rejection first to use this take in the cut.');
   });
 
-  it('enables Use as default once the rejection is cleared', () => {
+  it('enables Use in cut once the rejection is cleared', () => {
     renderEditor([saved(null)]);
-    expect(screen.getByRole('button', { name: 'Use as default' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Use in cut' })).toBeEnabled();
   });
 });
 
@@ -56,7 +56,7 @@ it('compares any pair, with independent review, promotion and removal actions', 
   expect(onReview.mock.calls).toEqual([[still, 'approved'], [clip, 'rejected']]);
   fireEvent.change(right.getByRole('combobox'), { target: { value: '2' } });
   expect(right.getByRole('img', { name: 'Alternate' })).toBeVisible();
-  fireEvent.click(right.getByRole('button', { name: 'Use as default' }));
+  fireEvent.click(right.getByRole('button', { name: 'Use in cut' }));
   expect(onChoose).toHaveBeenCalledWith(secondStill);
   fireEvent.change(left.getByRole('combobox'), { target: { value: '1' } });
   fireEvent.change(right.getByRole('combobox'), { target: { value: '3' } });
@@ -331,4 +331,14 @@ it('plays and pauses the previewed take on Space without changing the shot (#273
   fireEvent.keyDown(area, { code: 'Space', key: ' ' });
   expect(video.paused).toBe(true);
   expect(onSelect).not.toHaveBeenCalled();
+});
+
+it('names the take its footer buttons act on while another take is on screen', () => {
+  const still = saved(null);
+  const chosen = { ...shot, takes: [still, secondStill] };
+  renderEditor([still, secondStill], { shot: chosen, scenes: [chosen], dirty: true });
+  const footer = () => screen.getByText(/^Unsaved draft changes/);
+  expect(footer()).toHaveTextContent('Unsaved draft changes · Still');
+  fireEvent.click(within(screen.getByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /Alternate/ }));
+  expect(footer()).toHaveTextContent('Unsaved draft changes · Previewing · Alternate');
 });

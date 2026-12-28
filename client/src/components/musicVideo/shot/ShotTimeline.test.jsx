@@ -437,6 +437,20 @@ describe('ShotTimeline', () => {
     panel.remove();
   });
 
+  it('disables Split on a shot edge and follows the playhead into the shot', async () => {
+    let t = 0;
+    render(<ShotTimeline project={project} shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} onSplitShot={() => {}}
+      songClock={() => ({ t, playing: false })} />);
+    const split = screen.getByRole('button', { name: 'Split the shot at the playhead' });
+    await screen.findByText('Shot 1');
+    expect(split).toBeDisabled();
+    expect(split).toHaveAttribute('title', 'Move the playhead inside the shot to split it');
+    t = 1;
+    await waitFor(() => expect(split).toBeEnabled());
+    t = 0.05;
+    await waitFor(() => expect(split).toBeDisabled());
+  });
+
   // Uniquely catches the scissors splitting the wrong shot or off a frame, and the song's loudness row going missing.
   it('splits the shot under the playhead and draws the song as a waveform row', async () => {
     const onSplitShot = vi.fn();

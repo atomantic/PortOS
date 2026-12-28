@@ -4,6 +4,7 @@ import { RemoveTrack } from '../videoEditor/VideoEditorWorkspace.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatCount, formatDurationSec, plural } from '../../lib/formatters.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
+import useContainerWidth from '../../hooks/useContainerWidth';
 import { shotEffectCount } from '../../lib/musicVideoShotEffects.js';
 import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
@@ -21,6 +22,8 @@ import { filmChecklist } from '../../lib/filmChecklist.js';
 import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../lib/filmScript.js';
 
 const time = formatDurationSec;
+// 17rem: below this "Scene Study" moves into the "…" menu so the button row does not wrap.
+const NARROW_PANEL_PX = 272;
 const NO_SHOTS = Object.freeze(new Set());
 const NO_FAILED_STILLS = Object.freeze(new Map());
 const NO_FAILED_CLIPS = Object.freeze(new Map());
@@ -92,7 +95,10 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
     if (filter === 'voice') return item.narration.length || item.dialogue.length;
     return filter === 'all' || filter === status;
   });
+  const [panelRef, panelWidth] = useContainerWidth();
+  const studyInMenu = panelWidth > 0 && panelWidth < NARROW_PANEL_PX;
   const shotActions = [
+    onStudy && studyInMenu && { id: 'scene-study', label: 'Scene Study', icon: Aperture, onSelect: onStudy },
     onAddCredits && {
       id: 'add-credits',
       label: 'Add credits card',
@@ -103,7 +109,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
     ...filmShotActions({ scenes, shot, onMerge, onRemove, textEffect, onText }),
   ].filter(Boolean);
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={panelRef} className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 border-b border-port-border/60 px-2 py-0.5">
         <span className="text-[11px] tabular-nums text-port-text-muted">
           {plural(plan.sections.length, 'scene')} · {plural(scenes.length, 'shot')} · {time(plan.duration)}
@@ -139,7 +145,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         {shot.creditsCard && onAddCredits
           ? <button type="button" className="port-studio-btn" onClick={() => onOpenEditor(shot)}>Edit credits</button>
           : <button type="button" className="port-studio-btn" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>}
-        {onStudy && <button type="button" className="port-studio-btn" onClick={onStudy}>Scene Study</button>}
+        {onStudy && !studyInMenu && <button type="button" className="port-studio-btn" onClick={onStudy}>Scene Study</button>}
         {onAdd && (
           <button type="button" className="port-studio-btn" onClick={() => onAdd(shot.sceneId)} aria-label="Add shot" title="Insert a new 5s shot after this one and open it for editing">Add</button>
         )}
