@@ -13,13 +13,13 @@ import { dawBounceJobSchema } from '../../lib/daw/dawValidation.js';
 import { dawReverbImpulse } from '../../lib/daw/dawReturnEffects.js';
 import { DAW_SAMPLE_RATE } from '../../lib/daw/dawLimits.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { planDawLaneGraph, planDawMixGraph, selectDawLanes } from '../../lib/daw/dawMixGraph.js';
+import { planDawLaneGraph, planDawMixGraph } from '../../lib/daw/dawMixGraph.js';
 import { renderDawSynthScore } from '../../lib/songSynth/songSynthLocalRenderer.js';
 import { audioGenEvents } from '../audioGen/events.js';
 import { dawAudioInputOptions, resolveDawAudio } from './importTrack.js';
 import { buildRenderAppend, createTrack, mutateTrackRenders } from '../tracks/index.js';
 import { requireTrack } from '../tracks/requireTrack.js';
-import { dawBounceSynthLanes } from './synthScores.js';
+import { resolveDawBounceLanes } from './synthScores.js';
 import { patchDawSession, prepareDawSessionsBackend } from './index.js';
 import { musicMutationClient, withMusicMutation } from '../musicMembershipMutation.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
@@ -132,9 +132,8 @@ async function publishBounce({ scratch, outputs, options, job, jobId, sessionId,
 
 async function renderBounce({ jobId, job, session, options, sessionId }) {
   const signal = job.controller.signal;
-  const lanes = selectDawLanes(session, options.laneIds);
+  const { lanes, synthLanes } = resolveDawBounceLanes(session, options);
   if (!lanes.length) throw new ServerError('No audible DAW lanes selected', { status: 422, code: 'DAW_NO_AUDIO' });
-  const synthScores = new Map(dawBounceSynthLanes(session, options).map(({ lane, score, levels, intensity }) => [lane.id, { score, levels, intensity }]));
   if (options.saveToTrackId) await requireTrack(options.saveToTrackId);
   const bin = await (session.master.limiterTruePeak ? findFfmpegWithLimiterLatency() : findFfmpeg());
   if (!bin) {
@@ -164,7 +163,7 @@ async function renderBounce({ jobId, job, session, options, sessionId }) {
       signal.throwIfAborted();
       progress(jobId, 0.65 * index / lanes.length, `Rendering lane ${index + 1} of ${lanes.length}`);
       let clips = lane.clips;
-      const synthEntry = synthScores.get(lane.id);
+      const synthEntry = synthLanes.get(lane.id);
       const synthPath = synthEntry ? `synth${index}.wav` : null;
       if (synthPath) {
         // The lane's compiled score, never source the server would run. A

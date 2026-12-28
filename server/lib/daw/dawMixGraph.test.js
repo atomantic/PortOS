@@ -39,6 +39,19 @@ describe('DAW render planning', () => {
     expect(selectDawLanes(mix, ['c', 'e']).map((item) => item.id)).toEqual(['e']);
   });
 
+  it('only lets a compiled track solo on an active Synth lane filter bounce lanes', () => {
+    const synth = lane('synth', { kind: 'synth', clips: [], synthSource: 'score', synthMix: { solo: ['kick'] } });
+    const audio = lane('audio');
+    const mix = session({ lanes: [synth, audio] });
+    const trackNames = new Map([['synth', ['kick', 'bass']]]);
+    const ids = (lanes) => lanes.map((item) => item.id);
+    expect(ids(selectDawLanes(mix, undefined, trackNames))).toEqual(['synth']);
+    expect(ids(selectDawLanes(mix, ['audio'], trackNames))).toEqual([]);
+    expect(ids(selectDawLanes(mix, undefined, new Map([['synth', ['bass']]])))).toEqual(['synth', 'audio']);
+    expect(ids(selectDawLanes({ ...mix, importedCodeInert: true }, undefined, trackNames))).toEqual(['audio']);
+    expect(ids(selectDawLanes({ ...mix, lanes: [{ ...audio, synthMix: synth.synthMix }] }, undefined, new Map([['audio', ['kick']]])))).toEqual(['audio']);
+  });
+
   it('splits one input for multiple clips and plans trim, looping, tempo, fades, delay, pan and EQ', () => {
     const [track] = session({ lanes: [lane('a', {
       gainDb: -3, pan: -0.5, eq: { lowDb: 2, midDb: -3, highDb: 4 },

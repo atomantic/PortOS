@@ -118,6 +118,7 @@ function fakeSynths() {
         synth.cues = [];
       },
       setRemix: vi.fn(),
+      setSilent: vi.fn(),
       stop: () => { synth.stopped = true; },
     };
     made.push(synth);
@@ -340,6 +341,36 @@ describe('createDawEngine', () => {
     expect(next.started.offset).toBe(1);
     expect(synth.cues).toEqual([cue(1, 2.03, 4.03), { position: 1, at: next.started.when, end: next.stoppedAt }]);
     expect(next.started.when).toBeCloseTo(4.03);
+  });
+
+  it('reopens the audio gate when a same-length Synth edit removes the soloed track', async () => {
+    const synths = fakeSynths();
+    const lanes = [
+      lane('vox', { clips: [clip()] }),
+      lane('synth', { kind: 'synth', synthSource: 'kick and bass', synthMix: { solo: ['kick'] } }),
+    ];
+    const { engine, context } = setup(lanes, {}, { createSynth: synths.createSynth });
+    const score = (...names) => ({ ok: true, engineScore: { seconds: 4, tracks: names.map((name) => ({ name })) } });
+    await decodeInto(engine, 'a.wav', 10);
+    await engine.setLiveSynth('synth', score('kick', 'bass'));
+    await engine.start();
+
+    const [voice] = context().sources;
+    const gate = readStrip(voice.links[0].target.links[0].target).gate.gain;
+    const [synth] = synths.made;
+    expect(gate.value).toBe(0);
+    expect(synth.setSilent).toHaveBeenLastCalledWith(['bass']);
+
+    engine.setSession(session([lanes[0], { ...lanes[1], synthSource: 'drums and bass' }]));
+    await engine.setLiveSynth('synth', score('drums', 'bass'));
+    expect(gate.value).toBe(1);
+    expect(synth.setSilent).toHaveBeenLastCalledWith([]);
+    expect(context().sources).toEqual([voice]);
+
+    await engine.setLiveSynth('synth', score('kick', 'bass'));
+    expect(gate.value).toBe(0);
+    engine.setSession(session(lanes, { importedCodeInert: true }));
+    expect(gate.value).toBe(1);
   });
 
   it('swaps an edited score in place, re-cues only for a new length, and silences a lane whose score is removed', async () => {

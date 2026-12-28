@@ -435,6 +435,19 @@ export default song({ bpm: 120, bars: 48 }, { lead, 0.5: { pad } });`;
   });
 
   it.each([
+    ['removed', ['lead', 'pad']],
+    ['lead', ['lead']],
+  ])('resolves a headless Synth track solo for %s before selecting lanes', async (solo, expected) => {
+    const source = 'import { note, song } from "portos-synth"; export default song({ bpm: 120, bars: 1 }, { lead: note("c4") });';
+    const queued = await queueBounce([
+      { ...synthLane('lead', source), synthMix: { solo: [solo] } },
+      synthLane('pad', source),
+    ]);
+    expect(queued.status).toBe(202);
+    expect(Object.keys(jobs.get(queued.body.jobId).params.bounceOptions.synthScores)).toEqual(expected);
+  });
+
+  it.each([
     ['JavaScript the server would have to run', longSong.replace('chord("<Am7 F>")', '(() => chord("Am7"))()'), 'Line 3:'],
     ['a song over the session limit', longSong.replace('bars: 48', 'bars: 10801'), 'at most 21600 seconds'],
   ])('refuses %s, naming the lane', async (_kind, source, message) => {

@@ -4,8 +4,8 @@ import {
   applyManualStripEdit, arrangementSeconds, audibleLaneIds, barSeconds, clipEnvelope,
   deleteAutomationPoint, duplicateClip, duplicateTimeRange, emptyHistory, evaluateAutomationCurve, HISTORY_LIMIT,
   mapLane, moveAutomationPoint, pushHistory, redoHistory, removeDawReturn, rewriteHistory, sessionPatch,
-  setAutomationEnabled, setClipRate, snapSeconds, splitClip, toggleAutomationPointShape,
-  toggleClipLoop, trimClipEnd, trimClipStart, undoHistory, upsertAutomationPoint,
+  setAutomationEnabled, setClipRate, snapSeconds, splitClip, synthTrackSilentNames, toggleAutomationPointShape,
+  toggleClipLoop, trimClipEnd, trimClipStart, undoHistory, updateSynthTrackMix, upsertAutomationPoint,
 } from './dawArrangement.js';
 
 const clip = (fields = {}) => ({
@@ -115,6 +115,29 @@ describe('clip edits', () => {
 });
 
 describe('mix rules', () => {
+  it('requires a current track in an active Synth lane to solo the arrangement', () => {
+    const synth = lane('synth', { kind: 'synth', synthSource: 'score', synthMix: { solo: ['kick'] } });
+    const audio = lane('audio');
+    const names = (id) => id === 'synth' ? ['kick', 'bass'] : [];
+    const mix = session({ lanes: [synth, audio] });
+    expect([...audibleLaneIds(mix, names)]).toEqual(['synth']);
+    expect([...audibleLaneIds(mix, () => ['bass'])]).toEqual(['synth', 'audio']);
+    expect([...audibleLaneIds(mix)]).toEqual(['synth', 'audio']);
+    expect([...audibleLaneIds({ ...mix, importedCodeInert: true }, names)]).toEqual(['synth', 'audio']);
+    for (const inactive of [{ ...synth, synthSource: ' ' }, { ...synth, kind: 'audio' }]) {
+      expect([...audibleLaneIds({ ...mix, lanes: [inactive, audio] }, names)]).toEqual(['synth', 'audio']);
+    }
+  });
+
+  it('ignores orphaned solos and prunes obsolete overrides when a track mix changes', () => {
+    const synth = lane('synth', { kind: 'synth', synthMix: {
+      intensity: 0.5, solo: ['missing'], muted: ['missing', 'kick'], levels: { missing: 0.2, bass: 0.6 },
+    } });
+    expect(synthTrackSilentNames(synth, ['kick', 'bass'])).toEqual(['kick']);
+    const updated = updateSynthTrackMix(session({ lanes: [synth] }), 'synth', { solo: ['missing', 'bass'] }, ['kick', 'bass']);
+    expect(updated.lanes[0].synthMix).toEqual({ intensity: 0.5, solo: ['bass'], muted: ['kick'], levels: { bass: 0.6 } });
+  });
+
   it('silences muted lanes and members of muted buses, and solo wins across lanes and groups', () => {
     const groups = [strip('drums', { gainDb: 0, solo: true })];
     const lanes = [lane('kick', { groupId: 'drums' }), lane('vox'), lane('pad', { muted: true })];

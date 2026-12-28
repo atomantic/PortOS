@@ -267,6 +267,8 @@ export function createDawEngine({
     }
   };
 
+  const audibleLanes = () => audibleLaneIds(session, (id) => live.get(id)?.trackNames ?? []);
+
   const scheduleAutomation = (from, at, until, cancelFrom = at) => {
     if (!context || !session || !master) return;
     scheduleStripAutomation(master.strip, session.master, true, from, at, until, {
@@ -280,7 +282,7 @@ export function createDawEngine({
         : !group.muted;
       scheduleStripAutomation(strip, group, groupOpen, from, at, until, { cancelFrom });
     }
-    const audible = audibleLaneIds(session);
+    const audible = audibleLanes();
     for (const lane of session.lanes) {
       const strip = strips.get(lane.id);
       if (!strip) continue;
@@ -365,7 +367,7 @@ export function createDawEngine({
       strips.delete(id);
       dropLive(id);
     }
-    const audible = audibleLaneIds(session);
+    const audible = audibleLanes();
     for (const lane of session.lanes) {
       if (!strips.has(lane.id)) strips.set(lane.id, createStrip(context));
       const strip = strips.get(lane.id);
@@ -604,7 +606,10 @@ export function createDawEngine({
      */
     async setLiveSynth(laneId, validated) {
       if (!validated) {
-        if (dropLive(laneId) && state === 'playing') void playFrom(position());
+        if (dropLive(laneId)) {
+          syncMix();
+          if (state === 'playing') void playFrom(position());
+        }
         return false;
       }
       if (!createSynth) return false;
@@ -623,8 +628,7 @@ export function createDawEngine({
       entry.seconds = validated.engineScore.seconds;
       entry.trackNames = (validated.engineScore.tracks ?? []).map((track) => track.name);
       entry.ready = true;
-      const lane = session?.lanes.find((candidate) => candidate.id === laneId);
-      if (lane) applySynthMix(lane);
+      syncMix();
       if (state === 'playing' && before !== entry.seconds) void playFrom(position());
       return true;
     },
