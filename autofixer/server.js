@@ -468,55 +468,70 @@ async function fixProcess(processName, app, errorLogs, outputLogs) {
   }
   const worktreePath = wt.path;
   activeRepair = { sessionId, processName, app, startTime, prompt, outputBuffer, worktreePath };
-  const workspaceHold = await repairWorkspaceHold(picked.mode, app.repoPath, worktreePath);
-  if (shuttingDown) return;
-  if (workspaceHold) {
-    console.warn(`🛑 [Autofixer] ${workspaceHold}`);
+  // A removal attempt is made once, either after the diff is collected or on an error exit.
+  let worktreeRemoved = false;
+  const removeDisposableWorktree = async () => {
+    if (worktreeRemoved) return;
+    worktreeRemoved = true;
     await removeWorktree(app.repoPath, worktreePath);
-    return finalize({ success: false, exitCode: -1, error: workspaceHold, extra: { isolated: true } });
+  };
+  try {
+    const workspaceHold = await repairWorkspaceHold(picked.mode, app.repoPath, worktreePath);
+    if (shuttingDown) return;
+    if (workspaceHold) {
+      console.warn(`🛑 [Autofixer] ${workspaceHold}`);
+      await removeDisposableWorktree();
+      return finalize({ success: false, exitCode: -1, error: workspaceHold, extra: { isolated: true } });
+    }
+    // Strip host credentials the agent has no business seeing — it keeps only
+    // system + AI-provider auth. provider.envVars still overlays inside the runner.
+    const childEnv = sanitizeChildEnv(process.env);
+
+    const result = await runRepairAgent({ processName, picked, prompt, worktreePath, childEnv, outputBuffer });
+
+    const repair = await inspectRepair({ result, processName, worktreePath, childEnv, provider: picked.provider, verifyCommand, docker, outputBuffer });
+    if (!repair || shuttingDown) return;
+    const { diff, validation, verify } = repair;
+
+    // The worktree is disposable once its diff and verification result are in memory.
+    await removeDisposableWorktree();
+    if (shuttingDown) return;
+
+    const producedFix = validation.ok && (!verifyCommand || verify?.ok);
+    const completeRepair = (promoted, staged, promotionError, promotionStarted = false) => finalize({
+      success: producedFix && (autoPromote ? promoted : true),
+      cooldown: producedFix,
+      exitCode: result.exitCode ?? -1,
+      error: result.error || promotionError || (!validation.ok ? validation.reason : null) || null,
+      patch: validation.ok ? diff : undefined,
+      extra: {
+        promoted,
+        staged,
+        diffBytes: Buffer.byteLength(diff || '', 'utf8'),
+        changedFiles: validation.files,
+        diffValid: validation.ok,
+        ...(validation.ok ? {} : { diffRejectedReason: validation.reason }),
+        ...(verify ? { verify: { ran: true, ok: verify.ok, exitCode: verify.code, contained: verify.contained } } : { verify: { ran: false } }),
+      },
+    }, promotionStarted);
+
+    if (!producedFix) {
+      console.warn(`⚠️ [Autofixer] Fix not promotable: ${validation.reason || (verify && `verify exit ${verify.code}`) || 'unknown'}`);
+      return completeRepair(false, false, null);
+    }
+    if (!autoPromote) {
+      console.log(`📋 [Autofixer] Fix staged for review (auto-promote off): ${sessionId}`);
+      return completeRepair(false, true, null);
+    }
+
+    return await promoteRepair(processName, app.repoPath, diff, completeRepair);
+  } finally {
+    // Shutdown keeps activeRepair and the worktree so the interrupted record and the next startup sweep see them.
+    if (!shuttingDown) {
+      activeRepair = null;
+      await removeDisposableWorktree().catch(() => {});
+    }
   }
-  // Strip host credentials the agent has no business seeing — it keeps only
-  // system + AI-provider auth. provider.envVars still overlays inside the runner.
-  const childEnv = sanitizeChildEnv(process.env);
-
-  const result = await runRepairAgent({ processName, picked, prompt, worktreePath, childEnv, outputBuffer });
-
-  const repair = await inspectRepair({ result, processName, worktreePath, childEnv, provider: picked.provider, verifyCommand, docker, outputBuffer });
-  if (!repair || shuttingDown) return;
-  const { diff, validation, verify } = repair;
-
-  // The worktree is disposable once its diff and verification result are in memory.
-  await removeWorktree(app.repoPath, worktreePath);
-  if (shuttingDown) return;
-
-  const producedFix = validation.ok && (!verifyCommand || verify?.ok);
-  const completeRepair = (promoted, staged, promotionError, promotionStarted = false) => finalize({
-    success: producedFix && (autoPromote ? promoted : true),
-    cooldown: producedFix,
-    exitCode: result.exitCode ?? -1,
-    error: result.error || promotionError || (!validation.ok ? validation.reason : null) || null,
-    patch: validation.ok ? diff : undefined,
-    extra: {
-      promoted,
-      staged,
-      diffBytes: Buffer.byteLength(diff || '', 'utf8'),
-      changedFiles: validation.files,
-      diffValid: validation.ok,
-      ...(validation.ok ? {} : { diffRejectedReason: validation.reason }),
-      ...(verify ? { verify: { ran: true, ok: verify.ok, exitCode: verify.code, contained: verify.contained } } : { verify: { ran: false } }),
-    },
-  }, promotionStarted);
-
-  if (!producedFix) {
-    console.warn(`⚠️ [Autofixer] Fix not promotable: ${validation.reason || (verify && `verify exit ${verify.code}`) || 'unknown'}`);
-    return completeRepair(false, false, null);
-  }
-  if (!autoPromote) {
-    console.log(`📋 [Autofixer] Fix staged for review (auto-promote off): ${sessionId}`);
-    return completeRepair(false, true, null);
-  }
-
-  return promoteRepair(processName, app.repoPath, diff, completeRepair);
 }
 
 // Main check function
@@ -570,16 +585,21 @@ async function checkAndFixProcesses() {
       continue;
     }
 
-    const app = await findAppByProcess(processName);
-    if (!app) {
-      console.log(`⚠️ [Autofixer] No app found for process ${processName}, skipping`);
-      continue;
+    // One unreadable process must not abort the cycle for the others.
+    try {
+      const app = await findAppByProcess(processName);
+      if (!app) {
+        console.log(`⚠️ [Autofixer] No app found for process ${processName}, skipping`);
+        continue;
+      }
+
+      console.log(`🔧 [Autofixer] Attempting to fix ${processName} (${app.name})...`);
+
+      const { errLogs, outLogs } = await getProcessLogs(processName);
+      if (!shuttingDown) await fixProcess(processName, app, errLogs, outLogs);
+    } catch (error) {
+      if (!shuttingDown) console.error(`❌ [Autofixer] Repair cycle failed for ${processName}: ${error?.message || String(error)}`);
     }
-
-    console.log(`🔧 [Autofixer] Attempting to fix ${processName} (${app.name})...`);
-
-    const { errLogs, outLogs } = await getProcessLogs(processName);
-    if (!shuttingDown) await fixProcess(processName, app, errLogs, outLogs);
   }
 }
 
