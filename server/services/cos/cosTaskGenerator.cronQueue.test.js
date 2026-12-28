@@ -13,7 +13,7 @@ vi.mock('../taskSchedule.js', async (original) => ({
   ...(await original()), getDueTasks: vi.fn(), loadSchedule: vi.fn(async () => ({ tasks: {}, executions: {} })), claimIssueBatchCron: vi.fn(async (_app, now) => ({ slotAt: new Date(now).toISOString() })), settleIssueBatchCron: vi.fn(async () => true), getTaskInterval: vi.fn(), recordExecution: vi.fn(async () => {})
 }));
 vi.mock('./cosTaskStore.js', async (original) => ({
-  ...(await original()), getTaskById: vi.fn(async () => null), getTaskView: vi.fn(),
+  ...(await original()), getTaskById: vi.fn(async () => null), findScheduledClaimBatchById: vi.fn(async () => null), getTaskView: vi.fn(),
   updateTask: vi.fn(async (_id, updates) => updates),
 }));
 vi.mock('./cosState.js', async original => ({ ...(await original()), loadState: vi.fn() }));
@@ -29,7 +29,7 @@ import { claimIssueBatchCron, settleIssueBatchCron, getDueTasks, getTaskInterval
 import { loadAppActivity } from '../appActivity.js';
 import { getActiveApps, getAppTaskTypeOverrides } from '../apps.js';
 import { cosEvents, emitLog } from './cosEvents.js';
-import { getTaskById, getTaskView, updateTask } from './cosTaskStore.js';
+import { getTaskById, findScheduledClaimBatchById, getTaskView, updateTask } from './cosTaskStore.js';
 import { getAgentsWithArchive } from './cosAgentHistory.js';
 import { settleCheckedSlots } from './cosHeldScheduleSlots.js';
 import { loadState } from './cosState.js';
@@ -60,6 +60,7 @@ beforeEach(() => {
   }));
   persistTask = vi.fn(async task => ({ ...task }));
   getTaskById.mockResolvedValue(null);
+  findScheduledClaimBatchById.mockResolvedValue(null);
 });
 const run = (tasks = [], options = {}) => queueEligibleImprovementTasks(state, { tasks }, { prepareTask, persistTask, ...options });
 
@@ -232,6 +233,46 @@ describe('scheduled managed-app queue admission', () => {
       expect(settleCheckedSlots).not.toHaveBeenCalled();
       expect(settleIssueBatchCron).not.toHaveBeenCalled();
       expect(persistTask).not.toHaveBeenCalled();
+    });
+
+    it('reconciles an existing completed swarm by exact clock ID without probing or adding a duplicate', async () => {
+      const slotAt = '2026-12-01T12:15:00.000Z';
+      due = [{ ...dueCron('claim-issue'), interval, heldSlotAt: slotAt }];
+      const completed = { ...swarmBatchTask(slotAt, 'completed'), taskType: 'internal' };
+      claimIssueBatchCron.mockResolvedValueOnce({ slotAt });
+      findScheduledClaimBatchById.mockResolvedValueOnce(completed);
+      await run([runningSwarm]);
+      expect(findScheduledClaimBatchById).toHaveBeenCalledWith(completed.id);
+      expect(detectActionableWork).not.toHaveBeenCalled();
+      expect(prepareTask).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+      expect(settleIssueBatchCron).toHaveBeenCalledExactlyOnceWith({ slotAt }, { alreadyStored: true });
+      expect(cosEvents.emit).not.toHaveBeenCalledWith('cos:dequeue-requested');
+    });
+
+    it('refuses to persist when the clock receipt no longer belongs to this planner', async () => {
+      detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }] });
+      settleIssueBatchCron.mockResolvedValueOnce(false);
+      await run([runningSwarm]);
+      expect(prepareTask).toHaveBeenCalledOnce();
+      expect(persistTask).not.toHaveBeenCalled();
+      expect(settleIssueBatchCron).toHaveBeenCalledOnce();
+      expect(cosEvents.emit).not.toHaveBeenCalledWith('cos:dequeue-requested');
+      expect(emitLog).toHaveBeenCalledWith('debug', expect.stringContaining('clock slot changed before persistence'), { appId: 'example-app' });
+    });
+
+    it('keeps the durable queued batch if CPU pressure rises after the clock has been consumed', async () => {
+      detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }] });
+      persistTask.mockImplementationOnce(async task => {
+        expect(settleIssueBatchCron).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { deferred: false });
+        scheduledClaimCpuHoldReason.mockReturnValue('CPU remains overloaded');
+        return task;
+      });
+      await run([runningSwarm]);
+      expect(persistTask).toHaveBeenCalledOnce();
+      expect(settleIssueBatchCron).toHaveBeenCalledOnce();
+      // The pending task, not another clock claim, is now the retry owner.
+      expect(cosEvents.emit).toHaveBeenCalledWith('cos:dequeue-requested');
     });
 
     it('rechecks CPU pressure immediately before persisting the prepared stack', async () => {

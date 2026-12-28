@@ -7,7 +7,9 @@
  * dependencies finish or the task's next slot replaces it. A clock drain whose
  * next hop is refused holds the slot that started it the same way. Provisional
  * scheduled claim preflight also uses the held slot so a late CPU hold or an
- * interrupted process cannot consume the occurrence without dispatch.
+ * interrupted process during preflight cannot consume the occurrence. Once the
+ * planner commits the clock, a failed task save misses the occurrence rather
+ * than replaying an issued claim.
  */
 
 import { shouldContinuePerpetualDrain, shouldRunTask } from '../taskScheduleEvaluator.js';

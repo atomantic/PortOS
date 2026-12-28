@@ -22,7 +22,7 @@ import { holdBlockedSlots, settleCheckedSlots } from './cosHeldScheduleSlots.js'
 import { pendingCosGlobalReservations } from './cosAdmissionReservations.js';
 import { isImprovementEnabled, loadState } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
-import { addTask, getCosTasks, getTaskView } from './cosTaskStore.js';
+import { addTask, getCosTasks, findScheduledClaimBatchById, getTaskView } from './cosTaskStore.js';
 import { PRIORITY_VALUES } from '../../lib/taskParser.js';
 import { markAppReviewCooldown, bindAppReviewAgent, getNextAppForReview, loadAppActivity, isAppActivityOnCooldown } from '../appActivity.js';
 import { getActiveApps, getAppTaskTypeOverrides, isTaskTypeEnabledForApp } from '../apps.js';
@@ -258,7 +258,23 @@ async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveT
     return 0;
   }
   let queuedTask = null;
+  let receiptFinished = false;
+  const finishReceipt = async options => {
+    if (receiptFinished) return false;
+    receiptFinished = true;
+    return taskSchedule.settleIssueBatchCron(receipt, options);
+  };
+  const slotTaskId = scheduledClaimBatchTaskId(app.id, Date.parse(receipt.slotAt));
   try {
+    // A process may have stopped after saving a prior planner's task and
+    // before accounting for the clock. Read by exact ID (including completed
+    // history), not just the working set's pending/running rows.
+    const previous = await findScheduledClaimBatchById(slotTaskId);
+    if (previous) {
+      const recovered = await finishReceipt({ alreadyStored: true });
+      logSkip(recovered ? 'clock slot already has a stored swarm' : 'clock slot changed during recovery');
+      return 0;
+    }
     const { latest, slots, tasks } = await readClaimBatchCapacity(app.id);
     if (!slots) { logSkip('CoS agent capacity full'); return 0; }
     if (latest.paused || !isImprovementEnabled(latest)) { logSkip('CoS paused or improvements disabled'); return 0; }
@@ -312,11 +328,12 @@ async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveT
       return 0;
     }
     const task = prepared.task;
-    task.id = scheduledClaimBatchTaskId(app.id, Date.parse(receipt.slotAt));
+    task.id = slotTaskId;
     task.priority = 'LOW';
     task.priorityValue = PRIORITY_VALUES.LOW;
     task.metadata = { ...task.metadata, scheduledClaimBatchAt: receipt.slotAt };
     let persistCpuHold = null;
+    let staleReceipt = false;
     const stored = await withClaimBatchQueue(async () => {
       const current = await readClaimBatchCapacity(app.id);
       if (!current.slots || current.latest.paused || !isImprovementEnabled(current.latest)) return null;
@@ -325,9 +342,18 @@ async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveT
         || !await isTaskTypeEnabledForApp(app.id, taskType)) return null;
       persistCpuHold = scheduledClaimCpuHoldReason(current.latest.config);
       if (persistCpuHold) return null;
+      // Consume the still-owned schedule receipt before touching the task
+      // store. Avoid a cross-store transaction/lock inversion: if this
+      // process dies between the consumed clock and the save, miss the slot
+      // (the pre-provisional behavior) rather than replay a saved claim.
+      if (!await finishReceipt({ deferred: false })) {
+        staleReceipt = true;
+        return null;
+      }
       return persistTask(task, 'internal', { raw: true, suppressDequeue: true });
     });
     if (persistCpuHold) { logCpuHold(persistCpuHold); return 0; }
+    if (staleReceipt) { logSkip('clock slot changed before persistence'); return 0; }
     if (stored?.error) throw new Error(stored.error);
     if (!stored || stored.duplicate) {
       logSkip(stored?.duplicate ? 'batch swarm already queued' : 'CoS agent capacity full');
@@ -338,7 +364,7 @@ async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveT
   } finally {
     // The provisional slot survives CPU deferral (or process interruption).
     // Account for a normal attempt before waking the pending task's dispatcher.
-    await taskSchedule.settleIssueBatchCron(receipt, { deferred: cpuDeferred });
+    if (!receiptFinished) await finishReceipt({ deferred: cpuDeferred });
     if (queuedTask) {
       if (wakeAfterRecord) cosEvents.emit('cos:dequeue-requested');
       emitLog('info', `Queued overlapping claim-issue swarm (×${queuedTask.swarmCount}) for ${app.name}`, { taskId: queuedTask.id, appId: app.id });

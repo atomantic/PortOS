@@ -12,7 +12,7 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../li
 import { PROGRAMMATIC_SCHEDULED_TASK_TYPES } from '../../lib/taskTargetScope.js';
 
 const f = vi.hoisted(() => ({
-  tasks: [], prepare: null,
+  tasks: [], history: [], prepare: null, beforePersist: null,
   state: { paused: false, agents: {}, config: { improvementEnabled: true, idleReviewEnabled: true, domainAutonomy: { cos: 'execute' }, appReviewCooldownMs: 1 } },
 }));
 
@@ -31,7 +31,12 @@ vi.mock('./cosTaskStore.js', async original => ({
   getCosTasks: vi.fn(async () => ({ tasks: structuredClone(f.tasks) })),
   getTaskView: vi.fn(async () => ({ user: { tasks: [] }, cos: { tasks: structuredClone(f.tasks) } })),
   getTaskById: vi.fn(async () => null),
+  findScheduledClaimBatchById: vi.fn(async id => {
+    const task = [...f.tasks, ...f.history].find(row => row.id === id);
+    return task ? { ...task, taskType: 'internal' } : null;
+  }),
   addTask: vi.fn(async task => {
+    await f.beforePersist?.(task);
     f.tasks.push({ ...task, status: 'pending' });
     return task;
   }),
@@ -89,6 +94,8 @@ const finish = async (type, time) => {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   f.tasks = [];
+  f.history = [];
+  f.beforePersist = null;
   f.prepare = async (taskType, app) => ({
     task: { description: `[Improvement] ${taskType}`, metadata: { app: app.id, analysisType: taskType } },
     pendingPerpetualDispatch: null, skip: null,
@@ -722,6 +729,116 @@ describe('clocked claim CPU deferral with the real schedule store', () => {
     } finally {
       release.resolve();
       await first?.catch(() => {});
+      f.state.config = originalConfig;
+      for (const mock of [cpu, tracker, forge, work]) mock.mockRestore();
+    }
+  });
+
+  it.each([false, true])('reconciles a saved, completed swarm after process interruption without replay or double accounting (already accounted=%s)', async alreadyAccounted => {
+    const slotAt = '2026-06-01T07:00:00.000Z';
+    const previous = alreadyAccounted ? { lastRun: '2026-06-01T07:20:00.000Z', count: 2 }
+      : { lastRun: '2026-05-31T07:00:00.000Z', count: 1 };
+    install({ 'claim-issue': { ...daily(7), taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } } }, {
+      'task:claim-issue': {
+        ...previous, perApp: { [APP]: { ...previous, heldSlotAt: slotAt, claimBatchReservation: 'old-process-receipt' } },
+      },
+    });
+    const historicalId = `sys-claim-batch-${APP.slice(0, 8)}-${Date.parse(slotAt).toString(36)}`;
+    f.history = [{ id: historicalId, status: 'completed',
+      metadata: { app: APP, analysisType: 'claim-issue', claimFlow: true, swarmCount: 6, scheduledClaimBatchAt: slotAt } }];
+    const cpu = vi.spyOn(await import('../../lib/cos/scheduledClaimCpuAdmission.js'), 'scheduledClaimCpuHoldReason').mockReturnValue(null);
+    const work = vi.spyOn(await import('../perpetualWork.js'), 'detectActionableWork').mockResolvedValue({ actionable: true, candidates: [{ number: 17 }] });
+    vi.mocked(cosEvents.emit).mockClear();
+    try {
+      await tick('01T07:30');
+      const expected = { lastRun: alreadyAccounted ? previous.lastRun : '2026-06-01T07:30:00.000Z', count: 2 };
+      expect(record('claim-issue')).toEqual(expected);
+      expect(JSON.parse(readFileSync(schedulePath(), 'utf8')).executions['task:claim-issue']).toMatchObject(expected);
+      expect(active()).toEqual([]);
+      expect(work).not.toHaveBeenCalled();
+      expect(cosEvents.emit).not.toHaveBeenCalledWith('cos:dequeue-requested');
+      await tick('01T07:40');
+      expect(record('claim-issue')).toEqual(expected);
+      expect(active()).toEqual([]);
+    } finally {
+      cpu.mockRestore();
+      work.mockRestore();
+    }
+  });
+
+  it.each(['manual execution', 'cadence edit'])('does not persist work after a %s supersedes its provisional clock receipt', async superseder => {
+    const slotAt = '2026-06-01T07:00:00.000Z';
+    const previous = { lastRun: '2026-05-31T07:00:00.000Z', count: 1 };
+    install({ 'claim-issue': { ...daily(7), taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } } }, {
+      'task:claim-issue': { ...previous, perApp: { [APP]: { ...previous, heldSlotAt: slotAt } } },
+    });
+    const originalConfig = f.state.config;
+    f.state.config = { ...originalConfig, maxConcurrentAgents: 3, maxConcurrentAgentsPerProject: 2 };
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    f.prepare = async (taskType, app) => {
+      entered.resolve();
+      await release.promise;
+      return { task: { description: 'Claim swarm', metadata: { app: app.id, analysisType: taskType, claimFlow: true, swarmCount: 6 } } };
+    };
+    const cpu = vi.spyOn(await import('../../lib/cos/scheduledClaimCpuAdmission.js'), 'scheduledClaimCpuHoldReason').mockReturnValue(null);
+    const tracker = vi.spyOn(await import('../../lib/workTracker.js'), 'resolveAppForgeTarget').mockResolvedValue({ tracker: 'github' });
+    const forge = vi.spyOn(await import('../forgeExecOptions.js'), 'resolveForgeExecOptions').mockResolvedValue({ env: {} });
+    const work = vi.spyOn(await import('../perpetualWork.js'), 'detectActionableWork').mockResolvedValue({ actionable: true, candidates: [{ number: 17 }] });
+    vi.mocked(cosEvents.emit).mockClear();
+    let first;
+    try {
+      first = tick('01T07:30');
+      await entered.promise;
+      expect(record('claim-issue').claimBatchReservation).toBeTruthy();
+      if (superseder === 'manual execution') {
+        at('01T07:31');
+        await taskSchedule.recordExecution('task:claim-issue', APP);
+      } else {
+        await updateAppTaskTypeOverride(APP, 'claim-issue', { interval: '0 8 * * *' });
+      }
+      release.resolve();
+      await first;
+      expect(active()).toEqual([]);
+      expect(cosEvents.emit).not.toHaveBeenCalledWith('cos:dequeue-requested');
+      const expected = superseder === 'manual execution' ? { lastRun: '2026-06-01T07:31:00.000Z', count: 2 } : previous;
+      expect(record('claim-issue')).toEqual(expected);
+      expect(JSON.parse(readFileSync(schedulePath(), 'utf8')).executions['task:claim-issue']).toMatchObject(expected);
+    } finally {
+      release.resolve();
+      await first?.catch(() => {});
+      f.state.config = originalConfig;
+      for (const mock of [cpu, tracker, forge, work]) mock.mockRestore();
+    }
+  });
+
+  it('fails closed if interrupted after consuming the receipt but before saving a batch, as the original scheduler did', async () => {
+    const slotAt = '2026-06-01T07:00:00.000Z';
+    const previous = { lastRun: '2026-05-31T07:00:00.000Z', count: 1 };
+    install({ 'claim-issue': { ...daily(7), taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } } }, {
+      'task:claim-issue': { ...previous, perApp: { [APP]: { ...previous, heldSlotAt: slotAt } } },
+    });
+    const originalConfig = f.state.config;
+    f.state.config = { ...originalConfig, maxConcurrentAgents: 3, maxConcurrentAgentsPerProject: 2 };
+    f.prepare = async (taskType, app) => ({
+      task: { description: 'Claim swarm', metadata: { app: app.id, analysisType: taskType, claimFlow: true, swarmCount: 6 } },
+    });
+    const cpu = vi.spyOn(await import('../../lib/cos/scheduledClaimCpuAdmission.js'), 'scheduledClaimCpuHoldReason').mockReturnValue(null);
+    const tracker = vi.spyOn(await import('../../lib/workTracker.js'), 'resolveAppForgeTarget').mockResolvedValue({ tracker: 'github' });
+    const forge = vi.spyOn(await import('../forgeExecOptions.js'), 'resolveForgeExecOptions').mockResolvedValue({ env: {} });
+    const work = vi.spyOn(await import('../perpetualWork.js'), 'detectActionableWork').mockResolvedValue({ actionable: true, candidates: [{ number: 17 }] });
+    try {
+      f.beforePersist = () => {
+        expect(record('claim-issue')).toEqual({ lastRun: '2026-06-01T07:30:00.000Z', count: 2 });
+        throw new Error('synthetic interrupted save');
+      };
+      await expect(tick('01T07:30')).rejects.toThrow('synthetic interrupted save');
+      f.beforePersist = null;
+      await tick('01T07:40');
+      expect(active()).toEqual([]);
+      expect(record('claim-issue')).toEqual({ lastRun: '2026-06-01T07:30:00.000Z', count: 2 });
+      expect(work).toHaveBeenCalledOnce();
+    } finally {
       f.state.config = originalConfig;
       for (const mock of [cpu, tracker, forge, work]) mock.mockRestore();
     }

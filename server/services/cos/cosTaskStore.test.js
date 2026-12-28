@@ -10,8 +10,10 @@ import {
   reviveBlockedTask,
   getTaskPrompt,
   stored,
+  seed,
 } from './cosTaskStore.testFixtures.js';
 import { isScheduledClaimTask } from '../../lib/cos/scheduledClaimCpuAdmission.js';
+import { findScheduledClaimBatchById } from './cosTaskStore.js';
 import { PRIORITY_VALUES } from '../../lib/taskParser.js';
 
 describe('cosTaskStore.firstLine', () => {
@@ -609,6 +611,31 @@ describe('cosTaskStore.addTask', () => {
     const reloaded = await getTaskById(task.id);
     expect(reloaded.metadata.scheduledClaimCronAt).toBe(tick);
     expect(isScheduledClaimTask(reloaded)).toBe(true);
+  });
+
+  it.each([false, true])('does not replay a completed scheduled swarm slot, including older stored history (outside working set=%s)', async oldHistory => {
+    const tick = '2026-06-01T07:00:00.000Z';
+    const id = `sys-claim-batch-portos-${Date.parse(tick).toString(36)}`;
+    const batch = {
+      id, description: 'Claim swarm', status: 'pending', priority: 'LOW', taskType: 'internal', autoApproved: true,
+      metadata: { app: 'portos', analysisType: 'claim-issue', claimFlow: true, swarmCount: 6, scheduledClaimBatchAt: tick },
+    };
+    if (oldHistory) {
+      const history = Array.from({ length: 101 }, (_, index) => ({
+        id: `sys-history-${index}`, description: 'Completed historical item', status: 'completed', priority: 'LOW',
+        metadata: { completedAt: '2026-06-02T07:00:00.000Z' },
+      }));
+      await seed('internal', [{ ...batch, status: 'completed', metadata: { ...batch.metadata, completedAt: tick } }, ...history]);
+      expect((await stored('internal')).some(task => task.id === id)).toBe(false);
+    } else {
+      expect((await addTask(batch, 'internal', { raw: true })).id).toBe(id);
+      await updateTask(id, { status: 'completed' }, 'internal');
+    }
+    await seed('user', [{ id, description: 'Unrelated user row', status: 'pending', priority: 'MEDIUM', metadata: {} }]);
+    expect((await findScheduledClaimBatchById(id)).status).toBe('completed');
+    const replay = await addTask(batch, 'internal', { raw: true });
+    expect(replay).toMatchObject({ id, duplicate: true, status: 'completed' });
+    expect(await getTaskById(`${id}-dup2`)).toBeNull();
   });
 
   it('allows overlapping scheduled claim-issue swarms on distinct clock slots while deduplicating the same slot', async () => {

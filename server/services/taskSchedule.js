@@ -8,7 +8,9 @@
  * - type 'on-demand': never auto-queued; only a manual trigger runs it.
  * - type 'cron': clock-scheduled from `cronExpression` (5-field), without replaying missed slots.
  *   A slot that a `runAfter` dependency blocks is held (`cos/cosHeldScheduleSlots.js`), not missed.
- *   A provisional scheduled claim also holds its clock slot until preflight settles.
+ *   A provisional scheduled claim holds its clock slot until preflight settles.
+ *   It consumes the slot before saving a swarm task; an interruption between
+ *   the two stores misses that occurrence rather than replaying a claim.
  * - `perpetual: true` (independent of type): drain actionable work back-to-back
  *   (re-queue on completion) until a programmatic work-detector reports nothing
  *   actionable, then PARK on a recheck cadence. An on-demand+perpetual task
@@ -317,7 +319,7 @@ export async function claimIssueBatchCron(appId, now, { hasActiveTask, provision
 /** A late CPU hold leaves the reserved occurrence clock-due, without charging
  * it. All other preflight outcomes consume it as before. Never rewind a
  * newer scheduler/manual owner or another app's global execution counters. */
-export async function settleIssueBatchCron(receipt, { deferred = false } = {}) {
+export async function settleIssueBatchCron(receipt, { deferred = false, alreadyStored = false } = {}) {
   const taskType = 'claim-issue';
   if (!receipt || activeIssueBatchClaims.get(receipt.appId) !== receipt.id) return false;
   try {
@@ -330,6 +332,13 @@ export async function settleIssueBatchCron(receipt, { deferred = false } = {}) {
         && (record.lastSkipAt ?? null) === receipt.lastSkipAt;
       if (!ownsSlot) return { result: false, changed: true };
       if (deferred) return { result: true, changed: true };
+      // Recovery can encounter a row that was saved by an older/interrupted
+      // planner. A clock run already covered by this scope's execution ledger
+      // needs only its stale hold cleared, not a second execution charge.
+      if (alreadyStored && Date.parse(record.lastRun) >= Date.parse(receipt.slotAt)) {
+        delete record.heldSlotAt;
+        return { result: true, changed: true };
+      }
       record.lastRun = receipt.claimedAt;
       record.count = receipt.count + 1;
       delete record.heldSlotAt;
