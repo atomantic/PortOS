@@ -11,6 +11,7 @@ import {
   getTaskPrompt,
   stored,
 } from './cosTaskStore.testFixtures.js';
+import { isScheduledClaimTask } from '../../lib/cos/scheduledClaimCpuAdmission.js';
 import { PRIORITY_VALUES } from '../../lib/taskParser.js';
 
 describe('cosTaskStore.firstLine', () => {
@@ -596,6 +597,18 @@ describe('cosTaskStore.addTask', () => {
     expect(await stored('internal')).toEqual([expect.objectContaining({
       id: first.id, metadata: expect.objectContaining({ app: 'portos' }),
     })]);
+  });
+
+  it('preserves ordinary cron claim admission provenance through the durable queue', async () => {
+    const tick = '2026-12-27T23:00:00.000Z';
+    const task = await addTask({
+      id: 'sys-portos-claim-issue-clock', description: 'Claim next issue', status: 'pending',
+      priority: 'LOW', taskType: 'internal', autoApproved: true,
+      metadata: { app: 'portos', analysisType: 'claim-issue', claimFlow: true, perpetual: true, scheduledClaimCronAt: tick },
+    }, 'internal', { raw: true });
+    const reloaded = await getTaskById(task.id);
+    expect(reloaded.metadata.scheduledClaimCronAt).toBe(tick);
+    expect(isScheduledClaimTask(reloaded)).toBe(true);
   });
 
   it('allows overlapping scheduled claim-issue swarms on distinct clock slots while deduplicating the same slot', async () => {

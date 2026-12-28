@@ -20,6 +20,7 @@
 
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
 import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
+import { isScheduledClaimTask, scheduledClaimCpuHoldReason } from '../../lib/cos/scheduledClaimCpuAdmission.js';
 import { isScheduledClaimBatchTask } from '../../lib/cos/scheduledClaimBatches.js';
 import { hasStepProvenance, } from '../../lib/scheduledStepOrigin.js';
 import { isAutoApprovableInvestigation } from '../../lib/investigationTasks.js';
@@ -435,7 +436,8 @@ export async function admitAutoApprovedSystemTasks(ctx, adapter) {
   const gateHooks = {
     isOnCooldown: (appId) => isAppOnCooldown(appId, state.config.appReviewCooldownMs),
     cooldownExempt: isCooldownExemptTask,
-    extraSkip: (task) => isDisabledAnalysisType(task, taskSchedule),
+    extraSkip: (task) => isDisabledAnalysisType(task, taskSchedule)
+      || (isScheduledClaimTask(task) && scheduledClaimCpuHoldReason(state.config)),
     notRunnableHere: (task) => getSkipReason(task.metadata, instanceId)
   };
 

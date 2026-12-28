@@ -7,6 +7,7 @@ import {
   scheduledClaimBatchTaskId,
   usesParallelClaimBatches,
 } from '../../lib/cos/scheduledClaimBatches.js';
+import { scheduledClaimCpuHoldReason } from '../../lib/cos/scheduledClaimCpuAdmission.js';
 import { DEVELOPMENT_ACTIVE_STATUSES, developmentWorkIdentity } from '../../lib/developmentWorkIdentity.js';
 import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 import { createHash } from 'node:crypto';
@@ -238,13 +239,21 @@ async function readClaimBatchCapacity(appId) {
   };
 }
 
-async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveTask, prepareTask, persistTask, wakeAfterRecord }) {
+async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveTask, prepareTask, persistTask, wakeAfterRecord, config, onCpuDeferred }) {
   const taskType = 'claim-issue';
-  if (!await taskSchedule.claimIssueBatchCron(app.id, tickNow, { hasActiveTask })) return 0;
   const logSkip = reason => emitLog('debug', `Scheduled claim batch skipped for ${app.name}: ${reason}`, { appId: app.id });
+  const logCpuHold = reason => {
+    onCpuDeferred();
+    emitLog('debug', `Scheduled claim batch deferred for ${app.name}: ${reason}`, { appId: app.id });
+  };
+  const initialCpuHold = scheduledClaimCpuHoldReason(config);
+  if (initialCpuHold) { logCpuHold(initialCpuHold); return 0; }
+  if (!await taskSchedule.claimIssueBatchCron(app.id, tickNow, { hasActiveTask })) return 0;
   const { latest, slots, tasks } = await readClaimBatchCapacity(app.id);
   if (!slots) { logSkip('CoS agent capacity full'); return 0; }
   if (latest.paused || !isImprovementEnabled(latest)) { logSkip('CoS paused or improvements disabled'); return 0; }
+  const preProbeCpuHold = scheduledClaimCpuHoldReason(latest.config);
+  if (preProbeCpuHold) { logCpuHold(preProbeCpuHold); return 0; }
   const runningIds = new Set(Object.values(latest.agents || {})
     .filter(agent => agent.status === 'running').map(agent => agent.taskId));
   if (tasks.some(task => task.metadata?.app === app.id && task.status === 'pending' && !runningIds.has(task.id)
@@ -285,6 +294,8 @@ async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveT
     logSkip('CoS agent capacity full');
     return 0;
   }
+  const prePrepareCpuHold = scheduledClaimCpuHoldReason(prePrepare.config);
+  if (prePrepareCpuHold) { logCpuHold(prePrepareCpuHold); return 0; }
   const prepared = await prepareTask(taskType, app, prePrepare);
   if (!prepared.task || !hasSwarmBatchSize(prepared.task.metadata)) {
     logSkip(prepared.skip?.reason || 'swarm task unavailable');
@@ -295,14 +306,18 @@ async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveT
   task.priority = 'LOW';
   task.priorityValue = PRIORITY_VALUES.LOW;
   task.metadata = { ...task.metadata, scheduledClaimBatchAt: new Date(tickNow).toISOString() };
+  let persistCpuHold = null;
   const stored = await withClaimBatchQueue(async () => {
     const current = await readClaimBatchCapacity(app.id);
     if (!current.slots || current.latest.paused || !isImprovementEnabled(current.latest)) return null;
     const currentInterval = await taskSchedule.getTaskInterval(taskType);
     if (!usesParallelClaimBatches(taskType, currentInterval) || currentInterval.enabled === false
       || !await isTaskTypeEnabledForApp(app.id, taskType)) return null;
+    persistCpuHold = scheduledClaimCpuHoldReason(current.latest.config);
+    if (persistCpuHold) return null;
     return persistTask(task, 'internal', { raw: true, suppressDequeue: true });
   });
+  if (persistCpuHold) { logCpuHold(persistCpuHold); return 0; }
   if (stored?.error) throw new Error(stored.error);
   if (!stored || stored.duplicate) {
     logSkip(stored?.duplicate ? 'batch swarm already queued' : 'CoS agent capacity full');
@@ -364,6 +379,7 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   const releasedSlots = [{ app: null, dueTasks: installDueTasks }, ...appDueSnapshots].flatMap(({ app, dueTasks }) =>
     dueTasks.filter(row => row.heldSlotAt).map(({ taskType, heldSlotAt }) => ({ taskType, appId: app?.id ?? null, heldSlotAt })));
   const skippedSlots = [];
+  const cpuDeferredClaimApps = new Set();
   const dueTypesByApp = new Map([
     [null, new Set(installDueTasks.filter(({ taskType }) => taskSchedule.INSTALL_WIDE_TASK_TYPES.has(taskType)).map(row => row.taskType))],
     ...appDueSnapshots.map(({ app, dueTasks }) => [app.id, new Set(dueTasks.map(row => row.taskType))]),
@@ -460,7 +476,7 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
       const cronRow = cronTasks.find(row => row.taskType === nextType && usesParallelClaimBatches(nextType, row.interval));
       const parallel = Boolean(cronRow) && await appUsesParallelClaimBatches(app.id, nextType, cronRow.interval);
       if (parallel) {
-        queued += await queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveTask, prepareTask, persistTask, wakeAfterRecord });
+        queued += await queueScheduledClaimBatch({ app, tickNow, taskSchedule, hasActiveTask, prepareTask, persistTask, wakeAfterRecord, config: state.config, onCpuDeferred: () => cpuDeferredClaimApps.add(app.id) });
         continue;
       }
       if (existingTaskTypes.has(taskKey)) {
@@ -492,6 +508,9 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
       task.priority = 'LOW';
       task.priorityValue = PRIORITY_VALUES.LOW;
       task.id = `sys-${app.id.slice(0, 8)}-${nextType}-${Date.now().toString(36)}`;
+      if (nextType === 'claim-issue' && cronTasks.some(row => row.taskType === nextType)) {
+        task.metadata = { ...task.metadata, scheduledClaimCronAt: new Date(tickNow).toISOString() };
+      }
 
       // Queue path: addTask's raw branch stores the multi-line description as
       // written. On-demand path: emits an unpersisted task on task:ready.
@@ -519,8 +538,12 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
     emitLog('info', `Queued ${queued} improvement task(s) to system tasks`);
   }
 
-  if (releasedSlots.length > 0 || skippedSlots.length > 0) {
-    await settleCheckedSlots({ released: releasedSlots, skipped: skippedSlots }, tickNow);
+  // A dependency-held claim slot was not dispatched if CPU pressure won;
+  // do not release it merely because the dependency cleared this tick.
+  const completedReleasedSlots = releasedSlots.filter(slot =>
+    slot.taskType !== 'claim-issue' || !cpuDeferredClaimApps.has(slot.appId));
+  if (completedReleasedSlots.length > 0 || skippedSlots.length > 0) {
+    await settleCheckedSlots({ released: completedReleasedSlots, skipped: skippedSlots }, tickNow);
   }
   // A dependency can finish during this pass: its dispatch found nothing to run,
   // or its task completed after `cosTaskData` was read. No later event would
