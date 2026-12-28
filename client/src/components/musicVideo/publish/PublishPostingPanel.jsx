@@ -534,6 +534,8 @@ function usePostPreview({ open, target, options, project, publishing, defaultSon
   const optionsKey = JSON.stringify(options);
   const stamp = kitStamp(project);
   const fillMandatoryChecks = publishing.platforms?.[target]?.fillMandatoryChecks;
+  const accountKey = ACCOUNT_OPTION[target];
+  const defaultAccount = accountKey && !options[accountKey] ? publishing.platforms?.[target]?.account : undefined;
   useEffect(() => {
     if (!open || !publishing.preview) return undefined;
     let active = true;
@@ -544,7 +546,7 @@ function usePostPreview({ open, target, options, project, publishing, defaultSon
     return () => { active = false; clearTimeout(timer); };
     // `options` is keyed by its JSON; the hook's functions are stable enough per project.
     // Dependency list is intentionally partial.
-  }, [open, target, optionsKey, stamp, project?.id, fillMandatoryChecks, defaultSongUrl]);
+  }, [open, target, optionsKey, stamp, project?.id, fillMandatoryChecks, defaultSongUrl, defaultAccount]);
   return preview;
 }
 

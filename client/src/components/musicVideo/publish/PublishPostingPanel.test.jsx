@@ -453,6 +453,51 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(within(row('TikTok')).getByRole('status')).toHaveTextContent('Not ready to fill: Write the TikTok caption first');
   });
 
+  it('refreshes the preview when an unset Substack or DistroKid account fallback changes', async () => {
+    vi.useFakeTimers();
+    try {
+      const preview = vi.fn(async () => ({ ready: true, parts: [] }));
+      const platforms = { substack: { account: 'first-publication' }, distrokid: { account: 'First Artist' } };
+      const publishing = hook({ enabledTargets: ['substack', 'distrokid'], platforms, preview });
+      const { rerender } = render(<PublishPostingPanel project={project()} publishing={publishing} />);
+      expandAll();
+      const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      await settle();
+      expect(preview).toHaveBeenCalledTimes(2);
+
+      const updated = { substack: { account: 'second-publication' }, distrokid: { account: 'Second Artist' } };
+      rerender(<PublishPostingPanel project={project()} publishing={hook({ enabledTargets: ['substack', 'distrokid'], platforms: updated, preview })} />);
+      await settle();
+      expect(preview).toHaveBeenCalledTimes(4);
+      expect(preview.mock.calls.slice(2).map(([target]) => target).sort()).toEqual(['distrokid', 'substack']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not refresh the preview for account changes masked by row options or without an account option', async () => {
+    vi.useFakeTimers();
+    try {
+      const preview = vi.fn(async () => ({ ready: true, parts: [] }));
+      const enabledTargets = ['substack', 'distrokid', 'x'];
+      const platforms = { substack: { account: 'first-publication' }, distrokid: { account: 'First Artist' }, x: { account: '@first' } };
+      const publishing = hook({ enabledTargets, platforms, preview });
+      const p = project({ postOptions: { substack: { publication: 'custom-publication' }, distrokid: { artistName: 'Custom Artist' } } });
+      const { rerender } = render(<PublishPostingPanel project={p} publishing={publishing} />);
+      expandAll();
+      const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      await settle();
+      expect(preview).toHaveBeenCalledTimes(3);
+
+      const updated = { substack: { account: 'second-publication' }, distrokid: { account: 'Second Artist' }, x: { account: '@second' } };
+      rerender(<PublishPostingPanel project={p} publishing={hook({ enabledTargets, platforms: updated, preview })} />);
+      await settle();
+      expect(preview).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('asks before filling a second draft for a platform already posted to', () => {
     const publishing = hook();
     render(<PublishPostingPanel project={project({ posts: { youtube: { url: 'https://www.youtube.com/watch?v=example' } } })} publishing={publishing} />);
