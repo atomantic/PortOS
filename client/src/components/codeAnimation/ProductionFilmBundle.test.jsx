@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
@@ -49,5 +49,5 @@ it('shows the bundle download and linked Catalog match, and requires explicit tr
   await user.click(screen.getByRole('checkbox', { name: /reviewed this source/ }));
   await user.click(button);
   expect(mocks.trust).toHaveBeenCalledWith('film-1', { silent: true });
-  expect(screen.queryByRole('button', { name: 'Trust imported source' })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Trust imported source' })).toBeNull());
 });

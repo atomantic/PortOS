@@ -521,7 +521,7 @@ export default function FilmShotEditor({
                       {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}
                     </button>
                   )}
-                  {workId && onStoryboardTake && <FilmStoryboardPicks workId={workId} shotId={shot.sceneId} onPick={onStoryboardTake} />}
+                  {workId && onStoryboardTake && <FilmStoryboardPicks key={shot.sceneId} workId={workId} onPick={onStoryboardTake} />}
                   {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
                 </div>
                 {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}

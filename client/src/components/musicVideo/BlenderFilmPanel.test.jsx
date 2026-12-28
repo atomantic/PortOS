@@ -329,7 +329,8 @@ describe('BlenderFilmPanel: shots', () => {
     fireEvent.click(save);
     expect(saveMusicVideoBlenderShotNote).toHaveBeenCalledWith('mv-test', 's010', { status: 'approved' }, { silent: true });
     await waitFor(() => expect(row('s010')).toHaveTextContent('Note approved'));
-    expect(screen.getByRole('button', { name: 'Save note' })).toBeDisabled();
+    // The button keeps its busy label until the request's finish renders.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save note' })).toBeDisabled());
   });
 });
 

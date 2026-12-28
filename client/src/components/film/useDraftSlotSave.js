@@ -1,6 +1,6 @@
 // One queued save loop for a draft version's Film slot (soundtrack, finishing, blocking), shared so a failed save behaves the same everywhere.
 
-import { createElement, useRef, useState } from 'react';
+import { createElement, useLayoutEffect, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import toast from '../ui/Toast';
 
@@ -22,10 +22,20 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   const queued = useRef(null);
   const kept = useRef(null);
   const running = useRef(false);
+  // Revisions saved ahead of the rendered slot. They and `desired` outlive a save run until a render
+  // shows its result, so an edit made in between does not build on the previous body and revision.
+  const savedRevisions = useRef(new Map());
+  const [settled, setSettled] = useState(0);
   const toastId = useRef(null);
   const mounted = useMounted();
   const latest = useRef({});
   latest.current = { work, save, onChange, onConflict, onSettled, slot, label };
+
+  useLayoutEffect(() => {
+    if (running.current) return;
+    savedRevisions.current.clear();
+    if (!kept.current) desired.current = null;
+  }, [settled]);
 
   const clearError = () => {
     kept.current = null;
@@ -37,13 +47,11 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   const flush = async () => {
     running.current = true;
     if (mounted.current) setInFlight(true);
-    // Revisions this run produced, ahead of the next render's stored value.
-    const savedRevisions = new Map();
     let outcome = 'saved';
     while (queued.current) {
       const next = queued.current;
       queued.current = null;
-      const base = savedRevisions.has(next.draftId) ? savedRevisions.get(next.draftId) : next.baseRevision;
+      const base = savedRevisions.current.has(next.draftId) ? savedRevisions.current.get(next.draftId) : next.baseRevision;
       let result = null;
       let failure = null;
       try {
@@ -55,12 +63,13 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
         queued.current = null;
         if (failure.status === 409) {
           outcome = 'conflict';
+          // The edit is dropped, so the next one starts from the rendered slot, body and revision alike.
+          desired.current = null;
+          savedRevisions.current.delete(next.draftId);
           toast.error(`${failure.message || `${latest.current.label} changed elsewhere.`} The latest version is loaded; make your change again.`, { label: `${latest.current.label} changed elsewhere` });
         } else {
           outcome = 'failed';
           kept.current = next;
-          // The kept edit retries against whatever revision is latest then.
-          savedRevisions.delete(next.draftId);
           const message = failure.message || 'Save failed';
           if (mounted.current) setError(message);
           toastId.current = toast.error((t) => createElement(
@@ -75,7 +84,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
         }
         break;
       }
-      savedRevisions.set(next.draftId, result.revision);
+      savedRevisions.current.set(next.draftId, result.revision);
       // Merge only this slot: adopting other server fields would move the prose editor's conflict baseline past text it has not loaded.
       const slotName = latest.current.slot;
       latest.current.onChange((current) => ({
@@ -84,9 +93,11 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
       }));
     }
     running.current = false;
-    if (mounted.current) setInFlight(false);
+    if (mounted.current) {
+      setInFlight(false);
+      setSettled((count) => count + 1);
+    }
     if (outcome === 'failed') return;
-    desired.current = null;
     if (mounted.current) setPending(null);
     latest.current.onSettled?.(outcome);
     if (outcome === 'conflict') latest.current.onConflict?.();

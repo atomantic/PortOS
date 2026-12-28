@@ -16,12 +16,14 @@ const project = {
 };
 const sources = [{ id: 'document', kind: 'document', label: 'Composition' }, { id: 'animatic', kind: 'animatic', label: 'Storyboard' }];
 const renderDock = async () => {
-  const view = render(<MemoryRouter><PreviewDock project={project} sources={sources} audioUrl={null} /></MemoryRouter>);
+  let view;
+  // Rendering inside act also runs the effects of the button, which mounts after
+  // the playback read resolves. Its `storage` subscription is one of them, and a
+  // cross-tab event sent before it subscribes is missed.
+  await act(async () => {
+    view = render(<MemoryRouter><PreviewDock project={project} sources={sources} audioUrl={null} /></MemoryRouter>);
+  });
   await screen.findByRole('button', { name: 'Film look' });
-  // The button mounts after the playback read resolves, outside act, so its
-  // storage subscription is still a pending passive effect. Flush it before a
-  // test dispatches a cross-tab `storage` event, or that event can be missed.
-  await act(async () => {});
   return view;
 };
 const pickSource = (value) => fireEvent.change(screen.getByLabelText('Preview source'), { target: { value } });
