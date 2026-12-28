@@ -298,6 +298,34 @@ describe('getChunkMasteryOrder', () => {
     expect(byId.d.hintLevel).toBe(0);
   });
 
+  it('uses windowed accuracy so chunks with prior hinted attempts recover hintLevel', () => {
+    const item = {
+      content: {
+        chunks: [
+          { id: 'recovered', lineRange: [0, 0], label: 'Recovered' },
+          { id: 'recovering', lineRange: [1, 1], label: 'Recovering' },
+          { id: 'decayed', lineRange: [2, 2], label: 'Decayed' },
+        ],
+      },
+      mastery: {
+        chunks: {
+          // 10 prior hinted/missed attempts + 3 unaided correct in the recent window -> 100%, hintLevel 3
+          recovered: { correct: 3, attempts: 13, recent: [1, 1, 1] },
+          // Prior misses plus 3 unaided correct -> 50% in window, clears hintLevel 0 -> 1
+          recovering: { correct: 3, attempts: 13, recent: [0, 0, 0, 1, 1, 1] },
+          // High cumulative history but recent misses -> 25%, hintLevel 0
+          decayed: { correct: 8, attempts: 10, recent: [0, 0, 0, 1] },
+        },
+      },
+    };
+    const order = getChunkMasteryOrder(item);
+    expect(order.map(c => c.id)).toEqual(['decayed', 'recovering', 'recovered']);
+    const byId = Object.fromEntries(order.map(c => [c.id, c]));
+    expect(byId.recovered).toMatchObject({ accuracy: 100, hintLevel: 3 });
+    expect(byId.recovering).toMatchObject({ accuracy: 50, hintLevel: 1 });
+    expect(byId.decayed).toMatchObject({ accuracy: 25, hintLevel: 0 });
+  });
+
   it('returns an empty array when the item has no chunks', () => {
     expect(getChunkMasteryOrder({ content: {}, mastery: {} })).toEqual([]);
     expect(getChunkMasteryOrder({})).toEqual([]);

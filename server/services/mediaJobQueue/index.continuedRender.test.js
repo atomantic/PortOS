@@ -358,7 +358,7 @@ describe('a hosted video render accepted before a restart', () => {
   });
 });
 
-describe('a fal.ai upscale or object removal accepted before a restart', () => {
+describe('a fal.ai upscale or object removal, accepted before a restart or refused at submit', () => {
   const SOURCE = { id: '11111111-2222-4333-8444-555555555555', filename: 'source.mp4', prompt: 'A street', width: 640, height: 360, fps: 24, numFrames: 120 };
   const MASK = 'painted-mask.png';
   const maskPath = () => join(tempDataDir, 'videos', '.erase-staging', MASK);
@@ -438,6 +438,55 @@ describe('a fal.ai upscale or object removal accepted before a restart', () => {
     expect(api).toMatchObject({ submits: 1, cancels: 0 });
     expect(await history()).toHaveLength(1);
     if (name === 'erase') await waitFor(() => !existsSync(maskPath()));
+  });
+
+  const refuse = (status) => () => new Response(null, { status });
+
+  it.each(Object.entries(KINDS))('sends a %s again after a 429 on its submit', async (name, spec) => {
+    mediaJobQueue.setTransientRetryDelaysForTests([200]);
+    api.status = falStatus('COMPLETED');
+    api.submit = () => (api.submits === 1 ? refuse(429)() : Response.json({ request_id: 'req-1' }));
+    const { jobId: id } = await enqueue(spec);
+    await waitFor(() => mediaJobQueue.getJob(id)?.statusMsg?.startsWith('Provider busy: retry 1 of 1 at '));
+    expect(mediaJobQueue.getJob(id).status).toBe('queued');
+    expect(existsSync(maskPath())).toBe(true);
+    await settles(id, 'completed');
+    expect(api.submits).toBe(2);
+    expect(await history()).toHaveLength(1);
+    if (name === 'erase') await waitFor(() => !existsSync(maskPath()));
+  });
+
+  it('removes the mask after the last retry of a refused object removal', async () => {
+    mediaJobQueue.setTransientRetryDelaysForTests([10]);
+    api.submit = refuse(429);
+    const { jobId: id } = await enqueue(KINDS.erase);
+    await settles(id, 'failed');
+    expect(mediaJobQueue.getJob(id).error).toMatch(/provider still busy after 1 retry/);
+    expect(api.submits).toBe(2);
+    await waitFor(() => !existsSync(maskPath()));
+  });
+
+  it('removes the mask of a refused object removal canceled while it waits', async () => {
+    mediaJobQueue.setTransientRetryDelaysForTests([60_000]);
+    api.submit = refuse(429);
+    const { jobId: id } = await enqueue(KINDS.erase);
+    await waitFor(() => mediaJobQueue.getJob(id)?.statusMsg?.startsWith('Provider busy'));
+    expect(existsSync(maskPath())).toBe(true);
+    await expect(mediaJobQueue.cancelJob(id)).resolves.toMatchObject({ ok: true, status: 'canceled' });
+    await waitFor(() => !existsSync(maskPath()));
+    expect(api.submits).toBe(1);
+  });
+
+  it.each([
+    ['a 5xx', refuse(502)],
+    ['a lost answer', () => Promise.reject(new Error('socket hang up'))],
+  ])('does not send an object removal again after %s on its submit', async (_name, submit) => {
+    mediaJobQueue.setTransientRetryDelaysForTests([10]);
+    api.submit = submit;
+    const { jobId: id } = await enqueue(KINDS.erase);
+    await settles(id, 'failed');
+    expect(api.submits).toBe(1);
+    await waitFor(() => !existsSync(maskPath()));
   });
 
   it('keeps one history entry when the restart hits between the history and the queue writes', async () => {

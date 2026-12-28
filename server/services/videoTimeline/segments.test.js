@@ -315,6 +315,11 @@ describe('asset extension gate', () => {
     expect(() => validateOverlays([{ assetKind: 'images', assetFile: 'logo.webp', startSec: 0, durationSec: 2 }])).not.toThrow();
     expect(() => validateAudio({ tracks: [{ assetKind: 'audio', assetFile: 'vo.wav', startSec: 0, durationSec: 2 }] })).not.toThrow();
   });
+
+  it('accepts an AVIF still the gallery allows, so a timeline save no longer refuses it', () => {
+    expect(() => validateSegments([{ type: 'still', assetKind: 'images', assetFile: 'frame.avif', durationSec: 2 }])).not.toThrow();
+    expect(() => validateOverlays([{ assetKind: 'images', assetFile: 'logo.avif', startSec: 0, durationSec: 2 }])).not.toThrow();
+  });
 });
 
 describe('segment filmLook and timelineFinishing', () => {

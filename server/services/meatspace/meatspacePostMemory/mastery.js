@@ -415,7 +415,7 @@ export function getChunkMasteryOrder(item) {
   const chunks = item.content?.chunks || [];
   return chunks.map(chunk => {
     const stats = item.mastery?.chunks?.[chunk.id];
-    const accuracy = stats?.attempts > 0 ? stats.correct / stats.attempts : 0;
+    const { accuracy } = windowedAccuracy(stats);
     // Hint level: 0 = full hints, 1 = partial, 2 = minimal, 3 = no hints
     const hintLevel = accuracy >= 0.9 ? 3 : accuracy >= 0.7 ? 2 : accuracy >= 0.4 ? 1 : 0;
     return {
