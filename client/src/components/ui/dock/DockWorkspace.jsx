@@ -126,7 +126,8 @@ export default function DockWorkspace({
   // The panel on a phone's screen is the open tab in the layout too: a panel that draws only while its tab is open stayed empty here.
   const showMobilePanel = (panelId) => {
     setMobilePanelId(panelId);
-    onLayoutChange((prev) => focusDockPanel(prev, panelId));
+    // The second argument names the tab choice: the tree alone cannot show it when the panel was already its pane's open tab.
+    onLayoutChange((prev) => focusDockPanel(prev, panelId), panelId);
   };
 
   const rects = useMemo(
