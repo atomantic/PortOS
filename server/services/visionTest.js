@@ -15,7 +15,7 @@ import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { decodeImageDataUrl } from './visionCli.js';
 import { canShowImagesToolFree } from '../lib/image/imageReviewProviders.js';
-import { assertSecretEndpoint, evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
+import { assertSecretEndpoint, evaluateSecretEndpoint, providerAllowsCustomEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 
 const SCREENSHOTS_DIR = PATHS.screenshots;
 const DEFAULT_VISION_TIMEOUT_MS = 60000;
@@ -89,7 +89,10 @@ async function loadImageAsBase64(imagePath) {
 async function callVisionAPI({ provider, endpoint, apiKey, allowCustomEndpoint, model, imageDataUrl, prompt, timeout = DEFAULT_VISION_TIMEOUT_MS, maxTokens = 500 }) {
   // Never send the API key to an arbitrary/metadata host (SSRF / key
   // exfiltration). Keyless local-LLM calls skip this guard entirely.
-  assertSecretEndpoint(endpoint, { hasSecret: Boolean(apiKey), allowCustomEndpoint: allowCustomEndpoint === true });
+  assertSecretEndpoint(endpoint, {
+    hasSecret: Boolean(apiKey),
+    allowCustomEndpoint: provider ? providerAllowsCustomEndpoint(provider, endpoint) : allowCustomEndpoint === true,
+  });
 
   // Deferred so visionTest.js's static import closure stays flat — it has
   // many importers, and importScoping.test.js enforces the budget.
@@ -217,7 +220,7 @@ export async function testVision({ imagePath, prompt, expectedContent, providerI
     provider,
     endpoint: provider.endpoint,
     apiKey: provider.apiKey,
-    allowCustomEndpoint: provider.allowCustomEndpoint,
+    allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
     model: testModel,
     imageDataUrl,
     prompt,
@@ -359,7 +362,7 @@ export async function describeImageDataUrlDetailed({ dataUrl, prompt, providerId
     provider,
     endpoint: provider.endpoint,
     apiKey: provider.apiKey,
-    allowCustomEndpoint: provider.allowCustomEndpoint,
+    allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
     model: visionModel,
     imageDataUrl: dataUrl,
     prompt: prompt || 'Describe what you see in this image.',
@@ -480,7 +483,7 @@ export async function checkVisionHealth(providerId = 'lmstudio') {
   // than throw, so evaluate (not assert) the guard.
   if (provider.apiKey) {
     const guard = evaluateSecretEndpoint(provider.endpoint, {
-      allowCustomEndpoint: provider.allowCustomEndpoint === true,
+      allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
     });
     if (!guard.allowed) {
       return { available: false, error: `Provider endpoint blocked: ${guard.reason}` };
