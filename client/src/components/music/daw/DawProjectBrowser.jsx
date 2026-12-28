@@ -133,6 +133,23 @@ function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake }) 
   );
 }
 
+/**
+ * One project or track row. The name takes the first line at full width so a narrow window never
+ * cuts it to a few letters; the meta text, the rating and the actions follow on the second line.
+ * Embedded cards always stack. The modal list keeps one line from a 40rem container. `children`
+ * stay direct flex children so CreativeRating's note box wraps to its own full line.
+ */
+function BrowserRow({ embedded, name, meta, children }) {
+  const oneLine = !embedded;
+  return (
+    <div className={`${oneLine ? '@container ' : ''}flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2`}>
+      <div className={`flex min-w-0 basis-full items-center ${oneLine ? '@[40rem]:flex-1 @[40rem]:basis-0' : ''}`}>{name}</div>
+      <div className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 ${oneLine ? '@[40rem]:flex-none' : ''}`}>{meta}</div>
+      {children}
+    </div>
+  );
+}
+
 function BrowserBody({
   currentSessionId = null,
   onOpenSession,
@@ -380,49 +397,57 @@ function BrowserBody({
                     {filteredSessions.map((session) => {
                       const active = session.id === currentSessionId;
                       return (
-                        <li key={session.id} className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 ${itemClass} ${active ? 'bg-port-accent/10' : ''}`}>
-                          <button
-                            type="button"
-                            className="min-w-0 flex-1 text-left"
-                            disabled={!!busyKey}
-                            onClick={() => {
-                              onOpenSession(session.id);
-                              onClose?.();
-                            }}
-                          >
-                            <span className="flex items-center gap-2">
-                              <AudioWaveform className="h-3.5 w-3.5 shrink-0 text-port-accent" aria-hidden="true" />
-                              <span className="truncate text-sm font-medium text-port-text">{session.title}</span>
-                              {active && <span className="rounded bg-port-accent/20 px-1.5 py-0.5 text-[10px] text-port-accent">Open</span>}
-                              {(session.kinds ?? []).map((kind) => (
-                                <span key={kind} className="rounded bg-port-border px-1.5 py-0.5 text-[10px] text-port-text">{kindLabel(kind)}</span>
-                              ))}
-                            </span>
-                            <span className="block pl-5 text-[11px] text-port-text-muted">
-                              {session.bpm ?? 120} BPM · {(session.timeSignature ?? [4, 4]).join('/')} · {session.laneCount ?? 0} {(session.laneCount ?? 0) === 1 ? 'lane' : 'lanes'}{session.updatedAt ? ` · edited ${timeAgo(session.updatedAt)}` : ''}
-                            </span>
-                          </button>
-                          <CreativeRating annotationKey={dawProjectAnnotationKey(session.id)} annotations={ratings.annotations}
-                            onUpdate={ratings.updateAnnotation} label={session.title} />
-                          <div className="flex items-center gap-1">
-                            <a
-                              className="port-studio-btn text-[11px]"
-                              href={`/api/daw/sessions/${encodeURIComponent(session.id)}/bundle-stream`}
-                              download="portos-daw.zip"
-                              title="Export project bundle (preview)"
-                              aria-label={`Export ${session.title}`}
-                            >
-                              <Download className="h-3 w-3" /> Export
-                            </a>
-                            {confirmDeleteId === session.id ? (
-                              <ConfirmButtonPair prompt="Delete?" confirmText="Delete" tone="error" ariaLabel={`Confirm delete ${session.title}`}
-                                onConfirm={(event) => { focusGroup(event.currentTarget.closest('[role="tabpanel"]')); handleDeleteSession(session.id); }} onCancel={() => setConfirmDeleteId(null)} />
-                            ) : (
-                              <button type="button" className="port-studio-btn pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Delete ${session.title}`} onClick={() => setConfirmDeleteId(session.id)}>
-                                <Trash2 className="h-3.5 w-3.5" />
+                        <li key={session.id} className={`${itemClass} ${active ? 'bg-port-accent/10' : ''}`}>
+                          <BrowserRow
+                            embedded={embedded}
+                            name={(
+                              <button
+                                type="button"
+                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                disabled={!!busyKey}
+                                onClick={() => {
+                                  onOpenSession(session.id);
+                                  onClose?.();
+                                }}
+                              >
+                                <AudioWaveform className="h-3.5 w-3.5 shrink-0 text-port-accent" aria-hidden="true" />
+                                <span className="min-w-0 truncate text-sm font-medium text-port-text" title={session.title}>{session.title}</span>
+                                {active && <span className="shrink-0 rounded bg-port-accent/20 px-1.5 py-0.5 text-[10px] text-port-accent">Open</span>}
                               </button>
                             )}
-                          </div>
+                            meta={(
+                              <>
+                                <span className="text-[11px] text-port-text-muted">
+                                  {session.bpm ?? 120} BPM · {(session.timeSignature ?? [4, 4]).join('/')} · {session.laneCount ?? 0} {(session.laneCount ?? 0) === 1 ? 'lane' : 'lanes'}{session.updatedAt ? ` · edited ${timeAgo(session.updatedAt)}` : ''}
+                                </span>
+                                {(session.kinds ?? []).map((kind) => (
+                                  <span key={kind} className="rounded bg-port-border px-1.5 py-0.5 text-[10px] text-port-text">{kindLabel(kind)}</span>
+                                ))}
+                              </>
+                            )}
+                          >
+                            <CreativeRating annotationKey={dawProjectAnnotationKey(session.id)} annotations={ratings.annotations}
+                              onUpdate={ratings.updateAnnotation} label={session.title} />
+                            <div className="flex shrink-0 items-center gap-1">
+                              <a
+                                className="port-studio-btn text-[11px] pointer-coarse:min-h-11"
+                                href={`/api/daw/sessions/${encodeURIComponent(session.id)}/bundle-stream`}
+                                download="portos-daw.zip"
+                                title="Export project bundle (preview)"
+                                aria-label={`Export ${session.title}`}
+                              >
+                                <Download className="h-3 w-3" /> Export
+                              </a>
+                              {confirmDeleteId === session.id ? (
+                                <ConfirmButtonPair prompt="Delete?" confirmText="Delete" tone="error" ariaLabel={`Confirm delete ${session.title}`}
+                                  onConfirm={(event) => { focusGroup(event.currentTarget.closest('[role="tabpanel"]')); handleDeleteSession(session.id); }} onCancel={() => setConfirmDeleteId(null)} />
+                              ) : (
+                                <button type="button" className="port-studio-btn pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Delete ${session.title}`} onClick={() => setConfirmDeleteId(session.id)}>
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </BrowserRow>
                         </li>
                       );
                     })}
@@ -441,33 +466,39 @@ function BrowserBody({
                       const isExpanded = expandedTrackId === item.trackId;
                       return (
                         <li key={item.trackId} className={itemClass}>
-                          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                            <button
-                              type="button"
-                              className="min-w-0 flex-1 text-left"
-                              disabled={!!busyKey}
-                              onClick={() => handleOpenTrack(item.trackId)}
-                            >
-                              <span className="flex items-center gap-2">
+                          <BrowserRow
+                            embedded={embedded}
+                            name={(
+                              <button
+                                type="button"
+                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                disabled={!!busyKey}
+                                onClick={() => handleOpenTrack(item.trackId)}
+                              >
                                 {isOpening ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-port-accent" />
                                   : item.language ? <Code2 className="h-3.5 w-3.5 shrink-0 text-port-accent" aria-hidden="true" />
                                     : <Music className="h-3.5 w-3.5 shrink-0 text-port-text-muted" aria-hidden="true" />}
-                                <span className="truncate text-sm font-medium text-port-text">{item.title || 'Untitled'}</span>
+                                <span className="min-w-0 truncate text-sm font-medium text-port-text" title={item.title || 'Untitled'}>{item.title || 'Untitled'}</span>
+                              </button>
+                            )}
+                            meta={(
+                              <>
+                                <span className="text-[11px] text-port-text-muted">
+                                  {[item.artist, item.durationSec ? formatDurationSec(item.durationSec) : '', item.renderCount ? `${item.renderCount} ${item.renderCount === 1 ? 'take' : 'takes'}` : ''].filter(Boolean).join(' · ') || 'Open in DAW'}
+                                </span>
                                 {item.language && (
                                   <span className="rounded bg-port-border px-1.5 py-0.5 text-[10px] text-port-text">{kindLabel(item.language)}</span>
                                 )}
-                              </span>
-                              <span className="block pl-5 text-[11px] text-port-text-muted">
-                                {[item.artist, item.durationSec ? formatDurationSec(item.durationSec) : '', item.renderCount ? `${item.renderCount} ${item.renderCount === 1 ? 'take' : 'takes'}` : ''].filter(Boolean).join(' · ') || 'Open in DAW'}
-                              </span>
-                            </button>
+                              </>
+                            )}
+                          >
                             <CreativeRating annotationKey={trackAnnotationKey(item.trackId)} annotations={ratings.annotations}
                               onUpdate={ratings.updateAnnotation} label={item.title || 'Untitled'} />
-                            <div className="flex items-center gap-1">
+                            <div className="flex shrink-0 items-center gap-1">
                               {currentSessionId && item.audioFilename && onAddTakeToSession && (
                                 <button
                                   type="button"
-                                  className="port-studio-btn text-[11px]"
+                                  className="port-studio-btn text-[11px] pointer-coarse:min-h-11"
                                   aria-label={`Add lane from ${item.title || 'Untitled'}`}
                                   disabled={!!busyKey}
                                   onClick={() => runAction(`add:${item.trackId}`, async () => {
@@ -481,7 +512,7 @@ function BrowserBody({
                               {item.renderCount > 1 && (
                                 <button
                                   type="button"
-                                  className="port-studio-btn text-[11px]"
+                                  className="port-studio-btn text-[11px] pointer-coarse:min-h-11"
                                   aria-label={`Takes of ${item.title || 'Untitled'}`}
                                   aria-expanded={isExpanded}
                                   onClick={() => setExpandedTrackId(isExpanded ? null : item.trackId)}
@@ -490,7 +521,7 @@ function BrowserBody({
                                 </button>
                               )}
                             </div>
-                          </div>
+                          </BrowserRow>
                           {isExpanded && (
                             <TrackTakesDrawer
                               trackId={item.trackId}
