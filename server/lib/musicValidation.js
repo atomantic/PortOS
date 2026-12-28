@@ -132,7 +132,7 @@ export const generateSchema = z.object({
 
 const liveSession = z.string().min(36).max(36);
 export const mrtSchema = z.union([
-  z.object({ action: z.enum(['status', 'install', 'remove']) }).strict(),
+  z.object({ action: z.enum(['status', 'install', 'remove', 'cancel']) }).strict(),
   z.object({
     action: z.literal('start'),
     role: z.enum(['bass', 'drums', 'other', 'bass+drums', 'bass+other', 'drums+other', 'bass+drums+other']),

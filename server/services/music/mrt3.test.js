@@ -35,6 +35,46 @@ it('keeps the model exclusive, orders frames and refuses unrelated stop requests
   }
 });
 
+it('terminates the warming worker and clears the busy lock on AbortSignal or cancel action', async () => {
+  const child1 = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill: vi.fn() });
+  const child2 = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill: vi.fn() });
+  const child3 = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill: vi.fn() });
+  mock.spawn.mockReturnValueOnce(child1).mockReturnValueOnce(child2).mockReturnValueOnce(child3);
+  mock.exists.mockReturnValue(true);
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+  vi.spyOn(process, 'arch', 'get').mockReturnValue('arm64');
+  try {
+    // 1. Cancel warmup via AbortSignal (client disconnect).
+    const controller = new AbortController();
+    const firstStart = liveMusic({ action: 'start', role: 'bass', style: 'upright' }, { signal: controller.signal });
+    expect((await liveMusic({ action: 'status' })).busy).toBe(true);
+    controller.abort();
+    await expect(firstStart).rejects.toThrow(/cancelled/i);
+    expect(child1.kill).toHaveBeenCalledWith('SIGKILL');
+    expect((await liveMusic({ action: 'status' })).busy).toBe(false);
+
+    // 2. Cancel warmup via explicit cancel action.
+    const secondStart = liveMusic({ action: 'start', role: 'drums', style: 'brush kit' });
+    expect((await liveMusic({ action: 'status' })).busy).toBe(true);
+    const afterCancel = await liveMusic({ action: 'cancel' });
+    expect(afterCancel.busy).toBe(false);
+    await expect(secondStart).rejects.toThrow(/cancelled/i);
+    expect(child2.kill).toHaveBeenCalledWith('SIGKILL');
+
+    // 3. Runtime is ready for a new session, and cancel does not kill an already-running session.
+    const thirdStart = liveMusic({ action: 'start', role: 'bass', style: 'warm bass' });
+    child3.stdout.write('ready\n');
+    const { session } = await thirdStart;
+    const whileRunning = await liveMusic({ action: 'cancel' });
+    expect(whileRunning.busy).toBe(true);
+    expect(child3.kill).not.toHaveBeenCalled();
+    await liveMusic({ action: 'stop', session });
+    expect(child3.kill).toHaveBeenCalledOnce();
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
 it('keeps the unused cloud and CLI dependencies out of the hashed lock', () => {
   const lock = readFileSync(new URL('../../../scripts/ml/mrt3.lock', import.meta.url), 'utf8');
   const entries = lock.split('\n').filter(line => line && !line.startsWith('#'));
