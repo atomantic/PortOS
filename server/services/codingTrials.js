@@ -27,7 +27,7 @@ export function codingTrialTempPrefix(platform = process.platform, baseTmp = tmp
 // this install's hardware and harnesses, so federation would misattribute scores.
 const runFile = () => join(PATHS.data, 'model-tests', 'coding-trials.json');
 const maxHistory = 30;
-export const CODING_TRIAL_TIMEOUT_MS = 5 * 60_000;
+const CODING_TRIAL_TIMEOUT_MS = 5 * 60_000;
 
 let active = null;
 let preparing = false;

@@ -14,7 +14,7 @@ const nullableCost = z.number().finite().nonnegative().nullable();
 
 // Bounded diagnostics with explicit provenance at the ingestion boundary. No paths, prompts, findings, credentials,
 // or billing claims cross this boundary; null means not established.
-export const securityScanEvidenceSchema = z.object({
+const securityScanEvidenceSchema = z.object({
   version: z.literal(1),
   status: z.enum(['not-run', 'running', 'invalid-input', 'unavailable', 'completed', 'failed', 'interrupted', 'time-limit', 'budget-limit', 'refused']),
   model: z.string().regex(/^[a-zA-Z0-9_.:-]{1,100}$/).nullable(),

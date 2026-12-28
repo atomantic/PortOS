@@ -201,8 +201,8 @@ function deriveSections(samples, sampleRate, hop) {
 // 5 adds chroma-derived harmony and signed waveform peaks.
 export const ANALYSIS_VERSION = 5;
 
-export const FEATURE_ENVELOPE_FPS = 30;
-export const FEATURE_BANDS = Object.freeze({
+const FEATURE_ENVELOPE_FPS = 30;
+const FEATURE_BANDS = Object.freeze({
   low: [40, 250],
   mid: [250, 2000],
   high: [2000, 10000],

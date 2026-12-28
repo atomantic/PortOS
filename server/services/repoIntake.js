@@ -102,7 +102,7 @@ Use that path as SCAN_DIR. Adhere to every Operational Invariant in the workflow
 }
 
 /** The target app's user-facing feature inventory, when it keeps one (PortOS: docs/features/product-surfaces.md). */
-export const FEATURE_MAP_RELATIVE_PATH = 'docs/features/product-surfaces.md';
+const FEATURE_MAP_RELATIVE_PATH = 'docs/features/product-surfaces.md';
 
 /**
  * Resolve the target app's feature map for the study brief — the file the
@@ -112,7 +112,7 @@ export const FEATURE_MAP_RELATIVE_PATH = 'docs/features/product-surfaces.md';
  * Null when the app does not keep one; the brief then falls back to README,
  * docs, and navigation.
  */
-export const resolveFeatureMapPath = (repoPath) => {
+const resolveFeatureMapPath = (repoPath) => {
   const candidate = posix.join(repoPath, FEATURE_MAP_RELATIVE_PATH);
   return existsSync(candidate) ? candidate : null;
 };

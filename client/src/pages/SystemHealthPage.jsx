@@ -43,7 +43,7 @@ const REMEDIATION = {
   'data-disk': { to: '/system-resources/storage', label: 'Runtime data disk usage breakdown' },
   disk: { to: '/system-resources/storage', label: 'Disk usage breakdown' },
   memory: { to: '/devtools/processes', label: 'All processes' },
-  'file-descriptors': { to: '/system-resources/overview#file-descriptor-pressure', label: 'Descriptor pressure history' },
+  'file-descriptors': { to: '/system-resources/overview#file-descriptor-pressure', label: 'Open-file history' },
   cpu: { to: '/devtools/processes', label: 'All processes' },
   process: { to: '/devtools/processes', label: 'All processes' },
   restarts: { to: '/devtools/processes', label: 'All processes' },

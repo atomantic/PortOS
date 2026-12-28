@@ -12,11 +12,11 @@
  */
 
 import { isStr, trimTo } from './textUtils.js';
-export const ORIGIN_BUCKET_ID_MAX = 64;
-export const ORIGIN_BUCKET_NAME_MAX = 120;
-export const ORIGIN_SOURCE_MAX = 120;
-export const ORIGIN_SOURCE_BIO_MAX = 2000;
-export const ORIGIN_MANIFEST_ID_MAX = 64;
+const ORIGIN_BUCKET_ID_MAX = 64;
+const ORIGIN_BUCKET_NAME_MAX = 120;
+const ORIGIN_SOURCE_MAX = 120;
+const ORIGIN_SOURCE_BIO_MAX = 2000;
+const ORIGIN_MANIFEST_ID_MAX = 64;
 
 export function sanitizeOrigin(raw) {
   if (!raw || typeof raw !== 'object') return null;

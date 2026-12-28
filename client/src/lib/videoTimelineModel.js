@@ -25,12 +25,13 @@ import {
   resolveClipSpan,
   resolveStillFades,
   resolveAudioSpan,
+  minTrimSec,
 } from '../../../server/lib/video/videoTimelineSourceSpans.js';
-import { validTimelineCanvas } from '../../../server/lib/video/videoTimelineConstraints.js';
+import { validTimelineCanvas, DEFAULT_CANVAS, MAX_FADE_SEC, OVERLAY_PLACE } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { clipSpeedRate } from '../../../server/lib/musicVideo/musicVideoLayers.js';
 import { splitShotEffects } from '../../../server/lib/film/shotText.js';
 
-export { historySourceDuration };
+export { historySourceDuration, MAX_FADE_SEC, OVERLAY_PLACE };
 
 // data/ subdirectory → the URL prefix the server exposes it under.
 const ASSET_URL_PREFIX = {
@@ -267,18 +268,11 @@ export const canvasAspectRatio = (segments, dimsFor, canvas = null) => {
   }
   // A stills-only project has no intrinsic geometry — the server falls back to
   // 1280×720, so the preview must too.
-  return DEFAULT_CANVAS_ASPECT;
+  return DEFAULT_CANVAS.width / DEFAULT_CANVAS.height;
 };
 
-/** Mirrors DEFAULT_CANVAS in server/services/videoTimeline/local.js. */
-const DEFAULT_CANVAS_ASPECT = 1280 / 720;
-
 /** The limits of an overlay's X and Y, in canvas fractions. */
-export const OVERLAY_PLACE = { min: -1, max: 2 };
 export const clampOverlayPlace = (at) => clamp(Math.round(at * 1000) / 1000, OVERLAY_PLACE.min, OVERLAY_PLACE.max);
-
-/** Mirrors MAX_FADE_SEC in server/services/videoTimeline/segments.js. */
-export const MAX_FADE_SEC = 30;
 
 /**
  * Where an audio track sits relative to project-time `t`.
@@ -344,7 +338,7 @@ export function fitFadePatch(entry, patch, duration) {
 }
 
 // The shortest trim the server accepts: one frame, matching its CLIP_TOO_SHORT guard.
-const trimFloor = (fps) => (fps && fps > 0 ? 1 / fps : 0.04);
+const trimFloor = (fps) => minTrimSec(fps);
 
 /**
  * Why a typed In or Out cannot be applied as typed, or null. A value that
@@ -406,6 +400,7 @@ export function renderOnlyEffects(segments, finishing) {
     segments.slice(0, -1).some(({ cutEffect }) => cutEffect && cutEffect.enabled !== false && cutEffect.style !== 'beat-toggle') && 'transitions',
     segments.some(({ transitionIn, transitionOut, glitches }) => transitionIn || transitionOut || glitches?.length) && 'glitches',
     looks.some((look) => !isFilmLookNeutral(look)) && 'film look',
+    segments.some(({ textEffect }) => textEffect) && 'shot text',
   ].filter(Boolean);
 }
 
@@ -502,7 +497,7 @@ export function cutClip(segment, within, edit, { fps, sourceDur, sourceFps }) {
   const reachesEnd = cut >= played - FRAME_SLACK / fps;
   if (edit === 'end' && reachesEnd && !held) return { reason: 'The clip already ends at this picture.' };
   // A part's trim must hold one source frame (clampTrim's floor): a slowed clip needs more than one cut frame for it.
-  const minSec = still ? 0 : (sourceFps > 0 ? 1 / sourceFps : 0.04) / clipSpeedRate(segment) - FRAME_SLACK / fps;
+  const minSec = still ? 0 : minTrimSec(sourceFps) / clipSpeedRate(segment) - FRAME_SLACK / fps;
   if (edit !== 'start' && cut < minSec) return { reason: 'Too close to the start of the clip.' };
   if (edit !== 'end' && played - cut < minSec) return { reason: 'Too close to the end of the clip.' };
 

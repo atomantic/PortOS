@@ -27,15 +27,15 @@ import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 
-export const RUNWAY_API_BASE = 'https://api.dev.runwayml.com';
+const RUNWAY_API_BASE = 'https://api.dev.runwayml.com';
 // Every request names the API version it was written against.
 export const RUNWAY_API_VERSION = '2024-11-06';
 
-export const RUNWAY_SUBMIT_TIMEOUT_MS = 60_000;
-export const RUNWAY_POLL_TIMEOUT_MS = 15_000;
+const RUNWAY_SUBMIT_TIMEOUT_MS = 60_000;
+const RUNWAY_POLL_TIMEOUT_MS = 15_000;
 // Runway asks for polling no faster than every 5 seconds.
-export const RUNWAY_POLL_INTERVAL_MS = 5000;
-export const RUNWAY_MAX_STATUS_RETRIES = 2;
+const RUNWAY_POLL_INTERVAL_MS = 5000;
+const RUNWAY_MAX_STATUS_RETRIES = 2;
 
 /** The Runway API key: the settings-stored key, else the `RUNWAYML_API_SECRET` env var. */
 export function resolveRunwayApiKey(settings) {

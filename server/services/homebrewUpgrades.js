@@ -33,7 +33,7 @@ import { findYtDlp, resetYtDlpCache } from '../lib/ytdlp.js';
 import { acquireSoftwareJob, assertSoftwareJobAvailable } from './softwareJobLock.js';
 
 const runFile = promisify(execFile);
-export const HOMEBREW_PROGRESS_EVENT = 'software:homebrew';
+const HOMEBREW_PROGRESS_EVENT = 'software:homebrew';
 const STATUS_TTL_MS = 5 * 60 * 1000;
 const READ_TIMEOUT_MS = 60_000;
 const UPDATE_TIMEOUT_MS = 3 * 60 * 1000;

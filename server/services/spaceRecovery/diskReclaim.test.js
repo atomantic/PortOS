@@ -39,6 +39,7 @@ vi.mock('../orphanedPartialGc.js', () => ({
 const { listHostCaches, clearHostCache } = await import('./hostCacheCleanup.js');
 const { listSimulatorStorage } = await import('./simulatorStorage.js');
 const { getDataOverview, getCategoryDetail, purgeCategory } = await import('../dataManager.js');
+const { collectPartialSweepDirs } = await import('../orphanedPartialGc.js');
 const { readMacAvailableCapacity } = await import('../../lib/volumeCapacity.js');
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { join } = await import('node:path');
@@ -58,6 +59,7 @@ beforeEach(() => {
   listSimulatorStorage.mockResolvedValue([]);
   getDataOverview.mockResolvedValue({ categories: [] });
   getCategoryDetail.mockResolvedValue(null);
+  collectPartialSweepDirs.mockResolvedValue([]);
 });
 
 describe('listDiskReclaim', () => {
@@ -104,6 +106,7 @@ describe('listDiskReclaim', () => {
     expect(catalog.categories.find((entry) => entry.id === 'simulators:runtime:x').group).toBe('review');
     expect(catalog.safeBytes).toBe(370 * MB);
     expect(catalog.unavailable).toEqual([]);
+    expect(catalog.unavailableSources).toEqual([]);
   });
 
   it('reports macOS-managed purgeable space as an explanation, not an action', async () => {
@@ -118,6 +121,27 @@ describe('listDiskReclaim', () => {
     getDataOverview.mockRejectedValue(new Error('scan failed'));
     const catalog = await listDiskReclaim();
     expect(catalog.unavailable).toEqual(['portos-data']);
+    expect(catalog.unavailableSources).toEqual([{ id: 'portos-data', label: 'PortOS data' }]);
+  });
+
+  it('returns plain-English unavailableSources labels for every scan source alongside unavailable', async () => {
+    listHostCaches.mockRejectedValue(new Error('caches failed'));
+    getDataOverview.mockRejectedValue(new Error('data failed'));
+    getCategoryDetail.mockRejectedValue(new Error('cache failed'));
+    collectPartialSweepDirs.mockRejectedValue(new Error('partials failed'));
+    listSimulatorStorage.mockRejectedValue(new Error('simulators failed'));
+
+    const catalog = await listDiskReclaim();
+    expect(catalog.unavailable).toEqual([
+      'caches', 'portos-data', 'portos-cache', 'partial-downloads', 'simulators',
+    ]);
+    expect(catalog.unavailableSources).toEqual([
+      { id: 'caches', label: 'Host caches' },
+      { id: 'portos-data', label: 'PortOS data' },
+      { id: 'portos-cache', label: 'PortOS cache' },
+      { id: 'partial-downloads', label: 'Partial downloads' },
+      { id: 'simulators', label: 'Simulators' },
+    ]);
   });
 });
 

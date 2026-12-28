@@ -27,7 +27,7 @@ const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 const USER_AGENT = 'PortOS-photoreal-textures/1';
 
 // The maps Blender reads, by the keys Poly Haven's files API may use for each.
-export const TEXTURE_MAPS = Object.freeze({
+const TEXTURE_MAPS = Object.freeze({
   color: ['Diffuse', 'diffuse', 'Color'],
   roughness: ['Rough', 'rough', 'Roughness'],
   normal: ['nor_gl', 'Normal', 'normal'],

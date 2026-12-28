@@ -28,7 +28,7 @@ export const PREFLIGHT_PHASES = Object.freeze({
   INTERRUPTED: 'interrupted',
 });
 
-export const PREFLIGHT_STEP_STATUSES = Object.freeze(['pending', 'active', 'done', 'skipped', 'failed']);
+const PREFLIGHT_STEP_STATUSES = Object.freeze(['pending', 'active', 'done', 'skipped', 'failed']);
 
 const QUEUED_STEP = Object.freeze({ key: 'queued', label: 'Waiting for a free task slot' });
 const DISPATCH_STEP = Object.freeze({ key: 'dispatch', label: 'Handing off to the agent' });

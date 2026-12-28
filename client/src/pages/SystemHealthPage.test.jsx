@@ -492,26 +492,89 @@ describe('SystemHealthPage free up space', () => {
 });
 
 
-it('shows measured descriptor pressure and opens local historical counts only on request', async () => {
-  const sample = { status: 'ok', used: '80000', limit: '100000', usagePercent: 80, severity: 'warning', observedAt: Date.now(), thresholds: { warn: 75, critical: 90 } };
-  getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } });
-  getFileDescriptorPressureDetails.mockResolvedValue({ observations: [sample], lastCensus: { observedAt: Date.now(), rows: [{ pid: 123, name: 'worker', count: 1500 }], scanned: 1, skipped: 0, partial: false } });
-  renderPage();
-  expect(await screen.findByText('Host file table')).toBeInTheDocument();
-  expect(screen.getByText('80,000 / 100,000 allocated file handles / system limit')).toBeInTheDocument();
-  expect(getFileDescriptorPressureDetails).not.toHaveBeenCalled();
-  const summary = screen.getByText('Descriptor pressure history and process counts');
-  const details = summary.closest('details');
-  await act(async () => {
-    details.open = true;
-    fireEvent(details, new Event('toggle'));
-    await new Promise(resolve => setTimeout(resolve, 0));
+describe('SystemHealthPage open-file panel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
   });
-  const observations = await screen.findByRole('table', { name: 'Recent host file table pressure observations' });
-  expect(within(observations).getByText('80,000 / 100,000')).toBeInTheDocument();
-  const census = screen.getByRole('table', { name: 'Last process descriptor census' });
-  expect(within(census).getByText('worker')).toBeInTheDocument();
-  expect(within(census).getByText('1,500')).toBeInTheDocument();
-  await act(async () => {});
-  expect(getFileDescriptorPressureDetails).toHaveBeenCalled();
+
+  const expandHistory = async () => {
+    const summary = screen.getByText('Open-file history and top processes');
+    const details = summary.closest('details');
+    await act(async () => {
+      details.open = true;
+      fireEvent(details, new Event('toggle'));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+  };
+
+  it('shows measured open-file usage, remediation guidance, and lazy-loads history only on request', async () => {
+    const sample = { status: 'ok', used: '80000', limit: '9223372036854775807', usagePercent: 80, severity: 'warning', observedAt: Date.now(), thresholds: { warn: 75, critical: 90 } };
+    getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } });
+    getFileDescriptorPressureDetails.mockResolvedValue({ observations: [sample], lastCensus: { observedAt: Date.now(), rows: [{ pid: 123, name: 'worker', count: 1500 }], scanned: 1, skipped: 0, partial: false } });
+    renderPage();
+    expect(await screen.findByText('Open files')).toBeInTheDocument();
+    expect(screen.getByText('80,000 / 9,223,372,036,854,775,807 open files / system limit')).toBeInTheDocument();
+    expect(screen.getByText(/Open-file usage is elevated/)).toBeInTheDocument();
+    expect(getFileDescriptorPressureDetails).not.toHaveBeenCalled();
+
+    await expandHistory();
+    const observations = await screen.findByRole('table', { name: 'Recent open-file usage readings' });
+    expect(within(observations).getByText('80,000 / 9,223,372,036,854,775,807')).toBeInTheDocument();
+    const census = screen.getByRole('table', { name: 'Top processes by open files' });
+    expect(within(census).getByRole('columnheader', { name: 'Open files' })).toBeInTheDocument();
+    expect(within(census).getByText('worker')).toBeInTheDocument();
+    expect(within(census).getByText('1,500')).toBeInTheDocument();
+    await act(async () => {});
+    expect(getFileDescriptorPressureDetails).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows plain-language status and remediation guidance for exhausted limits without POSIX codes', async () => {
+    const sample = { status: 'unavailable', reason: 'system-file-table-exhausted', severity: 'critical', observedAt: Date.now(), thresholds: { warn: 75, critical: 90 } };
+    getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } });
+    renderPage();
+    expect(await screen.findByText('System limit reached')).toBeInTheDocument();
+    expect(screen.queryByText('ENFILE')).not.toBeInTheDocument();
+    expect(screen.getByText(/host has reached its open-file limit/i)).toBeInTheDocument();
+  });
+
+  it('shows plain-language app-limit text and critical guidance', async () => {
+    const sample = { status: 'unavailable', reason: 'process-file-limit-exhausted', severity: 'critical', observedAt: Date.now(), thresholds: { warn: 75, critical: 90 } };
+    getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } });
+    renderPage();
+    expect(await screen.findByText('App limit reached')).toBeInTheDocument();
+    expect(screen.queryByText('EMFILE')).not.toBeInTheDocument();
+    expect(screen.getByText(/app has reached its open-file limit/i)).toBeInTheDocument();
+  });
+
+  it('explains operator access requirement without a retry button on HOST_CONTROL_FORBIDDEN or 403', async () => {
+    const sample = { status: 'ok', used: '1000', limit: '100000', usagePercent: 1, severity: 'ok', observedAt: Date.now(), thresholds: { warn: 75, critical: 90 } };
+    getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } });
+    getFileDescriptorPressureDetails.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { code: 'HOST_CONTROL_FORBIDDEN', status: 403 }));
+    renderPage();
+    await screen.findByText('Open files');
+    await expandHistory();
+
+    expect(await screen.findByText('Process open-file counts require operator access.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('shows a recoverable error with a working Try again button for timeouts and server errors', async () => {
+    const user = userEvent.setup();
+    const sample = { status: 'ok', used: '92000', limit: '100000', usagePercent: 92, severity: 'critical', observedAt: Date.now(), thresholds: { warn: 75, critical: 90 } };
+    getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } });
+    getFileDescriptorPressureDetails
+      .mockRejectedValueOnce(Object.assign(new Error('Request timed out'), { code: 'REQUEST_TIMEOUT', status: 408 }))
+      .mockResolvedValueOnce({ observations: [sample], lastCensus: null });
+    renderPage();
+    await screen.findByText('Open files');
+    expect(screen.getByText(/Open-file usage is critical/)).toBeInTheDocument();
+    await expandHistory();
+
+    expect(await screen.findByText(/timed out/i)).toBeInTheDocument();
+    expect(screen.queryByText(/operator access/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/No recent process snapshot yet/)).toBeInTheDocument();
+    expect(getFileDescriptorPressureDetails).toHaveBeenCalledTimes(2);
+  });
 });

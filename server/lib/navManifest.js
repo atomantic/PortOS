@@ -61,7 +61,7 @@ export const SECTION_DOMAIN = new Map([
 export const PROVIDERS_PAGE_PATH = '/ai/presets';
 export const ABUSE_GUARD_PAGE_PATH = '/models/llms/abuse';
 const CODE_REVIEWERS_PAGE_PATH = '/models/code-reviewers';
-export const EMBEDDINGS_PAGE_PATH = '/models/embeddings';
+const EMBEDDINGS_PAGE_PATH = '/models/embeddings';
 
 const RAW_NAV_COMMANDS = [
   { id: 'nav.dashboard', path: '/', label: 'Dashboard', section: 'Main' },

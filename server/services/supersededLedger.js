@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
 import { isAgentScratchPath } from '../lib/agent/agentScratchPaths.js';
 
-export const LEDGER_VERSION = 1;
+const LEDGER_VERSION = 1;
 
 /** Absolute path to an install's verdict ledger. */
 export const ledgerPath = (cosDir = PATHS.cos) => join(cosDir, 'branch-reconcile-verdicts.json');

@@ -986,7 +986,7 @@ export function reconcileFit(estimatedFit, measurement) {
 // The measured axes Models › Comparison can plot for a local runtime, each read from one
 // `performance` summary field. `tokenCounted` rates inherit the record's `tokensEstimated` flag;
 // first-token time is a clock reading and does not.
-export const LOCAL_PERFORMANCE_METRICS = Object.freeze({
+const LOCAL_PERFORMANCE_METRICS = Object.freeze({
   tokensPerSecond: { field: 'meanTokensPerSecond', noun: 'output (decode) tokens per second', tokenCounted: true },
   prefillTokensPerSecond: { field: 'meanPromptTokensPerSecond', noun: 'prompt (prefill) tokens per second', tokenCounted: true },
   ttftMs: { field: 'meanTtftMs', noun: 'time to first token in milliseconds', tokenCounted: false },

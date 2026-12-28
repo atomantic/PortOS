@@ -35,7 +35,7 @@ export const codexHomeDir = () => process.env.CODEX_HOME || join(homedir(), '.co
  * configuration Codex only uses when that provider is selected) and must not
  * trip the badge.
  */
-export const CODEX_ROUTING_KEYS = Object.freeze(['openai_base_url', 'model_provider', 'model_catalog_json']);
+const CODEX_ROUTING_KEYS = Object.freeze(['openai_base_url', 'model_provider', 'model_catalog_json']);
 
 const KEY_ASSIGNMENT = /^\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\s*=\s*(.*)$/;
 const TABLE_HEADER = /^\s*\[/;

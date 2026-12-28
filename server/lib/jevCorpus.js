@@ -32,8 +32,8 @@ export const JEV_CORPUS_SCHEMA_VERSION = 1;
 
 // Bounds on one example: `context` inherits the scorer's premise budget, the
 // option list the decision's.
-export const JEV_CORPUS_MAX_CONTEXT_CHARS = 32_000;
-export const JEV_CORPUS_MAX_OPTIONS = 32;
+const JEV_CORPUS_MAX_CONTEXT_CHARS = 32_000;
+const JEV_CORPUS_MAX_OPTIONS = 32;
 
 /**
  * The share of examples held out for the gold set. A third, not a tenth: these
@@ -48,14 +48,14 @@ export const JEV_CORPUS_GOLD_FRACTION = 1 / 3;
  */
 export const JEV_CORPUS_MIN_EXAMPLES = 60;
 
-export const JEV_CORPUS_SOURCES = Object.freeze([
+const JEV_CORPUS_SOURCES = Object.freeze([
   'merged-pr',
   'closed-unmerged-pr',
   'closed-not-planned-issue',
   'parked-issue',
 ]);
 
-export const jevCorpusExampleSchema = z.object({
+const jevCorpusExampleSchema = z.object({
   context: z.string().min(1).max(JEV_CORPUS_MAX_CONTEXT_CHARS),
   options: z.array(z.string().min(1)).min(2).max(JEV_CORPUS_MAX_OPTIONS),
   label: z.number().int().min(0),

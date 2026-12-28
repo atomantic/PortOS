@@ -43,6 +43,7 @@ export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, public
     let jobTmpDir;
     let rendered = false;
     let remoteRequestOpen = false;
+    let mayBeSentAgain = false;
 
     const activity = () => videoGenEvents.emit('activity', { generationId: jobId });
     const canceled = () => new ServerError(publication.cancelMessage, { status: 499, code: publication.cancelCode });
@@ -172,6 +173,9 @@ export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, public
         continuing, activity, assertNotAborted, ensureJobTmpDir, uploadVideo, renderVideo, finalizeAndPublish,
       });
     } catch (error) {
+      // The provider took nothing, so the queue may send this job again with the same staged file. When the job
+      // ends for good instead, the queue removes it (jobLifecycle.js).
+      mayBeSentAgain = error.notRendered === true && !signal.aborted;
       // A file can be missing for a moment right after the render ends, so only a later check settles the request.
       const gone = continuing && isResultGone(error);
       // Open: fal.ai accepted the request and gave no answer that ends it, so a check again collects it.
@@ -190,7 +194,7 @@ export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, public
       throw Object.assign(new ServerError(reason, { status: 502, code: error instanceof ServerError ? error.code : 'FAL_RESULT_NOT_SAVED' }), { remoteRequestOpen });
     } finally {
       signal.removeEventListener('abort', cancelRemote);
-      if (!remoteRequestOpen) await removeOwnedUpscaleFile(jobId, stagedPath);
+      if (!remoteRequestOpen && !mayBeSentAgain) await removeOwnedUpscaleFile(jobId, stagedPath);
       if (jobTmpDir) await rm(jobTmpDir, { recursive: true, force: true }).catch(() => {});
     }
   };

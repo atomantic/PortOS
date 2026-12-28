@@ -48,7 +48,7 @@ const operationHash = (value) => {
   return (hash >>> 0).toString(36);
 };
 
-export const apiOperationId = (method, path) => {
+const apiOperationId = (method, path) => {
   const readable = `${method.toLowerCase()}_${path}`
     .replace(/[{}:*?]/g, '')
     .replace(/[^a-zA-Z0-9]+/g, '_')

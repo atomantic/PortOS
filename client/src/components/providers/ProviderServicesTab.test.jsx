@@ -388,6 +388,94 @@ describe('ProviderServicesTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /Cannot create a preset from NVIDIA NIM/ }));
     expect(onCreatePreset).toHaveBeenCalledTimes(1);
   });
+
+  it('shows a needs-trust recovery banner on an expanded openai-compatible card and explains disabled trust states', async () => {
+    const customUntrusted = {
+      id: 'uuid-custom-untrusted',
+      revision: 1,
+      kind: 'api',
+      label: 'Custom Gateway',
+      slug: 'custom-gateway',
+      definitionId: 'openai-compatible',
+      plan: 'paid',
+      enabled: true,
+      credentialVia: 'stored',
+      hasCredentials: true,
+      credentialSource: 'settings',
+      bindingCount: 0,
+      readiness: 'needs-trust',
+      trustedEndpointOrigin: null,
+      transports: { openai: { baseUrl: 'https://gateway.example.com/v1' } },
+      catalog: { state: 'unknown', models: [] },
+      definition: { id: 'openai-compatible', label: 'OpenAI-compatible endpoint', family: 'api-key', plans: ['free', 'paid'], catalogStrategy: 'probe', harnessOnly: null, keyUrl: null, envVars: [] },
+    };
+    api.getProviderServices.mockResolvedValue({ services: [customUntrusted] });
+    renderTab('/ai/services/custom-gateway');
+
+    const card = await screen.findByRole('article', { name: /Custom Gateway/ });
+    expect(within(card).getByText(/Create preset is disabled until you trust this HTTPS origin below and click Save service/)).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /Cannot create a preset from Custom Gateway/ })).toBeDisabled();
+
+    const trustCheckbox = () => within(card).getByRole('checkbox', { name: /Trust this HTTPS origin/ });
+    expect(trustCheckbox()).toBeEnabled();
+    expect(within(card).getByText('https://gateway.example.com')).toBeInTheDocument();
+
+    const endpointInput = within(card).getByLabelText('openai endpoint');
+    fireEvent.change(endpointInput, { target: { value: '' } });
+    expect(trustCheckbox()).toBeDisabled();
+    expect(trustCheckbox()).toHaveAccessibleDescription(/Enter an HTTPS endpoint URL first/);
+
+    fireEvent.change(endpointInput, { target: { value: 'http://gateway.example.com/v1' } });
+    expect(trustCheckbox()).toBeDisabled();
+    expect(trustCheckbox()).toHaveAccessibleDescription(/Only HTTPS endpoints can be trusted/);
+
+    fireEvent.change(endpointInput, { target: { value: 'https://user:pass@gateway.example.com/v1' } });
+    expect(trustCheckbox()).toBeDisabled();
+    expect(trustCheckbox()).toHaveAccessibleDescription(/Remove embedded credentials/);
+  });
+
+  it('clears trust and shows inline guidance when editing a trusted card to a new origin', async () => {
+    const customTrusted = {
+      id: 'uuid-custom-trusted',
+      revision: 2,
+      kind: 'api',
+      label: 'Trusted Gateway',
+      slug: 'trusted-gateway',
+      definitionId: 'openai-compatible',
+      plan: 'paid',
+      enabled: true,
+      credentialVia: 'stored',
+      hasCredentials: true,
+      credentialSource: 'settings',
+      bindingCount: 0,
+      readiness: 'ready',
+      trustedEndpointOrigin: 'https://old.example.com',
+      transports: { openai: { baseUrl: 'https://old.example.com/v1' } },
+      catalog: { state: 'unknown', models: [] },
+      definition: { id: 'openai-compatible', label: 'OpenAI-compatible endpoint', family: 'api-key', plans: ['free', 'paid'], catalogStrategy: 'probe', harnessOnly: null, keyUrl: null, envVars: [] },
+    };
+    api.getProviderServices.mockResolvedValue({ services: [customTrusted] });
+    renderTab('/ai/services/trusted-gateway');
+
+    const card = await screen.findByRole('article', { name: /Trusted Gateway/ });
+    const endpointInput = within(card).getByLabelText('openai endpoint');
+    const trustCheckbox = within(card).getByRole('checkbox', { name: /Trust this HTTPS origin/ });
+
+    expect(trustCheckbox).toBeChecked();
+    expect(within(card).queryByText(/Endpoint origin changed/)).not.toBeInTheDocument();
+
+    // Same origin path change keeps trust checked and shows no origin-change notice.
+    fireEvent.change(endpointInput, { target: { value: 'https://old.example.com/v2' } });
+    expect(trustCheckbox).toBeChecked();
+    expect(within(card).queryByText(/Endpoint origin changed/)).not.toBeInTheDocument();
+
+    // Different origin clears trust and renders inline guidance about re-trusting and the stored key.
+    fireEvent.change(endpointInput, { target: { value: 'https://new.example.com/v1' } });
+    expect(trustCheckbox).not.toBeChecked();
+    expect(within(card).getByText(/Endpoint origin changed from/)).toBeInTheDocument();
+    expect(within(card).getByText(/trust was cleared/i)).toBeInTheDocument();
+    expect(within(card).getByText(/replace or clear the stored API key/i)).toBeInTheDocument();
+  });
 });
 
 describe('add service drawer', () => {

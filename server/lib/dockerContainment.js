@@ -46,7 +46,7 @@ export const DOCKER_CONTAINMENT_CREATED_LABEL = 'org.portos.containment.created'
 /** The shared bridge the per-run egress proxy reaches registries through. */
 export const DOCKER_CONTAINMENT_EGRESS_NETWORK = 'portos-contained-egress';
 export const DOCKER_CONTAINMENT_PROXY_ALIAS = 'portos-egress-proxy';
-export const DOCKER_CONTAINMENT_PROXY_PORT = 3128;
+const DOCKER_CONTAINMENT_PROXY_PORT = 3128;
 /** A work volume older than this is swept; an install followed by validate reuses it well within. */
 export const DOCKER_CONTAINMENT_VOLUME_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -66,7 +66,7 @@ export const DOCKER_CONTAINMENT_DEFAULT_NODE_MAJOR = 24;
 /** Registry hosts the install phase may always reach; settings and the repo's `.npmrc` add more. */
 const DOCKER_CONTAINMENT_DEFAULT_EGRESS_HOSTS = Object.freeze(['registry.npmjs.org', 'registry.yarnpkg.com']);
 
-export const DOCKER_CONTAINMENT_DEFAULT_LIMITS = Object.freeze({
+const DOCKER_CONTAINMENT_DEFAULT_LIMITS = Object.freeze({
   cpus: DOCKER_CONTAINMENT_LIMIT_RULES.cpus.defaultValue,
   memoryMb: DOCKER_CONTAINMENT_LIMIT_RULES.memoryMb.defaultValue,
   pids: DOCKER_CONTAINMENT_LIMIT_RULES.pids.defaultValue,
@@ -90,14 +90,14 @@ export const DOCKER_CONTAINMENT_PATHS = Object.freeze({
 });
 
 /** Container user when the host has no POSIX uid or runs as root (the image's `node` user). */
-export const DOCKER_CONTAINMENT_FALLBACK_USER = '1000:1000';
+const DOCKER_CONTAINMENT_FALLBACK_USER = '1000:1000';
 
 /** Basenames the run's read-only `/in` directory holds. */
 export const DOCKER_CONTAINMENT_TRACKED_LIST = 'tracked.lst';
 export const DOCKER_CONTAINMENT_PATCH_FILE = 'changes.patch';
 
 /** Data-directory subtrees that hold disposable worktrees and may be mounted. */
-export const DOCKER_CONTAINMENT_DATA_WORKTREE_ROOTS = Object.freeze(['cos/worktrees', 'autofixer/worktrees']);
+const DOCKER_CONTAINMENT_DATA_WORKTREE_ROOTS = Object.freeze(['cos/worktrees', 'autofixer/worktrees']);
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const SOCKET_BASENAME_RE = /(?:docker|containerd|podman|buildkitd?)(?:[._-][a-z0-9]+)*\.sock$/i;
@@ -322,7 +322,7 @@ exit $status
  * untrusted step changed (package.json scripts, tests, hooks) is withheld:
  * applying it would let that code run later on the host, uncontained.
  */
-export const DOCKER_CONTAINMENT_APPLY_BASENAMES = Object.freeze(['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock']);
+const DOCKER_CONTAINMENT_APPLY_BASENAMES = Object.freeze(['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock']);
 
 const malformedPatch = () => ({ patch: null, applied: [], withheld: [], malformed: true });
 

@@ -39,7 +39,7 @@ import { CODEX_ERROR_CODES, isCodexSubscriptionProvider, redactCodexMessage } fr
  * second transport is a new value, not a second flag that can contradict the
  * first.
  */
-export const CODEX_TEXT_TRANSPORT = 'codex-app-server';
+const CODEX_TEXT_TRANSPORT = 'codex-app-server';
 
 /** Thread/turn/model JSON-RPC methods. Read + run; nothing that mutates state. */
 export const CODEX_TURN_RPC = Object.freeze({

@@ -63,7 +63,7 @@ export const ERR_VALIDATION = 'MERGE_VALIDATION';
 // pointing at the loser, and the survivor write is a verbatim overwrite. Both
 // routers map it to 409 and forward its `{ survivorId, loserId, failed }`
 // context (via `buildCascadeContext`) so the UI can name which children stuck.
-export const ERR_CASCADE = 'MERGE_CASCADE_INCOMPLETE';
+const ERR_CASCADE = 'MERGE_CASCADE_INCOMPLETE';
 
 
 // Build the resumable cascade error. `failed` is `[{ id, name, error, step? }]`.
@@ -363,7 +363,7 @@ const listRow = (field, survivorList, mergedList) => summaryRow(field, listLen(s
 // derived as `merged - survivor` (post-dedupe) rather than from the raw loser —
 // that's why these take only (survivor, record).
 /** Per-list-field combine summary for a universe merge preview. */
-export const summarizeUniverseUnion = (survivor, record) => [
+const summarizeUniverseUnion = (survivor, record) => [
   listRow('Style prompt (embrace)', survivor.influences?.embrace, record.influences?.embrace),
   listRow('Negative prompt (avoid)', survivor.influences?.avoid, record.influences?.avoid),
   summaryRow('Categories', categoryVariationCount(survivor.categories), categoryVariationCount(record.categories)),
@@ -375,7 +375,7 @@ export const summarizeUniverseUnion = (survivor, record) => [
 ].filter((r) => r.merged > 0);
 
 /** Per-list-field combine summary for a series merge preview. */
-export const summarizeSeriesUnion = (survivor, record) => [
+const summarizeSeriesUnion = (survivor, record) => [
   listRow('Seasons', survivor.seasons, record.seasons),
   listRow('Character arcs', survivor.characterArcs, record.characterArcs),
 ].filter((r) => r.merged > 0);

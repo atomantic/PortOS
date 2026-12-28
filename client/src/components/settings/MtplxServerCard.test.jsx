@@ -256,9 +256,9 @@ describe('MtplxServerCard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Install MTPLX/ }));
     expect(handlers.onInstall).toHaveBeenCalled();
     const text = document.body.textContent;
-    expect(text).toContain('PortOS-private, hash-verified Python runtime under data/tools/mtplx');
-    expect(text).toContain('does not change Homebrew or your system Python');
-    expect(text).not.toContain('`mtplx`');
+    expect(text).toContain('isolated, verified runtime managed by PortOS');
+    expect(text).toContain('model weights download only on request');
+    expect(text).not.toMatch(/PM2|llama-server|system PATH|data\/tools\/mtplx|unpinned bootstrap|~\/\.slotstream\/bin/);
   });
 
   // The Homebrew `mtplx` is a wrapper that downloads MTPLX itself on first run,
@@ -270,7 +270,8 @@ describe('MtplxServerCard', () => {
     });
 
     expect(screen.getByText(/Installed — runtime not yet downloaded/)).toBeInTheDocument();
-    expect(screen.getByText(/installs PortOS's own private, hash-verified runtime/)).toBeInTheDocument();
+    expect(screen.getByText(/installs PortOS's own verified runtime/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/PM2|system PATH|data\/tools\/mtplx|unpinned bootstrap|~\/\.slotstream\/bin/);
     expect(screen.queryByRole('button', { name: /Start MTPLX/ })).toBeNull();
     // Nor the checkpoint panel: every action in it invokes the same wrapper.
     expect(screen.queryByRole('button', { name: /Download default checkpoint/ })).toBeNull();
@@ -304,13 +305,32 @@ describe('MtplxServerCard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Update MTPLX runtime/ }));
     expect(handlers.onInstall).toHaveBeenCalledTimes(1);
   });
-  it('offers PortOS\'s own runtime when an older external mtplx is on PATH', async () => {
+  it('offers PortOS\'s own runtime when an older external mtplx is installed', async () => {
     const handlers = await renderCard({
       installed: true, running: false, supported: true, runtimeReady: true, runtimeManaged: false,
       runtimeVersion: '2.12.3', lockedVersion: '2.13.0', runtimeOutdated: true, cachedModels: ['Example/Qwen-MTP'],
     });
     expect(screen.getByText(/older than the/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/PM2|system PATH|data\/tools\/mtplx|unpinned bootstrap|~\/\.slotstream\/bin/);
     fireEvent.click(screen.getByRole('button', { name: /Install PortOS's MTPLX runtime/ }));
     expect(handlers.onInstall).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['loading/absent status', null, {}, 'Status unavailable'],
+    ['unsupported host', { supported: false }, {}, 'Unavailable on this platform'],
+    ['not installed', { installed: false, running: false, supported: true }, {}, 'Not installed'],
+    ['runtime not ready', { installed: true, runtimeReady: false, running: false, supported: true }, {}, 'Not ready'],
+    ['stopped', { installed: true, running: false, supported: true, cachedModels: ['Example/Qwen-MTP'] }, {}, 'Stopped'],
+    ['running', { installed: true, running: true, managed: true, supported: true }, {}, 'Running'],
+    ['external running', { installed: true, running: true, managed: false, supported: true }, {}, 'Running (external)'],
+    ['installing', { installed: false, running: false, supported: true }, { actionInProgress: 'runtime-install-mtplx' }, 'Installing'],
+    ['starting', { installed: true, running: false, supported: true, cachedModels: ['Example/Qwen-MTP'] }, { actionInProgress: 'runtime-start-mtplx' }, 'Starting'],
+    ['stopping', { installed: true, running: true, managed: true, supported: true }, { actionInProgress: 'runtime-stop-mtplx' }, 'Stopping'],
+    ['uninstalling', { installed: true, running: false, supported: true, cachedModels: ['Example/Qwen-MTP'] }, { actionInProgress: 'runtime-uninstall-mtplx' }, 'Uninstalling'],
+  ])('renders the RuntimeState header pill for %s', async (_label, status, props, expectedPill) => {
+    await renderCard(status, props);
+    const heading = screen.getByRole('heading', { name: /MTPLX/ });
+    expect(heading.parentElement).toHaveTextContent(expectedPill);
   });
 });

@@ -50,6 +50,14 @@ const PARTIALS_ID = 'partials:orphaned';
 const MIN_BYTES = 1024 * 1024;
 const inReclaim = createMutex();
 
+const SOURCE_LABELS = new Map([
+  ['caches', 'Host caches'],
+  ['portos-data', 'PortOS data'],
+  ['portos-cache', 'PortOS cache'],
+  ['partial-downloads', 'Partial downloads'],
+  ['simulators', 'Simulators'],
+]);
+
 async function readVolume() {
   const [stats, available] = await Promise.all([
     statfs('/').catch(() => null),
@@ -67,12 +75,12 @@ async function readVolume() {
   };
 }
 
-const sourceOr = async (source, read, unavailable) => {
+const sourceOr = async (source, read, failed) => {
   try {
     return await read();
   } catch (error) {
     console.log(`⚠️ Free up space could not list ${source}: ${error.message}`);
-    unavailable.push(source);
+    failed.add(source);
     return [];
   }
 };
@@ -199,14 +207,14 @@ function explanations(volume) {
 
 /** The categories the Free up space controls list, with sizes. Runs bounded scans, so only on request. */
 export async function listDiskReclaim() {
-  const unavailable = [];
+  const failed = new Set();
   const [volume, caches, dataCategories, cacheEntries, partials, simulators] = await Promise.all([
     readVolume(),
-    sourceOr('caches', () => listHostCaches({ minBytes: MIN_BYTES }), unavailable),
-    sourceOr('portos-data', listDataCategories, unavailable),
-    sourceOr('portos-cache', listDataCacheEntries, unavailable),
-    sourceOr('partial-downloads', listPartials, unavailable),
-    sourceOr('simulators', listSimulatorStorage, unavailable),
+    sourceOr('caches', () => listHostCaches({ minBytes: MIN_BYTES }), failed),
+    sourceOr('portos-data', listDataCategories, failed),
+    sourceOr('portos-cache', listDataCacheEntries, failed),
+    sourceOr('partial-downloads', listPartials, failed),
+    sourceOr('simulators', listSimulatorStorage, failed),
   ]);
   const categories = [
     ...caches.map(hostCacheRow),
@@ -215,6 +223,11 @@ export async function listDiskReclaim() {
     ...partials,
     ...simulators.map(simulatorRow),
   ].sort((a, b) => (b.estimatedBytes ?? 0) - (a.estimatedBytes ?? 0));
+  const unavailable = [...SOURCE_LABELS.keys()].filter((id) => failed.has(id));
+  const unavailableSources = unavailable.map((id) => ({
+    id,
+    label: SOURCE_LABELS.get(id) ?? id,
+  }));
   return {
     generatedAt: new Date().toISOString(),
     volume,
@@ -224,6 +237,7 @@ export async function listDiskReclaim() {
       .reduce((sum, category) => sum + (category.estimatedBytes ?? 0), 0),
     explanations: explanations(volume),
     unavailable,
+    unavailableSources,
   };
 }
 

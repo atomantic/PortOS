@@ -9,7 +9,7 @@
 import { isSafeHref } from './isSafeHref.js';
 
 // Enforced at the HTTP boundary and at selection so a hostile payload can't bloat the event cache.
-export const MEETING_URL_MAX = 1300;
+const MEETING_URL_MAX = 1300;
 
 /**
  * Only a `video` entry point's `uri` is considered (entryPoints also carry dial-in PINs and passwords);

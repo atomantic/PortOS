@@ -405,6 +405,42 @@ describe('questionResultSchema chunkId/element (issue #2016)', () => {
     expect(parsed.tasks[0].questions[0].element).toBeUndefined();
   });
 
+  it('preserves optional unseen flag on both scored sessions and training runs', () => {
+    const scored = postSessionSubmitSchema.parse({
+      modules: ['learn'],
+      tasks: [{
+        module: 'learn',
+        type: 'learn-cards',
+        questions: [
+          { prompt: 'Card 1', expected: 'Alpha', answered: 'Alpha', correct: true, responseMs: 400, cardId: 'c1' },
+          { prompt: 'Card 2', expected: 'Beta', answered: null, correct: false, responseMs: 0, cardId: 'c2', unseen: true },
+        ],
+        totalMs: 400,
+      }],
+    });
+    expect(scored.tasks[0].questions[0].unseen).toBeUndefined();
+    expect(scored.tasks[0].questions[1].unseen).toBe(true);
+
+    const training = trainingRunSubmitSchema.parse({
+      id: '11111111-1111-4111-8111-111111111111',
+      attempts: [{
+        id: 'attempt-1',
+        module: 'memory',
+        drillType: 'memory-sequence',
+        memoryItemId: 'song-1',
+        questionCount: 2,
+        correctCount: 1,
+        latencyMs: 500,
+        questions: [
+          { prompt: 'line one', expected: 'line two', answered: 'line two', correct: true, responseMs: 500, chunkId: 'v1' },
+          { prompt: 'line two', expected: 'line three', answered: null, correct: false, responseMs: 0, chunkId: 'v2', unseen: true },
+        ],
+      }],
+    });
+    expect(training.attempts[0].questions[0].unseen).toBeUndefined();
+    expect(training.attempts[0].questions[1].unseen).toBe(true);
+  });
+
   // Both keys index plain-object mastery maps; `__proto__` would write the
   // mastery update onto Object.prototype.
   it.each(['__proto__', 'constructor', 'prototype'])('rejects %s as a mastery chunk or element key', (key) => {

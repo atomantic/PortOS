@@ -1,3 +1,58 @@
+// Shared scaffold version derivation and dependency-free code snippets for Express, Vite, and PortOS app generators.
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { PATHS } from './paths.js';
+
+// Generated apps use Vite's official React plugin; PortOS's own client uses
+// client/vite.react.js. 6.x declares a vite ^8 peer range, and scaffolder tests
+// fail when client/package.json moves to another Vite major, so both ranges change together.
+export const REACT_PLUGIN_RANGE = '^6.3.0';
+
+// Shared server ranges for generated apps (PortOS itself uses internal HTTP/schema modules).
+// Verified against portos-ai-toolkit@^0.8.4 (peerDependencies.express: "^4.21.2 || ^5.2.1",
+// dependencies.zod: "^4.3.6").
+export const EXPRESS_RANGE = '^5.2.1';
+export const ZOD_RANGE = '^4.3.6';
+
+const caret = (deps, name) => {
+  const version = deps?.[name];
+  if (!version) throw new Error(`Missing version for ${name} in PortOS manifest`);
+  return /^[~^]/.test(version) ? version : `^${version}`;
+};
+
+const readJson = async (...segments) => JSON.parse(await readFile(join(PATHS.root, ...segments), 'utf8'));
+
+/**
+ * Derive stack versions for generated apps from PortOS's live root, client, and server manifests.
+ */
+export async function readScaffoldVersions() {
+  const [root, client, server] = await Promise.all([
+    readJson('package.json'),
+    readJson('client', 'package.json'),
+    readJson('server', 'package.json')
+  ]);
+
+  const nodeEngine = root.engines?.node;
+  if (!nodeEngine) throw new Error('Missing engines.node in root package.json');
+  const nodeMajorMatch = nodeEngine.match(/(\d+)\./);
+  if (!nodeMajorMatch) throw new Error(`Unable to parse Node major from engines.node: ${nodeEngine}`);
+
+  return {
+    nodeEngine,
+    nodeMajor: Number(nodeMajorMatch[1]),
+    react: caret(client.dependencies, 'react'),
+    reactDom: caret(client.dependencies, 'react-dom'),
+    vite: caret(client.devDependencies, 'vite'),
+    reactPlugin: REACT_PLUGIN_RANGE,
+    tailwindcss: caret(client.devDependencies, 'tailwindcss'),
+    tailwindcssPostcss: caret(client.devDependencies, '@tailwindcss/postcss'),
+    postcss: caret(client.devDependencies?.postcss ? client.devDependencies : client.overrides, 'postcss'),
+    vitest: caret(server.devDependencies, 'vitest'),
+    express: EXPRESS_RANGE,
+    zod: ZOD_RANGE
+  };
+}
+
 // Inline CORS middleware snippet for generated projects (no cors package dependency)
 //
 // Shared generated-project source snippets: `CORS_SNIPPET` provides dependency-free Express CORS
