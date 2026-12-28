@@ -1288,7 +1288,7 @@ if [[ "$INSTALL_AUDIOLDM2" == "1" ]]; then
       echo "   Re-run with PYTHON_BIN pointing at a 3.11+ interpreter (e.g. 'brew install python@3.12')." >&2
       exit 1
     fi
-    "$AUDIOLDM2_PY" -m pip install --require-hashes --no-deps -r "$SCRIPT_DIR/ml/requirements/requirements-audioldm2-mlx.lock.txt"
+    "$AUDIOLDM2_PY" -m pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-audioldm2-mlx.lock.txt"
   else
     # Direct pins: scripts/ml/requirements/requirements-audioldm2-cuda.txt.
     sync_cuda_lock_venv AudioLDM2 "$AUDIOLDM2_VENV" requirements-audioldm2-cuda
@@ -1457,7 +1457,7 @@ if [[ "$INSTALL_ACESTEP15" == "1" ]]; then
       git -C "${ACESTEP15_DIR}" fetch --progress origin
     fi
     git_checkout_pin "${ACESTEP15_DIR}" "${ACESTEP15_PIN}"
-    "$ACESTEP15_PY" -m pip install --require-hashes --no-deps -r "$SCRIPT_DIR/ml/requirements/requirements-acestep15-mlx.lock.txt"
+    "$ACESTEP15_PY" -m pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-acestep15-mlx.lock.txt"
     "$ACESTEP15_PY" -m pip install --no-deps --no-build-isolation --ignore-requires-python "${ACESTEP15_DIR}"
   else
     # Sync dependencies before building the pinned source with the locked backend.
@@ -1619,7 +1619,7 @@ if [[ "$INSTALL_MUSCRIPTOR" == "1" ]]; then
       echo "   Re-run with PYTHON_BIN pointing at a 3.11+ interpreter (e.g. 'brew install python@3.12')." >&2
       exit 1
     fi
-    "$MUSCRIPTOR_PY" -m pip install --require-hashes --no-deps -r "$SCRIPT_DIR/ml/requirements/requirements-muscriptor-mlx.lock.txt"
+    "$MUSCRIPTOR_PY" -m pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-muscriptor-mlx.lock.txt"
   else
     # Direct pins: scripts/ml/requirements/requirements-muscriptor-cuda.txt.
     sync_cuda_lock_venv MuScriptor "$MUSCRIPTOR_VENV" requirements-muscriptor-cuda

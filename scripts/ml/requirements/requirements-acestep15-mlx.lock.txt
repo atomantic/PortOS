@@ -8,7 +8,7 @@
 # ~/.portos/venv-acestep15 on Apple Silicon (arm64 macOS). Do not edit by hand.
 #
 # scripts/setup-image-video.sh (INSTALL_ACESTEP15=1) installs this with
-# `pip install --require-hashes --no-deps -r`, so every transitive package is
+# `pip install --require-hashes --no-deps --only-binary :all: -r`, so every transitive package is
 # version- and hash-pinned and a tampered or substituted distribution fails the install.
 # The lock is universal across CPython 3.11+ (per-Python versions carry
 # environment markers; 3.10 is excluded because filelock's security fix needs 3.11),
@@ -20,7 +20,7 @@
 #   cp scripts/ml/requirements/requirements-acestep15-mlx.txt "$TMP/"
 #   printf '[project]\nname = "acestep15-lock"\nversion = "0"\n[tool.uv]\nenvironments = ["sys_platform == '"'"'darwin'"'"' and platform_machine == '"'"'arm64'"'"'"]\n' > "$TMP/pyproject.toml"
 #   (cd "$TMP" && uv pip compile requirements-acestep15-mlx.txt --universal --python-version 3.11 \
-#     --generate-hashes --no-header --annotation-style line \
+#     --generate-hashes --no-header --annotation-style line --only-binary :all: \
 #     --exclude-newer <UTC date at least 3 days ago> -o "$LOCK")
 # then check the result against OSV (including MAL- malicious-package records).
 # The bounded AnyIO refresh uses uv 0.13.7 and cutoff 2026-11-05T00:00:00Z;
