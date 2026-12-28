@@ -7,6 +7,7 @@
 
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
+import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
@@ -43,10 +44,9 @@ router.get('/works/:id/versions/:draftId/changes', asyncHandler(async (req, res)
 
 router.put('/works/:id/film/credits-shot', asyncHandler(async (req, res) => {
   const input = validateRequest(filmCreditsShotSchema, req.body);
-  const cancellation = new AbortController();
-  res.once('close', () => { if (!res.writableFinished) cancellation.abort(); });
+  const signal = abortSignalFromResponse(res);
   const { saveFilmCreditsShot } = await import('../../services/writersRoom/filmCredits.js');
-  res.json(await saveFilmCreditsShot(req.params.id, input, cancellation.signal));
+  res.json(await saveFilmCreditsShot(req.params.id, input, signal));
 }));
 
 router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
@@ -60,17 +60,15 @@ router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
 router.post('/works/:id/film-otio-export', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(filmChapterCutSchema, req.body);
-  const abort = new AbortController();
-  const onClose = () => { if (!res.writableFinished) abort.abort(); };
-  res.once('close', onClose);
+  const signal = abortSignalFromResponse(res);
+  const { streamFilmOtioExport } = await import('../../services/writersRoom/filmOtioExport.js');
   try {
-    const { streamFilmOtioExport } = await import('../../services/writersRoom/filmOtioExport.js');
-    await streamFilmOtioExport(req.params.id, input, res, { signal: abort.signal });
+    await streamFilmOtioExport(req.params.id, input, res, { signal });
   } catch (err) {
-    // A closed page cancels the bake or the download; nobody is left to answer and nothing is wrong.
-    if (!abort.signal.aborted) throw err;
-    console.log('🛑 Film timeline export cancelled: the client disconnected');
-  } finally { res.off('close', onClose); }
+    // Before the first byte, a bake killed by the cancel reports its own failure; the cancel is the cause.
+    if (!res.headersSent) signal.throwIfAborted();
+    throw err;
+  }
 }));
 
 // Re-prepare a stale cut in place: Film's lanes are replaced, overlays and extra audio stay.

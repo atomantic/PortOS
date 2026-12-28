@@ -1,6 +1,11 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import pg from 'pg';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import express from './http/index.js';
+import { abortSignalFromResponse } from './requestAbort.js';
+import { closeLoopbackServer, startLoopbackServer } from './testHelper.js';
 import { query } from './db.js';
 import {
   ServerError,
@@ -1141,5 +1146,87 @@ describe('errorHandler.js', () => {
       expect(buildErrorEnvelope(new ServerError('Project not found: abc123 (https://example.test/a?page=2)', { status: 404 })).error)
         .toBe('Project not found: abc123 (https://example.test/a?page=2)');
     });
+  });
+});
+
+describe('client disconnects', () => {
+  // A route that stops its work when the browser goes away, before or after its first byte.
+  const serve = async (handler) => {
+    const app = express();
+    app.set('io', recordingOperatorIo());
+    app.get('/thing', asyncHandler(handler));
+    app.use(errorMiddleware);
+    return startLoopbackServer(app);
+  };
+  const endless = async function* (failure) {
+    for (let sent = 0; !failure || sent < 3; sent += 1) {
+      yield Buffer.alloc(1024);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    throw failure;
+  };
+  let log, error, event;
+
+  beforeEach(() => {
+    log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    event = vi.fn();
+    errorEvents.on('error', event);
+  });
+  afterEach(() => {
+    errorEvents.off('error', event);
+    log.mockRestore();
+    error.mockRestore();
+  });
+
+  it.each(['before', 'after'])('reports nothing when the client leaves %s the headers are sent', async (when) => {
+    const working = Promise.withResolvers();
+    const server = await serve(async (req, res) => {
+      const signal = abortSignalFromResponse(res);
+      if (when === 'after') return pipeline(Readable.from(endless()), res, { signal });
+      working.resolve();
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+      signal.throwIfAborted();
+    });
+    try {
+      const client = new AbortController();
+      const pending = fetch(`http://127.0.0.1:${server.address().port}/thing`, { signal: client.signal })
+        .then((response) => response.body.getReader().read())
+        .catch(() => {});
+      await (when === 'after' ? pending : working.promise);
+      client.abort();
+      await vi.waitFor(() => expect(log).toHaveBeenCalledWith('🛑 Request canceled [GET /thing]: the client disconnected'));
+      expect(error).not.toHaveBeenCalled();
+      expect(event).not.toHaveBeenCalled();
+    } finally {
+      await closeLoopbackServer(server);
+    }
+  });
+
+  it('answers an abort as a 500 while the client is still connected', async () => {
+    const server = await serve(async () => { AbortSignal.abort().throwIfAborted(); });
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/thing`);
+      expect(response.status).toBe(500);
+      expect(error).toHaveBeenCalled();
+      expect(event).toHaveBeenCalled();
+    } finally {
+      await closeLoopbackServer(server);
+    }
+  });
+
+  // `pipeline` destroys the response on its own failure, and may report that as a premature close.
+  it.each([
+    ['a full disk', Object.assign(new Error('no space left'), { code: 'ENOSPC' })],
+    ['an internal abort', Object.assign(new Error('stopped'), { name: 'AbortError' })],
+  ])('still reports %s that tears down a streaming response', async (_label, failure) => {
+    const server = await serve(async (req, res) => pipeline(Readable.from(endless(failure)), res, { signal: abortSignalFromResponse(res) }));
+    try {
+      await fetch(`http://127.0.0.1:${server.address().port}/thing`).then((response) => response.arrayBuffer()).catch(() => {});
+      await vi.waitFor(() => expect(event).toHaveBeenCalled());
+      expect(error).toHaveBeenCalled();
+    } finally {
+      await closeLoopbackServer(server);
+    }
   });
 });

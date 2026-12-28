@@ -63,6 +63,10 @@ export async function saveFilmCreditsShot(workId, { baseDraft, shotId, credits: 
       const { manifest, body } = await saveDraftBodyNow(workId, result.body, { baseDraft });
       return { work: { ...manifest, activeDraftBody: body }, shotId: result.shotId };
     });
+  } catch (error) {
+    // An encoder killed by the cancel reports its own failure; the cancel is the cause.
+    signal?.throwIfAborted();
+    throw error;
   } finally {
     rendering.delete(workId);
     if (folder) await rm(folder, { recursive: true, force: true }).catch(() => {});

@@ -11,6 +11,7 @@ import { EventEmitter } from 'node:events';
 import { getErrorCode, ServerError } from './http/serverError.js';
 import { scrubSecretTokens } from './secretText.js';
 import { redactOutput } from './commandSecurity.js';
+import { isClientDisconnect } from './requestAbort.js';
 
 export { ERROR_CODES_BY_STATUS, getErrorCode, ServerError } from './http/serverError.js';
 
@@ -366,6 +367,9 @@ function logServerRestartRequired(error) {
   console.error(`❌ server restart: ${SERVER_RESTART_MESSAGE} ${detail}`);
 }
 
+// Nobody is left to answer and nothing is wrong: one stdout line, no event.
+const logCanceledRequest = (req) => console.log(`🛑 Request canceled [${req.method} ${routePath(req)}]: the client disconnected`);
+
 /**
  * Handle rejected route promises with logging, Socket.IO events and the shared
  * HTTP error envelope; delegate failures after streaming starts to middleware.
@@ -373,6 +377,8 @@ function logServerRestartRequired(error) {
 export function asyncHandler(fn) {
   return (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch((err) => {
+      if (isClientDisconnect(err, res)) return logCanceledRequest(req);
+
       const io = req.app.get('io');
       const error = normalizeError(err);
 
@@ -684,6 +690,8 @@ export function emitErrorEvent(io, error, precomputedSafeContext, { silent = fal
  * Use as the last middleware before the app listens
  */
 export function errorMiddleware(err, req, res, next) {
+  if (isClientDisconnect(err, res)) return logCanceledRequest(req);
+
   const io = req.app.get('io');
   const error = normalizeError(err);
 

@@ -1,5 +1,7 @@
 // `abortSignalFromResponse(res)`: an AbortSignal that fires only when an Express client disconnects before the response finishes.
 //
+// `isClientDisconnect(err, res)`: whether a failure is only that cancel, so the error boundary reports nothing.
+//
 // Plus `anyAbortSignal(signals)`: combine signals into one (native `AbortSignal.any` with a Node-18 fallback).
 //
 // Keyed off `res` `close`, NOT `req`'s: `req` can emit `close` once the body is consumed (before the handler runs after body parsing), aborting every normal request. `res` `close` fires when the response is done OR the connection drops; it's a cancel only when `writableEnded` is false.
@@ -47,4 +49,19 @@ export function abortSignalFromResponse(res) {
     if (!res.writableEnded) controller.abort();
   });
   return controller.signal;
+}
+
+const DISCONNECT_CODES = new Set(['ABORT_ERR', 'REQUEST_ABORTED', 'ERR_STREAM_PREMATURE_CLOSE']);
+
+/**
+ * True when `err` is only the fallout of the client going away: an abort, on a response closed before it finished.
+ * `res.errored` excludes our own teardown: a failing `pipeline` destroys `res` with its error (and can surface as a premature close), while a client disconnect leaves it unset.
+ *
+ * @param {unknown} err The thrown value, before normalization.
+ * @param {import('./http/index.js').Response} res Express response the work was for.
+ * @returns {boolean}
+ */
+export function isClientDisconnect(err, res) {
+  if (!(res?.destroyed || res?.closed) || res.writableFinished || res.errored) return false;
+  return err?.name === 'AbortError' || DISCONNECT_CODES.has(err?.code);
 }
