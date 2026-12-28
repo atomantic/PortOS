@@ -15,7 +15,7 @@ import useFilmFinishing from '../components/film/useFilmFinishing.js';
 import useFilmPreviz from '../components/film/useFilmPreviz.js';
 import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
 import useFilmShotJobs from '../components/film/useFilmShotJobs.js';
-import { saveFilmCreditsShot } from '../services/apiFilm.js';
+import { listFilmCuts, saveFilmCreditsShot } from '../services/apiFilm.js';
 import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT, isFilmInspectorSection, migrateFilmDockLayoutV1 } from '../components/film/filmDockLayout.js';
 import FilmImportNotices from '../components/film/shell/FilmImportNotices.jsx';
@@ -37,6 +37,7 @@ import useRecordTitle from '../hooks/useRecordTitle.js';
 const FilmWorkspace = lazyWithReload(() => import('../components/film/FilmWorkspace'));
 
 const NO_EVENTS = [];
+const CUT_EVENTS = ['writers-room:film-cuts'];
 const link = 'inline-flex min-h-7 items-center text-xs text-port-accent hover:underline pointer-coarse:min-h-11';
 
 
@@ -97,6 +98,11 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const [takes, setTakes] = useState({});
   const [recording, setRecording] = useState(null);
   const workId = data.id;
+  // Cuts belong to the work and stay loaded when the active draft changes.
+  const { data: cuts, updateData: updateCuts } = useSocketResource(
+    ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
+    { events: CUT_EVENTS, resourceKey: workId, matchesEvent: event => event?.workId === workId },
+  );
   const base = `/film/${encodeURIComponent(workId)}`;
   const draft = useWorkDraftPersistence({ work: data, guardScopePath: base, onDraftConflict: () => sync.markElsewhere(), onChange: (updated, meta) => {
     if (meta?.fields) onChange(previous => ({ ...previous, ...Object.fromEntries(meta.fields.map(field => [field, updated[field]])), updatedAt: updated.updatedAt }));
@@ -236,7 +242,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
               <FilmDraftActions work={data} workId={workId} draft={draft} rename={rename} setRename={setRename} busy={busy}
                 slotsBusy={slotsBusy} revision={revision} script={script} ready={ready} selected={selected} plan={plan}
                 playingShotRef={playingShotRef} shotId={shotId} takes={takes} soundtrack={soundtrack}
-                finishing={finishing} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount} dock={dock}
+                finishing={finishing} cuts={cuts} updateCuts={updateCuts} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount} dock={dock}
                 onView={onView} onFocusPanel={handleFocusPanel} onSwitchVersion={switchVersion}
                 onReplaceBody={replaceBody} onChangeRequest={handleChangeRequest} />
               <span className="max-lg:hidden"><Link className="port-studio-btn" to="/media/publish">Publish renders</Link></span>
@@ -271,6 +277,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             finishing={finishing}
             previz={previz}
             development={development}
+            cuts={cuts}
             drafts={data.drafts || []}
             activeDraftId={data.activeDraftVersionId || null}
             stillJobs={stillJobs}

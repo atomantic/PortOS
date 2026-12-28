@@ -8,8 +8,6 @@ import { findPaneForPanel, focusDockPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { shotEffectCount } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
-import { useSocketResource } from '../../hooks/useSocketResource';
-import { listFilmCuts } from '../../services/apiFilm.js';
 import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
 import { Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, Frame, List, Music, SlidersHorizontal, Sparkles, Type, Users, Zap } from '../icons';
@@ -91,7 +89,6 @@ const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available:
 // The Film page owns the still jobs (#24684) so its version controls can see them.
 const NO_STILL_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
 const NO_CLIP_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
-const CUT_EVENTS = ['writers-room:film-cuts'];
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, studies: [], count: null, busy: false, error: null });
 
 function cueSheet(plan) {
@@ -122,7 +119,7 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
-  onSaveCredits = null, development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
+  onSaveCredits = null, development = EMPTY_DEVELOPMENT, cuts, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, panelRequest = null, initialInspectorSection = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [inspectorSection, setInspectorSection] = useState(() => (
@@ -328,10 +325,6 @@ export default function FilmWorkspace({
   // The checklist's short-clip item needs every clip's delivery record, not only the open shot's.
   const clipTakes = useMemo(() => filmProject.scenes.flatMap((item) => item.takes.filter((t) => t.video)), [filmProject.scenes]);
   const clipShortfalls = useFilmTakeShortfalls(clipTakes);
-  const { data: cuts } = useSocketResource(
-    ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
-    { events: CUT_EVENTS, resourceKey: workId, matchesEvent: (event) => event?.workId === workId },
-  );
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
