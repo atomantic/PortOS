@@ -26,12 +26,13 @@ describe('Film changes made elsewhere', () => {
     await openScript(base);
     typeInShot('A boat sinks.');
     expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
-    getWritersRoomWork.mockResolvedValue({ ...base, drafts: [{ ...base.drafts[0], finishing: finishing('f2') }] });
+    // The other writer also changed the frame, which shows when the refreshed slot has rendered.
+    getWritersRoomWork.mockResolvedValue({ ...base, drafts: [{ ...base.drafts[0], finishing: { ...finishing('f2'), frame: { aspect: '16:9', height: 720 } } }] });
 
     openPanel('look');
     fireEvent.click(kodakTile());
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('This film finishing changed elsewhere'), expect.anything()));
-    await waitFor(() => expect(getWritersRoomWork.mock.calls.length).toBeGreaterThan(1));
+    await waitFor(() => expect(panel('look').getByLabelText('Height')).toHaveValue('720'));
 
     fireEvent.click(panel('look').getByRole('button', { name: 'Kodak Vision3 250D' }));
     await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(2));

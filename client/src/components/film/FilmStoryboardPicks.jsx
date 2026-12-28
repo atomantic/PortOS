@@ -19,13 +19,12 @@ function storyboardPictures(analysis) {
   });
 }
 
-/** `onPick(filename)` files the picture as a take of the open shot; `shotId` resets the list's open state per shot. */
-export default function FilmStoryboardPicks({ workId, shotId, onPick }) {
+/** `onPick(filename)` files the picture as a take of the open shot. Key it by shot to reset the list's open state. */
+export default function FilmStoryboardPicks({ workId, onPick }) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState(NOT_LOADED);
   const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => { setOpen(false); }, [shotId]);
   useEffect(() => {
     if (!open) return undefined;
     let current = true;

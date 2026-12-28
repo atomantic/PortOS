@@ -195,7 +195,8 @@ describe('Film', () => {
       tryClip(new File(['x'], 'rehearsal.mp4', { type: 'video/mp4' }));
       uploadGalleryVideo.mockResolvedValueOnce({ id: 'upload-1234ab56', filename: 'upload-1234ab56.mp4' });
       fireEvent.click(keepTakeButton());
-      await waitFor(() => expect(keepTakeButton()).not.toBeInTheDocument());
+      // The button hides while the upload runs; the kept take shows its gallery file once the script lists it.
+      await waitFor(() => expect(screen.getByLabelText('rehearsal.mp4')).toHaveAttribute('src', '/data/videos/upload-1234ab56.mp4'));
       expect(shotText()).toBe(field);
       typeOne(field);
       const kept = draft.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE upload-1234ab56.mp4 | rehearsal.mp4]]');
@@ -274,9 +275,9 @@ describe('Film', () => {
     uploadGalleryVideo.mockResolvedValueOnce({ id: 'upload-1234ab56', filename: 'upload-1234ab56.mp4' });
     fireEvent.click(keepTakeButton());
     expect(uploadGalleryVideo).toHaveBeenCalledWith(clip, 'rehearsal.mp4', { silent: true });
-    await waitFor(() => expect(keepTakeButton()).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText('rehearsal.mp4')).toHaveAttribute('src', '/data/videos/upload-1234ab56.mp4'));
+    expect(keepTakeButton()).not.toBeInTheDocument();
     const kept = work.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE upload-1234ab56.mp4 | rehearsal.mp4]]');
-    expect(screen.getByLabelText('rehearsal.mp4')).toHaveAttribute('src', '/data/videos/upload-1234ab56.mp4');
     saveWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftBody: kept });
     saveScript();
     expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', kept, { silent: true, baseDraft });
@@ -407,7 +408,9 @@ describe('Film', () => {
     expect(boatLine(await waitFor(screenplay))).toBeVisible();
     openPanel('look');
     const picture = within(screen.getByRole('region', { name: 'Picture style' }));
-    fireEvent.change(await picture.findByRole('combobox', { name: 'Preset' }), { target: { value: 'noir' } });
+    // The options load after the select shows; a value with no option is ignored.
+    await picture.findByRole('option', { name: 'Noir' });
+    fireEvent.change(picture.getByRole('combobox', { name: 'Preset' }), { target: { value: 'noir' } });
     await waitFor(() => expect(updateWritersRoomWork).toHaveBeenCalledWith('example', { imageStyle: style }, { silent: true }));
   });
 
@@ -597,8 +600,10 @@ describe('Film', () => {
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(zip, expect.stringMatching(/Full film timeline\.zip$/), 'application/zip'));
     expect(exportFilmOtio).toHaveBeenCalledWith('example', expect.objectContaining({ target: 'film', draftId: 'wr-draft-1' }), { silent: true });
     exportFilmOtio.mockRejectedValueOnce(new Error('Shot a has no saved take.'));
-    const inside = chapterRow('Inside');
-    fireEvent.click(within(inside).getByRole('button', { name: 'Export timeline (.otio)' }));
+    const insideExport = within(chapterRow('Inside')).getByRole('button', { name: 'Export timeline (.otio)' });
+    // The first export holds every export button until its busy state has rendered off.
+    await waitFor(() => expect(insideExport).toBeEnabled());
+    fireEvent.click(insideExport);
     await waitFor(() => expect(errorAlert()).toHaveTextContent('Shot a has no saved take.'));
     expect(exportFilmOtio).toHaveBeenLastCalledWith('example', expect.objectContaining({ target: 'chapter', chapterId: 'inside' }), { silent: true });
   });
