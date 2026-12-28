@@ -175,6 +175,11 @@ async function chooseSunoModel(page, wanted) {
   await item.first().click({ timeout: T });
 }
 
+// Some builds clip the collapsed panel without shrinking its fields. Playwright
+// still sees them as visible while an ancestor marks the panel inactive.
+const EXCLUDE_STYLES = 'input[placeholder="Exclude styles"]';
+const ACTIVE_EXCLUDE_STYLES = `${EXCLUDE_STYLES}:visible:not([inert] *, [aria-hidden="true"] *)`;
+
 async function setSunoOptions(page, fields) {
   const wantedModel = normalizeModelChoice(fields.model);
   const wantedMaxMode = normalizeMaxModeChoice(fields.maxMode);
@@ -184,15 +189,13 @@ async function setSunoOptions(page, fields) {
   // Exclude styles, vocal gender and Max Mode sit in the collapsible "More Options" section.
   if (fields.excludeStyles != null || fields.vocalGender || wantedMaxMode !== null) {
     await step(LABEL, 'open More Options', async () => {
-      // A collapsed section stays in the DOM, clipped (so Playwright still calls its
-      // fields visible) and covered by the form's scroller: trust the toggle's own state.
-      const toggle = page.locator('[aria-expanded]').filter({ hasText: /^\s*more options\s*$/i });
+      const toggle = page.locator('[aria-expanded]').filter({ visible: true, hasText: /^\s*more options\s*$/i });
       if (await toggle.count()) {
         if (await toggle.first().getAttribute('aria-expanded') !== 'true') await toggle.first().click({ timeout: T });
         return;
       }
-      if (await page.locator('input[placeholder="Exclude styles"]:visible').count()) return;
-      const more = page.getByText(/^more options$/i);
+      if (await page.locator(ACTIVE_EXCLUDE_STYLES).count()) return;
+      const more = page.getByText(/^more options$/i).filter({ visible: true });
       if (!await more.count()) {
         if (wantedMaxMode === null) skipped('the More Options section');
         return;
@@ -203,9 +206,8 @@ async function setSunoOptions(page, fields) {
   // An explicit '' still fills: Suno keeps the previous draft's exclusions.
   if (fields.excludeStyles != null) {
     await step(LABEL, 'fill exclude styles', async () => {
-      const exclude = page.locator('input[placeholder="Exclude styles"]');
-      if (!await exclude.count()) return skipped('the Exclude styles field');
-      await exclude.first().fill(fields.excludeStyles, { timeout: T });
+      if (!await page.locator(EXCLUDE_STYLES).count()) return skipped('the Exclude styles field');
+      await page.locator(ACTIVE_EXCLUDE_STYLES).first().fill(fields.excludeStyles, { timeout: T });
     });
   }
   if (fields.vocalGender) {

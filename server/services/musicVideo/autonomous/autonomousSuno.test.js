@@ -18,6 +18,7 @@ const OLD = '11111111-1111-1111-1111-111111111111';
 const NEW_A = '22222222-2222-2222-2222-222222222222';
 const NEW_B = '33333333-3333-3333-3333-333333333333';
 const noSleep = async () => {};
+const EXCLUDE = 'input[placeholder="Exclude styles"]';
 const STYLES_LABELLED = 'textarea[aria-label="Styles"]:visible';
 const STYLES_UNLABELLED = 'textarea:not([aria-label]):not([placeholder="Describe the sound you want"])';
 const STYLES_PLACEHOLDER = 'textarea[placeholder*="style" i]';
@@ -39,10 +40,14 @@ function fakePage({ url = 'https://suno.com/create', hasForm = true, modern = tr
     if (selector === 'textarea') return hasForm ? 1 : 0;
     if ([STYLES_LABELLED, STYLES_UNLABELLED, STYLES_PLACEHOLDER].includes(selector)) return Number(selector === stylesSelector);
     if (selector === '[role="textbox"][aria-label="Lyrics editor"]') return modern ? 1 : 0;
-    if (selector === 'input[placeholder="Exclude styles"]:visible') return options?.expanded ? 1 : 0;
-    // The current page's More Options toggle carries aria-expanded; older builds have none.
+    if (selector.startsWith(EXCLUDE)) {
+      if (!options) return 0;
+      if (options.expanded || selector === EXCLUDE) return 1;
+      // A clipped panel retains its layout box until the toggle clears the ancestor marker.
+      if (options.clipped) return Number(!selector.includes(':not(') || !selector.includes(`${options.clipped} *`));
+      return Number(!selector.includes(':visible'));
+    }
     if (selector === '[aria-expanded]') return options?.toggle ? 1 : 0;
-    if (selector === 'input[placeholder="Exclude styles"]') return options ? 1 : 0;
     return 1;
   };
   const makeVersionTrigger = (visibleOnly = false, textFilter = null) => {
@@ -197,7 +202,11 @@ function fakePage({ url = 'https://suno.com/create', hasForm = true, modern = tr
       waitFor: async () => {},
       fill: async (v) => {
         if (!count(selector)) throw new Error(`No match for ${selector}`);
-        fills[selector] = v;
+        if (selector.startsWith(EXCLUDE)) {
+          if (!options.expanded) throw new Error('Cannot fill collapsed Exclude styles');
+          if (options.clipped && !selector.includes(':visible')) throw new Error('Hidden Exclude styles copy');
+          fills[EXCLUDE] = v;
+        } else fills[selector] = v;
       },
       click: async () => {
         if (selector === '[aria-expanded]') { options.expanded = true; actions.push('more-options'); }
@@ -264,8 +273,14 @@ function fakePage({ url = 'https://suno.com/create', hasForm = true, modern = tr
     fills,
     actions,
     getByText: (text) => ({
-      count: async () => (options && text.test('More Options') ? 1 : 0),
-      first: () => ({ click: async () => { options.expanded = true; actions.push('more-options'); } }),
+      filter: ({ visible }) => ({
+        count: async () => (options && text.test('More Options') ? 1 : 0),
+        first: () => ({ click: async () => {
+          if (!visible) throw new Error('Hidden More Options copy');
+          options.expanded = !options.expanded;
+          actions.push('more-options');
+        } }),
+      }),
     }),
     keyboard: { press: async (key) => { if (key === 'Escape') dialogOpen = false; actions.push(`key:${key}`); } },
     on: events.on.bind(events),
@@ -372,6 +387,13 @@ describe('submitSunoSong', () => {
     const chosen = fakePage({ options: { version: 'v6', menuItems: ['v6 Pro'], expanded: true, gender: 'female', maxMode: 'on' } });
     await submitSunoSong(chosen, { ...fields, vocalGender: 'female', maxMode: true, model: 'v6' }, { sleep: noSleep });
     expect(chosen.actions).toEqual(['create']);
+  });
+
+  it.each(['[inert]', '[aria-hidden="true"]'])('opens a clipped %s panel without aria-expanded before filling exclusions', async (clipped) => {
+    const page = fakePage({ options: { expanded: false, clipped, gender: 'female' } });
+    await submitSunoSong(page, { ...fields, excludeStyles: 'brass', vocalGender: 'female' }, { sleep: noSleep });
+    expect(page.actions).toEqual(['more-options', 'create']);
+    expect(page.fills[EXCLUDE]).toBe('brass');
   });
 
   it('selects exact model versions from the current dialog trigger versus similar versions and ignores hidden triggers', async () => {
