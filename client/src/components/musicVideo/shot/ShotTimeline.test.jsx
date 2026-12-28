@@ -33,6 +33,20 @@ afterEach(() => {
 });
 
 describe('ShotTimeline', () => {
+  it('shows distinct starts in the same clip, falls back on error and replaces a retimed frame', () => {
+    const first = '/data/video-poster-thumbnails/clip.at-15.webp';
+    const second = '/data/video-poster-thumbnails/clip.at-25.webp';
+    const posters = new Map([['s1', first], ['s2', second]]);
+    const { rerender } = render(<ShotTimeline project={project} posters={posters} />);
+    const images = () => clips().map((clip) => clip.querySelector('img'));
+    expect(images().map((image) => image.getAttribute('src'))).toEqual([first, second]);
+    fireEvent.error(images()[1]);
+    expect(images()[1]).toHaveAttribute('src', '/data/video-thumbnails/clip.jpg');
+    const moved = '/data/video-poster-thumbnails/clip.at-28.webp';
+    rerender(<ShotTimeline project={project} posters={new Map([['s1', first], ['s2', moved]])} />);
+    expect(images()[1]).toHaveAttribute('src', moved);
+  });
+
   // Uniquely catches a clip drawn out of song order or off its span, and a tap that stops opening the shot.
   it('lays the shots out in song order, as wide as they run, and opens one on tap', () => {
     const onOpenShot = vi.fn();

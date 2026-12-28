@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createTempDataRoot, makePathsProxy } from '../mockPathsDataRoot.js';
 
 const tempRoot = createTempDataRoot('portos-image-thumbnails-');
@@ -14,7 +15,9 @@ vi.mock('sharp', async (original) => {
 });
 
 const { default: sharp } = await import('sharp');
-const { ensureImageCover, ensureImageThumbnail } = await import('./imageThumbnail.js');
+const { ensureImageCover, ensureImageThumbnail, ensureVideoPosterThumbnail } = await import('./imageThumbnail.js');
+const discovery = await import('../ffmpeg/discovery.js');
+const ffmpeg = await discovery.findFfmpeg();
 afterAll(() => {
   sharp.cache({ files: 0 });
   rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -94,5 +97,48 @@ describe('image covers', () => {
     expect(await size('tall')).toMatchObject({ format: 'webp', width: 720, height: 1920 });
     expect(await size('small')).toMatchObject({ width: 640, height: 480 });
     expect(await ensureImageCover('nothing.webp')).toBe(false);
+  });
+});
+
+describe('timed video posters', () => {
+  it.skipIf(!ffmpeg)('seeks into a shared MP4 and caches one 512px WebP per requested time', async () => {
+    const dir = join(tempRoot, 'videos');
+    mkdirSync(dir, { recursive: true });
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=720x540:d=1:r=10',
+      '-f', 'lavfi', '-i', 'color=blue:s=720x540:d=1:r=10', '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0',
+      '-c:v', 'mpeg4', join(dir, 'shared.clip.mp4')]);
+
+    const early = 'shared.clip.at-5.webp';
+    const late = 'shared.clip.at-15.webp';
+    expect(await Promise.all([early, late, late].map(ensureVideoPosterThumbnail))).toEqual([true, true, true]);
+    expect(sharpCalls.count).toBe(2);
+    for (const [name, dominantChannel] of [[early, 'r'], [late, 'b']]) {
+      const image = sharp(join(tempRoot, 'video-poster-thumbnails', name));
+      expect(await image.metadata()).toMatchObject({ format: 'webp', height: 512 });
+      const [r, g, b] = (await image.stats()).channels.map((channel) => channel.mean);
+      expect(dominantChannel === 'r' ? r : b).toBeGreaterThan(230);
+      expect(Math.max(g, dominantChannel === 'r' ? b : r)).toBeLessThan(20);
+    }
+    expect(await ensureVideoPosterThumbnail(late)).toBe(true);
+    expect(sharpCalls.count).toBe(4);
+    expect(await ensureVideoPosterThumbnail('shared.clip.at-30.webp')).toBe(false);
+  });
+
+  it('refuses malformed names, absent clips and uncached frames without ffmpeg', async () => {
+    const dir = join(tempRoot, 'videos');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'without-ffmpeg.mp4'), '');
+    const find = vi.spyOn(discovery, 'findFfmpeg').mockResolvedValue(null);
+    try {
+      for (const name of ['missing.at-1.webp', 'nested/without-ffmpeg.at-1.webp', 'without-ffmpeg.at-invalid.webp',
+        'without-ffmpeg.at-1.5.webp', 'without-ffmpeg.at--1.webp', 'without-ffmpeg.at-.webp']) {
+        expect(await ensureVideoPosterThumbnail(name)).toBe(false);
+      }
+      expect(find).not.toHaveBeenCalled();
+      expect(await ensureVideoPosterThumbnail('without-ffmpeg.at-1.webp')).toBe(false);
+      expect(find).toHaveBeenCalledTimes(1);
+    } finally {
+      find.mockRestore();
+    }
   });
 });

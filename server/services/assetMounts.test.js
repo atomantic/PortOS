@@ -278,7 +278,8 @@ describe('the server-owned namespace terminators', () => {
     sharp.cache({ files: 0 });
     expect(await sharp(target).metadata()).toMatchObject({ width: 512, height: 512 });
 
-    for (const path of ['missing.webp', 'poster.jpg', 'nested/poster.webp', '..%2Fposter.webp']) {
+    for (const path of ['missing.webp', 'poster.jpg', 'nested/poster.webp', '..%2Fposter.webp',
+      'poster.at-invalid.webp', 'poster.at-1.5.webp', 'nested/poster.at-10.webp', '..%2Fposter.at-10.webp']) {
       expect((await request(app).get(`/data/video-poster-thumbnails/${path}`)).status).toBe(404);
     }
   });

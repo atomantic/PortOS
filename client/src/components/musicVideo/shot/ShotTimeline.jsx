@@ -3,7 +3,7 @@ import { TrackHeader } from '../../videoEditor/VideoEditorWorkspace.jsx';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import useKeyCapture from '../../../hooks/useKeyCapture.js';
-import { imageThumbnailSrc } from '../../../lib/imageThumbnailSrc.js';
+import { imageThumbnailSrc, videoFramePosterFallbackSrc } from '../../../lib/imageThumbnailSrc.js';
 import { scenePosterSrc } from '../../../lib/musicVideoPreview.js';
 import { sceneMirrorStyle } from '../scene/SceneFrameFit.jsx';
 import { formatTimecode } from '../../../lib/formatters.js';
@@ -94,9 +94,10 @@ const roundMs = (t) => Math.round(t * 1000) / 1000;
 // A filmstrip tile loads the shot's 512px WebP derivative lazily and falls back to the original if that fails.
 function ShotTileImage({ src, style }) {
   const thumb = imageThumbnailSrc(src);
+  const fallback = thumb ? src : videoFramePosterFallbackSrc(src);
   return (
     <img src={thumb || src} alt="" loading="lazy" decoding="async" draggable={false} style={style}
-      onError={thumb ? (event) => { if (event.currentTarget.getAttribute('src') !== src) event.currentTarget.src = src; } : undefined}
+      onError={fallback ? (event) => { if (event.currentTarget.getAttribute('src') !== fallback) event.currentTarget.src = fallback; } : undefined}
       className="pointer-events-none absolute inset-0 h-full w-full object-cover object-left" />
   );
 }

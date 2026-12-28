@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef } from 'react';
 import { sceneCutEffects } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';
-import { useSettledPaint, useSongFrames } from '../musicVideo/animaticTiming.js';
+import { useImagePreload, useSettledPaint, useSongFrames } from '../musicVideo/animaticTiming.js';
 
 /**
  * Renders cut handover effects (`fade-black`, `dissolve`, `beat-toggle`) over a
@@ -11,6 +11,8 @@ export default function CutEffectOverlay({ scenes, posters = null, clock, time, 
   const blackRef = useRef(null);
   const incomingRef = useRef(null);
   const effects = useMemo(() => sceneCutEffects(scenes, { fps, endSec }), [scenes, fps, endSec]);
+  useImagePreload(effects.filter(({ style }) => style === 'dissolve' || style === 'beat-toggle')
+    .map(({ toSceneId }) => posters?.get(toSceneId)).filter(Boolean));
 
   const paint = useCallback((t) => {
     const black = blackRef.current;
@@ -44,12 +46,10 @@ export default function CutEffectOverlay({ scenes, posters = null, clock, time, 
     black.style.visibility = blackOpacity > 0.001 ? 'visible' : 'hidden';
     if (incomingOpacity > 0.001 && incomingSrc) {
       if (incoming.getAttribute('src') !== incomingSrc) incoming.setAttribute('src', incomingSrc);
-      incoming.style.opacity = String(incomingOpacity);
-      incoming.style.visibility = 'visible';
-    } else {
-      incoming.style.opacity = '0';
-      incoming.style.visibility = 'hidden';
     }
+    const visible = incomingOpacity > 0.001 && incoming.complete && incoming.naturalWidth > 0;
+    incoming.style.opacity = visible ? String(incomingOpacity) : '0';
+    incoming.style.visibility = visible ? 'visible' : 'hidden';
   }, [effects, posters]);
 
   useSettledPaint(null, time, paint, clock);
@@ -60,6 +60,7 @@ export default function CutEffectOverlay({ scenes, posters = null, clock, time, 
     <>
       <img
         ref={incomingRef}
+        onLoad={() => paint(clock?.read().t ?? time)}
         alt=""
         aria-hidden="true"
         data-testid="film-cut-incoming"

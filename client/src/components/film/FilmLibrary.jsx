@@ -56,8 +56,9 @@ function FeaturedFilm({ work, resume, search }) {
   const clipsApproved = statuses.filter(status => status === 'clip-approved').length;
   const linked = shots.filter(item => item.takes.length);
   const resumeShot = resume?.draft && resume.draft === data?.activeDraftVersionId && shots.find(item => item.sceneId === resume.shot);
+  const version = data?.drafts?.find(item => item.id === data.activeDraftVersionId);
   const posters = linked.flatMap(item => {
-    const src = shotPicture(item, failed);
+    const src = shotPicture(item, { failed, clipStartSec: version?.finishing?.shots?.[item.sceneId]?.clipStartSec });
     return src ? [{ id: item.sceneId, src }] : [];
   });
   const poster = posters.find(item => item.id === cover) || posters.find(item => item.id === resumeShot?.sceneId) || posters[0];
@@ -68,7 +69,6 @@ function FeaturedFilm({ work, resume, search }) {
   const path = filmPath(work);
   const suffix = resumeShot ? '/' + encodeURIComponent(resumeShot.sceneId) : '';
   const script = path + '/script' + suffix;
-  const version = data?.drafts?.find(item => item.id === data.activeDraftVersionId);
   return <section className="film-feature" aria-label="Featured film">
     {coverSrc && <MediaImage cover className="film-cover" key={coverSrc} alt="" src={coverSrc} onError={() => setFailed(prev => [...prev, coverSrc])} />}
     <div className="film-feature-copy">
@@ -129,7 +129,7 @@ function FilmCard({ work, search, thread }) {
       title={work.title}
       cover={film?.picture
         ? <MediaImage thumbnail alt="" src={film.picture} loading="lazy" />
-        : <Icon size={40} className="text-gray-400" aria-hidden="true" />}
+        : <Icon size={40} className="text-port-text-muted" aria-hidden="true" />}
       strip={film ? (
         <span className="flex h-1 gap-px overflow-hidden bg-port-border" aria-hidden="true" data-testid="film-card-coverage">
           {FILM_COVERAGE_SEGMENTS.map(({ id }) => film.byStatus[id] > 0 && <span key={id} data-status={id} style={{ flex: film.byStatus[id] }}

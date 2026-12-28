@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { sceneWipeCuts } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { compileWipeNode, createMusicVideoWipePainter, wipeDefinition } from '../../../../server/lib/musicVideo/musicVideoWipes.js';
 import { drawFigurePicture } from './animaticPicture.js';
@@ -72,17 +72,19 @@ export default function WipeOverlay({
     const height = Math.round(width * box.height / box.width);
     const held = heldRef.current;
     const ahead = cutAhead(cuts, frame);
+    const holdKey = (cut) => `${cut.cutFrame}:${width}x${height}:${stills.get(cut.fromSceneId)?.img.src ?? ''}`;
     if (ahead) {
       // Keep the outgoing shot's picture as the frame shows it before the cut.
       held.canvas ||= document.createElement('canvas');
       const ctx = sizeCanvas(held.canvas, width, height);
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, width, height);
-      held.key = drawFigurePicture(ctx, figureRef.current, width, height) ? `${ahead.cutFrame}:${width}x${height}` : null;
+      held.key = drawFigurePicture(ctx, figureRef.current, width, height) ? holdKey(ahead) : null;
     }
     const cut = cutAt(cuts, frame);
     if (!cut) { hide(); return; }
-    let outgoing = held.key === `${cut.cutFrame}:${width}x${height}` ? held.canvas : null;
+    const key = holdKey(cut);
+    let outgoing = held.key === key ? held.canvas : null;
     if (!outgoing) {
       const { img: still, mirror } = stills.get(cut.fromSceneId) || {};
       if (!still?.complete || !still.naturalWidth) { hide(); return; }
@@ -91,7 +93,7 @@ export default function WipeOverlay({
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, width, height);
       drawContained(ctx, still, width, height, mirror);
-      held.key = `${cut.cutFrame}:${width}x${height}`;
+      held.key = key;
       outgoing = held.canvas;
     }
     incomingRef.current ||= document.createElement('canvas');
@@ -113,6 +115,16 @@ export default function WipeOverlay({
     const composite = paintWipeFrame(t);
     afterPaint?.(t, composite);
   }, [paintWipeFrame, afterPaint]);
+  // A cold poster may arrive after the paused seek has finished settling.
+  useEffect(() => {
+    const repaint = () => {
+      const audio = audioRef?.current;
+      if (clock?.playing || audio?.paused === false) return;
+      paint(clock?.read().t ?? audio?.currentTime ?? time);
+    };
+    for (const { img } of stills.values()) img.onload = repaint;
+    return () => { for (const { img } of stills.values()) img.onload = null; };
+  }, [stills, paint, clock, audioRef, time]);
   // A pause, a scrub or a frame step lands through `time`; playback runs on animation frames.
   useSettledPaint(audioRef, time, paint, clock);
   useSongFrames(audioRef, paint, cuts.length > 0 || !!afterPaint, clock);

@@ -35,6 +35,15 @@ describe('FilmShotsPanel rail', () => {
 });
 
 describe('FilmShotsPanel missing picture', () => {
+  it('falls back from an unavailable shot-start frame to the clip poster', () => {
+    const timed = '/data/video-poster-thumbnails/c1.at-15.webp';
+    renderRail(new Map([['door', timed]]));
+    const image = screen.getAllByRole('listitem')[0].querySelector('img');
+    expect(image).toHaveAttribute('src', timed);
+    fireEvent.error(image);
+    expect(image).toHaveAttribute('src', '/data/video-thumbnails/c1.jpg');
+  });
+
   it('shows the empty box when a clip poster file does not load', () => {
     renderRail(new Map([['door', '/data/video-thumbnails/c1.jpg']]));
     const row = screen.getAllByRole('listitem')[0];
