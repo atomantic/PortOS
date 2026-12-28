@@ -1,6 +1,7 @@
 /** Coordinate durable pending PR merges, pinned handoff validation, escalation, and checkout retirement. */
 
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { execGh, ensureForgeReachable } from '../github/github.js';
 import { resolveForgeExecOptions } from '../forgeExecOptions.js';
 import { readPullRequest } from '../prView.js';
@@ -25,6 +26,10 @@ import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 export const PENDING_MERGE_SWEEP_INTERVAL_MS = 30 * 60 * 1000;
 const RECOVERED_CLEANUP_RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const MAX_PENDING_MERGE_TICKS = 12;
+// Bound concurrent app sweeps so multi-app workspaces drain promptly without
+// flooding `gh` subprocesses or hitting forge rate limits (mirrors
+// ACCOUNT_SYNC_CONCURRENCY in githubNotifications.js).
+const PENDING_MERGE_APP_CONCURRENCY = 3;
 // Withheld-assessment causes that repeat identically until the head or the
 // untrusted-content configuration changes. Transport and readiness failures
 // are deliberately absent: they heal without either changing.
@@ -646,8 +651,14 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
 export async function sweepPendingMergePrs() {
   const totals = { checked: 0, merged: 0, escalated: 0, timedOut: 0, failures: 0 };
   const apps = await getActiveApps().catch(() => []);
-  for (const app of apps) {
-    const result = await processPendingMergePrs(app).catch((err) => ({ ok: false, reason: err.message }));
+  const results = await mapWithConcurrency(apps, PENDING_MERGE_APP_CONCURRENCY, async (app) => {
+    try {
+      return { app, result: await processPendingMergePrs(app) };
+    } catch (err) {
+      return { app, result: { ok: false, reason: err.message } };
+    }
+  });
+  for (const { app, result } of results) {
     if (!result?.ok) {
       totals.failures += 1;
       console.log(`⚠️ Pending-merge sweep failed for ${app.name}: ${result?.reason || 'unknown error'}`);

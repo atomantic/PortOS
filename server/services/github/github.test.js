@@ -614,6 +614,53 @@ describe('execGh rate limit and call accounting', () => {
     expect(spawn).toHaveBeenCalledTimes(4);
   });
 
+  it('routes gh pr view with backoffKey through shared read admission and enforces secondary rate limits and backoff on queued calls', async () => {
+    const children = Array.from({ length: 4 }, makeChild);
+    for (const child of children) spawn.mockReturnValueOnce(child);
+    const attempts = Array.from({ length: 6 }, (_, index) => execGh([
+      'pr', 'view', String(index + 1), '--repo', 'github.com/example/widget', '--json', 'state',
+    ], 5000, { backoffKey: `github.com/example/repo-${index + 1}` }));
+    const outcomes = Promise.allSettled(attempts);
+    // Bounded by shared ghReadBudget (MAX_READS = 4) despite backoffKey being set.
+    expect(spawn).toHaveBeenCalledTimes(4);
+    children[0].stderr.emit('data', Buffer.from('HTTP 429: secondary rate limit'));
+    children[0].emit('close', 1);
+    for (const child of children.slice(1)) {
+      child.stdout.emit('data', Buffer.from('{"state":"OPEN"}'));
+      child.emit('close', 0);
+    }
+    const settled = await outcomes;
+    expect(settled.slice(4)).toEqual(Array.from({ length: 2 }, () => expect.objectContaining({
+      status: 'rejected', reason: expect.objectContaining({ code: 'GITHUB_QUOTA_WAIT' }),
+    })));
+    expect(spawn).toHaveBeenCalledTimes(4);
+  });
+
+  it('rejects queued gh pr view calls at admission time when an earlier sibling arms backoffKey', async () => {
+    const children = Array.from({ length: 4 }, makeChild);
+    for (const child of children) spawn.mockReturnValueOnce(child);
+    const attempts = Array.from({ length: 5 }, (_, index) => execGh([
+      'pr', 'view', String(index + 1), '--repo', 'github.com/example/widget', '--json', 'state',
+    ], 5000, { backoffKey: 'github.com/example/widget' }));
+    const outcomes = Promise.allSettled(attempts);
+    expect(spawn).toHaveBeenCalledTimes(4);
+    children[0].stderr.emit('data', Buffer.from('transient network error'));
+    children[0].emit('close', 1);
+    // Let the freed slot admit attempt[4] while backoffKey is armed.
+    await Promise.resolve();
+    await Promise.resolve();
+    for (const child of children.slice(1)) {
+      child.stdout.emit('data', Buffer.from('{"state":"OPEN"}'));
+      child.emit('close', 0);
+    }
+    const settled = await outcomes;
+    expect(settled[4]).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({ code: 'GH_BACKOFF_ACTIVE' }),
+    });
+    expect(spawn).toHaveBeenCalledTimes(4);
+  });
+
   it('returns the discovered reset on the first failed list and does not respawn during quota wait', async () => {
     const list = makeChild();
     const probe = makeChild();
