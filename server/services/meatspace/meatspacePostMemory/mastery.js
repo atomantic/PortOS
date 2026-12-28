@@ -340,9 +340,10 @@ function isDelayedMasteredStat(item, stat, now) {
  * chunks or elements that have waited at least 24 hours since last review.
  * Multi-element results (`result.elements`) attribute eligible outcomes per
  * mastered element using `resolveElementOutcomes` so missing an unmastered
- * element on the same line does not fail a recalled mastered element, and fall
- * back to the chunk only when no element on the line is eligible (avoiding
- * double-counting the chunk).
+ * element on the same line does not fail a recalled mastered element, drop any
+ * inherited whole-line `wordCredit` on the synthetic per-element evidence
+ * (while preserving `hintUsed`), and fall back to the chunk only when no
+ * element on the line is eligible (avoiding double-counting the chunk).
  */
 export function collectDelayedRecallResults(item, results, now = new Date(), defaultChunkId = null) {
   const delayed = [];
@@ -353,8 +354,9 @@ export function collectDelayedRecallResults(item, results, now = new Date(), def
       const eligibleElements = resolveElementOutcomes(item, result, { includeHinted: true })
         .filter(([sym]) => isDelayedMasteredStat(item, item?.mastery?.elements?.[sym], now));
       if (eligibleElements.length > 0) {
+        const { wordCredit: _lineWordCredit, ...elementBase } = result;
         for (const [sym, recalled] of eligibleElements) {
-          delayed.push({ ...result, element: sym, correct: recalled });
+          delayed.push({ ...elementBase, element: sym, correct: recalled });
         }
         continue;
       }
@@ -485,6 +487,7 @@ export function isMemoryItemDue(item, now = new Date()) {
 export function expandMemoryQuestionResults(questions = []) {
   return (Array.isArray(questions) ? questions : []).flatMap(question => {
     if (!Array.isArray(question?.answered)) return [question];
+    const { wordCredit: _lineWordCredit, ...questionBase } = question;
     return question.answered.map(answer => {
       const answered = answer?.value ?? null;
       // New clients send the answer key with each indexed response. For a
@@ -499,7 +502,7 @@ export function expandMemoryQuestionResults(questions = []) {
         ? isRecallMatch(answered, expected)
         : Boolean(answer?.correct);
       return {
-        ...question,
+        ...questionBase,
         expected,
         answered,
         correct,

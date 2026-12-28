@@ -2997,4 +2997,111 @@ describe('fractional wordCredit propagation into SRS, chunk mastery, and delayed
     expect(failed.mastery.chunks['verse-1'].masteredAt).toBeUndefined();
     expect(failed.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 2.3999, total: 3 }]);
   });
+
+  it('drops inherited line wordCredit on synthetic per-element delayed recall results while preserving hintUsed', async () => {
+    const day0 = '2026-12-20T00:00:00.000Z';
+    const makeDueSong = (extraChunks = {}) => ({
+      ...ELEMENTS_SONG,
+      schedule: { ease: DEFAULT_EASE, intervalDays: 1, nextReview: '2026-12-25T00:00:00.000Z', lastReviewed: day0 },
+      mastery: {
+        overallPct: 5,
+        chunks: extraChunks,
+        elements: {
+          H: { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: day0, lastPracticed: day0, masterySource: 'verified' },
+        },
+        retention: { status: 'learning' },
+      },
+    });
+
+    // Mixed eligible H (recalled) + fresh O (missed) with whole-line wordCredit 0.5 -> H records 1/1.
+    const recalledSong = makeDueSong();
+    const recalledQuestion = {
+      chunkId: 'verse-2',
+      elements: ['H', 'O'],
+      expected: 'Hydrogen, Oxygen',
+      answered: 'Hydrogen, Nitrogen',
+      correct: false,
+      wordCredit: 0.5,
+    };
+    const delayedRecalled = collectDelayedRecallResults(recalledSong, [recalledQuestion], now);
+    expect(delayedRecalled).toHaveLength(1);
+    expect(delayedRecalled[0]).toMatchObject({ element: 'H', correct: true });
+    expect(Object.hasOwn(delayedRecalled[0], 'wordCredit')).toBe(false);
+
+    readJSONFile.mockResolvedValueOnce({ items: [recalledSong] });
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'elements-song',
+      questions: [recalledQuestion],
+    }], now);
+    const writtenRecalled = atomicWrite.mock.calls.at(-1)[1].items.find(i => i.id === 'elements-song');
+    expect(writtenRecalled.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 1, total: 1 }]);
+    expect(summarizeDelayedRecall([writtenRecalled], now)).toEqual({ reviews: 1, recallPct: 100 });
+
+    // Mixed eligible H (missed) + fresh O (recalled) with whole-line wordCredit 0.5 -> H records 0/1.
+    const missedSong = makeDueSong();
+    readJSONFile.mockResolvedValueOnce({ items: [missedSong] });
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'elements-song',
+      questions: [{
+        chunkId: 'verse-2',
+        elements: ['H', 'O'],
+        expected: 'Hydrogen, Oxygen',
+        answered: 'Helium, Oxygen',
+        correct: false,
+        wordCredit: 0.5,
+      }],
+    }], now);
+    const writtenMissed = atomicWrite.mock.calls.at(-1)[1].items.find(i => i.id === 'elements-song');
+    expect(writtenMissed.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 0, total: 1 }]);
+    expect(summarizeDelayedRecall([writtenMissed], now)).toEqual({ reviews: 1, recallPct: 0 });
+
+    // Hinted mixed line preserves hintUsed on the synthetic element result so H records 0/1.
+    const hintedSong = makeDueSong();
+    const hintedQuestion = {
+      chunkId: 'verse-2',
+      elements: ['H', 'O'],
+      expected: 'Hydrogen, Oxygen',
+      answered: 'Hydrogen, Nitrogen',
+      correct: false,
+      wordCredit: 0.5,
+      hintUsed: true,
+    };
+    const delayedHinted = collectDelayedRecallResults(hintedSong, [hintedQuestion], now);
+    expect(delayedHinted).toHaveLength(1);
+    expect(delayedHinted[0]).toMatchObject({ element: 'H', correct: true, hintUsed: true });
+    expect(Object.hasOwn(delayedHinted[0], 'wordCredit')).toBe(false);
+
+    readJSONFile.mockResolvedValueOnce({ items: [hintedSong] });
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'elements-song',
+      questions: [hintedQuestion],
+    }], now);
+    const writtenHinted = atomicWrite.mock.calls.at(-1)[1].items.find(i => i.id === 'elements-song');
+    expect(writtenHinted.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 0, total: 1 }]);
+    expect(summarizeDelayedRecall([writtenHinted], now)).toEqual({ reviews: 1, recallPct: 0 });
+
+    // Chunk fallback (no eligible elements on the line) still retains whole-line wordCredit.
+    const chunkFallbackSong = makeDueSong({
+      'verse-1': { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: day0, lastPracticed: day0, masterySource: 'verified' },
+    });
+    readJSONFile.mockResolvedValueOnce({ items: [chunkFallbackSong] });
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'elements-song',
+      questions: [{
+        chunkId: 'verse-1',
+        elements: ['Sb', 'As'],
+        expected: 'Antimony, Arsenic',
+        answered: 'Antimony',
+        correct: false,
+        wordCredit: 0.85,
+      }],
+    }], now);
+    const writtenChunk = atomicWrite.mock.calls.at(-1)[1].items.find(i => i.id === 'elements-song');
+    expect(writtenChunk.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 0.85, total: 1 }]);
+    expect(summarizeDelayedRecall([writtenChunk], now)).toEqual({ reviews: 1, recallPct: 85 });
+  });
 });
