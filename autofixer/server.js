@@ -134,6 +134,9 @@ async function recordInterrupted({ sessionId, processName, app, startTime, promp
 async function sweepInterruptedRepairs() {
   const swept = await sweepStaleWorktrees(WORKTREES_DIR);
   for (const sessionId of swept) {
+    // Only autofixer session directories get a history row; anything else in
+    // the worktrees dir was never a repair and can't be pruned later.
+    if (!isAutofixerSessionId(sessionId)) continue;
     // Shutdown already recorded this repair with its real start time, prompt and
     // partial output; a second empty write would destroy that evidence.
     const alreadyRecorded = await access(join(SESSIONS_DIR, sessionId, 'metadata.json')).then(() => true, () => false);

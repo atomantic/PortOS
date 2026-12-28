@@ -215,6 +215,16 @@ describe('Autofixer daemon repair input boundary', () => {
     expect(JSON.parse(meta[1])).toMatchObject({ processName: 'example-process', interrupted: true, success: false });
   });
 
+  it('does not record stray swept entries that are not autofixer session ids', async () => {
+    harness.apps.mockResolvedValue([]);
+    harness.sweep.mockResolvedValue(['stray_folder', 'autofixer_example-process_1700000000000_abc123']);
+    await start();
+    const metaWrites = writeFile.mock.calls.filter(([f]) => String(f).endsWith('metadata.json.tmp'));
+    expect(metaWrites).toHaveLength(1);
+    expect(String(metaWrites[0][0])).toContain('autofixer_example-process_1700000000000_abc123');
+    expect(writeFile.mock.calls.some(([f]) => String(f).includes('stray_folder'))).toBe(false);
+  });
+
   it('keeps the shutdown record when the boot sweep finds the same worktree', async () => {
     const sessionId = 'autofixer_example-process_1700000000000_abc123';
     harness.apps.mockResolvedValue([]);
