@@ -133,7 +133,7 @@ describe('CreateApp — overwriteEcosystem opt-in and preserved-file feedback', 
   it('sends overwriteEcosystem when the user ticks the checkbox', async () => {
     const user = userEvent.setup();
     await detectApp();
-    const box = screen.getByRole('checkbox', { name: /Overwrite existing custom ecosystem\.config\.cjs/ });
+    const box = screen.getByRole('checkbox', { name: /Overwrite existing custom ecosystem config/ });
     expect(box).not.toBeChecked();
     await user.click(box);
     await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));

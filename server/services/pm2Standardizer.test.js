@@ -247,6 +247,7 @@ describe('runStandardizeFlow', () => {
     const processes = [api, web];
     reassignCollidingPorts(processes, [5173, 5174]);
     const outcome = await runStandardizeFlow(repo, null, {
+      overwriteEcosystem: true,
       analyze: vi.fn().mockResolvedValue({
         success: true,
         currentState: { hasGit: false },
@@ -263,7 +264,7 @@ describe('runStandardizeFlow', () => {
       success: true,
       result: {
         backupBranch: null,
-        filesModified: ['ecosystem.config.cjs'],
+        filesModified: ['ecosystem.config.cjs', 'ecosystem.config.js (removed)'],
         filesPreserved: [],
         processes: [
           expect.objectContaining({ name: 'example-api', ports: { api: 5571 } }),
@@ -423,6 +424,48 @@ describe('applyStandardization — preserve existing ecosystem.config.cjs', () =
     expect(existsSync(ecoPath())).toBe(true);
     expect(readFileSync(ecoPath(), 'utf-8')).toBe(NEW_CONTENT);
     expect(result.filesModified).toContain('ecosystem.config.cjs');
+  });
+
+  it('preserves a hand-authored ecosystem.config.js and everything it owns by default', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'eco-js-preserve-'));
+    const jsPath = join(dir, 'ecosystem.config.js');
+    writeFileSync(jsPath, USER_CONFIG);
+    writeFileSync(join(dir, '.env'), 'PORT=5261\n');
+
+    const result = await applyStandardization(
+      dir,
+      makePlan([{ action: 'remove', file: '.env', variable: 'PORT' }]),
+      { skipBackup: true }
+    );
+
+    expect(result.filesPreserved).toEqual(['ecosystem.config.js']);
+    expect(result.filesModified).toEqual([]);
+    expect(existsSync(ecoPath())).toBe(false);
+    expect(readFileSync(jsPath, 'utf-8')).toBe(USER_CONFIG);
+    expect(readFileSync(join(dir, '.env'), 'utf-8')).toBe('PORT=5261\n');
+  });
+
+  it('keeps a hand-authored .js that sits beside a PortOS-generated .cjs', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'eco-both-'));
+    writeFileSync(ecoPath(), OLD_PORTOS_CONFIG);
+    writeFileSync(join(dir, 'ecosystem.config.js'), USER_CONFIG);
+
+    const result = await applyStandardization(dir, makePlan(), { skipBackup: true });
+
+    expect(result.filesPreserved).toEqual(['ecosystem.config.js']);
+    expect(readFileSync(ecoPath(), 'utf-8')).toBe(OLD_PORTOS_CONFIG);
+    expect(readFileSync(join(dir, 'ecosystem.config.js'), 'utf-8')).toBe(USER_CONFIG);
+  });
+
+  it('replaces ecosystem.config.js on explicit overwrite even when analysis saw an existing config', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'eco-js-force-'));
+    writeFileSync(join(dir, 'ecosystem.config.js'), USER_CONFIG);
+
+    const result = await applyStandardization(dir, makePlan(), { skipBackup: true, overwriteEcosystem: true });
+
+    expect(readFileSync(ecoPath(), 'utf-8')).toBe(NEW_CONTENT);
+    expect(existsSync(join(dir, 'ecosystem.config.js'))).toBe(false);
+    expect(result.filesModified).toEqual(['ecosystem.config.cjs', 'ecosystem.config.js (removed)']);
   });
 
   it('leaves .env stray ports alone when the config is preserved', async () => {

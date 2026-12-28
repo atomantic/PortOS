@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
-import { detectGodotNativeLaunch, parseEcosystemConfig, resolveViteConfigPortForProcess, writeEcosystemPortEdits, streamDetection, classifyNonNodeType, isStandardizable, NON_NODE_TYPES, NON_STANDARDIZABLE_TYPES } from './streamingDetect.js';
+import { detectGodotNativeLaunch, parseEcosystemConfig, resolveViteConfigPortForProcess, writeEcosystemPortEdits, parseEcosystemFromPath, streamDetection, classifyNonNodeType, isStandardizable, NON_NODE_TYPES, NON_STANDARDIZABLE_TYPES } from './streamingDetect.js';
 import { usesPm2, DESKTOP_TYPES, NON_PM2_TYPES, } from './appProcessTypes.js';
 import { planEcosystemPortEdits } from '../lib/ecosystemPortEdits.js';
 
@@ -978,19 +978,24 @@ describe('writeEcosystemPortEdits (targeted)', () => {
   let dir;
   afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); dir = null; });
 
-  it('rewrites the .js file first (the same one parseEcosystemFromPath reads) when both exist', async () => {
+  it('resolves .cjs over .js for reads, writes and detection when both exist (matching pm2.js)', async () => {
     dir = mkdtempSync(join(tmpdir(), 'eco-write-'));
-    const body = (port) => `module.exports = { apps: [{ name: 'x', script: 's.js', env: { PORT: ${port} } }] };\n`;
-    writeFileSync(join(dir, 'ecosystem.config.js'), body(5173));
-    writeFileSync(join(dir, 'ecosystem.config.cjs'), body(5173));
+    const body = (name, port) => `module.exports = { apps: [{ name: '${name}', script: 's.js', env: { PORT: ${port} }, ports: { api: ${port} } }] };\n`;
+    writeFileSync(join(dir, 'ecosystem.config.js'), body('stale', 4000));
+    writeFileSync(join(dir, 'ecosystem.config.cjs'), body('live', 5173));
+
+    expect((await parseEcosystemFromPath(dir)).processes.map(p => p.name)).toEqual(['live']);
+
+    let completed;
+    await streamDetection({ emit: (event, payload) => { if (event === 'detect:complete') completed = payload; } }, dir);
+    expect(completed.result).toMatchObject({ pm2ProcessNames: ['live'], apiPort: 5173 });
 
     const result = await writeEcosystemPortEdits(dir, [
-      { processName: 'x', label: 'api', oldPort: 5173, newPort: 6000 },
+      { processName: 'live', label: 'api', oldPort: 5173, newPort: 6000 },
     ]);
-    expect(result).toMatchObject({ file: 'ecosystem.config.js', changed: true, unapplied: [] });
-    // The reader's file is updated; the .cjs is left as-is (reader never sees it).
-    expect(readFileSync(join(dir, 'ecosystem.config.js'), 'utf-8')).toContain('PORT: 6000');
-    expect(readFileSync(join(dir, 'ecosystem.config.cjs'), 'utf-8')).toContain('PORT: 5173');
+    expect(result).toMatchObject({ file: 'ecosystem.config.cjs', changed: true, unapplied: [] });
+    expect(readFileSync(join(dir, 'ecosystem.config.cjs'), 'utf-8')).toContain('api: 6000');
+    expect(readFileSync(join(dir, 'ecosystem.config.js'), 'utf-8')).toBe(body('stale', 4000));
   });
 
   it('writes the file when every targeted edit applies', async () => {

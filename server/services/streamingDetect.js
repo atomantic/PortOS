@@ -130,9 +130,10 @@ export function detectGodotNativeLaunch(dirPath) {
  * (parseEcosystemFromPath) and the WRITER (writeEcosystemPortEdits) must agree on
  * this order: if a repo has both, the writer has to rewrite the same file the
  * reader derives ports from, or a port edit lands in a file detection ignores
- * and silently reverts on the next refresh.
+ * and silently reverts on the next refresh. `.cjs` comes first because that is
+ * the file PM2 launches (`findEcosystemFile` in pm2.js).
  */
-const ECOSYSTEM_CONFIG_FILENAMES = ['ecosystem.config.js', 'ecosystem.config.cjs'];
+export const ECOSYSTEM_CONFIG_FILENAMES = ['ecosystem.config.cjs', 'ecosystem.config.js'];
 
 /**
  * Parse ecosystem.config.js/cjs to extract all processes with their ports.
@@ -417,6 +418,7 @@ async function applyEcosystemConfig(dirPath, result, configFiles) {
     if (clientUrlMatch && !result.uiPort) result.uiPort = parseInt(clientUrlMatch[1], 10);
 
     configFiles.push(ecosystemFile);
+    break; // Only the winning file: PM2 never reads the shadowed one.
   }
 }
 

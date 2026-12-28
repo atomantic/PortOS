@@ -317,7 +317,7 @@ describe('OverviewTab preserved ecosystem config notice', () => {
     // The hook drops the finished operation seconds later; the notice stays.
     mockOperation({});
     rerender(<MemoryRouter><OverviewTab app={APP} onRefresh={vi.fn()} /></MemoryRouter>);
-    await user.click(screen.getByRole('button', { name: 'Overwrite ecosystem.config.cjs' }));
+    await user.click(screen.getByRole('button', { name: 'Overwrite ecosystem config' }));
     expect(startStandardize).toHaveBeenCalledWith('app-1', 'Example App', { overwriteEcosystem: true });
     expect(screen.queryByText(/was preserved and not modified/)).toBeNull();
   });
