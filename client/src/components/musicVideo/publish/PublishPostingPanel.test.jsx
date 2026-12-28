@@ -480,6 +480,24 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);
   });
 
+  it('corrects a saved YouTube link without removing the post or submitting a draft', async () => {
+    const publishing = hook({ enabledTargets: ['youtube'] });
+    const url = 'https://suno.com/s/example';
+    render(<PublishPostingPanel project={project({ posts: { youtube: { url } } })} publishing={publishing} />);
+    expandAll();
+    const input = screen.getByLabelText('Link to the YouTube post');
+    const update = screen.getByRole('button', { name: 'Update link' });
+    expect(input).toHaveValue(url);
+    fireEvent.change(input, { target: { value: 'https://suno.com/s/another' } });
+    expect(update).toBeDisabled();
+    expect(screen.getByText(/Paste a YouTube video link/)).toBeVisible();
+    fireEvent.change(input, { target: { value: ' https://youtu.be/AbCdEf12345 ' } });
+    await act(async () => { fireEvent.click(update); });
+    expect(publishing.recordPost).toHaveBeenCalledWith('youtube', { url: 'https://youtu.be/AbCdEf12345' });
+    expect(publishing.submit).not.toHaveBeenCalled();
+    expect(input).toHaveValue(' https://youtu.be/AbCdEf12345 ');
+  });
+
   it('rates a posted post and records a post made by hand', async () => {
     const publishing = hook({ enabledTargets: ['youtube', 'x'], recordPost: vi.fn(async () => ({ url: 'saved' })) });
     render(<PublishPostingPanel project={project({ posts: { youtube: { url: 'https://youtu.be/abc', reception: 'good' } } })} publishing={publishing} />);
