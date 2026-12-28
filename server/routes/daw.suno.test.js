@@ -141,16 +141,19 @@ describe('POST /api/daw/sessions/:id/suno/submit', () => {
     const { id } = await session();
     submitSunoSong.mockResolvedValue({ songs: [{ id: SONG_A }] });
     const submissionId = randomUUID();
-    const send = (body) => api('post', `/sessions/${id}/suno/submit`, { submissionId, stylePrompt: 'warm keys', chipIds: ['meter'], ...body });
+    const send = (body) => api('post', `/sessions/${id}/suno/submit`, { submissionId, stylePrompt: 'warm keys', chipIds: ['meter'], title: 'Bed', ...body });
+    const shared = { submissionId, title: 'Bed' };
     expect((await send({ mode: 'mcp-create' })).status).toBe(202);
-    expect(submitSunoSong).toHaveBeenLastCalledWith({ operation: 'create', submissionId, prompt: 'warm keys, 3/4 time' });
+    expect(submitSunoSong).toHaveBeenLastCalledWith({ ...shared, operation: 'create', prompt: 'warm keys, 3/4 time', instrumental: true });
+    expect((await send({ mode: 'mcp-create', lyrics: 'Line one' })).status).toBe(202);
+    expect(submitSunoSong).toHaveBeenLastCalledWith({ ...shared, operation: 'create', prompt: 'warm keys, 3/4 time', lyrics: 'Line one' });
     expect((await send({ mode: 'mcp-cover', sourceSunoSongId: SONG_B, lyrics: '  ' })).status).toBe(202);
-    expect(submitSunoSong).toHaveBeenLastCalledWith({ operation: 'cover', submissionId, id: SONG_B, style: 'warm keys, 3/4 time' });
+    expect(submitSunoSong).toHaveBeenLastCalledWith({ ...shared, operation: 'cover', id: SONG_B, style: 'warm keys, 3/4 time' });
     expect((await send({ mode: 'mcp-extend', sourceSunoSongId: SONG_B, continueAt: 30 })).status).toBe(202);
-    expect(submitSunoSong).toHaveBeenLastCalledWith({ operation: 'extend', submissionId, id: SONG_B, style: 'warm keys, 3/4 time', continueAt: 30 });
+    expect(submitSunoSong).toHaveBeenLastCalledWith({ ...shared, operation: 'extend', id: SONG_B, style: 'warm keys, 3/4 time', continueAt: 30 });
     expect((await send({ mode: 'mcp-cover' })).status).toBe(400);
     expect((await send({ mode: 'mcp-create', ingredientId: 'ingredient-x' })).status).toBe(400);
-    expect(submitSunoSong).toHaveBeenCalledTimes(3);
+    expect(submitSunoSong).toHaveBeenCalledTimes(4);
   });
 });
 

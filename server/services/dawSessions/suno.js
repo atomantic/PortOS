@@ -82,9 +82,10 @@ export async function dawSunoSources(sessionId) {
 }
 
 function mcpRequest({ mode, submissionId, sourceSunoSongId, continueAt, title }, style, lyrics) {
-  if (mode === 'mcp-create') return { operation: 'create', submissionId, prompt: style, lyrics, ...(lyrics && title ? { title } : {}) };
+  const shared = { submissionId, lyrics, ...(title ? { title } : {}) };
+  if (mode === 'mcp-create') return { ...shared, operation: 'create', prompt: style, ...(lyrics ? {} : { instrumental: true }) };
   return {
-    operation: mode === 'mcp-cover' ? 'cover' : 'extend', submissionId, id: sourceSunoSongId, style, lyrics,
+    ...shared, operation: mode === 'mcp-cover' ? 'cover' : 'extend', id: sourceSunoSongId, style,
     ...(mode === 'mcp-extend' ? { continueAt } : {}),
   };
 }
