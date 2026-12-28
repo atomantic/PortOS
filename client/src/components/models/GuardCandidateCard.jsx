@@ -130,7 +130,12 @@ export default function GuardCandidateCard() {
   return (
     <GuardDisclosure icon={FlaskConical} title="Shadow candidate" data-testid="guard-candidate-card"
       value={<span className={statusError || incomplete || unavailable ? 'text-port-warning' : ready ? 'text-port-success' : ''}>{state}</span>}>
-      {statusError && <p className="text-xs text-port-warning">Could not read candidate status. <button type="button" className="port-btn port-btn-secondary" onClick={refetch}>Retry</button></p>}
+      {statusError && (
+        <p role="status" className="text-xs text-port-warning">
+          Could not read candidate status.{status && ' Showing the last reading.'}{' '}
+          <button type="button" className="port-btn port-btn-secondary" onClick={refetch}>Retry</button>
+        </p>
+      )}
       <p className="text-sm text-port-text max-w-2xl">Compare a second classifier after each scan. It never delays or blocks a scan. Only Prompt Guard decides.</p>
       {status && (
         <p className="text-xs text-port-text-muted max-w-2xl leading-relaxed" data-testid="guard-candidate-cost">

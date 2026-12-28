@@ -210,8 +210,17 @@ describe('GuardCandidateCard', () => {
     render(<GuardCandidateCard />);
     expect(await screen.findByText('Status unavailable')).toBeInTheDocument();
     await openDisclosure('Shadow candidate');
+    const failedStatus = screen.getByRole('status');
+    expect(failedStatus).toHaveTextContent('Could not read candidate status.');
     expect(await screen.findByRole('alert')).toHaveTextContent('Agreement counts could not be read');
     expect(screen.queryByText('No screens have been compared yet.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Install shadow candidate' })).toBeDisabled();
+
+    api.status.mockResolvedValue(absent);
+    fireEvent.click(within(failedStatus).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Not installed')).toBeInTheDocument();
+    expect(failedStatus).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Install shadow candidate' })).toBeEnabled();
+    expect(api.agreement).toHaveBeenCalledTimes(1);
   });
 });
