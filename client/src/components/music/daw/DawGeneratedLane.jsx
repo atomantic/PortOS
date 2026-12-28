@@ -194,7 +194,7 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
     setSetupLog([]);
     try {
       const status = await getSuperColliderStatus({ silent: true }).catch(() => null);
-      const rebuild = status?.state === 'smoke-failed' || status?.state === 'image-stale';
+      const rebuild = status?.state === 'smoke-failed';
       await setupSuperCollider({ rebuild }, (frame) => {
         if (frame.type === 'log') setSetupLog((log) => [...(log || []), frame.message].slice(-120));
       });

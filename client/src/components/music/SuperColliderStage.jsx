@@ -188,7 +188,7 @@ export default function SuperColliderStage({
     const settingUp = setupLog !== null;
     return (
       <div className="space-y-3 rounded border border-port-border bg-port-bg/60 p-3">
-        <p className="text-sm text-port-text">SuperCollider is not set up yet: {status.message}</p>
+        <p className="text-sm text-port-text">{status.state === 'image-stale' ? '' : 'SuperCollider is not set up yet: '}{status.message}</p>
         {status.action && <p className="text-xs text-port-text-muted">{status.action}</p>}
         <p className="text-xs text-port-text-muted">
           SuperCollider code renders offline inside a locked-down Docker container. The first setup compiles the runtime
@@ -202,9 +202,9 @@ export default function SuperColliderStage({
         {status.state.startsWith('docker-') ? (
           <button type="button" onClick={refreshStatus} className={GHOST_BTN}><span>Check again</span></button>
         ) : (
-          <button type="button" onClick={() => setup(status.state === 'smoke-failed' || status.state === 'image-stale')} disabled={settingUp || disabled} className={PRIMARY_BTN}>
+          <button type="button" onClick={() => setup(status.state === 'smoke-failed')} disabled={settingUp || disabled} className={PRIMARY_BTN}>
             {settingUp ? <Loader2 className="h-4 w-4 animate-spin" /> : <Settings2 className="h-4 w-4" />}
-            <span>{settingUp ? 'Setting up…' : 'Set up SuperCollider'}</span>
+            <span>{settingUp ? 'Setting up…' : status.state === 'image-stale' ? 'Rebuild SuperCollider' : 'Set up SuperCollider'}</span>
           </button>
         )}
       </div>

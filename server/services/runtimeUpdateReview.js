@@ -249,19 +249,24 @@ function reconcileHarnesses(rows, harnesses, removedHarnesses, removalsBeforeRea
 const SOFTWARE_REVIEW_STATES = new Set(['update', 'security', 'attention']);
 const SOFTWARE_PAGE = '/settings/software';
 const BLENDER_REVIEW_ID = 'software:blender';
+const SUPERCOLLIDER_REVIEW_ID = 'software:supercollider';
 
 function softwareReviewRow(component) {
   const security = component.state === 'security';
   const attention = component.state === 'attention';
   const versionSummary = `Installed ${component.version || 'version unknown'}${component.latest ? `; target ${component.latest}` : ''}.`;
   const id = `software:${component.id}`;
+  // The same SuperCollider version inside an out-of-date image: only the summary says what is behind.
+  const staleImage = id === SUPERCOLLIDER_REVIEW_ID && component.state === 'update';
   return {
-    ...row(id, `${component.name} ${security ? 'security update needed' : attention ? 'needs attention' : 'update available'}`,
-      attention ? (component.summary || versionSummary) : versionSummary,
+    ...row(id, staleImage ? 'SuperCollider runtime needs a rebuild' : `${component.name} ${security ? 'security update needed' : attention ? 'needs attention' : 'update available'}`,
+      attention || staleImage ? (component.summary || versionSummary) : versionSummary,
       component.home?.path || SOFTWARE_PAGE, `${component.version}:${component.latest}:${component.state}`, security ? 'high' : 'normal'),
     required: security,
     ...(id === BLENDER_REVIEW_ID && component.state === 'update' && component.action?.kind === 'blender-install' && component.latest
       ? { blenderUpdateVersion: component.latest } : {}),
+    // Stays through a running rebuild: the control shows that job's progress.
+    ...(staleImage ? { superColliderRebuild: true } : {}),
     drillLabel: component.home?.label ? `Open ${component.home.label}` : 'Open Software',
     nextAction: attention ? `Review ${component.name}` : `Review ${component.name} update`,
   };

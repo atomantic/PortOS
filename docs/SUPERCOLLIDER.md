@@ -16,6 +16,10 @@ npm run setup:supercollider -- --yes
 npm run setup:supercollider -- --yes --rebuild
 ```
 
+When a PortOS update changes the image recipe, the alert in Review and the row
+in **Settings → Software** offer **Rebuild SuperCollider**. Renders are refused
+until the rebuild passes its probe.
+
 Status alone reads cached evidence. Setup builds a missing or stale image
 and probes it with a synthetic stock-UGen render. Repeating setup with the
 same image and policy reuses a current passing probe. Setup never runs at

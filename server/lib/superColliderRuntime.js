@@ -29,7 +29,7 @@ export const SUPERCOLLIDER_RUNTIME_VERSION = `${SUPERCOLLIDER_VERSION}-portos.4`
 /** Bump when the containment policy or synthetic probe changes meaning; the fingerprint below also catches unbumped edits. */
 export const SUPERCOLLIDER_POLICY_VERSION = 1;
 
-const SUPERCOLLIDER_IMAGE_REPOSITORY = 'portos-supercollider';
+export const SUPERCOLLIDER_IMAGE_REPOSITORY = 'portos-supercollider';
 export const SUPERCOLLIDER_IMAGE = `${SUPERCOLLIDER_IMAGE_REPOSITORY}:${SUPERCOLLIDER_RUNTIME_VERSION}`;
 /** Recipe directory, relative to the PortOS code root. */
 export const SUPERCOLLIDER_RECIPE_DIR = 'docker/supercollider';
@@ -242,6 +242,9 @@ export function buildSuperColliderBuildArgs({ recipeDir, recipeHash, noCache = f
     recipeDir,
   ];
 }
+
+/** A docker build step header (BuildKit `#N [stage x/y] …`, classic builder `Step x/y : …`), as opposed to compiler output. */
+export const isBuildStepLine = (line) => /^#\d+ \[[^\]]+\]/.test(line) || /^Step \d+\/\d+ :/.test(line);
 
 /** Parse `docker version --format '{{json .}}'` → `{ clientVersion, serverVersion, os, arch }` (nulls when absent). */
 export function parseDockerVersion(stdout) {
@@ -527,7 +530,10 @@ export function evaluateSuperColliderStatus({ docker, image = null, evidence = n
     return verdict('image-missing', `The managed SuperCollider ${SUPERCOLLIDER_VERSION} image has not been built on this machine.`);
   }
   if (!imageCurrent) {
-    return verdict('image-stale', `The SuperCollider image was built from an older recipe (${image.runtimeVersion || 'unknown version'}); rebuild it for ${SUPERCOLLIDER_RUNTIME_VERSION}.`);
+    const change = image.runtimeVersion === SUPERCOLLIDER_RUNTIME_VERSION
+      ? `was built from an older ${SUPERCOLLIDER_RUNTIME_VERSION} recipe`
+      : `is ${image.runtimeVersion || 'an unknown version'} and PortOS needs ${SUPERCOLLIDER_RUNTIME_VERSION}`;
+    return verdict('image-stale', `The SuperCollider runtime image ${change}. Rebuild it to render SuperCollider code again.`);
   }
   if (!evidenceCurrent) {
     return verdict('unverified', evidence

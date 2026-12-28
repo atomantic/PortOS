@@ -15,6 +15,7 @@ import {
   getSoftwareInventory,
   installFfmpeg, installGhCli,
   installManagedBlender,
+  rebuildSuperCollider,
   repairPm2BootPrivacy,
   restartBrowser,
   updateNodeRuntime,
@@ -56,6 +57,7 @@ const ACTIONS = {
   'ytdlp-update': (_action, { silent, signal }) => updateYtDlp({ silent, ...(signal ? { signal } : {}) }),
   'ytdlp-install': (_action, { silent, signal }) => installYtDlp({ silent, ...(signal ? { signal } : {}) }),
   'ffmpeg-install': (_action, { silent, signal }) => installFfmpeg({ silent, ...(signal ? { signal } : {}) }),
+  'supercollider-rebuild': (_action, { silent, signal }) => rebuildSuperCollider({ silent, ...(signal ? { signal } : {}) }),
   'gh-install': (_action, { silent, signal }) => installGhCli({ silent, ...(signal ? { signal } : {}) }),
   'harness-update': (action, opts) => runHarnessAction(action.runtime, 'update', opts),
   'restart-browser': (_action, opts) => restartManagedBrowser(opts),
@@ -76,6 +78,7 @@ const BACKGROUND_JOBS = {
   'ytdlp-update': backgroundJob('ytdlp:update', 'ytdlp-update', 'yt-dlp'),
   'ytdlp-install': backgroundJob('ytdlp:update', 'ytdlp-install', 'yt-dlp'),
   'ffmpeg-install': backgroundJob('software:ffmpeg', 'ffmpeg-install', 'ffmpeg'),
+  'supercollider-rebuild': backgroundJob('software:supercollider', 'supercollider-rebuild', 'supercollider'),
   'gh-install': backgroundJob('software:gh', 'gh-install', 'gh'),
   'blender-install': backgroundJob('software:blender', 'blender-install', 'blender'),
 };

@@ -168,6 +168,8 @@ export const installManagedBlender = ({ acknowledgeBusy = false, expectedVersion
 export const installGhCli = (options) => request('/update/software/gh', { method: 'POST', ...options });
 // FFmpeg through the platform package manager (progress on `software:ffmpeg`).
 export const installFfmpeg = (options) => request('/update/software/ffmpeg', { method: 'POST', ...options });
+// The managed SuperCollider image for this PortOS (progress on `software:supercollider`).
+export const rebuildSuperCollider = (options) => request('/update/software/supercollider', { method: 'POST', ...options });
 // Homebrew upgrade manager (macOS): outdated packages with their risk for PortOS,
 // upgrades and the post-upgrade check-and-repair (progress on `software:homebrew`).
 export const getHomebrewStatus = ({ fresh = false, ...options } = {}) =>

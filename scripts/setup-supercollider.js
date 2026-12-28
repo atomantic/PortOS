@@ -26,6 +26,7 @@
 
 import { ask } from './lib/askYesNo.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
+import { isBuildStepLine } from '../server/lib/superColliderRuntime.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from '../server/services/superColliderRuntime.js';
 
 export const SETUP_EXIT_CODES = Object.freeze({
@@ -50,10 +51,6 @@ export function parseSuperColliderSetupArgs(argv) {
 
 /** The exit code for a setup outcome; anything unrecognized is a generic failure. */
 export const exitCodeForOutcome = (outcome) => SETUP_EXIT_CODES[outcome] ?? SETUP_EXIT_CODES.failed;
-
-// Build output is thousands of compiler lines; by default show only the step
-// headers (BuildKit `#N [stage x/y] …`, classic builder `Step x/y : …`).
-export const isBuildStepLine = (line) => /^#\d+ \[[^\]]+\]/.test(line) || /^Step \d+\/\d+ :/.test(line);
 
 /** Bounded ring buffer size for lines not shown in non-verbose build mode. */
 export const BUILD_LINE_BUFFER_LIMIT = 40;
@@ -109,6 +106,7 @@ export async function main(argv = process.argv.slice(2), io = {}) {
     cacheTo: process.env.PORTOS_SUPERCOLLIDER_BUILDX_CACHE_TO,
     confirmBuild: io.confirmBuild ?? (() => confirmBuild(options)),
     onLine: (line) => {
+      // Build output is thousands of compiler lines; by default show only the step headers.
       if (options.verbose || isBuildStepLine(line)) {
         log(`   ${line}`);
       } else {

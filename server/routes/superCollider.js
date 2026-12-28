@@ -20,6 +20,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { openSseStream } from '../lib/sseDownload.js';
 import { SUPERCOLLIDER_RENDER } from '../lib/superColliderRuntime.js';
+import { announceSuperColliderChange } from '../services/superColliderRebuild.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from '../services/superColliderRuntime.js';
 import { readSuperColliderPreview, superColliderSourceHash } from '../services/superColliderRender.js';
 import { attachSseClient, cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
@@ -40,6 +41,7 @@ router.post('/setup', asyncHandler(async (req, res) => {
   send({ type: 'log', message: rebuild ? 'Rebuilding the SuperCollider runtime' : 'Setting up the SuperCollider runtime' });
   const result = await setupSuperColliderRuntime({ rebuild, onLine: (line) => send({ type: 'log', message: line }) })
     .catch((err) => ({ outcome: 'error', error: err.message, status: null }));
+  announceSuperColliderChange(req.app.get('io'));
   send(result.outcome === 'ready'
     ? { type: 'complete', status: result.status, built: result.built, probed: result.probed }
     : { type: 'error', outcome: result.outcome, message: result.error || result.status?.message || 'SuperCollider setup failed', status: result.status });
