@@ -6,6 +6,8 @@ export const RENDERER_OPTIONS = Object.freeze([
   { id: 'rigged', label: '3D avatar', title: '3D avatar' },
 ]);
 
+const OPTION_BY_ID = Object.freeze(Object.fromEntries(RENDERER_OPTIONS.map((option) => [option.id, option])));
+
 /** Short status badge for a compact channel row. */
 export function channelRendererBadge(channel) {
   const { renderer, rig } = channel || {};
@@ -16,12 +18,30 @@ export function channelRendererBadge(channel) {
     const name = rig?.humanoidName;
     if (name) return { label: `3D: ${name}`, tone: 'accent', title: name };
     if (rig?.humanoidAvatarId) return { label: '3D: Humanoid', tone: 'accent', title: rig.humanoidAvatarId };
-    return { label: '3D avatar', tone: 'accent', title: rig?.mediaKey || '3D avatar' };
+    return { label: OPTION_BY_ID.rigged.label, tone: 'accent', title: rig?.mediaKey || OPTION_BY_ID.rigged.title };
   }
   if (renderer === 'still') {
-    return { label: 'Still', tone: 'muted', title: 'Still portrait' };
+    return { label: 'Still', tone: 'muted', title: OPTION_BY_ID.still.title };
   }
-  return { label: 'Automatic', tone: 'muted', title: 'Automatic (AvatarForcing)' };
+  return { label: OPTION_BY_ID.auto.label, tone: 'muted', title: OPTION_BY_ID.auto.title };
+}
+
+/** Station chip status for the on-air channel using canonical renderer labels. */
+export function channelRendererStatus(channel, { runningAvatar = false } = {}) {
+  const { renderer, rig } = channel || {};
+  if (renderer === 'rigged') {
+    if (rig?.unavailable) {
+      return { label: '3D unavailable', title: rig.humanoidName || rig.humanoidAvatarId || rig.mediaKey || '3D avatar unavailable', live: false };
+    }
+    return { label: OPTION_BY_ID.rigged.label, title: rig?.humanoidName || rig?.mediaKey || OPTION_BY_ID.rigged.title, live: false };
+  }
+  if (renderer === 'still') {
+    return { label: OPTION_BY_ID.still.label, title: OPTION_BY_ID.still.title, live: false };
+  }
+  if (runningAvatar) {
+    return { label: `${OPTION_BY_ID.auto.label} · Live`, title: 'Automatic (AvatarForcing live)', live: true };
+  }
+  return { label: OPTION_BY_ID.auto.label, title: OPTION_BY_ID.auto.title, live: false };
 }
 
 export default function ChannelRendererSelector({ value = 'auto', onChange, ariaLabel, disabled = false }) {

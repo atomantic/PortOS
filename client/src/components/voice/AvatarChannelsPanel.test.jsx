@@ -444,3 +444,16 @@ it('clears a choice removed in another tab instead of applying the next model', 
   expect(apply).toBeDisabled();
   expect(patchAvatarChannel).not.toHaveBeenCalled();
 });
+
+it('opens Channel Appearance directly from appearanceRequest with Saved humanoid, Build from portrait, and Detach', async () => {
+  stored = library();
+  stored.channels[0] = { label: 'Lead', avatar: 'face.png', renderer: 'rigged', rig: { humanoidAvatarId: 'gone', unavailable: true } };
+  fetchAvatarLibrary.mockResolvedValue(stored);
+  renderPanel({ appearanceRequest: { index: 0, needsRigPrompt: true, seq: 1 } });
+
+  const drawer = await screen.findByRole('dialog', { name: 'Channel Appearance' });
+  expect(within(drawer).getByText(/Pick a saved humanoid or switch to Build from portrait/)).toBeInTheDocument();
+  expect(within(drawer).getByRole('tab', { name: 'Saved humanoid' })).toBeInTheDocument();
+  expect(within(drawer).getByRole('tab', { name: 'Build from portrait' })).toBeInTheDocument();
+  expect(within(drawer).getByRole('button', { name: 'Detach 3D avatar from channel 1' })).toBeInTheDocument();
+});
