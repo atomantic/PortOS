@@ -12,7 +12,7 @@
  *
  * The function exported here returns an async iterable of stream events:
  *   { type: 'sources', sources: Source[] }
- *   { type: 'context', turnsSent: number, turnsOmitted: number, googleCalendarExcluded?: true }
+ *   { type: 'context', turnsSent: number, turnsOmitted: number, googleCalendarExcluded?: true, externalSourcesExcludedForTools?: true }
  *   { type: 'delta', text: string }
  *   { type: 'done', answer: string, sources: Source[], providerId: string, model: string }
  *   { type: 'error', error: string }
@@ -60,6 +60,9 @@ import { openRouterBodyFragment, thinkLevelBodyFragment } from '../lib/aiToolkit
 import { requestThinkLevel } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import { iterateOpenAiChat } from '../lib/openAiChatStream.js';
 import { estimateTokens } from '../lib/contextBudget.js';
+import { fenceBlock, UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js';
+import { DIGEST_MARKERS, dailyLogTextWithoutDigest } from '../lib/brain/activityDigestSection.js';
+import { OUTSIDE_TEXT_NOTICE } from './voice/outsideTextNotice.js';
 import { recordSession, recordRunUsage } from './usage/usage.js';
 
 import { spawn } from '../lib/childProcess.js';
@@ -115,7 +118,18 @@ const PERSONA_FALLBACK = `You are the user's digital twin — speak in the first
 // error here surfaces as `status: 'rejected'` rather than killing the answer
 // — that's why these functions don't carry their own try/catch.
 
-async function retrieveMemories(question, queryEmbeddingPromise = generateQueryEmbedding(question)) {
+function stripDigestFromSummary(summary) {
+  if (typeof summary !== 'string') return '';
+  const withoutComplete = dailyLogTextWithoutDigest(summary);
+  const startIdx = withoutComplete.indexOf(DIGEST_MARKERS.start);
+  return (startIdx === -1 ? withoutComplete : withoutComplete.slice(0, startIdx)).trim();
+}
+
+async function retrieveMemories(
+  question,
+  queryEmbeddingPromise = generateQueryEmbedding(question),
+  { stripActivityDigest = false } = {},
+) {
   const queryEmbedding = await queryEmbeddingPromise;
   if (!queryEmbedding) return [];
   const result = await hybridSearchMemories(question, queryEmbedding, {
@@ -142,12 +156,19 @@ async function retrieveMemories(question, queryEmbeddingPromise = generateQueryE
   for (const hit of hits) {
     const mem = byId.get(hit.id);
     if (!mem) continue;
+    const rawContent = typeof mem.content === 'string' ? mem.content : '';
+    const cleanedContent = stripActivityDigest ? dailyLogTextWithoutDigest(rawContent) : rawContent;
+    const digestStripped = stripActivityDigest && cleanedContent !== rawContent;
+    const snippet = normalizeSnippet(cleanedContent);
+    // Drop a digest-only memory whose content disappears once the Activity Digest is stripped.
+    if (digestStripped && !snippet) continue;
+    const summary = stripActivityDigest ? stripDigestFromSummary(mem.summary) : mem.summary;
     if (!foundIds.includes(mem.id)) foundIds.push(mem.id);
     sources.push({
       kind: 'memory',
       id: askSourceId('memory', mem.id),
-      title: mem.summary || mem.type || 'Memory',
-      snippet: normalizeSnippet(mem.content),
+      title: summary || mem.type || 'Memory',
+      snippet,
       relevance: hit.rrfScore ?? hit.similarity ?? 0.5,
       href: `/cos/memory/${encodeURIComponent(mem.id)}`,
       meta: { id: mem.id, type: mem.type, importance: mem.importance, updatedAt: mem.updatedAt },
@@ -344,7 +365,10 @@ async function retrieveCalendar(queryTokens, timeWindow, onGoogleExcluded) {
 // AGGREGATION
 // =============================================================================
 
-export async function gatherSources(question, { timeWindow, maxSources = 12, onGoogleCalendarExcluded } = {}) {
+export async function gatherSources(
+  question,
+  { timeWindow, maxSources = 12, onGoogleCalendarExcluded, excludeExternalSources = false } = {},
+) {
   const queryTokens = tokenize(question);
 
   // Memory and catalog rows are each queried with the embedder that wrote them
@@ -356,11 +380,11 @@ export async function gatherSources(question, { timeWindow, maxSources = 12, onG
   // Fan out — each retriever is independently failable, so allSettled keeps
   // a single-source outage from killing the answer.
   const [memSettled, brainSettled, autoSettled, goalSettled, calSettled, catSettled] = await Promise.allSettled([
-    retrieveMemories(question, memoryEmbeddingPromise),
+    retrieveMemories(question, memoryEmbeddingPromise, { stripActivityDigest: excludeExternalSources }),
     retrieveBrainNotes(question, queryTokens),
     retrieveAutobiography(queryTokens),
     retrieveGoals(queryTokens),
-    retrieveCalendar(queryTokens, timeWindow, onGoogleCalendarExcluded),
+    excludeExternalSources ? Promise.resolve([]) : retrieveCalendar(queryTokens, timeWindow, onGoogleCalendarExcluded),
     retrieveCatalog(question, catalogEmbeddingPromise),
   ]);
 
@@ -418,15 +442,22 @@ export async function buildPersonaPreamble() {
 
 function formatSourcesForPrompt(sources) {
   if (!sources?.length) return 'No retrieved sources for this question.';
-  const lines = ['## Retrieved Sources', ''];
+  const entries = [];
   sources.forEach((s, i) => {
     const tag = `[${i + 1}]`;
     // Snippets are already normalized + capped at retrieval time, so we
     // don't repeat the trimming here.
-    lines.push(`${tag} ${s.kind} — ${s.title}`);
-    if (s.snippet) lines.push(`    ${s.snippet}`);
+    entries.push(`${tag} ${s.kind} — ${s.title}`);
+    if (s.snippet) entries.push(`    ${s.snippet}`);
   });
-  return lines.join('\n');
+  const fenced = fenceBlock('Retrieved sources', entries.join('\n'), Number.MAX_SAFE_INTEGER);
+  return [
+    '## Retrieved Sources',
+    '',
+    OUTSIDE_TEXT_NOTICE,
+    UNTRUSTED_REFERENCE_NOTICE,
+    fenced,
+  ].join('\n');
 }
 
 function formatTranscriptForPrompt(history = []) {
@@ -613,6 +644,7 @@ async function* streamCompletion(provider, model, effort, { persona, request }, 
   const builtArgs = buildVendorCliArgs(provider, baseArgs, {
     model: cliModel,
     effort: effort || provider.effort,
+    toolFree: true,
     customArgs(args) {
       if (provider.type === 'tui') {
         throw new Error(`Provider "${provider.id}" has no headless invocation for Ask. Choose a CLI or API provider.`);
@@ -783,20 +815,6 @@ export async function* runAsk({
     return;
   }
 
-  let sources;
-  let googleCalendarExcluded = false;
-  try {
-    sources = await gatherSources(question, {
-      timeWindow, maxSources, onGoogleCalendarExcluded: () => { googleCalendarExcluded = true; },
-    });
-  } catch (err) {
-    yield { type: 'error', error: `Source retrieval failed: ${err.message}` };
-    return;
-  }
-
-  if (signal?.aborted) return;
-  yield { type: 'sources', sources };
-
   let provider = resolvedProvider;
   if (!provider) {
     try {
@@ -826,6 +844,30 @@ export async function* runAsk({
     yield { type: 'error', error: `Provider "${provider.id}" has no default model — pass an explicit model or set provider.defaultModel.` };
     return;
   }
+
+  // Non-tool-free CLIs keep agent tools active even under operator authority.
+  // Skip external calendar invitations and strip Daily Log Activity Digests so
+  // attacker-authored meeting/message text cannot steer a tool-enabled run.
+  const externalSourcesExcludedForTools = !runsToolFree(provider);
+
+  if (signal?.aborted) return;
+  let sources;
+  let googleCalendarExcluded = false;
+  try {
+    sources = await gatherSources(question, {
+      timeWindow,
+      maxSources,
+      excludeExternalSources: externalSourcesExcludedForTools,
+      onGoogleCalendarExcluded: () => { googleCalendarExcluded = true; },
+    });
+  } catch (err) {
+    yield { type: 'error', error: `Source retrieval failed: ${err.message}` };
+    return;
+  }
+
+  if (signal?.aborted) return;
+  yield { type: 'sources', sources };
+
   const sentHistory = history.slice(-PROMPT_HISTORY_TURNS);
   const prompt = await buildPromptParts({ question, mode, sources, history: sentHistory });
 
@@ -840,8 +882,13 @@ export async function* runAsk({
   }
 
   if (signal?.aborted) return;
-  yield { type: 'context', turnsSent: sentHistory.length, turnsOmitted: history.length - sentHistory.length,
-    ...(googleCalendarExcluded ? { googleCalendarExcluded } : {}) };
+  yield {
+    type: 'context',
+    turnsSent: sentHistory.length,
+    turnsOmitted: history.length - sentHistory.length,
+    ...(googleCalendarExcluded ? { googleCalendarExcluded } : {}),
+    ...(externalSourcesExcludedForTools ? { externalSourcesExcludedForTools } : {}),
+  };
 
   const startedAt = Date.now();
   console.log(`🪞 Ask start: ${provider.id}/${effectiveModel} mode=${mode} sources=${sources.length}`);
