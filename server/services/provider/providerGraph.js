@@ -353,6 +353,63 @@ export async function rematerializeDerivedPresets(connection, options) {
 }
 
 /**
+ * Re-point derived presets from `fromServiceId` onto `toConnection` and
+ * re-materialize their connection-owned fields via {@link rederivePreset}.
+ * Presets that cannot be re-derived on `toConnection` are left untouched on
+ * disk and returned in `skippedPresetIds`.
+ *
+ * Must be called from inside a serialized graph pass after `toConnection` is
+ * saved and before the old service row is disabled.
+ *
+ * @param {string} fromServiceId
+ * @param {object} toConnection
+ * @param {{filter?: (record: object) => boolean}} [options]
+ * @returns {Promise<{migratedPresetIds: string[], skippedPresetIds: string[]}>}
+ */
+export async function migrateDerivedPresets(fromServiceId, toConnection, { filter = null } = {}) {
+  if (!fromServiceId || !toConnection?.slug || fromServiceId === toConnection.slug) {
+    return { migratedPresetIds: [], skippedPresetIds: [] };
+  }
+  const { providers } = await providerService().getAllProviders();
+  const records = providers.filter((record) => {
+    if (!record || typeof record !== 'object' || !record.id) return false;
+    if (typeof record.executionSourceProviderId === 'string' && record.executionSourceProviderId.trim()) return false;
+    if (!isDerivedPreset(record) || record.serviceId !== fromServiceId) return false;
+    return !filter || filter(record);
+  });
+  if (records.length === 0) return { migratedPresetIds: [], skippedPresetIds: [] };
+
+  const instance = instanceForConnection(toConnection);
+  if (!instance) {
+    const skippedPresetIds = records.map((record) => record.id);
+    console.log(`ℹ️ Provider graph: skipped ${skippedPresetIds.length} preset(s) during migration from ${fromServiceId} to ${toConnection.slug}`);
+    return { migratedPresetIds: [], skippedPresetIds };
+  }
+
+  const bootstraps = await bootstrapApps();
+  const patches = {};
+  const skippedPresetIds = [];
+  for (const record of records) {
+    const candidate = { ...record, serviceId: toConnection.slug };
+    const result = rederivePreset(candidate, { instance, catalog: toConnection.catalog, bootstraps, stored: record });
+    if (!result) {
+      skippedPresetIds.push(record.id);
+      continue;
+    }
+    if (Object.keys(result.patch).length > 0) patches[record.id] = result.patch;
+  }
+
+  const migratedPresetIds = Object.keys(patches).length > 0 ? await writeProviderPatches(patches) : [];
+  if (migratedPresetIds.length > 0) {
+    console.log(`🔗 Provider graph: migrated ${migratedPresetIds.length} preset(s) from ${fromServiceId} to ${toConnection.slug}`);
+  }
+  if (skippedPresetIds.length > 0) {
+    console.log(`ℹ️ Provider graph: skipped ${skippedPresetIds.length} preset(s) during migration from ${fromServiceId} to ${toConnection.slug}`);
+  }
+  return { migratedPresetIds, skippedPresetIds };
+}
+
+/**
  * Refresh the cached preset-conversion verdict — {@link presetSkipReason} —
  * for every LEGACY (not yet derived) record routed on `connection`, against
  * `connection` AS JUST SAVED (#8159).

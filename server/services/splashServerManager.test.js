@@ -719,7 +719,7 @@ it('allows removing or reassigning a positively identified unrelated HTTP listen
     state: 'port-in-use',
     canEdit: true,
     canRemove: true,
-    detail: expect.stringContaining('existing provider presets'),
+    detail: expect.stringContaining('linked Splash presets move automatically'),
     startBlockedReason: expect.stringContaining('Port 8010'),
   });
 
@@ -728,8 +728,27 @@ it('allows removing or reassigning a positively identified unrelated HTTP listen
   await expect(saveSplashSlot({ ...slot, port: 8013, previousPort: 8010 })).rejects.toThrow('free its port');
   await expect(saveSplashSlot({ ...slot, port: 8012, previousPort: 8099 })).rejects.toMatchObject({ code: 'SPLASH_SLOT_NOT_FOUND' });
 
-  // Reassigning from a positively identified unrelated HTTP port 8010 to free port 8012 succeeds atomically without duplicates.
-  await saveSplashSlot({ ...slot, port: 8012, previousPort: 8010 });
+  // Reassigning from a positively identified unrelated HTTP port 8010 to free port 8012 succeeds atomically without duplicates
+  // and passes the port move mapping to syncSplashServiceInstances.
+  mocks.syncSplash.mockImplementationOnce(async (_targets, opts) => {
+    opts?.onPresetMigration?.({ migratedPresetIds: ['preset-cli', 'preset-tui'], skippedPresetIds: [] });
+    return ['splash-8012', 'splash-8010'];
+  });
+  const moveResult = await saveSplashSlot({ ...slot, port: 8012, previousPort: 8010 });
+  expect(moveResult).toMatchObject({
+    slot: expect.objectContaining({ port: 8012 }),
+    migratedPresets: 2,
+    migratedPresetIds: ['preset-cli', 'preset-tui'],
+    skippedPresetIds: [],
+  });
+  expect(mocks.syncSplash).toHaveBeenLastCalledWith(
+    [{ port: 8012, name: 'Qwen', model: 'qwen4-35b-a3b' }],
+    expect.objectContaining({
+      disablePorts: [8010],
+      portMoves: [{ fromPort: 8010, toPort: 8012 }],
+      onPresetMigration: expect.any(Function),
+    }),
+  );
   expect(mocks.pm2Command).not.toHaveBeenCalled();
   expect(mocks.settings.localLlm.splash.slots.map(item => item.port)).toEqual([8012, 8011]);
   expect(mocks.settings.localLlm.splash.slots[0]).not.toHaveProperty('previousPort');

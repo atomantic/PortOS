@@ -39,6 +39,7 @@ import { resolveServiceInstance, serviceDefinitionById } from '../../lib/service
 import {
   connectionFanout,
   findConnectionByRef,
+  migrateDerivedPresets,
   providerGraphEnabled,
   rematerializeDerivedPresets,
   requireProviderGraph,
@@ -340,13 +341,27 @@ function managedSplashPortFor(connection) {
  * is re-enabled and linked derived presets re-materialize automatically.
  *
  * @param {Array<{port: number, name: string, model: string}>} targets
- * @param {{reconcileAbsent?: boolean, disablePorts?: number[], shouldApply?: () => boolean}} [options]
+ * @param {{
+ *   reconcileAbsent?: boolean,
+ *   disablePorts?: number[],
+ *   portMoves?: Array<{fromPort: number, toPort: number}>,
+ *   shouldApply?: () => boolean,
+ *   onPresetMigration?: (report: {migratedPresetIds: string[], skippedPresetIds: string[]}) => void,
+ * }} [options]
  * @returns {Promise<string[]>} slugs created, updated, or disabled
  */
-export function syncSplashServiceInstances(targets, { reconcileAbsent = false, disablePorts = [], shouldApply = null } = {}) {
+export function syncSplashServiceInstances(
+  targets,
+  { reconcileAbsent = false, disablePorts = [], portMoves = [], shouldApply = null, onPresetMigration = null } = {},
+) {
   const list = Array.isArray(targets) ? targets : [];
   const explicitDisablePorts = Array.isArray(disablePorts) ? disablePorts.map(Number).filter((p) => Number.isInteger(p) && p > 0) : [];
-  if (!providerGraphEnabled() || (list.length === 0 && !reconcileAbsent && explicitDisablePorts.length === 0)) {
+  const normalizedMoves = Array.isArray(portMoves)
+    ? portMoves
+      .map((move) => ({ fromPort: Number(move?.fromPort), toPort: Number(move?.toPort) }))
+      .filter(({ fromPort, toPort }) => Number.isInteger(fromPort) && fromPort > 0 && Number.isInteger(toPort) && toPort > 0 && fromPort !== toPort)
+    : [];
+  if (!providerGraphEnabled() || (list.length === 0 && !reconcileAbsent && explicitDisablePorts.length === 0 && normalizedMoves.length === 0)) {
     return Promise.resolve([]);
   }
   if (shouldApply && !shouldApply()) return Promise.resolve([]);
@@ -355,6 +370,8 @@ export function syncSplashServiceInstances(targets, { reconcileAbsent = false, d
     const graph = await readGraph();
     const changedSlugs = [];
     const activePorts = new Set();
+    const migratedPresetIds = [];
+    const skippedPresetIds = [];
 
     for (const target of list) {
       if (!target?.port || !target?.model) continue;
@@ -421,6 +438,21 @@ export function syncSplashServiceInstances(targets, { reconcileAbsent = false, d
       console.log(`🔗 Synced Splash service instance ${slug} (${target.model})`);
     }
 
+    for (const { fromPort, toPort } of normalizedMoves) {
+      const fromSlug = splashServiceSlug(fromPort);
+      const toSlug = splashServiceSlug(toPort);
+      const fromConnection = findConnectionByRef(graph, fromSlug);
+      const toConnection = findConnectionByRef(graph, toSlug);
+      if (!isManagedSplashConnection(fromConnection, fromPort) || !isManagedSplashConnection(toConnection, toPort) || toConnection.enabled === false) {
+        continue;
+      }
+      const result = await migrateDerivedPresets(fromSlug, toConnection, {
+        filter: (record) => record.splashBacked === true,
+      });
+      migratedPresetIds.push(...result.migratedPresetIds);
+      skippedPresetIds.push(...result.skippedPresetIds);
+    }
+
     const disableRow = async (connection) => {
       if (connection.enabled === false && connection.catalog?.state === 'unknown'
         && Array.isArray(connection.catalog?.models) && connection.catalog.models.length === 0) {
@@ -455,10 +487,13 @@ export function syncSplashServiceInstances(targets, { reconcileAbsent = false, d
       }
     }
 
-    if (changedSlugs.length > 0) {
+    if (changedSlugs.length > 0 || migratedPresetIds.length > 0) {
       await import('../compositeProviders.js')
         .then(({ invalidateCompositeCache }) => invalidateCompositeCache())
         .catch(() => {});
+    }
+    if (typeof onPresetMigration === 'function') {
+      onPresetMigration({ migratedPresetIds, skippedPresetIds });
     }
     return changedSlugs;
   });

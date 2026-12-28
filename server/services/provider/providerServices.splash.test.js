@@ -533,4 +533,388 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
       code: 'PROVIDER_DISABLED',
     });
   });
+
+  it('migrates derived splashBacked CLI and TUI presets on port move while preserving user-owned fields and manual disable flags', async () => {
+    const model = 'qwen4-35b-a3b';
+    await syncSplashServiceInstances([{ port: 8010, name: 'Coding Slot', model }]);
+
+    // Linked CLI + TUI pair on splash-8010 (enabled) plus a manually disabled preset.
+    await providerService().createProvider({
+      id: 'coding-cli',
+      name: 'My Coding Rig',
+      type: 'cli',
+      command: 'claude',
+      args: ['--print'],
+      endpoint: 'http://127.0.0.1:8010/v1',
+      apiKey: '',
+      splashBacked: true,
+      enabled: true,
+      serviceId: 'splash-8010',
+      harnessId: 'claude',
+      method: 'cli',
+      effort: 'high',
+      defaultModel: model,
+      models: [model],
+      envVars: {
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010',
+        ANTHROPIC_AUTH_TOKEN: 'splash',
+        ANTHROPIC_MODEL: model,
+      },
+      secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
+    });
+    await providerService().createProvider({
+      id: 'coding-tui',
+      name: 'My Coding Rig (TUI)',
+      type: 'tui',
+      command: 'claude',
+      args: [],
+      endpoint: 'http://127.0.0.1:8010/v1',
+      apiKey: '',
+      splashBacked: true,
+      enabled: true,
+      serviceId: 'splash-8010',
+      harnessId: 'claude',
+      method: 'tui',
+      effort: 'high',
+      defaultModel: model,
+      models: [model],
+      envVars: {
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010',
+        ANTHROPIC_AUTH_TOKEN: 'splash',
+        ANTHROPIC_MODEL: model,
+      },
+      secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
+    });
+    await providerService().createProvider({
+      id: 'paused-splash',
+      name: 'Paused Rig',
+      type: 'cli',
+      command: 'claude',
+      args: ['--print'],
+      endpoint: 'http://127.0.0.1:8010/v1',
+      apiKey: '',
+      splashBacked: true,
+      enabled: false,
+      serviceId: 'splash-8010',
+      harnessId: 'claude',
+      method: 'cli',
+      effort: 'low',
+      defaultModel: model,
+      models: [model],
+      envVars: {
+        ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010',
+        ANTHROPIC_AUTH_TOKEN: 'splash',
+        ANTHROPIC_MODEL: model,
+      },
+      secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
+    });
+
+    // Move slot from 8010 -> 8011 inside a single sync call.
+    let report = null;
+    const changed = await syncSplashServiceInstances(
+      [{ port: 8011, name: 'Coding Slot', model }],
+      {
+        disablePorts: [8010],
+        portMoves: [{ fromPort: 8010, toPort: 8011 }],
+        onPresetMigration: (r) => { report = r; },
+      },
+    );
+
+    expect(changed).toEqual(['splash-8011', 'splash-8010']);
+    expect(report.migratedPresetIds).toEqual(expect.arrayContaining(['coding-cli', 'coding-tui', 'paused-splash']));
+    expect(report.migratedPresetIds).toHaveLength(3);
+    expect(report.skippedPresetIds).toEqual([]);
+
+    // Old splash-8010 row is disabled with empty unknown catalog; new splash-8011 row is active.
+    expect(graphState.current.connections.find((c) => c.slug === 'splash-8010')).toMatchObject({
+      enabled: false,
+      catalog: { state: 'unknown', models: [] },
+    });
+    expect(graphState.current.connections.find((c) => c.slug === 'splash-8011')).toMatchObject({
+      enabled: true,
+      catalog: { state: 'known', models: [model] },
+    });
+
+    // Migrated CLI & TUI presets point to splash-8011, preserve user-owned fields, stay paired, and execute cleanly.
+    const cli = await providerService().getProviderById('coding-cli');
+    expect(cli).toMatchObject({
+      id: 'coding-cli',
+      name: 'My Coding Rig',
+      effort: 'high',
+      enabled: true,
+      splashBacked: true,
+      serviceId: 'splash-8011',
+      endpoint: 'http://127.0.0.1:8011/v1',
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8011', ANTHROPIC_MODEL: model },
+    });
+    expect(cli.unavailableReason).toBeUndefined();
+    expect(await composite.resolveDerivedProviderAvailability(cli)).toMatchObject({ enabled: true });
+    expect(await resolveProviderAndModel({ providerId: 'coding-cli' })).toMatchObject({
+      provider: { id: 'coding-cli', enabled: true, serviceId: 'splash-8011' },
+      selectedModel: model,
+    });
+
+    const tui = await providerService().getProviderById('coding-tui');
+    expect(tui).toMatchObject({
+      id: 'coding-tui',
+      name: 'My Coding Rig (TUI)',
+      method: 'tui',
+      type: 'tui',
+      effort: 'high',
+      enabled: true,
+      serviceId: 'splash-8011',
+      endpoint: 'http://127.0.0.1:8011/v1',
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8011', ANTHROPIC_MODEL: model },
+    });
+
+    // Verify CLI + TUI pair remains grouped together after migration.
+    const { providerModeGroups } = await import('../../lib/aiToolkit/internal/providerModes.js');
+    const allAfterMove = (await providerService().getAllProviders()).providers;
+    const codingGroup = providerModeGroups(allAfterMove).find((group) => group.some((p) => p.id === 'coding-cli'));
+    expect(codingGroup?.map((p) => p.id)).toEqual(['coding-cli', 'coding-tui']);
+
+    // Manually disabled preset migrated to splash-8011 while staying disabled.
+    const paused = await providerService().getProviderById('paused-splash');
+    expect(paused).toMatchObject({
+      id: 'paused-splash',
+      name: 'Paused Rig',
+      effort: 'low',
+      enabled: false,
+      serviceId: 'splash-8011',
+      endpoint: 'http://127.0.0.1:8011/v1',
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8011' },
+    });
+    expect(paused.unavailableReason).toBeUndefined();
+    await expect(resolveProviderAndModel({ providerId: 'paused-splash' })).rejects.toMatchObject({
+      status: 409,
+      code: 'PROVIDER_DISABLED',
+    });
+  });
+
+  it('leaves non-splashBacked derived presets and non-derived legacy presets untouched during port moves', async () => {
+    const model = 'inkling2-mini';
+    await syncSplashServiceInstances([{ port: 8010, name: 'Slot A', model }]);
+
+    // Derived preset WITHOUT splashBacked: true
+    await providerService().createProvider({
+      id: 'non-splash-derived',
+      name: 'Non-Splash Derived',
+      type: 'api',
+      endpoint: 'http://127.0.0.1:8010/v1',
+      apiKey: 'custom-key',
+      enabled: true,
+      serviceId: 'splash-8010',
+      harnessId: 'direct',
+      method: 'api',
+      defaultModel: 'custom-model',
+      models: ['custom-model'],
+      envVars: {},
+      secretEnvVars: [],
+    });
+    // Non-derived legacy preset (no harnessId / method / serviceId)
+    await providerService().createProvider({
+      id: 'legacy-manual-preset',
+      name: 'Legacy Manual',
+      type: 'cli',
+      command: 'claude',
+      args: ['--print'],
+      endpoint: 'http://127.0.0.1:8010/v1',
+      apiKey: '',
+      splashBacked: true,
+      enabled: true,
+      defaultModel: model,
+      models: [model],
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010' },
+      secretEnvVars: [],
+    });
+
+    let report = null;
+    await syncSplashServiceInstances(
+      [{ port: 8011, name: 'Slot A', model }],
+      {
+        disablePorts: [8010],
+        portMoves: [{ fromPort: 8010, toPort: 8011 }],
+        onPresetMigration: (r) => { report = r; },
+      },
+    );
+
+    expect(report).toEqual({ migratedPresetIds: [], skippedPresetIds: [] });
+    const onDisk = JSON.parse(await readFile(join(dataDir, 'providers.json'), 'utf8'));
+    expect(onDisk.providers['non-splash-derived']).toMatchObject({
+      serviceId: 'splash-8010',
+      endpoint: 'http://127.0.0.1:8010/v1',
+    });
+    expect(onDisk.providers['legacy-manual-preset']).toMatchObject({
+      endpoint: 'http://127.0.0.1:8010/v1',
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010' },
+    });
+    expect(onDisk.providers['legacy-manual-preset'].serviceId).toBeUndefined();
+  });
+
+  it('refuses to migrate presets when either the source or destination connection fails managed ownership checks', async () => {
+    const model = 'qwen4-35b-a3b';
+    // 1) Non-managed source on splash-8010
+    const userSplash = {
+      id: uuid(9),
+      revision: 1,
+      kind: 'splash',
+      label: 'External Splash',
+      slug: 'splash-8010',
+      definitionId: 'splash',
+      plan: 'local',
+      enabled: true,
+      credentialVia: 'stored',
+      transports: { openai: { baseUrl: 'http://127.0.0.1:8010/v1' }, anthropic: { baseUrl: 'http://127.0.0.1:8010' } },
+      credentials: { apiKey: 'user-secret' },
+      catalog: { state: 'known', models: [model] },
+    };
+    graphState.current.connections.push(structuredClone(userSplash));
+    await providerService().createProvider({
+      id: 'guarded-preset',
+      name: 'Guarded Preset',
+      type: 'cli',
+      command: 'claude',
+      args: ['--print'],
+      endpoint: 'http://127.0.0.1:8010/v1',
+      apiKey: '',
+      splashBacked: true,
+      enabled: true,
+      serviceId: 'splash-8010',
+      harnessId: 'claude',
+      method: 'cli',
+      defaultModel: model,
+      models: [model],
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010', ANTHROPIC_AUTH_TOKEN: 'splash', ANTHROPIC_MODEL: model },
+      secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
+    });
+
+    let report = null;
+    await syncSplashServiceInstances(
+      [{ port: 8011, name: 'New Managed Slot', model }],
+      {
+        disablePorts: [8010],
+        portMoves: [{ fromPort: 8010, toPort: 8011 }],
+        onPresetMigration: (r) => { report = r; },
+      },
+    );
+    expect(report).toEqual({ migratedPresetIds: [], skippedPresetIds: [] });
+    expect(graphState.current.connections.find((c) => c.slug === 'splash-8010')).toEqual(userSplash);
+    const onDisk1 = JSON.parse(await readFile(join(dataDir, 'providers.json'), 'utf8'));
+    expect(onDisk1.providers['guarded-preset'].serviceId).toBe('splash-8010');
+
+    // 2) Managed source on splash-8011 -> non-managed destination on splash-8012
+    const userDest = {
+      id: uuid(5),
+      revision: 1,
+      kind: 'api',
+      label: 'Custom OpenAI on splash-8012',
+      slug: 'splash-8012',
+      definitionId: 'openai',
+      plan: 'paid',
+      enabled: true,
+      credentialVia: 'stored',
+      transports: { openai: { baseUrl: 'https://api.openai.com/v1' } },
+      credentials: { apiKey: 'sk-user' },
+      catalog: { state: 'known', models: ['gpt-5'] },
+    };
+    graphState.current.connections.push(structuredClone(userDest));
+    await providerService().createProvider({
+      id: 'managed-source-preset',
+      name: 'Managed Source Preset',
+      type: 'cli',
+      command: 'claude',
+      args: ['--print'],
+      endpoint: 'http://127.0.0.1:8011/v1',
+      apiKey: '',
+      splashBacked: true,
+      enabled: true,
+      serviceId: 'splash-8011',
+      harnessId: 'claude',
+      method: 'cli',
+      defaultModel: model,
+      models: [model],
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8011', ANTHROPIC_AUTH_TOKEN: 'splash', ANTHROPIC_MODEL: model },
+      secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
+    });
+
+    let report2 = null;
+    await syncSplashServiceInstances(
+      [{ port: 8012, name: 'Blocked Dest', model }],
+      {
+        disablePorts: [8011],
+        portMoves: [{ fromPort: 8011, toPort: 8012 }],
+        onPresetMigration: (r) => { report2 = r; },
+      },
+    );
+    expect(report2).toEqual({ migratedPresetIds: [], skippedPresetIds: [] });
+    expect(graphState.current.connections.find((c) => c.slug === 'splash-8012')).toEqual(userDest);
+    const onDisk2 = JSON.parse(await readFile(join(dataDir, 'providers.json'), 'utf8'));
+    expect(onDisk2.providers['managed-source-preset'].serviceId).toBe('splash-8011');
+  });
+
+  it('migrates valid presets and reports skippedPresetIds when a derived preset cannot be re-derived on the new port', async () => {
+    const model = 'qwen4-35b-a3b';
+    await syncSplashServiceInstances([{ port: 8010, name: 'Slot A', model }]);
+
+    await providerService().createProvider({
+      id: 'valid-preset',
+      name: 'Valid Splash Preset',
+      type: 'cli',
+      command: 'claude',
+      args: ['--print'],
+      endpoint: 'http://127.0.0.1:8010/v1',
+      apiKey: '',
+      splashBacked: true,
+      enabled: true,
+      serviceId: 'splash-8010',
+      harnessId: 'claude',
+      method: 'cli',
+      defaultModel: model,
+      models: [model],
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010', ANTHROPIC_AUTH_TOKEN: 'splash', ANTHROPIC_MODEL: model },
+      secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
+    });
+    await providerService().createProvider({
+      id: 'broken-harness-preset',
+      name: 'Broken Harness Preset',
+      type: 'cli',
+      command: 'unknown-cli',
+      args: [],
+      endpoint: 'http://127.0.0.1:8010/v1',
+      apiKey: '',
+      splashBacked: true,
+      enabled: true,
+      serviceId: 'splash-8010',
+      harnessId: 'nonexistent-harness',
+      method: 'cli',
+      defaultModel: model,
+      models: [model],
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010' },
+      secretEnvVars: [],
+    });
+
+    let report = null;
+    await syncSplashServiceInstances(
+      [{ port: 8011, name: 'Slot A', model }],
+      {
+        disablePorts: [8010],
+        portMoves: [{ fromPort: 8010, toPort: 8011 }],
+        onPresetMigration: (r) => { report = r; },
+      },
+    );
+
+    expect(report).toEqual({
+      migratedPresetIds: ['valid-preset'],
+      skippedPresetIds: ['broken-harness-preset'],
+    });
+    const onDisk = JSON.parse(await readFile(join(dataDir, 'providers.json'), 'utf8'));
+    expect(onDisk.providers['valid-preset']).toMatchObject({
+      serviceId: 'splash-8011',
+      endpoint: 'http://127.0.0.1:8011/v1',
+    });
+    expect(onDisk.providers['broken-harness-preset']).toMatchObject({
+      serviceId: 'splash-8010',
+      endpoint: 'http://127.0.0.1:8010/v1',
+    });
+  });
 });

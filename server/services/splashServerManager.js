@@ -180,7 +180,7 @@ let splashConfigGeneration = 0;
 
 async function syncSplashTargetsToGraph(targets, options = {}) {
   const list = Array.isArray(targets) ? targets : [];
-  if (list.length === 0 && !options.reconcileAbsent && !(options.disablePorts?.length > 0)) return;
+  if (list.length === 0 && !options.reconcileAbsent && !(options.disablePorts?.length > 0) && !(options.portMoves?.length > 0)) return;
   try {
     const { syncSplashServiceInstances } = await import('./provider/providerServices.js');
     await syncSplashServiceInstances(list, options);
@@ -193,7 +193,7 @@ function describeSlotRecovery({ port, state, endpointState, endpointIndeterminat
   if (state === 'port-in-use') {
     if (endpointState === 'unrecognized' && !endpointIndeterminate) {
       return {
-        detail: `Another HTTP service is using port ${port}. PortOS will not stop it. Edit this instance to choose a free port (existing provider presets pointing to port ${port} will need to be updated), or remove the saved configuration.`,
+        detail: `Another HTTP service is using port ${port}. PortOS will not stop it. Edit this instance to choose a free port (linked Splash presets move automatically), or remove the saved configuration.`,
         startBlockedReason: `Port ${port} is in use by another process. Edit to reassign the port before starting.`,
         canEdit: true,
         canRemove: true,
@@ -414,12 +414,31 @@ export function saveSplashSlot(input) {
       return next;
     });
     splashConfigGeneration += 1;
+    let migration = { migratedPresetIds: [], skippedPresetIds: [] };
     await syncSplashTargetsToGraph(
       [{ port: slot.port, name: slot.name, model: slot.model }],
-      moving ? { disablePorts: [previousPort] } : {},
+      moving
+        ? {
+            disablePorts: [previousPort],
+            portMoves: [{ fromPort: previousPort, toPort: slot.port }],
+            onPresetMigration: (report) => {
+              migration = {
+                migratedPresetIds: Array.isArray(report?.migratedPresetIds) ? report.migratedPresetIds : [],
+                skippedPresetIds: Array.isArray(report?.skippedPresetIds) ? report.skippedPresetIds : [],
+              };
+            },
+          }
+        : {},
     );
     emitToOperators('providers:changed');
-    return { slot };
+    return moving
+      ? {
+          slot,
+          migratedPresets: migration.migratedPresetIds.length,
+          migratedPresetIds: migration.migratedPresetIds,
+          skippedPresetIds: migration.skippedPresetIds,
+        }
+      : { slot };
   });
 }
 
