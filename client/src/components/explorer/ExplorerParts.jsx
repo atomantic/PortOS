@@ -17,8 +17,8 @@ export const explorePrimaryClass = 'port-btn port-btn-primary min-h-11 gap-1.5';
 export const exploreIconClass = 'h-11 w-11 shrink-0 inline-flex items-center justify-center rounded-full text-gray-300 hover:bg-port-border/60 hover:text-white disabled:opacity-40';
 export const exploreSendClass = 'h-11 w-11 shrink-0 inline-flex items-center justify-center rounded-full bg-port-accent text-port-on-accent hover:bg-port-accent/80 disabled:opacity-40';
 export const exploreBarClass = 'flex items-end gap-1.5';
-export const exploreBarFieldClass = 'min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-port-border bg-port-bg px-4 py-2.5 text-sm text-white focus:border-port-accent focus:outline-none';
-export const exploreFieldClass = 'w-full rounded border border-port-border bg-port-bg p-2 text-sm text-white focus:border-port-accent focus:outline-none';
+export const exploreBarFieldClass = 'min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-port-border bg-port-bg px-4 py-2.5 text-sm text-white focus:border-port-accent focus:outline-hidden';
+export const exploreFieldClass = 'w-full rounded border border-port-border bg-port-bg p-2 text-sm text-white focus:border-port-accent focus:outline-hidden';
 
 const aspect = (node) => (node.width && node.height ? { aspectRatio: `${node.width} / ${node.height}` } : undefined);
 
@@ -34,7 +34,7 @@ export function ExplorerTile({ node, caption, badge, onPick, round }) {
   return (
     <li className="min-w-0 space-y-1">
       <Link to={explorePath(node.filename)} aria-label={text ? `Explore: ${text}` : 'Explore this image'} title={text || undefined}
-        className="group relative block overflow-hidden rounded-2xl bg-port-card transition-transform duration-150 hover:scale-[1.02] focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent">
+        className="group relative block overflow-hidden rounded-2xl bg-port-card transition-transform duration-150 hover:scale-[1.02] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent">
         <MediaImage thumbnail src={imageSrc(node.filename)} alt={text || 'Explored option'} loading="lazy" style={aspect(node)} className="w-full object-cover" />
         {badge > 0 && <span className="port-media-overlay absolute right-2 top-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]">
           <GitBranch size={11} aria-hidden="true" /> {badge}</span>}

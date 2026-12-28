@@ -140,7 +140,7 @@ function ConfigField({ checkId, field, value, disabled, onCommit }) {
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={commitOnEnter}
-        className="w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-gray-100 focus:border-port-accent focus:outline-none disabled:opacity-50"
+        className="w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-gray-100 focus:border-port-accent focus:outline-hidden disabled:opacity-50"
       />
       {field.help ? <p className="text-[11px] text-gray-500">{field.help}</p> : null}
     </div>
@@ -227,7 +227,7 @@ function EditorialCheckCard({
             disabled={saving}
             aria-label={`Severity for ${check.label}`}
             onChange={(e) => onSeveritySave(check.id, e.target.value || null)}
-            className="rounded border border-port-border bg-port-bg px-1.5 py-0.5 text-[11px] text-gray-100 focus:border-port-accent focus:outline-none disabled:opacity-50"
+            className="rounded border border-port-border bg-port-bg px-1.5 py-0.5 text-[11px] text-gray-100 focus:border-port-accent focus:outline-hidden disabled:opacity-50"
           >
             <option value="">Default ({check.severityDefault})</option>
             {SEVERITY_LEVELS.map((level) => (

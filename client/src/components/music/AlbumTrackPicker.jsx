@@ -81,7 +81,7 @@ export default function AlbumTrackPicker({ open, tracks = [], loadState = 'ready
             placeholder="Search by title or artist…"
             disabled={loadState !== 'ready'}
             autoFocus
-            className="w-full pl-9 pr-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent"
+            className="w-full pl-9 pr-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent"
           />
         </div>
       </div>

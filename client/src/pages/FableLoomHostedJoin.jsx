@@ -439,7 +439,7 @@ export default function FableLoomHostedJoin() {
             aria-describedby={textInput.length > MAX_TEXT_CHARACTERS ? 'hosted-text-count hosted-text-limit-error' : 'hosted-text-count'}
             aria-invalid={textInput.length > MAX_TEXT_CHARACTERS}
             disabled={controlsDisabled}
-            className="flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-xs text-port-text placeholder:text-port-text-muted focus:outline-none focus:border-port-accent"
+            className="flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-xs text-port-text placeholder:text-port-text-muted focus:outline-hidden focus:border-port-accent"
           />
           <button
             type="submit"

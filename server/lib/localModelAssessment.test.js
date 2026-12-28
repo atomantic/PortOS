@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   ASSESSMENT_INTENTS,
-  FIT_VERDICTS,
   classifyFitVerdict,
   classifySampleFailure,
   explainAssessment,
@@ -84,8 +83,9 @@ describe('classifyFitVerdict', () => {
   });
 
   it('only ever emits documented verdicts', () => {
+    const documentedVerdicts = ['fits', 'does-not-fit', 'incompatible', 'unknown'];
     const cases = [[], [okSample(1, 1)], [failSample(1, 'oom')], [failSample(1, 'unsupported')], [failSample(1, '?')]];
-    for (const samples of cases) expect(FIT_VERDICTS).toContain(classifyFitVerdict(samples));
+    for (const samples of cases) expect(documentedVerdicts).toContain(classifyFitVerdict(samples));
   });
 });
 

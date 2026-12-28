@@ -47,7 +47,7 @@ export function normalizeBrowserConfig(config) {
   return next;
 }
 
-export function isMacAppBundlePath(value) {
+function isMacAppBundlePath(value) {
   if (!isNonBlankStr(value)) return false;
   return /(^|[/\\])[^/\\]+\.app[/\\]?$/i.test(value.trim());
 }

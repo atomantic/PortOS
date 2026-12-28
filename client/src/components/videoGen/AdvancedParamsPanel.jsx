@@ -3,7 +3,7 @@ import VideoTimingChainingFields from './VideoTimingChainingFields.jsx';
 import VideoSamplerMemoryFields from './VideoSamplerMemoryFields.jsx';
 import VideoConditioningAudioFields from './VideoConditioningAudioFields.jsx';
 
-const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50';
+const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50';
 
 // Shared by Video Gen and the retry editor. Each caller owns its draft values.
 export default function AdvancedParamsPanel({ mode, currentModel, timing, samplerMemory, conditioningAudio, timingSection = "all" }) {

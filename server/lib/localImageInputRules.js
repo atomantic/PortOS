@@ -11,12 +11,12 @@ import { IMAGE_RUNTIME } from './image/imageRuntimeRemedies.js';
 
 export const DEFAULT_LOCAL_IMAGE_DIMENSION = 1024;
 
-export const MINIMAX_H3_IMAGE_MAX_REFERENCES = 16;
+const MINIMAX_H3_IMAGE_MAX_REFERENCES = 16;
 export const MINIMAX_H3_IMAGE_STEPS = 6;
 // The adapter renders on a 32px-aligned same-aspect canvas (enlarged below
 // 2048x2048) and resizes back, so any size inside the image route's own pixel
 // cap works; only the release's 1:3 to 3:1 aspect range is a real limit.
-export const MINIMAX_H3_IMAGE_MAX_ASPECT = 3;
+const MINIMAX_H3_IMAGE_MAX_ASPECT = 3;
 
 const FLUX2_MAX_REFERENCES = 4;
 const FLUX3_MAX_REFERENCES = 10;

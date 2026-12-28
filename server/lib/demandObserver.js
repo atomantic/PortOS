@@ -7,7 +7,7 @@
  * volatile-key signature stripping, and connected-socket broadcasts.
  */
 
-export const DEFAULT_VOLATILE_KEYS = Object.freeze([
+const DEFAULT_VOLATILE_KEYS = Object.freeze([
   'timestamp',
   'checkedAt',
   'responseTime',

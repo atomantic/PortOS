@@ -216,6 +216,21 @@ describe('retentionForEntry — 90-day retention %', () => {
     ] };
     expect(retentionForEntry(entry, now)).toMatchObject({ reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 });
   });
+  it('supports scheduledOnly option to exclude 3-day refresh retries and ambiguous legacy records', () => {
+    const entry = {
+      reviewHistory: [
+        { date: new Date(now.getTime() - 20 * DAY).toISOString(), passed: true, stage: 0, intervalDays: 7 },
+        { date: new Date(now.getTime() - 10 * DAY).toISOString(), passed: false, stage: 0, intervalDays: 7 },
+        { date: new Date(now.getTime() - 7 * DAY).toISOString(), passed: true, refresh: true, intervalDays: REFRESH_INTERVAL_DAYS },
+      ],
+    };
+    expect(retentionForEntry(entry, now)).toMatchObject({ reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 });
+    expect(retentionForEntry(entry, now, undefined, { scheduledOnly: true })).toEqual({
+      reviewsTaken: 2,
+      reviewsPassed: 1,
+      retentionPct: 50,
+    });
+  });
 });
 
 describe('applySessionToReviewSchedule — session sync', () => {
@@ -409,8 +424,12 @@ describe('getRetentionReport', () => {
     expect(report).toMatchObject({
       trackedCount: 0,
       dueCount: 0,
+      reviewsTaken: 0,
+      reviewsPassed: 0,
       retentionPct: null,
       states: { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 },
+      refresh: { reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
     });
     expect(report.stages).toEqual([
       { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
@@ -495,7 +514,60 @@ describe('getRetentionReport', () => {
     ]);
   });
 
-  it('excludes 3-day refresh attempts from 7/30/90 buckets while retaining them in overall retention', async () => {
+  it('computes headline retention strictly from scheduled stages and separates 3-day refresh retries', async () => {
+    const now = new Date('2026-12-27T00:00:00.000Z');
+    await applySessionToReviewSchedule({
+      masteredSkills: [
+        skill({ skillId: 'skill-a' }),
+        skill({ skillId: 'skill-b' }),
+        skill({ skillId: 'skill-c' }),
+      ],
+      now: new Date(now.getTime() - 30 * DAY),
+    });
+    // 3 scheduled 7d reviews (2 passed, 1 failed) + 2 passed 3-day refresh retries in window.
+    store.skills['skill-a'].reviewHistory = [
+      { date: new Date(now.getTime() - 20 * DAY).toISOString(), passed: true, stage: 0, intervalDays: 7 },
+    ];
+    store.skills['skill-b'].reviewHistory = [
+      { date: new Date(now.getTime() - 18 * DAY).toISOString(), passed: true, stage: 0, intervalDays: 7 },
+      { date: new Date(now.getTime() - 10 * DAY).toISOString(), passed: true, refresh: true, intervalDays: REFRESH_INTERVAL_DAYS },
+    ];
+    store.skills['skill-c'].reviewHistory = [
+      { date: new Date(now.getTime() - 15 * DAY).toISOString(), passed: false, stage: 0, intervalDays: 7 },
+      { date: new Date(now.getTime() - 12 * DAY).toISOString(), passed: true, refresh: true, intervalDays: REFRESH_INTERVAL_DAYS },
+    ];
+
+    const report = await getRetentionReport(now);
+    expect(report.reviewsTaken).toBe(3);
+    expect(report.reviewsPassed).toBe(2);
+    expect(report.retentionPct).toBe(67);
+    expect(report.refresh).toEqual({ reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 });
+    expect(report.unattributed).toEqual({ reviewsTaken: 0, reviewsPassed: 0 });
+    expect(report.stages[0]).toMatchObject({ intervalDays: 7, reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 });
+    // Per-skill retention matches scheduled-only semantics (skill-c failed its 7d check; refresh pass does not inflate it).
+    expect(report.skills.find(s => s.skillId === 'skill-c')?.retentionPct).toBe(0);
+  });
+
+  it('returns null headline retention when only 3-day refresh retries exist in the 90-day window', async () => {
+    const masteredAt = new Date('2026-01-01T00:00:00.000Z');
+    const day7 = new Date(masteredAt.getTime() + 7 * DAY); // outside window once now = day100
+    const day10 = new Date(day7.getTime() + REFRESH_INTERVAL_DAYS * DAY); // inside 90d window of day100
+    const now = new Date(masteredAt.getTime() + 100 * DAY);
+
+    await applySessionToReviewSchedule({ masteredSkills: [skill({ skillId: 'refresh-only' })], now: masteredAt });
+    await applySessionToReviewSchedule({ reviewResults: [{ skillId: 'refresh-only', passed: false }], now: day7 });
+    await applySessionToReviewSchedule({ reviewResults: [{ skillId: 'refresh-only', passed: true }], now: day10 });
+
+    const report = await getRetentionReport(now);
+    expect(report.reviewsTaken).toBe(0);
+    expect(report.reviewsPassed).toBe(0);
+    expect(report.retentionPct).toBeNull();
+    expect(report.skills[0].retentionPct).toBeNull();
+    expect(report.refresh).toEqual({ reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 });
+    expect(report.unattributed).toEqual({ reviewsTaken: 0, reviewsPassed: 0 });
+  });
+
+  it('excludes 3-day refresh attempts from 7/30/90 buckets and headline retention while reporting them in refresh', async () => {
     const masteredAt = new Date('2026-01-01T00:00:00.000Z');
     const day7 = new Date(masteredAt.getTime() + 7 * DAY);
     const day37 = new Date(day7.getTime() + 30 * DAY);
@@ -533,8 +605,13 @@ describe('getRetentionReport', () => {
 
     const report = await getRetentionReport(now);
     expect(report.trackedCount).toBe(2);
-    // Both skills have 1 failed 90d check + 1 passed 3d refresh inside the 90d window → 50% overall.
-    expect(report.retentionPct).toBe(50);
+    // Both skills have 1 failed 90d scheduled check inside the 90d window → 0% scheduled headline;
+    // the 2 passed 3d refresh retries are reported in `refresh`.
+    expect(report.reviewsTaken).toBe(2);
+    expect(report.reviewsPassed).toBe(0);
+    expect(report.retentionPct).toBe(0);
+    expect(report.refresh).toEqual({ reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 });
+    expect(report.unattributed).toEqual({ reviewsTaken: 0, reviewsPassed: 0 });
     // The 3d refresh retries must NOT pollute the 7d bucket; tracked counts reflect each skill's stored stage.
     expect(report.stages).toEqual([
       { stage: 0, intervalDays: 7, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
@@ -547,7 +624,10 @@ describe('getRetentionReport', () => {
     await applySessionToReviewSchedule({ reviewResults: [{ skillId: 'refresh-recorded', passed: true }], now: day137 });
 
     const afterRecoveryCheck = await getRetentionReport(new Date(day137.getTime() + DAY));
-    expect(afterRecoveryCheck.retentionPct).toBe(60);
+    expect(afterRecoveryCheck.reviewsTaken).toBe(3);
+    expect(afterRecoveryCheck.reviewsPassed).toBe(1);
+    expect(afterRecoveryCheck.retentionPct).toBe(33);
+    expect(afterRecoveryCheck.refresh).toEqual({ reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 });
     expect(afterRecoveryCheck.stages).toEqual([
       { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 },
       { stage: 1, intervalDays: 30, tracked: 2, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
@@ -555,7 +635,7 @@ describe('getRetentionReport', () => {
     ]);
   });
 
-  it('preserves pre-upgrade refresh-to-30d stage attribution for metadata-less histories and excludes ambiguous post-refresh entries', async () => {
+  it('preserves pre-upgrade refresh-to-30d stage attribution for metadata-less histories and tracks ambiguous post-refresh entries as unattributed', async () => {
     const masteredAt = new Date('2026-01-01T00:00:00.000Z');
     const day7 = new Date(masteredAt.getTime() + 7 * DAY);
     const day37 = new Date(day7.getTime() + 30 * DAY);
@@ -603,9 +683,13 @@ describe('getRetentionReport', () => {
 
     const report = await getRetentionReport(now);
     expect(report.trackedCount).toBe(2);
-    // Both skills have 3 in-window reviews (1 fail + 2 passes) -> 4/6 = 67% overall.
-    expect(report.retentionPct).toBe(67);
-    // day160 (30d after refresh) attributes to the 30d bucket (NOT 7d); day132 (< 7d) is excluded as ambiguous.
+    // Scheduled reviews: 1 passed 30d + 2 failed 90d -> 1/3 = 33%; 2 passed refresh retries; 1 passed unattributed.
+    expect(report.reviewsTaken).toBe(3);
+    expect(report.reviewsPassed).toBe(1);
+    expect(report.retentionPct).toBe(33);
+    expect(report.refresh).toEqual({ reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 });
+    expect(report.unattributed).toEqual({ reviewsTaken: 1, reviewsPassed: 1 });
+    // day160 (30d after refresh) attributes to the 30d bucket (NOT 7d); day132 (< 7d) is counted in unattributed.
     expect(report.stages).toEqual([
       { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
       { stage: 1, intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 },
@@ -613,16 +697,16 @@ describe('getRetentionReport', () => {
     ]);
   });
 
-  it('does not invent stage intervals for truncated legacy history while still identifying post-failure recovery', async () => {
+  it('does not invent stage intervals for truncated legacy history while tracking unattributed and post-failure refresh counts', async () => {
     const now = new Date('2026-07-15T00:00:00.000Z');
     const day1 = new Date(now.getTime() - 20 * DAY).toISOString();
     const day2 = new Date(now.getTime() - 10 * DAY).toISOString();
     const day3 = new Date(now.getTime() - 7 * DAY).toISOString();
 
     // Truncated legacy history (reviewsTaken > reviewHistory.length):
-    // - day1 (pass): unknown prior stage -> ambiguous, excluded from 7/30/90 buckets
-    // - day2 (fail): unknown prior stage -> ambiguous, excluded from 7/30/90 buckets, sets needs-refresh
-    // - day3 (pass): recovery after day2 failure -> excluded from 7/30/90 buckets
+    // - day1 (pass): unknown prior stage -> unattributed
+    // - day2 (fail): unknown prior stage -> unattributed, sets needs-refresh
+    // - day3 (pass): recovery after day2 failure -> refresh
     store.skills['legacy-truncated'] = {
       ...defaultReviewEntry(skill({ skillId: 'legacy-truncated' }), new Date('2025-01-01T00:00:00.000Z')),
       reviewStage: 1,
@@ -639,8 +723,12 @@ describe('getRetentionReport', () => {
     };
 
     const report = await getRetentionReport(now);
-    // Overall retention still includes all 3 in-window reviews (2 passed / 3 taken = 67%).
-    expect(report.retentionPct).toBe(67);
+    // No scheduled reviews in window -> headline retention is null; ambiguous and refresh entries remain accounted for.
+    expect(report.reviewsTaken).toBe(0);
+    expect(report.reviewsPassed).toBe(0);
+    expect(report.retentionPct).toBeNull();
+    expect(report.refresh).toEqual({ reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 });
+    expect(report.unattributed).toEqual({ reviewsTaken: 2, reviewsPassed: 1 });
     expect(report.stages).toEqual([
       { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
       { stage: 1, intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },

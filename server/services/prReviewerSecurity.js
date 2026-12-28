@@ -39,9 +39,9 @@ import { screenUntrustedContent } from './untrustedContent.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { firstLine, trimTo } from '../lib/textUtils.js';
 
-export const SECURITY_SCAN_MAX_OPEN_PRS = 200;
-export const SECURITY_SCAN_MAX_DIFF_CHARS = MODEL_ABUSE_GUARD_MAX_INPUT_CHARS;
-export const SECURITY_SCAN_MAX_REPORT_CHARS = 100_000;
+const SECURITY_SCAN_MAX_OPEN_PRS = 200;
+const SECURITY_SCAN_MAX_DIFF_CHARS = MODEL_ABUSE_GUARD_MAX_INPUT_CHARS;
+const SECURITY_SCAN_MAX_REPORT_CHARS = 100_000;
 const MAX_LINKED_ISSUES = 50;
 
 const failure = (code, extra = {}) => ({ ok: false, passed: false, code, ...extra });
@@ -66,7 +66,7 @@ function issueNumbersFromText(value, repoFullName) {
   return [...numbers].sort((a, b) => a - b);
 }
 
-export function extractLinkedIssueNumbers(pr, repoFullName) {
+function extractLinkedIssueNumbers(pr, repoFullName) {
   return [...new Set([
     ...issueNumbersFromText(pr?.title, repoFullName),
     ...issueNumbersFromText(pr?.body, repoFullName),

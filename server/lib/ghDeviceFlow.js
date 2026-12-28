@@ -23,7 +23,7 @@ const TOKEN_ENV_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITH
 const STDERR_LIMIT = 16 * 1024;
 
 /** `{ code, url }` once gh has printed both, else null. */
-export function parseGhDeviceCode(stderr) {
+function parseGhDeviceCode(stderr) {
   const code = DEVICE_CODE_RE.exec(stderr)?.[1];
   const url = DEVICE_URL_RE.exec(stderr)?.[1];
   return code && url ? { code, url } : null;

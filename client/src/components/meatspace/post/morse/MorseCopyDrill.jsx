@@ -305,7 +305,7 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
         onKeyDown={onKey}
         readOnly={verdictOpen}
         autoFocus
-        className={`w-full px-4 py-3 bg-port-bg border rounded-lg text-white text-center font-mono text-lg uppercase tracking-widest outline-none ${verdictOpen ? 'border-port-border/50 opacity-60' : 'border-port-border focus:border-port-accent'}`}
+        className={`w-full px-4 py-3 bg-port-bg border rounded-lg text-white text-center font-mono text-lg uppercase tracking-widest outline-hidden ${verdictOpen ? 'border-port-border/50 opacity-60' : 'border-port-border focus:border-port-accent'}`}
         placeholder="????"
         aria-label="Decoded characters"
       />

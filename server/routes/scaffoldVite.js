@@ -1,20 +1,13 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { atomicWrite, ensureDir, ensureDirs, PATHS } from '../lib/fileUtils.js';
-import { CORS_SNIPPET, buildDevRunnerSnippet } from '../lib/scaffoldSnippets.js';
-
-// Generated apps use Vite's official React plugin; PortOS's own client uses
-// client/vite.react.js. 6.x declares a vite ^8 peer range, and
-// scaffoldVite.test.js fails when client/package.json moves to another Vite
-// major, so both ranges change together.
-const REACT_PLUGIN_RANGE = '^6.3.0';
+import { atomicWrite, ensureDir, ensureDirs } from '../lib/fileUtils.js';
+import { CORS_SNIPPET, buildDevRunnerSnippet, readScaffoldVersions } from '../lib/scaffoldSnippets.js';
 
 // The template is owned here so scaffolding never downloads and runs an unpinned generator.
 export async function scaffoldVite({ repoPath, dirName, template, uiPort, apiPort, addStep }) {
   const withExpress = template === 'vite-express';
   // Generated apps start on the React and Vite versions PortOS itself pins and reviews.
-  const client = JSON.parse(await readFile(join(PATHS.root, 'client', 'package.json'), 'utf-8'));
-  const caret = (deps, name) => `^${deps[name]}`;
+  const versions = await readScaffoldVersions();
 
   const pkg = {
     name: dirName,
@@ -28,13 +21,13 @@ export async function scaffoldVite({ repoPath, dirName, template, uiPort, apiPor
       ...(withExpress && { server: 'node server/index.js', 'dev:all': 'node scripts/dev.js' })
     },
     dependencies: {
-      react: caret(client.dependencies, 'react'),
-      'react-dom': caret(client.dependencies, 'react-dom'),
-      ...(withExpress && { express: '^4.21.2' })
+      react: versions.react,
+      'react-dom': versions.reactDom,
+      ...(withExpress && { express: versions.express })
     },
     devDependencies: {
-      '@vitejs/plugin-react': REACT_PLUGIN_RANGE,
-      vite: caret(client.devDependencies, 'vite')
+      '@vitejs/plugin-react': versions.reactPlugin,
+      vite: versions.vite
     }
   };
 

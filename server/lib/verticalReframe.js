@@ -1,9 +1,9 @@
 /** "Make it vertical": ratio table, 720-wide target size and the blurred-fill ffmpeg graph that re-frames a landscape clip onto a tall canvas without cropping it. */
 
-export const VERTICAL_REFRAME_WIDTH = 720;
+const VERTICAL_REFRAME_WIDTH = 720;
 
 // Output ratios, tallest first. `w`/`h` are the ratio terms, not pixels.
-export const VERTICAL_RATIOS = Object.freeze({
+const VERTICAL_RATIOS = Object.freeze({
   '9:16': Object.freeze({ w: 9, h: 16 }),
   '4:5': Object.freeze({ w: 4, h: 5 }),
   '1:1': Object.freeze({ w: 1, h: 1 }),

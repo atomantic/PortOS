@@ -5,6 +5,7 @@
  */
 import { runCliBounded } from './runCliBounded.js';
 import { parseFilesystemStats } from './fileCore.js';
+import { createForgeListCache } from './github/forgeListCache.js';
 
 const CAPACITY_SCRIPT = `ObjC.import("Foundation");
 function run(paths) {
@@ -16,9 +17,15 @@ function run(paths) {
   }));
 }`;
 
-export async function readMacAvailableCapacity(paths, { platform = process.platform, run = runCliBounded } = {}) {
+/** Health reads repeat faster than the capacity changes, and each read starts a process. Reuse one
+ * reading per path set for this long, and share a read still in flight. Write admission and disk
+ * reserves stay on statfs, so this window never reaches them.
+ */
+const MAC_CAPACITY_REUSE_MS = 15_000;
+const macCapacityReadings = createForgeListCache({ ttlMs: MAC_CAPACITY_REUSE_MS });
+
+async function measureMacAvailableCapacity(paths, run) {
   const unavailable = paths.map(() => null);
-  if (platform !== 'darwin') return unavailable;
   try {
     const result = await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', CAPACITY_SCRIPT, '--', ...paths], { timeoutMs: 3000 });
     if (result.code !== 0) return unavailable;
@@ -28,6 +35,17 @@ export async function readMacAvailableCapacity(paths, { platform = process.platf
   } catch {
     return unavailable;
   }
+}
+
+export async function readMacAvailableCapacity(paths, { platform = process.platform, run = runCliBounded } = {}) {
+  const unavailable = paths.map(() => null);
+  if (platform !== 'darwin') return unavailable;
+  return [...await macCapacityReadings.get(paths.join('\0'), () => measureMacAvailableCapacity(paths, run))];
+}
+
+/** Forget every reading, so the next read starts its own process. Tests use this between cases. */
+export function resetMacAvailableCapacityReadings() {
+  macCapacityReadings.clear();
 }
 
 /** Preserve the low-level measurement separately; only the reporting estimate

@@ -23,7 +23,7 @@ import { isRecallMatch, normalizeRecall, recallableWords, recallForms } from '..
 
 // Verdict container shared by the three answer-driven modes: it stays mounted for the whole question so the polite live region exists before its text changes, and takes focus (tabIndex -1, never a button) when the answer is submitted so keyboard focus is not dropped to <body>.
 const VERDICT_REGION_PROPS = { role: 'status', 'aria-live': 'polite', tabIndex: -1 };
-const VERDICT_REGION_CLASS = 'outline-none';
+const VERDICT_REGION_CLASS = 'outline-hidden';
 
 /**
  * Route-facing entry point: resolves `itemId` to a memory item, then renders the
@@ -164,6 +164,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   });
   const [spacedChunkIdx, setSpacedChunkIdx] = useState(0);
   const [spacedLineIdx, setSpacedLineIdx] = useState(0);
+  const [hintRevealed, setHintRevealed] = useState(false);
 
   const lines = item.content?.lines || [];
   const chunks = item.content?.chunks || [];
@@ -231,6 +232,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
         setSpacedLineIdx(0);
         setAnswer('');
         setShowResult(null);
+        setHintRevealed(false);
       }
     } else if (mode === 'sequence' && !lines[currentIdx + 1]) {
       finishSequence();
@@ -455,6 +457,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     // A due recall check runs without hints: it measures what comes back unaided.
     const hintLevel = spotCheckDue ? 3 : currentChunk.hintLevel;
     const hintText = generateHint(currentLine.text, hintLevel);
+    const canShowHint = !spotCheckDue && !showResult && hintText != null && !hintRevealed;
 
     return (
       <div className="space-y-6 max-w-2xl">
@@ -491,8 +494,19 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
             </div>
           )}
 
-          <div className="text-gray-400 text-xs mb-2 uppercase tracking-wide">Recall this line:</div>
-          {hintText && <div className="text-gray-600 text-sm font-mono mb-3">{hintText}</div>}
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="text-gray-400 text-xs uppercase tracking-wide">Recall this line:</div>
+            {canShowHint && (
+              <button
+                type="button"
+                onClick={() => { setHintRevealed(true); inputRef.current?.focus(); }}
+                className="port-btn port-btn-secondary pointer-coarse:min-h-11 px-3 py-1.5 text-xs"
+              >
+                Show hint
+              </button>
+            )}
+          </div>
+          {hintRevealed && hintText && <div className="text-port-text-muted text-sm font-mono mb-3">{hintText}</div>}
 
           <div ref={verdictRef} {...VERDICT_REGION_PROPS} className={VERDICT_REGION_CLASS}>
             {showResult && (
@@ -516,7 +530,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
               onChange={e => setAnswer(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleCheckSpacedAnswer(currentLine.text, currentChunk); } }}
               placeholder="Type the line..."
-              className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none resize-none"
+              className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden resize-none"
               rows={2}
             />
           )}
@@ -664,7 +678,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
               onChange={e => setAnswer(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleCheckSequenceAnswer(expectedLine.text); } }}
               placeholder="Type the next line..."
-              className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none resize-none"
+              className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden resize-none"
               rows={2}
             />
           )}
@@ -748,7 +762,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
                 onKeyDown={e => { if (e.key === 'Enter') handleCheckFillBlank(blankWords); }}
                 placeholder={`${blankWords.length} word${blankWords.length > 1 ? 's' : ''} missing...`}
                 aria-label="Missing words"
-                className="w-full bg-port-bg border border-port-border rounded px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
+                className="w-full bg-port-bg border border-port-border rounded px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
               />
             </div>
           )}
@@ -864,8 +878,8 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   }
 
   function handleCheckSpacedAnswer(expected, { id: chunkId, hintLevel }, skipped = false) {
-    // Say when a hint was on screen: the server never counts that as unaided recall.
-    const hintUsed = !spotCheckDue && generateHint(expected, hintLevel) != null;
+    // Say when a hint was revealed on screen: the server never counts that as unaided recall.
+    const hintUsed = !spotCheckDue && hintRevealed && generateHint(expected, hintLevel) != null;
     const result = { ...checkSpacedAnswer(answer, expected, chunkId, skipped), ...(hintUsed ? { hintUsed } : {}) };
     setResults(prev => [...prev, result]);
     setShowResult(result.correct ? 'correct' : 'wrong');
@@ -911,6 +925,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
     }
     setAnswer('');
     setShowResult(null);
+    setHintRevealed(false);
   }
 
   async function savePractice(practiceMode, practiceResults) {

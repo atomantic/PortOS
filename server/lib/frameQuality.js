@@ -26,8 +26,8 @@ export const MAX_CANDIDATES = Math.round(TAIL_WINDOW_SECONDS * CANDIDATE_FPS);
 
 // Gradient variance that maps to a focus of 1.0. Real sharp frames land in the
 // low thousands, so this leaves headroom without clamping ordinary content.
-export const FOCUS_SCALE = 20000;
-export const EXPOSURE_WEIGHT = 0.6;
+const FOCUS_SCALE = 20000;
+const EXPOSURE_WEIGHT = 0.6;
 export const RECENCY_WEIGHT = 0.15;
 
 // Gradient variance below which a frame carries no signal (solid fill, fully faded, empty decode).

@@ -89,12 +89,12 @@ function BibleEntryEditor({ label, entries, onChange, idPlaceholder, busy }) {
           <input
             type="text" value={entry.id} disabled={busy} onChange={(e) => update(i, { id: e.target.value })}
             placeholder={idPlaceholder} aria-label={`${label} id`}
-            className="w-28 shrink-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+            className="w-28 shrink-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
           />
           <input
             type="text" value={entry.descriptor} disabled={busy} onChange={(e) => update(i, { descriptor: e.target.value })}
             placeholder={CREATIVE_COPY.visualDescriptorPlaceholder} aria-label={`${label} descriptor`}
-            className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+            className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
           />
           <button type="button" onClick={() => remove(i)} disabled={busy} aria-label={`Remove ${label} entry`} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-error disabled:opacity-50">
             <Trash2 className="w-3.5 h-3.5" />
@@ -117,7 +117,7 @@ function SceneEditor({ scene, onChange, onRemove, busy }) {
           id={`scene-location-${scene.key}`} type="text" value={scene.location}
           onChange={(e) => onChange({ ...scene, location: e.target.value })}
           disabled={busy} placeholder="location id (matches a Locations bible entry)"
-          className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+          className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
         />
         <button type="button" onClick={onRemove} disabled={busy} aria-label="Remove scene" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-error disabled:opacity-50">
           <Trash2 className="w-3.5 h-3.5" />
@@ -129,7 +129,7 @@ function SceneEditor({ scene, onChange, onRemove, busy }) {
             <select
               value={line.type} onChange={(e) => updateLine(i, { type: e.target.value })} disabled={busy}
               aria-label="Line type"
-              className="w-20 shrink-0 bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+              className="w-20 shrink-0 bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
             >
               <option value="action">Action</option>
               <option value="dialogue">Dialogue</option>
@@ -138,13 +138,13 @@ function SceneEditor({ scene, onChange, onRemove, busy }) {
               <input
                 type="text" value={line.speaker} onChange={(e) => updateLine(i, { speaker: e.target.value })}
                 disabled={busy} placeholder="speaker id" aria-label="Speaker id"
-                className="w-24 shrink-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+                className="w-24 shrink-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
               />
             )}
             <input
               type="text" value={line.text} onChange={(e) => updateLine(i, { text: e.target.value })}
               disabled={busy} placeholder={line.type === 'dialogue' ? 'what they say' : 'what happens'} aria-label="Line text"
-              className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+              className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
             />
             <button type="button" onClick={() => removeLine(i)} disabled={busy} aria-label="Remove line" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-error disabled:opacity-50">
               <Trash2 className="w-3.5 h-3.5" />
@@ -193,7 +193,7 @@ function ClipPreviewCard({ clip, result, framing, onFramingChange, busy }) {
             id={`framing-${clipFramingKey(clip)}`} type="text" value={framing} disabled={busy}
             onChange={(e) => onFramingChange(e.target.value)}
             placeholder="e.g. close-up on Mara's face"
-            className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+            className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
           />
         </div>
       )}
@@ -364,7 +364,7 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
           id="episode-style-descriptor" type="text" value={styleDescriptor} disabled={busy}
           onChange={(e) => setStyleDescriptor(e.target.value)}
           placeholder="e.g. gritty 35mm noir, high contrast"
-          className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+          className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
         />
       </div>
 
@@ -391,7 +391,7 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
         <label htmlFor="episode-backend" className="text-[11px] font-medium text-gray-400 shrink-0">Backend</label>
         <select
           id="episode-backend" value={backend} disabled={busy} onChange={(e) => setBackend(e.target.value)}
-          className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+          className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
         >
           {CONTINUOUS_VIDEO_BACKENDS.map((b) => <option key={b} value={b}>{b}</option>)}
         </select>
@@ -448,7 +448,7 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
                 type="button"
                 onClick={handleCancel}
                 disabled={canceling}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-port-error/50 text-xs text-port-error hover:bg-port-error/10 focus:outline-none focus:ring-1 focus:ring-port-error disabled:opacity-50 shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-port-error/50 text-xs text-port-error hover:bg-port-error/10 focus:outline-hidden focus:ring-1 focus:ring-port-error disabled:opacity-50 shrink-0"
               >
                 {canceling ? <Loader2 className="w-3 h-3 animate-spin" /> : <Square className="w-3 h-3" />}
                 {canceling ? 'Canceling…' : 'Cancel'}

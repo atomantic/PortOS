@@ -131,12 +131,15 @@ export const generateSchema = z.object({
 });
 
 const liveSession = z.string().min(36).max(36);
+const startupToken = z.string().uuid();
 export const mrtSchema = z.union([
   z.object({ action: z.enum(['status', 'install', 'remove']) }).strict(),
+  z.object({ action: z.literal('cancel'), startupToken }).strict(),
   z.object({
     action: z.literal('start'),
     role: z.enum(['bass', 'drums', 'other', 'bass+drums', 'bass+other', 'drums+other', 'bass+drums+other']),
     style: z.string().min(1).max(256).refine(value => Boolean(value.trim()), 'Enter a style'),
+    startupToken: startupToken.optional(),
   }).strict(),
   z.object({ action: z.literal('stop'), session: liveSession }).strict(),
   z.object({

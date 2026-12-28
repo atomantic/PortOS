@@ -163,7 +163,7 @@ async function scanRemoteGguf(url, size, source) {
  * The GGUF files a target covers: the named file, every shard of the named
  * quant, or (no quant) a sample across the repo.
  */
-export function selectGgufFiles(siblings, { quant = null, file = null } = {}) {
+function selectGgufFiles(siblings, { quant = null, file = null } = {}) {
   const ggufs = siblings.filter((s) => /\.gguf$/i.test(s?.rfilename || ''));
   if (file) return { files: ggufs.filter((s) => s.rfilename === file), skipped: 0 };
   const wanted = quant
@@ -186,7 +186,7 @@ const cachedAt = async (repo, revision) => (await inspectModelCache(repo, { revi
  * A partial or unidentifiable copy answers null, so nothing is compared
  * against it.
  */
-export async function localSnapshotRevision(repo) {
+async function localSnapshotRevision(repo) {
   const ref = (await readFile(join(getHfCacheRoot(), repoToDirName(repo), 'refs', 'main'), 'utf8').catch(() => '')).trim().toLowerCase();
   if (HF_COMMIT_RE.test(ref) && await cachedAt(repo, ref)) return ref;
   const { cached, snapshotPath } = await inspectModelCache(repo).catch(() => ({ cached: false, snapshotPath: null }));

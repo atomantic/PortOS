@@ -31,7 +31,7 @@ import { requireTrack } from './tracks/requireTrack.js';
 import { publishMusicTake } from './musicTakePublication.js';
 import { getAppById, PORTOS_APP_ID } from './apps.js';
 
-export const DEFAULT_PUBLISH_SUBDIR = 'game/assets/music';
+const DEFAULT_PUBLISH_SUBDIR = 'game/assets/music';
 
 const requireScore = (track) => {
   if (!track.chiptuneScore) {

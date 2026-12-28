@@ -6,7 +6,6 @@ import { DAY } from './constants.js'
 import { DEFAULT_JOBS, createDefaultJobsData, mergeWithDefaults } from './defaults.js'
 import {
   PORTOS_CLI_CATALOG_REFRESH_JOB_ID,
-  PORTOS_CLI_CATALOG_REFRESH_TASK_TYPE,
   PORTOS_CLI_CATALOG_REFRESH_JOB
 } from './portosCliCatalogRefresh.js'
 
@@ -23,9 +22,10 @@ describe('PortOS CLI provider catalog refresh custom task', () => {
       enabled: false,
       taskMetadata: { useWorktree: true, openPR: true, simplify: true, noChangeSuccess: true }
     })
-    expect(SELF_IMPROVEMENT_TASK_TYPES).not.toContain(PORTOS_CLI_CATALOG_REFRESH_TASK_TYPE)
-    expect(DEFAULT_TASK_INTERVALS[PORTOS_CLI_CATALOG_REFRESH_TASK_TYPE]).toBeUndefined()
-    expect(TASK_TYPE_DESCRIPTIONS[PORTOS_CLI_CATALOG_REFRESH_TASK_TYPE]).toBeUndefined()
+    const retiredTaskType = 'refresh-cli-provider-catalogs'
+    expect(SELF_IMPROVEMENT_TASK_TYPES).not.toContain(retiredTaskType)
+    expect(DEFAULT_TASK_INTERVALS[retiredTaskType]).toBeUndefined()
+    expect(TASK_TYPE_DESCRIPTIONS[retiredTaskType]).toBeUndefined()
   })
 
   it('keeps the prompt in the prepared PortOS workspace and makes the no-op contract explicit', () => {

@@ -4,7 +4,7 @@ import { spawn } from './childProcess.js';
 import { killWithEscalation } from './killWithEscalation.js';
 import { withSpawnCwdEnv } from './spawnCwd.js';
 
-export const DEFAULT_CLI_TIMEOUT_MS = 15_000;
+const DEFAULT_CLI_TIMEOUT_MS = 15_000;
 const MAX_STDOUT_BYTES = 8 * 1024 * 1024;
 const MAX_STDERR_BYTES = 64 * 1024;
 const STDOUT_LIMIT_ERROR = 'stdout exceeded the CLI output limit';

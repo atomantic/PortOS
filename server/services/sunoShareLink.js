@@ -12,7 +12,7 @@ const SONG_PAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const SUNO_FETCH_HEADERS = { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36' };
 
 /** The canonical song page for a song id. */
-export const canonicalSunoSongUrl = (songId) => `https://suno.com/song/${songId}`;
+const canonicalSunoSongUrl = (songId) => `https://suno.com/song/${songId}`;
 
 /** A song's page the way an anonymous visitor sees it; null when Suno won't serve it. */
 export const fetchSunoSongPage = (songId, deps = {}) => (deps.fetchText || fetchPublicText)(canonicalSunoSongUrl(songId), {

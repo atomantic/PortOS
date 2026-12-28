@@ -67,7 +67,7 @@ describe('ImageGenPreview — RenderPracticeOffer', () => {
     const link = await screen.findByRole('link', { name: 'One-minute drill' });
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/media/image' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render' });
     // PostPromptShown reports once the marker receives the viewport notification.
     await waitFor(() => expect(postMock.reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]));
 

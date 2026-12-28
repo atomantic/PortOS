@@ -359,7 +359,7 @@ function MediaCollectionDetailContent() {
         }}
         maxLength={80}
         aria-label="Collection name"
-        className="text-base sm:text-lg font-bold bg-port-card border border-port-border rounded px-2 py-0.5 text-port-text focus:outline-none focus:border-port-accent"
+        className="text-base sm:text-lg font-bold bg-port-card border border-port-border rounded px-2 py-0.5 text-port-text focus:outline-hidden focus:border-port-accent"
       />
     );
     return (

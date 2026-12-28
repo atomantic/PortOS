@@ -42,7 +42,7 @@ const REMEDIATION = {
   'data-disk': { to: '/system-resources/storage', label: 'Runtime data disk usage breakdown' },
   disk: { to: '/system-resources/storage', label: 'Disk usage breakdown' },
   memory: { to: '/devtools/processes', label: 'All processes' },
-  'file-descriptors': { to: '/system-resources/overview#file-descriptor-pressure', label: 'Descriptor pressure history' },
+  'file-descriptors': { to: '/system-resources/overview#file-descriptor-pressure', label: 'Open-file history' },
   cpu: { to: '/devtools/processes', label: 'All processes' },
   process: { to: '/devtools/processes', label: 'All processes' },
   restarts: { to: '/devtools/processes', label: 'All processes' },
@@ -624,7 +624,7 @@ function ThresholdField({ id, label, value, onChange }) {
         max={99}
         value={value ?? ''}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white focus:outline-none focus:border-port-accent"
+        className="bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white focus:outline-hidden focus:border-port-accent"
       />
     </label>
   );

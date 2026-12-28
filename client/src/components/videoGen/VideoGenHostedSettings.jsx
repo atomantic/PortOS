@@ -29,7 +29,7 @@ export default function VideoGenHostedSettings({
           <select
             value={grok.grokDuration}
             onChange={(e) => grok.setGrokDuration(Number(e.target.value))}
-            className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+            className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
           >
             {GROK_VIDEO_LENGTHS.map((d) => {
               const clips = planGrokClipDurations(d).length;

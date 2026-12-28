@@ -159,7 +159,7 @@ export function parseHfDownloadLine(raw) {
 // place but no packages, and resolveFlux2Python() alone would still return
 // that broken interpreter. Every download would then fail on the broken
 // venv before reaching the working fallback.
-export async function resolveHfDownloadPython(preferredPython = null) {
+async function resolveHfDownloadPython(preferredPython = null) {
   if (preferredPython) return preferredPython;
   const flux2 = resolveFlux2Python();
   if (flux2 && await isFlux2VenvHealthy()) return flux2;

@@ -65,15 +65,14 @@ import { audioJobMode, GEMINI_WEB_MUSIC_ENGINE_ID } from '../../lib/generationMo
 
 const execFileAsync = promisify(execFile);
 
-const __dirname = import.meta.dirname;
 // The sidecar scripts live at the repo root — resolve module-relative so the
 // paths are correct regardless of the server process's cwd.
-const MUSICGEN_SCRIPT = join(__dirname, '../../../scripts/ml/generate_musicgen.py');
-const AUDIOLDM2_SCRIPT = join(__dirname, '../../../scripts/ml/generate_audioldm2.py');
-const ACESTEP_SCRIPT = join(__dirname, '../../../scripts/ml/generate_acestep.py');
-const ACESTEP15_SCRIPT = join(__dirname, '../../../scripts/ml/generate_acestep15.py');
-const MINIMAX_MUSIC3_SCRIPT = join(__dirname, '../../../scripts/ml/generate_minimax_music3.py');
-const MINIMAX_MUSIC3_MLX_SCRIPT = join(__dirname, '../../../scripts/ml/generate_minimax_music3_mlx.py');
+const MUSICGEN_SCRIPT = join(import.meta.dirname, '../../../scripts/ml/generate_musicgen.py');
+const AUDIOLDM2_SCRIPT = join(import.meta.dirname, '../../../scripts/ml/generate_audioldm2.py');
+const ACESTEP_SCRIPT = join(import.meta.dirname, '../../../scripts/ml/generate_acestep.py');
+const ACESTEP15_SCRIPT = join(import.meta.dirname, '../../../scripts/ml/generate_acestep15.py');
+const MINIMAX_MUSIC3_SCRIPT = join(import.meta.dirname, '../../../scripts/ml/generate_minimax_music3.py');
+const MINIMAX_MUSIC3_MLX_SCRIPT = join(import.meta.dirname, '../../../scripts/ml/generate_minimax_music3_mlx.py');
 export const MUSIC_RENDERER_BENCHMARK_GUIDE = 'docs/features/music-renderer-benchmarks.md';
 // MusicGen model tiers; medium is the default — a quality/speed balance that
 // fits comfortably in unified memory. Kept as a small in-module constant rather

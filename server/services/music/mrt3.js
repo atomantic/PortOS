@@ -53,44 +53,48 @@ async function install() {
   }
 }
 
-function connect() {
+function connect(startupToken = null) {
   const child = spawn(python, ['-I', '-u', worker], { ...options(true), stdio: ['pipe', 'pipe', 'ignore'] });
   const lines = createInterface({ input: child.stdout });
   let pending;
   let timer;
   const session = randomUUID();
-  const close = () => {
+  const close = (reason = 'MRT3 stopped responding. Start a new session or reinstall the runtime.') => {
     if (live?.session !== session) return;
     live = null;
     clearTimeout(timer);
-    pending?.reject(failure('MRT3 stopped responding. Start a new session or reinstall the runtime.'));
+    const inflight = pending;
+    pending = null;
+    lines.close();
+    inflight?.reject(failure(reason));
     child.kill('SIGKILL');
   };
-  child.once('error', close);
-  child.once('close', close);
-  child.stdin.on('error', close);
-  child.stdout.on('error', close);
-  lines.on('error', close);
+  child.once('error', () => close());
+  child.once('close', () => close());
+  child.stdin.on('error', () => close());
+  child.stdout.on('error', () => close());
+  lines.on('error', () => close());
   lines.on('line', line => {
     if (!pending || live?.session !== session) return;
     clearTimeout(timer);
-    timer = setTimeout(close, 30000);
-    pending.resolve(line);
+    timer = setTimeout(() => close(), 30000);
+    const inflight = pending;
     pending = null;
+    inflight.resolve(line);
   });
   function exchange(data, timeout = 5000) {
     if (pending) throw failure('A frame is already in progress.', 409);
     clearTimeout(timer);
     return new Promise((resolve, reject) => {
       pending = { resolve, reject };
-      timer = setTimeout(close, timeout);
+      timer = setTimeout(() => close(), timeout);
       child.stdin.write(data + '\n');
     });
   }
-  return { session, close, exchange };
+  return { session, startupToken, warming: true, close, exchange };
 }
 
-export async function liveMusic({ action, role, style, session, pcm }) {
+export async function liveMusic({ action, role, style, session, pcm, startupToken }, { signal } = {}) {
   const supported = isAppleSilicon();
   const status = () => ({
     supported, installed: supported && existsSync(root),
@@ -99,6 +103,12 @@ export async function liveMusic({ action, role, style, session, pcm }) {
   });
   if (action === 'status') return status();
   if (!supported) throw failure('MRT3 requires Apple Silicon.');
+  if (action === 'cancel') {
+    if (startupToken && live?.warming && live.startupToken === startupToken) {
+      live.close('Startup cancelled.');
+    }
+    return status();
+  }
   if (action === 'stop' || action === 'frame') {
     if (!live || session !== live.session) throw failure('Session expired.', 409);
     if (action === 'stop') {
@@ -110,12 +120,27 @@ export async function liveMusic({ action, role, style, session, pcm }) {
   if (changing || live) throw failure('MRT3 is already in use.', 409);
   if (action === 'start') {
     if (!status().ready) throw failure('Install MRT3 first.');
-    live = connect();
-    if (await live.exchange(JSON.stringify({ role, style }), 120000) !== 'ready') {
-      live.close();
-      throw failure('MRT3 could not initialize.');
+    if (signal?.aborted) throw failure('Startup cancelled.', 499);
+    const current = connect(startupToken || null);
+    live = current;
+    const onAbort = () => {
+      if (live?.session === current.session && current.warming) current.close('Startup cancelled.');
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      if (await current.exchange(JSON.stringify({ role, style }), 120000) !== 'ready') {
+        current.close();
+        throw failure('MRT3 could not initialize.');
+      }
+      if (signal?.aborted || live?.session !== current.session) {
+        current.close('Startup cancelled.');
+        throw failure('Startup cancelled.', 499);
+      }
+      current.warming = false;
+      return { session: current.session };
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
     }
-    return { session: live.session };
   }
   changing = true;
   try {

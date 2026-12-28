@@ -8,7 +8,7 @@ import {
   VIVIX_AVATAR_MODEL, VIVIX_DEFAULT_VIDEO_MODEL, VIVIX_VIDEO_MODELS, vivixCapabilityHint,
 } from '../../lib/vivixVideoModels.js';
 
-const SELECT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+const SELECT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
 /** `clip` is the form's Vivix picks (`{ modelId, duration, resolution }`); `setClip` patches them. */
 export default function VivixVideoSettings({ vivixModel, vivixAvatar, clip, setClip, width, height, handleResolutionChange }) {

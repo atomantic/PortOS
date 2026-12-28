@@ -49,8 +49,8 @@ const STORE_SCHEMA_VERSION = 1;
  * whole store is one JSON file rewritten on every save. A runaway model that
  * emits a megabyte must not make the file unreadable for every other result.
  */
-export const MAX_OUTPUT_CHARS = 24000;
-export const MAX_TRANSCRIPT_CHARS = 80000;
+const MAX_OUTPUT_CHARS = 24000;
+const MAX_TRANSCRIPT_CHARS = 80000;
 
 /**
  * Trim to a cap, keeping the end the reader needs.
@@ -73,7 +73,7 @@ export function clampText(text, limit, keep = 'head') {
 /** Identity of one stored result: one record per model per test. */
 export const capabilityResultKey = (backend, modelId, testId) => `${backend}:${modelId}:${testId}`;
 
-export const keyOfResult = (r) => capabilityResultKey(r?.backend, r?.modelId, r?.testId);
+const keyOfResult = (r) => capabilityResultKey(r?.backend, r?.modelId, r?.testId);
 
 async function quarantineStore(reason) {
   const parked = `${storeFile()}.corrupt-${Date.now()}`;

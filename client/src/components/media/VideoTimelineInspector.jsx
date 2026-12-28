@@ -13,6 +13,7 @@ import useFieldDraft, { REFUSED } from '../../hooks/useFieldDraft';
 import { clamp } from '../../lib/formatters';
 import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
 import { MAX_AUDIO_TRACK_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../../../server/lib/video/videoTimelineConstraints.js';
+import { MIN_MEDIA_SEC } from '../../../../server/lib/video/videoTimelineSourceSpans.js';
 import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, imageLabel, MAX_FADE_SEC, OVERLAY_PLACE, segmentDuration, trimRefusal } from '../../lib/videoTimelineModel';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { commitOnEnterToGroup } from '../../lib/a11yKeyboard';
@@ -97,7 +98,7 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
         // The hint is described-by rather than nested in the label, or it
         // would be read as part of the field's name on every focus.
         aria-describedby={describedBy}
-        className="w-full mt-1 px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent"
+        className="w-full mt-1 px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent"
       />
       {hint && <span id={hintId} className="block mt-0.5 text-[10px] text-gray-500">{hint}</span>}
       {error && <span id={errorId} aria-live="polite" className="block mt-0.5 text-[10px] text-port-error">{error}</span>}
@@ -192,9 +193,6 @@ function ClipStepper({ position, onStep }) {
 
 // A media element plays at most 100%; the render applies the full volume.
 const louderThanPreview = (volume) => (volume > 1 ? 'The preview plays at most 100%. The render is louder.' : undefined);
-
-// Mirrors MIN_MEDIA_SEC on the server.
-const MIN_ENTRY_SEC = 0.05;
 
 function PictureName({ image, file }) {
   const name = imageLabel(image, file);
@@ -304,7 +302,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
           <img src={assetUrl(selectedSegment.assetKind, selectedSegment.assetFile)} alt="" className="w-full aspect-video object-cover rounded" />
           <PictureName image={imageFor(selectedSegment.assetFile)} file={selectedSegment.assetFile} />
           <NumberField
-            id="still-duration" label="Hold (s)" value={selectedSegment.durationSec} min={MIN_ENTRY_SEC} max={MAX_STILL_SEC}
+            id="still-duration" label="Hold (s)" value={selectedSegment.durationSec} min={MIN_MEDIA_SEC} max={MAX_STILL_SEC}
             onCommit={(n) => commitDuration('segment', selectedSegment._key, n)}
           />
           <FadeFields
@@ -337,7 +335,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
           <PictureName image={imageFor(selectedOverlay.assetFile)} file={selectedOverlay.assetFile} />
           <StartField id="overlay-start" value={selectedOverlay.startSec} playheadRef={playheadRef}
             onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ startSec: n }), 'start change')} />
-          <NumberField id="overlay-duration" label="Duration (s)" value={selectedOverlay.durationSec} min={MIN_ENTRY_SEC} max={MAX_STILL_SEC}
+          <NumberField id="overlay-duration" label="Duration (s)" value={selectedOverlay.durationSec} min={MIN_MEDIA_SEC} max={MAX_STILL_SEC}
             onCommit={(n) => commitDuration('overlay', selectedOverlay._key, n)} />
           <div className="grid grid-cols-2 gap-2">
             <NumberField id="overlay-x" label="X (0–1)" value={selectedOverlay.x ?? 0} step={0.01} {...OVERLAY_PLACE}
@@ -370,7 +368,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
           <NumberField id="bed-offset" label="Source offset (s)" value={selectedBed.offsetSec ?? 0}
             hint="Where playback starts inside the file"
             onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ offsetSec: n }), 'source offset change')} />
-          <NumberField id="bed-duration" label="Duration (s)" value={selectedBed.durationSec} min={MIN_ENTRY_SEC} max={MAX_AUDIO_TRACK_SEC}
+          <NumberField id="bed-duration" label="Duration (s)" value={selectedBed.durationSec} min={MIN_MEDIA_SEC} max={MAX_AUDIO_TRACK_SEC}
             hint="Clamped to the file's real length at render"
             onCommit={(n) => commitDuration('audio', selectedBed._key, n)} />
           <NumberField id="bed-volume" label="Volume (×)" value={selectedBed.volume ?? 1} max={MAX_VOLUME}

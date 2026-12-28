@@ -168,7 +168,7 @@ export default function StudioEditor({
           autoCapitalize="off"
           autoCorrect="off"
           wrap="off"
-          className="port-code-overlay absolute inset-0 block h-full w-full resize-none overflow-hidden whitespace-pre border-0 py-2 pr-2 outline-none placeholder:text-gray-600"
+          className="port-code-overlay absolute inset-0 block h-full w-full resize-none overflow-hidden whitespace-pre border-0 py-2 pr-2 outline-hidden placeholder:text-gray-600"
           style={{ ...TYPE_STYLE, paddingLeft: `calc(${gutterWidth} + 0.5rem)` }}
         />
       </div>

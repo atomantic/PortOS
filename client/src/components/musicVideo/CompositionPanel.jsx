@@ -66,7 +66,7 @@ export default function CompositionPanel({ board }) {
             </p>
           )}
           <GradePanel project={project} onSave={board.saveCompositionGrade} />
-          {blender ? <div id={FILM_LOOK_ANCHOR} tabIndex={-1} className="focus:outline-none">{filmLook}</div> : filmLook}
+          {blender ? <div id={FILM_LOOK_ANCHOR} tabIndex={-1} className="focus:outline-hidden">{filmLook}</div> : filmLook}
           {mode !== 'eidoverse' && !blender && <TypographyPanel project={project} onEditLocal={board.editProjectLocal} onSave={board.saveProjectFields} />}
           <Suspense fallback={<PanelFallback />}>
             {mode === 'eidoverse' && <EidoverseVideoPanel key={project.id} project={project} onProject={board.replaceProject} />}

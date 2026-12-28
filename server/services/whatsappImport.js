@@ -350,7 +350,7 @@ async function readTextFromZip(filePath) {
 
 // Read the chat transcript text from an uploaded file (a single `.txt` or an
 // "Export chat" ZIP).
-export async function readWhatsappText(file) {
+async function readWhatsappText(file) {
   if (!file?.path) return '';
   if (isZipUpload(file)) return readTextFromZip(file.path);
   return readFile(file.path, 'utf-8');

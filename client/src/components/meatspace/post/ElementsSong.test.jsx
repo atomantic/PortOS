@@ -377,33 +377,48 @@ describe('Element Flash learning cadence', () => {
 });
 
 
-it('samples beyond the first fifteen equally weak elements before building the quiz', async () => {
+it('scopes standalone Element Flash to the first 8 unmastered elements ordered by atomicNumber', async () => {
   const random = vi.spyOn(Math, 'random').mockReturnValue(0);
-  const elementMap = Object.fromEntries(Array.from({ length: 20 }, (_, i) =>
-    [`E${i}`, { name: `Example Element ${i}`, atomicNumber: i }]));
-  render(<ElementsSong item={{ ...item, content: { ...item.content, elementMap } }} mode="element-flash" onBack={() => {}} />);
-  await settle();
-  const seen = [];
-  for (let i = 0; i < 15; i++) {
-    const prompt = screen.getByText('What element?').previousElementSibling.textContent;
-    const symbol = prompt.split(' ')[0];
-    seen.push(symbol);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: elementMap[symbol].name } });
-    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  // Intentionally insert keys out of atomicNumber order (including a tie to test localeCompare).
+  const elementMap = {
+    E19: { name: 'Example Element 19', atomicNumber: 20 },
+    E10: { name: 'Example Element 10', atomicNumber: 11 },
+    E0: { name: 'Example Element 0', atomicNumber: 1 },
+    E1: { name: 'Example Element 1', atomicNumber: 2 },
+    E2: { name: 'Example Element 2', atomicNumber: 3 },
+    E3: { name: 'Example Element 3', atomicNumber: 4 },
+    E4: { name: 'Example Element 4', atomicNumber: 5 },
+    E5: { name: 'Example Element 5', atomicNumber: 6 },
+    E6: { name: 'Example Element 6', atomicNumber: 7 },
+    E7: { name: 'Example Element 7', atomicNumber: 8 },
+    E8: { name: 'Example Element 8', atomicNumber: 9 },
+    E9: { name: 'Example Element 9', atomicNumber: 10 },
+  };
+  try {
+    render(<ElementsSong item={{ ...item, content: { ...item.content, elementMap } }} mode="element-flash" onBack={() => {}} />);
+    await settle();
+    const seen = [];
+    for (let i = 0; i < 8; i++) {
+      const prompt = screen.getByText('What element?').previousElementSibling.textContent;
+      const symbol = prompt.split(' ')[0];
+      seen.push(symbol);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: elementMap[symbol].name } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    }
+    expect(seen.sort()).toEqual(['E0', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']);
+    expect(screen.getByText('Element Flash Complete')).toBeInTheDocument();
+  } finally {
+    random.mockRestore();
   }
-  random.mockRestore();
-  expect(seen).toContain('E15');
-  expect(new Set(seen).size).toBe(15);
-  expect(screen.getByText('Element Flash Complete')).toBeInTheDocument();
 });
 
-describe('selectElementFlashDeck and ElementFlashMode maintenance share', () => {
+describe('selectElementFlashDeck and ElementFlashMode working set + maintenance share', () => {
   const buildElementMap = (count) => Object.fromEntries(
     Array.from({ length: count }, (_, i) => [`E${i}`, { name: `Example Element ${i}`, atomicNumber: i + 1 }]),
   );
 
-  it('reserves 3 of 15 cards (20%) for mastered elements ordered by oldest lastPracticed and prioritizes >=24h units', () => {
+  it('caps unmastered cards to the first 8 by atomicNumber (with symbol tie-breaker) and retains a 20% mastered maintenance share ordered >=24h oldest first', () => {
     const now = new Date('2026-07-10T12:00:00.000Z');
     const elementMap = buildElementMap(25);
     const mastery = {
@@ -420,14 +435,37 @@ describe('selectElementFlashDeck and ElementFlashMode maintenance share', () => 
     };
 
     const deck = selectElementFlashDeck(elementMap, mastery, 15, now);
-    expect(deck).toHaveLength(15);
+    // 8 active unmastered (E5..E12) + 2 mastered maintenance cards (20% of 10) = 10 cards.
+    expect(deck).toHaveLength(10);
     const symbols = deck.map(([sym]) => sym);
     const masteredPicked = symbols.filter(sym => ['E0', 'E1', 'E2', 'E3', 'E4'].includes(sym));
     const unmasteredPicked = symbols.filter(sym => !['E0', 'E1', 'E2', 'E3', 'E4'].includes(sym));
 
-    expect(unmasteredPicked).toHaveLength(12);
-    // Exact oldest-first order among the 3 mastered slots: E1 (July 2 masteredAt), E2 (July 4), E0 (July 5).
-    expect(masteredPicked).toEqual(['E1', 'E2', 'E0']);
+    expect(unmasteredPicked.sort()).toEqual(['E10', 'E11', 'E12', 'E5', 'E6', 'E7', 'E8', 'E9']);
+    // Exact oldest-first >=24h order among the 2 mastered slots: E1 (July 2 masteredAt), E2 (July 4).
+    expect(masteredPicked).toEqual(['E1', 'E2']);
+  });
+
+  it('uses symbol localeCompare as tie-breaker when atomicNumber matches and advances the working set after mastery', () => {
+    const now = new Date('2026-07-10T12:00:00.000Z');
+    const tiedMap = {
+      Zb: { name: 'Beta', atomicNumber: 1 },
+      Za: { name: 'Alpha', atomicNumber: 1 },
+      ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`X${i}`, { name: `El ${i}`, atomicNumber: i + 2 }])),
+    };
+    const initial = selectElementFlashDeck(tiedMap, { elements: {} }, 15, now);
+    expect(initial.map(([sym]) => sym).sort()).toEqual(['X0', 'X1', 'X2', 'X3', 'X4', 'X5', 'Za', 'Zb']);
+
+    // Once Za, Zb, X0..X5 reach 3 attempts at >=80%, the working set advances to X6..X9.
+    const promoted = Object.fromEntries(
+      ['Za', 'Zb', 'X0', 'X1', 'X2', 'X3', 'X4', 'X5'].map(sym => [
+        sym,
+        { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: '2026-07-01T00:00:00.000Z', lastPracticed: '2026-07-01T00:00:00.000Z' },
+      ]),
+    );
+    const nextDeck = selectElementFlashDeck(tiedMap, { elements: promoted }, 15, now);
+    const nextUnmastered = nextDeck.map(([sym]) => sym).filter(sym => !(sym in promoted));
+    expect(nextUnmastered.sort()).toEqual(['X6', 'X7', 'X8', 'X9']);
   });
 
   it('falls back cleanly when no elements are mastered or when all elements are mastered', () => {
@@ -435,8 +473,8 @@ describe('selectElementFlashDeck and ElementFlashMode maintenance share', () => 
     const elementMap = buildElementMap(20);
 
     const noMastered = selectElementFlashDeck(elementMap, { elements: {} }, 15, now);
-    expect(noMastered).toHaveLength(15);
-    expect(new Set(noMastered.map(([sym]) => sym)).size).toBe(15);
+    expect(noMastered).toHaveLength(8);
+    expect(noMastered.map(([sym]) => sym).sort()).toEqual(['E0', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']);
 
     const allMasteredElements = Object.fromEntries(
       Object.keys(elementMap).map((sym, i) => [
@@ -455,7 +493,7 @@ describe('selectElementFlashDeck and ElementFlashMode maintenance share', () => 
     expect(allMastered[0][0]).toBe('E0');
   });
 
-  it('mixes 3 oldest-practiced mastered elements into ElementFlashMode 15-card deck', async () => {
+  it('mixes 20% oldest-practiced mastered elements into ElementFlashMode alongside the 8-element working set', async () => {
     const elementMap = buildElementMap(20);
     const mastery = {
       overallPct: 25,
@@ -480,7 +518,7 @@ describe('selectElementFlashDeck and ElementFlashMode maintenance share', () => 
       await settle();
 
       const seen = [];
-      for (let i = 0; i < 15; i++) {
+      for (let i = 0; i < 10; i++) {
         const prompt = screen.getByText('What element?').previousElementSibling.textContent;
         const symbol = prompt.split(' ')[0];
         seen.push(symbol);
@@ -490,11 +528,106 @@ describe('selectElementFlashDeck and ElementFlashMode maintenance share', () => 
       }
 
       const masteredSeen = seen.filter(sym => ['E0', 'E1', 'E2', 'E3', 'E4'].includes(sym));
-      expect(seen).toHaveLength(15);
-      expect(masteredSeen.sort()).toEqual(['E0', 'E1', 'E2']);
+      const unmasteredSeen = seen.filter(sym => !['E0', 'E1', 'E2', 'E3', 'E4'].includes(sym));
+      expect(seen).toHaveLength(10);
+      expect(unmasteredSeen.sort()).toEqual(['E10', 'E11', 'E12', 'E5', 'E6', 'E7', 'E8', 'E9']);
+      expect(masteredSeen.sort()).toEqual(['E0', 'E1']);
     } finally {
       random.mockRestore();
     }
+  });
+});
+
+describe('ElementsSong — Fill the Lyrics payload attribution', () => {
+  it('preserves original line indices across non-element lines and submits chunkId and blanked elements per result', async () => {
+    const lyricsItem = {
+      ...item,
+      content: {
+        elementMap: {
+          H: { name: 'Hydrogen', atomicNumber: 1 },
+          He: { name: 'Helium', atomicNumber: 2 },
+          Li: { name: 'Lithium', atomicNumber: 3 },
+          Be: { name: 'Beryllium', atomicNumber: 4 },
+        },
+        lines: [
+          { text: 'Intro line with no elements', elements: [] },
+          { text: 'Hydrogen, and Helium,', elements: ['H', 'He'] },
+          { text: 'Chorus spacer line', elements: [] },
+          { text: 'Lithium, Beryllium.', elements: ['Li', 'Be'] },
+        ],
+        chunks: [
+          { id: 'verse-1', label: 'Verse 1', lineRange: [0, 2] },
+          { id: 'verse-2', label: 'Verse 2', lineRange: [3, 3] },
+        ],
+      },
+    };
+
+    render(<ElementsSong item={lyricsItem} mode="fill-blank" onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+
+    // Line 1 (original index 1 → verse-1): answer both elements correctly.
+    fireEvent.change(screen.getByLabelText('Missing elements'), { target: { value: 'Hydrogen, Helium' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await settle();
+
+    // Line 3 (original index 3 → verse-2): skip to verify missed lines still carry chunkId and elements.
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+    await settle();
+
+    expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+    const [id, payload] = submitMemoryPractice.mock.calls[0];
+    expect(id).toBe('elements-song');
+    expect(payload.mode).toBe('fill-blank');
+    expect(payload.chunkId).toBeNull();
+    expect(payload.results).toEqual([
+      {
+        correct: true,
+        expected: 'Hydrogen, Helium',
+        answered: 'Hydrogen, Helium',
+        chunkId: 'verse-1',
+        elements: ['H', 'He'],
+      },
+      {
+        correct: false,
+        expected: 'Lithium, Beryllium',
+        answered: '',
+        chunkId: 'verse-2',
+        elements: ['Li', 'Be'],
+      },
+    ]);
+  });
+
+  it('omits chunkId when no chunk covers the line while still attaching elements', async () => {
+    const unchunkedItem = {
+      ...item,
+      content: {
+        ...item.content,
+        lines: [{ text: 'Hydrogen and Helium', elements: ['H', 'He'] }],
+        chunks: [],
+      },
+    };
+
+    render(<ElementsSong item={unchunkedItem} mode="fill-blank" onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+
+    fireEvent.change(screen.getByLabelText('Missing elements'), { target: { value: 'Hydrogen, Helium' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+    await settle();
+
+    expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+    const [, payload] = submitMemoryPractice.mock.calls[0];
+    expect(payload.results).toEqual([
+      {
+        correct: true,
+        expected: 'Hydrogen, Helium',
+        answered: 'Hydrogen, Helium',
+        elements: ['H', 'He'],
+      },
+    ]);
+    expect(Object.hasOwn(payload.results[0], 'chunkId')).toBe(false);
   });
 });
 
@@ -602,3 +735,208 @@ describe('ElementsSong periodic table accessibility (issue #17716)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Second line.');
   });
 });
+
+describe('ElementsSong — FillBlankMode and typed-quiz session guards', () => {
+  const lyricItem = {
+    ...item,
+    content: {
+      ...item.content,
+      lines: [
+        { text: 'Hydrogen and Helium sing.', elements: ['H', 'He'] },
+        { text: 'Hydrogen again.', elements: ['H'] },
+      ],
+    },
+  };
+
+  it('does not hijack Enter fired from a focused Back, Next, or Finish button in FillBlankMode', async () => {
+    render(<ElementsSong item={lyricItem} mode="fill-blank" onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+    expect(screen.getByText('1 / 2')).toBeInTheDocument();
+
+    const input1 = screen.getByLabelText('Missing elements');
+    fireEvent.change(input1, { target: { value: 'Hydrogen, Helium' } });
+    fireEvent.keyDown(input1, { key: 'Enter' });
+    await settle();
+
+    const nextBtn = screen.getByRole('button', { name: 'Next' });
+    const backBtn = screen.getByRole('button', { name: 'Back' });
+    fireEvent.keyDown(nextBtn, { key: 'Enter' });
+    fireEvent.keyDown(backBtn, { key: 'Enter' });
+    await settle();
+    expect(screen.getByText('1 / 2')).toBeInTheDocument();
+
+    fireEvent.click(nextBtn);
+    await settle();
+    expect(screen.getByText('2 / 2')).toBeInTheDocument();
+
+    const input2 = screen.getByLabelText('Missing elements');
+    fireEvent.change(input2, { target: { value: 'Hydrogen' } });
+    fireEvent.keyDown(input2, { key: 'Enter' });
+    await settle();
+
+    const finishBtn = screen.getByRole('button', { name: 'Finish' });
+    fireEvent.keyDown(finishBtn, { key: 'Enter' });
+    await settle();
+    expect(screen.getByText('2 / 2')).toBeInTheDocument();
+
+    fireEvent.click(finishBtn);
+    await settle();
+    expect(screen.getByText('Fill the Lyrics Complete')).toBeInTheDocument();
+  });
+
+  it('renders 0% instead of NaN% when FillBlankMode opens with zero eligible lines', async () => {
+    const emptyLinesItem = {
+      ...item,
+      content: {
+        ...item.content,
+        lines: [{ text: 'Instrumental intro', elements: [] }],
+      },
+    };
+    const onExitMode = vi.fn();
+    render(<ElementsSong item={emptyLinesItem} mode="fill-blank" onBack={() => {}} onExitMode={onExitMode} />);
+    await settle();
+
+    expect(screen.getByText('Fill the Lyrics Complete')).toBeInTheDocument();
+    expect(screen.getByText('0%')).toBeInTheDocument();
+    expect(screen.queryByText('NaN%')).not.toBeInTheDocument();
+    expect(screen.getByText('0 of 0 lines correct')).toBeInTheDocument();
+    expect(submitMemoryPractice).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onExitMode).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['fill-blank', 'Missing elements', 'Finish', 'Fill the Lyrics Complete'],
+    ['element-flash', 'Your answer', 'Next', 'Element Flash Complete'],
+  ])('%s: ignores repeat submit calls before advancing so only one result is recorded', async (mode, inputLabel, advanceLabel, completeHeading) => {
+    const singleItem = {
+      ...item,
+      content: {
+        ...item.content,
+        lines: [{ text: 'Hydrogen again.', elements: ['H'] }],
+        elementMap: { H: { name: 'Hydrogen', atomicNumber: 1 } },
+      },
+    };
+    render(<ElementsSong item={singleItem} mode={mode} onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+
+    const input = screen.getByLabelText(inputLabel);
+    const skipBtn = screen.getByRole('button', { name: 'Skip' });
+    // Trigger two submits in the same turn before React unmounts the controls.
+    act(() => {
+      skipBtn.click();
+      skipBtn.click();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    await settle();
+
+    fireEvent.click(screen.getByRole('button', { name: advanceLabel }));
+    await settle();
+    expect(screen.getByText(completeHeading)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Save Progress'));
+    await settle();
+    expect(submitMemoryPractice).toHaveBeenCalledTimes(1);
+    expect(submitMemoryPractice.mock.calls[0][1].results).toHaveLength(1);
+  });
+
+  it.each([
+    ['fill-blank', 'Missing elements'],
+    ['element-flash', 'Your answer'],
+  ])('%s: ignores Cmd/Ctrl/Alt+Enter chords while preserving plain Enter advance', async (mode, inputLabel) => {
+    render(<ElementsSong item={lyricItem} mode={mode} onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+
+    const input = screen.getByLabelText(inputLabel);
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+
+    const region = screen.getByRole('status');
+    expect(document.activeElement).toBe(region);
+
+    for (const modifiers of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) {
+      fireEvent.keyDown(region, { key: 'Enter', ...modifiers });
+      fireEvent.keyDown(window, { key: 'Enter', ...modifiers });
+      await settle();
+      expect(screen.queryByLabelText(inputLabel)).not.toBeInTheDocument();
+    }
+
+    fireEvent.keyDown(region, { key: 'Enter' });
+    await settle();
+    expect(screen.getByLabelText(inputLabel)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['fill-blank', 'Missing elements'],
+    ['element-flash', 'Your answer'],
+  ])('%s: ignores Enter while an aria-modal dialog is open even before focus moves into it', async (mode, inputLabel) => {
+    render(<ElementsSong item={lyricItem} mode={mode} onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+
+    const input = screen.getByLabelText(inputLabel);
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+
+    const region = screen.getByRole('status');
+    expect(document.activeElement).toBe(region);
+
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    try {
+      // Focus is still on the quiz verdict region behind the modal.
+      fireEvent.keyDown(region, { key: 'Enter' });
+      fireEvent.keyDown(window, { key: 'Enter' });
+      await settle();
+      expect(screen.queryByLabelText(inputLabel)).not.toBeInTheDocument();
+    } finally {
+      modal.remove();
+    }
+
+    // Once the modal closes, plain Enter advances again.
+    fireEvent.keyDown(region, { key: 'Enter' });
+    await settle();
+    expect(screen.getByLabelText(inputLabel)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['fill-blank', 'Missing elements'],
+    ['element-flash', 'Your answer'],
+  ])('%s: ignores Enter from custom interactive ARIA roles and application widgets', async (mode, inputLabel) => {
+    render(<ElementsSong item={lyricItem} mode={mode} onBack={() => {}} onExitMode={() => {}} />);
+    await settle();
+
+    const input = screen.getByLabelText(inputLabel);
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await settle();
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      for (const role of ['button', 'link', 'menuitem', 'tab', 'application']) {
+        const el = document.createElement('div');
+        el.setAttribute('role', role);
+        const child = document.createElement('span');
+        el.appendChild(child);
+        host.appendChild(el);
+
+        fireEvent.keyDown(el, { key: 'Enter' });
+        fireEvent.keyDown(child, { key: 'Enter' });
+        await settle();
+        expect(screen.queryByLabelText(inputLabel)).not.toBeInTheDocument();
+      }
+    } finally {
+      host.remove();
+    }
+
+    fireEvent.keyDown(screen.getByRole('status'), { key: 'Enter' });
+    await settle();
+    expect(screen.getByLabelText(inputLabel)).toBeInTheDocument();
+  });
+});
+

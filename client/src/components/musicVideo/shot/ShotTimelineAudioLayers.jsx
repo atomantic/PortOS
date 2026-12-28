@@ -134,7 +134,7 @@ export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, snapPoints
   const voiceOnly = Boolean(layer.originalFilename);
   const left = view.startSec * pxPerSec;
   const trimming = drag && !drag.saving && (drag.inSec !== trim.inSec || drag.outSec !== trim.outSec);
-  const handleCls = 'absolute inset-y-1 z-20 w-2 cursor-ew-resize touch-none rounded-sm bg-port-accent/70 opacity-70 hover:opacity-100 focus:outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-port-accent pointer-coarse:w-4';
+  const handleCls = 'absolute inset-y-1 z-20 w-2 cursor-ew-resize touch-none rounded-sm bg-port-accent/70 opacity-70 hover:opacity-100 focus:outline-hidden focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-port-accent pointer-coarse:w-4';
   return (
     <>
       {fileSec != null && (selected || trimming) && (
@@ -147,7 +147,7 @@ export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, snapPoints
         aria-valuemin={0} aria-valuemax={roundMs(maxStart)} aria-valuenow={roundMs(view.startSec)} aria-valuetext={formatTimecode(view.startSec)}
         title={`${name}${voiceOnly ? ' · voice only' : ''} · starts ${formatTimecode(view.startSec)} · ${spanSec.toFixed(2)}s${onMove ? ' · drag to move' : ''}${onTrim ? ', drag an end to trim' : ''}`}
         {...pointerProps('move')} onKeyDown={onKeyDown('move')}
-        className={`absolute inset-y-1 flex items-center gap-1 overflow-hidden rounded-sm border px-1 text-[10px] leading-4 touch-none select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${onMove ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${drag?.snapped ? 'border-port-success' : selected ? 'z-10 border-port-accent ring-2 ring-port-accent' : 'border-port-accent/60'} ${layer.muted ? 'bg-port-border/40 text-port-text-muted opacity-60' : 'bg-port-accent/20 text-port-text'}`}
+        className={`absolute inset-y-1 flex items-center gap-1 overflow-hidden rounded-sm border px-1 text-[10px] leading-4 touch-none select-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent ${onMove ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${drag?.snapped ? 'border-port-success' : selected ? 'z-10 border-port-accent ring-2 ring-port-accent' : 'border-port-accent/60'} ${layer.muted ? 'bg-port-border/40 text-port-text-muted opacity-60' : 'bg-port-accent/20 text-port-text'}`}
         style={{ left, width }}>
         {width >= LABEL_MIN_PX && (
           <>

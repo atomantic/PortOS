@@ -69,7 +69,7 @@ export default function CatalogCreateForm({ form, setForm, types, getType, unive
           value={form.content}
           onChange={(e) => setForm((f) => ({ ...f, content: e.target.value }))}
           placeholder="Capture the idea here — you can flesh it out in the editor."
-          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent"
+          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent"
         />
       </div>
       <div className="flex justify-end gap-2">

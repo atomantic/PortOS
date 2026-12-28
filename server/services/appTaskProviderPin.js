@@ -88,5 +88,3 @@ export async function resolveAgentProviderPin({ appPin, readSchedulePin, taskTyp
 
   return { providerId, model, healedFrom, skipReason: type === 'api' ? NOT_AGENT_CAPABLE : null };
 }
-
-export { NOT_AGENT_CAPABLE };

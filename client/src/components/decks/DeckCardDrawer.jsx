@@ -5,7 +5,7 @@ import { cardActiveImageRef, cardApproved, composeCardRenderPrompt, deckCardAspe
 import { copyToClipboard } from '../../lib/clipboard';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 
-const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
 /**
  * Per-card editor: the subject prompt and negative (saved explicitly), the

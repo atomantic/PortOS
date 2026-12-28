@@ -282,7 +282,7 @@ export default function SongRecordings({ recordings = [], layers = [], onChange,
             id="rec-target-layer"
             value={targetLayerId}
             onChange={(e) => setTargetLayerId(e.target.value)}
-            className="w-full sm:w-64 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-none"
+            className="w-full sm:w-64 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-hidden"
           >
             <option value="">— Unassigned —</option>
             {layers.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
@@ -323,7 +323,7 @@ export default function SongRecordings({ recordings = [], layers = [], onChange,
                     value={r.layerId || ''}
                     onChange={(e) => assignLayer(r.id, e.target.value)}
                     aria-label="Assign take to layer"
-                    className="mt-1 bg-port-bg border border-port-border rounded px-2 py-0.5 text-xs text-gray-300 focus:border-port-accent focus:outline-none"
+                    className="mt-1 bg-port-bg border border-port-border rounded px-2 py-0.5 text-xs text-gray-300 focus:border-port-accent focus:outline-hidden"
                   >
                     <option value="">— Unassigned —</option>
                     {layers.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}

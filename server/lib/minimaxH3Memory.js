@@ -72,7 +72,7 @@ export const MINIMAX_H3_HOST_RESERVE_GB = 16;
  * way `'quality'` and absence are for a speed profile: the runner sizes a
  * recipe from the hardware it can actually see.
  */
-export const MINIMAX_H3_AUTO_PROFILE_ID = 'auto';
+const MINIMAX_H3_AUTO_PROFILE_ID = 'auto';
 
 /**
  * Shipped profiles, keyed by registry entry id, best-first.
@@ -236,7 +236,7 @@ export const miniMaxH3MemoryProfiles = (model) => (
  * a measured small number — a capacity probe that returned nothing must not
  * read as a box with no memory.
  */
-export const miniMaxH3UsableMemoryGb = (totalMemoryGb) => {
+const miniMaxH3UsableMemoryGb = (totalMemoryGb) => {
   const total = positiveNumber(totalMemoryGb);
   return total === null ? null : Math.max(0, total - MINIMAX_H3_HOST_RESERVE_GB);
 };

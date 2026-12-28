@@ -17,7 +17,7 @@ import { join } from 'node:path';
  * @param {{env?: object}} [opts]
  * @returns {string[]}
  */
-export function condaRoots({ env = process.env } = {}) {
+function condaRoots({ env = process.env } = {}) {
   return [
     env.CONDA_PREFIX && /[/\\]envs[/\\][^/\\]+$/.test(env.CONDA_PREFIX)
       ? join(env.CONDA_PREFIX, '..', '..')

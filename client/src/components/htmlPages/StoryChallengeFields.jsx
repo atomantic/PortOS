@@ -18,7 +18,7 @@ export default function StoryChallengeFields({ challenge, seed, setSeed, problem
             onChange={(e) => setSeed(e.target.value)}
             rows={4}
             aria-invalid={Boolean(problem)}
-            className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none"
+            className="w-full resize-y rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden"
           />
           <p className="text-xs text-gray-400">{seed.length}/{limit} characters. {challenge.seedNote || 'Every model gets the same seed and directs its own film.'}</p>
           {problem && <p role="alert" className="text-xs text-port-error">{problem}</p>}

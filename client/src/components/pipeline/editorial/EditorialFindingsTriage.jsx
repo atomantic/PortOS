@@ -576,7 +576,7 @@ function FindingsToolbar({ facets, filters, sort, setParam, toggleInParam, onCle
             value={filters.query}
             onChange={(e) => setParam('query', e.target.value)}
             placeholder="Search problem / location…"
-            className="w-full rounded border border-port-border bg-port-bg py-1 pl-7 pr-2 text-xs text-gray-200 placeholder:text-gray-600 focus:border-port-accent focus:outline-none"
+            className="w-full rounded border border-port-border bg-port-bg py-1 pl-7 pr-2 text-xs text-gray-200 placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden"
           />
         </div>
         <div className="flex items-center gap-1.5">
@@ -585,7 +585,7 @@ function FindingsToolbar({ facets, filters, sort, setParam, toggleInParam, onCle
             id="ec-find-sort"
             value={sort}
             onChange={(e) => setParam('sort', e.target.value)}
-            className="rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200 focus:border-port-accent focus:outline-none"
+            className="rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200 focus:border-port-accent focus:outline-hidden"
           >
             {FINDING_SORT_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
           </select>
@@ -636,7 +636,7 @@ function FindingsToolbar({ facets, filters, sort, setParam, toggleInParam, onCle
               id="ec-find-scope"
               value={[...filters.scopes][0] || ''}
               onChange={(e) => setParam('scope', e.target.value)}
-              className="max-w-[9rem] rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200 focus:border-port-accent focus:outline-none"
+              className="max-w-[9rem] rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200 focus:border-port-accent focus:outline-hidden"
             >
               <option value="">All</option>
               {facets.scopes.map((s) => <option key={s.scope} value={s.scope}>{s.label}</option>)}
@@ -650,7 +650,7 @@ function FindingsToolbar({ facets, filters, sort, setParam, toggleInParam, onCle
               id="ec-find-category"
               value={[...filters.categories][0] || ''}
               onChange={(e) => setParam('category', e.target.value)}
-              className="max-w-[9rem] rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200 focus:border-port-accent focus:outline-none"
+              className="max-w-[9rem] rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200 focus:border-port-accent focus:outline-hidden"
             >
               <option value="">All</option>
               {facets.categories.map((c) => <option key={c.category} value={c.category}>{c.label}</option>)}
@@ -664,7 +664,7 @@ function FindingsToolbar({ facets, filters, sort, setParam, toggleInParam, onCle
               id="ec-find-check"
               value={[...filters.checkIds][0] || ''}
               onChange={(e) => setParam('check', e.target.value)}
-              className="max-w-[11rem] truncate rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200 focus:border-port-accent focus:outline-none"
+              className="max-w-[11rem] truncate rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200 focus:border-port-accent focus:outline-hidden"
             >
               <option value="">All</option>
               {facets.checks.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
@@ -678,7 +678,7 @@ function FindingsToolbar({ facets, filters, sort, setParam, toggleInParam, onCle
               id="ec-find-issue"
               value={[...filters.issues][0] || ''}
               onChange={(e) => setParam('issue', e.target.value)}
-              className="max-w-[9rem] rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200 focus:border-port-accent focus:outline-none"
+              className="max-w-[9rem] rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200 focus:border-port-accent focus:outline-hidden"
             >
               <option value="">All</option>
               {facets.issues.map((i) => <option key={i.key} value={i.key}>{i.label}</option>)}

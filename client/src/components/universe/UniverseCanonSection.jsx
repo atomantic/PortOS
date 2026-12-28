@@ -757,7 +757,7 @@ export default function UniverseCanonSection({
               <select
                 value={seriesFilter}
                 onChange={(e) => handleSeriesFilterChange(e.target.value)}
-                className="bg-transparent text-xs focus:outline-none"
+                className="bg-transparent text-xs focus:outline-hidden"
                 aria-label="Filter canon by series"
               >
                 <option value="">All series</option>

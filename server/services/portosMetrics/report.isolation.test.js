@@ -78,6 +78,26 @@ const SAMPLE_SESSION = {
 
 const SAMPLE_LEARN = {
   windowDays: 30,
+  deckCount: 1,
+  totalCards: 6,
+  dueCount: 2,
+  states: { new: 1, due: 1, scheduled: 3, learned: 1 },
+  cardsAdded: 3,
+  reviews: 5,
+  recallPct: 80,
+  cardsCheckedAt7Days: 2,
+  cardsRetainedAt7Days: 2,
+  deckTitle: 'Private Learn Deck',
+};
+
+const EXPECTED_NEW_MATERIAL = {
+  status: 'ok',
+  windowDays: 30,
+  deckCount: 1,
+  totalCards: 6,
+  newCards: 1,
+  dueCards: 2,
+  learnedCards: 1,
   cardsAdded: 3,
   reviews: 5,
   recallPct: 80,
@@ -128,7 +148,21 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
       { id: 'mem-1', title: 'Private text', mastery: { overallPct: 70 } },
     ]);
     mock.getDueMemoryItems.mockResolvedValue([{ id: 'mem-1' }]);
-    mock.getRetentionReport.mockResolvedValue({ retentionPct: 88, trackedCount: 2, dueCount: 0, skills: [] });
+    mock.getRetentionReport.mockResolvedValue({
+      retentionPct: 67,
+      reviewsTaken: 3,
+      reviewsPassed: 2,
+      trackedCount: 2,
+      dueCount: 0,
+      skills: [],
+      stages: [
+        { stage: 0, intervalDays: 7, tracked: 2, due: 0, reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 },
+        { stage: 1, intervalDays: 30, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+        { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      ],
+      refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+      unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
+    });
     mock.getLearnMetrics.mockResolvedValue(SAMPLE_LEARN);
     mock.getMorseDifficultySummary.mockResolvedValue({ level: 7, maxLevel: 41, levelSet: true });
     mock.getPostConfig.mockResolvedValue(DEFAULT_POST_CONFIG);
@@ -152,14 +186,32 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
       status: 'ok',
       minutesLast30: 10,
       memory: { status: 'ok', items: 1, due: 1, averageMasteryPct: 70 },
-      skillRetention: { status: 'ok', retentionPct: 88 },
-      skillRetentionPct: 88,
-      newMaterial: { status: 'ok', ...SAMPLE_LEARN },
+      skillRetention: { status: 'ok', reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 },
+      skillRetentionPct: 67,
+      newMaterial: EXPECTED_NEW_MATERIAL,
+      recallHorizons: {
+        skills: {
+          status: 'ok',
+          reviewsTaken: 3,
+          reviewsPassed: 2,
+          retentionPct: 67,
+          refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+          unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
+        },
+        learn: {
+          status: 'ok',
+          windowDays: 30,
+          totalCards: 6,
+          dueCount: 2,
+          states: { new: 1, due: 1, scheduled: 3, learned: 1 },
+        },
+      },
     });
     expect(report.daily).toHaveLength(30);
     expect(report.daily.at(-1)).toEqual({ date: TODAY, postActive: true, postScore: 84, postMinutes: 10 });
     expect(report).not.toHaveProperty('postHistory');
     expect(JSON.stringify(report)).not.toContain('Private text');
+    expect(JSON.stringify(report)).not.toContain('Private Learn Deck');
   });
 
   it('degrades only memory when getMemoryItems rejects while keeping daily, domains, minutesLast30, and newMaterial intact', async () => {
@@ -173,9 +225,9 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.post.learning.domains).toEqual([
       { domain: 'mental-math', recentScore: 84, priorScore: null, change: null, recentDays: 1 },
     ]);
-    expect(report.post.learning.newMaterial).toEqual({ status: 'ok', ...SAMPLE_LEARN });
-    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 88 });
-    expect(report.post.learning.skillRetentionPct).toBe(88);
+    expect(report.post.learning.newMaterial).toEqual(EXPECTED_NEW_MATERIAL);
+    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 });
+    expect(report.post.learning.skillRetentionPct).toBe(67);
     expect(report.daily).toHaveLength(30);
     expect(report.daily.at(-1).postActive).toBe(true);
   });
@@ -189,7 +241,7 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.post.learning.memory).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
     expect(report.post.learning.minutesLast30).toBe(10);
     expect(report.post.learning.domains).toHaveLength(1);
-    expect(report.post.learning.newMaterial).toEqual({ status: 'ok', ...SAMPLE_LEARN });
+    expect(report.post.learning.newMaterial).toEqual(EXPECTED_NEW_MATERIAL);
     expect(report.daily).toHaveLength(30);
     expect(report.daily.at(-1).postActive).toBe(true);
   });
@@ -205,7 +257,7 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.post.learning.memory).toMatchObject({ status: 'ok', items: 1, due: 1, averageMasteryPct: 70 });
     expect(report.post.learning.minutesLast30).toBe(10);
     expect(report.post.learning.domains).toHaveLength(1);
-    expect(report.post.learning.newMaterial).toEqual({ status: 'ok', ...SAMPLE_LEARN });
+    expect(report.post.learning.newMaterial).toEqual(EXPECTED_NEW_MATERIAL);
     expect(report.daily).toHaveLength(30);
     expect(report.daily.at(-1).postActive).toBe(true);
   });
@@ -282,7 +334,7 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.post.learning.newMaterial).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
-    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 88 });
+    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 });
     expect(report.post.learning.recallHorizons.skills.status).toBe('ok');
     expect(report.dailyStatus).toEqual({ status: 'ok' });
     expect(report.daily).toHaveLength(30);

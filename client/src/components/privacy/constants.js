@@ -281,7 +281,7 @@ export const labelFor = (list, id) => list.find((x) => x.id === id)?.label ?? id
 
 // Shared form-input styling for the Privacy drawers (was copy-pasted verbatim
 // in each of them).
-export const INPUT_CLS = 'w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-port-accent';
+export const INPUT_CLS = 'w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-hidden focus:border-port-accent';
 
 // Path to a Privacy tab under the active household subject (#3658). `self` is
 // the server's default scope, so it is elided from the URL. Deliberately drops

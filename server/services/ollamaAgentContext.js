@@ -135,7 +135,7 @@ export async function holdRecoveredOllamaAgentWork(record) {
  * @param {string|null} model
  * @returns {Promise<boolean>}
  */
-export async function ollamaModelRejectsThinking(provider, model) {
+async function ollamaModelRejectsThinking(provider, model) {
   if (!model || !provider || !isOllamaBackedProvider(provider)) return false
   if (!isSameOllamaDaemon(ollamaBaseFromProvider(provider), getBaseUrl())) return false
   const capabilities = await getModelCapabilities(model).catch(() => null)

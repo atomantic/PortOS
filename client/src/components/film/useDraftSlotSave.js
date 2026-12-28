@@ -68,7 +68,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
             `${latest.current.label} save failed: ${message}`,
             createElement('button', {
               type: 'button',
-              className: 'min-h-[44px] px-3 rounded border border-port-border text-white hover:bg-port-border/50 focus:outline-none focus:ring-2 focus:ring-port-accent',
+              className: 'min-h-[44px] px-3 rounded border border-port-border text-white hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent',
               onClick: () => { toast.dismiss(t.id); retryRef.current(); },
             }, 'Retry'),
           ), { duration: Infinity, label: `${latest.current.label} save failed` });

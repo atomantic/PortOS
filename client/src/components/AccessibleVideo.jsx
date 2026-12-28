@@ -17,7 +17,7 @@ const TOGGLE_BUTTON_CLASS = [
   'absolute bottom-1 right-1 z-10',
   'inline-flex items-center justify-center',
   'min-h-6 min-w-6 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]',
-  'rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-port-accent',
+  'rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent',
 ].join(' ');
 
 export default function AccessibleVideo({

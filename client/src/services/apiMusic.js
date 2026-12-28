@@ -164,6 +164,6 @@ export const fetchSynthLibrarySample = ({ filename, sha256 }, options = {}) => r
   { responseType: 'arraybuffer', silent: true, ...options },
 );
 
-export const liveMusic = command => request('/music/mrt3', {
-  method: 'POST', body: JSON.stringify(command), silent: true,
+export const liveMusic = (command, options = {}) => request('/music/mrt3', {
+  method: 'POST', body: JSON.stringify(command), silent: true, ...options,
 });

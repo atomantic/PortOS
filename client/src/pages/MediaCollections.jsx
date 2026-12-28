@@ -346,7 +346,7 @@ export default function MediaCollections() {
             maxLength={80}
             aria-label="New collection name"
             placeholder="New collection name"
-            className="min-w-0 flex-1 bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+            className="min-w-0 flex-1 bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent"
           />
           <button
             type="submit"
@@ -449,7 +449,7 @@ export default function MediaCollections() {
           id="collection-sort"
           value={sort}
           onChange={(e) => updateParams({ sort: e.target.value === DEFAULT_COLLECTION_SORT ? '' : e.target.value })}
-          className="pointer-coarse:min-h-11 bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent"
+          className="pointer-coarse:min-h-11 bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-hidden focus:border-port-accent"
         >
           {COLLECTION_SORTS.map((s) => (
             <option key={s.id} value={s.id}>{s.label}</option>

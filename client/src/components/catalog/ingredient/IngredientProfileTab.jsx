@@ -51,7 +51,7 @@ export default function IngredientProfileTab({ hidden, record, draft, owner, gat
           <div>
             <label htmlFor="ingredient-name" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Name</label>
             <input id="ingredient-name" type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={200}
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent" />
+              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent" />
           </div>
           <div>
             <label htmlFor="ingredient-tags" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">

@@ -304,8 +304,8 @@ export async function inapplicableAuditReason(appId, taskType) {
  */
 // The continuous PR reviewer and any cron firing at least this many hours a day
 // would otherwise mark every cell busy and leave the planner with 0 slots.
-export const NON_EXCLUSIVE_SCHEDULE_TASK_TYPES = new Set(['pr-reviewer']);
-export const MAX_BLOCKING_HOURS_PER_DAY = 12;
+const NON_EXCLUSIVE_SCHEDULE_TASK_TYPES = new Set(['pr-reviewer']);
+const MAX_BLOCKING_HOURS_PER_DAY = 12;
 
 export async function collectBusyOccupancies(app, { ignoreTaskTypes = [] } = {}) {
   const ignore = new Set(ignoreTaskTypes);

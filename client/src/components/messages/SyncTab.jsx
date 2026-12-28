@@ -46,7 +46,7 @@ function SelectorFields({ values, onChange }) {
         type="text"
         value={value}
         onChange={(event) => onChange(key, event.target.value)}
-        className="min-w-0 flex-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-white font-mono focus:outline-none focus:border-port-accent"
+        className="min-w-0 flex-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-white font-mono focus:outline-hidden focus:border-port-accent"
       />
     </FormField>
   ) : (
@@ -76,7 +76,7 @@ function ComposePatternFields({ provider, overrides, onChange }) {
               type="text"
               value={value}
               onChange={event => onChange(key, event.target.value)}
-              className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-white font-mono focus:outline-none focus:border-port-accent"
+              className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-white font-mono focus:outline-hidden focus:border-port-accent"
             />
           </FormField>
         ) : (

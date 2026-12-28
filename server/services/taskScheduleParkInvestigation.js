@@ -24,7 +24,7 @@ import { PATHS } from '../lib/fileUtils.js';
 import { getBootCommit } from './installState.js';
 import { investigationFingerprint, isInvestigationTask } from '../lib/investigationTasks.js';
 
-export const FAILURE_PARK_INVESTIGATION_CATEGORY = 'schedule-failure-park';
+const FAILURE_PARK_INVESTIGATION_CATEGORY = 'schedule-failure-park';
 
 // An investigation for these stalls on the same missing access as the task.
 const NOT_INVESTIGABLE_CATEGORIES = new Set(['auth-error', 'forbidden', 'usage-limit']);
@@ -36,7 +36,7 @@ export function failureParkFingerprint(taskType, appId = null) {
 }
 
 /** The park an investigation task was filed for, or null. Pure. */
-export function failureParkOf(task) {
+function failureParkOf(task) {
   const park = task?.metadata?.scheduleFailurePark;
   if (!park || typeof park.taskType !== 'string' || !park.taskType || typeof park.parkedAt !== 'string') return null;
   return { taskType: park.taskType, appId: typeof park.appId === 'string' && park.appId ? park.appId : null, parkedAt: park.parkedAt };
@@ -117,7 +117,7 @@ async function containsCommit(ancestor, descendant) {
  * forge for this install's repository and default branch and integrated in the
  * fetched default branch; null when any of that cannot be shown.
  */
-export async function verifiedFixMergeCommit(agent) {
+async function verifiedFixMergeCommit(agent) {
   const meta = agent?.metadata || {};
   const branch = meta.worktreeBranch;
   const startedAt = Date.parse(agent?.startedAt);

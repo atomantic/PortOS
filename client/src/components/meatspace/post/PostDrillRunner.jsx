@@ -253,7 +253,7 @@ export default function PostDrillRunner({ session }) {
         </div>
 
         {/* Focus lands here on submit (a non-button, so the still-down Enter cannot activate Next) and the polite region announces the verdict. */}
-        <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="text-center py-8 outline-none">
+        <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="text-center py-8 outline-hidden">
           <div className={`${usesReadingTypography ? 'text-lg break-words whitespace-pre-wrap' : 'text-2xl font-mono'} text-port-text-muted mb-4`}>{lastAnswer.prompt}</div>
           {lastAnswer.color && <ColorSwatch color={lastAnswer.color} className="mb-4 h-24 w-48" />}
           <MusicLearnStaff staff={music?.staff} />
@@ -445,7 +445,7 @@ export default function PostDrillRunner({ session }) {
                     onChange={e => setBlankValues(prev => ({ ...prev, [answer.index]: e.target.value }))}
                     placeholder={`Answer for blank ${index + 1}`}
                     autoFocus={index === 0}
-                    className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-xl font-mono text-port-text text-center placeholder-port-text-muted focus:border-port-accent focus:outline-none"
+                    className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-xl font-mono text-port-text text-center placeholder-port-text-muted focus:border-port-accent focus:outline-hidden"
                   />
                 </div>
               );
@@ -463,7 +463,7 @@ export default function PostDrillRunner({ session }) {
             autoComplete="off"
             {...(isLearnDrill ? { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } : {})}
             autoFocus
-            className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-xl font-mono text-port-text text-center placeholder-port-text-muted focus:border-port-accent focus:outline-none"
+            className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-xl font-mono text-port-text text-center placeholder-port-text-muted focus:border-port-accent focus:outline-hidden"
           />
         )}
         <button

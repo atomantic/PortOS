@@ -33,8 +33,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from './schema/index.js';
 import { PATHS } from './paths.js';
 import { assertNotRealDataWrite } from './testDataIsolation.js';
-export const DATABASE_RESTORE_RECOVERY_FILE = 'database-restore-recovery.json';
-export const DATABASE_RESTORE_RECOVERY_STAGES = Object.freeze(['replaying', 'repairing']);
+const DATABASE_RESTORE_RECOVERY_FILE = 'database-restore-recovery.json';
+const DATABASE_RESTORE_RECOVERY_STAGES = Object.freeze(['replaying', 'repairing']);
 import { syncDirectorySync, writeDurableExclusiveSync } from './fileDurability.js';
 
 const recordSchema = z.object({

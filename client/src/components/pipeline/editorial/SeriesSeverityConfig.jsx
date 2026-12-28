@@ -83,7 +83,7 @@ function WeightInput({ id, sev, weightsOverride, onSaveField }) {
       placeholder={String(DEFAULT_SEVERITY_WEIGHTS[sev])}
       onChange={(e) => setDraft({ weight: e.target.value })}
       onBlur={commit}
-      className="w-16 rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-gray-100 focus:border-port-accent focus:outline-none"
+      className="w-16 rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-gray-100 focus:border-port-accent focus:outline-hidden"
     />
   );
 }

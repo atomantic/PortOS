@@ -12,7 +12,7 @@
 
 import net from 'node:net';
 
-export const DEFAULT_PORT_PROBE_TIMEOUT_MS = 500;
+const DEFAULT_PORT_PROBE_TIMEOUT_MS = 500;
 
 // Resolve on connect; reject on error/timeout. The socket timeout guarantees a terminal
 // event even if the caller abandons the promise, so no path leaks a socket/fd.

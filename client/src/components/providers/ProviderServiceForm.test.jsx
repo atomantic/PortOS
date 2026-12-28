@@ -49,13 +49,22 @@ const HOSTED_DEFINITION = {
   },
 };
 
+const OPENAI_COMPATIBLE_DEFINITION = {
+  id: 'openai-compatible',
+  label: 'OpenAI-compatible endpoint',
+  family: 'api-key',
+  plans: ['free', 'paid'],
+  envVars: [],
+  transports: { openai: { defaultBaseUrl: null } },
+};
+
 const setField = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const addService = () => screen.getByRole('button', { name: 'Add service' });
 
 describe('ProviderServiceForm creation', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    api.getProviderServiceDefinitions.mockResolvedValue({ definitions: [DEFINITION, HOSTED_DEFINITION] });
+    api.getProviderServiceDefinitions.mockResolvedValue({ definitions: [DEFINITION, HOSTED_DEFINITION, OPENAI_COMPATIBLE_DEFINITION] });
   });
 
   async function openForm(definition = HOSTED_DEFINITION) {
@@ -178,5 +187,47 @@ describe('ProviderServiceForm creation', () => {
       slug: 'example-local-2',
       transports: { openai: { baseUrl: 'http://192.0.2.10:1234/v1' } },
     }, { silent: true });
+  });
+
+  it('marks openai-compatible endpoint required with an HTTPS placeholder and gates the Free plan banner', async () => {
+    await openForm(OPENAI_COMPATIBLE_DEFINITION);
+
+    const endpoint = screen.getByLabelText('openai endpoint *');
+    expect(endpoint).toBeRequired();
+    expect(endpoint).toHaveAttribute('placeholder', 'https://api.example.com/v1');
+    expect(screen.getByText(/Enter the base URL for your custom gateway/)).toBeInTheDocument();
+    expect(screen.queryByText(/vendor default/i)).not.toBeInTheDocument();
+
+    // Free plan banner appears only when Free tier is selected.
+    expect(screen.getByText(/Free is a declared plan/)).toBeInTheDocument();
+    setField('Plan *', 'paid');
+    expect(screen.queryByText(/Free is a declared plan/)).not.toBeInTheDocument();
+    setField('Plan *', 'free');
+    expect(screen.getByText(/Free is a declared plan/)).toBeInTheDocument();
+
+    // Local runtimes retain the local Ollama placeholder.
+    setField('Service *', DEFINITION.id);
+    expect(screen.getByLabelText('openai endpoint *')).toHaveAttribute('placeholder', 'http://127.0.0.1:11434/v1');
+  });
+
+  it('explains why the trust checkbox is disabled and enables it with the origin for valid HTTPS URLs', async () => {
+    await openForm(OPENAI_COMPATIBLE_DEFINITION);
+
+    const trustCheckbox = () => screen.getByRole('checkbox', { name: /Trust this HTTPS origin/ });
+    expect(trustCheckbox()).toBeDisabled();
+    expect(trustCheckbox()).toHaveAccessibleDescription(/Enter an HTTPS endpoint URL first/);
+
+    setField('openai endpoint *', 'http://gateway.example.com/v1');
+    expect(trustCheckbox()).toBeDisabled();
+    expect(trustCheckbox()).toHaveAccessibleDescription(/Only HTTPS endpoints can be trusted/);
+
+    setField('openai endpoint *', 'https://user:pass@gateway.example.com/v1');
+    expect(trustCheckbox()).toBeDisabled();
+    expect(trustCheckbox()).toHaveAccessibleDescription(/Remove embedded credentials/);
+
+    setField('openai endpoint *', 'https://gateway.example.com/v1');
+    expect(trustCheckbox()).toBeEnabled();
+    expect(trustCheckbox()).not.toHaveAttribute('aria-describedby');
+    expect(screen.getByText('https://gateway.example.com')).toBeInTheDocument();
   });
 });

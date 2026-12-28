@@ -131,7 +131,7 @@ export function claimReviewTiming(prCompletion) {
 }
 
 /** Scheduled task types whose prompt hands the PR to a human. Keep tiny: every entry is a PR a person must remember to merge. */
-export const PR_STAYS_OPEN_TASK_TYPES = Object.freeze(['jira-sprint-manager']);
+const PR_STAYS_OPEN_TASK_TYPES = Object.freeze(['jira-sprint-manager']);
 
 const PR_STAYS_OPEN_SET = new Set(PR_STAYS_OPEN_TASK_TYPES);
 

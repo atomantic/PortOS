@@ -18,7 +18,7 @@ import { PATHS, atomicWrite } from '../lib/fileUtils.js';
 
 export const SUPERSEDED_BACKUP_DIR = 'superseded-checkout-backups';
 // A checkout whose unaccounted-for work exceeds this stays in place instead.
-export const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
+const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
 
 const sha256 = data => createHash('sha256').update(data).digest('hex');
 

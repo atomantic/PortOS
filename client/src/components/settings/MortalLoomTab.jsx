@@ -251,7 +251,7 @@ export function MortalLoomTab() {
             type="text"
             value={path}
             onChange={e => set('path', e.target.value)}
-            className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent font-mono"
+            className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent font-mono"
             placeholder={status?.defaultPath || ''}
           />
           <p className="text-xs text-gray-500">

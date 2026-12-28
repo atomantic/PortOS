@@ -177,7 +177,7 @@ export default function ManuscriptLiveSection({
           }}
           rows={rowsFor(content)}
           spellCheck
-          className={`relative w-full bg-transparent border border-port-border rounded text-gray-100 resize-y focus:border-port-accent/50 focus:outline-none ${EDITOR_TYPO}`}
+          className={`relative w-full bg-transparent border border-port-border rounded text-gray-100 resize-y focus:border-port-accent/50 focus:outline-hidden ${EDITOR_TYPO}`}
         />
 
         {openComment ? (

@@ -146,7 +146,7 @@ const isWatchHistoryJsonEntry = (entryPath) =>
 // Read raw watch records from an uploaded file (ZIP export or single JSON array).
 // The ZIP path delegates the whole streaming lifecycle (teardown, autodrain,
 // per-entry await) to `collectZipEntries`, leaving only the match/parse callbacks.
-export async function readYoutubeRecords(file) {
+async function readYoutubeRecords(file) {
   if (!file?.path) return [];
   if (isZipUpload(file)) {
     const records = [];

@@ -65,7 +65,7 @@ export default function AppTaskTypeSection({ tasks, apps, appsStatus, providers,
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search names, descriptions, labels…"
             aria-label="Filter tasks by name"
-            className="w-full bg-port-card border border-port-border rounded-lg pl-9 pr-9 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent/50"
+            className="w-full bg-port-card border border-port-border rounded-lg pl-9 pr-9 py-2 text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent/50"
           />
           {search && (
             <button

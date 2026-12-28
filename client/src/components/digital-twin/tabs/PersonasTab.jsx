@@ -391,7 +391,7 @@ function PersonaForm({ form, setForm, idPrefix, ref }) {
           onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
           placeholder="e.g. Professional"
           maxLength={100}
-          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-none"
+          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
         />
       </div>
       <div>
@@ -403,7 +403,7 @@ function PersonaForm({ form, setForm, idPrefix, ref }) {
           onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))}
           placeholder="When to use this persona"
           maxLength={500}
-          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-none"
+          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
         />
       </div>
       <div>
@@ -415,7 +415,7 @@ function PersonaForm({ form, setForm, idPrefix, ref }) {
           placeholder="How the twin should modulate voice and behavior in this context — e.g. 'Be concise and formal; avoid personal anecdotes; lead with the recommendation.'"
           rows={4}
           limit={PERSONA_INSTRUCTIONS_LIMIT}
-          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-none resize-y"
+          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden resize-y"
         />
       </div>
       <TraitAdjustmentsEditor
@@ -488,7 +488,7 @@ function TraitAdjustmentsEditor({ idPrefix, adjustments, setAdjustments }) {
                 id={`${idPrefix}-emoji`}
                 value={adjustments.emojiUsage}
                 onChange={(e) => setField('emojiUsage', e.target.value)}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-none"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
               >
                 <option value="">No override</option>
                 {EMOJI_USAGE_VALUES.map(o => <option key={o} value={o}>{o}</option>)}
@@ -503,7 +503,7 @@ function TraitAdjustmentsEditor({ idPrefix, adjustments, setAdjustments }) {
                 onChange={(e) => setField('tone', e.target.value)}
                 placeholder="e.g. warm, crisp, playful"
                 maxLength={100}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-none"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
               />
             </div>
           </div>

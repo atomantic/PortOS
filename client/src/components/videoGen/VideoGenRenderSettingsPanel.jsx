@@ -74,7 +74,7 @@ export default function VideoGenRenderSettingsPanel({
           <VideoTimingChainingFields
             section="basic" mode={mode} currentModel={currentModel}
             fieldId={(id) => `${timingId}-${id}`}
-            inputCls="w-full min-w-0 bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent"
+            inputCls="w-full min-w-0 bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-port-text focus:outline-hidden focus:border-port-accent"
             numFrames={sampler.numFrames} onNumFramesChange={sampler.setNumFrames}
             shotHandoff={sampler.shotHandoff}
             fps={sampler.fps} onFpsChange={sampler.setFps}

@@ -462,7 +462,7 @@ function MediaCard({
                 key={ratio}
                 type="button"
                 onClick={() => { setPickingVertical(false); onMakeVertical(item, ratio); }}
-                className="min-h-[44px] px-2 rounded border border-port-border hover:bg-port-border/50 focus:outline-none focus-visible:ring-1 focus-visible:ring-port-accent"
+                className="min-h-[44px] px-2 rounded border border-port-border hover:bg-port-border/50 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-accent"
               >
                 {ratio}
               </button>

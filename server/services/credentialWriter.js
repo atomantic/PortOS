@@ -16,7 +16,7 @@ const CIVITAI_KEY_MAX = 256;
 
 const invalid = (message) => new ServerError(message, { status: 400, code: 'VALIDATION_ERROR' });
 
-export const CREDENTIAL_HOOKS = Object.freeze({
+const CREDENTIAL_HOOKS = Object.freeze({
   // '' clears, so only a non-empty value must look like a Hub token.
   huggingface: Object.freeze({
     validate: (value) => {

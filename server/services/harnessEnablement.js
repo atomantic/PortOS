@@ -115,7 +115,7 @@ export async function setHarnessEnabled(harnessId, enabled) {
  * too: it cannot be disabled, so its entry would be a rule nothing reads.
  * Pure; `reconcileHarnessEnablement` persists the result.
  */
-export function normalizeHarnessSettings(raw) {
+function normalizeHarnessSettings(raw) {
   if (!isPlainObject(raw)) return {};
   return Object.fromEntries(Object.entries(raw).flatMap(([id, entry]) => {
     if (id === DIRECT_HARNESS_ID) return [];

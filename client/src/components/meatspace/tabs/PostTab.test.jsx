@@ -212,6 +212,92 @@ describe('PostTab saved-run routing (#4441)', () => {
     expect(POST_SESSION_OVERRIDE.current.syncFromStorage).toHaveBeenCalled();
     expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
   });
+
+  it('matches the exact live drill when multiple same-type memory drills exist in the session', async () => {
+    const startSession = vi.fn().mockResolvedValue({ type: 'memory-recall' });
+    POST_SESSION_OVERRIDE.current = {
+      state: 'complete',
+      drills: [
+        { type: 'memory-recall', domain: 'memory', config: { memoryItemId: 'item-a', count: 3 }, timeLimitSec: 90 },
+        { type: 'memory-recall', domain: 'memory', config: { memoryItemId: 'item-b', count: 7 }, timeLimitSec: 120 },
+      ],
+      currentDrillIndex: 1,
+      currentDrill: null,
+      drillCount: 2,
+      drillResults: [
+        { type: 'memory-recall', memoryItemId: 'item-a', score: 90, questions: [] },
+        { type: 'memory-recall', memoryItemId: 'item-b', score: 40, questions: [] },
+      ],
+      sessionScore: 65,
+      isTraining: false,
+      saveSession: vi.fn().mockResolvedValue({ id: 'scored-memory', training: false }),
+      startSession,
+      reset: vi.fn(),
+    };
+    render(
+      <MemoryRouter initialEntries={['/post/session/run']}>
+        <Routes>
+          <Route path="/post/*" element={<><PostTab tab="session" subtab="run" /><LocationProbe /></>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const practiceBtn = await screen.findByRole('button', { name: 'Practice untimed' });
+    await act(async () => { fireEvent.click(practiceBtn); });
+
+    expect(startSession).toHaveBeenCalledWith({
+      drills: [{
+        type: 'memory-recall',
+        domain: 'memory',
+        config: { memoryItemId: 'item-b', count: 7 },
+        timeLimitSec: 120,
+      }],
+      training: true,
+    });
+  });
+
+  it('matches the exact live drill provider and model when multiple same-type LLM drills exist', async () => {
+    const startSession = vi.fn().mockResolvedValue({ type: 'pun-wordplay' });
+    POST_SESSION_OVERRIDE.current = {
+      state: 'complete',
+      drills: [
+        { type: 'pun-wordplay', domain: 'llm-drills', config: { count: 3 }, providerId: 'prov-a', model: 'model-a', timeLimitSec: 90 },
+        { type: 'pun-wordplay', domain: 'llm-drills', config: { count: 5 }, providerId: 'prov-b', model: 'model-b', timeLimitSec: 150 },
+      ],
+      currentDrillIndex: 1,
+      currentDrill: null,
+      drillCount: 2,
+      drillResults: [
+        { type: 'pun-wordplay', score: 88, responses: [] },
+        { type: 'pun-wordplay', score: 45, responses: [] },
+      ],
+      sessionScore: 67,
+      isTraining: false,
+      saveSession: vi.fn().mockResolvedValue({ id: 'scored-llm', training: false }),
+      startSession,
+      reset: vi.fn(),
+    };
+    render(
+      <MemoryRouter initialEntries={['/post/session/run']}>
+        <Routes>
+          <Route path="/post/*" element={<><PostTab tab="session" subtab="run" /><LocationProbe /></>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const practiceBtn = await screen.findByRole('button', { name: 'Practice untimed' });
+    await act(async () => { fireEvent.click(practiceBtn); });
+
+    expect(startSession).toHaveBeenCalledWith({
+      drills: [{
+        type: 'pun-wordplay',
+        domain: 'llm-drills',
+        config: { count: 5 },
+        timeLimitSec: 150,
+        providerId: 'prov-b',
+        model: 'model-b',
+      }],
+      training: true,
+    });
+  });
 });
 
 describe('PostTab morse deep-linking', () => {

@@ -90,7 +90,7 @@ export default function BlenderTimelineStrip({ state, sections = [], durationSec
                 aria-label={`${shot.id}${shot.label ? ` ${shot.label}` : ''}, ${blenderShotTiming(shot)}, ${STAGE_LABELS[stages[index]].toLowerCase()}`}
                 title={`${shot.id}${shot.label ? ` · ${shot.label}` : ''} · ${blenderShotTiming(shot)} · ${STAGE_LABELS[stages[index]]}`}
                 onClick={() => { stepTarget.current = null; onSelect(shot.id); }}
-                className={`absolute inset-y-0 min-w-[3px] border-l border-port-bg focus:z-10 focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${STAGE_FILL[stages[index]]} ${selected ? 'z-10 ring-2 ring-inset ring-port-text' : 'hover:brightness-125'}`}
+                className={`absolute inset-y-0 min-w-[3px] border-l border-port-bg focus:z-10 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent ${STAGE_FILL[stages[index]]} ${selected ? 'z-10 ring-2 ring-inset ring-port-text' : 'hover:brightness-125'}`}
                 style={{ left: percent(shot.start), width: percent(shot.end - shot.start) }}
               />
             );

@@ -255,7 +255,7 @@ export function CategoryEditor({
                       onKeyDown={(e) => { if (e.key === 'Enter') runGenerate(genCustom); }}
                       placeholder="Custom"
                       aria-label="Custom number to generate"
-                      className="w-16 bg-port-bg border border-port-border rounded px-1.5 py-1 text-white text-xs focus:outline-none focus:border-port-accent"
+                      className="w-16 bg-port-bg border border-port-border rounded px-1.5 py-1 text-white text-xs focus:outline-hidden focus:border-port-accent"
                     />
                     <button
                       onClick={() => runGenerate(genCustom)}

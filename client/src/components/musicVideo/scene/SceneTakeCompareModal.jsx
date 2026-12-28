@@ -137,7 +137,7 @@ export default function SceneTakeCompareModal({ project = null, scene, videoTake
   return (
     <Modal open onClose={onClose} size="3xl" zIndexClassName="z-[60]" ariaLabelledBy={heading}
       initialFocusRef={transportRef} panelClassName="port-opaque-surface rounded-xl border border-port-border bg-port-card shadow-xl">
-      <div ref={transportRef} tabIndex={-1} {...noPointerFocusSurfaceProps} className="space-y-3 p-3 outline-none sm:p-4">
+      <div ref={transportRef} tabIndex={-1} {...noPointerFocusSurfaceProps} className="space-y-3 p-3 outline-hidden sm:p-4">
         <header className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 id={heading} className="text-lg font-semibold">Compare takes</h2>

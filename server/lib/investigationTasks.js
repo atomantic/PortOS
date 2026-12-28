@@ -165,7 +165,7 @@ export const INVESTIGATION_STORM_HOLD_THRESHOLD = Math.max(1, INVESTIGATION_CIRC
  * `metadata.approvalReason`, so it can't collide with other producers' reasons
  * in one flat namespace. The client's `TaskItem.jsx` renders a hint per token.
  */
-export const INVESTIGATION_APPROVAL_REASON_PREFIX = 'investigation-loop:';
+const INVESTIGATION_APPROVAL_REASON_PREFIX = 'investigation-loop:';
 
 /**
  * Human-facing prose for each loop reason, rendered into the task body. Counts

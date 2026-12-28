@@ -53,7 +53,7 @@ export const commissionStopCopy = ({ sketchSet }) => {
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-export const inputCls = 'w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-gray-100 focus:outline-none focus:border-port-accent';
+export const inputCls = 'w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-gray-100 focus:outline-hidden focus:border-port-accent';
 export const labelCls = 'block text-xs font-medium text-gray-400 mb-1';
 
 // Creative-output types the commission can produce (#2769). Mirrors the server

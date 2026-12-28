@@ -36,7 +36,7 @@ export const DOCKER_FALLBACK_PATHS = Object.freeze([
 const NATIVE_DOCKER_ENDPOINT = 'unix:///var/run/docker.sock';
 
 /** Docker Desktop's context name on macOS, Windows and Linux. */
-export const DOCKER_DESKTOP_CONTEXT = 'desktop-linux';
+const DOCKER_DESKTOP_CONTEXT = 'desktop-linux';
 
 /** Keep diagnostics bounded: one line, at most MAX_DIAGNOSTIC_CHARS, tail-preferring. */
 export function clipDiagnostic(text) {

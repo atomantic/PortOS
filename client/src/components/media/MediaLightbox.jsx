@@ -290,7 +290,7 @@ export default function MediaLightbox({
           releasePointerFocus(e);
           handler?.();
         }}
-        className={`absolute ${position} ${placement === 'mobile' ? 'top-1/2 -translate-y-1/2 md:hidden' : placement === 'wide' ? `hidden md:block ${chevronPositionClass}` : 'bottom-4'} z-30 p-2.5 text-white/80 hover:text-white bg-black/40 hover:bg-black/60 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-port-accent rounded-full`}
+        className={`absolute ${position} ${placement === 'mobile' ? 'top-1/2 -translate-y-1/2 md:hidden' : placement === 'wide' ? `hidden md:block ${chevronPositionClass}` : 'bottom-4'} z-30 p-2.5 text-white/80 hover:text-white bg-black/40 hover:bg-black/60 backdrop-blur-sm focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded-full`}
         aria-label={label}
         aria-busy={!previous && nextLoading ? true : undefined}
         title={previous ? 'Previous' : 'Next'}
@@ -365,7 +365,7 @@ export default function MediaLightbox({
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onClose(); }}
-            className="absolute top-2 left-2 z-30 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-full bg-white text-black hover:bg-white/85 shadow-lg focus:outline-none focus:ring-2 focus:ring-port-accent"
+            className="absolute top-2 left-2 z-30 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-full bg-white text-black hover:bg-white/85 shadow-lg focus:outline-hidden focus:ring-2 focus:ring-port-accent"
             aria-label="Close"
             title="Close (Esc)"
           >
@@ -410,7 +410,7 @@ export default function MediaLightbox({
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); releasePointerFocus(e); setFullScreen((v) => !v); }}
-            className={`absolute top-2 right-2 z-30 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-full bg-white text-black hover:bg-white/85 shadow-lg focus:outline-none focus:ring-2 focus:ring-port-accent ${isVideo && !fullScreen ? 'pointer-coarse:hidden' : ''}`}
+            className={`absolute top-2 right-2 z-30 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-full bg-white text-black hover:bg-white/85 shadow-lg focus:outline-hidden focus:ring-2 focus:ring-port-accent ${isVideo && !fullScreen ? 'pointer-coarse:hidden' : ''}`}
             aria-label={fullScreen ? 'Exit full screen' : 'Full screen'}
             title={fullScreen ? 'Exit full screen (Esc, F)' : 'Full screen (F)'}
           >
@@ -421,7 +421,7 @@ export default function MediaLightbox({
             <button
               type="button"
               onClick={(e) => { releasePointerFocus(e); onAnnotationChange({ starred: !starred }); }}
-              className={`absolute top-2 right-16 z-30 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-full text-black shadow-lg focus:outline-none focus:ring-2 focus:ring-port-accent ${starred ? 'bg-port-warning hover:bg-port-warning/85' : 'bg-white hover:bg-white/85'}`}
+              className={`absolute top-2 right-16 z-30 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-full text-black shadow-lg focus:outline-hidden focus:ring-2 focus:ring-port-accent ${starred ? 'bg-port-warning hover:bg-port-warning/85' : 'bg-white hover:bg-white/85'}`}
               aria-label={starred ? 'Unfavorite' : 'Favorite'}
               title={starred ? 'Unfavorite (s)' : 'Favorite (s)'}
             >
