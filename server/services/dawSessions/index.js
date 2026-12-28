@@ -58,4 +58,11 @@ export async function applyDawEdits(id, { expectedRevision, client, edits }, opt
   );
   return announce(await (await selectBackend()).update(id, mutation, options));
 }
+/** The only write that clears `importedCodeInert`. Trust is local to this install and starts nothing. */
+export const trustImportedDawSource = (id) => patchDawSession(id, (current) => {
+  if (current.importedCodeInert !== true || !current.bundleImport) {
+    throw new ServerError('This project has no inert imported source to trust', { status: 409, code: 'DAW_SOURCE_NOT_INERT' });
+  }
+  return { importedCodeInert: false };
+});
 export const deleteDawSession = async (id) => announce(await (await selectBackend()).remove(id), { deleted: true });

@@ -28,7 +28,8 @@ import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import DockWorkspace from '../../ui/dock/DockWorkspace.jsx';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StudioDeck from '../studio/StudioDeck';
-import { importDawTrack } from '../../../services/apiDaw.js';
+import { importDawTrack, trustImportedDawSource } from '../../../services/apiDaw.js';
+import ImportedSourceTrustBanner from '../../ui/ImportedSourceTrustBanner.jsx';
 import { mergeTrack } from '../../../services/apiTracks.js';
 import { fetchTrackMidiBytes } from '../../../services/apiTrackMidi.js';
 import { DAW_SYNTH_SOURCE_MAX } from '../../../../../server/lib/daw/dawLimits.js';
@@ -422,6 +423,12 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     const next = await importDawTrack(sessionId, take, { silent: true });
     daw.replace(next);
     return next;
+  };
+
+  // Saved first so adopting the trusted session drops no edit. Adopting it starts no playback or render.
+  const trustSource = async () => {
+    await daw.flush();
+    daw.replace(await trustImportedDawSource(sessionId, { silent: true }));
   };
 
   // Pending edits are saved first so the server repoints what this studio holds,
@@ -963,6 +970,11 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
             Overwrite with mine
           </button>
         </div>
+      )}
+
+      {session.importedCodeInert && session.bundleImport && !daw.conflict && (
+        <ImportedSourceTrustBanner recordId={session.id} className="mx-2 my-1 shrink-0" onTrust={trustSource}
+          description="Review the lane code in the Code panel before trusting it. Trusting it compiles and draws the PortOS Synth lanes in this page at once, and permits later auditions, renders and bounces to run it on this installation." />
       )}
 
       <DawIntelScope target={intelTarget} session={session} edit={edit} importTake={importTake} sources={sources}>

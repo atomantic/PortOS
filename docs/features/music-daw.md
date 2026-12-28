@@ -74,7 +74,8 @@ projects, create a new project, or import and export project bundles.
   edit. A PortOS Synth lane also offers
   [Reference audio](portos-synth.md#build-from-a-youtube-reference) and
   [Composer](portos-synth.md#revise-with-composer). Imported bundles
-  (`importedCodeInert`) stay read-only so untrusted code never executes.
+  (`importedCodeInert`) keep their code from running until you review it and
+  choose [**Trust imported source**](daw-bundles.md).
 - **Add lane › AI generator** adds a lane filled by a local music generator
   (MusicGen, AudioLDM2, ACE-Step, MiniMax Music 3, and the other diffusion
   engines). Write a prompt in the lane inspector and generate.

@@ -5,8 +5,9 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../lib/schemaVersions/music.js';
 import { dawIngredientPrepareSchema, dawSunoSubmitSchema } from '../lib/daw/dawSunoValidation.js';
+import { trustImportedFilmSchema } from '../lib/codeAnimation/films.js';
 import { dawBounceSchema, dawCreateSchema, dawEditsSchema, dawImportSchema, dawOpenTrackSchema, dawPatchSchema, dawSessionId } from '../lib/daw/dawValidation.js';
-import { applyDawEdits, createDawSession, deleteDawSession, getDawSession, listDawSessions, patchDawSession } from '../services/dawSessions/index.js';
+import { applyDawEdits, createDawSession, deleteDawSession, getDawSession, listDawSessions, patchDawSession, trustImportedDawSource } from '../services/dawSessions/index.js';
 import { stripSessionMeta } from '../services/dawSessions/logic.js';
 import { buildTrackLanes, importDawTrack } from '../services/dawSessions/importTrack.js';
 import { dawSunoSources, prepareDawIngredient, submitDawSuno } from '../services/dawSessions/suno.js';
@@ -104,6 +105,12 @@ router.post('/sessions/:id/edits', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const body = validateRequest(dawEditsSchema, req.body);
   res.json(await applyDawEdits(validateRequest(dawSessionId, req.params.id), body));
+}));
+
+router.post('/sessions/:id/trust-imported-source', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(trustImportedFilmSchema, req.body ?? {});
+  res.json(await trustImportedDawSource(validateRequest(dawSessionId, req.params.id)));
 }));
 
 router.delete('/sessions/:id', asyncHandler(async (req, res) => {
