@@ -19,6 +19,7 @@ const { PATHS } = await import('../lib/fileUtils.js');
 const goalsFile = join(PATHS.digitalTwin, 'goals.json');
 const checkinsFile = join(PATHS.data, 'telegram', 'checkins.json');
 const scorecardFile = join(PATHS.data, 'insights', 'goal-scorecard.json');
+const rulesFile = join(PATHS.data, 'insights', 'goal-scorecard-rules.json');
 
 const put = async (file, value) => {
   await mkdir(dirname(file), { recursive: true });
@@ -36,6 +37,7 @@ beforeEach(async () => {
     goals: [{ id: 'goal-a', title: 'Made-up goal-a' }, { id: 'goal-b', title: 'Made-up goal-b' }],
     narrative: 'About goal-a', narrativeGeneratedAt: '2026-01-02T00:00:00.000Z', narrativeModel: 'example-model',
   });
+  await put(rulesFile, { 'goal-a': { keywords: ['made-up a'] }, 'goal-b': { keywords: ['made-up b'] } });
   for (const source of ['goal-scorecard', 'goal-check-in', 'other-source']) {
     await put(join(PATHS.runs, `run-${source}`, 'metadata.json'), { id: `run-${source}`, source });
   }
@@ -60,6 +62,7 @@ describe.each(Object.entries(paths))('copies of a goal %s', (_name, remove) => {
       goals: [{ id: 'goal-b' }], narrative: null, narrativeGeneratedAt: null, narrativeModel: null,
     });
     expect(await readdir(PATHS.runs)).toEqual(['run-other-source']);
+    expect(await read(rulesFile)).toEqual({ 'goal-b': { keywords: ['made-up b'] } });
   });
 });
 

@@ -27,8 +27,7 @@
 
 import { join } from 'node:path';
 import { atomicWrite, ensureDir, readJSONFile } from '../lib/fileUtils.js';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { INSIGHTS_DIR, SCORECARD_FILE, queueScorecardWrite } from './goalScorecardStore.js';
+import { INSIGHTS_DIR, RULES_FILE, SCORECARD_FILE, queueRulesWrite, queueScorecardWrite } from './goalScorecardStore.js';
 import { getGoals } from './identity/goals.js';
 import { createSettingsStore } from '../lib/settingsStore.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -43,7 +42,6 @@ import { estimateTokens } from '../lib/contextBudget.js';
 import { assertRequestFitsContext } from './promptRunner/localBudget.js';
 import { keepLocalRunLocal } from '../lib/provider/localOnlyModel.js';
 
-const RULES_FILE = join(INSIGHTS_DIR, 'goal-scorecard-rules.json');
 const SETTINGS_FILE = join(INSIGHTS_DIR, 'goal-scorecard-settings.json');
 
 // How many weeks (including the current one) the trend series spans.
@@ -384,7 +382,6 @@ export function formatScorecardDigestLine(scorecard) {
 // unreadable file would otherwise write DEFAULT_SETTINGS over the user's
 // configured provider/model/week-start on the next settings PATCH.
 const settingsStore = createSettingsStore(SETTINGS_FILE, DEFAULT_SETTINGS);
-const queueRulesWrite = createFileWriteQueue();
 
 export const getSettings = settingsStore.get;
 

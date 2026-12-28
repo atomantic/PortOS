@@ -1,10 +1,11 @@
 /**
  * A deleted goal's copies outside goals.json: the Telegram check-in log, the
- * saved scorecard and the saved `goal-*` AI runs, whose prompts quote goals.
+ * saved scorecard, its mapping overrides and the saved `goal-*` AI runs, whose
+ * prompts quote goals.
  */
 
 import { PATHS } from '../lib/fileUtils.js';
-import { forgetScorecardGoals } from './goalScorecardStore.js';
+import { forgetScorecardGoals, forgetScorecardRules } from './goalScorecardStore.js';
 import { purgeStoredRunsBySource } from './privacy/runPurge.js';
 import { forgetCheckinGoals } from './telegramCheckins.js';
 
@@ -17,6 +18,7 @@ export async function forgetGoalCopies(goalIds) {
   const steps = [
     ['check-in log', () => forgetCheckinGoals(ids)],
     ['scorecard', () => forgetScorecardGoals(ids)],
+    ['scorecard rules', () => forgetScorecardRules(ids)],
     ['AI runs', () => purgeStoredRunsBySource((source) => source.startsWith('goal-'), { runsPath: PATHS.runs })],
   ];
   for (const [store, forget] of steps) {
