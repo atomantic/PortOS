@@ -33,7 +33,7 @@ export async function omlxRelease({ platform = process.platform, arch = process.
 export const OMLX_UNSUPPORTED_REASON = 'Managed oMLX requires Apple Silicon and macOS 15, 26, or 27.';
 export const supportsOmlx = async (host) => Boolean(await omlxRelease(host));
 
-export const omlxRoot = () => join(PATHS.data, 'cache', 'runtimes', 'omlx');
+const omlxRoot = () => join(PATHS.data, 'cache', 'runtimes', 'omlx');
 export const omlxData = (root = omlxRoot()) => join(root, 'state');
 const activeFile = (root) => join(root, 'active-version');
 const releaseDirectory = (root, version) => join(root, `runtime-${version}`);
@@ -102,7 +102,7 @@ const probePort = () => new Promise((resolve, reject) => {
   });
 });
 
-export async function probeOmlxBundle(executable, scratch, { signal } = {}) {
+async function probeOmlxBundle(executable, scratch, { signal } = {}) {
   signal?.throwIfAborted();
   const state = join(scratch, 'probe-state');
   const models = join(state, 'models');

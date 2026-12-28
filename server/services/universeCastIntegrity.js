@@ -54,7 +54,7 @@ const REVIEW_STAGE = 'universe-cast-integrity-review';
  * the alternative (silently fanning out N provider calls from one click) is
  * exactly the runaway spend AGENTS.md forbids.
  */
-export const CAST_REVIEW_BATCH_MAX = 12;
+const CAST_REVIEW_BATCH_MAX = 12;
 
 const notFound = (entryId) => new ServerError(`Character ${entryId} not found in universe`, {
   status: 404, code: 'UNIVERSE_CANON_NOT_FOUND',

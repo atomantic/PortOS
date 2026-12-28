@@ -49,7 +49,7 @@ const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|mkv)$/i;
 
 const isPlaceholderPrompt = (s) => typeof s === 'string' && /^\s*<.+>\s*$/.test(s);
 
-export const PROMPT_FROM_MEDIA_TARGETS = Object.freeze(['image', 'video']);
+const PROMPT_FROM_MEDIA_TARGETS = Object.freeze(['image', 'video']);
 
 /**
  * Build the vision prompt. `targets` decides which JSON fields the model

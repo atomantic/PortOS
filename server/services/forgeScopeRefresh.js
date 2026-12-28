@@ -138,7 +138,7 @@ export function cancelForgeScopeRefresh(jobId, appId) {
   return job ? flows.cancel(job) : null;
 }
 
-export const stopForgeScopeRefreshForShutdown = () => flows.stopAll();
+const stopForgeScopeRefreshForShutdown = () => flows.stopAll();
 
 registerShutdownHook('forgeScopeRefresh:stop', stopForgeScopeRefreshForShutdown);
 

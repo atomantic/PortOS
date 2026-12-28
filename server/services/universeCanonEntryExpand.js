@@ -25,7 +25,7 @@ import { BIBLE_KIND, SANITIZERS, sanitizeBibleField } from '../lib/story/storyBi
 import { BIBLE_EXPAND_FIELDS, bibleFieldIsBlank } from '../lib/universe/universeBibleCompleteness.js';
 
 /** Kinds this module expands. Characters route to `universeCharacterExpand.js`. */
-export const CANON_ENTRY_EXPAND_KINDS = Object.freeze([BIBLE_KIND.PLACE, BIBLE_KIND.OBJECT]);
+const CANON_ENTRY_EXPAND_KINDS = Object.freeze([BIBLE_KIND.PLACE, BIBLE_KIND.OBJECT]);
 
 // Peers exist so the model doesn't hand three taverns the same palette. Kept
 // deliberately thin — a place's own description is the only field that matters

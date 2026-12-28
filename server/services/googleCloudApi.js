@@ -34,10 +34,10 @@ import { safeJSONParse } from '../lib/jsonIo.js';
 import { detectImageFormat } from '../lib/mimeTypes.js';
 import { GOOGLE_DEFAULT_LOCATION, isValidGoogleLocation, isValidGoogleProjectId } from '../lib/googleCloudConfig.js';
 
-export const GOOGLE_REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
-export const GOOGLE_POLL_TIMEOUT_MS = 30_000;
-export const GOOGLE_POLL_INTERVAL_MS = 5000;
-export const GOOGLE_MAX_STATUS_RETRIES = 2;
+const GOOGLE_REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
+const GOOGLE_POLL_TIMEOUT_MS = 30_000;
+const GOOGLE_POLL_INTERVAL_MS = 5000;
+const GOOGLE_MAX_STATUS_RETRIES = 2;
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const TOKEN_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
 const TOKEN_TIMEOUT_MS = 30_000;

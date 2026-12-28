@@ -27,8 +27,8 @@ import { createAudioImportJobRunner } from './audioImportJobRunner.js';
 
 // Reference performances are short clips — bound resource use so a mistyped
 // link to a long archive/livestream can't download + transcode unbounded.
-export const REFERENCE_AUDIO_MAX_BYTES = 60 * 1024 * 1024; // 60MB
-export const REFERENCE_AUDIO_MAX_DURATION_SEC = 20 * 60; // 20 minutes
+const REFERENCE_AUDIO_MAX_BYTES = 60 * 1024 * 1024; // 60MB
+const REFERENCE_AUDIO_MAX_DURATION_SEC = 20 * 60; // 20 minutes
 
 const runner = createAudioImportJobRunner({
   renderKind: 'reference-audio-import',
