@@ -322,12 +322,12 @@ export async function snapshotOnRepoSwitch(nextAppId) {
 }
 
 /** Read the current in-memory workspace tracker (exported for tests). */
-export function getCurrentWorkspaceAppId() {
+export function __getCurrentWorkspaceAppIdForTests() {
   return currentWorkspaceAppId;
 }
 
 /** Reset the in-memory workspace tracker — exported for unit tests. */
-export function __resetWorkspaceTracker() {
+export function __resetWorkspaceTrackerForTests() {
   currentWorkspaceAppId = null;
 }
 

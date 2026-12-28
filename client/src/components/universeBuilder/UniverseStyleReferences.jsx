@@ -177,11 +177,11 @@ export default function UniverseStyleReferences({
             <div className="space-y-3">
               <div>
                 <label htmlFor="style-reference-title" className="mb-1 block text-xs text-gray-400">Title (optional before analysis)</label>
-                <input id="style-reference-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={TITLE_MAX} placeholder="Generated from the image when blank" className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none" />
+                <input id="style-reference-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={TITLE_MAX} placeholder="Generated from the image when blank" className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden" />
               </div>
               <div>
                 <label htmlFor="style-reference-prompt" className="mb-1 block text-xs text-gray-400">Recreation prompt (optional before analysis)</label>
-                <LimitedTextarea id="style-reference-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} limit={PROMPT_MAX} rows={5} placeholder="Generated from the image when blank" className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none" />
+                <LimitedTextarea id="style-reference-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} limit={PROMPT_MAX} rows={5} placeholder="Generated from the image when blank" className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden" />
               </div>
               <VisionProviderPicker label="Vision model for style analysis" onChange={setVision} />
             </div>

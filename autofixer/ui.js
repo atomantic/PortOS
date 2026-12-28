@@ -14,8 +14,6 @@ import { PM2_BIN, execPm2, listProcessesStrict, DATA_DIR, INDEX_FILE, loadApps }
 // Staged-fix metadata the dashboard may see; repoPath is deliberately absent.
 const PUBLIC_FIX_FIELDS = ['sessionId', 'processName', 'appName', 'startTime', 'endTime', 'duration', 'staged', 'promoted', 'disposition', 'changedFiles', 'diffBytes'];
 
-const __filename = import.meta.filename;
-
 // UI markup lives in a sibling template file so this module stays mostly logic.
 // The served document is fully static, so load it once at startup.
 const UI_TEMPLATE_FILE = join(import.meta.dirname, 'ui.template.html');
@@ -26,7 +24,7 @@ async function retireLegacyDashboard() {
   for (const proc of processes ?? []) {
     if (proc.name !== 'portos-autofixer-ui' || !Number.isSafeInteger(proc.pm_id)) continue;
     const script = proc.pm2_env?.pm_exec_path;
-    if (typeof script !== 'string' || await realpath(script).catch(() => null) !== await realpath(__filename)) continue;
+    if (typeof script !== 'string' || await realpath(script).catch(() => null) !== await realpath(import.meta.filename)) continue;
     await execPm2(['delete', String(proc.pm_id)]);
     // An older updater can save the PM2 list before this child finishes booting.
     await execPm2(['save']);

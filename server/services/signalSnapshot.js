@@ -18,8 +18,6 @@ import { scrubHomePath } from '../lib/homePath.js';
 
 import { loadOptionalNpmRuntime } from './optionalRuntimes/npmRuntime.js';
 
-export const SQLCIPHER_DRIVER_PACKAGE = 'better-sqlite3-multiple-ciphers';
-
 const BUSY_TIMEOUT_MS = 5000;
 
 const SETUP_REMEDIATION = 'Signal sync installs its optional SQLCipher driver (better-sqlite3-multiple-ciphers) on first use. Check npm, access to registry.npmjs.org and availability of the shipped prebuild for this platform; then retry sync.';

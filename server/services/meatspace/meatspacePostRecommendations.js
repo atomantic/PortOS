@@ -18,6 +18,7 @@ import {
   recModuleForDrillType,
   weakestSkillsFromStats,
   stalledProgressions,
+  formatStalledProgressionDetail,
   isRecDrillRunnable,
   isRecDrillProgressive,
   orderDueRecallItems,
@@ -121,12 +122,14 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     return isRecDrillRunnable(config, module, stall.drillType)
       && isRecDrillProgressive(config, module, stall.drillType);
   });
-  // Prioritize stalled ladders closest to advancement (fewest remaining reps)
-  // while rotating recently practiced drills and ties by local day.
+  // Prioritize stalled ladders closest to advancement using unit-normalized
+  // `remainingRatio` while rotating recently practiced drills and ties by local day.
   const stalled = orderByRecencyRotation(runnableStalled, {
     dayKey: recentPractice.dayKey,
     isRecent: (stall) => practicedRecently(stall.drillType),
-    rank: (stall) => (typeof stall.remaining === 'number' ? stall.remaining : Number.MAX_SAFE_INTEGER),
+    rank: (stall) => (typeof stall.remainingRatio === 'number'
+      ? stall.remainingRatio
+      : Number.MAX_SAFE_INTEGER),
   });
 
   // Build the unified daily set with reserved leading slots for scheduled items
@@ -360,9 +363,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   const stalledRecs = stalled
     .filter((stall) => !selectedReservedDrillTypes.has(stall.drillType))
     .map((stall) => {
-      const baseDetail = stall.remaining != null
-        ? `${stall.remaining} more clean rep${stall.remaining === 1 ? '' : 's'} to reach ${stall.nextLabel || 'the next level'}`
-        : `Advance to ${stall.nextLabel || 'the next level'}`;
+      const baseDetail = formatStalledProgressionDetail(stall);
       const isAlsoWeakest = Boolean(weakestSkill && stall.drillType === weakestSkill.type);
       return {
         id: `stalled:${stall.drillType}`,

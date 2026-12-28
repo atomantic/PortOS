@@ -34,7 +34,6 @@ import { escapeRegExp } from './textUtils.js';
 export const CAMERA_FAMILIES = Object.freeze([
   'static', 'push-pull', 'rotate', 'lateral', 'vertical', 'orbit', 'tracking', 'lens', 'roll', 'scale', 'time',
 ]);
-export const CAMERA_ENERGIES = Object.freeze(['calm', 'medium', 'high']);
 export const CAMERA_SPEEDS = Object.freeze(['slow', 'moderate', 'fast', 'snap']);
 export const CAMERA_FRAMINGS = Object.freeze(['extreme-wide', 'wide', 'medium', 'close', 'extreme-close']);
 

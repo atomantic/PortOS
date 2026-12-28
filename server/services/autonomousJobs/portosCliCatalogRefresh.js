@@ -11,7 +11,6 @@ import { PORTOS_APP_ID } from '../../lib/appIdentity.js'
 import { DAY } from './constants.js'
 
 export const PORTOS_CLI_CATALOG_REFRESH_JOB_ID = 'job-refresh-cli-provider-catalogs'
-export const PORTOS_CLI_CATALOG_REFRESH_TASK_TYPE = 'refresh-cli-provider-catalogs'
 
 const PORTOS_CLI_CATALOG_REFRESH_PROMPT = `[Autonomous Job] Refresh CLI Provider Catalogs
 

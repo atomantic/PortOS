@@ -82,7 +82,7 @@ export const SANDBOX_FILES = Object.freeze({
 });
 
 /** How PortOS itself checks the sandbox, after the agent has stopped. */
-export const SANDBOX_VERIFY_COMMAND = Object.freeze(['node', SANDBOX_FILES.test]);
+const SANDBOX_VERIFY_COMMAND = Object.freeze(['node', SANDBOX_FILES.test]);
 
 const AGENT_TIMEOUT_MS = 10 * 60 * 1000;
 const VERIFY_TIMEOUT_MS = 60 * 1000;
@@ -150,7 +150,7 @@ let visionFixtureCache = null;
 // baseline every sandbox verdict is measured against — are read once.
 let fixtureHashCache = null;
 
-export async function loadVisionFixture() {
+async function loadVisionFixture() {
   if (visionFixtureCache) return visionFixtureCache;
   const { default: sharp } = await import('sharp');
   const png = await sharp(VISION_FIXTURE_SVG).png().toBuffer();

@@ -13,7 +13,7 @@
 
 import { z } from './schema/index.js';
 
-export const JEV_ID = 'openjev-qwen3.5-4b-nli';
+const JEV_ID = 'openjev-qwen3.5-4b-nli';
 
 /**
  * The model's own three-way label set, in the `id2label` order the pinned
@@ -224,7 +224,7 @@ export const jevDecideRequestSchema = jevScoreRequestSchema.extend({
 const probability = z.number().min(0).max(1);
 
 /** What `scripts/ml/run_jev.py` returns from `POST /score`. */
-export const jevScoreResponseSchema = z.object({
+const jevScoreResponseSchema = z.object({
   schemaVersion: z.literal(1),
   complete: z.literal(true),
   scores: z.array(z.object({

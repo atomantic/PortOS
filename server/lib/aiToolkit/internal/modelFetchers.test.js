@@ -3,8 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MODEL_FETCHERS, canRefreshModels, ollamaRefreshGroupKey, resolveModelFetcher, withRefreshCapability, withRefreshCapabilityList } from './modelFetchers.js';
 
-const __dirname = import.meta.dirname;
-const SHIPPED = JSON.parse(readFileSync(resolve(__dirname, '../../../../data.reference/providers.json'), 'utf8'));
+const SHIPPED = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../data.reference/providers.json'), 'utf8'));
 
 // The shipped ids whose "Refresh Models" button is visible TODAY, transcribed
 // from the pre-table `refreshProviderModels` + `_refreshCLIProviderModels`
@@ -101,7 +100,7 @@ describe('MODEL_FETCHERS — shipped catalog visibility is unchanged', () => {
 
 describe('legacy Nodecode records', () => {
   it('keeps model refresh available for existing configured connections', () => {
-    const providers = JSON.parse(readFileSync(resolve(__dirname, '../../../../scripts/migrations/__fixtures__/489-nodecode-providers.json'), 'utf8'));
+    const providers = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../scripts/migrations/__fixtures__/489-nodecode-providers.json'), 'utf8'));
     for (const provider of Object.values(providers)) expect(canRefreshModels(provider)).toBe(true);
   });
 });

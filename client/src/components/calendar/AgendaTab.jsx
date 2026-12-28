@@ -182,7 +182,7 @@ export default function AgendaTab({ accounts }) {
             aria-label="Filter by account"
             value={accountFilter}
             onChange={(e) => setAccountFilter(e.target.value)}
-            className="max-w-full px-3 py-2 bg-port-card border border-port-border rounded-lg text-sm text-white focus:outline-none focus:border-port-accent"
+            className="max-w-full px-3 py-2 bg-port-card border border-port-border rounded-lg text-sm text-white focus:outline-hidden focus:border-port-accent"
           >
             <option value="">All accounts</option>
             {accounts.map(a => (

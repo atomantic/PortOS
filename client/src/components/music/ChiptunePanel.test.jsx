@@ -396,7 +396,7 @@ describe('ChiptunePanel', () => {
       const link = await screen.findByRole('link', { name: 'One-minute drill' });
       expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
       const url = new URL(link.getAttribute('href'), 'http://localhost');
-      expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/music/tracks/track-1' });
+      expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render' });
       // PostPromptShown reports once the marker receives the viewport notification.
       await waitFor(() => expect(reportPostFunnelStep.mock.calls).toEqual([['shown', 'render']]));
     });

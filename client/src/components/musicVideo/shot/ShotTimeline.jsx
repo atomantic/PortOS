@@ -433,7 +433,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
               onPointerDown={(event) => onCutDown(event, cut)} onPointerMove={onCutMove}
               onPointerUp={onCutUp} onPointerCancel={(event) => onCutUp(event, true)}
               onKeyDown={(event) => nudgeCut(event, cut)}
-              className="group absolute inset-y-0 z-20 flex w-6 -translate-x-1/2 cursor-ew-resize touch-none select-none justify-center focus:outline-none pointer-coarse:w-8"
+              className="group absolute inset-y-0 z-20 flex w-6 -translate-x-1/2 cursor-ew-resize touch-none select-none justify-center focus:outline-hidden pointer-coarse:w-8"
               style={{ left: t * pxPerSec }}>
               <span className={`my-1 w-1 rounded-full ${dragging ? (cutDrag.snapped ? 'bg-port-success' : 'bg-port-accent') : 'bg-port-text/50 group-hover:bg-port-accent group-focus-visible:bg-port-accent'}`} />
             </div>
@@ -463,7 +463,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
             if (cue.onSelect) {
               return (
                 <button key={cue.id} type="button" title={cue.label ?? cue.text} aria-label={cue.label ?? cue.text} onClick={cue.onSelect}
-                  className={`absolute ${laneItemCls} min-h-6 min-w-6 pointer-coarse:min-h-11 overflow-hidden truncate rounded-sm border px-1 text-left text-[10px] leading-4 text-port-text focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${CUE_TONES[cue.tone] ?? CUE_TONES.default}`}
+                  className={`absolute ${laneItemCls} min-h-6 min-w-6 pointer-coarse:min-h-11 overflow-hidden truncate rounded-sm border px-1 text-left text-[10px] leading-4 text-port-text focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent ${CUE_TONES[cue.tone] ?? CUE_TONES.default}`}
                   style={itemStyle}>
                   {width >= CUE_TEXT_MIN_PX ? cue.text : null}
                 </button>

@@ -44,13 +44,13 @@ export const DEFAULT_SYNC_CATEGORIES = {
 // content to this peer", so it must not silently retract a default-ON one.
 // Turning one off is an explicit per-category act; disabling the PEER
 // (`enabled: false`) still stops everything.
-export const DEFAULT_ON_SYNC_CATEGORIES = Object.freeze(
+const DEFAULT_ON_SYNC_CATEGORIES = Object.freeze(
   Object.entries(DEFAULT_SYNC_CATEGORIES).filter(([, on]) => on).map(([key]) => key)
 );
 const DEFAULT_ON_SET = new Set(DEFAULT_ON_SYNC_CATEGORIES);
 
 /** Is this category one that ships ON? The single definition of that policy. */
-export const isDefaultOnCategory = (key) => DEFAULT_ON_SET.has(key);
+const isDefaultOnCategory = (key) => DEFAULT_ON_SET.has(key);
 
 // Does this category map enable anything the user actually opted into?
 // `syncEnabled` is derived from this and also gates per-record OUTBOUND pushes

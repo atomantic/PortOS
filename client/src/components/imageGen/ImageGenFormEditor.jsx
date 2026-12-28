@@ -74,7 +74,7 @@ export default function ImageGenFormEditor({ form, backend, generation, styleCom
           value={fields.prompt}
           onChange={(event) => fields.setPrompt(event.target.value)}
           rows={3}
-          className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent disabled:opacity-50 min-h-[80px]"
+          className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-hidden focus:border-port-accent disabled:opacity-50 min-h-[80px]"
           placeholder="Describe the image you want to generate..."
         />
       </FormField>
@@ -140,7 +140,7 @@ export default function ImageGenFormEditor({ form, backend, generation, styleCom
             value={fields.negativePrompt}
             onChange={(event) => fields.setNegativePrompt(event.target.value)}
             rows={3}
-            className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent disabled:opacity-50 min-h-[80px]"
+            className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-hidden focus:border-port-accent disabled:opacity-50 min-h-[80px]"
             placeholder="What to avoid..."
           />
           {!derived.localLimits.negativePrompt && (
@@ -262,7 +262,7 @@ function ImageGenActionBar({ form, generation, styleComparison }) {
           <span className="select-none font-medium">Batch</span>
           <span className="select-none" aria-hidden="true">×</span>
           <DraftNumber integer min={1} max={20} value={fields.batchCount} onCommit={fields.setBatchCount}>
-            {(field) => <input type="number" aria-label="Batch size" className="w-14 min-h-[44px] pointer-fine:sm:min-h-0 bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent" {...field} />}
+            {(field) => <input type="number" aria-label="Batch size" className="w-14 min-h-[44px] pointer-fine:sm:min-h-0 bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-port-text focus:outline-hidden focus:border-port-accent" {...field} />}
           </DraftNumber>
         </label>
         {fields.batchCount > 1 && batchSeedRange && (

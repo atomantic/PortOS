@@ -111,7 +111,7 @@ export default function MemoryLinksPanel({ personId }) {
           aria-label="Brain memory"
           value={memoryId}
           onChange={(event) => setMemoryId(event.target.value)}
-          className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white outline-none focus:border-port-accent"
+          className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white outline-hidden focus:border-port-accent"
         >
           <option value="">{search ? 'Select matching memory' : 'Select recent memory'}</option>
           {memories.map((memory) => (
@@ -125,7 +125,7 @@ export default function MemoryLinksPanel({ personId }) {
           value={note}
           onChange={(event) => setNote(event.target.value)}
           aria-label="Why this memory matters"
-          className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white outline-none focus:border-port-accent"
+          className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white outline-hidden focus:border-port-accent"
           placeholder="Why this memory matters"
         />
         <button

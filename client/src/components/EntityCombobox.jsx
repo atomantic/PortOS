@@ -160,7 +160,7 @@ export default function EntityCombobox({
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder || `Search ${noun}s or type a new name…`}
-          className="w-full bg-port-bg border border-port-border rounded pl-8 pr-9 py-2 text-white focus:outline-none focus:border-port-accent"
+          className="w-full bg-port-bg border border-port-border rounded pl-8 pr-9 py-2 text-white focus:outline-hidden focus:border-port-accent"
           maxLength={maxLength}
           autoComplete="off"
           role="combobox"

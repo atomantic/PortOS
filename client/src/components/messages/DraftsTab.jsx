@@ -39,7 +39,7 @@ const APPROVABLE_DRAFT_STATUSES = ['draft', 'pending_review', 'failed'];
 const isRetainedOptOut = draft => draft.status === 'sent' && draft.generatedBy === 'privacy-optout';
 const canDeleteDraft = draft => !['sending', 'delivery_unknown'].includes(draft.status) && !isRetainedOptOut(draft);
 
-const draftFieldClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent';
+const draftFieldClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent';
 
 function parseRecipientList(value) {
   return value.split(',').map(part => part.trim()).filter(Boolean);

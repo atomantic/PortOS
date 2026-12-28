@@ -477,17 +477,16 @@ export async function checkVisionHealth(providerId = 'lmstudio') {
     return { available: false, error: 'Vision requires API provider' };
   }
 
-  // Never send the API key to an arbitrary/metadata host (SSRF / key
-  // exfiltration). Keyless local-LLM calls skip this guard entirely. This
+  // Always enforce URL protocol and cloud-metadata SSRF blocking; also
+  // enforce the secret-host allowlist whenever an API key is attached. This
   // function's convention is to return { available: false, error } rather
   // than throw, so evaluate (not assert) the guard.
-  if (provider.apiKey) {
-    const guard = evaluateSecretEndpoint(provider.endpoint, {
-      allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
-    });
-    if (!guard.allowed) {
-      return { available: false, error: `Provider endpoint blocked: ${guard.reason}` };
-    }
+  const guard = evaluateSecretEndpoint(provider.endpoint, {
+    hasSecret: Boolean(provider.apiKey),
+    allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
+  });
+  if (!guard.allowed) {
+    return { available: false, error: `Provider endpoint blocked: ${guard.reason}` };
   }
 
   // Check if endpoint is reachable

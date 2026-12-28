@@ -631,7 +631,7 @@ export default function PipelineEditorialChecks() {
                 id="ec-series"
                 value={seriesId}
                 onChange={(e) => onSeriesChange(e.target.value)}
-                className="w-full rounded border border-port-border bg-port-card px-2 py-1.5 text-sm text-gray-100 focus:border-port-accent focus:outline-none sm:w-auto"
+                className="w-full rounded border border-port-border bg-port-card px-2 py-1.5 text-sm text-gray-100 focus:border-port-accent focus:outline-hidden sm:w-auto"
               >
                 <option value="">Select a series…</option>
                 {series.map((s) => (

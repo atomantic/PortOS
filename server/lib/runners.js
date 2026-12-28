@@ -104,13 +104,13 @@ export const flux2VariantFromModel = (model) => {
 
 // The gated bf16 base repo per FLUX.2 Klein size: what a LoRA is trained against AND the only runtime that can load one at render time (PEFT can't inject adapters into SDNQ/int8-quantized Linear layers,
 // so a LoRA on a quantized klein silently no-ops, see scripts/lora_utils.apply_loras). The image runner routes LoRA renders onto it.
-export const FLUX2_BF16_BASE_REPOS = Object.freeze({
+const FLUX2_BF16_BASE_REPOS = Object.freeze({
   '4b': 'black-forest-labs/FLUX.2-klein-4B',
   '9b': 'black-forest-labs/FLUX.2-klein-9B',
 });
 
 // Immutable Hugging Face commit SHAs for every shipped FLUX.2 repo. A floating `main` would let a compromised or silently re-pushed repo (three are personal community accounts) swap tokenizer/config/quantization maps/weights under every install. Keyed by repo so model entries, the LoRA bf16 reroute and the load-time backfill share one table; bump a SHA only after reviewing the upstream diff.
-export const FLUX2_REPO_REVISIONS = Object.freeze({
+const FLUX2_REPO_REVISIONS = Object.freeze({
   'Disty0/FLUX.2-klein-4B-SDNQ-4bit-dynamic': '45e9cc76cb70f84473ce5c6c2e2282d0ef3c6ecd',
   'Disty0/FLUX.2-klein-9B-SDNQ-4bit-dynamic-svd-r32': '94ef5985edc982fa93f87df6e1c0faf94d9e9004',
   'aydin99/FLUX.2-klein-4B-int8': 'f38839c94b597211dea83b1326f1bb4ce4142524',
@@ -120,7 +120,7 @@ export const FLUX2_REPO_REVISIONS = Object.freeze({
 });
 
 // Immutable Hugging Face commit SHAs for every shipped diffusers-runner repo (HiDream, Qwen-Image, Z-Image, ERNIE, plus HiDream's gated Llama text encoder), for the same reason as FLUX2_REPO_REVISIONS: floating `main` lets a re-pushed upstream swap weights/config under every install. Shared by model entries and the load-time backfill; bump a SHA only after reviewing the upstream diff.
-export const DIFFUSERS_REPO_REVISIONS = Object.freeze({
+const DIFFUSERS_REPO_REVISIONS = Object.freeze({
   'HiDream-ai/HiDream-I1-Full': '8ccbbfb270ccdae26d6bb0081df67dc81e4033bf',
   'HiDream-ai/HiDream-I1-Fast': '4856a5d8cd6fbd194780ed9f289bdf696d3afc10',
   'meta-llama/Meta-Llama-3.1-8B-Instruct': '0e9e39f249a16976918f6564b8830bc894c89659',

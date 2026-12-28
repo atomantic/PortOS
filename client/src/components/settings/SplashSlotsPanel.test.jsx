@@ -6,17 +6,21 @@ import SplashSlotsPanel from './SplashSlotsPanel.jsx';
 
 const mocks = vi.hoisted(() => ({
   getSplashSlots: vi.fn(), saveSplashSlot: vi.fn(), removeSplashSlot: vi.fn(),
-  controlSplashSlot: vi.fn(), savePreset: vi.fn(),
+  controlSplashSlot: vi.fn(), savePreset: vi.fn(), invalidateProviderCatalog: vi.fn(),
+  presets: [],
 }));
 vi.mock('../../services/apiLocalLlm.js', () => ({
   getSplashSlots: mocks.getSplashSlots, saveSplashSlot: mocks.saveSplashSlot,
   removeSplashSlot: mocks.removeSplashSlot, controlSplashSlot: mocks.controlSplashSlot, cancelSplashSlot: vi.fn(),
 }));
-vi.mock('../../hooks/useProviderCatalog.js', () => ({ default: () => ({
-  harnesses: ['claude', 'opencode'].map(id => ({ id, label: id, modes: ['cli', 'tui'], enabled: true })),
-  methodsFor: () => ['cli', 'tui'], compatiblePairs: () => [], modelsFor: () => [],
-  effortLevelsFor: () => [], savePreset: mocks.savePreset,
-}) }));
+vi.mock('../../hooks/useProviderCatalog.js', () => ({
+  invalidateProviderCatalog: mocks.invalidateProviderCatalog,
+  default: () => ({
+    harnesses: ['claude', 'opencode'].map(id => ({ id, label: id, modes: ['cli', 'tui'], enabled: true })),
+    methodsFor: () => ['cli', 'tui'], compatiblePairs: () => [], modelsFor: () => [],
+    effortLevelsFor: () => [], savePreset: mocks.savePreset, presets: mocks.presets,
+  }),
+}));
 const slot = {
   name: 'Qwen', port: 8010, model: 'qwen4-35b-a3b', maxMemoryGib: 40,
   cacheDiskGib: 32, contextWindow: 131072, state: 'running',
@@ -24,6 +28,7 @@ const slot = {
 };
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.presets = [];
   mocks.getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [slot] });
   mocks.savePreset.mockResolvedValue({ id: 'writing', name: 'Writing' });
   mocks.saveSplashSlot.mockResolvedValue({});
@@ -122,7 +127,7 @@ it('renders BrailleSpinner while loading, ListLoadError with message on failure,
   expect(screen.getByRole('option', { name: '16 GiB' })).toBeInTheDocument();
 });
 
-it('recovers from port-in-use via port reassignment, warns about port-bound presets, and requires two-step confirmation before removing', async () => {
+it('recovers from port-in-use via port reassignment, confirms automatic preset migration, and requires two-step confirmation before removing', async () => {
   const conflictSlot = {
     ...slot,
     state: 'port-in-use',
@@ -133,7 +138,28 @@ it('recovers from port-in-use via port reassignment, warns about port-bound pres
     canEdit: true,
     canRemove: true,
   };
+  mocks.presets = [
+    { id: 'writing-cli', name: 'Writing', type: 'cli', serviceId: 'splash-8010' },
+    { id: 'writing-tui', name: 'Writing (TUI)', type: 'tui', serviceId: 'splash-8010' },
+  ];
   mocks.getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [conflictSlot] });
+  mocks.saveSplashSlot.mockImplementation(async () => {
+    mocks.presets = [
+      { id: 'writing-cli', name: 'Writing', type: 'cli', serviceId: 'splash-8012' },
+      { id: 'writing-tui', name: 'Writing (TUI)', type: 'tui', serviceId: 'splash-8012' },
+    ];
+    mocks.getSplashSlots.mockResolvedValue({
+      supported: true,
+      installed: true,
+      slots: [{ ...conflictSlot, port: 8012, state: 'stopped', detail: null }],
+    });
+    return {
+      slot: { ...conflictSlot, port: 8012 },
+      migratedPresets: 2,
+      migratedPresetIds: ['writing-cli', 'writing-tui'],
+      skippedPresetIds: [],
+    };
+  });
   mocks.removeSplashSlot.mockResolvedValue({ removed: true });
   open();
 
@@ -142,17 +168,25 @@ it('recovers from port-in-use via port reassignment, warns about port-bound pres
   expect(presetBtn).toBeDisabled();
   expect(presetBtn).toHaveAccessibleDescription(/conflicting port/);
 
-  // Reassign port from 8010 to 8012 and confirm provider preset update notice is shown.
+  // Reassign port from 8010 to 8012 and confirm automatic preset migration copy is shown.
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   const portInput = screen.getByLabelText('Loopback port');
   expect(portInput).not.toBeDisabled();
   fireEvent.change(portInput, { target: { value: '8012' } });
-  expect(screen.getByText(/does not update existing provider presets bound to port 8010/)).toBeInTheDocument();
+  expect(screen.getByText(/will automatically move linked Splash presets to port 8012/)).toBeInTheDocument();
+  expect(screen.queryByText(/does not update existing provider presets/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Save instance' }));
   await waitFor(() => expect(mocks.saveSplashSlot).toHaveBeenCalledWith(expect.objectContaining({
     port: 8012,
     previousPort: 8010,
   })));
+  expect(mocks.invalidateProviderCatalog).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText(
+    'Moved instance from port 8010 to port 8012 and migrated 2 linked Splash presets.',
+  )).toHaveAttribute('role', 'status');
+  expect(screen.getByText(/2 linked presets \(CLI \+ interactive\) · Auto-synced:/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Writing (CLI)' })).toHaveAttribute('href', '/ai/presets/writing-cli');
+  expect(screen.getByRole('link', { name: 'Writing (TUI) (TUI)' })).toHaveAttribute('href', '/ai/presets/writing-tui');
 
   // Remove configuration requires inline confirmation before calling API.
   fireEvent.click(screen.getByRole('button', { name: 'Remove configuration' }));
@@ -163,7 +197,67 @@ it('recovers from port-in-use via port reassignment, warns about port-bound pres
 
   fireEvent.click(screen.getByRole('button', { name: 'Remove configuration' }));
   fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-  await waitFor(() => expect(mocks.removeSplashSlot).toHaveBeenCalledWith(8010));
+  await waitFor(() => expect(mocks.removeSplashSlot).toHaveBeenCalledWith(8012));
+});
+
+it('shows an inline warning with a Providers link when some presets are skipped during a port move', async () => {
+  const stoppedSlot = {
+    ...slot,
+    state: 'stopped',
+    managed: false,
+    active: false,
+    servedModel: null,
+    canEdit: true,
+    canRemove: true,
+  };
+  mocks.getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [stoppedSlot] });
+  mocks.saveSplashSlot.mockResolvedValue({
+    slot: { ...stoppedSlot, port: 8015 },
+    migrationStatus: 'partial',
+    migratedPresets: 1,
+    migratedPresetIds: ['good-preset'],
+    skippedPresetIds: ['custom-broken-preset'],
+  });
+  open();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByLabelText('Loopback port'), { target: { value: '8015' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save instance' }));
+
+  const notice = await screen.findByText(/Migrated 1 linked Splash preset, but 1 could not be updated automatically \(custom-broken-preset\)\./);
+  expect(notice).toHaveAttribute('role', 'status');
+  expect(screen.getByRole('link', { name: 'Review in Providers' })).toHaveAttribute('href', '/ai');
+});
+
+it('shows a failure warning instead of empty migration success when provider graph sync fails during a port move', async () => {
+  const stoppedSlot = {
+    ...slot,
+    state: 'stopped',
+    managed: false,
+    active: false,
+    servedModel: null,
+    canEdit: true,
+    canRemove: true,
+  };
+  mocks.getSplashSlots.mockResolvedValue({ supported: true, installed: true, slots: [stoppedSlot] });
+  mocks.saveSplashSlot.mockResolvedValue({
+    slot: { ...stoppedSlot, port: 8016 },
+    migrationStatus: 'failed',
+    migrationError: 'graph write failed',
+    migratedPresets: 0,
+    migratedPresetIds: [],
+    skippedPresetIds: [],
+  });
+  open();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  fireEvent.change(screen.getByLabelText('Loopback port'), { target: { value: '8016' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save instance' }));
+
+  const notice = await screen.findByText(/Moved instance from port 8010 to port 8016, but linked Splash preset migration failed: graph write failed/);
+  expect(notice).toHaveAttribute('role', 'status');
+  expect(screen.queryByText(/No linked Splash presets needed migration/)).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Review in Providers' })).toHaveAttribute('href', '/ai');
 });
 
 it('shows recovery guidance and Refresh for external and unknown states, keeps external slots protected, and explains disabled Start', async () => {

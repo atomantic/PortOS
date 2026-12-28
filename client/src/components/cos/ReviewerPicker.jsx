@@ -605,7 +605,7 @@ export default function ReviewerPicker({
             value=""
             disabled={disabled}
             onChange={event => add(event.target.value)}
-            className="w-full min-h-9 px-2 bg-port-bg border border-port-border rounded text-xs text-gray-300 focus:border-port-accent focus:outline-none disabled:opacity-50"
+            className="w-full min-h-9 px-2 bg-port-bg border border-port-border rounded text-xs text-gray-300 focus:border-port-accent focus:outline-hidden disabled:opacity-50"
           >
             <option value="">+ Local / CLI</option>
             {addable.map(option => <option key={option.value} value={option.value}>{option.label}{reviewerWarning(option.value) ? ` (${reviewerWarning(option.value).label})` : ''}</option>)}
@@ -723,7 +723,7 @@ export default function ReviewerPicker({
             aria-label="Add a GitHub/GitLab reviewer username"
             onChange={(e) => { setUsernameInput(e.target.value); if (usernameError) setUsernameError(''); }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addUsername(); } }}
-            className="flex-1 min-w-0 max-w-[200px] px-2 py-0.5 bg-port-bg border border-port-border rounded text-xs text-gray-300 min-h-9 focus:border-port-accent focus:outline-none disabled:opacity-50"
+            className="flex-1 min-w-0 max-w-[200px] px-2 py-0.5 bg-port-bg border border-port-border rounded text-xs text-gray-300 min-h-9 focus:border-port-accent focus:outline-hidden disabled:opacity-50"
           />
           <button
             type="button"

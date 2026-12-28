@@ -347,7 +347,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
                 value={replyEmail}
                 onChange={e => setReplyEmail(e.target.value)}
                 aria-describedby={`${replyEmailId}-help`}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white focus:outline-none focus:border-port-accent"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white focus:outline-hidden focus:border-port-accent"
               />
               <p id={`${replyEmailId}-help`} className="mt-1 text-xs text-gray-400">Enter a valid email address for the Teams recipient.</p>
             </div>
@@ -359,7 +359,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
             placeholder="Write your reply..."
             aria-label="Reply message body"
             rows={6}
-            className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent resize-y"
+            className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent resize-y"
           />
           <div className="flex gap-2">
             <button

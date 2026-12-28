@@ -41,6 +41,7 @@ export const patchAvatarChannel = (index, patch, options = {}) => request(`/voic
   method: 'PATCH', body: JSON.stringify(patch), ...options,
 });
 
-// Explicit installation of the local, optional mouth-motion runtime.
+// Explicit installation and removal of the local, optional mouth-motion runtime.
 export const fetchCallableRuntime = options => request('/voice/avatar/callable/status', { signal: options?.signal, silent: true, hostControlOptional: true });
-export const installCallableRuntime = () => request('/voice/avatar/callable/install', { method: 'POST', silent: true });
+export const installCallableRuntime = (options = {}) => request('/voice/avatar/callable/install', { method: 'POST', silent: true, ...options });
+export const removeCallableRuntime = (options = {}) => request('/voice/avatar/callable', { method: 'DELETE', silent: true, ...options });

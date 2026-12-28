@@ -60,14 +60,14 @@ export default function MtplxServerCard({
       )}
       description={(
         <>
-          MTPLX runs Qwen and Inkling checkpoints with native multi-token-prediction decoding on Apple Silicon and serves them over an OpenAI-compatible loopback API. PortOS manages it as a PM2 process, exactly like <code className="text-gray-300">llama-server</code> — start it here, then pick an <strong className="text-white">MTPLX</strong> preset in {PROVIDERS_PAGE_BREADCRUMB}. Search for and download MTP checkpoints below — PortOS never fetches weights on its own, but every download, removal, and launch happens here.
+          MTPLX runs Qwen and Inkling checkpoints with native multi-token-prediction decoding on Apple Silicon and serves them over an OpenAI-compatible local API. PortOS runs it as a managed background service — start it here, then pick an <strong className="text-white">MTPLX</strong> preset in {PROVIDERS_PAGE_BREADCRUMB}. Search for and download MTP checkpoints below; model weights download only when you request them.
         </>
       )}
       banner={status?.runtimeOutdated && (
         <div className="bg-port-accent/10 border border-port-accent/30 rounded-lg p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-gray-300">
             {status.runtimeManaged === false
-              ? <>The <code className="text-gray-200">mtplx</code> on your PATH is <code className="text-gray-200">{status.runtimeVersion}</code>, older than the <code className="text-gray-200">{status.lockedVersion}</code> this PortOS version ships, so newer checkpoints may not load. Installing PortOS's own runtime takes precedence and leaves your install untouched.</>
+              ? <>Your existing MTPLX installation is <code className="text-gray-200">{status.runtimeVersion}</code>, older than the <code className="text-gray-200">{status.lockedVersion}</code> this PortOS version ships, so newer checkpoints may not load. Installing PortOS&apos;s isolated runtime takes precedence and leaves your existing installation untouched.</>
               : <>MTPLX <code className="text-gray-200">{status.runtimeVersion}</code> is installed; this PortOS version ships <code className="text-gray-200">{status.lockedVersion}</code>.</>}
             {status.running && ' Restart MTPLX afterwards to use it.'}
           </p>
@@ -78,12 +78,13 @@ export default function MtplxServerCard({
         </div>
       )}
       status={status}
+      runtimeState={runtimeMissing ? 'not-ready' : undefined}
       loading={loading}
       busy={busy}
       actionInProgress={actionInProgress}
       defaultPort={8000}
-      notInstalledTitle={<><code>mtplx</code> was not detected on system PATH.</>}
-      notInstalledDescription={<>Install MTPLX creates a PortOS-private, hash-verified Python runtime under <code>data/tools/mtplx</code>. It does not change Homebrew or your system Python.</>}
+      notInstalledTitle="MTPLX is not installed yet."
+      notInstalledDescription="Install MTPLX sets up an isolated, verified runtime managed by PortOS. It does not modify your system Python or other local tools, and model weights download only on request."
       runningDetails={tuningFlags.length > 0 && (
         /*
           A measured assessment relaunches this daemon with tuning flags
@@ -99,10 +100,10 @@ export default function MtplxServerCard({
           <div className="space-y-1">
             <p className="font-semibold">Installed — runtime not yet downloaded.</p>
             <p className="text-gray-300">
-              The Homebrew wrapper on PATH would fetch MTPLX itself (several hundred megabytes of
-              Python and MLX) with an unpinned bootstrap the first time it runs. Downloading here
-              instead installs PortOS's own private, hash-verified runtime, which takes precedence
-              over the wrapper. It streams into the install progress and takes a few minutes.
+              MTPLX needs its isolated runtime before it can serve requests. Downloading here
+              installs PortOS&apos;s own verified runtime without modifying your existing installation.
+              It streams into the install progress and takes a few minutes; model weights download
+              only on request.
             </p>
           </div>
           <button onClick={onInstall} disabled={busy} className={`port-btn port-btn-tint ${PM2_CARD_BTN_CLASS} shrink-0`}>

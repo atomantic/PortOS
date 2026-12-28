@@ -56,7 +56,7 @@ const checkKey = (key) => {
  * interpolated, so they must come from code and are checked against `SQL_KEY`.
  * Absent fields are stripped, so a summary row reads like the full record minus the bulk.
  */
-export function buildSummarySql({ keys = [], nested = {}, flags = {} }) {
+function buildSummarySql({ keys = [], nested = {}, flags = {} }) {
   const parts = [`'id', id`, `'name', name`, `'status', status`, ...keys.map((key) => `'${checkKey(key)}', data->'${key}'`)];
   for (const [field, leaves] of Object.entries(nested)) {
     checkKey(field);

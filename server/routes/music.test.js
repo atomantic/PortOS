@@ -1464,6 +1464,8 @@ describe('MRT3 operator stream', () => {
       { action: 'install', url: 'untrusted' },
       { action: 'frame', session: 'x'.repeat(36), pcm: 'short' },
       { action: 'start', role: 'unknown', style: 'test' },
+      { action: 'cancel' },
+      { action: 'cancel', startupToken: 'not-a-uuid' },
     ]) {
       expect((await request(app).post(path).send(body)).status).toBe(400);
     }

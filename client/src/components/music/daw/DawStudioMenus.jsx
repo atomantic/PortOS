@@ -94,7 +94,7 @@ export function ProjectTitleControl({ id, title, onCommit, onOpenBrowser }) {
           }
           commitOnEnterToGroup(event);
         }}
-        className="h-full min-w-0 flex-1 truncate bg-transparent px-1 py-0.5 text-xs font-semibold text-port-text focus:outline-none pointer-coarse:px-1.5 pointer-coarse:text-sm"
+        className="h-full min-w-0 flex-1 truncate bg-transparent px-1 py-0.5 text-xs font-semibold text-port-text focus:outline-hidden pointer-coarse:px-1.5 pointer-coarse:text-sm"
       />
       <button
         type="button"

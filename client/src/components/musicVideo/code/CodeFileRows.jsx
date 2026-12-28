@@ -15,7 +15,7 @@ function CodeFileRow({ projectId, file, name, note, actions, aside, open, target
     <li>
       <div className="flex min-w-0 items-center">
         <button type="button" aria-expanded={open} onClick={onToggle} title={file.path}
-          className="flex min-h-[44px] min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left text-xs hover:bg-port-bg focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent pointer-fine:sm:min-h-[30px]">
+          className="flex min-h-[44px] min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left text-xs hover:bg-port-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent pointer-fine:sm:min-h-[30px]">
           <Chevron size={13} aria-hidden="true" className="shrink-0" />
           {/* Where both do not fit side by side, what follows the name goes under it. */}
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">

@@ -98,7 +98,7 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
         // The hint is described-by rather than nested in the label, or it
         // would be read as part of the field's name on every focus.
         aria-describedby={describedBy}
-        className="w-full mt-1 px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent"
+        className="w-full mt-1 px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent"
       />
       {hint && <span id={hintId} className="block mt-0.5 text-[10px] text-gray-500">{hint}</span>}
       {error && <span id={errorId} aria-live="polite" className="block mt-0.5 text-[10px] text-port-error">{error}</span>}

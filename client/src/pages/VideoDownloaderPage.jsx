@@ -120,7 +120,7 @@ export default function VideoDownloaderPage() {
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://www.youtube.com/watch?v=… or https://x.com/…/status/…"
             disabled={active}
-            className="flex-1 bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-port-accent disabled:opacity-50"
+            className="flex-1 bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent disabled:opacity-50"
           />
           <button
             type="submit"

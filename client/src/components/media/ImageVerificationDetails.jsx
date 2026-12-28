@@ -183,7 +183,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
               value={selectedProfile}
               onChange={(e) => setSelectedProfile(e.target.value)}
               disabled={verifying}
-              className="pointer-coarse:min-h-11 text-[11px] bg-port-card border border-port-border rounded px-2 py-1 text-port-text focus:outline-none focus:border-port-accent"
+              className="pointer-coarse:min-h-11 text-[11px] bg-port-card border border-port-border rounded px-2 py-1 text-port-text focus:outline-hidden focus:border-port-accent"
               title="Select verification profile"
               aria-label="Verification profile"
             >
@@ -225,7 +225,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
               value={selectedProfile}
               onChange={(e) => setSelectedProfile(e.target.value)}
               disabled={verifying}
-              className="pointer-coarse:min-h-11 text-[11px] bg-port-card border border-port-border rounded px-2 py-1 text-port-text focus:outline-none focus:border-port-accent"
+              className="pointer-coarse:min-h-11 text-[11px] bg-port-card border border-port-border rounded px-2 py-1 text-port-text focus:outline-hidden focus:border-port-accent"
               title="Select verification profile"
               aria-label="Verification profile"
             >

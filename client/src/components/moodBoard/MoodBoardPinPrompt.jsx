@@ -26,7 +26,7 @@ export default function MoodBoardPinPrompt({ prompt, analyzed, leaveGuard, onSav
         rows={4}
         readOnly={saving}
         onChange={(event) => setDraft(event.target.value)}
-        className="block w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm leading-6 text-port-text outline-none focus:border-port-accent"
+        className="block w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm leading-6 text-port-text outline-hidden focus:border-port-accent"
       />
       {emptyAnalysis ? <p role="status" className="text-xs text-port-text-muted">This prompt cannot be empty. To delete it, use “Prompt from media” in the pin’s menu.</p> : null}
       {/* The page's own question sits behind this dialog. */}

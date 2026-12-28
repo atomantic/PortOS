@@ -13,7 +13,7 @@ export default function MediaPendingDeleteNotice({ item, peerName = null, onCanc
         <button
           type="button"
           onClick={() => onCancel(item)}
-          className="min-h-[44px] shrink-0 px-2 rounded border border-port-warning/50 hover:bg-port-warning/20 focus:outline-none focus-visible:ring-1 focus-visible:ring-port-warning"
+          className="min-h-[44px] shrink-0 px-2 rounded border border-port-warning/50 hover:bg-port-warning/20 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-warning"
           aria-label="Cancel pending delete"
           title="Withdraw the delete waiting on the owning machine"
         >

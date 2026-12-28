@@ -148,6 +148,12 @@ describe('ghRemedy', () => {
     }
     expect(ghRemedy('ok')).toBeNull();
   });
+
+  it('uses plain American English without CLI commands or backticks for generic errors', () => {
+    const remedy = ghRemedy('error');
+    expect(remedy).toBe('Could not reach GitHub. Check your connection and try again.');
+    expect(remedy).not.toMatch(/unrecognised|gh api rate_limit|`/i);
+  });
 });
 
 describe('checkGhHealth', () => {

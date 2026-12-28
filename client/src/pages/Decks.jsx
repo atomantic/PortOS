@@ -31,7 +31,7 @@ import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffe
 import { createDeck, deleteDeck, listDecks } from '../services/apiDecks.js';
 import { listUniverseSummaries } from '../services/apiUniverseBuilder.js';
 
-const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
 const fetchDecks = () => listDecks({ silent: true });
 

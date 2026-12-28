@@ -13,7 +13,7 @@ import { isFlux2 } from './runners.js';
 export { DEFAULT_LOCAL_IMAGE_DIMENSION, MINIMAX_H3_IMAGE_STEPS } from './localImageInputRules.js';
 
 /** Throw the rule these resolved inputs break on `model`, if any. */
-export function assertNoImageInputProblem(model, inputs) {
+function assertNoImageInputProblem(model, inputs) {
   const problem = localImageInputProblem(model, inputs);
   if (problem) throw new ServerError(problem.message, { status: 400, code: problem.code });
 }

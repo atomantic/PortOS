@@ -15,7 +15,7 @@ import { chunkRawText } from './catalog/catalogChunking.js';
 
 export const CHARS_PER_TOKEN = 4;
 export const DEFAULT_OUTPUT_RESERVE_TOKENS = 8_000;
-export const DEFAULT_SAFETY_MARGIN = 0.1;
+const DEFAULT_SAFETY_MARGIN = 0.1;
 // Minimum manuscript token budget a chunked pass guarantees (~6K chars). Re-sent
 // context (scene map, arcs, ...) is trimmed first, since on a small window its overhead
 // could otherwise slice the manuscript chunk to '' and run a check on NO prose (#1459).
@@ -29,8 +29,8 @@ export const FALLBACK_CONTEXT_WINDOW = 8_192;
 // sized for cloud windows and would eat half a 16K local window. The larger of a floor
 // and window/8, capped at window/4 and at the caller's declared reserve.
 export const LOCAL_OUTPUT_RESERVE_FLOOR_TOKENS = 2_048;
-export const LOCAL_OUTPUT_RESERVE_WINDOW_DIVISOR = 8;
-export const LOCAL_OUTPUT_RESERVE_MAX_WINDOW_DIVISOR = 4;
+const LOCAL_OUTPUT_RESERVE_WINDOW_DIVISOR = 8;
+const LOCAL_OUTPUT_RESERVE_MAX_WINDOW_DIVISOR = 4;
 
 /**
  * The output reserve to plan (and cap generation at) for a local model:

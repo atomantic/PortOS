@@ -28,10 +28,10 @@ import { MODEL_STORE_BACKENDS } from '../lib/modelInventory.js';
 import { assertDriveConnected } from '../lib/mediaModels/driveConnection.js';
 import { recordModelUninstall } from './modelManifest.js';
 
-export const XET_LOG_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const XET_LOG_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const XET_SEARCH_DEPTH = 3;
 const SESSION_BANK = 'session-bank';
-export const UNMANAGED_WEIGHT_MIN_BYTES = 1024 ** 3;
+const UNMANAGED_WEIGHT_MIN_BYTES = 1024 ** 3;
 const WEIGHT_FILE = /\.(safetensors|gguf|bin|pt)$/i;
 const WEIGHT_WALK_DEPTH = 4;
 

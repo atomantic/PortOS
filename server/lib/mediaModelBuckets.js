@@ -34,7 +34,7 @@ export const VIDEO_DEFAULT_KEYS = Object.freeze({
 });
 
 /** Pre-#4142 on-disk key for each bucket's default model id. */
-export const LEGACY_VIDEO_DEFAULT_KEYS = Object.freeze({
+const LEGACY_VIDEO_DEFAULT_KEYS = Object.freeze({
   [VIDEO_BUCKET_MLX]: 'defaultMacos',
   [VIDEO_BUCKET_CUDA]: 'defaultWindows',
 });

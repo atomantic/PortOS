@@ -66,7 +66,7 @@ const URL_SECRET_PARAM_PATTERN = /([?&#;](?:access_?token|refresh_?token|id_?tok
  * (commandSecurity.js), URL userinfo and URL query/fragment credentials.
  * Non-strings pass through.
  */
-export function scrubErrorText(text) {
+function scrubErrorText(text) {
   if (typeof text !== 'string' || text.length === 0) return text;
   return redactOutput(scrubSecretTokens(text))
     .replace(URL_USERINFO_PATTERN, '$1[REDACTED]@')

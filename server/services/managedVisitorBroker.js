@@ -21,7 +21,7 @@ const scopeKeys = ['appId', 'individualId', 'individualSessionId', 'worldId', 'e
 const publicCredential = ({ digest, ...record }) => record;
 export const managedVisitorContract = Object.freeze({ version: 1, bodies: ['fly-v1'], controllerRaster: { width: 8, height: 4, channels: 3 },
   actions: ['start', 'pause', 'rest', 'move', 'leave'], expiryEnforced: true, admissionDeadline: true });
-export function supportsManagedVisitors(capabilities) {
+function supportsManagedVisitors(capabilities) {
   const value = capabilities?.managedVisitors;
   return value?.version === 1 && value.expiryEnforced === true && value.admissionDeadline === true && Array.isArray(value.bodies) && value.bodies.every(v => typeof v === 'string')
     && value.bodies.includes('fly-v1') && Array.isArray(value.actions) && value.actions.every(v => typeof v === 'string')

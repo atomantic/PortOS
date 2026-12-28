@@ -77,7 +77,7 @@ export default function AnnotatedManuscriptSection({
           rows={rowsFor(content)}
           spellCheck
           autoFocus
-          className="w-full px-3 py-2 bg-port-card border border-port-border rounded text-sm text-gray-100 font-mono leading-relaxed resize-y focus:border-port-accent/50 focus:outline-none"
+          className="w-full px-3 py-2 bg-port-card border border-port-border rounded text-sm text-gray-100 font-mono leading-relaxed resize-y focus:border-port-accent/50 focus:outline-hidden"
         />
       ) : (
         <ManuscriptHighlightedProse

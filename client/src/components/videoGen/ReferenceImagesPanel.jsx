@@ -158,7 +158,7 @@ export default function ReferenceImagesPanel({
                 value={id}
                 onChange={(e) => onPickVideo(i, e.target.value)}
                 aria-label={`Reference clip ${i + 1}`}
-                className="flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white focus:outline-none focus:border-port-accent"
+                className="flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white focus:outline-hidden focus:border-port-accent"
               >
                 <option value="">Pick a previous render…</option>
                 {id && !history.some((video) => video.id === id) && (

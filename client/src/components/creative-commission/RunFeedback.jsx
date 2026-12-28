@@ -119,7 +119,7 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
         <ThumbsDown className={iconClass(isDown)} />
       </button>
       <input
-        className="flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text focus:outline-none focus:border-port-accent"
+        className="flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text focus:outline-hidden focus:border-port-accent"
         value={note}
         maxLength={1000}
         placeholder={sketch ? 'Add a note' : rating ? 'note (Enter to save)' : 'note — rate first'}

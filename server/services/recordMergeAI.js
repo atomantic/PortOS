@@ -15,10 +15,10 @@ import { stripPromptControlChars, buildUniverseStyleContext } from './universeBu
 import { isNonBlankStr } from '../lib/textUtils.js';
 import { keepLocalRunLocal } from '../lib/provider/localOnlyModel.js';
 
-export const ERR_NO_PROVIDER = 'MERGE_AI_NO_PROVIDER';
-export const ERR_NO_MERGEABLE_FIELDS = 'MERGE_AI_NO_MERGEABLE_FIELDS';
+const ERR_NO_PROVIDER = 'MERGE_AI_NO_PROVIDER';
+const ERR_NO_MERGEABLE_FIELDS = 'MERGE_AI_NO_MERGEABLE_FIELDS';
 export const ERR_INPUT_TOO_LARGE = 'MERGE_AI_INPUT_TOO_LARGE';
-export const ERR_INVALID_JSON = 'LLM_INVALID_JSON';
+const ERR_INVALID_JSON = 'LLM_INVALID_JSON';
 
 export const MAX_FIELD_CHARS = 4000;
 

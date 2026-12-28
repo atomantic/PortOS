@@ -336,9 +336,6 @@ export const SERVICE_DEFINITIONS = Object.freeze([
   }),
 ]);
 
-/** Every definition id. */
-export const SERVICE_DEFINITION_IDS = Object.freeze(SERVICE_DEFINITIONS.map((row) => row.id));
-
 /** The definition for an id, or `null`. */
 export const serviceDefinitionById = (id) => SERVICE_DEFINITIONS.find((row) => row.id === id) || null;
 

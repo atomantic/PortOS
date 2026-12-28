@@ -5,7 +5,7 @@ import { asyncHandler } from '../lib/errorHandler.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { getAvatarStatus, manageAvatar, renderAvatar, renderAvatarIdle } from '../services/voice/avatarRuntime.js';
-import { callableRuntimeStatus, installCallableRuntime, readCallableAsset } from '../services/voice/callableRuntime.js';
+import { callableRuntimeStatus, installCallableRuntime, readCallableAsset, removeCallableRuntime } from '../services/voice/callableRuntime.js';
 import { MAX_AVATAR_WAV_BYTES } from '../lib/uploadLimits.js';
 import {
   voiceAvatarAddSchema, voiceAvatarChannelParamsSchema, voiceAvatarChannelPatchSchema, voiceAvatarChannelsSchema, voiceAvatarCommandSchema, voiceAvatarFilenameParamsSchema,
@@ -63,6 +63,10 @@ router.post('/callable/install', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   validateRequest(emptyQuerySchema, req.body ?? {});
   res.json(await installCallableRuntime());
+}));
+router.delete('/callable', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await removeCallableRuntime());
 }));
 async function callableAsset(req, res) {
   validateRequest(emptyQuerySchema, req.query);

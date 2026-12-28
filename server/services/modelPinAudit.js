@@ -86,7 +86,7 @@ const PINNED_IMAGE_MODES = Object.freeze({
 const pinnedModeProviderId = (mode) => (typeof mode === 'string' && PINNED_IMAGE_MODES[mode]?.providerId) || null;
 
 /** Exported for the coverage guard above — not a runtime dependency. */
-export const PINNED_IMAGE_MODE_IDS = Object.freeze(Object.keys(PINNED_IMAGE_MODES));
+export const __PINNED_IMAGE_MODE_IDSForTests = Object.freeze(Object.keys(PINNED_IMAGE_MODES));
 
 /**
  * Override-capable modes deliberately NOT audited here; the coverage guard
@@ -98,7 +98,7 @@ export const PINNED_IMAGE_MODE_IDS = Object.freeze(Object.keys(PINNED_IMAGE_MODE
  * a vendor refresh can retire. `resolveCloudProviderConfig` already refuses a
  * per-render id outside it and degrades a stale saved one to the shipped default.
  */
-export const CATALOG_VALIDATED_IMAGE_MODE_IDS = METERED_IMAGE_GEN_MODES;
+export const __CATALOG_VALIDATED_IMAGE_MODE_IDSForTests = METERED_IMAGE_GEN_MODES;
 export { MODEL_OVERRIDE_CAPABLE_MODES };
 
 const trimmed = (value) => (typeof value === 'string' ? value.trim() : '');

@@ -149,7 +149,7 @@ function PromptRefineModalBody({ item, open, onClose, imageCollectionName }) {
               onChange={(e) => setFeedback(e.target.value)}
               placeholder="What should change about this render?"
               rows={4}
-              className="w-full bg-port-bg border border-port-border rounded-lg p-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent resize-y"
+              className="w-full bg-port-bg border border-port-border rounded-lg p-3 text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent resize-y"
             />
           </div>
 
@@ -189,7 +189,7 @@ function PromptRefineModalBody({ item, open, onClose, imageCollectionName }) {
                   value={refinedPrompt}
                   onChange={(e) => setRefinedPrompt(e.target.value)}
                   rows={4}
-                  className="w-full bg-port-bg border border-port-border rounded-lg p-3 text-sm text-white focus:outline-none focus:border-port-accent min-h-[100px]"
+                  className="w-full bg-port-bg border border-port-border rounded-lg p-3 text-sm text-white focus:outline-hidden focus:border-port-accent min-h-[100px]"
                 />
               </FormField>
 
@@ -198,7 +198,7 @@ function PromptRefineModalBody({ item, open, onClose, imageCollectionName }) {
                   value={refinedNegative}
                   onChange={(e) => setRefinedNegative(e.target.value)}
                   rows={2}
-                  className="w-full bg-port-bg border border-port-border rounded-lg p-3 text-sm text-white focus:outline-none focus:border-port-accent min-h-[60px]"
+                  className="w-full bg-port-bg border border-port-border rounded-lg p-3 text-sm text-white focus:outline-hidden focus:border-port-accent min-h-[60px]"
                 />
               </FormField>
             </div>

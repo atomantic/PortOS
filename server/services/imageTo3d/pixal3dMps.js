@@ -48,7 +48,6 @@ export const PIXAL3D_MPS_PYTHON_VERSION = '3.13';
 /** The wheel lock is installed before natten's build metadata imports torch. */
 export const PIXAL3D_MPS_TORCH_VERSION = '2.15.0';
 export const PIXAL3D_MPS_TORCHVISION_VERSION = '0.29.2';
-export const PIXAL3D_MPS_NATTEN_VERSION = '0.21.0';
 
 /** Clone/install root. `base` is overridable so the entire lane is unit-testable. */
 export function pixal3dMpsRoot(base = join(HOME, '.portos')) {

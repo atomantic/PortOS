@@ -11,16 +11,16 @@
 
 /** Absolute floor / ceiling accepted on the wire (matches provider schema). */
 export const MIND_LOCAL_CONTEXT_ABSOLUTE_MIN = 512;
-export const MIND_LOCAL_CONTEXT_ABSOLUTE_MAX = 131072;
+const MIND_LOCAL_CONTEXT_ABSOLUTE_MAX = 131072;
 
 /** Reserve this much RAM for PortOS + OS before estimating KV-cache headroom. */
-export const MIND_LOCAL_CONTEXT_PORTOS_HEADROOM_GB = 2.5;
+const MIND_LOCAL_CONTEXT_PORTOS_HEADROOM_GB = 2.5;
 
 /**
  * Rough tokens-per-GB of remaining RAM for CPU / unified-memory KV growth.
  * Conservative: oversized windows silently offload and freeze the box.
  */
-export const MIND_LOCAL_CONTEXT_TOKENS_PER_FREE_GB = 1800;
+const MIND_LOCAL_CONTEXT_TOKENS_PER_FREE_GB = 1800;
 
 /** Default assumed weight if the caller cannot supply a model size. */
 export const MIND_LOCAL_CONTEXT_DEFAULT_MODEL_GB = 5;
@@ -77,7 +77,7 @@ export function freeMemoryContextCeiling({
 /**
  * GPU path: allow a higher ceiling scaled by VRAM, still hard-capped.
  */
-export function gpuContextCeiling(maxVramGb) {
+function gpuContextCeiling(maxVramGb) {
   const vram = positiveNumber(maxVramGb);
   if (vram == null) return null;
   if (vram < 8) return 8192;

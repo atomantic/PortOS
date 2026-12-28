@@ -10,7 +10,7 @@ import { listJobs } from './mediaJobQueue/index.js';
 import { trainingRunsBusy } from './dataManagerBusy.js';
 
 // Operations own their paths. A caller names an operation id and can never supply a path.
-export const MAINTENANCE_OPERATIONS = Object.freeze([
+const MAINTENANCE_OPERATIONS = Object.freeze([
   { id: 'retired-training-runs', directory: 'training-runs', label: 'Retired LoRA training artifacts', category: 'Unique checkpoints and regenerable scratch', warning: 'May contain the only copy of an adapter, optimizer checkpoint, logs or preview. PostgreSQL run history is retained but will point to missing artifacts.', deletable: true },
   { id: 'retired-lora-datasets', directory: 'lora-datasets', label: 'Retired LoRA datasets', category: 'Unique source images and captions', warning: 'Source images, captions and dataset metadata may be irreplaceable. Copy anything you want to retain before deleting.', deletable: true },
 ]);

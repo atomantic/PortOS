@@ -44,7 +44,7 @@ import { assertDriveConnected } from '../lib/mediaModels/driveConnection.js';
 import { getModelManifest, reconcileModelManifest } from './modelManifest.js';
 import { registerDbRestoreCacheReset } from './backup/dbRestoreCacheResets.js';
 
-export const REPORT_CACHE_TTL_MS = 30_000;
+const REPORT_CACHE_TTL_MS = 30_000;
 
 const LOW_RISK_DATA_CATEGORIES = new Set([
   'autofixer',

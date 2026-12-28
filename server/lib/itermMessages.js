@@ -173,7 +173,7 @@ const VARIABLE_RESPONSE = {
 
 // --- envelopes ---------------------------------------------------------------
 
-export const CLIENT_MESSAGE_SCHEMA = Object.freeze({
+const CLIENT_MESSAGE_SCHEMA = Object.freeze({
   id: { no: 1, type: 'varint' },
   getBufferRequest: m(100, GET_BUFFER_REQUEST),
   notificationRequest: m(103, NOTIFICATION_REQUEST),
@@ -182,7 +182,7 @@ export const CLIENT_MESSAGE_SCHEMA = Object.freeze({
   variableRequest: m(115, VARIABLE_REQUEST),
 });
 
-export const SERVER_MESSAGE_SCHEMA = Object.freeze({
+const SERVER_MESSAGE_SCHEMA = Object.freeze({
   id: { no: 1, type: 'varint' },
   error: { no: 2, type: 'string' },
   getBufferResponse: m(100, GET_BUFFER_RESPONSE),

@@ -19,7 +19,7 @@ export const GEMINI_WEB_IMAGE_MODEL = Object.freeze({
 export const GEMINI_WEB_IMAGE_MAX_INPUT_IMAGES = 10;
 
 // Aspect ratios the Gemini web image composer may offer or describe.
-export const GEMINI_WEB_IMAGE_ASPECTS = Object.freeze(['1:1', '3:4', '4:3', '9:16', '16:9']);
+const GEMINI_WEB_IMAGE_ASPECTS = Object.freeze(['1:1', '3:4', '4:3', '9:16', '16:9']);
 
 /**
  * The text sent to the Gemini web composer: the user's prompt plus any folded

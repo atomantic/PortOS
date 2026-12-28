@@ -23,8 +23,8 @@
  * Pure — no I/O. Server and client share this module byte-for-byte.
  */
 
-export const PROVENANCE_SCHEMA_VERSION = 1;
-export const PROVENANCE_SOURCE_KINDS = Object.freeze(['model', 'lora']);
+const PROVENANCE_SCHEMA_VERSION = 1;
+const PROVENANCE_SOURCE_KINDS = Object.freeze(['model', 'lora']);
 export const UNKNOWN_LICENSE_LABEL = 'unknown';
 
 export function normalizeLicense(value) {
@@ -146,7 +146,7 @@ export function resolveAssetProvenance(record) {
   };
 }
 
-export function licenseFromRegistryModel(model) {
+function licenseFromRegistryModel(model) {
   // Weights terms only. `disclosure.runtimeLicense` is the inference stack
   // (often MIT) and must never be promoted into the asset's model license.
   return normalizeLicense(model?.license)

@@ -92,7 +92,7 @@ export default function SingToVerify({ value = '', tempo = null, onChange }) {
               value={Math.min(startBar, measureCount)}
               onChange={(event) => setStartBar(Number(event.target.value))}
               disabled={recording}
-              className="bg-port-bg border border-port-border rounded-lg px-2.5 py-1.5 text-xs text-white focus:border-port-accent focus:outline-none disabled:opacity-50"
+              className="bg-port-bg border border-port-border rounded-lg px-2.5 py-1.5 text-xs text-white focus:border-port-accent focus:outline-hidden disabled:opacity-50"
             >
               {Array.from({ length: measureCount }, (_, index) => (
                 <option key={index + 1} value={index + 1}>Bar {index + 1}</option>

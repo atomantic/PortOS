@@ -43,8 +43,6 @@ export const ALLOWED_EDITORS = new Set([
   'xed'        // Xcode
 ]);
 
-export const ALLOWED_EDITORS_SORTED = Array.from(ALLOWED_EDITORS).sort();
-
 /**
  * Validate an app's `editorCommand` value. Accepts blank (clears/defaults to `code`),
  * a bare allowlisted editor name (`code`, `cursor`, `xed`), or the legacy `<editor> .`

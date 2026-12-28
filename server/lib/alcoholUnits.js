@@ -5,7 +5,7 @@
  */
 
 /** 1 US standard drink = 0.6 oz of pure alcohol. */
-export const PURE_OZ_PER_STD_DRINK = 0.6;
+const PURE_OZ_PER_STD_DRINK = 0.6;
 
 /** 1 standard drink is ~14 g of pure alcohol. */
 export const GRAMS_PER_STD_DRINK = 14;

@@ -7,6 +7,7 @@ import { parse } from '@babel/parser';
 vi.mock('../lib/childProcess.js', async (importOriginal) => ({ ...await importOriginal(), spawn: vi.fn() }));
 
 import { scaffoldVite } from './scaffoldVite.js';
+import { EXPRESS_RANGE, REACT_PLUGIN_RANGE } from '../lib/scaffoldSnippets.js';
 import { spawn } from '../lib/childProcess.js';
 
 // The route test mocks scaffoldVite, so this is the only coverage of what a new app actually receives.
@@ -36,7 +37,7 @@ describe('scaffoldVite generated app', () => {
     pins = {
       dependencies: { react: `^${client.dependencies.react}`, 'react-dom': `^${client.dependencies['react-dom']}` },
       devDependencies: {
-        '@vitejs/plugin-react': '^6.3.0',
+        '@vitejs/plugin-react': REACT_PLUGIN_RANGE,
         vite: `^${client.devDependencies.vite}`
       }
     };
@@ -92,7 +93,7 @@ describe('scaffoldVite generated app', () => {
       server: 'node server/index.js',
       'dev:all': 'node scripts/dev.js'
     });
-    expect(pkg.dependencies).toEqual({ ...pins.dependencies, express: '^4.21.2' });
+    expect(pkg.dependencies).toEqual({ ...pins.dependencies, express: EXPRESS_RANGE });
     expect(pkg.devDependencies).toEqual(pins.devDependencies);
     expect(await read('vite.config.js')).toMatch(/server: \{\s*host: '0\.0\.0\.0',\s*port: 3100\s*\}/);
     expect(await read('server/index.js')).toContain('process.env.PORT || 3101;');

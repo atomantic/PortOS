@@ -360,8 +360,8 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     expect(savedQuestions).toHaveLength(3);
     expect(savedQuestions[0]).toMatchObject({ prompt: '6 × 7', answered: 42, correct: true });
     expect(savedQuestions.slice(1)).toEqual([
-      { prompt: '8 × 9', expected: 72, answered: null, correct: false, responseMs: 0 },
-      { prompt: '9 × 9', expected: 81, answered: null, correct: false, responseMs: 0 },
+      { prompt: '8 × 9', expected: 72, answered: null, correct: false, responseMs: 0, unseen: true },
+      { prompt: '9 × 9', expected: 81, answered: null, correct: false, responseMs: 0, unseen: true },
     ]);
     expect(await screen.findByText('Saved to history')).toBeInTheDocument();
   });

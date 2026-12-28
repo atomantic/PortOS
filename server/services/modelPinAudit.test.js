@@ -23,7 +23,7 @@ const { getActiveApps, updateAppTaskTypeOverride } = await import('./apps.js');
 const { collectRecordPins, clearRecordPin } = await import('./modelPinRecords.js');
 const { getAllTemplates, updateTemplate } = await import('./taskTemplates.js');
 const {
-  auditModelPins, clearModelPin, MODEL_OVERRIDE_CAPABLE_MODES, PINNED_IMAGE_MODE_IDS, CATALOG_VALIDATED_IMAGE_MODE_IDS,
+  auditModelPins, clearModelPin, MODEL_OVERRIDE_CAPABLE_MODES, __PINNED_IMAGE_MODE_IDSForTests, __CATALOG_VALIDATED_IMAGE_MODE_IDSForTests,
 } = await import('./modelPinAudit.js');
 
 // The retirement that motivated #7315: `gemini-3.5-flash-low` is gone, the
@@ -73,7 +73,7 @@ describe('image-gen pin coverage', () => {
     // and is then silently un-audited — its pins would never surface.
     // A mode may instead be listed as catalog-validated (its ids are PortOS's
     // own, not a provider record's) — but never in both, and never in neither.
-    expect([...PINNED_IMAGE_MODE_IDS, ...CATALOG_VALIDATED_IMAGE_MODE_IDS].sort()).toEqual([...MODEL_OVERRIDE_CAPABLE_MODES].sort());
+    expect([...__PINNED_IMAGE_MODE_IDSForTests, ...__CATALOG_VALIDATED_IMAGE_MODE_IDSForTests].sort()).toEqual([...MODEL_OVERRIDE_CAPABLE_MODES].sort());
   });
 });
 

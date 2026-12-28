@@ -1219,6 +1219,266 @@ describe('applySessionToMemoryItems (consolidated one-pass, issue #2098)', () =>
     expect(picked).toHaveLength(5);
     expect(picked[4]).toBe('H');
   });
+
+  it('excludes unseen early-finish questions (including expanded multi-blank rows) from schedule ratio, recall checks, and mastery', async () => {
+    const day0 = '2026-06-29T00:00:00.000Z';
+    const item = {
+      ...seedItem(),
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: now.toISOString(), lastReviewed: day0 },
+      mastery: {
+        overallPct: 50,
+        chunks: {
+          'verse-1': { correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] },
+          'verse-2': { correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] },
+        },
+        elements: {
+          H: { correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] },
+          He: { correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] },
+          Li: { correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] },
+        },
+        recallChecks: [],
+      },
+    };
+    readJSONFile.mockResolvedValueOnce({ items: [item] });
+
+    const res = await applySessionToMemoryItems([{
+      type: 'memory-fill-blank',
+      memoryItemId: 'elements-song',
+      questions: [
+        {
+          prompt: 'Seen ____',
+          expected: 'hydrogen',
+          answered: [{ index: 0, value: 'hydrogen', expected: 'hydrogen', correct: true, element: 'H' }],
+          correct: true,
+          chunkId: 'verse-1',
+        },
+        {
+          prompt: 'Unseen ____ ____',
+          expected: 'helium',
+          answered: [
+            { index: 0, value: null, expected: 'helium', correct: false, element: 'He' },
+            { index: 1, value: null, expected: 'lithium', correct: false, element: 'Li' },
+          ],
+          correct: false,
+          chunkId: 'verse-2',
+          unseen: true,
+        },
+      ],
+    }], now);
+
+    expect(res).toEqual({ updated: 1 });
+    const written = atomicWrite.mock.calls[0][1].items[0];
+    // Ratio is 1/1 = 1.0 (not 1/3), so interval advances instead of resetting to 0.
+    expect(written.schedule.intervalDays).toBeGreaterThan(1);
+    // Only seen chunk/element received the new attempt; unseen verse-2 / He / Li stayed untouched.
+    expect(written.mastery.chunks['verse-1'].attempts).toBe(4);
+    expect(written.mastery.chunks['verse-2']).toEqual({ correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] });
+    expect(written.mastery.elements.H.attempts).toBe(4);
+    expect(written.mastery.elements.He).toEqual({ correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] });
+    expect(written.mastery.elements.Li).toEqual({ correct: 3, attempts: 3, lastPracticed: day0, recent: [1, 1, 1] });
+    // Delayed recall check recorded only the 1 seen passed attempt, not the 2 unseen misses.
+    expect(written.mastery.recallChecks).toHaveLength(1);
+    expect(written.mastery.recallChecks[0]).toMatchObject({ total: 1, correct: 1 });
+  });
+
+  it('skips updating a memory item when every question in the task is marked unseen', async () => {
+    readJSONFile.mockResolvedValueOnce({ items: [seedItem()] });
+    const res = await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'elements-song',
+      questions: [
+        { prompt: 'line one', expected: 'line two', answered: null, correct: false, chunkId: 'verse-1', unseen: true },
+        { prompt: 'line two', expected: 'line three', answered: null, correct: false, chunkId: 'verse-2', unseen: true },
+      ],
+    }], now);
+
+    expect(res).toEqual({ updated: 0 });
+    expect(atomicWrite).not.toHaveBeenCalled();
+
+    // Direct mergeMasteryFromSession also returns null without writing when all questions are unseen.
+    vi.clearAllMocks();
+    readJSONFile.mockResolvedValueOnce({ items: [seedItem()] });
+    const merged = await mergeMasteryFromSession('elements-song', [
+      { element: 'H', correct: false, unseen: true },
+    ], now);
+    expect(merged).toBeNull();
+    expect(atomicWrite).not.toHaveBeenCalled();
+  });
+
+  it('keeps a due attested four-chunk spot-check due on partial early finish without verifying unseen chunks or advancing schedule', async () => {
+    const attestedAt = '2026-07-01T00:00:00.000Z';
+    const firstDue = new Date('2026-08-01T00:00:00.000Z');
+    const chunkIds = ['verse-1', 'verse-2', 'verse-3', 'verse-4'];
+    const makeAttestedItem = () => ({
+      id: 'four-chunk-attested',
+      type: 'poem',
+      title: 'Four Chunk Attested',
+      content: {
+        text: 'One\nTwo\nThree\nFour',
+        lines: chunkIds.map((id, idx) => ({ text: `Line ${idx + 1}`, words: [`Line`, `${idx + 1}`], index: idx })),
+        chunks: chunkIds.map((id, idx) => ({ id, label: `Verse ${idx + 1}`, lineRange: [idx, idx] })),
+      },
+      schedule: { ease: 2.5, intervalDays: 31, nextReview: firstDue.toISOString(), lastReviewed: null },
+      mastery: {
+        overallPct: 100,
+        chunks: Object.fromEntries(chunkIds.map(id => [id, {
+          correct: 0, attempts: 0, lastPracticed: null, masteredAt: attestedAt, masterySource: 'attested',
+        }])),
+        elements: {},
+        retention: {
+          status: 'attested',
+          attestedAt,
+          spotCheckAt: firstDue.toISOString(),
+          spotCheckCompletedAt: null,
+          lapsedAt: null,
+        },
+      },
+      updatedAt: attestedAt,
+    });
+
+    readJSONFile.mockResolvedValueOnce({ items: [makeAttestedItem()] });
+
+    const res = await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'four-chunk-attested',
+      questions: [
+        { prompt: 'Line 1', expected: 'Line 2', answered: 'Line 2', correct: true, chunkId: 'verse-1' },
+        { prompt: 'Line 2', expected: 'Line 3', answered: null, correct: false, chunkId: 'verse-2', unseen: true },
+        { prompt: 'Line 3', expected: 'Line 4', answered: null, correct: false, chunkId: 'verse-3', unseen: true },
+        { prompt: 'Line 4', expected: 'Line 1', answered: null, correct: false, chunkId: 'verse-4', unseen: true },
+      ],
+    }], firstDue);
+
+    expect(res).toEqual({ updated: 1 });
+    const written = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'four-chunk-attested');
+    // Whole-item retention audit stays due and attested (neither completed nor lapsed).
+    expect(written.mastery.retention).toEqual({
+      status: 'attested',
+      attestedAt,
+      spotCheckAt: firstDue.toISOString(),
+      spotCheckCompletedAt: null,
+      lapsedAt: null,
+    });
+    expect(written.schedule).toEqual({
+      ease: 2.5,
+      intervalDays: 31,
+      nextReview: firstDue.toISOString(),
+      lastReviewed: null,
+    });
+    expect(written.mastery.recallChecks).toBeUndefined();
+    expect(isMemorySpotCheckDue(written, firstDue)).toBe(true);
+    expect(isMemoryItemDue(written, firstDue)).toBe(true);
+    // Seen chunk recorded per-unit evidence; unattempted chunks remain 0 attempts and attested (not verified).
+    expect(written.mastery.chunks['verse-1']).toMatchObject({
+      attempts: 1,
+      correct: 1,
+      recent: [1],
+      lastPracticed: firstDue.toISOString(),
+      masteredAt: attestedAt,
+      masterySource: 'attested',
+    });
+    for (const id of ['verse-2', 'verse-3', 'verse-4']) {
+      expect(written.mastery.chunks[id]).toEqual({
+        correct: 0,
+        attempts: 0,
+        lastPracticed: null,
+        masteredAt: attestedAt,
+        masterySource: 'attested',
+      });
+    }
+  });
+
+  it('does not complete or lapse a due mastered spot-check on partial early finish (both applySession and mergeMastery)', async () => {
+    const masteredAt = '2026-07-01T00:00:00.000Z';
+    const dueDate = new Date('2026-08-01T00:00:00.000Z');
+    const chunkIds = ['verse-1', 'verse-2', 'verse-3', 'verse-4'];
+    const makeMasteredItem = () => ({
+      id: 'four-chunk-mastered',
+      type: 'poem',
+      title: 'Four Chunk Mastered',
+      content: {
+        text: 'One\nTwo\nThree\nFour',
+        lines: chunkIds.map((_, idx) => ({ text: `Line ${idx + 1}`, words: ['Line', `${idx + 1}`], index: idx })),
+        chunks: chunkIds.map((id, idx) => ({ id, label: `Verse ${idx + 1}`, lineRange: [idx, idx] })),
+      },
+      schedule: { ease: 2.5, intervalDays: 31, nextReview: dueDate.toISOString(), lastReviewed: masteredAt },
+      mastery: {
+        overallPct: 100,
+        chunks: Object.fromEntries(chunkIds.map(id => [id, {
+          correct: 3, attempts: 3, recent: [1, 1, 1], lastPracticed: masteredAt, masteredAt, masterySource: 'verified',
+        }])),
+        elements: {},
+        retention: {
+          status: 'mastered',
+          masteredAt,
+          spotCheckAt: dueDate.toISOString(),
+          spotCheckCompletedAt: null,
+          lapsedAt: null,
+        },
+      },
+      updatedAt: masteredAt,
+    });
+
+    // Failing the 1 seen question on a partial early finish must not lapse the mastered item.
+    readJSONFile.mockResolvedValueOnce({ items: [makeMasteredItem()] });
+    const res = await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'four-chunk-mastered',
+      questions: [
+        { prompt: 'Line 1', expected: 'Line 2', answered: 'wrong', correct: false, chunkId: 'verse-1' },
+        { prompt: 'Line 2', expected: 'Line 3', answered: null, correct: false, chunkId: 'verse-2', unseen: true },
+        { prompt: 'Line 3', expected: 'Line 4', answered: null, correct: false, chunkId: 'verse-3', unseen: true },
+        { prompt: 'Line 4', expected: 'Line 1', answered: null, correct: false, chunkId: 'verse-4', unseen: true },
+      ],
+    }], dueDate);
+
+    expect(res).toEqual({ updated: 1 });
+    const written = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'four-chunk-mastered');
+    expect(written.mastery.retention).toEqual({
+      status: 'mastered',
+      masteredAt,
+      spotCheckAt: dueDate.toISOString(),
+      spotCheckCompletedAt: null,
+      lapsedAt: null,
+    });
+    expect(written.schedule).toEqual({
+      ease: 2.5,
+      intervalDays: 31,
+      nextReview: dueDate.toISOString(),
+      lastReviewed: masteredAt,
+    });
+    expect(written.mastery.recallChecks).toBeUndefined();
+    expect(isMemorySpotCheckDue(written, dueDate)).toBe(true);
+    expect(written.mastery.chunks['verse-1']).toMatchObject({
+      attempts: 4,
+      correct: 3,
+      recent: [1, 1, 1, 0],
+      lastPracticed: dueDate.toISOString(),
+      masteredAt,
+      masterySource: 'verified',
+    });
+    expect(written.mastery.chunks['verse-2'].attempts).toBe(3);
+
+    // Direct mergeMasteryFromSession with unseen rows also leaves the spot-check due without completing or lapsing.
+    vi.clearAllMocks();
+    readJSONFile.mockResolvedValueOnce({ items: [makeMasteredItem()] });
+    const merged = await mergeMasteryFromSession('four-chunk-mastered', [
+      { prompt: 'Line 1', expected: 'Line 2', answered: 'Line 2', correct: true, chunkId: 'verse-1' },
+      { prompt: 'Line 2', expected: 'Line 3', answered: null, correct: false, chunkId: 'verse-2', unseen: true },
+    ], dueDate);
+    expect(merged.retention).toEqual({
+      status: 'mastered',
+      masteredAt,
+      spotCheckAt: dueDate.toISOString(),
+      spotCheckCompletedAt: null,
+      lapsedAt: null,
+    });
+    expect(merged.chunks['verse-1'].attempts).toBe(4);
+    expect(merged.chunks['verse-2'].attempts).toBe(3);
+    const writtenMerged = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'four-chunk-mastered');
+    expect(writtenMerged.schedule.intervalDays).toBe(31);
+    expect(isMemorySpotCheckDue(writtenMerged, dueDate)).toBe(true);
+  });
 });
 
 // =============================================================================
@@ -2117,5 +2377,237 @@ describe('sequence recall chunk ordering and element mastery attribution', () =>
 
     // Starting at attempts=3 over 6 starts: visits indices 3, 4, 5, 0 (not stuck on 0).
     expect(maintenanceIndices).toEqual([3, 4, 5, 0]);
+  });
+
+  it('credits mastery.chunks and mastery.elements for standalone fill-blank submissions with per-result attribution', async () => {
+    const freshElementsSong = {
+      ...ELEMENTS_SONG,
+      mastery: { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } },
+      schedule: defaultSchedule('2026-07-01T00:00:00.000Z'),
+    };
+    itemsStore = { items: [freshElementsSong] };
+
+    const result = await submitPractice('elements-song', {
+      mode: 'fill-blank',
+      chunkId: null,
+      results: [
+        {
+          correct: true,
+          chunkId: 'verse-1',
+          elements: ['Sb', 'As'],
+          expected: 'Antimony, Arsenic',
+          answered: 'Antimony, Arsenic',
+        },
+        {
+          correct: false,
+          chunkId: 'verse-2',
+          elements: ['H', 'He'],
+          expected: 'Hydrogen, Helium',
+          answered: 'Hydrogen, Lithium',
+        },
+      ],
+      totalMs: 4200,
+    });
+
+    expect(result.mastery.chunks['verse-1']).toMatchObject({ attempts: 1, correct: 1, recent: [1] });
+    expect(result.mastery.chunks['verse-2']).toMatchObject({ attempts: 1, correct: 0, recent: [0] });
+    expect(result.mastery.elements.Sb).toMatchObject({ attempts: 1, correct: 1, recent: [1] });
+    expect(result.mastery.elements.As).toMatchObject({ attempts: 1, correct: 1, recent: [1] });
+    expect(result.mastery.elements.H).toMatchObject({ attempts: 1, correct: 1, recent: [1] });
+    expect(result.mastery.elements.He).toMatchObject({ attempts: 1, correct: 0, recent: [0] });
+  });
+
+  it('records delayed-recall checks for due mastered chunks or elements practiced in standalone fill-blank after 24h', async () => {
+    const day0 = '2026-07-01T00:00:00.000Z';
+    const day2 = new Date('2026-07-03T00:00:00.000Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(day2);
+    try {
+      const dueItem = {
+        ...ELEMENTS_SONG,
+        schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-07-02T00:00:00.000Z', lastReviewed: day0 },
+        mastery: {
+          overallPct: 5,
+          chunks: {
+            'verse-1': { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: day0, lastPracticed: day0, masterySource: 'verified' },
+          },
+          elements: {
+            H: { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: day0, lastPracticed: day0, masterySource: 'verified' },
+          },
+          retention: { status: 'learning' },
+        },
+      };
+      itemsStore = { items: [dueItem] };
+
+      const payloadResults = [
+        // Mastered chunk >=24h old (unmastered elements)
+        { correct: true, chunkId: 'verse-1', elements: ['Sb', 'As'], expected: 'Antimony, Arsenic', answered: 'Antimony, Arsenic' },
+        // Unmastered chunk, but mastered element H >=24h old
+        { correct: true, chunkId: 'verse-2', elements: ['H', 'He'], expected: 'Hydrogen, Helium', answered: 'Hydrogen, Helium' },
+      ];
+      expect(collectDelayedRecallResults(dueItem, payloadResults, day2)).toHaveLength(2);
+
+      const res = await submitPractice('elements-song', {
+        mode: 'fill-blank',
+        chunkId: null,
+        results: payloadResults,
+        totalMs: 3000,
+      });
+
+      expect(res.mastery.recallChecks).toHaveLength(1);
+      expect(res.mastery.recallChecks[0]).toMatchObject({ correct: 2, total: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('scores mixed mastered/fresh fill-blank lines by per-element credit and avoids double-counting mastered chunks', async () => {
+    const day0 = '2026-07-01T00:00:00.000Z';
+    const day2 = new Date('2026-07-03T00:00:00.000Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(day2);
+    try {
+      const makeDueItem = (extraChunks = {}) => ({
+        ...ELEMENTS_SONG,
+        schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-07-02T00:00:00.000Z', lastReviewed: day0 },
+        mastery: {
+          overallPct: 5,
+          chunks: extraChunks,
+          elements: {
+            H: { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: day0, lastPracticed: day0, masterySource: 'verified' },
+          },
+          retention: { status: 'learning' },
+        },
+      });
+
+      // Case 1: Mixed mastered H + fresh O on an unmastered chunk where H is recalled and O is missed.
+      const mixedItem = makeDueItem();
+      itemsStore = { items: [mixedItem] };
+      const recalledMasteredLine = [
+        {
+          correct: false,
+          chunkId: 'verse-2',
+          elements: ['H', 'O'],
+          expected: 'Hydrogen, Oxygen',
+          answered: 'Hydrogen, Nitrogen',
+        },
+      ];
+      const delayed1 = collectDelayedRecallResults(mixedItem, recalledMasteredLine, day2);
+      expect(delayed1).toHaveLength(1);
+      expect(delayed1[0]).toMatchObject({ element: 'H', correct: true });
+
+      const res1 = await submitPractice('elements-song', {
+        mode: 'fill-blank',
+        chunkId: null,
+        results: recalledMasteredLine,
+        totalMs: 2500,
+      });
+      expect(res1.mastery.elements.H.recent).toEqual([1, 1, 1, 1]);
+      expect(res1.mastery.elements.O.recent).toEqual([0]);
+      expect(res1.mastery.recallChecks).toHaveLength(1);
+      expect(res1.mastery.recallChecks[0]).toMatchObject({ correct: 1, total: 1 });
+
+      // Case 2: Mixed mastered H + fresh O where H is missed and O is recalled.
+      const missedMasteredItem = makeDueItem();
+      itemsStore = { items: [missedMasteredItem] };
+      const missedMasteredLine = [
+        {
+          correct: false,
+          chunkId: 'verse-2',
+          elements: ['H', 'O'],
+          expected: 'Hydrogen, Oxygen',
+          answered: 'Helium, Oxygen',
+        },
+      ];
+      const res2 = await submitPractice('elements-song', {
+        mode: 'fill-blank',
+        chunkId: null,
+        results: missedMasteredLine,
+        totalMs: 2500,
+      });
+      expect(res2.mastery.elements.H.recent).toEqual([1, 1, 1, 0]);
+      expect(res2.mastery.elements.O.recent).toEqual([1]);
+      expect(res2.mastery.recallChecks).toHaveLength(1);
+      expect(res2.mastery.recallChecks[0]).toMatchObject({ correct: 0, total: 1 });
+
+      // Case 3: Both chunk (verse-1) AND element H are mastered >=24h on the same line:
+      // attribute to eligible element H without double-counting verse-1.
+      const bothEligibleItem = makeDueItem({
+        'verse-1': { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: day0, lastPracticed: day0, masterySource: 'verified' },
+      });
+      itemsStore = { items: [bothEligibleItem] };
+      const bothEligibleLines = [
+        {
+          correct: false,
+          chunkId: 'verse-1',
+          elements: ['H', 'O'],
+          expected: 'Hydrogen, Oxygen',
+          answered: 'Hydrogen, Nitrogen',
+        },
+      ];
+      const delayed3 = collectDelayedRecallResults(bothEligibleItem, bothEligibleLines, day2);
+      expect(delayed3).toHaveLength(1);
+      expect(delayed3[0]).toMatchObject({ element: 'H', correct: true });
+
+      const res3 = await submitPractice('elements-song', {
+        mode: 'fill-blank',
+        chunkId: null,
+        results: bothEligibleLines,
+        totalMs: 2500,
+      });
+      expect(res3.mastery.recallChecks).toHaveLength(1);
+      expect(res3.mastery.recallChecks[0]).toMatchObject({ correct: 1, total: 1 });
+
+      // Case 4: Hinted mixed line still counts eligible mastered H in recallChecks denominator with 0 credit.
+      const hintedItem = makeDueItem();
+      itemsStore = { items: [hintedItem] };
+      const res4 = await submitPractice('elements-song', {
+        mode: 'fill-blank',
+        chunkId: null,
+        results: [
+          {
+            correct: true,
+            hintUsed: true,
+            chunkId: 'verse-2',
+            elements: ['H', 'O'],
+            expected: 'Hydrogen, Oxygen',
+            answered: 'Hydrogen, Oxygen',
+          },
+        ],
+        totalMs: 2500,
+      });
+      expect(res4.mastery.recallChecks).toHaveLength(1);
+      expect(res4.mastery.recallChecks[0]).toMatchObject({ correct: 0, total: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('promotes the active 8 elements after 3 standalone element-flash sessions at >=80% and advances the working set', async () => {
+    const freshElementsSong = {
+      ...ELEMENTS_SONG,
+      mastery: { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } },
+      schedule: defaultSchedule('2026-07-01T00:00:00.000Z'),
+    };
+    itemsStore = { items: [freshElementsSong] };
+
+    const firstEight = ['H', 'He', 'Li', 'Be', 'B', 'C', 'N', 'O'];
+    for (let session = 0; session < 3; session++) {
+      await submitPractice('elements-song', {
+        mode: 'element-flash',
+        chunkId: null,
+        results: firstEight.map(sym => ({ element: sym, correct: true, expected: sym, answered: sym })),
+        totalMs: 5000,
+      });
+    }
+
+    const updated = itemsStore.items[0];
+    for (const sym of firstEight) {
+      expect(updated.mastery.elements[sym].masteredAt).toBeTruthy();
+    }
+
+    const nextCandidates = selectElementFlashCandidates(updated.content.elementMap, updated.mastery.elements);
+    const nextUnmastered = nextCandidates.slice(0, ELEMENT_FLASH_WORKING_SET_SIZE).map(([sym]) => sym);
+    expect(nextUnmastered).toEqual(['F', 'Ne', 'Na', 'Mg', 'Al', 'Si', 'P', 'S']);
   });
 });

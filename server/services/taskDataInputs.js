@@ -91,7 +91,7 @@ function truncateWithNotice(value, maxChars) {
   return `${value.slice(0, keep)}${TRUNCATION_NOTICE}`;
 }
 
-export function renderRepositoryDocuments(filename, result) {
+function renderRepositoryDocuments(filename, result) {
   const documents = Array.isArray(result) ? result : (result?.documents || []);
   const searchWarning = result?.searchFailed
     ? unavailableMessage(`The repository search for ${filename}`, 'directory read failed')

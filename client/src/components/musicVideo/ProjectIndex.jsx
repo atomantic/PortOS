@@ -42,7 +42,7 @@ export default function ProjectIndex({
             : statusFilter === 'archived' ? 'No archived projects.'
               : statusFilter === 'completed' ? 'No completed projects.' : 'No projects in progress.'}</p>
       )}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-0 outline-none" tabIndex={-1} data-testid="mv-project-grid">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-0 outline-hidden" tabIndex={-1} data-testid="mv-project-grid">
         {projectGroups.map(({ rootId, versions }) => {
           const versionIndex = shownMusicVideoVersionIndex(versions, pickedVersion[rootId]);
           const project = versions[versionIndex];

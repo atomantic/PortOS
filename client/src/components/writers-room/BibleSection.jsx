@@ -335,7 +335,7 @@ function BibleEditor({ workId, item, items = [], config, customProps = null, onS
     }
   };
 
-  const inputCls = 'w-full bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-gray-200 focus:border-port-accent outline-none';
+  const inputCls = 'w-full bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-gray-200 focus:border-port-accent outline-hidden';
 
   return (
     <div className="border border-port-accent/40 rounded p-2 bg-port-card/40 space-y-1.5">

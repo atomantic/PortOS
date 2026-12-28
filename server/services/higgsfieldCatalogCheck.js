@@ -3,7 +3,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { HIGGSFIELD_VIDEO_ENDPOINT_IDS } from '../lib/higgsfieldVideoModels.js';
 import { findUnsupportedHiggsfieldFamilies, parseHiggsfieldCatalog } from '../lib/higgsfieldCatalogScan.js';
 
-export const HIGGSFIELD_CATALOG_URL = 'https://open.higgsfield.ai/pricing';
+const HIGGSFIELD_CATALOG_URL = 'https://open.higgsfield.ai/pricing';
 const TIMEOUT_MS = 20_000;
 
 /** Video families Higgsfield lists that the curated picker does not offer. Public page; no API key or provider call. */

@@ -690,7 +690,7 @@ export default function CatalogIngest() {
             <div>
               <label htmlFor="bulk-format" className="block text-sm font-medium mb-1 text-white">Format</label>
               <select id="bulk-format" value={bulkFormat} onChange={(e) => setBulkFormat(e.target.value)}
-                className="px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent">
+                className="px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent">
                 <option value="markdown">Markdown</option>
                 <option value="csv">CSV</option>
                 <option value="json">JSON</option>
@@ -704,7 +704,7 @@ export default function CatalogIngest() {
                   : bulkFormat === 'json'
                     ? '[\n  { "type": "character", "name": "Alice", "description": "A curious sleuth", "tags": ["noir"] }\n]'
                     : '## Character: Alice\nA curious sleuth.\ntags: noir, gritty\n\n## Place: The Hollow\nAbandoned subway tunnel.\n'}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm font-mono focus:outline-none focus:border-port-accent" />
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm font-mono focus:outline-hidden focus:border-port-accent" />
               <p className="text-xs text-gray-500 mt-1">{formatCount(bulkText.length)} {bulkText.length === 1 ? 'character' : 'characters'}</p>
             </div>
             <div className="flex items-center justify-end gap-2">
@@ -759,7 +759,7 @@ export default function CatalogIngest() {
                   <label htmlFor="ingest-url" className="block text-sm font-medium mb-1 text-white">URL</label>
                   <input id="ingest-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)}
                     placeholder="https://example.com/article"
-                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent" />
+                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent" />
                   <p className="text-xs text-gray-500 mt-1">Fetched through the browser service; main article text is extracted server-side.</p>
                 </div>
                 <div className="flex items-center justify-end">
@@ -780,7 +780,7 @@ export default function CatalogIngest() {
                   </label>
                   <input id="ingest-title" type="text" value={title} onChange={(e) => setTitle(e.target.value)}
                     placeholder="e.g. Chapter 3 notes" maxLength={200}
-                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent" />
+                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent" />
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -793,7 +793,7 @@ export default function CatalogIngest() {
                   </div>
                   <LimitedTextarea id="ingest-text" limit={textLimit} rows={6} value={rawText} onChange={(e) => setRawText(e.target.value)}
                     placeholder="Paste prose, scene notes, character sketches — anything you want catalogued."
-                    className="w-full min-h-36 max-h-[55vh] sm:min-h-72 sm:max-h-[70vh] resize-y overflow-y-auto px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm font-mono focus:outline-none focus:border-port-accent" />
+                    className="w-full min-h-36 max-h-[55vh] sm:min-h-72 sm:max-h-[70vh] resize-y overflow-y-auto px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm font-mono focus:outline-hidden focus:border-port-accent" />
                   <p className="text-xs text-gray-500 mt-1">{formatCount(rawText.length)}{babble ? ' / 30,000 chars' : ' chars'}</p>
                 </div>
                 {babble && <>
@@ -855,7 +855,7 @@ export default function CatalogIngest() {
                       setUniverseRef(next);
                       safeWriteStorage(LAST_UNIVERSE_STORAGE_KEY, next);
                     }}
-                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent">
+                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent">
                     <option value={UNASSIGNED_UNIVERSE}>Unassigned</option>
                     {universes.map((u) => (
                       <option key={u.id} value={u.id}>{u.name}</option>
@@ -984,11 +984,11 @@ function ReviewSection({ section, items, selected, onToggle, onSelectAll, onPatc
                 <label htmlFor={`${baseId}-name`} className="sr-only">Name</label>
                 <input id={`${baseId}-name`} type="text" value={c.name || ''} onChange={(e) => onPatch(itemId, { name: e.target.value })}
                   placeholder="Name" maxLength={200}
-                  className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white focus:outline-none focus:border-port-accent" />
+                  className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white focus:outline-hidden focus:border-port-accent" />
                 <label htmlFor={`${baseId}-desc`} className="sr-only">Description</label>
                 <textarea id={`${baseId}-desc`} rows={2} value={c[descField] ?? ''}
                   onChange={(e) => onPatch(itemId, { [descField]: e.target.value })} placeholder="Short description"
-                  className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-200 focus:outline-none focus:border-port-accent" />
+                  className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-xs text-gray-200 focus:outline-hidden focus:border-port-accent" />
               </div>
             </li>
           );

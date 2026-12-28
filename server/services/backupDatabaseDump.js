@@ -37,7 +37,7 @@ export const SNAPSHOT_PG_DUMP_FLAGS = Object.freeze([
 // Present in every PortOS database since the first pg_dump backup. Tables added
 // later are deliberately NOT required: an old dump legitimately predates them,
 // and schema reconciliation recreates them after replay.
-export const REQUIRED_DUMP_TABLES = ['memories', 'memory_links'];
+const REQUIRED_DUMP_TABLES = ['memories', 'memory_links'];
 
 // pg_dump writes this comment block last. Newer pg_dump (17.6/16.10/15.14+)
 // follows it with `\unrestrict <key>`; nothing else may come after it.

@@ -256,7 +256,7 @@ const isHistoryJsonEntry = (entryPath) =>
 // Read raw history records from an uploaded file (ZIP export or single JSON).
 // The ZIP path delegates the whole streaming lifecycle (teardown, autodrain,
 // per-entry await) to `collectZipEntries`, leaving only the match/parse callbacks.
-export async function readBrowserHistoryRecords(file) {
+async function readBrowserHistoryRecords(file) {
   if (!file?.path) return [];
   if (isZipUpload(file)) {
     const records = [];

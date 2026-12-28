@@ -9,6 +9,8 @@
  * (`serviceId`), and a preset's own settings live on the preset editor.
  */
 
+import { customOpenAiOrigin } from '../../../server/lib/serviceDefinitions.js';
+
 /**
  * How to describe a connection's catalog, keeping the three states distinct.
  *
@@ -191,4 +193,57 @@ export function servicePresetAction(service) {
     return { enabled: false, label: `Cannot create a preset from ${name}: it ${serviceReadinessCopy(service.readiness).reason}` };
   }
   return { enabled: true, label: `Create preset from ${name}` };
+}
+
+/**
+ * Evaluates whether a custom OpenAI-compatible endpoint URL can be trusted,
+ * delegating origin validation to `customOpenAiOrigin` and classifying why
+ * trust is disabled when no trusted HTTPS origin is present.
+ */
+export function describeCustomEndpointTrust(endpointUrl) {
+  const origin = customOpenAiOrigin(endpointUrl);
+  if (origin) {
+    return { origin, canTrust: true, reason: null, disabledReason: null };
+  }
+  const trimmed = String(endpointUrl ?? '').trim();
+  if (!trimmed) {
+    return {
+      origin: null,
+      canTrust: false,
+      reason: 'missing',
+      disabledReason: 'Enter an HTTPS endpoint URL first to enable endpoint trust.',
+    };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') {
+      return {
+        origin: null,
+        canTrust: false,
+        reason: 'non-https',
+        disabledReason: 'Only HTTPS endpoints can be trusted. Use an https:// URL to enable this option.',
+      };
+    }
+    if (parsed.username || parsed.password) {
+      return {
+        origin: null,
+        canTrust: false,
+        reason: 'embedded-credentials',
+        disabledReason: 'Remove embedded credentials from the URL to enable endpoint trust.',
+      };
+    }
+  } catch {
+    return {
+      origin: null,
+      canTrust: false,
+      reason: 'invalid-url',
+      disabledReason: 'Enter a valid HTTPS URL (for example, https://api.example.com/v1) to enable endpoint trust.',
+    };
+  }
+  return {
+    origin: null,
+    canTrust: false,
+    reason: 'invalid-url',
+    disabledReason: 'Enter a valid HTTPS URL without embedded credentials to enable endpoint trust.',
+  };
 }

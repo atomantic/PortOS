@@ -12,8 +12,7 @@ export { isOllamaBackedProvider } from './internal/ollamaBacked.js';
 export { isGatewayBackedProvider } from '../provider/providerGateways.js';
 export { ollamaRefreshGroupKey, canRefreshModels } from './internal/modelFetchers.js';
 
-const __dirname = import.meta.dirname;
-const DEFAULT_SAMPLE_PATH = join(__dirname, 'defaults/providers.sample.json');
+const DEFAULT_SAMPLE_PATH = join(import.meta.dirname, 'defaults/providers.sample.json');
 
 function withGatewayApiKey(provider, providers) {
   const gateway = gatewayForProvider(provider);

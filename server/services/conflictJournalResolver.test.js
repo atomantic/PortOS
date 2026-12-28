@@ -325,7 +325,7 @@ describe('conflictJournalResolver', () => {
 
 
   it('has an applier for every kind that declares RESTORABLE_FIELDS (parity guard)', () => {
-    expect([...resolver.SUPPORTED_CONFLICT_KINDS].sort()).toEqual(Object.keys(cj.RESTORABLE_FIELDS).sort());
+    expect([...resolver.__SUPPORTED_CONFLICT_KINDSForTests].sort()).toEqual(Object.keys(cj.RESTORABLE_FIELDS).sort());
   });
 
   // Music/authoring records archived by LWW overwrites must be restorable, not 400 "Unsupported conflict kind".

@@ -24,7 +24,7 @@ function DimensionsField({ fieldKey, label, value, onChange }) {
             {DIMENSION_LABELS[key]}
             <input id={`ingredient-${fieldKey}-${key}`} type="number" inputMode="decimal" min="0" step="0.01" value={dims[key] ?? ''}
               onChange={(e) => set(key, e.target.value)}
-              className="w-20 px-2 py-1 bg-port-bg border border-port-border rounded text-port-text text-sm focus:outline-none focus:border-port-accent" />
+              className="w-20 px-2 py-1 bg-port-bg border border-port-border rounded text-port-text text-sm focus:outline-hidden focus:border-port-accent" />
           </label>
         ))}
       </div>
@@ -41,7 +41,7 @@ export function SheetField({ fieldKey, label, kind, value, onChange, videoDescri
   const inputId = `ingredient-${fieldKey}`;
   const showVideoCount = fieldKey === 'description' && videoDescriptionLimit;
   if (kind === 'dimensions') return <DimensionsField fieldKey={fieldKey} label={label} value={value} onChange={onChange} />;
-  const shared = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-none focus:border-port-accent';
+  const shared = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm focus:outline-hidden focus:border-port-accent';
   return (
     <div>
       <label htmlFor={inputId} className="block text-xs uppercase tracking-wider text-gray-500 mb-1">{label}</label>

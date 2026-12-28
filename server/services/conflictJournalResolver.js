@@ -173,7 +173,7 @@ const RECORD_APPLIERS = Object.assign(Object.create(null), {
   fableLoom: (id, patch) => restoreLoom(id, patch),
 });
 
-export const SUPPORTED_CONFLICT_KINDS = Object.freeze(Object.keys(RECORD_APPLIERS));
+export const __SUPPORTED_CONFLICT_KINDSForTests = Object.freeze(Object.keys(RECORD_APPLIERS));
 
 async function restoreBible(recordId, kind, patch) {
   const { restoreWorkBible, BIBLE_CONFLICT_KINDS } = await import('./writersRoom/bibleSync.js');
