@@ -174,7 +174,7 @@ export async function screenUntrustedContent({ content, source, policy: override
   if (!assessment.ok) {
     // Some callers consume .screening directly. Never leave the earlier benign
     // abuse verdict attached to a failed security-model assessment.
-    return { ...assessment, screening: { ok: false, safe: false, code: assessment.code } };
+    return { ...assessment, screening: { ok: false, safe: false, code: assessment.code, message: assessment.message } };
   }
   if (assessment.value.verdict === 'uncertain') {
     const held = failure('security-model-uncertain', 'Security-model compatibility could not be established; automation was withheld.');
@@ -507,6 +507,10 @@ async function analyzeScreenedContent({ provider, model, content, prompt, source
   // The window the request asks for must be the one budgeted above.
   const windowed = withModelNumCtx(selected, effectiveModel);
   const nativeUrl = ollamaNativeChatUrl(windowed);
+  // Describe transport outcomes without ever reflecting provider response bodies,
+  // arbitrary finish reasons, error text or contribution data.
+  const reasonerFailed = detail => failure('untrusted-content-reasoner-failed',
+    `${detail} Check the selected text provider in ${ABUSE_GUARD_PAGE_BREADCRUMB}. No fallback or action was attempted.`);
   const result = await withAbortTimeout(Math.min(Math.max(Number(selected.timeout) || 300_000, 1000), 300_000), async signal => {
     const response = await fetch(nativeUrl || `${selected.endpoint.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST', redirect: 'error', signal,
@@ -520,21 +524,27 @@ async function analyzeScreenedContent({ provider, model, content, prompt, source
           : { max_tokens: maxTokens, ...(Number(windowed.numCtx) > 0 ? { num_ctx: Number(windowed.numCtx) } : {}), ...(effort ? { reasoning_effort: effort } : {}) }),
       }),
     });
-    if (!response.ok || response.redirected) return null;
+    if (response.redirected) return reasonerFailed('The selected text provider redirected the request.');
+    if (!response.ok) return reasonerFailed(`The selected text provider returned HTTP ${response.status}.`);
     const buffer = await readBodyCapped(response, config.maxOutputChars * 8 + 4096);
-    const parsed = buffer ? safeJSONParse(buffer.toString('utf8')) : null;
+    if (!buffer) return reasonerFailed('The selected text provider response exceeded the transport size limit.');
+    const parsed = safeJSONParse(buffer.toString('utf8'), null, { logError: false });
     if (nativeUrl) {
+      if (parsed?.done_reason === 'length') return reasonerFailed('The selected text provider exhausted its output token budget.');
       if (parsed?.error || parsed?.done !== true || parsed.done_reason !== 'stop'
-        || parsed.message?.tool_calls?.length || parsed.message?.function_call) return null;
+        || parsed.message?.tool_calls?.length || parsed.message?.function_call) return reasonerFailed('The selected text provider did not return a complete, tool-free response.');
       return { text: parsed.message?.content };
     }
-    if (!Array.isArray(parsed?.choices) || parsed.choices.length !== 1) return null;
+    if (!Array.isArray(parsed?.choices) || parsed.choices.length !== 1 || !parsed.choices[0]) return reasonerFailed('The selected text provider returned an invalid response envelope.');
     const choice = parsed.choices[0];
-    if (choice.finish_reason !== 'stop' || choice.message?.tool_calls?.length || choice.message?.function_call) return null;
+    if (choice.finish_reason === 'length') return reasonerFailed('The selected text provider exhausted its output token budget.');
+    if (choice.finish_reason !== 'stop' || choice.message?.tool_calls?.length || choice.message?.function_call) return reasonerFailed('The selected text provider did not return a complete, tool-free response.');
     return { text: choice.message?.content };
-  }).catch(() => null);
-  if (!result) return failure('untrusted-content-reasoner-failed', 'The selected text provider failed or returned an incomplete response; no fallback or action was attempted.');
-  if (typeof result.text !== 'string' || result.text.length > config.maxOutputChars) return failure('untrusted-content-output-too-large', 'The model response exceeded the configured limit.');
+  }).catch(error => reasonerFailed(error?.name === 'TimeoutError'
+    ? 'The selected text provider timed out.' : 'The selected text provider request failed or was blocked by the transport.'));
+  if (result.ok === false) return result;
+  if (typeof result.text !== 'string') return reasonerFailed('The selected text provider returned no textual response.');
+  if (result.text.length > config.maxOutputChars) return failure('untrusted-content-output-too-large', 'The model response exceeded the configured limit.');
   const parsedValue = safeJSONParse(result.text, null, { logError: false });
   if (parsedValue === null) return failure('untrusted-content-response-invalid', 'The model did not return the required JSON contract.');
   const validated = validateAgainstContract(responseSchema, parsedValue);

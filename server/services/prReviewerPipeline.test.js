@@ -688,6 +688,15 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(addNotificationOnce).not.toHaveBeenCalled();
   });
 
+  it('withholds a targeted review and retains the server-authored reasoner failure detail', async () => {
+    listed(externalPr(12, HEAD_12));
+    const message = 'The selected text provider returned HTTP 503.';
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue({ ok: false, code: 'untrusted-content-reasoner-failed', message });
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), 12, schedule()))
+      .resolves.toEqual({ skipped: true, reason: 'untrusted-content-reasoner-failed', detail: message });
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledTimes(1);
+  });
+
   it('answers a targeted run on a PR it cannot read with the reason, on the run itself', async () => {
     listed(externalPr(12, HEAD_12), externalPr(13, HEAD_13));
     securityMock.runPrReviewerSecurityScan.mockResolvedValue(unreadableScan(12));

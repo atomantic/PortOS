@@ -55,6 +55,14 @@ describe('useOnDemandTaskToast — idle outcome', () => {
     expect(opts.icon).toBe('⚠️');
   });
 
+  it('explains a failed security reasoner and points to the durable failure record', () => {
+    renderHook(() => useOnDemandTaskToast());
+    fire({ taskType: 'pr-reviewer', appName: 'PortOS', outcome: 'idle', reason: 'untrusted-content-reasoner-failed' });
+    const [msg, opts] = toastSpy.mock.calls[0];
+    expect(msg).toMatch(/security assessment could not complete.*selected security text provider.*failure record/i);
+    expect(opts.icon).toBe('⚠️');
+  });
+
   it('falls back to the raw reason string for an unglossed pr-reviewer code', () => {
     renderHook(() => useOnDemandTaskToast());
     fire({ taskType: 'pr-reviewer', appName: 'PortOS', outcome: 'idle', reason: 'some-future-code' });

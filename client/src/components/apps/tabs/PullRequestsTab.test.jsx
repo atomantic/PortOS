@@ -410,14 +410,14 @@ describe('PullRequestsTab', () => {
     expect(screen.getByRole('button', { name: 'Retry Untrusted:Review' })).toBeInTheDocument();
   });
 
-  it('replaces a queued review with a durable preflight explanation and retry', async () => {
+  it.each(['security-guard-process-failed', 'untrusted-content-reasoner-failed'])('replaces a queued review with a durable preflight explanation and retry (%s)', async failureReason => {
     await renderTab();
     fireEvent.click(await screen.findByRole('button', { name: /Untrusted:Review/ }));
     await screen.findByRole('link', { name: /Untrusted:Review: Queued/ });
     act(() => socketHandlers.get('cos:tasks:changed')({ task: {
       id: 'preflight-17', status: 'completed',
       metadata: { app: 'app-1', analysisType: 'pr-reviewer', targetPullRequest: 17,
-        preflightFailure: 'security-guard-process-failed', note: 'Prompt Guard stopped before an agent started.' },
+        preflightFailure: failureReason, note: 'Security assessment stopped before an agent started.' },
     } }));
     expect(screen.getByRole('alert')).toHaveTextContent('before an agent started');
     expect(screen.getByRole('link', { name: 'View failure record' })).toHaveAttribute('href', '/cos/tasks?task=preflight-17&source=internal');

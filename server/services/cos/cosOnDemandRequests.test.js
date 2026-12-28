@@ -324,6 +324,27 @@ describe('emitOnDemandEmpty', () => {
     }
   });
 
+  it.each(['untrusted-content-reasoner-failed', 'untrusted-content-context-too-small'])('records a failed security assessment (%s) for the targeted PR', async reason => {
+    const persist = vi.spyOn(taskStore, 'addTask').mockResolvedValue({ id: 'diagnostic' });
+    try {
+      const detail = 'The selected text provider could not complete the security assessment.';
+      await emitOnDemandEmpty({
+        taskScheduleMod: stubMod,
+        request: { id: 'req-reasoner', taskType: 'pr-reviewer', targetPullRequest: 42 },
+        targetApp: { id: 'app-1', name: 'Example App' },
+        skip: { gate: 'security-preflight', reason, detail },
+      });
+      expect(emit).toHaveBeenCalledWith('schedule:on-demand-empty', expect.objectContaining({ reason, outcome: 'idle' }));
+      expect(persist).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'completed', metadata: expect.objectContaining({
+          targetPullRequest: 42, preflightFailure: reason, note: expect.stringContaining(detail),
+        }),
+      }), 'internal', { raw: true, suppressDequeue: true });
+    } finally {
+      persist.mockRestore();
+    }
+  });
+
   it('records why one pull request could not be read, not general setup advice', async () => {
     const persist = vi.spyOn(taskStore, 'addTask').mockResolvedValue({ id: 'diagnostic' });
     try {

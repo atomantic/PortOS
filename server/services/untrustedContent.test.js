@@ -184,6 +184,22 @@ describe('shared external-content boundary', () => {
     expect(await runUntrustedContentAnalysis({ ...args, provider: local })).toMatchObject({ ok: true });
     expect(JSON.parse(mocks.fetch.mock.calls.at(-1)[1].body).model).toBe('example-text');
   });
+  it.each([
+    ['HTTP status', () => new Response('private provider body', { status: 503 }), 'HTTP 503'],
+    ['length', () => response('private provider body', { finish_reason: 'length' }), 'output token budget'],
+    ['malformed', () => new Response('private provider body'), 'invalid response envelope'],
+    ['no text', () => response(undefined, { message: { reasoning_content: 'private provider body' } }), 'no textual response'],
+    ['unknown finish', () => response('private provider body', { finish_reason: 'private provider body' }), 'complete, tool-free response'],
+  ])('reports a safe security-assessment detail for %s without accepting the guard pass', async (_name, makeResponse, message) => {
+    mocks.fetch.mockImplementation(async () => makeResponse());
+    const result = await screenUntrustedContent({ content: 'Example PR', source: 'github-pr', provider: cloud });
+    expect(result).toMatchObject({ ok: false, safe: false, code: 'untrusted-content-reasoner-failed',
+      screening: { ok: false, safe: false, code: 'untrusted-content-reasoner-failed', message: expect.stringContaining(message) } });
+    expect(result.message).toEqual(result.screening.message);
+    expect(JSON.stringify(result)).not.toContain('private provider body');
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects prose, extra actions, oversized output, tool calls and incomplete responses without retry', async () => {
     for (const text of ['Answer: {"action":"review"}', '{"action":"delete"}', '{"action":"review","command":"example"}', 'x'.repeat(32_001)]) {
       mocks.fetch.mockImplementation(async () => response(text));

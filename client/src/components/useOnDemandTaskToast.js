@@ -139,7 +139,9 @@ export function useOnDemandTaskToast() {
           return;
         }
         if (data?.taskType === 'pr-reviewer' && data?.reason) {
-          toast(`${task}${scope}: ${PR_REVIEWER_REASON_LABELS[data.reason] || data.reason}.`, {
+          toast(`${task}${scope}: ${PR_REVIEWER_REASON_LABELS[data.reason] || (data.reason.startsWith('untrusted-content-')
+            ? `security assessment could not complete (${data.reason}). Check the selected security text provider in ${ABUSE_GUARD_PAGE_BREADCRUMB}; view the failure record on the Pull Requests page`
+            : data.reason)}.`, {
             duration: 8000,
             icon: '⚠️'
           });

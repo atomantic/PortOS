@@ -423,6 +423,15 @@ describe('pr-reviewer model-abuse preflight', () => {
     expect(runModelAbuseScanMock.mock.calls[0][0].content).toContain('diff for twelve')
   })
 
+  it('carries the security reasoner failure to the pipeline without a usable report', async () => {
+    const message = 'The selected text provider returned HTTP 503.'
+    runModelAbuseScanMock.mockResolvedValue({ ok: false, safe: false, code: 'untrusted-content-reasoner-failed', message })
+    routeGh({ prs: [listedPr(12, 'contributor-a', 'b'.repeat(40))] })
+    expect(await runPrReviewerSecurityScan({ app })).toMatchObject({
+      ok: false, code: 'untrusted-content-reasoner-failed', message, reviewedPrs: [],
+    })
+  })
+
   it('reviews all external PRs before returning a generic finding report', async () => {
     runModelAbuseScanMock.mockResolvedValue(guardVerdict(false))
     routeGh({ prs: [
