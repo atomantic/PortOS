@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
-import { splitShotText } from '../../../../server/lib/film/shotText.js';
+import { splitShotEffects } from '../../../../server/lib/film/shotText.js';
 import { cleanShotFinishing, pruneShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
 import { isDefaultFrame, normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
 import { clipSpeedRate } from '../../../../server/lib/musicVideo/musicVideoLayers.js';
@@ -96,20 +96,17 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
       // A video shot with no saved finishing still needs the second half's clip start.
       if (!state.shots[fromId] && !video) return state;
       const from = state.shots[fromId] ?? {};
-      const glitches = Array.isArray(from.glitches) ? from.glitches : [];
-      const later = glitches.filter((glitch) => glitch.atSec >= firstSec)
-        .map((glitch) => ({ ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 }));
-      const [firstText, laterText] = splitShotText(from.textEffect, firstSec);
-      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, cutEffect, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera } = from;
+      const [firstEffects, secondEffects] = splitShotEffects(from, firstSec);
+      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera } = from;
       // Forward, the second half starts after the source the first one played. Reversed, the first half plays the
       // later part of the source, so its start moves and the second half keeps the original one.
       const laterStart = (sec) => Math.round(((clipStartSec ?? 0) + sec * clipSpeedRate({ speedFps })) * 1000) / 1000;
       const shots = applyShotPatch(state.shots, fromId, {
-        transitionOut: undefined, wipeOut: undefined, cutEffect: undefined, textEffect: firstText, glitches: glitches.filter((glitch) => glitch.atSec < firstSec),
+        ...firstEffects,
         ...(video && reverse ? { clipStartSec: laterStart(lengthSec - firstSec) } : {}),
       });
       return { ...state, shots: applyShotPatch(shots, toId, {
-        filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, cutEffect, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera, textEffect: laterText, glitches: later,
+        filmLook, clipVolume, prompt, motionMode, motionPrompt, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera, ...secondEffects,
         ...(video ? { clipStartSec: reverse ? clipStartSec : laterStart(firstSec) } : {}),
       }) };
     });
