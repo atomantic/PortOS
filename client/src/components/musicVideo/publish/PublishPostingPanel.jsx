@@ -375,13 +375,14 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
         </label>
         {options.singlePost ? (
           <>
-            {field('xScheduleAt', `Schedule in X (optional) · ${Intl.DateTimeFormat().resolvedOptions().timeZone}`, (
+            <div className="min-w-0 space-y-1">
+              <label className="block" htmlFor={idFor('xScheduleAt')}>Schedule in X (optional) · {Intl.DateTimeFormat().resolvedOptions().timeZone}</label>
               <input type="datetime-local" id={idFor('xScheduleAt')} className={`${inputCls} min-w-0 max-w-full`} value={localTime}
                 onChange={event => {
                   const next = event.target.value;
                   setOption('xScheduleAt', next ? new Date(next).toISOString() : '');
                 }} />
-            ))}
+            </div>
             <p className="text-port-text-muted">Only the hook and video go to X. No replies or added links.
               {localTime && ` Fill draft sets ${formatDateTime(scheduled)}. Review the time and press Schedule in X.`}
             </p>
