@@ -89,29 +89,61 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
 }) {
   const containerRef = useRef(null);
   const [drag, setDrag] = useState(null); // { index, startX, startY, startPoint, preview, moved }
-  // The one click toggle waiting out the double-click window: { index, timer, run }.
+  // The one click toggle waiting out the double-click window: { atSec, value, timer }.
+  // It names the clicked point rather than holding a curve, since the curve can change before the window ends.
   const pendingToggle = useRef(null);
   const curve = automationCurveOf(owner, target);
+  const latestCurve = useRef(curve);
+  latestCurve.current = curve;
   const takePendingToggle = () => {
     const pending = pendingToggle.current;
     pendingToggle.current = null;
     if (pending) clearTimeout(pending.timer);
     return pending;
   };
+  // Points are matched by place, not index: an edit in the window can shift the indexes.
+  const isSamePoint = (pt, pending) => pt?.atSec === pending.atSec && pt.value === pending.value;
+  // The latest curve with the waiting toggle applied, or null when that point is gone (nothing to commit).
+  const toggledCurve = (pending) => {
+    const base = latestCurve.current;
+    const index = base?.points?.findIndex((pt) => isSamePoint(pt, pending)) ?? -1;
+    return index >= 0 ? toggleAutomationPointShape(base, index, target) : null;
+  };
+  // Commit the waiting toggle now, if any.
+  const flushPendingToggle = () => {
+    const pending = takePendingToggle();
+    const next = pending && toggledCurve(pending);
+    if (next) onCommit(next);
+  };
   // A click on another point in the window lands now; the same point is a double-click in progress.
   const dismissPendingToggle = (index) => {
-    if (pendingToggle.current?.index === index) takePendingToggle();
-    else takePendingToggle()?.run();
+    const waiting = pendingToggle.current;
+    if (waiting && isSamePoint(latestCurve.current?.points?.[index], waiting)) takePendingToggle();
+    else flushPendingToggle();
+  };
+  // For an edit that commits its own curve: the same point is a double-click (cancel), another point's toggle folds into that edit.
+  const takeWaitingBase = (index) => {
+    const pending = takePendingToggle();
+    if (!pending || isSamePoint(latestCurve.current?.points?.[index], pending)) return latestCurve.current;
+    return toggledCurve(pending) ?? latestCurve.current;
+  };
+  // For an edit that keeps the point (arrow keys): the waiting toggle always folds into that edit.
+  const settleWaitingToggle = () => {
+    const pending = takePendingToggle();
+    return (pending && toggledCurve(pending)) || latestCurve.current;
   };
   const scheduleToggle = (index) => {
-    const run = () => onCommit(toggleAutomationPointShape(curve, index, target));
-    const timer = setTimeout(() => {
+    const point = curve.points[index];
+    const pending = { atSec: point.atSec, value: point.value, timer: null };
+    pending.timer = setTimeout(() => {
       pendingToggle.current = null;
-      run();
+      const next = toggledCurve(pending);
+      if (next) onCommit(next);
     }, DOUBLE_CLICK_WINDOW_MS);
-    pendingToggle.current = { index, timer, run };
+    pendingToggle.current = pending;
   };
-  useEffect(() => () => takePendingToggle(), []);
+  // A toggle waiting on a removed row's parameter is dropped, as on unmount.
+  useEffect(() => () => takePendingToggle(), [target]);
   const activeCurve = drag?.preview ?? curve;
   const points = activeCurve?.points ?? [];
   const enabled = activeCurve ? activeCurve.enabled : true;
@@ -191,31 +223,35 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       event.stopPropagation();
-      dismissPendingToggle(index);
-      onCommit(deleteAutomationPoint(curve, index));
+      onCommit(deleteAutomationPoint(takeWaitingBase(index), index));
       return;
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       event.stopPropagation();
-      dismissPendingToggle(index);
-      if (target !== 'muted') onCommit(toggleAutomationPointShape(curve, index, target));
+      const base = takeWaitingBase(index);
+      if (target !== 'muted') onCommit(toggleAutomationPointShape(base, index, target));
       return;
     }
     const { min, max } = automationRange(target, ownerKind);
     const valStep = target === 'muted' ? 1 : (max - min) * (event.shiftKey ? 0.01 : 0.05);
     const timeStep = event.shiftKey ? 0.05 : 0.25;
-    const pt = curve.points[index];
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
       event.stopPropagation();
+      const base = settleWaitingToggle();
+      const pt = base.points[index];
+      if (!pt) return;
       const delta = event.key === 'ArrowUp' ? valStep : -valStep;
-      onCommit(moveAutomationPoint(curve, index, { atSec: pt.atSec, value: pt.value + delta }, target, ownerKind));
+      onCommit(moveAutomationPoint(base, index, { atSec: pt.atSec, value: pt.value + delta }, target, ownerKind));
     } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
       event.stopPropagation();
+      const base = settleWaitingToggle();
+      const pt = base.points[index];
+      if (!pt) return;
       const delta = event.key === 'ArrowRight' ? timeStep : -timeStep;
-      onCommit(moveAutomationPoint(curve, index, { atSec: pt.atSec + delta, value: pt.value }, target, ownerKind));
+      onCommit(moveAutomationPoint(base, index, { atSec: pt.atSec + delta, value: pt.value }, target, ownerKind));
     }
   };
 
@@ -277,14 +313,13 @@ const DawAutomationOverlay = memo(function DawAutomationOverlay({
             onDoubleClick={(event) => {
               event.stopPropagation();
               setDrag(null);
-              dismissPendingToggle(index);
-              onCommit(deleteAutomationPoint(curve, index));
+              onCommit(deleteAutomationPoint(takeWaitingBase(index), index));
             }}
             onContextMenu={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              dismissPendingToggle(index);
-              if (target !== 'muted') onCommit(toggleAutomationPointShape(curve, index, target));
+              const base = takeWaitingBase(index);
+              if (target !== 'muted') onCommit(toggleAutomationPointShape(base, index, target));
             }}
             onKeyDown={handlePointKeyDown(index)}
           />

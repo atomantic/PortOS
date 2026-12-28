@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import DawTimeline, { fitPxPerSec, HEADER_WIDTH_REM } from './DawTimeline';
 
@@ -548,5 +548,97 @@ describe('DawTimeline automation point double-click', () => {
 
     expect(onEdit.mock.calls.length - editsBeforeDelete).toBe(1);
     expect(current.lanes[0].automation.gainDb).toBeUndefined();
+  });
+});
+
+describe('DawTimeline automation click within the double-click window', () => {
+  function mountLeadLane() {
+    let current = baseSession({
+      master: { gainDb: 0, limiterTruePeak: true, eq: { lowDb: 0, midDb: 0, highDb: 0 }, automation: {} },
+      groups: [],
+      lanes: [{ id: 'lane-1', name: 'Lead', kind: 'audio', gainDb: 0, pan: 0, muted: false, solo: false,
+        eq: { lowDb: 0, midDb: 0, highDb: 0 }, groupId: null, duckByLaneId: null, duckAmount: 0, clips: [], automation: {} }],
+    });
+    const onEdit = vi.fn((updater) => { current = updater(current); });
+    function Harness() {
+      const [value, setValue] = useState(current);
+      current = value;
+      return (
+        <DawTimeline session={value} seconds={16} sources={{}} engine={{ position: () => 0, lanePeak: () => 0 }}
+          playing={false} positionRevision={0} pxPerSec={40} snap="bar" selection={null} automationMode
+          onSelect={() => {}} onEdit={(updater) => { onEdit(updater); setValue(updater); }} onSeek={() => {}} />
+      );
+    }
+    render(<Harness />);
+    const overlay = screen.getByRole('region', { name: 'Lead Gain automation' });
+    overlay.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 100 });
+    return { overlay, onEdit, points: () => current.lanes[0].automation.gainDb?.points ?? [] };
+  }
+  const press = (el, clientX = 80) => {
+    fireEvent.pointerDown(el, { button: 0, clientX, clientY: 50, pointerId: 1 });
+    fireEvent.pointerUp(el, { button: 0, clientX, clientY: 50, pointerId: 1 });
+  };
+
+  it('keeps a point added inside the window and gives the first point its new shape', () => {
+    vi.useFakeTimers();
+    const { overlay, points } = mountLeadLane();
+    press(overlay, 80);
+    press(overlay.querySelector('[data-automation-point="0"]'), 80);
+    act(() => vi.advanceTimersByTime(300));
+    press(overlay, 320);
+    act(() => vi.advanceTimersByTime(2000));
+    vi.useRealTimers();
+
+    const [first, second] = points();
+    expect(points()).toHaveLength(2);
+    expect(first.shape).toBe('hold');
+    expect(second.shape).toBe('linear');
+  });
+
+  it('keeps the curve cleared when Clear is pressed inside the window, with no extra edit', () => {
+    vi.useFakeTimers();
+    const { overlay, onEdit, points } = mountLeadLane();
+    press(overlay, 80);
+    press(overlay.querySelector('[data-automation-point="0"]'), 80);
+    act(() => vi.advanceTimersByTime(300));
+    const editsBeforeClear = onEdit.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Lead Gain automation' }));
+    act(() => vi.advanceTimersByTime(2000));
+    vi.useRealTimers();
+
+    expect(onEdit.mock.calls.length - editsBeforeClear).toBe(1);
+    expect(points()).toHaveLength(0);
+  });
+
+  it('keeps the new place and the new shape when an arrow key moves the point inside the window', () => {
+    vi.useFakeTimers();
+    const { overlay, points } = mountLeadLane();
+    press(overlay, 80);
+    const point = overlay.querySelector('[data-automation-point="0"]');
+    press(point, 80);
+    act(() => vi.advanceTimersByTime(300));
+    const atSecBefore = points()[0].atSec;
+    fireEvent.keyDown(point, { key: 'ArrowRight' });
+    act(() => vi.advanceTimersByTime(2000));
+    vi.useRealTimers();
+
+    expect(points()).toHaveLength(1);
+    expect(points()[0].atSec).toBeCloseTo(atSecBefore + 0.25);
+    expect(points()[0].shape).toBe('hold');
+  });
+
+  it('lands the waiting shape change when an earlier point added inside the window is then clicked', () => {
+    vi.useFakeTimers();
+    const { overlay, points } = mountLeadLane();
+    press(overlay, 320);
+    press(overlay.querySelector('[data-automation-point="0"]'), 320);
+    act(() => vi.advanceTimersByTime(100));
+    press(overlay, 80);
+    // The new point now holds index 0, where the clicked point was.
+    press(overlay.querySelector('[data-automation-point="0"]'), 80);
+    act(() => vi.advanceTimersByTime(2000));
+    vi.useRealTimers();
+
+    expect(points().map((pt) => pt.shape)).toEqual(['hold', 'hold']);
   });
 });

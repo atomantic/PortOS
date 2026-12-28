@@ -18,6 +18,7 @@ import { findFfmpeg, runFfmpegProcess } from '../../../lib/ffmpeg.js';
 import { mutateProjectRecord, requireProject } from '../../mediaPublish/owners.js';
 import { buildPublishPayload, publishPreviewParts, publishSongUrl } from './payloads.js';
 import { missingReleaseFile, resolvePublishFiles, withoutFilmingLocations } from './files.js';
+import { getHistoryItem } from '../../videoGen/history.js';
 import { activeTrackSunoUrl } from '../../../lib/sunoSong.js';
 import { canonicalizeSunoUrl, isSunoShareLink, readSunoSongTitle } from '../../sunoShareLink.js';
 import { connectPortosBrowser, serializeBrowserOperation as serialize } from './browser.js';
@@ -108,7 +109,9 @@ function watchForPost(draft, adapter) {
 // Suno refuses files at the limit as well as above it (decimal MB).
 const SUNO_HOOK_MAX_BYTES = 200_000_000;
 async function checkedPublishPayload(target, project, options, { resolveMedia = false } = {}) {
-  const draft = buildPublishPayload(target, project, options);
+  // A Hook needs song time: tell it how long the final's cold open is (never taken from the request).
+  const entry = target === 'sunoHook' && project.renderHistoryId ? await getHistoryItem(project.renderHistoryId) : null;
+  const draft = buildPublishPayload(target, project, { ...options, leadSec: entry?.songStartSec });
   const payload = resolveMedia || target === 'sunoHook' ? resolvePublishFiles(draft) : draft;
   if (target !== 'sunoHook') return payload;
 

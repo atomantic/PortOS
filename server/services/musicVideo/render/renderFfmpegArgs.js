@@ -14,6 +14,7 @@ import { imageEffectGlitchFrames, mergeGlitchFrames, musicVideoTransitionFilter,
 import { musicVideoWipeFilter, wipeCuts } from '../../../lib/musicVideo/musicVideoWipes.js';
 import { buildSongAudioMix, clipSoundVoices } from '../clipSoundMix.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
+import { stillInputOptions } from '../../../lib/ffmpeg/stillInput.js';
 
 // The frame for a composed render with no footage to take dimensions from.
 const DEFAULT_CANVAS = Object.freeze({ width: 1280, height: 720, fps: 24 });
@@ -234,7 +235,7 @@ function buildGraphInputs(fps) {
     args.push(...options, '-i', path);
     return count++;
   };
-  const addStill = (path) => addFile(path, '-loop', '1', '-framerate', String(fps));
+  const addStill = (path) => addFile(path, ...stillInputOptions(path, fps));
   // A generated scene clip is a reusable shot source, while the director's
   // timeline owns how long that shot appears in the music video. A LOOPING
   // clip input repeats so a 6–10s Grok/local result can fill a longer verse or

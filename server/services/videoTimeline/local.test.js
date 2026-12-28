@@ -519,3 +519,43 @@ describe.skipIf(!ffmpeg || !ffprobe)('timeline export over a tagged clip (#25714
     expect(execFileSync(ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type,width,height', '-of', 'csv=p=0', outPath], { encoding: 'utf8' }).trim().split('\n')).toHaveLength(2);
   });
 });
+
+describe('buildFfmpegArgs — GIF and AVIF pictures', () => {
+  it('streams a GIF or AVIF still with -stream_loop and never passes -loop to it', () => {
+    for (const assetPath of ['/data/images/anim.gif', '/data/images/plate.avif']) {
+      const { args } = buildFfmpegArgs(lane([baseClip(), stillSegment({ assetPath, assetFile: assetPath.split('/').pop() })]), '/out.mp4');
+      const inputs = args.slice(0, args.indexOf('-filter_complex'));
+      const at = inputs.indexOf(assetPath);
+      expect(inputs.slice(at - 5, at + 1)).toEqual(['-stream_loop', '-1', '-t', '3', '-i', assetPath]);
+      expect(inputs).not.toContain('-loop');
+    }
+  });
+
+  it('streams a GIF overlay for the whole timeline', () => {
+    const { args } = buildFfmpegArgs({
+      segments: [baseClip({ duration: 4, outSec: 4 })],
+      overlays: [{ assetPath: '/data/images/badge.gif', assetFile: 'badge.gif', startSec: 1, durationSec: 2, x: 0, y: 0, width: 0.25, opacity: 1, fadeInSec: 0, fadeOutSec: 0 }],
+      canonW: 768, canonH: 512, fps: 24,
+    }, '/out.mp4');
+    const inputs = args.slice(0, args.indexOf('-filter_complex'));
+    expect(inputs.slice(-6)).toEqual(['-stream_loop', '-1', '-t', '4', '-i', '/data/images/badge.gif']);
+  });
+});
+
+describe.skipIf(!ffmpeg || !ffprobe)('timeline render with a GIF still (real ffmpeg)', () => {
+  it('renders a GIF still for its held duration', async () => {
+    const gifPath = join(dir, 'held.gif');
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x64:d=0.4:r=5', '-y', gifPath]);
+    const clipPath = join(dir, 'gif-timeline-clip.mp4');
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=64x64:d=1:r=10', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-y', clipPath]);
+
+    const outPath = join(dir, 'gif-still-timeline.mp4');
+    const clip = baseClip({ videoPath: clipPath, inSec: 0, outSec: 1, duration: 1, width: 64, height: 64, fps: 10 });
+    const { args } = buildFfmpegArgs(lane([clip, stillSegment({ assetPath: gifPath, assetFile: 'held.gif', duration: 2 })], { canonW: 64, canonH: 64, fps: 10 }), outPath);
+    execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+    const seconds = Number(execFileSync(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', outPath], { encoding: 'utf8' }).trim());
+    expect(seconds).toBeGreaterThan(2.8);
+    expect(seconds).toBeLessThan(3.3);
+  });
+});

@@ -118,10 +118,12 @@ export const ensureRealtimeSidecar = async (realtime = {}, { persona = '', timez
         '--port', String(port), '--lang', 'en'],
       safeChildProcessOptions({
         shell: false,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        // The sidecar exits when this stdin pipe closes, which happens when this server dies for any reason.
+        stdio: ['pipe', 'pipe', 'pipe'],
         env: { ...withoutServerSecretsEnv(process.env), PORTOS_REALTIME_TOKEN: token, PORTOS_REALTIME_PERSONA: persona, PORTOS_REALTIME_TIMEZONE: timezone },
       }),
     );
+    child.stdin?.on('error', () => {}); // A sidecar that already exited makes writes to its stdin fail; nothing writes it.
     let resolveExited;
     const exited = new Promise((resolve) => { resolveExited = resolve; });
     const proc = { child, port, token, key, exited, idleTimer: null };
