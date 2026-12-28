@@ -413,6 +413,11 @@ function normalizeAutoUpdateRuntime(raw) {
     // idle tick, not wait out the same interval a second time. See root
     // AGENTS.md "AI Provider Usage Policy".
     repairQueuedAt: typeof source.repairQueuedAt === 'string' ? source.repairQueuedAt : null,
+    // The blocked checkout state a repair is waiting on, and when it was first
+    // seen. A repair is queued only once that state stops changing.
+    repairSettle: typeof source.repairSettle?.fingerprint === 'string' && typeof source.repairSettle.since === 'string'
+      ? { fingerprint: source.repairSettle.fingerprint, since: source.repairSettle.since }
+      : null,
   };
 }
 

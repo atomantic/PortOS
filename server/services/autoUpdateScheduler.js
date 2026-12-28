@@ -12,7 +12,7 @@
  *      this checkout lacks. Nothing to do is a no-op, not a restart.
  *   4. The checkout is on the default branch and clean, or is one mechanical
  *      repair away (`updateRepoReadiness.js`). What no script may safely fix
- *      queues a CoS agent and waits.
+ *      queues a CoS agent, once it has stopped changing, and waits.
  *   5. The upgrade is not breaking: no major-version step and no incoming
  *      commit marked `!`/`BREAKING CHANGE:`. Those can retire a feature and
  *      delete its data, so a human accepts them after reading the notes.
@@ -45,7 +45,7 @@ import { getSettings } from './settings.js';
 import { getSystemActivity } from './activeProcessing.js';
 import { startPortosSelfUpdate } from './portosSelfUpdate.js';
 import { runAppUpdate } from './appUpdateRunner.js';
-import { checkUpdateRepoReadiness, prepareUpdateRepo, queueRepoRepairTask } from './updateRepoReadiness.js';
+import { checkUpdateRepoReadiness, prepareUpdateRepo, queueRepoRepairTask, readRepoRepairFingerprint } from './updateRepoReadiness.js';
 import * as updateChecker from './updateChecker.js';
 import { describeActivityBlockers, updateHoldingActivity } from '../lib/systemIdle.js';
 import { resolveAutoUpdateConfig } from '../lib/sharedSchemas.js';
@@ -56,6 +56,10 @@ import { crossesMajorVersion } from '../lib/versionUtils.js';
 const AUTO_UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000;
 const RECONCILE_RETRY_MS = 30 * 60 * 1000;
 const ACTIVITY_RECHECK_MIN_INTERVAL_MS = 1000;
+// How long a blocked checkout must hold one state before a repair is queued. A
+// person or interactive session editing it is invisible to the agent registry,
+// and a contract that captures a draft they then drop can never be satisfied.
+const REPAIR_SETTLE_MS = 30 * 60 * 1000;
 
 // The Socket.IO server, captured at boot so the scheduler's run emits the same
 // `portos:update:*` / `app:update:*` frames a click would — a user watching the
@@ -301,16 +305,33 @@ async function breakingUpgradeFor(channel, status, verdict, commit) {
 const readRepo = (fetch) => checkUpdateRepoReadiness({ fetch })
   .catch((err) => ({ ready: false, needsAgent: false, reasons: ['git-unreadable'], summary: err.message, repairable: [] }));
 
-/** Queue the repair agent for a checkout no script may fix, at most once per cooldown window. */
+/** Restart the settle clock on `fingerprint`; a null one stops it. */
+async function setRepairSettle(runtime, fingerprint) {
+  if (!fingerprint && !runtime.repairSettle) return;
+  const repairSettle = fingerprint ? { fingerprint, since: new Date().toISOString() } : null;
+  await writeRuntime({ repairSettle }, 'repair-settle');
+}
+
+/**
+ * Queue the repair agent for a checkout no script may fix, once it has held one
+ * state for `REPAIR_SETTLE_MS` and at most once per cooldown window.
+ */
 async function queueRepairIfDue(read, config, runtime, now) {
   // A live owner (or an unreadable owner registry) means the repair agent could
   // only stand down — the claim-ownership coordinator refuses it while another
   // agent holds the checkout. Dispatching anyway would burn the repair cooldown
-  // on a run that cannot act; defer so the first tick after the owners release
-  // the checkout enqueues the repair instead.
+  // on a run that cannot act; defer until the owners release the checkout.
   const ownerHoldsCheckout = read.reasons?.includes('agent-at-work') || read.reasons?.includes('agent-check-unreadable');
-  if (!read.needsAgent || ownerHoldsCheckout || !config.resolveBlockersWithAgent || !repairDispatchDue(runtime, config.minIntervalMs, now)) return;
-  const task = await queueRepoRepairTask(read);
+  if (!read.needsAgent || ownerHoldsCheckout || !config.resolveBlockersWithAgent) return setRepairSettle(runtime, null);
+
+  const fingerprint = await readRepoRepairFingerprint(read);
+  if (!fingerprint || fingerprint !== runtime.repairSettle?.fingerprint) return setRepairSettle(runtime, fingerprint);
+  const since = Date.parse(runtime.repairSettle.since);
+  if (!Number.isFinite(since)) return setRepairSettle(runtime, fingerprint);
+  if (now - since < REPAIR_SETTLE_MS || !repairDispatchDue(runtime, config.minIntervalMs, now)) return;
+
+  const task = await queueRepoRepairTask(read, { expectedFingerprint: fingerprint });
+  if (task?.changedTo) return setRepairSettle(runtime, task.changedTo);
   // Stamp only on a REAL dispatch. `addTask`'s dedup (cosTaskStore.js)
   // only collapses repeat ticks onto one task while that task stays open
   // — once the agent completes (fixed or not), the task flips to
@@ -487,6 +508,7 @@ async function tryCooldownLocalReconcile({ config, runtime, lastUpdateResult, no
   if (!status.installState?.runningStaleCode || status.installState.currentCommit !== localHead) return cooldown();
 
   const read = await readRepo(false);
+  if (read.ready) await setRepairSettle(runtime, null);
   if (!read.ready || read.branch !== 'main') return standDown('repo-not-ready', read.summary || 'local reconciliation requires a clean main checkout');
 
   return runIdleGatedLaunch({
@@ -554,6 +576,7 @@ async function runAutoUpdateTickOnce({ io = ioRef } = {}) {
     await queueRepairIfDue(read, config, runtime, now);
     return standDown('repo-not-ready', read.summary);
   }
+  await setRepairSettle(runtime, null);
 
   const availability = await updateAvailableFor(config.channel, status, read);
   if (!availability.available) return standDown(availability.reason || 'up-to-date', availability.detail);

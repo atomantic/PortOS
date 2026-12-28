@@ -30,7 +30,7 @@ vi.mock('../lib/gitCommitProbe.js', () => ({ committedDuringRun: vi.fn(async () 
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { bindCompletionTaskDispatch } from './agent/agentCompletionTaskHandoff.js';
 import { captureRepoRepairContract } from './updateRepoRepairCompletion.js';
-import { checkUpdateRepoReadiness, queueRepoRepairTask } from './updateRepoReadiness.js';
+import { checkUpdateRepoReadiness, queueRepoRepairTask, readRepoRepairFingerprint } from './updateRepoReadiness.js';
 import { evaluateSuccessCriteria, finalizeAgent } from './agent/agentFinalization.js';
 import { resolveTaskOutcome } from '../lib/agent/agentOutcome.js';
 import { committedDuringRun } from '../lib/gitCommitProbe.js';
@@ -299,6 +299,17 @@ describe('checkout repair public completion boundary', () => {
     expect(queued.options.repoRepairContract).toMatchObject({ version: 2, instanceId: 'example-instance', repoPath: facts.repo });
     expect(queued.data.targetInstanceId).toBe('example-instance');
     expect(queued.data.useWorktree).toBe(false); expect(queued.type).toBe('internal');
+  });
+  it('queues only the exact checkout state that was read, including its branch', async () => {
+    repo(); writeFileSync(join(facts.repo, 'README.md'), 'draft\n');
+    const verdict = await checkUpdateRepoReadiness({ repoPath: facts.repo });
+    const expectedFingerprint = await readRepoRepairFingerprint(verdict);
+    expect(await readRepoRepairFingerprint(verdict)).toBe(expectedFingerprint);
+    git(facts.repo, 'checkout', '-b', 'moved');
+    const changed = await queueRepoRepairTask(verdict, { expectedFingerprint });
+    expect(changed).toEqual({ changedTo: expect.not.stringMatching(expectedFingerprint) });
+    expect(await queueRepoRepairTask(verdict, { expectedFingerprint: changed.changedTo }))
+      .toMatchObject({ options: { repoRepairContract: { version: 2 } } });
   });
   it('queues and completes dirty child preservation without a parent commit or changed retry budgets', async () => {
     repo(); const child = submodule(facts.repo, 'deps/child [one]');
