@@ -35,7 +35,7 @@ import {
   activeSessions, beginHostedSessionCreation, DEFAULT_SESSION_TTL_MINUTES,
   endHostedSession, MAX_SESSION_TTL_MINUTES, sanitizeHostedSession,
 } from './hostedSessionRegistry.js';
-import { cancelPendingSpeech } from './hostedSessionPlayback.js';
+import { abortHostedTurn, cancelPendingSpeech } from './hostedSessionPlayback.js';
 import { protagonistVoiceCharacter } from './hostedSessionUtterance.js';
 
 export {
@@ -305,11 +305,15 @@ export async function updateHostedSession(sessionId, patch = {}, { io } = {}) {
     return sanitizeHostedSession(session);
   }
 
-  if (patch.audioTarget && FABLELOOM_AUDIO_TARGETS.includes(patch.audioTarget)) {
-    session.audioTarget = patch.audioTarget;
-  }
   if (patch.currentNodeId && patch.currentNodeId !== session.currentNodeId) {
+    const switchGeneration = session.episodeSwitchGeneration;
     const loom = await getLoom(session.loomId);
+    if (activeSessions.get(sessionId) !== session || session.status !== 'active') {
+      throw new ServerError('Hosted session not found or ended', { status: 404, code: 'SESSION_NOT_FOUND' });
+    }
+    if (session.switchingEpisode || session.episodeSwitchGeneration !== switchGeneration) {
+      return sanitizeHostedSession(session);
+    }
     const episode = loom?.episodes?.find((e) => e.id === session.episodeId) || null;
     const nodeBelongsToEpisode = !!episode?.nodes?.some((n) => n.id === patch.currentNodeId);
     if (!nodeBelongsToEpisode) {
@@ -318,12 +322,16 @@ export async function updateHostedSession(sessionId, patch = {}, { io } = {}) {
         code: 'NODE_NOT_IN_EPISODE',
       });
     }
-    session.currentNodeId = patch.currentNodeId;
-    session.sceneGeneration += 1;
-    // The host left the scene this narration was spoken against. Dropping the
-    // wait here is what stops a late playback ack from committing that move
-    // onto the scene the host already left.
-    cancelPendingSpeech(session, sessionId, { io, reason: 'node_changed' });
+    if (patch.currentNodeId !== session.currentNodeId) {
+      session.currentNodeId = patch.currentNodeId;
+      session.sceneGeneration += 1;
+      // The turn belongs to the scene the host just left, including any
+      // provider work still in progress and any speech already dispatched.
+      if (session.turnPhase !== 'idle') abortHostedTurn(sessionId, { io, reason: 'node_changed' });
+    }
+  }
+  if (patch.audioTarget && FABLELOOM_AUDIO_TARGETS.includes(patch.audioTarget)) {
+    session.audioTarget = patch.audioTarget;
   }
   if (patch.playbackPhase) {
     session.playbackPhase = patch.playbackPhase;

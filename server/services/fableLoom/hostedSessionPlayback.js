@@ -79,6 +79,9 @@ export async function startHostedListening(sessionId, { io } = {}) {
     if (session.switchingEpisode || session.episodeSwitchGeneration !== switchGeneration || session.episodeId !== episodeId) {
       throw new ServerError('Session changed while starting the listening turn', { status: 409, code: 'EPISODE_SWITCH_IN_PROGRESS' });
     }
+    if (!loom) {
+      throw new ServerError('Loom not found', { status: 404, code: 'NOT_FOUND' });
+    }
 
     const episode = loom.episodes?.find((e) => e.id === episodeId) || null;
     const node = episode?.nodes?.find((n) => n.id === session.currentNodeId) || null;
