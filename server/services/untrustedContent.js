@@ -5,7 +5,7 @@ import { readSettingsStrict } from './settings.js';
 import { withAbortTimeout } from '../lib/abortTimeout.js';
 import { readBodyCapped } from '../lib/safeUrlFetch.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
-import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
+import { evaluateSecretEndpoint, providerAllowsCustomEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { getAllProviders } from './provider/providers.js';
 import { modelAbuseContentFingerprint } from '../lib/modelAbuseGuard.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
@@ -486,7 +486,7 @@ async function analyzeScreenedContent({ provider, model, content, prompt, source
   if (needed + maxTokens + 128 > contextWindow) {
     return failure('untrusted-content-context-too-small', `The complete evidence (about ${needed} bytes) does not fit ${selected.id} / ${effectiveModel}, whose resolved window is ${contextWindow} tokens. Set numCtx on that provider or pin a larger-window provider in ${ABUSE_GUARD_PAGE_BREADCRUMB}; or analyze a smaller complete batch.`);
   }
-  const endpointPolicy = selected.apiKey ? evaluateSecretEndpoint(selected.endpoint, { allowCustomEndpoint: selected.allowCustomEndpoint === true }) : { allowed: true };
+  const endpointPolicy = selected.apiKey ? evaluateSecretEndpoint(selected.endpoint, { allowCustomEndpoint: providerAllowsCustomEndpoint(selected) }) : { allowed: true };
   if (!endpointPolicy.allowed) return failure('untrusted-content-endpoint-blocked', 'The configured API endpoint cannot receive this provider credential.');
   const { ensureProviderReadyForExecution } = await import('./provider/providerExecutionReadiness.js');
   const ready = await ensureProviderReadyForExecution(selected).catch(() => null);

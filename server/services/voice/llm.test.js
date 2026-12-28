@@ -286,6 +286,51 @@ describe('resolveLlmEndpoint', () => {
     expect(getProviderById).toHaveBeenCalledWith('ollama');
     expect(ep.apiBase).toBe('http://127.0.0.1:11434/v1');
   });
+
+  it('blocks a keyed provider whose endpoint origin does not match customEndpointOrigin', async () => {
+    getProviderById.mockResolvedValue({
+      id: 'custom-generic-1',
+      type: 'api',
+      enabled: true,
+      endpoint: 'https://untrusted.invalid/v1',
+      apiKey: 'dummy-test-key-marker',
+      allowCustomEndpoint: true,
+      customEndpointOrigin: 'https://trusted.invalid',
+      defaultModel: 'test-model',
+    });
+    await expect(resolveLlmEndpoint('custom-generic-1')).rejects.toThrow(/Blocked outbound API-key request/);
+  });
+
+  it('blocks a keyed lmstudio provider when LM_STUDIO_URL overrides apiBase to an unpinned origin', async () => {
+    process.env.LM_STUDIO_URL = 'https://untrusted.invalid';
+    getProviderById.mockResolvedValue({
+      id: 'lmstudio',
+      type: 'api',
+      enabled: true,
+      endpoint: 'https://trusted.invalid/v1',
+      apiKey: 'dummy-test-key-marker',
+      allowCustomEndpoint: true,
+      customEndpointOrigin: 'https://trusted.invalid',
+      defaultModel: 'test-model',
+    });
+    await expect(resolveLlmEndpoint('lmstudio')).rejects.toThrow(/Blocked outbound API-key request/);
+  });
+
+  it('allows a keyed provider whose endpoint origin matches customEndpointOrigin', async () => {
+    getProviderById.mockResolvedValue({
+      id: 'custom-generic-1',
+      type: 'api',
+      enabled: true,
+      endpoint: 'https://trusted.invalid/v1',
+      apiKey: 'dummy-test-key-marker',
+      allowCustomEndpoint: true,
+      customEndpointOrigin: 'https://trusted.invalid',
+      defaultModel: 'test-model',
+    });
+    const ep = await resolveLlmEndpoint('custom-generic-1');
+    expect(ep.apiBase).toBe('https://trusted.invalid/v1');
+    expect(ep.apiKey).toBe('dummy-test-key-marker');
+  });
 });
 
 describe('streamChat request lifecycle', () => {

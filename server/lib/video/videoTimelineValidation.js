@@ -14,6 +14,7 @@ import {
   MAX_AUDIO_TRACK_SEC,
   MAX_VOLUME,
   MAX_HOLD_SEC,
+  OVERLAY_PLACE,
 } from './videoTimelineConstraints.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
 import { filmLookSchema } from '../film/filmLookValidation.js';
@@ -104,8 +105,8 @@ const overlaySchema = z.object({
   durationSec: z.number().gt(0).max(MAX_STILL_SEC),
   // Normalized to the canonical canvas so placement survives a change of
   // canonical dimensions. Slight overscan lets a graphic bleed off-frame.
-  x: z.number().min(-1).max(2).optional(),
-  y: z.number().min(-1).max(2).optional(),
+  x: z.number().min(OVERLAY_PLACE.min).max(OVERLAY_PLACE.max).optional(),
+  y: z.number().min(OVERLAY_PLACE.min).max(OVERLAY_PLACE.max).optional(),
   width: z.number().gt(0).max(4).optional(),
   opacity: z.number().min(0).max(1).optional(),
   ...fadeFields,
@@ -126,10 +127,6 @@ const audioSchema = z.object({
   tracks: z.array(audioTrackSchema).optional(),
 });
 
-// A Film cut's finishing (Writers Room → Prepare cut): the film's look plus the
-// shots' own looks, each on its shot's window in cut time. The render hands it
-// to the footage film-look pass (services/musicVideo/filmLookFinish.js), which
-// reads exactly this `{ filmLook, scenes }` shape.
 // Where a Film cut came from: ids and a content hash only, so the film can list its cuts and flag stale ones.
 export const timelineSourceSchema = z.object({
   kind: z.literal('film'),
@@ -146,6 +143,10 @@ export const timelineSourceSchema = z.object({
   audioFiles: z.array(z.string().max(255)).optional(),
 }).strict();
 
+// A Film cut's finishing (Writers Room → Prepare cut): the film's look plus the
+// shots' own looks, each on its shot's window in cut time. The render hands it
+// to the footage film-look pass (services/musicVideo/filmLookFinish.js), which
+// reads exactly this `{ filmLook, scenes }` shape.
 export const timelineFinishingSchema = z.object({
   filmLook: filmLookSchema.nullable(),
   // Absent on a cut whose shot looks live on its segments (`segments[].filmLook`).

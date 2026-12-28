@@ -55,7 +55,7 @@ import { prepareCliSpawn, killProcessTree } from '../lib/bufferedSpawn.js';
 import { applyCredentialBootstrap, needsProcessGroup, trackDetachedGroup } from '../lib/credentialBootstrap.js';
 import { buildCliChildEnv } from '../lib/cliChildEnv.js';
 import { ensureManagedRuntimeReady } from './provider/providerExecutionReadiness.js';
-import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
+import { evaluateSecretEndpoint, providerAllowsCustomEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { openRouterBodyFragment, thinkLevelBodyFragment } from '../lib/aiToolkit/internal/generationOptions.js';
 import { requestThinkLevel } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import { iterateOpenAiChat } from '../lib/openAiChatStream.js';
@@ -560,7 +560,7 @@ async function* streamCompletion(provider, model, effort, { persona, request }, 
     // exfiltration). Keyless local-LLM calls skip this guard entirely.
     if (provider.apiKey) {
       const guard = evaluateSecretEndpoint(provider.endpoint, {
-        allowCustomEndpoint: provider.allowCustomEndpoint === true,
+        allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
       });
       if (!guard.allowed) {
         throw new Error(`Provider endpoint blocked: ${guard.reason}`);

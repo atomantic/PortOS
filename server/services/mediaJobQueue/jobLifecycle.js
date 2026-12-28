@@ -3,7 +3,7 @@ import { broadcastSse } from '../../lib/sseUtils.js';
 import { submitWasRefused } from '../../lib/provider/providerFailureEvidence.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { recordQuotaCooldown, recordRateLimitCooldown } from './limits.js';
-import { persist } from './persistence.js';
+import { persist, releaseStagedUploads } from './persistence.js';
 import { exhaustedTransientError, isTransientFailure, planTransientRetry } from './transientRetry.js';
 import { mediaJobEvents, isTopazUpscale, trackTerminalOperation, videoHolds } from './state.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
@@ -207,6 +207,8 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
       const recordSubmit = (j) => {
         if (typeof payload.remoteSubmittedAt === 'string') j.remoteSubmittedAt = payload.remoteSubmittedAt;
       };
+      // A worker keeps the painted mask of a refused request for the next try; a job that ends here has none.
+      const releaseMask = () => void releaseStagedUploads({ maskFilename: job.params?.maskFilename });
       const recordPartialOutputs = (j) => {
         recordSubmit(j);
         if (Array.isArray(payload.referenceImageFilenames)) j.referenceImageFilenames = payload.referenceImageFilenames;
@@ -216,6 +218,7 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
       // failure, treat the SIGTERM-induced failure as a clean cancel rather
       // than an error so /api/media-jobs?status=canceled works.
       if (job.cancelRequested && !(isTopazUpscale(job) && payload.remoteCancellationConfirmed !== true)) {
+        releaseMask();
         trackTerminalOperation(
           terminate('canceled', (j) => {
             recordPartialOutputs(j);
@@ -234,6 +237,7 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
       // which holds until the retry time (see transientRetry.js).
       const retry = planTransientRetry(job, payload);
       if (retry && requeue(retry)) return;
+      if (payload.notRendered === true) releaseMask();
       // Only a render whose outcome is still open can be checked again; a settled one is retried as a new render.
       if (payload.remoteRequestOpen !== true && canReceiveProgress(job)) delete job.remoteRequest;
       trackTerminalOperation(

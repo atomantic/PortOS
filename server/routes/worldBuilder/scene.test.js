@@ -405,6 +405,44 @@ describe('World Builder scene', () => {
     expect((await request(app).post(`${BASE}/scene/models`).send({})).body.code).toBe('WORLD_SCENE_DATA_INVALID');
   });
 
+  it('keeps an item that left the world, with its place and the room shell, when another item\'s model is published or used', async () => {
+    await addModel('bmodel-study', 'Study', 'study-v1', { x: 4, y: 3, z: 2.6 });
+    world.rows.get('world-1').concepts[0].blenderModelId = 'bmodel-study';
+    await request(app).post(`${BASE}/scene`).send({});
+    expect((await worldJson()).room.shell).toBe('study');
+    const before = await worldJson();
+    world.rows.get('world-1').concepts = world.rows.get('world-1').concepts.filter((c) => c.catalogId !== 'study' && c.catalogId !== 'lamp');
+
+    await writeFile(world.models['bmodel-desk'].glb, 'desk-v2');
+    await showModelInScene('world-1', 'desk', 'bmodel-desk');
+    let data = await worldJson();
+    expect(data.assets.map((a) => a.slug).sort()).toEqual(['desk-lamp', 'study', 'writing-desk']);
+    expect(data.room).toEqual(before.room);
+    expect(data.placements.find((p) => p.slug === 'desk-lamp')).toEqual(before.placements.find((p) => p.slug === 'desk-lamp'));
+    expect(data.placements.find((p) => p.slug === 'study')).toEqual(before.placements.find((p) => p.slug === 'study'));
+    expect(await readFile(join(world.root, 'film-1', 'src', 'models', 'writing-desk.glb'), 'utf8')).toBe('desk-v2');
+
+    // Use the new model on the desk, still in the world, keeps the lamp and the study too.
+    await request(app).post(`${BASE}/scene/models/writing-desk/update`).send({});
+    data = await worldJson();
+    expect(data.assets.map((a) => a.slug).sort()).toEqual(['desk-lamp', 'study', 'writing-desk']);
+    expect(data.room.shell).toBe('study');
+
+    // The lamp left the world and has a newer model: it is offered no update, and neither the button's route nor showing the model touches it.
+    await writeFile(world.models['bmodel-lamp'].glb, 'lamp-v2');
+    const scene = (await request(app).get(`${BASE}/scene`)).body;
+    expect(scene.assets.find((a) => a.slug === 'desk-lamp')).toMatchObject({ inWorld: false, updateAvailable: false });
+    await showModelInScene('world-1', 'lamp', 'bmodel-lamp');
+    const refused = await request(app).post(`${BASE}/scene/models/desk-lamp/update`).send({});
+    expect(refused).toMatchObject({ status: 409, body: { code: 'WORLD_SCENE_ITEM_REMOVED' } });
+    expect(await readFile(join(world.root, 'film-1', 'src', 'models', 'desk-lamp.glb'), 'utf8')).toBe('lamp-v1');
+    expect(await worldJson()).toEqual(data);
+
+    // Update the scene is the one action that takes out what left the world.
+    await request(app).post(`${BASE}/scene/models`).send({});
+    expect((await worldJson()).assets.map((a) => a.slug)).toEqual(['writing-desk']);
+  });
+
   it('shows a model as soon as a run has published it, also one the item does not name yet, and leaves an item outside the scene out', async () => {
     await request(app).post(`${BASE}/scene`).send({});
     await writeFile(world.models['bmodel-desk'].glb, 'desk-v2');

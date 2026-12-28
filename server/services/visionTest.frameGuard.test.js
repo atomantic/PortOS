@@ -21,6 +21,7 @@ vi.mock('./provider/providerExecutionReadiness.js', () => ({ ensureManagedRuntim
 vi.mock('../lib/aiToolkit/endpointGuard.js', () => ({
   assertSecretEndpoint: vi.fn(),
   evaluateSecretEndpoint: vi.fn(() => ({ ok: true })),
+  providerAllowsCustomEndpoint: vi.fn(() => false),
 }));
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
