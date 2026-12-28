@@ -104,6 +104,39 @@ describe.skipIf(!ready)('catalog universe filing', () => {
     expect(ours(report).map((u) => [u.universeId, u.added]).sort()).toEqual([[ids.other, 1], [ids.world, 3]]);
   });
 
+  it('files nothing through a deleted record, story, membership or universe', async () => {
+    const filed = async () => {
+      collections = new Map();
+      await filing.fileCatalogImagesIntoUniverses({ ingredientIds: records });
+      return [...refsIn(ids.world), ...refsIn(ids.other)];
+    };
+    const flip = async (table, column, id, value) => query(`UPDATE ${table} SET deleted = $2 WHERE ${column} = $1`, [id, value]);
+    // A record linked to the storyboard itself, beside the panel member above.
+    await query("INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role) VALUES ($1, 'storyboard', $2, 'cast')", [ids.loose, ids.board]);
+    expect(await filed()).toContain(img('loose'));
+    for (const [table, column, id, hidden] of [
+      ['catalog_ingredients', 'id', ids.owned, [img('owned-portrait'), img('owned-remix')]],
+      ['catalog_ingredient_refs', 'ingredient_id', ids.owned, [img('owned-portrait'), img('owned-remix')]],
+      ['music_video_projects', 'id', ids.video, [img('cast-sheet')]],
+      ['storyboards', 'id', ids.board, [img('set-plate'), img('loose')]],
+      ['universes', 'id', ids.other, [img('set-plate')]],
+    ]) {
+      await flip(table, column, id, true);
+      const refs = await filed();
+      await flip(table, column, id, false);
+      for (const ref of hidden) expect(refs, `${table} ${ref}`).not.toContain(ref);
+    }
+    await query("DELETE FROM catalog_ingredient_refs WHERE ingredient_id = $1 AND ref_kind = 'storyboard'", [ids.loose]);
+  });
+
+  it('asks the type collection to keep images the user removed from it out', async () => {
+    const bulk = vi.fn(collectionDeps.bulkUpdateCollectionItems);
+    filing.__setUniverseFilingDepsForTests({ bulkUpdateCollectionItems: bulk });
+    await filing.fileCatalogImagesIntoTypeCollections({ ingredientIds: [ids.loose] });
+    filing.__setUniverseFilingDepsForTests(collectionDeps);
+    expect(bulk).toHaveBeenCalledWith('catalog-object', expect.anything(), { preserveRemovals: true });
+  });
+
   it('reports without writing on a dry run, and skips filed, user-removed and missing images', async () => {
     collections.set(ids.world, { id: 'uc-world', items: [{ kind: 'image', ref: img('owned-portrait') }],
       removedItems: { [`image:${img('owned-remix')}`]: '2026-01-01T00:00:00.000Z' } });

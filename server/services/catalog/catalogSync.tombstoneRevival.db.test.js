@@ -270,6 +270,11 @@ describe.skipIf(!runDb)('catalog federation invalidation (#16743)', () => {
         { event: 'assets-changed', ingredientId: ingredient.id, name: 'After Sync',
           media: ['portrait.png'], refs: ['example-universe'] },
       ]);
+
+      // A picture arriving on its own still tells asset consumers (collection filing) to run.
+      reads.length = 0;
+      await applyRemoteChanges({ portosMeta: envelope.portosMeta, media: [{ ...portrait, mediaKey: 'later.png', kind: 'reference' }] });
+      expect((await Promise.all(reads)).map(read => [read.event, read.ingredientId])).toEqual([['assets-changed', ingredient.id]]);
     } finally {
       catalogEvents.off('primitive-changed', onPrimitive);
       catalogEvents.off('assets-changed', onAssets);

@@ -240,6 +240,20 @@ describe.skipIf(!runDb)('catalogCanonProjection', () => {
     expect(projected[0]).not.toHaveProperty('staleField');
   });
 
+  it('projectToCanon leaves other cast members and a newer embedded edit alone', async () => {
+    const universeId = `u-proj-${Date.now()}-sibling`;
+    const ing = await makeLinkedCharacter(universeId, { name: 'Edited' });
+    const updated = await catalogDB.updateIngredient(ing.id, { payload: { role: 'Hero' } });
+    const newer = { id: 'e2', ingredientId: ing.id, name: 'Newer canon edit', updatedAt: '2099-01-01T00:00:00.000Z' };
+    const sibling = { id: 'e3', ingredientId: 'another-ingredient', name: 'Sibling', role: 'Villain' };
+    let patch;
+    await projectToCanon(ing.id, updated, { updateUniverse: async (_id, mutator) => {
+      patch = await mutator({ characters: [{ id: 'e1', ingredientId: ing.id, name: 'old' }, newer, sibling] });
+      return patch;
+    } });
+    expect(patch.characters).toEqual([expect.objectContaining({ id: 'e1', role: 'Hero' }), newer, sibling]);
+  });
+
   it('projectToCanon is a silent no-op for an ingredient with no universe ref', async () => {
     const ing = await catalogDB.createIngredient({ type: 'object', name: 'Lonely Object' });
     createdIngredientIds.add(ing.id);

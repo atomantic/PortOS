@@ -4,6 +4,7 @@ import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import * as catalog from './catalogDB.js';
 import { getCatalogIdentityAccess } from '../catalogDB/identityAccess.js';
+import { getPrimitiveContext } from './catalogPrimitives.js';
 import { mergeIngredients } from '../catalogDB/merge.js';
 import { projectToCanon, projectToCatalog } from './catalogCanonProjection.js';
 
@@ -97,6 +98,14 @@ describe.skipIf(!ready)('shared identity catalog integration', () => {
     expect(updateUniverse).not.toHaveBeenCalled();
     expect(await projectToCatalog(f.universeId, { characters: [f.sourceId, f.survivorId].map(ingredientId => ({ ingredientId, name: 'Stale context', updatedAt: '2099-01-01T00:00:00Z' })) })).toEqual({ written: 0, skipped: 2 });
     expect((await query('SELECT id, name FROM catalog_ingredients WHERE id = $1', [f.sourceId])).rows[0]).toEqual({ id: f.sourceId, name: 'Original Example' });
+  });
+
+  it('does not let a retained original’s universe ownership become the shared record’s owner', async () => {
+    const f = await fixture();
+    await query(`UPDATE catalog_identity_operations SET plan = jsonb_set(plan, '{source,refs,0,role}', '"owner"') WHERE id = $1`, [f.id]);
+    const context = await getPrimitiveContext(f.survivorId, { includeDerived: false });
+    expect(context.owner).toBeFalsy();
+    expect(context.refs).toEqual([expect.objectContaining({ refId: f.universeId, role: 'retained-owner' })]);
   });
 
   it('allows only canonical-owner edits and refuses virtual evidence removal rather than reporting a no-op success', async () => {

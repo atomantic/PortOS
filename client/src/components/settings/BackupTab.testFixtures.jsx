@@ -19,6 +19,8 @@ vi.mock('../../services/apiSystem.js', () => ({
   deleteBackupSnapshot: vi.fn(),
   backupRehearsalUrl: vi.fn(() => '/api/backup/snapshots/snap-example/rehearse'),
   cancelBackupRehearsal: vi.fn(),
+  checkTimeMachineExclusions: vi.fn(async () => ({ supported: false, folders: [] })),
+  includeInTimeMachine: vi.fn(),
 }));
 
 vi.mock('../../services/apiScaffold.js', () => ({

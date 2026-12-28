@@ -3,7 +3,8 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
-vi.mock('../services/catalog/catalogDB.js', () => ({ getScrap: vi.fn() }));
+vi.mock('../services/catalog/catalogDB.js', () => ({ getScrap: vi.fn(), getScrapCommitReceipt: vi.fn(), commitScrap: vi.fn() }));
+vi.mock('../services/brain/brain.js', () => ({ markInboxSentToCatalog: vi.fn() }));
 vi.mock('../services/catalog/catalogPrune.js', () => ({ pruneCatalogBabble: vi.fn() }));
 vi.mock('../services/catalog/catalogExtraction.js', () => ({ extractIngredientsForScrap: vi.fn() }));
 vi.mock('../services/catalog/catalogIngestSources.js', () => ({
@@ -20,7 +21,9 @@ vi.mock('../services/musicVideo/catalogCast.js', () => ({
   commitCatalogCastImport: vi.fn(),
 }));
 
-import { getScrap } from '../services/catalog/catalogDB.js';
+import { markInboxSentToCatalog } from '../services/brain/brain.js';
+import { embedBatch } from '../services/embeddings.js';
+import { commitScrap, getScrap, getScrapCommitReceipt } from '../services/catalog/catalogDB.js';
 import { pruneCatalogBabble } from '../services/catalog/catalogPrune.js';
 import { ingestFromUrl, ingestFromFile, ingestFromVoice, ingestFromBrain } from '../services/catalog/catalogIngestSources.js';
 import { migrateBibleToCatalog } from '../scripts/migrateBibleToCatalog.js';
@@ -193,5 +196,25 @@ describe('/api/catalog/import/music-videos', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual(result);
     expect(commitCatalogCastImport).toHaveBeenCalledExactlyOnceWith(selections);
+  });
+});
+
+describe('POST /api/catalog/scraps/:id/commit source notes', () => {
+  const noteId = '00000000-0000-4000-8000-000000000001';
+  const body = { operationKey: '00000000-0000-4000-8000-000000000002', creativeNoteIds: [noteId],
+    accepted: [{ type: 'idea', name: 'Example premise', payload: {} }] };
+
+  it.each([
+    ['a first commit', null],
+    ['a replay after a lost response', [{ id: 'ingredient-1' }]],
+  ])('stamps the notes consumed on %s', async (_label, receipt) => {
+    getScrap.mockResolvedValue({ id: 'scrap-1' });
+    getScrapCommitReceipt.mockResolvedValue(receipt);
+    commitScrap.mockResolvedValue([{ id: 'ingredient-1' }]);
+    embedBatch.mockResolvedValue([]);
+    const res = await request(app).post(`${base}/scraps/scrap-1/commit`).send(body);
+    expect(res.status).toBe(201);
+    expect(markInboxSentToCatalog).toHaveBeenCalledExactlyOnceWith([noteId]);
+    expect(commitScrap).toHaveBeenCalledTimes(receipt ? 0 : 1);
   });
 });

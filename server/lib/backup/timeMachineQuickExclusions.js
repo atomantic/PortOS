@@ -1,8 +1,9 @@
-/** Inspect and add Time Machine exclusions for existing, regenerable folders without elevated privileges. */
+/** Inspect and add Time Machine exclusions for regenerable folders, and undo a wrong one, without elevated privileges. */
 import { createHash } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import { VIDEO_THUMBNAILS_DIR } from '../../../scripts/lib/timeMachineExclude.js';
 import { createMutex } from '../asyncMutex.js';
 import { ServerError } from '../errorHandler.js';
 import { isPathInsideDir } from '../pathSafety.js';
@@ -66,22 +67,42 @@ async function statusOf(path, run) {
   return 'unknown';
 }
 
-async function runCheck(folders, run) {
-  const results = await Promise.all(folders.map(async folder => ({ ...folder, status: await statusOf(folder.path, run) })));
-  return { supported: true, settingsUrl: TIME_MACHINE_SETTINGS_URL, folders: results };
+const withStatus = (folders, run) => Promise.all(folders.map(async folder => ({ ...folder, status: await statusOf(folder.path, run) })));
+
+/** Holds files nothing can rebuild: never a candidate, reported only when it may be left out of backups. */
+const identifyKeptFolder = ({ installRoot }) => identifyFolder({
+  root: installRoot, path: join(installRoot, VIDEO_THUMBNAILS_DIR), label: 'Cover art and posters',
+});
+
+async function runCheck(config, run) {
+  const kept = await identifyKeptFolder(config);
+  const [folders, [shouldBackUp]] = await Promise.all([
+    readFolders(config).then(entries => withStatus(entries, run)),
+    withStatus(kept ? [kept] : [], run),
+  ]);
+  return {
+    supported: true,
+    settingsUrl: TIME_MACHINE_SETTINGS_URL,
+    folders,
+    shouldBackUp: shouldBackUp && shouldBackUp.status !== 'included' ? shouldBackUp : null,
+  };
+}
+
+function assertMacOS(platform) {
+  if (platform !== 'darwin') {
+    throw new ServerError('Time Machine is only available on macOS', { status: 400, code: 'TIME_MACHINE_UNSUPPORTED' });
+  }
 }
 
 export async function checkTimeMachineExclusions({ installRoot, home = homedir(), env = process.env,
   platform = process.platform, run = runCliBounded }) {
   if (platform !== 'darwin') return { supported: false, folders: [] };
-  return runCheck(await readFolders({ installRoot, home, env }), run);
+  return runCheck({ installRoot, home, env }, run);
 }
 
 export async function addTimeMachineExclusions(ids, { installRoot, home = homedir(), env = process.env,
   platform = process.platform, run = runCliBounded }) {
-  if (platform !== 'darwin') {
-    throw new ServerError('Time Machine is only available on macOS', { status: 400, code: 'TIME_MACHINE_UNSUPPORTED' });
-  }
+  assertMacOS(platform);
   return withWriteLock(async () => {
     const config = { installRoot, home, env };
     const folders = await readFolders(config);
@@ -90,8 +111,7 @@ export async function addTimeMachineExclusions(ids, { installRoot, home = homedi
       status: 409, code: 'TIME_MACHINE_SELECTION_CHANGED',
     });
     if (selected.some(folder => !folder)) throw stale();
-    const before = await runCheck(selected, run);
-    const included = before.folders.filter(folder => folder.status === 'included');
+    const included = (await withStatus(selected, run)).filter(folder => folder.status === 'included');
     if (included.length > 0) {
       const current = new Set((await readFolders(config)).map(folder => folder.id));
       if (included.some(folder => !current.has(folder.id))) throw stale();
@@ -99,6 +119,23 @@ export async function addTimeMachineExclusions(ids, { installRoot, home = homedi
       // Even a nonzero exit can mean partial success. Verify each folder below.
       await run(TMUTIL, ['addexclusion', ...included.map(folder => folder.path)], { timeoutMs: 25_000 });
     }
-    return runCheck(await readFolders(config), run);
+    return runCheck(config, run);
+  });
+}
+
+export async function includeInTimeMachine(id, { installRoot, home = homedir(), env = process.env,
+  platform = process.platform, run = runCliBounded }) {
+  assertMacOS(platform);
+  return withWriteLock(async () => {
+    const config = { installRoot, home, env };
+    const folder = await identifyKeptFolder(config);
+    if (folder?.id !== id) {
+      throw new ServerError('That folder cannot be included. Check Time Machine again.', {
+        status: 409, code: 'TIME_MACHINE_SELECTION_CHANGED',
+      });
+    }
+    // No -p or sudo: removes the folder-attached kind only. The check reports a fixed-path one.
+    await run(TMUTIL, ['removeexclusion', folder.path], { timeoutMs: 25_000 });
+    return runCheck(config, run);
   });
 }

@@ -14,13 +14,15 @@ describe('Time Machine panel', () => {
     const user = userEvent.setup();
     const cache = { id: 'cache-test', label: 'Codex plugin cache', status: 'included', path: '/example/.codex/plugins/cache' };
     const backup = { id: 'thumb-test', label: 'Video thumbnails', status: 'excluded', path: '/example/data/video-thumbnails' };
-    const snapshot = { supported: true, settingsUrl: 'x-apple.systempreferences:com.apple.Time-Machine-Settings.extension', folders: [cache, backup] };
+    const kept = { id: 'kept-test', label: 'Cover art and posters', status: 'excluded', path: '/example/data/video-thumbnails' };
+    const snapshot = { supported: true, settingsUrl: 'x-apple.systempreferences:com.apple.Time-Machine-Settings.extension', folders: [cache, backup], shouldBackUp: kept };
     api.checkTimeMachineExclusions.mockResolvedValue(snapshot);
     api.addTimeMachineExclusions.mockResolvedValue({ ...snapshot, folders: [{ ...cache, status: 'excluded' }, backup] });
     render(<TimeMachinePanel />);
     expect(api.checkTimeMachineExclusions).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Check Time Machine' }));
     expect(await screen.findByRole('checkbox', { name: /select video thumbnails/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Back up again' })).toBeVisible();
     await user.click(screen.getByRole('checkbox', { name: /select codex plugin cache/i }));
     await user.click(screen.getByRole('button', { name: 'Review selected exclusions' }));
     expect(api.addTimeMachineExclusions).not.toHaveBeenCalled();
