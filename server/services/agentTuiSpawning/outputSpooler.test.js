@@ -11,7 +11,7 @@ vi.mock('../../lib/fileCore.js', async (original) => ({
   atomicWrite: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../lib/backupSnapshotBoundary.js', () => ({
-  withBackupAssetPublication: (work) => work(),
+  withBackupAssetPublication: vi.fn((work) => work()),
 }));
 
 vi.mock('../cos/cosAgentLifecycle.js', () => ({
@@ -28,6 +28,7 @@ vi.mock('../../lib/tuiHandshake.js', () => ({
 import { appendFile } from 'node:fs/promises';
 import { atomicWrite } from '../../lib/fileCore.js';
 import { appendAgentOutputLines, updateAgent } from '../cos/cosAgentLifecycle.js';
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { createOutputSpooler, createTranscriptWriteReporter } from './outputSpooler.js';
 
 const OUTPUT_FILE = '/tmp/agent/output.txt';
@@ -270,6 +271,43 @@ describe('createOutputSpooler — run directory removed under the spool', () => 
     await drain;
     expect(appendFile).toHaveBeenCalledTimes(2);
     expect(appendFile).toHaveBeenLastCalledWith(RAW_FILE, 'b');
+  });
+});
+
+describe('createOutputSpooler — force-kill flushOutput', () => {
+  let warnSpy;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warnSpy.mockRestore();
+  });
+
+  it('writes waiting raw and parsed output before the kill completes the run', async () => {
+    const s = makeSpooler();
+    s.appendLine('last status line');
+    s.pushRaw('last raw bytes');
+
+    await s.flushOutput();
+
+    expect(appendAgentOutputLines).toHaveBeenCalledWith('agent-1', ['last status line']);
+    expect(appendFile).toHaveBeenCalledWith(OUTPUT_FILE, 'last status line\n');
+    expect(appendFile).toHaveBeenCalledWith(RAW_FILE, 'last raw bytes');
+  });
+
+  it('logs a refused drain and still drains the raw pipeline', async () => {
+    const s = makeSpooler();
+    s.appendLine('status');
+    s.pushRaw('raw tail');
+    vi.mocked(withBackupAssetPublication).mockImplementationOnce(() => Promise.reject(new Error('BACKUP_SNAPSHOT_BUSY')));
+
+    await expect(s.flushOutput()).resolves.toBeUndefined();
+
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('parsed output drain failed for agent-1 during force kill: BACKUP_SNAPSHOT_BUSY'));
+    expect(appendFile).toHaveBeenCalledWith(RAW_FILE, 'raw tail');
   });
 });
 

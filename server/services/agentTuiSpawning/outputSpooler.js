@@ -25,6 +25,7 @@ import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { atomicWrite } from '../../lib/fileCore.js';
 import { trackPrivateRecording } from '../../lib/privacyRecording.js';
+import { emitLog } from '../cos/cosEvents.js';
 
 // Status updates stay responsive; raw recovery output can tolerate a longer
 // batching window. Neither timer delays an explicit final drain.
@@ -309,6 +310,17 @@ export function createOutputSpooler({ agentId, outputFile, rawFile, prompt = '' 
     rawDrained = true;
   };
 
+  // Force-kill drain (killAgent). Both pipelines are attempted even if one is
+  // refused, and a refusal (e.g. BACKUP_SNAPSHOT_BUSY) is logged and never
+  // thrown: the kill must still complete.
+  const flushOutput = async () => {
+    for (const [drain, label] of [[drainLines, 'parsed output'], [drainRaw, 'raw PTY spool']]) {
+      await drain().catch(err => {
+        emitLog('warn', `TUI ${label} drain failed for ${agentId} during force kill: ${err.message}`, { agentId });
+      });
+    }
+  };
+
   return {
     appendLine,
     pushRaw,
@@ -318,6 +330,7 @@ export function createOutputSpooler({ agentId, outputFile, rawFile, prompt = '' 
     flushRaw: flushPendingRawChunks,
     drainLines,
     drainRaw,
+    flushOutput,
     getOutputBuffer: () => outputBuffer,
   };
 }
