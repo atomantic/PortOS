@@ -33,7 +33,7 @@ export const FILM_PANEL_META = [
 
 export default function FilmDraftActions({
   work, workId, draft, rename, setRename, busy, slotsBusy, revision, script, ready, selected, plan, playingShotRef, shotId,
-  takes, soundtrack, finishing, stillJobs, clipJobs, developmentCount, dock,
+  takes, soundtrack, finishing, cuts, updateCuts, stillJobs, clipJobs, developmentCount, dock,
   onView, onFocusPanel, onSwitchVersion, onReplaceBody, onChangeRequest,
 }) {
   const { title } = work;
@@ -116,7 +116,7 @@ export default function FilmDraftActions({
           onCompare={(change) => requestChange({ type: 'compare', shotId: change.shotId, before: change.before, after: change.after })} />}
         chapters={(
           <FilmChapters key={revision?.id} summaryRef={chaptersRef} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
-            revision={revision} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
+            revision={revision} cuts={cuts} updateCuts={updateCuts} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
             onChange={onReplaceBody} onJump={(id) => onView(id, script)} onHoldShots={finishing.available ? finishing.holdShots : null} />
         )} />
       <DockLayoutMenu

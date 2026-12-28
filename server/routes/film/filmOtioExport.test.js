@@ -30,15 +30,15 @@ vi.mock('../../lib/ffmpeg.js', async importOriginal => {
   withoutLocationTag: async (path, ...rest) => (await real.probeMediaTags(path) ? real.withoutLocationTag(path, ...rest) : path),
   };
 });
-vi.mock('../../services/videoGen/history.js', async importOriginal => ({
-  ...await importOriginal(),
-  loadHistory: async () => [
+vi.mock('../../services/videoGen/history.js', async importOriginal => {
+  const readHistory = async () => [
     { id: 'upload-aaaa1111', filename: 'one.mp4', numFrames: 240, fps: 24 },
     { id: 'upload-bbbb2222', filename: 'two.mp4', numFrames: 240, fps: 24 },
     // Media History says 10 s; the file on disk is only 6 s.
     { id: 'upload-cccc3333', filename: 'three.mp4', numFrames: 240, fps: 24 },
-  ],
-}));
+  ];
+  return { ...await importOriginal(), loadHistory: readHistory, readHistorySnapshot: readHistory };
+});
 
 const { default: router } = await import('../writersRoom.js');
 const { getProject } = await import('../../services/videoTimeline/local.js');
