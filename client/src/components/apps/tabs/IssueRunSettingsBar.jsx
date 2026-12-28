@@ -26,11 +26,14 @@ function ClaimReviewOverride({ defaults, overrides, onChange, modelOptions }) {
   );
 }
 
-const RUN_FIELD_LABEL = 'block text-[10px] uppercase tracking-wide text-gray-500';
+const RUN_FIELD_LABEL = 'block text-[10px] uppercase tracking-wide text-port-text-muted';
+const INHERIT_APP_COMPLETION = { value: '', label: 'Use each app’s configured behavior', description: 'Each Claim uses its app’s configured PR policy. Choosing another option overrides it for Claims on this page only.' };
+const AGGREGATE_COMPLETION_OPTIONS = [INHERIT_APP_COMPLETION, ...CLAIM_PR_COMPLETION_OPTIONS];
+const emptyReviewRoster = () => ({ reviewers: [], usernames: [], optionalReviewers: [], reviewerMaxRounds: {}, reviewerModels: {}, reviewerEfforts: {} });
 
 const ISSUE_CONTEXT_LIMIT = 4000;
 
-export function useIssueRunSettings(appId) {
+export function useIssueRunSettings(appId, { aggregate = false, enabled = true } = {}) {
   // Page-level provider/model/effort pin for every Claim AND Replan button on this tab —
   // left untouched (blank), a claim resolves the install's active provider,
   // same as the bare button always did (POST /tasks/slashdo -> resolveAgentProviderAndModel;
@@ -41,13 +44,13 @@ export function useIssueRunSettings(appId) {
   // This picker never persists across a reload; it's a session convenience for
   // "claim the next several issues with model X" without reopening the Agent
   // Operations drawer each time.
-  const picker = useRunWithPicker();
+  const picker = useRunWithPicker({ enabled });
   const [overrideContext, setOverrideContext] = useState('');
   // The reviewers a Claim launched from this tab will actually run — NOT the
   // Models → Code Reviewers list, whenever a claim-work override is in play (see
   // `GET /apps/:id/claim-reviewers`). Untouched fields remain inherited.
   const claimReviewers = useClaimReviewers(appId);
-  const [prCompletion, setPrCompletion] = useState(DEFAULT_PR_COMPLETION);
+  const [prCompletion, setPrCompletion] = useState(aggregate ? '' : DEFAULT_PR_COMPLETION);
   const [prCompletionTouched, setPrCompletionTouched] = useState(false);
   useEffect(() => {
     if (!prCompletionTouched && claimReviewers?.prCompletion) {
@@ -55,15 +58,15 @@ export function useIssueRunSettings(appId) {
     }
   }, [claimReviewers?.prCompletion, prCompletionTouched]);
   const [reviewOverrides, setReviewOverrides] = useState({});
-  const reviewerModelOptions = useReviewerModelOptions();
+  const [showReviewOverride, setShowReviewOverride] = useState(false);
+  const reviewerModelOptions = useReviewerModelOptions({ enabled: enabled && (!aggregate || showReviewOverride) });
   // A claim needs someone it can wait on: a non-Copilot AI reviewer or a
   // GitHub/GitLab user. Copilot alone has no CLI for the claim agent to run.
   const invalidReviewOverride = prCompletionReviews(prCompletion)
     && Array.isArray(reviewOverrides.reviewers)
     && !reviewOverrides.reviewers.some(reviewer => reviewer !== 'copilot')
     && !(reviewOverrides.usernames ?? claimReviewers?.usernames ?? []).length;
-  const [showReviewOverride, setShowReviewOverride] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
+  const [showSettings, setShowSettings] = useState(aggregate);
   // An invalid or active review override must never hide behind the collapsed summary.
   // Overrides only render (and apply) under a policy that runs reviewers, so only they can lock the panel open.
   const settingsForcedOpen = prCompletionReviews(prCompletion)
@@ -73,12 +76,12 @@ export function useIssueRunSettings(appId) {
     setOverrideContext('');
     setReviewOverrides({});
     setShowReviewOverride(false);
-    setPrCompletion(DEFAULT_PR_COMPLETION);
+    setPrCompletion(aggregate ? '' : DEFAULT_PR_COMPLETION);
     setPrCompletionTouched(false);
-  }, [appId]);
+  }, [appId, aggregate]);
 
   return {
-    picker, pin: picker.pin, overrideContext, setOverrideContext, claimReviewers,
+    aggregate, picker, pin: picker.pin, overrideContext, setOverrideContext, claimReviewers,
     contextOverLimit: isTextOverLimit(overrideContext, ISSUE_CONTEXT_LIMIT),
     prCompletion, setPrCompletion, prCompletionTouched, setPrCompletionTouched,
     reviewOverrides, setReviewOverrides, reviewerModelOptions, invalidReviewOverride,
@@ -88,7 +91,7 @@ export function useIssueRunSettings(appId) {
 
 export default function IssueRunSettingsBar({ settings }) {
   const {
-    picker, overrideContext, setOverrideContext, claimReviewers,
+    aggregate, picker, overrideContext, setOverrideContext, claimReviewers,
     prCompletion, setPrCompletion, setPrCompletionTouched, reviewOverrides,
     setReviewOverrides, reviewerModelOptions, invalidReviewOverride, showReviewOverride,
     setShowReviewOverride, setShowSettings, settingsForcedOpen, settingsOpen
@@ -99,37 +102,39 @@ export default function IssueRunSettingsBar({ settings }) {
     ? reviewerModelOptions.providers
     : (picker.providers || []);
   const hasOverrides = Object.keys(reviewOverrides).length > 0;
-  const reviewsEnabled = claimReviewers && prCompletionReviews(prCompletion);
+  const reviewsEnabled = (aggregate || claimReviewers) && prCompletionReviews(prCompletion);
+  const reviewerDefaults = aggregate ? null : claimReviewers;
+  const showInheritedRoster = aggregate && !hasOverrides;
   let reviewerCsv = null;
-  if (reviewsEnabled && !invalidReviewOverride) {
-    const resolveProviderNames = claimReviewers.csv?.includes('provider:') && providersList.length > 0;
+  if (reviewsEnabled && !invalidReviewOverride && !showInheritedRoster) {
+    const resolveProviderNames = claimReviewers?.csv?.includes('provider:') && providersList.length > 0;
     reviewerCsv = hasOverrides || resolveProviderNames
       ? buildReviewersCsv(
-          reviewOverrides.reviewers ?? claimReviewers.reviewers,
-          reviewOverrides.usernames ?? claimReviewers.usernames,
-          reviewOverrides.optionalReviewers ?? claimReviewers.optionalReviewers,
-          reviewOverrides.reviewerMaxRounds ?? claimReviewers.reviewerMaxRounds,
-          reviewOverrides.reviewerModels ?? claimReviewers.reviewerModels,
-          reviewOverrides.reviewerEfforts ?? claimReviewers.reviewerEfforts,
+          reviewOverrides.reviewers ?? claimReviewers?.reviewers,
+          reviewOverrides.usernames ?? claimReviewers?.usernames,
+          reviewOverrides.optionalReviewers ?? claimReviewers?.optionalReviewers,
+          reviewOverrides.reviewerMaxRounds ?? claimReviewers?.reviewerMaxRounds,
+          reviewOverrides.reviewerModels ?? claimReviewers?.reviewerModels,
+          reviewOverrides.reviewerEfforts ?? claimReviewers?.reviewerEfforts,
           providersList
         )
-      : claimReviewers.csv;
+      : claimReviewers?.csv;
   }
   const pickedProvider = picker.providers?.find(p => p.id === picker.selectedProviderId);
   const runSettingsSummary = [
     pickedProvider?.name || picker.selectedProviderId || 'Auto',
     picker.selectedModel || pickedProvider?.defaultModel || null,
     picker.effort || pickedProvider?.effort || null,
-    prCompletionOption(prCompletion)?.label ?? prCompletion,
-    reviewerCsv,
+    prCompletionOption(prCompletion)?.label ?? (aggregate ? INHERIT_APP_COMPLETION.label : prCompletion),
+    showInheritedRoster && reviewsEnabled ? 'configured reviewers per app' : reviewerCsv,
     overrideContext.trim() ? '+ context' : null,
   ].filter(Boolean).join(' · ');
 
   return (
     <div className="px-3 py-2 bg-port-card border border-port-border rounded-lg space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Bot size={14} className="text-gray-500 shrink-0" />
-        <span data-testid="run-settings-summary" className="flex-1 min-w-0 text-xs text-gray-300 break-words">{runSettingsSummary}</span>
+        <Bot size={14} className="text-port-text-muted shrink-0" />
+        <span data-testid="run-settings-summary" className="flex-1 min-w-0 text-xs text-port-text break-words">{runSettingsSummary}</span>
         {!settingsForcedOpen && (
           <button
             type="button"
@@ -151,10 +156,11 @@ export default function IssueRunSettingsBar({ settings }) {
               compact
             />
           </div>
+          {aggregate && <p className="text-xs text-port-text-muted">These settings apply to new runs from this page, not to app defaults or scheduled tasks.</p>}
           <PrCompletionField
             value={prCompletion}
-            options={CLAIM_PR_COMPLETION_OPTIONS}
-            onChange={value => { setPrCompletion(value); setPrCompletionTouched(true); }}
+            options={aggregate ? AGGREGATE_COMPLETION_OPTIONS : CLAIM_PR_COMPLETION_OPTIONS}
+            onChange={value => { setPrCompletion(value); setPrCompletionTouched(!aggregate || Boolean(value)); }}
             labelClassName={RUN_FIELD_LABEL}
             selectClassName="w-full sm:w-auto min-h-9 px-2.5 bg-port-bg border border-port-border rounded-lg text-xs text-port-text focus:border-port-accent focus:outline-hidden"
           />
@@ -164,31 +170,35 @@ export default function IssueRunSettingsBar({ settings }) {
                 <span className={RUN_FIELD_LABEL}>Reviewers</span>
                 <span className="flex-1" />
                 {hasOverrides && (
-                  <button type="button" aria-label="Use configured reviewers" onClick={() => setReviewOverrides({})} className="text-xs text-port-accent hover:underline min-h-7">
+                  <button type="button" aria-label="Use configured reviewers" onClick={() => { setReviewOverrides({}); if (aggregate) setShowReviewOverride(false); }} className="text-xs text-port-accent hover:underline min-h-7">
                     Reset
                   </button>
                 )}
                 <button
                   type="button"
                   aria-expanded={showReviewOverride}
-                  aria-label={showReviewOverride ? 'Done editing reviewers' : 'Edit reviewers'}
-                  onClick={() => setShowReviewOverride(value => !value)}
+                  aria-label={showReviewOverride ? 'Done editing reviewers' : aggregate && !hasOverrides ? 'Override reviewers for all apps' : 'Edit reviewers'}
+                  onClick={() => {
+                    if (aggregate && !hasOverrides) setReviewOverrides(emptyReviewRoster());
+                    setShowReviewOverride(value => !value);
+                  }}
                   className="text-xs text-port-accent hover:underline min-h-7"
                 >
-                  {showReviewOverride ? 'Done' : 'Edit'}
+                  {showReviewOverride ? 'Done' : aggregate && !hasOverrides ? 'Override' : 'Edit'}
                 </button>
               </div>
               {!showReviewOverride && (
-                <p className="text-xs text-gray-300 break-words">
-                  {reviewerCsv ? <span>{reviewerCsv}</span> : <span className="text-gray-500">None</span>}
-                  {!hasOverrides && <ClaimReviewerSource source={claimReviewers.source} />}
+                <p className="text-xs text-port-text break-words">
+                  {showInheritedRoster ? 'Use each app’s configured reviewers' : reviewerCsv ? <span>{reviewerCsv}</span> : <span className="text-port-text-muted">None</span>}
+                  {!aggregate && !hasOverrides && <ClaimReviewerSource source={claimReviewers.source} />}
                 </p>
               )}
               {invalidReviewOverride && (
                 <p className="text-xs text-port-warning" role="alert">Add an AI reviewer or a GitHub/GitLab user.</p>
               )}
+              {aggregate && hasOverrides && <p className="text-xs text-port-text-muted">This preferred reviewer roster applies to Claims that run review. System fallback tiers still apply.</p>}
               {showReviewOverride && (
-                <ClaimReviewOverride defaults={claimReviewers} overrides={reviewOverrides} onChange={setReviewOverrides} modelOptions={reviewerModelOptions} />
+                <ClaimReviewOverride defaults={reviewerDefaults} overrides={reviewOverrides} onChange={setReviewOverrides} modelOptions={reviewerModelOptions} />
               )}
             </div>
           )}
@@ -201,7 +211,7 @@ export default function IssueRunSettingsBar({ settings }) {
               limit={ISSUE_CONTEXT_LIMIT}
               rows={2}
               placeholder="Optional guidance for Claim and Replan"
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden resize-y"
+              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text text-sm placeholder:text-port-text-muted focus:border-port-accent focus:outline-hidden resize-y"
             />
           </div>
         </div>

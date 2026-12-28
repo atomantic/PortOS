@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from '../lib/router/index.js';
 import {
-  AlertTriangle, Bot, CircleDot, GitPullRequest, RefreshCw, Search, Wrench,
+  AlertTriangle, CircleDot, GitPullRequest, RefreshCw, Search, Wrench,
 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
@@ -10,11 +10,10 @@ import ListLoadError from '../components/ui/ListLoadError';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import Pill from '../components/ui/Pill';
 import ProgressBar from '../components/ui/ProgressBar';
-import ProviderModelSelector from '../components/ProviderModelSelector';
 import { IssueRows } from '../components/apps/tabs/IssuesTab';
 import PullRequestsTab from '../components/apps/tabs/PullRequestsTab';
 import useAppsForgeLists, { FORGE_LIST_KINDS } from '../components/apps/maintenance/useAppsForgeLists';
-import useRunWithPicker from '../hooks/useRunWithPicker';
+import IssueRunSettingsBar, { useIssueRunSettings } from '../components/apps/tabs/IssueRunSettingsBar';
 import { useSidebarAppsState } from '../hooks/useSidebarApps';
 import { useForgeRetry } from '../components/apps/maintenance/useForgeRetry.js';
 import { formatCount } from '../lib/formatters';
@@ -111,12 +110,7 @@ export default function AppsMaintenance() {
   useEffect(() => {
     if (isIssuesTab) setIssuePickerEnabled(true);
   }, [isIssuesTab]);
-  const issuePicker = useRunWithPicker({ enabled: issuePickerEnabled });
-  const { provider, model, effort } = issuePicker.pin;
-  const issueSettings = useMemo(
-    () => ({ pin: { provider, model, effort }, overrideContext: '' }),
-    [provider, model, effort],
-  );
+  const issueSettings = useIssueRunSettings(null, { aggregate: true, enabled: issuePickerEnabled });
 
   const grouped = useMemo(() => Object.fromEntries(Object.entries(FORGE_LIST_KINDS).map(([kind, { field }]) => (
     [kind, groupApps(apps, lists[kind], field, normalizedQuery)]
@@ -177,21 +171,7 @@ export default function AppsMaintenance() {
           )}
         </div>
 
-        {isIssuesTab && (
-          <div className="px-3 py-2 bg-port-card border border-port-border rounded-lg">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-              <span className="flex items-center gap-1.5 text-xs text-port-text-muted uppercase tracking-wide shrink-0">
-                <Bot size={14} aria-hidden="true" /> Run with
-              </span>
-              <div className="flex-1">
-                <ProviderModelSelector
-                  {...issuePicker.selectorProps}
-                  compact
-                />
-              </div>
-            </div>
-          </div>
-        )}
+        {isIssuesTab && <IssueRunSettingsBar settings={issueSettings} />}
 
         {appsError && !appsLoaded && <ListLoadError what="apps" error={appsError} onRetry={refetchApps} />}
 

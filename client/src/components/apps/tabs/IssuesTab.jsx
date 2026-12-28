@@ -26,9 +26,7 @@ const EMPTY_REASONS = {
   'no-open-issues': 'No open issues on this tracker.'
 };
 
-// Fallback when no per-app run settings bar is mounted; callers such as
-// AppsMaintenance can still pass a page-level provider/model pin without
-// probing every app's reviewer roster.
+// Fallback for a row-only caller with no run settings bar.
 const DEFAULT_ISSUE_SETTINGS = { pin: {}, overrideContext: '' };
 
 export function IssueRows({ appId, appName, forge, issues, settings = DEFAULT_ISSUE_SETTINGS, embedded = false }) {
@@ -121,7 +119,7 @@ export default function IssuesTab({ appId, appName }) {
       <IssueFilterToolbar filters={filters} forgeLabel={forgeLabel} fullName={data?.fullName} load={load} loading={loading} refreshDisabled={retry.waiting} />
 
       {capped && (
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-port-text-muted">
           Showing the first {total} open issues. Search and labels cover only these.
         </p>
       )}
@@ -159,7 +157,7 @@ export default function IssuesTab({ appId, appName }) {
       <IssueRunSettingsBar settings={settings} />
 
       {!error && !unavailable && total === 0 && (
-        <div className="px-3 py-2 text-sm text-gray-500 bg-port-card border border-port-border rounded-lg">
+        <div className="px-3 py-2 text-sm text-port-text-muted bg-port-card border border-port-border rounded-lg">
           {EMPTY_REASONS[data?.reason] ?? EMPTY_REASONS['no-open-issues']}
         </div>
       )}
