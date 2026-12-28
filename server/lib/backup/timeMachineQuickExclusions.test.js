@@ -23,6 +23,8 @@ describe('Time Machine quick exclusions', () => {
     await Promise.all([
       mkdir(join(config.home, '.codex', 'plugins', 'cache'), { recursive: true }),
       mkdir(join(config.home, '.codex', 'sessions'), { recursive: true }),
+      mkdir(join(config.installRoot, 'data', 'image-covers'), { recursive: true }),
+      // Holds cover art and posters that nothing can rebuild, so it is never offered.
       mkdir(join(config.installRoot, 'data', 'video-thumbnails'), { recursive: true }),
       mkdir(join(config.installRoot, 'data', 'cos', 'worktrees'), { recursive: true }),
     ]);
@@ -32,7 +34,7 @@ describe('Time Machine quick exclusions', () => {
   it('checks only existing rebuildable paths and stays read-only', async () => {
     const { folders } = await checkTimeMachineExclusions(config);
     expect(folders.map(folder => [folder.label, folder.status])).toEqual([
-      ['Video thumbnails', 'included'], ['Codex plugin cache', 'included'],
+      ['Image covers', 'included'], ['Codex plugin cache', 'included'],
     ]);
     expect(run.mock.calls.map(([, [verb]]) => verb)).toEqual(['isexcluded', 'isexcluded']);
     await expect(checkTimeMachineExclusions({ ...config, platform: 'win32' })).resolves.toEqual({ supported: false, folders: [] });

@@ -1,9 +1,9 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { setupTimeMachine } from '../setup-timemachine.js';
-import { confirmOnTty, TIME_MACHINE_EXCLUDED_DIRS } from './timeMachineExclude.js';
+import { confirmOnTty, createFilePreference, TIME_MACHINE_EXCLUDED_DIRS } from './timeMachineExclude.js';
 
 const root = resolve(tmpdir(), 'portos-time-machine-fixture-not-created');
 const dataPaths = [
@@ -13,7 +13,7 @@ const dataPaths = [
   'music-video-song-renders', 'supercollider', 'federated-media-inbox',
   'cos/slashdo-resolved', 'cos/reference-repos', 'cos/worktrees',
   'cos/initialized-checkout-fixtures', 'autofixer/worktrees', 'backup-admission',
-  'model-tests/sandboxes', 'image-thumbnails', 'image-covers', 'video-thumbnails', 'video-poster-thumbnails', 'python',
+  'model-tests/sandboxes', 'image-thumbnails', 'image-covers', 'video-poster-thumbnails', 'python',
   'repos', 'training-runs', 'venvs', 'jev/corpora', 'jev/embeddings',
 ];
 const rootPaths = [
@@ -21,7 +21,7 @@ const rootPaths = [
   'autofixer/node_modules', 'scripts/node_modules', 'browser/node_modules',
 ];
 const preservedData = [
-  'images', 'videos', 'music', 'music-video', 'sprites', 'image-to-3d',
+  'images', 'videos', 'video-thumbnails', 'music', 'music-video', 'sprites', 'image-to-3d',
   'lora-datasets', 'loras', 'brain', 'writers-room', 'screenshots', 'uploads',
   'audio', 'compositions', 'voice-profiles', 'cos/agents', 'cos/memory',
   'cos/attachments', 'cos/held-checkout-archives', 'cos/branch-retirement-archives',
@@ -59,7 +59,7 @@ describe('Time Machine setup backup boundary', () => {
     expect(existsSync(root)).toBe(false);
     expect(TIME_MACHINE_EXCLUDED_DIRS.slice().sort()).toEqual(expected.slice().sort());
     const result = setup({ run });
-    expect(result).toEqual({ status: 'updated', added: expected.length - 1, excluded: 1, created: 0, failures: [] });
+    expect(result).toEqual({ status: 'updated', added: expected.length - 1, removed: 0, excluded: 1, created: 0, failures: [] });
     const additions = calls.filter(call => call[0] === 'sudo' && call[1] === '--');
     expect(additions).toEqual(expected.filter(path => path !== 'data/cache')
       .map(path => ['sudo', '--', 'tmutil', 'addexclusion', '-p', resolve(root, path)]));
@@ -68,7 +68,7 @@ describe('Time Machine setup backup boundary', () => {
       expect(excluded.has(resolve(root, path)), path).toBe(false);
     }
     calls.length = 0;
-    expect(setup({ run })).toEqual({ status: 'present', added: 0, excluded: expected.length, created: 0, failures: [] });
+    expect(setup({ run })).toEqual({ status: 'present', added: 0, removed: 0, excluded: expected.length, created: 0, failures: [] });
     expect(calls.every(call => call[0] === 'tmutil')).toBe(true);
     expect(existsSync(root)).toBe(false);
   });
@@ -172,6 +172,35 @@ describe('Time Machine setup backup boundary', () => {
     run.mockClear();
     const second = setup({ run, preference, mkdir, exists });
     expect(second.status).toBe('present');
+    expect(run.mock.calls.some(([command]) => command === 'sudo')).toBe(false);
+  });
+
+  it('removes a recorded withdrawn exclusion once, retrying after a failure', () => {
+    const saved = mkdtempSync(join(tmpdir(), 'portos-time-machine-preference-'));
+    onTestFinished(() => rmSync(saved, { recursive: true, force: true }));
+    const preference = createFilePreference(saved);
+    preference.set('accepted');
+    preference.markAdded([...TIME_MACHINE_EXCLUDED_DIRS, 'data/video-thumbnails']);
+    let removalStatus = 1;
+    const run = vi.fn((command, args) => {
+      if (command === 'tmutil') return { status: 0, stdout: '[Excluded]' };
+      return args[0] === '-v' ? { status: 0 } : { status: removalStatus, stderr: 'Operation not permitted' };
+    });
+    const changes = () => run.mock.calls.filter(([command, args]) => command === 'sudo' && args[0] === '--').map(([, args]) => args);
+    const removal = ['--', 'tmutil', 'removeexclusion', '-p', resolve(root, 'data/video-thumbnails')];
+    const log = vi.fn();
+    expect(setup({ run, preference, log }).status).toBe('partial');
+    expect(log.mock.calls.flat().join('\n')).toContain('Operation not permitted');
+    expect(preference.added()).toContain('data/video-thumbnails');
+
+    removalStatus = 0;
+    run.mockClear();
+    expect(setup({ run, preference })).toMatchObject({ status: 'updated', removed: 1, added: 0 });
+    expect(changes()).toEqual([removal]);
+    expect([...preference.added()]).toEqual(TIME_MACHINE_EXCLUDED_DIRS.slice().sort());
+
+    run.mockClear();
+    expect(setup({ run, preference }).status).toBe('present');
     expect(run.mock.calls.some(([command]) => command === 'sudo')).toBe(false);
   });
 
