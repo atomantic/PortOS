@@ -1,4 +1,7 @@
 /** Recheck screened pull requests and advance fresh and previously queued approvals through CI, rebase, and merge. */
+import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
+import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { MODEL_ABUSE_GUARD_MAX_INPUT_CHARS, issuePrerequisiteWaived, linkedIssueAssignmentFact, linkedIssueAssignmentsAllowReview, linkedIssueIntentFingerprint } from '../../lib/modelAbuseGuard.js';
 import { PR_HANDBACK } from '../../lib/prHandbackPolicy.js';
 import { mergePR } from '../git/prs.js';
@@ -17,6 +20,31 @@ import { createHandbackTracker, handbackStatePatch, applyPullRequestHandback } f
 export const MAX_DIFF_CHARS = MODEL_ABUSE_GUARD_MAX_INPUT_CHARS;
 
 export const MAX_PENDING_APPROVAL_TICKS = 12;
+
+export const MAX_CONCURRENT_PULL_REQUESTS = 3;
+
+// Cap simultaneous unqueued `gh pr view` / `gh pr diff` reads across nested
+// app and PR concurrency so multi-app sweeps do not multiply GitHub CLI traffic.
+export const MAX_CONCURRENT_FORGE_READS = 3;
+
+const forgeReadGate = createConcurrencyGate(MAX_CONCURRENT_FORGE_READS);
+
+const readPullRequestGuarded = (ctx, number) => forgeReadGate.run(() => readPullRequest(ctx, number));
+const readDiffGuarded = (ctx, number) => forgeReadGate.run(() => readDiff(ctx, number));
+
+// Serialize repository-mutating actions (`mergePR` and `updatePullRequestBranch`)
+// per actual repository so concurrent approvals (even across multiple apps
+// pointing to the same repository) do not race on the base branch.
+const queueRepoMutation = createKeyedFileWriteQueue();
+
+function repoMutationKey(app, ctx) {
+  if (ctx?.host && ctx?.repoFullName) {
+    return `${String(ctx.host).toLowerCase()}/${String(ctx.repoFullName).toLowerCase()}`;
+  }
+  if (ctx?.repoSpec) return String(ctx.repoSpec).toLowerCase();
+  if (app?.repoPath) return String(app.repoPath);
+  return app?.id || null;
+}
 
 // Two paths reach the same outcome — the review pass and the merge poller both
 // find an approved PR with a red check — so the hand-back reads identically
@@ -117,7 +145,7 @@ export async function eligibilityFactsStillCurrent(ctx, pr, target, appId) {
   return currentIntent === expected.intentFingerprint;
 }
 
-async function keepPendingApproval(app, approval, remaining, reason, { patch = {}, ctx = null, pr = null, tracker = null } = {}) {
+async function keepPendingApproval(app, approval, reason, { patch = {}, ctx = null, pr = null, tracker = null } = {}) {
   const next = { ...approval, ...patch, ticks: (approval.ticks || 0) + 1 };
   if (next.ticks >= MAX_PENDING_APPROVAL_TICKS) {
     await notifyPendingApproval(app, approval, `PortOS stopped polling after ${MAX_PENDING_APPROVAL_TICKS} checks because ${reason}.`);
@@ -131,8 +159,83 @@ async function keepPendingApproval(app, approval, remaining, reason, { patch = {
       reason: `PortOS stopped polling because ${reason}`,
       notMergeReady: true,
     });
-  } else {
-    remaining.push(next);
+    return null;
+  }
+  return next;
+}
+
+async function evaluatePendingApproval({ app, ctx, approval, initialHandbackLedger }) {
+  const tracker = { ledger: [...initialHandbackLedger], written: new Map() };
+  try {
+    const pr = await readPullRequestGuarded(ctx, approval.number);
+    if (!pr) {
+      const remainingEntry = await keepPendingApproval(app, approval, 'it could not be read from GitHub', { tracker });
+      return { remainingEntry, drop: null, tracker };
+    }
+    if (pr.state !== 'OPEN') return { remainingEntry: null, drop: null, tracker };
+    // Upgrade old queues before any further wait/action: GitHub auto-merge
+    // would otherwise bypass the current content and security-model gates.
+    let currentApproval = approval;
+    if (currentApproval.autoMergeEnabled) {
+      const disabled = await runGh(['pr', 'merge', String(pr.number), '--repo', ctx.repoSpec, '--disable-auto'], ctx)
+        .then(() => true, () => false);
+      if (!disabled) {
+        // An armed remote action must remain tracked even when the ordinary
+        // polling budget expires. Notify once, then keep retrying revocation.
+        if (!currentApproval.autoMergeRevocationFailed) {
+          await notifyPendingApproval(app, currentApproval, 'GitHub auto-merge could not be disabled for security reassessment. Disable it on the PR; PortOS will keep trying.');
+        }
+        return { remainingEntry: { ...currentApproval, autoMergeRevocationFailed: true }, drop: null, tracker };
+      }
+      currentApproval = { ...currentApproval, autoMergeEnabled: false };
+    }
+    if (pr.headRefOid !== currentApproval.headSha) {
+      return { remainingEntry: null, drop: { number: pr.number, reason: 'a new head commit replaced the approved one' }, tracker };
+    }
+    const approvedDiff = await readDiffGuarded(ctx, pr.number);
+    // A failed read says nothing about the content, so it cannot discard the approval.
+    if (approvedDiff === null) {
+      const remainingEntry = await keepPendingApproval(app, currentApproval, 'its diff could not be read from GitHub');
+      return { remainingEntry, drop: null, tracker };
+    }
+    if (approvedDiff.length > MAX_DIFF_CHARS) {
+      return { remainingEntry: null, drop: { number: pr.number, reason: 'its diff is larger than the security scan accepts' }, tracker };
+    }
+    if (!screenedPullRequestFingerprintMatches(currentApproval.contentFingerprint, pr, approvedDiff)) {
+      // A maintainer can edit the title/body or a contributor can replace the
+      // head after the review. An old approval is never enough to merge the
+      // new content, so discard the pending action and require a fresh run.
+      return { remainingEntry: null, drop: { number: pr.number, reason: 'its content no longer matches the approved revision' }, tracker };
+    }
+    const [assessment, eligibilityCurrent] = await Promise.all([
+      assessCurrentPullRequest(ctx, pr, approvedDiff),
+      currentApproval.eligibilityFacts !== undefined
+        ? eligibilityFactsStillCurrent(ctx, pr, currentApproval, app.id)
+        : true,
+    ]);
+    if (!assessment.ok) {
+      const remainingEntry = await keepPendingApproval(app, currentApproval, formatAssessmentFailureReason(assessment));
+      return { remainingEntry, drop: null, tracker };
+    }
+    if (!eligibilityCurrent) {
+      await notifyPendingApproval(app, currentApproval, currentApproval.eligibilityFacts?.operatorListedAuthor
+        ? 'The linked issue or PR author policy changed, so the previous approval was discarded.'
+        : 'The linked issue state or assignee changed, so the previous approval was discarded.');
+      return { remainingEntry: null, drop: null, tracker };
+    }
+    const outcome = await advanceApprovedPullRequest({
+      app, ctx, pr, approval: currentApproval, handbacks: tracker, source: 'queued',
+      recheck: async () => await assessment.stillCurrent()
+        && (!currentApproval.eligibilityFacts?.operatorListedAuthor || await eligibilityFactsStillCurrent(ctx, pr, currentApproval, app.id)),
+    });
+    if (outcome.kind === 'hold') {
+      const remainingEntry = await keepPendingApproval(app, outcome.approval, outcome.reason, { ctx, pr, tracker });
+      return { remainingEntry, drop: null, tracker };
+    }
+    return { remainingEntry: null, drop: null, tracker };
+  } catch (err) {
+    console.error(`❌ pr-reviewer: pending approval check failed for PR #${approval.number}: ${err.message}`);
+    return { remainingEntry: approval, drop: null, tracker };
   }
 }
 
@@ -142,71 +245,21 @@ export async function processPendingApprovals(app, ctx) {
   const remaining = [];
   const drops = createDropLog();
   const handbacks = createHandbackTracker(app);
-  for (let approval of approvals) {
-    const pr = await readPullRequest(ctx, approval.number);
-    if (!pr) {
-      await keepPendingApproval(app, approval, remaining, 'it could not be read from GitHub', { tracker: handbacks });
-      continue;
-    }
-    if (pr.state !== 'OPEN') continue;
-    // Upgrade old queues before any further wait/action: GitHub auto-merge
-    // would otherwise bypass the current content and security-model gates.
-    if (approval.autoMergeEnabled) {
-      const disabled = await runGh(['pr', 'merge', String(pr.number), '--repo', ctx.repoSpec, '--disable-auto'], ctx)
-        .then(() => true, () => false);
-      if (!disabled) {
-        // An armed remote action must remain tracked even when the ordinary
-        // polling budget expires. Notify once, then keep retrying revocation.
-        if (!approval.autoMergeRevocationFailed) {
-          await notifyPendingApproval(app, approval, 'GitHub auto-merge could not be disabled for security reassessment. Disable it on the PR; PortOS will keep trying.');
-        }
-        remaining.push({ ...approval, autoMergeRevocationFailed: true });
-        continue;
-      }
-      approval = { ...approval, autoMergeEnabled: false };
-    }
-    if (pr.headRefOid !== approval.headSha) {
-      drops.record(pr.number, 'a new head commit replaced the approved one');
-      continue;
-    }
-    const approvedDiff = await readDiff(ctx, pr.number);
-    // A failed read says nothing about the content, so it cannot discard the approval.
-    if (approvedDiff === null) {
-      await keepPendingApproval(app, approval, remaining, 'its diff could not be read from GitHub');
-      continue;
-    }
-    if (approvedDiff.length > MAX_DIFF_CHARS) {
-      drops.record(pr.number, 'its diff is larger than the security scan accepts');
-      continue;
-    }
-    if (!screenedPullRequestFingerprintMatches(approval.contentFingerprint, pr, approvedDiff)) {
-      // A maintainer can edit the title/body or a contributor can replace the
-      // head after the review. An old approval is never enough to merge the
-      // new content, so discard the pending action and require a fresh run.
-      drops.record(pr.number, 'its content no longer matches the approved revision');
-      continue;
-    }
-    const assessment = await assessCurrentPullRequest(ctx, pr, approvedDiff);
-    if (!assessment.ok) {
-      await keepPendingApproval(app, approval, remaining, formatAssessmentFailureReason(assessment));
-      continue;
-    }
-    if (approval.eligibilityFacts !== undefined
-      && !await eligibilityFactsStillCurrent(ctx, pr, approval, app.id)) {
-      await notifyPendingApproval(app, approval, approval.eligibilityFacts?.operatorListedAuthor
-        ? 'The linked issue or PR author policy changed, so the previous approval was discarded.'
-        : 'The linked issue state or assignee changed, so the previous approval was discarded.');
-      continue;
-    }
-    const outcome = await advanceApprovedPullRequest({
-      app, ctx, pr, approval, handbacks, source: 'queued',
-      recheck: async () => await assessment.stillCurrent()
-        && (!approval.eligibilityFacts?.operatorListedAuthor || await eligibilityFactsStillCurrent(ctx, pr, approval, app.id)),
-    });
-    if (outcome.kind === 'hold') {
-      await keepPendingApproval(app, outcome.approval, remaining, outcome.reason, { ctx, pr, tracker: handbacks });
+  const initialHandbackLedger = [...handbacks.ledger];
+
+  const results = await mapWithConcurrency(approvals, MAX_CONCURRENT_PULL_REQUESTS, (approval) => (
+    evaluatePendingApproval({ app, ctx, approval, initialHandbackLedger })
+  ));
+
+  for (const result of results) {
+    if (result.drop) drops.record(result.drop.number, result.drop.reason);
+    if (result.remainingEntry) remaining.push(result.remainingEntry);
+    for (const [number, entry] of result.tracker.written) {
+      handbacks.ledger = [...handbacks.ledger.filter((item) => item.number !== number), entry];
+      handbacks.written.set(number, entry);
     }
   }
+
   const handbackPatch = handbackStatePatch(handbacks);
   if (approvals.length) {
     const changes = new Map(approvals.map(({ number }) => [number, null]));
@@ -225,10 +278,14 @@ export async function withdrawClosedPullRequestWarnings(app, ctx) {
     && notification.metadata?.appId === app.id
     && Number.isInteger(notification.metadata?.issueWatcherPrNumber)
   ));
-  for (const notification of warnings) {
-    const pr = await readPullRequest(ctx, notification.metadata.issueWatcherPrNumber);
-    if (pr && pr.state !== 'OPEN') await removeNotification(notification.id);
-  }
+  await mapWithConcurrency(warnings, MAX_CONCURRENT_PULL_REQUESTS, async (notification) => {
+    try {
+      const pr = await readPullRequestGuarded(ctx, notification.metadata.issueWatcherPrNumber);
+      if (pr && pr.state !== 'OPEN') await removeNotification(notification.id);
+    } catch (err) {
+      console.error(`❌ pr-reviewer: failed to check warning for PR #${notification.metadata.issueWatcherPrNumber}: ${err.message}`);
+    }
+  });
 }
 
 export async function notifyPendingApproval(app, approval, description) {
@@ -301,13 +358,17 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
     return true;
   };
   if (policy.releaseHeldRuns === 'after-approve' && !await releaseHeldRuns()) return DROPPED;
+  const mutationKey = repoMutationKey(app, ctx);
+  const serializeRepoMutation = (fn) => (mutationKey ? queueRepoMutation(mutationKey, fn) : fn());
   if (approval.rebaseRequired) {
     const behindBy = await readBehindBy(ctx, pr);
     if (behindBy === null) return hold('its base relationship could not be read');
     if (behindBy > 0) {
-      if (!await recheck()) return refused('its required rebase could not be applied');
-      if (await updatePullRequestBranch(ctx, pr.number, pr.headRefOid)) return { kind: 'rebased' };
-      return held('its required rebase could not be applied');
+      return serializeRepoMutation(async () => {
+        if (!await recheck()) return refused('its required rebase could not be applied');
+        if (await updatePullRequestBranch(ctx, pr.number, pr.headRefOid)) return { kind: 'rebased' };
+        return held('its required rebase could not be applied');
+      });
     }
   }
 
@@ -335,9 +396,13 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
     && approval.noChecksObserved === true;
   const ciHold = { ...policy.ciHoldPatch, noChecksObserved: approval.noChecksObserved === true || checkRollup.length === 0 };
   if ((checks === 'green' || maySkipEmptyChecks) && pr.mergeable === 'MERGEABLE') {
-    if (!await recheck()) return refused('CI or mergeability did not settle', ciHold);
-    const merged = await mergePR(app.repoPath, approval.number, { expectedHeadSha: approval.headSha, forgeAccount: app.forgeAccount || null }).catch(() => ({ success: false }));
-    if (merged.success) return { kind: 'merged' };
+    const mergeOutcome = await serializeRepoMutation(async () => {
+      if (!await recheck()) return refused('CI or mergeability did not settle', ciHold);
+      const merged = await mergePR(app.repoPath, approval.number, { expectedHeadSha: approval.headSha, forgeAccount: app.forgeAccount || null }).catch(() => ({ success: false }));
+      if (merged.success) return { kind: 'merged' };
+      return null;
+    });
+    if (mergeOutcome) return mergeOutcome;
   }
   // PortOS owns the wait so a later merge must pass fresh security checks.
   return hold('CI or mergeability did not settle', ciHold);
@@ -382,8 +447,8 @@ export async function assessCurrentPullRequest(ctx, pr, diff) {
   const { assessPullRequestForAction } = await import('../prReviewerSecurity.js');
   return assessPullRequestForAction({
     pr, diff, repoFullName: ctx.repoFullName,
-    readPr: () => readPullRequest(ctx, pr.number),
-    readDiff: () => readDiff(ctx, pr.number),
+    readPr: () => readPullRequestGuarded(ctx, pr.number),
+    readDiff: () => readDiffGuarded(ctx, pr.number),
     readIssue: (number) => runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/issues/${number}`), ctx),
   }).catch(() => ({ ok: false }));
 }
