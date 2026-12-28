@@ -249,7 +249,7 @@ export default function ShotPreviewPlayer({
         className="relative grid max-h-[58vh] min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black text-port-text-muted"
       >
         {!take || !src ? (
-          <p className="p-2 text-sm text-white">{emptyMessage}</p>
+          <p className="port-media-overlay-strong rounded p-2 text-sm">{emptyMessage}</p>
         ) : failedSrc === src ? (
           <span role="status" className="text-xs text-port-warning">Media unavailable</span>
         ) : !take.video ? (
@@ -310,24 +310,11 @@ export default function ShotPreviewPlayer({
             Previewing <strong>{audition.previewName}</strong>
             {audition.activeName ? ` · In cut: ${audition.activeName}` : ''}
           </span>
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-            {audition.onUse && (
-              <button
-                type="button"
-                className="port-studio-btn port-studio-btn-primary"
-                disabled={audition.useDisabled}
-                title={audition.useTitle}
-                onClick={audition.onUse}
-              >
-                Use in cut
-              </button>
-            )}
-            {audition.onBackToActive && (
-              <button type="button" className="port-studio-btn" onClick={audition.onBackToActive}>
-                Back to cut take
-              </button>
-            )}
-          </div>
+          {audition.onBackToActive && (
+            <button type="button" className="port-studio-btn shrink-0" onClick={audition.onBackToActive}>
+              Back to cut take
+            </button>
+          )}
         </div>
       )}
     </div>

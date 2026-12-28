@@ -188,7 +188,6 @@ describe('ShotPreviewPlayer', () => {
   const clip = { name: 'Chase', src: '/data/videos/chase.mp4', video: true };
 
   it('switches between Cut window and Full source, applies mirror/reverse visuals, and renders audition banner', () => {
-    const onUse = vi.fn();
     const onBackToActive = vi.fn();
     render(
       <ShotPreviewPlayer
@@ -197,7 +196,7 @@ describe('ShotPreviewPlayer', () => {
         startSec={1}
         mirror
         reverse
-        audition={{ previewName: 'Chase', activeName: 'Still', onUse, onBackToActive }}
+        audition={{ previewName: 'Chase', activeName: 'Still', onBackToActive }}
       />,
     );
 
@@ -210,8 +209,6 @@ describe('ShotPreviewPlayer', () => {
     expect(video).toHaveAttribute('controls');
 
     expect(screen.getByRole('status')).toHaveTextContent('Previewing Chase · In cut: Still');
-    fireEvent.click(screen.getByRole('button', { name: 'Use in cut' }));
-    expect(onUse).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Back to cut take' }));
     expect(onBackToActive).toHaveBeenCalledTimes(1);
   });
