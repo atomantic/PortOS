@@ -7,8 +7,10 @@
  *  - **File list.** Pickle-format weights (`.bin`, `.pt`, `.ckpt`, …) run code
  *    when loaded with `torch.load`; `.py` files and an `auto_map` entry are
  *    custom model code; executables and scripts have no place in a model repo.
- *    PortOS itself loads only safetensors and GGUF and never passes
- *    `trust_remote_code`, so these are warnings about what other tools could do
+ *    For models you add, PortOS loads only safetensors and GGUF and runs no
+ *    custom model code (a few bundled lanes, such as ACE-Step, pass
+ *    `trust_remote_code` for their own models), so these are warnings about
+ *    what other tools could do
  *    with the download, except executables, which are flagged as dangerous.
  *  - **GGUF structure.** Duplicate metadata keys, non-zero bytes in the padding
  *    before the weights, tensors off their alignment.
@@ -170,7 +172,7 @@ export function repoFileFindings(fileNames, { config = null, tokenizerConfig = n
   }
   const autoMapIn = [hasAutoMap(config) && 'config.json', hasAutoMap(tokenizerConfig) && 'tokenizer_config.json'].filter(Boolean);
   if (autoMapIn.length) {
-    findings.push({ severity: 'warn', code: 'repo_custom_code', message: `${autoMapIn.join(' and ')} point to custom model code (auto_map); PortOS never enables trust_remote_code` });
+    findings.push({ severity: 'warn', code: 'repo_custom_code', message: `${autoMapIn.join(' and ')} point to custom model code (auto_map); PortOS does not run it for models you add` });
   }
   const native = names.filter((name) => NATIVE_OR_SCRIPT_RE.test(name));
   if (native.length) {

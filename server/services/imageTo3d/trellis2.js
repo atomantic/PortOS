@@ -12,6 +12,7 @@ import {
   probePythonModules,
 } from './laneRunner.js';
 import { renderOptionArgs } from './renderOptions.js';
+import { pinRmbgRevision } from './rmbgRevision.js';
 import {
   selectTrellis2DecimationTarget,
   trellis2MeshQualityArgs,
@@ -518,6 +519,7 @@ export function runTrellis2Generate({
       ...(normalMap ? { normalMapMaxSourceFaces } : {}),
     },
   });
+  pinRmbgRevision(join(dirname(trellis2GenerateScript(base, exists)), 'TRELLIS.2', 'trellis2', 'pipelines', 'rembg', 'BiRefNet.py'));
   // Skipped when the caller asked the exporter for a transparent material (see `alphaMode` above).
   const resolvedPostprocess = resolveGlbPostprocess(alphaMode, postprocessGlb);
   return runGenerateSubprocess({

@@ -1,6 +1,7 @@
 /** Adapts intent-selected voice tools to the semantic CoS catalog and dispatcher. */
 
-import { dispatchTool, getToolSpecs, getToolSpecsForIntent } from '../../voice/tools.js';
+import { dispatchTool, getToolSpecs, getToolSpecsForIntent, isOutsideTextTool } from '../../voice/tools.js';
+import { OUTSIDE_TEXT_NOTICE } from '../../voice/outsideTextNotice.js';
 import { COS_TOOL_SCHEMA_VERSION, COS_TOOL_OBJECT_OUTPUT_SCHEMA as objectOutputSchema, providerToolName } from '../../../lib/cos/cosToolContracts.js';
 
 export const VOICE_ADAPTERS = Object.freeze({
@@ -70,13 +71,20 @@ export const voiceTools = (intent) => {
   });
 };
 
-const runVoiceTool = (tool, args, context, authority) => dispatchTool(tool.adapter.legacyName, args, {
-  sideEffects: [], signal: context.signal,
-  // executeCosToolCall already validated this server-owned principal and
-  // the tool's capability. Never promote arguments or voice scope to host authority.
-  hasHostControl: () => ['agent', 'mind'].includes(authority?.scope)
-    || (authority?.scope === 'ui' && authority.authenticated === true),
-});
+// Coding agents receive this result as plain JSON, so text other people wrote
+// (invitation titles, saved pages, journal entries) carries the same label the
+// voice pipeline gives it.
+const runVoiceTool = async (tool, args, context, authority) => {
+  const legacyName = tool.adapter.legacyName;
+  const result = await dispatchTool(legacyName, args, {
+    sideEffects: [], signal: context.signal,
+    // executeCosToolCall already validated this server-owned principal and
+    // the tool's capability. Never promote arguments or voice scope to host authority.
+    hasHostControl: () => ['agent', 'mind'].includes(authority?.scope)
+      || (authority?.scope === 'ui' && authority.authenticated === true),
+  });
+  return isOutsideTextTool(legacyName) ? { outsideTextNotice: OUTSIDE_TEXT_NOTICE, ...result } : result;
+};
 
 export const voiceAdapterHandlers = {
   'voice-tool': runVoiceTool,

@@ -33,6 +33,7 @@ import {
   probePythonJson, runGenerateSubprocess, runInstallSteps, textMatcher,
 } from './laneRunner.js';
 import { renderOptionArgs, validateRenderOptions } from './renderOptions.js';
+import { pinRmbgRevision } from './rmbgRevision.js';
 
 const HOME = homedir();
 const CODE_PREFIX = 'PIXAL3D_MPS';
@@ -363,6 +364,7 @@ export function runPixal3dMpsGenerate({
     seed,
     exists,
   });
+  pinRmbgRevision(join(dirname(args[0]), 'pixal3d', 'pipelines', 'rembg', 'BiRefNet.py'));
   // `generate_mps.py` uses tqdm and plain prints; without this flag a pipe buffers
   // the first several minutes of progress, leaving the shared render card looking
   // idle while MPS is actively sampling.

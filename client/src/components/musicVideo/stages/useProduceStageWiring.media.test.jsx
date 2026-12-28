@@ -18,7 +18,7 @@ import { finalApprovalPatch } from '../../../../../server/lib/musicVideo/musicVi
 import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
 import { locator } from '../../../test/locator.js';
 
-const stillMatchesButton = locator('Role', 'button', { name: 'Still matches' });
+const stillMatchesButton = locator('Role', 'button', { name: /^Still matches / });
 const reject2Button = locator('Role', 'button', { name: 'Reject 2' }, modalDialog);
 const rejectUnused2Button = locator('Role', 'button', { name: 'Reject unused (2)' }, modalDialog);
 const renderButton = locator('Role', 'button', { name: /^Render$/ }, renderRegion);

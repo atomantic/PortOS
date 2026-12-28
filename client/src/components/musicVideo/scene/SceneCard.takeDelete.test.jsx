@@ -11,7 +11,7 @@ beforeAll(warmSceneCard, 30000);
 // Confirms a take's question once its usage lookup has settled, then returns the group's Delete.
 const confirmTake = async (number) => {
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  fireEvent.click(within(screen.getByRole('group', { name: `Delete Take ${number}` })).getByRole('button', { name: 'Delete' }));
+  fireEvent.click(within(screen.getByRole('group', { name: new RegExp(`^Delete (frame|clip) take ${number}$`, 'i') })).getByRole('button', { name: 'Delete' }));
 };
 
 // #27295: ShotCardHost passes onDeleteTake; SceneCard must forward it so frame and clip takes show Delete.
@@ -30,12 +30,12 @@ describe('take Delete from an open shot', () => {
     render(<SceneCard scene={scene} position={{ index: 0 }} actions={{ onEditLocal: () => {}, onSave: () => {}, onDeleteTake }} media={{ falVideoSettings: { backend: 'local' } }}/>);
 
     show('Still');
-    fireEvent.click(within(screen.getByRole('list', { name: /^Frame takes/ })).getByRole('button', { name: 'Delete take 1' }));
+    fireEvent.click(within(screen.getByRole('list', { name: /^Frame takes/ })).getByRole('button', { name: 'Delete frame take 1' }));
     await confirmTake(1);
     expect(onDeleteTake).toHaveBeenCalledWith(scene, scene.takes[0], expect.anything());
 
     show('Clip');
-    fireEvent.click(within(screen.getByRole('list', { name: /^Clip takes/ })).getByRole('button', { name: 'Delete take 1' }));
+    fireEvent.click(within(screen.getByRole('list', { name: /^Clip takes/ })).getByRole('button', { name: 'Delete clip take 1' }));
     await confirmTake(1);
     expect(onDeleteTake).toHaveBeenLastCalledWith(scene, scene.takes[1], expect.anything());
   });

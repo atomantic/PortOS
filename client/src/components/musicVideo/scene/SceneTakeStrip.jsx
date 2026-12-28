@@ -7,6 +7,7 @@ import useClipTravelAdvice from '../../../hooks/useClipTravelAdvice.js';
 import InlineStatus from '../../ui/InlineStatus.jsx';
 
 const KIND_LABEL = { image: 'Frame takes', video: 'Clip takes', endImage: 'End frame takes' };
+const SLOT_LABEL = { image: 'Frame', video: 'Clip', endImage: 'End frame' };
 
 /**
  * Side-by-side review of one scene slot's takes (#8965): every render or
@@ -32,11 +33,12 @@ const KIND_LABEL = { image: 'Frame takes', video: 'Clip takes', endImage: 'End f
  * `onMove(take, toSceneId)` moves a take the shot is not using to another shot of `project`, to organize takes
  * (a rejected or bad one included); it keeps its status and note there.
  * `onDelete(take, options)` (a promise for `{ force }`) deletes a take's file from the media library, after a question under the takes.
+ * `namePrefix` (optional, e.g. `Shot 3`) goes before each take's name where several shots share one view, such as the contact sheet.
  * `travel` (`{ onMirror, onTrim(take, range) }`, clip takes only) turns on the #25030 screen-travel badges for a
  * shot with a Screen travel setting: a take filed before the measure existed is measured when the shot opens.
  */
 export default function SceneTakeStrip({
-  scene, project = null, greyboxPlaces, kind, busy = false, saving = null, large = false, grid = false, onSelect, onReview, onOpenPreview, marks = null, onMark = null, pending = [],
+  scene, project = null, greyboxPlaces, kind, namePrefix = null, busy = false, saving = null, large = false, grid = false, onSelect, onReview, onOpenPreview, marks = null, onMark = null, pending = [],
   onCheck = null, checking = null, onRefine = null, refineDisabled = false, onMove = null, onDelete = null, travel = null,
 }) {
   const [noteFor, setNoteFor] = useState(null);
@@ -57,7 +59,7 @@ export default function SceneTakeStrip({
   const noted = noteFor ? takes.find((take) => take.takeId === noteFor) : null;
   const doomed = deleteFor ? takes.find((take) => take.takeId === deleteFor) : null;
   // Card, note row and delete question all call a take by this one name.
-  const takeName = (take) => `Take ${takes.indexOf(take) + 1}`;
+  const takeName = (take) => [namePrefix, `${SLOT_LABEL[kind]} take ${takes.indexOf(take) + 1}`].filter(Boolean).join(' ');
   const judged = noted?.status === 'rejected' || (noted && marks?.[takePreviewKey(noted)] === 'bad');
   const thumbClass = grid ? 'min-w-0' : `${large ? 'w-40' : 'w-24'} shrink-0`;
   const moveTargets = onMove ? (project?.scenes || []).filter((entry) => entry.sceneId !== scene.sceneId)

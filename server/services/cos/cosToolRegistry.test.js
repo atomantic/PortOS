@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { OUTSIDE_TEXT_NOTICE } from '../voice/outsideTextNotice.js';
 
 const mocks = vi.hoisted(() => ({
   root: { persistentMind: { toolActivation: { leases: {}, lastAgedTurnId: null } } },
@@ -109,12 +110,29 @@ const specs = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'calendar_today',
+      description: 'List today calendar events.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'time_now',
+      description: 'Return the current time.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
 ];
 
 vi.mock('../voice/tools.js', () => ({
   getToolSpecs: () => specs,
   getToolSpecsForIntent: () => ({ specs, activeGroups: new Set() }),
   dispatchTool: (...args) => mocks.dispatch(...args),
+  isOutsideTextTool: (name) => ['brain_search', 'calendar_today'].includes(name),
 }));
 vi.mock('../persistent/persistentMindTaskCapability.js', () => ({
   executePersistentMindTaskRequests: (...args) => mocks.executeTasks(...args),
@@ -542,6 +560,8 @@ describe('cosToolRegistry', () => {
       'metrics.report',
       'brain.search',
       'brain.capture',
+      'calendar.today',
+      'time.now',
     ]);
     expect(catalog.tools.find((tool) => tool.name === 'brain.search').granted).toBe(true);
     expect(catalog.tools.find((tool) => tool.name === 'brain.capture').granted).toBe(false);
@@ -562,6 +582,8 @@ describe('cosToolRegistry', () => {
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'portos_decide' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'metrics_report' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'brain_search' }) }),
+      expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'calendar_today' }) }),
+      expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'time_now' }) }),
     ]);
     const mcp = formatCosToolCatalog(catalog, 'mcp');
     expect(mcp.tools.find((tool) => tool.name === 'user_actions_query').annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false });
@@ -875,6 +897,25 @@ describe('cosToolRegistry', () => {
       context: { hasHostControl: () => true },
     });
     expect(mocks.dispatch.mock.calls[1][2].hasHostControl()).toBe(false);
+  });
+
+  it('labels outside-text voice results for coding agents and leaves other results unchanged', async () => {
+    const invite = { events: [{ title: 'Example invitation title' }] };
+    mocks.dispatch.mockResolvedValueOnce(invite);
+    const labelled = await executeCosToolCall({
+      call: { requestId: 'agent-calendar', name: 'calendar.today', arguments: {} },
+      authority: { scope: 'agent', capabilities: { readPortos: true } },
+    });
+    expect(labelled.state).toBe('completed');
+    expect(labelled.result).toEqual({ outsideTextNotice: OUTSIDE_TEXT_NOTICE, ...invite });
+
+    const now = { iso: '2026-01-02T00:00:00.000Z' };
+    mocks.dispatch.mockResolvedValueOnce(now);
+    const plain = await executeCosToolCall({
+      call: { requestId: 'agent-time', name: 'time.now', arguments: {} },
+      authority: { scope: 'agent', capabilities: { readPortos: true } },
+    });
+    expect(plain.result).toEqual(now);
   });
 
   it('blocks untrusted HTTP mutations and ungranted mind tools', async () => {

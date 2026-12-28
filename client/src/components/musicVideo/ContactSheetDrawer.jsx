@@ -79,6 +79,7 @@ export default function ContactSheetDrawer({
                 {onRegenerateFrame && (
                   <button type="button" disabled={busy || !!generatingScenes[scene.sceneId]} onClick={() => onRegenerateFrame(scene)}
                     className="inline-flex shrink-0 items-center gap-1 rounded bg-port-border px-2 py-1 text-[11px] min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50"
+                    aria-label={`Regenerate frame for shot ${index + 1}`}
                     title="Generate another frame take for this scene">
                     <RefreshCw size={12} className={generatingScenes[scene.sceneId] ? 'animate-spin' : ''} /> Regenerate frame
                   </button>
@@ -88,7 +89,7 @@ export default function ContactSheetDrawer({
                 <p className="text-[11px] text-port-text-muted">No takes yet.</p>
               )}
               {['image', 'endImage', 'video'].map((kind) => (
-                <SceneTakeStrip key={kind} project={project} scene={scene} kind={kind} busy={busy} saving={saving} large
+                <SceneTakeStrip key={kind} project={project} scene={scene} kind={kind} namePrefix={`Shot ${index + 1}`} busy={busy} saving={saving} large
                   onSelect={(take) => onSelectTake(scene, take)}
                   onReview={(take, review) => onReviewTake(scene, take, review)}
                   onMove={onMoveTake ? (take, toSceneId) => onMoveTake(scene, take, toSceneId) : null}

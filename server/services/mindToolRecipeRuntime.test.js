@@ -16,6 +16,7 @@ vi.mock('./voice/tools.js', () => ({
   getToolSpecs: () => [{ function: { name: 'brain_search', description: 'Search records.', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } }],
   getToolSpecsForIntent: () => ({ specs: [] }),
   dispatchTool: (...args) => mock.dispatch(...args),
+  isOutsideTextTool: (name) => name === 'brain_search',
 }));
 vi.mock('./persistent/persistentMindMaintenance.js', () => ({ cleanupPersistentMind: vi.fn() }));
 vi.mock('./persistent/persistentMindTaskCapability.js', () => ({

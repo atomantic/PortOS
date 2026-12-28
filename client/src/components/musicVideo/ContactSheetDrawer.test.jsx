@@ -37,10 +37,25 @@ it('renders end-frame take strips and forwards asset marks to the take menu', ()
   render(<ContactSheetDrawer {...props} project={project} pendingOnly onMarkTake={onMarkTake} />);
   expect(screen.getByText(/End frame takes/)).toBeInTheDocument();
   expect(screen.queryByText('No takes yet.')).not.toBeInTheDocument();
-  const menus = screen.getAllByRole('button', { name: /^More actions for take/ });
+  const menus = screen.getAllByRole('button', { name: /^More actions for shot \d+ end frame take/ });
   fireEvent.click(menus[1]);
   const toggle = screen.getByRole('menuitemcheckbox', { name: 'Bad' });
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   fireEvent.click(toggle);
   expect(onMarkTake).toHaveBeenCalledWith(endScene.takes[1], null);
+});
+
+it('names each shot take and its actions by shot and slot, so no two share an accessible name', () => {
+  const clip = (id) => ({ takeId: `v-${id}`, kind: 'video', assetId: id, source: 'generated', status: 'candidate' });
+  const shots = [
+    { sceneId: 's1', order: 0, label: 'Door', referenceImageId: 'a.png', videoHistoryId: 'a.mp4', takes: [take('a.png', 'image'), clip('a.mp4')] },
+    { sceneId: 's2', order: 1, label: 'Window', referenceImageId: 'b.png', videoHistoryId: 'b.mp4', takes: [take('b.png', 'image'), clip('b.mp4')] },
+  ];
+  render(<ContactSheetDrawer {...props} project={{ name: 'Example', scenes: shots }} onRegenerateFrame={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Regenerate frame for shot 2' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'More actions for shot 2 clip take 1' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'More actions for shot 1 frame take 1' })).toBeInTheDocument();
+  const labels = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')).filter((label) => label && /take|Regenerate frame/.test(label));
+  expect(labels.length).toBeGreaterThanOrEqual(10);
+  expect(new Set(labels).size).toBe(labels.length);
 });

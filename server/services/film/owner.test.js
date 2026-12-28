@@ -184,7 +184,7 @@ it('accepts cancellation after describe but before commit, and refuses it once c
   owner.onSynced = async (_, { change }) => { committing(); await commitHold; await owner.writeRecord(change); };
   const second = (await startBlenderSync(owner)).job;
   await commitStarted;
-  try { expect(await cancelBlenderJob(owner, second.id)).toBe(false); }
+  try { expect(await cancelBlenderJob(owner, second.id)).toMatchObject({ ok: false, code: 'ALREADY_TERMINAL', error: 'The shot list is being saved and can no longer be canceled.' }); }
   finally { releaseCommit(); }
   await settled(owner, [second.id]);
   expect((await getBlenderState(owner)).manifest.shots).toHaveLength(3);

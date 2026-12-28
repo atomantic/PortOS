@@ -208,8 +208,9 @@ export default function useMusicVideoBlender(projectId, { enabled = true, api = 
         if (issued !== generation.current) return { ok: false, answer: null, error: err };
         // request() already toasted a host-control refusal; the caller shows the quiet codes itself.
         if (err?.code !== 'HOST_CONTROL_FORBIDDEN' && !quiet.includes(err?.code)) toast.error(err?.message || fallback);
-        // A refusal about the workspace or Blender setup means the state on screen is out of date.
-        if (err?.status === 409) read.current();
+        // A refusal about the workspace or Blender setup means the state on screen is out of date; so does a
+        // job the server no longer knows (a restart lost it), for the callers that re-read on success.
+        if (err?.status === 409 || (reread && err?.status === 404)) read.current();
         return { ok: false, answer: null, error: err };
       })
       .finally(() => {
