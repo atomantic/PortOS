@@ -311,6 +311,71 @@ describe('CreateApp — detected PM2 metadata is saved with the app', () => {
     expect(data.processes).toEqual(pm2Result.processes);
   });
 
+  const detectedConfig = {
+    uiPort: 5000,
+    devUiPort: 5173,
+    apiPort: 5010,
+    pm2ProcessNames: ['example-app-api'],
+    pm2Home: pm2Result.pm2Home,
+    processes: pm2Result.processes,
+  };
+  const writtenConfig = {
+    uiPort: 5570,
+    devUiPort: 5571,
+    apiPort: 5570,
+    pm2ProcessNames: ['standardized-api', 'standardized-web'],
+    pm2Home: '/srv/example-app/.pm2-standardized',
+    processes: [
+      { name: 'standardized-api', ports: { api: 5570 } },
+      { name: 'standardized-web', ports: { devUi: 5571 } },
+    ],
+  };
+
+  it.each([
+    ['written', { filesModified: ['ecosystem.config.cjs'], ...writtenConfig }, writtenConfig],
+    ['preserved', { filesModified: [], filesPreserved: ['ecosystem.config.cjs'], ...writtenConfig }, detectedConfig],
+  ])('saves the correct PM2 metadata when the ecosystem file is %s', async (_variant, result, expected) => {
+    const user = userEvent.setup();
+    await detectApp({ ...pm2Result, ...detectedConfig });
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
+    expect(screen.getByRole('button', { name: 'Save App' })).toBeDisabled();
+
+    await act(async () => { handlers['standardize:complete']({ success: true, result }); });
+
+    expect(screen.getByLabelText('UI Port', { exact: true })).toHaveValue(expected.uiPort);
+    expect(screen.getByLabelText('Dev UI Port')).toHaveValue(expected.devUiPort);
+    expect(screen.getByLabelText('API Port')).toHaveValue(expected.apiPort);
+    expect(screen.getByLabelText(/Background Process Names/)).toHaveValue(expected.pm2ProcessNames.join(', '));
+    expect(await saveApp(user)).toEqual(expect.objectContaining(expected));
+  });
+
+  it('clears stale ports and PM2 home when the written config omits them', async () => {
+    const user = userEvent.setup();
+    await detectApp({ ...pm2Result, ...detectedConfig });
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
+    await act(async () => {
+      handlers['standardize:complete']({
+        success: true,
+        result: {
+          filesModified: ['ecosystem.config.cjs'],
+          processes: [{ name: 'worker' }],
+          pm2ProcessNames: ['worker'],
+          uiPort: null,
+          devUiPort: null,
+          apiPort: null,
+          pm2Home: null,
+        },
+      });
+    });
+
+    const data = await saveApp(user);
+    expect(data).toMatchObject({
+      uiPort: null, devUiPort: null, apiPort: null,
+      processes: [{ name: 'worker' }], pm2ProcessNames: ['worker'],
+    });
+    expect(data).not.toHaveProperty('pm2Home');
+  });
+
   it('omits pm2Home and processes for app types PortOS never runs under PM2', async () => {
     const user = userEvent.setup();
     await detectApp({ ...pm2Result, type: 'ios-native' });

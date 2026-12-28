@@ -47,12 +47,10 @@ const DETECT_CONNECTION_LOST_MESSAGE = 'Connection lost during detection. Run Im
 const STANDARDIZE_CONNECTION_LOST_MESSAGE = "Connection lost during standardization; it may still finish on the server. Wait for it to finish, then check the app's ecosystem.config.cjs or run Standardize again.";
 
 const stepIconFor = (step) => {
-  if (!step) return <Circle size={16} className="text-gray-600" />;
-  if (step.status === 'running') return <Loader size={16} className="text-port-accent animate-spin" />;
-  if (step.status === 'done') return <CheckCircle size={16} className="text-port-success" />;
-  if (step.status === 'error') return <AlertCircle size={16} className="text-port-error" />;
-  if (step.status === 'skipped') return <Circle size={16} className="text-gray-500" />;
-  return <Circle size={16} className="text-gray-600" />;
+  if (step?.status === 'running') return <Loader size={16} className="text-port-accent animate-spin" />;
+  if (step?.status === 'done') return <CheckCircle size={16} className="text-port-success" />;
+  if (step?.status === 'error') return <AlertCircle size={16} className="text-port-error" />;
+  return <Circle size={16} className="text-port-text-muted" />;
 };
 
 /** Progress rows for a step sequence — shared by detection and standardization. */
@@ -62,11 +60,11 @@ const StepRows = ({ defs, state }) => defs.map(({ id, label }) => {
     <div key={id} className="flex items-center gap-2 text-sm">
       {stepIconFor(step)}
       <span className={step?.status === 'running' ? 'text-port-accent' :
-        step?.status === 'done' ? 'text-white' : 'text-gray-500'}>
+        step?.status === 'done' ? 'text-port-text' : 'text-port-text-muted'}>
         {label}
       </span>
       {step?.data?.message && (
-        <span className="text-gray-500 text-xs ml-2 truncate">{step.data.message}</span>
+        <span className="text-port-text-muted text-xs ml-2 truncate">{step.data.message}</span>
       )}
     </div>
   );
@@ -202,6 +200,15 @@ export default function CreateApp() {
       setStandardizing(false);
       if (success && result) {
         setStandardizeResult(result);
+        if (result.filesModified?.includes('ecosystem.config.cjs') && Array.isArray(result.pm2ProcessNames)) {
+          setPm2Names(result.pm2ProcessNames.join(', '));
+          setProcesses(result.processes);
+          setUiPort(String(result.uiPort ?? ''));
+          setDevUiPort(String(result.devUiPort ?? ''));
+          setApiPort(String(result.apiPort ?? ''));
+          setPm2Home(result.pm2Home);
+          setPm2Status(null);
+        }
         const kept = result?.filesPreserved?.length > 0 && !(result.filesModified?.length > 0);
         if (kept) toast(`Existing ${result.filesPreserved.join(', ')} preserved — nothing was rewritten`);
         else toast.success(`PM2 config standardized${result.backupBranch ? ` (backup: ${result.backupBranch})` : ''}`);
@@ -248,7 +255,7 @@ export default function CreateApp() {
   // any imported directory — including apps PortOS won't run under PM2 at all —
   // before the app record was even saved.
   const handleStandardize = (overwrite = overwriteEcosystem) => {
-    if (!activeProvider) return;
+    if (!activeProvider || submitting) return;
     clearStandardize();
     setOverwriteEcosystem(overwrite);
     setStandardizing(true);
@@ -257,7 +264,7 @@ export default function CreateApp() {
 
   // Start streaming detection
   const handleImport = () => {
-    if (!repoPath || detecting) return;
+    if (!repoPath || detecting || standardizing) return;
 
     setError(null);
     setDetecting(true);
@@ -273,6 +280,7 @@ export default function CreateApp() {
   // Submit form
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (standardizing) return;
     setError(null);
     setSubmitting(true);
 
@@ -357,8 +365,8 @@ export default function CreateApp() {
           {/* Left column — path input + configuration form */}
           <div className="space-y-6 min-w-0">
             {/* Path Input */}
-            <div className="bg-port-card border border-port-border rounded-xl p-6">
-              <label htmlFor="repo-path" className="block text-sm text-gray-400 mb-2">Project Directory</label>
+            <fieldset disabled={standardizing} className="bg-port-card border border-port-border rounded-xl p-6 min-w-0">
+              <label htmlFor="repo-path" className="block text-sm text-port-text-muted mb-2">Project Directory</label>
               <div className="flex gap-2">
                 <input
                   id="repo-path"
@@ -372,7 +380,7 @@ export default function CreateApp() {
                     }
                   }}
                   placeholder="/Users/you/projects/my-app"
-                  className="flex-1 min-w-0 px-4 py-3 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden font-mono"
+                  className="flex-1 min-w-0 px-4 py-3 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden font-mono"
                 />
                 <FolderPicker
                   value={repoPath}
@@ -385,7 +393,7 @@ export default function CreateApp() {
                 <button
                   type="button"
                   onClick={() => navigate('/templates')}
-                  className="flex-1 px-6 py-3 bg-port-border hover:bg-port-border/80 text-white rounded-lg transition-colors"
+                  className="flex-1 px-6 py-3 bg-port-border hover:bg-port-border/80 text-port-text rounded-lg transition-colors"
                 >
                   Create from Template
                 </button>
@@ -398,16 +406,16 @@ export default function CreateApp() {
                   {detecting ? 'Detecting...' : 'Import'}
                 </button>
               </div>
-            </div>
+            </fieldset>
 
             {/* App Configuration - shown after detection */}
             {detected && (
               <div className="bg-port-card border border-port-border rounded-xl p-6 space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
-                <h2 className="text-lg font-semibold text-white mb-4">App Configuration</h2>
+                <h2 className="text-lg font-semibold text-port-text mb-4">App Configuration</h2>
 
                 <div className="grid grid-cols-[1fr_auto] gap-4">
                   <div>
-                    <label htmlFor="app-name" className="block text-sm text-gray-400 mb-1">App Name *</label>
+                    <label htmlFor="app-name" className="block text-sm text-port-text-muted mb-1">App Name *</label>
                     <input
                       id="app-name"
                       type="text"
@@ -415,7 +423,7 @@ export default function CreateApp() {
                       onChange={(e) => setName(e.target.value)}
                       placeholder="My Awesome App"
                       required
-                      className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
+                      className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden"
                     />
                   </div>
                   <div className="w-32">
@@ -424,14 +432,14 @@ export default function CreateApp() {
                 </div>
 
                 <div>
-                  <label htmlFor="app-description" className="block text-sm text-gray-400 mb-1">Description</label>
+                  <label htmlFor="app-description" className="block text-sm text-port-text-muted mb-1">Description</label>
                   <input
                     id="app-description"
                     type="text"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="A brief description of the app"
-                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
+                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden"
                   />
                 </div>
 
@@ -439,36 +447,36 @@ export default function CreateApp() {
                 {!isNonPm2 && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
-                      <label htmlFor="ui-port" className="block text-sm text-gray-400 mb-1">UI Port</label>
+                      <label htmlFor="ui-port" className="block text-sm text-port-text-muted mb-1">UI Port</label>
                       <input
                         id="ui-port"
                         type="number"
                         value={uiPort}
                         onChange={(e) => setUiPort(e.target.value)}
                         placeholder="3000"
-                        className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
+                        className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden"
                       />
                     </div>
                     <div>
-                      <label htmlFor="dev-ui-port" className="block text-sm text-gray-400 mb-1">Dev UI Port</label>
+                      <label htmlFor="dev-ui-port" className="block text-sm text-port-text-muted mb-1">Dev UI Port</label>
                       <input
                         id="dev-ui-port"
                         type="number"
                         value={devUiPort}
                         onChange={(e) => setDevUiPort(e.target.value)}
                         placeholder="3001"
-                        className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
+                        className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden"
                       />
                     </div>
                     <div>
-                      <label htmlFor="api-port" className="block text-sm text-gray-400 mb-1">API Port</label>
+                      <label htmlFor="api-port" className="block text-sm text-port-text-muted mb-1">API Port</label>
                       <input
                         id="api-port"
                         type="number"
                         value={apiPort}
                         onChange={(e) => setApiPort(e.target.value)}
                         placeholder="3002"
-                        className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
+                        className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden"
                       />
                     </div>
                   </div>
@@ -477,47 +485,47 @@ export default function CreateApp() {
                 {/* Start commands - only for PM2/server apps */}
                 {!isNonPm2 && (
                   <div>
-                    <label htmlFor="start-commands" className="block text-sm text-gray-400 mb-1">Start Commands (one per line)</label>
+                    <label htmlFor="start-commands" className="block text-sm text-port-text-muted mb-1">Start Commands (one per line)</label>
                     <textarea
                       id="start-commands"
                       value={startCommands}
                       onChange={(e) => setStartCommands(e.target.value)}
                       placeholder="npm run dev"
                       rows={2}
-                      className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden font-mono text-sm"
+                      className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden font-mono text-sm"
                     />
-                    <p className="text-xs text-gray-500 mt-1">
+                    <p className="text-xs text-port-text-muted mt-1">
                       Commands to start your app. Multiple lines = multiple background processes (PM2).
                     </p>
                   </div>
                 )}
 
                 <div>
-                  <label htmlFor="update-command" className="block text-sm text-gray-400 mb-1">Update Command</label>
+                  <label htmlFor="update-command" className="block text-sm text-port-text-muted mb-1">Update Command</label>
                   <input
                     id="update-command"
                     type="text"
                     value={updateCommand}
                     onChange={(e) => setUpdateCommand(e.target.value)}
                     placeholder="npm run update"
-                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden font-mono text-sm"
+                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden font-mono text-sm"
                   />
-                  <p className="text-xs text-gray-500 mt-1">
+                  <p className="text-xs text-port-text-muted mt-1">
                     Optional. Updates otherwise only check out the origin default branch and restart. A <code>portos:update</code> package script is also recognized.
                   </p>
                 </div>
 
                 <div>
-                  <label htmlFor="build-command" className="block text-sm text-gray-400 mb-1">Build Command</label>
+                  <label htmlFor="build-command" className="block text-sm text-port-text-muted mb-1">Build Command</label>
                   <input
                     id="build-command"
                     type="text"
                     value={buildCommand}
                     onChange={(e) => setBuildCommand(e.target.value)}
                     placeholder={isNonPm2 ? 'xcodebuild -scheme MyApp build' : 'npm run build'}
-                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden font-mono text-sm"
+                    className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden font-mono text-sm"
                   />
-                  <p className="text-xs text-gray-500 mt-1">
+                  <p className="text-xs text-port-text-muted mt-1">
                     {isNonPm2 ? 'Command to build the project.' : 'Command to build the production UI. Enables the Build button.'}
                   </p>
                 </div>
@@ -525,7 +533,7 @@ export default function CreateApp() {
                 {nativeLaunch && (
                   <Banner tone="info" size="md">
                     <p className="font-medium">Separate {nativeLaunch.label} action detected</p>
-                    <p className="text-xs text-gray-400 mt-1">
+                    <p className="text-xs text-port-text-muted mt-1">
                       Standard Launch will keep opening the web UI. A second button will run <code>{nativeLaunch.command}</code>.
                     </p>
                   </Banner>
@@ -534,16 +542,16 @@ export default function CreateApp() {
                 {/* PM2 process names - only for PM2/server apps */}
                 {!isNonPm2 && (
                   <div>
-                    <label htmlFor="pm2-names" className="block text-sm text-gray-400 mb-1">{PROCESS_COPY.processNames}</label>
+                    <label htmlFor="pm2-names" className="block text-sm text-port-text-muted mb-1">{PROCESS_COPY.processNames}</label>
                     <input
                       id="pm2-names"
                       type="text"
                       value={pm2Names}
                       onChange={(e) => setPm2Names(e.target.value)}
                       placeholder="my-app-ui, my-app-api"
-                      className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
+                      className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden"
                     />
-                    <p className="text-xs text-gray-500 mt-1">
+                    <p className="text-xs text-port-text-muted mt-1">
                       {PROCESS_COPY.processNamesHelp}
                     </p>
                   </div>
@@ -557,7 +565,7 @@ export default function CreateApp() {
             {/* Detection Progress */}
             {detecting && (
               <div className="bg-port-card border border-port-border rounded-xl p-4 space-y-2">
-                <h2 className="text-xs font-medium uppercase tracking-wide text-gray-500">Detecting</h2>
+                <h2 className="text-xs font-medium uppercase tracking-wide text-port-text-muted">Detecting</h2>
                 <StepRows defs={isNonPm2 ? DETECTION_STEPS_NON_PM2 : DETECTION_STEPS_PM2} state={steps} />
               </div>
             )}
@@ -579,7 +587,7 @@ export default function CreateApp() {
                 <p className="font-medium flex items-center gap-2">
                   <Play size={14} /> Already running in background (PM2)
                 </p>
-                <p className="text-xs text-gray-400 mt-1">
+                <p className="text-xs text-port-text-muted mt-1">
                   {pm2Status.map(p => `${p.name} (${p.status})`).join(', ')}
                 </p>
               </Banner>
@@ -588,8 +596,8 @@ export default function CreateApp() {
             {/* Standardize PM2 config — opt-in, because it rewrites the repo */}
             {detected && isStandardizable(appType) && !standardizeResult && (
               <div className="bg-port-card border border-port-border rounded-xl p-4 space-y-3">
-                <h2 className="text-xs font-medium uppercase tracking-wide text-gray-500">Optional</h2>
-                <p className="text-sm text-white flex items-center gap-2">
+                <h2 className="text-xs font-medium uppercase tracking-wide text-port-text-muted">Optional</h2>
+                <p className="text-sm text-port-text flex items-center gap-2">
                   <Wrench size={14} aria-hidden="true" /> Standardize PM2 config
                 </p>
                 <p className="text-xs text-port-text-muted">
@@ -598,7 +606,7 @@ export default function CreateApp() {
                   apps you want PortOS to run under PM2 — skip it for Docker stacks, static sites, or anything
                   you start another way. You can run it later from the app’s Overview tab.
                 </p>
-                <label htmlFor="overwrite-ecosystem" className="flex items-start gap-2 text-xs text-gray-400">
+                <label htmlFor="overwrite-ecosystem" className="flex items-start gap-2 text-xs text-port-text-muted">
                   <input
                     id="overwrite-ecosystem"
                     type="checkbox"
@@ -617,8 +625,8 @@ export default function CreateApp() {
                   <button
                     type="button"
                     onClick={() => handleStandardize()}
-                    disabled={!activeProvider}
-                    className="w-full px-4 py-2 bg-port-border hover:bg-port-border/80 text-white rounded-lg transition-colors disabled:opacity-50 text-sm"
+                    disabled={!activeProvider || submitting}
+                    className="w-full px-4 py-2 bg-port-border hover:bg-port-border/80 text-port-text rounded-lg transition-colors disabled:opacity-50 text-sm"
                   >
                     Standardize PM2 config
                   </button>
@@ -645,25 +653,25 @@ export default function CreateApp() {
                     <Wrench size={14} aria-hidden="true" /> {nothingWritten ? 'PM2 Config Kept As-Is' : 'PM2 Config Standardized'}
                   </p>
                   {standardizeResult.backupBranch && (
-                    <p className="text-xs text-gray-400 mt-1">
+                    <p className="text-xs text-port-text-muted mt-1">
                       Backup branch: <code className="bg-port-bg px-1 rounded">{standardizeResult.backupBranch}</code>
                     </p>
                   )}
                   {modified.length > 0 && (
-                    <p className="text-xs text-gray-400 mt-1">
+                    <p className="text-xs text-port-text-muted mt-1">
                       Modified: {modified.join(', ')}
                     </p>
                   )}
                   {preserved.length > 0 && (
                     <>
-                      <p className="text-xs text-gray-400 mt-1">
+                      <p className="text-xs text-port-text-muted mt-1">
                         Preserved: {preserved.join(', ')} — your existing non-PortOS config was kept untouched.
                       </p>
                       <button
                         type="button"
                         onClick={() => handleStandardize(true)}
-                        disabled={!activeProvider}
-                        className="mt-2 px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs disabled:opacity-50"
+                        disabled={!activeProvider || submitting}
+                        className="mt-2 px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-port-text rounded-lg text-xs disabled:opacity-50"
                       >
                         Overwrite and regenerate
                       </button>
@@ -679,16 +687,16 @@ export default function CreateApp() {
                 <button
                   type="button"
                   onClick={() => setShowLog(!showLog)}
-                  className="text-xs text-gray-500 hover:text-gray-400"
+                  className="text-xs text-port-text-muted hover:text-port-text-muted"
                 >
                   {showLog ? 'Hide' : 'Show'} detection log ({pluralize(detectionLog.length, 'entry', 'entries')})
                 </button>
                 {showLog && (
-                  <div className="mt-2 p-2 bg-port-bg rounded text-xs font-mono text-gray-400 max-h-40 overflow-auto">
+                  <div className="mt-2 p-2 bg-port-bg rounded text-xs font-mono text-port-text-muted max-h-40 overflow-auto">
                     {detectionLog.map((log, i) => (
                       <div key={i} className="py-0.5">
                         <span className={log.status === 'done' ? 'text-port-success' :
-                          log.status === 'error' ? 'text-port-error' : 'text-gray-500'}>
+                          log.status === 'error' ? 'text-port-error' : 'text-port-text-muted'}>
                           [{log.step}]
                         </span> {log.message}
                       </div>
@@ -700,7 +708,7 @@ export default function CreateApp() {
 
             {/* Empty-state placeholder — keeps the rail from being a blank gap before detection runs */}
             {!hasRailContent && (
-              <div className="bg-port-card/50 border border-dashed border-port-border rounded-xl p-4 text-xs text-gray-500">
+              <div className="bg-port-card/50 border border-dashed border-port-border rounded-xl p-4 text-xs text-port-text-muted">
                 Detection progress and results appear here once you import a project.
               </div>
             )}
@@ -718,14 +726,15 @@ export default function CreateApp() {
             <button
               type="button"
               onClick={reset}
-              className="px-4 py-2 text-gray-400 hover:text-white"
+              disabled={standardizing}
+              className="px-4 py-2 text-port-text-muted hover:text-port-text"
             >
               Reset
             </button>
             <button
               type="submit"
-              disabled={!name || submitting}
-              className="px-6 py-3 bg-port-success hover:bg-port-success/80 text-white rounded-lg transition-colors disabled:opacity-50"
+              disabled={!name || submitting || standardizing}
+              className="px-6 py-3 bg-port-success hover:bg-port-success/80 text-port-on-accent rounded-lg transition-colors disabled:opacity-50"
             >
               {submitting ? 'Saving...' : 'Save App'}
             </button>

@@ -10,7 +10,10 @@ import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 // PortOS-app preflight refusals are deliberately NOT re-covered here — they
 // have their own parity suite (services/updatePreflightParity.test.js).
 
-vi.mock('../services/streamingDetect.js', () => ({ streamDetection: vi.fn() }));
+vi.mock('../services/streamingDetect.js', () => ({
+  streamDetection: vi.fn(),
+  parseEcosystemFromPath: vi.fn(),
+}));
 vi.mock('../services/appDeployer.js', () => ({ cancelDeploy: vi.fn(), runDeployFlow: vi.fn() }));
 vi.mock('../services/updatePreflight.js', () => ({
   checkPortosUpdatePreflight: vi.fn(async () => {}),
@@ -33,6 +36,7 @@ vi.mock('../services/pm2Standardizer.js', () => ({
 }));
 
 import * as appsService from '../services/apps.js';
+import { parseEcosystemFromPath } from '../services/streamingDetect.js';
 import * as appUpdater from '../services/appUpdater.js';
 import * as pm2Standardizer from '../services/pm2Standardizer.js';
 import { cancelDeploy, runDeployFlow } from '../services/appDeployer.js';
@@ -777,8 +781,20 @@ describe('app socket handlers', () => {
   });
 
   describe('app:standardize through the shared flow', () => {
-    it('creates exactly one git backup on a clean repo and tells apply to skip its own', async () => {
-      pm2Standardizer.analyzeApp.mockResolvedValue({ success: true, proposedChanges: { processes: [{ name: 'example-web' }] } });
+    it('backs up once and persists the parsed configuration when apply writes it', async () => {
+      const metadata = {
+        processes: [
+          { name: 'example-api', ports: { api: 5570 } },
+          { name: 'example-ui', ports: { devUi: 5571 } },
+        ],
+        pm2ProcessNames: ['example-api', 'example-ui'],
+        uiPort: 5570,
+        devUiPort: 5571,
+        apiPort: 5570,
+        pm2Home: '/srv/example/.pm2',
+      };
+      parseEcosystemFromPath.mockResolvedValueOnce({ processes: metadata.processes, pm2Home: metadata.pm2Home });
+      pm2Standardizer.analyzeApp.mockResolvedValue({ success: true, proposedChanges: { processes: [{ name: 'proposed-name' }] } });
       pm2Standardizer.createGitBackup.mockResolvedValue({ success: true, branch: 'portos-backup-1' });
       pm2Standardizer.applyStandardization.mockResolvedValue({ success: true, filesModified: ['ecosystem.config.cjs'], filesPreserved: [] });
       const client = connect(bus);
@@ -796,10 +812,30 @@ describe('app socket handlers', () => {
           backupBranch: 'portos-backup-1',
           filesModified: ['ecosystem.config.cjs'],
           filesPreserved: [],
-          processes: [{ name: 'example-web' }],
+          ...metadata,
         },
       });
-      expect(appsService.updateApp).toHaveBeenCalledWith('app-a', { pm2ProcessNames: ['example-web'] });
+      expect(appsService.updateApp).toHaveBeenCalledExactlyOnceWith('app-a', metadata);
+      expect(appsService.notifyAppsChanged).toHaveBeenCalledExactlyOnceWith('standardize', 'app-a');
+    });
+
+    it('leaves registered metadata unchanged when apply preserves the config', async () => {
+      pm2Standardizer.analyzeApp.mockResolvedValue({ success: true, proposedChanges: { processes: [{ name: 'proposed-name' }] } });
+      pm2Standardizer.applyStandardization.mockResolvedValue({
+        success: true, filesModified: [], filesPreserved: ['ecosystem.config.cjs'],
+      });
+      const client = connect(bus);
+
+      await client.fire('app:standardize', { appId: 'app-a' });
+
+      expect(client.last('app:standardize:complete').payload).toEqual({
+        appId: 'app-a',
+        success: true,
+        result: { backupBranch: null, filesModified: [], filesPreserved: ['ecosystem.config.cjs'] },
+      });
+      expect(parseEcosystemFromPath).not.toHaveBeenCalled();
+      expect(appsService.updateApp).not.toHaveBeenCalled();
+      expect(appsService.notifyAppsChanged).not.toHaveBeenCalled();
     });
 
     it('reports a dirty worktree as a failed backup step and never applies', async () => {
