@@ -85,7 +85,7 @@ export function buildInitialAppForm(app) {
 }
 
 /** Validate all EditAppDrawer tabs and return `{ tab, error }` for the first failure, or `null`. */
-export function validateEditAppForm({ initialForm, formData }) {
+export function validateEditAppForm({ initialForm, formData, showPorts = true }) {
   // The required Name/Repository Path inputs live on the General tab and are
   // unmounted while any other tab is active, so the browser's `required`
   // constraint validation can't block a Save triggered from another tab.
@@ -97,7 +97,7 @@ export function validateEditAppForm({ initialForm, formData }) {
   // unmounted while another tab is active, so a bad value like `1e`/`1.5`
   // would slip past browser validation and get silently truncated by
   // parseInt. Validate each provided port as a whole 1–65535 number.
-  for (const [key, label] of PORT_FIELDS) {
+  for (const [key, label] of showPorts ? PORT_FIELDS : []) {
     const raw = String(formData[key] ?? '').trim();
     if (!raw) continue;
     const port = Number(raw);
