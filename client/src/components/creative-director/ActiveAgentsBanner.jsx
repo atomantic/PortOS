@@ -1,5 +1,6 @@
 import { Link } from '../../lib/router/index.js';
 import { Bot, ExternalLink } from '../icons';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 
 /**
  * Banner shown at the top of the project detail page whenever there are
@@ -24,12 +25,15 @@ export default function ActiveAgentsBanner({ agents }) {
           </div>
         </div>
       </div>
-      <Link
-        to="/cos/agents"
-        className="shrink-0 inline-flex items-center gap-1 text-xs text-port-accent hover:underline whitespace-nowrap"
-      >
-        Live progress <ExternalLink className="w-3 h-3" />
-      </Link>
+      <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+        <RenderPracticeOffer />
+        <Link
+          to="/cos/agents"
+          className="shrink-0 inline-flex items-center gap-1 text-xs text-port-accent hover:underline whitespace-nowrap"
+        >
+          Live progress <ExternalLink className="w-3 h-3" />
+        </Link>
+      </div>
     </div>
   );
 }

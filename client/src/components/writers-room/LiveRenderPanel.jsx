@@ -20,6 +20,7 @@ import {
   matchScenePlace,
 } from '../../lib/scenePrompt';
 import LiveBudgetBadge from './LiveBudgetBadge';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 
 // What the Render button does used to live only in its `title`, invisible on a
 // touch screen (#3567). It is a visible helper line now, and rides along in the
@@ -287,6 +288,7 @@ export default function LiveRenderPanel({
           <ImagePlus size={12} /> Live Render
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {busy && <RenderPracticeOffer />}
           <LiveBudgetBadge label="Renders" budget={budget} spent={spent} />
           {/* 44px tap target. No negative margin to claw the height back the
               way a list row can (#3565): this header WRAPS at phone widths, and

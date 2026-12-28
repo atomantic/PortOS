@@ -77,7 +77,33 @@ describe('RenderPracticeOffer', () => {
     expect(mock.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 
-  it('hides all mounted offers immediately and stays hidden until the next local day', async () => {
+  it('renders only one pill across concurrent mounts and promotes the next mount when the owner unmounts', async () => {
+    const view = render(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <div data-testid="first"><RenderPracticeOffer /></div>
+        <div data-testid="second"><RenderPracticeOffer /></div>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('first').querySelector('a')).not.toBeNull();
+    expect(screen.getByTestId('second').querySelector('a')).toBeNull();
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    view.rerender(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <div data-testid="first" />
+        <div data-testid="second"><RenderPracticeOffer /></div>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('second').querySelector('a')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('hides all mounted offers immediately without promoting fallbacks and stays hidden until the next local day', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 4, 6, 9) });
     const view = render(
       <MemoryRouter initialEntries={[PAGE]}>
@@ -86,10 +112,11 @@ describe('RenderPracticeOffer', () => {
       </MemoryRouter>,
     );
     await act(async () => {});
-    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
     expect(mock.getPostStats).toHaveBeenCalledTimes(1);
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Hide the one-minute drill for today' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the one-minute drill for today' }));
     expect(screen.queryAllByRole('link', { name: 'One-minute drill' })).toHaveLength(0);
     view.unmount();
 
@@ -103,7 +130,7 @@ describe('RenderPracticeOffer', () => {
     expect(link()).toBeInTheDocument();
   });
 
-  it('hides mounted offers and suppresses new mounts when POST completes after a cached false', async () => {
+  it('hides mounted offers without promoting fallbacks and suppresses new mounts when POST completes after a cached false', async () => {
     const view = render(
       <MemoryRouter initialEntries={[PAGE]}>
         <RenderPracticeOffer />
@@ -111,7 +138,7 @@ describe('RenderPracticeOffer', () => {
       </MemoryRouter>,
     );
     await act(async () => {});
-    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
     expect(mock.getPostStats).toHaveBeenCalledTimes(1);
 
     act(() => {
@@ -149,7 +176,7 @@ describe('RenderPracticeOffer', () => {
       </MemoryRouter>,
     );
     await act(async () => {});
-    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
     expect(mock.getPostStats).toHaveBeenCalledTimes(1);
 
     mock.getPostStats.mockResolvedValue({ completedToday: true });

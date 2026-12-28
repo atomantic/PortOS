@@ -46,6 +46,7 @@ import { listSketches, rateSketch } from '../services/apiCreativeSketches.js';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 
 const PROJECT_EVENTS = ['creative-director:project:changed'];
 const COMMISSION_EVENTS = ['commission:changed'];
@@ -333,6 +334,7 @@ function CommissionDetail({ id }) {
           }
           actions={
             <div className="flex flex-wrap items-center gap-1">
+              {running && <RenderPracticeOffer />}
               {/* Below `lg` the configuration comes after every render. */}
               <button type="button" onClick={() => configRef.current.scrollIntoView()} className="port-btn port-btn-secondary lg:hidden">Configure</button>
               <button

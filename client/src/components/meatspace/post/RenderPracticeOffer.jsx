@@ -1,7 +1,7 @@
 // Quiet "One-minute drill" pill beside an active render or agent wait state.
 // Caches daily POST completion across mounts, reconciles on completion or tab return,
 // and syncs daily dismissal across surfaces.
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ExternalLink, X } from '../../icons';
 import { Link, useInRouterContext, useLocation } from '../../../lib/router/index.js';
 import { getPostStats } from '../../../services/apiMeatspace.js';
@@ -12,13 +12,16 @@ import {
   getPostOfferSnapshot,
   hideRenderOfferForToday,
   isRenderOfferHidden,
+  isRenderOfferSlotOwner,
   readCachedPostStatus,
+  registerRenderOfferSlot,
   subscribeActiveOfferRevalidation,
   subscribePostOffer,
 } from '../../../lib/postCompletionCache.js';
 import PostPromptShown from './PostPromptShown';
 
 const fetchPostStats = () => getPostStats(undefined, { silent: true });
+let nextOfferSlotId = 1;
 
 export { __resetRenderPracticeOfferCache };
 
@@ -33,12 +36,14 @@ export default function RenderPracticeOffer() {
 }
 
 function Offer({ completedToday, onHide }) {
+  const [slotId] = useState(() => nextOfferSlotId++);
   const inRouter = useInRouterContext();
+  useEffect(() => registerRenderOfferSlot(slotId), [slotId]);
   useEffect(() => subscribeActiveOfferRevalidation(fetchPostStats), []);
   useEffect(() => {
     if (completedToday === null) ensurePostStatus(fetchPostStats);
   }, [completedToday]);
-  if (completedToday !== false) return null;
+  if (completedToday !== false || !isRenderOfferSlotOwner(slotId)) return null;
   return inRouter
     ? <RoutedOfferPill onHide={onHide} />
     : <OfferPill returnTo={typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/'} inRouter={false} onHide={onHide} />;
