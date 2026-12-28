@@ -7,9 +7,10 @@
  *  - **File list.** Pickle-format weights (`.bin`, `.pt`, `.ckpt`, …) run code
  *    when loaded with `torch.load`; `.py` files and an `auto_map` entry are
  *    custom model code; executables and scripts have no place in a model repo.
- *    PortOS itself loads only safetensors and GGUF and does not run custom model
- *    code for models you add (a few bundled lanes, such as ACE-Step, pass
- *    `trust_remote_code` for the models they ship with), so these are warnings about what other tools could do
+ *    For models you add, PortOS loads only safetensors and GGUF and runs no
+ *    custom model code (a few bundled lanes, such as ACE-Step, pass
+ *    `trust_remote_code` for their own models), so these are warnings about
+ *    what other tools could do
  *    with the download, except executables, which are flagged as dangerous.
  *  - **GGUF structure.** Duplicate metadata keys, non-zero bytes in the padding
  *    before the weights, tensors off their alignment.
