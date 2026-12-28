@@ -119,7 +119,7 @@ function DayButtons({ days, onChange }) {
           className={`min-h-9 min-w-9 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded text-xs font-medium transition-colors ${
             selected.has(day.value)
               ? 'bg-port-accent text-port-on-accent'
-              : 'border border-port-border bg-port-bg text-gray-400 hover:border-port-accent'
+              : 'border border-port-border bg-port-bg text-port-text-muted hover:border-port-accent'
           }`}
         >
           {day.short}
@@ -132,14 +132,14 @@ function DayButtons({ days, onChange }) {
 function TimeInput({ value, onChange, label = 'Time of day' }) {
   const id = useId();
   return (
-    <label htmlFor={id} className="flex items-center gap-2 text-xs text-gray-400">
+    <label htmlFor={id} className="flex items-center gap-2 text-xs text-port-text-muted">
       <span>{label}</span>
       <input
         id={id}
         type="time"
         value={value || ''}
         onChange={event => onChange(event.target.value)}
-        className="rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-white focus:border-port-accent focus:outline-hidden"
+        className="rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-port-text focus:border-port-accent focus:outline-hidden"
       />
     </label>
   );
@@ -170,7 +170,7 @@ function CronExpressionPicker({ value, onChange, className, showAdvanced, defaul
         />
         <TimeInput value={time} onChange={nextTime => apply(days, nextTime)} />
       </div>
-      {showSummary && expr && <p className="text-xs text-gray-500">{parsed?.frequency === 'custom' ? expr : describeRecurrence(parsed)}</p>}
+      {showSummary && expr && <p className="text-xs text-port-text-muted">{parsed?.frequency === 'custom' ? expr : describeRecurrence(parsed)}</p>}
       {showAdvanced && (
         <>
           <button
@@ -178,7 +178,7 @@ function CronExpressionPicker({ value, onChange, className, showAdvanced, defaul
             onClick={() => setAdvanced(current => !current)}
             aria-expanded={advanced}
             aria-controls={advancedContainerId}
-            className="inline-flex items-center pointer-coarse:min-h-11 text-xs text-gray-500 underline decoration-dotted hover:text-gray-300"
+            className="inline-flex items-center pointer-coarse:min-h-11 text-xs text-port-text-muted underline decoration-dotted hover:text-port-text/85"
           >
             {advanced ? 'Hide advanced' : 'Advanced schedule'}
           </button>
@@ -188,18 +188,15 @@ function CronExpressionPicker({ value, onChange, className, showAdvanced, defaul
                 type="text"
                 value={expr}
                 onChange={event => onChange(event.target.value)}
-                onKeyDown={event => {
-                  if (event.key === 'Escape') event.currentTarget.blur();
-                  onCronKeyDown?.(event);
-                }}
-                className="min-w-[12rem] flex-1 rounded border border-port-border bg-port-bg px-3 py-2 font-mono text-sm text-white"
+                onKeyDown={onCronKeyDown}
+                className="min-w-[12rem] flex-1 rounded border border-port-border bg-port-bg px-3 py-2 font-mono text-sm text-port-text"
                 placeholder="0 7 * * *"
                 aria-label={cronAriaLabel}
               />
               <select
                 value=""
                 onChange={event => { if (event.target.value) onChange(event.target.value); }}
-                className="rounded border border-port-border bg-port-bg px-2 py-2 text-xs text-gray-400"
+                className="rounded border border-port-border bg-port-bg px-2 py-2 text-xs text-port-text-muted"
                 aria-label="Cron presets"
               >
                 <option value="">Presets</option>
@@ -233,12 +230,12 @@ function RecurrenceRulePicker({ value, onChange, className, showAdvanced = true,
 
   return (
     <div className={`space-y-3 ${className || ''}`}>
-      <label className="block text-xs text-gray-400">
+      <label className="block text-xs text-port-text-muted">
         Recurrence pattern
         <select
           value={rule.frequency}
           onChange={event => setFrequency(event.target.value)}
-          className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white"
+          className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text"
           aria-label="Recurrence pattern"
         >
           {RECURRENCE_FREQUENCIES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -247,20 +244,20 @@ function RecurrenceRulePicker({ value, onChange, className, showAdvanced = true,
 
       {rule.frequency === 'custom' ? (
         <>
-          <label className="block text-xs text-gray-400" htmlFor={customCronId}>
+          <label className="block text-xs text-port-text-muted" htmlFor={customCronId}>
             Cron expression
             <input
               id={customCronId}
               value={rule.cron || ''}
               onChange={event => update({ cron: event.target.value })}
-              className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-3 py-2 font-mono text-sm text-white"
+              className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-3 py-2 font-mono text-sm text-port-text"
               placeholder="0 7 * * *"
             />
           </label>
           <select
             value=""
             onChange={event => { if (event.target.value) update({ cron: event.target.value }); }}
-            className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-xs text-gray-400"
+            className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-xs text-port-text-muted"
             aria-label="Cron presets"
           >
             <option value="">Presets</option>
@@ -271,25 +268,25 @@ function RecurrenceRulePicker({ value, onChange, className, showAdvanced = true,
         <>
           {rule.frequency === 'daily' && (
             <>
-              <label className="flex flex-wrap items-center gap-2 text-xs text-gray-400">
+              <label className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
                 Every
                 <DraftNumber integer min={1} max={365} value={rule.interval || 1} onCommit={interval => update({ interval })}>
-                  {(field) => <input type="number" className="w-20 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white" aria-label="Repeat every number of days" {...field} />}
+                  {(field) => <input type="number" className="w-20 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" aria-label="Repeat every number of days" {...field} />}
                 </DraftNumber>
                 day(s)
               </label>
               <div className="space-y-1">
-                <span className="block text-xs text-gray-500">Optional weekday restriction (leave empty for every day)</span>
+                <span className="block text-xs text-port-text-muted">Optional weekday restriction (leave empty for every day)</span>
                 <DayButtons days={rule.weekdays} onChange={weekdays => update({ weekdays })} />
               </div>
             </>
           )}
           {rule.frequency === 'weekly' && (
             <>
-              <label className="flex flex-wrap items-center gap-2 text-xs text-gray-400">
+              <label className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
                 Every
                 <DraftNumber integer min={1} max={52} value={rule.interval || 1} onCommit={interval => update({ interval })}>
-                  {(field) => <input type="number" className="w-20 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white" aria-label="Repeat every number of weeks" {...field} />}
+                  {(field) => <input type="number" className="w-20 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" aria-label="Repeat every number of weeks" {...field} />}
                 </DraftNumber>
                 week(s) on
               </label>
@@ -301,68 +298,68 @@ function RecurrenceRulePicker({ value, onChange, className, showAdvanced = true,
           )}
           {rule.frequency === 'monthly-date' && (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="block text-xs text-gray-400">
+              <label className="block text-xs text-port-text-muted">
                 Day of month
                 <DraftNumber integer min={1} max={31} value={rule.dayOfMonth || 1} onCommit={dayOfMonth => update({ dayOfMonth })}>
-                  {(field) => <input type="number" className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white" {...field} />}
+                  {(field) => <input type="number" className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" {...field} />}
                 </DraftNumber>
               </label>
-              <label className="block text-xs text-gray-400">
+              <label className="block text-xs text-port-text-muted">
                 Every N months
                 <DraftNumber integer min={1} max={12} value={rule.interval || 1} onCommit={interval => update({ interval })}>
-                  {(field) => <input type="number" className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white" {...field} />}
+                  {(field) => <input type="number" className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" {...field} />}
                 </DraftNumber>
               </label>
             </div>
           )}
           {rule.frequency === 'monthly-weekday' && (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <label className="block text-xs text-gray-400">
+              <label className="block text-xs text-port-text-muted">
                 Which
-                <select value={rule.ordinal || 'first'} onChange={event => update({ ordinal: event.target.value })} className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white">
+                <select value={rule.ordinal || 'first'} onChange={event => update({ ordinal: event.target.value })} className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text">
                   {RECURRENCE_ORDINALS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
-              <label className="block text-xs text-gray-400">
+              <label className="block text-xs text-port-text-muted">
                 Weekday
-                <select value={rule.weekday ?? 1} onChange={event => update({ weekday: Number(event.target.value) })} className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white">
+                <select value={rule.weekday ?? 1} onChange={event => update({ weekday: Number(event.target.value) })} className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text">
                   {WEEKDAYS.map(day => <option key={day.value} value={day.value}>{day.label}</option>)}
                 </select>
               </label>
-              <label className="block text-xs text-gray-400">
+              <label className="block text-xs text-port-text-muted">
                 Every N months
                 <DraftNumber integer min={1} max={12} value={rule.interval || 1} onCommit={interval => update({ interval })}>
-                  {(field) => <input type="number" className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white" {...field} />}
+                  {(field) => <input type="number" className="mt-1.5 w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" {...field} />}
                 </DraftNumber>
               </label>
             </div>
           )}
           <TimeInput value={rule.time} onChange={time => update({ time })} label="Time" />
           {Number(rule.interval) > 1 && (
-            <label className="block text-xs text-gray-400" htmlFor={anchorDateId}>
+            <label className="block text-xs text-port-text-muted" htmlFor={anchorDateId}>
               Starting date
               <input
                 id={anchorDateId}
                 type="date"
                 value={rule.anchorDate || ''}
                 onChange={event => update({ anchorDate: event.target.value })}
-                className="mt-1.5 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white"
+                className="mt-1.5 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text"
               />
             </label>
           )}
         </>
       )}
 
-      <p className="text-xs text-gray-500">{describeRecurrence(rule)}</p>
+      <p className="text-xs text-port-text-muted">{describeRecurrence(rule)}</p>
       {showAdvanced && rule.frequency !== 'custom' && (
         <>
-          <button type="button" onClick={() => setAdvanced(current => !current)} className="port-hit-target-24 text-xs text-gray-500 underline decoration-dotted hover:text-gray-300">
+          <button type="button" onClick={() => setAdvanced(current => !current)} className="port-hit-target-24 text-xs text-port-text-muted underline decoration-dotted hover:text-port-text/85">
             {advanced ? 'Hide cron preview' : 'Show cron preview'}
           </button>
           {advanced && (
             <>
-              <p className="text-[11px] text-gray-600">Compatibility preview; anchored intervals run from the calendar rule.</p>
-              <p className="rounded border border-port-border/60 bg-port-bg/60 px-2 py-1.5 font-mono text-xs text-gray-500">{buildCronFromRecurrence(rule) || 'No equivalent cron preview'}</p>
+              <p className="text-[11px] text-port-text-subtle">Compatibility preview; anchored intervals run from the calendar rule.</p>
+              <p className="rounded border border-port-border/60 bg-port-bg/60 px-2 py-1.5 font-mono text-xs text-port-text-muted">{buildCronFromRecurrence(rule) || 'No equivalent cron preview'}</p>
             </>
           )}
         </>

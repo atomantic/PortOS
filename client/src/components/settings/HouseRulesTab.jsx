@@ -72,7 +72,7 @@ function RuleRow({ rule, confirming, onAskDelete, onCancelDelete, onDelete, onSa
         </div>
         <button type="button" className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-port-text-muted hover:text-port-error pointer-fine:sm:min-h-[34px] pointer-fine:sm:min-w-[34px]" aria-label={`Delete rule: ${rule.text}`} title="Delete" disabled={removing} onClick={() => onAskDelete(rule.id)}><Trash2 size={16} aria-hidden="true" /></button>
       </div>
-      {confirming ? <InlineConfirmRow question="Delete this rule?" onConfirm={() => { onCancelDelete(); remove(); }} onCancel={onCancelDelete} /> : (
+      {confirming ? <InlineConfirmRow question="Delete this rule?" dismissOnEscape onConfirm={() => { onCancelDelete(); remove(); }} onCancel={onCancelDelete} /> : (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:pl-8">
           <RuleScope id={id} rule={rule} disabled={saving} onChange={save} />
           {origin && <span className="text-xs text-port-text-muted">{origin}</span>}
@@ -92,7 +92,7 @@ function AddRule({ onAdd }) {
   const change = (patch) => setDraft((current) => ({ ...current, ...patch }));
   return (
     <form className="space-y-2 rounded-lg border border-port-border bg-port-card p-3" onSubmit={(event) => { event.preventDefault(); add({ ...draft, text, source: { by: 'owner' } }); }}>
-      <label htmlFor={`${id}-text`} className="block text-sm font-semibold text-white">New rule</label>
+      <label htmlFor={`${id}-text`} className="block text-sm font-semibold text-port-text">New rule</label>
       <LimitedTextarea id={`${id}-text`} autoSize rows={2} limit={RULE_TEXT_MAX} value={draft.text} disabled={adding} className={`${FIELD} w-full`}
         placeholder="One thing every prompt must say" onChange={(event) => change({ text: event.target.value })} />
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -123,7 +123,7 @@ export default function HouseRulesTab() {
     <div className="max-w-5xl space-y-8">
       <section aria-labelledby="house-rules" className="space-y-3">
         <div>
-          <h2 id="house-rules" className="text-lg font-semibold text-white">House rules</h2>
+          <h2 id="house-rules" className="text-lg font-semibold text-port-text">House rules</h2>
           <p className="mt-1 text-sm text-port-text-muted">
             Lines that every new still and clip of a Music Video or Film shot gets after your own prompt. Read them or switch them off with &ldquo;House rules&rdquo; under the prompt.
             An edit of a picture or clip, a one-take prompt you typed yourself and the pictures on Cast &amp; Sets go out without them.

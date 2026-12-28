@@ -210,11 +210,11 @@ export default function OrchestrationTab() {
     <div ref={editorRef} role="group" aria-label={editingProfile ? 'Edit orchestration profile' : 'Orchestration profiles'} className="space-y-6 max-w-5xl">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-xl font-semibold text-white flex items-center gap-2">
+          <h2 className="text-xl font-semibold text-port-text flex items-center gap-2">
             <Cpu className="text-port-accent" size={24} />
             Orchestration Profiles
           </h2>
-          <p className="text-sm text-gray-400 mt-1">
+          <p className="text-sm text-port-text-muted mt-1">
             Configure multi-role execution with per-role provider, model, and reasoning effort
             for the Architect, Implementer, and Reviewer. Machine-local and opt-in per task.
           </p>
@@ -232,7 +232,7 @@ export default function OrchestrationTab() {
 
       {(profileError || providerError) && (
         <div role="status" className="bg-port-card border border-port-border rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 space-y-1 text-sm text-gray-400">
+          <div className="min-w-0 space-y-1 text-sm text-port-text-muted">
             {profileError && <p>{profilesLoaded
               ? 'Orchestration profiles could not be refreshed. Showing previously loaded profiles; they may be out of date.'
               : 'Orchestration profiles are unavailable.'}</p>}
@@ -241,7 +241,7 @@ export default function OrchestrationTab() {
           <button
             onClick={loadData}
             disabled={loading}
-            className="px-4 py-2 min-h-[44px] bg-port-border hover:bg-port-border/80 text-white rounded-lg text-sm disabled:opacity-50"
+            className="px-4 py-2 min-h-[44px] bg-port-border hover:bg-port-border/80 text-port-text rounded-lg text-sm disabled:opacity-50"
           >
             {loading ? 'Retrying…' : 'Retry'}
           </button>
@@ -268,17 +268,18 @@ export default function OrchestrationTab() {
               onConfirm={() => runAction(pendingAction)}
               onCancel={() => setPendingAction(null)}
               autoFocus
+              dismissOnEscape
               aria-label="Discard unsaved orchestration profile changes"
             />
           )}
           <div className="flex items-center justify-between border-b border-port-border pb-4">
-            <h3 className="text-lg font-medium text-white">
+            <h3 className="text-lg font-medium text-port-text">
               {isNew ? 'Create Orchestration Profile' : `Edit "${editingProfile.name}"`}
             </h3>
             <button
               onClick={handleCancelEdit}
               aria-label="Close"
-              className="text-gray-400 hover:text-white p-2 rounded-lg transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
+              className="text-port-text-muted hover:text-port-text p-2 rounded-lg transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
             >
               <X size={20} />
             </button>
@@ -300,7 +301,7 @@ export default function OrchestrationTab() {
                   }));
                 }}
                 placeholder="e.g. Heavy Planner / Fast Implementer"
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text text-sm"
               />
             </FormField>
 
@@ -311,7 +312,7 @@ export default function OrchestrationTab() {
                 disabled={!isNew}
                 onChange={(e) => setEditingProfile((p) => ({ ...p, id: e.target.value.toLowerCase().replace(/[^a-z0-9-_]/g, '-') }))}
                 placeholder="e.g. heavy-planner"
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm disabled:opacity-50"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text text-sm disabled:opacity-50"
               />
             </FormField>
           </div>
@@ -322,12 +323,12 @@ export default function OrchestrationTab() {
               onChange={(e) => setEditingProfile((p) => ({ ...p, description: e.target.value }))}
               placeholder="e.g. Uses a reasoning-heavy architect for task planning and a fast model for mechanical edits."
               rows={2}
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm resize-none"
+              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text text-sm resize-none"
             />
           </FormField>
 
           <div className="space-y-4 pt-2">
-            <h4 className="text-sm font-semibold uppercase tracking-wider text-gray-400">
+            <h4 className="text-sm font-semibold uppercase tracking-wider text-port-text-muted">
               Role Assignments
             </h4>
             <div className="grid grid-cols-1 gap-4">
@@ -339,11 +340,11 @@ export default function OrchestrationTab() {
                 return (
                   <div key={key} className="bg-port-bg/50 border border-port-border/80 rounded-xl p-4 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                      <span className="font-medium text-white flex items-center gap-2">
+                      <span className="font-medium text-port-text flex items-center gap-2">
                         <Sparkles size={14} className="text-port-accent" />
                         {label} Role
                       </span>
-                      <span className="text-xs text-gray-400">{description}</span>
+                      <span className="text-xs text-port-text-muted">{description}</span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -357,14 +358,14 @@ export default function OrchestrationTab() {
                       />
 
                       <div>
-                        <label htmlFor={`role-${key}-model`} className="text-xs text-gray-400 mb-1 block">Model</label>
+                        <label htmlFor={`role-${key}-model`} className="text-xs text-port-text-muted mb-1 block">Model</label>
                         <select
                           id={`role-${key}-model`}
                           aria-label={`${label} Model`}
                           value={roleData.model || ''}
                           disabled={!selectedProv || models.length === 0}
                           onChange={(e) => updateRoleField(key, 'model', e.target.value)}
-                          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm disabled:opacity-50"
+                          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text text-sm disabled:opacity-50"
                         >
                           <option value="">Default (Provider default)</option>
                           {models.map((m) => (
@@ -374,13 +375,13 @@ export default function OrchestrationTab() {
                       </div>
 
                       <div>
-                        <label htmlFor={`role-${key}-effort`} className="text-xs text-gray-400 mb-1 block">Reasoning Effort</label>
+                        <label htmlFor={`role-${key}-effort`} className="text-xs text-port-text-muted mb-1 block">Reasoning Effort</label>
                         <select
                           id={`role-${key}-effort`}
                           aria-label={`${label} Reasoning Effort`}
                           value={roleData.effort || ''}
                           onChange={(e) => updateRoleField(key, 'effort', e.target.value)}
-                          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
+                          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text text-sm"
                         >
                           <option value="">Default (Inherit / Task)</option>
                           {GENERAL_EFFORTS.map((eff) => (
@@ -399,7 +400,7 @@ export default function OrchestrationTab() {
             <button
               onClick={handleCancelEdit}
               disabled={saving}
-              className="px-4 py-2 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-sm transition-colors"
+              className="px-4 py-2 bg-port-border hover:bg-port-border/80 text-port-text rounded-lg text-sm transition-colors"
             >
               Cancel
             </button>
@@ -416,10 +417,10 @@ export default function OrchestrationTab() {
       ) : null}
 
       {loading && !profilesLoaded ? (
-        <div className="p-8 text-center text-gray-400">Loading orchestration profiles…</div>
+        <div className="p-8 text-center text-port-text-muted">Loading orchestration profiles…</div>
       ) : !profilesLoaded || (profileError && profiles.length === 0) || (editingProfile && profiles.length === 0) ? null : profiles.length === 0 ? (
         <div className="bg-port-card border border-port-border rounded-xl p-8 text-center space-y-3">
-          <p className="text-gray-400">No orchestration profiles configured.</p>
+          <p className="text-port-text-muted">No orchestration profiles configured.</p>
           <button
             onClick={handleStartCreate}
             className="port-btn port-btn-primary"
@@ -439,8 +440,8 @@ export default function OrchestrationTab() {
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-white text-base">{p.name}</span>
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-port-border text-gray-300 font-mono">
+                      <span className="font-semibold text-port-text text-base">{p.name}</span>
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-port-border text-port-text/85 font-mono">
                         {p.id}
                       </span>
                       {p.isBuiltin && (
@@ -450,14 +451,14 @@ export default function OrchestrationTab() {
                       )}
                     </div>
                     {p.description && (
-                      <p className="text-sm text-gray-400">{p.description}</p>
+                      <p className="text-sm text-port-text-muted">{p.description}</p>
                     )}
                   </div>
 
                   <div className="flex items-center gap-2 self-end sm:self-auto">
                     <button
                       onClick={() => handleStartEdit(p)}
-                      className="p-2 hover:bg-port-border rounded-lg text-gray-300 hover:text-white transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
+                      className="p-2 hover:bg-port-border rounded-lg text-port-text/85 hover:text-port-text transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
                       title="Edit profile"
                       aria-label={`Edit profile ${p.name}`}
                     >
@@ -477,7 +478,7 @@ export default function OrchestrationTab() {
                       <button
                         onClick={() => deleteConfirm.requestDelete(p.id)}
                         disabled={isDeleting}
-                        className="p-2 hover:bg-red-500/20 text-gray-400 hover:text-red-400 rounded-lg transition-colors disabled:opacity-50 min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
+                        className="p-2 hover:bg-port-error/20 text-port-text-muted hover:text-port-error rounded-lg transition-colors disabled:opacity-50 min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
                         title="Delete profile"
                         aria-label={`Delete profile ${p.name}`}
                       >
@@ -499,17 +500,17 @@ export default function OrchestrationTab() {
                         <div className="text-xs font-semibold text-port-accent uppercase tracking-wider">
                           {label}
                         </div>
-                        <div className="text-xs text-gray-300">
-                          <span className="text-gray-500">Provider: </span>
-                          <span className="font-medium text-white">{prov}</span>
+                        <div className="text-xs text-port-text/85">
+                          <span className="text-port-text-muted">Provider: </span>
+                          <span className="font-medium text-port-text">{prov}</span>
                         </div>
-                        <div className="text-xs text-gray-300 truncate">
-                          <span className="text-gray-500">Model: </span>
-                          <span className="font-medium text-white">{mod}</span>
+                        <div className="text-xs text-port-text/85 truncate">
+                          <span className="text-port-text-muted">Model: </span>
+                          <span className="font-medium text-port-text">{mod}</span>
                         </div>
-                        <div className="text-xs text-gray-300">
-                          <span className="text-gray-500">Effort: </span>
-                          <span className="font-medium text-white">{eff}</span>
+                        <div className="text-xs text-port-text/85">
+                          <span className="text-port-text-muted">Effort: </span>
+                          <span className="font-medium text-port-text">{eff}</span>
                         </div>
                       </div>
                     );

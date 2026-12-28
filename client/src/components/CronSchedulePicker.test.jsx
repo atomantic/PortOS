@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import CronSchedulePicker from './CronSchedulePicker.jsx';
 
 describe('CronSchedulePicker', () => {
@@ -19,6 +20,19 @@ describe('CronSchedulePicker', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveAttribute('aria-controls', advancedPanel.id);
     expect(advancedPanel).toHaveAttribute('hidden');
+  });
+
+  it('keeps focus in the cron expression field on Escape and calls the key handler', async () => {
+    const user = userEvent.setup();
+    const onCronKeyDown = vi.fn();
+    render(<CronSchedulePicker value="0 7 * * *" onChange={vi.fn()} onCronKeyDown={onCronKeyDown} />);
+
+    const input = screen.getByRole('textbox', { name: /cron expression/i });
+    await user.click(input);
+    await user.keyboard('{Escape}');
+
+    expect(input).toHaveFocus();
+    expect(onCronKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }));
   });
 
   it('edits an arbitrary weekly interval without losing the weekday', () => {

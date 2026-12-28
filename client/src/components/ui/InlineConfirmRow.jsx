@@ -15,11 +15,11 @@ import { questionTakesFocus } from '../../lib/keyboardControl.js';
 const TONES = {
   error: {
     wrapper: 'bg-port-error/10 border-port-error/30',
-    confirm: 'bg-port-error text-white hover:bg-port-error/80',
+    confirm: 'bg-port-error text-port-on-error hover:bg-port-error/80',
   },
   warning: {
     wrapper: 'bg-port-warning/10 border-port-warning/30',
-    confirm: 'bg-port-warning text-black hover:bg-port-warning/80',
+    confirm: 'bg-port-warning text-port-on-warning hover:bg-port-warning/80',
   },
 };
 
@@ -91,6 +91,7 @@ export default function InlineConfirmRow({
       onKeyDown={dismissOnEscape ? (event) => {
         if (event.key !== 'Escape' || event.defaultPrevented || cancelDisabled) return;
         event.preventDefault();
+        event.stopPropagation();
         onCancel();
       } : undefined}
       tabIndex={-1}
@@ -99,11 +100,11 @@ export default function InlineConfirmRow({
     >
       {description ? (
         <div className="flex-1 min-w-0">
-          <span id={questionId} className={`${v.question} text-white`}>{question}</span>
-          <p id={descriptionId} className="mt-1 text-xs text-gray-400">{description}</p>
+          <span id={questionId} className={`${v.question} text-port-text`}>{question}</span>
+          <p id={descriptionId} className="mt-1 text-xs text-port-text-muted">{description}</p>
         </div>
       ) : (
-        <span id={questionId} className={`${v.question} text-white flex-1 min-w-0`}>{question}</span>
+        <span id={questionId} className={`${v.question} text-port-text flex-1 min-w-0`}>{question}</span>
       )}
       <div className={`grid grid-cols-2 gap-2 ${stacked ? '' : 'sm:flex sm:shrink-0'}`}>
         <button
@@ -121,7 +122,7 @@ export default function InlineConfirmRow({
           onClick={onCancel}
           disabled={cancelDisabled}
           title={cancelTitle}
-          className="min-w-0 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-gray-400 hover:text-white transition-colors disabled:opacity-50"
+          className="min-w-0 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-port-text-muted hover:text-port-text transition-colors disabled:opacity-50"
         >
           {cancelText}
         </button>

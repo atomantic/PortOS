@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import SoftwareAutoMaintenancePanel from './SoftwareAutoMaintenancePanel';
 import { getSoftwareAutoMaintenanceStatus, patchSettingsSlice } from '../../services/apiSystem.js';
 
@@ -121,6 +122,27 @@ describe('SoftwareAutoMaintenancePanel', () => {
       expect.objectContaining({ minIntervalHours: 6 }),
       { silent: true },
     ));
+  });
+
+  it('saves the edited interval with Enter and keeps focus in the field', async () => {
+    const user = userEvent.setup();
+    const { config } = baseStatus();
+    patchSettingsSlice.mockResolvedValueOnce({ softwareAutoMaintenance: { ...config, minIntervalHours: 36 } });
+    render(<SoftwareAutoMaintenancePanel />);
+    await user.click(await screen.findByRole('button', { name: /Automatic maintenance/i }));
+
+    const interval = screen.getByRole('spinbutton', { name: 'Minimum interval' });
+    await user.clear(interval);
+    await user.type(interval, '36{Enter}');
+
+    expect(patchSettingsSlice).toHaveBeenCalledTimes(1);
+    expect(patchSettingsSlice).toHaveBeenCalledWith(
+      'softwareAutoMaintenance',
+      expect.objectContaining({ minIntervalHours: 36 }),
+      { silent: true },
+    );
+    expect(interval).toHaveValue(36);
+    expect(interval).toHaveFocus();
   });
 
   it('restores the saved switch position when the update fails', async () => {
