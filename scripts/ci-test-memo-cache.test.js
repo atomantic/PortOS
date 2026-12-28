@@ -142,7 +142,6 @@ describe('trusted CI test-memo cache reuse', () => {
 
   it('publishes a single merged memo per sharded suite via independent per-suite jobs outside CI Gate', () => {
     expect(jobs['publish-merged-memo']).toBeUndefined();
-    const coldDispatch = "github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-full'";
     const defaultBranchGate = "github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
     const suiteJobs = [
       {
@@ -157,14 +156,6 @@ describe('trusted CI test-memo cache reuse', () => {
         shardsOutput: 'client_shards',
         ifExpr: `${defaultBranchGate} && needs.impact.result == 'success' && needs.client.result == 'success' && fromJSON(needs.impact.outputs.plan).client_mode == 'full'`,
       },
-      {
-        id: 'publish-merged-memo-browser',
-        suite: 'browser',
-        // The full count, not the pruned `browser_shards`: pruned shards still own memo lineages.
-        shardsOutput: 'browser_shard_count',
-        shardsInput: 'shard-count',
-        ifExpr: `${defaultBranchGate} && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).native && !(${coldDispatch})`,
-      },
     ];
 
     // Outside CI Gate and Full CI Gate so merging never adds latency to merges.
@@ -172,7 +163,7 @@ describe('trusted CI test-memo cache reuse', () => {
     expect(jobs['full-gate']).not.toContain('publish-merged-memo');
 
     const maxShards = Math.max(...Object.values(FULL_SUITE_SHARDS));
-    for (const { id, suite, shardsOutput, shardsInput = 'shards', ifExpr } of suiteJobs) {
+    for (const { id, suite, shardsOutput, ifExpr } of suiteJobs) {
       const job = jobs[id];
       expect(job, `${id} should exist in ci.yml`).toBeTruthy();
       expect(job).toContain(`needs: [impact, ${suite}]\n`);
@@ -183,7 +174,7 @@ describe('trusted CI test-memo cache reuse', () => {
       const invoke = step(job, 'Publish merged test memo');
       expect(invoke).toContain('uses: ./.github/actions/publish-merged-memo');
       expect(invoke).toContain(`suite: ${suite}\n`);
-      expect(invoke).toContain(`${shardsInput}: \${{ needs.impact.outputs.${shardsOutput} }}`);
+      expect(invoke).toContain(`shards: \${{ needs.impact.outputs.${shardsOutput} }}`);
 
       // Every shard up to max(FULL_SUITE_SHARDS) has a restore+park slot using the exact shard key lineage.
       const save = step(job, 'Save merged test memo');
@@ -209,13 +200,16 @@ describe('trusted CI test-memo cache reuse', () => {
       expect(memoPath(publish)).toBe('${{ runner.temp }}/portos-test-memo');
     }
 
+    // The browser shards keep their own lineages; nothing merges them.
+    expect(jobs['publish-merged-memo-browser']).toBeUndefined();
+
     // server and client memo publishers never wait on browser.
     for (const id of ['publish-merged-memo-server', 'publish-merged-memo-client']) {
       expect(jobs[id].match(/^ {4}needs: (.+)$/m)?.[1]).not.toContain('browser');
     }
   });
 
-  it('publishes a merged memo only for a suite that ran whole on the default branch, and none for the browser on a cold dispatch', () => {
+  it('publishes a merged memo only for a suite that ran whole on the default branch', () => {
     const evalJobIf = (jobId, ctx) => {
       const expr = jobs[jobId].match(/^ {4}if: (.+)$/m)?.[1];
       expect(expr, `${jobId} should declare a job-level if`).toBeTruthy();
@@ -238,7 +232,7 @@ describe('trusted CI test-memo cache reuse', () => {
       browser: { result: results.browser ?? 'success' },
     });
 
-    const publishJobs = ['publish-merged-memo-server', 'publish-merged-memo-client', 'publish-merged-memo-browser'];
+    const publishJobs = ['publish-merged-memo-server', 'publish-merged-memo-client'];
     const fullPlan = { native: true, server_mode: 'full', client_mode: 'full' };
     const pushPlan = { ...fullPlan, native: false };
     const snapshotPlan = { native: false, server_mode: 'skip', client_mode: 'skip' };
@@ -250,9 +244,9 @@ describe('trusted CI test-memo cache reuse', () => {
     };
     expect(publishJobs.filter((id) => evalJobIf(id, snapshotCtx))).toEqual([]);
 
-    // A push runs no browser job, so only the two unit suites have shards to merge. The schedule runs all three.
+    // A push and the schedule both run the two unit suites whole.
     const pushCtx = { github: { event_name: 'push' }, needs: makeNeeds(pushPlan, { browser: 'skipped' }) };
-    expect(publishJobs.filter((id) => evalJobIf(id, pushCtx))).toEqual(['publish-merged-memo-server', 'publish-merged-memo-client']);
+    expect(publishJobs.filter((id) => evalJobIf(id, pushCtx))).toEqual(publishJobs);
     const scheduleCtx = { github: { event_name: 'schedule' }, needs: makeNeeds(fullPlan, {}) };
     expect(publishJobs.filter((id) => evalJobIf(id, scheduleCtx))).toEqual(publishJobs);
 
@@ -260,26 +254,16 @@ describe('trusted CI test-memo cache reuse', () => {
     const prCtx = { github: { event_name: 'pull_request' }, needs: makeNeeds(fullPlan, {}) };
     expect(publishJobs.filter((id) => evalJobIf(id, prCtx))).toEqual([]);
 
-    // A cold-full dispatch skips publish-merged-memo-browser without blocking server/client.
-    const coldCtx = {
-      github: { event_name: 'workflow_dispatch' },
-      inputs: { browser_timing: 'cold-full' },
-      needs: makeNeeds(fullPlan, {}),
-    };
-    expect(publishJobs.filter((id) => evalJobIf(id, coldCtx))).toEqual(['publish-merged-memo-server', 'publish-merged-memo-client']);
-
-    // Ordinary manual dispatches on the default branch still publish all three.
+    // Manual dispatches on the default branch publish both.
     const ordinaryCtx = {
       github: { event_name: 'workflow_dispatch' },
-      inputs: { browser_timing: 'ordinary' },
       needs: makeNeeds(fullPlan, {}),
     };
     expect(publishJobs.filter((id) => evalJobIf(id, ordinaryCtx))).toEqual(publishJobs);
 
-    // Feature-branch dispatches skip all three merged-memo publishers.
+    // Feature-branch dispatches skip both merged-memo publishers.
     const featureDispatchCtx = {
       github: { event_name: 'workflow_dispatch', ref: 'refs/heads/feature-branch' },
-      inputs: { browser_timing: 'ordinary' },
       needs: makeNeeds(fullPlan, {}),
     };
     expect(publishJobs.filter((id) => evalJobIf(id, featureDispatchCtx))).toEqual([]);
@@ -377,9 +361,8 @@ describe('trusted CI test-memo cache reuse', () => {
     for (const name of ['Restore the test memo', 'Save the test memo']) {
       expect(step(browser, name)).toContain("env.PORTOS_TEST_MEMO != 'off'");
     }
-    expect(jobs['publish-merged-memo-browser']).toContain(`&& !(${coldDispatch})`);
     for (const [id, job] of Object.entries(jobs)) {
-      if (['browser', 'impact', 'publish-merged-memo-browser'].includes(id)) continue;
+      if (id === 'browser') continue;
       expect(job).not.toContain('inputs.browser_timing');
     }
   });

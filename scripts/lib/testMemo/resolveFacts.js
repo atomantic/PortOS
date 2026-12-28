@@ -28,8 +28,7 @@ function packageVersion(a, fromRel, spec) {
   for (const root of roots) {
     const bytes = a.fs.read(`${root === '' ? '' : `${root}/`}${packagePath}/package.json`);
     if (bytes === null) {
-      const locked = root === 'client' ? a.clientPackages?.[packagePath]
-        : root === 'server' ? a.serverPackages?.[packagePath] : null;
+      const locked = root === 'client' ? a.clientPackages?.[packagePath] : null;
       // An npm ci from this lock can be predicted only for unconditional,
       // integrity-pinned packages. Execution always reads installed manifests.
       if (typeof locked?.version !== 'string' || !locked.version || typeof locked.integrity !== 'string'

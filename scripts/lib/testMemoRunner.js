@@ -64,14 +64,14 @@ const neverMemoized = (test, repoRoot, alwaysRun) => {
 };
 
 function createMemoRunAnalysis({ scope, repoRoot, env = process.env, platform, arch, nodeVersion, toolVersion, freshToolVersion = toolVersion,
-  requireToolVersions, planBeforeClientSetup, planBeforeServerSetup, caseFilter = [], listFiles = listRepositoryFiles, factsCache }) {
+  requireToolVersions, planBeforeClientSetup, caseFilter = [], listFiles = listRepositoryFiles, factsCache }) {
   const fs = createDiskFs(repoRoot, nodeFs, nodePath, {
     collectionFixtureSources: () => {
       try { return collectionFixtureSources(repoRoot); } catch { return null; }
     },
   });
   const options = { fs, workspaceRel: workspaceOf(scope), env, platform, arch, nodeVersion, toolVersion, requireToolVersions,
-    planBeforeClientSetup, planBeforeServerSetup, caseFilter, listFiles: () => listFiles(repoRoot), factsCache };
+    planBeforeClientSetup, caseFilter, listFiles: () => listFiles(repoRoot), factsCache };
   // Built on first use: a plan whose candidates are all unmemoizable never pays for the base closure.
   let primary = null;
   const analyze = (test, recorded, served = null) => {
@@ -142,14 +142,14 @@ export function sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, e
  * @returns {{ slice: string[], run: string[], skipped: Array<{test: string, via: 'recorded'|'floor'}>,
  *   unsettled: number, unmemoizable: Set<string>, analyze: (test: string, recorded: string[]) => object, verdicts: Map }}
  */
-export function planTestMemo({ scope, mode, repoFiles, memoDir, repoRoot, shard = null, env = process.env, platform, arch, nodeVersion, toolVersion = () => null, freshToolVersion = toolVersion, requireToolVersions = false, provisionableTool, planBeforeClientSetup = false, planBeforeServerSetup = false, caseFilter = [], listFiles = listRepositoryFiles, shardSlice = serverShardSlice, listTests = listWorkspaceTests, readRecord = readMemoRecord, readEntry = readMemoEntry, factsCache = memoDir ? loadFactsCache(memoDir, scope) : null, inspectOnly = null }) {
+export function planTestMemo({ scope, mode, repoFiles, memoDir, repoRoot, shard = null, env = process.env, platform, arch, nodeVersion, toolVersion = () => null, freshToolVersion = toolVersion, requireToolVersions = false, provisionableTool, planBeforeClientSetup = false, caseFilter = [], listFiles = listRepositoryFiles, shardSlice = serverShardSlice, listTests = listWorkspaceTests, readRecord = readMemoRecord, readEntry = readMemoEntry, factsCache = memoDir ? loadFactsCache(memoDir, scope) : null, inspectOnly = null }) {
   const { owned } = sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, env, platform, shardSlice, listTests });
   // Preflight callers may inspect a subset, but only after ownership is computed from the full inventory.
   const slice = inspectOnly === null ? owned : owned.filter((test) => inspectOnly.includes(test));
   const alwaysRun = new Set(getAlwaysRunTests());
   const unmemoizable = new Set(memoDir ? slice.filter((test) => neverMemoized(test, repoRoot, alwaysRun)) : []);
   const analysis = createMemoRunAnalysis({ scope, repoRoot, env, platform, arch, nodeVersion, toolVersion, freshToolVersion,
-    requireToolVersions, planBeforeClientSetup, planBeforeServerSetup, caseFilter, listFiles, factsCache });
+    requireToolVersions, planBeforeClientSetup, caseFilter, listFiles, factsCache });
   const { analyze } = analysis;
 
   // With the memo off a plan is just its list: the analysis of a whole workspace (~10s)
