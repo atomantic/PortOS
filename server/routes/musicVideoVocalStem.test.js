@@ -152,7 +152,7 @@ describe.skipIf(!ffmpeg || _demucsRuntimePlan().unsupported)('music-video vocal 
         return { success: true };
       }
       if (args[0] === '-c') return { success: true };
-      if (args[0] === '-m' && args[1] === 'demucs') {
+      if (args[0].endsWith('separate_demucs.py')) {
         const device = args[args.indexOf('-d') + 1];
         if (failDevices.includes(device)) return { success: false, error: `exit 1: ${device} backend failed` };
         const outDir = args[args.indexOf('-o') + 1];
@@ -194,7 +194,7 @@ describe.skipIf(!ffmpeg || _demucsRuntimePlan().unsupported)('music-video vocal 
     for (const argv of installs) expect(argv).toEqual(expect.arrayContaining(['--require-hashes', '--no-deps']));
     expect(installs[0]).toEqual(expect.arrayContaining(['--only-binary', ':all:']));
     expect(installs[0].at(-1)).toMatch(/requirements-demucs.lock.txt$/);
-    const demucsRuns = calls.filter((argv) => argv[2] === 'demucs');
+    const demucsRuns = calls.filter((argv) => argv[1].endsWith('separate_demucs.py'));
     expect(demucsRuns[0]).toEqual(expect.arrayContaining(['--two-stems=vocals', '-n', 'htdemucs_ft']));
     expect(demucsRuns.at(-1)[demucsRuns.at(-1).indexOf('-d') + 1]).toBe('cpu');
     expect(demucsRuns.length).toBe(2);
@@ -227,7 +227,7 @@ describe.skipIf(!ffmpeg || _demucsRuntimePlan().unsupported)('music-video vocal 
     ]);
     expect(first.vocalStemFilename).toBe(second.vocalStemFilename);
     expect((await projects.getProject(project.id)).vocalStemFilename).toBe(first.vocalStemFilename);
-    expect(calls.filter((argv) => argv[2] === 'demucs')).toHaveLength(1);
+    expect(calls.filter((argv) => argv[1].endsWith('separate_demucs.py'))).toHaveLength(1);
     expect(onProgress).toHaveBeenCalledWith(expect.objectContaining({ stage: 'attaching' }));
   }, 20000);
 
@@ -239,7 +239,7 @@ describe.skipIf(!ffmpeg || _demucsRuntimePlan().unsupported)('music-video vocal 
     const separate = runStreamingCommand.getMockImplementation();
     runStreamingCommand.mockImplementation(async (bin, args, onLine) => {
       // A new take lands on the same track while demucs works on the old one.
-      if (args[1] === 'demucs') await tracks.updateTrack(track.id, { audioFilename: 'other-song.wav' });
+      if (args[0].endsWith('separate_demucs.py')) await tracks.updateTrack(track.id, { audioFilename: 'other-song.wav' });
       return separate(bin, args, onLine);
     });
     const before = libraryFiles();

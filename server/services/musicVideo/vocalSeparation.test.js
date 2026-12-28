@@ -58,6 +58,8 @@ function dependencies(run) {
   };
 }
 
+const isSeparation = (args) => args[0].endsWith('separate_demucs.py');
+
 async function writeVocals(args) {
   const out = args[args.indexOf('-o') + 1];
   await mkdir(out, { recursive: true });
@@ -82,7 +84,7 @@ describe('vocal-separation lifecycle', () => {
   it('reuses an active job and publishes the stem after accelerator failure and CPU retry', async () => {
     const accelerator = Promise.withResolvers();
     const deps = dependencies(async (_bin, args) => {
-      if (!args.includes('demucs')) return success;
+      if (!isSeparation(args)) return success;
       if (args[args.indexOf('-d') + 1] !== 'cpu') return accelerator.promise;
       await writeVocals(args);
       return success;
@@ -94,7 +96,7 @@ describe('vocal-separation lifecycle', () => {
     accelerator.resolve({ success: false, error: 'fixture accelerator failure' });
 
     await expect(terminal).resolves.toEqual({ type: 'complete', project: updated });
-    const devices = deps.run.mock.calls.filter(([, args]) => args.includes('demucs'))
+    const devices = deps.run.mock.calls.filter(([, args]) => isSeparation(args))
       .map(([, args]) => args[args.indexOf('-d') + 1]);
     expect(devices).toEqual([expect.stringMatching(/^(cuda|mps)$/), 'cpu']);
     expect(deps.attachLibraryVocalStem).toHaveBeenCalledExactlyOnceWith(projectId, {
@@ -129,7 +131,7 @@ describe('vocal-separation lifecycle', () => {
 
   it('rejects the stem when the project song changes before attachment', async () => {
     const deps = dependencies(async (_bin, args) => {
-      if (args.includes('demucs')) await writeVocals(args);
+      if (isSeparation(args)) await writeVocals(args);
       return success;
     });
     deps.getProject.mockResolvedValueOnce(project).mockResolvedValue({ ...project, trackId: 'replacement-song' });

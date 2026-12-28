@@ -4,12 +4,15 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
+import { DEMUCS_REVISIONS } from '../../lib/music/demucsStemModes.js';
 import { isAppleSilicon } from '../../lib/platform.js';
+import { withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { runStreamingCommand } from '../../lib/streamingSpawn.js';
 import { assertFileNotMediaManifest } from '../../lib/uploads.js';
 import { treeEntryPath, walkTree } from '../../lib/walkTree.js';
 import { ensureDemucsRuntime } from './demucsRuntime.js';
 
+const DEMUCS_SCRIPT = join(import.meta.dirname, '../../../scripts/ml/separate_demucs.py');
 const SEPARATE_TIMEOUT_MS = 60 * 60 * 1000;
 
 export function _pickDemucsDevice({
@@ -59,13 +62,15 @@ export async function runDemucs({
     const toPercent = createDemucsProgress(plan.passes);
     const detail = `Separating ${plan.flags.length ? 'vocals' : 'stems'} on ${device}`;
     progress({ stage: 'separating', detail, percent: 0 });
-    return run(python, ['-m', 'demucs', ...plan.flags, '-n', plan.model, '-d', device, '-o', outDir, audioPath], (line) => {
+    const args = [DEMUCS_SCRIPT, ...plan.flags, '-n', plan.model, '--revision', DEMUCS_REVISIONS[plan.model],
+      '-d', device, '-o', outDir, audioPath];
+    return run(python, args, (line) => {
       const percent = toPercent(line);
       if (percent != null) progress({ stage: 'separating', detail, percent });
     }, {
       timeoutMs: SEPARATE_TIMEOUT_MS,
       splitRe: /[\r\n]+/,
-      env: { ...process.env, PYTORCH_ENABLE_MPS_FALLBACK: '1' },
+      env: { ...withoutServerSecretsEnv(process.env), PYTORCH_ENABLE_MPS_FALLBACK: '1' },
       signal,
       isCancelled,
     });

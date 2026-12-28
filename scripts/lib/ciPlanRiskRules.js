@@ -180,7 +180,7 @@ export const FIXTURE_OWNERS = [
   // pythonLockProfiles.test.js validates the contents of each LOCK_PROFILES lock.
   requirementsOwner('trellis2-mps', ['scripts/ml/setup-trellis2-mps.test.js', 'server/routes/imageTo3d.test.js']),
   requirementsOwner('mkserve-mlx', ['server/services/mkserveRuntimeInstall.test.js']),
-  requirementsOwner('demucs', ['server/services/stemSeparation/demucsRuntime.test.js']),
+  requirementsOwner('demucs', ['scripts/ml/separate_demucs.test.js', 'server/services/stemSeparation/demucsRuntime.test.js']),
   requirementsOwner('avatarforcing-mps', ['server/services/voice/avatarInstall.test.js']),
   requirementsOwner('sophon-mlx', ['server/services/voice/realtimeInstall.test.js']),
   requirementsOwner('reactor', ['scripts/setup-reactor.test.js', 'server/services/videoGen/reactorRuntime.test.js']),
