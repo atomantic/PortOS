@@ -2173,6 +2173,128 @@ describe('sequence recall chunk ordering and element mastery attribution', () =>
     }
   });
 
+  it('scores mixed mastered/fresh fill-blank lines by per-element credit and avoids double-counting mastered chunks', async () => {
+    const day0 = '2026-07-01T00:00:00.000Z';
+    const day2 = new Date('2026-07-03T00:00:00.000Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(day2);
+    try {
+      const makeDueItem = (extraChunks = {}) => ({
+        ...ELEMENTS_SONG,
+        schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-07-02T00:00:00.000Z', lastReviewed: day0 },
+        mastery: {
+          overallPct: 5,
+          chunks: extraChunks,
+          elements: {
+            H: { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: day0, lastPracticed: day0, masterySource: 'verified' },
+          },
+          retention: { status: 'learning' },
+        },
+      });
+
+      // Case 1: Mixed mastered H + fresh O on an unmastered chunk where H is recalled and O is missed.
+      const mixedItem = makeDueItem();
+      itemsStore = { items: [mixedItem] };
+      const recalledMasteredLine = [
+        {
+          correct: false,
+          chunkId: 'verse-2',
+          elements: ['H', 'O'],
+          expected: 'Hydrogen, Oxygen',
+          answered: 'Hydrogen, Nitrogen',
+        },
+      ];
+      const delayed1 = collectDelayedRecallResults(mixedItem, recalledMasteredLine, day2);
+      expect(delayed1).toHaveLength(1);
+      expect(delayed1[0]).toMatchObject({ element: 'H', correct: true });
+
+      const res1 = await submitPractice('elements-song', {
+        mode: 'fill-blank',
+        chunkId: null,
+        results: recalledMasteredLine,
+        totalMs: 2500,
+      });
+      expect(res1.mastery.elements.H.recent).toEqual([1, 1, 1, 1]);
+      expect(res1.mastery.elements.O.recent).toEqual([0]);
+      expect(res1.mastery.recallChecks).toHaveLength(1);
+      expect(res1.mastery.recallChecks[0]).toMatchObject({ correct: 1, total: 1 });
+
+      // Case 2: Mixed mastered H + fresh O where H is missed and O is recalled.
+      const missedMasteredItem = makeDueItem();
+      itemsStore = { items: [missedMasteredItem] };
+      const missedMasteredLine = [
+        {
+          correct: false,
+          chunkId: 'verse-2',
+          elements: ['H', 'O'],
+          expected: 'Hydrogen, Oxygen',
+          answered: 'Helium, Oxygen',
+        },
+      ];
+      const res2 = await submitPractice('elements-song', {
+        mode: 'fill-blank',
+        chunkId: null,
+        results: missedMasteredLine,
+        totalMs: 2500,
+      });
+      expect(res2.mastery.elements.H.recent).toEqual([1, 1, 1, 0]);
+      expect(res2.mastery.elements.O.recent).toEqual([1]);
+      expect(res2.mastery.recallChecks).toHaveLength(1);
+      expect(res2.mastery.recallChecks[0]).toMatchObject({ correct: 0, total: 1 });
+
+      // Case 3: Both chunk (verse-1) AND element H are mastered >=24h on the same line:
+      // attribute to eligible element H without double-counting verse-1.
+      const bothEligibleItem = makeDueItem({
+        'verse-1': { correct: 3, attempts: 3, recent: [1, 1, 1], masteredAt: day0, lastPracticed: day0, masterySource: 'verified' },
+      });
+      itemsStore = { items: [bothEligibleItem] };
+      const bothEligibleLines = [
+        {
+          correct: false,
+          chunkId: 'verse-1',
+          elements: ['H', 'O'],
+          expected: 'Hydrogen, Oxygen',
+          answered: 'Hydrogen, Nitrogen',
+        },
+      ];
+      const delayed3 = collectDelayedRecallResults(bothEligibleItem, bothEligibleLines, day2);
+      expect(delayed3).toHaveLength(1);
+      expect(delayed3[0]).toMatchObject({ element: 'H', correct: true });
+
+      const res3 = await submitPractice('elements-song', {
+        mode: 'fill-blank',
+        chunkId: null,
+        results: bothEligibleLines,
+        totalMs: 2500,
+      });
+      expect(res3.mastery.recallChecks).toHaveLength(1);
+      expect(res3.mastery.recallChecks[0]).toMatchObject({ correct: 1, total: 1 });
+
+      // Case 4: Hinted mixed line still counts eligible mastered H in recallChecks denominator with 0 credit.
+      const hintedItem = makeDueItem();
+      itemsStore = { items: [hintedItem] };
+      const res4 = await submitPractice('elements-song', {
+        mode: 'fill-blank',
+        chunkId: null,
+        results: [
+          {
+            correct: true,
+            hintUsed: true,
+            chunkId: 'verse-2',
+            elements: ['H', 'O'],
+            expected: 'Hydrogen, Oxygen',
+            answered: 'Hydrogen, Oxygen',
+          },
+        ],
+        totalMs: 2500,
+      });
+      expect(res4.mastery.recallChecks).toHaveLength(1);
+      expect(res4.mastery.recallChecks[0]).toMatchObject({ correct: 0, total: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('promotes the active 8 elements after 3 standalone element-flash sessions at >=80% and advances the working set', async () => {
     const freshElementsSong = {
       ...ELEMENTS_SONG,

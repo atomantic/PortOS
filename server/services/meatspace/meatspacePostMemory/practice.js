@@ -5,7 +5,6 @@
 import { randomUUID } from 'node:crypto';
 import { getUserTimezone, userLocalToday } from '../../userTimezone.js';
 import { advanceSchedule, mergeScheduleAdvance } from '../../../lib/spacedRepetition.js';
-import { normalizeRecall } from '../../../lib/post/postMemoryText.js';
 import { saveStoredTrainingRun } from '../../postRunStore.js';
 import { loadMemoryItems, saveMemoryItems, getMemoryItem, queueMemoryWrite } from './store.js';
 import {
@@ -20,6 +19,7 @@ import {
   promoteCompletedMastery,
   pushRecent,
   recordRecallCheck,
+  resolveElementOutcomes,
   resumeTrainingAfterFailedSpotCheck,
 } from './mastery.js';
 
@@ -50,45 +50,6 @@ function recordElementOutcome(item, symbol, correct, nowIso) {
   el.lastPracticed = nowIso;
   pushRecent(el, correct);
   preserveStatMastery(el, nowIso);
-}
-
-/**
- * Resolve per-element mastery outcomes for a single question/practice result.
- * Hinted answers never promote element mastery. For multi-element sequence
- * lines, each target element is credited individually when its normalized
- * element name appears in the user's recalled text.
- */
-function resolveElementOutcomes(item, result) {
-  if (!result || result.hintUsed === true) return [];
-
-  const outcomes = new Map();
-  if (result.element) {
-    outcomes.set(result.element, Boolean(result.correct));
-  }
-
-  if (Array.isArray(result.elements) && result.elements.length > 0) {
-    const elementMap = item?.content?.elementMap;
-    const hasAnsweredText = typeof result.answered === 'string';
-    const givenWords = hasAnsweredText
-      ? new Set(normalizeRecall(result.answered).split(' ').filter(Boolean))
-      : null;
-
-    for (const sym of result.elements) {
-      if (!sym || outcomes.has(sym)) continue;
-      if (givenWords && elementMap?.[sym]?.name) {
-        const elementNameNorm = normalizeRecall(elementMap[sym].name);
-        const recalled = elementNameNorm
-          ? elementNameNorm.split(' ').every(word => givenWords.has(word))
-          : Boolean(result.correct);
-        outcomes.set(sym, recalled);
-      } else {
-        const recalled = result.answered === null && result.correct !== true ? false : Boolean(result.correct);
-        outcomes.set(sym, recalled);
-      }
-    }
-  }
-
-  return [...outcomes.entries()];
 }
 
 async function saveMemoryPracticeRun({ memoryItemId, mode, chunkId, results, totalMs, date, timestamp, exposure = false }) {
