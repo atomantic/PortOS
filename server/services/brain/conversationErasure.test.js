@@ -2,7 +2,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeerSync, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeerSync, mockTestIdentity, savedRunSources, seedRuns } from '../../lib/mockPathsDataRoot.js';
+import { PATHS } from '../../lib/fileUtils.js';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('conversation-erasure-'),
@@ -79,10 +80,12 @@ describe('deleting an imported conversation', () => {
     const name = `way-${where.length}`;
     await importConversation(`${name}-other`, [`${name}-theirs`]);
     const id = await importConversation(name, [`${name}-1`, `${name}-2`]);
-    const before = await filesNow();
+    seedRuns(PATHS.runs, ['memory-embedding-summary', 'ask']);
+    const before = await filesNow().then((paths) => paths.filter((path) => !path.startsWith('runs/')));
 
     await remove(id);
 
+    await vi.waitFor(() => expect(savedRunSources(PATHS.runs)).toEqual(['ask']));
     await vi.waitFor(async () => expect(await missingFrom(before)).toEqual(filesOf(name, `${name}-1`, `${name}-2`)));
     await settled();
     expect(await missingFrom(before)).toEqual(filesOf(name, `${name}-1`, `${name}-2`));

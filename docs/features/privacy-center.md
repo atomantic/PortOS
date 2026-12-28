@@ -94,6 +94,19 @@ Erasing imported events, purging a conversation, or deleting a mail or calendar 
 
 Your other computers clean their Daily Log, memory and memory history when the changed entry arrives. They cannot tell an erase from an edit, so conversations saved in Ask there keep the cited text until they expire after 30 days or you delete them. Pinned ones do not expire. Existing backup snapshots keep their own copies.
 
+## What other deletes remove from saved AI runs
+
+PortOS saves the prompt and answer of an AI run. These deletes also delete the saved runs made from the deleted kind of data:
+
+| Delete | Saved runs that go |
+|---|---|
+| A Brain capture, person, project, idea, admin item or memory | Every Brain run |
+| A Digital Twin document | Every document test and analysis run, and personalized taste questions |
+| A taste section reset | Taste summaries and personalized taste questions |
+| A memory purge, or an imported conversation | Memory embedding summaries |
+
+All runs of that kind go, not only those that quote the deleted record, because one prompt can quote several. The same applies when the delete arrives from another of your computers. Archiving deletes nothing, and Digital Twin test history stays. Existing backup snapshots keep their own copies.
+
 ## Security Model & Data Flow
 
 ```mermaid

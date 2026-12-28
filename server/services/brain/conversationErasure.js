@@ -9,6 +9,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { createFileWorkFence, createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { deleteMemoryAssets } from '../chatgptImport.js';
+import { purgeRunsAfterDelete } from '../privacy/runPurge.js';
 import { brainEvents, finishErasure, listErasures } from './brainStorage.js';
 import { hasLinkedRecord } from './threadLinks.js';
 
@@ -49,6 +50,8 @@ export async function eraseDeletedConversations(ids) {
       { timeoutMs: FINISHED_OUTPUT_ADMISSION_MS },
     )).catch(logFailure);
   }
+  // A long transcript is sent to a model to be summarized for its embedding.
+  if (erasures.length > 0) await purgeRunsAfterDelete('memory-embedding-summary', 'Conversation');
 }
 
 /** Follows the deletes that arrive from other machines, and finishes what an earlier run of PortOS left. */

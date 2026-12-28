@@ -13,6 +13,7 @@ import { enrichCategoryOf, withoutTextAnswers } from '../../lib/digitalTwin/enri
 import { extractVersion } from './digital-twin-meta.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { recordTombstone, clearTombstone, tombstoneTimestamp, supersedingTimestamp } from '../../lib/tombstones.js';
+import { purgeRunsAfterDelete } from '../privacy/runPurge.js';
 
 // Legacy metadata may bypass schema parsing; reject individual bad records
 // before any filename reaches the filesystem, without hiding valid neighbors.
@@ -77,7 +78,13 @@ export const editDocument = (filename, fields, edit) => withBackupAssetPublicati
   const content = edit(current);
   return doc ? updateDocumentLeased(doc.id, { content }, false) : createDocumentLeased({ ...fields, filename, content }, false);
 }));
-export const deleteDocument = (id) => withBackupAssetPublication(() => withMetaLock(() => deleteDocumentLeased(id)));
+// Both kinds of prompt quote document text. Test history is kept in its own file and stays.
+export const purgeDocumentRuns = () => purgeRunsAfterDelete(/^(digital-twin|taste-deep-question)$/, 'Digital Twin document');
+export const deleteDocument = async (id) => {
+  const deleted = await withBackupAssetPublication(() => withMetaLock(() => deleteDocumentLeased(id)));
+  if (deleted) await purgeDocumentRuns();
+  return deleted;
+};
 
 function documentWritePath(filename) {
   documentFilenameSchema.parse(filename);

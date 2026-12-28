@@ -9,6 +9,8 @@ export async function finishMemoryPurge(id, removed) {
   await removeByMetadata('memoryId', id);
   const { eraseSourceIds } = await import('../askConversations.js');
   await eraseSourceIds([askSourceId('memory', id)]);
+  const { purgeRunsAfterDelete } = await import('../privacy/runPurge.js');
+  await purgeRunsAfterDelete('memory-embedding-summary', 'Memory');
 
   console.log(`🧠 Memory purged: ${id}`);
   cosEvents.emit('memory:deleted', { id, hard: true });

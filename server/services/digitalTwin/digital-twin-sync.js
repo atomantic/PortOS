@@ -358,11 +358,16 @@ export async function applyDigitalTwinRemote(remoteData) {
       );
     }
   }
-  const { readTasteMemory, readTasteSections, publishMergedTasteDocument } = await import('../taste-questionnaire.js');
+  const { readTasteMemory, readTasteSections, publishMergedTasteDocument, purgeTasteAnswerRuns } = await import('../taste-questionnaire.js');
   const tasteBefore = await readTasteMemory();
   const sectionsBefore = await readTasteSections();
   const tasteChanged = await applyTaste(remoteData.taste);
   count += tasteChanged;
+  // A newer `resetAt` is a section reset made on another machine.
+  if (tasteChanged && Object.entries(await readTasteSections())
+    .some(([id, section]) => section?.resetAt && section.resetAt !== sectionsBefore?.[id]?.resetAt)) {
+    await purgeTasteAnswerRuns();
+  }
   // Observed evidence (Phase 7): regenerated derived records — body is LWW on
   // derivedAt; taste also preserves the newest user-triggered AI interpretation.
   count += await applyTasteObserved(remoteData.tasteObserved);
@@ -371,6 +376,7 @@ export async function applyDigitalTwinRemote(remoteData) {
   // The meta lock (inside the backup lease, the order document writes use) keeps
   // a local edit from landing between the stamp comparison and the body write,
   // where the peer's older body would replace it under the local newer stamp.
+  let reaped = 0;
   const applyMetaAndDocuments = () => withMetaLock(async () => {
     // Load before copying: a missing meta file is rebuilt from local markdown,
     // and must not manufacture defaults for the peer's not-yet-published files.
@@ -392,7 +398,8 @@ export async function applyDigitalTwinRemote(remoteData) {
       await restoreReplacedDocuments(replaced);
       throw err;
     }
-    documentCount += await reapTombstonedDocuments(suppressedDocuments(await loadMeta()));
+    reaped = await reapTombstonedDocuments(suppressedDocuments(await loadMeta()));
+    documentCount += reaped;
     return { documentCount, documentReceived: written.includes('AESTHETICS.md') };
   });
   count += await withBackupAssetPublication(async () => {
@@ -406,6 +413,11 @@ export async function applyDigitalTwinRemote(remoteData) {
       });
     }
     return documentsChanged;
+  }).finally(async () => {
+    // Once per sync, and also when a later step fails: a retry finds no file left to remove.
+    if (reaped === 0) return;
+    const { purgeDocumentRuns } = await import('./digital-twin-documents.js');
+    await purgeDocumentRuns();
   });
 
   if (isPlainObject(remoteData.autobiography)) {

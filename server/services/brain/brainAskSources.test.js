@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   const { makePathsProxy, lazyTempDataRoot } = await import('../../lib/mockPathsDataRoot.js');
@@ -8,8 +8,12 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
 vi.mock('../instanceIdentity.js', async () => (await import('../../lib/mockPathsDataRoot.js')).mockTestIdentity());
 vi.mock('../instances.js', async () => (await import('../../lib/mockPathsDataRoot.js')).mockNoPeers());
 
-import { cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
-import { createIdea, createInboxLog, createProject, deleteIdea, deleteInboxLog, deleteProject, updateIdea } from './brainStorage.js';
+import { cleanupTempDataRoots, savedRunSources, seedRuns } from '../../lib/mockPathsDataRoot.js';
+import { PATHS } from '../../lib/fileUtils.js';
+import {
+  createAdminItem, createIdea, createInboxLog, createMemoryEntry, createPerson, createProject,
+  deleteAdminItem, deleteIdea, deleteInboxLog, deleteMemoryEntry, deletePerson, deleteProject, updateIdea,
+} from './brainStorage.js';
 import { applyRemoteChanges } from './brainSync.js';
 import { createGoal, deleteGoal } from '../identity/goals.js';
 import { applyGoalsRemote } from '../dataSync/categories/goals.js';
@@ -96,5 +100,54 @@ describe('Ask history erasure for deleted Brain records and goals', () => {
     await vi.waitFor(() => expect(errorLog.mock.calls.filter(([m]) => m.startsWith('❌ Ask source erase'))).toHaveLength(2));
     expect(errorLog.mock.calls.flat().join(' ')).not.toContain('private words');
     errorLog.mockRestore();
+  });
+});
+
+describe('saved AI runs of deleted Brain records', () => {
+  const OTHER = ['ask', 'digital-twin'];
+  const seed = () => seedRuns(PATHS.runs, ['brain-brain-classifier', 'brain-brain-daily-digest', ...OTHER]);
+  const purged = () => vi.waitFor(() => expect(savedRunSources(PATHS.runs)).toEqual(OTHER));
+  const untouched = () => expect(savedRunSources(PATHS.runs)).toHaveLength(4);
+
+  it.each([
+    ['capture', () => createInboxLog({ capturedText: 'made-up capture' }), deleteInboxLog],
+    ['person', () => createPerson({ name: 'Example Person' }), deletePerson],
+    ['project', () => createProject({ name: 'Made-up project', nextAction: 'step' }), deleteProject],
+    ['idea', () => createIdea({ title: 'Made-up idea' }), deleteIdea],
+    ['admin item', () => createAdminItem({ title: 'Made-up chore' }), deleteAdminItem],
+    ['memory', () => createMemoryEntry({ title: 'Made-up memory', content: 'words' }), deleteMemoryEntry],
+  ])('purges every Brain run when a %s is deleted', async (kind, create, remove) => {
+    const record = await create();
+    seed();
+    await remove(record.id);
+    await purged();
+  });
+
+  it('purges for a delete from another machine, not for synced upserts or an archive', async () => {
+    const idea = await createIdea({ title: 'Synced idea' });
+    const later = new Date(Date.now() + 60_000).toISOString();
+    seed();
+    await updateIdea(idea.id, { archived: true });
+    await applyRemoteChanges([{ op: 'update', type: 'ideas', id: idea.id, record: { ...idea, title: 'Renamed', updatedAt: later }, originInstanceId: 'peer-instance' }]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    untouched();
+
+    const newer = new Date(Date.now() + 120_000).toISOString();
+    await applyRemoteChanges([{ op: 'delete', type: 'ideas', id: idea.id, record: { updatedAt: newer }, originInstanceId: 'peer-instance' }]);
+    await purged();
+  });
+
+  it('keeps the delete when the purge fails, and logs only the error code', async () => {
+    const idea = await createIdea({ title: 'Made-up idea' });
+    // A file where the runs folder should be: listing it fails.
+    await rm(PATHS.runs, { recursive: true, force: true });
+    await writeFile(PATHS.runs, 'not a folder');
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(deleteIdea(idea.id)).resolves.toBe(true);
+    await vi.waitFor(() => expect(errorLog).toHaveBeenCalledWith('❌ Run purge failed after a Brain delete: ENOTDIR'));
+
+    errorLog.mockRestore();
+    await rm(PATHS.runs, { force: true });
   });
 });

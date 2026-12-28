@@ -10,7 +10,7 @@
 import { getAIToolkitInstance } from '../../lib/aiToolkitState.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { purgeRunsDirectoryBySource } from '../../lib/aiToolkit/internal/runStore.js';
-import { PATHS } from '../../lib/paths.js';
+import { PATHS } from '../../lib/fileUtils.js';
 
 export async function purgeStoredRunsBySource(sourceMatcher, options = {}) {
   const toolkitRunner = getAIToolkitInstance()?.services?.runner;
@@ -21,4 +21,13 @@ export async function purgeStoredRunsBySource(sourceMatcher, options = {}) {
   return purgeRunsDirectoryBySource(runsPath, sourceMatcher, {
     withAssetPublication: withBackupAssetPublication,
   });
+}
+
+/**
+ * Purge the runs made from data whose delete has already committed. A failure is logged by error code only (a
+ * message can quote a path or record text) and never fails the delete.
+ */
+export async function purgeRunsAfterDelete(sourceMatcher, label) {
+  await purgeStoredRunsBySource(sourceMatcher)
+    .catch((err) => console.error(`❌ Run purge failed after a ${label} delete: ${err.code || err.name}`));
 }
