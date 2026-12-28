@@ -20,6 +20,8 @@ import { findSurvivingTrainer } from '../lib/heavyJobClaim.js';
 import { listJobs } from './mediaJobQueue/index.js';
 import { collectActiveCleanBasenames } from './imageCleanTmpGc.js';
 import { collectActiveFederatedAssetBasenames } from './federatedMedia/assetStore.js';
+import { isSoftwareJobRunning } from './softwareJobLock.js';
+import { isSuperColliderSetupRunning } from './superColliderRuntime.js';
 import { isUpdateControlTracked } from './updateControlActivity.js';
 
 const IDLE = { busy: false, reason: null };
@@ -91,6 +93,22 @@ export async function modelTestsBusy({ running = null } = {}) {
     busy: true,
     reason: 'A capability sandbox test is running and it is still working in its sandbox — purge once it finishes.'
   };
+}
+
+export function supercolliderBusy() {
+  if (isSoftwareJobRunning('supercollider') || isSuperColliderSetupRunning()) {
+    return {
+      busy: true,
+      reason: 'A SuperCollider setup or rebuild is running — purge once it finishes.',
+    };
+  }
+  if (listJobs({ kind: 'supercollider' }).some(job => job.status === 'queued' || job.status === 'running')) {
+    return {
+      busy: true,
+      reason: 'A SuperCollider render is queued or running — purge once it finishes.',
+    };
+  }
+  return IDLE;
 }
 
 // Older installs may still have a detached trainer writing to these directories.

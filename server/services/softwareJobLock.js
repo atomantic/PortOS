@@ -14,6 +14,10 @@ function busy(job) {
   });
 }
 
+export function isSoftwareJobRunning(id) {
+  return jobs.has(id);
+}
+
 export function assertSoftwareJobAvailable(id, { usesHomebrew = false } = {}) {
   const existing = jobs.get(id) ?? (usesHomebrew ? homebrewJob : null);
   if (existing) throw busy(existing);
