@@ -96,6 +96,16 @@ describe('wipe definitions', () => {
     expect(edges(shape)).toBeGreaterThan(0);
     expect(edges(pattern)).toBe(0);
   });
+
+  it('steps the two pictures upward, holds the split, then rolls the blanking bar out of frame', () => {
+    const aspect = 4 / 3;
+    const definition = wipeDefinition('sync-roll', aspect);
+    const column = p => Array.from({ length: 100 }, (_, y) => _wipePixel(definition, { u: 0.5, v: (y + 0.5) / 100, p, aspect }));
+    for (const [p, topRows] of [[0.1, 93], [0.2, 71], [0.4, 42], [0.75, 42], [0.9, 15]]) {
+      expect(column(p)).toEqual([...Array(topRows).fill('out'), ...Array(4).fill('black'), ...Array(96 - topRows).fill('in')]);
+    }
+    expect(column(0.96)).toEqual(Array(100).fill('in'));
+  });
 });
 
 describe('varyWipes', () => {
@@ -119,7 +129,7 @@ describe.skipIf(!ffmpeg)('the final render paints the definition', () => {
   // Wide enough that the mask grid (a quarter of the width) resolves the narrow blinds.
   const [W, H, N] = [320, 180, 6];
   const classify = (r, g, b) => (r > 128 && g < 100 ? 'out' : b > 128 && g < 100 ? 'in' : g > 128 ? 'edge' : r + g + b < 120 ? 'black' : '?');
-  it.each(['iris', 'paw', 'blinds-v', 'push-left', 'card-flip'])('%s', (style) => {
+  it.each(['iris', 'paw', 'blinds-v', 'push-left', 'card-flip', 'sync-roll'])('%s', (style) => {
     const filters = musicVideoWipeFilter({ style, frames: N, color: '00ff00' }, { width: W, height: H, fps: FPS, outgoing: 'o0', incoming: 'i0', out: 'o', key: 't' });
     const graph = ['[0:v]format=yuv420p[o0]', '[1:v]format=yuv420p[i0]', ...filters, '[o]format=rgb24[r]'].join(';');
     const raw = execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error',
@@ -127,6 +137,11 @@ describe.skipIf(!ffmpeg)('the final render paints the definition', () => {
       '-filter_complex', graph, '-map', '[r]', '-f', 'rawvideo', '-'], { maxBuffer: 1e9 });
     // The wipe adds no frames: the incoming shot keeps its length.
     expect(raw.length / (W * H * 3)).toBe(FPS);
+    // The four-percent bar is narrower than the boundary exclusion below.
+    if (style === 'sync-roll') {
+      const middle = ((2 * H + Math.floor(0.44 * H)) * W + W / 2) * 3;
+      expect(classify(...raw.subarray(middle, middle + 3))).toBe('black');
+    }
     const definition = wipeDefinition(style, W / H);
     const want = (k, x, y) => _wipePixel(definition, { u: (x + 0.5) / W, v: (y + 0.5) / H, p: k < N ? wipeProgress(k, N) : 1, aspect: W / H, edged: true });
     let checked = 0;

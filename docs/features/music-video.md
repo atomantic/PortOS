@@ -134,6 +134,10 @@ effects and titles. Draft excerpts may hold or skip missing shots. A later excer
 of the same cut replaces an earlier one unless it is the production proof or prototype, has review notes, or a review still names it. A final render
 refuses a clip shorter than its shot.
 
+For a tape effect that changes during a shot, use **Signal loss** in the
+shot's effects. The [analog picture guide](film.md#analog-picture-and-signal-loss)
+covers the shared CRT presets, aperture, timing and wipe controls.
+
 See [HTML compositions](../HTML_COMPOSITIONS.md).
 
 ## Code behind the shots

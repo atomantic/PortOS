@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import {
-  cabinLine, closeShotEditor, gradedStage, kodakTile, open, openFilm, openPanel, openPromptTools, savedWork, shotEditor, slotsSaved, stepShot, visualPrompt,
+  cabinLine, closeShotEditor, gradedStage, kodakTile, open, openFilm, openPanel, openPromptTools, savedWork, settleFilm, shotEditor, slotsSaved, stepShot, visualPrompt,
 } from '../test/filmPageMocks.jsx';
 import { saveWritersRoomFinishing } from '../services/apiFilm.js';
 import { filmLookPreset } from '../lib/filmLook.js';
@@ -38,6 +38,62 @@ describe('Film look and start/mid/end shot effects', () => {
     }), { silent: true }));
     await slotsSaved();
   };
+
+  it('keeps the outgoing picture in a Sync roll when Field stack starts on the first incoming frame', async () => {
+    const shots = {
+      pier: { wipeOut: { style: 'sync-roll', lengthSec: 0.5 } },
+      cabin: { glitches: [{ atSec: 0, style: 'field-stack' }] },
+    };
+    const activeDraftBody = 'EXT. PIER - DAY\n\n[[SHOT pier 4s]]\n[[TAKE pier.png]]\nA boat drifts.\n\nINT. CABIN - DAY\n\n[[SHOT cabin 3s]]\n[[TAKE cabin.png]]\nA door opens.';
+    // Trace the first picture copied into each canvas, including the wipe's two offscreen buffers.
+    const first = new WeakMap();
+    const spies = [
+      vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true),
+      vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(320),
+      vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(180),
+      vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 320, height: 180 }),
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function () {
+        return {
+          fillRect() {}, save() {}, restore() {}, setTransform() {}, translate() {}, scale() {}, rotate() {},
+          drawImage: (source) => { if (!first.has(this)) first.set(this, source); },
+        };
+      }),
+    ];
+    try {
+      open('/film/example/shot/cabin', savedWork({ finishing: { shots } }, { activeDraftBody }));
+      const glitch = await screen.findByTestId('animatic-glitch');
+      await settleFilm();
+      const wipe = screen.getByTestId('animatic-wipe');
+      expect(glitch.style.visibility).toBe('visible');
+      expect(first.get(glitch)).toBe(wipe);
+      expect(first.get(first.get(wipe)).src).toMatch(/pier\.png$/);
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
+
+  it('centers three editable signal faults on the Film shot and keeps their timing when switching a style', async () => {
+    let rev = 0;
+    saveWritersRoomFinishing.mockImplementation(async (_id, _draftId, { filmLook, shots }) => ({
+      revision: `f${++rev}`, filmLook, shots,
+    }));
+    await openFilm(savedWork());
+    openPanel('shots');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit effects for shot 1' }));
+    const drawer = shotEditor();
+    fireEvent.click(drawer.getByRole('button', { name: 'Signal loss' }));
+    const glitches = [
+      { atSec: 1.5, style: 'sync-fold', lengthSec: 0.25, strength: 0.6 },
+      { atSec: 1.75, style: 'field-stack', lengthSec: 0.5, strength: 0.9 },
+      { atSec: 2.25, style: 'chroma-unlock', lengthSec: 0.25, strength: 0.65 },
+    ];
+    await savedPier({ glitches });
+    const style = drawer.getByLabelText('Effect 2 style');
+    expect(style).toHaveAccessibleDescription(/same shot wraps vertically/);
+    fireEvent.change(style, { target: { value: 'raster-contour' } });
+    await savedPier({ glitches: [glitches[0], { ...glitches[1], style: 'raster-contour' }, glitches[2]] });
+    expect(style).toHaveAccessibleDescription(/bend the scanlines/);
+  });
 
   it('edits the selected shot’s entry, middle and exit from Shots and keeps them in sync with the Stage and Effects panel', async () => {
     let rev = 0;

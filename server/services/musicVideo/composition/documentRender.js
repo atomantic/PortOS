@@ -256,9 +256,10 @@ function sceneLyricAnchor(project, scene) {
 export function buildDocumentData(project, { media = new Map(), frame, clock, songDurationSec, generated = false }) {
   const song = musicVideoSongDocument(project);
   const analysis = project?.audioAnalysis || {};
+  const cameras = project?.cameras;
   // Each cut's wipe, on the scene it runs into (from that scene's first frame).
   const wipeInto = new Map(sceneWipeCuts(project?.scenes || [], clock.fps, {
-    endSec: songDurationSec, planned: plannedTransitions(project?.productionReview?.draft?.storyboard),
+    endSec: songDurationSec, planned: plannedTransitions(project?.productionReview?.draft?.storyboard), cameras,
   }).map((cut) => [cut.toSceneId, {
     style: cut.style, frames: cut.frames, lengthSec: round3(cut.frames / clock.fps), cutFrame: cut.cutFrame, fromSceneId: cut.fromSceneId, color: cut.color ? `#${cut.color}` : null,
   }]));
@@ -324,7 +325,6 @@ export function buildDocumentData(project, { media = new Map(), frame, clock, so
   const songDocument = buildSongDocument(project);
   const effectScenes = (project.scenes || []).map(scene => isEndFrameImageEffect(scene?.imageEffect) && !media.get(scene.sceneId)?.end
     ? { ...scene, imageEffect: null } : scene);
-  const cameras = project?.cameras;
   const sections = sceneTransitionSections(effectScenes, clock.fps, { endSec: songDurationSec, cameras });
   const effectFrames = groupedEffectFrames(mergeGlitchFrames(transitionGlitchFrames(sections, { totalFrames: clock.frames }),
     sceneImageEffectGlitchFrames(effectScenes, clock.fps, { layered: true, endSec: songDurationSec, cameras }),

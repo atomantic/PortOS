@@ -9,7 +9,6 @@ import EndingCanvas from './EndingCanvas.jsx';
 import PreviewVideo from './PreviewVideo.jsx';
 import { sceneFrameFit, sceneMirrorStyle } from './scene/SceneFrameFit.jsx';
 import TransitionGlitch from './TransitionGlitch.jsx';
-import WipeOverlay from './WipeOverlay.jsx';
 import ExactDocumentFrame from './document/ExactDocumentFrame.jsx';
 import { DocumentFootageMove, DocumentTemplateFinish } from './document/DocumentTemplateLayers.jsx';
 import DocumentTemplateCanvas from './document/DocumentTemplateCanvas.jsx';
@@ -387,7 +386,6 @@ export default function AnimaticStage({ project, playback, nativeData, blender, 
   const lookFrame = Math.round((outro.active ? songEndSec + outro.t : cold.active ? cold.time - cold.seconds : time) * fps);
   const lookPlaying = playing || cold.active || (outro.active && !outro.paused && outro.t < outro.seconds);
   const glitchEndSec = cold.active ? cold.seconds : film ? filmEndSec : Number(project.audioAnalysis?.durationSec) || null;
-  const wipeEndSec = cold.active ? cold.seconds : Number(project.audioAnalysis?.durationSec) || null;
   const figureStyle = nativeDrawing ? { aspectRatio: `${nativeData.render.width} / ${nativeData.render.height}` } : filmFrame || undefined;
 
   return (
@@ -405,15 +403,10 @@ export default function AnimaticStage({ project, playback, nativeData, blender, 
         {documentVariant && !nativeDrawing && !outro.active && (
           <DocumentTemplateFinish project={project} audioRef={clock.ref} time={clock.time} fps={ANIMATIC_FPS} />
         )}
-        {/* The shots' VHS glitches on their cuts, on the frames the final render repaints. */}
+        {/* Apply timed effects to the wipe composite. A Blender film draws no wipes. */}
         {(!nativeDrawing || cold.active) && (
           <TransitionGlitch scenes={clock.scenes} cameras={project.cameras} figureRef={figureRef} audioRef={clock.ref} time={clock.time}
-            layered={layered && !film} endSec={glitchEndSec} fps={fps} />
-        )}
-        {/* The shots' wipes on their cuts, on the frames the final render paints them. A film's cut draws none. */}
-        {!film && (!nativeDrawing || cold.active) && (
-          <WipeOverlay scenes={clock.scenes} figureRef={figureRef} audioRef={clock.ref} time={clock.time} planned={planned}
-            endSec={wipeEndSec} fps={ANIMATIC_FPS} />
+            layered={layered && !film} endSec={glitchEndSec} fps={fps} planned={planned} wipeFps={film ? null : ANIMATIC_FPS} />
         )}
         {!cold.active && !lyricLayerSteady && lyricLayer.overlay}
         {outro.active && <EndingCanvas parts={endingPlan} stats={outro.stats} t={outro.t} />}

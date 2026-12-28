@@ -1,5 +1,6 @@
 import { selectXsShrinkClass as FIELD } from '../controlClasses.js';
 import { useState } from 'react';
+import { SIGNAL_EFFECT_HINTS } from '../../../lib/musicVideoShotEffects.js';
 import {
   MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_GROUPS, MUSIC_VIDEO_TRANSITION_GROUP_LABELS, MUSIC_VIDEO_TRANSITION_LABELS,
 } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
@@ -41,6 +42,7 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
           // Absent inherits the camera. Null is Off and stays off.
           const inherited = scene[glitchKey] === undefined && !wipe && MUSIC_VIDEO_TRANSITIONS.includes(defaults?.[glitchKey]) ? defaults[glitchKey] : null;
           const value = wipe ? wipe.style : explicit || inherited || '';
+          const hint = SIGNAL_EFFECT_HINTS[value];
           const pick = (style) => {
             // A cut has a glitch or a wipe: choosing one clears the other when it is set.
             if (MUSIC_VIDEO_WIPES.includes(style)) {
@@ -56,7 +58,8 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
             <span key={side} className="flex min-w-0 flex-wrap items-center gap-1">
               <label htmlFor={fieldId(`glitch-${side}`)} className={value ? 'text-port-accent' : 'text-port-text-muted'}>{label}</label>
               {inherited && <span className="text-port-text-muted">from camera</span>}
-              <select id={fieldId(`glitch-${side}`)} value={value} disabled={disabled} title={title} onChange={(e) => pick(e.target.value)} className={FIELD}>
+              <select id={fieldId(`glitch-${side}`)} value={value} disabled={disabled} title={title} onChange={(e) => pick(e.target.value)} className={FIELD}
+                aria-describedby={hint ? fieldId(`glitch-${side}-hint`) : undefined}>
                 <option value="">Off</option>
                 {Object.entries(MUSIC_VIDEO_TRANSITION_GROUPS).map(([group, styles]) => (
                   <optgroup key={group} label={MUSIC_VIDEO_TRANSITION_GROUP_LABELS[group]}>
@@ -91,6 +94,7 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
                   )}
                 </>
               )}
+              {hint && <span id={fieldId(`glitch-${side}-hint`)} className="basis-full text-port-text-muted">{hint}</span>}
             </span>
           );
         })}

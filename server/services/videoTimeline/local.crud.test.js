@@ -317,6 +317,8 @@ describe('updateProject — a clips-only save cannot drop any optional clip fiel
     cutEffect: { style: 'dissolve' },
     transitionIn: 'vhs-glitch',
     transitionOut: 'vhs-tracking',
+    wipeIn: { style: 'sync-roll' },
+    wipeOut: { style: 'iris', color: '#123456' },
     glitches: [{ atSec: 1, style: 'shutter' }],
   }))('refuses it for a clip carrying %s, changing nothing', async (field, value) => {
     seedLane({ [field]: value });

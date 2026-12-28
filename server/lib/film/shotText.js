@@ -122,14 +122,14 @@ export function splitShotText(effect, firstSec) {
  * A field a half does not get is `undefined`, so spreading a half over the shot clears it.
  */
 export function splitShotEffects(effects, firstSec) {
-  const { transitionIn, transitionOut, wipeOut, cutEffect, textEffect } = effects;
+  const { transitionIn, transitionOut, wipeIn, wipeOut, cutEffect, textEffect } = effects;
   const glitches = Array.isArray(effects.glitches) ? effects.glitches : [];
   const earlier = glitches.filter((glitch) => glitch.atSec < firstSec);
   const later = glitches.filter((glitch) => glitch.atSec >= firstSec)
     .map((glitch) => ({ ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 }));
   const [firstText, secondText] = splitShotText(textEffect, firstSec);
   return [
-    { transitionIn, transitionOut: undefined, wipeOut: undefined, cutEffect: undefined, glitches: earlier.length ? earlier : undefined, textEffect: firstText },
-    { transitionIn: undefined, transitionOut, wipeOut, cutEffect, glitches: later.length ? later : undefined, textEffect: secondText },
+    { transitionIn, transitionOut: undefined, wipeIn, wipeOut: undefined, cutEffect: undefined, glitches: earlier.length ? earlier : undefined, textEffect: firstText },
+    { transitionIn: undefined, transitionOut, wipeIn: undefined, wipeOut, cutEffect, glitches: later.length ? later : undefined, textEffect: secondText },
   ];
 }

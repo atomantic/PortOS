@@ -128,6 +128,67 @@ describe.skipIf(!canRun)('film look runtime in Chrome', () => {
     } finally { await page.close(); }
   }, 30000);
 
+  it('holds a rounded 4:3 crop during playback and scales scanline pitch with the picture height', async () => {
+    const width = 960, height = 540;
+    const page = await browser.newPage({ viewport: { width, height } });
+    try {
+      const look = { tubeAperture: 1 };
+      const white = '<div style="position:fixed;inset:0;background:white"></div>';
+      await page.setContent(html(`<script>${filmLookRuntimeSource(look)}</script>`, white + composition));
+      await page.evaluate(() => globalThis.__portosFilmLook.playback(true));
+      const read = async () => sharp(await page.screenshot()).greyscale().raw().toBuffer();
+      const matte = await read();
+      // The centered window spans x=185..775, y=49..491 with a soft radius at the corners.
+      const lit = (x, y) => matte[y * width + x] > 127;
+      expect([170, 200, 760, 790].map(x => lit(x, 270))).toEqual([false, true, true, false]);
+      expect([30, 60, 480, 510].map(y => lit(480, y))).toEqual([false, true, true, false]);
+      expect(lit(186, 50)).toBe(false);
+      await page.evaluate(next => globalThis.__portosFilmLook.apply(next), { ...look, scanlines: 1, scanPitch: 12 });
+      const raster = await read();
+      const row = y => raster[y * width + 480];
+      expect(row(274) - row(271)).toBeGreaterThan(100);
+      for (let y = 270; y < 282; y++) expect(row(y + 6)).toBe(row(y));
+      expect(raster[270 * width + 120]).toBe(0);
+      // A uniform source isolates the bow in the raster itself. Compare
+      // columns inside the matte, clear of its feathered edges.
+      const bowedRows = image => Array.from({ length: 100 }, (_, i) => (85 + i) * width)
+        .filter(i => Math.abs(image[i + 220] - image[i + 480]) > 100).length;
+      expect(bowedRows(raster)).toBe(0);
+      await page.evaluate(next => globalThis.__portosFilmLook.apply(next), { ...look, scanlines: 1, scanPitch: 12, curvature: 0.65 });
+      expect(bowedRows(await read())).toBeGreaterThan(10);
+      await page.evaluate(next => {
+        document.querySelector('div').style.background = 'black';
+        globalThis.__portosFilmLook.apply(next);
+      }, { ...look, scanlines: 1, curvature: 0.65, vignette: 0.7 });
+      expect((await read()).some(value => value > 1)).toBe(false);
+    } finally { await page.close(); }
+  });
+
+  it('keeps the five tube palettes distinct on a neutral patch', async () => {
+    const page = await browser.newPage({ viewport: { width, height } });
+    try {
+      await page.setContent(html(`<script>${filmLookRuntimeSource()}</script>`, '<div style="position:fixed;inset:0;background:#888"></div>'));
+      const sample = async (id) => {
+        await page.evaluate(look => globalThis.__portosFilmLook.apply(look), filmLookPreset(id));
+        const pixels = await page.screenshot({ clip: { x: 162, y: 78, width: 60, height: 60 } });
+        return (await sharp(pixels).removeAlpha().stats()).channels.map(c => c.mean);
+      };
+      const [r, g, b] = await sample('crt-midnight');
+      expect(b).toBeGreaterThan(2 * g);
+      expect(g).toBeGreaterThan(r);
+      const [amber, green, blue] = await sample('crt-tungsten');
+      expect(green).toBeGreaterThan(amber);
+      expect(amber).toBeGreaterThan(blue);
+      const [red, cyan, sky] = await sample('crt-daylight');
+      expect(red).toBeLessThan(cyan);
+      expect(cyan).toBeLessThan(sky);
+      const [iceRed, iceGreen] = await sample('crt-ice');
+      expect(iceGreen - iceRed).toBeGreaterThan(cyan - red);
+      const [cherry, mid, violet] = await sample('crt-cherry');
+      expect(Math.min(cherry, violet)).toBeGreaterThan(mid);
+    } finally { await page.close(); }
+  });
+
   it('keeps motion overlays above max-z-index lyrics and out of hit testing while reusing their tiles', async () => {
     const page = await browser.newPage({ viewport: { width, height } });
     const errors = [];

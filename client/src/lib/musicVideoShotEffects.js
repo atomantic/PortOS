@@ -18,6 +18,15 @@ import { MUSIC_VIDEO_WIPE_LABELS, MUSIC_VIDEO_WIPES } from '../../../server/lib/
 export const SHOT_EFFECT_SLOTS = Object.freeze(['start', 'mid', 'end']);
 export const SHOT_EFFECT_SLOT_LABELS = Object.freeze({ start: 'Start', mid: 'Mid-shot', end: 'End' });
 
+export const SIGNAL_EFFECT_HINTS = Object.freeze({
+  'sync-fold': 'Rows bend sideways in a traveling S curve.',
+  'field-stack': 'The same shot wraps vertically across a moving black bar.',
+  'chroma-unlock': 'Colors split and shadows invert above a band of static.',
+  'raster-contour': 'Bright areas bend the scanlines around the subject.',
+  'beam-slit': 'The picture narrows to a blue vertical slit and opens again.',
+  'sync-roll': 'The incoming shot rolls up under a black bar and pauses halfway. The outgoing shot holds on its last frame.',
+});
+
 /**
  * Every effect option, `{ id, label, slots }`: the glitch styles play at any
  * slot, a wipe at a shot's start or end, a cut effect only at its end, an

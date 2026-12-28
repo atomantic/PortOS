@@ -389,13 +389,14 @@ describe('ShotTimeline', () => {
     fireEvent.pointerUp(body, { clientX: 125, pointerId: 2 });
     // Selecting it cues the player just before it, without playing.
     expect(onPreview).toHaveBeenLastCalledWith(5.25, false);
+    expect(screen.getByLabelText('Effect 1 style').closest('li')).toHaveAttribute('aria-current', 'true');
     const styles = screen.getByRole('group', { name: 'Style of effect 1' });
     expect(within(styles).getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual([
       'VHS and tape', 'Light leaks and film', 'Camera and optics', 'CRT display',
     ]);
-    const other = within(styles).getAllByRole('button', { pressed: false })[0];
+    const other = within(styles).getByRole('button', { name: 'Beam slit', pressed: false });
     fireEvent.click(other);
-    expect(onEditShot).toHaveBeenLastCalledWith('s2', { glitches: [{ atSec: 2, style: expect.not.stringMatching(/^gate-jump$/), lengthSec: 1 }] });
+    expect(onEditShot).toHaveBeenLastCalledWith('s2', { glitches: [{ atSec: 2, style: 'beam-slit', lengthSec: 1 }] });
     expect(onPreview).toHaveBeenCalledTimes(2);
     // Play from a playhead outside the loop starts the loop; Space does the same as the button.
     fireEvent.keyDown(window, { code: 'Space', key: ' ' });
@@ -420,11 +421,12 @@ describe('ShotTimeline', () => {
     render(<ShotTimeline project={project} shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} effectOptions={{}} onEditShot={onEditShot}
       onPreview={() => {}} songClock={() => ({ t: 6, playing: false })} libraryEl={panel} />);
     const addButtons = within(panel).getAllByRole('button', { name: /^Add .+ at the playhead$/ });
-    expect(addButtons).toHaveLength(23);
+    expect(addButtons).toHaveLength(28);
     expect(within(panel).getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual([
       'VHS and tape', 'Light leaks and film', 'Camera and optics', 'CRT display',
     ]);
-    const add = addButtons[0];
+    const add = within(panel).getByRole('button', { name: 'Add Field stack at the playhead' });
+    expect(add).toHaveAccessibleDescription(/same shot wraps vertically/);
     await waitFor(() => expect(add).toBeEnabled());
     const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
     const ctxSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
@@ -445,7 +447,7 @@ describe('ShotTimeline', () => {
     }
     expect(within(panel).getByText(/to Shot s2 at the playhead/)).toBeInTheDocument();
     fireEvent.click(add);
-    expect(onEditShot).toHaveBeenCalledWith('s2', { glitches: [{ atSec: 2, style: expect.any(String) }] });
+    expect(onEditShot).toHaveBeenCalledWith('s2', { glitches: [{ atSec: 2, style: 'field-stack' }] });
     expect(within(panel).getByRole('region', { name: 'Effects of Shot s2' })).toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: /^Add .+ at the playhead$/ })).toBeNull();
     fireEvent.click(within(panel).getByRole('button', { name: 'Back to the effects library' }));

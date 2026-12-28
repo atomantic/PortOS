@@ -4,7 +4,7 @@ import { filmChapterCutPlan } from './filmChapterCut.js';
 import { planTimelineFinish } from '../videoTimeline/finish.js';
 import { moveFilmTakeFirst } from '../../lib/film/filmScript.js';
 import { filmLookPreset } from '../../lib/film/filmLook.js';
-import { timelineFinishingSchema } from '../../lib/video/videoTimelineValidation.js';
+import { timelineFinishingSchema, updateBodySchema } from '../../lib/video/videoTimelineValidation.js';
 
 const body = [
   '[[CHAPTER start | Start]]', 'INT. ROOM', '[[SHOT room 3s]]', '[[TAKE room.png]]', 'Ready.',
@@ -189,7 +189,22 @@ it('paints a prepared shot\'s glitch one second into the shot, and the frame mov
 
 it('prepares a shot with no effects as a segment with none', () => {
   const cut = filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, history);
-  for (const segment of cut.segments) for (const key of ['cutEffect', 'transitionIn', 'transitionOut', 'glitches']) expect(segment).not.toHaveProperty(key);
+  for (const segment of cut.segments) for (const key of ['cutEffect', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches']) expect(segment).not.toHaveProperty(key);
+});
+
+it('keeps both wipe choices through a timeline edit and plays the outgoing choice only on a real cut', () => {
+  const wipeOut = { style: 'sync-roll', lengthSec: 0.75 };
+  const wipeIn = { style: 'iris', color: '#FF8844' };
+  const shots = { room: { wipeOut }, street: { wipeIn } };
+  const finished = { ...work, drafts: [{ ...draft, finishing: { revision: 'f6', shots } }] };
+  const { segments } = filmChapterCutPlan(finished, body, { ...snapshot, target: 'film' }, history);
+  const saved = updateBodySchema.parse({ segments }).segments;
+  expect(saved).toMatchObject([{ type: 'still', wipeOut }, { type: 'clip', wipeIn }]);
+  const plan = (lane) => planTimelineFinish(lane, { fps: 24, width: 320, height: 180 });
+  const [room, street] = saved;
+  expect(plan([{ ...room, duration: 3 }, street]).wipes).toMatchObject([{ style: 'sync-roll', frames: 18, cutFrame: 72 }]);
+  expect(plan([street]).wipes).toBeUndefined();
+  expect(() => updateBodySchema.parse({ segments: [{ ...street, wipeIn: { ...wipeIn, lengthSec: 4 } }] })).toThrow();
 });
 
 it('places anchored cues at their shots, stops a cue early with a fade, and keeps only the cues inside a chapter', () => {

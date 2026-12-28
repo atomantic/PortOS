@@ -31,7 +31,7 @@ import { sumExpr } from '../ffmpegExpr.js';
 export const MUSIC_VIDEO_WIPE_GROUPS = Object.freeze({
   shapes: Object.freeze(['iris', 'star', 'heart', 'diamond', 'paw', 'bone']),
   patterns: Object.freeze(['blinds-h', 'blinds-v', 'checker', 'clock', 'barn-doors']),
-  moves: Object.freeze(['push-left', 'push-right', 'push-up', 'push-down', 'card-flip', 'spin-in']),
+  moves: Object.freeze(['push-left', 'push-right', 'push-up', 'push-down', 'card-flip', 'spin-in', 'sync-roll']),
 });
 
 export const MUSIC_VIDEO_WIPE_GROUP_LABELS = Object.freeze({ shapes: 'Shape wipes', patterns: 'Pattern wipes', moves: 'Move wipes' });
@@ -56,6 +56,7 @@ export const MUSIC_VIDEO_WIPE_LABELS = Object.freeze({
   'push-down': 'Push down',
   'card-flip': 'Card flip',
   'spin-in': 'Spin in',
+  'sync-roll': 'Sync roll',
 });
 
 // The shape wipes take an edge color: a band drawn around the growing shape.
@@ -221,6 +222,14 @@ const MOVES = {
   'push-right': () => [layer('out', { tx: EASED }), layer('in', { tx: sub(EASED, 1) })],
   'push-up': () => [layer('out', { ty: mul(EASED, -1) }), layer('in', { ty: sub(1, EASED) })],
   'push-down': () => [layer('out', { ty: EASED }), layer('in', { ty: sub(EASED, 1) })],
+  // A lost vertical lock jumps in fields, hangs halfway, then catches. Leave a blanking gap
+  // between the pictures, rolling it completely above the frame at lock.
+  'sync-roll': () => {
+    const gap = 0.04;
+    const seam = [[0, 0.93], [0.16, 0.71], [0.3, 0.42], [0.8, 0.15], [0.94, -gap]]
+      .reduce((previous, [at, y]) => when(gt('p', at), y, previous), 1);
+    return [layer('out', { ty: sub(seam, 1) }), layer('in', { ty: add(seam, gap) })];
+  },
   // A DVE card turning on its vertical axis: the outgoing side narrows to an edge, the incoming one opens from it.
   'card-flip': () => [
     layer('out', { show: lt(EASED, 0.5), sx: cos(mul(EASED, Math.PI)) }),

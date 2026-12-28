@@ -148,6 +148,11 @@ describe('VHS glitch transitions', () => {
     fireEvent.change(mid, { target: { value: 'focus-smear' } });
     expect(onSave).toHaveBeenLastCalledWith('s1', { glitches: [{ ...event, style: 'focus-smear' }] });
     expect(out.value).toBe('vhs-tear');
+    fireEvent.change(out, { target: { value: 'sync-roll' } });
+    expect(onSave).toHaveBeenLastCalledWith('s1', { transitionOut: null, wipeOut: { style: 'sync-roll' } });
+    expect(out).toHaveAccessibleDescription(/incoming shot rolls up/);
+    expect(mid).toHaveValue('focus-smear');
+    expect(within(mid).queryByText('Sync roll')).toBeNull();
   });
 
   it('sets a glitch on the cut out of a shot and clears it with Off', () => {
@@ -198,6 +203,28 @@ describe('VHS glitch transitions', () => {
 // Uniquely catches the in-shot glitch control saving the wrong shape, losing a
 // slider move, or leaving an empty list behind when the last glitch goes.
 describe('In-shot glitches', () => {
+  it('fits Signal loss inside a short shot, preserving existing trims and leaving room for individual effects', () => {
+    const onSave = vi.fn();
+    const existing = { style: 'raster-contour', atSec: 0, lengthSec: 0.208, strength: 0.35 };
+    function Harness() {
+      const [scene, setScene] = useState({ sceneId: 's1', startSec: 12, endSec: 12.5, takes: [], glitches: [existing] });
+      return <SceneCard scene={scene} position={{ index: 0 }} actions={{ onEditLocal: (_id, patch) => setScene(current => ({ ...current, ...patch })), onSave }} />;
+    }
+    render(<Harness />);
+    const controls = within(screen.getByTestId('scene-glitches'));
+    expect(controls.getByLabelText('Effect 1 length')).toHaveValue('0.208');
+    fireEvent.click(controls.getByRole('button', { name: 'Signal loss' }));
+    expect(onSave).toHaveBeenLastCalledWith('s1', { glitches: [
+      existing,
+      { atSec: 0, style: 'sync-fold', lengthSec: 0.125, strength: 0.6 },
+      { atSec: 0.125, style: 'field-stack', lengthSec: 0.25, strength: 0.9 },
+      { atSec: 0.375, style: 'chroma-unlock', lengthSec: 0.125, strength: 0.65 },
+    ] });
+    fireEvent.click(controls.getByRole('button', { name: 'Signal loss' }));
+    expect(controls.queryByRole('button', { name: 'Signal loss' })).toBeNull();
+    expect(controls.getByRole('button', { name: 'Add effect' })).toBeEnabled();
+  });
+
   it('opts an in-shot rewind into picture movement on footage only and preserves the other settings', () => {
     const onSave = vi.fn();
     const glitch = { atSec: 1, style: 'vhs-rewind', lengthSec: 0.5, strength: 0.6 };

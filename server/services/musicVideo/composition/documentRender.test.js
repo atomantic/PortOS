@@ -428,6 +428,21 @@ describe('composition document staging', () => {
     expect(await scratchEntries()).toEqual([]);
   });
 
+  it('lets a camera cut override the incoming wipe until the outgoing shot explicitly switches it off', async () => {
+    const { project, plan } = await fixture();
+    project.cameras = [{ id: 'deck', cuts: { transitionOut: 'sync-fold' } }];
+    project.scenes[0].shotSheet = { cameraId: 'deck' };
+    project.scenes[1].wipeIn = { style: 'sync-roll' };
+    await expect(encode(project, plan, 'job-camera-cut')).rejects.toThrow('stop after staging');
+    expect(browser.seen.data.scenes[1].wipe).toBeNull();
+    expect(browser.seen.data.effectFrames.some(effect => effect.frame === 96)).toBe(true);
+
+    project.scenes[0].transitionOut = null;
+    await expect(encode(project, plan, 'job-camera-off')).rejects.toThrow('stop after staging');
+    expect(browser.seen.data.scenes[1].wipe).toMatchObject({ style: 'sync-roll', cutFrame: 96 });
+    expect(browser.seen.data.effectFrames).toEqual([]);
+  });
+
   it('stages an end frame and the same timed effect data for preview and export, including photo sequences', async () => {
     const { project, plan } = await canonicalPreview();
     await writeFile(join(PATHS.images, 'end.png'), 'end-image');

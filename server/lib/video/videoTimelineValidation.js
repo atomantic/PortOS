@@ -18,7 +18,7 @@ import {
 } from './videoTimelineConstraints.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
 import { filmLookSchema } from '../film/filmLookValidation.js';
-import { shotCutEffectSchema, shotGlitchSchema, shotTextSchema } from '../film/shotEffectsValidation.js';
+import { shotCutEffectSchema, shotGlitchSchema, shotTextSchema, shotWipeSchema } from '../film/shotEffectsValidation.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../musicVideo/musicVideoTransitions.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
 
@@ -66,6 +66,8 @@ const segmentEffectFields = {
   cutEffect: shotCutEffectSchema.optional(),
   transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),
   transitionOut: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),
+  wipeIn: shotWipeSchema.optional(),
+  wipeOut: shotWipeSchema.optional(),
   glitches: z.array(shotGlitchSchema).max(MUSIC_VIDEO_SHOT_GLITCH_LIMIT).optional(),
   // The shot's picture is flipped left to right (Film's Mirror).
   mirror: z.boolean().optional(),

@@ -16,16 +16,17 @@
  * of the frame's width or height, so a glitch reads the same at any size.
  */
 
+import { ANALOG_TRANSITION_STYLES, analogSignalFilter } from './musicVideoAnalog.js';
 import { sumExpr } from '../ffmpegExpr.js';
 import { IMAGE_EFFECT_GLITCH_STYLE, imageEffectChangeFrame, sceneImageEffect } from './musicVideoImageEffects.js';
 import { sceneWipe, wipeCuts } from './musicVideoWipes.js';
 import { sceneCutEffect } from './musicVideoCutEffects.js';
 
 export const MUSIC_VIDEO_TRANSITION_GROUPS = Object.freeze({
-  vhs: Object.freeze(['vhs-glitch', 'channel-change', 'vhs-tracking', 'vhs-tear', 'vhs-dropout', 'vhs-color-loss', 'vhs-rewind', 'color-block']),
+  vhs: Object.freeze(['vhs-glitch', 'channel-change', 'vhs-tracking', 'vhs-tear', 'vhs-dropout', 'vhs-color-loss', 'vhs-rewind', 'color-block', 'sync-fold', 'field-stack', 'chroma-unlock']),
   film: Object.freeze(['film-burn', 'light-leak', 'light-bleed', 'corner-flare', 'edge-fog', 'light-streak', 'overexpose', 'gate-jump', 'film-scratches']),
   optics: Object.freeze(['focus-smear', 'camera-flash', 'shutter', 'color-split']),
-  crt: Object.freeze(['crt-on', 'crt-off']),
+  crt: Object.freeze(['crt-on', 'crt-off', 'raster-contour', 'beam-slit']),
 });
 
 export const MUSIC_VIDEO_TRANSITION_GROUP_LABELS = Object.freeze({
@@ -61,6 +62,11 @@ export const MUSIC_VIDEO_TRANSITION_LABELS = Object.freeze({
   'color-split': 'Color split',
   'crt-on': 'CRT power on',
   'crt-off': 'CRT power off',
+  'sync-fold': 'Sync fold',
+  'field-stack': 'Field stack',
+  'chroma-unlock': 'Chroma unlock',
+  'raster-contour': 'Raster contour',
+  'beam-slit': 'Beam slit',
 });
 
 // A shot also carries glitches at any moment inside it (`scene.glitches`):
@@ -100,6 +106,8 @@ const CRT_COLLAPSE = [
 // (`lead`, the outgoing shot's last frames). Per frame:
 //   shift   whole-frame horizontal slip (signed fraction of width)
 //   roll    whole-frame vertical roll (signed fraction of height), a TV losing vertical hold
+//   wrap    roll through the opposite edge instead of swapping strips
+//   signal  analog row bend, luma-driven trace or signal inversion
 //   tears   bands slipped sideways: { y, h } fractions of height, shift of width
 //   stretch repeat the last scanline of a band { y, h } up to its top
 //   defocus horizontal and vertical blur radii { x, y } as fractions of the picture
@@ -116,6 +124,7 @@ const CRT_COLLAPSE = [
 //   glows   light washing in from an edge: { side: left|right|top|bottom, size }
 //           (fraction of the frame), color 'rrggbb', alpha at the edge fading to none
 export const MUSIC_VIDEO_TRANSITION_STYLES = Object.freeze({
+  ...ANALOG_TRANSITION_STYLES,
   'crt-on': { lead: 1, frames: [...CRT_COLLAPSE].reverse().concat({ raster: { x: 1, y: 1, flash: 0.24 } }) },
   'crt-off': { lead: CRT_COLLAPSE.length - 1, frames: CRT_COLLAPSE },
   'vhs-glitch': {
@@ -410,8 +419,13 @@ function scaledGlitchParams(p, k) {
   for (const key of ['shift', 'roll', 'chroma', 'noise', 'lines']) if (p[key] != null) out[key] = p[key] * k;
   for (const key of ['bright', 'sat']) if (p[key] != null) out[key] = 1 + (p[key] - 1) * k;
   const faded = (list) => list.map((x) => ({ ...x, alpha: x.alpha * k }));
+  if (p.signal) out.signal = { ...p.signal, amount: p.signal.amount * k };
   if (p.tears) out.tears = p.tears.map((t) => ({ ...t, shift: t.shift * k }));
-  if (p.stretch) out.stretch = { ...p.stretch, h: p.stretch.h * k };
+  if (p.stretch) {
+    const edge = p.roll < 0 ? 1 : 0;
+    const y = p.wrap ? edge + (p.stretch.y - edge) * k : p.stretch.y;
+    out.stretch = { ...p.stretch, y, h: p.stretch.h * k };
+  }
   if (p.defocus) out.defocus = { x: p.defocus.x * k, y: p.defocus.y * k };
   if (p.smears) out.smears = p.smears.map((sm) => ({ ...sm, shift: sm.shift * k, blur: (sm.blur || 0) * k }));
   if (p.bar) out.bar = { ...p.bar, alpha: p.bar.alpha * k };
@@ -422,7 +436,10 @@ function scaledGlitchParams(p, k) {
   };
   if (p.blocks) {
     out.blocks = p.blocks.map((b) => {
-      if (b.seam) return { ...b, y: Math.max(0, (out.roll > 0 ? out.roll : 1 + out.roll) - b.h * 0.4) };
+      if (b.seam) {
+        const h = p.wrap ? b.h * k : b.h;
+        return { ...b, h, y: Math.max(0, (out.roll > 0 ? out.roll : 1 + out.roll) - h * 0.4) };
+      }
       if (b.anchor) return { ...b, h: b.h * k, y: b.anchor === 'bottom' ? 1 - b.h * k : 0 };
       return { ...b, alpha: b.alpha * k };
     });
@@ -770,17 +787,17 @@ function framesExpr(frames) {
 export function musicVideoTransitionFilter(glitches, { width, height }) {
   if (!Array.isArray(glitches) || glitches.length === 0) return null;
   const groups = new Map();
-  const seen = new Map();
+  // A style seen earlier on its own can sit *above* another style later.
+  // Share a filter only at the same stack depth, in the canvas painter's order.
+  const depths = new Map();
   for (const g of glitches) {
-    const baseKey = `${g.style}:${g.index}:${g.strength ?? 1}:${g.color || ''}:${g.edge || ''}`;
-    const frameKey = `${g.frame}:${baseKey}`;
-    const pass = seen.get(frameKey) || 0;
-    seen.set(frameKey, pass + 1);
-    const key = pass ? `${baseKey}#${pass}` : baseKey;
-    if (!groups.has(key)) groups.set(key, { params: glitchFrameParams(g), frames: [] });
+    const layer = depths.get(g.frame) || 0;
+    depths.set(g.frame, layer + 1);
+    const key = `${layer}:${g.style}:${g.index}:${g.strength ?? 1}:${g.color || ''}:${g.edge || ''}`;
+    if (!groups.has(key)) groups.set(key, { layer, params: glitchFrameParams(g), frames: [] });
     groups.get(key).frames.push(g.frame);
   }
-  const ordered = [...groups.values()];
+  const ordered = [...groups.values()].sort((a, b) => a.layer - b.layer);
   const byFrame = new Map();
   ordered.forEach((group, i) => {
     for (const frame of new Set(group.frames)) {
@@ -842,7 +859,13 @@ function transitionGroupFilter(groups, { width, height }, sequentialSmears = fal
         if (p.raster.flash) add(`drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=white@${num(p.raster.flash)}:t=fill`);
       }
     }
-    if (p.roll) add(roll(p.roll * height, width, height));
+    if (p.signal) add(analogSignalFilter(p.signal, height));
+    if (p.wrap && p.roll) {
+      // scroll truncates H * (1 - vpos). Bias by a quarter row to land on
+      // the even pixel used for the blanking line despite float rounding.
+      const seam = rows(p.roll > 0 ? p.roll : 1 + p.roll);
+      if (seam > 0 && seam < height) add(`scroll=vpos=${(seam - 0.25) / height}`);
+    } else if (p.roll) add(roll(p.roll * height, width, height));
     if (p.shift) add(slip(p.shift * width, 0, height, width));
     for (const tear of p.tears || []) {
       const y = rows(tear.y);

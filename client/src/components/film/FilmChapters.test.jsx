@@ -10,8 +10,8 @@ const cuts = vi.hoisted(() => ({ list: [] }));
 vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: cuts.list, updateData: vi.fn() }) }));
 
 const chapter = (id, seconds) => `[[CHAPTER ${id} | ${id[0].toUpperCase()}${id.slice(1)}]]\n[[SHOT ${id}1 ${seconds}s | wide]]\nAction.\n`;
-const show = (body) => render(<MemoryRouter><FilmChapters workId="w" workTitle="Harbor" body={body} plan={filmScript(body)}
-  revision={null} onChange={vi.fn()} onJump={vi.fn()} /></MemoryRouter>);
+const show = (body, revision = null) => render(<MemoryRouter><FilmChapters workId="w" workTitle="Harbor" body={body} plan={filmScript(body)}
+  revision={revision} onChange={vi.fn()} onJump={vi.fn()} /></MemoryRouter>);
 
 beforeEach(() => { copy.mockReset(); cuts.list = []; });
 
@@ -50,5 +50,14 @@ describe('Cuts of this film', () => {
     withCuts(3);
     expect(listed()).toHaveLength(3);
     expect(screen.queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/when wipes were preview-only/)).not.toBeInTheDocument();
+  });
+
+  it('explains how to keep timeline edits when an older cut can lack wipes despite matching revisions', () => {
+    cuts.list = [{ projectId: 'cut-1', name: 'Cut one', contentHash: 'same', finishingRevision: 'f1', createdAt: '2026-01-02T10:00:00.000Z' }];
+    const finishing = { revision: 'f1', shots: { arrival1: { wipeOut: { style: 'iris' } } } };
+    show([chapter('arrival', 12), chapter('storm', 5)].join('\n'), { contentHash: 'same', finishing });
+    expect(screen.getByText(/when wipes were preview-only/)).toHaveTextContent(/Prepare a new cut.*edits stay in the original cut/);
+    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
   });
 });

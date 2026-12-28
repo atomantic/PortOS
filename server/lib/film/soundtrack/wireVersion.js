@@ -1,5 +1,6 @@
 /** The lowest Writers Room wire version that can represent a draft's Film soundtrack or finishing, read from what they hold. */
 
+import { usesSignalLook } from '../../schemaVersions/storyCanon.js';
 import { shotTextIsTimedEra } from '../shotText.js';
 
 // A new track field, role, or shot finishing field gets a line here with its `writersRoomWorks` bump, or an older peer's edit erases it on merge (#25325).
@@ -26,11 +27,19 @@ function trackWireVersion(track) {
 export const soundtrackWireVersion = (soundtrack) => Math.max(1, ...(Array.isArray(soundtrack?.tracks)
   ? soundtrack.tracks.filter(Boolean).map(trackWireVersion) : []));
 
+// The same styles can play on a cut or inside a shot.
+const SIGNAL_EFFECTS = new Set(['sync-fold', 'field-stack', 'raster-contour', 'chroma-unlock', 'beam-slit']);
+
 // Before v8 a peer lowered clip sound above 100% to 100%. Before v9 it dropped animated shot text, and before v10 its second line, timing, exit, style and design. Non-objects hold neither.
 function finishingShotVersion(shot) {
   if (!shot || typeof shot !== 'object' || Array.isArray(shot)) return 1;
+  if (usesSignalLook(shot.filmLook) || shot.wipeIn?.style === 'sync-roll' || shot.wipeOut?.style === 'sync-roll'
+    || SIGNAL_EFFECTS.has(shot.transitionIn) || SIGNAL_EFFECTS.has(shot.transitionOut)
+    || (Array.isArray(shot.glitches) && shot.glitches.some(glitch => SIGNAL_EFFECTS.has(glitch?.style)))) return 11;
   if (shot.textEffect != null) return shotTextIsTimedEra(shot.textEffect) ? 10 : 9;
   return shot.clipVolume > 1 ? 8 : 1;
 }
 
-export const finishingWireVersion = (finishing) => Math.max(1, ...Object.values(finishing?.shots ?? {}).map(finishingShotVersion));
+export const finishingWireVersion = (finishing) => Math.max(
+  usesSignalLook(finishing?.filmLook) ? 11 : 1, ...Object.values(finishing?.shots ?? {}).map(finishingShotVersion),
+);

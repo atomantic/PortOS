@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { filmLookPreset } from '../filmLook.js';
 import { shotFinishingSchema } from '../shotEffectsValidation.js';
 import { STORY_CANON_SCHEMA_VERSIONS } from '../../schemaVersions/storyCanon.js';
 import { finishingWireVersion, soundtrackWireVersion } from './wireVersion.js';
@@ -61,6 +62,27 @@ describe('finishingWireVersion', () => {
     expect(finishingWireVersion({ shots: { a: {}, b: { clipVolume: 1.5 } } })).toBe(8);
     expect([undefined, {}, { shots: { a: null, b: { clipVolume: 1 } } }].map(finishingWireVersion)).toEqual([1, 1, 1]);
     expect(finishingWireVersion({ shots: { a: null, b: 1, c: 'bad', d: [], e: { clipVolume: 1, textEffect: null, prompt: 'wide' } } })).toBe(1);
+  });
+
+  it('requires v11 only for the new display controls, presets and signal effects', () => {
+    const forShot = (shot) => finishingWireVersion({ shots: { a: shot } });
+    expect(STORY_CANON_SCHEMA_VERSIONS.writersRoomWorks).toBeGreaterThanOrEqual(11);
+    for (const preset of ['crt-daylight', 'crt-midnight', 'crt-tungsten', 'crt-ice', 'crt-cherry']) {
+      expect(finishingWireVersion({ filmLook: { preset } })).toBe(11);
+      expect(forShot({ filmLook: filmLookPreset(preset) })).toBe(11);
+    }
+    for (const filmLook of [{ tubeAperture: 1 }, { scanPitch: 7 }]) {
+      expect(finishingWireVersion({ filmLook })).toBe(11);
+      expect(forShot({ filmLook })).toBe(11);
+    }
+    for (const style of ['sync-fold', 'field-stack', 'raster-contour', 'chroma-unlock', 'beam-slit']) {
+      expect(forShot({ transitionIn: style })).toBe(11);
+      expect(forShot({ transitionOut: style })).toBe(11);
+      expect(forShot({ glitches: [{ style: 'vhs-tear' }, { style }], textEffect: { text: 'A', subtitle: 'B' } })).toBe(11);
+    }
+    for (const key of ['wipeIn', 'wipeOut']) expect(forShot({ [key]: { style: 'sync-roll' } })).toBe(11);
+    expect(forShot({ filmLook: filmLookPreset('crt'), transitionIn: 'crt-on', glitches: [null, { style: 'vhs-tear' }] })).toBe(1);
+    expect(forShot({ glitches: 'bad' })).toBe(1);
   });
 
   it('lists every shot finishing field so a new one cannot sync unclassified', () => {

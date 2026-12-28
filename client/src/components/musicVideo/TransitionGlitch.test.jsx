@@ -10,6 +10,19 @@ vi.mock('../../../../server/lib/musicVideo/musicVideoGlitchCanvas.js', () => ({ 
 // transitions, or failing to mount one when a shot sets one.
 describe('TransitionGlitch', () => {
   const props = { figureRef: createRef(), audioRef: createRef(), time: 0, endSec: 8, fps: 24 };
+  it('gives the outgoing camera effect priority over an incoming wipe until the shot turns it off', () => {
+    const camera = { id: 'deck', cuts: { transitionOut: 'sync-fold' } };
+    const outgoing = { sceneId: 'a', startSec: 0, shotSheet: { cameraId: camera.id } };
+    const incoming = { sceneId: 'b', startSec: 4, wipeIn: { style: 'sync-roll' } };
+    const stage = (shot) => <TransitionGlitch {...props} scenes={[shot, incoming]} cameras={[camera]} />;
+    const { rerender } = render(stage(outgoing));
+    expect(screen.getByTestId('animatic-glitch')).toBeInTheDocument();
+    expect(screen.queryByTestId('animatic-wipe')).toBeNull();
+    rerender(stage({ ...outgoing, transitionOut: null }));
+    expect(screen.queryByTestId('animatic-glitch')).toBeNull();
+    expect(screen.getByTestId('animatic-wipe')).toBeInTheDocument();
+  });
+
   it('mounts its canvas only when a shot sets a transition, hidden off the glitched frames', () => {
     const { rerender } = render(<TransitionGlitch {...props} scenes={[{ sceneId: 'a', startSec: 0 }, { sceneId: 'b', startSec: 4 }]} />);
     expect(screen.queryByTestId('animatic-glitch')).toBeNull();

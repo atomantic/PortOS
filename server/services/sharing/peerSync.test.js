@@ -468,7 +468,7 @@ describe('peerSync', () => {
         expect(call).toBeDefined();
         const body = JSON.parse(call[1].body);
         expect(body.portosMeta).toBeDefined();
-        expect(body.portosMeta.schemaVersions.universes).toBe(22);
+        expect(body.portosMeta.schemaVersions.universes).toBe(23);
         expect(typeof body.portosMeta.portosVersion).toBe('string');
       });
 
