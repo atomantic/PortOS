@@ -225,6 +225,22 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(publishing.prepare).toHaveBeenLastCalledWith('facebook', { socialFormat: 'native', aiLabel: false });
   });
 
+  it('switches to a single schedulable X video and keeps thread options for later', () => {
+    const publishing = hook({ enabledTargets: ['x'] });
+    render(<PublishPostingPanel project={project({ postOptions: { x: { prompt: 'A reply' } } })} publishing={publishing} />);
+    const single = screen.getByLabelText('Single video post for X scheduling');
+    fireEvent.click(single);
+    expect(screen.queryByDisplayValue('A reply')).toBeNull();
+    const when = screen.getByLabelText(/Schedule in X/);
+    fireEvent.change(when, { target: { value: '2000-01-01T09:30' } });
+    expect(screen.getByRole('button', { name: 'Fill draft' })).toBeDisabled();
+    fireEvent.change(when, { target: { value: '2099-01-01T09:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenCalledWith('x', { singlePost: true, prompt: 'A reply', xScheduleAt: new Date(2099, 0, 1, 9, 30).toISOString() });
+    fireEvent.click(single);
+    expect(screen.getByDisplayValue('A reply')).toBeVisible();
+  });
+
   it('picks the X story image from thumbnails, with No image as the default', () => {
     const publishing = hook();
     render(<PublishPostingPanel project={project({ thumbnails: ['t1.jpg', 't2.jpg'] })} publishing={publishing} />);

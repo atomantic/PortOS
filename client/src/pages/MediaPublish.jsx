@@ -62,7 +62,7 @@ function ReleaseEditor({ project, replaceProject }) {
   return (
     <>
       <header className="flex flex-wrap items-center gap-4 rounded-lg border border-port-border bg-port-card p-3">
-        <video controls playsInline preload="metadata" aria-label="Release master" className="aspect-video w-full max-w-xs rounded bg-port-bg"
+        <video controls playsInline preload="metadata" aria-label="Release master" className="aspect-video w-full max-w-56 rounded bg-port-bg"
           src={`/data/videos/${encodeURIComponent(source.filename)}`} />
         <div className="min-w-0 flex-1 basis-56 space-y-2 text-sm">
           <h2 className="break-words text-lg font-semibold">{project.name}</h2>
@@ -85,7 +85,7 @@ function ReleaseDetail({ id }) {
     { events: DETAIL_EVENTS, resourceKey: id, matchesEvent: change => change?.id === id },
   );
   return (
-    <div className="mx-auto max-w-6xl space-y-3">
+    <div className="mx-auto max-w-[106rem] space-y-3">
       <Link to="/media/publish" className="text-sm text-port-accent">All releases</Link>
       {error && <ListLoadError what="this render" error={error} onRetry={refetch} retrying={loading} />}
       {loading && !data && <p role="status">Loading release…</p>}

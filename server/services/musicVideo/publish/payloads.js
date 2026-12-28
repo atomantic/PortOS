@@ -263,6 +263,12 @@ const BUILDERS = {
     const clip = (kit.exports || []).find((e) => e.kind === 'x-1080p')?.filename;
     if (!clip) throw missing('Build the publishing kit first — the X post carries its up-to-1080p social encode');
     requireFreshKit(project, kit);
+    const first = { text: hook, media: { dir: 'videos', name: clip } };
+    const { xScheduleAt } = options;
+    if (xScheduleAt && (!options.singlePost || !(Date.parse(xScheduleAt) > Date.now()) || Date.parse(xScheduleAt) % 60000)) {
+      throw missing('Choose a future time to the minute for a single X post.');
+    }
+    if (options.singlePost) return { posts: [first], crossLinks: [], ...(xScheduleAt ? { xScheduleAt } : {}) };
     const writing = [hook, text(kit.copy?.x?.story), text(options.prompt)].join('\n');
     const others = otherPosts(kit, options, writing, { exclude: ['suno', 'youtube', 'x'] });
     const links = [
@@ -273,7 +279,7 @@ const BUILDERS = {
     ].filter(Boolean).join('\n');
     const crossLinks = [...(songUrl(kit, options) ? ['suno'] : []), ...others.carried, ...(fullVideoUrl(kit) ? ['youtube'] : [])];
     const posts = [
-      { text: hook, media: { dir: 'videos', name: clip } },
+      first,
       text(kit.copy?.x?.story) ? { text: text(kit.copy.x.story), media: storyImageMedia(options) } : null,
       text(options.prompt) ? { text: text(options.prompt), media: null } : null,
       links ? { text: links, media: null } : null,

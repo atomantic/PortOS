@@ -91,3 +91,26 @@ describe('X composer scope', () => {
     expect(page.calls.clicked.filter((c) => c.includes('tweetButton'))).toEqual([]);
   });
 });
+
+it('translates the requested instant into the X browser zone and stops before Schedule', async () => {
+  const page = fakePage({ dialog: true });
+  const selected = {};
+  const expected = 'Will send on Thu, Jan 1, 2099 at 5:30 PM';
+  const evaluate = page.evaluate;
+  page.evaluate = (fn, arg) => fn.toString().includes('resolvedOptions') ? Promise.resolve('UTC') : evaluate(fn, arg);
+  page.getByRole = (_role, { name } = {}) => ({
+    filter: () => page,
+    getByRole: page.getByRole,
+    innerText: async () => expected,
+    click: async () => page.calls.clicked.push(name),
+    selectOption: async value => { selected[name] = value; },
+    waitFor: async () => page.calls.waited.push(name),
+  });
+  const payload = { posts: [{ text: 'Example' }], xScheduleAt: '2099-01-01T09:30:00-08:00' };
+  const result = await xAdapter.prepare(page, payload);
+  expect(selected).toEqual({ Day: '1', Year: '2099', Month: '1', Hour: '5', Minute: '30', 'AM/PM': 'pm' });
+  expect(page.calls.clicked).toEqual(['Schedule post', 'Confirm']);
+  expect(page.calls.waited).toContain(expected);
+  expect(result.schedule).toContain('(UTC)');
+  await expect(xAdapter.submit(page, payload)).rejects.toThrow(/Confirm Schedule/);
+});

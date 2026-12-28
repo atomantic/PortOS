@@ -141,3 +141,9 @@ export const captureMusicVideoPublishFrame = (id, atSec, sceneId = null, options
 // What the frame picker previews: { kind: 'final'|'clip'|'still', src, fps, durationSec }.
 export const getMusicVideoPublishFrameSource = (id, sceneId = null, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/publish-kit/frame-source${sceneId ? `?sceneId=${encodeURIComponent(sceneId)}` : ''}`, options);
+
+// A per-release, per-destination Review Hub reminder. No social account access.
+export const getPostReminders = (planKey, options = {}) =>
+  request(`/human-actions?planKey=${encodeURIComponent(planKey)}`, options);
+export const schedulePostReminder = (plan, options = {}) =>
+  request('/human-actions/plans', { method: 'POST', body: JSON.stringify(plan), ...options });

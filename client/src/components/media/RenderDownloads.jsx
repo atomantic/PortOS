@@ -12,7 +12,7 @@ export default function RenderDownloads({ name, lastRender, stale = false }) {
     <>
       <a className="port-studio-btn text-xs" href={href} download={filename} aria-label={`${label} of ${name}`}>{label}</a>
       {!older && (
-        <Link className="port-studio-btn text-xs" to={`/media/publish/mp-${encodeURIComponent(lastRender.historyId)}`} aria-label={`Publish ${name}`}>Publish</Link>
+        <Link className="port-btn port-btn-tint text-xs" to={`/media/publish/mp-${encodeURIComponent(lastRender.historyId)}`} aria-label={`Publish ${name}`}>Publish</Link>
       )}
       {!older && supportsFileSharing() && (
         <a className="port-studio-btn text-xs" href={href} download={filename} data-share-file aria-label={`Share MP4 of ${name}`}>Share MP4…</a>

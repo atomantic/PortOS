@@ -232,12 +232,15 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
           titleBlockClassName="min-w-48"
           subtitle={subtitle}
           actions={
-            <FilmDraftActions work={data} workId={workId} draft={draft} rename={rename} setRename={setRename} busy={busy}
-              slotsBusy={slotsBusy} revision={revision} script={script} ready={ready} selected={selected} plan={plan}
-              playingShotRef={playingShotRef} shotId={shotId} takes={takes} soundtrack={soundtrack}
-              finishing={finishing} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount} dock={dock}
-              onView={onView} onFocusPanel={handleFocusPanel} onSwitchVersion={switchVersion}
-              onReplaceBody={replaceBody} onChangeRequest={handleChangeRequest} />
+            <>
+              <Link className="port-btn port-btn-tint" to="/media/publish">Publish renders</Link>
+              <FilmDraftActions work={data} workId={workId} draft={draft} rename={rename} setRename={setRename} busy={busy}
+                slotsBusy={slotsBusy} revision={revision} script={script} ready={ready} selected={selected} plan={plan}
+                playingShotRef={playingShotRef} shotId={shotId} takes={takes} soundtrack={soundtrack}
+                finishing={finishing} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount} dock={dock}
+                onView={onView} onFocusPanel={handleFocusPanel} onSwitchVersion={switchVersion}
+                onReplaceBody={replaceBody} onChangeRequest={handleChangeRequest} />
+            </>
           }
         />
       }

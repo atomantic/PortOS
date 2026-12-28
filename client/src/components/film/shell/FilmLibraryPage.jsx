@@ -65,6 +65,7 @@ export default function FilmLibraryPage() {
           subtitle="Screenplay & shot studio"
           actions={
             <>
+              <Link to="/media/publish" className="port-btn port-btn-tint">Publish renders</Link>
               <Link to="/writers-room" className="port-studio-btn">Writers Room</Link>
               <button type="button" className="port-studio-btn port-studio-btn-primary flex gap-1 pointer-coarse:min-h-11"
                 aria-expanded={panel === 'screenplay'} onClick={() => openPanel(panel === 'screenplay' ? null : 'screenplay')}>

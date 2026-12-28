@@ -10,6 +10,7 @@ import PublishCard from './PublishCard.jsx';
 import PromptPreview from './PromptPreview.jsx';
 import { previewMusicVideoPublishCopy } from '../../../services/apiMusicVideo.js';
 import { formatCount, formatUsd } from '../../../lib/formatters.js';
+import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 
 const COPY_NOTE_LIMIT = 8000;
 
@@ -17,10 +18,10 @@ const COPY_NOTE_LIMIT = 8000;
 export const PUBLISH_FIELDS = [
   { platform: 'youtube', label: 'YouTube', fields: [
     { key: 'title', label: 'Title', max: 100 },
-    { key: 'description', label: 'Description', multiline: true },
+    { key: 'description', label: 'Description', max: 5000, multiline: true },
     { key: 'tags', label: 'Tags (comma-separated)', tags: true },
   ] },
-  { platform: 'shorts', label: 'YouTube Shorts', fields: [{ key: 'title', label: 'Title', max: 100 }, { key: 'description', label: 'Description', multiline: true }] },
+  { platform: 'shorts', label: 'YouTube Shorts', fields: [{ key: 'title', label: 'Title', max: 100 }, { key: 'description', label: 'Description', max: 5000, multiline: true }] },
   { platform: 'x', label: 'X', fields: [{ key: 'hook', label: 'Hook post (no links)', max: 280, multiline: true }, { key: 'story', label: 'Story reply', multiline: true }] },
   { platform: 'linkedin', label: 'LinkedIn', fields: [{ key: 'post', label: 'Post text (PortOS adds the YouTube link by default)', max: 3000, multiline: true }] },
   { platform: 'facebook', label: 'Facebook', fields: [{ key: 'post', label: 'Post text (PortOS adds the YouTube link by default)', max: 63206, multiline: true }] },
@@ -63,37 +64,48 @@ function CopyField({ id, field, platformLabel, initial, onSave }) {
         </div>
       </div>
       <Input id={id} value={value} rows={field.multiline ? 4 : undefined}
-        onChange={(e) => draft.update('copy', e.target.value)} onBlur={commit}
+        onChange={(e) => draft.update('copy', e.target.value)} onBlur={commit} onKeyDown={field.multiline ? undefined : commitOnEnter}
         className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
     </div>
   );
 }
 
-// The main post field of each platform that "Use my notes as the posts" fills (Suno reuses YouTube's).
-const NOTES_TARGETS = [
-  { platform: 'youtube', key: 'description' }, { platform: 'shorts', key: 'description' },
-  { platform: 'x', key: 'hook' }, { platform: 'linkedin', key: 'post' }, { platform: 'facebook', key: 'post' },
-  { platform: 'tiktok', key: 'caption' }, { platform: 'instagram', key: 'caption' },
-];
+export function DestinationCopy({ project, platform, save, singlePost }) {
+  const entry = PUBLISH_FIELDS.find(item => item.platform === platform);
+  if (!entry) return null;
+  return (
+    <fieldset className="min-w-0 space-y-1.5">
+      <legend className="sr-only">{entry.label}</legend>
+      {entry.fields.filter(field => !singlePost || field.key !== 'story').map(field => (
+        <CopyField key={field.key} id={`mv-publish-${project.id}-${platform}-${field.key}`} field={field} platformLabel={entry.label}
+          initial={fieldValue(project.publishKit?.copy, platform, field)}
+          onSave={value => save({ [platform]: { [field.key]: value } })} />
+      ))}
+    </fieldset>
+  );
+}
 
-// Copies the notes verbatim into empty main post fields; returns the patch and the words for what happened.
-function planNotesAsPosts(notes, copy, platforms) {
+// A one-time fill leaves each destination independently editable.
+function planNotesAsPosts(notes, copy, destinations, title = '') {
   const patch = {};
   const skipped = [];
   let filled = 0;
   let kept = 0;
-  for (const { platform, key } of NOTES_TARGETS) {
-    if (!platforms.includes(platform)) continue;
-    const field = PUBLISH_FIELDS.find((f) => f.platform === platform).fields.find((f) => f.key === key);
-    if (fieldValue(copy, platform, field).trim()) { kept += 1; continue; }
-    if (field.max && notes.length > field.max) {
-      skipped.push(`${PUBLISH_FIELDS.find((f) => f.platform === platform).label} skipped: ${notes.length} characters, limit ${field.max}.`);
-      continue;
+  for (const { platform, label, fields } of destinations) {
+    for (const field of fields) {
+      const text = field.key === 'title' ? title : field.multiline && field.key !== 'story' ? notes : '';
+      if (!text.trim()) continue;
+      if (fieldValue(copy, platform, field).trim()) { kept += 1; continue; }
+      if (field.max && text.length > field.max) {
+        skipped.push(`${label} skipped: ${text.length} characters, limit ${field.max}.`);
+        continue;
+      }
+      patch[platform] = { ...patch[platform], [field.key]: text };
+      filled += 1;
     }
-    patch[platform] = { [key]: notes };
-    filled += 1;
   }
-  const parts = [`Filled ${filled} ${filled === 1 ? 'post' : 'posts'}.`];
+  const unit = title ? 'field' : 'post';
+  const parts = [`Filled ${filled} ${unit}${filled === 1 ? '' : 's'}.`];
   if (kept) parts.push(`Left ${kept} that already had text.`);
   return { patch, filled, message: [...parts, ...skipped].join(' ') };
 }
@@ -120,7 +132,7 @@ function savedDraftFields(kit) {
   };
 }
 
-export default function PublishCopyCard({ project, publishKit, enabledTargets }) {
+export default function PublishCopyCard({ project, publishKit, enabledTargets, children }) {
   const kit = project?.publishKit || {};
   const hasCopy = Object.values(kit.copy || {}).some((fields) => fields && Object.values(fields).some((v) => (Array.isArray(v) ? v.length : !!v)));
   // Copy only for where the director posts (#9287); Suno's caption reuses the YouTube description.
@@ -187,108 +199,129 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
     ...(replaceEdited ? { replaceEdited: true } : {}),
   }, showReplaceConfirmation);
   const [notesMessage, setNotesMessage] = useState('');
-  const useNotesAsPosts = () => {
-    const shown = copyFields.map(({ platform }) => platform);
-    const plan = planNotesAsPosts(notes, kit.copy, shown);
-    setNotesMessage(plan.message);
-    if (plan.filled) save(plan.patch);
+  const [shared, setShared] = useState(false);
+  const [title, setTitle] = useState(project?.name || '');
+  const [sharedBody, setBody] = useState(null);
+  const body = sharedBody ?? notes;
+  const applyText = async (text, heading) => {
+    const plan = planNotesAsPosts(text, kit.copy, copyFields.filter(({ platform }) => !kit.posts?.[platform]), heading);
+    setNotesMessage('');
+    if (!plan.filled || await save(plan.patch)) setNotesMessage(plan.message);
   };
   const onDraft = () => (editedSinceDraft ? showReplaceConfirmation() : draft());
 
   return (
-    <PublishCard projectId={project?.id} cardId="copy" label="Release copy" icon={Sparkles}
-      summary={hasCopy ? 'Drafted' : 'Not drafted yet'} defaultOpen={!hasCopy}>
-      <p className="text-port-text-muted">Each post below is exactly what goes out. Write it yourself, or have the writer draft it from your notes, the links and only what you tick under Draft from. Nothing runs until you press Draft. Edits save on their own when you leave a field.</p>
-      {saveState && (
-        <p role="status" className={`text-[11px] ${saveState === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
-          {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'All changes saved' : 'Last change did not save. Edit the field again to retry.'}
-        </p>
-      )}
-      <div className="space-y-0.5">
-        <label htmlFor={idFor('notes')} className="text-[11px] text-port-text-muted">Making-of notes (your story, in your words)</label>
-        <LimitedTextarea id={idFor('notes')} value={notes} limit={COPY_NOTE_LIMIT} rows={4} onChange={(e) => fields.update('notes', e.target.value)}
-          onBlur={() => fields.commit('notes', value => save({ notes: value }))}
-          className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs" />
-        <p className={`text-[11px] font-mono ${isTextOverLimit(notes, COPY_NOTE_LIMIT) ? 'text-port-error' : 'text-port-text-muted'}`}>
-          {formatCount(notes.length)} / {formatCount(COPY_NOTE_LIMIT)} characters, all sent to the writer
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={useNotesAsPosts} disabled={!notes.trim() || publishKit.saving || platformsUnknown || noPlatforms || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
-            className="bg-port-card border border-port-border disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">Use my notes as the posts</button>
-          {notesMessage && <p role="status" className="text-[11px] text-port-text-muted">{notesMessage}</p>}
-        </div>
-      </div>
-      <div className="grid sm:grid-cols-2 gap-2">
-        <div>
-          <label htmlFor={idFor('youtube-url')} className="block text-[11px] text-port-text-muted">Full video URL (optional)</label>
-          <input id={idFor('youtube-url')} value={youtubeUrl} onChange={(e) => fields.update('youtube', e.target.value)} onBlur={() => saveLink('youtube', youtubeUrl)} placeholder="https://…"
-            className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
-          {badLink(youtubeUrl) && <p className="text-[11px] text-port-warning">Not saved: a link starts with https://</p>}
-        </div>
-        <div>
-          <label htmlFor={idFor('song-url')} className="block text-[11px] text-port-text-muted">Song URL (optional)</label>
-          <input id={idFor('song-url')} value={songUrl} onChange={(e) => fields.update('song', e.target.value)} onBlur={() => saveLink('song', songUrl)} placeholder="https://…"
-            className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
-          {badLink(songUrl) && <p className="text-[11px] text-port-warning">Not saved: a link starts with https://</p>}
-        </div>
-      </div>
-      <fieldset className="space-y-1 rounded border border-port-border p-2">
-        <legend className="px-1 text-[11px] font-medium">Draft from (plus your notes and links)</legend>
-        {includeRows.map(({ key, label, detail, available }) => (
-          <label key={key} htmlFor={idFor(`include-${key}`)} className={`flex items-center gap-2 min-h-[44px] pointer-fine:sm:min-h-0 ${available ? '' : 'opacity-50'}`}>
-            <input id={idFor(`include-${key}`)} type="checkbox" checked={available && fields.value(key)} disabled={!available || publishKit.drafting}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                fields.choose(key, checked, value => save({ draftOptions: { include: { [key]: value } } }));
-              }} />
-            <span>{label} <span className="text-port-text-muted">· {detail}</span></span>
-          </label>
-        ))}
-      </fieldset>
-      <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <legend className="text-[11px] text-port-text-muted mb-0.5">Length</legend>
-        {[['short', 'A sentence or two'], ['full', 'Full making-of']].map(([value, label]) => (
-          <label key={value} htmlFor={idFor(`length-${value}`)} className="flex items-center gap-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
-            <input id={idFor(`length-${value}`)} type="radio" name={idFor('length')} value={value} checked={length === value}
-              disabled={publishKit.drafting} onChange={() => fields.choose('length', value, next => save({ draftOptions: { length: next } }))} />
-            {label}
-          </label>
-        ))}
-      </fieldset>
-      <PromptPreview summary="What Draft copy will send" inputKey={JSON.stringify(draftInput)}
-        disabled={!project?.id || platformsUnknown || noPlatforms || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
-        load={(options) => previewMusicVideoPublishCopy(project.id, draftInput, options)} />
-      <div className="flex flex-wrap items-end gap-2">
-        <DefaultModelRunsOn />
-        <button type="button" onClick={onDraft} disabled={publishKit.drafting || publishKit.saving || platformsUnknown || noPlatforms || confirmReplace || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
-          className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
-          <Sparkles size={13} /> {publishKit.drafting ? 'Drafting…' : (kit.copy ? 'Redraft copy' : 'Draft copy')}
-        </button>
-      </div>
-      {confirmReplace && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded border border-port-warning/50 bg-port-warning/10 p-2">
-          <span className="flex-1 min-w-[12rem]">Drafting replaces the posts you wrote or edited below.</span>
-          <button type="button" disabled={publishKit.saving || isTextOverLimit(notes, COPY_NOTE_LIMIT)} onClick={() => { setConfirmReplace(false); draft(true); }}
-            className="bg-port-warning/20 text-port-warning rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">Replace them</button>
-          <button type="button" onClick={() => setConfirmReplace(false)}
-            className="text-port-text-muted px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">Keep mine</button>
-        </div>
-      )}
-      {noPlatforms && <p className="text-port-text-muted">Turn on a platform under Release destinations to draft its copy.</p>}
-      {!noPlatforms && !platformsUnknown && (
-        <div className="space-y-3">
-          {copyFields.map(({ platform, label, fields }) => (
-            <fieldset key={platform} className="space-y-1.5 rounded border border-port-border p-2">
-              <legend className="px-1 text-[11px] font-medium">{label}</legend>
-              {fields.map((field) => (
-                <CopyField key={field.key} id={idFor(`${platform}-${field.key}`)} field={field} platformLabel={label}
-                  initial={fieldValue(kit.copy, platform, field)}
-                  onSave={(value) => save({ [platform]: { [field.key]: value } })} />
+    <>
+      <PublishCard projectId={project?.id} cardId="copy" label="Release copy" icon={Sparkles}
+        summary={hasCopy ? 'Drafted' : 'Not drafted yet'} defaultOpen={!hasCopy}>
+        <p className="text-port-text-muted">Draft from your notes and links, or write directly in each destination. The writer only runs when you press Draft.</p>
+        <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr))]">
+          <div className="min-w-0 space-y-2">
+            <div className="space-y-0.5">
+              <label htmlFor={idFor('notes')} className="text-[11px] text-port-text-muted">Making-of notes (your story, in your words)</label>
+              <LimitedTextarea id={idFor('notes')} value={notes} limit={COPY_NOTE_LIMIT} rows={4} onChange={(e) => fields.update('notes', e.target.value)}
+                onBlur={() => fields.commit('notes', value => save({ notes: value }))}
+                className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs" />
+              <p className={`text-[11px] font-mono ${isTextOverLimit(notes, COPY_NOTE_LIMIT) ? 'text-port-error' : 'text-port-text-muted'}`}>
+                {formatCount(notes.length)} / {formatCount(COPY_NOTE_LIMIT)} characters, all sent to the writer
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => applyText(notes)} disabled={!notes.trim() || publishKit.saving || platformsUnknown || noPlatforms || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
+                  className="bg-port-card border border-port-border disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">Use my notes as the posts</button>
+              </div>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-2">
+              <div>
+                <label htmlFor={idFor('youtube-url')} className="block text-[11px] text-port-text-muted">Full video URL (optional)</label>
+                <input id={idFor('youtube-url')} value={youtubeUrl} onChange={(e) => fields.update('youtube', e.target.value)} onKeyDown={commitOnEnter} onBlur={() => saveLink('youtube', youtubeUrl)} placeholder="https://…"
+                  className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
+                {badLink(youtubeUrl) && <p className="text-[11px] text-port-warning">Not saved: a link starts with https://</p>}
+              </div>
+              <div>
+                <label htmlFor={idFor('song-url')} className="block text-[11px] text-port-text-muted">Song URL (optional)</label>
+                <input id={idFor('song-url')} value={songUrl} onChange={(e) => fields.update('song', e.target.value)} onKeyDown={commitOnEnter} onBlur={() => saveLink('song', songUrl)} placeholder="https://…"
+                  className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0" />
+                {badLink(songUrl) && <p className="text-[11px] text-port-warning">Not saved: a link starts with https://</p>}
+              </div>
+            </div>
+          </div>
+          <div className="min-w-0 space-y-2">
+            <fieldset className="space-y-1 rounded border border-port-border p-2">
+              <legend className="px-1 text-[11px] font-medium">Draft from (plus your notes and links)</legend>
+              {includeRows.map(({ key, label, detail, available }) => (
+                <label key={key} htmlFor={idFor(`include-${key}`)} className={`flex items-center gap-2 min-h-[44px] pointer-fine:sm:min-h-0 ${available ? '' : 'opacity-50'}`}>
+                  <input id={idFor(`include-${key}`)} type="checkbox" checked={available && fields.value(key)} disabled={!available || publishKit.drafting}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      fields.choose(key, checked, value => save({ draftOptions: { include: { [key]: value } } }));
+                    }} />
+                  <span>{label} <span className="text-port-text-muted">· {detail}</span></span>
+                </label>
               ))}
             </fieldset>
-          ))}
+            <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <legend className="text-[11px] text-port-text-muted mb-0.5">Length</legend>
+              {[['short', 'A sentence or two'], ['full', 'Full making-of']].map(([value, label]) => (
+                <label key={value} htmlFor={idFor(`length-${value}`)} className="flex items-center gap-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
+                  <input id={idFor(`length-${value}`)} type="radio" name={idFor('length')} value={value} checked={length === value}
+                    disabled={publishKit.drafting} onChange={() => fields.choose('length', value, next => save({ draftOptions: { length: next } }))} />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+            <PromptPreview summary="What Draft copy will send" inputKey={JSON.stringify(draftInput)}
+              disabled={!project?.id || platformsUnknown || noPlatforms || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
+              load={(options) => previewMusicVideoPublishCopy(project.id, draftInput, options)} />
+            <div className="flex flex-wrap items-end gap-2">
+              <DefaultModelRunsOn />
+              <button type="button" onClick={onDraft} disabled={publishKit.drafting || publishKit.saving || platformsUnknown || noPlatforms || confirmReplace || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
+                className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
+                <Sparkles size={13} /> {publishKit.drafting ? 'Drafting…' : (kit.copy ? 'Redraft copy' : 'Draft copy')}
+              </button>
+            </div>
+          </div>
         </div>
-      )}
-    </PublishCard>
+        {confirmReplace && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded border border-port-warning/50 bg-port-warning/10 p-2">
+            <span className="flex-1 min-w-[12rem]">Drafting replaces the posts you wrote or edited below.</span>
+            <button type="button" disabled={publishKit.saving || isTextOverLimit(notes, COPY_NOTE_LIMIT)} onClick={() => { setConfirmReplace(false); draft(true); }}
+              className="bg-port-warning/20 text-port-warning rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">Replace them</button>
+            <button type="button" onClick={() => setConfirmReplace(false)}
+              className="text-port-text-muted px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">Keep mine</button>
+          </div>
+        )}
+        {noPlatforms && <p className="text-port-text-muted">Turn on a platform under Release destinations to draft its copy.</p>}
+      </PublishCard>
+      <div className="rounded-lg border border-port-border bg-port-card px-3 py-2 text-xs space-y-2">
+        <label className="flex min-h-8 cursor-pointer items-center gap-2 font-medium">
+          <input type="checkbox" className="accent-port-accent" checked={shared} onChange={event => setShared(event.target.checked)} />
+          Use a shared title and copy
+        </label>
+        {shared && (
+          <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]">
+            <div className="space-y-2">
+              <label className="block" htmlFor={idFor('shared-title')}>Shared title</label>
+              <input id={idFor('shared-title')} className="w-full rounded border border-port-border bg-port-bg p-2" value={title} onChange={e => setTitle(e.target.value)} />
+              <p className="text-port-text-muted">Fill blank fields once for included, unfinished posts. Existing text stays intact. You can edit each result below.</p>
+            </div>
+            <div className="space-y-2">
+              <label className="block" htmlFor={idFor('shared-body')}>Shared copy</label>
+              <textarea id={idFor('shared-body')} rows={3} className="w-full rounded border border-port-border bg-port-bg p-2" value={body} onChange={e => setBody(e.target.value)} />
+              <button type="button" className="port-btn port-btn-tint" disabled={publishKit.saving || platformsUnknown || noPlatforms || (!title.trim() && !body.trim())}
+                onClick={() => applyText(body, title)}>Fill empty fields</button>
+            </div>
+          </div>
+        )}
+        {notesMessage && <p role="status">{notesMessage}</p>}
+        {saveState && (
+          <p role="status" className={`text-[11px] ${saveState === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
+            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'All changes saved' : 'Last change did not save. Edit the field again to retry.'}
+          </p>
+        )}
+      </div>
+      {children ? children(save) : copyFields.map(({ platform }) => (
+        <DestinationCopy key={platform} project={project} platform={platform} save={save} />
+      ))}
+    </>
   );
 }

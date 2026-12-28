@@ -145,6 +145,7 @@ describe('VideoTimeline page', () => {
     await act(async () => {});
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Publish renders' })).toHaveAttribute('href', '/media/publish');
     expect(screen.getByText('Cyberpunk Chase')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open Cyberpunk Chase' })).toHaveAttribute('href', '/media/timeline/proj-1');
     expect(screen.getByText('1 clip')).toBeInTheDocument();

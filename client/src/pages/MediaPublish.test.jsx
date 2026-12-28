@@ -5,6 +5,7 @@ import MediaPublish from './MediaPublish.jsx';
 
 const api = vi.hoisted(() => ({
   getMediaRelease: vi.fn(), listMediaReleases: vi.fn(), setMediaReleaseTrack: vi.fn(),
+  previewMusicVideoPublishPost: vi.fn(async () => ({ ready: true, parts: [] })),
   getMusicVideoPublishDrafts: vi.fn(async () => ({ drafts: [] })),
   getMusicVideoPublishPlatforms: vi.fn(async () => ({
     platforms: { youtube: { enabled: true }, suno: { enabled: true }, facebook: { enabled: true }, x: { enabled: false } },
@@ -16,12 +17,12 @@ vi.mock('../services/apiMusicVideo.js', async original => ({ ...await original()
 vi.mock('../services/apiTracks.js', async original => ({
   ...await original(), listTrackSummaries: async () => [{ id: 'song', title: 'Example track', audioFilename: 'song.wav' }],
 }));
+vi.mock('../services/apiDefaultModel.js', async original => ({ ...await original(), getActiveProvider: async () => null }));
 vi.mock('../components/musicVideo/FlyerPanel.jsx', () => ({ default: () => null }));
-vi.mock('../components/musicVideo/publish/PublishKitPanel.jsx', () => ({
+vi.mock('../components/musicVideo/publish/PublishAssetsCard.jsx', () => ({
   default: ({ publishKit }) => <span>Vertical length {publishKit.verticalSpan}</span>,
 }));
 vi.mock('../components/musicVideo/publish/PublishCrossLinksPanel.jsx', () => ({ default: () => null }));
-vi.mock('../components/musicVideo/publish/PublishPostingPanel.jsx', async original => ({ ...await original(), default: () => null }));
 
 const project = {
   id: 'mp-final', name: 'Episode one', renderHistoryId: 'final', source: { timelineId: 'cut', kind: 'film', workId: 'work', filename: 'finished edit.mp4' },
@@ -54,13 +55,30 @@ describe('Media Publish', () => {
     expect(await screen.findByRole('checkbox', { name: 'Include YouTube' })).toBeChecked();
     expect(screen.queryByLabelText('Include X thread')).toBeNull();
     expect(screen.getByLabelText('Include Suno')).not.toBeChecked();
+    expect(screen.getByLabelText('Facebook account')).toBeVisible();
+    expect(screen.getByLabelText(/Copy Post text .* for Facebook/)).toBeDisabled();
     fireEvent.click(screen.getByLabelText('Include Facebook'));
     await waitFor(() => expect(screen.getByLabelText('Include Facebook')).not.toBeChecked());
+    expect(screen.queryByLabelText('Facebook account')).toBeNull();
+    expect(screen.queryByLabelText(/Copy Post text .* for Facebook/)).toBeNull();
     expect(api.updateMusicVideoPublishCopy).toHaveBeenCalledWith('mp-final', { skippedTargets: ['suno', 'facebook'] });
     expect(api.updateMusicVideoPublishPlatforms).not.toHaveBeenCalled();
     fireEvent.click(screen.getByLabelText('Include Suno'));
     expect(await screen.findByRole('option', { name: /Example track/ })).toBeInTheDocument();
     expect(api.getMusicVideoPublishDrafts).toHaveBeenCalled();
+  });
+
+  it('jumps to a finished destination and opens its copy beside its posting controls', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, publishKit: {
+      ...project.publishKit, builtAt: '2026-01-01', posts: { youtube: { url: 'https://example.org/video' } }, copy: { youtube: { title: 'Saved title' } },
+    } });
+    open('/media/publish/mp-final');
+    const jump = await screen.findByLabelText('Jump to destination');
+    expect(screen.queryByDisplayValue('Saved title')).toBeNull();
+    fireEvent.change(jump, { target: { value: 'youtube' } });
+    expect(screen.getByDisplayValue('Saved title')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Post again…' })).toBeVisible();
+    expect(screen.getByLabelText('Include YouTube')).toHaveFocus();
   });
 
   it('offers no link to a deleted timeline', async () => {

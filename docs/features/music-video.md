@@ -26,11 +26,23 @@ also lists finished cuts and saved releases. The preview shows the exact file
 used for YouTube and for the full-length social encode. When a cold open and
 a music video share a timeline, choose that timeline's render to include both.
 
-**Release destinations** lists the platforms you post to, one row each. Check
-the ones to prepare drafts for on this release; the account name on a row is
-a default across projects. Platforms you turned off wait under **More
-platforms**, where **Turn on** adds one back, and a row's options menu turns
-it off for all releases.
+Open **Publish renders** from Film or Timeline to find an existing release.
+Under **Release destinations**, check a platform to open its copy and settings.
+Use **Jump to destination** to reach a card, including finished posts. Account
+names apply across projects. **More platforms** restores a platform turned off
+for all releases from its options menu.
+
+**Use a shared title and copy** fills empty fields once when you press **Fill
+empty fields**. It preserves custom text and finished posts. You can then edit
+each post independently. **Set posting reminder** schedules a notification in
+Review Hub. You still publish on the platform.
+
+For a single X video without replies or automatic links, select **Single video
+post for X scheduling**. Optionally choose a time in your local zone. **Fill
+draft** prepares the post and sets the time in the PortOS Browser's zone.
+Check the displayed time and press **Schedule** in X. Check X's Scheduled
+posts before preparing another draft.
+
 Film and Timeline skip Suno, Suno Hook and DistroKid initially. To distribute
 a soundtrack, select its library track separately. This keeps the movie mix
 intact. Drafting, building assets, and recording links are separate actions.

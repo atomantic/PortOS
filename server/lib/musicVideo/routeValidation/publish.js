@@ -228,6 +228,8 @@ export const musicVideoPublishPrepareSchema = z.object({
   // Suno Hook: keep the page's lyric overlay (default off: the cut carries its own).
   showLyrics: z.boolean(),
   prompt: kitText(25000),
+  singlePost: z.boolean(),
+  xScheduleAt: z.string().datetime({ offset: true }),
   storyImage: z.string().min(1).max(300),
   // A gallery image (data/images/<file>) for the story reply, in place of a video frame.
   storyImageFile: z.string().min(1).max(255).regex(/^[^/\\]+$/).refine((f) => f !== '.' && f !== '..'),

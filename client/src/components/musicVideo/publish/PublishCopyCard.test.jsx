@@ -72,6 +72,20 @@ describe('PublishCopyCard', () => {
     expect(publishKit.draftCopy.mock.calls[0][0]).not.toHaveProperty('model');
   });
 
+  it('fills shared text once, respecting limits, finished posts and per-platform overrides', async () => {
+    const project = { ...PROJECT, publishKit: { posts: { facebook: { url: 'https://example.org/post' } }, copy: { youtube: { title: 'Mine' } } } };
+    const publishKit = { saveCopy: vi.fn(async () => true) };
+    render(<PublishCopyCard project={project} publishKit={publishKit} enabledTargets={['youtube', 'facebook', 'reddit', 'x']} />);
+    fireEvent.click(screen.getByLabelText('Use a shared title and copy'));
+    fireEvent.change(screen.getByLabelText('Shared copy'), { target: { value: 'a'.repeat(300) } });
+    expect(publishKit.saveCopy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Fill empty fields' }));
+    expect(await screen.findByText(/X skipped: 300 characters/)).toBeVisible();
+    expect(publishKit.saveCopy).toHaveBeenCalledWith({
+      youtube: { description: 'a'.repeat(300) }, reddit: { title: 'Test Song', body: 'a'.repeat(300) },
+    });
+  });
+
   it('copies the notes into empty posts only, with no model call, and names what it skipped', async () => {
     const notes = 'x'.repeat(300);
     const project = { id: 'mv-1', name: 'Test Song', publishKit: { notes, copy: { facebook: { post: 'mine' } } } };
