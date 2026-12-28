@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import express from '../lib/http/index.js';
 import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 
 // Mock the GPU-clean orchestration so the route's ?diffusion=gpu path never
 // touches the REAL mediaJobQueue / FLUX runner (which would enqueue a live job
@@ -13,12 +13,11 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 // behavior (temp staging, param assembly) is covered in cleanGpu.test.js.
 vi.mock('../services/imageGen/cleanGpu.js', () => ({
   enqueueGpuClean: vi.fn(),
-  readGpuCleanResult: vi.fn(),
-  getGpuCleanStatus: vi.fn(),
+  readReadyGpuCleanResult: vi.fn(),
   saveGpuCleanToGallery: vi.fn(),
 }));
 
-import { enqueueGpuClean, readGpuCleanResult, getGpuCleanStatus, saveGpuCleanToGallery } from '../services/imageGen/cleanGpu.js';
+import { enqueueGpuClean, readReadyGpuCleanResult, saveGpuCleanToGallery } from '../services/imageGen/cleanGpu.js';
 import imageCleanRoutes from './imageClean.js';
 
 // Mirror server/index.js: the global express.json() runs first but is a no-op
@@ -84,8 +83,7 @@ const postImage = (query, buffer, contentType = 'image/png') =>
 
 beforeEach(() => {
   vi.mocked(enqueueGpuClean).mockReset();
-  vi.mocked(readGpuCleanResult).mockReset();
-  vi.mocked(getGpuCleanStatus).mockReset();
+  vi.mocked(readReadyGpuCleanResult).mockReset();
   vi.mocked(saveGpuCleanToGallery).mockReset();
 });
 
@@ -408,8 +406,7 @@ describe('GPU clean result-fetch + save-to-gallery (issue #2264)', () => {
 
   it('returns the finished render bytes as image/png with a report header', async () => {
     const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 10, g: 20, b: 30 } } }).png().toBuffer();
-    vi.mocked(getGpuCleanStatus).mockReturnValue({ status: 'completed', error: null });
-    vi.mocked(readGpuCleanResult).mockResolvedValue({ data: png, width: 8, height: 8, composited: false });
+    vi.mocked(readReadyGpuCleanResult).mockResolvedValue({ data: png, width: 8, height: 8, composited: false });
     const res = await getResult(JOB);
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('image/png');
@@ -419,23 +416,27 @@ describe('GPU clean result-fetch + save-to-gallery (issue #2264)', () => {
   });
 
   it('409s (keep polling) while the job is still running', async () => {
-    vi.mocked(getGpuCleanStatus).mockReturnValue({ status: 'running', error: null });
-    vi.mocked(readGpuCleanResult).mockResolvedValue(null);
+    vi.mocked(readReadyGpuCleanResult).mockRejectedValue(
+      new ServerError('Clean result not ready yet', { status: 409, code: 'RESULT_NOT_READY', severity: 'warning' }),
+    );
     const res = await getResult(JOB);
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('RESULT_NOT_READY');
   });
 
   it('404s once the render is gone (past temp GC / unknown id)', async () => {
-    vi.mocked(getGpuCleanStatus).mockReturnValue({ status: 'unknown', error: null });
-    vi.mocked(readGpuCleanResult).mockResolvedValue(null);
+    vi.mocked(readReadyGpuCleanResult).mockRejectedValue(
+      new ServerError('Clean result not found', { status: 404, code: 'NOT_FOUND', severity: 'warning' }),
+    );
     const res = await getResult(JOB);
     expect(res.status).toBe(404);
     expect(res.body.code).toBe('NOT_FOUND');
   });
 
   it('409s with the failure reason when the job failed', async () => {
-    vi.mocked(getGpuCleanStatus).mockReturnValue({ status: 'failed', error: 'runner OOM' });
+    vi.mocked(readReadyGpuCleanResult).mockRejectedValue(
+      new ServerError('runner OOM', { status: 409, code: 'JOB_FAILED' }),
+    );
     const res = await getResult(JOB);
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('JOB_FAILED');
@@ -445,7 +446,7 @@ describe('GPU clean result-fetch + save-to-gallery (issue #2264)', () => {
     const res = await getResult('not-a-uuid');
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('VALIDATION_ERROR');
-    expect(vi.mocked(readGpuCleanResult)).not.toHaveBeenCalled();
+    expect(vi.mocked(readReadyGpuCleanResult)).not.toHaveBeenCalled();
   });
 
   it('saves a finished result to the gallery on the explicit save action (201)', async () => {
@@ -454,5 +455,39 @@ describe('GPU clean result-fetch + save-to-gallery (issue #2264)', () => {
     expect(res.status).toBe(201);
     expect(res.body.filename).toBe('upload-abcd1234.png');
     expect(vi.mocked(saveGpuCleanToGallery)).toHaveBeenCalledWith(JOB);
+  });
+
+  it('returns 409 RESULT_NOT_READY on save when the job is still queued or running', async () => {
+    vi.mocked(saveGpuCleanToGallery).mockRejectedValue(
+      new ServerError('Clean result not ready yet', { status: 409, code: 'RESULT_NOT_READY', severity: 'warning' }),
+    );
+    const res = await postSave(JOB);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('RESULT_NOT_READY');
+  });
+
+  it('returns 409 JOB_FAILED on save when the job failed or was canceled', async () => {
+    vi.mocked(saveGpuCleanToGallery).mockRejectedValue(
+      new ServerError('runner OOM', { status: 409, code: 'JOB_FAILED' }),
+    );
+    const res = await postSave(JOB);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('JOB_FAILED');
+  });
+
+  it('returns 404 NOT_FOUND on save when no result file exists on disk', async () => {
+    vi.mocked(saveGpuCleanToGallery).mockRejectedValue(
+      new ServerError('Clean result not found', { status: 404, code: 'NOT_FOUND', severity: 'warning' }),
+    );
+    const res = await postSave(JOB);
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('NOT_FOUND');
+  });
+
+  it('rejects a non-UUID job id on save with VALIDATION_ERROR', async () => {
+    const res = await postSave('not-a-uuid');
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(vi.mocked(saveGpuCleanToGallery)).not.toHaveBeenCalled();
   });
 });
