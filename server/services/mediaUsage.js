@@ -17,7 +17,7 @@
  * Built on demand and cached until a source table or file changes (a cheap
  * count/updated_at fingerprint), so repeat reads cost one small query. A Writers
  * Room draft body write also drops the Film rows (a synced text lands after its row), and a saved analysis the
- * storyboard scene pictures (analysis files move no row).
+ * storyboard scene pictures (analysis files move no row), and a saved Development library the Film scene studies.
  */
 import { join } from 'node:path';
 import { stat } from 'node:fs/promises';
@@ -140,6 +140,11 @@ const USAGE_SOURCES = Object.freeze([
     load: async () => (await import('./writersRoom/sceneImageUsage.js')).listSceneImageUsageRows(),
     fingerprint: `SELECT count(*) || ':' || COALESCE(max(updated_at)::text, '') FROM writers_room_works WHERE deleted = FALSE`,
     href: (id) => `/writers-room/works/${enc(id)}`, locate: () => ({ role: 'Scene picture' }) },
+  // Scene studies sit in each work's Development library; the `film-development` listener below covers a change to those.
+  { source: 'film-scene-study', label: 'Film scene study',
+    load: async () => (await import('./writersRoom/filmSceneStudyUsage.js')).listSceneStudyUsageRows(),
+    fingerprint: `SELECT count(*) || ':' || COALESCE(max(updated_at)::text, '') FROM writers_room_works WHERE deleted = FALSE`,
+    href: (id) => `/film/${enc(id)}`, locate: (path) => ({ role: path[0] === 'frames' ? 'Study frame' : 'Study clip' }) },
   { source: 'album', label: 'Album', ...table('albums', { titleSql: 'title' }), href: (id) => `/music/albums/${enc(id)}` },
   { source: 'artist', label: 'Artist', ...table('artists'), href: (id) => `/music/artists/${enc(id)}` },
   { source: 'author', label: 'Author', ...table('authors'), href: (id) => `/authors/${enc(id)}` },
@@ -534,16 +539,19 @@ export function invalidateMediaUsageCache() {
 }
 registerDbRestoreCacheReset(invalidateMediaUsageCache);
 
-// A synced script's text lands after its row, and analysis files have no row, so no fingerprint moves for either.
-// Other sources keep their slices; a build in flight may have read the old files, so it is orphaned.
-const SOURCE_BY_PART = { body: 'film', analysis: 'writers-room-scene' };
-writersRoomEvents.on('work-changed', ({ part }) => {
-  if (!Object.hasOwn(SOURCE_BY_PART, part)) return;
+// A synced script's text lands after its row, and analysis files and Development libraries have no row, so no fingerprint
+// moves for any of them. Other sources keep their slices; a build in flight may have read the old files, so it is orphaned.
+function dropSource(source) {
   generation += 1;
   cached = null;
-  sourceCache.delete(SOURCE_BY_PART[part]);
+  sourceCache.delete(source);
   building = null;
+}
+const SOURCE_BY_PART = { body: 'film', analysis: 'writers-room-scene' };
+writersRoomEvents.on('work-changed', ({ part }) => {
+  if (Object.hasOwn(SOURCE_BY_PART, part)) dropSource(SOURCE_BY_PART[part]);
 });
+writersRoomEvents.on('film-development', () => dropSource('film-scene-study'));
 
 /** `{ '<kind>:<ref>': [{ source, label, id, title, role, href }] }` for every used media file. */
 export async function getMediaUsageIndex() {

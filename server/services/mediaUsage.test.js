@@ -24,6 +24,12 @@ const timeline = vi.hoisted(() => ({
 const dataRoot = createTempDataRoot('media-usage-');
 const works = vi.hoisted(() => ({ rows: [] }));
 vi.mock('../lib/fileUtils.js', async (orig) => makePathsProxy(await orig(), { dataRoot }));
+// The Development file store reads its root from here rather than from fileUtils.
+vi.mock('../lib/paths.js', async (orig) => {
+  const actual = await orig();
+  const wrapped = makePathsProxy(actual, { dataRoot });
+  return { ...actual, PATHS: new Proxy({}, { get: (_target, key) => wrapped.PATHS[key] }) };
+});
 vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorks: async () => works.rows }) }));
 vi.mock('node:fs/promises', async (orig) => {
   const actual = await orig();
@@ -40,12 +46,14 @@ vi.mock('node:fs/promises', async (orig) => {
 vi.mock('../lib/db.js', () => ({ query: db.query }));
 vi.mock('../lib/pgFileFacade.js', () => ({ isFileBackend: () => false }));
 vi.mock('./videoGen/history.js', () => ({ loadHistory: (...args) => videoHistory.loadHistory(...args) }));
+vi.mock('./writersRoom/local.js', () => ({ getWork: async () => ({ drafts: [] }) }));
 vi.mock('./writersRoom/filmTakeUsage.js', () => ({ listFilmTakeUsageRows: (...args) => film.listFilmTakeUsageRows(...args) }));
 vi.mock('./videoTimeline/local.js', () => ({ listProjects: (...args) => timeline.listProjects(...args) }));
 
 const { getMediaUsageIndex, assertMediaDeletable, assertMediaKeysDeletable, invalidateMediaUsageCache, readUsage, usageStamp } = await import('./mediaUsage.js');
 const { saveAnalysis } = await import('./writersRoom/analysisSnapshots.js');
 const { writersRoomEvents } = await import('./writersRoomEvents.js');
+const { importFilmDevelopmentFile, removeFilmDevelopmentFile } = await import('./writersRoom/filmDevelopment.js');
 
 const tables = {
   music_video_projects: [{
@@ -85,7 +93,7 @@ function fakeQuery(sql) {
   return { rows: tables[name] || [] };
 }
 
-const fullStamps = () => Array.from({ length: 34 }, (_, i) => `s${i}-v1`);
+const fullStamps = () => Array.from({ length: 35 }, (_, i) => `s${i}-v1`);
 const queryWithStamps = (stamps) => (sql) => {
   if (sql.includes('UNION ALL')) return { rows: stamps.map((f, i) => ({ i, f })) };
   return fakeQuery(sql);
@@ -96,6 +104,7 @@ beforeEach(() => {
   works.rows = [];
   rmSync(join(dataRoot, 'settings.json'), { force: true });
   rmSync(join(dataRoot, 'writers-room'), { recursive: true, force: true });
+  rmSync(join(dataRoot, 'film-development'), { recursive: true, force: true });
   // A fresh fingerprint per test, so no test reads another's cached index.
   db.stamp = `t-${++run}`;
   fsStamps.clear();
@@ -334,6 +343,47 @@ describe('Writers Room scene pictures', () => {
     const usage = await readUsage();
     expect(usage.unreadableTitles).toEqual([]);
     expect(usage.index['image:kept.png']).toHaveLength(1);
+  });
+});
+
+describe('Film scene studies', () => {
+  const view = 'summary';
+  const saveStudy = async (notes) => {
+    const tempPath = join(dataRoot, 'study-upload.md');
+    writeFileSync(tempPath, '# Study');
+    const { artifact } = await importFilmDevelopmentFile(WORK, { tempPath, originalName: 'study.md', kind: 'plan', notes }, view);
+    return artifact.id;
+  };
+  beforeEach(() => { works.rows = [{ id: WORK, title: 'Example Film' }]; });
+
+  it('protects the clips and frames of a study saved after the index was built, until it is deleted', async () => {
+    const keys = ['video:vid-1', 'image:frame one.png', 'video:vid-2'];
+    expect((await getMediaUsageIndex())['image:frame one.png']).toBeUndefined();
+    // vid-2 stands for a render whose clip is not noted yet: only its job id names it.
+    const id = await saveStudy([
+      { target: 'Study clip', text: 'clip-1.mp4' },
+      { target: 'Study frame', text: 'frame one.png · 1.50s · Composition' },
+      { target: 'Study job', text: 'vid-2' },
+    ]);
+    const index = await getMediaUsageIndex();
+    for (const [key, role] of [[keys[0], 'Study clip'], [keys[1], 'Study frame'], [keys[2], 'Study clip']]) {
+      expect(index[key]).toContainEqual({
+        source: 'film-scene-study', label: 'Film scene study', id: WORK, title: 'Example Film', role, href: `/film/${WORK}`,
+      });
+    }
+    await expect(assertMediaDeletable('image:frame one.png')).rejects.toMatchObject({
+      status: 409, code: 'MEDIA_IN_USE', message: expect.stringContaining('Film scene study "Example Film"'),
+    });
+
+    await removeFilmDevelopmentFile(WORK, id, view);
+    await expect(assertMediaDeletable('image:frame one.png')).resolves.toBeUndefined();
+    expect((await getMediaUsageIndex())['video:vid-2'].map((u) => u.source)).not.toContain('film-scene-study');
+  });
+
+  it('names a work whose library cannot be read, so cleanup refuses', async () => {
+    mkdirSync(join(dataRoot, 'film-development', WORK), { recursive: true });
+    writeFileSync(join(dataRoot, 'film-development', WORK, 'library.json'), '{"devArtifacts":');
+    expect((await readUsage()).unreadableTitles).toEqual(['Example Film']);
   });
 });
 
