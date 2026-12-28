@@ -167,8 +167,13 @@ describe('deleteMemoryItem', () => {
   });
 
   it('deletes custom items', async () => {
-    readJSONFile.mockResolvedValue({
-      items: [{ id: 'custom-1', title: 'Test', builtin: false, content: { lines: [], chunks: [] }, mastery: { overallPct: 0, chunks: {}, elements: {} } }]
+    readJSONFile.mockImplementation(async (filePath, fallback) => {
+      if (filePath.endsWith('post-memory-items.json')) {
+        return {
+          items: [{ id: 'custom-1', title: 'Test', builtin: false, content: { lines: [], chunks: [] }, mastery: { overallPct: 0, chunks: {}, elements: {} } }],
+        };
+      }
+      return structuredClone(fallback);
     });
     const result = await deleteMemoryItem('custom-1');
     expect(result).toBeTruthy();
@@ -2120,9 +2125,10 @@ describe('memory item logs carry the item id, never the user-authored title', ()
     vi.clearAllMocks();
     itemsStore = { items: [] };
     stdout = [];
-    readJSONFile.mockImplementation(async (_path, fallback) => (
-      fallback && 'entries' in fallback ? { entries: [] } : structuredClone(itemsStore)
-    ));
+    readJSONFile.mockImplementation(async (filePath, fallback) => {
+      if (filePath.endsWith('post-memory-items.json')) return structuredClone(itemsStore);
+      return structuredClone(fallback);
+    });
     atomicWrite.mockImplementation(async (_path, data) => { if (Array.isArray(data?.items)) itemsStore = structuredClone(data); });
     vi.spyOn(console, 'log').mockImplementation((...args) => { stdout.push(args.join(' ')); });
   });
@@ -2157,9 +2163,10 @@ describe('sequence recall chunk ordering and element mastery attribution', () =>
   beforeEach(() => {
     vi.clearAllMocks();
     itemsStore = { items: [structuredClone(ELEMENTS_SONG)] };
-    readJSONFile.mockImplementation(async (_path, fallback) => (
-      fallback && 'entries' in fallback ? { entries: [] } : structuredClone(itemsStore)
-    ));
+    readJSONFile.mockImplementation(async (filePath, fallback) => {
+      if (filePath.endsWith('post-memory-items.json')) return structuredClone(itemsStore);
+      return structuredClone(fallback);
+    });
     atomicWrite.mockImplementation(async (_path, data) => {
       if (Array.isArray(data?.items)) itemsStore = structuredClone(data);
     });
@@ -3126,5 +3133,238 @@ describe('summarizeDelayedRecall upper timestamp bound', () => {
       reviews: 2,
       recallPct: 90,
     });
+  });
+});
+
+describe('deleteMemoryItem scrubs stored history and legacy review schedule (#27601)', () => {
+  let store;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store = {
+      items: [
+        {
+          id: 'custom-secret',
+          title: 'Private Speech',
+          builtin: false,
+          content: { lines: [{ text: 'Line one secret' }, { text: 'Line two secret' }], chunks: [] },
+          mastery: { overallPct: 0, chunks: {}, elements: {} },
+        },
+        {
+          id: 'custom-other',
+          title: 'Other Poem',
+          builtin: false,
+          content: { lines: [{ text: 'Keep this line' }], chunks: [] },
+          mastery: { overallPct: 0, chunks: {}, elements: {} },
+        },
+      ],
+      sessions: [
+        {
+          id: 'sess-mem-1',
+          date: '2026-08-20',
+          startedAt: '2026-08-20T10:00:00.000Z',
+          completedAt: '2026-08-20T10:05:00.000Z',
+          score: 80,
+          modules: ['memory', 'mental-math'],
+          tasks: [
+            {
+              id: 'task-fill',
+              module: 'memory',
+              type: 'memory-fill-blank',
+              memoryItemId: 'custom-secret',
+              memoryItemTitle: 'Private Speech',
+              score: 50,
+              totalMs: 2400,
+              questions: [
+                {
+                  prompt: 'Line ____ secret',
+                  fullText: 'Line one secret',
+                  expected: 'one',
+                  answers: [{ index: 1, word: 'one', element: null }],
+                  answered: 'one',
+                  correct: true,
+                  responseMs: 1000,
+                },
+                {
+                  prompt: 'Line ____ secret',
+                  fullText: 'Line two secret',
+                  expected: 'two',
+                  answers: [{ index: 1, word: 'two', element: null }],
+                  answered: 'wrong-secret',
+                  correct: false,
+                  responseMs: 1400,
+                },
+              ],
+            },
+            {
+              id: 'task-seq',
+              module: 'memory',
+              type: 'memory-sequence',
+              memoryItemId: 'custom-secret',
+              memoryItemTitle: 'Private Speech',
+              score: 75,
+              totalMs: 2000,
+              questions: [
+                {
+                  prompt: 'Line one secret',
+                  promptLabel: 'What comes next?',
+                  expected: 'Line two secret',
+                  answered: 'Line two almost',
+                  correct: false,
+                  wordCredit: 0.75,
+                  responseMs: 2000,
+                },
+              ],
+            },
+            {
+              id: 'task-other',
+              module: 'memory',
+              type: 'memory-fill-blank',
+              memoryItemId: 'custom-other',
+              memoryItemTitle: 'Other Poem',
+              score: 100,
+              totalMs: 1000,
+              questions: [
+                { prompt: 'Keep ____ line', fullText: 'Keep this line', expected: 'this', answered: 'this', correct: true, responseMs: 1000 },
+              ],
+            },
+          ],
+        },
+      ],
+      entries: [
+        {
+          id: 'train-mem-1',
+          runId: 'run-mem-1',
+          date: '2026-08-21',
+          timestamp: '2026-08-21T10:00:00.000Z',
+          module: 'memory',
+          drillType: 'memory-sequence',
+          memoryItemId: 'custom-secret',
+          memoryItemTitle: 'Private Speech',
+          score: 100,
+          totalMs: 1500,
+          questions: [
+            { prompt: 'Line one secret', promptLabel: 'What comes next?', expected: 'Line two secret', answered: 'Line two secret', correct: true, responseMs: 1500 },
+          ],
+        },
+        {
+          id: 'train-mem-other',
+          runId: 'run-mem-2',
+          date: '2026-08-21',
+          timestamp: '2026-08-21T11:00:00.000Z',
+          module: 'memory',
+          drillType: 'memory-fill-blank',
+          memoryItemId: 'custom-other',
+          memoryItemTitle: 'Other Poem',
+          score: 100,
+          totalMs: 1000,
+          questions: [
+            { prompt: 'Keep ____ line', fullText: 'Keep this line', expected: 'this', answered: 'this', correct: true, responseMs: 1000 },
+          ],
+        },
+      ],
+      skills: {
+        'memory:custom-secret:c1': {
+          skillId: 'memory:custom-secret:c1',
+          kind: 'memory',
+          label: 'Private Speech — Verse 1',
+          memoryItemId: 'custom-secret',
+          chunkId: 'c1',
+        },
+        'memory:custom-other:c1': {
+          skillId: 'memory:custom-other:c1',
+          kind: 'memory',
+          label: 'Other Poem — Verse 1',
+          memoryItemId: 'custom-other',
+          chunkId: 'c1',
+        },
+        'multiplication:L0': {
+          skillId: 'multiplication:L0',
+          kind: 'multiplication',
+          label: 'Multiplication 1×1',
+          memoryItemId: null,
+        },
+      },
+    };
+    readJSONFile.mockImplementation(async (filePath, fallback) => {
+      if (filePath.endsWith('post-memory-items.json')) return { items: structuredClone(store.items) };
+      if (filePath.endsWith('post-sessions.json')) return { sessions: structuredClone(store.sessions) };
+      if (filePath.endsWith('post-training-log.json')) return { entries: structuredClone(store.entries) };
+      if (filePath.endsWith('post-review-schedule.json')) return { skills: structuredClone(store.skills) };
+      return structuredClone(fallback);
+    });
+    atomicWrite.mockImplementation(async (filePath, data) => {
+      if (filePath.endsWith('post-memory-items.json')) store.items = structuredClone(data.items);
+      else if (filePath.endsWith('post-sessions.json')) store.sessions = structuredClone(data.sessions);
+      else if (filePath.endsWith('post-training-log.json')) store.entries = structuredClone(data.entries);
+      else if (filePath.endsWith('post-review-schedule.json')) store.skills = structuredClone(data.skills);
+    });
+  });
+
+  afterEach(() => {
+    readJSONFile.mockResolvedValue({ items: [] });
+    atomicWrite.mockResolvedValue(undefined);
+  });
+
+  it('scrubs memoryItemTitle, questions, and legacy review schedule entries while preserving numeric metrics and other items', async () => {
+    const removed = await deleteMemoryItem('custom-secret');
+    expect(removed?.id).toBe('custom-secret');
+
+    const [fillTask, seqTask, otherTask] = store.sessions[0].tasks;
+    expect('memoryItemTitle' in fillTask).toBe(false);
+    expect(fillTask.questions).toEqual([]);
+    expect(fillTask).toMatchObject({
+      score: 50,
+      accuracy: 0.5,
+      completion: 1,
+      avgResponseMs: 1200,
+      questionCount: 2,
+      correctCount: 1,
+      totalMs: 2400,
+    });
+
+    expect('memoryItemTitle' in seqTask).toBe(false);
+    expect(seqTask.questions).toEqual([]);
+    expect(seqTask).toMatchObject({
+      score: 75,
+      accuracy: 0.75,
+      completion: 1,
+      avgResponseMs: 2000,
+      questionCount: 1,
+      correctCount: 0,
+      totalMs: 2000,
+    });
+
+    // Unrelated custom item in the same session stays intact.
+    expect(otherTask.memoryItemTitle).toBe('Other Poem');
+    expect(otherTask.questions).toHaveLength(1);
+
+    // Training log entries: deleted item scrubbed, other item intact.
+    const [scrubbedTrain, keptTrain] = store.entries;
+    expect('memoryItemTitle' in scrubbedTrain).toBe(false);
+    expect(scrubbedTrain.questions).toEqual([]);
+    expect(scrubbedTrain).toMatchObject({
+      score: 100,
+      accuracy: 1,
+      completion: 1,
+      avgResponseMs: 1500,
+      questionCount: 1,
+      correctCount: 1,
+    });
+    expect(keptTrain.memoryItemTitle).toBe('Other Poem');
+    expect(keptTrain.questions).toHaveLength(1);
+
+    // Legacy review schedule entry removed; other skills intact.
+    expect(Object.keys(store.skills)).toEqual(['memory:custom-other:c1', 'multiplication:L0']);
+
+    const serialized = JSON.stringify({
+      sessions: store.sessions,
+      entries: store.entries,
+      skills: store.skills,
+    });
+    expect(serialized).not.toContain('Private Speech');
+    expect(serialized).not.toContain('Line one secret');
+    expect(serialized).not.toContain('Line two secret');
+    expect(serialized).not.toContain('wrong-secret');
   });
 });

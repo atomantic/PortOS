@@ -10,6 +10,7 @@
 
 import { join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';
 import { createPgFileFacade, resolvePgBackend, POSTGRES_SETUP_HINT } from '../lib/pgFileFacade.js';
 import {
@@ -17,11 +18,18 @@ import {
   listScoredSessions as listScoredSessionsDb,
   listTrainingEntries as listTrainingEntriesDb,
   saveNormalizedRun,
+  scrubLearnCardContent as scrubLearnCardContentDb,
+  scrubLearnCardRecord,
+  scrubMemoryItemContent as scrubMemoryItemContentDb,
+  scrubMemoryItemRecord,
+  scrubSessionTasks,
 } from './postRunDb.js';
 
 const MEATSPACE_DIR = PATHS.meatspace;
 const SESSIONS_FILE = join(MEATSPACE_DIR, 'post-sessions.json');
 const TRAINING_FILE = join(MEATSPACE_DIR, 'post-training-log.json');
+const queueSessionsWrite = createFileWriteQueue();
+const queueTrainingWrite = createFileWriteQueue();
 
 async function loadFileSessions({ strict = true } = {}) {
   const raw = await readJSONFile(SESSIONS_FILE, { sessions: [] }, { allowArray: false, strict });
@@ -39,12 +47,44 @@ async function loadFileTraining({ strict = true } = {}) {
   return Array.isArray(raw?.entries) ? raw.entries : [];
 }
 
+async function scrubFileStores(scrubRecord) {
+  const sessionsUpdated = await queueSessionsWrite(async () => {
+    const sessions = await loadFileSessions();
+    let updated = 0;
+    const next = sessions.map((session) => {
+      const result = scrubSessionTasks(session, scrubRecord);
+      if (result.changed) updated += 1;
+      return result.session;
+    });
+    if (updated > 0) {
+      await ensureDir(MEATSPACE_DIR);
+      await atomicWrite(SESSIONS_FILE, { sessions: next });
+    }
+    return updated;
+  });
+  const attemptsUpdated = await queueTrainingWrite(async () => {
+    const entries = await loadFileTraining();
+    let updated = 0;
+    const next = entries.map((entry) => {
+      const result = scrubRecord(entry);
+      if (result.changed) updated += 1;
+      return result.record;
+    });
+    if (updated > 0) {
+      await ensureDir(MEATSPACE_DIR);
+      await atomicWrite(TRAINING_FILE, { entries: next });
+    }
+    return updated;
+  });
+  return { sessionsUpdated, attemptsUpdated };
+}
+
 function makeFileBackend() {
   return {
     name: 'file',
     listScoredSessions: loadFileSessions,
     getScoredSession: async (id) => (await loadFileSessions()).find((session) => session.id === id) || null,
-    saveScoredSession: async (session) => {
+    saveScoredSession: (session) => queueSessionsWrite(async () => {
       const sessions = await loadFileSessions();
       const index = sessions.findIndex((item) => item.id === session.id);
       const existing = index >= 0 ? sessions[index] : null;
@@ -59,9 +99,9 @@ function makeFileBackend() {
       await ensureDir(MEATSPACE_DIR);
       await atomicWrite(SESSIONS_FILE, { sessions });
       return { session: persisted, isNew: index < 0 };
-    },
+    }),
     listTrainingEntries: loadFileTraining,
-    saveTrainingRun: async (run) => {
+    saveTrainingRun: (run) => queueTrainingWrite(async () => {
       const entries = await loadFileTraining();
       const prior = new Map(entries.filter((entry) => entry.runId === run.id).map((entry) => [entry.id, entry]));
       const incomingIds = new Set(run.attempts.map((attempt) => attempt.id));
@@ -90,6 +130,18 @@ function makeFileBackend() {
       await ensureDir(MEATSPACE_DIR);
       await atomicWrite(TRAINING_FILE, { entries: next });
       return { run: persistedRun, isNew: prior.size === 0 };
+    }),
+    scrubLearnCardContent: async ({ cardIds } = {}) => {
+      const uniqueIds = [...new Set((cardIds || []).filter((id) => typeof id === 'string' && id.length > 0))];
+      if (!uniqueIds.length) return { sessionsUpdated: 0, attemptsUpdated: 0 };
+      const cardIdSet = new Set(uniqueIds);
+      return scrubFileStores((record) => scrubLearnCardRecord(record, cardIdSet));
+    },
+    scrubMemoryItemContent: async ({ memoryItemId } = {}) => {
+      if (typeof memoryItemId !== 'string' || !memoryItemId) {
+        return { sessionsUpdated: 0, attemptsUpdated: 0 };
+      }
+      return scrubFileStores((record) => scrubMemoryItemRecord(record, memoryItemId));
     },
   };
 }
@@ -105,6 +157,8 @@ function makePgBackend(db) {
     },
     listTrainingEntries: (options) => listTrainingEntriesDb(db, options),
     saveTrainingRun: (run) => saveNormalizedRun(db, run),
+    scrubLearnCardContent: (options) => scrubLearnCardContentDb(db, options),
+    scrubMemoryItemContent: (options) => scrubMemoryItemContentDb(db, options),
   };
 }
 
@@ -179,5 +233,13 @@ export async function listStoredTrainingEntries(options) {
 
 export async function saveStoredTrainingRun(run) {
   return (await backend()).saveTrainingRun(run);
+}
+
+export async function scrubLearnCardContent(options) {
+  return (await backend()).scrubLearnCardContent(options);
+}
+
+export async function scrubMemoryItemContent(options) {
+  return (await backend()).scrubMemoryItemContent(options);
 }
 

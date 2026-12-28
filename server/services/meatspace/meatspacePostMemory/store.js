@@ -12,6 +12,8 @@ import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { defaultSchedule } from '../../../lib/spacedRepetition.js';
 import { alignSheetToCues } from '../../../lib/lyricMarkers.js';
 import { memoryLineText, normalizeRecall } from '../../../lib/post/postMemoryText.js';
+import { scrubMemoryItemContent } from '../../postRunStore.js';
+import { removeMemoryReviewEntries } from '../meatspacePostReview.js';
 import { ELEMENTS_SONG } from './elementsSongSeed.js';
 import { autoChunk, remapChunksAfterFilter } from './chunking.js';
 import {
@@ -269,8 +271,12 @@ async function attestMemoryItemMasteryLocked(id, now, random) {
   return { mastery: item.mastery, schedule: item.schedule };
 }
 
-export function deleteMemoryItem(id) {
-  return queueMemoryWrite(() => deleteMemoryItemLocked(id));
+export async function deleteMemoryItem(id) {
+  const removed = await queueMemoryWrite(() => deleteMemoryItemLocked(id));
+  if (!removed) return null;
+  await scrubMemoryItemContent({ memoryItemId: removed.id });
+  await removeMemoryReviewEntries(removed.id);
+  return removed;
 }
 
 async function deleteMemoryItemLocked(id) {

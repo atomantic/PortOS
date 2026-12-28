@@ -10,6 +10,8 @@ import {
   listTrainingEntries,
   saveNormalizedRun,
   saveNormalizedRunWithClient,
+  scrubLearnCardContent,
+  scrubMemoryItemContent,
 } from './postRunDb.js';
 
 let dbReady = false;
@@ -27,7 +29,17 @@ let skipReason = '';
 const runDb = requireDbOrSkip('services/postRunDb.db.test', dbReady, skipReason);
 
 const nonce = `post-test-${Date.now()}`;
-const runIds = [`${nonce}-one`, `${nonce}-owner`, `${nonce}-rollback`, `${nonce}-concurrent`];
+const runIds = [
+  `${nonce}-one`,
+  `${nonce}-owner`,
+  `${nonce}-rollback`,
+  `${nonce}-concurrent`,
+  `${nonce}-scrub-learn-sess`,
+  `${nonce}-scrub-learn-train`,
+  `${nonce}-scrub-mem-sess`,
+  `${nonce}-scrub-mem-train`,
+  `${nonce}-scrub-unrelated`,
+];
 const db = { query, withTransaction };
 
 function makeRun(id, attempts) {
@@ -237,5 +249,216 @@ describe.skipIf(!runDb)('post_runs status constraint upgrade and lapsed persiste
     }).catch((error) => {
       if (!error.rollback) throw error;
     });
+  });
+});
+
+describe.skipIf(!runDb)('postRunDb content scrubbing (#27601)', () => {
+  it('scrubs deleted Learn cards from post_runs and post_attempts in one transaction while preserving metrics and unrelated rows', async () => {
+    const sessId = `${nonce}-scrub-learn-sess`;
+    const trainId = `${nonce}-scrub-learn-train`;
+    const unrelatedId = `${nonce}-scrub-unrelated`;
+
+    const mixedLearnTask = {
+      id: `${sessId}:learn`,
+      module: 'learn',
+      type: 'learn-cards',
+      score: 50,
+      totalMs: 3000,
+      questions: [
+        { cardId: `${nonce}-c-del`, prompt: 'Secret card', promptLabel: 'Secret Deck', expected: 'Secret ans', accept: ['alt'], answered: 'Secret ans', correct: true, responseMs: 1000 },
+        { cardId: `${nonce}-c-keep`, prompt: 'Keep card', promptLabel: 'Keep Deck', expected: 'Keep ans', answered: 'wrong', correct: false, responseMs: 2000 },
+      ],
+    };
+    await saveNormalizedRun(db, {
+      id: sessId,
+      mode: 'test',
+      localDay: '2026-08-20',
+      startedAt: '2026-08-20T10:00:00.000Z',
+      completedAt: '2026-08-20T10:05:00.000Z',
+      status: 'completed',
+      planned: { cadence: 'daily', modules: ['learn'] },
+      data: { id: sessId, date: '2026-08-20', score: 50, modules: ['learn'], tasks: [mixedLearnTask] },
+      attempts: [{
+        id: mixedLearnTask.id,
+        module: 'learn',
+        drillType: 'learn-cards',
+        score: 50,
+        latencyMs: 3000,
+        completion: 1,
+        data: mixedLearnTask,
+      }],
+    });
+
+    const trainLearnRecord = {
+      id: `${trainId}:learn`,
+      runId: trainId,
+      module: 'learn',
+      drillType: 'learn-cards',
+      score: 100,
+      totalMs: 1200,
+      questions: [
+        { cardId: `${nonce}-c-del`, prompt: 'Secret card', promptLabel: 'Secret Deck', expected: 'Secret ans', answered: 'Secret ans', correct: true, responseMs: 1200 },
+      ],
+    };
+    await saveNormalizedRun(db, {
+      id: trainId,
+      mode: 'training',
+      localDay: '2026-08-20',
+      startedAt: '2026-08-20T11:00:00.000Z',
+      completedAt: '2026-08-20T11:02:00.000Z',
+      status: 'completed',
+      planned: {},
+      data: { id: trainId, mode: 'training' },
+      attempts: [{
+        id: trainLearnRecord.id,
+        module: 'learn',
+        drillType: 'learn-cards',
+        score: 100,
+        latencyMs: 1200,
+        completion: 1,
+        data: trainLearnRecord,
+      }],
+    });
+
+    await saveNormalizedRun(db, {
+      id: unrelatedId,
+      mode: 'test',
+      localDay: '2026-08-20',
+      startedAt: '2026-08-20T12:00:00.000Z',
+      completedAt: '2026-08-20T12:02:00.000Z',
+      status: 'completed',
+      planned: {},
+      data: { id: unrelatedId, date: '2026-08-20', score: 90, modules: ['mental-math'], tasks: [{ id: `${unrelatedId}:math`, module: 'mental-math', type: 'multiplication', score: 90, questions: [{ prompt: '3 × 4', expected: 12, answered: 12, correct: true }] }] },
+      attempts: [attempt(`${unrelatedId}:math`, 90)],
+    });
+
+    const beforeUnrelated = await query(`SELECT updated_at FROM post_runs WHERE id = $1`, [unrelatedId]);
+    const scrubResult = await scrubLearnCardContent(db, { cardIds: [`${nonce}-c-del`] });
+    expect(scrubResult.sessionsUpdated).toBeGreaterThanOrEqual(1);
+    expect(scrubResult.attemptsUpdated).toBeGreaterThanOrEqual(2);
+
+    const session = await getScoredSession(db, sessId);
+    expect(session.tasks[0].questions).toHaveLength(1);
+    expect(session.tasks[0].questions[0].cardId).toBe(`${nonce}-c-keep`);
+    expect(session.tasks[0]).toMatchObject({ score: 50, accuracy: 0.5, completion: 1, avgResponseMs: 1500, questionCount: 2, correctCount: 1 });
+
+    const attemptRows = await query(
+      `SELECT id, data FROM post_attempts WHERE id = ANY($1::text[]) ORDER BY id`,
+      [[mixedLearnTask.id, trainLearnRecord.id]],
+    );
+    const byId = Object.fromEntries(attemptRows.rows.map((r) => [r.id, r.data]));
+    expect(byId[mixedLearnTask.id].questions.map((q) => q.cardId)).toEqual([`${nonce}-c-keep`]);
+    expect(byId[trainLearnRecord.id].questions).toEqual([]);
+    expect(byId[trainLearnRecord.id]).toMatchObject({ score: 100, accuracy: 1, completion: 1, avgResponseMs: 1200, questionCount: 1, correctCount: 1 });
+
+    const afterUnrelated = await query(`SELECT updated_at FROM post_runs WHERE id = $1`, [unrelatedId]);
+    expect(afterUnrelated.rows[0].updated_at.toISOString()).toBe(beforeUnrelated.rows[0].updated_at.toISOString());
+  });
+
+  it('scrubs deleted custom Memory items from post_runs and post_attempts in one transaction while preserving metrics and other items', async () => {
+    const sessId = `${nonce}-scrub-mem-sess`;
+    const trainId = `${nonce}-scrub-mem-train`;
+    const deletedMemId = `${nonce}-mem-del`;
+    const keptMemId = `${nonce}-mem-keep`;
+
+    const deletedTask = {
+      id: `${sessId}:mem-del`,
+      module: 'memory',
+      type: 'memory-fill-blank',
+      memoryItemId: deletedMemId,
+      memoryItemTitle: 'Secret Lyric',
+      score: 50,
+      totalMs: 2000,
+      questions: [
+        { prompt: 'Alpha ____', fullText: 'Alpha beta', expected: 'beta', answers: [{ index: 1, word: 'beta' }], answered: 'beta', correct: true, responseMs: 800 },
+        { prompt: 'Gamma ____', fullText: 'Gamma delta', expected: 'delta', answers: [{ index: 1, word: 'delta' }], answered: 'wrong', correct: false, responseMs: 1200 },
+      ],
+    };
+    const keptTask = {
+      id: `${sessId}:mem-keep`,
+      module: 'memory',
+      type: 'memory-sequence',
+      memoryItemId: keptMemId,
+      memoryItemTitle: 'Kept Lyric',
+      score: 100,
+      totalMs: 1000,
+      questions: [
+        { prompt: 'Keep line 1', promptLabel: 'What comes next?', expected: 'Keep line 2', answered: 'Keep line 2', correct: true, responseMs: 1000 },
+      ],
+    };
+    await saveNormalizedRun(db, {
+      id: sessId,
+      mode: 'test',
+      localDay: '2026-08-21',
+      startedAt: '2026-08-21T10:00:00.000Z',
+      completedAt: '2026-08-21T10:05:00.000Z',
+      status: 'completed',
+      planned: { cadence: 'daily', modules: ['memory'] },
+      data: { id: sessId, date: '2026-08-21', score: 75, modules: ['memory'], tasks: [deletedTask, keptTask] },
+      attempts: [
+        { id: deletedTask.id, module: 'memory', drillType: 'memory-fill-blank', score: 50, latencyMs: 2000, completion: 1, data: deletedTask },
+        { id: keptTask.id, module: 'memory', drillType: 'memory-sequence', score: 100, latencyMs: 1000, completion: 1, data: keptTask },
+      ],
+    });
+
+    const trainMemRecord = {
+      id: `${trainId}:mem-del`,
+      runId: trainId,
+      module: 'memory',
+      drillType: 'memory-sequence',
+      memoryItemId: deletedMemId,
+      memoryItemTitle: 'Secret Lyric',
+      score: 80,
+      totalMs: 1500,
+      questions: [
+        { prompt: 'Alpha beta', promptLabel: 'What comes next?', expected: 'Gamma delta', answered: 'Gamma close', correct: false, wordCredit: 0.8, responseMs: 1500 },
+      ],
+    };
+    await saveNormalizedRun(db, {
+      id: trainId,
+      mode: 'training',
+      localDay: '2026-08-21',
+      startedAt: '2026-08-21T11:00:00.000Z',
+      completedAt: '2026-08-21T11:02:00.000Z',
+      status: 'completed',
+      planned: {},
+      data: { id: trainId, mode: 'training' },
+      attempts: [{
+        id: trainMemRecord.id,
+        module: 'memory',
+        drillType: 'memory-sequence',
+        score: 80,
+        latencyMs: 1500,
+        completion: 1,
+        data: trainMemRecord,
+      }],
+    });
+
+    const scrubResult = await scrubMemoryItemContent(db, { memoryItemId: deletedMemId });
+    expect(scrubResult).toEqual({ sessionsUpdated: 1, attemptsUpdated: 2 });
+
+    const session = await getScoredSession(db, sessId);
+    expect('memoryItemTitle' in session.tasks[0]).toBe(false);
+    expect(session.tasks[0].questions).toEqual([]);
+    expect(session.tasks[0]).toMatchObject({ score: 50, accuracy: 0.5, completion: 1, avgResponseMs: 1000, questionCount: 2, correctCount: 1 });
+    expect(session.tasks[1].memoryItemTitle).toBe('Kept Lyric');
+    expect(session.tasks[1].questions).toHaveLength(1);
+
+    const attemptRows = await query(
+      `SELECT id, data FROM post_attempts WHERE id = ANY($1::text[])`,
+      [[deletedTask.id, keptTask.id, trainMemRecord.id]],
+    );
+    const byId = Object.fromEntries(attemptRows.rows.map((r) => [r.id, r.data]));
+    expect('memoryItemTitle' in byId[deletedTask.id]).toBe(false);
+    expect(byId[deletedTask.id].questions).toEqual([]);
+    expect('memoryItemTitle' in byId[trainMemRecord.id]).toBe(false);
+    expect(byId[trainMemRecord.id].questions).toEqual([]);
+    expect(byId[trainMemRecord.id]).toMatchObject({ score: 80, accuracy: 0.8, completion: 1, avgResponseMs: 1500, questionCount: 1, correctCount: 0 });
+    expect(byId[keptTask.id].memoryItemTitle).toBe('Kept Lyric');
+    expect(byId[keptTask.id].questions).toHaveLength(1);
+
+    // Idempotent second call makes zero updates.
+    const secondResult = await scrubMemoryItemContent(db, { memoryItemId: deletedMemId });
+    expect(secondResult).toEqual({ sessionsUpdated: 0, attemptsUpdated: 0 });
   });
 });
