@@ -13,9 +13,11 @@ export default function ChannelBrainPicker({ compact = false, globalProvider, gl
   const llm = channelLlm(channel, globalProvider, globalModel);
   const number = channel ? channel.index + 1 : null;
 
-  const saveAgent = (agent) => patchAvatarChannel(channel.index, { agent }, { silent: true }).then(updateData);
+  // Errors are not caught here. Only the picker's own onSave path is silent, because VoiceLlmQuickPicker
+  // reports its failure; the scope chips rely on the central toast so a failed save is never invisible.
+  const saveAgent = (agent, options) => patchAvatarChannel(channel.index, { agent }, options).then(updateData);
   // Only the LLM fields are sent; the server merges them into the channel's other overrides.
-  const saveOwn = ({ provider, model }) => saveAgent({ provider, model });
+  const saveOwn = ({ provider, model }, options) => saveAgent({ provider, model }, options);
   const useGlobal = () => { saveAgent({ provider: null }).catch(() => {}); };
 
   return (
@@ -24,7 +26,7 @@ export default function ChannelBrainPicker({ compact = false, globalProvider, gl
       provider={llm.provider}
       model={llm.model}
       residency={residency}
-      onSave={llm.own ? saveOwn : undefined}
+      onSave={llm.own ? (choice) => saveOwn(choice, { silent: true }) : undefined}
       onSaved={llm.own ? undefined : onGlobalSaved}
     >
       {channel && (
