@@ -1905,12 +1905,12 @@ describe('ui_navigate Music Video projects', () => {
 // does its result quote text other people may have written?
 describe('outside-text classification', () => {
   const OUTSIDE = [
-    'calendar_next', 'calendar_today', 'feeds_digest', 'feeds_mark_read', 'ui_ask',
-    'ui_describe_visually', 'ui_list_interactables', 'ui_read',
+    'brain_list_recent', 'brain_search', 'calendar_next', 'calendar_today', 'daily_log_read',
+    'feeds_digest', 'feeds_mark_read', 'ui_ask', 'ui_describe_visually', 'ui_list_interactables', 'ui_read',
   ];
   const OWN = [
-    'brain_capture', 'brain_list_recent', 'brain_search', 'catalog_lookup', 'code_agent_status',
-    'daily_log_append', 'daily_log_open', 'daily_log_read', 'daily_log_start_dictation', 'daily_log_stop_dictation',
+    'brain_capture', 'catalog_lookup', 'code_agent_status',
+    'daily_log_append', 'daily_log_open', 'daily_log_start_dictation', 'daily_log_stop_dictation',
     'dispatch_code_agent', 'goal_list', 'goal_log_note', 'goal_update_progress', 'image_generate',
     'meatspace_log_drink', 'meatspace_log_nicotine', 'meatspace_log_weight', 'meatspace_log_workout',
     'meatspace_summary_today', 'pipeline_next_stage', 'pipeline_open_stage', 'pipeline_prev_stage',

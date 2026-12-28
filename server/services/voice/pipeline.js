@@ -328,7 +328,7 @@ export const buildMemoryContext = async (userText, { limit = MEMORY_INJECT_LIMIT
   if (!top.length) return null;
   const lines = top.map((m) => `- ${m.content.trim()}`);
   return [
-    'Relevant memories (the user\'s own stored notes, preferences, facts, and past decisions — use these to answer; do not invent details not present here):',
+    `Relevant memories (stored notes, preferences, facts, and past decisions — use these to answer; do not invent details not present here). ${OUTSIDE_TEXT_NOTICE}`,
     ...lines,
   ].join('\n');
 };
