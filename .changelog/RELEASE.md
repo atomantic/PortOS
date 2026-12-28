@@ -29,7 +29,6 @@ Released: 2026-12-28
 - Generic OpenAI-compatible connections let you explicitly trust an HTTPS origin for a dedicated key and pin a model for a Free-plan experiment. Confirm pricing with the provider before running it.
 - Voice Call brings avatar appearance and lip-sync setup into shared controls and improves the framing of imported MetaHuman portraits.
 - POST daily recommendations combine progression and benchmark results, and due Learn Cards can launch directly.
-- Feeds and Rapid Reader now require operator access while preserving saved data.
 
 ## Fixed
 
@@ -43,6 +42,7 @@ Released: 2026-12-28
 ## Removed
 
 - The named Nodecode option in Add Service and the untouched, disabled, keyless and unreferenced stock preset group. Existing configured Nodecode connections and service records are preserved.
+- Non-operator access to Feeds and Rapid Reader. Saved subscriptions, articles and texts are preserved.
 
 ## Full Changelog
 
