@@ -24,6 +24,8 @@ import setupRouter, { streamMossAction } from './imageGenSetup.js';
 import { usesMossSwift } from '../lib/image/imageRuntimeRemedies.js';
 import { downloadMossWeights, verifyMossWeights, repairMossWeights } from '../services/imageGen/mossWeights.js';
 import { attachSseClient as attachQueueSseClient, cancelJob, enqueueJob, listJobs, laneConcurrencyFor } from '../services/mediaJobQueue/index.js';
+import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
+import { isRemoteMediaJob } from '../services/mediaJobQueue/remoteMediaJob.js';
 import { mediaJobExecutionLane } from '../lib/generationModes.js';
 import { getImageModels, requiredRepoSpecsForModel, imageModelDownloadTargets } from '../lib/mediaModels.js';
 import { imageModelCacheStatus, verifyPinnedTargets } from '../services/imageGen/modelCacheStatus.js';
@@ -144,20 +146,70 @@ router.get('/status', asyncHandler(async (req, res) => {
   res.json(hostControl ? status : withoutPaths(status, 'technicalDetail', 'remedy.venvPath', 'remedy.pythonPath'));
 }));
 
+// Whitelist the params and progress fields the Image Gen UI consumes so
+// worker-internal host paths (pythonPath, initImagePath, referenceImagePaths,
+// loraPaths, uploadedTempPath, outputTarget) and private routing/snapshot
+// markers never leak on this open read endpoint.
+const ACTIVE_IMAGE_PARAM_FIELDS = [
+  'prompt', 'negativePrompt', 'modelId', 'model', 'effort', 'mode',
+  'width', 'height', 'steps', 'guidance', 'cfgScale', 'seed', 'quantize',
+  'aspectRatio', 'loraFilenames', 'loraScales',
+  'initImageFilename', 'initImageStrength',
+  'referenceImageFilenames', 'referenceImageStrengths',
+];
+
+const ACTIVE_IMAGE_JOB_FIELDS = [
+  'jobId', 'generationId', 'id', 'status', 'position', 'startedAt',
+  'progress', 'step', 'totalSteps', 'currentImage', 'filename', 'phase',
+];
+
+const ACTIVE_IMAGE_SNAPSHOT_FIELDS = [...ACTIVE_IMAGE_JOB_FIELDS, ...ACTIVE_IMAGE_PARAM_FIELDS];
+
+const pickActiveImageParams = (job) => {
+  const params = job?.params;
+  if (!params || typeof params !== 'object') return {};
+  const out = {};
+  for (const key of ACTIVE_IMAGE_PARAM_FIELDS) {
+    if (params[key] !== undefined) out[key] = params[key];
+  }
+  const routed = isRemoteMediaJob({ kind: 'image', ...job });
+  if (routed) {
+    const prompt = effectiveJobPrompt(job);
+    if (typeof prompt === 'string') out.prompt = prompt;
+    const remoteModelId = params.remoteMedia?.request?.modelId;
+    if (typeof remoteModelId === 'string' && remoteModelId) out.modelId = remoteModelId;
+  } else if (params.reviewedReferenceRequest) {
+    const prompt = effectiveJobPrompt(job);
+    if (typeof prompt === 'string') out.prompt = prompt;
+    const reviewedModelId = params.reviewedReferenceRequest.modelId;
+    if (typeof reviewedModelId === 'string' && reviewedModelId) out.modelId = reviewedModelId;
+  }
+  return out;
+};
+
+const sanitizeActiveImageJob = (job) => {
+  if (!job || typeof job !== 'object') return null;
+  const out = {};
+  for (const key of ACTIVE_IMAGE_SNAPSHOT_FIELDS) {
+    if (job[key] !== undefined) out[key] = job[key];
+  }
+  return out;
+};
+
 router.get('/active', asyncHandler(async (_req, res) => {
-  const providerJob = await imageGen.getActiveJob();
-  const queueRunning = listJobs({ kind: 'image', status: 'running' }).map((job) => ({
+  const providerJob = sanitizeActiveImageJob(await imageGen.getActiveJob());
+  const runningList = listJobs({ kind: 'image', status: 'running' });
+  const queueRunning = runningList.map((job) => ({
     jobId: job.id,
     generationId: job.id,
     status: job.status,
     position: job.position,
     startedAt: job.startedAt || null,
     progress: job.progress,
-    params: job.params,
+    params: pickActiveImageParams(job),
   }));
-  const external = queueRunning.find(job => job.params?.mode === IMAGE_GEN_MODE.EXTERNAL);
-  const activeJob = providerJob || (external ? { ...external.params, ...external } : null);
-  const serviceJobs = (await imageGen.getActiveJobs?.()) || [];
+  const activeJob = providerJob || (queueRunning[0] ? { ...queueRunning[0].params, ...queueRunning[0] } : null);
+  const serviceJobs = ((await imageGen.getActiveJobs?.()) || []).map(sanitizeActiveImageJob).filter(Boolean);
   const seen = new Set();
   const activeJobs = [];
   for (const j of [...queueRunning, ...serviceJobs]) {
@@ -169,7 +221,7 @@ router.get('/active', asyncHandler(async (_req, res) => {
       activeJobs.push(j);
     }
   }
-  const sampleJob = queueRunning[0] || (activeJob ? { kind: 'image', params: activeJob } : null);
+  const sampleJob = runningList[0] || (activeJob ? { kind: 'image', params: activeJob } : null);
   const lane = sampleJob ? mediaJobExecutionLane({ kind: 'image', mode: sampleJob.params?.mode }) : 'gpu';
   const isLocal = lane === 'gpu';
   const limit = (typeof laneConcurrencyFor === 'function' && sampleJob) ? laneConcurrencyFor(sampleJob) : 1;
