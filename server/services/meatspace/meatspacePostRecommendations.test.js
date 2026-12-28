@@ -39,6 +39,7 @@ vi.mock('../settings.js', () => ({
 import {
   composePostRecommendations,
   stalledProgressions,
+  formatStalledProgressionDetail,
   updatePostConfig,
   isRecDrillRunnable,
   isRecDrillProgressive,
@@ -244,9 +245,45 @@ describe('stalledProgressions', () => {
 
     const out = stalledProgressions(null, null, {}, {}, mathLadders, appliedNumeracy);
     expect(out).toEqual([
-      { drillType: 'doubling-chain', label: 'Doubling Chain', remaining: 2, nextLabel: '10 steps', deepLink: '/post/launcher' },
-      { drillType: 'serial-subtraction', label: 'Serial Subtraction', remaining: 1, nextLabel: '8 steps', deepLink: '/post/launcher' },
-      { drillType: 'applied-numeracy', label: 'Applied Numeracy', remaining: 2, nextLabel: 'Level 3', deepLink: '/post/launcher' },
+      {
+        drillType: 'doubling-chain',
+        label: 'Doubling Chain',
+        sampleUnit: 'runs',
+        remaining: 2,
+        remainingSamples: 2,
+        remainingRatio: 2 / 3,
+        blockingGates: ['samples'],
+        targetAccuracy: null,
+        targetMs: null,
+        nextLabel: '10 steps',
+        deepLink: '/post/launcher',
+      },
+      {
+        drillType: 'serial-subtraction',
+        label: 'Serial Subtraction',
+        sampleUnit: 'runs',
+        remaining: 1,
+        remainingSamples: 1,
+        remainingRatio: 1 / 3,
+        blockingGates: ['samples'],
+        targetAccuracy: null,
+        targetMs: null,
+        nextLabel: '8 steps',
+        deepLink: '/post/launcher',
+      },
+      {
+        drillType: 'applied-numeracy',
+        label: 'Applied Numeracy',
+        sampleUnit: 'runs',
+        remaining: 2,
+        remainingSamples: 2,
+        remainingRatio: 2 / 3,
+        blockingGates: ['samples'],
+        targetAccuracy: null,
+        targetMs: null,
+        nextLabel: 'Level 3',
+        deepLink: '/post/launcher',
+      },
     ]);
 
     // Unengaged or mastered/atHardest applied-numeracy and estimation are skipped.
@@ -263,6 +300,261 @@ describe('stalledProgressions', () => {
     expect(stalledProgressions(null, null, {}, {}, { estimation: mathLadders.estimation }, freshNumeracy)).toEqual([]);
     expect(stalledProgressions(null, null, {}, {}, {}, { ...appliedNumeracy, atHardest: true })).toEqual([]);
     expect(stalledProgressions(null, null, {}, {}, {}, { ...appliedNumeracy, currentMastered: true })).toEqual([]);
+  });
+
+  it('attaches sampleUnit, unclamped remainingSamples, remainingRatio, and blockingGates across ladder types', () => {
+    const mulSpeedBlocked = {
+      level: 0,
+      atHardest: false,
+      currentMastered: false,
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      levels: [
+        { level: 0, label: '1×1-digit', samples: 12, accuracy: 0.95, avgResponseMs: 6200, targetMs: 4400, mastered: false },
+        { level: 1, label: '1×2-digit', samples: 0, mastered: false },
+      ],
+    };
+    const powersPartial = {
+      level: 0,
+      atHardest: false,
+      currentMastered: false,
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      levels: [
+        { level: 0, label: 'Powers of 2 — recall table', samples: 8, accuracy: 0.95, avgResponseMs: 2800, targetMs: 4000, mastered: false },
+        { level: 1, label: 'Small squares & cubes', samples: 0, mastered: false },
+      ],
+    };
+    const cogWithDecision = {
+      stroop: {
+        level: 0,
+        atHardest: false,
+        currentMastered: false,
+        thresholds: { minSamples: 3, targetAccuracy: 0.9 },
+        decision: { action: 'hold', reasons: ['accuracy', 'speed'] },
+        levels: [
+          {
+            level: 0,
+            label: 'Classic 4-color',
+            samples: 4,
+            accuracy: 0.82,
+            avgResponseMs: 2600,
+            targetMs: 2000,
+            mastered: false,
+          },
+          { level: 1, label: 'Fast 4-color', samples: 0, mastered: false },
+        ],
+      },
+    };
+    const mathAccBlocked = {
+      'serial-subtraction': {
+        level: 0,
+        atHardest: false,
+        currentMastered: false,
+        thresholds: { minSamples: 3, targetAccuracy: 0.9 },
+        levels: [
+          { level: 0, label: '5 steps (-3)', samples: 3, accuracy: 0.75, mastered: false },
+          { level: 1, label: '7 steps (-4)', samples: 0, mastered: false },
+        ],
+      },
+    };
+
+    const out = stalledProgressions(
+      mulSpeedBlocked,
+      powersPartial,
+      cogWithDecision,
+      { kochLevel: 3, kochLevelSet: true, maxKochLevel: 41 },
+      mathAccBlocked,
+    );
+
+    const mul = out.find((o) => o.drillType === 'multiplication');
+    expect(mul).toMatchObject({
+      sampleUnit: 'questions',
+      remaining: 0,
+      remainingSamples: 0,
+      remainingRatio: 0,
+      blockingGates: ['speed'],
+      targetAccuracy: 0.9,
+      targetMs: 4400,
+    });
+
+    const powers = out.find((o) => o.drillType === 'powers');
+    expect(powers).toMatchObject({
+      sampleUnit: 'questions',
+      remaining: 4,
+      remainingSamples: 4,
+      blockingGates: ['samples'],
+      targetAccuracy: 0.9,
+      targetMs: 4000,
+    });
+    expect(powers.remainingRatio).toBeCloseTo(4 / 12, 6);
+
+    const stroop = out.find((o) => o.drillType === 'stroop');
+    expect(stroop).toMatchObject({
+      sampleUnit: 'runs',
+      remaining: 0,
+      remainingSamples: 0,
+      remainingRatio: 0,
+      blockingGates: ['accuracy', 'speed'],
+      targetAccuracy: 0.9,
+      targetMs: 2000,
+    });
+
+    const sub = out.find((o) => o.drillType === 'serial-subtraction');
+    expect(sub).toMatchObject({
+      sampleUnit: 'runs',
+      remaining: 0,
+      remainingSamples: 0,
+      remainingRatio: 0,
+      blockingGates: ['accuracy'],
+      targetAccuracy: 0.9,
+      targetMs: null,
+    });
+
+    const morse = out.find((o) => o.drillType === 'morse-copy');
+    expect(morse).toMatchObject({
+      sampleUnit: null,
+      remaining: null,
+      remainingSamples: null,
+      remainingRatio: null,
+      blockingGates: [],
+    });
+  });
+
+  it('derives blockingGates cleanly for minimal fixtures omitting sampleUnit, accuracy, targetMs, and decision', () => {
+    const minimal = {
+      level: 0,
+      atHardest: false,
+      currentMastered: false,
+      thresholds: { minSamples: 3 },
+      levels: [
+        { level: 0, label: 'Start', samples: 3, mastered: false },
+        { level: 1, label: 'Next', samples: 0, mastered: false },
+      ],
+    };
+    const out = stalledProgressions(null, null, { 'n-back': minimal }, {});
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({
+      drillType: 'n-back',
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      remainingRatio: 0,
+      blockingGates: [],
+      targetAccuracy: null,
+      targetMs: null,
+    });
+  });
+});
+
+describe('formatStalledProgressionDetail and composePostRecommendations stalled copy', () => {
+  it('formats question-counted, run-counted, gate-blocked, Morse, and backward-compatible stalled descriptors', () => {
+    expect(formatStalledProgressionDetail({
+      drillType: 'powers',
+      sampleUnit: 'questions',
+      remainingSamples: 4,
+      nextLabel: 'Small squares & cubes',
+    })).toBe('4 more answered questions to reach Small squares & cubes');
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'multiplication',
+      sampleUnit: 'questions',
+      remainingSamples: 1,
+      nextLabel: '1×2-digit',
+    })).toBe('1 more answered question to reach 1×2-digit');
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'serial-subtraction',
+      sampleUnit: 'runs',
+      remainingSamples: 2,
+      nextLabel: '7 steps (-4)',
+    })).toBe('2 more qualifying runs to reach 7 steps (-4)');
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'doubling-chain',
+      sampleUnit: 'runs',
+      remainingSamples: 1,
+      nextLabel: '8 steps',
+    })).toBe('1 more qualifying run to reach 8 steps');
+
+    const accDetail = formatStalledProgressionDetail({
+      drillType: 'serial-subtraction',
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      blockingGates: ['accuracy'],
+      targetAccuracy: 0.9,
+      nextLabel: '7 steps (-4)',
+    });
+    expect(accDetail).toBe('Hit 90% accuracy to reach 7 steps (-4)');
+    expect(accDetail).not.toMatch(/clean rep/i);
+
+    const speedDetail = formatStalledProgressionDetail({
+      drillType: 'multiplication',
+      sampleUnit: 'questions',
+      remainingSamples: 0,
+      blockingGates: ['speed'],
+      targetMs: 4400,
+      nextLabel: '1×2-digit',
+    });
+    expect(speedDetail).toBe('Hit ≤4.4s avg response to reach 1×2-digit');
+    expect(speedDetail).not.toMatch(/clean rep/i);
+
+    const bothDetail = formatStalledProgressionDetail({
+      drillType: 'stroop',
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      blockingGates: ['accuracy', 'speed'],
+      targetAccuracy: 0.9,
+      targetMs: 2000,
+      nextLabel: 'Fast 4-color',
+    });
+    expect(bothDetail).toBe('Hit 90% accuracy and ≤2s avg response to reach Fast 4-color');
+    expect(bothDetail).not.toMatch(/clean rep/i);
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'morse-copy',
+      sampleUnit: null,
+      remainingSamples: null,
+      nextLabel: 'Koch level 6',
+    })).toBe('Advance to Koch level 6');
+
+    // Backward-compatible minimal fixture with only legacy `remaining`
+    expect(formatStalledProgressionDetail({
+      drillType: 'multiplication',
+      remaining: 5,
+      nextLabel: '2×2-digit',
+    })).toBe('5 more answered questions to reach 2×2-digit');
+  });
+
+  it('uses unit-accurate and gate-accurate copy inside composePostRecommendations', () => {
+    const recs = composePostRecommendations({
+      stalled: [
+        {
+          drillType: 'powers',
+          label: 'Powers',
+          sampleUnit: 'questions',
+          remaining: 4,
+          remainingSamples: 4,
+          remainingRatio: 4 / 12,
+          blockingGates: ['samples'],
+          nextLabel: 'Small squares & cubes',
+          deepLink: '/post/launcher',
+        },
+        {
+          drillType: 'stroop',
+          label: 'Stroop',
+          sampleUnit: 'runs',
+          remaining: 0,
+          remainingSamples: 0,
+          remainingRatio: 0,
+          blockingGates: ['speed'],
+          targetMs: 2000,
+          nextLabel: 'Fast 4-color',
+          deepLink: '/post/launcher',
+        },
+      ],
+      hasHistory: true,
+    });
+    expect(recs[0].detail).toBe('4 more answered questions to reach Small squares & cubes');
+    expect(recs[1].detail).toBe('Hit ≤2s avg response to reach Fast 4-color');
+    expect(recs[1].detail).not.toMatch(/clean rep/i);
   });
 });
 
@@ -2204,5 +2496,105 @@ describe('benchmark cadence recommendations', () => {
     expect(expanded.recommendations.filter(r => r.drillType === 'n-back')).toHaveLength(1);
     const drillTypes = expanded.recommendations.map(r => r.drillType).filter(Boolean);
     expect(new Set(drillTypes).size).toBe(drillTypes.length);
+  });
+
+  it('ranks a powers ladder with 4/12 remaining questions ahead of a run-counted ladder with 2/3 remaining runs and shows true units', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-27T12:00:00.000Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    // Both drills practiced 7 days ago (identical recency status, outside 3-day window).
+    // Powers: 8 answered level-0 questions out of 12 -> 4 remaining questions (ratio 4/12 = 0.333).
+    // Serial subtraction: 1 qualifying run out of 3 -> 2 remaining runs (ratio 2/3 = 0.667).
+    const powersQuestions = Array.from({ length: 8 }, (_, i) => ({
+      prompt: `2^${i + 2}`,
+      answered: 2 ** (i + 2),
+      correct: true,
+      responseMs: 2500,
+    }));
+    state.sessions = [{
+      id: 'mixed-units-s1',
+      date: '2026-12-20',
+      score: 96,
+      durationMs: 60000,
+      tasks: [
+        { module: 'mental-math', type: 'serial-subtraction', config: { level: 0, steps: 5, subtrahend: 3 }, score: 96, accuracy: 0.96, completion: 1, totalCount: 5 },
+        { module: 'mental-math', type: 'powers', config: { level: 0 }, score: 100, accuracy: 1, completion: 1, questions: powersQuestions },
+      ],
+    }];
+
+    const { recommendations } = await getPostRecommendations({ limit: 10 });
+    const stalledRecs = recommendations.filter((r) => r.kind === 'stalled-progression');
+    const powersIdx = stalledRecs.findIndex((r) => r.drillType === 'powers');
+    const subIdx = stalledRecs.findIndex((r) => r.drillType === 'serial-subtraction');
+
+    expect(powersIdx).toBeGreaterThanOrEqual(0);
+    expect(subIdx).toBeGreaterThanOrEqual(0);
+    expect(powersIdx).toBeLessThan(subIdx);
+    expect(stalledRecs[powersIdx].detail).toContain('4 more answered questions to reach');
+    expect(stalledRecs[subIdx].detail).toContain('2 more qualifying runs to reach');
+  });
+
+  it('surfaces gate-specific accuracy and speed guidance instead of "1 more clean rep" when minSamples is already met', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-27T12:00:00.000Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    // Multiplication: 12 answered level-0 questions (minSamples met), 100% accuracy, but slow (7000ms > 4400ms speed target).
+    const slowMulQuestions = Array.from({ length: 12 }, () => ({
+      prompt: '6 × 7',
+      answered: 42,
+      correct: true,
+      responseMs: 7000,
+    }));
+    // Serial subtraction: 3 qualifying level-0 runs (minSamples met), but 70% accuracy (< 90% target).
+    state.sessions = [
+      {
+        id: 'gate-s1',
+        date: '2026-12-18',
+        score: 85,
+        durationMs: 60000,
+        tasks: [
+          { module: 'mental-math', type: 'multiplication', config: { level: 0 }, score: 90, accuracy: 1, completion: 1, questions: slowMulQuestions },
+          { module: 'mental-math', type: 'serial-subtraction', config: { level: 0, steps: 5, subtrahend: 3 }, score: 70, accuracy: 0.7, completion: 1, totalCount: 5 },
+        ],
+      },
+      {
+        id: 'gate-s2',
+        date: '2026-12-19',
+        score: 70,
+        durationMs: 60000,
+        tasks: [
+          { module: 'mental-math', type: 'serial-subtraction', config: { level: 0, steps: 5, subtrahend: 3 }, score: 70, accuracy: 0.7, completion: 1, totalCount: 5 },
+        ],
+      },
+      {
+        id: 'gate-s3',
+        date: '2026-12-20',
+        score: 70,
+        durationMs: 60000,
+        tasks: [
+          { module: 'mental-math', type: 'serial-subtraction', config: { level: 0, steps: 5, subtrahend: 3 }, score: 70, accuracy: 0.7, completion: 1, totalCount: 5 },
+        ],
+      },
+    ];
+
+    const { recommendations } = await getPostRecommendations({ limit: 10 });
+    const mulRec = recommendations.find((r) => r.kind === 'stalled-progression' && r.drillType === 'multiplication');
+    const subRec = recommendations.find((r) => r.kind === 'stalled-progression' && r.drillType === 'serial-subtraction');
+
+    expect(mulRec).toBeDefined();
+    expect(mulRec.detail).toContain('Hit ≤4.4s avg response to reach 1×2-digit');
+    expect(mulRec.detail).not.toMatch(/clean rep/i);
+
+    expect(subRec).toBeDefined();
+    expect(subRec.detail).toContain('Hit 90% accuracy to reach 7 steps (-4)');
+    expect(subRec.detail).not.toMatch(/clean rep/i);
   });
 });

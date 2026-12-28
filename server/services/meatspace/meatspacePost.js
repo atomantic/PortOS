@@ -42,6 +42,7 @@ export {
   getPostReviewReps,
   weakestSkillsFromStats,
   stalledProgressions,
+  formatStalledProgressionDetail,
   memoryPracticeDeepLink,
   memoryDrillType,
   memoryItemIdFromReview,
