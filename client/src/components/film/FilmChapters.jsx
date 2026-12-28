@@ -188,7 +188,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
             The MP4 uses saved takes, soundtrack, Film Look, shot looks, fades, transitions, wipes and glitches. Beat toggles stay preview-only. Export timeline (.otio) downloads a ZIP with an OpenTimelineIO file and its media for another editor. Looks, fades and effects are not included.
           </details>
           {cutDisabled && <p className="text-xs text-port-warning">Save the script and soundtrack before preparing a cut.</p>}
-          {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses each shot's default take.</p>}
+          {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses the take marked In cut on each shot, not the one you are trying.</p>}
           {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
           {startingRender && <p role="status" className="text-xs">Starting MP4 render…</p>}
           {cut.error && <p role="alert" className="text-xs text-port-error">{cut.error}<FfmpegSettingsLink error={cut.error} /></p>}
