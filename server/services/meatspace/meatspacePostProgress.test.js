@@ -67,7 +67,7 @@ import {
   benchmarkCompatibility,
   POST_BENCHMARK_PROTOCOL,
 } from './meatspacePost.js';
-import { getSessionSkillContext } from './postProgress.js';
+import { getAppliedNumeracyProgress, getSessionSkillContext } from './postProgress.js';
 import { getPostStats } from './meatspacePostStats.js';
 import { getTrainingStats, getAllTrainingEntries } from './meatspacePostTraining.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
@@ -314,7 +314,15 @@ describe('getPostProgress bucketing', () => {
       tasks: [numeracyTask(), numeracyTask(), numeracyTask()],
     }];
     const p = await getPostProgress({ days: 90 });
-    expect(p.mastery.appliedNumeracy).toMatchObject({ level: 1, floorLevel: 0, difficulty: 2 });
+    expect(p.mastery.appliedNumeracy).toMatchObject({ level: 1, floorLevel: 1, difficulty: 2 });
+    expect(p.mastery.appliedNumeracy.levels.map(r => r.level)).toEqual([0, 1, 2]);
+    expect(p.mastery.appliedNumeracy.levels.map(r => r.difficulty)).toEqual([1, 2, 3]);
+
+    const direct = await getAppliedNumeracyProgress();
+    expect(direct).toMatchObject({ level: 1, floorLevel: 1, difficulty: 2 });
+    expect(direct.levels.map(r => r.level)).toEqual([0, 1, 2]);
+    expect(direct.levels.map(r => r.difficulty)).toEqual([1, 2, 3]);
+    expect(direct.levels.map(r => r.label)).toEqual(['Level 1', 'Level 2', 'Level 3']);
   });
 
   it('evaluates Applied Numeracy over a 30-day rolling window and clears an early 50 score after three recent passing runs', async () => {
@@ -335,7 +343,7 @@ describe('getPostProgress bucketing', () => {
       { date: daysAgo(1), durationMs: 60000, score: 85, tasks: [numeracyTask(1, 0.85, 1)] },
     ];
     const recovered = await getPostProgress({ days: 90 });
-    expect(recovered.mastery.appliedNumeracy).toMatchObject({ level: 1, floorLevel: 0, difficulty: 2 });
+    expect(recovered.mastery.appliedNumeracy).toMatchObject({ level: 1, floorLevel: 1, difficulty: 2 });
     expect(recovered.mastery.appliedNumeracy.levels[0].mastered).toBe(true);
 
     // An old 50% score outside the 30-day window is excluded from windowed stats.
@@ -346,7 +354,7 @@ describe('getPostProgress bucketing', () => {
       { date: todayStr(), durationMs: 60000, score: 80, tasks: [numeracyTask(1, 0.8, 1)] },
     ];
     const windowed = await getPostProgress({ days: 90 });
-    expect(windowed.mastery.appliedNumeracy).toMatchObject({ level: 1, floorLevel: 0, difficulty: 2 });
+    expect(windowed.mastery.appliedNumeracy).toMatchObject({ level: 1, floorLevel: 1, difficulty: 2 });
     expect(windowed.mastery.appliedNumeracy.levels[0].samples).toBe(3);
   });
 
@@ -367,8 +375,18 @@ describe('getPostProgress bucketing', () => {
     const unmastered = await getPostProgress({ days: 90 });
     expect(unmastered.mastery.appliedNumeracy).toMatchObject({ level: 0, floorLevel: 0, difficulty: 1 });
 
+    // Mastering difficulty 1 within a genuine 30-day window locks floorLevel at 1
+    // even after the 30-day history ages out.
+    state.sessions = [
+      { date: daysAgo(60), durationMs: 60000, score: 90, tasks: [numeracyTask(1, 0.9, 1)] },
+      { date: daysAgo(50), durationMs: 60000, score: 90, tasks: [numeracyTask(1, 0.9, 1)] },
+      { date: daysAgo(40), durationMs: 60000, score: 90, tasks: [numeracyTask(1, 0.9, 1)] },
+    ];
+    const agedFloorOne = await getPostProgress({ days: 90 });
+    expect(agedFloorOne.mastery.appliedNumeracy).toMatchObject({ level: 1, floorLevel: 1, difficulty: 2 });
+
     // Mastering difficulty 1 and difficulty 2 within a genuine 30-day window locks
-    // floorLevel at 1 even after the window ages out.
+    // floorLevel at 2 even after the window ages out.
     state.sessions = [
       {
         date: daysAgo(60),
@@ -389,8 +407,8 @@ describe('getPostProgress bucketing', () => {
         tasks: [numeracyTask(1, 0.9, 1), numeracyTask(2, 0.9, 1)],
       },
     ];
-    const agedFloor = await getPostProgress({ days: 90 });
-    expect(agedFloor.mastery.appliedNumeracy).toMatchObject({ level: 1, floorLevel: 1, difficulty: 2 });
+    const agedFloorTwo = await getPostProgress({ days: 90 });
+    expect(agedFloorTwo.mastery.appliedNumeracy).toMatchObject({ level: 2, floorLevel: 2, difficulty: 3 });
   });
 
   it('does not earn Applied Numeracy floorLevel from widely spaced passing runs or future-dated evidence', async () => {

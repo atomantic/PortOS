@@ -15,7 +15,7 @@ vi.mock('../../../services/apiProviders.js', () => ({
 vi.mock('../../ui/Toast');
 
 import PostDrillConfig from './PostDrillConfig';
-import { DRILL_META, MATH_TYPES } from './PostDrillConfigMeta';
+import { describeAdaptive, DRILL_META, MATH_TYPES } from './PostDrillConfigMeta';
 import {
   updatePostConfig,
   getPostAdaptivePreview,
@@ -531,6 +531,64 @@ describe('PostDrillConfig', () => {
     expect(saved['serial-subtraction'].progressive).toBe(false);
     expect(saved.estimation.progressive).toBe(false);
     expect(saved['applied-numeracy'].progressive).toBe(false);
+  });
+
+  it('describeAdaptive returns null for unsupported reason or null field/from values', () => {
+    expect(describeAdaptive({ reason: 'unsupported', field: null, from: null, to: null, score: 50 })).toBeNull();
+    expect(describeAdaptive({ reason: 'hold', field: null, from: 2, score: 50 })).toBeNull();
+    expect(describeAdaptive({ reason: 'hold', field: 'steps', from: null, score: 50 })).toBeNull();
+    expect(describeAdaptive({ reason: 'hold', field: 'steps', from: 8, score: 75 })).toEqual({
+      text: 'Adaptive: holding steps 8 · 75% recent',
+      tone: 'hold',
+    });
+  });
+
+  it('renders no adaptive badge for manual Applied Numeracy when global adaptive mode is enabled', async () => {
+    const manualNumeracyConfig = {
+      ...config,
+      adaptive: { enabled: true },
+      mentalMath: {
+        drillTypes: {
+          ...config.mentalMath.drillTypes,
+          'applied-numeracy': { enabled: true, progressive: false, count: 5, difficulty: 2, timeLimitSec: 150 },
+        },
+      },
+    };
+
+    // Current server contract: null preview for manual applied-numeracy.
+    getPostAdaptivePreview.mockResolvedValueOnce({
+      enabled: true,
+      drills: {
+        'applied-numeracy': null,
+      },
+    });
+    const first = await renderConfig(<PostDrillConfig config={manualNumeracyConfig} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
+    expect(screen.getByLabelText('Complexity Level')).toBeTruthy();
+    expect(screen.queryByText(/Adaptive: holding null null/i)).toBeNull();
+    expect(screen.queryByText(/Adaptive:/i)).toBeNull();
+    first.unmount();
+
+    // Legacy server fallback: unsupported payload with null field/from must also hide the badge.
+    getPostAdaptivePreview.mockResolvedValueOnce({
+      enabled: true,
+      drills: {
+        'applied-numeracy': {
+          type: 'applied-numeracy',
+          field: null,
+          from: null,
+          to: null,
+          applied: false,
+          score: 50,
+          reason: 'unsupported',
+        },
+      },
+    });
+    await renderConfig(<PostDrillConfig config={manualNumeracyConfig} onSaved={vi.fn()} onBack={vi.fn()} />);
+    openTab(/Mental Math/);
+    expect(screen.getByLabelText('Complexity Level')).toBeTruthy();
+    expect(screen.queryByText(/Adaptive: holding null null/i)).toBeNull();
+    expect(screen.queryByText(/Adaptive:/i)).toBeNull();
   });
 
   it('hides serial-subtraction Steps and Subtract By while progressive is on and restores saved manual values when toggled off', async () => {
