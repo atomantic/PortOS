@@ -57,7 +57,7 @@ export async function renderTabletopComponents(gameId, { componentIds, onlyMissi
       tabletopComponent: { gameId: game.id, componentId: component.id },
     }),
   });
-  console.log(`🎲 tabletop render "${game.name}": ${jobIds.length} component(s) queued mode=${mode}`);
+  console.log(`🎲 tabletop render ${game.id}: ${jobIds.length} component(s) queued mode=${mode}`);
   return {
     mode,
     jobs: targets.map((component, index) => ({ componentId: component.id, jobId: jobIds[index] })),

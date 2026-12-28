@@ -79,7 +79,7 @@ export async function songCoverDesign(projectId, art, { tag } = {}) {
   const style = await deps.artistStyle(tag ?? art.tag ?? await defaultTag()).catch(() => null);
   if (!style?.design) return null;
   await writeCoverArt(projectId, (current) => (current.design ? {} : { design: style.design }));
-  console.log(`🖼️ Music Video cover art ${String(projectId).slice(3, 11)}: lettering starts from the artist style (${style.name})`);
+  console.log(`🖼️ Music Video cover art ${String(projectId).slice(3, 11)}: lettering starts from the artist style`);
   return style.design;
 }
 

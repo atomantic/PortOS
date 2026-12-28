@@ -879,7 +879,7 @@ export async function removeCanonEntry(universeId, kind, entryId) {
     const { catalogEvents } = await import('./catalog/catalogEvents.js');
     catalogEvents.emit('primitive-changed', { ingredientId: removed.ingredientId });
   }
-  console.log(`🗑️ Removed canon ${kind} "${removed.name}" from universe ${shortId(universeId)} (assets + catalog untouched)`);
+  console.log(`🗑️ Removed canon ${kind} ${removed.id} from universe ${shortId(universeId)} (assets + catalog untouched)`);
   return { universe: updated, entry: removed };
 }
 

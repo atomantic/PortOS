@@ -76,7 +76,7 @@ export function initRequestedCollectionHook() {
     const handled = (target.research
       ? serialize.admitted('research', withBackupAssetPublication, () => fileMindResearchRender(target.item, job.params))
       : fileIntoRequestedCollection(target.name, target.item))
-      .catch((err) => console.error(`❌ requested-collection hook failed for "${target.name}": ${err?.message || err}`));
+      .catch((err) => console.error(`❌ requested-collection hook failed for job ${job.id}: ${err?.message || err}`));
     inFlight.add(handled);
     handled.finally(() => inFlight.delete(handled));
   };
