@@ -160,6 +160,11 @@ const VIDEO_MODE_CONTRACTS = Object.freeze({
 
 // An empty array is "no references", not "references present" — and an empty
 // string path is no path. Everything else non-nullish counts.
+/**
+ * The runtimes whose mode/source pairing this contract gates. Exported for
+ * exhaustive test-guard assertions against `VIDEO_MODE_CONTRACTS`.
+ */
+export const __VIDEO_MODE_GATED_RUNTIMESForTests = new Set(Object.keys(VIDEO_MODE_CONTRACTS));
 
 const DISTILLED_LTX_CONTRACT = Object.freeze({
   codePrefix: 'LTX_DISTILLED',

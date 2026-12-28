@@ -3,6 +3,7 @@ import {
   videoModeContractError,
   videoChainUnsupportedError,
   modelHasVideoModeContract,
+  __VIDEO_MODE_GATED_RUNTIMESForTests,
   MINIMAX_H3_MODES,
 } from './modeContract.js';
 
@@ -16,7 +17,8 @@ const ref2va = (supportedModes = ['a2v']) => ({ runtime: 'minimax_h3_ref2va', na
 
 describe('videoModeContractError — shared gate', () => {
   it('gates exactly the runtimes that declare a contract row', () => {
-    for (const runtime of ['fastvideo', 'ltx25_cuda', 'minimax_h3', 'minimax_h3_cuda', 'minimax_h3_ref2va', 'wan22', 'wan22_cuda']) {
+    expect([...__VIDEO_MODE_GATED_RUNTIMESForTests].sort()).toEqual(['fastvideo', 'ltx25_cuda', 'minimax_h3', 'minimax_h3_cuda', 'minimax_h3_ref2va', 'wan22', 'wan22_cuda']);
+    for (const runtime of __VIDEO_MODE_GATED_RUNTIMESForTests) {
       expect(modelHasVideoModeContract({ runtime }), runtime).toBe(true);
     }
     for (const runtime of ['ltx2', 'mlx_video', undefined]) {
