@@ -38,6 +38,8 @@ Review the prepared post on each platform before publishing.
 
 A saved Film or Timeline release stays with its render. After an edit, render
 again for a fresh release. The earlier release keeps its own copy and links.
+Deleting the timeline does not remove a saved release while its MP4 is still in
+Media History.
 Music Video's **Publish** step uses the same manager and keeps the project's
 existing kit. Tools that need the original shot sequence, including editable
 cut export and festival variant editing, stay in the source project.

@@ -15,7 +15,7 @@ vi.mock('../lib/db.js', async original => {
       return { rows: [] };
     }
     if (sql.startsWith('SELECT data FROM media_releases')) return { rows: state.records.has(id) ? [{ data: state.records.get(id) }] : [] };
-    if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name })) };
+    if (sql.startsWith('SELECT id, data')) return { rows: Array.from(state.records, ([key, data]) => ({ id: key, name: data.name, source: data.source })) };
     throw new Error('Unexpected database operation');
   };
   return { ...await original(), query, withTransaction: fn => fn({ query }) };
@@ -32,7 +32,7 @@ vi.mock('../services/tracks/index.js', async original => ({
   ...await original(), getTrack: async id => id === 'score' ? { id, title: 'Soundtrack', audioFilename: 'score.wav' } : null,
 }));
 
-const { mkdir, writeFile } = await import('node:fs/promises');
+const { mkdir, rm, writeFile } = await import('node:fs/promises');
 const { join } = await import('node:path');
 const { PATHS } = await import('../lib/paths.js');
 const { default: timeline } = await import('./videoTimeline.js');
@@ -108,9 +108,50 @@ describe('publishing a Film or Timeline render', () => {
     expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
   });
 
+  it('keeps a saved release listed, readable and editable after its timeline is deleted', async () => {
+    await request(app).patch(copy).send({ x: { hook: 'Posted draft' } });
+    state.records.get('mp-original').publishKit.links = { youtube: 'https://example.com/watch' };
+    state.timelines = [];
+
+    expect((await request(app).get(releases)).body.items).toMatchObject([
+      { id: 'mp-original', name: 'Full cut', older: true, started: true, source: { timelineId: 'cut', timelineMissing: true } },
+    ]);
+    const opened = await request(app).get(`${releases}/mp-original`);
+    expect(opened.status).toBe(200);
+    expect(opened.body).toMatchObject({ name: 'Full cut', source: { kind: 'film', workId: 'film', filename: 'full.mp4', timelineMissing: true },
+      publishKit: { copy: { x: { hook: 'Posted draft' } }, links: { youtube: 'https://example.com/watch' } } });
+    const edited = await request(app).patch(copy).send({ x: { hook: 'Edited after delete' } });
+    expect(edited.status).toBe(200);
+    expect(edited.body.project.source.timelineMissing).toBe(true);
+    expect(state.records.get('mp-original').source).not.toHaveProperty('timelineMissing');
+    expect(state.records.get('mp-original').publishKit).toMatchObject({ copy: { x: { hook: 'Edited after delete' } }, links: { youtube: 'https://example.com/watch' } });
+  });
+
+  it.each([{ filename: 'other.mp4' }, { timelineProjectId: 'another-cut' }])('refuses a saved release of a deleted timeline when history has %o', async patch => {
+    await request(app).patch(copy).send({ x: { hook: 'Kept' } });
+    const stored = structuredClone(state.records.get('mp-original'));
+    state.timelines = [];
+    state.history = [{ ...master, ...patch }];
+    await writeFile(join(PATHS.videos, 'other.mp4'), 'other cut');
+    expect((await request(app).get(releases)).body.items).toEqual([]);
+    expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
+    expect((await request(app).patch(copy).send({ x: { hook: 'Overwritten' } })).status).toBe(404);
+    expect(state.records.get('mp-original')).toEqual(stored);
+  });
+
+  it('keeps a saved release unavailable when its MP4 is gone', async () => {
+    await request(app).patch(copy).send({ x: { hook: 'Kept' } });
+    state.timelines = [];
+    await rm(join(PATHS.videos, 'full.mp4'));
+    expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
+  });
+
   it('rejects forged render pointers, unrelated history and missing files', async () => {
     expect((await request(app).patch(copy).send({ renderHistoryId: 'other' })).status).toBe(400);
     expect((await request(app).get(`${releases}/mv-original`)).status).toBe(404);
+    state.history = [{ ...master, timelineProjectId: 'unknown' }];
+    expect((await request(app).get(`${releases}/mp-original`)).status).toBe(404);
+    expect((await request(app).get(releases)).body.items).toEqual([]);
     for (const patch of [{ timelineProjectId: null }, { timelineProjectId: 'unknown' }, { filename: 'missing.mp4' }]) {
       state.history = [{ ...master, ...patch }];
       expect((await request(app).patch(copy).send({ notes: 'should not save' })).status).toBe(404);
