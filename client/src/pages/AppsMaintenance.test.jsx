@@ -111,6 +111,95 @@ describe('AppsMaintenance', () => {
     expect(api.getAppPullRequests).toHaveBeenCalledTimes(APPS.length);
   });
 
+  it('filters labels across apps without losing groups, counts or existing search', async () => {
+    const bug = { name: 'bug', color: '#d73a4a' };
+    const blocked = { name: 'blocked' };
+    const enhancement = { name: 'enhancement' };
+    api.getAppIssues.mockImplementation(async id => ({
+      forge: id === 'app-beta' ? 'gitlab' : 'github',
+      issues: id === 'app-alpha' ? [
+        issue(1, 'Alpha bug', { labels: [bug] }),
+        issue(2, 'Blocked bug', { labels: [bug, blocked] }),
+        issue(3, 'No label'),
+      ] : id === 'app-beta' ? [
+        issue(1, 'Beta bug', { labels: [bug, enhancement] }),
+        issue(2, 'New feature', { labels: [enhancement] }),
+        issue(3, 'In progress', { labels: [{ name: 'in-progress' }] }),
+      ] : [],
+      enumeration: { capped: id === 'app-beta' },
+    }));
+    renderAt('/apps/issues');
+    await screen.findByRole('region', { name: 'Beta' });
+    const filters = screen.getByRole('group', { name: 'Label filters' });
+    const label = name => within(filters).getByRole('button', { name });
+    expect(label('bug (3)')).toHaveAttribute('aria-pressed', 'true');
+    expect(label('blocked (1)')).toHaveAttribute('aria-pressed', 'false');
+    expect(label('in-progress (1)')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText(/Showing 4 of 6 loaded open issues/)).toHaveTextContent('Some apps have more open issues');
+    expect(screen.queryByText('Blocked bug')).not.toBeInTheDocument();
+    expect(screen.queryByText('In progress')).not.toBeInTheDocument();
+
+    await userEvent.click(label('bug (3)'));
+    expect(screen.queryByText('Alpha bug')).not.toBeInTheDocument();
+    expect(screen.queryByText('Beta bug')).not.toBeInTheDocument();
+    expect(screen.getByText('No label')).toBeInTheDocument();
+    expect(screen.getByText('New feature')).toBeInTheDocument();
+
+    await userEvent.click(label('Hide all labels'));
+    expect(screen.queryByRole('region', { name: 'Alpha' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Beta' })).not.toBeInTheDocument();
+    expect(screen.getByText(/No open issues match the current label filters/)).toBeInTheDocument();
+    await userEvent.click(label('bug (3)'));
+    expect(screen.getByText('Alpha bug')).toBeInTheDocument();
+    expect(screen.getByText('Blocked bug')).toBeInTheDocument();
+    expect(screen.getByText('Beta bug')).toBeInTheDocument();
+    expect(screen.queryByText('New feature')).not.toBeInTheDocument();
+
+    const search = screen.getByRole('searchbox', { name: 'Search issues' });
+    await userEvent.type(search, 'Beta');
+    expect(screen.queryByRole('region', { name: 'Alpha' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Beta' })).toHaveTextContent('Beta bug');
+    expect(label('bug (3)')).toBeInTheDocument();
+    await userEvent.clear(search);
+    await userEvent.click(screen.getByRole('tab', { name: /Pull Requests/ }));
+    expect(screen.queryByRole('group', { name: 'Label filters' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Add widget')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /Issues/ }));
+    expect(screen.getByRole('button', { name: 'bug (3)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'enhancement (2)' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText('New feature')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(api.getAppsIssues).toHaveBeenLastCalledWith(APPS.map(app => app.id), { refresh: true }));
+    expect(screen.getByRole('button', { name: 'enhancement (2)' })).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(within(screen.getByRole('group', { name: 'Label filters' })).getByRole('button', { name: 'Show all labels' }));
+    expect(screen.getByText('In progress')).toBeInTheDocument();
+    expect(screen.getByText('No label')).toBeInTheDocument();
+    expect(screen.getByText(/Showing 6 of 6 loaded open issues/)).toBeInTheDocument();
+    expect(api.getAppsIssues).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers recovery when label or search filters hide every loaded issue, without hiding failures', async () => {
+    api.getAppIssues.mockImplementation(async id => {
+      if (id === 'app-alpha') return {
+        forge: 'github', issues: [issue(1, 'Parked', { labels: [{ name: 'needs-input' }] })],
+      };
+      if (id === 'app-beta') throw new Error('Unavailable');
+      return { forge: 'github', issues: [] };
+    });
+    renderAt('/apps/issues');
+    expect(await screen.findByText(/No open issues match the current label filters among the 1 loaded/)).toBeInTheDocument();
+    expect(screen.getByText(/Unavailable/)).toBeInTheDocument();
+    const empty = () => screen.getByText(/No open issues match/).parentElement;
+    await userEvent.click(within(empty()).getByRole('button', { name: 'Show all labels' }));
+    expect(screen.getByText('Parked')).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search issues' }), 'missing');
+    await userEvent.click(within(empty()).getByRole('button', { name: 'Reset filters' }));
+    expect(screen.getByRole('searchbox', { name: 'Search issues' })).toHaveValue('');
+    expect(screen.queryByText('Parked')).not.toBeInTheDocument();
+    expect(screen.getByText(/Unavailable/)).toBeInTheDocument();
+  });
+
   it('loads the active tab with one batch request, the other tab lazily, and Refresh bypasses the cache', async () => {
     renderAt('/apps/issues');
     await screen.findByRole('region', { name: 'Alpha' });

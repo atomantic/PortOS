@@ -11,6 +11,7 @@ import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import Pill from '../components/ui/Pill';
 import ProgressBar from '../components/ui/ProgressBar';
 import { IssueRows } from '../components/apps/tabs/IssuesTab';
+import { IssueFilterEmptyState, IssueLabelFilters, useIssueLabelFilters } from '../components/apps/tabs/IssueFilterToolbar';
 import PullRequestsTab from '../components/apps/tabs/PullRequestsTab';
 import useAppsForgeLists, { FORGE_LIST_KINDS } from '../components/apps/maintenance/useAppsForgeLists';
 import IssueRunSettingsBar, { useIssueRunSettings } from '../components/apps/tabs/IssueRunSettingsBar';
@@ -45,12 +46,13 @@ function matchesQuery(item, query) {
 }
 
 // Splits each app's answer into the buckets the page renders.
-function groupApps(apps, entries, field, query) {
+function groupApps(apps, entries, field) {
   const groups = [];
   const failed = [];
   const noForge = [];
   let pending = 0;
   let total = 0;
+  let capped = false;
   for (const app of apps) {
     const entry = entries[app.id];
     if (!entry || (entry.status === 'loading' && !entry.data)) { pending += 1; continue; }
@@ -67,10 +69,10 @@ function groupApps(apps, entries, field, query) {
     if (NO_FORGE_REASONS[data.reason]) { noForge.push({ app, reason: NO_FORGE_REASONS[data.reason] }); continue; }
     const items = Array.isArray(data[field]) ? data[field] : [];
     total += items.length;
-    const visible = items.filter(item => matchesQuery(item, query)).sort(byNewest);
-    if (visible.length) groups.push({ app, data, items: visible, refreshing: entry.status === 'loading' });
+    capped ||= data.enumeration?.capped === true;
+    if (items.length) groups.push({ app, data, items: [...items].sort(byNewest), refreshing: entry.status === 'loading' });
   }
-  return { groups, failed, noForge, pending, total };
+  return { groups, failed, noForge, pending, total, capped };
 }
 
 function ForgeFailureRow({ app, data, message, retryApp }) {
@@ -113,10 +115,24 @@ export default function AppsMaintenance() {
   const issueSettings = useIssueRunSettings(null, { aggregate: true, enabled: issuePickerEnabled });
 
   const grouped = useMemo(() => Object.fromEntries(Object.entries(FORGE_LIST_KINDS).map(([kind, { field }]) => (
-    [kind, groupApps(apps, lists[kind], field, normalizedQuery)]
-  ))), [apps, lists, normalizedQuery]);
+    [kind, groupApps(apps, lists[kind], field)]
+  ))), [apps, lists]);
 
+  // Facets describe every loaded issue, not just those matching the search or
+  // currently enabled labels. Keep identical issue numbers in different apps
+  // separate and preserve the existing app grouping and action targets.
+  const loadedIssues = useMemo(() => grouped.issues.groups.flatMap(group => group.items), [grouped.issues]);
+  const labelFilters = useIssueLabelFilters('all-apps', loadedIssues);
+  const { matchesLabel, hidingByLabel, labelAtDefaults, resetLabels } = labelFilters;
   const view = grouped[activeTab.kind];
+  const visibleGroups = useMemo(() => view.groups.map(group => ({
+    ...group,
+    items: group.items.filter(item => matchesQuery(item, normalizedQuery)
+      && (!isIssuesTab || matchesLabel(item))),
+  })).filter(group => group.items.length), [view.groups, normalizedQuery, isIssuesTab, matchesLabel]);
+  const visibleCount = visibleGroups.reduce((count, group) => count + group.items.length, 0);
+  const filteredIssueEmpty = isIssuesTab && view.total > 0 && visibleCount === 0
+    && (normalizedQuery || hidingByLabel);
   const loadedCount = apps.length - view.pending;
   const loading = !appsLoaded || view.pending > 0;
   const tabs = TABS.map(tab => ({ ...tab, count: Object.keys(lists[tab.kind]).length ? grouped[tab.kind].total : undefined }));
@@ -171,7 +187,18 @@ export default function AppsMaintenance() {
           )}
         </div>
 
-        {isIssuesTab && <IssueRunSettingsBar settings={issueSettings} />}
+        {isIssuesTab && (
+          <>
+            <IssueLabelFilters filters={labelFilters} />
+            {view.total > 0 && (
+              <p className="text-xs text-port-text-muted">
+                Showing {formatCount(visibleCount)} of {formatCount(view.total)} loaded open issues.
+                {view.capped && ' Some apps have more open issues than were loaded; search and labels cover only the loaded issues.'}
+              </p>
+            )}
+            <IssueRunSettingsBar settings={issueSettings} />
+          </>
+        )}
 
         {appsError && !appsLoaded && <ListLoadError what="apps" error={appsError} onRetry={refetchApps} />}
 
@@ -179,7 +206,7 @@ export default function AppsMaintenance() {
           <ForgeFailureRow key={app.id} app={app} data={data} message={message} retryApp={retryApp} />
         ))}
 
-        {view.groups.map(({ app, items, data, refreshing }) => (
+        {visibleGroups.map(({ app, items, data, refreshing }) => (
           <section key={app.id} aria-label={app.name} className={`border border-port-border rounded-lg overflow-hidden ${refreshing ? 'opacity-70' : ''}`}>
             <Link
               to={`/apps/${app.id}/${activeTab.appTab}`}
@@ -199,7 +226,15 @@ export default function AppsMaintenance() {
           </section>
         ))}
 
-        {!loading && !appsError && view.groups.length === 0 && view.failed.length === 0 && (
+        {!loading && !appsError && filteredIssueEmpty && (
+          <IssueFilterEmptyState filters={{
+            ...labelFilters, query, total: view.total, capped: view.capped || view.failed.length > 0,
+            atDefaults: !normalizedQuery && labelAtDefaults,
+            resetFilters: () => { setQuery(''); resetLabels(); },
+          }} />
+        )}
+
+        {!loading && !appsError && !filteredIssueEmpty && visibleGroups.length === 0 && view.failed.length === 0 && (
           <EmptyState
             icon={activeTab.icon}
             title={normalizedQuery && view.total > 0 ? `No ${activeTab.noun} match “${query.trim()}”` : `No open ${activeTab.noun}`}
