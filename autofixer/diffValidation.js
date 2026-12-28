@@ -17,6 +17,14 @@ const FORBIDDEN_PATH_PATTERNS = [
   /(^|[\\/])id_rsa/i,
   /\.pem$/i,
   /(^|[\\/])\.github([\\/]|$)/i,
+  // Hook dirs run arbitrary commands on the next git operation; .gitmodules,
+  // .gitattributes (filters/diff drivers) and GitLab CI config are executed or
+  // trusted by git and CI hosts.
+  /(^|[\\/])\.githooks([\\/]|$)/i,
+  /(^|[\\/])\.husky([\\/]|$)/i,
+  /(^|[\\/])\.gitmodules$/i,
+  /(^|[\\/])\.gitattributes$/i,
+  /(^|[\\/])\.gitlab-ci\.yml$/i,
   /(^|[\\/])\.claude([\\/]|$)/i,
   /(^|[\\/])\.(codex|agents)([\\/]|$)/i,
   /(^|[\\/])\.mcp\.json$/i,
