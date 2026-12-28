@@ -121,7 +121,7 @@ describe('TikTok Studio tour', () => {
   });
 });
 
-function makeContentRow({ href, caption }) {
+function makeContentRow({ href, caption, createdAt = null, timeAttr = 'datetime' }) {
   const link = {
     tagName: 'A',
     href,
@@ -130,11 +130,22 @@ function makeContentRow({ href, caption }) {
     textContent: 'Watch',
     parentElement: null,
   };
+  const timeEl = createdAt != null && timeAttr === 'datetime'
+    ? {
+      tagName: 'TIME',
+      getAttribute: (name) => (name === 'datetime' ? String(createdAt) : null),
+    }
+    : null;
   const row = {
     tagName: 'TR',
-    getAttribute: () => 'row',
+    getAttribute: (name) => {
+      if (name === 'role') return 'row';
+      if (createdAt != null && timeAttr !== 'datetime' && name === timeAttr) return String(createdAt);
+      return null;
+    },
     innerText: `Watch ${caption}`,
     textContent: `Watch ${caption}`,
+    querySelector: (sel) => (timeEl && sel.includes('time[datetime]') ? timeEl : null),
     querySelectorAll: (sel) => (sel === 'a[href*="/video/"]' ? [link] : []),
     parentElement: null,
   };
@@ -142,18 +153,47 @@ function makeContentRow({ href, caption }) {
   return { row, link };
 }
 
-function submitPage({ initialPosts = [], delayedPost = null, delayMs = 2000, toastText = '' } = {}) {
+function submitPage({
+  initialPosts = [],
+  delayedPost = null,
+  delayMs = 2000,
+  toastText = '',
+  responses = [],
+  contentUrl = 'https://www.tiktok.com/tiktokstudio/content',
+} = {}) {
   let postedAt = null;
+  const listeners = new Map();
   const page = {
+    listenerCount: (event) => (listeners.get(event) || new Set()).size,
+    url: () => contentUrl,
+    on: (event, fn) => {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(fn);
+    },
+    off: (event, fn) => {
+      listeners.get(event)?.delete(fn);
+    },
     waitForURL: async () => {},
     evaluate: async (fn, arg) => {
       if (Array.isArray(arg) && arg[1] === 'Post') {
         postedAt = Date.now();
+        for (const res of responses) {
+          for (const listener of listeners.get('response') || []) {
+            listener({
+              url: () => res.url || 'https://www.tiktok.com/api/v1/web/project/post/',
+              status: () => res.status ?? 200,
+              ok: () => (res.status ?? 200) >= 200 && (res.status ?? 200) < 300,
+              request: () => ({ method: () => res.method || 'POST' }),
+              json: async () => res.body,
+            });
+          }
+        }
         return true;
       }
       const posts = [...initialPosts];
       if (delayedPost && postedAt != null && Date.now() >= postedAt + delayMs) {
-        posts.unshift(delayedPost);
+        const materialized = typeof delayedPost === 'function' ? delayedPost(postedAt) : delayedPost;
+        posts.unshift(materialized);
       }
       const rows = posts.map(makeContentRow);
       const tbody = {
@@ -181,7 +221,7 @@ function submitPage({ initialPosts = [], delayedPost = null, delayMs = 2000, toa
 
 describe('TikTok submit post identity', () => {
   beforeEach(() => {
-    timerState.now = 1_000_000;
+    timerState.now = 1_700_000_000_000;
     vi.spyOn(Date, 'now').mockImplementation(() => timerState.now);
   });
   afterEach(() => {
@@ -189,17 +229,100 @@ describe('TikTok submit post identity', () => {
     delete globalThis.document;
   });
 
-  it('ignores an existing older /video/ link and waits for the new submission matching the caption', async () => {
+  it('returns null for manual verification instead of an old post with an identical caption when no freshness evidence exists', async () => {
+    const caption = 'Night Drive official cut #synthwave';
     const page = submitPage({
-      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption: 'Older released track' }],
-      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption: 'Night Drive official cut #synthwave' },
+      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption }],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
       delayMs: 2000,
     });
-    const result = await tiktokAdapter.submit(page, { caption: 'Night Drive official cut #synthwave\nSecond line' });
+    const result = await tiktokAdapter.submit(page, { caption });
+    expect(result).toEqual({ url: null });
+    expect(page.listenerCount('response')).toBe(0);
+  });
+
+  it('returns null instead of an old post sharing the first 40 caption characters when no freshness evidence exists', async () => {
+    const prefix = 'Night Drive official master release cut version';
+    const page = submitPage({
+      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption: `${prefix} A` }],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption: `${prefix} B` },
+      delayMs: 2000,
+    });
+    const result = await tiktokAdapter.submit(page, { caption: `${prefix} B` });
+    expect(result).toEqual({ url: null });
+  });
+
+  it('waits for the fresh post when the publish response supplies a provider-issued item ID, even with an identical caption', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const page = submitPage({
+      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption }],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+      responses: [
+        { method: 'GET', url: 'https://www.tiktok.com/api/v1/item_list/', body: { item_id: '111111' } },
+        { method: 'POST', url: 'https://www.tiktok.com/api/v1/web/project/post/', body: { data: { item_id: '222222' } } },
+      ],
+    });
+    const result = await tiktokAdapter.submit(page, { caption });
+    expect(result).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
+    expect(page.listenerCount('response')).toBe(0);
+  });
+
+  it('waits for the fresh post by excluding pre-submit row IDs, even with an identical caption', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const page = submitPage({
+      initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption }],
+      delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption },
+      delayMs: 2000,
+    });
+    const result = await tiktokAdapter.submit(page, {
+      caption: `${caption}\nSecond line`,
+      preSubmitVideoIds: ['https://www.tiktok.com/@me/video/111111'],
+    });
     expect(result).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
   });
 
-  it('returns null instead of an older /video/ link when no caption identity is provided', async () => {
+  it('waits for the fresh post using row creation timestamp evidence, ignoring an older post with an identical caption', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const page = submitPage({
+      initialPosts: [{
+        href: 'https://www.tiktok.com/@me/video/111111',
+        caption,
+        createdAt: new Date(timerState.now - 3_600_000).toISOString(),
+      }],
+      delayedPost: (postedAt) => ({
+        href: 'https://www.tiktok.com/@me/video/222222',
+        caption,
+        createdAt: new Date(postedAt + 2000).toISOString(),
+      }),
+      delayMs: 2000,
+    });
+    const result = await tiktokAdapter.submit(page, { caption });
+    expect(result).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
+  });
+
+  it('supports numeric epoch creation attributes on content rows', async () => {
+    const caption = 'Night Drive official cut #synthwave';
+    const page = submitPage({
+      initialPosts: [{
+        href: 'https://www.tiktok.com/@me/video/111111',
+        caption,
+        createdAt: Math.floor((timerState.now - 600_000) / 1000),
+        timeAttr: 'data-create-time',
+      }],
+      delayedPost: (postedAt) => ({
+        href: 'https://www.tiktok.com/@me/video/222222',
+        caption,
+        createdAt: Math.floor((postedAt + 2000) / 1000),
+        timeAttr: 'data-create-time',
+      }),
+      delayMs: 2000,
+    });
+    const result = await tiktokAdapter.submit(page, { caption });
+    expect(result).toEqual({ url: 'https://www.tiktok.com/@me/video/222222' });
+  });
+
+  it('returns null instead of an older /video/ link when no caption or provider identity is provided', async () => {
     const page = submitPage({
       initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption: 'Older released track' }],
       delayedPost: { href: 'https://www.tiktok.com/@me/video/222222', caption: 'Night Drive official cut' },
@@ -214,7 +337,10 @@ describe('TikTok submit post identity', () => {
       initialPosts: [{ href: 'https://www.tiktok.com/@me/video/111111', caption: 'Older released track' }],
       toastText: 'Uploading Night Drive official cut',
     });
-    const result = await tiktokAdapter.submit(page, { caption: 'Night Drive official cut' });
+    const result = await tiktokAdapter.submit(page, {
+      caption: 'Night Drive official cut',
+      preSubmitVideoIds: ['111111'],
+    });
     expect(result).toEqual({ url: null });
   });
 });
