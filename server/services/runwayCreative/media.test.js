@@ -9,7 +9,9 @@ import { request } from '../../lib/testHelper.js';
 import { runwayCreativePreviewResponseSchema } from '../../lib/runwayCreativeValidation.js';
 import { CREATIVE_ESTIMATE_TOOLS } from './client.js';
 import runwayCreative from '../../routes/runwayCreative.js';
-import { getRunwayCreativeTask, importRunwayCreativeTask, inspectRunwayCreative, submitRunwayCreative } from './media.js';
+import { getRunwayCreativeTask, importRunwayCreativeTask, inspectRunwayCreative, payload, submitRunwayCreative } from './media.js';
+
+import { inspectMotionReference, previewMotionReference } from './motionReference.js';
 
 const mocks = vi.hoisted(() => ({
   listTools: vi.fn(), call: vi.fn(), close: vi.fn(), download: vi.fn(), saveVideo: vi.fn(), saveImage: vi.fn(), saveAudio: vi.fn(), upload: vi.fn(), uploadImages: vi.fn(),
@@ -110,6 +112,11 @@ describe('Runway Creative Media Gen', () => {
     expect(response.text).not.toContain('privateUrl');
     expect(response.text).not.toContain('prose-only-id');
     expect(paidCalls()).toEqual([]);
+  });
+
+  it('skips JSON arrays in MCP text while reading the following task record', () => {
+    expect(payload({ content: [{ type: 'text', text: '[{"taskId":"ignored-task"}]' }, { type: 'text', text: '{"taskId":"test-video-task"}' }] }))
+      .toEqual({ taskId: task.id });
   });
 
   it('accepts structured JSON in a text block but never treats prose as a catalog', async () => {
@@ -788,6 +795,64 @@ describe('Runway Creative preview across image, video, and audio', () => {
     });
 
     expect(mocks.uploadImages).not.toHaveBeenCalled();
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('quotes Creative and motion requests with the same estimator when it omits rationale', async () => {
+    const liveTools = allTools();
+    const generation = liveTools.find(item => item.name === 'generate_video').inputSchema;
+    const estimator = liveTools.find(item => item.name === CREATIVE_ESTIMATE_TOOLS[0]).inputSchema;
+    delete estimator.properties.rationale;
+    estimator.required = ['model'];
+    const references = liveTools.find(item => item.name === 'generate_image').inputSchema.properties.referenceImages;
+    const referenceVideo = { type: 'object', additionalProperties: false, properties: {
+      url: { type: 'string' }, durationSeconds: { type: 'number', minimum: 2, maximum: 20 },
+    } };
+    Object.assign(generation.properties, { referenceVideo, referenceImages: references });
+    Object.assign(estimator.properties, { referenceVideo, referenceImages: references });
+    const upload = liveTools.find(item => item.name === 'init_upload').inputSchema.properties;
+    upload.fileSize.maximum = 8 * 1024 * 1024;
+    upload.mimeType.enum = ['video/mp4', 'image/png'];
+    mocks.listTools.mockResolvedValue(liveTools);
+    const motionRow = { ...clipRow, inputs: ['text', 'video', 'image'] };
+    const motionSettings = { ...detailOf(clipRow.id).settings, referenceImages: { min: 2, max: 6 } };
+    const call = mocks.call.getMockImplementation();
+    mocks.call.mockImplementation((name, args) => {
+      if (name === 'list_models') return { structuredContent: { ...fresh, models: [motionRow, stillRow, audioRow] } };
+      if (name === 'get_model' && args.model === clipRow.id) return { structuredContent: { ...fresh, model: { ...motionRow, settings: motionSettings } } };
+      return call(name, args);
+    });
+
+    const { models } = await inspectRunwayCreative();
+    expect(models.audio[0].videoReference.maxBytes).toBe(upload.fileSize.maximum);
+    expect(models.image[0].references).toEqual({ min: 1, max: 4, mimeTypes: ['image/png'] });
+    await expect(inspectMotionReference()).resolves.toMatchObject({ models: [{
+      video: { maxBytes: upload.fileSize.maximum }, images: { min: 2, max: 4, mimeTypes: ['image/png'] },
+    }] });
+
+    const body = { kind: 'video', model: clipRow.id, prompt: 'Waves at dusk' };
+    expect(await post('preview', body)).toMatchObject({ status: 200, body: { credits: 15 } });
+    expect(await post('generate', body)).toMatchObject({ status: 202 });
+    await expect(previewMotionReference({
+      model: clipRow.id, prompts: { tagged: body.prompt, plain: body.prompt }, duration: 5, ratio: '16:9',
+      video: { durationSeconds: 5, size: 1000 },
+      images: [{ mimeType: 'image/png' }, { mimeType: 'image/png' }],
+    })).resolves.toMatchObject({ credits: 15 });
+
+    const quotes = mocks.call.mock.calls.filter(([name]) => name === CREATIVE_ESTIMATE_TOOLS[0]).map(([, args]) => args);
+    expect(quotes).toHaveLength(3);
+    for (const args of quotes) expect(args).not.toHaveProperty('rationale');
+    expect(quotes[2]).toMatchObject({ referenceVideo: { durationSeconds: 5 }, referenceImages: [{ uri: expect.any(String) }, { uri: expect.any(String) }] });
+  });
+
+  it('surfaces an estimator reconnect before generation', async () => {
+    const call = mocks.call.getMockImplementation();
+    mocks.call.mockImplementation((name, args) => {
+      if (name === CREATIVE_ESTIMATE_TOOLS[0]) throw Object.assign(new Error('Reconnect Runway'), { code: 'RUNWAY_CREATIVE_RECONNECT', status: 401 });
+      return call(name, args);
+    });
+    expect(await post('generate', { kind: 'video', model: clipRow.id, prompt: 'Waves at dusk' }))
+      .toMatchObject({ status: 401, body: { code: 'RUNWAY_CREATIVE_RECONNECT' } });
     expect(paidCalls()).toEqual([]);
   });
 

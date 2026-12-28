@@ -5,13 +5,12 @@ import {
   RUNWAY_VIDEO_AUDIO_SECONDS, RUNWAY_VIDEO_REFERENCE_MAX_BYTES, runwayCreativeModelIdSchema, runwayCreativeRatioSchema,
 } from '../../lib/runwayCreativeValidation.js';
 import { z } from '../../lib/schema/index.js';
-import { CREATIVE_ESTIMATE_TOOLS, creativeError } from './client.js';
+import { CREATIVE_AUDIO_TOOLS, CREATIVE_ESTIMATE_TOOLS, creativeError } from './client.js';
+import { extractMcpJson } from './mcpJson.js';
 
-const generationTools = { image: 'generate_image', video: 'generate_video', audio: 'generate_speech' };
-/** Dedicated audio tools: each is a separate, explicit choice and never a fallback for another. */
-export const CREATIVE_AUDIO_TOOLS = Object.freeze({ speech: 'generate_speech', effects: 'generate_sound_effect', music: 'generate_music' });
+const generationTools = { image: 'generate_image', video: 'generate_video', audio: CREATIVE_AUDIO_TOOLS.speech };
 const AUDIO_TOOL_NAMES = Object.values(CREATIVE_AUDIO_TOOLS);
-const AUDIO_SOURCE_BY_TOOL = { generate_sound_effect: 'effects', generate_music: 'music' };
+const AUDIO_SOURCE_BY_TOOL = { [CREATIVE_AUDIO_TOOLS.effects]: 'effects', [CREATIVE_AUDIO_TOOLS.music]: 'music' };
 const rationale = 'The user explicitly requested one generation in PortOS Media Gen.';
 const identifier = z.string().max(64).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/);
 const modelRow = z.object({
@@ -65,14 +64,9 @@ export const catalogState = (result) => {
   return result.availabilityKnown && result.availabilityFreshness === 'fresh' ? 'ready' : 'unavailable';
 };
 
-export function readStructured(result, schema) {
-  if (result.structuredContent !== undefined) return schema.safeParse(result.structuredContent);
-  for (const block of result.content ?? []) {
-    if (block?.type !== 'text' || typeof block.text !== 'string') continue;
-    try { return schema.safeParse(JSON.parse(block.text)); }
-    catch { /* Ignore prose and accept only the modeled JSON result. */ }
-  }
-  return schema.safeParse(undefined);
+function readStructured(result, schema) {
+  const data = result.structuredContent === undefined ? extractMcpJson(result) : result.structuredContent;
+  return schema.safeParse(data);
 }
 
 export function supportsCall(tool, args) {
@@ -115,6 +109,16 @@ export const eligible = (row, kind) => Object.hasOwn(generationTools, kind)
   && row.operations.includes('generate') && row.inputs?.includes('text')
   && (kind !== 'audio' || RUNWAY_SEED_AUDIO_MODELS.includes(row.id) || row.tool in AUDIO_SOURCE_BY_TOOL);
 
+export async function loadReadyModelRow(client, kind, model) {
+  const tools = await client.listTools();
+  requireTool(tools, 'get_task', { id: 'discovery-only' });
+  const result = await listModels(client, tools, { modality: kind, query: model });
+  if (catalogState(result) !== 'ready') {
+    throw creativeError('Runway could not confirm current access to this model. Refresh models before generating.', 'RUNWAY_CREATIVE_CATALOG_UNVERIFIED');
+  }
+  return { tools, row: result.models.find(entry => entry.id === model && entry.modality === kind) };
+}
+
 const acceptsNumber = (limit, value) => limit === true || !!limit
   && (limit.values !== undefined || limit.min !== undefined || limit.max !== undefined)
   && (limit.values?.includes(value) ?? true) && (limit.min ?? -Infinity) <= value && value <= (limit.max ?? Infinity);
@@ -155,9 +159,13 @@ const acceptsVideoReference = row => row.id === 'seed-audio-1.5'
 const DURATION_FIELDS = ['duration', 'durationSeconds'];
 const INSTRUMENTAL_FIELDS = ['instrumental', 'forceInstrumental', 'force_instrumental'];
 const VIDEO_FIELDS = ['referenceVideo', 'video'];
-const numeric = type => type === 'number' || type === 'integer';
-const fieldOf = (tool, names, test = numeric) => names.find(name => test(tool?.inputSchema?.properties?.[name]?.type));
+export const numeric = type => type === 'number' || type === 'integer';
+export const propertyOf = (properties, names, test) => names.find(name => test(properties?.[name]?.type));
+const fieldOf = (tool, names, test = numeric) => propertyOf(tool?.inputSchema?.properties, names, test);
 const isBoolean = type => type === 'boolean';
+export const isString = type => type === 'string';
+const instrumentalField = tool => fieldOf(tool, INSTRUMENTAL_FIELDS, isBoolean);
+const preserveSpeechField = tool => fieldOf(tool, ['preserveSpeech'], isBoolean);
 const effectsVideoField = tool => fieldOf(tool, VIDEO_FIELDS, type => type === 'object');
 /** The reference-video schema node for the tool: Seed Audio nests it, sound effects take it at the top level. */
 const referenceNode = tool => tool?.name === CREATIVE_AUDIO_TOOLS.effects
@@ -172,9 +180,12 @@ function referenceLimits(speechTool) {
   return min <= max ? { min, max } : null;
 }
 
-const uploadReference = { url: 'https://media.runwayml.com/reference.mp4', durationSeconds: RUNWAY_VIDEO_AUDIO_SECONDS.min };
-// Stands in for a provider asset URL until the operator's still is uploaded; never sent to a paid tool.
-const imagePlaceholder = 'https://media.runwayml.com/reference.png';
+// Stand-ins for staged files, used only in verification and quotes.
+export const VIDEO_PLACEHOLDER = 'https://media.runwayml.com/reference.mp4';
+export const IMAGE_PLACEHOLDER = 'https://media.runwayml.com/reference.png';
+
+export const maxUploadBytes = tools => Math.min(RUNWAY_VIDEO_REFERENCE_MAX_BYTES,
+  tools.find(item => item.name === 'init_upload')?.inputSchema?.properties?.fileSize?.maximum ?? Infinity);
 export function canUploadFile(tools, mimeType, fileSize = 1) {
   const find = name => tools.find(tool => tool.name === name);
   const filename = RUNWAY_CREATIVE_UPLOAD_FILENAMES[mimeType];
@@ -183,7 +194,7 @@ export function canUploadFile(tools, mimeType, fileSize = 1) {
       uploadId: 'discovery-only', filename, mimeType, rationale, parts: [{ partNumber: 1, etag: 'discovery-only' }],
     });
 }
-const canUpload = (tools, speech, row, limits, fileSize) => supportsCall(speech, generationArgs('audio', row.id, 'PortOS model discovery', { ...uploadReference, durationSeconds: limits.min }, speech))
+const canUpload = (tools, speech, row, limits, fileSize) => supportsCall(speech, generationArgs('audio', row.id, 'PortOS model discovery', { url: VIDEO_PLACEHOLDER, durationSeconds: limits.min }, speech))
   && canUploadFile(tools, 'video/mp4', fileSize);
 
 /** Whole seconds the model's duration field accepts, used only to probe a schema without a generation. */
@@ -207,21 +218,36 @@ function audioArgs(tool, model, text, reference, seconds) {
   const duration = fieldOf(tool, DURATION_FIELDS);
   const base = { model, text, rationale, ...(duration && seconds !== undefined ? { [duration]: seconds } : {}) };
   if (name === CREATIVE_AUDIO_TOOLS.music) {
-    const instrumental = fieldOf(tool, INSTRUMENTAL_FIELDS, isBoolean);
+    const instrumental = instrumentalField(tool);
     return { ...base, ...(instrumental ? { [instrumental]: true } : {}) };
   }
   const video = effectsVideoField(tool);
-  const speech = fieldOf(tool, ['preserveSpeech'], isBoolean);
+  const speech = preserveSpeechField(tool);
   return { ...base, ...(speech ? { [speech]: false } : {}), ...(wavAdvertised(tool) ? { format: 'wav' } : {}),
     ...(reference && video ? { [video]: reference } : {}) };
 }
 
-/** The advertised reference item key: the tool takes `referenceImages: [{ uri }]` or `[{ url }]`, nothing else. */
-export function referenceKey(tool) {
+/** Bounds and upload formats for a tool that takes `referenceImages: [{ uri }]` or `[{ url }]`. */
+export function referenceImageLimits(tools, tool, model, minimum = 1) {
   const field = tool?.inputSchema?.properties?.referenceImages;
-  const item = field?.type === 'array' && field.items?.type === 'object' ? field.items.properties : null;
-  return item ? ['uri', 'url'].find(key => item[key]?.type === 'string') ?? null : null;
+  if (field?.type !== 'array' || field.items?.type !== 'object') return null;
+  const properties = field.items.properties;
+  const key = referenceKey(tool);
+  if (!key) return null;
+  const limit = model.settings.referenceImages === true ? {} : model.settings.referenceImages;
+  const min = Math.max(minimum, field.minItems ?? minimum, limit?.min ?? minimum);
+  const max = Math.min(RUNWAY_IMAGE_REFERENCE_MAX_COUNT, field.maxItems ?? Infinity, limit?.max ?? Infinity);
+  const mimeTypes = min <= max ? imageUploadTypes(tools) : [];
+  return { key, tagged: isString(properties.tag?.type), min, max, mimeTypes };
 }
+
+function referenceKey(tool) {
+  const field = tool?.inputSchema?.properties?.referenceImages;
+  if (field?.type !== 'array' || field.items?.type !== 'object') return undefined;
+  return propertyOf(field.items.properties, ['uri', 'url'], isString);
+}
+
+const imageUploadTypes = tools => RUNWAY_IMAGE_REFERENCE_MIME_TYPES.filter(type => canUploadFile(tools, type));
 const referenceArgs = (key, urls) => urls.map(url => ({ [key]: url }));
 
 /**
@@ -235,15 +261,10 @@ function stillControls(tools, tool, model) {
   const listed = advertised === true ? tool?.inputSchema?.properties?.ratio?.enum : advertised?.values;
   const ratios = [...new Set(Array.isArray(listed) ? listed : [])].filter(ratio => runwayCreativeRatioSchema.safeParse(ratio).success
     && acceptsString(advertised, ratio) && supportsCall(tool, { ...base, ratio }));
-  const key = model.inputs?.includes('image') ? referenceKey(tool) : null;
-  const field = tool?.inputSchema?.properties?.referenceImages;
-  const limit = model.settings.referenceImages === true ? {} : model.settings.referenceImages;
-  const min = Math.max(1, field?.minItems ?? 1, limit?.min ?? 1);
-  const max = Math.min(RUNWAY_IMAGE_REFERENCE_MAX_COUNT, field?.maxItems ?? Infinity, limit?.max ?? Infinity);
-  const mimeTypes = key && min <= max ? RUNWAY_IMAGE_REFERENCE_MIME_TYPES.filter(type => canUploadFile(tools, type)) : [];
-  const references = mimeTypes.length && supportsCall(tool, { ...base, referenceImages: referenceArgs(key, Array(min).fill(imagePlaceholder)) })
-    && supportsCall(tool, { ...base, referenceImages: referenceArgs(key, Array(max).fill(imagePlaceholder)) })
-    ? { min, max, mimeTypes, key } : null;
+  const limits = model.inputs?.includes('image') ? referenceImageLimits(tools, tool, model) : null;
+  const acceptsCount = count => supportsCall(tool, { ...base, referenceImages: referenceArgs(limits.key, Array(count).fill(IMAGE_PLACEHOLDER)) });
+  const references = limits?.mimeTypes.length && acceptsCount(limits.min) && acceptsCount(limits.max)
+    ? { min: limits.min, max: limits.max, mimeTypes: limits.mimeTypes, key: limits.key } : null;
   return { ...(ratios.length ? { ratios } : {}), ...(references ? { references } : {}) };
 }
 
@@ -259,41 +280,64 @@ function frameValue(tool, name, url) {
   const field = tool?.inputSchema?.properties?.[name];
   if (field?.type === 'string') return url;
   const item = field?.type === 'object' ? field.properties : null;
-  const key = item ? ['uri', 'url'].find(entry => item[entry]?.type === 'string') : null;
+  const key = item ? propertyOf(item, ['uri', 'url'], isString) : null;
   return key ? { [key]: url } : undefined;
 }
 export const audioField = tool => ['generateAudio', 'audio'].find(name => tool?.inputSchema?.properties?.[name]?.type === 'boolean');
 
-/**
- * Video controls come from the live generate_video schema and the model detail together.
- * Ratios, resolutions and durations are offered only when both agree; start/end frames
- * only when the model takes image input, the tool declares them and Runway can stage the file type.
- */
+const listedValues = (limit, field) => uniqueStrings(limit === true ? field?.enum : limit?.values);
+const listedRatios = (tool, limits) => listedValues(limits.ratio, tool?.inputSchema?.properties?.ratio)
+  .filter(ratio => runwayCreativeRatioSchema.safeParse(ratio).success);
+const listedResolutions = (tool, limits) => listedValues(limits.resolution, tool?.inputSchema?.properties?.resolution);
+const discoveryArgs = (kind, model) => generationArgs(kind, model, 'PortOS model discovery');
+
+function acceptsVideoRatio(tool, limits, base, ratio, frames) {
+  const acceptsRatio = frames ? acceptsFrameRatio : acceptsString;
+  return acceptsRatio(limits.ratio, ratio) && supportsCall(tool, { ...base, ratio });
+}
+
+function acceptsVideoDuration(tool, limits, base, duration, resolution) {
+  return Number.isInteger(duration) && duration >= 1 && duration <= MAX_VIDEO_SECONDS
+    && acceptsDuration(limits.duration, duration, resolution ?? base.resolution)
+    && supportsCall(tool, { ...base, duration, ...(resolution ? { resolution } : {}) });
+}
+
+function acceptsVideoResolution(tool, limits, base, resolution) {
+  return RESOLUTION.test(resolution) && acceptsString(limits.resolution, resolution) && supportsCall(tool, { ...base, resolution });
+}
+
+function acceptsVideoAudio(tool, limits, base) {
+  const field = audioField(tool);
+  return !!field && audioAdvertised(limits.generateAudio ?? limits.audio) && supportsCall(tool, { ...base, [field]: true });
+}
+
+function videoFrameControls(tools, tool, model, base, ratioPool) {
+  const limits = model.settings;
+  if (!model.inputs?.includes('image') || limits.startFrame === false) return null;
+  const start = frameValue(tool, 'startFrame', IMAGE_PLACEHOLDER);
+  const withStart = { ...base, startFrame: start };
+  if (!start || !supportsCall(tool, withStart)) return null;
+  const ratios = ratioPool.filter(ratio => acceptsVideoRatio(tool, limits, base, ratio, true));
+  const mimeTypes = imageUploadTypes(tools);
+  if (!ratios.length || !mimeTypes.length) return null;
+  const end = advertised(limits.endFrame) && frameValue(tool, 'endFrame', IMAGE_PLACEHOLDER);
+  return { end: !!end && supportsCall(tool, { ...withStart, endFrame: end }), ratios, mimeTypes };
+}
+
+/** Enumerate the advertised choices for discovery. Submission checks only the requested settings. */
 export function videoControls(tools, tool, model) {
   const limits = model.settings;
-  const props = tool?.inputSchema?.properties ?? {};
-  const base = generationArgs('video', model.id, 'PortOS model discovery');
-  const listed = (limit, fallback) => uniqueStrings(limit === true ? fallback : limit?.values);
-  const ratioPool = listed(limits.ratio, props.ratio?.enum).filter(ratio => runwayCreativeRatioSchema.safeParse(ratio).success);
-  const usable = ratio => supportsCall(tool, { ...base, ratio });
-  const ratios = ratioPool.filter(ratio => acceptsString(limits.ratio, ratio) && usable(ratio));
-  const frameRatios = ratioPool.filter(ratio => acceptsFrameRatio(limits.ratio, ratio) && usable(ratio));
+  const base = discoveryArgs('video', model.id);
+  const ratioPool = listedRatios(tool, limits);
   const durationsAt = resolution => Array.from({ length: MAX_VIDEO_SECONDS }, (_, index) => index + 1)
-    .filter(seconds => acceptsDuration(limits.duration, seconds, resolution)
-      && supportsCall(tool, { ...base, duration: seconds, ...(resolution ? { resolution } : {}) }));
-  const resolutions = listed(limits.resolution, props.resolution?.enum)
-    .filter(value => RESOLUTION.test(value) && acceptsString(limits.resolution, value) && supportsCall(tool, { ...base, resolution: value }))
-    .map(value => ({ value, durations: durationsAt(value) }));
-  const start = model.inputs?.includes('image') && limits.startFrame !== false && frameValue(tool, 'startFrame', imagePlaceholder);
-  const mimeTypes = start ? RUNWAY_IMAGE_REFERENCE_MIME_TYPES.filter(type => canUploadFile(tools, type)) : [];
-  const withStart = { ...base, startFrame: start };
-  const startable = mimeTypes.length > 0 && frameRatios.length > 0 && supportsCall(tool, withStart);
-  const end = startable && advertised(limits.endFrame) && frameValue(tool, 'endFrame', imagePlaceholder);
-  const audio = audioField(tool);
+    .filter(seconds => acceptsVideoDuration(tool, limits, base, seconds, resolution));
   return {
-    ratios, durations: durationsAt(base.resolution), resolutions,
-    frames: startable ? { end: !!end && supportsCall(tool, { ...withStart, endFrame: end }), ratios: frameRatios, mimeTypes } : null,
-    audio: !!audio && audioAdvertised(limits.generateAudio ?? limits.audio) && supportsCall(tool, { ...base, [audio]: true }),
+    ratios: ratioPool.filter(ratio => acceptsVideoRatio(tool, limits, base, ratio, false)),
+    durations: durationsAt(),
+    resolutions: listedResolutions(tool, limits).filter(value => acceptsVideoResolution(tool, limits, base, value))
+      .map(value => ({ value, durations: durationsAt(value) })),
+    frames: videoFrameControls(tools, tool, model, base, ratioPool),
+    audio: acceptsVideoAudio(tool, limits, base),
   };
 }
 
@@ -331,6 +375,51 @@ async function verifyModel(client, tools, row, args, frames = false) {
   return eligible(model, row.modality) && acceptsSettings(model, args, frames) ? model : null;
 }
 
+function presentImageModel(tools, tool, detail) {
+  const { ratios, references } = stillControls(tools, tool, detail);
+  return {
+    ...(ratios ? { ratios } : {}),
+    ...(references ? { references: { min: references.min, max: references.max, mimeTypes: references.mimeTypes } } : {}),
+  };
+}
+
+function presentVideoModel(tools, tool, detail) {
+  const { ratios, durations, resolutions, frames, audio } = videoControls(tools, tool, detail);
+  return {
+    defaults: modelDefaults('video', detail.id),
+    ...(ratios.length ? { ratios } : {}),
+    ...(durations.length ? { durations } : {}),
+    ...(resolutions.length ? { resolutions } : {}),
+    ...(frames ? { frames } : {}),
+    ...(audio ? { audio: true } : {}),
+  };
+}
+
+function audioVideoReference(tools, tool, row, detail) {
+  const source = AUDIO_SOURCE_BY_TOOL[row.tool];
+  const supportsReference = source ? source === 'effects' && effectsVideoField(tool) && preserveSpeechField(tool) : acceptsVideoReference(detail);
+  const limits = supportsReference ? referenceLimits(tool) : null;
+  if (!limits) return null;
+  const taskReference = !source && supportsCall(tool, generationArgs('audio', row.id, 'PortOS model discovery', { taskId: 'discovery-only' }, tool));
+  const localUpload = canUpload(tools, tool, row, limits);
+  if (!taskReference && !localUpload) return null;
+  return { ...limits, ...(localUpload ? { localUpload: true, maxBytes: maxUploadBytes(tools) } : {}),
+    ...(!taskReference ? { taskUnavailable: true } : {}) };
+}
+
+function presentAudioModel(tools, tool, detail, row) {
+  const source = AUDIO_SOURCE_BY_TOOL[row.tool];
+  const videoReference = audioVideoReference(tools, tool, row, detail);
+  return {
+    promptLimit: Math.min(row.id === 'seed-audio-1.0' ? 2048 : 8000, detail.settings.text?.maxLength ?? Infinity, tool?.inputSchema?.properties?.text?.maxLength ?? Infinity),
+    ...(videoReference ? { videoReference } : {}),
+    ...(source ? { source, seconds: audioDurationLimits(tool), wav: wavAdvertised(tool) } : {}),
+    ...(source === 'music' ? { instrumental: !!instrumentalField(tool) } : {}),
+  };
+}
+
+const presenters = { image: presentImageModel, video: presentVideoModel, audio: presentAudioModel };
+
 export async function discoverCreativeModels(client) {
   const tools = await client.listTools();
   requireTool(tools, 'get_task', { id: 'discovery-only' });
@@ -360,31 +449,9 @@ export async function discoverCreativeModels(client) {
     const detail = choice?.unavailableReason ? null : choice;
     const canSubmit = !!detail;
     if (canSubmit) {
-      const speech = tools.find(tool => tool.name === row.tool);
-      const source = AUDIO_SOURCE_BY_TOOL[row.tool];
-      // A picture-synced effects pass needs both the video field and an explicit speech toggle, so speech can be excluded.
-      const syncable = source === 'effects' && !!effectsVideoField(speech) && !!fieldOf(speech, ['preserveSpeech'], isBoolean);
-      const limits = row.modality === 'audio' && (source ? syncable : acceptsVideoReference(detail)) ? referenceLimits(speech) : null;
-      const taskReference = !source && limits && supportsCall(speech, generationArgs('audio', row.id, 'PortOS model discovery', { taskId: 'discovery-only' }, speech));
-      const localUpload = limits && canUpload(tools, speech, row, limits);
-      const maxBytes = Math.min(RUNWAY_VIDEO_REFERENCE_MAX_BYTES, tools.find(item => item.name === 'init_upload')?.inputSchema?.properties?.fileSize?.maximum ?? Infinity);
-      const videoReference = taskReference || localUpload ? { ...limits, ...(localUpload ? { localUpload: true, maxBytes } : {}),
-        ...(!taskReference ? { taskUnavailable: true } : {}) } : null;
-      const still = row.modality === 'image' ? stillControls(tools, tools.find(tool => tool.name === row.tool), detail) : {};
-      const clip = row.modality === 'video' ? videoControls(tools, speech, detail) : {};
-      const defaults = modelDefaults(row.modality, row.id);
-      models[row.modality].push({ id: row.id, label: row.name, ...(Object.keys(defaults).length ? { defaults } : {}),
-        ...(still.ratios ? { ratios: still.ratios } : {}),
-        ...(clip.ratios?.length ? { ratios: clip.ratios } : {}), ...(clip.durations?.length ? { durations: clip.durations } : {}),
-        ...(clip.resolutions?.length ? { resolutions: clip.resolutions } : {}), ...(clip.frames ? { frames: clip.frames } : {}),
-        ...(clip.audio ? { audio: true } : {}),
-        ...(still.references ? { references: { min: still.references.min, max: still.references.max, mimeTypes: still.references.mimeTypes } } : {}),
-        ...(row.modality === 'audio' ? {
-        promptLimit: Math.min(row.id === 'seed-audio-1.0' ? 2048 : 8000, detail.settings.text?.maxLength ?? Infinity, speech?.inputSchema?.properties?.text?.maxLength ?? Infinity),
-        ...(videoReference ? { videoReference } : {}),
-        ...(source ? { source, seconds: audioDurationLimits(speech), wav: wavAdvertised(speech),
-          ...(source === 'music' ? { instrumental: !!fieldOf(speech, INSTRUMENTAL_FIELDS, isBoolean) } : {}) } : {}),
-      } : {}) });
+      const tool = tools.find(item => item.name === row.tool);
+      const controls = presenters[row.modality](tools, tool, detail, row);
+      models[row.modality].push({ id: row.id, label: row.name, ...controls });
     }
     return { ...row, canSubmit, ...(choice?.unavailableReason ? { unavailableReason: choice.unavailableReason } : {}) };
   });
@@ -393,76 +460,110 @@ export async function discoverCreativeModels(client) {
 
 const STILL_MISMATCH = 'This model does not accept that aspect ratio or reference set. Refresh models to see its current controls.';
 const CLIP_MISMATCH = 'This model does not accept that duration, resolution, aspect ratio, audio or frame combination. Refresh models to see its current controls.';
-const wantsReference = (file, uploaded, task) => !!(file || uploaded || task);
-const incompatible = (message = 'This model cannot run the current PortOS request. Refresh models or choose another model.') => creativeError(
+export const incompatible = (message = 'This model cannot run the current PortOS request. Refresh models or choose another model.') => creativeError(
   message, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE', 400,
 );
 
-export async function verifyCreativeSubmission(client, { kind, model, prompt, audioTool, audioSeconds, referenceTaskId, referenceFile, uploadedReference, ratio, referenceImages = [], duration, resolution, audio, startFrame, endFrame }) {
-  const tools = await client.listTools();
-  requireTool(tools, 'get_task', { id: 'discovery-only' });
-  const result = await listModels(client, tools, { modality: kind, query: model });
-  if (catalogState(result) !== 'ready') {
-    throw creativeError('Runway could not confirm current access to this model. Refresh models before generating.', 'RUNWAY_CREATIVE_CATALOG_UNVERIFIED');
-  }
-  const row = result.models.find(entry => entry.id === model && entry.modality === kind);
-  const tool = tools.find(item => item.name === row?.tool);
-  // An explicitly named audio tool is never swapped for another, and a request that names none is speech.
-  const wantedAudio = kind === 'audio' ? audioTool ?? CREATIVE_AUDIO_TOOLS.speech : null;
-  const wrongTool = kind === 'audio' && !!row && (row.tool !== wantedAudio || !AUDIO_TOOL_NAMES.includes(wantedAudio)
-    || (wantedAudio === CREATIVE_AUDIO_TOOLS.music && (wantsReference(referenceFile, uploadedReference, referenceTaskId)))
-    || (wantedAudio === CREATIVE_AUDIO_TOOLS.effects && referenceTaskId));
-  if (wrongTool) throw incompatible('Runway did not confirm this model for the requested audio tool. Refresh models.');
-  const wantsUpload = !!(referenceFile || uploadedReference);
-  const wantsVideo = wantsUpload || referenceTaskId;
-  const videoReference = wantsVideo ? referenceLimits(tool) : null;
+async function verifyImageSubmission({ client, tools, row, tool }, { prompt, ratio, referenceImages = [] }) {
   const key = referenceImages.length ? referenceKey(tool) : null;
-  const audioName = audio ? audioField(tool) : undefined;
-  const frames = kind === 'video' && startFrame ? { start: frameValue(tool, 'startFrame', imagePlaceholder),
-    end: endFrame ? frameValue(tool, 'endFrame', imagePlaceholder) : undefined } : null;
-  const clip = kind === 'video' && (duration !== undefined || resolution || audio || startFrame || ratio);
   const args = {
-    ...generationArgs(kind, model, prompt, wantsUpload && videoReference
-      ? { ...uploadReference, durationSeconds: referenceFile?.durationSeconds ?? videoReference.min }
-      : referenceTaskId ? { taskId: referenceTaskId } : null, tool, audioSeconds),
+    ...generationArgs('image', row.id, prompt),
+    ...(ratio ? { ratio } : {}),
+    ...(key ? { referenceImages: referenceArgs(key, referenceImages.map(() => IMAGE_PLACEHOLDER)) } : {}),
+  };
+  if (!supportsCall(tool, args)) throw incompatible(ratio || referenceImages.length ? STILL_MISMATCH : undefined);
+  const detail = await verifyModel(client, tools, row, args);
+  if (!detail) throw incompatible();
+  if (!ratio && !referenceImages.length) return { args };
+  const { ratios, references } = stillControls(tools, tool, detail);
+  if (ratio && !ratios?.includes(ratio)) throw incompatible(STILL_MISMATCH);
+  if (referenceImages.length && (!references || referenceImages.length < references.min || referenceImages.length > references.max)) {
+    throw incompatible(STILL_MISMATCH);
+  }
+  return { args, imageReference: referenceImages.length ? references : null };
+}
+
+function verifyVideoControls(tools, tool, model, args, { ratio, duration, resolution, audio, startFrame, endFrame }) {
+  const limits = model.settings;
+  const base = discoveryArgs('video', model.id);
+  if (resolution && (!listedResolutions(tool, limits).includes(resolution) || !acceptsVideoResolution(tool, limits, base, resolution))) {
+    throw incompatible(CLIP_MISMATCH);
+  }
+  if (duration !== undefined && !acceptsVideoDuration(tool, limits, base, duration, resolution)) throw incompatible(CLIP_MISMATCH);
+  if (audio && !acceptsVideoAudio(tool, limits, base)) throw incompatible(CLIP_MISMATCH);
+  if (!ratio && !startFrame) return null;
+  const ratioPool = listedRatios(tool, limits);
+  if (startFrame) {
+    const frames = videoFrameControls(tools, tool, model, base, ratioPool);
+    if (!frames?.ratios.includes(args.ratio) || (endFrame && !frames.end)) throw incompatible(CLIP_MISMATCH);
+    return frames;
+  }
+  if (!ratioPool.includes(ratio) || !acceptsVideoRatio(tool, limits, base, ratio, false)) throw incompatible(CLIP_MISMATCH);
+  return null;
+}
+
+async function verifyVideoSubmission({ client, tools, row, tool }, request) {
+  const { prompt, ratio, duration, resolution, audio, startFrame, endFrame } = request;
+  const audioName = audio ? audioField(tool) : undefined;
+  const start = startFrame ? frameValue(tool, 'startFrame', IMAGE_PLACEHOLDER) : undefined;
+  const end = startFrame && endFrame ? frameValue(tool, 'endFrame', IMAGE_PLACEHOLDER) : undefined;
+  if ((audio && !audioName) || (startFrame && start === undefined) || (endFrame && end === undefined)) throw incompatible();
+  const args = {
+    ...generationArgs('video', row.id, prompt),
     ...(ratio ? { ratio } : {}),
     ...(duration !== undefined ? { duration } : {}),
     ...(resolution ? { resolution } : {}),
     ...(audioName ? { [audioName]: true } : {}),
-    ...(frames?.start !== undefined ? { startFrame: frames.start } : {}),
-    ...(frames?.end !== undefined ? { endFrame: frames.end } : {}),
-    ...(key ? { referenceImages: referenceArgs(key, referenceImages.map(() => imagePlaceholder)) } : {}),
+    ...(start !== undefined ? { startFrame: start } : {}),
+    ...(end !== undefined ? { endFrame: end } : {}),
   };
-  const stills = kind === 'image' && (ratio || referenceImages.length);
-  if (referenceFile?.durationSeconds !== undefined && videoReference
-    && (referenceFile.durationSeconds < videoReference.min || referenceFile.durationSeconds > videoReference.max)) {
+  const mismatch = duration !== undefined || resolution || audio || startFrame || ratio ? CLIP_MISMATCH : undefined;
+  if (!supportsCall(tool, args)) throw incompatible(mismatch);
+  const detail = await verifyModel(client, tools, row, args, !!startFrame);
+  if (!detail) throw incompatible(mismatch);
+  return { args, frames: verifyVideoControls(tools, tool, detail, args, request) };
+}
+
+function verifyAudioReference(tools, tool, row, { referenceTaskId, referenceFile, uploadedReference }) {
+  const wantsUpload = !!(referenceFile || uploadedReference);
+  if (!wantsUpload && !referenceTaskId) return { videoReference: null, reference: null };
+  const videoReference = referenceLimits(tool);
+  const seconds = referenceFile?.durationSeconds;
+  if (seconds !== undefined && videoReference && (seconds < videoReference.min || seconds > videoReference.max)) {
     throw incompatible(`Choose a reference of ${videoReference.min}–${videoReference.max} seconds. Extend or shorten the shot range.`);
   }
   if (referenceFile?.size && !canUploadFile(tools, 'video/mp4', referenceFile.size)) {
     throw incompatible('Runway cannot upload a reference of this size. Shorten the shot range.');
   }
-  if (!row || !eligible(row, kind) || (kind !== 'image' && referenceImages.length) || (kind === 'audio' && ratio)
-    || (wantsVideo && !videoReference) || (wantsUpload && !canUpload(tools, tool, row, videoReference, referenceFile?.size))
-    || (audio && !audioName) || (startFrame && frames.start === undefined) || (endFrame && frames?.end === undefined)) throw incompatible();
-  if (!supportsCall(tool, args)) {
-    throw stills ? incompatible(STILL_MISMATCH) : clip ? incompatible(CLIP_MISMATCH) : incompatible();
+  if (!videoReference || (wantsUpload && !canUpload(tools, tool, row, videoReference, referenceFile?.size))) throw incompatible();
+  const reference = wantsUpload ? { url: VIDEO_PLACEHOLDER, durationSeconds: seconds ?? videoReference.min } : { taskId: referenceTaskId };
+  return { videoReference, reference };
+}
+
+async function verifyAudioSubmission({ client, tools, row, tool }, request) {
+  const { prompt, audioTool, audioSeconds, referenceTaskId, referenceFile, uploadedReference, ratio } = request;
+  const wantsUpload = !!(referenceFile || uploadedReference);
+  const wantedAudio = audioTool ?? CREATIVE_AUDIO_TOOLS.speech;
+  const music = wantedAudio === CREATIVE_AUDIO_TOOLS.music;
+  const effects = wantedAudio === CREATIVE_AUDIO_TOOLS.effects;
+  if (row.tool !== wantedAudio || (music && (wantsUpload || referenceTaskId)) || (effects && referenceTaskId)) {
+    throw incompatible('Runway did not confirm this model for the requested audio tool. Refresh models.');
   }
-  const detail = await verifyModel(client, tools, row, args, !!frames);
-  if (!detail) throw clip ? incompatible(CLIP_MISMATCH) : incompatible();
-  const { ratios = [], references } = kind === 'image' ? stillControls(tools, tool, detail) : {};
-  if ((ratio && !ratios.includes(ratio) && kind === 'image') || (referenceImages.length && (!references
-    || referenceImages.length < references.min || referenceImages.length > references.max))) {
-    throw incompatible(STILL_MISMATCH);
-  }
-  const controls = kind === 'video' ? videoControls(tools, tool, detail) : null;
-  if (controls && clip) {
-    const pool = frames ? controls.frames?.ratios : controls.ratios;
-    const lengths = (resolution ? controls.resolutions.find(item => item.value === resolution)?.durations : controls.durations) ?? [];
-    if ((ratio && !pool?.includes(ratio)) || (resolution && !controls.resolutions.some(item => item.value === resolution))
-      || (duration !== undefined && !lengths.includes(duration)) || (audio && !controls.audio)
-      || (frames && (!controls.frames || (endFrame && !controls.frames.end)))
-      || (frames && !pool?.includes(args.ratio))) throw incompatible(CLIP_MISMATCH);
-  }
+  if (ratio || (music && !instrumentalField(tool)) || (effects && wantsUpload && !preserveSpeechField(tool))) throw incompatible();
+  const { videoReference, reference } = verifyAudioReference(tools, tool, row, request);
+  const args = generationArgs('audio', row.id, prompt, reference, tool, audioSeconds);
+  if (!supportsCall(tool, args) || !await verifyModel(client, tools, row, args)) throw incompatible();
+  return { args, videoReference };
+}
+
+const verifiers = { image: verifyImageSubmission, video: verifyVideoSubmission, audio: verifyAudioSubmission };
+
+export async function verifyCreativeSubmission(client, request) {
+  const { kind, model, referenceImages } = request;
+  const { tools, row } = await loadReadyModelRow(client, kind, model);
+  if (!row || !eligible(row, kind) || (kind !== 'image' && referenceImages?.length)) throw incompatible();
+  const tool = tools.find(item => item.name === row.tool);
+  const { args, videoReference = null, imageReference = null, frames = null } = await verifiers[kind]({ client, tools, row, tool }, request);
   return {
     tool: row.tool, args, videoReference,
     setReference: (value, reference) => {
@@ -470,21 +571,39 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt, au
       const projected = Object.fromEntries(Object.entries(reference).filter(([key]) => Object.hasOwn(properties, key)));
       if (tool.name === CREATIVE_AUDIO_TOOLS.effects) value[effectsVideoField(tool)] = projected;
       else value.seedAudio.referenceVideo = projected;
-    }, imageReference: referenceImages.length ? references : null,
-    frames: frames ? controls.frames : null, frameArg: (name, url) => frameValue(tool, name, url),
+    },
+    imageReference, frames, frameArg: (name, url) => frameValue(tool, name, url),
     acceptsArgs: value => supportsCall(tool, value),
-    estimateCredits: () => estimateCredits(client, tools, args),
+    estimateCredits: () => {
+      const { startFrame, endFrame, referenceImages: stills, ...priced } = args;
+      return estimateToolCredits(client, tools, priced);
+    },
   };
 }
 
 // Only a tool whose name says it estimates is called: a dry-run or preview tool could still bill.
-export const ESTIMATE_TOOLS = new Set(CREATIVE_ESTIMATE_TOOLS);
-export const estimateSchema = z.object({ credits: z.number().min(0).finite() });
+const ESTIMATE_TOOLS = new Set(CREATIVE_ESTIMATE_TOOLS);
+const estimateSchema = z.object({ credits: z.number().min(0).finite() });
 
-/** Workspace credits Runway estimates for these args, or null when no estimator is advertised or it declines. */
-async function estimateCredits(client, tools, { startFrame, endFrame, referenceImages, ...args }) {
-  const estimator = tools.find(item => ESTIMATE_TOOLS.has(item.name) && supportsCall(item, args));
-  if (!estimator) return null;
-  const parsed = readStructured(await client.call(estimator.name, args), estimateSchema);
-  return parsed.success ? parsed.data.credits : null;
+/** Include rationale only if the estimator declares it. */
+export function findEstimateCall(tools, args) {
+  const { rationale: _rationale, ...priced } = args;
+  for (const tool of tools) {
+    if (!ESTIMATE_TOOLS.has(tool.name)) continue;
+    const body = Object.hasOwn(tool.inputSchema?.properties ?? {}, 'rationale') ? args : priced;
+    if (supportsCall(tool, body)) return { name: tool.name, body };
+  }
+  return null;
+}
+
+export async function estimateToolCredits(client, tools, args) {
+  const call = findEstimateCall(tools, args);
+  if (!call) return null;
+  try {
+    const parsed = readStructured(await client.call(call.name, call.body), estimateSchema);
+    return parsed.success ? parsed.data.credits : null;
+  } catch (error) {
+    if (error?.code === 'RUNWAY_CREATIVE_RECONNECT') throw error;
+    return null;
+  }
 }

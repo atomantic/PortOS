@@ -10,7 +10,7 @@ const seed = row('seed-audio-1.5', 'generate_speech', { inputs: ['text', 'video'
 const strings = ['model', 'text', 'rationale'];
 const plain = names => Object.fromEntries(names.map(name => [name, { type: 'string' }]));
 const video = { type: 'object', additionalProperties: false, properties: { url: { type: 'string' }, durationSeconds: { type: 'number', minimum: 4, maximum: 60 } } };
-const tools = ({ preserveSpeech = true, effects = true } = {}) => [
+const tools = ({ preserveSpeech = true, instrumental = true, effects = true } = {}) => [
   { name: 'get_task', inputSchema: { type: 'object', properties: { id: { type: 'string' } } } },
   { name: 'list_models', inputSchema: { type: 'object', properties: { modality: { type: 'string' }, query: { type: 'string' } } } },
   { name: 'get_model', inputSchema: { type: 'object', properties: { model: { type: 'string' } } } },
@@ -19,7 +19,7 @@ const tools = ({ preserveSpeech = true, effects = true } = {}) => [
     ...plain(strings), duration: { type: 'integer', minimum: 1, maximum: 30 }, format: { type: 'string', enum: ['wav', 'mp3'] },
     ...(preserveSpeech ? { preserveSpeech: { type: 'boolean' } } : {}), referenceVideo: video } } }] : []),
   { name: 'generate_music', inputSchema: { type: 'object', required: ['model', 'text', 'duration'], properties: {
-    ...plain(strings), duration: { type: 'integer', minimum: 3, maximum: 120 }, instrumental: { type: 'boolean' } } } },
+    ...plain(strings), duration: { type: 'integer', minimum: 3, maximum: 120 }, ...(instrumental ? { instrumental: { type: 'boolean' } } : {}) } } },
   { name: 'init_upload', inputSchema: { type: 'object', properties: { filename: { type: 'string' }, fileSize: { type: 'number' }, mimeType: { type: 'string' }, rationale: { type: 'string' } } } },
   { name: 'complete_upload', inputSchema: { type: 'object', properties: { uploadId: { type: 'string' }, filename: { type: 'string' }, mimeType: { type: 'string' }, rationale: { type: 'string' },
     parts: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { partNumber: { type: 'number' }, etag: { type: 'string' } } } } } } },
@@ -68,6 +68,26 @@ describe('dedicated Creative audio tools', () => {
     expect(text.args.referenceVideo).toBeUndefined();
     expect(text.args).toMatchObject({ preserveSpeech: false, duration: 6 });
     expect(text.videoReference).toBeNull();
+  });
+
+  it('refuses a picture-synced effects request when the live tool drops its speech-exclusion toggle', async () => {
+    const fake = client(tools({ preserveSpeech: false }));
+    const request = { kind: 'audio', model: mirelo.id, prompt: 'Door', audioTool: 'generate_sound_effect', audioSeconds: 6 };
+    await expect(verifyCreativeSubmission(fake, { ...request, uploadedReference: true })).rejects.toMatchObject({
+      code: 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE', status: 400,
+    });
+    await expect(verifyCreativeSubmission(fake, { ...request, referenceFile: { durationSeconds: 6, size: 1000 } })).rejects.toMatchObject({
+      code: 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE', status: 400,
+    });
+    await expect(verifyCreativeSubmission(fake, request)).resolves.toMatchObject({ args: { duration: 6 } });
+  });
+
+  it.each([undefined, { type: 'string' }])('refuses music without a boolean instrumental field (%s)', async (field) => {
+    const liveTools = tools({ instrumental: false });
+    if (field) liveTools.find(tool => tool.name === 'generate_music').inputSchema.properties.instrumental = field;
+    const fake = client(liveTools);
+    await expect(verifyCreativeSubmission(fake, { kind: 'audio', model: eleven.id, prompt: 'Strings', audioTool: 'generate_music', audioSeconds: 6 }))
+      .rejects.toMatchObject({ code: 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE', status: 400 });
   });
 
   it('builds an instrumental score that never carries video and rejects every other tool or reference', async () => {
