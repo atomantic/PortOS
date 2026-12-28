@@ -1,68 +1,49 @@
-# Release v11.1.0 - Studio Takeover
+# Release v12.0.0 - Final Cut, Live Take
 
-Released: 2026-12-26
+Released: 2026-12-28
+
+## ⚠️ Before you update
+
+- **Nodecode leaves Add Service.** The update removes the three original Nodecode presets only if the whole group is untouched, disabled, keyless and unreferenced. Existing configured connections and service records are preserved. To add a new connection after updating, use the generic OpenAI-compatible service.
+- **Feeds and Rapid Reader require operator access.** Saved subscriptions, articles and texts stay in place. Open them locally or from a device with operator access.
+- To keep the previous behavior, fork PortOS, stay on v11.1.0 and use **Update from Fork As-Is**.
 
 ## Highlights
 
-- Build, import, and pose rigged humanoid avatars. Use them as cast in film previsualization or set up a 3D avatar for a voice call.
-- Edit time ranges, audition loops, automate the mix, and route effects through stereo returns in the Music DAW.
-- Keep the code behind Music Video shots in the project, fork it into versions, and render a take locally in Trusted local mode.
+- **Finish and share a cut.** Film and Video Timeline can render and download MP4s, prepare files for the share sheet in supported browsers, and build release assets in Publish.
+- **Play and keep a live take.** Music Designer can generate live accompaniment with a local MRT3 runtime and lets you review the captured take before keeping it.
 
 ## Added
 
-### Avatars and 3D
-
-- Create rigged GLB avatars in Humanoid Avatars with a procedural editor, a realistic Meta Momentum Human Rig option, or the optional Blender MakeHuman backend.
-- Import your exported MetaHuman GLB or FBX, pose humanoid rigs in the GLB viewer, and animate cast avatars in film previsualization.
-- Follow guided 3D avatar setup in Voice Calls and use the assistant's audio to drive mouth movement.
-- Try lighting setups in the GLB viewer with a docked Studio lighting inspector.
-
-### Music, video, and film
-
-- Select and edit time ranges, loop an audition from the ruler, and navigate the Music DAW timeline directly.
-- Draw automation for tracks, buses, and the master, then mix with post-fader sends and stereo return buses.
-- Slice samples interactively and play chops chromatically in Synth Sampler.
-- Store shot source files and shared assets in a Music Video project, request an agent review of the source, and keep alternate versions for local rendering.
-- Import animated GIFs as clip takes with their original frame timing and set separate horizontal and vertical margins for Music Video titles.
-- Apply VHS color loss, tracking tears, and focus smears at cuts or on the timeline, or rewind the footage and catch up within a timed VHS effect.
-- Ask an agent to design a Film Studio shot title from the shot's Text panel and preview the result on the shot.
-- Try the beat-aware Music Video benchmark in Code Animation and HTML Pages.
-
-### Media and local models
-
-- Import a macOS Photos album into Media Collections with both photos and videos.
-- Analyze missing prompts for a collection using a selected vision provider and model, with progress and a stop-after-current-item control.
-- Expand the stored positive, negative, and segment prompts from render queue rows when those prompts are present.
-- Configure additional local Splash instances with independent context and memory settings, select the models they actually serve, and reuse compatible Ollama GGUF files already on disk.
-- Use a first-frame image with Sulphur Q4 and select native LTX 2.3 or 2.5 text encoders where supported.
+- Film can keep versioned production ZIPs in Development and paint titles for Film and Video Timeline release thumbnails.
+- Film and Music Video offer analog CRT looks and timed tape effects. Film can also edit entry, timed and exit effects directly on a shot.
+- Music Video Shot Code adds line numbers, a go-to-line control, starter scripts and a Save and render action. Review findings can jump to the cited file and line.
+- Voice Call can rehearse and animate editable 3D humanoids. Supported Chromium clients can opt into experimental Callable Tiny lip sync, with the existing audio-driven motion as a fallback.
+- Creative Catalog includes Alba as an editable cast member with a body sheet and linked depth and normal maps.
+- System Resources offers Free up space actions for reclaimable storage. The all-apps Issues page can choose the provider, model and effort for a claim.
+- POST offers short practice during eligible waits, untimed practice for weak drills, and early save in supported drills.
 
 ## Changed
 
-- The Music DAW header puts project and timeline controls in context, and open arrangements synchronize edits across views.
-- Film Studio groups takes, camera, blocking, effects, text, look, and coverage into the Shot Inspector.
-- World Builder keeps the film preview in place while you switch between scene and direction controls.
-- Image Gen explains providers and links to setup, and Video Gen groups model, encoder, resolution, and timing with the core render settings.
-- Media prompt analysis and refinement require an API or a supported restricted headless provider. World Builder asset pack export requires host-control access.
-- Local model recommendations favor balanced quantizations that fit the available memory.
-- Setup guidance uses the same readiness status across the dashboard and other first-run views, and tab strips keep their labels on narrow screens.
-- Optional POST practice keeps return destinations and Learn handoffs, resumes interrupted runs within 24 hours, and saves partial progress during the first drill.
-- POST makes untimed Training and Learn Cards easier to find, visualizes music theory cards, and groups drill settings into searchable tabs.
-- Voice Studio lets you rename voices and saved output clips inline and offers expanded modulation controls.
-- GitHub account settings accept human and bot logins under Trusted authors and treat those authors as trusted when triaging pull request and issue notifications.
+- Splash lists models by runtime instance, supports provider presets tied to a selected instance, and updates linked presets when the instance changes ports.
+- Generic OpenAI-compatible connections let you explicitly trust an HTTPS origin for a dedicated key and pin a model for a Free-plan experiment. Confirm pricing with the provider before running it.
+- Voice Call brings avatar appearance and lip-sync setup into shared controls and improves the framing of imported MetaHuman portraits.
+- POST daily recommendations combine progression and benchmark results, and due Learn Cards can launch directly.
+- Feeds and Rapid Reader now require operator access while preserving saved data.
 
 ## Fixed
 
-- Keep the next Video Gen draft editable while an earlier job runs.
-- Music Video shots set to generate from the start frame alone now omit automatic reference sheets on supported Gemini, Grok, fal, and Runway models.
-- In Gemini media generation, distinguish newly generated video players from earlier players on sends and retries.
-- Avoid extra held frames in Music Video reviews, preserve uploaded clip titles, and show the probed clip duration in history.
-- Keep Music Video's review panel above other panels after reload and preserve unseen shot code when replacing or removing versions.
-- Bound DAW bounce tails to audible routed audio, honor Stop during delay calibration, and keep the arrangement playhead out of the sticky track headers.
-- Recover 3D views after WebGL context loss and show a capability message when WebGL is unavailable.
-- Clarify Apps status and retry controls, reset DevTools filters, and make API Explorer tools searchable.
-- Avoid showing an empty embeddings-model warning while models load, and report available macOS storage in line with Finder.
-- Clear GitHub alerts for merged pull requests and closed issues or pull requests.
+- Publish refreshes its preview when the kit, soundtrack or cut changes and can build a 9:16 version for square or portrait publishing kits.
+- Video Timeline accepts one-frame trims, keeps shot effects aligned when splitting clips and preserves access to saved releases after their timeline is deleted.
+- Media cleanup preserves saved Film Scene Study clips and frames, Film credit-card images and video thumbnails used as cover art or posters. Time Machine backups include those thumbnails.
+- Accepted fal.ai upscales and object removals can resume after a restart without paying to submit them again.
+- Voice Call keeps rigged replies aligned with scheduled speech and reports failures when voice scope settings cannot be saved.
+- Deleting goals or supported private records clears related copies from saved AI runs and other affected views.
+
+## Removed
+
+- The named Nodecode option in Add Service and the untouched, disabled, keyless and unreferenced stock preset group. Existing configured Nodecode connections and service records are preserved.
 
 ## Full Changelog
 
-[Compare v11.0.0 to v11.1.0](https://github.com/atomantic/PortOS/compare/v11.0.0...v11.1.0)
+**Full Diff**: https://github.com/atomantic/PortOS/compare/v11.1.0...v12.0.0
