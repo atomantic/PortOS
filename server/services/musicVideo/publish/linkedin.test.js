@@ -19,7 +19,6 @@ function fakePage({ url = 'https://www.linkedin.com/feed/?shareActive=true', sho
     log,
     goto: async (to) => { log.push(['goto', to]); },
     url: () => url,
-    waitForTimeout: async () => {},
     waitForEvent: async () => ({ setFiles: async (path) => { log.push(['setFiles', path]); composer = false; } }),
     keyboard: {
       press: async (key) => { log.push(['press', key]); },

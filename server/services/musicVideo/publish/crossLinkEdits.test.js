@@ -18,7 +18,7 @@ function fakePage({ url = 'https://example.com', text = '', count = 1 } = {}) {
     innerText: vi.fn(async () => text), count: vi.fn(async () => count), isVisible: vi.fn(async () => false),
   };
   return {
-    waitForFunction: async () => ({ jsonValue: async () => 'ready' }), typed, goto: vi.fn(async (u) => { url = u; }), url: () => url, waitForTimeout: vi.fn(async () => {}),
+    waitForFunction: async () => ({ jsonValue: async () => 'ready' }), typed, goto: vi.fn(async (u) => { url = u; }), url: () => url,
     locator: () => locator, evaluate: vi.fn(async () => true),
     keyboard: { press: vi.fn(async () => {}), insertText: vi.fn(async (t) => typed.push(t)) },
   };
@@ -78,7 +78,7 @@ describe('cross-link edits', () => {
     const pasted = [];
     const box = { click: async () => {}, evaluate: async (_fn, t) => pasted.push(t), innerText: async () => pasted.join('') };
     const page = fakePage({ count: 0 });
-    page.locator = (sel) => (String(sel).includes('comment') ? { first: () => box } : { count: async () => 0 });
+    page.locator = (sel) => (String(sel).includes('comment') ? { first: () => box, count: async () => 1 } : { count: async () => 0 });
     const summary = await CROSS_LINK_ADAPTERS.facebook.prepare(page, row('facebook', 'https://www.facebook.com/reel/1'));
     expect(page.goto.mock.calls[0][0]).toBe('https://www.facebook.com/reel/1');
     expect(pasted).toEqual([row('facebook').text]);

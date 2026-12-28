@@ -4,6 +4,9 @@
  * and the first comment is typed (never sent).
  */
 import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn(async () => {}) }));
+
 import { facebookAdapter } from './facebook.js';
 
 // A page whose elements exist only for locators, logging every click, paste and
@@ -28,7 +31,17 @@ function fakePage({ url = 'https://www.facebook.com/', shows = '', signedOut = f
       count: async () => {
         if (/input\[name=pass\]/.test(sel)) return signedOut ? 1 : 0;
         if (/progressbar/.test(sel)) return 0;
-        if (/Uploaded media/.test(String(name)) || name === 'Remove video') return uploaded ? 1 : 0;
+        if (/Uploaded media/.test(String(name))) {
+          if (attached && !uploaded) {
+            // Switching to the reel composer carries over only the first paragraph.
+            for (const [editor, text] of Object.entries(typed)) typed[editor] = firstParagraph(text);
+            uploaded = true;
+            log.push(['uploadSettled']);
+            return 0;
+          }
+          return uploaded ? 1 : 0;
+        }
+        if (name === 'Remove video') return uploaded ? 1 : 0;
         if (/AI label/.test(String(name))) return aiRow ? 1 : 0;
         if (name === 'Next') return nextButton ? 1 : 0;
         return /Uploading/.test(String(name)) ? 0 : 1;
@@ -56,13 +69,6 @@ function fakePage({ url = 'https://www.facebook.com/', shows = '', signedOut = f
     log,
     goto: async (to) => { log.push(['goto', to]); },
     url: () => url,
-    waitForTimeout: async (ms) => {
-      if (ms !== 2000 || !attached || uploaded) return;
-      // Switching to the reel composer carries over only the first paragraph.
-      for (const [editor, text] of Object.entries(typed)) typed[editor] = firstParagraph(text);
-      uploaded = true;
-      log.push(['uploadSettled']);
-    },
     keyboard: { press: async () => {}, insertText: async () => {} },
     getByText: (want) => ({ first: () => ({ waitFor: async () => { if (!shows.includes(want)) throw new Error('timeout'); } }) }),
     locator: (sel, opts) => element(sel, opts?.hasText?.source),
