@@ -4,7 +4,6 @@ import { liveMusic } from '../../services/apiMusic.js';
 
 vi.mock('../../services/apiMusic.js', () => ({ liveMusic: vi.fn() }));
 vi.mock('../../services/apiTracks.js', () => ({ trackAudioUrl: name => `/api/tracks/audio/${name}` }));
-vi.mock('./mrtWorklet.js?worker&url', () => ({ default: '/mrtWorklet.js' }));
 
 function makeAudioContextStub({ sampleRate = 48000, hasWorklet = true, inputByte = 160, outputByte = 192 } = {}) {
   const analysers = [];
