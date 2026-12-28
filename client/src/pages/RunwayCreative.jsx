@@ -225,7 +225,9 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
     finally { pending.current = false; setBusy(false); }
   }
 
-  const choices = models?.[kind] ?? [];
+  const choices = kind === 'audio'
+    ? (models?.audio ?? []).filter(item => !item.source)
+    : models?.[kind] ?? [];
   const selected = choices.some(({ id }) => id === model) ? model : choices[0]?.id ?? '';
   const choice = choices.find(item => item.id === selected);
   const promptLimit = choice?.promptLimit ?? PROMPT_LIMIT;

@@ -243,6 +243,34 @@ describe('Runway Creative video frames and shot settings', () => {
 });
 
 describe('Runway Seed Audio', () => {
+  const filmAudio = [
+    { id: 'mirelo-sfx-2.1', label: 'Mirelo SFX 2.1', source: 'effects' },
+    { id: 'eleven-music-2.5', label: 'Eleven Music 2.5', source: 'music' },
+  ];
+  const seedAudio = { id: 'seed-audio-1.5', label: 'Seed Audio 1.5' };
+
+  async function loadAudioModels(audio) {
+    api.mockImplementation(async (path) => path.endsWith('/models')
+      ? { catalog: { status: 'ready' }, models: { audio } }
+      : { connected: true });
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Output' }), { target: { value: 'audio' } });
+    return screen.getByRole('combobox', { name: 'Model' });
+  }
+
+  it('offers only Seed Audio when the catalog also includes Film audio models', async () => {
+    const model = await loadAudioModels([...filmAudio, seedAudio]);
+    expect([...model.options].map(option => option.value)).toEqual([seedAudio.id]);
+    expect(model).toHaveValue(seedAudio.id);
+  });
+
+  it('shows the compatible-model empty state when the catalog has only Film audio', async () => {
+    const model = await loadAudioModels(filmAudio);
+    expect([...model.options].map(option => option.textContent)).toEqual(['No compatible models returned']);
+    expect(screen.getByRole('status')).toHaveTextContent('This Runway workspace did not advertise a compatible Seed Audio model.');
+  });
+
   it('submits one selected MP4 and saves separate outputs without exposing their remote URLs', async () => {
     const model = { id: 'seed-audio-1.5', label: 'Seed Audio 1.5', promptLimit: 8000, videoReference: { min: 4, max: 360, localUpload: true } };
     const outputs = [{ index: 0, label: 'Sound bed' }, { index: 1, label: 'Dialogue' }];
