@@ -28,6 +28,7 @@ import { formatCount } from '../../lib/formatters';
 import ProviderReadiness from './ProviderReadiness';
 import ProviderServiceForm from './ProviderServiceForm';
 import ProviderCredentialPool from './ProviderCredentialPool';
+import CustomEndpointTrustControl from './CustomEndpointTrustControl';
 import { presetEditPath } from '../../lib/providers/providerHarnesses';
 
 /**
@@ -105,6 +106,9 @@ function ServiceCard({
     ? localServiceReadinessCopy(service.readiness, readiness)
     : serviceReadinessCopy(service.readiness);
   const presetAction = servicePresetAction(service);
+  const originChanged = service.definitionId === 'openai-compatible'
+    && Boolean(service.trustedEndpointOrigin)
+    && customOpenAiOrigin(draft.transports.openai) !== service.trustedEndpointOrigin;
   // Only a hosted-API service running on a key (stored or env) can pool keys.
   const poolable = definition?.family === 'api-key' && (service.credentialVia === 'stored' || service.credentialVia === 'env');
   // A pool edit bumps the row's revision. Recording it as seen first keeps the
@@ -171,6 +175,11 @@ function ServiceCard({
 
       {open && (
         <div className="space-y-4 border-t border-port-border p-4">
+          {service.readiness === 'needs-trust' && (
+            <Banner tone="warning" size="sm">
+              Create preset is disabled until you trust this HTTPS origin below and click Save service.
+            </Banner>
+          )}
           {summary.detail && <Banner tone="error" size="sm">{summary.detail}</Banner>}
 
           <div className="text-xs text-gray-400 flex flex-wrap items-center gap-2">
@@ -216,13 +225,20 @@ function ServiceCard({
           </div>
 
           {service.definitionId === 'openai-compatible' && (
-            <label htmlFor={`trust-custom-endpoint-${service.id}`} className="flex items-start gap-2 text-sm">
-              <input id={`trust-custom-endpoint-${service.id}`} type="checkbox" checked={draft.trustCustomEndpoint}
-                disabled={!customOpenAiOrigin(draft.transports.openai)}
-                onChange={(e) => { const checked = e.target.checked; setDraft((prev) => ({ ...prev, trustCustomEndpoint: checked })); }}
-                className="accent-port-accent" />
-              <span>Trust this HTTPS origin with this service's API key. Changing origin requires a new key or clearing the old one.</span>
-            </label>
+            <div className="space-y-2">
+              {originChanged && (
+                <Banner tone="warning" size="sm">
+                  Endpoint origin changed from <code className="font-mono">{service.trustedEndpointOrigin}</code>, so trust was cleared. Re-trust the new HTTPS origin and replace or clear the stored API key before saving.
+                </Banner>
+              )}
+              <CustomEndpointTrustControl
+                id={`trust-custom-endpoint-${service.id}`}
+                endpoint={draft.transports.openai}
+                checked={draft.trustCustomEndpoint}
+                onChange={(checked) => setDraft((prev) => ({ ...prev, trustCustomEndpoint: checked }))}
+                note="Changing origin requires a new key or clearing the old one."
+              />
+            </div>
           )}
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={() => { setConfirmation(null); onSave(service, draft); }} className="port-btn port-btn-primary">
