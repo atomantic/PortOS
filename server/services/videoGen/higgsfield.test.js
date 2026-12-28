@@ -191,6 +191,18 @@ it('conforms a start frame and suppresses its song upload', async () => {
   }));
   expect(submitHiggsfieldRequest.mock.calls[0][0].body).not.toHaveProperty('audio_urls');
   expect((await loadHistory())[0]).toMatchObject({ notice: expect.stringContaining('Rendered without song audio') });
+  await expect(stat(audioFilePath)).resolves.toBeDefined();
+});
+
+it('deletes a staged song under data/uploads when a start frame suppresses its upload', async () => {
+  const audioFilePath = join(PATHS.uploads, `higgsfield-suppressed-${Date.now()}.wav`);
+  await writeFile(audioFilePath, Buffer.from('example WAV payload'));
+  const job = await higgsfield.generateVideo({
+    apiKey, prompt: 'A dancer turns', sourceImagePath: framePath, frameAspect: '1:1', audioFilePath,
+  });
+  expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
+  expect(submitHiggsfieldRequest.mock.calls[0][0].body).not.toHaveProperty('audio_urls');
+  await expect(stat(audioFilePath)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 it('stops a canceled frame upload handoff before submitting a paid render', async () => {

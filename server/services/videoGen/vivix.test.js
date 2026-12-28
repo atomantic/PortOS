@@ -346,6 +346,49 @@ describe.each([
   });
 });
 
+// The song slice is staged under data/uploads and passed only as audioFilePath (not uploadedTempPaths);
+// its cleanup must still run on every terminal path, while a song outside data/uploads is never deleted.
+describe('an A1 avatar staged song outside uploadedTempPaths', () => {
+  const stagedOnly = (extra = {}) => avatar({ uploadedTempPaths: undefined, ...extra });
+
+  it('deletes the staged song when the take completes', async () => {
+    const job = await vivix.generateVideo(stagedOnly({ lipSync: true }));
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
+    expect([framePath, audioPath].filter(existsSync)).toEqual([]);
+  });
+
+  it('deletes the staged song when Vivix refuses the submit', async () => {
+    replies[a1.submit] = () => Response.json({ code: 10010, message: 'model not enabled' }, { status: 400 });
+    const job = await vivix.generateVideo(stagedOnly());
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed' });
+    expect([framePath, audioPath].filter(existsSync)).toEqual([]);
+  });
+
+  it('deletes the staged song when canceled during the audio upload', async () => {
+    const uploaded = Promise.withResolvers();
+    replies['POST /v1/files/audios'] = () => uploaded.promise;
+    const uploading = once(seen, 'POST /v1/files/audios');
+    const job = await vivix.generateVideo(stagedOnly());
+    try {
+      await uploading;
+      cancel(job.jobId);
+    } finally {
+      uploaded.resolve(envelope({ url: 'https://files.example.com/late-audio' }));
+    }
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(requests).not.toContain(a1.submit);
+    expect([framePath, audioPath].filter(existsSync)).toEqual([]);
+  });
+
+  it('leaves a song that lives outside data/uploads untouched', async () => {
+    const libraryAudio = join(root, 'library-song.wav');
+    await writeFile(libraryAudio, wav);
+    const job = await vivix.generateVideo(stagedOnly({ audioFilePath: libraryAudio }));
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
+    expect(existsSync(libraryAudio)).toBe(true);
+  });
+});
+
 // Abandoning a run marks the maintenance operation unsettled only once Vivix has accepted a job.
 describe.each([['W1.2', w12, clip], ['A1', a1, avatar]])('a %s render that Vivix never accepted', (_model, api, params) => {
   const withAudio = () => ({ audioFilePath: audioPath, uploadedTempPaths: [audioPath] });

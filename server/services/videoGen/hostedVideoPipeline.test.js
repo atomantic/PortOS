@@ -226,7 +226,7 @@ describe('runHostedVideoJob', () => {
       uploadFrame, uploadAudio, buildRequest, submit, collect,
     });
 
-    expect(runner.begin).toHaveBeenCalledWith(job, entry, { inputs: ['tmp-a', 'tmp-b'] });
+    expect(runner.begin).toHaveBeenCalledWith(job, entry, { inputs: ['tmp-a', audioPath, 'tmp-b'] });
     expect(uploadFrame.mock.calls.map(([arg]) => [arg.path, arg.aspect])).toEqual([
       ['start.png', '1:1'],
       ['end.png', '1:1'],
