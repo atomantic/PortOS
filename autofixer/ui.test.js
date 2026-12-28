@@ -246,6 +246,26 @@ describe('Autofixer process-control authority', () => {
     expect(harness.execPm2.mock.calls).toEqual([[['restart', 'example-process']], [['stop', 'example-process']]]);
   });
 
+  it('treats a successful PM2 command with only a stderr warning as success', async () => {
+    await loadUi();
+    harness.execPm2.mockResolvedValue({ stdout: '', stderr: 'DeprecationWarning' });
+    for (const action of ['restart', 'stop']) {
+      const res = await mutate(action, '127.0.0.1');
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual({ success: true });
+    }
+  });
+
+  it('reports a PM2 rejection with an empty message as a failure', async () => {
+    await loadUi();
+    harness.execPm2.mockRejectedValue(new Error(''));
+    for (const action of ['restart', 'stop']) {
+      const res = await mutate(action, '127.0.0.1');
+      expect(res.statusCode).toBe(500);
+      expect(res.body).toEqual({ success: false, error: `Failed to ${action} example-process` });
+    }
+  });
+
   it('refuses Basic-only authority but accepts primary and sidecar sessions', async () => {
     await loadUi(true);
     const basic = `Basic ${Buffer.from(`:${PASSWORD}`).toString('base64')}`;
