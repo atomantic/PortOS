@@ -187,7 +187,7 @@ it.skipIf(!ffmpeg || !ffprobe)('opens legacy code tracks as editable projects on
   expect(after.library.some(({ trackId }) => ids.includes(trackId))).toBe(false);
   const first = after.sessions.find(({ trackId }) => trackId === ids[0]);
   await api('delete', `/sessions/${first.id}`);
-  expect((await api('post', '/projects/open-track', { trackId: ids[0] })).status).toBe(409);
+  expect((await api('post', '/projects/open-track', { trackId: ids[0] })).body).toMatchObject({ id: first.id, revision: expect.any(Number) });
 });
 
 it.skipIf(!ffmpeg || !ffprobe)('upgrades legacy single-clip synth and tonejs track sessions on reopen', async () => {
@@ -254,6 +254,27 @@ it('lists draft tracks with no audio in /projects and opens them directly as lin
   const opened = await api('post', '/projects/open-track', { trackId: draft.id });
   expect(opened.status).toBe(200);
   expect(opened.body).toMatchObject({ trackId: draft.id, title: 'Empty Draft Idea', lanes: [] });
+});
+
+it('gives a track a fresh project after its project is deleted', async () => {
+  const track = await createTrack({ title: 'Deleted then reopened' });
+  const open = () => api('post', '/projects/open-track', { trackId: track.id });
+  const inLibrary = async () => (await api('get', '/projects')).body.library.some((item) => item.trackId === track.id);
+  const first = (await open()).body;
+  await api('patch', `/sessions/${first.id}`, { bpm: 97 });
+  expect(await inLibrary()).toBe(false);
+  expect((await api('delete', `/sessions/${first.id}`)).status).toBe(200);
+  expect(await inLibrary()).toBe(true);
+
+  const reopened = await Promise.all([open(), open()]);
+  expect(reopened.map((result) => result.status)).toEqual([200, 200]);
+  expect(reopened[1].body).toEqual(reopened[0].body);
+  // Above the deleted row's revision (2), so a page still holding the old project cannot save over it.
+  expect(reopened[0].body).toMatchObject({ id: first.id, trackId: track.id, bpm: 120, revision: 3 });
+  expect(await inLibrary()).toBe(false);
+
+  await api('patch', `/sessions/${first.id}`, { bpm: 101 });
+  expect((await open()).body).toMatchObject({ bpm: 101, revision: 4 });
 });
 
 it.skipIf(!ffmpeg || !ffprobe)('places a generated take as the only clip of its own lane', async () => {

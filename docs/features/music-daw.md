@@ -20,7 +20,9 @@ projects, create a new project, or import and export project bundles.
   projects and Music Library tracks. The **Demos** and **Audio Files** tabs use
   the search text only.
 - **Opening any track** creates or reopens a linked DAW project without
-  duplicating audio or running a render:
+  duplicating audio or running a render. Deleting a project keeps its track,
+  which returns to **Music library**; opening it again starts a fresh project
+  from the current take:
   - **PortOS Synth** tracks open live (not as a single baked audio clip) so
     the browser compiles the score and expands every named track in `song(...)`
     onto the DAW timeline with per-track waveforms, live peak meters, mute/solo,

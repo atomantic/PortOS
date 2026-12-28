@@ -5,7 +5,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { newestCodeTake } from '../tracks/codeSongs.js';
 import { listDawTrackSummaries } from '../tracks/index.js';
 import { requireTrack } from '../tracks/requireTrack.js';
-import { createDawSessionIfAbsent, patchDawSession, prepareDawSessionsBackend } from './index.js';
+import { createDawSessionUnlessLive, patchDawSession, prepareDawSessionsBackend } from './index.js';
 import { buildTrackLanes } from './importTrack.js';
 import { buildSession } from './logic.js';
 
@@ -30,12 +30,11 @@ const normalizeCodeLang = (language) => (language === 'walzer' ? 'synth' : langu
 
 export async function listDawProjects() {
   const store = await prepareDawSessionsBackend();
-  const [tracks, projects] = await Promise.all([
+  const [tracks, sessions] = await Promise.all([
     listDawTrackSummaries(),
-    store.listSummaries({ includeDeleted: true }),
+    store.listSummaries(),
   ]);
-  const known = new Set(projects.map(({ id }) => id));
-  const sessions = projects.flatMap(({ deleted, ...summary }) => (deleted ? [] : [summary]));
+  const known = new Set(sessions.map(({ id }) => id));
   const library = tracks.flatMap((track) => {
     if (known.has(stableProjectId(track.id))) return [];
     const language = normalizeCodeLang(track.codeLanguage) || undefined;
@@ -52,13 +51,6 @@ export async function listDawProjects() {
     }];
   });
   return { sessions, library };
-}
-
-function live(record) {
-  if (!record || record.deleted) {
-    throw new ServerError('This DAW project was deleted. The original track is unchanged.', { status: 409, code: 'DAW_PROJECT_DELETED' });
-  }
-  return record;
 }
 
 async function tryAudioLane(input, fallbackName) {
@@ -104,11 +96,9 @@ async function upgradeLegacyTrackProject(existing, trackId) {
 export async function openTrackProject(trackId, { renderId } = {}) {
   const store = await prepareDawSessionsBackend();
   const id = stableProjectId(trackId);
-  const existing = await store.get(id, { includeDeleted: true });
-  if (existing) {
-    const record = live(existing);
-    return upgradeLegacyTrackProject(record, trackId);
-  }
+  // A deleted project reads as absent, so the track gets a fresh one at the same id.
+  const existing = await store.get(id);
+  if (existing) return upgradeLegacyTrackProject(existing, trackId);
 
   const track = await requireTrack(trackId);
   const explicit = renderId ? track.renders.find((render) => render.id === renderId) : null;
@@ -156,5 +146,5 @@ export async function openTrackProject(trackId, { renderId } = {}) {
   }
 
   const record = buildSession({ title: track.title, trackId, bpm, bars, lanes }, { id, now: new Date().toISOString() });
-  return live(await createDawSessionIfAbsent(record));
+  return createDawSessionUnlessLive(record);
 }
