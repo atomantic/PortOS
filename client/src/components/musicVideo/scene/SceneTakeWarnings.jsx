@@ -65,6 +65,7 @@ export default function SceneTakeWarnings({ scene, take, name, project, frameTak
         <div className="space-y-1 text-xs text-port-warning">
           <p className="break-words">Made for an earlier version of this shot{take.dependencyState.reasons?.length ? `: ${take.dependencyState.reasons.join(' · ')}` : ''}</p>
           <button type="button" disabled={busy || savingConfirm} className="inline-flex min-h-11 items-center gap-1 rounded border border-port-warning px-2 py-1 disabled:opacity-50"
+            aria-label={`${savingConfirm ? 'Saving…' : 'Still matches'} for ${name.toLowerCase()}`}
             title="Keep this picture: record that it matches the shot as it now reads, so the clips made from it can render"
             onClick={() => onReview(take, { confirmFrame: true })}>
             {savingConfirm && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
@@ -78,6 +79,7 @@ export default function SceneTakeWarnings({ scene, take, name, project, frameTak
           <p className="break-words">{take.characterReferenceState.reasons.join(' · ')}</p>
           {onReview && take.takeId && (
             <button type="button" disabled={busy || savingAccept} className="inline-flex min-h-11 items-center gap-1 rounded border border-port-warning px-2 py-1 disabled:opacity-50"
+              aria-label={`${savingAccept ? 'Saving…' : 'Still matches the character references'} for ${name.toLowerCase()}`}
               title="Keep this take: record that it still matches the current character references. A later change to them warns again."
               onClick={() => onReview(take, { acceptCharacterReferences: { revision: take.characterReferenceState.revision } })}>
               {savingAccept && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
