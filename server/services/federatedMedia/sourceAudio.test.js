@@ -12,7 +12,9 @@ import { applyRemoteInputAssets } from './inputAssets.js';
 
 const mocks = vi.hoisted(() => ({ master: '', run: vi.fn() }));
 vi.mock('../musicVideo/masterAudioPath.js', () => ({ resolveMasterAudioPath: async () => mocks.master }));
-vi.mock('../../lib/ffmpeg.js', () => ({ findFfmpeg: async () => 'fixture-ffmpeg', runFfmpegProcess: mocks.run }));
+vi.mock('../../lib/ffmpeg.js', async (load) => ({
+  STRIP_METADATA_ARGS: (await load()).STRIP_METADATA_ARGS, findFfmpeg: async () => 'fixture-ffmpeg', runFfmpegProcess: mocks.run,
+}));
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 
@@ -74,6 +76,8 @@ describe('supplied-audio transport boundary', () => {
   it('cuts the requested sample window and refuses a short decode before enqueue', async () => {
     const audio = await prepareSourceAudioWindow({ project: {}, scene: { startSec: 2 }, numFrames: 25, fps: 24 });
     expect(mocks.run.mock.calls[0][0].args).toContain('aresample=48000,atrim=start_sample=96000:end_sample=144000,asetpts=PTS-STARTPTS,apad=whole_len=48000');
+    // Source tags would otherwise be copied into the WAV that hosted renders and peers receive.
+    expect(mocks.run.mock.calls[0][0].args.join(' ')).toContain('-map_metadata -1 -map_metadata:s -1 -map_chapters -1 -y');
     expect(audio.audioConditioning).toEqual({ ...provenance(await readFile(audio.audioFilePath)), sourceSha256: sha256Text(wav()) });
     // The recording fixture hashes to the same bytes as the one-second slice.
     expect(audio.audioConditioning.sourceSha256).toBe(sha256Text(wav()));
@@ -108,12 +112,19 @@ describe('supplied-audio transport boundary', () => {
     // 0.5 s lies past the recording, as on a song's final shot.
     const tone = wav(72000);
     for (let i = 0; i < 72000; i += 1) { tone.writeInt16LE(8000, 44 + i * 4); tone.writeInt16LE(8000, 46 + i * 4); }
-    await writeFile(mocks.master, tone);
+    // A trailing RIFF INFO title on the recording must not reach the slice.
+    const title = Buffer.from('example-private-title\0');
+    const list = Buffer.concat([Buffer.from('LIST\0\0\0\0INFOINAM\0\0\0\0'), title]);
+    list.writeUInt32LE(list.length - 8, 4); list.writeUInt32LE(title.length, 16);
+    const tagged = Buffer.concat([tone, list]);
+    tagged.writeUInt32LE(tagged.length - 8, 4);
+    await writeFile(mocks.master, tagged);
     const { runFfmpegProcess } = await vi.importActual('../../lib/ffmpeg.js');
     mocks.run.mockImplementation((opts) => runFfmpegProcess({ ...opts, bin: 'ffmpeg' }));
     const audio = await prepareSourceAudioWindow({ project: {}, scene: { startSec: 1, endSec: 2 }, numFrames: 25, fps: 24 });
     const clip = await readFile(audio.audioFilePath);
     expect(audio.audioConditioning).toMatchObject({ sampleCount: 48000, startSample: 48000, endSample: 96000 });
+    expect(clip.includes('example-private-title')).toBe(false);
     // ffmpeg may write metadata chunks first, so find the PCM after 'data'.
     const data = clip.indexOf('data') + 8;
     expect(clip.readInt16LE(data)).toBe(8000);

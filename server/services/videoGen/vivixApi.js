@@ -15,11 +15,14 @@
  * an abandoned job keeps rendering and is billed.
  */
 
-import { readFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { assertHeaderSafeKey } from '../../lib/headerSafeKey.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
 import { markUnbilledSubmitRejection } from '../../lib/provider/providerFailureEvidence.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { stripImageMetadataPreservingOrientation } from '../../lib/image/imageClean.js';
@@ -127,11 +130,27 @@ const AUDIO_SIGNATURES = Object.freeze([
   { test: (b) => b.subarray(4, 8).toString('latin1') === 'ftyp', contentType: 'audio/mp4', ext: 'm4a' },
 ]);
 
-/** Upload WAV, MP3 or M4A bytes as a workspace audio file and return its public URL. */
+/** Upload WAV, MP3 or M4A bytes (metadata and cover art stripped) and return the public URL. */
 export async function uploadVivixAudio({ apiKey, bytes, name = 'audio', signal }) {
   const kind = AUDIO_SIGNATURES.find(({ test }) => bytes.length >= 12 && test(bytes));
   if (!kind) throw new ServerError('Vivix accepts WAV, MP3 or M4A audio', { status: 400, code: 'VIVIX_INPUT_INVALID' });
-  return uploadVivixFile({ apiKey, kind: 'audios', bytes, contentType: kind.contentType, filename: `${name}.${kind.ext}`, signal });
+  const clean = await stripAudioBytes(bytes, kind.ext, signal);
+  return uploadVivixFile({ apiKey, kind: 'audios', bytes: clean, contentType: kind.contentType, filename: `${name}.${kind.ext}`, signal });
+}
+
+// The returned URL is public, so a failed strip throws rather than falling back to the raw bytes.
+async function stripAudioBytes(bytes, ext, signal) {
+  const dir = await mkdtemp(join(tmpdir(), 'portos-vivix-audio-'));
+  try {
+    await chmod(dir, 0o700);
+    const inPath = join(dir, `input.${ext}`);
+    const outPath = join(dir, `output.${ext}`);
+    await writeFile(inPath, bytes, { mode: 0o600, signal });
+    await stripMediaContainerMetadata(inPath, outPath, { kind: 'audio', signal });
+    return await readFile(outPath, { signal });
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 export const createVivixJobEntry = (apiKey) => createRemoteJobEntry({ apiKey, requestId: null });
