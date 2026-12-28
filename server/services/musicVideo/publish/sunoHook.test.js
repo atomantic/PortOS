@@ -106,8 +106,8 @@ describe('pickSongRow', () => {
 // moves the window one second (dragging right moves it earlier). `stuckAt` stops the window there.
 const fmt = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 const fmtMs = (sec) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(3).padStart(6, '0')}`;
-function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = false, delayedSongResults = false, failedSearch = false, searchStatus = 200, searchStatuses = [searchStatus], pageRetries = false, otherCall = null, songIdInRows = false, readoutBottom = 390, hoverTimes = false, cutSec = 26, nextDisabled = false, appliedAfterPoll = 1, ambiguousReadout = false, noWindowReadout = false, waveformKind = 'identified', ambiguousWaveform = false } = {}) {
-  const state = { windowAt, clicked: [], drags: 0, lyrics: true, songRows: [{ text: 'Night Drive 3:42', html: '' }], songPolls: 0, typed: 0, searches: 0, searchDue: false, appliedAt: null };
+function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = false, delayedSongResults = false, failedSearch = false, searchStatus = 200, searchStatuses = [searchStatus], pageRetries = false, otherCall = null, songIdInRows = false, readoutBottom = 390, hoverTimes = false, hoverDelayMs = 0, cutSec = 26, nextDisabled = false, appliedAfterPoll = 1, ambiguousReadout = false, noWindowReadout = false, waveformKind = 'identified', ambiguousWaveform = false } = {}) {
+  const state = { windowAt, clicked: [], drags: 0, lyrics: true, songRows: [{ text: 'Night Drive 3:42', html: '' }], songPolls: 0, typed: 0, searches: 0, searchDue: false, appliedAt: null, paintedHoverX: null, pendingHover: null };
   // A label is 26 px tall, like Suno's window pill.
   const rect = (bottom) => ({ left: 100, right: 200, top: bottom - 26, bottom });
   const leaf = (text, bottom, parentText = text) => ({ children: [], textContent: text,
@@ -117,13 +117,19 @@ function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = 
     getAttribute: (name) => name === 'aria-label' ? 'Audio window' : null, contains: () => false, setAttribute: () => {}, removeAttribute: () => {} };
 
   const dom = {
-    'body *': () => [
-      leaf('0:00', 399, '0:00 / 0:26'),
-      ...(noWindowReadout ? [] : [leaf(fmt(state.windowAt), readoutBottom)]),
-      leaf('3:42', ambiguousReadout ? 390 : 250), leaf('3:42', 500),
-      // The 2026-11 editor shows the song time under the pointer; the window box is centred on the pill (x = 150).
-      ...(hoverTimes && page.lastX != null ? [leaf(fmtMs(state.windowAt + cutSec / 2 + (page.lastX - 150) / pxPerSec), 470)] : []),
-    ],
+    'body *': () => {
+      if (state.pendingHover && Date.now() >= state.pendingHover.readyAt) {
+        state.paintedHoverX = state.pendingHover.x;
+        state.pendingHover = null;
+      }
+      return [
+        leaf('0:00', 399, '0:00 / 0:26'),
+        ...(noWindowReadout ? [] : [leaf(fmt(state.windowAt), readoutBottom)]),
+        leaf('3:42', ambiguousReadout ? 390 : 250), leaf('3:42', 500),
+        // The 2026-11 editor shows the song time under the pointer; the window box is centred on the pill (x = 150).
+        ...(hoverTimes && state.paintedHoverX != null ? [leaf(fmtMs(state.windowAt + cutSec / 2 + (state.paintedHoverX - 150) / pxPerSec), 470)] : []),
+      ];
+    },
     video: () => (hoverTimes ? [{ duration: cutSec }] : []),
     '[data-testid*="waveform" i]': () => waveformKind === 'identified' ? [waveform] : [],
     '[class*=waveform]': () => waveformKind === 'legacy' ? [waveform] : [],
@@ -222,7 +228,11 @@ function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = 
       return fn(arg);
     },
     mouse: {
-      move: async (x) => { page.lastX = x; },
+      move: async (x) => {
+        page.lastX = x;
+        if (hoverDelayMs > 0) state.pendingHover = { x, readyAt: Date.now() + hoverDelayMs };
+        else state.paintedHoverX = x;
+      },
       down: async () => { downX = page.lastX ?? 400; },
       up: async () => {
         state.drags += 1;
@@ -286,6 +296,13 @@ describe('Suno Hook fill (#10860)', () => {
     await expect(sunoHookAdapter.prepare(stuck, hookPayload({ startSec: 35.41 })))
       .rejects.toThrow('Suno Hook: set the audio window (the window starts at 1:00.00, wanted 0:35.41)');
     expect(stuck.state.clicked).not.toContain('Next');
+  });
+
+  it('waits for an async hover tooltip repaint instead of reading the previous hover position', async () => {
+    const page = hookPage({ windowAt: 80.78, hoverTimes: true, hoverDelayMs: 120 });
+    const summary = await sunoHookAdapter.prepare(page, hookPayload({ startSec: 35.41 }));
+    expect(Math.abs(summary.windowStart - 35.41)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(page.state.windowAt - 35.41)).toBeLessThanOrEqual(0.1);
   });
 
   it('waits for Next instead of clicking it while Suno is still processing the upload', async () => {

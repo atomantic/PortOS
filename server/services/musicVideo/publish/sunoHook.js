@@ -34,7 +34,9 @@ const EXACT_TOLERANCE_SEC = 0.1;
 const EXACT_STEP_SEC = 0.03;
 const HOVER_SPAN_PX = 150;
 const HOVER_TRIES = 6;
-const HOVER_SETTLE_MS = 200;
+const HOVER_SETTLE_MS = 300;
+const HOVER_POLL_MS = 50;
+const HOVER_STABLE_POLLS = 2;
 // One drag stays on the waveform, so a window far from the target takes several.
 const MAX_DRAGS = 20;
 const WAVEFORM = '[data-portos-hook-waveform]';
@@ -292,14 +294,30 @@ async function hoverSongTime(page, x, y) {
     const match = /^(\d+):(\d{2})\.(\d{3})$/.exec(text || '');
     return match ? Number(match[1]) * 60 + Number(match[2]) + Number(match[3]) / 1000 : null;
   };
+  // Capture any already-painted tooltip before moving the pointer so an async
+  // repaint cannot be bypassed by reading the previous hover's stale value.
+  const previous = await readHover();
   for (let attempt = 0; attempt < HOVER_TRIES; attempt += 1) {
     // The label appears a beat after the pointer moves, and only for a move it sees.
     await page.mouse.move(x - 4 - attempt, y - 2);
     await page.mouse.move(x, y, { steps: 4 });
+    let last = null;
+    let stable = 0;
     const time = await pollUntil(async () => {
       const value = await readHover();
-      return value == null ? false : { value };
-    }, { timeoutMs: HOVER_SETTLE_MS, pollMs: 50 }).then((r) => r.value, () => null);
+      if (value == null || (previous != null && value === previous)) {
+        last = null;
+        stable = 0;
+        return false;
+      }
+      if (value === last) {
+        stable += 1;
+      } else {
+        last = value;
+        stable = 1;
+      }
+      return stable >= HOVER_STABLE_POLLS ? { value } : false;
+    }, { timeoutMs: HOVER_SETTLE_MS, pollMs: HOVER_POLL_MS }).then((r) => r.value, () => null);
     if (time != null) return time;
   }
   return null;

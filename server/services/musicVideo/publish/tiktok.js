@@ -6,13 +6,52 @@
  * default is frame 0, often a title card) and turns on the AI-generated label
  * (a switch with its own confirm dialog). submit() presses Post.
  */
-import { PUBLISH_STEP_TIMEOUT_MS as T, clickVisibleText, loginRequired, replaceEditorText, step, waitForPageReady } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, clickVisibleText, loginRequired, opening, pollUntil, replaceEditorText, step, waitForPageReady } from './browser.js';
 
 const UPLOAD_URL = 'https://www.tiktok.com/tiktokstudio/upload';
 const label = 'TikTok';
 const TOUR = '.react-joyride__overlay';
 // Joyride renders each step's tooltip (stock or custom) inside its floater.
 const TOUR_BUTTONS = '.__floater button, .react-joyride__tooltip button';
+const POST_LIST_WAIT_MS = 10_000;
+const POST_LIST_POLL_MS = 250;
+// Remember the caption prepared in a tab so submit(page) still has the post's
+// positive identity when a caller does not pass `payload` again.
+const preparedCaptions = new WeakMap();
+
+/**
+ * Find the `/video/` link whose own row/card on TikTok Studio's content list
+ * carries `caption`'s opening line. Returns null rather than an older post
+ * when no row positively matches or no caption identity is available.
+ */
+async function findNewPostUrl(page, caption) {
+  const want = opening(caption).replace(/\s+/g, ' ').slice(0, 40);
+  if (!want) return null;
+  return pollUntil(() => page.evaluate((needle) => {
+    const ROW_TAGS = new Set(['TR', 'LI', 'ARTICLE']);
+    const LIST_TAGS = new Set(['TABLE', 'TBODY', 'UL', 'OL', 'MAIN', 'BODY', 'HTML']);
+    const normalize = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+    const hrefOf = (link) => link?.href || link?.getAttribute?.('href') || '';
+    for (const link of document.querySelectorAll('a[href*="/video/"]')) {
+      const href = hrefOf(link);
+      if (!href) continue;
+      let container = link;
+      for (let depth = 0; depth < 8; depth += 1) {
+        const tag = (container.tagName || '').toUpperCase();
+        const role = container.getAttribute?.('role') || '';
+        if (ROW_TAGS.has(tag) || role === 'row' || role === 'listitem') break;
+        const parent = container.parentElement;
+        if (!parent || LIST_TAGS.has((parent.tagName || '').toUpperCase())) break;
+        if (typeof parent.querySelectorAll !== 'function') break;
+        const siblingHrefs = new Set([...parent.querySelectorAll('a[href*="/video/"]')].map(hrefOf).filter(Boolean));
+        if (siblingHrefs.size !== 1) break;
+        container = parent;
+      }
+      if (normalize(container.innerText || container.textContent).includes(needle)) return href;
+    }
+    return null;
+  }, want), { timeoutMs: POST_LIST_WAIT_MS, pollMs: POST_LIST_POLL_MS }).catch(() => null);
+}
 
 /**
  * Close TikTok Studio's onboarding tooltips ("Preview your video on your
@@ -52,8 +91,11 @@ export const tiktokAdapter = {
       if (!(await dismissStudioTour(page))) throw new Error('an onboarding tooltip still covers the form');
     });
     if (payload.caption) {
+      preparedCaptions.set(page, payload.caption);
       await step(label, 'write the caption', () => replaceEditorText(page, '[contenteditable=true]', payload.caption));
       await page.keyboard.press('Escape'); // closes the hashtag suggestion popup, nothing else
+    } else {
+      preparedCaptions.delete(page);
     }
     let cover = false;
     if (payload.cover) {
@@ -98,12 +140,12 @@ export const tiktokAdapter = {
     const checks = await page.evaluate(() => (document.body.innerText.match(/Content check lite[^\n]*\n?[^\n]{0,120}/) || [])[0] || null);
     return { caption: payload.caption, cover, aiLabel, checks };
   },
-  async submit(page) {
+  async submit(page, payload = null) {
     await step(label, 'post', () => clickVisibleText(page, 'Post'));
     const url = await step(label, 'find the new post', async () => {
       await page.waitForURL(/tiktokstudio\/content/, { timeout: 120_000 });
-      await page.locator('a[href*="/video/"]').first().waitFor({ state: 'attached', timeout: 10_000 }).catch(() => {});
-      return page.evaluate(() => [...document.querySelectorAll('a[href*="/video/"]')].map((a) => a.href)[0] || null);
+      const caption = payload?.caption ?? preparedCaptions.get(page) ?? '';
+      return findNewPostUrl(page, caption);
     });
     return { url };
   },
