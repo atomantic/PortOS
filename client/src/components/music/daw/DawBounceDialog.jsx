@@ -15,7 +15,8 @@ import ProgressBar from '../../ui/ProgressBar';
 import { JobStage } from '../../ui/JobProgress.jsx';
 import { Link } from '../../../lib/router/index.js';
 import { formatLoudness, formatTimecode } from '../../../lib/formatters';
-import { isTerminalSseFrame, useSseProgress } from '../../../hooks/useSseProgress';
+import useCurrentSseRun from '../../../hooks/useCurrentSseRun.js';
+import { isTerminalSseFrame } from '../../../hooks/useSseProgress';
 import { bounceDawSession, cancelDawBounce, dawBounceEventsUrl } from '../../../services/apiDaw.js';
 import { listTrackSummaries, trackAudioUrl } from '../../../services/apiTracks.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
@@ -59,16 +60,18 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
 
   const running = !!job && !result && !error;
   const swapRef = useSwapFocus(running);
-  const { latest, closed } = useSseProgress(job ? dawBounceEventsUrl(job.jobId) : null, { enabled: running });
+  const eventsUrl = running ? dawBounceEventsUrl(job.jobId) : null;
+  const { frame: latest, closed } = useCurrentSseRun(eventsUrl, { maxFrames: 0 });
   useEffect(() => {
-    if (!latest) return;
-    const key = job?.jobId && isTerminalSseFrame(latest) ? `${job.jobId}:${latest.type}` : latest;
+    if (!job || !latest) return;
+    const terminal = isTerminalSseFrame(latest);
+    const key = terminal ? `${job.jobId}:${latest.type}` : latest;
     if (handledRef.current === key) return;
     handledRef.current = key;
-    if (isTerminalSseFrame(latest)) setCancelError('');
+    if (terminal) setCancelError('');
     if (latest.type === 'complete') {
       setResult(latest.result);
-      job?.syncSession().catch(() => {
+      job.syncSession?.().catch(() => {
         if (handledRef.current === key) setError('The bounce was saved, but the project could not be refreshed.');
       });
     }
