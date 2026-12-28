@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   CALLER_MODE_POLICIES,
-  CALLER_MODE_POLICY_IDS,
   EXECUTION_MODES,
   allowedModesFor,
   callerModeRejection,
@@ -31,7 +30,7 @@ describe('callerModePolicy', () => {
     expect(allowedModesFor('direct-api')).toEqual(['api']);
     expect(allowedModesFor('any-text')).toEqual([...EXECUTION_MODES]);
     // Every registered policy names only real modes.
-    for (const id of CALLER_MODE_POLICY_IDS) {
+    for (const id of Object.keys(CALLER_MODE_POLICIES)) {
       expect(CALLER_MODE_POLICIES[id].allowedModes.every((mode) => EXECUTION_MODES.includes(mode))).toBe(true);
     }
   });
@@ -44,7 +43,7 @@ describe('callerModePolicy', () => {
   });
 
   it('refuses a record whose type names no executable mode, under every policy', () => {
-    for (const id of CALLER_MODE_POLICY_IDS) {
+    for (const id of Object.keys(CALLER_MODE_POLICIES)) {
       expect(callerModeRejection({ id: 'weird' }, id)).toMatchObject({ code: 'mode-unknown' });
       expect(callerModeRejection({ id: 'weird', type: 'pty' }, id)).toMatchObject({ code: 'mode-unknown' });
     }

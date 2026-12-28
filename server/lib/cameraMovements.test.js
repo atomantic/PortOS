@@ -1,17 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import {
-  CAMERA_ENERGIES, CAMERA_FAMILIES, CAMERA_FRAMINGS, CAMERA_MOVEMENTS, CAMERA_MOVEMENT_VALUES, CAMERA_SPEEDS, SNAP_CAMERA_MOVEMENTS,
+  CAMERA_FAMILIES, CAMERA_FRAMINGS, CAMERA_MOVEMENTS, CAMERA_MOVEMENT_VALUES, CAMERA_SPEEDS, SNAP_CAMERA_MOVEMENTS,
   cameraMovementCatalogForPrompt, cameraMovementFromText, cameraMovementId, getCameraMovement,
   normalizeCameraMovement, shotCameraLabel, shotCameraPrompt, stillMoveForCamera,
 } from './cameraMovements.js';
 import { FABLELOOM_CAMERA_MOVEMENTS, normalizeFableLoomCameraMovement } from './fableLoom/fableLoomCameraMovements.js';
+
+const EXPECTED_ENERGIES = ['calm', 'medium', 'high'];
 
 describe('camera movement catalog', () => {
   it('has unique ids and complete structured fields on every move', () => {
     expect(new Set(CAMERA_MOVEMENT_VALUES).size).toBe(CAMERA_MOVEMENTS.length);
     for (const move of CAMERA_MOVEMENTS) {
       expect(CAMERA_FAMILIES).toContain(move.family);
-      expect(CAMERA_ENERGIES).toContain(move.energy);
+      expect(EXPECTED_ENERGIES).toContain(move.energy);
       expect(CAMERA_SPEEDS).toContain(move.speed);
       expect(CAMERA_FRAMINGS).toContain(move.startFraming);
       expect(CAMERA_FRAMINGS).toContain(move.endFraming);

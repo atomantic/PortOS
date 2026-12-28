@@ -12,7 +12,6 @@ import {
   headAdoptionBlocker,
   headBeatsBaselines,
   isHeadCompatible,
-  JEV_HEAD_FAILURE_CODES,
   JEV_HEAD_MAX_HIDDEN,
   JEV_HEAD_POOLING,
   JEV_HEAD_SCHEMA_VERSION,
@@ -193,13 +192,26 @@ describe('head slugs', () => {
 });
 
 describe('the head failure vocabulary', () => {
+  const KNOWN_HEAD_CODES = [
+    'jev-head-invalid',
+    'jev-head-too-large',
+    'jev-head-revision-mismatch',
+    'jev-head-not-found',
+    'jev-head-below-zero-shot',
+    'jev-head-below-majority-class',
+    'jev-head-metrics-invalid',
+    'jev-head-unreadable',
+    'jev-head-training-failed',
+    'jev-head-runtime-unavailable',
+  ];
+
   // The head codes exist in three places — this list, the sidecar's forwardable
   // subset, and the operator-facing labels. Nothing tied them together, so the
   // copies could drift silently; these two assertions are that tie.
   it('declares every head code the sidecar is allowed to forward', () => {
     const forwardable = JEV_SIDECAR_FAILURE_CODES.filter((code) => code.startsWith('jev-head-'));
     expect(forwardable.length).toBeGreaterThan(3);
-    expect(forwardable.filter((code) => !JEV_HEAD_FAILURE_CODES.includes(code))).toEqual([]);
+    expect(forwardable.filter((code) => !KNOWN_HEAD_CODES.includes(code))).toEqual([]);
   });
 
   it('gives every forwardable head code an operator-facing label', () => {
@@ -212,7 +224,7 @@ describe('the head failure vocabulary', () => {
   // return has to render as prose, or a fourth blocker shows an operator a raw
   // slug with a green suite behind it.
   it('gives every adoption blocker a label', () => {
-    const blockers = JEV_HEAD_FAILURE_CODES.filter((code) => Object.hasOwn(JEV_HEAD_BLOCKER_REASONS, code));
+    const blockers = KNOWN_HEAD_CODES.filter((code) => Object.hasOwn(JEV_HEAD_BLOCKER_REASONS, code));
     expect(blockers.sort()).toEqual(Object.keys(JEV_HEAD_BLOCKER_REASONS).sort());
     for (const code of blockers) expect(jevHeadBlockerLabel(code)).not.toBe(JEV_HEAD_BLOCKER_FALLBACK);
     // An unknown code degrades to the fallback rather than rendering undefined,

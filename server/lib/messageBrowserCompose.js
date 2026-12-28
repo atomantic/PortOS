@@ -433,8 +433,6 @@ const PHASES = {
   discard: discardComposeInPage
 };
 
-export const COMPOSE_PHASES = Object.freeze(Object.keys(PHASES));
-
 /** Source for one CDP evaluation. `args` is serialized as JSON, never interpolated as code. */
 export function buildComposePhaseScript(phase, args) {
   const run = PHASES[phase];

@@ -228,17 +228,3 @@ export const jevHeadActionRequestSchema = z.object({
   // Which artifact to discard; ignored by adoption, which only promotes a candidate.
   adopted: z.boolean().optional(),
 }).strict();
-
-/** Every failure the head store, trainer and loader can report. */
-export const JEV_HEAD_FAILURE_CODES = Object.freeze([
-  'jev-head-invalid',
-  'jev-head-too-large',
-  'jev-head-revision-mismatch',
-  'jev-head-not-found',
-  'jev-head-below-zero-shot',
-  'jev-head-below-majority-class',
-  'jev-head-metrics-invalid',
-  'jev-head-unreadable',
-  'jev-head-training-failed',
-  'jev-head-runtime-unavailable',
-]);

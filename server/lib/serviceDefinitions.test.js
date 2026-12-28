@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 import {
   CATALOG_STRATEGIES,
   SERVICE_DEFINITIONS,
-  SERVICE_DEFINITION_IDS,
   SERVICE_FAMILIES,
   SERVICE_PLANS,
   resolveServiceInstance,
@@ -44,7 +43,8 @@ const PI_PROVIDERS = {
 describe('SERVICE_DEFINITIONS', () => {
   it('covers every id the epic names, each exactly once', () => {
     for (const id of D2_IDS) expect(serviceDefinitionById(id), id).not.toBeNull();
-    expect(new Set(SERVICE_DEFINITION_IDS).size).toBe(SERVICE_DEFINITION_IDS.length);
+    const ids = SERVICE_DEFINITIONS.map((row) => row.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('keeps every row inside the declared vocabularies', () => {

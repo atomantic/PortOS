@@ -2,7 +2,7 @@ import { MESSAGE_COMPOSE_PATTERN_DEFAULTS, MESSAGE_SELECTOR_DEFAULTS } from './m
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import {
-  COMPOSE_PHASES, buildComposePhaseScript,
+  buildComposePhaseScript,
   checkAccountIdentity, classifySendOutcome, planDelivery, recipientsMatch, resolveComposeConfig
 } from './messageBrowserCompose.js';
 
@@ -106,7 +106,7 @@ describe('resolveComposeConfig', () => {
 describe('buildComposePhaseScript', () => {
   const args = { sels: MESSAGE_SELECTOR_DEFAULTS.outlook.compose, token: 'attempt-1', to: ['alice@example.com'], cc: [], subject: 'Example', body: 'Example body', reply: null, ackPattern: MESSAGE_COMPOSE_PATTERN_DEFAULTS.sendAckPattern, refusalPattern: MESSAGE_COMPOSE_PATTERN_DEFAULTS.sendRefusalPattern, timeoutMs: 1000 };
 
-  it.each(['outlook', 'teams'].flatMap(provider => COMPOSE_PHASES.map(phase => [provider, phase])))('%s %s compiles', (provider, phase) => {
+  it.each(['outlook', 'teams'].flatMap(provider => ['probe', 'open', 'fill', 'submit', 'discard'].map(phase => [provider, phase])))('%s %s compiles', (provider, phase) => {
     const script = buildComposePhaseScript(phase, { ...args, provider, sels: MESSAGE_SELECTOR_DEFAULTS[provider].compose });
     expect(() => new vm.Script(script)).not.toThrow();
     expect(script).toContain(`"phase":"${phase}"`);
