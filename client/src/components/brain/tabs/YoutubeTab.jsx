@@ -1,12 +1,14 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
-import { useEffect, useMemo, useState } from 'react';
-import { Save, Loader2, MonitorPlay, RefreshCw, CheckCircle2, AlertCircle, ShieldQuestion, Search, ExternalLink, Download, X } from '../../icons';
+import { useEffect, useState } from 'react';
+import ScheduledSyncSection from './ScheduledSyncSection.jsx';
+import LastSyncSummaryCard from './LastSyncSummaryCard.jsx';
+import PlaylistLibrarySection from './PlaylistLibrarySection.jsx';
+import { usePlaylistLibrary } from './usePlaylistLibrary.js';
+import { Loader2, MonitorPlay, CheckCircle2, AlertCircle, ShieldQuestion, ExternalLink, Download, X } from '../../icons';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
-import FormField from '../../ui/FormField';
 import InlineStatus from '../../ui/InlineStatus.jsx';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
-import { formatDateTime } from '../../../lib/formatters';
 import { useSyncSourceSettings } from '../../../hooks/useSyncSourceSettings';
 import useVideoDownload from '../../../hooks/useVideoDownload.js';
 import {
@@ -18,6 +20,10 @@ import {
 } from '../../../services/apiTimeline.js';
 
 const NEEDS_OPERATOR_NOTE = 'Setup check needs an operator session, or a local connection when no password is set.';
+
+const getPlaylistVideos = (playlist) => playlist.videos || [];
+const videoMatchesQuery = (video, needle) => String(video.title || '').toLowerCase().includes(needle)
+  || String(video.channel || '').toLowerCase().includes(needle);
 
 function syncFailureReport(error, fallback) {
   const { status, needsAuth, remediation } = error?.context || {};
@@ -36,31 +42,23 @@ function syncFailureMessage(result, fallback) {
 // Requires being logged into YouTube there; the Takeout backfill on the Timeline
 // page is the reliable historical path.
 export function YoutubeTab() {
-  const {
-    loading, loadError, retry, enabled, setEnabled, intervalMinutes, setIntervalMinutes, saving,
-    status, setStatus, dirty, save,
-  } = useSyncSourceSettings({ domain: 'youtube', defaultInterval: 480, getStatus: getYoutubeStatus });
+  const syncSettings = useSyncSourceSettings({ domain: 'youtube', defaultInterval: 480, getStatus: getYoutubeStatus });
+  const { loading, loadError, retry, status, setStatus, statusError, loadStatus, save } = syncSettings;
   const [syncing, setSyncing] = useState(false);
   const [checking, setChecking] = useState(false);
   const [setup, setSetup] = useState(null);
-  const [playlists, setPlaylists] = useState(null);
-  const [playlistsLoading, setPlaylistsLoading] = useState(true);
-  const [playlistsError, setPlaylistsError] = useState(null);
   const [playlistsSyncing, setPlaylistsSyncing] = useState(false);
-  const [playlistQuery, setPlaylistQuery] = useState('');
   const [requestedVideoId, setRequestedVideoId] = useState(null);
   const { active: downloading, percent, stage, context: downloadingVideoId, start: startDownload, cancel: cancelDownload } = useVideoDownload();
 
-  const loadPlaylists = () => {
-    setPlaylistsLoading(true);
-    setPlaylistsError(null);
-    return getYoutubePlaylists({ silent: true })
-      .then((result) => setPlaylists(result?.snapshot || null))
-      .catch((err) => setPlaylistsError(err || new Error('Request failed')))
-      .finally(() => setPlaylistsLoading(false));
-  };
+  const playlistLibrary = usePlaylistLibrary({
+    fetchPlaylists: getYoutubePlaylists,
+    initialLoading: true,
+    getItems: getPlaylistVideos,
+    matchesItem: videoMatchesQuery,
+  });
+  const { snapshot: playlists, loadPlaylists } = playlistLibrary;
 
-  useEffect(() => { loadPlaylists(); }, []);
   useEffect(() => {
     if (!downloading) setRequestedVideoId(null);
   }, [downloading]);
@@ -118,21 +116,14 @@ export function YoutubeTab() {
   };
 
   const lastResult = status?.state?.lastResult;
-  const storedPlaylists = Array.isArray(playlists?.playlists) ? playlists.playlists : [];
-  const filteredPlaylists = useMemo(() => {
-    const query = playlistQuery.trim().toLowerCase();
-    if (!query) return storedPlaylists;
-    return storedPlaylists.filter((playlist) => String(playlist.name || '').toLowerCase().includes(query)
-      || playlist.videos?.some((video) => String(video.title || '').toLowerCase().includes(query)
-        || String(video.channel || '').toLowerCase().includes(query)));
-  }, [playlistQuery, storedPlaylists]);
-  const playlistVideoCount = storedPlaylists.reduce((total, playlist) => total + (playlist.videos?.length || 0), 0);
 
   if (loading) return <StackedCardsSkeleton label="Loading YouTube settings" cards={3} />;
+  if (statusError && !status) return <ListLoadError what="YouTube status" error={statusError} onRetry={loadStatus} />;
 
   return (
     <div className="space-y-6">
       {loadError && <ListLoadError what="saved settings (the values shown are not your saved configuration)" onRetry={retry} />}
+      {statusError && <ListLoadError what="YouTube status" error={statusError} onRetry={loadStatus} />}
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
         <div className="flex items-center gap-2 mb-2">
           <MonitorPlay size={16} className="text-port-accent" />
@@ -176,155 +167,65 @@ export function YoutubeTab() {
         </div>
 
         {/* Step 2 — schedule */}
-        <div className="space-y-3">
-          <h4 className="text-sm font-semibold text-gray-200">2. Scheduled scrape</h4>
-          <label htmlFor="youtube-enabled" className="flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
-            <input
-              id="youtube-enabled"
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-              className="w-4 h-4 accent-port-accent"
-            />
-            Enable scheduled YouTube scrape
-          </label>
-
-          <FormField
-            label="Scrape interval (minutes)"
-            labelClassName="block text-xs uppercase tracking-wider text-gray-500 mb-1"
-          >
-            <input
-              id="youtube-interval"
-              type="number"
-              min={1}
-              max={1440}
-              value={intervalMinutes}
-              onChange={(e) => setIntervalMinutes(e.target.value)}
-              className="w-32 px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
-            />
-            <p className="text-xs text-gray-500 mt-1">
-              The history page only shows day-bucketed entries — a few times a day (e.g. 480 min) is plenty. Be a polite scraper.
-            </p>
-          </FormField>
-
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={!dirty || saving || loadError}
-              className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              {saving ? 'Saving...' : 'Save'}
-            </button>
-            <button
-              type="button"
-              onClick={handleSyncNow}
-              disabled={syncing}
-              className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-bg border border-port-border hover:border-port-accent text-gray-200 rounded-lg text-sm transition-colors disabled:opacity-40"
-            >
-              {syncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-              Scrape now
-            </button>
-          </div>
-        </div>
+        <ScheduledSyncSection
+          idPrefix="youtube"
+          heading="2. Scheduled scrape"
+          enabledLabel="Enable scheduled YouTube scrape"
+          intervalLabel="Scrape interval (minutes)"
+          intervalHelp="The history page only shows day-bucketed entries — a few times a day (e.g. 480 min) is plenty. Be a polite scraper."
+          settings={syncSettings}
+          onSave={handleSave}
+          onRunNow={handleSyncNow}
+          running={syncing}
+          runLabel="Scrape now"
+        />
       </div>
 
       {lastResult && (
-        <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
-          <h3 className="text-sm font-semibold text-white mb-2">Last scrape</h3>
-          <dl className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
-            <div><dt className="text-gray-500 text-xs uppercase">Watches recorded</dt><dd className="text-gray-200">{lastResult?.recorded ?? '—'}</dd></div>
-            <div><dt className="text-gray-500 text-xs uppercase">Entries scanned</dt><dd className="text-gray-200">{lastResult?.scanned ?? '—'}</dd></div>
-            <div><dt className="text-gray-500 text-xs uppercase">Status</dt><dd className="text-gray-200">{lastResult?.ok ? 'ok' : (lastResult?.error || lastResult?.status || 'error')}</dd></div>
-            <div><dt className="text-gray-500 text-xs uppercase">Last run</dt><dd className="text-gray-200">{formatDateTime(status?.state?.lastRunAt, '—')}</dd></div>
-          </dl>
-        </div>
+        <LastSyncSummaryCard
+          title="Last scrape"
+          lastRunAt={status?.state?.lastRunAt}
+          metrics={[
+            { label: 'Watches recorded', value: lastResult?.recorded ?? '—' },
+            { label: 'Entries scanned', value: lastResult?.scanned ?? '—' },
+            { label: 'Status', value: lastResult?.ok ? 'ok' : (lastResult?.error || lastResult?.status || 'error') },
+          ]}
+        />
       )}
 
-      <section className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
-          <div className="flex items-center gap-2">
-            <MonitorPlay size={16} className="text-port-accent" />
-            <h3 className="text-lg font-semibold text-white">Playlist video library</h3>
-          </div>
-          <button
-            type="button"
-            onClick={handleSyncPlaylists}
-            disabled={playlistsSyncing}
-            className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {playlistsSyncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-            Sync playlists
-          </button>
-        </div>
-        <p className="text-sm text-gray-400 mb-4">
-          Browse the videos you have organized in YouTube playlists. Download is always an explicit action and uses
-          the shared Video Downloader, so completed videos also land in the PortOS media library.
-        </p>
-
-        {downloading && (
+      <PlaylistLibrarySection
+        icon={MonitorPlay}
+        title="Playlist video library"
+        description="Browse the videos you have organized in YouTube playlists. Download is always an explicit action and uses the shared Video Downloader, so completed videos also land in the PortOS media library."
+        library={playlistLibrary}
+        onSync={handleSyncPlaylists}
+        syncing={playlistsSyncing}
+        beforeContent={downloading && (
           <div className="mb-4 rounded border border-port-accent/30 bg-port-accent/10 p-3 text-sm text-port-accent">
             <div className="flex items-center gap-2">
               <InlineStatus iconSize={15}>{stage ? `${stage}…` : 'Downloading video…'}</InlineStatus>
               <span>{percent > 0 ? `${percent}%` : ''}</span>
               <button type="button" onClick={cancelDownload} className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs text-gray-300 hover:text-white"><X size={13} /> Cancel</button>
             </div>
-            <ProgressBar
-              percent={percent}
-              label="Video download progress"
-              valueText={`${percent}%`}
-              track="border"
-              className="mt-2"
-            />
+            <ProgressBar percent={percent} label="Video download progress" valueText={`${percent}%`} track="border" className="mt-2" />
           </div>
         )}
-
-        {playlistsLoading ? <StackedCardsSkeleton label="Loading YouTube playlists" cards={2} /> : storedPlaylists.length > 0 ? (
-          <>
-            <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500">
-              <span>{storedPlaylists.length} playlist(s)</span>
-              <span>{playlistVideoCount} video reference(s)</span>
-              {playlists.syncedAt && <span>Last synced {formatDateTime(playlists.syncedAt)}</span>}
-              {playlists.warnings?.length > 0 && <span className="text-port-warning">{playlists.warnings.length} incomplete</span>}
-            </div>
-            <label htmlFor="youtube-playlist-search" className="sr-only">Search playlists and videos</label>
-            <div className="relative mb-4 max-w-md">
-              <Search size={15} className="pointer-events-none absolute left-3 top-2.5 text-gray-500" />
-              <input
-                id="youtube-playlist-search"
-                type="search"
-                value={playlistQuery}
-                onChange={(event) => setPlaylistQuery(event.target.value)}
-                placeholder="Search playlists, videos, or channels"
-                className="w-full rounded border border-port-border bg-port-bg py-2 pl-9 pr-3 text-sm text-white placeholder:text-gray-500"
-              />
-            </div>
-            {filteredPlaylists.length > 0 ? (
-              <div className="grid gap-3 xl:grid-cols-2">
-                {filteredPlaylists.map((playlist) => (
-                  <YoutubePlaylistCard
-                    key={playlist.id}
-                    playlist={playlist}
-                    downloading={downloading}
-                    downloadingVideoId={downloadingVideoId || requestedVideoId}
-                    onDownload={handleDownload}
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className="rounded border border-dashed border-port-border p-6 text-center text-sm text-gray-500">No playlists or videos match that search.</p>
-            )}
-            {playlists.warnings?.length > 0 && <p className="mt-4 text-xs text-port-warning">Some playlist pages could not be refreshed; existing references were retained where available.</p>}
-          </>
-        ) : playlistsError ? (
-          <ListLoadError what="YouTube playlists" error={playlistsError} onRetry={loadPlaylists} />
-        ) : (
-          <div className="rounded border border-dashed border-port-border p-6 text-center text-sm text-gray-500">
-            Sync playlists to build your local YouTube video reference library.
-          </div>
+        loadingLabel="Loading YouTube playlists"
+        errorWhat="YouTube playlists"
+        itemLabel="video reference(s)"
+        extraStats={playlists?.warnings?.length > 0 && <span className="text-port-warning">{playlists.warnings.length} incomplete</span>}
+        searchId="youtube-playlist-search"
+        searchLabel="Search playlists and videos"
+        searchPlaceholder="Search playlists, videos, or channels"
+        renderCard={(playlist) => (
+          <YoutubePlaylistCard key={playlist.id} playlist={playlist} downloading={downloading} downloadingVideoId={downloadingVideoId || requestedVideoId} onDownload={handleDownload} />
         )}
-      </section>
+        emptySearchMessage="No playlists or videos match that search."
+        afterList={playlists?.warnings?.length > 0 && (
+          <p className="mt-4 text-xs text-port-warning">Some playlist pages could not be refreshed; existing references were retained where available.</p>
+        )}
+        emptyMessage="Sync playlists to build your local YouTube video reference library."
+      />
     </div>
   );
 }

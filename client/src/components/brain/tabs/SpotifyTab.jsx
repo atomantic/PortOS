@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import SpotifyLikedSongs from './SpotifyLikedSongs.jsx';
+import ScheduledSyncSection from './ScheduledSyncSection.jsx';
+import LastSyncSummaryCard from './LastSyncSummaryCard.jsx';
+import PlaylistLibrarySection from './PlaylistLibrarySection.jsx';
+import { usePlaylistLibrary } from './usePlaylistLibrary.js';
 import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import UnreadableSyncStateNotice from '../../ui/UnreadableSyncStateNotice';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { Save, Loader2, Music, Link2, LogOut, RefreshCw, CheckCircle2, AlertCircle, ExternalLink, Search } from '../../icons';
+import { Save, Loader2, Music, Link2, LogOut, CheckCircle2, AlertCircle, ExternalLink } from '../../icons';
 import toast from '../../ui/Toast';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { formatDateTime } from '../../../lib/formatters';
@@ -24,6 +28,7 @@ const MATCHING_TRACK_LIMIT = 25;
 
 // `needle` is already trimmed and lower-cased. One rule decides both which
 // playlists are listed and which of their tracks are shown.
+const getPlaylistTracks = (playlist) => playlist.tracks || [];
 const trackMatchesQuery = (track, needle) => String(track.name || '').toLowerCase().includes(needle)
   || Boolean(track.artists?.some((artist) => String(artist.name || '').toLowerCase().includes(needle)));
 
@@ -32,10 +37,8 @@ const trackMatchesQuery = (track, needle) => String(track.name || '').toLowerCas
 // default — requires a user-created Spotify developer app + OAuth connection.
 export function SpotifyTab() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const {
-    loading, loadError, retry, enabled, setEnabled, intervalMinutes, setIntervalMinutes, saving,
-    status, setStatus, statusError, loadStatus, dirty, save,
-  } = useSyncSourceSettings({ domain: 'spotify', defaultInterval: 25, getStatus: getSpotifyStatus });
+  const syncSettings = useSyncSourceSettings({ domain: 'spotify', defaultInterval: 25, getStatus: getSpotifyStatus });
+  const { loading, loadError, retry, status, setStatus, statusError, loadStatus, save } = syncSettings;
 
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
@@ -45,26 +48,17 @@ export function SpotifyTab() {
   const [connectError, setConnectError] = useState(null);
   const [connectNotice, setConnectNotice] = useState(null);
   const [syncing, setSyncing] = useState(false);
-  const [playlists, setPlaylists] = useState(null);
-  const [playlistsLoading, setPlaylistsLoading] = useState(false);
-  const [playlistsError, setPlaylistsError] = useState(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [playlistsSyncing, setPlaylistsSyncing] = useState(false);
-  const [playlistQuery, setPlaylistQuery] = useState('');
   const auth = status?.auth;
 
-  const loadPlaylists = () => {
-    setPlaylistsLoading(true);
-    setPlaylistsError(null);
-    return getSpotifyPlaylists({ silent: true })
-      .then((result) => setPlaylists(result?.snapshot || null))
-      .catch((err) => setPlaylistsError(err || new Error('Request failed')))
-      .finally(() => setPlaylistsLoading(false));
-  };
-
-  useEffect(() => {
-    if (!loading && auth?.hasTokens) loadPlaylists();
-  }, [loading, auth?.hasTokens]);
+  const playlistLibrary = usePlaylistLibrary({
+    fetchPlaylists: getSpotifyPlaylists,
+    canLoad: !loading && Boolean(auth?.hasTokens),
+    getItems: getPlaylistTracks,
+    matchesItem: trackMatchesQuery,
+  });
+  const { snapshot: playlists, loading: playlistsLoading, query: playlistQuery, loadPlaylists, reset: resetPlaylists } = playlistLibrary;
 
   // The redirect reports an attempt, not the status of a previously saved grant.
   useEffect(() => {
@@ -135,8 +129,7 @@ export function SpotifyTab() {
     const result = await clearSpotifyAuth().catch(() => null);
     if (result?.cleared) {
       setConnectNotice(null);
-      setPlaylists(null);
-      setPlaylistsError(null);
+      resetPlaylists();
       setStatus((previous) => ({
         ...previous,
         auth: { ...previous?.auth, hasTokens: false, expiresAt: null, scope: null },
@@ -192,14 +185,6 @@ export function SpotifyTab() {
 
   const lastResult = status?.state?.lastResult;
   const hasPlaylistScope = String(auth?.scope || '').split(/\s+/).includes('playlist-read-private');
-  const storedPlaylists = auth?.hasTokens && Array.isArray(playlists?.playlists) ? playlists.playlists : [];
-  const filteredPlaylists = useMemo(() => {
-    const query = playlistQuery.trim().toLowerCase();
-    if (!query) return storedPlaylists;
-    return storedPlaylists.filter((playlist) => String(playlist.name || '').toLowerCase().includes(query)
-      || playlist.tracks?.some((track) => trackMatchesQuery(track, query)));
-  }, [playlistQuery, storedPlaylists]);
-  const playlistTrackCount = storedPlaylists.reduce((total, playlist) => total + (playlist.tracks?.length || 0), 0);
 
   if (loading) return <StackedCardsSkeleton label="Loading Spotify settings" cards={3} />;
   if (statusError && !status) return <ListLoadError what="Spotify status" error={statusError} onRetry={loadStatus} />;
@@ -319,65 +304,27 @@ export function SpotifyTab() {
         </div>
 
         {/* Step 3 — schedule */}
-        <div className="space-y-3">
-          <h4 className="text-sm font-semibold text-gray-200">3. Scheduled sync</h4>
-          <label htmlFor="spotify-enabled" className="flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
-            <input
-              id="spotify-enabled"
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-              className="w-4 h-4 accent-port-accent"
-            />
-            Enable scheduled Spotify sync
-          </label>
-
-          <div>
-            <label htmlFor="spotify-interval" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">
-              Sync interval (minutes)
-            </label>
-            <input
-              id="spotify-interval"
-              type="number"
-              min={1}
-              max={1440}
-              value={intervalMinutes}
-              onChange={(e) => setIntervalMinutes(e.target.value)}
-              className="w-32 px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
-            />
-            <p className="text-xs text-gray-500 mt-1">
-              Regular syncs capture plays while they are still available from Spotify.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={!dirty || saving || loadError}
-              className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              {saving ? 'Saving...' : 'Save'}
-            </button>
-            <button
-              type="button"
-              onClick={handleSyncNow}
-              disabled={syncing || !auth?.hasTokens}
-              className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-bg border border-port-border hover:border-port-accent text-gray-200 rounded-lg text-sm transition-colors disabled:opacity-40"
-            >
-              {syncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-              Sync now
-            </button>
-          </div>
-          {!auth?.hasTokens && <p className="text-xs text-gray-500">Connect Spotify (step 2) to enable Sync now.</p>}
-        </div>
+        <ScheduledSyncSection
+          idPrefix="spotify"
+          heading="3. Scheduled sync"
+          enabledLabel="Enable scheduled Spotify sync"
+          intervalLabel="Sync interval (minutes)"
+          intervalHelp="Regular syncs capture plays while they are still available from Spotify."
+          settings={syncSettings}
+          onSave={handleSave}
+          onRunNow={handleSyncNow}
+          running={syncing}
+          runDisabled={syncing || !auth?.hasTokens}
+          runLabel="Sync now"
+          disabledNotice={!auth?.hasTokens && 'Connect Spotify (step 2) to enable Sync now.'}
+        />
       </div>
 
       {(lastResult || status?.state?.cursorAfter > 0) && (
-        <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6 space-y-3">
-          <h3 className="text-sm font-semibold text-white mb-2">Last sync</h3>
-          {lastResult?.ok === false && (
+        <LastSyncSummaryCard
+          title="Last sync"
+          lastRunAt={status?.state?.lastRunAt}
+          alert={lastResult?.ok === false && (
             <div role="alert" className="rounded-lg border border-port-error/40 bg-port-error/10 p-3 text-sm text-gray-200 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-start gap-2">
                 <AlertCircle size={16} className="text-port-error shrink-0 mt-0.5" />
@@ -387,103 +334,60 @@ export function SpotifyTab() {
                 </div>
               </div>
               {lastResult.needsAuth && (
-                <button
-                  type="button"
-                  onClick={handleConnect}
-                  disabled={connecting || !auth?.hasCredentials}
-                  className="port-btn port-btn-tint px-3 py-1.5 text-xs rounded disabled:opacity-40"
-                >
+                <button type="button" onClick={handleConnect} disabled={connecting || !auth?.hasCredentials} className="port-btn port-btn-tint px-3 py-1.5 text-xs rounded disabled:opacity-40">
                   {auth?.hasTokens ? 'Reconnect Spotify' : 'Connect Spotify'}
                 </button>
               )}
             </div>
           )}
-          <dl className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
-            <div><dt className="text-gray-500 text-xs uppercase">Listens recorded</dt><dd className="text-gray-200">{lastResult?.recorded ?? '—'}</dd></div>
-            <div><dt className="text-gray-500 text-xs uppercase">Scanned</dt><dd className="text-gray-200">{lastResult?.scanned ?? '—'}</dd></div>
-            <div><dt className="text-gray-500 text-xs uppercase">More remaining</dt><dd className="text-gray-200">{lastResult?.hasMore ? 'yes' : 'no'}</dd></div>
-            <div><dt className="text-gray-500 text-xs uppercase">Last run</dt><dd className="text-gray-200">{formatDateTime(status?.state?.lastRunAt, '—')}</dd></div>
-          </dl>
-        </div>
+          metrics={[
+            { label: 'Listens recorded', value: lastResult?.recorded ?? '—' },
+            { label: 'Scanned', value: lastResult?.scanned ?? '—' },
+            { label: 'More remaining', value: lastResult?.hasMore ? 'yes' : 'no' },
+          ]}
+        />
       )}
 
       <SpotifyLikedSongs auth={auth} onReconnect={handleConnect} connecting={connecting} />
 
-      <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
-          <div className="flex items-center gap-2">
-            <Music size={16} className="text-port-accent" />
-            <h3 className="text-lg font-semibold text-white">Playlist taste library</h3>
-          </div>
-          <button
-            type="button"
-            onClick={handleSyncPlaylists}
-            disabled={playlistsSyncing || !auth?.hasTokens || !hasPlaylistScope}
-            title={!auth?.hasTokens ? 'Connect Spotify first' : (!hasPlaylistScope ? 'Reconnect Spotify to grant playlist access' : undefined)}
-            className="port-btn port-btn-tint gap-2 min-h-[40px] px-4 py-2 rounded-lg text-sm disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {playlistsSyncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-            Sync playlists
-          </button>
-        </div>
-        <p className="text-sm text-gray-400 mb-4">
-          A local reference shelf for the music you keep and revisit. PortOS stores playlist and track metadata here
-          so your musical context stays alongside your Brain consumption history. It never sends this library to peers.
-        </p>
-
-        {auth?.hasTokens && !hasPlaylistScope && (
-          <div className="mb-4 flex items-start gap-2 rounded border border-port-warning/30 bg-port-warning/10 p-3 text-sm text-port-warning">
-            <AlertCircle size={16} className="mt-0.5 shrink-0" />
-            <span>Reconnect Spotify above to grant playlist access. Your existing listening-history connection remains usable.</span>
-          </div>
-        )}
-
-        {auth?.hasTokens && !playlistsLoading && playlists?.warnings?.length > 0 && (
-          <details className="mb-4 rounded border border-port-warning/30 bg-port-warning/10 p-3 text-sm text-port-warning">
-            <summary className="cursor-pointer">Sync details: {playlists.warnings.length} {playlists.warnings.length === 1 ? 'playlist' : 'playlists'} could not be refreshed</summary>
-            <p className="mt-2 text-xs">Previously saved tracks for these playlists were kept when available.</p>
-            <p className="mt-2 whitespace-pre-line break-words text-xs">{playlists.warnings.join('\n')}</p>
-          </details>
-        )}
-        {auth?.hasTokens && playlistsLoading ? <StackedCardsSkeleton label="Loading Spotify playlists" cards={2} /> : storedPlaylists.length > 0 ? (
+      <PlaylistLibrarySection
+        icon={Music}
+        title="Playlist taste library"
+        description="A local reference shelf for the music you keep and revisit. PortOS stores playlist and track metadata here so your musical context stays alongside your Brain consumption history. It never sends this library to peers."
+        library={playlistLibrary}
+        onSync={handleSyncPlaylists}
+        syncDisabled={playlistsSyncing || !auth?.hasTokens || !hasPlaylistScope}
+        syncTitle={!auth?.hasTokens ? 'Connect Spotify first' : (!hasPlaylistScope ? 'Reconnect Spotify to grant playlist access' : undefined)}
+        syncing={playlistsSyncing}
+        beforeContent={(
           <>
-            <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500">
-              <span>{storedPlaylists.length} playlist(s)</span>
-              <span>{playlistTrackCount} track reference(s)</span>
-              {playlists.syncedAt && <span>Last synced {formatDateTime(playlists.syncedAt)}</span>}
-            </div>
-            <label htmlFor="spotify-playlist-search" className="sr-only">Search playlists and tracks</label>
-            <div className="relative mb-4 max-w-md">
-              <Search size={15} className="pointer-events-none absolute left-3 top-2.5 text-gray-500" />
-              <input
-                id="spotify-playlist-search"
-                type="search"
-                value={playlistQuery}
-                onChange={(event) => setPlaylistQuery(event.target.value)}
-                placeholder="Search playlists or tracks"
-                className="w-full rounded border border-port-border bg-port-bg py-2 pl-9 pr-3 text-sm text-white placeholder:text-gray-500"
-              />
-            </div>
-            {filteredPlaylists.length > 0 ? (
-              <div className="grid gap-3 xl:grid-cols-2">
-                {filteredPlaylists.map((playlist) => (
-                  <PlaylistCard key={playlist.id} playlist={playlist} query={playlistQuery} />
-                ))}
+            {auth?.hasTokens && !hasPlaylistScope && (
+              <div className="mb-4 flex items-start gap-2 rounded border border-port-warning/30 bg-port-warning/10 p-3 text-sm text-port-warning">
+                <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                <span>Reconnect Spotify above to grant playlist access. Your existing listening-history connection remains usable.</span>
               </div>
-            ) : (
-              <p className="rounded border border-dashed border-port-border p-6 text-center text-sm text-gray-500">No playlists or tracks match that search.</p>
+            )}
+            {auth?.hasTokens && !playlistsLoading && playlists?.warnings?.length > 0 && (
+              <details className="mb-4 rounded border border-port-warning/30 bg-port-warning/10 p-3 text-sm text-port-warning">
+                <summary className="cursor-pointer">Sync details: {playlists.warnings.length} {playlists.warnings.length === 1 ? 'playlist' : 'playlists'} could not be refreshed</summary>
+                <p className="mt-2 text-xs">Previously saved tracks for these playlists were kept when available.</p>
+                <p className="mt-2 whitespace-pre-line break-words text-xs">{playlists.warnings.join('\n')}</p>
+              </details>
             )}
           </>
-        ) : auth?.hasTokens && playlistsError ? (
-          <ListLoadError what="Spotify playlists" error={playlistsError} onRetry={loadPlaylists} retrying={playlistsLoading} />
-        ) : (
-          <div className="rounded border border-dashed border-port-border p-6 text-center text-sm text-gray-500">
-            {auth?.hasTokens && hasPlaylistScope
-              ? 'Sync playlists to build your local music reference shelf.'
-              : 'Connect Spotify and grant playlist access to build your local music reference shelf.'}
-          </div>
         )}
-      </div>
+        loadingLabel="Loading Spotify playlists"
+        errorWhat="Spotify playlists"
+        itemLabel="track reference(s)"
+        searchId="spotify-playlist-search"
+        searchLabel="Search playlists and tracks"
+        searchPlaceholder="Search playlists or tracks"
+        renderCard={(playlist) => <PlaylistCard key={playlist.id} playlist={playlist} query={playlistQuery} />}
+        emptySearchMessage="No playlists or tracks match that search."
+        emptyMessage={auth?.hasTokens && hasPlaylistScope
+          ? 'Sync playlists to build your local music reference shelf.'
+          : 'Connect Spotify and grant playlist access to build your local music reference shelf.'}
+      />
     </div>
   );
 }
