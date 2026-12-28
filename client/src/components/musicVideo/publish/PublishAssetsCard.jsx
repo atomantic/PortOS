@@ -10,6 +10,7 @@ import VideoUpscaleDrawer from '../../media/VideoUpscaleDrawer.jsx';
 import MediaJobsQueue from '../../media/MediaJobsQueue.jsx';
 import { chaptersText, formatChapterTime as fmtTime } from '../../../../../server/lib/primitives/chapterTimes.js';
 import { formatLoudness } from '../../../lib/formatters.js';
+import { musicVideoAspect } from '../../../../../server/lib/musicVideo/musicVideoAspect.js';
 
 function KitDownloads({ kit }) {
   return (
@@ -65,7 +66,9 @@ export default function PublishAssetsCard({ project, publishKit }) {
   useEffect(() => { setUpscaleSource(null); setUpscaledVideo(null); }, [project?.id, project?.renderHistoryId]);
   const canBuild = !!project?.renderHistoryId;
   const crop = publishKit.crop;
-  const showVertical = !!(publishKit.canCrop || crop || publishKit.verticalMode === 'framed');
+  const showLayout = !!(publishKit.canCrop || crop || publishKit.verticalMode === 'framed');
+  // A square or portrait final still gets a 9:16 file, with only its length to choose.
+  const showVertical = showLayout || (canBuild && musicVideoAspect(project) !== '16:9');
   const kitStale = !!kit.builtAt && (kit.master?.renderHistoryId ?? null) !== (project?.renderHistoryId ?? null);
   return (
     <>
@@ -91,7 +94,7 @@ export default function PublishAssetsCard({ project, publishKit }) {
               </select>
             </div>
           )}
-          {showVertical && (
+          {showLayout && (
             <label className="flex flex-wrap items-center gap-2 text-xs">
               Vertical 9:16 layout
               <select value={publishKit.verticalMode || (crop ? 'crop' : 'auto')} disabled={publishKit.building}

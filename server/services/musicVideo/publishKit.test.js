@@ -265,6 +265,20 @@ describe('publishing kit build (#9281)', () => {
     } finally { read.mockRestore(); }
   });
 
+  // #27466: a square or portrait release has no other source of a 9:16 file.
+  it.skipIf(!ffmpeg).each([['9:16', 180, 320, 'native'], ['9:16', 192, 336, 'native'], ['1:1', 240, 240, 'fit']])('builds the 1080x1920 vertical from a %s %i x %i final as %s', { timeout: 120000 }, async (aspectRatio, width, height, layout) => {
+    const { id } = await projects.createProject({ name: 'Synthetic vertical' });
+    await mkdir(PATHS.videos, { recursive: true });
+    const filename = `shape-${id}.mp4`;
+    await copyFixture(join(PATHS.videos, filename), ['-f', 'lavfi', '-i', `testsrc2=s=${width}x${height}:r=1:d=1`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p']);
+    await saveHistory([{ id: `render-${id}`, filename, durationSec: 1 }]);
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, renderHistoryId: `render-${id}`, treatment: { brief: { aspectRatio } } } }));
+    await buildKit(id, { vertical: { span: 'full' } });
+    const vertical = (await projects.getProject(id)).publishKit.exports.find(e => e.kind === 'vertical-9x16');
+    expect(vertical).toMatchObject({ layout, width: 1080, height: 1920, startSec: 0, endSec: 1 });
+    expect(vertical).not.toHaveProperty('fitReason');
+  });
+
   describe('frames from a shot, before or after a final exists', () => {
     // A 160x90 clip and a 64x48 still, so each source is recognizable from the frame it yields.
     async function shotProject({ final = false } = {}) {
