@@ -282,7 +282,8 @@ describe('Time Machine setup backup boundary', () => {
         ? { status: 0, stdout: tmutilAnswers(args, path => path.endsWith('video-thumbnails') ? 'Included' : 'Excluded') } : { status: 0 });
       setup({ run });
       expect(isExcludedCalls(run)).toHaveLength(1);
-      expect(isExcludedCalls(run)[0][1]).toHaveLength(TIME_MACHINE_EXCLUDED_DIRS.length + 1);
+      // The verb, every excluded folder and the withdrawn one.
+      expect(isExcludedCalls(run)[0][1]).toHaveLength(TIME_MACHINE_EXCLUDED_DIRS.length + 2);
     });
 
     it('starts no isexcluded process when no folder exists', () => {
