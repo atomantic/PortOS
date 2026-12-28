@@ -1,6 +1,6 @@
 /** Build DAW session records, apply atomic granular edits, and enforce revision checks. */
 import { randomUUID } from 'node:crypto';
-import { DAW_SAMPLE_RATE } from '../../lib/daw/dawLimits.js';
+import { DAW_MAX_CLIPS_PER_LANE, DAW_MAX_SECONDS, DAW_SAMPLE_RATE } from '../../lib/daw/dawLimits.js';
 import { dawExternalEditSchema, dawSessionSchema } from '../../lib/daw/dawValidation.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
@@ -134,18 +134,24 @@ function applyEditOp(state, edit) {
       const clipIndex = findClipIndex(lane, edit.clipId);
       const clip = lane.clips[clipIndex];
       if (clip.loop) throw invalid('Cannot split a looped clip');
+      if (lane.clips.length >= DAW_MAX_CLIPS_PER_LANE) throw invalid('Splitting would exceed the clip limit on this lane');
       const offset = roundSample(edit.atSec - clip.startSec);
       const passEnd = clip.startSec + (clip.outSec - clip.inSec) / clip.playbackRate;
       if (offset < MIN_SPAN || offset > clip.durationSec - MIN_SPAN || edit.atSec >= passEnd) {
         throw invalid('Split time must fall strictly inside the clip bounds');
       }
       const cut = roundSample(clip.inSec + offset * clip.playbackRate);
+      const rightStart = roundSample(edit.atSec);
       const rightDuration = roundSample(clip.durationSec - offset);
+      if (cut - clip.inSec < MIN_SPAN || clip.outSec - cut < MIN_SPAN
+        || rightDuration < MIN_SPAN || rightStart + rightDuration > DAW_MAX_SECONDS) {
+        throw invalid('Split time must leave both clips within the source and timeline bounds');
+      }
       const left = { ...clip, durationSec: offset, outSec: cut, fadeOutSec: 0, fadeInSec: Math.min(clip.fadeInSec, offset) };
       const right = {
         ...clip,
         id: edit.newClipId ?? `clip-${randomUUID()}`,
-        startSec: roundSample(edit.atSec),
+        startSec: rightStart,
         durationSec: rightDuration,
         inSec: cut,
         fadeInSec: 0,

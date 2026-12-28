@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { DAW_MAX_CLIPS_PER_LANE, DAW_MAX_SECONDS, DAW_SAMPLE_RATE } from '../../lib/daw/dawLimits.js';
+import { dawSessionSchema } from '../../lib/daw/dawValidation.js';
 import {
-  applySessionEdits, applySessionPatch, buildSession, createSessionMutation, normalizeSessionRecord, sessionRevision, summarizeEditOp,
+  applySessionEdits, applySessionPatch, buildSession, createSessionMutation, normalizeSessionRecord, sessionRevision, stripSessionMeta, summarizeEditOp,
 } from './logic.js';
 
 const SUBMISSION = {
@@ -172,6 +174,29 @@ describe('applySessionEdits granular operations', () => {
       { expectedRevision: 2 },
     ));
     expect(removed.lanes.map((l) => l.id)).toEqual(['lane-3', 'lane-1']);
+  });
+
+  it('rejects split points that round outside the source or timeline and accepts an interior cut', () => {
+    const s = richSession();
+    const sample = 1 / DAW_SAMPLE_RATE;
+    const split = (atSec) => applySessionEdits(s, [{ op: 'split-clip', laneId: 'lane-1', clipId: 'clip-1', atSec, newClipId: 'clip-2' }]);
+    s.lanes[0].clips = [clipFixture('clip-1', { playbackRate: 0.25, outSec: 1 })];
+    expect(() => split(2 + sample)).toThrow(/source and timeline bounds/);
+    expect(() => split(6 - sample)).toThrow(/source and timeline bounds/);
+    const saved = dawSessionSchema.parse({ ...stripSessionMeta(s), ...split(4) });
+    expect(saved.lanes[0].clips).toHaveLength(2);
+
+    const startSec = DAW_MAX_SECONDS - 2 + 0.1 * sample;
+    s.lanes[0].clips = [clipFixture('clip-1', { startSec, durationSec: DAW_MAX_SECONDS - startSec })];
+    expect(() => split(startSec + 1 + 0.45 * sample)).toThrow(/source and timeline bounds/);
+    expect(s.lanes[0].clips).toHaveLength(1);
+  });
+
+  it('refuses an otherwise valid split on a full lane', () => {
+    const s = richSession();
+    s.lanes[0].clips = Array.from({ length: DAW_MAX_CLIPS_PER_LANE }, (_, index) => clipFixture(`clip-${index + 1}`));
+    expect(() => applySessionEdits(s, [{ op: 'split-clip', laneId: 'lane-1', clipId: 'clip-1', atSec: 4 }])).toThrow(/clip limit/);
+    expect(s.lanes[0].clips).toHaveLength(DAW_MAX_CLIPS_PER_LANE);
   });
 
   it('rejects invalid splits, bad lane reorders, missing targets, and routing violations without mutating input', () => {

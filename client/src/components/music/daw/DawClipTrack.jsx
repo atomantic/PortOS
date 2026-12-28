@@ -8,6 +8,8 @@
  */
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { DAW_MAX_CLIPS_PER_LANE } from '../../../../../server/lib/daw/dawLimits.js';
+import toast from '../../ui/Toast';
 import { CLIP_LABEL } from '../designerStyles';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { fitCanvas } from '../studio/studioCanvas';
@@ -184,6 +186,10 @@ const DawClipTrack = memo(function DawClipTrack({ lane, color, session, sources,
                   onPointerDown={begin(stored, 'move')}
                   onDoubleClick={(event) => {
                     if (stored.loop) return;
+                    if (lane.clips.length >= DAW_MAX_CLIPS_PER_LANE) {
+                      toast.error('Splitting would exceed the clip limit on this lane.');
+                      return;
+                    }
                     const rect = event.currentTarget.getBoundingClientRect();
                     const rawAt = stored.startSec + (event.clientX - rect.left) / pxPerSec;
                     const atSec = snapSeconds(rawAt, session, event.altKey ? 'off' : snap);

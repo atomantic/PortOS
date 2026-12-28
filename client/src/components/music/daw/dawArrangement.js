@@ -6,9 +6,8 @@
  */
 
 import { uuidv4 } from '../../../lib/uuid.js';
-import { DAW_AUTOMATION_MAX_POINTS, DAW_MAX_CLIPS_PER_LANE, DAW_MAX_SECONDS } from '../../../../../server/lib/daw/dawLimits.js';
+import { DAW_AUTOMATION_MAX_POINTS, DAW_MAX_CLIPS_PER_LANE, DAW_MAX_SECONDS, DAW_SAMPLE_RATE } from '../../../../../server/lib/daw/dawLimits.js';
 
-export const DAW_SAMPLE_RATE = 48000;
 const MIN_SPAN = 1 / DAW_SAMPLE_RATE;
 export const HISTORY_LIMIT = 100;
 export const AUTOMATION_TARGETS = {
@@ -79,21 +78,29 @@ const fitFades = (clip) => ({
   fadeOutSec: Math.min(clip.fadeOutSec, clip.durationSec),
 });
 
-export const moveClip = (clip, startSec) => ({ ...clip, startSec: Math.max(0, round(startSec)) });
+const fitClipDuration = (startSec, seconds) => Math.max(MIN_SPAN, Math.min(DAW_MAX_SECONDS - startSec, round(seconds)));
+
+export const moveClip = (clip, startSec) => Number.isFinite(startSec)
+  ? { ...clip, startSec: Math.min(DAW_MAX_SECONDS - clip.durationSec, Math.max(0, round(startSec))) }
+  : clip;
 
 /** Drag the left edge to `startSec`: the source start moves with it, the right edge stays put. */
 export function trimClipStart(clip, startSec) {
+  if (!Number.isFinite(startSec)) return clip;
   const end = clip.startSec + clip.durationSec;
   const earliest = Math.max(0, clip.loop ? 0 : clip.startSec - clip.inSec / clip.playbackRate);
-  const latest = clip.loop ? end : Math.min(end, clip.startSec + clipPassSeconds(clip));
-  const next = round(Math.min(latest - MIN_SPAN, Math.max(earliest, startSec)));
-  const shift = next - clip.startSec;
-  const inSec = clip.inSec + shift * clip.playbackRate;
+  const latestEnd = clip.loop ? end : Math.min(end, clip.startSec + clipPassSeconds(clip));
+  const latest = Math.max(clip.startSec, latestEnd - MIN_SPAN);
+  const next = Math.min(latest, Math.max(earliest, round(startSec)));
+  const durationSec = fitClipDuration(next, end - next);
   if (clip.loop) {
     // A looped clip keeps its loop region; its span just begins earlier or later.
-    return fitFades({ ...clip, startSec: next, durationSec: round(end - next) });
+    return fitFades({ ...clip, startSec: next, durationSec });
   }
-  return fitFades({ ...clip, startSec: next, durationSec: round(end - next), inSec: Math.max(0, round(inSec)) });
+  const inSec = Math.max(0, round(clip.inSec + (next - clip.startSec) * clip.playbackRate));
+  // Leave room for a full sample even when subtracting fractional source offsets.
+  const lastIn = Math.max(clip.inSec, clip.outSec - MIN_SPAN - Number.EPSILON * clip.outSec);
+  return fitFades({ ...clip, startSec: next, durationSec, inSec: Math.min(inSec, lastIn) });
 }
 
 /**
@@ -102,14 +109,14 @@ export function trimClipStart(clip, startSec) {
  * can be stretched as far as the session allows.
  */
 export function trimClipEnd(clip, endSec, sourceSeconds = null) {
-  let durationSec = Math.max(MIN_SPAN, endSec - clip.startSec);
-  if (!clip.loop) {
-    const sourceEnd = Number.isFinite(sourceSeconds) && sourceSeconds > clip.inSec ? sourceSeconds : clip.outSec;
-    durationSec = Math.min(durationSec, (sourceEnd - clip.inSec) / clip.playbackRate);
-    const outSec = round(clip.inSec + durationSec * clip.playbackRate);
-    return fitFades({ ...clip, durationSec: round(durationSec), outSec: Math.max(clip.inSec + MIN_SPAN, outSec) });
-  }
-  return fitFades({ ...clip, durationSec: round(durationSec) });
+  if (!Number.isFinite(endSec)) return clip;
+  if (clip.loop) return fitFades({ ...clip, durationSec: fitClipDuration(clip.startSec, endSec - clip.startSec) });
+  const sourceEnd = Number.isFinite(sourceSeconds) && sourceSeconds > clip.inSec
+    ? Math.min(DAW_MAX_SECONDS, sourceSeconds) : clip.outSec;
+  const durationSec = fitClipDuration(clip.startSec, Math.min(endSec - clip.startSec, (sourceEnd - clip.inSec) / clip.playbackRate));
+  const outSec = Math.min(sourceEnd, round(clip.inSec + durationSec * clip.playbackRate));
+  const firstOut = Math.min(clip.outSec, clip.inSec + MIN_SPAN + Number.EPSILON * (clip.inSec + MIN_SPAN));
+  return fitFades({ ...clip, durationSec, outSec: Math.max(firstOut, outSec) });
 }
 
 export const setClipFades = (clip, { fadeInSec = clip.fadeInSec, fadeOutSec = clip.fadeOutSec }) => fitFades({
@@ -126,32 +133,38 @@ export const setClipFades = (clip, { fadeInSec = clip.fadeInSec, fadeOutSec = cl
  */
 export function splitClip(clip, atSec, idFor = () => newDawId('clip')) {
   const offset = round(atSec - clip.startSec);
-  if (clip.loop || offset < MIN_SPAN || offset > clip.durationSec - MIN_SPAN) return null;
+  if (!Number.isFinite(atSec) || clip.loop || offset < MIN_SPAN || offset > clip.durationSec - MIN_SPAN) return null;
   const cut = round(clip.inSec + offset * clip.playbackRate);
   const passEnd = clip.startSec + clipPassSeconds(clip);
-  if (atSec >= passEnd) return null;
+  const rightStart = round(atSec);
+  const rightDuration = round(clip.durationSec - offset);
+  if (atSec >= passEnd || cut - clip.inSec < MIN_SPAN || clip.outSec - cut < MIN_SPAN
+    || rightDuration < MIN_SPAN || rightStart + rightDuration > DAW_MAX_SECONDS) return null;
   const left = { ...clip, durationSec: offset, outSec: cut, fadeOutSec: 0, fadeInSec: Math.min(clip.fadeInSec, offset) };
   const right = {
-    ...clip, id: idFor(), startSec: round(atSec), durationSec: round(clip.durationSec - offset), inSec: cut,
-    fadeInSec: 0, fadeOutSec: Math.min(clip.fadeOutSec, round(clip.durationSec - offset)),
+    ...clip, id: idFor(), startSec: rightStart, durationSec: rightDuration, inSec: cut,
+    fadeInSec: 0, fadeOutSec: Math.min(clip.fadeOutSec, rightDuration),
   };
   return [left, right];
 }
 
-export const duplicateClip = (clip, idFor = () => newDawId('clip')) => ({
-  ...clip, id: idFor(), startSec: round(clip.startSec + clip.durationSec),
-});
+export function duplicateClip(clip, idFor = () => newDawId('clip')) {
+  const startSec = round(clip.startSec + clip.durationSec);
+  if (startSec + clip.durationSec > DAW_MAX_SECONDS) return null;
+  return { ...clip, id: idFor(), startSec };
+}
 
 /** Turning loop on keeps the span; turning it off ends the clip with its source. */
 export function toggleClipLoop(clip) {
-  if (clip.loop) return fitFades({ ...clip, loop: false, durationSec: round(Math.min(clip.durationSec, clipPassSeconds(clip))) });
+  if (clip.loop) return fitFades({ ...clip, loop: false, durationSec: fitClipDuration(clip.startSec, Math.min(clip.durationSec, clipPassSeconds(clip))) });
   return { ...clip, loop: true };
 }
 
 /** Change speed: the clip keeps its source region and its length follows the new rate. */
 export function setClipRate(clip, playbackRate) {
+  if (!Number.isFinite(playbackRate)) return clip;
   const rate = Math.min(4, Math.max(0.25, playbackRate));
-  const durationSec = clip.loop ? clip.durationSec : round((clip.outSec - clip.inSec) / rate);
+  const durationSec = clip.loop ? clip.durationSec : fitClipDuration(clip.startSec, (clip.outSec - clip.inSec) / rate);
   return fitFades({ ...clip, playbackRate: rate, durationSec });
 }
 
