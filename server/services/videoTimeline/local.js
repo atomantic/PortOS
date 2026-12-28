@@ -27,6 +27,7 @@ import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
@@ -257,12 +258,13 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
       throw new ServerError('clips must be an array', { status: 400, code: 'VALIDATION_ERROR' });
     }
     // A `clips` entry carries only { clipId, inSec, outSec }, so rebuilding the
-    // lane from one erases every layered field it cannot express — a still
-    // outright, and a clip's fades and volume back to their neutral defaults.
+    // lane from one erases every layered field it cannot express. Compare each
+    // segment with its rebuilt self rather than listing fields, so a field added
+    // to the segment model is covered too.
     const wouldDrop = (project.segments || []).filter((s) => s.type !== 'clip'
-      || s.fadeInSec > 0 || s.fadeOutSec > 0 || (s.volume != null && s.volume !== 1) || s.filmLook || s.mirror || s.speedFps || s.reverse || Object.keys(segmentEffects(s)).length > 0);
+      || !isDeepStrictEqual(s, validateSegments([{ type: 'clip', clipId: s.clipId, inSec: s.inSec, outSec: s.outSec }])[0]));
     if (wouldDrop.length > 0) {
-      throw new ServerError('Project uses the layered timeline — a clips-only save would drop its stills, fades, volume, shot looks or shot effects', {
+      throw new ServerError('Project uses the layered timeline — a clips-only save would drop its stills or clip settings', {
         status: 409,
         code: 'SCHEMA_TOO_NEW',
         context: { schemaVersion: TIMELINE_SCHEMA_VERSION, droppedSegmentCount: wouldDrop.length },
