@@ -371,12 +371,13 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
       : '';
     return (
       <div className="space-y-2">
-        {field('xAspect', 'X video format', (
+        <div className="min-w-0 space-y-1">
+          <label className="block" htmlFor={idFor('xAspect')}>X video format</label>
           <select className={inputCls} id={idFor('xAspect')} value={options.xAspect || '16:9'} onChange={e => setOption('xAspect', e.target.value)}>
             <option value="16:9">16:9 · Landscape</option>
             <option value="9:16">9:16 · Vertical</option>
           </select>
-        ))}
+        </div>
         {portrait && (
           <>
             {cutPicker()}
