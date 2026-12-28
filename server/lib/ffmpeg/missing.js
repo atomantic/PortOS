@@ -11,3 +11,26 @@ export function requireFfmpeg(binary) {
   if (!binary) throw ffmpegMissingError();
   return binary;
 }
+
+/** Normalize an ffmpeg discovery or encoder-probe error into a 503 ServerError. */
+export const ffmpegPrerequisiteError = (err) => {
+  if (err instanceof ServerError) return err;
+  return new ServerError(err?.message || FFMPEG_MISSING_MESSAGE, {
+    status: err?.status || 503,
+    code: err?.code || 'FFMPEG_MISSING',
+  });
+};
+
+/** Convert a failed transform result into a typed ServerError, preserving 503 prerequisite codes. */
+export const ffmpegTransformError = (prefix, result) => {
+  if (result?.status === 503) {
+    return new ServerError(result.reason || FFMPEG_MISSING_MESSAGE, {
+      status: 503,
+      code: result.code || 'FFMPEG_MISSING',
+    });
+  }
+  return new ServerError(`${prefix}: ${result?.reason || 'unknown error'}`, {
+    status: 500,
+    code: 'FFMPEG_FAILED',
+  });
+};

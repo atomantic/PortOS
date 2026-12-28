@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { filterVideoFrames, generateThumbnail, probeFrameCount, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
+import { filterVideoFrames, findFfmpeg, generateThumbnail, probeFrameCount, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
+import { ffmpegMissingError, ffmpegTransformError } from '../../lib/ffmpeg/missing.js';
 import { handheldFfmpegFilter, isHandheldStill, normalizeHandheld } from '../../lib/handheldCamera.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { omitDerivedRenderFields, renderTimingFields } from '../../lib/renderTiming.js';
@@ -41,7 +42,10 @@ export async function handheldHistoryItem(historyId, settings) {
   const sourcePath = resolveSourcePath(item);
   const { width, height } = await probeVideoStreamInfo(sourcePath);
   const filter = handheldFfmpegFilter(handheld, { width, height });
-  if (!filter) throw new ServerError('Could not read the clip size', { status: 422, code: 'SIZE_UNKNOWN' });
+  if (!filter) {
+    if (!await findFfmpeg()) throw ffmpegMissingError();
+    throw new ServerError('Could not read the clip size', { status: 422, code: 'SIZE_UNKNOWN' });
+  }
 
   const newId = randomUUID();
   const newFilename = `${newId}.mp4`;
@@ -51,7 +55,7 @@ export async function handheldHistoryItem(historyId, settings) {
   const result = await filterVideoFrames(sourcePath, newPath, { filter, label: 'handheld' });
   if (!result.ok) {
     await discardUnpublishedVideo({ jobId: newId, outputPath: newPath });
-    throw new ServerError(`Handheld failed: ${result.reason}`, { status: 500, code: 'FFMPEG_FAILED' });
+    throw ffmpegTransformError('Handheld failed', result);
   }
   return withBackupAssetPublication(async () => {
     let committed = false;

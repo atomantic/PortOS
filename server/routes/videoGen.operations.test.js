@@ -25,6 +25,7 @@ import * as realesrganRuntimeService from '../services/videoGen/realesrganRuntim
 import * as stitchJobService from '../services/videoGen/stitchJob.js';
 import { enqueueVertical } from '../services/videoGen/verticalJob.js';
 import { trimHistoryItem } from '../services/videoGen/trim.js';
+import { handheldHistoryItem } from '../services/videoGen/handheld.js';
 import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
 import { verifyPinnedHfCache } from '../services/hfPinnedCache.js';
 import { getProject as getMusicVideoProject } from '../services/musicVideo/projects/projects.js';
@@ -1236,6 +1237,24 @@ describe('videoGen routes', () => {
       }
       expect(trimHistoryItem).not.toHaveBeenCalled();
     });
+
+    it.each(['FFMPEG_MISSING', 'FFMPEG_CODEC_MISSING'])('surfaces HTTP 503 %s when ffmpeg prerequisite fails', async (code) => {
+      trimHistoryItem.mockRejectedValueOnce(new ServerError('ffmpeg unavailable', { status: 503, code }));
+      const r = await request(app).post(`/api/video-gen/history/${id}/trim`).send({ startSec: 1.25 });
+      expect(r.status).toBe(503);
+      expect(r.body.code).toBe(code);
+    });
+  });
+
+  describe('POST /history/:id/handheld', () => {
+    const id = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaa1';
+
+    it.each(['FFMPEG_MISSING', 'FFMPEG_CODEC_MISSING'])('surfaces HTTP 503 %s when ffmpeg prerequisite fails', async (code) => {
+      handheldHistoryItem.mockRejectedValueOnce(new ServerError('ffmpeg unavailable', { status: 503, code }));
+      const r = await request(app).post(`/api/video-gen/history/${id}/handheld`).send({ shake: 0.5, steps: 0.4, seed: 7 });
+      expect(r.status).toBe(503);
+      expect(r.body.code).toBe(code);
+    });
   });
 
   describe('POST /last-frame/:id', () => {
@@ -1364,6 +1383,13 @@ describe('videoGen routes', () => {
       const r = await request(app).post(`/api/video-gen/upscale/${validHistoryId}`).send({});
       expect(r.status).toBe(404);
       expect(r.body.error).toMatch(/not found/i);
+    });
+
+    it.each(['FFMPEG_MISSING', 'FFMPEG_CODEC_MISSING'])('surfaces HTTP 503 %s on Lanczos upscale when ffmpeg prerequisite fails', async (code) => {
+      videoGenService.upscaleHistoryItem.mockRejectedValueOnce(new ServerError('ffmpeg unavailable', { status: 503, code }));
+      const r = await request(app).post(`/api/video-gen/upscale/${validHistoryId}`).send({ method: 'lanczos' });
+      expect(r.status).toBe(503);
+      expect(r.body.code).toBe(code);
     });
 
     // Method selection (#6509). The whole point of the default is that a client
@@ -1595,6 +1621,38 @@ describe('videoGen routes', () => {
       videoGenService.planUpscaleHistoryItem.mockResolvedValue({ method: 'ltx' });
       await request(app).get(`/api/video-gen/upscale/${validHistoryId}/plan?method=ltx`);
       expect(videoGenService.upscaleHistoryItem).not.toHaveBeenCalled();
+    });
+
+    it('strips host baseModel.path from the HTTP plan without mutating the in-process plan', async () => {
+      const plan = {
+        id: validHistoryId,
+        method: 'ltx',
+        baseModel: {
+          id: 'ltx25_mlx_q8',
+          name: 'LTX-2.5 MLX Q8',
+          repo: 'Lightricks/LTX-2.5',
+          revision: 'main',
+          path: '/Users/example/.cache/huggingface/hub/models--Lightricks--LTX-2.5/snapshots/abc123',
+          cached: true,
+          hardwareCompatibility: { state: 'available' },
+          reason: null,
+        },
+      };
+      videoGenService.planUpscaleHistoryItem.mockResolvedValue(plan);
+      const r = await request(app).get(`/api/video-gen/upscale/${validHistoryId}/plan?method=ltx`);
+      expect(r.status).toBe(200);
+      expect(r.body.plan.baseModel).toEqual({
+        id: 'ltx25_mlx_q8',
+        name: 'LTX-2.5 MLX Q8',
+        repo: 'Lightricks/LTX-2.5',
+        revision: 'main',
+        cached: true,
+        hardwareCompatibility: { state: 'available' },
+        reason: null,
+      });
+      expect(r.body.plan.baseModel).not.toHaveProperty('path');
+      expect(JSON.stringify(r.body)).not.toContain('/Users/example');
+      expect(plan.baseModel.path).toBe('/Users/example/.cache/huggingface/hub/models--Lightricks--LTX-2.5/snapshots/abc123');
     });
   });
 

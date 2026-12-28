@@ -11,9 +11,12 @@ import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidatio
 import { PATHS, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
-  safeUnder, generateThumbnail, upscaleVideo2x,
+  findFfmpeg, safeUnder, generateThumbnail, upscaleVideo2x,
   probeVideoStreamInfo, probeFrameCount, probeVideoDuration, hasAudioStream,
 } from '../../lib/ffmpeg.js';
+import {
+  FFMPEG_MISSING_MESSAGE, ffmpegPrerequisiteError, ffmpegTransformError, requireFfmpeg,
+} from '../../lib/ffmpeg/missing.js';
 import { loadHistory, mutateVideoHistory } from './history.js';
 import { omitDerivedRenderFields, renderTimingFields } from '../../lib/renderTiming.js';
 import {
@@ -174,6 +177,21 @@ const describeLtxBaseModel = async (runtimeId) => {
   };
 };
 
+const describeLanczosRuntime = async () => {
+  try {
+    requireFfmpeg(await findFfmpeg({ requiredEncoder: 'libx264' }));
+    return { id: LANCZOS_RUNTIME_ID, label: 'ffmpeg (Lanczos)', supported: true, installed: true, reason: null };
+  } catch (err) {
+    return {
+      id: LANCZOS_RUNTIME_ID,
+      label: 'ffmpeg (Lanczos)',
+      supported: true,
+      installed: false,
+      reason: err?.message || FFMPEG_MISSING_MESSAGE,
+    };
+  }
+};
+
 /**
  * Everything the user must see BEFORE submitting an upscale (#6509).
  *
@@ -224,7 +242,7 @@ export async function planUpscaleHistoryItem(historyId, options = {}) {
         reason: falConfigured ? null : 'Configure FAL_KEY in Settings → Credentials to use fal.ai SeedVR2 upscaling.',
       };
     }
-    return { id: LANCZOS_RUNTIME_ID, label: 'ffmpeg (Lanczos)', supported: true, installed: true, reason: null };
+    return describeLanczosRuntime();
   };
   const runtime = await describeRuntime();
   const [adapter, baseModel] = method === 'ltx'
@@ -276,6 +294,11 @@ export async function upscaleHistoryItem(historyId, options = {}) {
     );
   }
   const sourcePath = resolveSourcePath(item);
+  try {
+    requireFfmpeg(await findFfmpeg({ requiredEncoder: 'libx264' }));
+  } catch (err) {
+    throw ffmpegPrerequisiteError(err);
+  }
 
   const newId = randomUUID();
   const newFilename = `${newId}.mp4`;
@@ -292,7 +315,7 @@ export async function upscaleHistoryItem(historyId, options = {}) {
   const result = await upscaleVideo2x(newPath);
   if (!result.ok) {
     await unlinkGuarded(newPath).catch(() => {});
-    throw new ServerError(`Upscale failed: ${result.reason}`, { status: 500, code: 'FFMPEG_FAILED' });
+    throw ffmpegTransformError('Upscale failed', result);
   }
   return withBackupAssetPublication(async () => {
     let committed = false;

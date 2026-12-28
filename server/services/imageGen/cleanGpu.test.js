@@ -41,8 +41,13 @@ vi.mock('./regen.js', async (importOriginal) => {
   };
 });
 
+const saveUploadedGalleryImage = vi.fn();
+vi.mock('./local.js', () => ({
+  saveUploadedGalleryImage: (...a) => saveUploadedGalleryImage(...a),
+}));
+
 import { atomicWrite } from '../../lib/fileUtils.js';
-import { enqueueGpuClean, readGpuCleanResult, getGpuCleanStatus } from './cleanGpu.js';
+import { enqueueGpuClean, readGpuCleanResult, getGpuCleanStatus, readReadyGpuCleanResult, saveGpuCleanToGallery } from './cleanGpu.js';
 
 const AVAILABLE = { available: true, model: { id: 'flux2-klein-4b' }, pythonPath: null };
 
@@ -52,6 +57,7 @@ beforeEach(() => {
   atomicWrite.mockClear();
   getJob.mockReset();
   resolveRegenBackend.mockReset();
+  saveUploadedGalleryImage.mockReset();
   mkdirSync(TMP, { recursive: true });
 });
 
@@ -198,5 +204,96 @@ describe('getGpuCleanStatus', () => {
   it('surfaces the queue job status + error', () => {
     getJob.mockReturnValue({ status: 'failed', error: 'boom' });
     expect(getGpuCleanStatus('x')).toEqual({ status: 'failed', error: 'boom' });
+  });
+});
+
+describe('readReadyGpuCleanResult', () => {
+  it.each(['queued', 'running'])('rejects with 409 RESULT_NOT_READY when job is %s even if intermediate bytes exist on disk', async (status) => {
+    const jobId = `aaaaaaaa-0000-4000-8000-00000000000${status === 'queued' ? '1' : '2'}`;
+    writeFileSync(join(TMP, `${jobId}.png`), await makePng(8, 8));
+    getJob.mockReturnValue({ status });
+
+    await expect(readReadyGpuCleanResult(jobId)).rejects.toMatchObject({ status: 409, code: 'RESULT_NOT_READY' });
+  });
+
+  it.each([
+    ['failed', 'runner OOM', 'runner OOM'],
+    ['failed', null, 'Clean job failed'],
+    ['canceled', null, 'Clean job canceled'],
+  ])('rejects with 409 JOB_FAILED when job is %s (error=%s)', async (status, error, expectedMessage) => {
+    const jobId = 'bbbbbbbb-0000-4000-8000-000000000001';
+    writeFileSync(join(TMP, `${jobId}.png`), await makePng(8, 8));
+    getJob.mockReturnValue({ status, error });
+
+    await expect(readReadyGpuCleanResult(jobId)).rejects.toMatchObject({ status: 409, code: 'JOB_FAILED', message: expectedMessage });
+  });
+
+  it.each([
+    ['completed', { status: 'completed' }],
+    ['unknown', null],
+  ])('rejects with 404 NOT_FOUND when job is %s and no output exists on disk', async (_label, job) => {
+    getJob.mockReturnValue(job);
+
+    await expect(readReadyGpuCleanResult('cccccccc-0000-4000-8000-000000000001')).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+  });
+
+  it.each([
+    ['completed', { status: 'completed' }],
+    ['unknown', null],
+  ])('returns result bytes when job is %s and output exists on disk', async (label, job) => {
+    const jobId = `cccccccc-0000-4000-8000-00000000000${label === 'completed' ? '2' : '3'}`;
+    writeFileSync(join(TMP, `${jobId}.png`), await makePng(10, 10));
+    getJob.mockReturnValue(job);
+
+    const out = await readReadyGpuCleanResult(jobId);
+    expect(out.width).toBe(10);
+    expect(out.height).toBe(10);
+    expect(Buffer.isBuffer(out.data)).toBe(true);
+  });
+});
+
+describe('saveGpuCleanToGallery', () => {
+  it.each(['queued', 'running'])('rejects with 409 RESULT_NOT_READY when job is %s even if intermediate bytes exist on disk and writes nothing to gallery', async (status) => {
+    const jobId = `11111111-0000-4000-8000-00000000000${status === 'queued' ? '1' : '2'}`;
+    writeFileSync(join(TMP, `${jobId}.png`), await makePng(8, 8));
+    getJob.mockReturnValue({ status });
+
+    await expect(saveGpuCleanToGallery(jobId)).rejects.toMatchObject({ status: 409, code: 'RESULT_NOT_READY' });
+    expect(saveUploadedGalleryImage).not.toHaveBeenCalled();
+  });
+
+  it.each(['failed', 'canceled'])('rejects with 409 JOB_FAILED when job is %s and writes nothing to gallery', async (status) => {
+    const jobId = `22222222-0000-4000-8000-00000000000${status === 'failed' ? '1' : '2'}`;
+    getJob.mockReturnValue({ status, error: status === 'failed' ? 'runner OOM' : null });
+
+    await expect(saveGpuCleanToGallery(jobId)).rejects.toMatchObject({ status: 409, code: 'JOB_FAILED' });
+    expect(saveUploadedGalleryImage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['completed', { status: 'completed' }],
+    ['unknown', null],
+  ])('rejects with 404 NOT_FOUND when job is %s and no file exists on disk', async (_label, job) => {
+    getJob.mockReturnValue(job);
+
+    await expect(saveGpuCleanToGallery('33333333-0000-4000-8000-000000000001')).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(saveUploadedGalleryImage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['completed', { status: 'completed' }],
+    ['unknown', null],
+  ])('promotes result bytes to gallery when job is %s and output exists on disk', async (label, job) => {
+    const jobId = `44444444-0000-4000-8000-00000000000${label === 'completed' ? '1' : '2'}`;
+    const png = await makePng(8, 8);
+    writeFileSync(join(TMP, `${jobId}.png`), png);
+    getJob.mockReturnValue(job);
+    const savedRecord = { filename: 'upload-abcd1234.png', path: '/data/images/upload-abcd1234.png' };
+    saveUploadedGalleryImage.mockResolvedValue(savedRecord);
+
+    const out = await saveGpuCleanToGallery(jobId);
+    expect(out).toEqual(savedRecord);
+    expect(saveUploadedGalleryImage).toHaveBeenCalledTimes(1);
+    expect(saveUploadedGalleryImage).toHaveBeenCalledWith(png.toString('base64'));
   });
 });

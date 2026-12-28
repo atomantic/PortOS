@@ -58,7 +58,7 @@ vi.mock('../services/sprites/walk.js', () => ({ rerunWalkPostprocess: effects.po
 vi.mock('../services/videoGen/poster.js', () => ({ updateVideoPoster: effects.videoPoster }));
 vi.mock('../services/imageGen/cleanGpu.js', () => ({
   enqueueGpuClean: effects.gpuClean,
-  readGpuCleanResult: vi.fn(), getGpuCleanStatus: vi.fn(), saveGpuCleanToGallery: vi.fn(),
+  readGpuCleanResult: vi.fn(), getGpuCleanStatus: vi.fn(), readReadyGpuCleanResult: vi.fn(), saveGpuCleanToGallery: vi.fn(),
 }));
 vi.mock('../services/videoGen/local.js', () => ({ BYOV_RUNTIME_INFO: {}, getHistoryItem: vi.fn() }));
 vi.mock('../services/videoGen/batch.js', () => ({ MAX_VIDEO_BATCH_SIZE: 8 }));

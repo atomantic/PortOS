@@ -15,7 +15,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { cleanImageBuffer, CLEAN_LEVELS, compositeIgnoreZone } from '../lib/image/imageClean.js';
 import { applyLightRegen, computePixelDelta } from '../services/imageGen/regen.js';
-import { enqueueGpuClean, readGpuCleanResult, getGpuCleanStatus, saveGpuCleanToGallery } from '../services/imageGen/cleanGpu.js';
+import { enqueueGpuClean, readReadyGpuCleanResult, saveGpuCleanToGallery } from '../services/imageGen/cleanGpu.js';
 
 const router = Router();
 
@@ -246,26 +246,7 @@ router.get(
   '/result/:jobId',
   asyncHandler(async (req, res) => {
     const { jobId } = validateRequest(jobIdSchema, req.params);
-    const status = getGpuCleanStatus(jobId);
-    if (status.status === 'failed' || status.status === 'canceled') {
-      throw new ServerError(status.error || `Clean job ${status.status}`, { status: 409, code: 'JOB_FAILED' });
-    }
-    // Never read bytes off disk while the job is still queued/running: the
-    // runner writes the render mid-flight (and the completion path upscales it
-    // back to source dims AFTER the initial write), so a read before the
-    // terminal `completed` state could return a partial or pre-upscale frame.
-    // 409 keeps the client polling. (A job that vanished from the queue's 24h
-    // archive reads as `unknown` — fall through and let the disk decide 200 vs
-    // 404, so a completed-then-forgotten render is still fetchable.)
-    if (status.status === 'queued' || status.status === 'running') {
-      throw new ServerError('Clean result not ready yet', { status: 409, code: 'RESULT_NOT_READY', severity: 'warning' });
-    }
-    const result = await readGpuCleanResult(jobId);
-    if (!result) {
-      // Completed/unknown but no bytes on disk → gone (past the temp GC or an
-      // unknown id). A true miss so the client stops polling.
-      throw new ServerError('Clean result not found', { status: 404, code: 'NOT_FOUND', severity: 'warning' });
-    }
+    const result = await readReadyGpuCleanResult(jobId);
     res.setHeader('Access-Control-Expose-Headers', 'X-Clean-Report');
     res.setHeader('X-Clean-Report', JSON.stringify({
       format: 'png',

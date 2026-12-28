@@ -140,10 +140,9 @@ export async function enqueueGpuClean({
   };
 }
 
-// Resolve the finished temp render for a clean job. Returns `null` when the job
-// hasn't completed (or produced no output) yet — the caller maps that to a 409
-// so the client keeps polling. On success returns `{ data, width, height }`
-// with any pending ignore-zone composite applied.
+// Read the temp render bytes for a clean job (with any pending ignore-zone
+// composite applied). Returns `null` when no output file exists on disk; job
+// lifecycle gating lives in `readReadyGpuCleanResult`.
 export async function readGpuCleanResult(jobId) {
   const resultPath = resolveImageCleanTmp(`${jobId}.png`);
   if (!resultPath) return null;
@@ -176,11 +175,37 @@ export async function readGpuCleanResult(jobId) {
 }
 
 // Whether a clean job is finished (its render is on disk). Distinguishes
-// "not done yet" (keep polling) from "done" for the result-fetch route.
+// "not done yet" (keep polling) from "done" for the result-fetch and save paths.
 export function getGpuCleanStatus(jobId) {
   const job = getJob(jobId);
   if (!job) return { status: 'unknown' };
   return { status: job.status, error: job.error || null };
+}
+
+/**
+ * Read a GPU clean result only once its job is no longer in-flight.
+ * Rejects failed/canceled jobs (409 JOB_FAILED), queued/running jobs (409
+ * RESULT_NOT_READY, even if mid-flight bytes are on disk), and missing
+ * completed/unknown renders (404 NOT_FOUND).
+ */
+export async function readReadyGpuCleanResult(jobId) {
+  const status = getGpuCleanStatus(jobId);
+  if (status.status === 'failed' || status.status === 'canceled') {
+    throw new ServerError(status.error || `Clean job ${status.status}`, { status: 409, code: 'JOB_FAILED' });
+  }
+  // Never read bytes off disk while the job is still queued/running: the
+  // runner writes the render mid-flight (and the completion path upscales it
+  // back to source dims AFTER the initial write), so an early read could return
+  // or save a partial or pre-upscale frame. Unknown jobs (evicted from the
+  // queue's 24h archive) fall through to disk so finished renders stay usable.
+  if (status.status === 'queued' || status.status === 'running') {
+    throw new ServerError('Clean result not ready yet', { status: 409, code: 'RESULT_NOT_READY', severity: 'warning' });
+  }
+  const result = await readGpuCleanResult(jobId);
+  if (!result) {
+    throw new ServerError('Clean result not found', { status: 404, code: 'NOT_FOUND', severity: 'warning' });
+  }
+  return result;
 }
 
 // Save a finished clean result to the gallery (the explicit opt-in — the
@@ -188,10 +213,7 @@ export function getGpuCleanStatus(jobId) {
 // file is a first-class gallery citizen (lists/deletes like any other). Returns
 // the new gallery `{ filename, path }`.
 export async function saveGpuCleanToGallery(jobId) {
-  const result = await readGpuCleanResult(jobId);
-  if (!result) {
-    throw new ServerError('Clean result not ready or not found', { status: 409, code: 'RESULT_NOT_READY' });
-  }
+  const result = await readReadyGpuCleanResult(jobId);
   const { saveUploadedGalleryImage } = await import('./local.js');
   const saved = await saveUploadedGalleryImage(result.data.toString('base64'));
   console.log(`💾 Saved GPU clean result to gallery (from job ${jobId.slice(0, 8)})`);

@@ -124,7 +124,6 @@ export async function describeRealesrganRuntime(modelId) {
     releasePage: target.releasePage,
     sha256: target.sha256,
     sizeBytes: target.sizeBytes,
-    installDir: target.installDir,
   } : null;
   const modelInfo = model ? { id: model.id, label: model.label, nativeScale: model.nativeScale } : null;
   if (!target.supported) {

@@ -12,12 +12,30 @@ afterAll(cleanupTempDataRoots);
 vi.mock('../instanceIdentity.js', async (importOriginal) => ({ ...(await importOriginal()), getInstanceId: async () => 'local-inst' }));
 
 // Failure injection: the encode can fail after writing a partial file, and the history save can fail after the thumbnail exists.
-const faults = vi.hoisted(() => ({ encode: false, save: false }));
+const faults = vi.hoisted(() => ({ encode: false, save: false, missingFfmpeg: false, missingCodec: false }));
 vi.mock('../../lib/ffmpeg.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
+    findFfmpeg: async (opts) => {
+      if (faults.missingFfmpeg) return null;
+      return actual.findFfmpeg(opts);
+    },
+    probeVideoStreamInfo: async (path) => {
+      if (faults.missingFfmpeg) return { width: null, height: null, fps: null, frameCount: null };
+      return actual.probeVideoStreamInfo(path);
+    },
+    probeFrameCount: async (path) => {
+      if (faults.missingFfmpeg) return null;
+      return actual.probeFrameCount(path);
+    },
     trimVideoFromFrame: async (src, out, opts) => {
+      if (faults.missingFfmpeg) {
+        return { ok: false, reason: 'ffmpeg is not installed. Install it in Settings → Software, then try again.', code: 'FFMPEG_MISSING', status: 503 };
+      }
+      if (faults.missingCodec) {
+        return { ok: false, reason: 'ffmpeg build does not support required encoder: libx264', code: 'FFMPEG_CODEC_MISSING', status: 503 };
+      }
       if (!faults.encode) return actual.trimVideoFromFrame(src, out, opts);
       writeFileSync(out, 'partial encode');
       return { ok: false, reason: 'simulated encode failure' };
@@ -115,7 +133,7 @@ describe.skipIf(!hasFfmpeg)('trimHistoryItem (real ffmpeg)', () => {
     const thumbsBefore = listFiles(PATHS.videoThumbnails);
     faults.encode = true;
     try {
-      await expect(trimHistoryItem(SOURCE_ID, { startSec: 0.5 })).rejects.toMatchObject({ code: 'FFMPEG_FAILED' });
+      await expect(trimHistoryItem(SOURCE_ID, { startSec: 0.5 })).rejects.toMatchObject({ status: 500, code: 'FFMPEG_FAILED' });
     } finally {
       faults.encode = false;
     }
@@ -137,5 +155,28 @@ describe.skipIf(!hasFfmpeg)('trimHistoryItem (real ffmpeg)', () => {
     expect(listFiles(PATHS.videos)).toEqual(videosBefore);
     expect(listFiles(PATHS.videoThumbnails)).toEqual(thumbsBefore);
     expect((await loadHistory()).map((h) => h.id)).toEqual([SOURCE_ID]);
+  });
+
+  it('returns 503 FFMPEG_MISSING when ffmpeg is absent, including for uploads without recorded fps', async () => {
+    faults.missingFfmpeg = true;
+    try {
+      await expect(trimHistoryItem(SOURCE_ID, { startSec: 0.5 }))
+        .rejects.toMatchObject({ status: 503, code: 'FFMPEG_MISSING' });
+      await mutateVideoHistory((h) => [{ ...h[0], fps: undefined }]);
+      await expect(trimHistoryItem(SOURCE_ID, { startSec: 0.5 }))
+        .rejects.toMatchObject({ status: 503, code: 'FFMPEG_MISSING' });
+    } finally {
+      faults.missingFfmpeg = false;
+    }
+  });
+
+  it('returns 503 FFMPEG_CODEC_MISSING when ffmpeg lacks libx264', async () => {
+    faults.missingCodec = true;
+    try {
+      await expect(trimHistoryItem(SOURCE_ID, { startSec: 0.5 }))
+        .rejects.toMatchObject({ status: 503, code: 'FFMPEG_CODEC_MISSING' });
+    } finally {
+      faults.missingCodec = false;
+    }
   });
 });
