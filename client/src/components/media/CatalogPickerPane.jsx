@@ -71,12 +71,12 @@ export default function CatalogPickerPane({ excluded, onPick, onPickIngredient, 
           <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500" aria-hidden="true" />
           <input id="catalog-picker-search" type="search" value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search by name, tag, or text…"
-            className="w-full pl-7 pr-2 py-1.5 text-xs bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-port-accent" />
+            className="w-full pl-7 pr-2 py-1.5 text-xs bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent" />
         </div>
         <div className="sm:w-36">
           <label htmlFor="catalog-picker-type" className="sr-only">Filter catalog by type</label>
           <select id="catalog-picker-type" value={type} onChange={(e) => setType(e.target.value)}
-            className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-port-accent">
+            className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:outline-hidden focus:border-port-accent">
             <option value="">All types</option>
             {CATALOG_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
           </select>

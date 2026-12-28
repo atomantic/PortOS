@@ -47,7 +47,7 @@ export default function RelationsPanel({ record, relations, evidence, onAdd, onR
         <div className="flex items-center gap-2">
           <label htmlFor="relation-kind" className="sr-only">Relation kind</label>
           <select id="relation-kind" disabled={readOnly} value={kind} onChange={(e) => setKind(e.target.value)}
-            className="px-2 py-1.5 bg-port-bg border border-port-border rounded text-xs text-white focus:outline-none focus:border-port-accent">
+            className="px-2 py-1.5 bg-port-bg border border-port-border rounded text-xs text-white focus:outline-hidden focus:border-port-accent">
             {kinds.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
           <button type="button" onClick={() => setPickerOpen(true)} disabled={readOnly}

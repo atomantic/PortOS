@@ -240,7 +240,7 @@ export default function LoomHostedSessionModal({
                   readOnly
                   value={currentJoinUrl}
                   aria-label="Hosted play join link"
-                  className="flex-1 bg-transparent border-none text-port-muted outline-none select-all font-mono text-[11px] truncate"
+                  className="flex-1 bg-transparent border-none text-port-muted outline-hidden select-all font-mono text-[11px] truncate"
                 />
                 <button
                   onClick={handleCopyLink}

@@ -216,7 +216,7 @@ export default function PostStartCard({
                   <select
                     value={conditions[key]}
                     onChange={e => setConditions(prev => ({ ...prev, [key]: e.target.value }))}
-                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white focus:border-port-accent focus:outline-none capitalize"
+                    className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white focus:border-port-accent focus:outline-hidden capitalize"
                   >
                     <option value="">—</option>
                     {options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
@@ -230,7 +230,7 @@ export default function PostStartCard({
                   onChange={e => setConditions(prev => ({ ...prev, note: e.target.value }))}
                   placeholder="Anything else worth remembering about this session"
                   maxLength={500}
-                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
                 />
               </FormField>
             </div>

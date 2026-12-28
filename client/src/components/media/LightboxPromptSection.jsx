@@ -96,7 +96,7 @@ export default function LightboxPromptSection({ item, onPromptChange, copy }) {
           <LimitedTextarea id="media-prompt" value={promptDraft}
             onChange={(e) => editPrompt(e.target.value.slice(0, PROMPT_MAX))}
             placeholder="Add the prompt used to create this media" rows={5} limit={PROMPT_MAX}
-            className="w-full bg-port-bg border border-port-border rounded p-2 text-xs text-port-text placeholder:text-port-text-subtle focus:outline-none focus:border-port-accent resize-y" />
+            className="w-full bg-port-bg border border-port-border rounded p-2 text-xs text-port-text placeholder:text-port-text-subtle focus:outline-hidden focus:border-port-accent resize-y" />
           <div className="flex justify-end mt-1">
             <button type="button" onClick={savePrompt} disabled={promptSaving || isTextOverLimit(promptDraft, PROMPT_MAX) || promptDraft === savedPromptOf(item)} className="port-btn port-btn-primary min-h-[44px] min-w-[44px]">Save prompt</button>
           </div>

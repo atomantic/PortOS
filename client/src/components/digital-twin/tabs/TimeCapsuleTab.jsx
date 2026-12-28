@@ -39,7 +39,7 @@ import { traitRows } from '../../../../../server/lib/digitalTwin/identityPortrai
 // Silent: a failed read renders <ListLoadError>, so a toast would double up.
 const fetchSnapshots = () => listTimeCapsuleSnapshots({ silent: true });
 
-const FIELD = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text placeholder-port-text-muted focus:outline-none focus:border-port-accent';
+const FIELD = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text placeholder-port-text-muted focus:outline-hidden focus:border-port-accent';
 
 // The server's limit (`createSnapshotInputSchema`).
 const NOTES_MAX = 1000;
@@ -245,7 +245,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                 value={label}
                 onChange={e => setLabel(e.target.value)}
                 placeholder="Snapshot label (e.g., Spring 2026, Pre-career-change)"
-                className="w-full px-3 py-2 min-h-[40px] bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
+                className="w-full px-3 py-2 min-h-[40px] bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent"
                 autoFocus
                 onKeyDown={e => e.key === 'Enter' && !e.repeat && !creating && label.trim() && handleCreate()}
               />
@@ -256,7 +256,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                 onChange={e => setDescription(e.target.value)}
                 placeholder="Optional notes about this moment in time..."
                 rows={2}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-port-accent resize-none"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent resize-none"
               />
             </FormField>
             <div className="flex justify-end gap-2">

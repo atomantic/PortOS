@@ -154,7 +154,7 @@ export default function NoteDetailPane({
                     value={noteContent}
                     readOnly={rereading}
                     onChange={e => onSetContent(e.target.value)}
-                    className="w-full h-full p-4 bg-port-bg text-gray-200 font-mono text-sm resize-none focus:outline-none"
+                    className="w-full h-full p-4 bg-port-bg text-gray-200 font-mono text-sm resize-none focus:outline-hidden"
                     spellCheck={false}
                     onKeyDown={e => {
                       if ((e.metaKey || e.ctrlKey) && e.key === 's') {

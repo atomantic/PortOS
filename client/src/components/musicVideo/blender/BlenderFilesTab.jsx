@@ -186,7 +186,7 @@ export default function BlenderFilesTab({ blender, copy = FILM_COPY }) {
                 <li key={entry.path}>
                   {entry.text ? (
                     <button type="button" aria-pressed={entry.path === path} onClick={() => select(entry.path)}
-                      className={`flex min-h-[44px] w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left hover:bg-port-bg focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent pointer-fine:sm:min-h-0 ${entry.path === path ? 'bg-port-accent/10' : ''}`}>
+                      className={`flex min-h-[44px] w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left hover:bg-port-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent pointer-fine:sm:min-h-0 ${entry.path === path ? 'bg-port-accent/10' : ''}`}>
                       {label}
                     </button>
                   ) : (
@@ -253,7 +253,7 @@ export default function BlenderFilesTab({ blender, copy = FILM_COPY }) {
             {loaded.status !== 'error' && (
               <textarea id="mv-blender-file-editor" value={value} disabled={!ready || saving} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off"
                 onChange={(event) => edit(event.target.value)} onKeyDown={handleEditorKeyDown}
-                className="h-[55dvh] min-h-[16rem] w-full min-w-0 resize-y rounded border border-port-border bg-port-bg p-2 font-mono text-xs leading-5 focus:outline-none focus:ring-2 focus:ring-port-accent disabled:opacity-60" />
+                className="h-[55dvh] min-h-[16rem] w-full min-w-0 resize-y rounded border border-port-border bg-port-bg p-2 font-mono text-xs leading-5 focus:outline-hidden focus:ring-2 focus:ring-port-accent disabled:opacity-60" />
             )}
             <p className="text-[11px] text-port-text-muted">
               {!ready && loaded.status !== 'error' ? 'Loading…' : `${formatCount(value.split('\n').length)} lines · ${formatBytes(file.bytes)} on disk`}

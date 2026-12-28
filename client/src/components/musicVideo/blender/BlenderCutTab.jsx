@@ -134,7 +134,7 @@ export default function BlenderCutTab({ blender, onGoToFinalRender, standalone =
               return (
                 <li key={entry.id}>
                   <button type="button" aria-pressed={entry.id === cut.id} onClick={() => select(entry.id)}
-                    className={`flex min-h-[44px] w-full min-w-0 flex-wrap items-center gap-1.5 px-2 py-1.5 text-left text-xs hover:bg-port-bg focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent ${entry.id === cut.id ? 'bg-port-accent/10' : ''}`}>
+                    className={`flex min-h-[44px] w-full min-w-0 flex-wrap items-center gap-1.5 px-2 py-1.5 text-left text-xs hover:bg-port-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent ${entry.id === cut.id ? 'bg-port-accent/10' : ''}`}>
                     <Pill size="xs" tone={entry.quality === 'final' ? 'success' : 'accent'}>{QUALITY_LABELS[entry.quality] || entry.quality}</Pill>
                     {entry.filmLook === true && <Pill size="xs" tone="muted">film look</Pill>}
                     <span title={formatDateTime(entry.createdAt)}>{timeAgo(entry.createdAt)}</span>

@@ -1001,7 +1001,7 @@ export default function DailyLogTab() {
               placeholder={!readReady ? 'Entry unavailable — retry to load this day.' : isToday
                 ? "What's on your mind today? Type freely, append voice segments, or toggle dictation above…"
                 : 'This day\'s entry is empty.'}
-              className="flex-1 w-full p-3 sm:p-4 bg-port-bg text-gray-200 text-sm resize-none focus:outline-none font-sans"
+              className="flex-1 w-full p-3 sm:p-4 bg-port-bg text-gray-200 text-sm resize-none focus:outline-hidden font-sans"
               spellCheck
               onKeyDown={(e) => {
                 if ((e.metaKey || e.ctrlKey) && e.key === 's') {

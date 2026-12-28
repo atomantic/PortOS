@@ -62,7 +62,7 @@ export default function DeriveFromManuscriptPreview({ preview, committing, onCan
     });
   };
 
-  const inputCls = 'w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white focus:border-port-accent/50 outline-none';
+  const inputCls = 'w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white focus:border-port-accent/50 outline-hidden';
 
   return (
     <div className="bg-port-bg border border-port-accent/30 rounded-lg p-3 space-y-3">

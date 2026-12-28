@@ -30,7 +30,7 @@ const STAGE_LABELS = {
   'downloading-model': 'Downloading model', transcribing: 'Transcribing', saving: 'Saving',
 };
 const BTN = `${GHOST_BTN} !min-h-9 !px-2 !py-1 text-xs pointer-coarse:!min-h-11`;
-const SELECT = 'min-h-9 rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-white focus:border-port-accent focus:outline-none pointer-coarse:min-h-11';
+const SELECT = 'min-h-9 rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-white focus:border-port-accent focus:outline-hidden pointer-coarse:min-h-11';
 
 const Cached = ({ children }) => <span className="rounded bg-port-success/20 px-1.5 py-0.5 text-[10px] text-port-success">{children}</span>;
 

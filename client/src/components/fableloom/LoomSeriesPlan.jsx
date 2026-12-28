@@ -190,7 +190,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
       </div>
       <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
         <div className="max-w-5xl mx-auto">
-          <TabPanel prefix="series-section" tabId="arc" errorLabel="Arc" resetKey={requestedSection} hidden={requestedSection !== 'arc'} tabIndex={-1} className="rounded-lg border border-port-border bg-port-card p-4 focus:outline-none">
+          <TabPanel prefix="series-section" tabId="arc" errorLabel="Arc" resetKey={requestedSection} hidden={requestedSection !== 'arc'} tabIndex={-1} className="rounded-lg border border-port-border bg-port-card p-4 focus:outline-hidden">
             {sectionMounted('arc') && (
               <>
                 <SeriesDesignEditor
@@ -215,7 +215,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
             )}
           </TabPanel>
 
-          <TabPanel prefix="series-section" tabId="challenges" errorLabel="Plot points" resetKey={requestedSection} hidden={requestedSection !== 'challenges'} tabIndex={-1} className="focus:outline-none">
+          <TabPanel prefix="series-section" tabId="challenges" errorLabel="Plot points" resetKey={requestedSection} hidden={requestedSection !== 'challenges'} tabIndex={-1} className="focus:outline-hidden">
             {sectionMounted('challenges') && (
               <PlanCollection
                 title="Plot points"
@@ -252,7 +252,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
               />
             )}
           </TabPanel>
-          <TabPanel prefix="series-section" tabId="cast" errorLabel="Cast" resetKey={requestedSection} hidden={requestedSection !== 'cast'} tabIndex={-1} className="focus:outline-none">
+          <TabPanel prefix="series-section" tabId="cast" errorLabel="Cast" resetKey={requestedSection} hidden={requestedSection !== 'cast'} tabIndex={-1} className="focus:outline-hidden">
             {sectionMounted('cast') && (
               <CastEvolutionPlan
                 loom={loom}
@@ -267,7 +267,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
             {sectionMounted('episodes') && <EpisodeBeatReadiness loom={loom} />}
           </TabPanel>
 
-          <TabPanel prefix="series-section" tabId="editorial" errorLabel="Editorial" resetKey={requestedSection} hidden={requestedSection !== 'editorial'} tabIndex={-1} className="focus:outline-none">
+          <TabPanel prefix="series-section" tabId="editorial" errorLabel="Editorial" resetKey={requestedSection} hidden={requestedSection !== 'editorial'} tabIndex={-1} className="focus:outline-hidden">
             {sectionMounted('editorial') && (
               <>
                 <LoomEditorialAutomation loom={loom} dirty={dirty || saving} onLoomUpdate={adoptServerPlan} onStoryRefresh={onLoomUpdate} />
@@ -278,7 +278,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
             )}
           </TabPanel>
 
-          <TabPanel prefix="series-section" tabId="handoffs" errorLabel="Handoffs" resetKey={requestedSection} hidden={requestedSection !== 'handoffs'} tabIndex={-1} className="focus:outline-none">
+          <TabPanel prefix="series-section" tabId="handoffs" errorLabel="Handoffs" resetKey={requestedSection} hidden={requestedSection !== 'handoffs'} tabIndex={-1} className="focus:outline-hidden">
             {sectionMounted('handoffs') && (
               <SeriesDeliveryPlan
                 plan={plan}

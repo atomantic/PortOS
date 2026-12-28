@@ -44,7 +44,7 @@ function PinCaptionField({ caption, onSave, onDraftChange, onClose, returnFocusR
         onClose();
       }}
       onBlur={() => { if (!discardRef.current) leave(); }}
-      className="mt-1 block w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-port-text outline-none focus:border-port-accent"
+      className="mt-1 block w-full min-w-0 rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs text-port-text outline-hidden focus:border-port-accent"
     />
   );
 }

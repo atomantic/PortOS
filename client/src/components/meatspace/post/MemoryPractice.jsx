@@ -23,7 +23,7 @@ import { isRecallMatch, normalizeRecall, recallableWords, recallForms } from '..
 
 // Verdict container shared by the three answer-driven modes: it stays mounted for the whole question so the polite live region exists before its text changes, and takes focus (tabIndex -1, never a button) when the answer is submitted so keyboard focus is not dropped to <body>.
 const VERDICT_REGION_PROPS = { role: 'status', 'aria-live': 'polite', tabIndex: -1 };
-const VERDICT_REGION_CLASS = 'outline-none';
+const VERDICT_REGION_CLASS = 'outline-hidden';
 
 /**
  * Route-facing entry point: resolves `itemId` to a memory item, then renders the
@@ -530,7 +530,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
               onChange={e => setAnswer(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleCheckSpacedAnswer(currentLine.text, currentChunk); } }}
               placeholder="Type the line..."
-              className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none resize-none"
+              className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden resize-none"
               rows={2}
             />
           )}
@@ -678,7 +678,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
               onChange={e => setAnswer(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleCheckSequenceAnswer(expectedLine.text); } }}
               placeholder="Type the next line..."
-              className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none resize-none"
+              className="w-full bg-port-bg border border-port-border rounded-lg px-4 py-3 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden resize-none"
               rows={2}
             />
           )}
@@ -762,7 +762,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
                 onKeyDown={e => { if (e.key === 'Enter') handleCheckFillBlank(blankWords); }}
                 placeholder={`${blankWords.length} word${blankWords.length > 1 ? 's' : ''} missing...`}
                 aria-label="Missing words"
-                className="w-full bg-port-bg border border-port-border rounded px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
+                className="w-full bg-port-bg border border-port-border rounded px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
               />
             </div>
           )}

@@ -117,7 +117,7 @@ export default function QuickIdeaCapture() {
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={200}
-          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm focus:outline-none focus:border-port-accent"
+          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm focus:outline-hidden focus:border-port-accent"
         />
 
         <label htmlFor="quick-idea-content" className="sr-only">{contentLabel}</label>
@@ -127,7 +127,7 @@ export default function QuickIdeaCapture() {
           rows={2}
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm focus:outline-none focus:border-port-accent resize-none"
+          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm focus:outline-hidden focus:border-port-accent resize-none"
         />
 
         <div className="flex gap-2 items-start">

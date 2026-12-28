@@ -1,4 +1,4 @@
-export const inputClass = 'w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-none';
+export const inputClass = 'w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white placeholder:text-gray-600 focus:border-port-accent focus:outline-hidden';
 export const labelClass = 'mb-1 block text-xs text-gray-400';
 export const fileInputClass = 'block w-full text-xs text-gray-400 file:mr-3 file:rounded file:border-0 file:bg-port-border file:px-3 file:py-1.5 file:text-gray-200';
 export const buttonPrimary = 'port-btn port-btn-primary gap-2';

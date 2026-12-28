@@ -7,7 +7,7 @@ import { checkHiggsfieldNewModels } from '../../services/apiImageVideo.js';
 import { formatUsd } from '../../lib/formatters';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, HIGGSFIELD_VIDEO_MODELS, higgsfieldCapabilityHint } from '../../lib/higgsfieldVideoModels.js';
 
-const SELECT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+const SELECT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
 /** `clip` is the form's Higgsfield picks (`{ modelId, duration, resolution, generateAudio }`); `setClip` patches them. */
 export default function HiggsfieldVideoSettings({ higgsfieldModel, clip, setClip, width, height, handleResolutionChange }) {

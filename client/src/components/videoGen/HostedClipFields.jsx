@@ -3,7 +3,7 @@ import ResolutionField from '../media/ResolutionField';
 import { VIDEO_RESOLUTIONS } from '../../lib/videoGenResolutions';
 import { VIDEO_EDGE_BOUNDS } from '../../lib/videoGenParams.js';
 
-const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 const LABEL_CLASS = 'block text-xs font-medium text-gray-400 mb-1';
 
 export default function HostedClipFields({

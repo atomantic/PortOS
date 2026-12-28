@@ -65,7 +65,7 @@ function BirthDateSection({ birthDate, onUpdate }) {
             aria-label="Birth date"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            className="bg-port-bg border border-port-border rounded px-3 py-2 text-white font-mono text-lg focus:border-port-accent focus:outline-none"
+            className="bg-port-bg border border-port-border rounded px-3 py-2 text-white font-mono text-lg focus:border-port-accent focus:outline-hidden"
           />
           <button
             aria-label="Save birth date"

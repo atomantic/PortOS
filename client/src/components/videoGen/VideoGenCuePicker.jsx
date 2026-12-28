@@ -28,7 +28,7 @@ function CueGroup({ group, cues, onChange, mode }) {
         id={selectId}
         value={pick?.id || ''}
         onChange={(e) => choose(e.target.value)}
-        className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+        className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent"
       >
         <option value="">None</option>
         {options.map((cue) => <option key={cue.id} value={cue.id}>{cue.label}</option>)}
@@ -39,7 +39,7 @@ function CueGroup({ group, cues, onChange, mode }) {
           value={pick.text}
           onChange={(e) => edit(e.target.value)}
           rows={2}
-          className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-port-accent"
+          className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-xs text-white focus:outline-hidden focus:border-port-accent"
         />
       )}
       {withheld && textOnlyByDefault && (

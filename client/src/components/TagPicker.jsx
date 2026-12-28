@@ -164,7 +164,7 @@ export default function TagPicker({
           placeholder={value.length >= maxTags ? `Max ${maxTags} tags` : placeholder}
           disabled={value.length >= maxTags}
           maxLength={maxTagChars}
-          className="flex-1 min-w-[8ch] bg-transparent text-white text-sm focus:outline-none disabled:opacity-50"
+          className="flex-1 min-w-[8ch] bg-transparent text-white text-sm focus:outline-hidden disabled:opacity-50"
         />
       </div>
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>

@@ -13,7 +13,7 @@
 // through `className` (and any other passthrough props), so each caller keeps
 // its own frame. (Focus is deliberately NOT baked in: a shared primitive that
 // silently strips the focus outline is an a11y footgun — a full-bleed host like
-// WorkEditor opts into `focus:outline-none`, while a bordered field keeps the
+// WorkEditor opts into `focus:outline-hidden`, while a bordered field keeps the
 // browser default unless it supplies its own ring.)
 
 const DEFAULT_PLACEHOLDER = 'Start writing… Use # Chapter, ## Scene, ### Beat headings to outline.';

@@ -3,7 +3,7 @@ import HostedClipFields from './HostedClipFields.jsx';
 import { hostedVideoClipOptions } from '../../lib/hostedVideoClipOptions.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, GOOGLE_VIDEO_MODELS } from '../../lib/googleVideoModels.js';
 
-const SELECT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+const SELECT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
 /** `clip` is the form's Veo picks (`{ modelId, duration, resolution, generateAudio }`); `setClip` patches them. */
 export default function GoogleVideoSettings({ googleModel, clip, setClip, width, height, handleResolutionChange }) {

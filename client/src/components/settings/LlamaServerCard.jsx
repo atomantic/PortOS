@@ -538,7 +538,7 @@ export default function LlamaServerCard({
                   aria-label="Preset"
                   onChange={(e) => handlePresetSelect(e.target.value)}
                   value={llamaPresetId}
-                  className="bg-port-card border border-port-border rounded px-2 py-1 text-xs text-port-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
+                  className="bg-port-card border border-port-border rounded px-2 py-1 text-xs text-port-accent focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent"
                 >
                   {specPresets.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -559,7 +559,7 @@ export default function LlamaServerCard({
                 value={llamaForm.model}
                 onChange={(e) => setLlamaField('model', e.target.value)}
                 placeholder={activeSpecPreset?.model?.path || 'models/your-target-Q4_K_M.gguf'}
-                className="w-full bg-port-card border border-port-border rounded px-2.5 py-1.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-port-accent"
+                className="w-full bg-port-card border border-port-border rounded px-2.5 py-1.5 text-xs text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent"
               />
             </FormField>
             <FormField label="Draft Model (Optional)" labelClassName="text-[11px] text-gray-400 block mb-1">
@@ -570,7 +570,7 @@ export default function LlamaServerCard({
                 value={llamaForm.draftModel}
                 onChange={(e) => setLlamaField('draftModel', e.target.value)}
                 placeholder={activeSpecPreset?.draftModel?.path || 'models/your-drafter.gguf'}
-                className="w-full bg-port-card border border-port-border rounded px-2.5 py-1.5 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-port-accent"
+                className="w-full bg-port-card border border-port-border rounded px-2.5 py-1.5 text-xs text-white placeholder-gray-600 focus:outline-hidden focus:border-port-accent"
               />
             </FormField>
           </div>
