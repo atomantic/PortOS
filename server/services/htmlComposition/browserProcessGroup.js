@@ -95,6 +95,8 @@ export function signalBrowserProcessGroup(pgid, signal, state, phase) {
 // macOS refuses a group signal with EPERM once every member is exiting or a
 // zombie, which on a loaded host can outlast the deadline (#18434). So EPERM is a
 // real refusal only if a later observation still finds a live member.
+// A stalled event loop can burn the whole deadline without one conclusive look,
+// so only a listing started after it, with the full budget again, convicts.
 export async function drainBrowserProcessGroup(pgid, deadline, graceMs, state = { error: 'none' }) {
   const failure = (code, message) => {
     const signalError = state.error === 'none' ? 'none' : safeCode(state.error);
@@ -110,15 +112,17 @@ export async function drainBrowserProcessGroup(pgid, deadline, graceMs, state = 
   let termAt = termRefused() ? performance.now() : undefined;
   let killed = false;
   let refusalConfirmed = false;
+  const budget = Math.max(1, Math.floor(deadline - performance.now()));
   while (true) {
     const remaining = Math.floor(deadline - performance.now());
-    if (remaining <= 0) throw deadlineFailure();
+    const lastLook = remaining <= 0;
     let members;
-    try { members = await liveMembers(pgid, remaining); }
-    catch {
-      throw performance.now() >= deadline
-        ? deadlineFailure()
-        : failure('GROUP_OBSERVATION_FAILED', 'Composition browser group observation failed');
+    try { members = await liveMembers(pgid, lastLook ? budget : remaining); }
+    catch (error) {
+      if (lastLook) throw deadlineFailure();
+      // A timed-out listing observed nothing. Its timer can fire just ahead of the deadline.
+      if (error?.killed || performance.now() >= deadline) continue;
+      throw failure('GROUP_OBSERVATION_FAILED', 'Composition browser group observation failed');
     }
     if (!members.length) {
       if (state.error !== 'none' && (refusalConfirmed || state.error !== 'EPERM')) {
@@ -132,8 +136,9 @@ export async function drainBrowserProcessGroup(pgid, deadline, graceMs, state = 
       throw failure('GROUP_IDENTITY_CHANGED', 'Composition browser group identity changed');
     }
     refusalConfirmed = state.error !== 'none';
-    const signal = termAt === undefined ? 'SIGTERM'
-      : !killed && performance.now() - termAt >= graceMs ? 'SIGKILL' : null;
+    // A survivor of the last look is killed before failing, whatever grace is left.
+    const signal = termAt === undefined && !lastLook ? 'SIGTERM'
+      : !killed && (lastLook || performance.now() - termAt >= graceMs) ? 'SIGKILL' : null;
     const recoveringTermRefusal = signal === 'SIGKILL' && termRefused();
     if (signal && (state.error === 'none' || recoveringTermRefusal)) {
       if (recoveringTermRefusal) {
@@ -145,6 +150,7 @@ export async function drainBrowserProcessGroup(pgid, deadline, graceMs, state = 
       if (termAt === undefined) termAt = performance.now();
       else killed = true;
     }
+    if (lastLook) throw deadlineFailure();
     await new Promise(resolve => setTimeout(resolve, Math.min(25, Math.max(1, deadline - performance.now()))));
   }
 }
