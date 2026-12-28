@@ -1206,13 +1206,13 @@ describe('fableLoom production service', () => {
     const clipBatch = { videoMode: 'runway', assetTypes: ['video_entry'], nodeIds: ['node-1'] };
     const queuedClips = () => queueMocks.enqueueJob.mock.calls.filter(([job]) => job.kind === 'video');
     let loom;
-    async function failClip({ accepted = true } = {}) {
+    async function failClip({ accepted = true, videoMode = 'runway' } = {}) {
       loom = structuredClone(sampleLoom);
       loom.episodes[0].nodes.forEach((node) => { node.image = 'example-frame.png'; });
       loom.episodes[0].nodes[0].shot = { durationSeconds: 5 };
       records.getLoom.mockImplementation(async () => structuredClone(loom));
-      settingsMocks.getSettings.mockResolvedValue({ videoGen: { runway: { apiKey: 'example-key' } } });
-      const run = await startEpisodeProductionBatch('loom-1', 'ep-1', clipBatch);
+      settingsMocks.getSettings.mockResolvedValue({ videoGen: { [videoMode]: { apiKey: 'example-key' } } });
+      const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { ...clipBatch, videoMode });
       await vi.waitFor(() => expect(queuedClips()).toHaveLength(1));
       const job = { id: 'job-1', status: 'failed', ...queuedClips()[0][0], ...(accepted ? { remoteRequest: { request: {}, meta: {} } } : {}) };
       queueMocks.listJobs.mockReturnValue([job]);
@@ -1229,6 +1229,24 @@ describe('fableLoom production service', () => {
       expect(queueMocks.checkRemoteRequestAgain).toHaveBeenCalledExactlyOnceWith('job-1');
       await finishBatch(run);
       expect(queuedClips()).toHaveLength(1);
+    });
+
+    it.each([5, 8])('resumes a collectable Reactor clip when the requested length is %is', async (seconds) => {
+      const failed = await failClip({ videoMode: 'reactor' });
+      expect(queuedClips()[0][0].params).toMatchObject({ mode: 'reactor', seconds: 5.167 });
+      loom.episodes[0].nodes[0].shot.durationSeconds = seconds;
+      const run = resumeEpisodeProductionBatch(failed.id);
+      await vi.waitFor(() => expect(run.summary.queued).toBe(1));
+
+      if (seconds === 5) {
+        expect(queueMocks.checkRemoteRequestAgain).toHaveBeenCalledExactlyOnceWith('job-1');
+        expect(queuedClips()).toHaveLength(1);
+      } else {
+        expect(queueMocks.checkRemoteRequestAgain).not.toHaveBeenCalled();
+        expect(queuedClips()).toHaveLength(2);
+        expect(queuedClips()[1][0].params).toMatchObject({ mode: 'reactor', seconds });
+      }
+      await finishBatch(run);
     });
 
     it.each(['the prompt changed', 'the start image changed', 'the shot got another length', 'the job has no open request'])('is rendered again when %s', async (reason) => {

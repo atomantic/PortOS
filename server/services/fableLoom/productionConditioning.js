@@ -113,7 +113,7 @@ export function collectableClipJobId({ loomId, episodeId }, assetId, params) {
     return tag?.loomId === loomId && tag.episodeId === episodeId && canCheckAgain(entry) && jobAssetId(entry) === assetId;
   });
   // The length and the frame size are part of what was asked for, and the prompt names neither without a universe.
-  const same = job && ['prompt', 'sourceImagePath', 'mode', 'duration', 'width', 'height'].every((key) => (job.params[key] || null) === (params[key] || null));
+  const same = job && ['prompt', 'sourceImagePath', 'mode', 'duration', 'seconds', 'width', 'height'].every((key) => (job.params[key] || null) === (params[key] || null));
   return same ? job.id : null;
 }
 
