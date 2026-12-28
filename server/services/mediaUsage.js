@@ -72,7 +72,8 @@ const filmTakeRole = (path, data, id) => {
   if (path[0] === 'posterFile') return { role: 'Poster' };
   const shot = path[0] === 'shots' && path[2] === 'file' ? data.shots?.[path[1]] : null;
   if (typeof shot?.shotId !== 'string') return null;
-  const role = `Shot ${shot.shotId} take${shot.earlier ? ' (earlier version)' : ''}`;
+  const name = shot.credits ? `Credits ${shot.credits}` : `Shot ${shot.shotId} take`;
+  const role = `${name}${shot.earlier ? ' (earlier version)' : ''}`;
   // An earlier version's shot may no longer exist in the active script, so it links to the film.
   return { role, href: shot.earlier ? null : `/film/${enc(id)}/shot/${enc(shot.shotId)}`, ...(shot.spare ? { spare: true } : {}) };
 };

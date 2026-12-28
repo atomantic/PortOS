@@ -103,6 +103,22 @@ describe.skipIf(!ready)('Film take media usage on PostgreSQL', () => {
     await expect(assertMediaDeletable('image:never-used.png')).resolves.toBeUndefined();
   });
 
+  it('refuses to delete a picture only a credits card of an earlier version uses', async () => {
+    const title = `Usage ${randomUUID()}`;
+    const work = await createWork({ title, kind: 'screenplay' });
+    workIds.push(work.id);
+    const image = `backdrop-${randomUUID()}.png`;
+    const card = encodeURIComponent(JSON.stringify({ credits: { enabled: true, title: 'End', backgroundImageId: image }, artworkImageId: null }));
+    await saveDraftBody(work.id, `[[SHOT s1 4s]]\n[[CREDITS ${card}]]\n`);
+    const snapshot = await snapshotDraft(work.id, { label: 'Draft 2' });
+    await setActiveDraft(work.id, snapshot.drafts.at(-1).id);
+    await saveDraftBody(work.id, '[[SHOT s1 4s]]\nNo card.\n');
+    await expect(assertMediaDeletable(`image:${image}`)).rejects.toMatchObject({
+      status: 409, code: 'MEDIA_IN_USE',
+      context: { usages: [expect.objectContaining({ source: 'film', title, role: 'Credits background (earlier version)' })] },
+    });
+  });
+
   it('keeps a take that only an earlier version lists in use after the active version changes', async () => {
     const work = await createWork({ title: `Usage ${randomUUID()}`, kind: 'screenplay' });
     workIds.push(work.id);
