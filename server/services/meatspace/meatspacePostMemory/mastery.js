@@ -58,6 +58,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const DELAYED_RECALL_MIN_INTERVAL_MS = DAY_MS;
 
 const CREDIT_PRECISION = 10000;
+const ACCURACY_PRECISION = 1e12;
+const ACCURACY_EPSILON = 1e-12;
 
 function clampCredit(value) {
   if (typeof value === 'number') {
@@ -68,6 +70,21 @@ function clampCredit(value) {
 
 function roundCredit(value) {
   return Math.round(value * CREDIT_PRECISION) / CREDIT_PRECISION;
+}
+
+/**
+ * Normalize a derived accuracy/credit ratio so IEEE 754 sum/division noise
+ * (e.g. `(0.7 + 0.8 + 0.9) / 3 === 0.7999999999999999`) snaps back to the
+ * exact rational boundary without promoting genuinely sub-threshold values.
+ */
+export function normalizeAccuracy(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * ACCURACY_PRECISION) / ACCURACY_PRECISION;
+}
+
+/** Floating-point-safe `accuracy >= threshold` check for mastery and spot-check gates. */
+export function meetsAccuracyThreshold(accuracy, threshold = MASTERY_TARGET_ACCURACY) {
+  return Number.isFinite(accuracy) && accuracy + ACCURACY_EPSILON >= threshold;
 }
 
 /**
@@ -82,6 +99,13 @@ export function unhintedRecallCredit(result) {
     return Math.max(0, Math.min(1, result.wordCredit));
   }
   return result.correct ? 1 : 0;
+}
+
+/** Normalized mean unhinted recall credit across a batch of memory questions/results. */
+export function meanUnhintedRecallCredit(results) {
+  if (!Array.isArray(results) || !results.length) return 0;
+  const creditSum = results.reduce((sum, result) => sum + unhintedRecallCredit(result), 0);
+  return normalizeAccuracy(creditSum / results.length);
 }
 
 /** Push a per-attempt credit (0..1) or correctness flag onto a mastery stat's rolling window. */
@@ -104,18 +128,18 @@ export function windowedAccuracy(stat) {
   if (Array.isArray(stat?.recent) && stat.recent.length) {
     const attempts = stat.recent.length;
     const correct = stat.recent.reduce((sum, r) => sum + clampCredit(r), 0);
-    return { attempts, accuracy: attempts ? correct / attempts : 0 };
+    return { attempts, accuracy: attempts ? normalizeAccuracy(correct / attempts) : 0 };
   }
   const attempts = Number.isFinite(stat?.attempts) ? stat.attempts : 0;
   const correct = Number.isFinite(stat?.correct) ? stat.correct : 0;
-  return { attempts, accuracy: attempts ? correct / attempts : 0 };
+  return { attempts, accuracy: attempts ? normalizeAccuracy(correct / attempts) : 0 };
 }
 
 /** True when a mastery stat clears the windowed gate (≥3 recent attempts, ≥0.8). */
 export function isStatMastered(stat) {
   if (typeof stat?.masteredAt === 'string') return true;
   const { attempts, accuracy } = windowedAccuracy(stat);
-  return attempts >= MASTERY_MIN_ATTEMPTS && accuracy >= MASTERY_TARGET_ACCURACY;
+  return attempts >= MASTERY_MIN_ATTEMPTS && meetsAccuracyThreshold(accuracy, MASTERY_TARGET_ACCURACY);
 }
 
 /** Freeze a fact once it has cleared the mastery gate. */
@@ -440,9 +464,11 @@ export function getChunkMasteryOrder(item) {
   const chunks = item.content?.chunks || [];
   return chunks.map(chunk => {
     const stats = item.mastery?.chunks?.[chunk.id];
-    const accuracy = stats?.attempts > 0 ? stats.correct / stats.attempts : 0;
+    const accuracy = stats?.attempts > 0 ? normalizeAccuracy(stats.correct / stats.attempts) : 0;
     // Hint level: 0 = full hints, 1 = partial, 2 = minimal, 3 = no hints
-    const hintLevel = accuracy >= 0.9 ? 3 : accuracy >= 0.7 ? 2 : accuracy >= 0.4 ? 1 : 0;
+    const hintLevel = meetsAccuracyThreshold(accuracy, 0.9) ? 3
+      : meetsAccuracyThreshold(accuracy, 0.7) ? 2
+      : meetsAccuracyThreshold(accuracy, 0.4) ? 1 : 0;
     return {
       ...chunk,
       accuracy: Math.round(accuracy * 100),

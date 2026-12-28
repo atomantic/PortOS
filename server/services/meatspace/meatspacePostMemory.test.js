@@ -2307,4 +2307,174 @@ describe('fractional wordCredit propagation into SRS, chunk mastery, and delayed
     expect(written.mastery.recallChecks[0]).toEqual({ at: now.toISOString(), correct: 1, total: 1 });
     expect(summarizeDelayedRecall([written], now)).toEqual({ reviews: 1, recallPct: 100 });
   });
+
+  it('handles exact 80% vs strictly-below chunk mastery boundaries despite IEEE 754 drift', async () => {
+    // Raw (0.7 + 0.8 + 0.9) / 3 === 0.7999999999999999 in IEEE 754.
+    expect(windowedAccuracy({ recent: [0.7, 0.8, 0.9] })).toEqual({ attempts: 3, accuracy: 0.8 });
+    expect(isStatMastered({ recent: [0.7, 0.8, 0.9] })).toBe(true);
+    expect(isStatMastered({ recent: [0.6, 0.9, 0.9] })).toBe(true);
+    expect(isStatMastered({ attempts: 3, correct: 2.4 })).toBe(true);
+
+    // Strictly below 80% must remain unmastered.
+    expect(isStatMastered({ recent: [0.7, 0.8, 0.8999] })).toBe(false);
+    expect(isStatMastered({ recent: [0.799999, 0.8, 0.8] })).toBe(false);
+    expect(isStatMastered({ attempts: 3, correct: 2.3999 })).toBe(false);
+
+    // End-to-end 3-attempt progression via applySessionToMemoryItems.
+    const runThreeCredits = async (credits) => {
+      let items = [seedPoem()];
+      readJSONFile.mockImplementation(async () => ({ items: structuredClone(items) }));
+      atomicWrite.mockImplementation(async (_path, data) => { items = structuredClone(data.items); });
+      try {
+        for (let i = 0; i < credits.length; i++) {
+          await applySessionToMemoryItems([{
+            type: 'memory-sequence',
+            memoryItemId: 'partial-poem',
+            questions: [{ chunkId: 'verse-1', correct: false, wordCredit: credits[i] }],
+          }], new Date(now.getTime() + i * 24 * 60 * 60 * 1000));
+        }
+        return items.find(i => i.id === 'partial-poem').mastery.chunks['verse-1'];
+      } finally {
+        readJSONFile.mockResolvedValue({ items: [] });
+        atomicWrite.mockResolvedValue(undefined);
+      }
+    };
+
+    const exactChunk = await runThreeCredits([0.7, 0.8, 0.9]);
+    expect(exactChunk.correct).toBe(2.4);
+    expect(windowedAccuracy(exactChunk)).toEqual({ attempts: 3, accuracy: 0.8 });
+    expect(isStatMastered(exactChunk)).toBe(true);
+    expect(exactChunk.masteredAt).toEqual(expect.any(String));
+
+    const belowChunk = await runThreeCredits([0.7, 0.8, 0.8999]);
+    expect(belowChunk.correct).toBe(2.3999);
+    expect(isStatMastered(belowChunk)).toBe(false);
+    expect(belowChunk.masteredAt).toBeUndefined();
+  });
+
+  it('handles exact vs strictly-below SRS ratio boundaries despite IEEE 754 drift', async () => {
+    // Raw (0.1 + 0.1 + 0.7 + 0.7 + 0.7 + 0.7) / 6 === 0.49999999999999994 (exact 50% -> quality 3).
+    readJSONFile.mockResolvedValueOnce({ items: [seedPoem()] });
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'partial-poem',
+      questions: [0.1, 0.1, 0.7, 0.7, 0.7, 0.7].map(wordCredit => ({
+        chunkId: 'verse-1',
+        correct: false,
+        wordCredit,
+      })),
+    }], now);
+    const exactPass = atomicWrite.mock.calls.at(-1)[1].items.find(i => i.id === 'partial-poem');
+    expect(exactPass.schedule.intervalDays).toBe(1);
+
+    // Strictly below 50% -> quality 2 -> interval stays 0.
+    readJSONFile.mockResolvedValueOnce({ items: [seedPoem()] });
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'partial-poem',
+      questions: [0.1, 0.1, 0.7, 0.7, 0.7, 0.6999].map(wordCredit => ({
+        chunkId: 'verse-1',
+        correct: false,
+        wordCredit,
+      })),
+    }], now);
+    const belowPass = atomicWrite.mock.calls.at(-1)[1].items.find(i => i.id === 'partial-poem');
+    expect(belowPass.schedule.intervalDays).toBe(0);
+
+    // Raw (0.7 + 0.7 + 0.7) / 3 === 0.6999999999999998 (exact 70% -> quality 4 -> neutral ease).
+    readJSONFile.mockResolvedValueOnce({ items: [seedPoem()] });
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'partial-poem',
+      questions: [0.7, 0.7, 0.7].map(wordCredit => ({
+        chunkId: 'verse-1',
+        correct: false,
+        wordCredit,
+      })),
+    }], now);
+    const exactQ4 = atomicWrite.mock.calls.at(-1)[1].items.find(i => i.id === 'partial-poem');
+    expect(exactQ4.schedule.intervalDays).toBe(1);
+    expect(exactQ4.schedule.ease).toBe(DEFAULT_EASE);
+
+    // Strictly below 70% -> quality 3 -> ease penalty applied.
+    readJSONFile.mockResolvedValueOnce({ items: [seedPoem()] });
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'partial-poem',
+      questions: [0.7, 0.7, 0.6999].map(wordCredit => ({
+        chunkId: 'verse-1',
+        correct: false,
+        wordCredit,
+      })),
+    }], now);
+    const belowQ4 = atomicWrite.mock.calls.at(-1)[1].items.find(i => i.id === 'partial-poem');
+    expect(belowQ4.schedule.intervalDays).toBe(1);
+    expect(belowQ4.schedule.ease).toBeLessThan(DEFAULT_EASE);
+  });
+
+  it('handles exact 80% vs strictly-below delayed spot-check boundaries despite IEEE 754 drift', async () => {
+    const masteredAt = '2026-11-01T00:00:00.000Z';
+    const dueSpotCheckAt = '2026-12-25T00:00:00.000Z';
+    const seedMasteredSpotCheckDue = () => {
+      const item = seedPoem();
+      item.schedule = { ease: DEFAULT_EASE, intervalDays: 54, nextReview: dueSpotCheckAt, lastReviewed: masteredAt };
+      item.mastery = {
+        overallPct: 100,
+        chunks: {
+          'verse-1': {
+            correct: 3,
+            attempts: 3,
+            recent: [1, 1, 1],
+            lastPracticed: masteredAt,
+            masteredAt,
+            masterySource: 'verified',
+          },
+        },
+        elements: {},
+        retention: {
+          status: 'mastered',
+          masteredAt,
+          spotCheckAt: dueSpotCheckAt,
+          spotCheckCompletedAt: null,
+          lapsedAt: null,
+        },
+      };
+      return item;
+    };
+
+    // Exact 80% via [0.7, 0.8, 0.9] must pass the spot-check and preserve mastery.
+    readJSONFile.mockResolvedValueOnce({ items: [seedMasteredSpotCheckDue()] });
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'partial-poem',
+      questions: [0.7, 0.8, 0.9].map(wordCredit => ({
+        chunkId: 'verse-1',
+        correct: false,
+        wordCredit,
+      })),
+    }], now);
+    const passed = atomicWrite.mock.calls.at(-1)[1].items.find(i => i.id === 'partial-poem');
+    expect(passed.mastery.retention.status).toBe('mastered');
+    expect(passed.mastery.retention.spotCheckCompletedAt).toBe(now.toISOString());
+    expect(passed.mastery.chunks['verse-1'].masteredAt).toBe(masteredAt);
+    expect(passed.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 2.4, total: 3 }]);
+    expect(summarizeDelayedRecall([passed], now)).toEqual({ reviews: 1, recallPct: 80 });
+
+    // Strictly below 80% via [0.7, 0.8, 0.8999] must fail the spot-check and lapse.
+    readJSONFile.mockResolvedValueOnce({ items: [seedMasteredSpotCheckDue()] });
+    await applySessionToMemoryItems([{
+      type: 'memory-sequence',
+      memoryItemId: 'partial-poem',
+      questions: [0.7, 0.8, 0.8999].map(wordCredit => ({
+        chunkId: 'verse-1',
+        correct: false,
+        wordCredit,
+      })),
+    }], now);
+    const failed = atomicWrite.mock.calls.at(-1)[1].items.find(i => i.id === 'partial-poem');
+    expect(failed.mastery.retention.status).toBe('lapsed');
+    expect(failed.schedule.intervalDays).toBe(0);
+    expect(failed.mastery.chunks['verse-1'].masteredAt).toBeUndefined();
+    expect(failed.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 2.3999, total: 3 }]);
+  });
 });

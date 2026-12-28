@@ -16,6 +16,9 @@ import {
   expandMemoryQuestionResults,
   isMemoryItemDue,
   isMemorySpotCheckDue,
+  meanUnhintedRecallCredit,
+  meetsAccuracyThreshold,
+  normalizeAccuracy,
   preserveStatMastery,
   promoteCompletedMastery,
   pushRecent,
@@ -306,8 +309,9 @@ async function advanceScheduleFromSessionLocked(memoryItemId, ratio, now, timezo
 // single core guarantees the consolidated one-pass path produces byte-identical
 // schedule results to the legacy per-task path.
 function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
+  const normalizedRatio = normalizeAccuracy(ratio);
   if (isMemorySpotCheckDue(item, now)) {
-    if (ratio >= MASTERY_TARGET_ACCURACY) completeSpotCheck(item, now);
+    if (meetsAccuracyThreshold(normalizedRatio, MASTERY_TARGET_ACCURACY)) completeSpotCheck(item, now);
     else resumeTrainingAfterFailedSpotCheck(item, now);
     item.updatedAt = now.toISOString();
     return item.schedule;
@@ -316,7 +320,7 @@ function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
     item.updatedAt = now.toISOString();
     return item.schedule;
   }
-  const advanced = advanceSchedule(item.schedule, ratio, now);
+  const advanced = advanceSchedule(item.schedule, normalizedRatio, now);
   item.schedule = mergeScheduleAdvance(item.schedule, advanced, now, timezone);
   item.updatedAt = now.toISOString();
   return item.schedule;
@@ -327,10 +331,9 @@ function applyScheduleAdvanceToItem(item, ratio, now, timezone) {
 // applyScheduleAdvanceToItem above.
 function applyMasteryMergeToItem(item, questions, now) {
   const nowIso = now.toISOString();
-  const creditSum = questions.reduce((sum, q) => sum + unhintedRecallCredit(q), 0);
-  const ratio = questions.length ? creditSum / questions.length : 0;
+  const ratio = meanUnhintedRecallCredit(questions);
   const spotCheckDue = isMemorySpotCheckDue(item, now);
-  if (spotCheckDue && ratio < MASTERY_TARGET_ACCURACY) {
+  if (spotCheckDue && !meetsAccuracyThreshold(ratio, MASTERY_TARGET_ACCURACY)) {
     resumeTrainingAfterFailedSpotCheck(item, now);
   }
   for (const q of questions) {
@@ -352,7 +355,7 @@ function applyMasteryMergeToItem(item, questions, now) {
   }
 
   item.mastery.overallPct = computeOverallMastery(item);
-  if (spotCheckDue && ratio >= MASTERY_TARGET_ACCURACY) {
+  if (spotCheckDue && meetsAccuracyThreshold(ratio, MASTERY_TARGET_ACCURACY)) {
     completeSpotCheck(item, now);
   } else if (!spotCheckDue && promoteCompletedMastery(item, now)) {
     item.mastery.overallPct = computeOverallMastery(item);
@@ -428,9 +431,7 @@ async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
     const item = items.find(i => i.id === task.memoryItemId);
     if (!item) continue;
     const questions = expandMemoryQuestionResults(task.questions);
-    const total = questions.length;
-    const creditSum = questions.reduce((sum, q) => sum + unhintedRecallCredit(q), 0);
-    const ratio = total ? creditSum / total : 0;
+    const ratio = meanUnhintedRecallCredit(questions);
     if (isMemorySpotCheckDue(item, now)) {
       recordRecallCheck(item, questions, now);
     } else if (isMemoryItemDue(item, now)) {
