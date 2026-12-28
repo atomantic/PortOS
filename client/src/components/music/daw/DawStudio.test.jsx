@@ -7,8 +7,7 @@ import { Link, MemoryRouter, Route, Routes, useLocation } from '../../../lib/rou
 import DawStudio from './DawStudio';
 import {
   bounceDawSession, createDawSession, deleteDawSession, getDawSession, importDawBundle, importDawTrack,
-  listDawProjects, listDawSessions, openDawTrackProject, patchDawSession,
-} from '../../../services/apiDaw.js';
+  listDawProjects, listDawSessions, openDawTrackProject, patchDawSession, trustImportedDawSource } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
 import {
   createTrack, deleteTrack, getTrack, listMusicLibrary, saveSuperColliderTake, updateTrack, uploadTrackAudio,
@@ -24,7 +23,7 @@ vi.mock('../../../services/apiDaw.js', () => ({
   listDawSessions: vi.fn(async () => []),
   listDawProjects: vi.fn(async () => ({ sessions: await listDawSessions(), library: [] })),
   openDawTrackProject: vi.fn(), getDawSession: vi.fn(), createDawSession: vi.fn(), patchDawSession: vi.fn(),
-  deleteDawSession: vi.fn(), importDawBundle: vi.fn(), importDawTrack: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
+  deleteDawSession: vi.fn(), importDawBundle: vi.fn(), importDawTrack: vi.fn(), trustImportedDawSource: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
   dawBounceEventsUrl: (jobId) => `/api/daw/bounces/${jobId}/events`,
 }));
 vi.mock('../../../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
@@ -422,6 +421,29 @@ describe('<DawStudio>', () => {
     expect(await screen.findByRole('region', { name: 'Lane inspector' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Synth studio' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Import .mid')).not.toBeInTheDocument();
+  });
+
+  it('compiles imported Synth source only after the reviewed trust action, and undo keeps it trusted', async () => {
+    const imported = { ...session(), revision: 1, importedCodeInert: true, bundleImport: { archiveSha256: 'a'.repeat(64) }, lanes: [{
+      ...session().lanes[0], kind: 'synth', synthSource: 'export default 1;', clips: [],
+    }] };
+    getDawSession.mockResolvedValue(imported);
+    trustImportedDawSource.mockResolvedValue({ ...imported, revision: 2, importedCodeInert: false });
+    patchDawSession.mockImplementation(async (_id, body) => ({ ...imported, ...body, importedCodeInert: false, revision: 3 }));
+    renderAt(`/music/daw/${SESSION_ID}`);
+
+    const trust = await screen.findByRole('button', { name: 'Trust imported source' });
+    expect(trust).toBeDisabled();
+    expect(compiler.compile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I reviewed this source/ }));
+    fireEvent.click(trust);
+
+    await waitFor(() => expect(compiler.compile).toHaveBeenCalledWith('export default 1;'));
+    expect(trustImportedDawSource).toHaveBeenCalledWith(SESSION_ID, { silent: true });
+    expect(screen.queryByRole('button', { name: 'Trust imported source' })).not.toBeInTheDocument();
+    expect(engine.current.start).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByRole('button', { name: 'Trust imported source' })).not.toBeInTheDocument();
   });
 
   it('keeps the SuperCollider writer and render disabled for imported sessions', async () => {
