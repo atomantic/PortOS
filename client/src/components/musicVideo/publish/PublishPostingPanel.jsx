@@ -1,3 +1,4 @@
+import { isYoutubeVideoUrl } from '../../../lib/youtubeUrl.js';
 import { activeTrackSunoUrl } from '../../../../../server/lib/sunoSong.js';
 import { releaseLinkUrl } from '../../../../../server/lib/musicVideo/musicVideoCrossLinks.js';
 import useTrackRecord from '../../../hooks/useTrackRecord.js';
@@ -434,18 +435,22 @@ function PostFeedback({ idFor, label, post, onSave }) {
  * mark the platform done without a link (a DistroKid upload has none until the
  * stores go live).
  */
-function ManualLink({ idFor, label, placeholder, onSave, hideMarkDone = false }) {
-  const [url, setUrl] = useState('');
-  const valid = /^https?:\/\/\S+$/.test(url.trim());
+function ManualLink({ idFor, target, label, placeholder, onSave, posted }) {
+  const saved = posted?.url || '';
+  const [url, setUrl] = useState(saved);
+  const link = url.trim();
+  const wrongVideo = (target === 'youtube' || target === 'shorts') && link && !isYoutubeVideoUrl(link);
+  const valid = /^https?:\/\/\S+$/.test(link) && !wrongVideo && link !== saved;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input id={idFor('manual-url')} aria-label={`Link to the ${label} post`} value={url} placeholder={placeholder || 'Posted it? Paste the link to the post'}
         onChange={(e) => setUrl(e.target.value)} className={`${inputCls} basis-full sm:basis-auto sm:flex-1 min-w-0`} />
-      <button type="button" disabled={!valid} onClick={() => onSave({ url: url.trim() }).then((post) => { if (post) setUrl(''); })}
+      <button type="button" disabled={!valid} onClick={() => onSave({ url: link }).then((post) => { if (post && !saved) setUrl(''); })}
         className="flex items-center gap-1 border border-port-border disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
-        <LinkIcon size={12} /> Record
+        <LinkIcon size={12} /> {saved ? 'Update link' : 'Record'}
       </button>
-      {!hideMarkDone && (
+      {wrongVideo && <p role="alert" className="basis-full text-xs text-port-warning">Paste a YouTube video link for this post.</p>}
+      {!posted && (
         <button type="button" aria-label={`Mark ${label} done`} onClick={() => onSave({ posted: true })}
           className="flex items-center gap-1 border border-port-border rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
           <Check size={12} /> Mark done
@@ -710,7 +715,7 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, c
       {posted && (
         <>
           <PostFeedback key={posted.url || 'post'} idFor={idFor} label={label} post={posted} onSave={(body) => publishing.recordPost(target, body)} />
-          {!posted.url && <ManualLink idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={(body) => publishing.recordPost(target, body)} hideMarkDone />}
+          <ManualLink key={posted.url || 'empty'} posted={posted} target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={(body) => publishing.recordPost(target, body)} />
           <UndoDone label={label} onUndo={() => publishing.removePost?.(target)} />
         </>
       )}
@@ -733,7 +738,7 @@ function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl, c
         </div>
       )}
       <PostPreview label={label} preview={preview} />
-      {!posted && <ManualLink idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={(body) => publishing.recordPost(target, body)} />}
+      {!posted && <ManualLink target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={(body) => publishing.recordPost(target, body)} />}
       {busy === 'prepare' && (
         <p role="status" className="text-[11px] text-port-text-muted">{publishing.progress?.[target] || 'Filling in the PortOS Browser…'}</p>
       )}
