@@ -226,6 +226,22 @@ describe('buildPublishPayload (#9282)', () => {
     expect(off.description).not.toContain('x.com');
   });
 
+  it('sets a Suno Hook window in song time when the final has a cold open', () => {
+    const songUrl = 'https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc';
+    const hook = (startSec, options = { leadSec: 12 }) => buildPublishPayload('sunoHook', {
+      ...project({ exports: [{ kind: 'vertical-9x16', filename: 'v.mp4', startSec, endSec: startSec + 30 }] }, []),
+      audioAnalysis: { durationSec: 180 },
+    }, { songUrl, ...options }).startSec;
+    expect(hook(42)).toBe(30);
+    expect(hook(12)).toBe(0);
+    expect(hook(127)).toBe(115);
+    expect(() => hook(0)).toThrow('This cut opens before the song. Choose Hook slice or Song only and rebuild the publishing kit.');
+    expect(hook(42, {})).toBe(42);
+    const base = { scenes: [], audioAnalysis: { durationSec: 180 } };
+    const review = { ...base, publishKit: kit(), excerpts: [{ status: 'complete', aspect: '9:16', filename: 'cut.mp4', startSec: 42, endSec: 62, dependencies: captureMusicVideoEvidence(base, { startSec: 42, endSec: 62 }) }] };
+    expect(buildPublishPayload('sunoHook', review, { songUrl, leadSec: 12 })).toEqual(buildPublishPayload('sunoHook', review, { songUrl }));
+  });
+
   it('rejects an unknown target', () => {
     expect(() => buildPublishPayload('myspace', project())).toThrow(expect.objectContaining({ status: 400 }));
   });

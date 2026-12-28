@@ -26,6 +26,7 @@ vi.mock('../../../lib/ffmpeg.js', async (importOriginal) => ({
 }));
 
 const { PATHS } = await import('../../../lib/paths.js');
+const { saveHistory } = await import('../../videoGen/history.js');
 const { createTrack, updateTrack } = await import('../../tracks/index.js');
 const projects = await import('../projects/projects.js');
 const { preparePublishDraft, previewPublishPost, discardPublishDraft, listPublishDrafts, recordPublishPost, removePublishPost, prepareCrossLinkEdit, setPublishCrossLinks } = await import('./index.js');
@@ -142,6 +143,27 @@ describe('publish drafts (#9282)', () => {
     })).rejects.toMatchObject({ status: 422, message: expect.stringMatching(/latest Suno Hook window start 3:18/) });
     expect(connect).not.toHaveBeenCalled();
     expect(hook.prepare).not.toHaveBeenCalled();
+  });
+
+  it("reads the final's cold open from its history entry for the Hook window, not from the request", async () => {
+    const { id } = await projects.createProject({ name: 'Synthetic cold open' });
+    await saveHistory([{ id: 'cold-open-final', songStartSec: 12 }]);
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, 'cold-open.mp4'), 'x');
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current,
+      renderHistoryId: 'cold-open-final', audioAnalysis: { durationSec: 180 }, publishKit: {
+        links: { song: 'https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc' },
+        master: { renderHistoryId: 'cold-open-final' },
+        exports: [{ kind: 'vertical-9x16', filename: 'cold-open.mp4', startSec: 127, endSec: 157 }],
+      },
+    } }));
+    const { connect } = fakeBrowser();
+    const hook = adapter({ label: 'Suno Hook' });
+    const deps = { connect, readSongTitle: async () => '', adapters: { sunoHook: hook }, platforms: { sunoHook: { enabled: true, account: null } } };
+    await expect(previewPublishPost(id, 'sunoHook', { leadSec: 0 }, deps)).resolves.toMatchObject({ ready: true });
+    const draft = await preparePublishDraft(id, 'sunoHook', { leadSec: 0 }, deps);
+    expect(hook.prepare).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ startSec: 115 }));
+    await discardPublishDraft(id, draft.id);
   });
 
   it('refuses Hook uploads at 200 MB in preview and fill before opening a browser', async () => {
