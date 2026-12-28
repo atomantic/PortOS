@@ -44,7 +44,7 @@ it.each(['image', 'endImage'])('refines an unselected %s take with optional shot
     ...(kind === 'image' ? { onGenerateFrame: onGenerate } : { onGenerateEndFrame: onGenerate }) };
   const { rerender } = frames(props);
   const candidate = () => within(screen.getAllByRole('listitem').find((item) => item.querySelector('img')?.getAttribute('src') === '/data/image-thumbnails/candidate.webp'));
-  fireEvent.click(candidate().getByRole('button', { name: 'More take actions' }));
+  fireEvent.click(candidate().getByRole('button', { name: /^More actions for take/ }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Refine take' }));
   expect(screen.getByRole('button', { name: 'View refinement source full size' }).querySelector('img').getAttribute('src')).toBe('/data/images/candidate.png');
   const input = screen.getByRole('textbox', { name: /What to change/ });
@@ -62,7 +62,7 @@ it.each(['image', 'endImage'])('refines an unselected %s take with optional shot
   expect(onSelectTake).not.toHaveBeenCalled();
   expect(candidate().queryByText('In use')).toBeNull();
 
-  fireEvent.click(candidate().getByRole('button', { name: 'More take actions' }));
+  fireEvent.click(candidate().getByRole('button', { name: /^More actions for take/ }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Refine take' }));
   fireEvent.change(screen.getByRole('textbox', { name: /What to change/ }), { target: { value: 'Change the hat' } });
   fireEvent.change(screen.getByLabelText('Edit with'), { target: { value: FAL_FEATURED_EDIT_MODEL_IDS[1] } });
@@ -74,7 +74,7 @@ it.each(['image', 'endImage'])('refines an unselected %s take with optional shot
   });
 
   rerender(<SceneFrames {...props} index={0} endFrames onEditLocal={vi.fn()} onSave={vi.fn()} generatingFrame generatingEndFrame />);
-  fireEvent.click(candidate().getByRole('button', { name: 'More take actions' }));
+  fireEvent.click(candidate().getByRole('button', { name: /^More actions for take/ }));
   expect(screen.getByRole('menuitem', { name: 'Refine take' }).disabled).toBe(true);
 });
 
@@ -221,7 +221,7 @@ it('offers Check on an end-frame take and calls it with the end-frame role', () 
     ],
   };
   render(<SceneFrames scene={shot} index={0} endFrames onEditLocal={vi.fn()} onSave={vi.fn()} onCheckTake={onCheckTake} />);
-  const menus = screen.getAllByRole('button', { name: 'More take actions' });
+  const menus = screen.getAllByRole('button', { name: /^More actions for take/ });
   expect(menus).toHaveLength(2);
   fireEvent.click(menus[1]);
   fireEvent.click(screen.getByRole('menuitem', { name: 'Check' }));
@@ -367,7 +367,7 @@ it('uses the shared Render on control for Refine and offers only its one-off edi
   const onGenerate = vi.fn();
   const shot = { ...scene, takes: [{ takeId: 'candidate', kind: 'image', assetId: 'candidate.png', status: 'candidate' }] };
   frames({ project: { id: 'mv-example' }, scene: shot, onGenerateFrame: onGenerate });
-  fireEvent.click(within(screen.getAllByRole('listitem').find((item) => item.querySelector('img')?.getAttribute('src') === '/data/image-thumbnails/candidate.webp')).getByRole('button', { name: 'More take actions' }));
+  fireEvent.click(within(screen.getAllByRole('listitem').find((item) => item.querySelector('img')?.getAttribute('src') === '/data/image-thumbnails/candidate.webp')).getByRole('button', { name: /^More actions for take/ }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Refine take' }));
   const form = within(screen.getByRole('textbox', { name: /What to change/ }).closest('form'));
   expect(form.getAllByRole('combobox')).toEqual([form.getByLabelText('Edit with')]);

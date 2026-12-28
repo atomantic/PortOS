@@ -30,12 +30,12 @@ describe('take Delete from an open shot', () => {
     render(<SceneCard scene={scene} position={{ index: 0 }} actions={{ onEditLocal: () => {}, onSave: () => {}, onDeleteTake }} media={{ falVideoSettings: { backend: 'local' } }}/>);
 
     show('Still');
-    fireEvent.click(within(screen.getByRole('list', { name: /^Frame takes/ })).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('list', { name: /^Frame takes/ })).getByRole('button', { name: /^Delete take/ }));
     await confirmTake(1);
     expect(onDeleteTake).toHaveBeenCalledWith(scene, scene.takes[0], expect.anything());
 
     show('Clip');
-    fireEvent.click(within(screen.getByRole('list', { name: /^Clip takes/ })).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('list', { name: /^Clip takes/ })).getByRole('button', { name: /^Delete take/ }));
     await confirmTake(1);
     expect(onDeleteTake).toHaveBeenLastCalledWith(scene, scene.takes[1], expect.anything());
   });

@@ -5,8 +5,9 @@
 /**
  * `advice` comes from `clipTravelAdvice` (server/lib/video/screenTravel.js); nothing renders without it.
  * `onMirror()` and `onTrim(range)` are offered for their kind of advice when given.
+ * `subject` ("take 2") tells the fix apart from the same one on a neighbouring clip.
  */
-export default function ClipTravelBadge({ advice, onMirror = null, onTrim = null, disabled = false, mirrorLabel = 'Mirror', className = '' }) {
+export default function ClipTravelBadge({ advice, onMirror = null, onTrim = null, disabled = false, mirrorLabel = 'Mirror', subject = null, className = '' }) {
   if (!advice) return null;
   const action = advice.fix === 'mirror' ? onMirror && { label: mirrorLabel, run: () => onMirror() }
     : onTrim && { label: `Trim at ${Number(advice.flipAtSec.toFixed(1))} s`, run: () => onTrim(advice.trim) };
@@ -15,7 +16,7 @@ export default function ClipTravelBadge({ advice, onMirror = null, onTrim = null
       <span className="break-words">{advice.label}</span>
       {action && (
         <button type="button" className="port-btn port-btn-secondary min-h-[44px] px-1.5 py-0 text-[10px] pointer-fine:min-h-0"
-          disabled={disabled} onClick={action.run}>{action.label}</button>
+          disabled={disabled} onClick={action.run} aria-label={subject ? `${action.label}, ${subject}` : undefined}>{action.label}</button>
       )}
     </span>
   );

@@ -20,12 +20,13 @@ export function plateVerdict(scene, take, project = null) {
   return { label: 'Unclear', tone: 'unverified', issues };
 }
 
-export function SceneTakeVerdict({ take, verdict, verdictOpen, onToggle }) {
+export function SceneTakeVerdict({ take, name, verdict, verdictOpen, onToggle }) {
   if (!verdict) return null;
   return (
     <div className="flex flex-wrap items-center gap-1 text-[10px] text-port-text-muted" title={take.originalName || takeProvenance(take)}>
       {verdict.issues.length ? (
         <button type="button" onClick={onToggle} aria-expanded={verdictOpen}
+          aria-label={`${verdict.label} (${verdict.issues.length}), ${name.toLowerCase()}`}
           className={`rounded px-1 pointer-coarse:min-h-11 ${VERDICT_TONE[verdict.tone]}`} title="Show what the check found">
           {verdict.label} ({verdict.issues.length})
         </button>
@@ -42,7 +43,7 @@ export function SceneTakeVerdictIssues({ verdict }) {
   );
 }
 
-export default function SceneTakeWarnings({ scene, take, project, frameTake, isSelected, onReview, busy, saving }) {
+export default function SceneTakeWarnings({ name, scene, take, project, frameTake, isSelected, onReview, busy, saving }) {
   const savingAcknowledge = Boolean(take.takeId && saving?.has(takeControl.acknowledge(scene, take)));
   const savingConfirm = Boolean(take.takeId && saving?.has(takeControl.confirm(scene, take)));
   const savingAccept = Boolean(take.takeId && saving?.has(takeControl.acceptCharacters(scene, take)));
@@ -53,7 +54,8 @@ export default function SceneTakeWarnings({ scene, take, project, frameTake, isS
           <p className="break-words">Rendering defect: {check.note}</p>
           {renderQualityAcknowledged(scene, take, project) ? <p>Explicitly acknowledged for this image.</p> : onReview && take.takeId && (
             <button type="button" disabled={busy || savingAcknowledge} className="inline-flex min-h-11 items-center gap-1 rounded border border-port-warning px-2 py-1 disabled:opacity-50"
-              onClick={() => onReview(take, { acknowledgeRenderQuality: { basis: take.plateEvidence.basis, note: check.note } })}>
+              onClick={() => onReview(take, { acknowledgeRenderQuality: { basis: take.plateEvidence.basis, note: check.note } })}
+              aria-label={`${savingAcknowledge ? 'Saving' : 'Acknowledge rendering defect'} on ${name.toLowerCase()}`}>
               {savingAcknowledge && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
               {savingAcknowledge ? 'Saving…' : 'Acknowledge rendering defect'}
             </button>
@@ -65,7 +67,8 @@ export default function SceneTakeWarnings({ scene, take, project, frameTake, isS
           <p className="break-words">Made for an earlier version of this shot{take.dependencyState.reasons?.length ? `: ${take.dependencyState.reasons.join(' · ')}` : ''}</p>
           <button type="button" disabled={busy || savingConfirm} className="inline-flex min-h-11 items-center gap-1 rounded border border-port-warning px-2 py-1 disabled:opacity-50"
             title="Keep this picture: record that it matches the shot as it now reads, so the clips made from it can render"
-            onClick={() => onReview(take, { confirmFrame: true })}>
+            onClick={() => onReview(take, { confirmFrame: true })}
+            aria-label={`${savingConfirm ? 'Saving' : 'Still matches'} ${name.toLowerCase()}`}>
             {savingConfirm && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
             {savingConfirm ? 'Saving…' : 'Still matches'}
           </button>
@@ -78,7 +81,8 @@ export default function SceneTakeWarnings({ scene, take, project, frameTake, isS
           {onReview && take.takeId && (
             <button type="button" disabled={busy || savingAccept} className="inline-flex min-h-11 items-center gap-1 rounded border border-port-warning px-2 py-1 disabled:opacity-50"
               title="Keep this take: record that it still matches the current character references. A later change to them warns again."
-              onClick={() => onReview(take, { acceptCharacterReferences: { revision: take.characterReferenceState.revision } })}>
+              onClick={() => onReview(take, { acceptCharacterReferences: { revision: take.characterReferenceState.revision } })}
+              aria-label={`${savingAccept ? 'Saving' : 'Still matches'} ${name.toLowerCase()}`}>
               {savingAccept && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
               {savingAccept ? 'Saving…' : 'Still matches'}
             </button>

@@ -10,7 +10,7 @@ vi.mock('../../../services/apiMedia.js', async (original) => ({ ...await origina
 
 const take = (takeId, assetId, extra = {}) => ({ takeId, kind: 'image', assetId, status: 'candidate', source: 'generated', ...extra });
 const scene = { sceneId: 's1', order: 0, referenceImageId: 'a.png', takes: [take('t1', 'a.png'), take('t2', 'b.png', { status: 'rejected' })] };
-const openTakeMenu = (scope = screen) => fireEvent.click(scope.getByRole('button', { name: 'More take actions' }));
+const openTakeMenu = (scope = screen) => fireEvent.click(scope.getByRole('button', { name: /^More actions for take/ }));
 
 it('flags a clip whose external cast guides cannot be tracked', () => {
   const clip = { takeId: 'v1', kind: 'video', assetId: 'clip', status: 'candidate',
@@ -21,8 +21,21 @@ it('flags a clip whose external cast guides cannot be tracked', () => {
 
 it('keeps legacy takes without an ID out of the note editor', () => {
   render(<SceneTakeStrip scene={{ ...scene, takes: [] }} kind="image" />);
-  expect(screen.getByRole('button', { name: 'View frame take full size' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /view frame full size$/ })).toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
+});
+
+// Uniquely catches takes sharing a name, or a state the screen only shows never being spoken.
+it('names each take with its number and state, and each control with its take', () => {
+  const clip = (takeId, extra = {}) => ({ takeId, kind: 'video', assetId: takeId, status: 'candidate', source: 'generated', ...extra });
+  const shot = { sceneId: 's1', order: 0, videoHistoryId: 'v1', takes: [clip('v1', { tier: 'final' }), clip('v2', { status: 'rejected' })] };
+  render(<SceneTakeStrip scene={shot} kind="video" marks={{ 'video:v2': 'bad' }} onSelect={vi.fn()} onReview={vi.fn()} onDelete={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Take 1, in use, final: view clip full size' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Take 2, rejected, bad: view clip full size' })).toBeInTheDocument();
+  const second = within(screen.getByRole('group', { name: 'Take 2' }));
+  for (const name of ['Use take 2', 'Restore take 2', 'Delete take 2', 'More actions for take 2']) {
+    expect(second.getByRole('button', { name })).toBeInTheDocument();
+  }
 });
 
 describe('rejecting a take versus marking it bad', () => {
@@ -30,7 +43,7 @@ describe('rejecting a take versus marking it bad', () => {
     const onReview = vi.fn();
     const shot = { ...scene, takes: [scene.takes[0], { ...scene.takes[1], note: 'Existing note' }] };
     render(<SceneTakeStrip scene={shot} kind="image" onReview={onReview} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject take 1' }));
     expect(onReview).toHaveBeenCalledWith(shot.takes[0], { status: 'rejected' });
 
     const input = screen.getByRole('textbox', { name: 'Take note' });
@@ -39,9 +52,9 @@ describe('rejecting a take versus marking it bad', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onReview).toHaveBeenCalledWith(shot.takes[0], { note: 'Try another angle' });
     expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'View frame take full size' })[0]).toHaveFocus();
+    expect(screen.getAllByRole('button', { name: /view frame full size$/ })[0]).toHaveFocus();
 
-    const rejectedCard = within(screen.getByRole('button', { name: 'Restore' }).closest('li'));
+    const rejectedCard = within(screen.getByRole('button', { name: 'Restore take 2' }).closest('li'));
     openTakeMenu(rejectedCard);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit take note' }));
     expect(screen.getByRole('textbox', { name: 'Take note' })).toHaveFocus();
@@ -55,7 +68,7 @@ describe('rejecting a take versus marking it bad', () => {
     const onMark = vi.fn();
     const view = (extra, marks = {}) => <SceneTakeStrip scene={{ ...scene, takes: [{ ...scene.takes[0], ...extra }] }} kind="image" onReview={onReview} onMark={onMark} marks={marks} />;
     const { rerender } = render(view({}));
-    await user.click(screen.getByRole('button', { name: 'Reject' }));
+    await user.click(screen.getByRole('button', { name: 'Reject take 1' }));
     rerender(view({ status: 'rejected' }));
     await user.type(screen.getByRole('textbox', { name: 'Take note' }), 'Two more men');
     await user.click(screen.getByRole('button', { name: 'Extra people' }));
@@ -80,7 +93,7 @@ describe('rejecting a take versus marking it bad', () => {
     const onReview = vi.fn();
     const three = { ...scene, takes: [scene.takes[1], ...['c.png', 'd.png'].map((id) => take(id, id))] };
     render(<><SceneTakeStrip scene={three} kind="image" onReview={onReview} /><button type="button">Render</button></>);
-    const [first, second] = screen.getAllByRole('button', { name: 'Reject' });
+    const [first, second] = screen.getAllByRole('button', { name: /^Reject take/ });
     fireEvent.click(first);
     const note = screen.getByRole('textbox', { name: 'Take note' });
     fireEvent.change(note, { target: { value: 'Too dark' } });
@@ -104,7 +117,7 @@ describe('rejecting a take versus marking it bad', () => {
     const onMark = vi.fn();
     const { rerender } = render(<SceneTakeStrip scene={scene} kind="image" marks={{}} onMark={onMark} />);
     expect(screen.queryByText('Not for this shot')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Restore' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Restore take 2' })).toBeTruthy();
     expect(screen.queryByText(/generated/)).toBeNull();
     expect(screen.queryByText('Bad', { selector: 'span' })).toBeNull();
     const secondCard = within(screen.getAllByRole('listitem')[1]);
@@ -131,7 +144,7 @@ it('shows a rendering defect with an acknowledgement bound to that image and not
   const onReview = vi.fn();
   render(<SceneTakeStrip scene={selected} kind="image" onReview={onReview} />);
   expect(screen.getByText('Rendering defect: The chair is fused into the desk.')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Acknowledge rendering defect' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Acknowledge rendering defect on take 1' }));
   expect(onReview).toHaveBeenCalledWith(selected.takes[0], { acknowledgeRenderQuality: { basis: selected.takes[0].plateEvidence.basis, note: 'The chair is fused into the desk.' } });
 });
 
@@ -156,7 +169,7 @@ it('shows a verdict only after a check, opens it to the misses, and checks a fra
   })) }));
   rerender(<SceneTakeStrip scene={{ ...fresh }} kind="image" onCheck={onCheck} checking={new Set()} />);
   expect(screen.queryByText('There is no chair.')).toBeNull();
-  const verdict = screen.getByRole('button', { name: 'Issues (1)' });
+  const verdict = screen.getByRole('button', { name: 'Issues (1), take 1' });
   expect(verdict).toHaveClass('pointer-coarse:min-h-11');
   fireEvent.click(verdict);
   expect(screen.getByText('There is no chair.')).toBeInTheDocument();
@@ -184,11 +197,11 @@ it('limits visible take actions to three and groups secondary actions in the ove
 
   const secondCard = within(screen.getAllByRole('listitem')[1]);
   const actionButtons = secondCard.getAllByRole('button')
-    .filter((button) => button.getAttribute('aria-label') !== 'View frame take full size');
+    .filter((button) => !button.getAttribute('aria-label').endsWith('view frame full size'));
   expect(actionButtons).toHaveLength(3);
-  expect(secondCard.getByRole('button', { name: 'Use' })).toBeInTheDocument();
-  expect(secondCard.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
-  const trigger = secondCard.getByRole('button', { name: 'More take actions' });
+  expect(secondCard.getByRole('button', { name: 'Use take 2' })).toBeInTheDocument();
+  expect(secondCard.getByRole('button', { name: 'Reject take 2' })).toBeInTheDocument();
+  const trigger = secondCard.getByRole('button', { name: /^More actions for take/ });
   expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
 
   trigger.focus();
@@ -225,7 +238,7 @@ it('offers Still matches on the selected frame made for an earlier version of th
   const onReview = vi.fn();
   render(<SceneTakeStrip scene={shot} kind="image" onReview={onReview} />);
   expect(screen.getByText('Made for an earlier version of this shot: Frame prompt changed')).toBeInTheDocument();
-  const buttons = screen.getAllByRole('button', { name: 'Still matches' });
+  const buttons = screen.getAllByRole('button', { name: /^Still matches/ });
   expect(buttons).toHaveLength(1);
   fireEvent.click(buttons[0]);
   expect(onReview).toHaveBeenCalledWith(shot.takes[0], { confirmFrame: true });
@@ -240,7 +253,7 @@ it('offers Still matches on a selected clip rendered from an older character ref
   const onReview = vi.fn();
   render(<SceneTakeStrip scene={shot} kind="video" onReview={onReview} />);
   expect(screen.getByText('Started from a frame rendered with an older character reference: Ada')).toBeInTheDocument();
-  const buttons = screen.getAllByRole('button', { name: 'Still matches' });
+  const buttons = screen.getAllByRole('button', { name: /^Still matches/ });
   expect(buttons).toHaveLength(1);
   fireEvent.click(buttons[0]);
   expect(onReview).toHaveBeenCalledWith(shot.takes[0], { acceptCharacterReferences: { revision: 'rev-7' } });
@@ -284,9 +297,9 @@ it('keeps the greybox guide out of timeline selection and flags a changed source
     greyboxPlaces={{ 'cat-rink': { ingredient: { greyboxRevision: 'newer' } } }} />);
   expect(screen.getByText('Motion Ref')).toBeInTheDocument();
   expect(screen.getByText('Outdated layout')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Use' })).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'First still' })).toHaveAttribute('href', '/data/images/first.png');
-  expect(screen.getByRole('link', { name: 'Last still' })).toHaveAttribute('href', '/data/images/last.png');
+  expect(screen.queryByRole('button', { name: /^Use take/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'First still of take 1' })).toHaveAttribute('href', '/data/images/first.png');
+  expect(screen.getByRole('link', { name: 'Last still of take 1' })).toHaveAttribute('href', '/data/images/last.png');
   openTakeMenu();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Refine from guide' }));
   expect(onRefine).toHaveBeenCalledWith(guide);
@@ -314,7 +327,7 @@ it('asks before deleting a take, and forces only while every use was shown', asy
   const shot = (number) => ({ source: 'music-video', id: 'mv-1', label: 'Music video', role: `Shot ${number}`, href: `/music-video/mv-1/scene/s${number}` });
   const uses = (...numbers) => lookup.mockResolvedValueOnce({ items: { 'image:a.png': numbers.map(shot) } });
   render(<SceneTakeStrip scene={scene} project={project} kind="image" onDelete={onDelete} />);
-  const [first, second] = screen.getAllByRole('button', { name: 'Delete' });
+  const [first, second] = screen.getAllByRole('button', { name: /^Delete take/ });
   lookup.mockResolvedValueOnce({ items: {} });
   fireEvent.click(second);
   fireEvent.click(await within(screen.getByRole('group', { name: 'Delete Take 2' })).findByRole('button', { name: 'Delete' }));
@@ -338,11 +351,11 @@ it('asks before deleting a take, and forces only while every use was shown', asy
 describe('keys in the take note', () => {
   const openNote = async (user, { onReview = vi.fn(), onOpenPreview = vi.fn(), wrap = (node) => node } = {}) => {
     render(wrap(<SceneTakeStrip scene={scene} kind="image" onReview={onReview} onOpenPreview={onOpenPreview} />));
-    await user.click(screen.getByRole('button', { name: 'Reject' }));
+    await user.click(screen.getByRole('button', { name: 'Reject take 1' }));
     expect(screen.getByRole('textbox', { name: 'Take note' })).toHaveFocus();
     return { onReview, onOpenPreview };
   };
-  const thumb = () => screen.getAllByRole('button', { name: 'View frame take full size' })[0];
+  const thumb = () => screen.getAllByRole('button', { name: /view frame full size$/ })[0];
 
   it('Enter saves the note, closes the row and focuses the take without opening the viewer', async () => {
     const user = userEvent.setup();
@@ -396,7 +409,7 @@ describe('keys in the take note', () => {
       </Drawer>
     );
     const { rerender } = render(view());
-    await user.click(screen.getByRole('button', { name: 'Reject' }));
+    await user.click(screen.getByRole('button', { name: 'Reject take 1' }));
     rerender(view({ status: 'rejected' }));
     await user.type(screen.getByRole('textbox', { name: 'Take note' }), 'Too wide');
     await user.tab({ shift: true });
@@ -422,7 +435,7 @@ describe('keys in the take note', () => {
 
 describe('clip take preview under prefers-reduced-motion', () => {
   const clip = { takeId: 'v1', kind: 'video', assetId: 'clip', status: 'candidate', source: 'generated' };
-  const clipCard = () => screen.getByRole('button', { name: 'View clip take full size' });
+  const clipCard = () => screen.getByRole('button', { name: /view clip full size$/ });
   let reduce;
   let listeners;
   let originalMatchMedia;

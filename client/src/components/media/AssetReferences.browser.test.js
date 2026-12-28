@@ -103,7 +103,7 @@ describe.skipIf(!executablePath)('asset references on touch cards', () => {
         expect(await primary.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       }
       // Overflow triggers keep a 44px touch target and stay within their card.
-      for (const [card, triggerName, fullTarget] of [[videoCard, 'More actions', true], [take, 'More take actions', width < 500]]) {
+      for (const [card, triggerName, fullTarget] of [[videoCard, 'More actions', true], [take, 'More actions for take 1', width < 500]]) {
         const trigger = card.getByRole('button', { name: triggerName, exact: true });
         await trigger.scrollIntoViewIfNeeded();
         const rect = await trigger.boundingBox();
@@ -122,9 +122,9 @@ describe.skipIf(!executablePath)('asset references on touch cards', () => {
       await activate(copyIdItem);
       await videoCard.getByText('ID copied').waitFor();
       expect(await page.evaluate(() => window.copied)).toEqual(['clip-1']);
-      await take.getByRole('button', { name: 'View clip take full size' }).focus();
+      await take.getByRole('button', { name: /view clip full size$/ }).focus();
       expect(await take.locator('video').count()).toBe(1);
-      await activate(take.getByRole('button', { name: 'More take actions', exact: true }));
+      await activate(take.getByRole('button', { name: 'More actions for take 1', exact: true }));
       const takeCopyUrl = page.getByRole('menuitem', { name: 'Copy URL', exact: true });
       await takeCopyUrl.waitFor();
       await activate(takeCopyUrl);
