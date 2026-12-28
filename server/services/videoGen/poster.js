@@ -58,11 +58,13 @@ export async function updateVideoPoster(id, atSec) {
 }
 
 export async function createSharingCopy(id, { signal } = {}) {
+  signal?.throwIfAborted();
   const item = await getHistoryItem(id);
   const source = sourcePath(item);
   const poster = item.thumbnail && safeUnder(PATHS.videoThumbnails, item.thumbnail);
   if (!poster) throw new ServerError('Set a poster before downloading for sharing', { status: 422 });
   const ffmpeg = requireFfmpeg(await findFfmpeg());
+  signal?.throwIfAborted();
   const dir = await createSharedCopyDir();
   const path = join(dir, 'sharing.mp4');
   const cleanup = () => removeSharedCopyDir(dir);
@@ -73,6 +75,7 @@ export async function createSharingCopy(id, { signal } = {}) {
       '-map', '[v]', '-map', '0:a?', '-c:v', 'libx264', '-crf', '18',
       '-fps_mode', 'passthrough', '-c:a', 'copy', ...STRIP_METADATA_ARGS, '-movflags', '+faststart', '-y', path,
     ] });
+    if (signal?.aborted) signal.throwIfAborted();
     if (!result.ok) throw new ServerError('Could not prepare sharing download', { status: 422 });
     return { path, filename: `sharing-${item.id}.mp4`, cleanup };
   } catch (error) {

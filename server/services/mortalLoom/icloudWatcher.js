@@ -143,7 +143,7 @@ export async function readStoreAtPathResult(path) {
     console.warn(`⚠️ MortalLoom store unavailable (${err.code || err.errno || 'unknown'})`);
     return { present: true, ok: false, store: null };
   }
-  const parsed = safeJSONParse(raw, null, { context: path });
+  const parsed = safeJSONParse(raw, null, { context: 'MortalLoom store' });
   if (!isPlainObject(parsed)) return { present: true, ok: false, store: null };
   return { present: true, ok: true, store: parsed };
 }
@@ -267,7 +267,7 @@ function configureStoreWatcher(settings) {
       pending = false;
     }
   };
-  const changed = () => refresh().catch(err => console.error(`❌ MortalLoom change watcher failed: ${err.message}`));
+  const changed = () => refresh().catch(err => console.error(`❌ MortalLoom change watcher failed (${err?.code || err?.errno || 'unknown'})`));
   storeWatchTimer = setInterval(changed, 10_000);
   storeWatchTimer.unref?.();
   changed();

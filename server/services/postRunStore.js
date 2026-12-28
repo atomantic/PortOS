@@ -8,7 +8,7 @@
  * stable client ids for idempotent retries; not in `auditedTables`.
  */
 
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';
@@ -34,7 +34,7 @@ const queueTrainingWrite = createFileWriteQueue();
 async function loadFileSessions({ strict = true } = {}) {
   const raw = await readJSONFile(SESSIONS_FILE, { sessions: [] }, { allowArray: false, strict });
   if (strict && (!isPlainObject(raw) || !Array.isArray(raw.sessions))) {
-    throw new Error(`POST sessions malformed: ${SESSIONS_FILE}`);
+    throw new Error(`POST sessions malformed: ${basename(SESSIONS_FILE)}`);
   }
   return Array.isArray(raw?.sessions) ? raw.sessions : [];
 }
@@ -42,7 +42,7 @@ async function loadFileSessions({ strict = true } = {}) {
 async function loadFileTraining({ strict = true } = {}) {
   const raw = await readJSONFile(TRAINING_FILE, { entries: [] }, { allowArray: false, strict });
   if (strict && !Array.isArray(raw?.entries)) {
-    throw new Error(`POST training log malformed: ${TRAINING_FILE}`);
+    throw new Error(`POST training log malformed: ${basename(TRAINING_FILE)}`);
   }
   return Array.isArray(raw?.entries) ? raw.entries : [];
 }

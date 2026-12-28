@@ -434,6 +434,230 @@ describe('Image Gen Routes', () => {
       expect(res.body.memoryGoverned).toBe(true);
       expect(res.body.limitReason).toBe('memory-governed');
     });
+
+    it('strips host filesystem paths and internal markers from activeJob and activeJobs while keeping UI fields', async () => {
+      imageGen.getActiveJob.mockResolvedValueOnce({
+        id: 'local-1',
+        generationId: 'local-1',
+        status: 'running',
+        progress: 45,
+        step: 9,
+        totalSteps: 20,
+        currentImage: 'base64-frame',
+        filename: 'local-1.png',
+        mode: 'local',
+        prompt: 'a sunlit lighthouse',
+        negativePrompt: 'blurry',
+        modelId: 'flux2-klein-9b',
+        width: 1024,
+        height: 768,
+        steps: 20,
+        guidance: 3.5,
+        cfgScale: 7,
+        seed: 42,
+        quantize: 8,
+        loraFilenames: ['style.safetensors'],
+        loraScales: [0.8],
+        loraPaths: ['/example/HOST-loras/style.safetensors'],
+        initImageFilename: 'init.png',
+        initImagePath: '/example/HOST-refs/init.png',
+        referenceImageFilenames: ['ref.png'],
+        referenceImagePaths: ['/example/HOST-refs/ref.png'],
+        pythonPath: '/example/HOST-venv/bin/python3',
+        uploadedTempPath: '/example/HOST-tmp/upload.png',
+        outputTarget: { dir: '/example/HOST-out' },
+      });
+      imageGen.getActiveJobs.mockResolvedValueOnce([
+        {
+          id: 'svc-2',
+          generationId: 'svc-2',
+          mode: 'local',
+          prompt: 'second render',
+          loraFilenames: ['detail.safetensors'],
+          loraPaths: ['/example/HOST-loras/detail.safetensors'],
+          pythonPath: '/example/HOST-venv/bin/python3',
+        },
+      ]);
+      mediaJobQueue.listJobs.mockReturnValueOnce([
+        {
+          id: 'local-1',
+          kind: 'image',
+          status: 'running',
+          position: 1,
+          progress: 45,
+          params: {
+            mode: 'local',
+            prompt: 'a sunlit lighthouse',
+            negativePrompt: 'blurry',
+            modelId: 'flux2-klein-9b',
+            width: 1024,
+            height: 768,
+            steps: 20,
+            guidance: 3.5,
+            cfgScale: 7,
+            seed: 42,
+            quantize: 8,
+            pythonPath: '/example/HOST-venv/bin/python3',
+            initImagePath: '/example/HOST-refs/init.png',
+            referenceImagePaths: ['/example/HOST-refs/ref.png'],
+            loraPaths: ['/example/HOST-loras/style.safetensors'],
+            uploadedTempPath: '/example/HOST-tmp/upload.png',
+            outputTarget: { dir: '/example/HOST-out' },
+          },
+        },
+      ]);
+
+      const res = await request(app).get('/api/image-gen/active');
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(res.body)).not.toMatch(/HOST-/);
+      expect(res.body.activeJob).toEqual({
+        id: 'local-1',
+        generationId: 'local-1',
+        status: 'running',
+        progress: 45,
+        step: 9,
+        totalSteps: 20,
+        currentImage: 'base64-frame',
+        filename: 'local-1.png',
+        mode: 'local',
+        prompt: 'a sunlit lighthouse',
+        negativePrompt: 'blurry',
+        modelId: 'flux2-klein-9b',
+        width: 1024,
+        height: 768,
+        steps: 20,
+        guidance: 3.5,
+        cfgScale: 7,
+        seed: 42,
+        quantize: 8,
+        loraFilenames: ['style.safetensors'],
+        loraScales: [0.8],
+        initImageFilename: 'init.png',
+        referenceImageFilenames: ['ref.png'],
+      });
+      expect(res.body.activeJobs).toHaveLength(2);
+      expect(res.body.activeJobs[0].params.pythonPath).toBeUndefined();
+      expect(res.body.activeJobs[0].params.outputTarget).toBeUndefined();
+      expect(res.body.activeJobs[1]).toEqual({
+        id: 'svc-2',
+        generationId: 'svc-2',
+        mode: 'local',
+        prompt: 'second render',
+        loraFilenames: ['detail.safetensors'],
+      });
+      expect(res.body.limit).toBe(1);
+      expect(res.body.memoryGoverned).toBe(true);
+      expect(res.body.limitReason).toBe('memory-governed');
+    });
+
+    it('resumes a running federated remoteMedia image job with effective prompt and modelId and no peer paths', async () => {
+      mediaJobQueue.listJobs.mockReturnValueOnce([
+        {
+          id: 'fed-img-1',
+          kind: 'image',
+          status: 'running',
+          position: 1,
+          startedAt: '2026-12-28T10:00:00.000Z',
+          progress: 30,
+          params: {
+            mode: 'local',
+            prompt: '',
+            modelId: null,
+            width: 1024,
+            height: 1024,
+            steps: 12,
+            remoteMedia: {
+              wireVersion: 1,
+              peerId: '00000000-0000-4000-8000-0000000000f1',
+              request: {
+                prompt: 'a watercolor mountain village',
+                modelId: 'flux2-klein-9b',
+              },
+              inputAssets: [
+                { role: 'referenceImages', path: '/example/HOST-staged/ref-1.png' },
+              ],
+            },
+          },
+        },
+      ]);
+
+      const res = await request(app).get('/api/image-gen/active');
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(res.body)).not.toMatch(/HOST-/);
+      expect(res.body.activeJob).toMatchObject({
+        jobId: 'fed-img-1',
+        generationId: 'fed-img-1',
+        status: 'running',
+        position: 1,
+        progress: 30,
+        prompt: 'a watercolor mountain village',
+        modelId: 'flux2-klein-9b',
+        width: 1024,
+        height: 1024,
+        steps: 12,
+      });
+      expect(res.body.activeJob.remoteMedia).toBeUndefined();
+      expect(res.body.activeJob.params.remoteMedia).toBeUndefined();
+      expect(res.body.activeJobs[0].params).toMatchObject({
+        prompt: 'a watercolor mountain village',
+        modelId: 'flux2-klein-9b',
+      });
+    });
+
+    it('projects effective prompt and modelId for a running reviewedReferenceRequest image job without leaking snapshot metadata', async () => {
+      mediaJobQueue.listJobs.mockReturnValueOnce([
+        {
+          id: 'rev-img-1',
+          kind: 'image',
+          status: 'running',
+          position: 1,
+          progress: 60,
+          params: {
+            mode: 'local',
+            prompt: '',
+            modelId: null,
+            pythonPath: null,
+            referenceImagePaths: [],
+            width: 768,
+            height: 768,
+            reviewedReferenceRequest: {
+              prompt: 'make the jacket emerald green',
+              modelId: 'flux2-klein-4b',
+              pythonPath: '/example/HOST-venv/bin/python3',
+              referenceImagePaths: ['/example/HOST-refs/snapshot-1.png'],
+            },
+            reviewedReferenceSnapshot: {
+              filename: 'snapshot-1.png',
+              digest: 'a'.repeat(64),
+              sourcePath: '/example/HOST-images/original.png',
+            },
+          },
+        },
+      ]);
+
+      const res = await request(app).get('/api/image-gen/active');
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(res.body)).not.toMatch(/HOST-/);
+      expect(res.body.activeJob).toMatchObject({
+        jobId: 'rev-img-1',
+        generationId: 'rev-img-1',
+        status: 'running',
+        progress: 60,
+        prompt: 'make the jacket emerald green',
+        modelId: 'flux2-klein-4b',
+        width: 768,
+        height: 768,
+      });
+      expect(res.body.activeJob.reviewedReferenceRequest).toBeUndefined();
+      expect(res.body.activeJob.reviewedReferenceSnapshot).toBeUndefined();
+      expect(res.body.activeJobs[0].params).toEqual({
+        mode: 'local',
+        prompt: 'make the jacket emerald green',
+        modelId: 'flux2-klein-4b',
+        width: 768,
+        height: 768,
+      });
+    });
   });
 
   describe('GET /api/image-gen/status', () => {

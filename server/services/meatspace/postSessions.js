@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { LEARN_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from '../../lib/post/postDrillTypes.js';
 import { scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
+import { scrubHomePath } from '../../lib/homePath.js';
 import { normalizePostLlmEvaluation } from '../../lib/post/postLlmContracts.js';
 import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCognitive.js';
 import { applySessionToLearnCards, scoreLearnTasks } from './meatspacePostLearn.js';
@@ -203,12 +204,12 @@ export async function submitPostSession(sessionData) {
     try {
       await applySessionToMemoryItems(memoryTasks, new Date(now));
     } catch (err) {
-      console.error(`❌ POST session memory post-processing failed (session ${sessionId} still saved): ${err.message}`);
+      console.error(`❌ POST session memory post-processing failed (session ${sessionId} still saved): ${scrubHomePath(err?.message || String(err))}`);
     }
     try {
       await applySessionToLearnCards(rescoredTasks, new Date(now));
     } catch (err) {
-      console.error(`❌ POST session Learn card update failed (session ${sessionId} still saved): ${err.message}`);
+      console.error(`❌ POST session Learn card update failed (session ${sessionId} still saved): ${scrubHomePath(err?.message || String(err))}`);
     }
     // Reconcile the skill re-verification schedule (issue #2096): upsert newly-
     // mastered skills, record any maintenance-review reps in this session, and
@@ -218,7 +219,7 @@ export async function submitPostSession(sessionData) {
     try {
       await syncReviewScheduleForSession(session, new Date(now));
     } catch (err) {
-      console.error(`❌ POST session review-schedule sync failed (session ${sessionId} still saved): ${err.message}`);
+      console.error(`❌ POST session review-schedule sync failed (session ${sessionId} still saved): ${scrubHomePath(err?.message || String(err))}`);
     }
   }
 

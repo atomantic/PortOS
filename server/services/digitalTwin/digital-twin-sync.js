@@ -344,19 +344,51 @@ export async function applyDigitalTwinRemote(remoteData) {
 
   let count = 0;
   count += await applyMerge(IDENTITY_FILE, remoteData.identity, (l, r) => mergeObjectLWW(l, r, 'updatedAt'), { mode: 0o600, dirMode: 0o700 });
+  let geneticsCleared = false;
   if (isPlainObject(remoteData.chronotype) || isPlainObject(remoteData.longevity)) {
     const { queueDerivedIdentityWrite, SSA_BASELINE_LIFE_EXPECTANCY } = await import('../identity/store.js');
-    if (isPlainObject(remoteData.chronotype)) {
-      count += await queueDerivedIdentityWrite(CHRONOTYPE_FILE, () =>
-        applyMerge(CHRONOTYPE_FILE, remoteData.chronotype, mergeChronotype, { mode: 0o600, dirMode: 0o700 })
-      );
-    }
-    if (isPlainObject(remoteData.longevity)) {
-      count += await queueDerivedIdentityWrite(LONGEVITY_FILE, () =>
-        applyMerge(LONGEVITY_FILE, remoteData.longevity, (local, remote) =>
-          mergeLongevity(local, remote, SSA_BASELINE_LIFE_EXPECTANCY), { mode: 0o600, dirMode: 0o700 }
-        )
-      );
+    try {
+      if (isPlainObject(remoteData.chronotype)) {
+        let cleared = false;
+        const applied = await queueDerivedIdentityWrite(CHRONOTYPE_FILE, () =>
+          applyMerge(CHRONOTYPE_FILE, remoteData.chronotype, (local, remote) => {
+            const result = mergeChronotype(local, remote);
+            if (result.changed && compareNewerWins(result.merged?.geneticsClearedAt, local?.geneticsClearedAt)) {
+              cleared = true;
+            }
+            return result;
+          }, { mode: 0o600, dirMode: 0o700 })
+        );
+        count += applied;
+        if (applied && cleared) geneticsCleared = true;
+      }
+      if (isPlainObject(remoteData.longevity)) {
+        let cleared = false;
+        const applied = await queueDerivedIdentityWrite(LONGEVITY_FILE, () =>
+          applyMerge(LONGEVITY_FILE, remoteData.longevity, (local, remote) => {
+            const result = mergeLongevity(local, remote, SSA_BASELINE_LIFE_EXPECTANCY);
+            if (result.changed && compareNewerWins(result.merged?.geneticsClearedAt, local?.geneticsClearedAt)) {
+              cleared = true;
+            }
+            return result;
+          }, { mode: 0o600, dirMode: 0o700 })
+        );
+        count += applied;
+        if (applied && cleared) geneticsCleared = true;
+      }
+    } finally {
+      if (geneticsCleared) {
+        // A newer `geneticsClearedAt` is a genome deletion made on another machine:
+        // run the same local derived-copy cleanup as deleteGenome() even if the
+        // sibling derived-identity write fails, since a retry will see the stamp
+        // already applied.
+        const { stripGenomeFromSnapshots } = await import('../timeCapsule.js');
+        const { clearCrossDomainNarrative } = await import('../insightsService.js');
+        const { purgeRunsAfterDelete } = await import('../privacy/runPurge.js');
+        await stripGenomeFromSnapshots();
+        await clearCrossDomainNarrative();
+        await purgeRunsAfterDelete('insights-narrative', 'genome');
+      }
     }
   }
   const { readTasteMemory, readTasteSections, publishMergedTasteDocument, purgeTasteAnswerRuns } = await import('../taste-questionnaire.js');

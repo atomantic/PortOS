@@ -10,6 +10,7 @@
  */
 
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
+import { scrubHomePath } from '../lib/homePath.js';
 import {
   NARRATIVE_FILE,
   queueNarrativeWrite,
@@ -222,7 +223,7 @@ export async function getGenomeHealthCorrelations() {
     }
   } catch (err) {
     bloodTestsStatus = 'failed';
-    console.warn(`⚠️ Insights could not read blood tests: ${err.message}`);
+    console.warn(`⚠️ Insights could not read blood tests: ${scrubHomePath(err?.message || String(err))}`);
   }
 
   // Group markers by category

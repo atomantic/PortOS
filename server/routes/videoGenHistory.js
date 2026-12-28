@@ -5,6 +5,7 @@ import { historyListQuerySchema, isHistoryListQuery, listVideoHistoryQuery } fro
 import { Router } from '../lib/http/index.js';
 import { updateVideoPoster, createSharingCopy } from '../services/videoGen/poster.js';
 import { asyncHandler, failValidation } from '../lib/errorHandler.js';
+import { abortSignalFromResponse } from '../lib/requestAbort.js';
 import { createVideoHistoryItemRead, historyRecordIdSchema } from './videoHistoryRead.js';
 import { optionalUpload } from '../lib/multipart.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
@@ -125,16 +126,24 @@ router.patch('/history/:id/poster', asyncHandler(async (req, res) => {
 router.get('/history/:id/sharing-download', asyncHandler(async (req, res) => {
   const parsed = historyRecordIdSchema.safeParse(req.params.id);
   if (!parsed.success) failValidation(parsed);
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  res.once('close', abort);
-  const copy = await createSharingCopy(parsed.data, { signal: controller.signal });
-  if (res.destroyed) { await copy.cleanup(); return; }
-  res.download(copy.path, copy.filename, error => {
-    res.off('close', abort);
-    copy.cleanup().catch(err => console.error(`❌ Sharing download cleanup failed: ${err.message}`));
-    if (error && !res.destroyed) res.destroy(error);
-  });
+  const signal = abortSignalFromResponse(res);
+  let dispose;
+  try {
+    const copy = await createSharingCopy(parsed.data, { signal });
+    dispose = copy.cleanup;
+    if (res.destroyed) return;
+    await new Promise((resolve, reject) => {
+      res.download(copy.path, copy.filename, error => {
+        if (error && !res.destroyed && !res.headersSent) reject(error);
+        else {
+          if (error && !res.destroyed) res.destroy(error);
+          resolve();
+        }
+      });
+    });
+  } finally {
+    await dispose?.().catch(err => console.error(`❌ Sharing download cleanup failed: ${err.message}`));
+  }
 }));
 
 router.patch('/history/:id/prompt', asyncHandler(async (req, res) => {
