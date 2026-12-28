@@ -329,7 +329,7 @@ export async function generatePerspectiveRewrite(issueId, { povCharacterId, sour
     await saveDoc(doc);
   });
 
-  console.log(`🎭 pov rewrite: issue=${issueId.slice(0, 12)} pov=${pov.name} src=${picked.sourceStage} chars=${rewriteText.length}${truncated ? ' (truncated)' : ''}`);
+  console.log(`🎭 pov rewrite: issue=${issueId.slice(0, 12)} pov=${pov.id} src=${picked.sourceStage} chars=${rewriteText.length}${truncated ? ' (truncated)' : ''}`);
   return { status: 'complete', issueId, seriesId: issue.seriesId, rewrite };
 }
 

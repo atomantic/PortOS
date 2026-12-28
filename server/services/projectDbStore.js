@@ -264,7 +264,7 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
       : buildOptions;
     const project = logic.buildProjectRecord(input, { id, now: new Date().toISOString(), ...extra });
     const persisted = await persist(query, project);
-    console.log(`${logEmoji} Created ${logLabel} project: ${id} (${input.name})`);
+    console.log(`${logEmoji} Created ${logLabel} project: ${id}`);
     return persisted;
   }
 

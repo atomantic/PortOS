@@ -158,7 +158,7 @@ export async function createFeatureAgent({ startOnCreate, ...rawInput }) {
 
     data.agents.push(agent);
     await writeData(data);
-    console.log(`🤖 Feature agent created: ${agent.name} (${id})`);
+    console.log(`🤖 Feature agent created (${id})`);
     cosEvents.emit(`${EVT}:status`, { id, status: 'draft', name: agent.name });
     return agent;
   });
@@ -207,7 +207,7 @@ export async function updateFeatureAgent(id, rawUpdates) {
     }
     data.agents[idx] = merged;
     await writeData(data);
-    console.log(`🤖 Feature agent updated: ${merged.name} (${id})`);
+    console.log(`🤖 Feature agent updated (${id})`);
     cosEvents.emit(`${EVT}:status`, { id, status: merged.status, name: merged.name });
     if ((updates.schedule || updates.autonomyLevel) && merged.status === 'active') requestFeatureAgentDequeue(merged);
     return merged;
@@ -257,7 +257,7 @@ export async function deleteFeatureAgent(id) {
       });
     }
 
-    console.log(`🤖 Feature agent deleted: ${removed.name} (${id})`);
+    console.log(`🤖 Feature agent deleted (${id})`);
     cosEvents.emit(`${EVT}:status`, { id, status: 'deleted', name: removed.name });
     return true;
   });
@@ -310,7 +310,7 @@ export async function activateFeatureAgent(id, { wake = true } = {}) {
       data.agents[idx] = agent;
       await writeData(data);
 
-      console.log(`🤖 Feature agent activated: ${agent.name} (${id})`);
+      console.log(`🤖 Feature agent activated (${id})`);
       cosEvents.emit(`${EVT}:status`, { id, status: 'active', name: agent.name });
       if (wake) requestFeatureAgentDequeue(agent);
       return agent;
@@ -339,7 +339,7 @@ export async function pauseFeatureAgent(id) {
     data.agents[idx].updatedAt = new Date().toISOString();
     await writeData(data);
 
-    console.log(`🤖 Feature agent paused: ${data.agents[idx].name} (${id})`);
+    console.log(`🤖 Feature agent paused (${id})`);
     cosEvents.emit(`${EVT}:status`, { id, status: 'paused', name: data.agents[idx].name });
     return data.agents[idx];
   }));
@@ -362,7 +362,7 @@ export async function resumeFeatureAgent(id) {
     if (agent.schedule?.mode === 'cron') agent.cronStartAt = agent.updatedAt;
     await writeData(data);
 
-    console.log(`🤖 Feature agent resumed: ${data.agents[idx].name} (${id})`);
+    console.log(`🤖 Feature agent resumed (${id})`);
     cosEvents.emit(`${EVT}:status`, { id, status: 'active', name: data.agents[idx].name });
     requestFeatureAgentDequeue(data.agents[idx]);
     return data.agents[idx];
@@ -393,7 +393,7 @@ export async function stopFeatureAgent(id) {
       data.agents[idx].updatedAt = new Date().toISOString();
       await writeData(data);
 
-      console.log(`🤖 Feature agent stopped: ${data.agents[idx].name} (${id})`);
+      console.log(`🤖 Feature agent stopped (${id})`);
       cosEvents.emit(`${EVT}:status`, { id, status: 'draft', name: data.agents[idx].name });
       return data.agents[idx];
     });
@@ -420,7 +420,7 @@ export async function triggerFeatureAgent(id) {
   if (queued.reason) return { triggered: false, ...queued };
 
   const { task, agent: queuedAgent } = queued;
-  console.log(`🤖 Feature agent force-triggered: ${queuedAgent.name} (${id})`);
+  console.log(`🤖 Feature agent force-triggered (${id})`);
   return { triggered: true, started: true, agent: queuedAgent, taskId: task.id };
 }
 
