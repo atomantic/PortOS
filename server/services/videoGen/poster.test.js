@@ -1,5 +1,5 @@
 import { beforeAll, afterAll, expect, it, vi } from 'vitest';
-import { mkdir, rm, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, rm, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -21,6 +21,8 @@ vi.mock('./history.js', async () => {
 import { updateVideoPoster, createSharingCopy } from './poster.js';
 import { mutateVideoHistory } from './history.js';
 import * as ffmpegModule from '../../lib/ffmpeg.js';
+import * as sharedCopiesModule from '../../lib/sharing/sharedCopies.js';
+import { isClientDisconnect } from '../../lib/requestAbort.js';
 import { findFfmpeg, findFfprobe, probeFrameCount, probeMediaTags, probeVideoDuration } from '../../lib/ffmpeg.js';
 const exec = promisify(execFile);
 let ffmpeg;
@@ -98,4 +100,65 @@ it('allows history writes during poster generation and removes a poster for a de
   }
   await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
   expect(state.history).toContainEqual({ id: 'other', filename: 'other.mp4' });
+});
+
+it('rejects with AbortError and removes temp dir when createSharingCopy is aborted mid-encode', async () => {
+  const id = 'abort-sharing-copy';
+  const sourceFile = join(state.root, 'abort-source.mp4');
+  const thumbFile = join(state.root, 'thumbs', 'abort-thumb.jpg');
+  await writeFile(sourceFile, 'video');
+  await writeFile(thumbFile, 'thumb');
+  await mutateVideoHistory(history => [...history, { id, filename: 'abort-source.mp4', thumbnail: 'abort-thumb.jpg' }]);
+
+  const controller = new AbortController();
+  let createdDir;
+  const origCreateDir = sharedCopiesModule.createSharedCopyDir;
+  const createDirSpy = vi.spyOn(sharedCopiesModule, 'createSharedCopyDir').mockImplementationOnce(async () => {
+    createdDir = await origCreateDir();
+    return createdDir;
+  });
+  const findSpy = vi.spyOn(ffmpegModule, 'findFfmpeg').mockResolvedValueOnce('/usr/bin/ffmpeg');
+  const runSpy = vi.spyOn(ffmpegModule, 'runFfmpegProcess').mockImplementationOnce(async () => {
+    controller.abort();
+    return { ok: false, reason: 'cancelled (SIGTERM)' };
+  });
+
+  try {
+    const err = await createSharingCopy(id, { signal: controller.signal }).catch(e => e);
+    expect(err.name).toBe('AbortError');
+    expect(isClientDisconnect(err, { destroyed: true, writableFinished: false, errored: null })).toBe(true);
+    await expect(stat(createdDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    createDirSpy.mockRestore();
+    findSpy.mockRestore();
+    runSpy.mockRestore();
+  }
+});
+
+it('still throws 422 on non-aborted encode failure and cleans up temp dir', async () => {
+  const id = 'fail-sharing-copy';
+  const sourceFile = join(state.root, 'fail-source.mp4');
+  const thumbFile = join(state.root, 'thumbs', 'fail-thumb.jpg');
+  await writeFile(sourceFile, 'video');
+  await writeFile(thumbFile, 'thumb');
+  await mutateVideoHistory(history => [...history, { id, filename: 'fail-source.mp4', thumbnail: 'fail-thumb.jpg' }]);
+
+  let createdDir;
+  const origCreateDir = sharedCopiesModule.createSharedCopyDir;
+  const createDirSpy = vi.spyOn(sharedCopiesModule, 'createSharedCopyDir').mockImplementationOnce(async () => {
+    createdDir = await origCreateDir();
+    return createdDir;
+  });
+  const findSpy = vi.spyOn(ffmpegModule, 'findFfmpeg').mockResolvedValueOnce('/usr/bin/ffmpeg');
+  const runSpy = vi.spyOn(ffmpegModule, 'runFfmpegProcess').mockResolvedValueOnce({ ok: false, reason: 'ffmpeg exit 1' });
+
+  try {
+    const err = await createSharingCopy(id, { signal: new AbortController().signal }).catch(e => e);
+    expect(err).toMatchObject({ status: 422, message: 'Could not prepare sharing download' });
+    await expect(stat(createdDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    createDirSpy.mockRestore();
+    findSpy.mockRestore();
+    runSpy.mockRestore();
+  }
 });

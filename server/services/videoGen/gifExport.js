@@ -17,7 +17,9 @@ export async function encodeVideoGif(inputPath, outputPath, options = {}) {
     || !Number.isInteger(fps) || !between(fps, GIF_LIMITS.fps)) {
     throw new RangeError('Invalid GIF export timing or dimensions');
   }
+  signal?.throwIfAborted();
   const bin = requireFfmpeg(await findFfmpeg());
+  signal?.throwIfAborted();
   // Fit square pixels using the source's display aspect ratio. GIF cannot
   // carry the source video's pixel aspect ratio.
   const scaledHeight = `min(min(ih,720),${width}/dar)`;
@@ -33,6 +35,7 @@ export async function encodeVideoGif(inputPath, outputPath, options = {}) {
     '-format_whitelist', 'mov,matroska,webm', '-i', inputPath,
     '-filter_complex', filter, '-map', '[out]', '-an', '-loop', '0', '-f', 'gif', '-y', outputPath,
   ] });
+  if (signal?.aborted) signal.throwIfAborted();
   const frameCount = Number([...progress.matchAll(/^frame=\s*(\d+)$/gm)].at(-1)?.[1]);
   if (!result.ok || !(frameCount >= 2) || !(await stat(outputPath).catch(() => null))?.size) {
     throw Object.assign(new Error('Could not make a GIF from this clip. Check the start time and try again.'), { status: 422 });

@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import express from '../lib/http/index.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorEvents, errorMiddleware } from '../lib/errorHandler.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
+import * as ffmpegDiscovery from '../lib/ffmpeg/discovery.js';
 import { findFfmpeg } from '../lib/ffmpeg/discovery.js';
+import * as ffmpegProcess from '../lib/ffmpeg/process.js';
 import { runFfmpegProcess } from '../lib/ffmpeg/process.js';
 import { isHostControlRoute } from '../lib/hostControlRoutes.js';
 import gifRoutes from './videoGenGif.js';
@@ -36,8 +38,9 @@ afterAll(async () => {
   if (videoDir) await rm(videoDir, { recursive: true, force: true });
 });
 
-function appFor() {
+function appFor(io) {
   const app = express();
+  if (io) app.set('io', io);
   app.use(express.json());
   app.use('/api/video-gen', gifRoutes);
   app.use(errorMiddleware);
@@ -83,6 +86,47 @@ describe('Video History GIF export', () => {
       expect(info).toMatchObject({ format: 'gif', pages: 6, loop: 0, width: expectedWidth, pageHeight: 36 });
       expect(info.delay.reduce((sum, delay) => sum + delay, 0)).toBeCloseTo(500, -2);
     } finally {
+      await closeLoopbackServer(http);
+    }
+  });
+
+  it('suppresses error:occurred and 422 refusal log when the client disconnects mid-encode', async () => {
+    const started = Promise.withResolvers();
+    const findSpy = vi.spyOn(ffmpegDiscovery, 'findFfmpeg').mockResolvedValueOnce('/usr/bin/ffmpeg');
+    const runSpy = vi.spyOn(ffmpegProcess, 'runFfmpegProcess').mockImplementationOnce(({ signal }) => new Promise((resolve) => {
+      started.resolve();
+      if (signal?.aborted) return resolve({ ok: false, reason: 'cancelled' });
+      signal?.addEventListener('abort', () => resolve({ ok: false, reason: 'cancelled (SIGTERM)' }), { once: true });
+    }));
+    const ioEmit = vi.fn();
+    const io = { to: vi.fn(() => ({ emit: ioEmit })), emit: ioEmit };
+    const onError = vi.fn();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    errorEvents.on('error', onError);
+    const http = await startLoopbackServer(appFor(io));
+    try {
+      const client = new AbortController();
+      const pending = fetch(`http://127.0.0.1:${http.address().port}${apiPath}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+        signal: client.signal,
+      }).catch(() => {});
+      await started.promise;
+      client.abort();
+      await pending;
+      await vi.waitFor(() => expect(log).toHaveBeenCalledWith(`🛑 Request canceled [POST ${apiPath}]: the client disconnected`));
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Route refused'));
+      expect(errorLog).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+      expect(ioEmit).not.toHaveBeenCalled();
+    } finally {
+      errorEvents.off('error', onError);
+      log.mockRestore();
+      errorLog.mockRestore();
+      findSpy.mockRestore();
+      runSpy.mockRestore();
       await closeLoopbackServer(http);
     }
   });
