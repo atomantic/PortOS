@@ -706,6 +706,17 @@ describe('active autonomy mode text contrast tokens', () => {
 });
 
 describe('disk space and performance settings', () => {
+  it('defaults to one native claim coordinator and saves only the configured lane limit', async () => {
+    api.updateCosConfig.mockResolvedValue({ ...config, resourceGuard: { maxNativeClaimCoordinators: 2 } });
+    renderConfig();
+    const input = screen.getByRole('spinbutton', { name: 'Native claim coordinators' });
+    expect(input).toHaveValue(1);
+    expect(input).toHaveAttribute('max', '4');
+    fireEvent.change(input, { target: { value: '2' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith({ resourceGuard: { maxNativeClaimCoordinators: 2 } }, { silent: true }));
+  });
+
   it('leaves automatic clearing off until the user grants it, and saves only that field', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, resourceGuard: { enabled: true, minFreeGb: 20, performanceAlerts: true, autoClearCaches: true } });
     renderConfig();

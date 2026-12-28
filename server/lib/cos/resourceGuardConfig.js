@@ -1,5 +1,5 @@
 /**
- * CoS resource guard settings: low-disk detection, slowdown alerts, scheduled-claim CPU admission and the grant to clear rebuildable caches.
+ * CoS resource guard settings: low-disk detection, slowdown alerts, scheduled-claim CPU/native coordinator admission and the grant to clear rebuildable caches.
  *
  * Detection only reads the host, so it is on by default. `autoClearCaches` lets CoS delete files,
  * so it stays off until the user turns it on.
@@ -11,6 +11,7 @@ export const DEFAULT_RESOURCE_GUARD = Object.freeze({
   enabled: true,
   minFreeGb: 20,
   performanceAlerts: true,
+  maxNativeClaimCoordinators: 1,
   autoClearCaches: false,
 });
 
@@ -18,6 +19,7 @@ export const resourceGuardSchema = z.object({
   enabled: z.boolean().optional(),
   minFreeGb: z.number().int().min(1).max(1000).optional(),
   performanceAlerts: z.boolean().optional(),
+  maxNativeClaimCoordinators: z.number().int().min(1).max(4).optional(),
   autoClearCaches: z.boolean().optional(),
 }).strict();
 

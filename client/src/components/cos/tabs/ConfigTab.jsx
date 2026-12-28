@@ -92,6 +92,7 @@ const getDefaultFormData = (config, avatarStyle) => ({
   guardEnabled: config?.resourceGuard?.enabled ?? true,
   guardMinFreeGb: config?.resourceGuard?.minFreeGb ?? 20,
   guardPerformanceAlerts: config?.resourceGuard?.performanceAlerts ?? true,
+  guardMaxNativeClaimCoordinators: config?.resourceGuard?.maxNativeClaimCoordinators ?? 1,
   guardAutoClearCaches: config?.resourceGuard?.autoClearCaches ?? false,
   safetyEnabled: config?.safetyKindApproval?.enabled ?? true,
   ...Object.fromEntries(SAFETY_KIND_FIELDS.map((item) => [
@@ -532,6 +533,7 @@ export default function ConfigTab({
           <ConfigRow label="Watch this machine" description="Check free space and performance with every health check." type="checkbox" inputValue={formData.guardEnabled} onChange={(value) => patchGuard('guardEnabled', 'enabled', value)} />
           <ConfigRow label="Low-space limit" description="Alert when free space drops below this." type="number" inputValue={formData.guardMinFreeGb} min={1} max={1000} step={1} suffix="GB" onChange={(value) => patchGuard('guardMinFreeGb', 'minFreeGb', value)} />
           <ConfigRow label="Slowdown alerts" description="Report critical memory pressure or sustained CPU overload. Defer automatic scheduled issue claims while the CPU remains heavily loaded." type="checkbox" inputValue={formData.guardPerformanceAlerts} onChange={(value) => patchGuard('guardPerformanceAlerts', 'performanceAlerts', value)} />
+          <ConfigRow label="Native claim coordinators" description="On macOS, while Watch this machine is on, limit overlapping automatic issue-claim coordinators for Xcode apps across this machine. Existing and manual work is not stopped; other apps can still use free agent slots." type="number" inputValue={formData.guardMaxNativeClaimCoordinators} min={1} max={4} step={1} onChange={(value) => patchGuard('guardMaxNativeClaimCoordinators', 'maxNativeClaimCoordinators', value)} />
           <ConfigRow label="Clear caches automatically" description="When space is low, let Chief of Staff delete rebuildable caches: uv, npm, pip, Homebrew, Go, grype and Xcode DerivedData. Skips tools in use and runs at most every 6 hours, only while Chief of Staff auto-run is set to Execute." type="checkbox" inputValue={formData.guardAutoClearCaches} onChange={(value) => patchGuard('guardAutoClearCaches', 'autoClearCaches', value)} />
         </div>
         <Link to="/system-resources/storage" className="inline-flex items-center gap-1 text-xs font-medium text-port-accent hover:underline">
