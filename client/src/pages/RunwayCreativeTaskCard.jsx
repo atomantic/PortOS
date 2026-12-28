@@ -6,7 +6,6 @@ import ConfirmButtonPair from '../components/ui/ConfirmButtonPair.jsx';
 
 const OPTIONS = { silent: true };
 const CLIP_FIELDS = ['ratio', 'duration', 'resolution', 'audio', 'startFrame', 'endFrame'];
-const button = 'rounded border border-port-border px-3 py-2 text-sm disabled:opacity-50';
 
 // One Runway task with its own status line and actions; `onChange(task | null)` replaces or clears only this card.
 // `onRemix` refills the form from the saved result.
@@ -18,7 +17,7 @@ export default function RunwayCreativeTaskCard({ task, busy, act, onChange, onRe
       {task.status === 'failed'
         ? <p className={`min-w-0 break-words ${task.failure?.kind === 'moderation' ? 'text-port-warning' : 'text-port-error'}`}>{task.failure?.message ?? 'Runway reported a failed generation.'}</p>
         : <p>{task.status === 'running' ? 'Submitted to Runway.' : task.status === 'ready' ? 'Ready to import.' : task.kind === 'audio' ? 'Saved to Music Tracks.' : 'Saved to Media History.'}</p>}
-      {task.status === 'running' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
+      {task.status === 'running' && <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => act(async () => {
         const { status, outputs, failure } = await runwayCreativeTask({ id: task.id, kind: task.kind }, OPTIONS);
         onChange(status === 'failed' ? { id: task.id, kind: task.kind, status, ...(failure ? { failure } : {}) } : { ...task, status, ...(outputs ? { outputs } : {}) });
       })}>Check status</button>}
@@ -27,7 +26,7 @@ export default function RunwayCreativeTaskCard({ task, busy, act, onChange, onRe
         return saved ? (
           <audio key={index} aria-label={label} controls src={`/data/music/${encodeURIComponent(saved.filename)}`} />
         ) : (
-          <button key={index} type="button" className={button} disabled={busy} onClick={() => act(async () => {
+          <button key={index} type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => act(async () => {
             const { id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference } = task;
             const savedTrack = await runwayCreativeImport({
               id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference, outputIndex: index,
@@ -38,7 +37,7 @@ export default function RunwayCreativeTaskCard({ task, busy, act, onChange, onRe
       })}
       {task.status === 'ready' && task.kind === 'audio' && Object.keys(task.savedAudio ?? {}).length > 0 &&
         <Link className="underline" to="/music/daw">Open Music DAW</Link>}
-      {task.status === 'ready' && task.kind !== 'audio' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
+      {task.status === 'ready' && task.kind !== 'audio' && <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => act(async () => {
         const { id, kind: taskKind, prompt: sentPrompt, model: sentModel, ratio: sentTaskRatio, referenceImages } = task;
         // A video take keeps the settings and frame filenames it was generated with, and the stills stay in the gallery.
         const clip = Object.fromEntries(CLIP_FIELDS.filter(name => task[name] !== undefined).map(name => [name, task[name]]));
@@ -51,11 +50,11 @@ export default function RunwayCreativeTaskCard({ task, busy, act, onChange, onRe
       })}>Save to Media History</button>}
       {task.status === 'imported' && task.width && <p>Saved at {task.width} × {task.height} pixels.</p>}
       {task.status === 'imported' && <Link className="underline" to={`/media/history?preview=${encodeURIComponent(task.key)}`}>Open result</Link>}
-      {task.status === 'imported' && task.key && <button type="button" className={button} disabled={busy} onClick={onRemix}>Remix</button>}
+      {task.status === 'imported' && task.key && <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={onRemix}>Remix</button>}
       {task.status === 'running' && <a className="underline" href="https://app.runwayml.com/" target="_blank" rel="noreferrer">Open Runway</a>}
       {task.status !== 'running' && (confirmingClear
         ? <ConfirmButtonPair prompt="Discard this unsaved result?" confirmText="Yes, discard" ariaLabel="Confirm discard unsaved result" onConfirm={() => onChange(null)} onCancel={() => setConfirmingClear(false)} />
-        : <button type="button" className={button} disabled={busy} onClick={clear}>Clear result</button>)}
+        : <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={clear}>Clear result</button>)}
     </div>
   );
 }

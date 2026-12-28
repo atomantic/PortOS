@@ -320,6 +320,40 @@ describe('Runway Seed Audio', () => {
     expect(screen.getByRole('status')).toHaveTextContent('This Runway workspace did not advertise a compatible Seed Audio model.');
   });
 
+  it('enforces the catalog upload limit for both preview and generation', async () => {
+    const model = {
+      id: 'seed-audio-1.5', label: 'Seed Audio 1.5',
+      videoReference: { min: 4, max: 360, localUpload: true, maxBytes: 1024 },
+    };
+    api.mockImplementation(async (path) => {
+      if (path === `${root}/status`) return { connected: true };
+      if (path === `${root}/models`) return { catalog: { status: 'ready' }, models: { audio: [model] } };
+      throw new Error(`Unexpected call: ${path}`);
+    });
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Output' }), { target: { value: 'audio' } });
+    expect(screen.getByText(/MP4 uploads are limited to 1 KB/)).toBeInTheDocument();
+
+    const upload = screen.getByLabelText('Upload an MP4 to Runway');
+    const selectVideo = (size) => {
+      const file = new File([new Uint8Array(size)], 'cut.mp4', { type: 'video/mp4' });
+      fireEvent.change(upload, { target: { files: [file] } });
+    };
+    selectVideo(1025);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Soundtrack direction' }), { target: { value: 'Quiet background.' } });
+    const preview = screen.getByRole('button', { name: 'Preview exact request' });
+    const generate = screen.getByRole('button', { name: 'Generate with Runway credits' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a nonempty MP4 no larger than 1 KB.');
+    expect(preview).toBeDisabled();
+    expect(generate).toBeDisabled();
+
+    selectVideo(1024);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(preview).toBeEnabled();
+    expect(generate).toBeEnabled();
+  });
+
   it('submits one selected MP4 and saves separate outputs without exposing their remote URLs', async () => {
     const model = { id: 'seed-audio-1.5', label: 'Seed Audio 1.5', promptLimit: 8000, videoReference: { min: 4, max: 360, localUpload: true } };
     const outputs = [{ index: 0, label: 'Sound bed' }, { index: 1, label: 'Dialogue' }];
@@ -333,6 +367,7 @@ describe('Runway Seed Audio', () => {
     page();
     fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
     fireEvent.change(await screen.findByRole('combobox', { name: 'Output' }), { target: { value: 'audio' } });
+    expect(screen.getByText(/MP4 uploads are limited to 128 MB/)).toBeInTheDocument();
     const file = new File(['test fixture'], 'cut.mp4', { type: 'video/mp4' });
     fireEvent.change(screen.getByLabelText('Upload an MP4 to Runway'), { target: { files: [file] } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Soundtrack direction' }), { target: { value: 'Quiet background.' } });
