@@ -759,8 +759,8 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
       {!(target === 'x' && options.xFollowup) && children?.(options)}
       {posted && (
         <>
-          <PostFeedback key={posted.url || 'post'} idFor={idFor} label={label} post={posted} onSave={(body) => publishing.recordPost(target, body)} />
-          <ManualLink key={posted.url || 'empty'} posted={posted} target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={(body) => publishing.recordPost(target, body)} />
+          <PostFeedback key={`feedback-${posted.url || 'post'}`} idFor={idFor} label={label} post={posted} onSave={(body) => publishing.recordPost(target, body)} />
+          <ManualLink key={`link-${posted.url || 'empty'}`} posted={posted} target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={(body) => publishing.recordPost(target, body)} />
           <UndoDone label={label} onUndo={() => publishing.removePost?.(target)} />
         </>
       )}
