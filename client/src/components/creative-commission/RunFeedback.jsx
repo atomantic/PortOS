@@ -63,8 +63,7 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
   saveOnLeave.current = () => { if (feedbackDirty && !busy) onRate(runId, rating ?? null, note.trim(), tasteAware ? tags : undefined); };
   useEffect(() => () => saveOnLeave.current(), []);
 
-  const thumbSize = sketch ? 'min-h-11 min-w-11' : '';
-  const iconClass = (on) => (sketch ? `w-5 h-5 ${on ? 'fill-current' : ''}` : 'w-3.5 h-3.5');
+  const iconClass = (on) => `size-4 ${on ? 'fill-current' : ''}`;
 
   const press = (value, chosen) => submit(chosen && (sketch || !feedbackDirty) ? null : value);
 
@@ -95,7 +94,7 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
         </div>
       )}
       {tasteAware && !rating && tags.length > 0 && <p role="status" className="text-xs text-port-warning">Like or dislike it to save this choice.</p>}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1">
       <button
         type="button"
         disabled={busy && !sketch}
@@ -103,7 +102,7 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
         aria-label={`Like ${name || 'this result'}`}
         aria-pressed={isUp}
         title={sketch ? 'Like (L)' : 'Like — steer future runs toward this'}
-        className={`${thumbSize} inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 p-1 rounded disabled:opacity-50 ${isUp ? 'text-port-success' : 'text-port-text-muted hover:text-port-text'}`}
+        className={`size-11 shrink-0 inline-flex items-center justify-center rounded-lg disabled:opacity-50 ${isUp ? 'text-port-success bg-port-success/10' : 'text-port-text-muted hover:text-port-text'}`}
       >
         <ThumbsUp className={iconClass(isUp)} />
       </button>
@@ -114,12 +113,12 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
         aria-label={`Dislike ${name || 'this result'}`}
         aria-pressed={isDown}
         title={sketch ? 'Dislike (D)' : 'Dislike — steer future runs away from this'}
-        className={`${thumbSize} inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 port-hit-target-24 p-1 rounded disabled:opacity-50 ${isDown ? 'text-port-error' : 'text-port-text-muted hover:text-port-text'}`}
+        className={`size-11 shrink-0 inline-flex items-center justify-center rounded-lg disabled:opacity-50 ${isDown ? 'text-port-error bg-port-error/10' : 'text-port-text-muted hover:text-port-text'}`}
       >
         <ThumbsDown className={iconClass(isDown)} />
       </button>
       <input
-        className="flex-1 min-w-0 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text focus:outline-hidden focus:border-port-accent"
+        className="flex-1 min-w-0 bg-port-bg border border-port-border rounded-lg px-2.5 py-2 text-xs text-port-text focus:outline-hidden focus:border-port-accent"
         value={note}
         maxLength={1000}
         placeholder={sketch ? 'Add a note' : rating ? 'note (Enter to save)' : 'note — rate first'}

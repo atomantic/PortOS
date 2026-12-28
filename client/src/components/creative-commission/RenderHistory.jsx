@@ -21,7 +21,7 @@ import { Link } from '../../lib/router/index.js';
 import { ExternalLink, Film, Trash2 } from '../icons';
 import ProjectPreview from '../creative-director/ProjectPreview.jsx';
 import VideoGifExport from '../media/VideoGifExport.jsx';
-import { previewAspectClass, selectProjectPreview } from '../../lib/creativeDirectorPreview.js';
+import { previewMaxWidthClass, selectProjectPreview } from '../../lib/creativeDirectorPreview.js';
 import { stepResultLink } from '../../lib/creativeDirectorPlan.js';
 import { timeAgo } from '../../lib/formatters';
 
@@ -131,7 +131,7 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
     );
   }
 
-  const gridClass = 'grid grid-cols-1 sm:grid-cols-2 gap-3';
+  const gridClass = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] items-start gap-4';
   const isDeleted = (r) => !!r.projectId && !projectsLoading && !projectsById.get(r.projectId);
   // What the run made stays in the Ideas feed when its project is deleted, so the run still shows it.
   const isRemoved = (r) => isDeleted(r) && !sketchesByRun?.get(r.id)?.length;
@@ -202,61 +202,48 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
   const length = lengthNote(project);
   const series = preview.kind === 'none' ? seriesLink(project) : null;
   const reason = (launchProblem && (r.reason || r.error)) || (SAYS_WHY.includes(project?.status) && project.failureReason);
+  const compact = !sketches && preview.kind === 'none';
+  const output = project && (
+    <Link to={`/creative-director/${encodeURIComponent(r.projectId)}`} className="text-port-accent hover:underline inline-flex items-center gap-1 text-xs font-medium py-1">
+      View output <ExternalLink className="size-3.5" aria-hidden="true" />
+    </Link>
+  );
   return (
     <div
       id={`commission-run-${r.id}`}
-      className={`bg-port-card border rounded-lg overflow-hidden flex flex-col ${sketches ? 'sm:col-span-2 ' : ''}${focused ? 'border-port-accent ring-1 ring-port-accent' : 'border-port-border'}`}
+      className={`min-w-0 wrap-anywhere bg-port-card border rounded-xl overflow-hidden shadow-sm ${compact || sketches ? 'col-span-full' : ''} ${focused ? 'border-port-accent ring-1 ring-port-accent' : 'border-port-border'}`}
     >
-      {/* Produced-media preview (or a status-only placeholder). Width-capped,
-          not height-capped: ProjectPreview's box derives its height from an
-          aspect-ratio class, so clamping height with overflow-hidden crops
-          it — and pushes ProjectPreview's absolutely-centered play button
-          and bottom label below the visible area for any non-16:9 ratio.
-          Constraining width instead lets aspect-ratio derive a height that
-          already fits, matching previewMaxWidthClass's documented approach
-          in lib/creativeDirectorPreview.js. */}
-      {!sketches && <div className="max-w-[220px] mx-auto">
-        {r.synthTrackId ? (
-          <Link
-            to={`/music/daw/track/${encodeURIComponent(r.synthTrackId)}`}
-            className="my-4 inline-flex rounded border border-port-border px-3 py-2 text-sm text-port-accent hover:bg-port-bg"
-          >
-            Open Synth draft
-          </Link>
-        ) : series ? (
-          <Link to={series.to} className="port-btn port-btn-secondary my-4 inline-flex min-h-11">{series.label}</Link>
-        ) : project ? (
-          <ProjectPreview project={project} to={`/creative-director/${encodeURIComponent(r.projectId)}`} />
-        ) : (
-          // `project` is null in this branch, so the placeholder falls back to
-          // the default 16:9 box. Distinguish the transient load window (project
-          // list still fetching) from a genuinely pruned/missing render — a real
-          // render must not flash "unavailable" before the fetch resolves.
-          <div className={`${previewAspectClass()} bg-port-bg flex flex-col items-center justify-center gap-1 text-port-text-muted text-xs`}>
-            <Film className="w-4 h-4 opacity-50" aria-hidden="true" />
-            <span>{r.projectId ? (projectsLoading ? 'loading…' : 'no preview') : 'no render'}</span>
+      {!compact && !sketches && (
+        <div className="bg-port-bg">
+          <div className={`mx-auto w-full ${previewMaxWidthClass(project.aspectRatio)} [&>div]:rounded-none [&>div]:border-0`}>
+            <ProjectPreview project={project} to={`/creative-director/${encodeURIComponent(r.projectId)}`} />
           </div>
-        )}
-      </div>}
-
-      <div className="p-3 flex flex-col gap-2 flex-1">
-        {preview.kind === 'video' && <VideoGifExport key={preview.jobId} videoId={preview.jobId} />}
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="text-port-text-muted flex items-center gap-1.5">
-            {timeAgo(r.ranAt)}
-            {/* Runs persisted before the trigger field exist only from cron ticks — no badge. */}
-            {r.trigger === 'manual' && (
-              <span className="text-[10px] uppercase px-1 py-0.5 rounded bg-port-accent/20 text-port-accent">manual</span>
-            )}
-          </span>
-          <span className="text-right">
-            {state && <span className={state[1]}>{state[0]}</span>}
-            {launchProblem && (
-              <span className={launchProblem}>
-                {state ? ' · ' : ''}{r.status}{r.skippedCount > 1 ? ` ×${r.skippedCount}` : ''}
-              </span>
-            )}
-          </span>
+        </div>
+      )}
+      <div className={`flex gap-x-4 gap-y-2 p-3 ${compact ? 'flex-wrap items-center' : 'flex-col'}`}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          {compact && project && !series && (
+            <ProjectPreview compactEmpty project={project} to={`/creative-director/${encodeURIComponent(r.projectId)}`} />
+          )}
+          {state && (
+            <span className={`inline-flex items-center gap-1.5 font-semibold ${state[1]}`}>
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />{state[0]}
+            </span>
+          )}
+          {launchProblem && (
+            <span className={launchProblem}>
+              {r.status}{r.skippedCount > 1 ? ` ×${r.skippedCount}` : ''}
+            </span>
+          )}
+          {compact && !project && !r.projectId && !r.synthTrackId && <span className="text-port-text-muted">no render</span>}
+          <span className="text-port-text-muted">{timeAgo(r.ranAt)}</span>
+          {r.trigger === 'manual' && <span className="text-[10px] uppercase tracking-wide text-port-text-muted">manual</span>}
+          {length && <span className="text-port-text-muted">Length: {length}</span>}
+          {compact && output}
+          {r.synthTrackId && (
+            <Link to={`/music/daw/track/${encodeURIComponent(r.synthTrackId)}`} className="port-btn port-btn-secondary">Open Synth draft</Link>
+          )}
+          {series && <Link to={series.to} className="port-btn port-btn-secondary">{series.label}</Link>}
         </div>
 
         {reason && <p className="text-xs text-port-text break-words"><RunReason reason={reason} /></p>}
@@ -264,15 +251,11 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
 
         {sketches}
 
-        {length && <p className="text-xs text-port-text-muted">Length: {length}</p>}
-
-        {project && (
-          <Link
-            to={`/creative-director/${encodeURIComponent(r.projectId)}`}
-            className="text-port-accent hover:underline inline-flex items-center gap-1 text-xs"
-          >
-            <ExternalLink className="w-3 h-3" /> View output
-          </Link>
+        {!compact && output && (
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            {output}
+            {preview.kind === 'video' && <VideoGifExport compact key={preview.jobId} videoId={preview.jobId} />}
+          </div>
         )}
 
         {r.tasteRecipe
@@ -281,9 +264,8 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
 
         {removeControl}
 
-        {/* Rate/annotate — pushed to the bottom of the card so cards align. */}
         {r.projectId && !sketches && onRate && (
-          <div className="mt-auto pt-1">
+          <div className={compact ? 'min-w-0 flex-[1_1_17rem] max-w-sm ml-auto' : 'border-t border-port-border pt-2'}>
             {onlySketch
               ? <RunFeedback sketch runId={onlySketch.id} name={onlySketch.title} current={{ ...sketchReaction(onlySketch), tags: current?.tags }} onRate={onRateSketch} tasteAware={!!r.tasteRecipe} />
               : <RunFeedback runId={r.id} current={current} onRate={onRate} tasteAware={!!r.tasteRecipe} />}

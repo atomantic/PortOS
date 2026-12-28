@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({ listSketches: vi.fn(), getSketch: vi.fn() }));
 vi.mock('../../services/apiCreativeSketches.js', () => api);
 vi.mock('../../hooks/useVisionModelIds', () => ({ default: () => ({ idsByProvider: {} }) }));
 vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({ providers: [], availableModels: [], loading: false }) }));
-vi.mock('../creative-director/ProjectPreview.jsx', () => ({ default: () => <div>project preview</div> }));
+vi.mock('../creative-director/ProjectPreview.jsx', () => ({ default: ({ compactEmpty }) => <div data-compact={compactEmpty}>project preview</div> }));
 
 const recipe = {
   version: 1,
@@ -108,6 +108,25 @@ describe('RenderHistory render state', () => {
       <RenderHistory runs={runs} feedback={[]} projectsById={projectsById} projectsLoading={false} onRate={vi.fn()} {...props} />
     </MemoryRouter>,
   );
+
+  it('promotes a compact planning row to a playable card with inline export when the video arrives', () => {
+    const history = (project) => (
+      <MemoryRouter>
+        <RenderHistory runs={[runs[2]]} projectsById={new Map([['cd-done', project]])} onRate={vi.fn()} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(history({ status: 'planning' }));
+    expect(screen.getByText('project preview')).toHaveAttribute('data-compact', 'true');
+    expect(screen.queryByText('Make a GIF')).toBeNull();
+    const note = screen.getByRole('textbox', { name: /Feedback note/ });
+    fireEvent.change(note, { target: { value: 'Softer light' } });
+    rerender(history({ status: 'complete', finalVideoId: 'job-1' }));
+    expect(screen.getByText('project preview')).not.toHaveAttribute('data-compact');
+    expect(screen.getByRole('textbox', { name: /Feedback note/ })).toHaveValue('Softer light');
+    fireEvent.click(screen.getByText('Make a GIF'));
+    expect(screen.getByLabelText('Start (seconds)')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'View output' })).toHaveAttribute('href', '/creative-director/cd-done');
+  });
 
   it('shows the project state, never a bare "started", and groups removed renders', () => {
     mount();
