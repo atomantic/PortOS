@@ -13,6 +13,7 @@ import { staleFilmDraft, withLiveContinuityScope } from './scopeLifecycle.js';
 import { continuityCoverageGaps, continuityRangeIssues, resolveShotBindings } from '../../lib/continuity/continuityBindings.js';
 import { query } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { filmScript, isFilmSceneHeading, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { continuityBindingSchema, continuityEntitySchema, continuityLedgerSchema } from '../../lib/continuityValidation.js';
@@ -29,20 +30,11 @@ export function projectContinuityContext(kind, project) {
   return { universeId, shots };
 }
 
-/** A Film work's shots in script order for one saved draft (the active one when `draftId` is absent). */
-async function loadFilmContext(workId, draftId) {
-  const [{ getWork, readDraftFile }, { filmScript, isFilmSceneHeading, stableFilmShotIds }] = await Promise.all([
-    import('../writersRoom/workManifest.js'), import('../../lib/film/filmScript.js'),
-  ]);
-  const work = await getWork(workId);
-  if (work.kind !== 'screenplay') throw missing('Film');
-  const resolved = draftId ?? work.activeDraftVersionId;
-  if (!resolved || !work.drafts?.some(draft => draft.id === resolved)) throw missing('Draft version');
-  const { scenes } = filmScript(await readDraftFile(workId, resolved));
-  const stable = stableFilmShotIds(scenes);
+/** A Film work's continuity scope from its already-parsed shots, in script order. */
+export function filmContinuityContext(work, draftId, scenes, stable = stableFilmShotIds(scenes)) {
   return {
     universeId: work.universeId ?? null,
-    draftId: resolved,
+    draftId,
     activeDraftId: work.activeDraftVersionId,
     shots: scenes.map(scene => ({
       sceneId: scene.sceneId,
@@ -52,6 +44,17 @@ async function loadFilmContext(workId, draftId) {
       sceneHeading: stable.has(scene.sceneId) && isFilmSceneHeading(scene.heading) ? scene.heading : null,
     })),
   };
+}
+
+/** A Film work's shots for one saved draft (the active one when `draftId` is absent). */
+async function loadFilmContext(workId, draftId) {
+  const { getWork, readDraftFile } = await import('../writersRoom/workManifest.js');
+  const work = await getWork(workId);
+  if (work.kind !== 'screenplay') throw missing('Film');
+  const resolved = draftId ?? work.activeDraftVersionId;
+  if (!resolved || !work.drafts?.some(draft => draft.id === resolved)) throw missing('Draft version');
+  const { scenes } = filmScript(await readDraftFile(workId, resolved));
+  return filmContinuityContext(work, resolved, scenes);
 }
 
 export async function loadContinuityScope({ kind, id, draftId }) {

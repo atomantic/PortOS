@@ -1,7 +1,7 @@
 /** Build inspectable continuity prompt inputs and freeze the audit checklist at render admission. */
 
 import { createHash } from 'node:crypto';
-import { compileContinuity } from '../../lib/continuity/continuityBindings.js';
+import { compileContinuity, resolveShotBindings } from '../../lib/continuity/continuityBindings.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { readContinuityLedger, loadContinuityScope, requireShot } from './ledger.js';
@@ -34,10 +34,15 @@ export const continuityFactsHash = (chips) => createHash('sha256')
 // (see filmTakeHook), so it renders as an ordinary request with no continuity additions.
 const filmShotGone = (shot, error) => shot.kind === 'film' && error?.code === 'NOT_FOUND';
 
-export async function continuityForRender(shot, { context, settings = false } = {}) {
+/** Read the whole scope once when compiling render inputs for multiple shots. */
+export function readRenderContinuityLedger(scope, context) {
+  return isFileBackend() ? null : readContinuityLedger(scope, { context });
+}
+
+export async function continuityForRender(shot, { context, ledger, settings = false } = {}) {
   // The dev/test file backend has no ledger. Explicit ledger endpoints still
   // exercise real PostgreSQL through the dedicated DB suite.
-  if (!shot || isFileBackend()) return null;
+  if (!shot || ledger === null || isFileBackend()) return null;
   try {
     context ??= await loadContinuityScope(shot);
     requireShot(context.shots, shot.shotId);
@@ -45,11 +50,13 @@ export async function continuityForRender(shot, { context, settings = false } = 
     if (filmShotGone(shot, error)) return null;
     throw error;
   }
-  const ledger = await readContinuityLedger(shot, { shotId: shot.shotId, context });
+  const scoped = ledger
+    ? { ...ledger, bindings: resolveShotBindings(ledger.bindings, ledger.shotIds, shot.shotId) }
+    : await readContinuityLedger(shot, { shotId: shot.shotId, context });
   return {
-    chips: compileContinuity(ledger),
+    chips: compileContinuity(scoped),
     settings: settings ? await getContinuitySettings(shot) : null,
-    previousShot: context.shots[ledger.shotIds.indexOf(shot.shotId) - 1],
+    previousShot: context.shots[scoped.shotIds.indexOf(shot.shotId) - 1],
   };
 }
 
