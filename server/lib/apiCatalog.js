@@ -29,7 +29,7 @@ export const expressPathToOpenApiPath = (path) => path
   .replace(/:([A-Za-z0-9_]+)\??/g, '{$1}')
   .replace(/\*([A-Za-z0-9_]+)/g, '{$1}');
 
-export const apiDomainForPath = (path) => {
+const apiDomainForPath = (path) => {
   const parts = path.split('/').filter(Boolean);
   if (parts[0] === 'api') return parts[1] || 'api';
   return parts[0] || 'root';
@@ -51,7 +51,7 @@ export const apiAccessForPath = (path) => {
   return 'authenticated-ui';
 };
 
-export const apiSummaryFor = (method, path) => {
+const apiSummaryFor = (method, path) => {
   const segments = path.split('/').filter(Boolean).slice(path.startsWith('/api/') ? 2 : 1);
   const resource = segments
     .filter((segment) => !segment.startsWith(':') && !segment.startsWith('*'))

@@ -460,7 +460,7 @@ function analyzeProgram({ ast, recovered }, content) {
 }
 
 /** Returns null for ambiguous configuration; never executes helpers or imports. */
-export function analyzeEcosystemPorts(content) {
+function analyzeEcosystemPorts(content) {
   let parsed;
   try {
     parsed = parseProgram(content);

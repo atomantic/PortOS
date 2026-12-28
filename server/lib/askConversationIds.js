@@ -27,7 +27,7 @@ export const VALID_MODES = new Set(['ask', 'advise', 'draft']);
 // the first 8 chars of a UUID. The regex is locked to those exact widths
 // so non-canonical ids (which would land on disk with the wrong sort key)
 // never pass validation at any layer.
-export const BASE36_TS_WIDTH = 9;
+const BASE36_TS_WIDTH = 9;
 
 const HEX_SUFFIX_WIDTH = 8;
 

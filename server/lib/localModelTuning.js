@@ -244,7 +244,7 @@ export function describeTuning(runtimeId, tuning) {
  * Default cap on tunings ONE sweep queues, baseline included. Each variant is a
  * full measurement (daemon restart plus bounded generations), so minutes of GPU.
  */
-export const DEFAULT_TUNING_GRID_VARIANTS = 6;
+const DEFAULT_TUNING_GRID_VARIANTS = 6;
 
 /**
  * The knob combinations worth measuring for one runtime: backend defaults first,

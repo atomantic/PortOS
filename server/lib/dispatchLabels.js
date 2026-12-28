@@ -34,7 +34,7 @@ export const DISPATCH_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'x
 /** Explicit prerequisites, never inferred from prose or host detection. Unscoped
  * labels let combined requirements coexist on GitLab as well as GitHub. */
 const HELP_WANTED_NON_REQUIREMENT_REASONS = Object.freeze(['user-perspectives', 'hardware-alternatives']);
-export const HARDWARE_REQUIREMENTS = Object.freeze(['windows', 'macos', 'linux', 'cuda', 'apple-silicon']);
+const HARDWARE_REQUIREMENTS = Object.freeze(['windows', 'macos', 'linux', 'cuda', 'apple-silicon']);
 const HARDWARE_LABEL_COLORS = Object.freeze(Object.fromEntries(HARDWARE_REQUIREMENTS.map((name) => [name, '0366D6'])));
 const HARDWARE_LABEL_DESCRIPTIONS = Object.freeze({
   windows: 'Requires Windows development or validation',
@@ -112,7 +112,7 @@ export const DISPATCH_LABEL_COLORS = Object.freeze({
   'effort:max': '05403D',
 });
 
-export const DISPATCH_LABEL_DESCRIPTIONS = Object.freeze({
+const DISPATCH_LABEL_DESCRIPTIONS = Object.freeze({
   'model:light': 'Dispatch capability: cheapest capable coding model',
   'model:medium': 'Dispatch capability: routine workhorse coding model',
   'model:heavy': 'Dispatch capability: strong coding model for complex work',
@@ -130,12 +130,12 @@ export const HELP_WANTED_LABEL = 'help wanted';
 
 
 /** GitHub's default colors so a lazily-created label matches the platform convention. */
-export const CONTRIBUTOR_LABEL_COLORS = Object.freeze({
+const CONTRIBUTOR_LABEL_COLORS = Object.freeze({
   [GOOD_FIRST_ISSUE_LABEL]: '7057FF',
   [HELP_WANTED_LABEL]: '008672',
 });
 
-export const CONTRIBUTOR_LABEL_DESCRIPTIONS = Object.freeze({
+const CONTRIBUTOR_LABEL_DESCRIPTIONS = Object.freeze({
   [GOOD_FIRST_ISSUE_LABEL]: 'Self-contained work a new contributor can ship without deep repo context',
   [HELP_WANTED_LABEL]: 'Specific hardware validation or input from multiple real users needed',
 });
@@ -196,14 +196,14 @@ export const IN_PROGRESS_LABEL = 'in-progress';
  */
 export const TRIAGE_LABEL = 'triage';
 
-export const WORKFLOW_LABEL_COLORS = Object.freeze({
+const WORKFLOW_LABEL_COLORS = Object.freeze({
   [EPIC_DECOMPOSED_LABEL]: 'BFD4F2',
   [EPIC_LABEL]: 'B60205',
   [IN_PROGRESS_LABEL]: 'FFA500',
   [TRIAGE_LABEL]: 'FBCA04',
 });
 
-export const WORKFLOW_LABEL_DESCRIPTIONS = Object.freeze({
+const WORKFLOW_LABEL_DESCRIPTIONS = Object.freeze({
   [EPIC_DECOMPOSED_LABEL]: 'Epic already split into per-slice child issues',
   [EPIC_LABEL]: 'Umbrella/tracking issue — shipped as per-slice children, never as one PR',
   [IN_PROGRESS_LABEL]: 'Claimed and being worked',
@@ -224,7 +224,7 @@ export const WORKFLOW_LABEL_DESCRIPTIONS = Object.freeze({
  * Jira gets the hyphen form (`planner-opus-5`) for the same reason the dispatch
  * axes do — a colon is unsafe on some Jira versions.
  */
-export const PLANNER_LABEL_PREFIX = 'planner:';
+const PLANNER_LABEL_PREFIX = 'planner:';
 export const PLANNER_LABEL_COLOR = 'C2185B';
 
 /** Longest planner slug kept; both forges allow far more, this keeps chips readable. */
@@ -656,7 +656,7 @@ export const DISPATCH_HINT_FANOUT_GUIDANCE = [
 ].join('\n');
 
 const HELP_WANTED_CRITERIA = 'only when testing or validation requires specific hardware, or input from multiple real users would materially enrich development. Name the required hardware or the user perspectives sought and how they improve validation or design in the issue body. A well-scoped task, complexity, or a desire for extra hands alone does not qualify.';
-export const HARDWARE_REQUIREMENT_GUIDANCE = [
+const HARDWARE_REQUIREMENT_GUIDANCE = [
   'Hardware-bound `help wanted` needs actual labels: `windows`, `macos`, `linux`, `cuda`, `apple-silicon` (0366D6); reuse/create tracker labels. Body: hardware/runtime/assets and unblock evidence.',
   'Labels mean AND, never incidental mentions. CUDA need not mean Windows; MLX needs `macos` + `apple-silicon`. For OR, label only shared requirements.',
   'Split independent macOS/MLX and CUDA targets. Deduplicate; keep actionable per-target criteria, provenance, blockers and sibling/successor links before closing mixed parents.',
@@ -681,7 +681,7 @@ const effortAxisGuidance = (p, levels) => `\`${levels}\` — thinking per step, 
 export const LIGHT_FINDINGS_BATCH_EXCEPTION = 'findings dispatched light and low-effort (`model:light` + `effort:low`, or that tracker\'s spelling) that share an area go into ONE checklist item of up to 10 entries instead; a bug, security or data-safety finding always stays its own item';
 
 /** `source:<lane>`: which scheduled lane filed an issue; deliberately not a dispatch axis and absent from interactive filings. */
-export const SOURCE_LABEL_GUIDANCE = 'Scheduled lanes/tasks also add `source:<lane>` (lower-case lane or task type id); create it (color 0E8A16) only if the forge rejects it as missing. Interactive and ad-hoc filings omit it.';
+const SOURCE_LABEL_GUIDANCE = 'Scheduled lanes/tasks also add `source:<lane>` (lower-case lane or task type id); create it (color 0E8A16) only if the forge rejects it as missing. Interactive and ad-hoc filings omit it.';
 
 const GITLAB_SEPARATOR_GUIDANCE = 'On GitLab, write every prefixed label with a DOUBLE colon (`model::heavy`, `effort::max`, `planner::opus-5`), its native scoped-label form; GitHub keeps the single colon. Match the repo tracker\'s own separator, and an existing `area` label\'s spelling: a mismatched separator is a different, unfilterable label.';
 

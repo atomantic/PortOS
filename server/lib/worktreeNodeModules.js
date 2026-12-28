@@ -15,7 +15,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 // Marks a directory this module built, so cleanup never mistakes a real
 // `npm install` (whose workspace links look identical) for provisioned links.
-export const WORKTREE_NODE_MODULES_MARKER = '.portos-worktree-links';
+const WORKTREE_NODE_MODULES_MARKER = '.portos-worktree-links';
 
 const isInside = (parent, child) => {
   const rel = relative(parent, child);

@@ -11,7 +11,7 @@ import { countWords } from './textUtils.js';
 
 export const MINIMAX_AUTO_MIN_DURATION_SEC = 60;
 export const MINIMAX_AUTO_MAX_DURATION_SEC = 300;
-export const MINIMAX_AUTO_DURATION_STEP_SEC = 10;
+const MINIMAX_AUTO_DURATION_STEP_SEC = 10;
 
 const SECONDS_PER_WORD = 0.5;
 const SECONDS_PER_LINE_BREAK = 0.25;

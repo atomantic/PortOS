@@ -36,7 +36,7 @@ const QUOTED_TEXT = /"[^"\n]{1,200}"|“[^”\n]{1,200}”/g;
 // fingerprint.
 const FILESYSTEM_PATH = /(?<![\w.~-])(?:(?:~|\.{1,2})\/[^\s:'"`)\]]+|\/(?:Users|home|tmp|var|private|opt|Volumes|mnt|usr|etc|Library|root|srv|media|data)\/[^\s:'"`)\]]*|\/(?:[\w.@<>-]+\/)*[\w@<>-]+\.[A-Za-z][\w]{0,5}\b)/g;
 const ENTRY_MAX_CONTINUATION_LINES = 12;
-export const TEMPLATE_MAX_CHARS = 300;
+const TEMPLATE_MAX_CHARS = 300;
 const SEARCH_EXCERPT_MIN_CHARS = 20;
 
 /** `{ timestamp, body }` for one raw log line; `timestamp` is ISO or null. */

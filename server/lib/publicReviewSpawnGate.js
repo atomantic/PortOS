@@ -31,7 +31,7 @@ import { PUBLIC_REVIEW_NO_TOOL_POSTURE } from './agent/agentExecutionProfiles.js
 const PUBLIC_REVIEW_SCAN_STATUSES = new Set(['passed', 'findings']);
 
 /** Why this task's model-abuse scan does not clear it to spawn, or null. */
-export function publicReviewScanBlock(task) {
+function publicReviewScanBlock(task) {
   const scan = task?.metadata?.pipeline?.securityScan;
   const hasClearedPr = Number.isInteger(scan?.safePrCount) && scan.safePrCount > 0;
   if (scan?.completed === true && PUBLIC_REVIEW_SCAN_STATUSES.has(scan.status) && hasClearedPr) return null;
@@ -55,7 +55,7 @@ export function publicReviewScanBlock(task) {
  * watcher saw must appear in `eligibleNumbers`, so a gate that silently skipped
  * one cannot pass as a complete verdict.
  */
-export function publicReviewEligibilityBlock(task) {
+function publicReviewEligibilityBlock(task) {
   const eligibility = task?.metadata?.pipeline?.eligibility;
   const eligibleNumbers = Array.isArray(eligibility?.eligibleNumbers)
     ? eligibility.eligibleNumbers.filter((number) => Number.isInteger(number) && number > 0)

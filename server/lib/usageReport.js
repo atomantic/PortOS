@@ -9,8 +9,8 @@ import { POLLUTING_KEYS } from './objects.js';
 
 export const UNKNOWN_PROVIDER_ID = 'unknown';
 export const UNKNOWN_PROVIDER_NAME = 'Unknown provider';
-export const LEGACY_PROVIDER_ID = 'legacy';
-export const LEGACY_PROVIDER_NAME = 'Pre-breakdown (legacy)';
+const LEGACY_PROVIDER_ID = 'legacy';
+const LEGACY_PROVIDER_NAME = 'Pre-breakdown (legacy)';
 
 // Provider ids and model names index plain-object maps (`byProvider`,
 // `byModel`) and reach here from POST /api/usage/*. A name like `__proto__`
@@ -84,7 +84,7 @@ function publishedTierFactor(rates, tier) {
  * subset, plus the published Fast/Ultrafast increment on those subsets, plus
  * Imagine unit cost. Every subset is already inside the base counts.
  */
-export function usageRowCost(modelId, counts, rates, free) {
+function usageRowCost(modelId, counts, rates, free) {
   if (free) return 0;
   const tokens = rates ? estimateCostUsd(counts?.tokensIn, counts?.tokensOut, rates, counts) : 0;
   const premium = subsetCost(counts, rates, 'long', 1);
@@ -243,7 +243,7 @@ const GAP_FIELDS = TOKEN_TIER_FIELDS;
  * the provider row. One pass over the model rows sums every tracked counter;
  * `gap` is what the provider carries beyond them, `pending` whether any is > 0.
  */
-export function computeUnattributedGaps(provider, models) {
+function computeUnattributedGaps(provider, models) {
   const modelSums = Object.fromEntries(GAP_FIELDS.map((field) => [field, 0]));
   for (const row of models) {
     for (const field of GAP_FIELDS) modelSums[field] += row[field] || 0;
@@ -308,7 +308,7 @@ function providerRateMatch({ pid, free, models, gap, providerRates }) {
 }
 
 /** Price one aggregate into its provider row and cost; `cost` feeds the report totals. */
-export function buildProviderRow(rowKey, p, includeObservations) {
+function buildProviderRow(rowKey, p, includeObservations) {
   const pid = p.id;
   const { known, free, family } = p.billing;
   const providerRates = free ? null : resolveModelRates(pid === LEGACY_PROVIDER_ID ? null : pid, null);

@@ -15,7 +15,7 @@ export const ESTABLISHED_MODEL_PUBLISHERS = new Set([
 
 // OrcaRouter and AtomicChat are reviewed for these exact builds, not
 // blanket-approved for everything those accounts may publish in the future. See the research note.
-export const REVIEWED_SECURITY_MODELS = Object.freeze({
+const REVIEWED_SECURITY_MODELS = Object.freeze({
   'orcarouter/Qwen3.8-27B-Uncensored-MLX': {
     revision: '14963e70f886455cf93090ac95bdbf4c8730cbe1',
     checkedAt: '2026-09-06', likes: 1308, downloads: 141300, followers: 1860,

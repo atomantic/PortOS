@@ -6,13 +6,13 @@
 // headless or rarely opened install stays at P1 instead of marking every area dormant.
 // Highest priority first.
 export const FEATURE_PRIORITY_TIERS = Object.freeze(['P0', 'P1', 'P2', 'P3']);
-export const DEFAULT_FEATURE_PRIORITY_TIER = 'P1';
+const DEFAULT_FEATURE_PRIORITY_TIER = 'P1';
 
 export const ACTIVITY_WINDOW_DAYS = 90;
 export const DORMANT_AFTER_DAYS = 30;
 export const MIN_EVIDENCE_DAYS = 14;
-export const P0_SCORE_THRESHOLD = 6;
-export const P1_SCORE_THRESHOLD = 1.5;
+const P0_SCORE_THRESHOLD = 6;
+const P1_SCORE_THRESHOLD = 1.5;
 
 const ACTIVITY_HALF_LIFE_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;

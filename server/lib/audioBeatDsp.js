@@ -30,7 +30,7 @@ export const boundedAnalysisDuration = (seconds) => Number.isFinite(seconds) && 
 
 // Hard wall-clock cap on one ffmpeg decode. Without it a wedged ffmpeg (bad
 // container, pipe backpressure) never settles and pins callers forever.
-export const AUDIO_DECODE_TIMEOUT_MS = 60_000;
+const AUDIO_DECODE_TIMEOUT_MS = 60_000;
 
 // Frame hop for the onset envelope. 512 samples @ 22.05kHz → ~43 frames/sec,
 // which gives ~1 BPM tempo resolution across the musical range and ~23ms beat
@@ -566,10 +566,10 @@ function sustainedLowEntry(features, period) {
 // Tracking supplies a pulse sequence once a tempo is chosen. These measure
 // whether onsets land on the grid, stay steady, and survive the mono mix. The thresholds ARE the decision; manual tempo skips the gate.
 
-export const GRID_MIN_TEMPO_CONFIDENCE = 0.45;
-export const GRID_MIN_BEAT_CONTRAST = 1.2;
-export const GRID_MAX_BEAT_SPREAD = 0.15;
-export const PHASE_CANCELLATION_DB = 10;
+const GRID_MIN_TEMPO_CONFIDENCE = 0.45;
+const GRID_MIN_BEAT_CONTRAST = 1.2;
+const GRID_MAX_BEAT_SPREAD = 0.15;
+const PHASE_CANCELLATION_DB = 10;
 // Stereo probe length: enough to hear a cancelling mix, cheap to decode.
 export const PHASE_PROBE_SEC = 30;
 const BEAT_CONTRAST_CAP = 100;
@@ -598,7 +598,7 @@ const onsetAround = (onset, frame, radius) => {
  * @param {number[]} beats beat times in seconds (already limited to the rhythmic window)
  * @returns {{ beatContrast: number|null, beatSpread: number|null }}
  */
-export function measureBeatGrid(onset, fps, beats) {
+function measureBeatGrid(onset, fps, beats) {
   if (!onset?.length || !Array.isArray(beats) || beats.length < 4) return { beatContrast: null, beatSpread: null };
   const periodFrames = ((beats[beats.length - 1] - beats[0]) / (beats.length - 1)) * fps;
   if (!(periodFrames >= 2)) return { beatContrast: null, beatSpread: null };

@@ -80,7 +80,7 @@ export const STORY_CRAFT_MOVE_IDS = Object.freeze(STORY_CRAFT_MOVES.map((m) => m
  * present/absent with a one-line note rather than 0..5: a story either takes
  * the reader through the stage or it doesn't.
  */
-export const CART_STAGES = Object.freeze([
+const CART_STAGES = Object.freeze([
   Object.freeze({ id: 'context', label: 'Context', description: 'Who, where, when — just enough for the rest to land.' }),
   Object.freeze({ id: 'action', label: 'Action', description: 'What actually happened, in scene.' }),
   Object.freeze({ id: 'result', label: 'Result', description: 'How it turned out.' }),

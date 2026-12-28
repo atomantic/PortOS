@@ -34,9 +34,9 @@ import { seededRandom } from './seededRandom.js';
 import { clamp } from './vectorMath.js';
 import { PAINTED_CANVAS_VERSION, normalizePaintedCanvas, synthesizePaintedCanvas } from './paintedCanvas.js';
 
-export const WAVE_SKETCH_VERSION = 1;
+const WAVE_SKETCH_VERSION = 1;
 export const WAVE_SKETCH_SAMPLE_RATE = 44100;
-export const WAVE_SKETCH_NOISE = 'noise';
+const WAVE_SKETCH_NOISE = 'noise';
 
 export const WAVE_SKETCH_LIMITS = Object.freeze({
   DURATION_MIN_SEC: 1,

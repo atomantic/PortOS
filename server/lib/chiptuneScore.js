@@ -24,7 +24,7 @@ import { CHIPTUNE_NOISE_PRESETS } from './chiptuneNoisePresets.js';
 import { z } from './schema/index.js';
 import { pitchToMidi, midiToFreq } from './pitchMath.js';
 
-export const CHIPTUNE_SCORE_VERSION = 1;
+const CHIPTUNE_SCORE_VERSION = 1;
 export const CHIPTUNE_INTENSITY_FADE = 0.15;
 
 // Bounds — shared by the Zod schema, the LLM prompt contract, and the tests.
@@ -63,7 +63,7 @@ export const CHIPTUNE_LIMITS = Object.freeze({
 
 // The fixed channel palette. `wave` is constrained per id so the LLM can't
 // put a noise lane on a pulse channel (the renderer keys drum presets off it).
-export const CHIPTUNE_CHANNEL_IDS = Object.freeze(['pulse1', 'pulse2', 'triangle', 'noise']);
+const CHIPTUNE_CHANNEL_IDS = Object.freeze(['pulse1', 'pulse2', 'triangle', 'noise']);
 export { CHIPTUNE_NOISE_PRESETS };
 
 const patternNameField = z.string().regex(/^[A-Za-z0-9_-]{1,16}$/);
@@ -209,10 +209,10 @@ export function sanitizeChiptuneScore(raw) {
 }
 
 /** Seconds per sequencer step. */
-export const scoreStepSec = (score) => 60 / (score.bpm * score.stepsPerBeat);
+const scoreStepSec = (score) => 60 / (score.bpm * score.stepsPerBeat);
 
 /** Steps in one pattern. */
-export const patternSteps = (score, pattern) => pattern.bars * score.beatsPerBar * score.stepsPerBeat;
+const patternSteps = (score, pattern) => pattern.bars * score.beatsPerBar * score.stepsPerBeat;
 
 /** Total loop length in steps (the order walk). */
 export function scoreTotalSteps(score) {

@@ -10,7 +10,7 @@
  * words, then scores word-level (character-level for CJK) edit distance.
  */
 
-export const SPEECH_MATCH_THRESHOLD = 0.9;
+const SPEECH_MATCH_THRESHOLD = 0.9;
 
 const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
   'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];

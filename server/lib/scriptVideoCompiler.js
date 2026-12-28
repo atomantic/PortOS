@@ -28,10 +28,10 @@
 import { countWords } from './textUtils.js';
 
 export const BEAT_MAX_WORDS = 35;
-export const BEAT_MAX_SPEAKERS = 2;
-export const MAX_CHAIN_LENGTH = 6;
-export const WORDS_PER_SECOND = 2.5;
-export const AIR_SECONDS = 1.5;
+const BEAT_MAX_SPEAKERS = 2;
+const MAX_CHAIN_LENGTH = 6;
+const WORDS_PER_SECOND = 2.5;
+const AIR_SECONDS = 1.5;
 export const DEFAULT_FPS = 24;
 
 // The MiniMax H3 family's VAE decodes only frame counts on a 17n+5 grid (see
@@ -41,17 +41,17 @@ export const DEFAULT_FPS = 24;
 // (2000+ lines, 15 imports) this compiler has no other reason to pull in for
 // two constants — see the "widely-reached module" import-scoping rule in
 // server/AGENTS.md.
-export const H3_FRAME_STEP = 17;
-export const H3_FRAME_OFFSET = 5;
+const H3_FRAME_STEP = 17;
+const H3_FRAME_OFFSET = 5;
 
 /** Total words across a beat's action + dialogue lines. */
-export const beatWordCount = (beat) => (beat?.lines || []).reduce((sum, l) => sum + countWords(l.text), 0);
+const beatWordCount = (beat) => (beat?.lines || []).reduce((sum, l) => sum + countWords(l.text), 0);
 
 /**
  * Spoken-pace duration estimate: word count / WORDS_PER_SECOND, plus a fixed
  * AIR_SECONDS pad so a clip doesn't cut the instant the last word lands.
  */
-export const estimateBeatSeconds = (beat) => (beatWordCount(beat) / WORDS_PER_SECOND) + AIR_SECONDS;
+const estimateBeatSeconds = (beat) => (beatWordCount(beat) / WORDS_PER_SECOND) + AIR_SECONDS;
 
 /**
  * Snap a duration to a target frame grid.

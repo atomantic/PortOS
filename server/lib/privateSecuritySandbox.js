@@ -25,7 +25,7 @@ export function privateSecurityEndpoint(provider) {
   return { port: Number(url.port || (url.protocol === 'https:' ? 443 : 80)), endpoint: url.href };
 }
 
-export function privateSecuritySeatbeltProfile({ cwd, executable, nodeExecutable, port }) {
+function privateSecuritySeatbeltProfile({ cwd, executable, nodeExecutable, port }) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid local inference port');
   const quote = (value) => JSON.stringify(value);
   const roots = [...new Set([cwd, dirname(executable), dirname(nodeExecutable),
