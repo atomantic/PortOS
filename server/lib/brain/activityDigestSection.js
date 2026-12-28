@@ -7,7 +7,7 @@
  * region existed has nothing a model may read. The text decides, so it holds on another machine that got the entry by
  * sync and has no Timeline for the day.
  */
-import { buildMarkers, readMarkedSection, replaceMarkedSection } from '../markedSection.js';
+import { buildMarkers, neutralizeSectionMarkers, readMarkedSection, replaceMarkedSection } from '../markedSection.js';
 
 // Stable marker pair: a re-run replaces only this region of the journal entry.
 export const DIGEST_MARKERS = buildMarkers('activity-digest');
@@ -15,10 +15,19 @@ const MODEL_TEXT_MARKERS = buildMarkers('activity-digest-for-ai');
 const GOOGLE_HEADING = '_From Google Calendar and Gmail, kept out of AI features:_';
 
 /** The digest text for the Daily Log: the part a model may read, then the Google events. Either can be null. */
-export const joinDigestParts = ({ forModels, google }) => [
-  forModels && replaceMarkedSection('', forModels, MODEL_TEXT_MARKERS),
-  google && `${GOOGLE_HEADING}\n\n${google}`,
-].filter(Boolean).join('\n\n');
+export function joinDigestParts({ forModels, google }) {
+  // Escape the outer pair before adding the nested model section. Its writer
+  // escapes the inner pair in the model text and writes the real delimiters.
+  const modelText = forModels && neutralizeSectionMarkers(forModels, DIGEST_MARKERS)
+    .replaceAll(GOOGLE_HEADING, GOOGLE_HEADING.replace(':', '&#58;'));
+  const googleText = google && neutralizeSectionMarkers(
+    neutralizeSectionMarkers(google, DIGEST_MARKERS), MODEL_TEXT_MARKERS,
+  );
+  return [
+    modelText && replaceMarkedSection('', modelText, MODEL_TEXT_MARKERS),
+    googleText && `${GOOGLE_HEADING}\n\n${googleText}`,
+  ].filter(Boolean).join('\n\n');
+}
 
 /** The text of a Daily Log entry, or of a copy of it, without the whole digest. */
 export const dailyLogTextWithoutDigest = (content) => replaceMarkedSection(content, null, DIGEST_MARKERS);

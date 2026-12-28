@@ -44,6 +44,13 @@ export function readMarkedSection(content, markers) {
   return typeof content === 'string' ? content.match(regionRegExp(markers))?.[1].trim() ?? null : null;
 }
 
+/** Escape this section's delimiters in body text, preserving other section pairs. */
+export function neutralizeSectionMarkers(body, { start, end }) {
+  return body
+    .replaceAll(start, start.replace('<', '&lt;'))
+    .replaceAll(end, end.replace('<', '&lt;'));
+}
+
 /**
  * Replace (or insert, or remove) the marker-delimited section in `content`.
  *
@@ -68,7 +75,8 @@ export function replaceMarkedSection(content, body, markers) {
     return base.replace(regionRe, '').replace(/\s+$/, '');
   }
 
-  const block = `${markers.start}\n${trimmedBody}\n${markers.end}`;
+  const safeBody = neutralizeSectionMarkers(trimmedBody, markers);
+  const block = `${markers.start}\n${safeBody}\n${markers.end}`;
 
   if (regionRe.test(base)) {
     // Replace in place. Re-attach the blank-line separator the regex consumed so

@@ -68,6 +68,22 @@ describe('formatActivityDigest (non-LLM formatter)', () => {
     expect(out).toContain('- Listened: A Song — The Band');
   });
 
+  it('keeps imported titles, summaries, and people on their assigned lines', () => {
+    const events = [
+      ev('message.received', { participants: [{ name: 'Sam\r\nRiver' }] }),
+      ev('calendar.event', { title: 'Weekly\nplanning' }),
+      ev('media.listen', { title: 'Evening\rplaylist', summary: 'Studio\n\nrecording' }),
+    ];
+
+    expect(formatActivityDigest({ events })).toBe([
+      '**Conversations** — 1 message (0 sent, 1 received) with Sam River',
+      '**Meetings** — 1',
+      '- Weekly planning',
+      '**Media** — 1',
+      '- Listened: Evening playlist — Studio recording',
+    ].join('\n'));
+  });
+
   it('counts uncategorized events under Other activity (never drops events)', () => {
     const summary = { events: [ev('mystery.kind'), ev('another.kind')] };
     const out = formatActivityDigest(summary);

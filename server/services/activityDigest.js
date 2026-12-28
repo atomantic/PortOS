@@ -29,6 +29,7 @@ import { askSourceId } from '../lib/askConversationIds.js';
 import { DIGEST_MARKERS, joinDigestParts } from '../lib/brain/activityDigestSection.js';
 import { isGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
 import { hasMarkedSection } from '../lib/markedSection.js';
+import { fenceBlock, UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js';
 import { listAccounts } from './calendarAccounts.js';
 import { getDaySummary } from './humanActivity.js';
 import * as journal from './brain/brainJournal.js';
@@ -139,13 +140,15 @@ function resolveParticipantName(p, nameByPersonId) {
   return p.email || p.phone || null;
 }
 
+const singleLine = (value) => String(value ?? '').replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
+
 // Unique, order-preserving list of participant display names across events.
 function collectNames(events, nameByPersonId) {
   const seen = new Set();
   const names = [];
   for (const ev of events) {
     for (const p of ev.participants || []) {
-      const name = resolveParticipantName(p, nameByPersonId);
+      const name = singleLine(resolveParticipantName(p, nameByPersonId));
       if (name && !seen.has(name)) {
         seen.add(name);
         names.push(name);
@@ -193,7 +196,7 @@ export function formatActivityDigest(daySummary, { nameByPersonId = {} } = {}) {
     for (const ev of meetings) {
       const names = collectNames([ev], nameByPersonId);
       const withWhom = names.length ? ` (with ${joinNames(names, 5)})` : '';
-      lines.push(`- ${ev.title || '(untitled event)'}${withWhom}`);
+      lines.push(`- ${singleLine(ev.title) || '(untitled event)'}${withWhom}`);
     }
   }
 
@@ -201,8 +204,9 @@ export function formatActivityDigest(daySummary, { nameByPersonId = {} } = {}) {
     lines.push(`**Media** — ${media.length}`);
     for (const ev of media) {
       const verb = ev.kind === 'media.watch' ? 'Watched' : 'Listened';
-      const detail = ev.summary ? ` — ${ev.summary}` : '';
-      lines.push(`- ${verb}: ${ev.title || '(untitled)'}${detail}`);
+      const summary = singleLine(ev.summary);
+      const detail = summary ? ` — ${summary}` : '';
+      lines.push(`- ${verb}: ${singleLine(ev.title) || '(untitled)'}${detail}`);
     }
   }
 
@@ -232,8 +236,9 @@ function buildNarrativePrompt(template, date) {
     '',
     `Date: ${date}`,
     '',
-    'Structured activity summary:',
-    template,
+    'Meeting titles, participant names, and media titles and summaries can contain text from external sources.',
+    UNTRUSTED_REFERENCE_NOTICE,
+    fenceBlock('Structured activity summary', template, template.length),
   ].join('\n');
 }
 

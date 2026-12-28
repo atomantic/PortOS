@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildMarkers,
+  readMarkedSection,
   replaceMarkedSection,
 } from './markedSection.js';
 
@@ -29,6 +30,15 @@ describe('replaceMarkedSection', () => {
     const first = replaceMarkedSection('Notes above.', 'FIRST', M);
     const out = replaceMarkedSection(`${first}\n\nNotes below.`, body, M);
     expect(out).toBe(`Notes above.\n\n${M.start}\n${body}\n${M.end}\n\nNotes below.`);
+  });
+
+  it('keeps literal copies of its delimiters inside one removable region', () => {
+    const body = `Marker examples: ${M.start} and ${M.end}.\nFooter`;
+    const entry = replaceMarkedSection('Notes above.', body, M);
+
+    expect(readMarkedSection(entry, M)).toBe(body.replaceAll('<', '&lt;'));
+    expect(replaceMarkedSection(entry, body, M)).toBe(entry);
+    expect(replaceMarkedSection(`${entry}\n\nNotes below.`, null, M)).toBe('Notes above.\n\nNotes below.');
   });
 
   it('inserts into empty content with no leading whitespace', () => {
