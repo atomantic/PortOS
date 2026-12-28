@@ -22,6 +22,8 @@ describe('PromptGuardHfAccessNotice', () => {
 
     expect(screen.getByTestId('prompt-guard-hf-token-entry')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('hf_…')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'create a read token' })).toHaveAttribute('href', 'https://huggingface.co/settings/tokens');
+    expect(screen.getByText(/accept the model terms/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /open model card and submit usage request/i })).toHaveAttribute(
       'href',
       MODEL.sourceUrl,

@@ -1,6 +1,6 @@
 import { isUntrustedContentProvider } from '../../../../server/lib/untrustedContentSelection.js';
 
-const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-port-text pointer-coarse:min-h-11';
+const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-port-text pointer-coarse:min-h-11 pointer-coarse:text-base';
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const MAX_ACTOR_PRESETS = 16;
 
@@ -23,23 +23,21 @@ export default function ActorPresetsEditor({ presets, providers, onChange, disab
   };
   const ids = list.map(preset => preset.id);
   return (
-    <div className="border-t border-port-border pt-4 space-y-3" data-testid="actor-presets-editor">
-      <h4 className="text-sm font-medium text-white">Actor presets</h4>
-      <p className="text-xs text-gray-400 max-w-2xl">A managed app names a preset to have a final model produce an output, such as a reply draft, from screened content and its analysis. Presets are shared by every source. Only eligible text API providers are offered, and each request re-checks eligibility for its source. PortOS takes no action on the output.</p>
-      {list.length === 0 && <p className="text-xs text-gray-500">No actor presets.</p>}
+    <div className="space-y-3" data-testid="actor-presets-editor">
+      <p className="text-xs text-port-text-muted">Managed apps use a shared preset to draft output from screened content. Each source checks provider eligibility. PortOS takes no action on drafts.</p>
       {list.map((preset, index) => {
         const provider = providers.find(item => item.id === preset.providerId);
         const invalidId = !ID_PATTERN.test(preset.id) || ids.indexOf(preset.id) !== index;
         return (
-          <div key={index} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_8rem_auto] gap-2 items-end min-w-0" data-testid={`actor-preset-${index}`}>
+          <div key={index} className="grid grid-cols-1 @min-[28rem]/policy:grid-cols-2 gap-2 items-end min-w-0" data-testid={`actor-preset-${index}`}>
             <div className="min-w-0">
-              <label htmlFor={`actor-preset-id-${index}`} className="block text-xs text-gray-400 mb-1">Preset id</label>
+              <label htmlFor={`actor-preset-id-${index}`} className="block text-xs text-port-text-muted mb-1">Preset id</label>
               <input id={`actor-preset-id-${index}`} data-testid={`actor-preset-id-${index}`} className={INPUT_CLASS} value={preset.id} maxLength={48}
                 aria-invalid={invalidId} onChange={event => update(index, { id: event.target.value.toLowerCase() })} />
               {invalidId && <p className="text-xs text-port-warning mt-1">Use unique lowercase letters, digits and hyphens.</p>}
             </div>
             <div className="min-w-0">
-              <label htmlFor={`actor-preset-provider-${index}`} className="block text-xs text-gray-400 mb-1">Provider</label>
+              <label htmlFor={`actor-preset-provider-${index}`} className="block text-xs text-port-text-muted mb-1">Provider</label>
               <select id={`actor-preset-provider-${index}`} data-testid={`actor-preset-provider-${index}`} className={INPUT_CLASS} value={preset.providerId}
                 onChange={event => {
                   const next = providers.find(item => item.id === event.target.value);
@@ -51,7 +49,7 @@ export default function ActorPresetsEditor({ presets, providers, onChange, disab
               </select>
             </div>
             <div className="min-w-0">
-              <label htmlFor={`actor-preset-model-${index}`} className="block text-xs text-gray-400 mb-1">Model</label>
+              <label htmlFor={`actor-preset-model-${index}`} className="block text-xs text-port-text-muted mb-1">Model</label>
               <select id={`actor-preset-model-${index}`} data-testid={`actor-preset-model-${index}`} className={INPUT_CLASS} value={preset.model}
                 onChange={event => update(index, { model: event.target.value })}>
                 {!modelsOf(provider).includes(preset.model) && <option value={preset.model}>{preset.model || 'Choose a model'}</option>}
@@ -59,7 +57,7 @@ export default function ActorPresetsEditor({ presets, providers, onChange, disab
               </select>
             </div>
             <div className="min-w-0">
-              <label htmlFor={`actor-preset-effort-${index}`} className="block text-xs text-gray-400 mb-1">Effort</label>
+              <label htmlFor={`actor-preset-effort-${index}`} className="block text-xs text-port-text-muted mb-1">Effort</label>
               <select id={`actor-preset-effort-${index}`} data-testid={`actor-preset-effort-${index}`} className={INPUT_CLASS} value={preset.effort || ''}
                 onChange={event => update(index, { effort: event.target.value || null })}>
                 <option value="">Model default</option>
@@ -70,12 +68,12 @@ export default function ActorPresetsEditor({ presets, providers, onChange, disab
             </div>
             <button type="button" data-testid={`actor-preset-remove-${index}`} disabled={disabled}
               onClick={() => onChange(list.filter((_, i) => i !== index))}
-              className="px-3 py-2 text-xs pointer-coarse:min-h-11 rounded border border-port-border text-gray-300 hover:bg-port-border/40 disabled:opacity-50">Remove</button>
+              className="port-btn port-btn-secondary text-xs whitespace-normal">Remove</button>
           </div>
         );
       })}
       <button type="button" data-testid="actor-preset-add" disabled={disabled || list.length >= MAX_ACTOR_PRESETS || choices.length === 0} onClick={add}
-        className="px-3 py-2 text-xs pointer-coarse:min-h-11 rounded border border-port-border text-gray-300 hover:bg-port-border/40 disabled:opacity-50">Add actor preset</button>
+        className="port-btn port-btn-secondary text-xs whitespace-normal">Add actor preset</button>
       {choices.length === 0 && <p className="text-xs text-port-warning">Configure an enabled text API provider to add a preset.</p>}
     </div>
   );

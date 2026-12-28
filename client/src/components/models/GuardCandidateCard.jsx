@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Download, ExternalLink, Trash2 } from '../icons';
+import GuardDisclosure from './GuardDisclosure.jsx';
+import { Download, ExternalLink, FlaskConical, Trash2 } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
@@ -40,34 +41,33 @@ const COLUMNS = [
 
 function AgreementRow({ label, counters, total = false }) {
   return (
-    <tr className={`border-t border-port-border/60 ${total ? 'text-white font-medium' : 'text-gray-300'}`}>
-      <th scope="row" className={`py-1.5 pr-3 text-left ${total ? 'font-medium' : 'font-normal text-white'}`}>{label}</th>
+    <tr className={`border-t border-port-border/60 text-port-text ${total ? 'font-medium' : ''}`}>
+      <th scope="row" className={`py-1.5 pr-3 text-left ${total ? 'font-medium' : 'font-normal'}`}>{label}</th>
       {COLUMNS.map(([cell]) => <td key={cell} className="py-1.5 pr-3">{count(counters[cell])}</td>)}
       <td className="py-1.5 pr-3">
         {formatRate(counters.agreementRate)}
-        <span className="text-gray-500 font-normal"> of {count(counters.compared)}</span>
+        <span className="text-port-text-muted font-normal"> of {count(counters.compared)}</span>
       </td>
     </tr>
   );
 }
 
 function AgreementTable() {
-  const { data: stats, error } = useSocketResource(readAgreement, { events: AGREEMENT_EVENTS });
+  const { data: stats, error, refetch } = useSocketResource(readAgreement, { events: AGREEMENT_EVENTS });
   return (
     <div className="space-y-2">
-      <h4 className="text-xs font-semibold text-white">Agreement with Prompt Guard, by source</h4>
-      <p className="text-xs text-gray-400 max-w-2xl">
-        One count per screen that Prompt Guard’s classifier decided. Counts only: no text, score or fingerprint is stored, and the counts never leave this machine.
-        Agreement measures consistency with Prompt Guard, not correctness.
+      <h4 className="text-xs font-semibold text-port-text">Agreement with Prompt Guard, by source</h4>
+      <p className="text-xs text-port-text-muted max-w-2xl">
+        Only local counts are stored. Agreement measures how often the models match. Both can be wrong.
       </p>
-      {error && <p role="alert" className="text-xs text-port-warning">Agreement counts could not be read; any displayed counts may be stale.</p>}
-      {!stats && !error && <p className="text-xs text-gray-400">Loading agreement counts…</p>}
-      {stats && stats.sources.length === 0 && <p className="text-xs text-gray-400">No screens have been compared yet.</p>}
+      {error && <p role="alert" className="text-xs text-port-warning">Agreement counts could not be read. Displayed counts may be stale. <button type="button" className="port-btn port-btn-secondary text-xs" onClick={refetch}>Retry</button></p>}
+      {!stats && !error && <p className="text-xs text-port-text-muted">Loading agreement counts…</p>}
+      {stats && stats.sources.length === 0 && <p className="text-xs text-port-text-muted">No screens have been compared yet.</p>}
       {stats && stats.sources.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs" data-testid="guard-candidate-agreement">
+        <div role="region" aria-label="Classifier agreement" tabIndex={0} className="overflow-x-auto [overflow-wrap:normal]">
+          <table className="w-full min-w-[42rem] text-xs" data-testid="guard-candidate-agreement">
             <thead>
-              <tr className="text-left text-gray-400">
+              <tr className="text-left text-port-text-muted">
                 <th scope="col" className="py-1 pr-3 font-medium">Source</th>
                 {COLUMNS.map(([cell, label]) => <th key={cell} scope="col" className="py-1 pr-3 font-medium">{label}</th>)}
                 <th scope="col" className="py-1 pr-3 font-medium">Agreed</th>
@@ -124,33 +124,19 @@ export default function GuardCandidateCard() {
   const stages = Array.isArray(status?.stages) ? status.stages : [];
   const failure = status?.lastInstallFailure;
 
+  const state = statusError ? 'Status unavailable' : installing ? 'Installing' : ready ? (status.resident ? 'Installed · loaded' : 'Installed · not loaded')
+    : incomplete ? 'Setup incomplete' : unavailable ? 'Unavailable' : status ? 'Not installed' : 'Checking status…';
+
   return (
-    <section aria-labelledby="guard-candidate-heading" data-testid="guard-candidate-card" className="space-y-3 border border-port-border rounded-lg p-3">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div>
-          <h3 id="guard-candidate-heading" className="text-sm font-semibold text-white">Shadow candidate</h3>
-          <p className="text-xs text-port-accent mt-0.5">Optional · measured, never acting</p>
-        </div>
-        {ready ? (
-          <span className="text-xs px-2 py-1 rounded border border-port-success/40 text-port-success">{status.resident ? 'Installed · loaded' : 'Installed · not loaded'}</span>
-        ) : status ? (
-          <span className="text-xs px-2 py-1 rounded border border-port-border text-gray-300">{installing ? 'Installing' : incomplete ? 'Setup incomplete' : 'Not installed'}</span>
-        ) : statusError ? (
-          <span role="status" className="text-xs text-port-warning">Status unavailable</span>
-        ) : (
-          <span className="text-xs text-gray-500">Checking status…</span>
-        )}
-      </div>
-      <p className="text-xs text-gray-300 max-w-2xl leading-relaxed">
-        A second injection classifier that reads longer windows than Prompt Guard. When installed, it scores each screen again after Prompt Guard has
-        decided, and PortOS counts where the two agree. Its result is never returned, never delays a screen and never blocks anything: Prompt Guard
-        stays the acting guard, and no setting changes that.
-      </p>
+    <GuardDisclosure icon={FlaskConical} title="Shadow candidate" data-testid="guard-candidate-card"
+      value={<span className={statusError || incomplete || unavailable ? 'text-port-warning' : ready ? 'text-port-success' : ''}>{state}</span>}>
+      {statusError && <p className="text-xs text-port-warning">Could not read candidate status. <button type="button" className="port-btn port-btn-secondary" onClick={refetch}>Retry</button></p>}
+      <p className="text-sm text-port-text max-w-2xl">Compare a second classifier after each scan. It never delays or blocks a scan. Only Prompt Guard decides.</p>
       {status && (
-        <p className="text-xs text-gray-400 max-w-2xl leading-relaxed" data-testid="guard-candidate-cost">
-          Installing downloads about {formatBytes(status.downloadBytes)} of model weights and about {formatBytes(status.runtimeBytes)} of Python
-          packages into a runtime of its own. While loaded it holds about {formatBytes(status.residentMemoryBytes)} of memory and takes CPU time after
-          each screen; it unloads after {formatCount(Math.round(status.idleUnloadMs / 60_000))} minutes without one. No Hugging Face account or token is needed.
+        <p className="text-xs text-port-text-muted max-w-2xl leading-relaxed" data-testid="guard-candidate-cost">
+          Downloads about {formatBytes(status.downloadBytes)} of weights and {formatBytes(status.runtimeBytes)} of Python packages.
+          Uses about {formatBytes(status.residentMemoryBytes)} of memory and CPU time after each scan.
+          Unloads after {formatCount(Math.round(status.idleUnloadMs / 60_000))} idle minutes. No Hugging Face account or token needed.
         </p>
       )}
       {unavailable && <p role="status" className="text-xs text-port-warning">{status.reason}</p>}
@@ -161,12 +147,12 @@ export default function GuardCandidateCard() {
           installingStage={installingStage}
           progressMsg={progressMsg}
           testIdPrefix="guard-candidate-stage"
-          gridClass="grid-cols-1 sm:grid-cols-2"
+          gridClass="grid-cols-1 @xl/guard:grid-cols-2"
           ariaLabel="Shadow candidate setup stages"
         />
       )}
       {status && (
-        <div className="flex items-center gap-2 flex-wrap text-[11px] text-gray-500">
+        <div className="flex items-center gap-2 flex-wrap text-[11px] text-port-text-muted">
           <span>{status.name}</span>
           <span>·</span>
           <span>{status.params} · {formatCount(status.contextTokens)}-token context · {status.license} · offline · no tools</span>
@@ -180,8 +166,8 @@ export default function GuardCandidateCard() {
       <div className="flex items-center gap-2 flex-wrap">
         {installing ? (
           <>
-            <span className="flex items-center gap-1.5 text-xs text-gray-300"><BrailleSpinner /> {INSTALLING_MESSAGE}</span>
-            <button ref={swapRef} type="button" onClick={cancel} className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border hover:bg-port-border/70 text-gray-300 rounded">
+            <span className="flex items-center gap-1.5 text-xs text-port-text"><BrailleSpinner /> {INSTALLING_MESSAGE}</span>
+            <button ref={swapRef} type="button" onClick={cancel} className="port-btn port-btn-secondary text-xs">
               Cancel
             </button>
           </>
@@ -192,8 +178,8 @@ export default function GuardCandidateCard() {
                 ref={swapRef}
                 type="button"
                 onClick={install}
-                disabled={!status || unavailable || status.pythonAvailable !== true || removing}
-                className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+                disabled={!status || Boolean(statusError) || unavailable || status.pythonAvailable !== true || removing}
+                className="port-btn port-btn-tint text-xs whitespace-normal"
               >
                 <Download size={12} /> {incomplete ? 'Repair shadow candidate' : 'Install shadow candidate'}
               </button>
@@ -204,14 +190,14 @@ export default function GuardCandidateCard() {
                 type="button"
                 onClick={() => { setRemoveError(''); setConfirmingRemove(true); }}
                 disabled={removing}
-                className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs border border-port-border hover:border-port-error/60 text-gray-300 rounded disabled:opacity-50 flex items-center gap-1"
+                className="port-btn port-btn-danger text-xs whitespace-normal"
               >
                 <Trash2 size={12} /> Remove shadow candidate
               </button>
             )}
           </>
         )}
-        {installing && progressMsg && !installingStage && <span className="text-[11px] text-gray-500">{progressMsg}</span>}
+        {installing && progressMsg && !installingStage && <span className="text-[11px] text-port-text-muted">{progressMsg}</span>}
       </div>
       {status && !installing && !ready && status.pythonAvailable !== true && (
         <p role="status" className="text-xs text-port-warning">
@@ -236,6 +222,6 @@ export default function GuardCandidateCard() {
         </div>
       )}
       <AgreementTable />
-    </section>
+    </GuardDisclosure>
   );
 }

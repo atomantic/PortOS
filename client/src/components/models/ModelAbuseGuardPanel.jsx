@@ -1,12 +1,15 @@
+import { useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
-import { useCallback, useEffect, useState } from 'react';
-import { Download, ExternalLink, RefreshCw, ShieldCheck } from '../icons';
+import { CheckCircle2, ChevronDown, Download, ExternalLink, GitPullRequest, RefreshCw, ScanText, ShieldCheck } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import FormAlert from '../ui/FormAlert';
+import Pill from '../ui/Pill';
 import { TabPanel } from '../ui/TabPills';
 import PromptGuardHfAccessNotice from '../imageGen/PromptGuardHfAccessNotice.jsx';
 import { useHfTokenStatus } from '../../hooks/useHfTokenStatus';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import useSwapFocus from '../../hooks/useSwapFocus';
 import {
   cancelModelAbuseGuardInstall,
   getModelAbuseGuardStatus,
@@ -19,9 +22,16 @@ import UntrustedContentPolicyPanel from './UntrustedContentPolicyPanel.jsx';
 import ManagedUntrustedCredentialsCard from './ManagedUntrustedCredentialsCard.jsx';
 import GuardCandidateCard from './GuardCandidateCard.jsx';
 import { formatCount } from '../../lib/formatters';
+import { UNTRUSTED_CONTENT_SOURCE_LABELS } from '../../lib/untrustedContentSources';
 
-const INSTALLING_MESSAGE = 'Installing the dedicated guard…';
+const INSTALLING_MESSAGE = 'Installing Prompt Guard…';
 const MANUAL_SCAN_MAX_CHARS = 2_000_000;
+const STATUS_EVENTS = ['providers:changed'];
+const readStatus = async ({ signal }) => {
+  const status = await getModelAbuseGuardStatus({ silent: true, signal });
+  if (typeof status?.ready !== 'boolean') throw new Error('Missing guard status');
+  return status;
+};
 
 const FALLBACK_STAGES = [
   { id: 'huggingface-token', label: 'Hugging Face access token', description: 'A read token plus gated-model approval on the Prompt Guard model card.' },
@@ -41,28 +51,26 @@ function stagesFromStatus(status) {
   });
 }
 
-export default function ModelAbuseGuardPanel() {
-  const [guardStatus, setGuardStatus] = useState(null);
-  // The actor presets the policy panel last stored; null until it saves, so the credentials card keeps its own read.
-  const [savedPresetIds, setSavedPresetIds] = useState(null);
-  const [scanText, setScanText] = useState('');
-  const [scanResult, setScanResult] = useState(null);
-  const [scanError, setScanError] = useState('');
-  const [scanning, setScanning] = useState(false);
-  const [statusError, setStatusError] = useState(false);
+function AssessmentBlocker({ assessment }) {
+  const blocked = ['github-pr', 'github-issue'].filter(source => assessment.sources?.[source]?.ready === false);
+  const needsModel = assessment.code === 'untrusted-content-model-required';
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-port-warning">
+      <span>Automatic merges paused. {needsModel ? 'Pick a provider and model.' : 'Check GitHub assessment settings.'}</span>
+      {blocked.map(source => (
+        <Link key={source} to={`?source=${source}#abuse-policy-source`} className="text-port-accent underline pointer-coarse:py-3">
+          Edit {UNTRUSTED_CONTENT_SOURCE_LABELS[source]}
+        </Link>
+      ))}
+      {needsModel && !blocked.length && <Link to="?source=defaults#abuse-policy-source" className="text-port-accent underline">Edit shared defaults</Link>}
+      {assessment.code && <span className="text-xs text-port-text-muted">{assessment.code}</span>}
+    </div>
+  );
+}
+
+function GuardStatus({ guardStatus, statusError, loadGuardStatus, scanField }) {
+  const [setupOpen, setSetupOpen] = useState(false);
   const { present: tokenPresent, source: tokenSource, error: tokenError, refresh: refreshToken } = useHfTokenStatus();
-
-  const loadGuardStatus = useCallback(() => (
-    getModelAbuseGuardStatus({ silent: true })
-      .then((res) => {
-        if (res) { setGuardStatus(res); setStatusError(false); }
-        return res;
-      })
-      .catch(() => { setStatusError(true); return null; })
-  ), []);
-
-  useEffect(() => { loadGuardStatus(); }, [loadGuardStatus]);
-
   const { installing, installingStage, progressMsg, installError, install, cancel } = useModelInstall({
     scope: 'security-guard',
     installRequest: installModelAbuseGuard,
@@ -72,10 +80,141 @@ export default function ModelAbuseGuardPanel() {
     successMessage: 'Model-abuse guard installed and ready',
     cancelFailureMessage: 'Could not cancel the model-abuse guard installation',
   });
+  const swapRef = useSwapFocus(installing);
+  const stages = stagesFromStatus(guardStatus).map((stage) => {
+    if (stage.id !== 'huggingface-token' || tokenPresent === null) return stage;
+    return { ...stage, ready: tokenPresent === true };
+  });
+  const ready = guardStatus?.ready === true;
+  const assessment = guardStatus?.contributionAssessment;
+  const incomplete = guardStatus?.setupState === 'incomplete' || (!ready && (guardStatus?.modelCached || guardStatus?.venvReady));
+  const failure = guardStatus?.lastInstallFailure;
+  const modelUrl = guardStatus?.sourceUrl || 'https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M';
+  const refresh = () => { refreshToken(); loadGuardStatus(); };
+  // Runtime repair reuses the pinned files. Only a new download needs gated access.
+  const cached = guardStatus?.modelCached === true;
+  const needsAccess = !cached && (tokenPresent !== true || Boolean(tokenError));
+  const showAccess = Boolean(tokenError || (guardStatus && !ready && needsAccess));
+  const canInstall = !needsAccess && guardStatus?.pythonAvailable === true && !statusError;
 
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border border-port-border bg-port-card p-3 @xl/guard:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid min-w-0 grow gap-3 @xl/guard:grid-cols-2" aria-live="polite">
+          <div className="flex items-center gap-3">
+            <ShieldCheck size={21} className="shrink-0 text-port-accent" aria-hidden="true" />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 id="model-abuse-guard-heading" className="text-sm font-semibold">Local screening</h2>
+                {installing ? <Pill tone="accent">Installing…</Pill>
+                  : ready ? <Pill tone="success" icon={CheckCircle2}>Ready</Pill>
+                  : guardStatus ? <Pill tone="warning">{incomplete ? 'Setup incomplete' : 'Not installed'}</Pill>
+                  : <span className="text-xs text-port-text-muted">{statusError ? 'Status unavailable' : 'Checking status…'}</span>}
+              </div>
+              <p className="mt-1 text-xs text-port-text-muted">{guardStatus?.name || 'Llama Prompt Guard 2 86M'} · CPU</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 @xl/guard:border-l @xl/guard:border-port-border @xl/guard:pl-4">
+            <GitPullRequest size={21} className="shrink-0 text-port-accent" aria-hidden="true" />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold">GitHub assessment</h3>
+                {assessment?.ready === true ? <Pill tone="success" icon={CheckCircle2}>Ready</Pill>
+                  : assessment?.ready === false ? <Pill tone="warning">Not ready</Pill>
+                  : <span className="text-xs text-port-text-muted">{guardStatus || statusError ? 'Unknown' : 'Checking…'}</span>}
+              </div>
+              <p className="mt-1 text-xs text-port-text-muted">Model for pull requests and issues</p>
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          {guardStatus && (
+            <button type="button" className="port-btn port-btn-secondary whitespace-normal min-h-11 text-xs px-2 @xl/guard:px-3" aria-controls="guard-setup" aria-expanded={setupOpen}
+              onClick={() => setSetupOpen(open => !open)}>
+              Setup {formatCount(stages.filter(stage => stage.ready).length)}/{formatCount(stages.length)}<span className="hidden @xl/guard:inline">checks</span>
+              <ChevronDown size={14} aria-hidden="true" className={setupOpen ? 'rotate-180' : ''} />
+            </button>
+          )}
+          <button type="button" className="port-btn port-btn-tint whitespace-normal min-h-11 text-xs px-2 @min-[44rem]/guard:hidden" onClick={() => scanField.current?.focus()}>
+            <ScanText size={14} aria-hidden="true" /> Scan text
+          </button>
+          <button type="button" onClick={refresh} disabled={installing} aria-label="Refresh status" title="Refresh status"
+            className="port-btn port-btn-secondary size-11 p-0">
+            <RefreshCw size={16} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      {statusError && <p role="alert" className="text-sm text-port-warning">Could not read the guard status.{guardStatus ? ' Showing the last reading.' : ''}</p>}
+      {assessment?.ready === false && <AssessmentBlocker assessment={assessment} />}
+      {guardStatus && !ready && !installing && (
+        <div className="space-y-2">
+          {incomplete && <p role="status" className="text-sm text-port-warning">A partial or failed installation blocks screening, even for optional sources.</p>}
+          {guardStatus.pythonAvailable !== true && <p className="text-sm text-port-warning">
+            <a href="https://www.python.org/downloads/" target="_blank" rel="noopener noreferrer" className="underline">Install Python 3.11 or newer</a> and refresh status.
+          </p>}
+          <div className="flex items-center gap-3 flex-wrap">
+            <button ref={swapRef} type="button" onClick={install} disabled={!canInstall}
+              className="port-btn port-btn-tint whitespace-normal">
+              <Download size={15} aria-hidden="true" /> {incomplete ? 'Repair' : 'Install'} Prompt Guard
+            </button>
+            <p className="text-xs text-port-text-muted">
+              {cached ? 'Reuses cached weights. May download Python packages.' : 'Downloads Python packages and model weights.'}
+              {!cached && tokenPresent && <> <a href={modelUrl} target="_blank" rel="noopener noreferrer" className="text-port-accent underline">Accept model terms</a> first.</>}
+            </p>
+          </div>
+        </div>
+      )}
+      {installing && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <BrailleSpinner /> {INSTALLING_MESSAGE}
+          <button type="button" ref={swapRef} onClick={cancel} className="port-btn port-btn-secondary">Cancel</button>
+          {progressMsg && !installingStage && progressMsg !== INSTALLING_MESSAGE && <span>{progressMsg}</span>}
+        </div>
+      )}
+      {(installError || failure) && (
+        <div role="alert" className="text-sm text-port-warning space-y-1">
+          {installError && <p>{installError}</p>}
+          {failure && <p>{failure.stage}: {failure.code}{Number.isInteger(failure.exitCode) ? ` (exit ${failure.exitCode})` : ''}. {failure.message} {failure.action}</p>}
+        </div>
+      )}
+      {guardStatus?.runtimeIssue && <p className="text-sm text-port-warning">{guardStatus.runtimeIssue.message} {guardStatus.runtimeIssue.action}</p>}
+      <div id="guard-setup" hidden={!setupOpen && !showAccess && !installing} className="space-y-3">
+        <details open={showAccess} hidden={!showAccess && !setupOpen} className="text-sm">
+          <summary className="cursor-pointer text-port-accent pointer-coarse:py-3 mb-2">Hugging Face access &amp; token</summary>
+          <PromptGuardHfAccessNotice tokenPresent={tokenPresent} tokenSource={tokenSource} tokenError={tokenError}
+            onRetry={refreshToken} model={guardStatus} onSaved={refresh} />
+        </details>
+        {guardStatus && (setupOpen || installing) && <InstallStageList
+          stages={stages}
+          installing={installing}
+          installingStage={installingStage}
+          progressMsg={progressMsg}
+          testIdPrefix="abuse-guard-stage"
+          gridClass="grid-cols-1 @xl/guard:grid-cols-2 @4xl/guard:grid-cols-3"
+          ariaLabel="Abuse guard setup stages"
+        />}
+        {setupOpen && <div className="flex flex-wrap gap-3 text-xs text-port-text-muted">
+          <span>Required by default · local classifier</span>
+          <a href={modelUrl} target="_blank" rel="noopener noreferrer" className="text-port-accent hover:underline inline-flex items-center gap-1">
+            Model card <ExternalLink size={12} />
+          </a>
+          {guardStatus?.expectedPackages && <details><summary className="cursor-pointer">Expected classifier packages</summary><p>{guardStatus.expectedPackages.join(', ')}</p></details>}
+        </div>}
+      </div>
+    </section>
+  );
+}
+
+function ContentCheck({ scanField }) {
+  const [scanText, setScanText] = useState('');
+  const [scanResult, setScanResult] = useState(null);
+  const [scanError, setScanError] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const tooLong = scanText.length > MANUAL_SCAN_MAX_CHARS;
+  const canScan = !scanning && !tooLong && Boolean(scanText.trim());
   const scanContent = async (event) => {
     event.preventDefault();
-    if (scanning || !scanText.trim() || scanText.length > MANUAL_SCAN_MAX_CHARS) return;
+    if (!canScan) return;
     setScanning(true);
     setScanResult(null);
     setScanError('');
@@ -88,13 +227,47 @@ export default function ModelAbuseGuardPanel() {
     }
   };
 
-  const stages = stagesFromStatus(guardStatus).map((stage) => {
-    if (stage.id !== 'huggingface-token' || tokenPresent === null) return stage;
-    return { ...stage, ready: tokenPresent === true };
-  });
-  const overallReady = guardStatus?.ready === true;
-  const contributionBlocked = guardStatus?.contributionAssessment?.ready === false;
-  const incomplete = guardStatus?.setupState === 'incomplete' || (!overallReady && (guardStatus?.modelCached || guardStatus?.venvReady));
+  return (
+    <form onSubmit={scanContent} className="flex min-w-0 flex-col gap-3 rounded-xl border border-port-border bg-port-card p-3 @xl/guard:p-4">
+      <h3 className="flex min-h-9 items-center gap-2 text-base font-semibold">
+        <ScanText size={18} className="text-port-accent" aria-hidden="true" /> Check content
+      </h3>
+      <p className="text-xs text-port-text-muted" id="guard-scan-note">Local scan only. A pass doesn’t establish trust.</p>
+      <label htmlFor="abuse-guard-content" className="sr-only">Text to check</label>
+      <textarea ref={scanField} id="abuse-guard-content" value={scanText} disabled={scanning} placeholder="Paste text to check…"
+        aria-invalid={Boolean(scanError || tooLong) || undefined}
+        aria-describedby={scanError ? 'abuse-guard-content-error' : 'guard-scan-note guard-scan-count'}
+        onChange={(event) => { setScanText(event.target.value); setScanResult(null); setScanError(''); }}
+        rows={4} className="w-full grow @min-[44rem]/guard:min-h-44 rounded-lg border border-port-border bg-port-bg p-3 text-sm pointer-coarse:text-base" />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p id="guard-scan-count" className={`text-xs tabular-nums ${tooLong ? 'text-port-warning' : 'text-port-text-muted'}`}>
+          {formatCount(scanText.length)} / {formatCount(MANUAL_SCAN_MAX_CHARS)}{tooLong ? ' — shorten the text before checking.' : ''}
+        </p>
+        <button type="submit" disabled={!canScan} className="port-btn port-btn-tint whitespace-normal">
+          {scanning ? 'Checking…' : 'Check content'}
+        </button>
+      </div>
+      <FormAlert id="abuse-guard-content-error" as="p" className="text-sm text-port-warning">{scanError}</FormAlert>
+      {scanResult && <div role="status" className="text-sm space-y-1">
+        <p className={scanResult.safe ? 'text-port-success' : 'text-port-warning'}>{scanResult.safe ? 'No abuse detected' : 'Content flagged by the abuse guard'}</p>
+        {(scanResult.findings || []).map((finding, index) => <p key={`${finding.category}-${index}`} className="text-port-text-muted">{finding.reason}</p>)}
+      </div>}
+      <details className="border-t border-port-border pt-3 text-xs text-port-text-muted">
+        <summary className="cursor-pointer text-port-accent pointer-coarse:min-h-11 pointer-coarse:content-center">How screening works and its limits</summary>
+        <div className="mt-2 space-y-2 leading-relaxed">
+          <p>This scan is separate from GitHub assessment. Rules and a local classifier screen external text before tool-free analysis. Required checks block analysis if they fail or can’t finish.</p>
+          <p>Prompt Guard scans overlapping 512-token windows on CPU. It can miss attacks or flag legitimate examples. A pass never authorizes actions or access to private records, or proves attachments safe.</p>
+          <p>For private messages, install a local text model in <Link className="text-port-accent underline" to="/models/llms?source=recommended">{getNavPageForPath('/models/llms')?.label || 'Model Library'}</Link> and choose its API provider.</p>
+        </div>
+      </details>
+    </form>
+  );
+}
+
+export default function ModelAbuseGuardPanel() {
+  const { data: guardStatus, error: statusError, refetch } = useSocketResource(readStatus, { events: STATUS_EVENTS });
+  const [savedPresetIds, setSavedPresetIds] = useState(null);
+  const scanField = useRef(null);
 
   return (
     <TabPanel
@@ -103,151 +276,17 @@ export default function ModelAbuseGuardPanel() {
       isolate={false}
       aria-labelledby="model-abuse-guard-heading"
       data-testid="model-abuse-guard-card"
-      className="max-w-6xl bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-5"
+      className="@container/guard max-w-6xl min-w-0 space-y-3 text-port-text [overflow-wrap:anywhere]"
     >
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="flex items-start gap-2">
-          <ShieldCheck size={18} className="text-port-accent mt-0.5" aria-hidden="true" />
-          <div>
-            <h2 id="model-abuse-guard-heading" className="text-lg font-semibold text-port-text">Model-abuse guard</h2>
-            <p className="text-xs text-port-accent mt-0.5">Required by default · local classifier</p>
-          </div>
-        </div>
-        {contributionBlocked && overallReady ? (
-          <span className="text-xs px-2 py-1 rounded border border-port-warning/40 text-port-warning">Not ready</span>
-        ) : overallReady ? (
-          <span className="text-xs px-2 py-1 rounded border border-port-success/40 text-port-success">Ready</span>
-        ) : guardStatus ? (
-          <span className="text-xs px-2 py-1 rounded border border-port-warning/40 text-port-warning">{incomplete ? 'Setup incomplete' : 'Not installed'}</span>
-        ) : statusError ? (
-          <span role="status" className="text-xs text-port-warning">Status unavailable</span>
-        ) : (
-          <span className="text-xs text-port-text-muted">Checking status…</span>
-        )}
+      <GuardStatus guardStatus={guardStatus} statusError={statusError} loadGuardStatus={refetch} scanField={scanField} />
+      <div className="grid min-w-0 gap-3 has-[details[open]]:items-start @min-[44rem]/guard:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <UntrustedContentPolicyPanel onActorPresetsSaved={setSavedPresetIds} onSaved={refetch} />
+        <ContentCheck scanField={scanField} />
       </div>
-      <p className="text-sm text-port-text max-w-2xl leading-relaxed">
-        Screens external issues, pull requests, and messages before analysis. Runs locally on CPU; no GPU required.
-        Required screening blocks analysis when it fails or cannot finish.
-      </p>
-      {guardStatus?.contributionAssessment?.ready === false && (
-        <p role="status" className="text-xs text-port-warning max-w-2xl">
-          GitHub pull request and issue assessment is not ready ({guardStatus.contributionAssessment.code}), so the pending-merge coordinator cannot merge.{guardStatus.contributionAssessment.code === 'untrusted-content-model-required' ? ' Pick a provider and model in Content safety policies below.' : ''}
-        </p>
-      )}
-      <details className="text-sm rounded-lg border border-port-border p-3">
-        <summary className="cursor-pointer text-port-accent">How screening works and its limits</summary>
-        <div className="mt-3 space-y-2 text-xs leading-relaxed text-port-text-muted max-w-2xl">
-          <p>Deterministic checks and a local classifier screen content before isolated, tool-free analysis and server-validated actions. A passing scan does not grant trust, prove attachments safe, or authorize private-record access. Classifiers can miss attacks and flag legitimate security examples.</p>
-          <p>This installer uses the pinned Llama Prompt Guard 2 86M model for multilingual detection, scanning overlapping 512-token windows. Screening needs no chat model or cloud account. Status refreshes make no model calls.</p>
-          <p>Private message analysis also needs a local API provider. Install a text model in <Link className="text-port-accent hover:underline" to="/models/llms?source=recommended">{getNavPageForPath('/models/llms')?.label || 'Model Library'}</Link>, then choose its provider below.</p>
-        </div>
-      </details>
-      <div className="space-y-3">
-        <details open={(guardStatus && !overallReady) || tokenPresent === false || Boolean(tokenError)}>
-          <summary className="cursor-pointer text-sm font-semibold text-port-text pointer-coarse:min-h-11 pointer-coarse:content-center">
-            Installation {guardStatus && <span className="ml-2 text-xs font-normal text-port-text-muted">{stages.filter(stage => stage.ready).length} of {stages.length} checks ready</span>}
-          </summary>
-          <div className="mt-3 space-y-3">
-            <details open={!overallReady || tokenPresent !== true} className="text-sm">
-              <summary className="cursor-pointer text-port-accent mb-2">Hugging Face access &amp; token</summary>
-              <PromptGuardHfAccessNotice
-                tokenPresent={tokenPresent}
-                tokenSource={tokenSource}
-                tokenError={tokenError}
-                onRetry={refreshToken}
-                model={guardStatus}
-                onSaved={() => { refreshToken(); loadGuardStatus(); }}
-              />
-            </details>
-            {guardStatus && <InstallStageList
-              stages={stages}
-              installing={installing}
-              installingStage={installingStage}
-              progressMsg={progressMsg}
-              testIdPrefix="abuse-guard-stage"
-              gridClass="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-              ariaLabel="Abuse guard setup stages"
-            />}
-            <div className="flex items-center gap-2 flex-wrap text-[11px] text-port-text-muted">
-              <span>{guardStatus?.name || 'Llama Prompt Guard 2 86M'}</span>
-              <span>·</span>
-              <span>86M · offline · no tools</span>
-              <a
-                href={guardStatus?.sourceUrl || 'https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M'}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-port-accent hover:underline inline-flex items-center gap-1"
-              >
-                Model card <ExternalLink size={11} />
-              </a>
-            </div>
-            {guardStatus?.expectedPackages && <details className="text-xs text-port-text-muted break-words"><summary>Expected classifier packages</summary><p>{guardStatus.expectedPackages.join(', ')}</p></details>}
-          </div>
-        </details>
-        {statusError && <p role="alert" className="text-xs text-port-warning">Could not read the guard status.{guardStatus ? ' This page shows the last reading.' : ''}</p>}
-        <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" onClick={loadGuardStatus} disabled={installing} className="port-btn port-btn-secondary px-2.5 py-1 pointer-coarse:min-h-11 text-xs flex items-center gap-1 disabled:opacity-50">
-            <RefreshCw size={12} /> Refresh status
-          </button>
-          {overallReady ? (
-            <span className="text-xs text-port-success">Installed from the pinned model revision.</span>
-          ) : installing ? (
-            <>
-              <span className="flex items-center gap-1.5 text-xs text-port-text"><BrailleSpinner /> {INSTALLING_MESSAGE}</span>
-              <button
-                type="button"
-                onClick={cancel}
-                className="px-2.5 py-1 pointer-coarse:min-h-11 text-xs bg-port-border hover:bg-port-border/70 text-port-text rounded"
-              >
-                Cancel
-              </button>
-            </>
-          ) : guardStatus && (
-            <button
-              type="button"
-              onClick={install}
-              disabled={tokenPresent !== true || guardStatus.pythonAvailable !== true}
-              className="port-studio-btn port-btn-tint px-2.5 py-1 pointer-coarse:min-h-11 text-xs rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
-            >
-              <Download size={12} /> {incomplete ? 'Repair model-abuse guard' : 'Install model-abuse guard'}
-            </button>
-          )}
-          {installing && progressMsg && !installingStage && (
-            <span className="text-[11px] text-port-text-muted">{progressMsg}</span>
-          )}
-        </div>
-        {(installError || guardStatus?.lastInstallFailure) && (
-          <div role="alert" className="text-xs text-port-warning space-y-1 break-words">
-            {installError && <p>{installError}</p>}
-            {guardStatus?.lastInstallFailure && <p>{guardStatus.lastInstallFailure.stage}: {guardStatus.lastInstallFailure.code}{Number.isInteger(guardStatus.lastInstallFailure.exitCode) ? ` (exit ${guardStatus.lastInstallFailure.exitCode})` : ''}. {guardStatus.lastInstallFailure.message} {guardStatus.lastInstallFailure.action}</p>}
-          </div>
-        )}
-        {guardStatus?.runtimeIssue && <p className="text-xs text-port-warning">{guardStatus.runtimeIssue.message} {guardStatus.runtimeIssue.action}</p>}
-        {incomplete && <p role="status" className="text-xs text-port-warning">A partial or failed installation blocks screening, including sources with an optional classifier. Repair the setup before retrying those tasks.</p>}
-        {guardStatus && !overallReady && <p className="text-xs text-port-text-muted">Install downloads Python packages and model weights. Accept the model terms and add a read token first.</p>}
+      <div className="divide-y divide-port-border rounded-xl border border-port-border bg-port-card px-3 @xl/guard:px-4">
+        <GuardCandidateCard />
+        <ManagedUntrustedCredentialsCard savedPresetIds={savedPresetIds} />
       </div>
-      <form onSubmit={scanContent} className="space-y-2 border border-port-border rounded-lg p-3">
-        <h3 className="text-sm font-semibold text-port-text">Check content</h3>
-        <p className="text-xs text-port-text-muted">Paste any text to run the local abuse scan on demand. A pass does not establish trust; this does not run the separate GitHub contribution assessment.</p>
-        <label htmlFor="abuse-guard-content" className="block text-xs text-port-text">Text to check</label>
-        <textarea id="abuse-guard-content" value={scanText} disabled={scanning}
-          aria-invalid={Boolean(scanError || scanText.length > MANUAL_SCAN_MAX_CHARS) || undefined}
-          aria-describedby={scanError ? 'abuse-guard-content-error' : undefined}
-          onChange={(event) => { setScanText(event.target.value); setScanResult(null); setScanError(''); }}
-          rows={5} className="w-full rounded border border-port-border bg-port-bg p-2 text-sm text-port-text" />
-        <p className="text-xs text-port-text-muted">{formatCount(scanText.length)} / {formatCount(MANUAL_SCAN_MAX_CHARS)} characters{scanText.length > MANUAL_SCAN_MAX_CHARS ? ' — shorten the text before checking.' : ''}</p>
-        <button type="submit" disabled={scanning || !scanText.trim() || scanText.length > MANUAL_SCAN_MAX_CHARS} className="px-3 py-2 pointer-coarse:min-h-11 text-xs border border-port-border rounded text-port-accent disabled:opacity-50">
-          {scanning ? 'Checking…' : 'Check content'}
-        </button>
-        <FormAlert id="abuse-guard-content-error" as="p" className="text-xs text-port-warning">{scanError}</FormAlert>
-        {scanResult && <div role="status" className="text-xs space-y-1">
-          <p className={scanResult.safe ? 'text-port-success' : 'text-port-warning'}>{scanResult.safe ? 'No abuse detected' : 'Content flagged by the abuse guard'}</p>
-          {(scanResult.findings || []).map((finding, index) => <p key={`${finding.category}-${index}`} className="text-port-text-muted">{finding.reason}</p>)}
-        </div>}
-      </form>
-      <GuardCandidateCard />
-      <UntrustedContentPolicyPanel onActorPresetsSaved={setSavedPresetIds} />
-      <ManagedUntrustedCredentialsCard savedPresetIds={savedPresetIds} />
     </TabPanel>
   );
 }

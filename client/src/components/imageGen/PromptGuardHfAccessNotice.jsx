@@ -44,7 +44,7 @@ export default function PromptGuardHfAccessNotice({ tokenPresent, tokenSource, t
   if (tokenPresent === null) {
     if (loadError) return loadError;
     return (
-      <InlineStatus as="div" className="flex items-center gap-2 text-xs text-gray-400" data-testid="prompt-guard-hf-checking">Checking Hugging Face token status…</InlineStatus>
+      <InlineStatus as="div" className="flex items-center gap-2 text-xs text-port-text-muted" data-testid="prompt-guard-hf-checking">Checking Hugging Face token status…</InlineStatus>
     );
   }
 
@@ -52,17 +52,13 @@ export default function PromptGuardHfAccessNotice({ tokenPresent, tokenSource, t
     return (
       <div data-testid="prompt-guard-hf-token-entry" className="space-y-2">
         {loadError}
-        <p className="text-xs text-port-warning">
-          Prompt Guard is a gated Hugging Face model. Submit the usage request on its model card and accept
-          any terms before installing; the token below only authenticates the download.
-        </p>
-        <HfTokenBanner models={[accessModel]} onSaved={handleSaved} />
+        <HfTokenBanner compact models={[accessModel]} onSaved={handleSaved} />
       </div>
     );
   }
 
   return (
-    <div data-testid="prompt-guard-hf-access" className="rounded-lg border border-port-border bg-port-bg/40 p-3 text-xs text-gray-400">
+    <div data-testid="prompt-guard-hf-access" className="rounded-lg border border-port-border bg-port-bg/40 p-3 text-xs text-port-text-muted">
       {loadError}
       <div className="flex items-center gap-1.5 font-medium text-port-success">
         <KeyRound className="h-3.5 w-3.5" />
@@ -70,8 +66,7 @@ export default function PromptGuardHfAccessNotice({ tokenPresent, tokenSource, t
         {HF_SOURCE_LABEL[tokenSource] ? ` (${HF_SOURCE_LABEL[tokenSource]})` : ''}
       </div>
       <p className="mt-1">
-        A token does not grant gated access by itself. Submit the usage request and accept the model terms
-        on your Hugging Face account before retrying the install:
+        The token authenticates downloads. Model access requires separate approval.
       </p>
       <GatedModelList models={[accessModel]} linkClassName="text-port-accent hover:underline" />
       <button

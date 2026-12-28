@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render as renderView, screen, waitFor, within } from '@testing-library/react';
+import { openDisclosure } from '../../test/openDisclosure';
+import { act, fireEvent, render as renderView, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
@@ -10,6 +11,12 @@ vi.mock('../../services/apiSystem.js', () => ({
 }));
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: vi.fn() }));
 vi.mock('../ui/Toast');
+vi.mock('../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
+
+import socket from '../../services/socket';
 
 import { getProviders } from '../../services/apiProviders.js';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
@@ -29,6 +36,35 @@ beforeEach(() => {
 });
 
 describe('content safety policy configuration', () => {
+  it('opens a linked source, reflects its effective settings in closed controls and only reports a successful save', async () => {
+    const onSaved = vi.fn();
+    patchSettingsSlice.mockRejectedValueOnce(new Error('offline'));
+    renderView(
+      <MemoryRouter initialEntries={['/models/llms/abuse?source=github-pr#abuse-policy-source']}>
+        <UntrustedContentPolicyPanel onSaved={onSaved} />
+      </MemoryRouter>,
+    );
+    const source = await screen.findByLabelText('Source');
+    expect(source).toHaveFocus();
+    expect(source).toHaveValue('github-pr');
+    const score = screen.getByText('Score ≥ 0.95');
+    expect(score.closest('details')).not.toHaveAttribute('open');
+    await openDisclosure('Advanced screening limits');
+    fireEvent.change(screen.getByLabelText('Minimum benign score'), { target: { value: '0.98' } });
+    fireEvent.click(screen.getByText('Advanced screening limits'));
+    expect(screen.getByText('Score ≥ 0.98').closest('details')).not.toHaveAttribute('open');
+    const save = screen.getByRole('button', { name: 'Save content policies' });
+    fireEvent.click(save);
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByText('Unsaved')).toBeInTheDocument();
+    fireEvent.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(patchSettingsSlice).toHaveBeenLastCalledWith('untrustedContent', expect.objectContaining({
+      sources: { 'github-pr': { maxInputChars: 50000, minBenignScore: 0.98 } },
+    }));
+  });
+
   it('saves a private source override while preserving other policies and excluding cloud providers', async () => {
     render(<UntrustedContentPolicyPanel />);
     fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'email' } });
@@ -56,9 +92,11 @@ describe('content safety policy configuration', () => {
     const onActorPresetsSaved = vi.fn();
     render(<UntrustedContentPolicyPanel onActorPresetsSaved={onActorPresetsSaved} />);
     expect(screen.queryByTestId('actor-presets-unsaved')).not.toBeInTheDocument();
+    await screen.findByLabelText('Source');
+    await openDisclosure('Actor presets');
     fireEvent.click(await screen.findByTestId('actor-preset-add'));
     // Adding only edits the form: nothing is stored or reported until the save.
-    expect(screen.getByTestId('actor-presets-unsaved')).toHaveTextContent('Save content policies');
+    expect(screen.getByTestId('actor-presets-unsaved')).toHaveTextContent('Save to update presets');
     expect(onActorPresetsSaved).not.toHaveBeenCalled();
     const provider = screen.getByTestId('actor-preset-provider-0');
     expect(within(provider).queryByRole('option', { name: 'CLI example' })).not.toBeInTheDocument();
@@ -74,6 +112,8 @@ describe('content safety policy configuration', () => {
 
   it('blocks saving duplicate or invalid preset ids', async () => {
     render(<UntrustedContentPolicyPanel />);
+    await screen.findByLabelText('Source');
+    await openDisclosure('Actor presets');
     fireEvent.click(await screen.findByTestId('actor-preset-add'));
     fireEvent.click(screen.getByTestId('actor-preset-add'));
     fireEvent.change(screen.getByTestId('actor-preset-id-1'), { target: { value: 'preset-1' } });
@@ -132,6 +172,21 @@ describe('content safety policy configuration', () => {
     expect(screen.getByText('Resolves to Local example with model small.')).toBeInTheDocument();
   });
 
+  it('updates the resolved model on provider changes and keeps unsaved source settings', async () => {
+    render(<UntrustedContentPolicyPanel />);
+    fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'email' } });
+    fireEvent.change(screen.getByLabelText('Classifier requirement'), { target: { value: 'optional' } });
+    expect(screen.getByRole('status')).toHaveTextContent('No eligible API provider has a default model');
+    getProviders.mockResolvedValueOnce({ providers: [
+      { id: 'local-api', name: 'Local example', type: 'api', endpoint: 'http://127.0.0.1:11434/v1', defaultModel: 'local-text' },
+    ] });
+    await act(async () => { socket.emit('providers:changed'); });
+    expect(await screen.findByText('Resolves to Local example with model local-text.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Classifier requirement')).toHaveValue('optional');
+    expect(getSettings).toHaveBeenCalledTimes(1);
+    expect(patchSettingsSlice).not.toHaveBeenCalled();
+  });
+
   it('offers a provider-list retry after a failed read', async () => {
     getProviders.mockRejectedValueOnce(new Error('unavailable'));
     render(<UntrustedContentPolicyPanel />);
@@ -163,10 +218,11 @@ describe('content safety policy configuration', () => {
     render(<UntrustedContentPolicyPanel />);
     fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'signal' } });
     expect(screen.getByLabelText('Analysis API provider')).toHaveValue('local-api');
+    await openDisclosure('Advanced screening limits');
     expect(screen.getByLabelText('Minimum benign score')).toHaveValue(0.98);
     fireEvent.click(screen.getByRole('button', { name: 'Use message defaults for this source' }));
     expect(screen.getByLabelText('Classifier requirement')).toHaveValue('');
-    expect(screen.getByRole('option', { name: 'Inherit message defaults (Required)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Required · message defaults' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
       defaults: { providerId: 'cloud-api', model: 'cloud-model', minBenignScore: 0.9 },
@@ -177,6 +233,7 @@ describe('content safety policy configuration', () => {
   it('saves a per-source scorer mode and margin, and warns about the skip posture', async () => {
     render(<UntrustedContentPolicyPanel />);
     fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'github-issue' } });
+    await openDisclosure('Local decision scorer');
     fireEvent.change(screen.getByLabelText('Local scorer'), { target: { value: 'prefer' } });
     expect(screen.queryByText(/Skipped items are reported/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Local scorer'), { target: { value: 'only' } });
@@ -210,6 +267,7 @@ describe('content safety policy configuration', () => {
     } });
     render(<UntrustedContentPolicyPanel />);
     fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'email' } });
+    await openDisclosure('Local decision scorer');
     const margin = screen.getByLabelText('Minimum decision margin');
     fireEvent.change(margin, { target: { value: '' } });
     expect(margin).toHaveValue(null);
@@ -240,8 +298,9 @@ it('asks before unsaved policies are left behind, but not when only the source c
   fireEvent.change(await screen.findByLabelText('Classifier requirement'), { target: { value: 'optional' } });
   fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'email' } });
   expect(screen.queryByRole('button', { name: 'Keep editing' })).not.toBeInTheDocument();
+  await openDisclosure('Local decision scorer');
   // An unset mode is stored as "off", which the menu calls Shadow.
-  expect(within(screen.getByLabelText('Local scorer')).getByRole('option', { name: 'Inherit message defaults (Shadow)' })).toBeInTheDocument();
+  expect(within(screen.getByLabelText('Local scorer')).getByRole('option', { name: 'Shadow · message defaults' })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('link', { name: 'Status' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));

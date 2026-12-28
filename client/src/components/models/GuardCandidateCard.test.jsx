@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openDisclosure } from '../../test/openDisclosure';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({ status: vi.fn(), agreement: vi.fn(), install: vi.fn(), cancel: vi.fn(), remove: vi.fn() }));
@@ -48,17 +49,19 @@ const confirmation = () => screen.queryByRole('group', { name: /Remove the candi
 const renderCard = async () => {
   render(<><GuardCandidateCard /><Toaster /></>);
   await screen.findByTestId('guard-candidate-cost');
+  expect(screen.getByTestId('guard-candidate-card')).not.toHaveAttribute('open');
+  await openDisclosure('Shadow candidate');
 };
 
 describe('GuardCandidateCard', () => {
   it('says what installing costs and that the candidate never acts, and installs nothing by itself', async () => {
     await renderCard();
-    expect(screen.getByRole('heading', { name: 'Shadow candidate' })).toBeInTheDocument();
+    expect(screen.getByText('Shadow candidate').closest('summary')).toBeInTheDocument();
     expect(screen.getByText('Not installed')).toBeInTheDocument();
     expect(screen.getByTestId('guard-candidate-cost')).toHaveTextContent(
-      'Installing downloads about 1.2 GB of model weights and about 715.3 MB of Python packages into a runtime of its own. While loaded it holds about 1.2 GB of memory and takes CPU time after each screen; it unloads after 5 minutes without one. No Hugging Face account or token is needed.',
+      'Downloads about 1.2 GB of weights and 715.3 MB of Python packages. Uses about 1.2 GB of memory and CPU time after each scan. Unloads after 5 idle minutes. No Hugging Face account or token needed.',
     );
-    expect(screen.getByText(/Prompt Guard stays the acting guard, and no setting changes that/)).toBeInTheDocument();
+    expect(screen.getByText(/It never delays or blocks a scan. Only Prompt Guard decides/)).toBeInTheDocument();
     expect(screen.getByText('No screens have been compared yet.')).toBeInTheDocument();
     expect(api.install).not.toHaveBeenCalled();
     // Install and nothing else: no toggle, mode or threshold makes the candidate act.
@@ -191,6 +194,7 @@ describe('GuardCandidateCard', () => {
     await act(async () => { socket.emit('guard-candidate:agreement', {}); });
     expect(api.agreement).toHaveBeenCalledTimes(2);
     expect(api.status).toHaveBeenCalledTimes(1);
+    await openDisclosure('Shadow candidate');
     expect(screen.getByRole('row', { name: /^Email/ })).toBeInTheDocument();
 
     api.status.mockResolvedValue({ ...installed, resident: true });
@@ -205,6 +209,7 @@ describe('GuardCandidateCard', () => {
     api.agreement.mockRejectedValue(new Error('offline'));
     render(<GuardCandidateCard />);
     expect(await screen.findByText('Status unavailable')).toBeInTheDocument();
+    await openDisclosure('Shadow candidate');
     expect(await screen.findByRole('alert')).toHaveTextContent('Agreement counts could not be read');
     expect(screen.queryByText('No screens have been compared yet.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Install shadow candidate' })).toBeDisabled();
