@@ -387,6 +387,30 @@ describe('projectSummary — the index must count the lane, not the mirror', () 
     expect(firstProjectClipId(emptyRow)).toBeNull();
     expect(projectSummary(emptyRow, thumbFor)).toEqual({ totalSec: 0, blockCount: 0, firstThumb: null });
   });
+
+  it('prefers firstClipId thumbnail when present and falls back to firstStill when missing', () => {
+    const clipThenStillRow = {
+      id: 'p5', name: 'Clip Then Still', blockCount: 2, totalSec: 7,
+      firstClipId: 'c1', firstStill: { assetKind: 'images', assetFile: 'cover.jpg' },
+    };
+    expect(firstProjectClipId(clipThenStillRow)).toBe('c1');
+    // When clip thumbnail exists, clip wins (clip preceded still).
+    expect(projectSummary(clipThenStillRow, thumbFor)).toEqual({
+      totalSec: 7,
+      blockCount: 2,
+      firstThumb: '/data/video-thumbnails/c1.jpg',
+    });
+    // When clip thumbnail is missing, falls back to cover.jpg matching full projectSummary.
+    const fullProject = {
+      segments: [
+        { type: 'clip', clipId: 'missing', inSec: 0, outSec: 4 },
+        { type: 'still', assetKind: 'images', assetFile: 'cover.jpg', durationSec: 3 },
+      ],
+    };
+    const missingClipSummaryRow = { ...clipThenStillRow, firstClipId: 'missing' };
+    expect(projectSummary(missingClipSummaryRow, thumbFor)).toEqual(projectSummary(fullProject, thumbFor));
+    expect(projectSummary(missingClipSummaryRow, thumbFor).firstThumb).toBe('/data/images/cover.jpg');
+  });
 });
 
 describe('overlayOpacityAt — clamped to the timeline length like the export', () => {

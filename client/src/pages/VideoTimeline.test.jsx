@@ -199,4 +199,26 @@ describe('VideoTimeline page', () => {
     expect(screen.getByText('0:04')).toBeInTheDocument();
     expect(screen.getByText('0:09')).toBeInTheDocument();
   });
+
+  it('falls back to the still cover on a summary card when the first clip thumbnail is missing', async () => {
+    listTimelineProjects.mockResolvedValueOnce([
+      {
+        id: 'proj-fallback',
+        name: 'Missing Clip Thumb',
+        updatedAt: '2026-03-05T09:07:00',
+        blockCount: 2,
+        totalSec: 7,
+        firstClipId: 'clip-missing-thumb',
+        firstStill: { assetKind: 'images', assetFile: 'cover.jpg' },
+      },
+    ]);
+    getVideoHistoryByIds.mockResolvedValueOnce([{ id: 'clip-missing-thumb', thumbnail: null }]);
+
+    render(<MemoryRouter><VideoTimeline /></MemoryRouter>);
+    await act(async () => {});
+
+    expect(getVideoHistoryByIds).toHaveBeenCalledExactlyOnceWith(['clip-missing-thumb'], { silent: true });
+    const img = screen.getByRole('link', { name: 'Open Missing Clip Thumb' }).querySelector('img');
+    expect(img).toHaveAttribute('src', '/data/image-thumbnails/cover.webp');
+  });
 });

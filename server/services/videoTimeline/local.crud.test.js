@@ -434,4 +434,85 @@ describe('listProjectSummaries', () => {
       expect(row).not.toHaveProperty('clips');
     }
   });
+
+  it('reconciles a diverged rollback-v1 clips mirror on clip-only lanes identically to listProjects', async () => {
+    seed([
+      {
+        id: 'rollback-v1',
+        name: 'Rollback V1 Edit',
+        updatedAt: '2026-01-10T00:00:00Z',
+        schemaVersion: 2,
+        segments: [{ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 4, fadeInSec: 0, fadeOutSec: 0, volume: 1 }],
+        overlays: [],
+        audio: { clipVolume: 1, tracks: [] },
+        clips: [
+          { clipId: CLIP_B, inSec: 0, outSec: 9 },
+          { clipId: CLIP_A, inSec: 1, outSec: 3 },
+        ],
+      },
+      {
+        id: 'rollback-v1-timing',
+        name: 'Rollback V1 Preserves Timing',
+        updatedAt: '2026-01-11T00:00:00Z',
+        schemaVersion: 2,
+        segments: [{ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 4, holdSec: 1, speedFps: 24 }],
+        clips: [{ clipId: CLIP_A, inSec: 0, outSec: 2 }],
+      },
+    ]);
+
+    const [full, summaries] = await Promise.all([listProjects(), listProjectSummaries()]);
+    expect(full[0].segments.map((s) => [s.clipId, s.inSec, s.outSec])).toEqual([
+      [CLIP_B, 0, 9],
+      [CLIP_A, 1, 3],
+    ]);
+    expect(summaries).toEqual([
+      {
+        id: 'rollback-v1',
+        name: 'Rollback V1 Edit',
+        updatedAt: '2026-01-10T00:00:00Z',
+        blockCount: 2,
+        totalSec: 11,
+        firstClipId: CLIP_B,
+        firstStill: null,
+      },
+      {
+        id: 'rollback-v1-timing',
+        name: 'Rollback V1 Preserves Timing',
+        updatedAt: '2026-01-11T00:00:00Z',
+        blockCount: 1,
+        // 2s / (48/24 = 2x) + 1s hold = 2s
+        totalSec: 2,
+        firstClipId: CLIP_A,
+        firstStill: null,
+      },
+    ]);
+  });
+
+  it('preserves both firstClipId and fallback firstStill when a clip precedes a still', async () => {
+    seed([
+      {
+        id: 'clip-then-still',
+        name: 'Clip Then Still',
+        updatedAt: '2026-01-12T00:00:00Z',
+        schemaVersion: 2,
+        segments: [
+          { type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 4 },
+          { type: 'still', assetKind: 'images', assetFile: 'cover.jpg', durationSec: 3 },
+          { type: 'still', assetKind: 'images', assetFile: 'later.jpg', durationSec: 2 },
+        ],
+        clips: [{ clipId: CLIP_A, inSec: 0, outSec: 4 }],
+      },
+    ]);
+
+    const [summary] = await listProjectSummaries();
+    expect(summary).toEqual({
+      id: 'clip-then-still',
+      name: 'Clip Then Still',
+      updatedAt: '2026-01-12T00:00:00Z',
+      blockCount: 3,
+      totalSec: 9,
+      firstClipId: CLIP_A,
+      firstStill: { assetKind: 'images', assetFile: 'cover.jpg' },
+    });
+  });
 });

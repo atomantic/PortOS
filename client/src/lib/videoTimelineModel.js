@@ -420,7 +420,7 @@ const isProjectSummaryRow = (project) => (
 
 export const firstProjectClipId = (project) => {
   if (project && (Object.hasOwn(project, 'firstClipId') || Object.hasOwn(project, 'firstStill'))) {
-    return project.firstStill ? null : (project.firstClipId || null);
+    return project.firstClipId || null;
   }
   return projectSegments(project).find(
     segment => segment.type !== 'still' && segment.clipId,
@@ -432,7 +432,10 @@ export const firstProjectClipId = (project) => {
  * it runs, and a thumbnail for the card.
  *
  * Reads server-projected summary fields (`blockCount`, `totalSec`, `firstClipId`,
- * `firstStill`) when present. For full project payloads, reads the `segments`
+ * `firstStill`) when present: `firstClipId` is populated only when a clip
+ * precedes any valid still, and `firstStill` holds either the primary still
+ * (when `firstClipId` is null) or the fallback still (when `firstClipId`'s
+ * thumbnail is missing). For full project payloads, reads the `segments`
  * lane — NEVER the derived `clips` mirror — because the mirror carries only
  * clip segments, so a project built from stills would report zero blocks and
  * zero seconds while playing back perfectly in the editor. A v1 project that
@@ -443,9 +446,8 @@ export const firstProjectClipId = (project) => {
  */
 export const projectSummary = (project, thumbnailFor, sourceDurationFor = null) => {
   if (isProjectSummaryRow(project)) {
-    const firstThumb = project.firstStill
-      ? assetUrl(project.firstStill.assetKind, project.firstStill.assetFile)
-      : (project.firstClipId ? assetUrl('video-thumbnails', thumbnailFor(project.firstClipId)) : null);
+    const firstThumb = (project.firstClipId ? assetUrl('video-thumbnails', thumbnailFor(project.firstClipId)) : null)
+      || (project.firstStill ? assetUrl(project.firstStill.assetKind, project.firstStill.assetFile) : null);
     return { totalSec: project.totalSec, blockCount: project.blockCount, firstThumb };
   }
   const segments = projectSegments(project);
