@@ -13,6 +13,7 @@ import {
   updateMusicVideoPublishPlatforms,
   recordMusicVideoPublishPost,
   updateMusicVideoPublishCopy,
+  uploadMusicVideoVertical,
   removeMusicVideoPublishPost,
   setMusicVideoPublishCrossLinks,
   prepareMusicVideoCrossLinkEdit,
@@ -85,7 +86,15 @@ export default function useMusicVideoPublishing({ project, replaceProject } = {}
   // Save what the director typed or picked on a platform's row, so a reload or
   // another tab shows it again. `forProjectId` is the row's project: a row that
   // flushes as it unmounts on a project switch still saves to its own project.
-  const savePostOptions = (forProjectId, target, answers) => updateMusicVideoPublishCopy(forProjectId, { postOptions: { [target]: answers } })
+  const savePostOptions = (id, target, answers) => saveDestinations(id, { [target]: answers });
+
+  const uploadVertical = file => uploadMusicVideoVertical(projectId, file).then(res => {
+    if (res?.project?.id !== selection.current.projectId) return null;
+    replaceProjectRef.current?.(res.project);
+    return res.cutId;
+  }).catch(() => null);
+
+  const saveDestinations = (forProjectId, postOptions) => updateMusicVideoPublishCopy(forProjectId, { postOptions })
     .then((res) => { if (res?.project?.id && res.project.id === selection.current.projectId) replaceProject?.(res.project); return true; })
     .catch(() => false);
 
@@ -133,5 +142,5 @@ export default function useMusicVideoPublishing({ project, replaceProject } = {}
     ? Object.entries(platforms).filter(([t, p]) => p?.enabled && !skippedSet.has(t)).map(([t]) => t)
     : null;
 
-  return { drafts, progress, draftsError, retryDrafts, busy, errors, prepare, preview, discard, platforms, platformsError, retryPlatforms: loadPlatforms, history, enabledTargets, skippedTargets, setTargetSkipped, setPlatform, savePostOptions, recordPost, removePost, setCrossLinks, prepareCrossLinks };
+  return { drafts, progress, draftsError, retryDrafts, busy, errors, prepare, preview, discard, platforms, platformsError, retryPlatforms: loadPlatforms, history, enabledTargets, skippedTargets, setTargetSkipped, setPlatform, saveDestinations, uploadVertical, savePostOptions, recordPost, removePost, setCrossLinks, prepareCrossLinks };
 }

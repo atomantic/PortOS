@@ -53,6 +53,15 @@ router.get('/:id/publish-kit/video', asyncHandler(async (req, res) => {
   res.sendFile(path);
 }));
 
+const verticalUpload = uploadSingle('video', { limits: { fileSize: 2 * 1024 ** 3, parts: 1 } });
+router.post('/:id/publish-kit/vertical', verticalUpload, asyncHandler(async (req, res) => {
+  if (!req.file) throw new ServerError('Choose a vertical MP4', { status: 400, code: 'VALIDATION_ERROR' });
+  const result = await import('../services/musicVideo/publish/importVertical.js')
+    .then(({ importVertical }) => importVertical(req.params.id, req.file.path))
+    .finally(() => unlink(req.file.path).catch(() => {}));
+  res.status(201).json(result);
+}));
+
 router.get('/:id/publish-kit/crop-preview', asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(await getPublishKitCropPreview(req.params.id));

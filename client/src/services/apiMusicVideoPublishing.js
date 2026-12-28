@@ -6,6 +6,11 @@ import { request } from './apiCore.js';
 // Build: platform encodes, thumbnails, captions and chapters from the final
 // render → { jobId } (progress over its own SSE URL). Copy: one provider draft,
 // then per-field edits; both resolve to { project }.
+export const uploadMusicVideoVertical = (id, file, options = {}) => {
+  const body = new FormData();
+  body.append('video', file);
+  return request(`/music-video/${encodeURIComponent(id)}/publish-kit/vertical`, { method: 'POST', body, ...options });
+};
 export const getMusicVideoPublishCropPreview = (id, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/publish-kit/crop-preview`, options);
 export const buildMusicVideoPublishKit = (id, { crop, loudnessPreset, vertical, ...options } = {}) =>
