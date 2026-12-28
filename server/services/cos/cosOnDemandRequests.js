@@ -114,9 +114,13 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   const appId = targetApp?.id || null;
   const parkInfo = await taskScheduleMod.getPerpetualParkInfo(request.taskType, appId).catch(() => null);
   const isDetectorDriven = taskConfig?.perpetual === true || request.taskType === 'branch-reconcile';
+  // A completed PR preflight supersedes an earlier park or perpetual cadence;
+  // an actual park refusal still retains the scheduling feedback.
+  const explicitReviewOutcome = request.taskType === 'pr-reviewer'
+    && ['security-preflight', 'review-withheld'].includes(skip?.gate) && skip.reason && skip.reason !== 'parked';
   const outcome = skip?.gate === 'reviewer-identity'
     ? 'transient'
-    : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
+    : explicitReviewOutcome ? 'idle' : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
 
   let reason = null;
   if (skip?.gate === 'reviewer-identity') reason = skip.reason;
@@ -164,7 +168,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   // to enter through the security scan again. The PR row paints from the
   // `preflightFailure` + `note` this stamps.
   const securityFailure = request.taskType === 'pr-reviewer' && appId && skip?.gate !== 'review-withheld'
-    && reason?.startsWith('security-') && reason !== 'security-scan-report-pending';
+    && (reason?.startsWith('security-') || reason?.startsWith('untrusted-content-')) && reason !== 'security-scan-report-pending';
   if (securityFailure) {
     // Minted when absent: an automated cadence run reaches the same failure with
     // no card to close, and it needs the record just as much.
@@ -179,7 +183,9 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
       note: `PR review stopped before an agent started (${reason}). No PR actions were taken. `
         + (reason.startsWith('security-guard-')
           ? `Open ${ABUSE_GUARD_PAGE_BREADCRUMB}, check its setup and repair it if needed, then retry PR review. The classifier did not return a usable safety verdict; this is not a finding against the PR.`
-          : skip.detail || 'Check the repository connection and security scan configuration, then retry PR review.'),
+          : skip.detail || (reason.startsWith('untrusted-content-')
+            ? `Check the selected security text provider in ${ABUSE_GUARD_PAGE_BREADCRUMB}, then retry. No safety verdict was established.`
+            : 'Check the repository connection and security scan configuration, then retry PR review.')),
     });
   } else {
     // An ordinary empty outcome — parked, transient, plain nothing to do. Only
@@ -209,6 +215,9 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     outcome,
     reason,
     forge,
+    // Only a server-authored untrusted-content assessment failure detail is
+    // carried to the toast; never raw forge diagnostics or provider replies.
+    ...(securityFailure && reason.startsWith('untrusted-content-') && skip.detail ? { note: skip.detail } : {}),
     parkReason: parkInfo?.parkReason || null,
     parkedUntil: parkInfo?.parkedUntil || null,
     nextAutoRecheckAt,
