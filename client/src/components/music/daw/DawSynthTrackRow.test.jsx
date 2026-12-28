@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('../studio/trackWindows', async (importOriginal) => {
   const actual = await importOriginal();
@@ -185,5 +185,25 @@ describe('DawSynthTrackRow writeTrackWindows memoization', () => {
 
     expect(onTimeSelection).toHaveBeenCalledWith({ laneIds: ['synth-1'], startSec: 0, endSec: 6 });
     expect(writeTrackWindows).not.toHaveBeenCalled();
+  });
+});
+
+describe('DawSynthTrackRow level reset', () => {
+  afterEach(cleanup);
+
+  it('double-clicking the track level slider commits 100% (1)', () => {
+    const lane = makeSynthLane({ synthMix: { levels: { kick: 0.4 } } });
+    const score = makeSynthScore();
+    const engine = { position: () => 0, synthTrackPeak: () => 0 };
+    const onEdit = vi.fn();
+    render(
+      <DawSynthTrackRow lane={lane} track={score.tracks[0]} trackIndex={0} allTrackNames={['kick', 'bass']} score={score}
+        peaks={null} width={640} pxPerSec={40} headerWidthRem={14} engine={engine} playing={false} selected={false}
+        onSelect={vi.fn()} onEdit={onEdit} onSeek={vi.fn()} />,
+    );
+    fireEvent.doubleClick(screen.getByRole('slider', { name: 'kick level' }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    const next = onEdit.mock.calls[0][0]({ lanes: [lane] });
+    expect(next.lanes[0].synthMix?.levels?.kick).toBeUndefined(); // 1 is the default and is omitted
   });
 });

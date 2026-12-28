@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import DawTimeline, { fitPxPerSec, HEADER_WIDTH_REM } from './DawTimeline';
 
@@ -443,5 +443,61 @@ describe('DawTimeline range drag caching and scroll handling', () => {
       startSec: 0,
       endSec: 4,
     });
+  });
+});
+
+describe('DawTimeline section markers', () => {
+  it('labels each project section at its start in the ruler without taking pointer input', () => {
+    mount({ session: baseSession({ sections: [
+      { id: 'verse', label: 'Verse', startSec: 0, endSec: 8 },
+      { id: 'chorus', label: 'Chorus', startSec: 8, endSec: 16 },
+    ] }) });
+    const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });
+    const verse = within(ruler).getByText('Verse');
+    const chorus = within(ruler).getByText('Chorus');
+    expect(verse).toHaveStyle({ left: '0px' });
+    expect(chorus).toHaveStyle({ left: '320px' });
+    expect(verse).toHaveClass('pointer-events-none');
+  });
+});
+
+describe('DawTimeline automation point double-click', () => {
+  it('deletes a point in one edit and never toggles its shape first', () => {
+    vi.useFakeTimers();
+    let current = baseSession({
+      master: { gainDb: 0, limiterTruePeak: true, eq: { lowDb: 0, midDb: 0, highDb: 0 }, automation: {} },
+      groups: [],
+      lanes: [{ id: 'lane-1', name: 'Lead', kind: 'audio', gainDb: 0, pan: 0, muted: false, solo: false,
+        eq: { lowDb: 0, midDb: 0, highDb: 0 }, groupId: null, duckByLaneId: null, duckAmount: 0, clips: [], automation: {} }],
+    });
+    const onEdit = vi.fn((updater) => { current = updater(current); });
+    function Harness() {
+      const [value, setValue] = useState(current);
+      current = value;
+      return (
+        <DawTimeline session={value} seconds={16} sources={{}} engine={{ position: () => 0, lanePeak: () => 0 }}
+          playing={false} positionRevision={0} pxPerSec={40} snap="bar" selection={null} automationMode
+          onSelect={() => {}} onEdit={(updater) => { onEdit(updater); setValue(updater); }} onSeek={() => {}} />
+      );
+    }
+    render(<Harness />);
+    const overlay = screen.getByRole('region', { name: 'Lead Gain automation' });
+    overlay.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 100 });
+    fireEvent.pointerDown(overlay, { button: 0, clientX: 80, clientY: 50 });
+    const point = overlay.querySelector('[data-automation-point="0"]');
+    expect(point).toHaveAttribute('data-shape', 'linear');
+    const editsBeforeDelete = onEdit.mock.calls.length;
+
+    // Two presses and the browser's dblclick, as a real double-click delivers them.
+    for (const pair of [[1], [2]]) {
+      fireEvent.pointerDown(point, { button: 0, clientX: 80, clientY: 50, pointerId: 1, detail: pair[0] });
+      fireEvent.pointerUp(point, { button: 0, clientX: 80, clientY: 50, pointerId: 1, detail: pair[0] });
+    }
+    fireEvent.doubleClick(point);
+    vi.advanceTimersByTime(2000);
+    vi.useRealTimers();
+
+    expect(onEdit.mock.calls.length - editsBeforeDelete).toBe(1);
+    expect(current.lanes[0].automation.gainDb).toBeUndefined();
   });
 });

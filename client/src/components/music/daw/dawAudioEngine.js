@@ -3,7 +3,7 @@
  *
  * Graph: clip sources → clip gain (fades) → lane strip (gain → 3-band EQ →
  * pan → mute/solo gate → meter) → group bus (same strip) or master → master
- * (trim → 3-band EQ → limiter → gain → analyser) → speakers. Clips are
+ * (trim → 3-band EQ → gain → limiter → analyser) → speakers. Clips are
  * `AudioBufferSourceNode`s started with sample-accurate `start(when, offset)`.
  * A PortOS Synth lane whose score compiled in the browser plays live: a Synth
  * session's AudioWorklet on this context feeds the lane strip, and each pass is
@@ -210,9 +210,10 @@ export function createDawEngine({
     const analyser = context.createAnalyser();
     analyser.fftSize = 2048;
     trim.connect(strip.input);
-    strip.output.connect(limiter);
-    limiter.connect(gain);
-    gain.connect(analyser);
+    // Level before the limiter, as the bounce runs it, so the limiter catches a master raised above 0 dB.
+    strip.output.connect(gain);
+    gain.connect(limiter);
+    limiter.connect(analyser);
     analyser.connect(context.destination);
     master = { trim, strip, limiter, gain, analyser, scratch: new Float32Array(analyser.fftSize) };
     if (session) syncMix();
