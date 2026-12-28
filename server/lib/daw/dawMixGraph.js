@@ -122,18 +122,26 @@ function appendStripStage(filters, inputLabel, strip, outputLabel, prefix, { inc
   filters.push(`${l1}${r1}${joinChain}${outputLabel}`);
 }
 
+/** A Synth lane whose source is eligible to compile and render. */
+export const isActiveDawSynthLane = (session, lane) => (
+  !session.importedCodeInert && lane.kind === 'synth' && Boolean(lane.synthSource?.trim())
+);
+
 // The solo decision belongs to the session, even when exporting a subset. A
 // muted bus silences its members and a solo bus makes its unmuted members audible.
-export function selectDawLanes({ lanes, groups, importedCodeInert = false }, laneIds) {
+export function selectDawLanes(session, laneIds, synthTrackNames = new Map()) {
+  const { lanes, groups } = session;
   const byId = new Map(groups.map((group) => [group.id, group]));
-  const anySolo = lanes.some((lane) => lane.solo || lane.synthMix?.solo?.length > 0) || groups.some((group) => group.solo);
+  const laneSolo = (lane) => lane.solo || (isActiveDawSynthLane(session, lane)
+    && lane.synthMix?.solo?.some((name) => synthTrackNames.get(lane.id)?.includes(name)));
+  const soloLanes = new Set(lanes.filter(laneSolo).map((lane) => lane.id));
+  const anySolo = soloLanes.size > 0 || groups.some((group) => group.solo);
   const selected = laneIds && new Set(laneIds);
   return lanes.filter((lane) => {
     const group = byId.get(lane.groupId);
-    const laneSolo = lane.solo || lane.synthMix?.solo?.length > 0;
     return (!selected || selected.has(lane.id)) && !isStaticallyMuted(lane) && !isStaticallyMuted(group)
-      && (!anySolo || laneSolo || group?.solo)
-      && (lane.clips.length || (!importedCodeInert && lane.kind === 'synth' && lane.synthSource?.trim()));
+      && (!anySolo || soloLanes.has(lane.id) || group?.solo)
+      && (lane.clips.length || isActiveDawSynthLane(session, lane));
   });
 }
 

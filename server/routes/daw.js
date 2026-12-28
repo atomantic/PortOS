@@ -11,7 +11,7 @@ import { applyDawEdits, createDawSession, deleteDawSession, getDawSession, listD
 import { stripSessionMeta } from '../services/dawSessions/logic.js';
 import { buildTrackLanes, importDawTrack } from '../services/dawSessions/importTrack.js';
 import { dawSunoSources, prepareDawIngredient, submitDawSuno } from '../services/dawSessions/suno.js';
-import { compileMissingSynthScores, dawBounceSynthLanes } from '../services/dawSessions/synthScores.js';
+import { compileMissingSynthScores, resolveDawBounceLanes } from '../services/dawSessions/synthScores.js';
 import { attachSseClient, cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
 import { readFile, unlink } from 'node:fs/promises';
 import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/projectBundles/bundleUpload.js';
@@ -135,7 +135,7 @@ router.post('/sessions/:id/bounce', asyncHandler(async (req, res) => {
   }
   // Compile or refuse a missing or unusable Synth score now rather than from the queue.
   const bounceOptions = await compileMissingSynthScores(arrangement, requested);
-  dawBounceSynthLanes(arrangement, bounceOptions);
+  resolveDawBounceLanes(arrangement, bounceOptions);
   const { jobId } = await enqueueJob({
     kind: 'daw-bounce', params: { arrangementVersion: LOCAL_MUSIC_SCHEMA_VERSIONS.dawSessions, arrangement, bounceOptions, sessionId },
   });

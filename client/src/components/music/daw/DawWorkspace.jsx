@@ -486,7 +486,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     const field = laneCodeField(kind);
     const existing = session.lanes.find((item) => item.kind === kind);
     if (existing) {
-      edit((current) => mapLane(current, existing.id, () => ({ [field]: code })));
+      edit((current) => mapLane(current, existing.id, () => ({ [field]: code, ...(kind === 'synth' && { synthMix: undefined }) })));
       openCodeForLane(existing.id);
     } else if (session.lanes.length < 32) {
       addLane(newLane(kind, (title || kind).slice(0, 200), { [field]: code }), { focusPanel: 'code' });

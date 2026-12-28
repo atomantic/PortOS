@@ -178,7 +178,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
             className="text-[11px] text-port-accent hover:underline"
             onClick={() => {
               const sketch = scoreStarter({ kind: 'ambient', seed: Math.floor(Math.random() * 2147483648) });
-              if (sketch?.code) onChange({ synthSource: sketch.code });
+              if (sketch?.code) onChange({ synthSource: sketch.code, synthMix: undefined });
             }}
           >
             New ambient sketch

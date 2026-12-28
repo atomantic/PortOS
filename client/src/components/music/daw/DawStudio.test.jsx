@@ -377,6 +377,13 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession).toHaveBeenCalledWith(SESSION_ID, expect.objectContaining({
       lanes: [expect.objectContaining({ id: 'lane-synth', synthMix: expect.objectContaining({ muted: ['bass'] }) })],
     }), { silent: true }), { timeout: 2000 });
+
+    fireEvent.click(within(codePanel).getByRole('button', { name: 'New ambient sketch' }));
+    await waitFor(() => {
+      const [updated] = patchDawSession.mock.calls.at(-1)[1].lanes;
+      expect(updated.synthSource).not.toBe(MULTI_TRACK_SYNTH_SONG);
+      expect(updated.synthMix).toBeUndefined();
+    }, { timeout: 2000 });
   });
 
   it('displays Tone.js and Strudel code in the DAW Code panel and keeps imported sessions inert', async () => {
