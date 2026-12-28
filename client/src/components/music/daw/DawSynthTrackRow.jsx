@@ -187,6 +187,7 @@ const DawSynthTrackRow = memo(function DawSynthTrackRow({
                 min={0}
                 max={1.5}
                 step={0.05}
+                defaultValue={1}
                 format={(val) => `${Math.round(val * 100)}%`}
                 onCommit={setLevel}
               />

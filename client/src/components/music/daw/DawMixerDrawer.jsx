@@ -32,7 +32,7 @@ function EqBands({ name, eq, onCommit }) {
   return (
     <div className="flex flex-wrap gap-2">
       {[['lowDb', 'Low'], ['midDb', 'Mid'], ['highDb', 'High']].map(([key, label]) => (
-        <CommitSlider key={key} label={`${name} ${label}`} value={eq[key]} min={-24} max={12} step={0.5} className="min-w-36 flex-1"
+        <CommitSlider key={key} label={`${name} ${label}`} value={eq[key]} min={-24} max={12} step={0.5} defaultValue={0} className="min-w-36 flex-1"
           format={(db) => `${label[0]} ${signedDb(db)}`} onCommit={(db) => onCommit({ ...eq, [key]: db })} />
       ))}
     </div>
@@ -56,8 +56,8 @@ function BusStrip({ group, onChange, onReenable, onRemove, returns, onSend, chil
         )}
       </div>
       <div className="grid gap-1 sm:grid-cols-2">
-        <CommitSlider label={`${group.name} level`} value={group.gainDb} min={-24} max={12} step={0.5} format={signedDb} onCommit={(gainDb) => onChange({ gainDb })} />
-        <CommitSlider label={`${group.name} pan`} value={group.pan} min={-1} max={1} step={0.05}
+        <CommitSlider label={`${group.name} level`} value={group.gainDb} min={-24} max={12} step={0.5} defaultValue={0} format={signedDb} onCommit={(gainDb) => onChange({ gainDb })} />
+        <CommitSlider label={`${group.name} pan`} value={group.pan} min={-1} max={1} step={0.05} defaultValue={0}
           format={(pan) => (pan === 0 ? 'C' : `${pan < 0 ? 'L' : 'R'}${Math.round(Math.abs(pan) * 100)}`)} onCommit={(pan) => onChange({ pan })} />
       </div>
       {overridden.length > 0 && (
@@ -201,7 +201,7 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
         <div className={flush ? 'grid gap-3 @2xl:grid-cols-2' : 'grid gap-3 border-t border-port-border p-3 @3xl:grid-cols-2'}>
           <div className="space-y-2">
             <h2 className="text-xs font-semibold text-port-text">Master</h2>
-            <CommitSlider label="Master level" value={master.gainDb} min={-24} max={12} step={0.5} format={signedDb} onCommit={(gainDb) => setMaster({ gainDb })} />
+            <CommitSlider label="Master level" value={master.gainDb} min={-24} max={12} step={0.5} defaultValue={0} format={signedDb} onCommit={(gainDb) => setMaster({ gainDb })} />
             {masterOverridden.length > 0 && (
               <div className="flex flex-wrap items-center gap-1 text-[10px]">
                 {masterOverridden.map((target) => (

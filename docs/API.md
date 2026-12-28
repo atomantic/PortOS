@@ -189,9 +189,12 @@ library by basename.
 | Method and path under `/api/daw` | Response |
 | --- | --- |
 | `GET /sessions` | Array of live session summaries with lane counts |
+| `GET /projects` | `{ sessions, library }`: live DAW project summaries, and Music Library tracks that have no project yet |
+| `POST /projects/open-track` | The project for a library track, created from the track on first open. Send `{ trackId }` for the active take or `{ trackId, renderId }` for a specific take. `409 DAW_PROJECT_DELETED` if the project was deleted. |
 | `POST /sessions` | `201` and the session. Supply a `title` and optionally a `trackId` to seed an audio lane from its active take. |
-| `GET /sessions/:id` | Full session with arrangement and mixer settings |
-| `PATCH /sessions/:id` | Updated session. Send the top-level fields to replace. |
+| `GET /sessions/:id` | Full session with arrangement and mixer settings, including its `revision` |
+| `PATCH /sessions/:id` | Updated session. Send the top-level fields to replace. Optional `expectedRevision` (the `revision` you read) and `client` (the editor's name, shown to other open windows) apply as in [batched edits](#batched-edits). |
+| `POST /sessions/:id/edits` | Updated session after applying a batch of [edit operations](#batched-edits) in order |
 | `DELETE /sessions/:id` | `{ id }` after soft deletion |
 | `POST /sessions/:id/import-track` | Updated session after adding aligned audio lanes at time zero |
 | `POST /sessions/:id/bounce` | `202 { jobId }` for the saved arrangement at submission time |
@@ -200,6 +203,52 @@ library by basename.
 | `POST /sessions/:id/ingredients/prepare` | `201` and the ingredient recorded on `session.ingredients` from `{ audioFilename, range, laneIds }`, where `audioFilename` is a finished bounce of that loop range (`daw-<uuid>.wav` or `.mp3`). `422 DAW_INGREDIENT_LENGTH` outside 6–120 s, `422 DAW_INGREDIENT_SILENT` for a silent bounce, `409 DAW_INGREDIENTS_FULL` past 64 ingredients. |
 | `GET /sessions/:id/suno/sources` | `{ songs: [{ sunoSongId, laneId, laneName, title }] }`, the Suno songs the session's clips were imported from |
 | `POST /sessions/:id/suno/submit` | `202 { songs: [{ id, songUrl }], style, ingredient }` after a private Suno request. See [DAW to Suno](features/suno-mcp.md#daw-to-suno). |
+
+### Batched edits
+
+`POST /sessions/:id/edits` is the way for agents to change an arrangement. The
+body is `{ expectedRevision, client?, edits }`, with 1 to 64 operations applied
+in order. The session is saved only if every operation is valid: an invalid
+operation is rejected and nothing changes.
+
+- `expectedRevision` is the `revision` from the session you read (an integer of
+  at least 1). If the session has been saved since, the request fails with `409
+  REVISION_CONFLICT`. Read the session again and resend.
+- `client` names the editor, using letters, digits, `_`, `.` and `-` (up to 48
+  characters, starting with a letter or digit). Other open windows show it in
+  their conflict banner.
+
+| `op` | Fields |
+| --- | --- |
+| `mix-lane` | `laneId`, plus any of `name`, `color`, `gainDb`, `pan`, `muted`, `solo`, `eq`, `groupId`, `sends`, `duckByLaneId`, `duckAmount`, `synthMix`, `automation` |
+| `move-clip` | `laneId`, `clipId`, `startSec`, optional `toLaneId` |
+| `trim-clip` | `laneId`, `clipId`, plus any of `label`, `startSec`, `durationSec`, `inSec`, `outSec`, `fadeInSec`, `fadeOutSec`, `gainDb`, `playbackRate`, `loop` |
+| `split-clip` | `laneId`, `clipId`, `atSec`, optional `newClipId` |
+| `duplicate-clip` | `laneId`, `clipId`, optional `startSec` and `newClipId` |
+| `delete-clip` | `laneId`, `clipId` |
+| `add-lane` | `lane` (a lane object, optional `id`), optional `index` |
+| `remove-lane` | `laneId` |
+| `reorder-lanes` | `laneIds`, listing every existing lane exactly once |
+| `update-group` | `groupId`, plus any of `name`, `gainDb`, `pan`, `muted`, `solo`, `eq`, `automation`, `sends` |
+| `update-master` | Any of `gainDb`, `limiterTruePeak`, `targetLufs`, `preserveDynamics`, `eq`, `automation` |
+
+Each operation's fields are strict: an unknown field is rejected. Example, with
+placeholder IDs. It lowers a vocal lane by 3 dB and splits one of its clips at
+8 seconds, guarded by the revision read as 7:
+
+```http
+POST /api/daw/sessions/:id/edits
+Content-Type: application/json
+
+{
+  "expectedRevision": 7,
+  "client": "review-agent",
+  "edits": [
+    { "op": "mix-lane", "laneId": "lane-vocal", "gainDb": -3 },
+    { "op": "split-clip", "laneId": "lane-vocal", "clipId": "clip-take", "atSec": 8 }
+  ]
+}
+```
 
 Import with `{ trackId }` for the active take, `{ trackId, renderId }` for
 a specific take, or `{ trackId, stems: [{ audioFilename, stemRole, sourceRenderId? }] }`

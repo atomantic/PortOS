@@ -20,6 +20,9 @@ export const patchDawSession = (id, body, options) => request(`/daw/sessions/${e
 export const applyDawEdits = (id, body, options) => request(`/daw/sessions/${encodeURIComponent(id)}/edits`, {
   ...options, method: 'POST', body: JSON.stringify(body),
 });
+export const trustImportedDawSource = (id, options) => request(`/daw/sessions/${encodeURIComponent(id)}/trust-imported-source`, {
+  ...options, method: 'POST', body: JSON.stringify({ acknowledgeLocalExecution: true }),
+});
 export const deleteDawSession = (id, options) => request(`/daw/sessions/${encodeURIComponent(id)}`, {
   ...options, method: 'DELETE',
 });

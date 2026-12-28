@@ -11,10 +11,10 @@ const submissionId = '6e6cd63b-3d6a-444c-9c52-96e444629029';
 const spec = (name, properties, required = []) => ({ name, inputSchema: { type: 'object', properties, required } });
 const string = { type: 'string' };
 const style = { type: 'string', maxLength: 1000 };
-const generation = { idempotency_key: string, title: string, style, description: { type: 'string', maxLength: 3000 }, lyrics: string };
+const generation = { idempotency_key: string, title: string, instrumental: { type: 'boolean' }, style, description: { type: 'string', maxLength: 3000 }, lyrics: string };
 const catalog = [
-  spec('audio-create', generation), spec('audio-covers-create', { id: string, style, lyrics: string, idempotency_key: string }, ['id']),
-  spec('audio-extensions-create', { id: string, style, lyrics: string, idempotency_key: string, continue_at: { type: 'number', minimum: 0.4 } }, ['id', 'continue_at']),
+  spec('audio-create', generation), spec('audio-covers-create', { id: string, title: string, style, lyrics: string, idempotency_key: string }, ['id']),
+  spec('audio-extensions-create', { id: string, title: string, style, lyrics: string, idempotency_key: string, continue_at: { type: 'number', minimum: 0.4 } }, ['id', 'continue_at']),
   spec('library-search', { limit: { type: 'integer' }, cursor: string, query: string }, ['query']),
   spec('audio-retrieve', { id: string }, ['id']),
   spec('audio-download', { id: string }, ['id']),
@@ -51,10 +51,12 @@ describe('Suno tool boundary', () => {
   });
 
   it.each([
-    [{ operation: 'create', prompt: 'Original song' }, 'audio-create', { description: 'Original song' }],
+    // Music Designer's simple mode: a title does not turn it into a custom request.
+    [{ operation: 'create', prompt: 'Original song', title: 'Unsent' }, 'audio-create', { description: 'Original song' }],
+    [{ operation: 'create', prompt: 'Warm keys', instrumental: true, title: 'Bed' }, 'audio-create', { style: 'Warm keys', instrumental: true, title: 'Bed' }],
     [{ operation: 'create', prompt: 'Style as written', lyrics: 'Line one\nLine two', title: 'Title' }, 'audio-create', { style: 'Style as written', lyrics: 'Line one\nLine two', title: 'Title' }],
-    [{ operation: 'cover', id: source, style: 'Reworked style', lyrics: 'Line one' }, 'audio-covers-create', { id: source, style: 'Reworked style', lyrics: 'Line one' }],
-    [{ operation: 'extend', id: source, style: 'New chorus', continueAt: 18.5 }, 'audio-extensions-create', { id: source, style: 'New chorus', continue_at: 18.5 }],
+    [{ operation: 'cover', id: source, style: 'Reworked style', lyrics: 'Line one', title: 'Cover' }, 'audio-covers-create', { id: source, style: 'Reworked style', lyrics: 'Line one', title: 'Cover' }],
+    [{ operation: 'extend', id: source, style: 'New chorus', continueAt: 18.5, title: 'Longer' }, 'audio-extensions-create', { id: source, style: 'New chorus', continue_at: 18.5, title: 'Longer' }],
   ])('sends exactly one typed request and returns every clip ID for %j', async (inputs, name, args) => {
     const calls = wire(() => ({ structuredContent: { id: source, clip_ids: [source, result], status: 'submitted', audio_url: 'https://example.test/audio.wav' } }));
     expect(await submitSunoSong({ ...inputs, submissionId })).toEqual({

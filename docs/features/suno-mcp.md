@@ -57,7 +57,9 @@ and back.
    chips you switch on or off. **Sent to Suno exactly** shows the composed text,
    built by the same code the server sends with, and its length against Suno's
    1,000-character style limit. A longer style is refused, not cut. Lyrics are
-   optional; blank lyrics make an upload instrumental.
+   optional. Blank lyrics make an upload, a create or a cover instrumental. An
+   extension with blank lyrics continues the source song's own, so a source
+   with vocals keeps singing. The title is sent in every mode.
 3. **Send.** Every send spends Suno credits and makes private drafts in your
    Suno library.
    - **Upload the ingredient (PortOS Browser)** opens Suno Create in the PortOS

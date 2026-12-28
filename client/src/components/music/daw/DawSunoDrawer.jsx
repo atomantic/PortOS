@@ -348,7 +348,9 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
             </output>
           </div>
           <div>
-            <label htmlFor="daw-suno-lyrics" className={LABEL_CLASS}>Lyrics (blank for instrumental)</label>
+            <label htmlFor="daw-suno-lyrics" className={LABEL_CLASS}>
+              {mode === 'mcp-extend' ? 'Lyrics (blank continues the song’s own)' : 'Lyrics (blank for instrumental)'}
+            </label>
             <LimitedTextarea id="daw-suno-lyrics" rows={4} className={FIELD_CLASS} value={lyrics} limit={LYRICS_MAX} onChange={(event) => setLyrics(event.target.value)} />
           </div>
           <div>

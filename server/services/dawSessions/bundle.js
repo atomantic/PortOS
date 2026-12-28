@@ -344,17 +344,23 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
   const importId = `daw-${rawId.slice(0, 8)}-${rawId.slice(8, 12)}-${rawId.slice(12, 16)}-${rawId.slice(16, 20)}-${rawId.slice(20)}`;
   const checkedImport = record => {
     if (!record) return null;
-    if (record.deleted || record.bundleImport?.archiveSha256 !== archiveHash || record.bundleImport?.instanceId !== instanceId) {
+    if (record.bundleImport?.archiveSha256 !== archiveHash || record.bundleImport?.instanceId !== instanceId) {
       throw new ServerError('DAW import identity conflicts with an existing session', { status: 409, code: 'DAW_BUNDLE_CONFLICT' });
     }
-    return record;
+    // A deleted import is imported again.
+    return record.deleted ? null : record;
   };
   await prepareDawSessionsBackend();
+  // Bundle track id to the local copy a since-deleted import of this archive restored it as.
+  let restoredBefore = {};
   if (!fileBackend) {
-    const previous = checkedImport(await getDawImport(importId));
+    const record = await getDawImport(importId);
+    const previous = checkedImport(record);
     if (previous) return previous;
+    restoredBefore = record?.bundleImport.trackIds ?? {};
   }
   const existing = new Map();
+  const reused = new Set();
   const missingArtists = new Set();
   const missingAlbums = new Set();
   const trackIds = new Set(tracks.map(track => track.id));
@@ -380,7 +386,8 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
           throw new ServerError(`Album appeared during import: ${source.id}`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
         }
         if (!local) throw bad(`Linked ${label} is not present on this installation: ${source.id}`, 422);
-        if (!jsonEqual(local, source)) throw new ServerError(`Linked ${label} conflict: ${source.id}`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+        const expected = label === 'album' ? { ...source, trackIds: source.trackIds.map(id => restoredBefore[id] ?? id) } : source;
+        if (!jsonEqual(local, expected)) throw new ServerError(`Linked ${label} conflict: ${source.id}`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
       }
     }
   };
@@ -388,6 +395,11 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
   const byFilename = new Map(assets.filter(asset => (asset.area ?? 'music') === 'music').map(asset => [asset.filename, asset]));
   for (const track of tracks) {
     const local = await getTrack(track.id);
+    if (!local && restoredBefore[track.id] && await getTrack(restoredBefore[track.id])) {
+      existing.set(track.id, restoredBefore[track.id]);
+      reused.add(track.id);
+      continue;
+    }
     if (local && !jsonEqual(local, track)) throw new ServerError(`Track conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
     if (!local && track.albumId && !missingAlbums.has(track.albumId)) throw bad(`Cannot restore ${track.title}: its existing album membership cannot be changed safely`, 422);
     if (!local && track.artistId && !artists.some(artist => artist.id === track.artistId)) throw bad(`Cannot restore ${track.title}: linked artist record is not included`, 422);
@@ -448,6 +460,10 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
       }
       await checkLinked(client, true);
       for (const track of tracks) {
+        if (reused.has(track.id)) {
+          if (await getTrack(existing.get(track.id))) continue;
+          throw new ServerError(`Track disappeared during import: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+        }
         const current = await getTrack(track.id);
         if (current && !jsonEqual(current, track)) throw new ServerError(`Track conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
         if (current && existing.has(track.id)) continue;
@@ -471,7 +487,8 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
       bounces: session.bounces.map(bounce => ({ ...bounce, audioFilename: remap(bounce.audioFilename),
         ...(bounce.trackId ? { trackId: existing.get(bounce.trackId) } : {}),
         stems: bounce.stems.map(stem => ({ ...stem, audioFilename: remap(stem.audioFilename) })) })) };
-      if (client) committedSession = await createDawImport(restored, { client, id: importId, archiveSha256: archiveHash, instanceId, artworkProvenance, portability });
+      if (client) committedSession = await createDawImport(restored, { client, id: importId, archiveSha256: archiveHash, instanceId,
+        trackIds: Object.fromEntries([...existing].filter(([source, local]) => source !== local)), artworkProvenance, portability });
     });
     // The unsupported file backend has no shared crash-atomic transaction.
     return committedSession ?? createDawSession(restored);

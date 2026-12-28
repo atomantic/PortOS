@@ -130,6 +130,15 @@ describe('DawSunoDrawer', () => {
     expect(screen.getByRole('link', { name: `https://suno.com/song/${SONG}` })).toBeInTheDocument();
   });
 
+  it('promises an instrumental for blank lyrics except when extending', async () => {
+    render(<Harness initial={baseSession()} />);
+    expect(screen.getByLabelText('Lyrics (blank for instrumental)')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Send as'), { target: { value: 'mcp-extend' } });
+    expect(screen.getByLabelText('Lyrics (blank continues the song’s own)')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Lyrics (blank for instrumental)')).toBeNull();
+    expect(await screen.findByText(/No lane in this session came from a Suno song/)).toBeInTheDocument();
+  });
+
   it('refuses to send an over-limit style', () => {
     render(<Harness initial={baseSession({ ingredients: [ingredient()] })} />);
     fireEvent.change(screen.getByLabelText('Style prompt'), { target: { value: 'x'.repeat(995) } });

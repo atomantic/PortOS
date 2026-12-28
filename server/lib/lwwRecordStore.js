@@ -169,6 +169,17 @@ export function createLwwRecordDbBackend(config) {
       const { rows } = await query(selectById, [record.id]);
       return fromRow(rows[0]);
     },
+    // Swap a tombstone for `build(tombstone)` under its row lock. A live row is returned untouched.
+    async replaceIfDeleted(id, build) {
+      return withTransaction(async (client) => {
+        const current = await selectLocked(client, id);
+        if (!current?.deleted) return current;
+        const next = build(current);
+        await save(executor(client), next);
+        logCreation(next);
+        return next;
+      });
+    },
     async update(id, patch, options = {}) {
       return mutate(id, options, (record) => patchRecord(record, patch));
     },
@@ -264,6 +275,16 @@ export function createLwwRecordFileBackend(config) {
       await saveAll([...all, record]);
       logCreation(record);
       return record;
+    },
+    async replaceIfDeleted(id, build) {
+      const all = await loadAll();
+      const index = all.findIndex((record) => record.id === id);
+      if (!all[index]?.deleted) return all[index] ?? null;
+      const next = build(all[index]);
+      all[index] = next;
+      await saveAll(all);
+      logCreation(next);
+      return next;
     },
     async update(id, patch) {
       return mutate(id, (record) => patchRecord(record, patch));

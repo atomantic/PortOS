@@ -63,6 +63,8 @@ const largeTitle = `Fictional large DAW ${randomUUID()}`;
 const bounceTitle = `Fictional DAW bounce ${randomUUID()}`;
 const linkedTitle = `Fictional linked DAW ${randomUUID()}`;
 const legacyTitle = `Fictional legacy DAW ${randomUUID()}`;
+const againTitle = `Fictional reimported DAW ${randomUUID()}`;
+const trustTitle = `Fictional trusted DAW ${randomUUID()}`;
 const { PATHS } = await import('../lib/fileUtils.js');
 const { dawBounceJobSchema } = await import('../lib/daw/dawValidation.js');
 const { createTrack, buildRenderAppend, mutateTrackRenders } = await import('../services/tracks/index.js');
@@ -74,17 +76,18 @@ const { findFfmpeg, findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg
 const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
 const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
 const { default: routes } = await import('./daw.js');
+const { authGate, hostControlRouteGate } = await import('../services/authGate.js');
 
 afterAll(async () => {
   if (ready) {
-    const titles = [title, largeTitle, bounceTitle, linkedTitle, legacyTitle];
+    const titles = [title, largeTitle, bounceTitle, linkedTitle, legacyTitle, againTitle, trustTitle];
     const records = await query('SELECT id FROM daw_sessions WHERE title = ANY($1) UNION ALL SELECT id FROM tracks WHERE title = ANY($1)', [titles]);
     await query('DELETE FROM record_audit WHERE record_id = ANY($1)', [records.rows.map(row => row.id)]);
     await query('DELETE FROM daw_sessions WHERE title = ANY($1)', [titles]);
     await query('DELETE FROM tracks WHERE title = ANY($1)', [titles]);
-    const dependencies = await query('SELECT id FROM albums WHERE title = $1 UNION ALL SELECT id FROM artists WHERE name = $1', [linkedTitle]);
+    const dependencies = await query('SELECT id FROM albums WHERE title = ANY($1) UNION ALL SELECT id FROM artists WHERE name = ANY($1)', [[linkedTitle, againTitle]]);
     await query('DELETE FROM record_audit WHERE record_id = ANY($1)', [dependencies.rows.map(row => row.id)]);
-    await query('DELETE FROM albums WHERE title = $1', [linkedTitle]);
+    await query('DELETE FROM albums WHERE title = ANY($1)', [[linkedTitle, againTitle]]);
     await query('DELETE FROM artists WHERE name = $1', [linkedTitle]);
     await close();
   }
@@ -125,6 +128,111 @@ it.skipIf(!ready)('initializes a legacy project once in PostgreSQL and preserves
     const rows = await query('SELECT id FROM daw_sessions WHERE title = $1', [legacyTitle]);
     expect(rows.rows).toEqual([{ id: projects[0].id }]);
     expect(fixture.jobs).toHaveLength(beforeJobs);
+  } finally {
+    await closeLoopbackServer(server);
+  }
+});
+
+it.skipIf(!ready)('imports a deleted bundle again, reusing the tracks its first import restored', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  const filename = `again-${randomUUID()}.wav`;
+  await writeFile(join(PATHS.music, filename), `fictional audio ${filename}`);
+  const album = await createAlbum({ title: againTitle });
+  const track = await createTrack({ title: againTitle, albumId: album.id, audioFilename: filename });
+  await updateAlbum(album.id, { trackIds: [track.id] });
+  const app = express();
+  app.use(express.json());
+  app.use('/api/daw', routes);
+  app.use(errorMiddleware);
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  const send = (path, method, body) => fetch(base + path, {
+    method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body),
+  });
+  try {
+    const created = await send('/sessions', 'POST', { title: againTitle,
+      lanes: [{ id: 'lane', name: 'Audio', kind: 'audio', clips: [{ id: 'clip', label: 'Take', audioFilename: filename, sourceTrackId: track.id, startSec: 0, durationSec: 1, outSec: 1 }] }] });
+    const source = await created.json();
+    expect(created.status, JSON.stringify(source)).toBe(201);
+    expect((await send(`/sessions/${source.id}`, 'PATCH', { trackId: track.id })).status).toBe(200);
+    const exported = await send(`/sessions/${source.id}/bundle`, 'GET');
+    const zip = Buffer.from(await exported.arrayBuffer());
+    expect(exported.status, zip.toString('utf8', 0, 500)).toBe(200);
+    // Act as an installation that has neither the track nor its album yet.
+    await query('DELETE FROM albums WHERE id = $1', [album.id]);
+    await query('DELETE FROM tracks WHERE id = $1', [track.id]);
+    const upload = async () => {
+      const form = new FormData();
+      form.append('file', new Blob([zip]), 'again.zip');
+      const response = await fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form });
+      const json = await response.json();
+      expect(response.status, JSON.stringify(json)).toBe(201);
+      return json;
+    };
+    const first = await upload();
+    expect(first.trackId).not.toBe(track.id);
+    expect((await send(`/sessions/${first.id}`, 'PATCH', { bpm: 97 })).status).toBe(200);
+    expect(await upload()).toMatchObject({ id: first.id, bpm: 97, revision: 2 });
+
+    expect((await send(`/sessions/${first.id}`, 'DELETE')).status).toBe(200);
+    const [again, concurrent] = await Promise.all([upload(), upload()]);
+    expect(concurrent).toEqual(again);
+    expect(again).toMatchObject({ id: first.id, trackId: first.trackId, revision: 3, bpm: source.bpm });
+    expect(again.lanes[0].clips[0].sourceTrackId).toBe(first.trackId);
+    expect((await query("SELECT id FROM tracks WHERE title = $1 AND data->>'albumId' = $2", [againTitle, album.id])).rows)
+      .toEqual([{ id: first.trackId }]);
+
+    // Still remembered after a second delete.
+    expect((await send(`/sessions/${first.id}`, 'DELETE')).status).toBe(200);
+    expect(await upload()).toMatchObject({ id: first.id, trackId: first.trackId, revision: 4 });
+  } finally {
+    await closeLoopbackServer(server);
+  }
+});
+
+it.skipIf(!ready)('runs imported source only after the explicit trust action, and each new import starts inert', async () => {
+  const app = express();
+  app.use((req, _res, next) => { if (req.headers['x-test-remote']) Object.defineProperty(req.socket, 'remoteAddress', { value: '192.0.2.10', configurable: true }); next(); });
+  app.use(authGate, hostControlRouteGate, express.json());
+  app.use('/api/daw', routes);
+  app.use(errorMiddleware);
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  const send = (path, method, body, headers = {}) => fetch(base + path, {
+    method, headers: { 'content-type': 'application/json', connection: 'close', ...headers }, body: JSON.stringify(body),
+  });
+  const read = async id => (await fetch(`${base}/sessions/${id}`)).json();
+  const importCopy = async id => {
+    const exported = await fetch(`${base}/sessions/${id}/bundle`);
+    const form = new FormData();
+    form.append('file', new Blob([await exported.arrayBuffer()], { type: 'application/zip' }), 'daw.zip');
+    const imported = await fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form });
+    expect(imported.status).toBe(201);
+    return imported.json();
+  };
+  const acknowledged = { acknowledgeLocalExecution: true };
+  try {
+    const authored = await (await send('/sessions', 'POST', { title: trustTitle, lanes: [{ id: 'lane', name: 'Lead', kind: 'synth', clips: [], synthSource: 'export default 1;' }] })).json();
+    const imported = await importCopy(authored.id);
+    const trustPath = `/sessions/${imported.id}/trust-imported-source`;
+    expect(imported.importedCodeInert).toBe(true);
+    expect((await send(`/sessions/${imported.id}`, 'PATCH', { importedCodeInert: false })).status).toBe(400);
+    expect((await send(trustPath, 'POST', {})).status).toBe(400);
+    expect((await send(trustPath, 'POST', acknowledged, { 'x-test-remote': '1' })).status).toBe(403);
+    expect(await read(imported.id)).toEqual(imported);
+    // A project authored here has nothing to trust, and is left as it was.
+    expect((await send(`/sessions/${authored.id}/trust-imported-source`, 'POST', acknowledged)).status).toBe(409);
+    expect(await read(authored.id)).toEqual(authored);
+
+    const trusted = await (await send(trustPath, 'POST', acknowledged)).json();
+    expect(trusted).toMatchObject({ importedCodeInert: false, bundleImport: imported.bundleImport, lanes: imported.lanes });
+    expect(await read(imported.id)).toEqual(trusted);
+    expect((await send(trustPath, 'POST', acknowledged)).status).toBe(409);
+    // An unchanged re-export is the same archive, which import answers with the existing project.
+    expect((await send(`/sessions/${imported.id}`, 'PATCH', { bpm: 96 })).status).toBe(200);
+    const copy = await importCopy(imported.id);
+    expect(copy.id).not.toBe(imported.id);
+    expect(copy.importedCodeInert).toBe(true);
   } finally {
     await closeLoopbackServer(server);
   }

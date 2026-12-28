@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import DawTimeline, { fitPxPerSec, HEADER_WIDTH_REM } from './DawTimeline';
 
@@ -443,5 +443,110 @@ describe('DawTimeline range drag caching and scroll handling', () => {
       startSec: 0,
       endSec: 4,
     });
+  });
+});
+
+describe('DawTimeline compiled Synth lane mix controls', () => {
+  it('keeps level, pan and mix group under the same names, one edit each, and switches automation off', async () => {
+    const user = userEvent.setup();
+    const curve = { enabled: true, points: [{ timeSec: 0, value: 0, curve: 'linear' }] };
+    const lane = {
+      id: 'synth-1', name: 'Band', kind: 'synth', gainDb: 0, pan: 0, muted: false, solo: false,
+      eq: { lowDb: 0, midDb: 0, highDb: 0 }, groupId: null, duckByLaneId: null, duckAmount: 0, clips: [],
+      automation: { gainDb: curve, pan: curve },
+    };
+    const score = { bpm: 120, bars: 8, tracks: [{ name: 'kick', notes: [] }] };
+    let current = baseSession({ returns: [], groups: [{ id: 'grp-1', name: 'Drums Bus' }], lanes: [lane] });
+    const onEdit = vi.fn();
+
+    function SynthHarness({ live }) {
+      const [value, setValue] = useState(current);
+      current = value;
+      return <DawTimeline session={value} seconds={16} sources={{}} live={live}
+        engine={{ position: () => 0, lanePeak: () => 0, synthTrackPeak: () => 0 }} playing={false} positionRevision={0}
+        pxPerSec={40} snap="bar" selection={null} onSelect={() => {}} onSeek={() => {}}
+        onEdit={(updater) => { onEdit(updater); setValue(updater); }} />;
+    }
+    const names = ['Band level', 'Band pan', 'Band mix group'];
+    const { rerender } = render(<SynthHarness live={null} />);
+    for (const name of names) expect(screen.getByLabelText(name)).toBeInTheDocument();
+
+    rerender(<SynthHarness live={{ 'synth-1': { validated: { engineScore: score } } }} />);
+    expect(screen.getByText('1 track')).toBeInTheDocument();
+
+    const level = screen.getByRole('slider', { name: 'Band level' });
+    fireEvent.change(level, { target: { value: '-6' } });
+    fireEvent.pointerUp(level);
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(current.lanes[0].gainDb).toBe(-6);
+    expect(current.lanes[0].automation.gainDb).toEqual({ ...curve, enabled: false });
+    expect(current.lanes[0].automation.pan.enabled).toBe(true);
+
+    const pan = screen.getByRole('slider', { name: 'Band pan' });
+    fireEvent.change(pan, { target: { value: '0.5' } });
+    fireEvent.pointerUp(pan);
+    expect(onEdit).toHaveBeenCalledTimes(2);
+    expect(current.lanes[0].pan).toBe(0.5);
+    expect(current.lanes[0].automation.pan).toEqual({ ...curve, enabled: false });
+
+    await user.selectOptions(screen.getByLabelText('Band mix group'), 'grp-1');
+    expect(onEdit).toHaveBeenCalledTimes(3);
+    expect(current.lanes[0].groupId).toBe('grp-1');
+  });
+});
+
+describe('DawTimeline section markers', () => {
+  it('labels each project section at its start in the ruler without taking pointer input', () => {
+    mount({ session: baseSession({ sections: [
+      { id: 'verse', label: 'Verse', startSec: 0, endSec: 8 },
+      { id: 'chorus', label: 'Chorus', startSec: 8, endSec: 16 },
+    ] }) });
+    const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });
+    const verse = within(ruler).getByText('Verse');
+    const chorus = within(ruler).getByText('Chorus');
+    expect(verse).toHaveStyle({ left: '0px' });
+    expect(chorus).toHaveStyle({ left: '320px' });
+    expect(verse).toHaveClass('pointer-events-none');
+  });
+});
+
+describe('DawTimeline automation point double-click', () => {
+  it('deletes a point in one edit and never toggles its shape first', () => {
+    vi.useFakeTimers();
+    let current = baseSession({
+      master: { gainDb: 0, limiterTruePeak: true, eq: { lowDb: 0, midDb: 0, highDb: 0 }, automation: {} },
+      groups: [],
+      lanes: [{ id: 'lane-1', name: 'Lead', kind: 'audio', gainDb: 0, pan: 0, muted: false, solo: false,
+        eq: { lowDb: 0, midDb: 0, highDb: 0 }, groupId: null, duckByLaneId: null, duckAmount: 0, clips: [], automation: {} }],
+    });
+    const onEdit = vi.fn((updater) => { current = updater(current); });
+    function Harness() {
+      const [value, setValue] = useState(current);
+      current = value;
+      return (
+        <DawTimeline session={value} seconds={16} sources={{}} engine={{ position: () => 0, lanePeak: () => 0 }}
+          playing={false} positionRevision={0} pxPerSec={40} snap="bar" selection={null} automationMode
+          onSelect={() => {}} onEdit={(updater) => { onEdit(updater); setValue(updater); }} onSeek={() => {}} />
+      );
+    }
+    render(<Harness />);
+    const overlay = screen.getByRole('region', { name: 'Lead Gain automation' });
+    overlay.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 100 });
+    fireEvent.pointerDown(overlay, { button: 0, clientX: 80, clientY: 50 });
+    const point = overlay.querySelector('[data-automation-point="0"]');
+    expect(point).toHaveAttribute('data-shape', 'linear');
+    const editsBeforeDelete = onEdit.mock.calls.length;
+
+    // Two presses and the browser's dblclick, as a real double-click delivers them.
+    for (const pair of [[1], [2]]) {
+      fireEvent.pointerDown(point, { button: 0, clientX: 80, clientY: 50, pointerId: 1, detail: pair[0] });
+      fireEvent.pointerUp(point, { button: 0, clientX: 80, clientY: 50, pointerId: 1, detail: pair[0] });
+    }
+    fireEvent.doubleClick(point);
+    vi.advanceTimersByTime(2000);
+    vi.useRealTimers();
+
+    expect(onEdit.mock.calls.length - editsBeforeDelete).toBe(1);
+    expect(current.lanes[0].automation.gainDb).toBeUndefined();
   });
 });

@@ -20,7 +20,9 @@ projects, create a new project, or import and export project bundles.
   projects and Music Library tracks. The **Demos** and **Audio Files** tabs use
   the search text only.
 - **Opening any track** creates or reopens a linked DAW project without
-  duplicating audio or running a render:
+  duplicating audio or running a render. Deleting a project keeps its track,
+  which returns to **Music library**; opening it again starts a fresh project
+  from the current take:
   - **PortOS Synth** tracks open live (not as a single baked audio clip) so
     the browser compiles the score and expands every named track in `song(...)`
     onto the DAW timeline with per-track waveforms, live peak meters, mute/solo,
@@ -72,7 +74,8 @@ projects, create a new project, or import and export project bundles.
   edit. A PortOS Synth lane also offers
   [Reference audio](portos-synth.md#build-from-a-youtube-reference) and
   [Composer](portos-synth.md#revise-with-composer). Imported bundles
-  (`importedCodeInert`) stay read-only so untrusted code never executes.
+  (`importedCodeInert`) keep their code from running until you review it and
+  choose [**Trust imported source**](daw-bundles.md).
 - **Add lane › AI generator** adds a lane filled by a local music generator
   (MusicGen, AudioLDM2, ACE-Step, MiniMax Music 3, and the other diffusion
   engines). Write a prompt in the lane inspector and generate.
@@ -85,8 +88,9 @@ projects, create a new project, or import and export project bundles.
 - Select a clip to edit its label, start, length, start trim, gain, playback
   rate, fades and loop.
   **S** splits it at the playhead, **D** duplicates it after itself, and
-  **Delete** removes it. A looped clip cannot be split. With the keyboard they
-  act on the clip that has focus.
+  **Delete** removes it. Double-click a clip to split it at the pointer, snapped
+  to the grid (Option bypasses the snap). A looped clip cannot be split. With the
+  keyboard the keys act on the clip that has focus.
 - Drag from empty track space or Shift-drag from a clip to select a time range
   across lanes. Hold Option or Alt to bypass snapping. When playback is idle,
   the selection cues playback to its start.
@@ -107,6 +111,52 @@ projects, create a new project, or import and export project bundles.
 - ⌘/Ctrl+Z undoes and ⇧⌘/Ctrl+Z (or Ctrl+Y) redoes. Each drag or committed
   field is one step.
 
+### Timeline view
+
+- **Fit** fits the whole arrangement to the timeline width and turns **Follow**
+  off.
+- **Follow** keeps the playhead in view during playback. Scrolling by hand or
+  zooming turns it off.
+- Ctrl- or Alt-scroll over the timeline zooms around the pointer.
+- Click a lane's color dot to pick a swatch, or **Reset** to return to the
+  automatic palette. The lane inspector has the same picker.
+- **Move up** and **Move down** in a lane header reorder the lanes. The first
+  and last lane disable the button that would move them past the end.
+
+### Automation
+
+Press **A**, or use the Automation button in the toolbar, to show the automation
+rows. The key is ignored while ⌘/Ctrl or Option is held. Each lane, bus and the
+master has a row with a parameter selector for gain, pan or mute; a • marks a
+parameter that has a curve.
+
+- Click empty space on a row to add a point, snapped to the grid. Option bypasses
+  the snap.
+- Drag a point to move it. Option frees its timing, and Shift makes value
+  changes finer.
+- Click a point to toggle its shape between linear and hold. Right-click, Enter
+  and Space toggle at once; a click waits out the double-click window first, so
+  a double-click can delete the point without a shape change. Mute curves have no
+  shape.
+- Double-click a point, or press Delete or Backspace on it, to delete it. A
+  double-click is one undo step, and undoing it restores the point with its
+  shape.
+- With a point focused, Up and Down change its value and Left and Right move it
+  in time. Shift makes each step finer.
+- Moving a gain, pan or mute control by hand turns that curve off and keeps its
+  points. **Re-enable** on the row turns it back on.
+
+## Editing with another client
+
+A project saves as you edit, and each save advances its revision. When another
+client (an agent, or another window) saves the project you have open:
+
+- With no unsaved edits here, the remote change loads into the open project and
+  goes onto your undo history, so ⌘/Ctrl+Z reverts it.
+- With unsaved edits, the header shows **Conflict** and a banner names the other
+  client. **Load latest** discards your unsaved edits and shows the saved
+  project. **Overwrite with mine** saves your version over it.
+
 ## Audio intelligence
 
 Select a clip that came from a library track and open the **Audio Intel** tab
@@ -116,7 +166,8 @@ marked cached and are reused, never measured again.
 
 - **Analyze** reads tempo, key, chords and a finer waveform. **Sync Session BPM
   & Sections** sets the session tempo, key and section markers from it in one
-  undoable edit. The tempo follows the clip's playback rate.
+  undoable edit. The tempo follows the clip's playback rate. The section labels
+  then sit along the ruler at their starts.
 - **Split into Stems** (2, 4 or 6 stems) adds each stem as a lane laid over the
   clip's start, trim, speed and fades, and mutes the full mix. Stems already
   separated can be added again with **Add as lanes**. **Route to Synth Sampler**
@@ -181,7 +232,9 @@ or other JavaScript needs the browser to compile it.
 The **Mixer** panel below the timeline holds the master strip, mix buses and return buses.
 
 - **Master:** level, three EQ bands, a true-peak limiter, and the loudness target
-  (with optional **Preserve dynamics**) a bounce normalizes to.
+  (with optional **Preserve dynamics**) a bounce normalizes to. Playback applies
+  the level before the limiter, as a bounce does, so a master raised above 0 dB
+  is limited in playback too.
 - **Mix buses:** add up to eight buses, each with level, pan, EQ, mute and solo.
   Route a lane to a bus from its header. Removing a bus sends its lanes to the
   master.
@@ -190,6 +243,8 @@ The **Mixer** panel below the timeline holds the master strip, mix buses and ret
   each return. Mix buses and returns can also feed returns. Sends follow the
   source's fader, EQ, pan and mute or solo settings. Double-click a send slider
   to disconnect it. Removing a return clears its incoming sends in one undo step.
+- Double-click a level, pan, EQ or duck slider to reset it: 0 dB for levels and
+  EQ, centre for pan, 0 for a duck amount. A Synth track's level resets to 100%.
 - A return has its own level, pan, EQ, mute and solo. Return solo auditions the
   selected wet paths. Delay can run in seconds or follow a note division at the
   session tempo. Ping-pong alternates the channels on successive echoes.

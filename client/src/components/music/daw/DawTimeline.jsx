@@ -21,6 +21,7 @@ import { synthBufferKey } from './dawAudioEngine.js';
 import DawAutomationOverlay, { AutomationGestureBar } from './DawAutomationOverlay';
 import DawClipTrack from './DawClipTrack';
 import DawLaneHeader, { RemoveLane } from './DawLaneHeader';
+import DawLaneMixControls from './DawLaneMixControls';
 import DawSynthTrackRow from './DawSynthTrackRow';
 import { DawSendPopover } from './DawSendControls';
 
@@ -254,6 +255,12 @@ function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop, audit
           {at + 1}
         </span>
       ))}
+      {(session.sections ?? []).map((section) => (
+        <span key={section.id} data-section className="pointer-events-none absolute bottom-0 max-w-full truncate border-l-2 border-port-accent px-1 font-mono text-[10px] leading-4 text-port-accent"
+          style={{ left: section.startSec * pxPerSec }}>
+          {section.label}
+        </span>
+      ))}
     </div>
   );
 }
@@ -321,36 +328,39 @@ const SynthGroupHeader = memo(function SynthGroupHeader({
   return (
     <div className="flex border-b border-port-border bg-port-card/70">
       <div className="sticky left-0 z-10 shrink-0 border-r border-port-border port-opaque-surface" style={{ width: `${headerWidthRem}rem` }}>
-        <div className={`flex h-full items-center gap-1.5 px-2 py-1 ${selected ? 'bg-port-accent/15' : ''}`}>
-          <button type="button" className="min-w-0 flex-1 truncate text-left text-[11px] font-semibold text-port-text hover:text-port-accent"
-            title={`Select ${lane.name} Synth group`} aria-pressed={selected} onClick={onSelect}>
-            {lane.name}
-          </button>
-          <span className="shrink-0 font-mono text-[10px] text-port-text-muted">{score.tracks.length} tracks</span>
-          {onMoveUp && onMoveDown && (
-            <div className="flex items-center gap-0.5">
-              <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                aria-label={`Move ${lane.name} up`} disabled={!canMoveUp} onClick={onMoveUp}>
-                <ChevronUp className="h-3 w-3" aria-hidden="true" />
-              </button>
-              <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                aria-label={`Move ${lane.name} down`} disabled={!canMoveDown} onClick={onMoveDown}>
-                <ChevronDown className="h-3 w-3" aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          {onOpenCode && (
-            <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-              aria-label={`View code for ${lane.name}`} title="View PortOS Synth code" onClick={onOpenCode}>
-              <Code2 className="h-3 w-3" />
+        <div className={`flex h-full flex-col justify-center gap-1 px-2 py-1 ${selected ? 'bg-port-accent/15' : ''}`}>
+          <div className="flex items-center gap-1.5">
+            <button type="button" className="min-w-0 flex-1 truncate text-left text-[11px] font-semibold text-port-text hover:text-port-accent"
+              title={`Select ${lane.name} Synth group`} aria-pressed={selected} onClick={onSelect}>
+              {lane.name}
             </button>
-          )}
-          <DawSendPopover owner={lane} returns={session.returns}
-            onSend={(id, gain) => onEdit((current) => mapLane(current, lane.id, (item) => setDawSend(item, id, gain)))} />
-          {session.lanes.length > 1 && (
-            <RemoveLane lane={lane} onEdit={onEdit}
-              className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11" />
-          )}
+            <span className="shrink-0 font-mono text-[10px] text-port-text-muted">{score.tracks.length} {score.tracks.length === 1 ? 'track' : 'tracks'}</span>
+            {onMoveUp && onMoveDown && (
+              <div className="flex items-center gap-0.5">
+                <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                  aria-label={`Move ${lane.name} up`} disabled={!canMoveUp} onClick={onMoveUp}>
+                  <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                </button>
+                <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                  aria-label={`Move ${lane.name} down`} disabled={!canMoveDown} onClick={onMoveDown}>
+                  <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+            {onOpenCode && (
+              <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                aria-label={`View code for ${lane.name}`} title="View PortOS Synth code" onClick={onOpenCode}>
+                <Code2 className="h-3 w-3" />
+              </button>
+            )}
+            <DawSendPopover owner={lane} returns={session.returns}
+              onSend={(id, gain) => onEdit((current) => mapLane(current, lane.id, (item) => setDawSend(item, id, gain)))} />
+            {session.lanes.length > 1 && (
+              <RemoveLane lane={lane} onEdit={onEdit}
+                className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-port-text pointer-coarse:min-h-11 pointer-coarse:min-w-11" />
+            )}
+          </div>
+          <DawLaneMixControls lane={lane} groups={session.groups} onChange={change} />
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-3 px-2 py-1 text-[11px] text-port-text-muted" style={{ width }}>

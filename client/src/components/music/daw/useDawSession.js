@@ -70,8 +70,12 @@ export default function useDawSession(id) {
     if (rev !== null) revisionRef.current = rev;
     setLastExternalEdit(session?.lastExternalEdit ?? null);
     quietRef.current = session;
-    setHistory((current) => {
-      if (!current) return emptyHistory(session);
+    setHistory((prior) => {
+      if (!prior) return emptyHistory(session);
+      // Trust is one-way on the server, so an undo step must not show the source as inert again.
+      const current = session?.importedCodeInert === false
+        ? rewriteHistory(prior, (step) => (step.importedCodeInert ? { ...step, importedCodeInert: false } : step))
+        : prior;
       if (
         rev !== null
         && current.present?.id === session?.id

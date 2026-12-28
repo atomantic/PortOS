@@ -128,70 +128,6 @@ describe('dawSessions/db.js SQL summary projection', () => {
     expect(JSON.parse(JSON.stringify(summaries[0]))).not.toHaveProperty('trackId');
     expect(JSON.parse(JSON.stringify(summaries[1]))).toHaveProperty('trackId', null);
     expect(JSON.parse(JSON.stringify(summaries[2]))).toHaveProperty('trackId', 'track-abc');
-    expect(summaries[0]).not.toHaveProperty('deleted');
-  });
-
-  it('projects live summaries and tombstone flags from one query when includeDeleted is true', async () => {
-    dbQuery.mockResolvedValueOnce({
-      rows: [
-        {
-          id: 'daw-live',
-          deleted: false,
-          title: 'Live session',
-          hasTrackId: true,
-          trackId: 'track-live',
-          bpm: 128,
-          bars: 8,
-          timeSignature: [4, 4],
-          laneCount: 1,
-          kinds: ['synth'],
-          createdAt: '2026-12-01T00:00:00.000Z',
-          updatedAt: '2026-12-01T00:00:00.000Z',
-        },
-        {
-          id: 'daw-tombstone',
-          deleted: true,
-          title: null,
-          hasTrackId: false,
-          trackId: null,
-          bpm: null,
-          bars: null,
-          timeSignature: null,
-          laneCount: 0,
-          kinds: [],
-          createdAt: null,
-          updatedAt: null,
-        },
-      ],
-    });
-
-    const summaries = await dbStore.listSummaries({ includeDeleted: true });
-    expect(dbQuery).toHaveBeenCalledTimes(1);
-    const [sql] = dbQuery.mock.calls[0];
-    expect(sql).toMatch(/FROM daw_sessions ORDER BY created_at ASC/);
-    expect(sql).not.toMatch(/WHERE deleted = FALSE/);
-    expect(sql).toMatch(/CASE WHEN deleted THEN/i);
-    expect(sql).not.toMatch(/\bSELECT\b[\s\S]*\bdata\s*(?:,|\bFROM\b)/i);
-
-    expect(summaries).toEqual([
-      {
-        id: 'daw-live',
-        title: 'Live session',
-        trackId: 'track-live',
-        bpm: 128,
-        bars: 8,
-        timeSignature: [4, 4],
-        laneCount: 1,
-        kinds: ['synth'],
-        createdAt: '2026-12-01T00:00:00.000Z',
-        updatedAt: '2026-12-01T00:00:00.000Z',
-        deleted: false,
-      },
-      {
-        id: 'daw-tombstone',
-        deleted: true,
-      },
-    ]);
   });
 });
 
@@ -219,7 +155,7 @@ function makeProjectRecord(id, trackId, title) {
 }
 
 describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', () => {
-  it('matches sessionSummary() across edge cases and exposes tombstones via single-snapshot listSummaries({ includeDeleted: true })', async () => {
+  it('matches sessionSummary() across edge cases and returns the track of a deleted project to the library', async () => {
     const empty = await fileStore.create({ title: 'Zero lanes', bpm: 124.5 });
     const withNullTrack = await fileStore.create({
       title: 'Repeated kinds',
@@ -256,10 +192,6 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
     });
     expect(summaries.some((s) => s.id === deletedProject.id)).toBe(false);
 
-    const allSummaries = await fileStore.listSummaries({ includeDeleted: true });
-    expect(allSummaries.find((s) => s.id === deletedProject.id)).toEqual({ id: deletedProject.id, deleted: true });
-    expect(allSummaries.find((s) => s.id === empty.id)).toEqual({ ...expected.find((s) => s.id === empty.id), deleted: false });
-
     // listDawSessions delegates to listSummaries(), never list().
     const listSpy = vi.spyOn(fileStore, 'list');
     const summariesSpy = vi.spyOn(fileStore, 'listSummaries');
@@ -270,7 +202,7 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
     expect(summariesSpy).toHaveBeenCalledWith();
     expect(listSpy).not.toHaveBeenCalled();
 
-    // listDawProjects delegates to one listSummaries({ includeDeleted: true }) call and listDawTrackSummaries(), never list() or listTracks().
+    // listDawProjects delegates to one listSummaries() call and listDawTrackSummaries(), never list() or listTracks().
     dawTrackSummaries.mockResolvedValueOnce([
       { id: deletedTrackId, title: 'Deleted Track', renderCount: 0, codeLanguage: '', createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z' },
       { id: liveTrackId, title: 'Uninitialized Track', renderCount: 0, codeLanguage: '', createdAt: '2026-12-02T00:00:00.000Z', updatedAt: '2026-12-02T00:00:00.000Z' },
@@ -280,13 +212,12 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
 
     const projects = await listDawProjects();
     expect(summariesSpy).toHaveBeenCalledTimes(1);
-    expect(summariesSpy).toHaveBeenCalledWith({ includeDeleted: true });
+    expect(summariesSpy).toHaveBeenCalledWith();
     expect(listSpy).not.toHaveBeenCalled();
     expect(dawTrackSummaries).toHaveBeenCalledTimes(1);
     expect(tracksList).not.toHaveBeenCalled();
     expect(projects.sessions).toEqual(summaries);
-    expect(projects.sessions.every((session) => !('deleted' in session))).toBe(true);
-    expect(projects.library.map((item) => item.trackId)).toEqual([liveTrackId]);
+    expect(projects.library.map((item) => item.trackId)).toEqual([deletedTrackId, liveTrackId]);
     listSpy.mockRestore();
     summariesSpy.mockRestore();
   });
@@ -304,7 +235,7 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
       { id: deletingTrackId, title: 'Deleting Track', renderCount: 0, codeLanguage: '', createdAt: '2026-12-03T00:00:00.000Z', updatedAt: '2026-12-03T00:00:00.000Z' },
     ];
 
-    // Hold listDawTrackSummaries() open while listSummaries({ includeDeleted: true }) captures the pre-mutation snapshot,
+    // Hold listDawTrackSummaries() open while listSummaries() captures the pre-mutation snapshot,
     // then perform both a legacy track conversion and a session deletion before listDawProjects() finishes.
     let releaseTracks;
     const tracksGate = new Promise((resolve) => { releaseTracks = resolve; });
@@ -334,7 +265,6 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
 
     const beforeSnapshot = await inFlight;
     expect(summariesSpy).toHaveBeenCalledTimes(1);
-    expect(summariesSpy).toHaveBeenCalledWith({ includeDeleted: true });
     summariesSpy.mockRestore();
 
     // Pre-mutation snapshot: convertingTrackId is in library (not sessions); deletingSessionId is live (not library).
@@ -344,13 +274,13 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
     expect(beforeSnapshot.library.some((item) => item.trackId === deletingTrackId)).toBe(false);
 
     // Post-mutation snapshot: convertingTrackId moved atomically from library to sessions;
-    // deletingSessionId disappeared from sessions while its tombstone still suppresses library.
+    // deletingSessionId disappeared from sessions and its track returned to the library.
     dawTrackSummaries.mockResolvedValueOnce(tracks);
     const afterSnapshot = await listDawProjects();
     expect(afterSnapshot.sessions.some((s) => s.id === convertingSessionId)).toBe(true);
     expect(afterSnapshot.library.some((item) => item.trackId === convertingTrackId)).toBe(false);
     expect(afterSnapshot.sessions.some((s) => s.id === deletingSessionId)).toBe(false);
-    expect(afterSnapshot.library.some((item) => item.trackId === deletingTrackId)).toBe(false);
+    expect(afterSnapshot.library.some((item) => item.trackId === deletingTrackId)).toBe(true);
 
     // Real concurrent race: listDawProjects() racing directly with conversion + deletion must never split state.
     for (let i = 0; i < 6; i += 1) {
@@ -374,8 +304,9 @@ describe('dawSessions/file.js summaries, listDawSessions, and listDawProjects', 
       const inSessions = raced.sessions.some((s) => s.id === raceConvertSessionId);
       const inLibrary = raced.library.some((item) => item.trackId === raceConvertTrackId);
       expect(inSessions !== inLibrary).toBe(true);
-      expect(raced.library.some((item) => item.trackId === raceDeleteTrackId)).toBe(false);
-      expect(raced.sessions.every((s) => !('deleted' in s))).toBe(true);
+      // The deletion is equally atomic: the track is in exactly one of the two lists.
+      const stillSession = raced.sessions.some((s) => s.id === raceDeleteSessionId);
+      expect(raced.library.some((item) => item.trackId === raceDeleteTrackId)).toBe(!stillSession);
     }
   });
 });
