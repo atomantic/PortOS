@@ -25,7 +25,7 @@ const JOB_FORM_FIELD_TYPE_OPTIONS = [
 /** Whether a field's value comes from a declared option list. */
 const isChoiceField = (type) => type === 'select';
 
-const inputClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm';
+const inputClass = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text text-sm';
 
 /**
  * A blank definition. The generated key is the first `field_N` not already in
@@ -149,8 +149,8 @@ export function JobFormFieldsEditor({ fields = [], onChange }) {
 
   return (
     <div>
-      <span className="text-sm text-gray-400 block mb-1">Configuration fields</span>
-      <p className="text-xs text-gray-500 mb-2">
+      <span className="text-sm text-port-text block mb-1">Configuration fields</span>
+      <p className="text-xs text-port-text-muted mb-2">
         Inputs this task exposes. Whatever they are set to is appended to the agent&apos;s prompt as run configuration, so one prompt can be re-aimed without rewriting it.
       </p>
 
@@ -186,7 +186,7 @@ export function JobFormFieldsEditor({ fields = [], onChange }) {
                   aria-label={`Move ${field.label || field.key || 'field'} up`}
                   onClick={() => move(index, -1)}
                   disabled={index === 0}
-                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-white disabled:opacity-30 disabled:hover:text-gray-500"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-text disabled:opacity-30 disabled:hover:text-port-text-muted"
                 >
                   <ChevronUp size={14} />
                 </button>
@@ -195,7 +195,7 @@ export function JobFormFieldsEditor({ fields = [], onChange }) {
                   aria-label={`Move ${field.label || field.key || 'field'} down`}
                   onClick={() => move(index, 1)}
                   disabled={index === fields.length - 1}
-                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-white disabled:opacity-30 disabled:hover:text-gray-500"
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-port-text-muted hover:text-port-text disabled:opacity-30 disabled:hover:text-port-text-muted"
                 >
                   <ChevronDown size={14} />
                 </button>
@@ -247,7 +247,7 @@ export function JobFormFieldsEditor({ fields = [], onChange }) {
                 aria-pressed={!!field.required}
                 aria-label={`Required: ${field.required ? 'on' : 'off'}`}
                 onClick={() => update(index, { required: !field.required })}
-                className="flex items-center gap-2 min-h-[44px] text-sm text-gray-400 hover:text-white"
+                className="flex items-center gap-2 min-h-[44px] text-sm text-port-text-muted hover:text-port-text"
               >
                 <ToggleSwitch enabled={!!field.required} decorative />
                 Required
@@ -256,7 +256,7 @@ export function JobFormFieldsEditor({ fields = [], onChange }) {
                 type="button"
                 aria-label={`Remove ${field.label || field.key || 'field'}`}
                 onClick={() => onChange(fields.filter((_, i) => i !== index))}
-                className="flex items-center gap-1 px-2 py-1 text-xs text-gray-500 hover:text-red-400"
+                className="flex items-center gap-1 px-2 py-1 text-xs text-port-text-muted hover:text-port-error pointer-coarse:min-h-11"
               >
                 <Trash2 size={14} /> Remove
               </button>
@@ -269,7 +269,7 @@ export function JobFormFieldsEditor({ fields = [], onChange }) {
       <button
         type="button"
         onClick={() => onChange([...fields, emptyField(fields)])}
-        className="mt-2 flex items-center gap-1 text-sm text-port-accent hover:text-port-accent/80 transition-colors"
+        className="mt-2 flex items-center gap-1 text-sm text-port-accent hover:text-port-accent/80 transition-colors pointer-coarse:min-h-11"
       >
         <Plus size={16} /> Add field
       </button>
@@ -289,7 +289,7 @@ export function JobFormValueInputs({ fields = [], values = {}, onChange, title =
 
   return (
     <div>
-      {title && <span className="text-sm text-gray-400 block mb-2">{title}</span>}
+      {title && <span className="text-sm text-port-text block mb-2">{title}</span>}
       <div className="space-y-2">
         {fields.map((field, index) => {
           // `??` rather than `||`: a stored `false` or `0` is a real value and
@@ -308,8 +308,8 @@ export function JobFormValueInputs({ fields = [], values = {}, onChange, title =
                   className="w-full flex items-center justify-between gap-3 min-h-[44px] rounded px-2 -mx-2 text-left hover:bg-port-card/30"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="text-sm text-white block">{label}</span>
-                    {field.description && <span className="text-xs text-gray-500 block">{field.description}</span>}
+                    <span className="text-sm text-port-text block">{label}</span>
+                    {field.description && <span className="text-xs text-port-text-muted block">{field.description}</span>}
                   </span>
                   <ToggleSwitch enabled={!!value} decorative />
                 </button>

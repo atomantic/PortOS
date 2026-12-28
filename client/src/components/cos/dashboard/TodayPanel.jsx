@@ -2,6 +2,7 @@ import { Trophy } from '../../icons';
 import ListLoadError from '../../ui/ListLoadError';
 import { getCosTodayActivity } from '../../../services/apiAgents.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
+import { formatCount, formatDurationMs } from '../../../lib/formatters';
 import DashboardPanel, { PanelEmpty } from './DashboardPanel';
 
 // A spawn changes the running count; a completion adds an accomplishment; a
@@ -26,7 +27,7 @@ export default function TodayPanel() {
   const running = stats?.running || 0;
   const accomplishments = Array.isArray(today?.accomplishments) ? today.accomplishments : [];
   const meta = stats
-    ? `${stats.completed} done · ${running > 0 ? `${running} running` : 'idle'}`
+    ? `${formatCount(stats.completed)} done · ${running > 0 ? `${formatCount(running)} running` : 'idle'}`
     : undefined;
 
   return (
@@ -36,6 +37,8 @@ export default function TodayPanel() {
       title="Today"
       icon={Trophy}
       meta={meta}
+      to="/cos/runs"
+      toLabel="All runs"
       state={error && !today ? 'error' : running > 0 ? 'active' : 'idle'}
     >
       {error && <ListLoadError what="today's activity" onRetry={refetch} className="m-2" />}
@@ -44,10 +47,10 @@ export default function TodayPanel() {
         <>
           <dl className="grid grid-cols-2 gap-px border-b border-port-border/50 bg-port-border/30 text-xs">
             {[
-              ['Completed', stats.completed, `${stats.succeeded} success / ${stats.failed} failed`],
+              ['Completed', formatCount(stats.completed), `${formatCount(stats.succeeded)} success / ${formatCount(stats.failed)} failed`],
               ['Success rate', stats.completed > 0 ? `${stats.successRate}%` : '—', 'today'],
-              ['Time worked', today.time?.combined ?? '—', running > 0 ? `${running} active` : 'idle'],
-              ['Status', runStatus(today), running > 0 ? `${running} running` : 'idle'],
+              ['Time worked', today.time?.combined ?? '—', running > 0 ? `${formatCount(running)} active` : 'idle'],
+              ['Status', runStatus(today), running > 0 ? `${formatCount(running)} running` : 'idle'],
             ].map(([label, value, sub]) => (
               <div key={label} className="bg-port-card px-3 py-2">
                 <dt className="text-port-text-muted">{label}</dt>
@@ -64,7 +67,7 @@ export default function TodayPanel() {
                     <span className="block truncate text-port-text">{item.description}</span>
                     <span className="text-port-text-muted">{item.taskType}</span>
                   </div>
-                  <span className="shrink-0 tabular-nums text-port-text-muted">{Math.round(item.duration / 60000)}m</span>
+                  <span className="shrink-0 tabular-nums text-port-text-muted">{Number.isFinite(item.duration) && item.duration >= 0 ? formatDurationMs(item.duration) : '—'}</span>
                 </li>
               ))}
             </ul>

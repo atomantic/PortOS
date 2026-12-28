@@ -74,9 +74,9 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
             const inPlace = recordCount > 0;
             return (
               <li key={insight.type} className={`rounded-md border p-2.5 ${styles.bg} ${styles.border}`}>
-                <div className="flex items-start gap-2">
+                <div className="flex flex-wrap items-start gap-2">
                   <Icon size={16} aria-hidden="true" className={`mt-0.5 shrink-0 ${styles.iconColor}`} />
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 basis-40 break-words">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-sm font-medium text-port-text">{insight.title}</span>
                       {insight.priority === 'critical' && (

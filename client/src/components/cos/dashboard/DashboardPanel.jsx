@@ -39,7 +39,7 @@ export default function DashboardPanel({
       <span aria-hidden="true" className={`pointer-events-none absolute left-0 top-0 h-2.5 w-2.5 border-l-2 border-t-2 ${corner}`} />
       <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-port-border px-3 py-1">
         {Icon && <Icon size={15} aria-hidden="true" className="shrink-0 text-port-accent" />}
-        <h2 id={headingId} className="min-w-0 shrink-0 truncate text-sm font-semibold text-port-text">{title}</h2>
+        <h2 id={headingId} className="min-w-0 truncate text-sm font-semibold text-port-text">{title}</h2>
         {meta && (
           <Pill tone={badgeTone} size="xs" className="min-w-0 shrink truncate">
             {meta}

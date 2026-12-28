@@ -91,6 +91,7 @@ it('uses button types for card actions and keeps them out of the form', () => {
 
   expect(screen.getByRole('button', { name: 'Enable job Legacy handler', pressed: true })).toHaveAttribute('type', 'button');
   fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+  expect(screen.getByRole('button', { name: 'Delete' })).toHaveClass('port-btn', 'port-btn-danger', 'pointer-coarse:min-h-11');
   expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('type', 'button');
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   for (const name of ['Save', 'Cancel']) {

@@ -337,7 +337,7 @@ describe('Chief of Staff dashboard', () => {
     expect(today.getByText('1h 5m')).toBeInTheDocument();
     expect(today.getByText('Active')).toBeInTheDocument();
     expect(today.getByRole('list', { name: 'Accomplishments' })).toHaveTextContent('Fix the example parser');
-    expect(today.getByText('3m')).toBeInTheDocument();
+    expect(today.getByText('3m 0s')).toBeInTheDocument();
 
     const reads = api.getCosTodayActivity.mock.calls.length;
     await act(async () => { socketStub.receive('cos:agent:completed', { agentId: 'agent-x' }); });
