@@ -1,8 +1,11 @@
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { pressControl } from '../../test/pressControl.js';
 import { SecurityTab } from './SecurityTab';
 import {
+  clearAuthPassword,
   listAuthSessions,
   getAgentKeyStatus,
   getAuthStatus,
@@ -173,6 +176,43 @@ describe('SecurityTab', () => {
     await waitFor(() => expect(screen.queryByText('1 agent session')).not.toBeInTheDocument());
     // Revoking is scoped to that one session — the password form stays intact.
     expect(screen.getByText('Login password enabled')).toBeInTheDocument();
+  });
+
+  it('dismisses disable-login confirmation with Escape, clears the draft, and returns focus', async () => {
+    const user = userEvent.setup();
+    getAuthStatus.mockResolvedValue({ enabled: true });
+    render(<SecurityTab />);
+
+    const disable = () => screen.getByRole('button', { name: 'Disable login' });
+    const password = () => screen.getByLabelText('Enter current password to confirm');
+    await pressControl(user, await screen.findByRole('button', { name: 'Disable login' }));
+    expect(password()).toHaveFocus();
+    await user.type(password(), 'draft-password{Escape}');
+
+    expect(screen.queryByLabelText('Enter current password to confirm')).toBeNull();
+    expect(disable()).toHaveFocus();
+    expect(clearAuthPassword).not.toHaveBeenCalled();
+
+    await user.keyboard('{Enter}');
+    expect(password()).toHaveValue('');
+  });
+
+  it('dismisses revoke-all confirmation with Escape and returns focus', async () => {
+    const user = userEvent.setup();
+    getAuthStatus.mockResolvedValue({ enabled: true });
+    listAuthSessions.mockResolvedValue({
+      sessions: [{ id: 'agent-1', label: 'agent', expiresAt: Date.parse('2026-10-01T00:00:00Z') }],
+    });
+    render(<SecurityTab />);
+
+    const trigger = { name: 'Revoke all agent sessions' };
+    await pressControl(user, await screen.findByRole('button', trigger));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('button', { name: 'Confirm revoke all' })).toBeNull();
+    expect(screen.getByRole('button', trigger)).toHaveFocus();
+    expect(revokeAllAgentSessions).not.toHaveBeenCalled();
   });
 
   it('revokes all agent sessions only after confirmation', async () => {

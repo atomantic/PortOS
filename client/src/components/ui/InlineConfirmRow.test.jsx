@@ -111,7 +111,7 @@ describe('InlineConfirmRow', () => {
     expect(screen.getByText('x').className).toContain('text-sm');
     // Buttons keep the shared (box) styling — filled confirm + ghost cancel with hover.
     expect(screen.getByRole('button', { name: 'Delete' }).className).toContain('bg-port-error');
-    expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('hover:text-white');
+    expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('hover:text-port-text');
   });
 
   it('takes no focus when no key was pressed', () => {
@@ -185,6 +185,22 @@ describe('InlineConfirmRow', () => {
       expect(question()).toHaveFocus();
       expect(onConfirm).not.toHaveBeenCalled();
     });
+  });
+
+  it('consumes Escape before it reaches an ancestor when the row handles dismissal', async () => {
+    const user = userEvent.setup();
+    const onParentKeyDown = vi.fn();
+    const onCancel = vi.fn();
+    render(
+      <div onKeyDown={onParentKeyDown}>
+        <InlineConfirmRow question="Delete this note?" autoFocus dismissOnEscape onConfirm={vi.fn()} onCancel={onCancel} />
+      </div>,
+    );
+
+    await user.keyboard('{Escape}');
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onParentKeyDown).not.toHaveBeenCalled();
   });
 
   it('falls back to the box variant for an unknown variant value', () => {

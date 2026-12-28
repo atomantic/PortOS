@@ -182,13 +182,14 @@ export async function resolveViteConfigPortForProcess(dirPath, proc) {
 }
 
 /**
- * Parse ecosystem config from a directory path (non-streaming, for refresh)
- * Also checks vite.config files in subdirectories for processes that use Vite
- * @returns {{ processes: Array, pm2Home: string|null }}
+ * Parse ecosystem config from a directory path, optionally selecting the file
+ * a caller just wrote. Checks vite.config files for processes that use Vite.
+ * @returns {{ processes: Array, pm2Home: string|null, portsEditable?: boolean }}
  */
-export async function parseEcosystemFromPath(dirPath) {
-  for (const ecosystemFile of ECOSYSTEM_CONFIG_FILENAMES) {
-    const ecosystemPath = join(dirPath, ecosystemFile);
+export async function parseEcosystemFromPath(dirPath, { ecosystemFile } = {}) {
+  for (const filename of ECOSYSTEM_CONFIG_FILENAMES) {
+    if (ecosystemFile && filename !== ecosystemFile) continue;
+    const ecosystemPath = join(dirPath, filename);
     if (existsSync(ecosystemPath)) {
       const content = await readFile(ecosystemPath, 'utf-8');
       const { processes, pm2Home, portsEditable } = parseEcosystemConfig(content);

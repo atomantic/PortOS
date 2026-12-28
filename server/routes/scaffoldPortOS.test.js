@@ -208,6 +208,23 @@ describe('scaffoldPortOS generated app', () => {
     expect(release).toContain('echo "version=$(node -p "require(\'./package.json\').version")" >> "$GITHUB_OUTPUT"');
   });
 
+  it('keeps generated workflow version staging and dev branch preparation valid', async () => {
+    const ci = await read('.github', 'workflows', 'ci.yml');
+    const release = await read('.github', 'workflows', 'release.yml');
+
+    expect(ci).toMatch(/push:\n\s+branches: \[main, dev\]/);
+    for (const workflow of [ci, release]) {
+      expect(workflow).not.toMatch(/git add[^\n]*package-lock\.json/);
+      expect(workflow).toContain('for lockfile in client/package-lock.json server/package-lock.json; do');
+      expect(workflow).toContain('if [ -f "$lockfile" ]; then git add "$lockfile"; fi');
+    }
+
+    expect(release).toContain('git ls-remote --exit-code --heads origin dev');
+    expect(release).toContain('elif [ "$status" -eq 2 ]; then');
+    expect(release).toContain('git ls-remote failed with status $status');
+    expect(release).toContain("steps.dev-branch.outputs.exists == 'true'");
+  });
+
   it('runs dev servers through a zero-dependency runner instead of concurrently', async () => {
     const pkg = JSON.parse(await readFile(join(appDir, 'package.json'), 'utf8'));
     expect(JSON.stringify(pkg)).not.toMatch(/concurrently/);

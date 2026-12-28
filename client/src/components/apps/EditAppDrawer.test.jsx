@@ -587,6 +587,72 @@ describe('EditAppDrawer task defaults', () => {
   });
 });
 
+describe('EditAppDrawer non-PM2 apps', () => {
+  it.each(['ios-native', 'macos-native', 'xcode', 'swift'])('hides PM2 settings for %s in default runtime mode', async type => {
+    renderDrawer({ app: { ...APP, type, uiPort: 9000 } });
+
+    await openTab('Commands');
+    expect(screen.getByLabelText('Runtime control')).toHaveValue('default');
+    expect(screen.queryByLabelText('Start Commands (one per line)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Background Process Names (PM2, comma-separated)')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Separate native launch action')).toBeInTheDocument();
+    for (const label of ['Update Command', 'Build Command', 'Editor Command']) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument();
+    }
+
+    await openTab('Ports & TLS');
+    for (const label of ['UI Port', 'Dev UI Port', 'API Port', 'TLS Port (HTTPS)']) {
+      expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText('ecosystem.config.cjs')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Upgrade to TLS' })).not.toBeInTheDocument();
+  });
+
+  it('saves custom lifecycle commands and launch ports for a native app', async () => {
+    renderDrawer({ app: { ...APP, type: 'swift' } });
+    await openTab('Commands');
+    fireEvent.change(screen.getByLabelText('Runtime control'), { target: { value: 'commands' } });
+    for (const [label, value] of [
+      ['Start command', './start'],
+      ['Stop command', './stop'],
+      ['Restart command', './restart'],
+      ['Local status port', '9000'],
+      ['Launch URL (optional)', 'https://app.example.com/'],
+    ]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+
+    await openTab('Ports & TLS');
+    expect(screen.getByText(/These are launch destinations only/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Upgrade to TLS' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('UI Port'), { target: { value: '9001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(updateApp).toHaveBeenCalledWith(APP.id, {
+      uiPort: 9001,
+      lifecycle: {
+        start: './start', stop: './stop', restart: './restart', statusPort: 9000, launchUrl: 'https://app.example.com/',
+      },
+    }, { silent: true }));
+  });
+
+  it('preserves stored ports and omits hidden port drafts when disabling custom lifecycle', async () => {
+    renderDrawer({ app: {
+      ...APP,
+      type: 'swift',
+      apiPort: '9000.5',
+      lifecycle: { start: './start', stop: './stop', restart: './restart', statusPort: 9000 },
+    } });
+    await openTab('Ports & TLS');
+    fireEvent.change(screen.getByLabelText('UI Port'), { target: { value: '9001' } });
+    await openTab('Commands');
+    fireEvent.change(screen.getByLabelText('Runtime control'), { target: { value: 'default' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(updateApp).toHaveBeenCalledWith(APP.id, { lifecycle: null }, { silent: true }));
+  });
+});
+
 describe('EditAppDrawer native launch target', () => {
   it('edits the separate native action without changing standard web fields', async () => {
     renderDrawer({

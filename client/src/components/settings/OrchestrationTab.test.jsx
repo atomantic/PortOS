@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
+import userEvent from '@testing-library/user-event';
+import { pressControl } from '../../test/pressControl.js';
 import OrchestrationTab from './OrchestrationTab';
 import {
   getOrchestrationProfiles,
@@ -225,6 +227,21 @@ describe('OrchestrationTab', () => {
       fireEvent.click(control());
       fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
       expect(screen.queryByDisplayValue('Renamed Team')).toBeNull();
+    });
+
+    it('dismisses the discard confirmation with Escape and returns focus to its opener', async () => {
+      const user = userEvent.setup();
+      await openEdit();
+      editName('Renamed Team');
+      const close = screen.getByRole('button', { name: 'Close' });
+      await pressControl(user, close);
+      expect(screen.getByRole('group', { name: 'Discard unsaved orchestration profile changes' })).toHaveFocus();
+
+      await user.keyboard('{Escape}');
+
+      expect(screen.queryByText('Discard unsaved profile changes?')).toBeNull();
+      expect(screen.getByDisplayValue('Renamed Team')).toBeInTheDocument();
+      expect(close).toHaveFocus();
     });
 
     it('reads clean again once the edit is typed back', async () => {

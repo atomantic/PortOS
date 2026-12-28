@@ -407,7 +407,7 @@ on:
   pull_request:
     branches: [main, dev]
   push:
-    branches: [dev]
+    branches: [main, dev]
 
 permissions:
   contents: write
@@ -475,7 +475,10 @@ jobs:
           npm version "$NEW_VERSION" --no-git-tag-version
           cd client && npm version "$NEW_VERSION" --no-git-tag-version && cd ..
           cd server && npm version "$NEW_VERSION" --no-git-tag-version && cd ..
-          git add package.json package-lock.json client/package.json server/package.json
+          git add package.json client/package.json server/package.json
+          for lockfile in client/package-lock.json server/package-lock.json; do
+            if [ -f "$lockfile" ]; then git add "$lockfile"; fi
+          done
           git commit -m "build: bump version to $NEW_VERSION [skip ci]"
           git push
 `);
@@ -545,8 +548,25 @@ jobs:
             --title "$RELEASE_TAG" \\
             --notes-file "$RUNNER_TEMP/release-body.md"
 
-      - name: Prep dev branch for next release
+      - name: Check for dev branch
+        id: dev-branch
         if: steps.tag-check.outputs.exists == 'false'
+        run: |
+          set +e
+          git ls-remote --exit-code --heads origin dev >/dev/null
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif [ "$status" -eq 2 ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "git ls-remote failed with status $status" >&2
+            exit "$status"
+          fi
+
+      - name: Prep dev branch for next release
+        if: steps.tag-check.outputs.exists == 'false' && steps.dev-branch.outputs.exists == 'true'
         run: |
           CURRENT_VERSION=\${{ steps.package-version.outputs.version }}
           MAJOR=$(echo "$CURRENT_VERSION" | cut -d. -f1)
@@ -558,7 +578,10 @@ jobs:
           npm version "$NEW_VERSION" --no-git-tag-version
           cd client && npm version "$NEW_VERSION" --no-git-tag-version && cd ..
           cd server && npm version "$NEW_VERSION" --no-git-tag-version && cd ..
-          git add package.json package-lock.json client/package.json server/package.json
+          git add package.json client/package.json server/package.json
+          for lockfile in client/package-lock.json server/package-lock.json; do
+            if [ -f "$lockfile" ]; then git add "$lockfile"; fi
+          done
           git commit -m "build: prep v$NEW_VERSION for next release [skip ci]"
           git push origin dev
 `);

@@ -3,7 +3,7 @@ import { mkdtempSync as makeTempDir, writeFileSync as writeFixture, readFileSync
 import { join as joinPath, relative as relativePath } from 'node:path';
 import { symlinkSync } from 'node:fs';
 import { tmpdir as osTmpDir } from 'node:os';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, onTestFinished } from 'vitest';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, statSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -184,7 +184,7 @@ describe('runStandardizeFlow', () => {
   it('runs analyze → backup → apply and returns a success outcome with the backup branch', async () => {
     const analyze = vi.fn().mockResolvedValue(okAnalysis);
     const backup = vi.fn().mockResolvedValue({ success: true, branch: 'portos-backup-123' });
-    const apply = vi.fn().mockResolvedValue({ success: true, filesModified: ['ecosystem.config.cjs'], errors: [] });
+    const apply = vi.fn().mockResolvedValue({ success: true, filesModified: [], errors: [] });
 
     const outcome = await runStandardizeFlow('/repo', 'prov-1', { analyze, backup, apply });
 
@@ -199,15 +199,14 @@ describe('runStandardizeFlow', () => {
       success: true,
       result: {
         backupBranch: 'portos-backup-123',
-        filesModified: ['ecosystem.config.cjs'],
-        filesPreserved: [],
-        processes: okAnalysis.proposedChanges.processes
+        filesModified: [],
+        filesPreserved: []
       }
     });
   });
 
   it('forwards an explicit overwriteEcosystem opt-in through to apply', async () => {
-    const apply = vi.fn().mockResolvedValue({ success: true, filesModified: ['ecosystem.config.cjs'], errors: [] });
+    const apply = vi.fn().mockResolvedValue({ success: true, filesModified: [], errors: [] });
     await runStandardizeFlow('/repo', null, {
       overwriteEcosystem: true,
       analyze: vi.fn().mockResolvedValue(okAnalysis),
@@ -220,7 +219,7 @@ describe('runStandardizeFlow', () => {
     });
   });
 
-  it('surfaces filesPreserved from the apply result in the outcome', async () => {
+  it('reports a preserved ecosystem without presenting proposed processes as applied', async () => {
     const outcome = await runStandardizeFlow('/repo', null, {
       analyze: vi.fn().mockResolvedValue(okAnalysis),
       backup: vi.fn().mockResolvedValue({ success: true, branch: 'b1' }),
@@ -231,7 +230,67 @@ describe('runStandardizeFlow', () => {
         errors: []
       })
     });
-    expect(outcome.result.filesPreserved).toEqual(['ecosystem.config.cjs']);
+    expect(outcome).toEqual({
+      success: true,
+      result: { backupBranch: 'b1', filesModified: [], filesPreserved: ['ecosystem.config.cjs'] }
+    });
+  });
+
+  it('returns the ports, process names and PM2 home from the CJS it wrote', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'standardize-readback-'));
+    onTestFinished(() => rmSync(repo, { recursive: true, force: true }));
+    writeFileSync(join(repo, 'ecosystem.config.js'), "module.exports = { apps: [{ name: 'legacy', script: 'old.js' }] };");
+    const api = { name: 'example-api', script: 'server.js', ports: { api: 5571 } };
+    const web = {
+      name: 'example-web', script: 'vite', ports: { devUi: 5173 }, env: { PM2_HOME: '/srv/example/.pm2' }
+    };
+    const processes = [api, web];
+    reassignCollidingPorts(processes, [5173, 5174]);
+    const outcome = await runStandardizeFlow(repo, null, {
+      analyze: vi.fn().mockResolvedValue({
+        success: true,
+        currentState: { hasGit: false },
+        proposedChanges: {
+          ecosystemContent: standardizerInternals.generateEcosystemContent(processes, 'example'),
+          processes: okAnalysis.proposedChanges.processes,
+        },
+      }),
+    });
+
+    const devUiPort = web.ports.devUi;
+    expect(devUiPort).not.toBe(5173);
+    expect(outcome).toEqual({
+      success: true,
+      result: {
+        backupBranch: null,
+        filesModified: ['ecosystem.config.cjs'],
+        filesPreserved: [],
+        processes: [
+          expect.objectContaining({ name: 'example-api', ports: { api: 5571 } }),
+          expect.objectContaining({ name: 'example-web', ports: { devUi: devUiPort } }),
+        ],
+        pm2ProcessNames: ['example-api', 'example-web'],
+        uiPort: 5571,
+        devUiPort,
+        apiPort: 5571,
+        pm2Home: '/srv/example/.pm2',
+      }
+    });
+  });
+
+  it('reports an apply error when the written config cannot supply processes', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'standardize-unreadable-'));
+    onTestFinished(() => rmSync(repo, { recursive: true, force: true }));
+    const onStep = vi.fn();
+    const outcome = await runStandardizeFlow(repo, null, {
+      analyze: vi.fn().mockResolvedValue(okAnalysis),
+      backup: vi.fn().mockResolvedValue({ success: true, branch: 'b1' }),
+      apply: vi.fn().mockResolvedValue({ success: true, filesModified: ['ecosystem.config.cjs'] }),
+      onStep,
+    });
+
+    expect(outcome).toEqual({ success: false, error: expect.stringContaining('Could not read the written ecosystem.config.cjs') });
+    expect(onStep).toHaveBeenLastCalledWith({ step: 'apply', status: 'error', data: { message: outcome.error } });
   });
 
   it('emits ordered step + analyzed callbacks while it runs', async () => {
@@ -281,7 +340,7 @@ describe('runStandardizeFlow', () => {
     const outcome = await runStandardizeFlow('/repo', null, {
       analyze: vi.fn().mockResolvedValue(okAnalysis),
       backup: vi.fn().mockResolvedValue({ success: false, reason: 'Not a git repository' }),
-      apply: vi.fn().mockResolvedValue({ success: true, filesModified: ['ecosystem.config.cjs'], errors: [] })
+      apply: vi.fn().mockResolvedValue({ success: true, filesModified: [], errors: [] })
     });
     expect(outcome.success).toBe(true);
     expect(outcome.result.backupBranch).toBeNull();

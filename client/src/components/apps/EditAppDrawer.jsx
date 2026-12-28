@@ -11,7 +11,8 @@ import useListResource from '../../hooks/useListResource';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 import { buildAppSavePayload, changedFormKeys } from './editAppPayload';
-import { buildInitialAppForm, validateEditAppForm } from './editAppValidation';
+import { NON_PM2_TYPES } from './constants';
+import { buildInitialAppForm, PORT_FIELDS, validateEditAppForm } from './editAppValidation';
 import GeneralTab from './editAppTabs/GeneralTab';
 import PortsTlsTab from './editAppTabs/PortsTlsTab';
 import CommandsTab from './editAppTabs/CommandsTab';
@@ -55,8 +56,13 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     return () => { cancelled = true; };
   }, [app.id]);
 
-  // The same comparison builds the save payload, so a reverted field is neither dirty nor sent.
-  const isDirty = changedFormKeys(initialForm, formData).length > 0;
+  const showPorts = formData.lifecycleEnabled || !NON_PM2_TYPES.has(app.type);
+  // Keep port edits available when the user switches back to lifecycle commands.
+  const activeForm = showPorts ? formData : {
+    ...formData,
+    ...Object.fromEntries(PORT_FIELDS.map(([key]) => [key, initialForm[key]])),
+  };
+  const isDirty = changedFormKeys(initialForm, activeForm).length > 0;
   const routeGuard = useUnsavedChangesGuard(isDirty && !saving);
   const jiraPath = `/apps/${app.id}/jira`;
 
@@ -94,7 +100,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     setPendingExit(null);
     setError(null);
 
-    const validationError = validateEditAppForm({ initialForm, formData });
+    const validationError = validateEditAppForm({ initialForm, formData: activeForm, showPorts });
     if (validationError) {
       setActiveTab(validationError.tab);
       setError(validationError.error);
@@ -103,7 +109,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
 
     setSaving(true);
 
-    const data = buildAppSavePayload(initialForm, formData, app);
+    const data = buildAppSavePayload(initialForm, activeForm, app);
 
     if (Object.keys(data).length > 0) {
       const saved = await updateApp(app.id, data, { silent: true }).catch((err) => {
@@ -174,7 +180,9 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
           )}
 
           {activeTab === 'ports' && (
-            <PortsTlsTab app={app} formData={formData} setFormData={setFormData} />
+            showPorts
+              ? <PortsTlsTab app={app} formData={formData} setFormData={setFormData} />
+              : <p className="text-sm text-port-text-muted">To configure launch ports for this app, select “Use the app’s own commands” under Commands.</p>
           )}
 
           {activeTab === 'commands' && (

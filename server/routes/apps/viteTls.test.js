@@ -117,6 +117,23 @@ describe('Apps Vite Dev-UI host guard', () => {
       expect(res.body.code).toBe('ALREADY_UPGRADED');
     });
 
+    it.each([
+      [{ type: 'ios-native' }, 'NOT_PM2_APP'],
+      [{ type: 'macos-native' }, 'NOT_PM2_APP'],
+      [{ type: 'xcode' }, 'NOT_PM2_APP'],
+      [{ type: 'swift', lifecycle: { statusPort: 5000 } }, 'NOT_PM2_APP'],
+      [{ type: 'vite', lifecycle: { statusPort: 5000 } }, 'APP_LIFECYCLE_EXTERNAL_TLS'],
+    ])('refuses to write a TLS helper for %j', async (config, code) => {
+      mockApp(config);
+      const res = await request(app).post('/api/apps/app-001/upgrade-tls').send({ tlsPort: 5443, force: true });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(code);
+      expect(existsSync(join(repoDir, helperRel))).toBe(false);
+      expect(appsService.updateApp).not.toHaveBeenCalled();
+      expect(appsService.notifyAppsChanged).not.toHaveBeenCalled();
+    });
+
     it('returns 400 PATH_NOT_FOUND for a missing or nonexistent repoPath', async () => {
       for (const repoPath of [undefined, join(repoDir, 'does-not-exist')]) {
         mockApp({ repoPath });

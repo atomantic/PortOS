@@ -146,6 +146,11 @@ export function SecurityTab() {
     toast.success(enabled ? 'Password updated' : 'Login password enabled');
   };
 
+  const cancelDisable = () => {
+    setShowDisable(false);
+    setDisablePassword('');
+  };
+
   const handleDisable = async () => {
     if (!disablePassword) {
       toast.error('Enter your current password to disable auth');
@@ -286,7 +291,15 @@ export function SecurityTab() {
               Disable login
             </button>
           ) : (
-            <div className="space-y-3">
+            <div
+              className="space-y-3"
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape' || event.defaultPrevented || disabling) return;
+                event.preventDefault();
+                event.stopPropagation();
+                cancelDisable();
+              }}
+            >
               <FormField label="Enter current password to confirm" labelClassName="block text-sm text-port-text/85 mb-1">
                 <input
                   ref={disableRef}
@@ -309,7 +322,7 @@ export function SecurityTab() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setShowDisable(false); setDisablePassword(''); }}
+                  onClick={cancelDisable}
                   className="bg-port-bg border border-port-border text-port-text/85 px-3 py-2 rounded"
                 >
                   Cancel
@@ -334,7 +347,15 @@ export function SecurityTab() {
               {agentSessions.length} agent session{agentSessions.length === 1 ? '' : 's'}
             </h3>
             {confirmRevokeAll ? (
-              <div className="flex flex-wrap items-center gap-2">
+              <div
+                className="flex flex-wrap items-center gap-2"
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape' || event.defaultPrevented || revokingAll) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setConfirmRevokeAll(false);
+                }}
+              >
                 <span className="text-sm text-port-text/85">
                   Revoke all {agentSessions.length}? Running agents lose API access.
                 </span>
