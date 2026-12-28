@@ -45,9 +45,14 @@ import { readTasteMemory } from './taste-questionnaire.js';
 import { getCorrelationData } from './appleHealthQuery.js';
 import { getGenomeSummary } from './genome.js';
 import * as localBudget from './promptRunner/localBudget.js';
+vi.mock('./privacy/runPurge.js', () => ({
+  purgeRunsAfterDelete: vi.fn().mockResolvedValue(undefined),
+}));
+import { purgeRunsAfterDelete } from './privacy/runPurge.js';
 import {
   getCrossDomainNarrative,
   clearCrossDomainNarrative,
+  clearInsightsNarrativeAfterDelete,
   refreshCrossDomainNarrative,
 } from './insightsService.js';
 
@@ -286,5 +291,35 @@ describe('clearCrossDomainNarrative', () => {
     const eacces = Object.assign(new Error('permission denied'), { code: 'EACCES' });
     unlinkGuarded.mockRejectedValueOnce(eacces);
     await expect(clearCrossDomainNarrative()).rejects.toBe(eacces);
+  });
+});
+
+describe('clearInsightsNarrativeAfterDelete', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('clears narrative.json and purges insights-narrative runs', async () => {
+    unlinkGuarded.mockResolvedValueOnce(undefined);
+    await expect(clearInsightsNarrativeAfterDelete('blood test')).resolves.toBeUndefined();
+    expect(unlinkGuarded).toHaveBeenCalledTimes(1);
+    expect(unlinkGuarded.mock.calls[0][0]).toMatch(/insights[/\\]narrative\.json$/);
+    expect(purgeRunsAfterDelete).toHaveBeenCalledExactlyOnceWith('insights-narrative', 'blood test');
+  });
+
+  it('treats clear failures as best-effort, logs only the error code, and still purges runs', async () => {
+    const eacces = Object.assign(new Error('permission denied: /secret/user/path'), { code: 'EACCES' });
+    unlinkGuarded.mockRejectedValueOnce(eacces);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await expect(clearInsightsNarrativeAfterDelete('blood test')).resolves.toBeUndefined();
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0][0]).toContain('EACCES');
+      expect(errorSpy.mock.calls[0][0]).not.toContain('/secret/user/path');
+      expect(purgeRunsAfterDelete).toHaveBeenCalledExactlyOnceWith('insights-narrative', 'blood test');
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
