@@ -62,6 +62,13 @@ describe('useDraftSlotSave', () => {
     expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ draftId: 'two', body: { b: 2 } }));
   });
 
+  it('renders with no draft version and nothing pending', () => {
+    const { result } = renderHook(() => useDraftSlotSave({
+      work, draftId: undefined, slot: 'finishing', baseRevision: null, save: vi.fn(), onChange: vi.fn(), label: 'Finishing',
+    }));
+    expect(result.current.pending).toBeNull();
+  });
+
   it('reports a save in flight while the request runs', async () => {
     let finish;
     const save = vi.fn(() => new Promise((resolve) => { finish = resolve; }));

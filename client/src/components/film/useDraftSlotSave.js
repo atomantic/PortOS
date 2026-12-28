@@ -130,5 +130,5 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   const retryRef = useRef(retry);
   retryRef.current = retry;
 
-  return { pending: pending?.draftId === draftId ? pending.body : null, inFlight, commit, retry, error };
+  return { pending: pending && pending.draftId === draftId ? pending.body : null, inFlight, commit, retry, error };
 }
