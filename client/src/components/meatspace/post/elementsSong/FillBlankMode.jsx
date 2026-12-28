@@ -5,29 +5,57 @@ import TypedQuizShell from './TypedQuizShell';
 // FILL BLANK MODE (lyrics-specific)
 // =============================================================================
 
+function findChunkForLineIndex(chunks, lineIndex) {
+  for (const chunk of chunks || []) {
+    const [start, end] = chunk.lineRange || [];
+    if (lineIndex >= start && lineIndex <= end) return chunk.id;
+  }
+  return null;
+}
+
+const mapFillBlankResult = r => ({
+  correct: r.correct,
+  expected: r.expected,
+  answered: r.answered,
+  ...(r.chunkId ? { chunkId: r.chunkId } : {}),
+  ...(r.elements?.length ? { elements: r.elements } : {}),
+});
+
 function blankLineElements(line, elementMap) {
   const blankedWords = [];
+  const blankedElements = [];
   const display = line.text.split(/\s+/).map(w => {
     const clean = w.toLowerCase().replace(/[,.\s]/g, '');
     for (const [sym, info] of Object.entries(elementMap)) {
       if (info.name.toLowerCase() === clean && line.elements?.includes(sym)) {
         blankedWords.push(info.name);
+        blankedElements.push(sym);
         return '________';
       }
     }
     return w;
   }).join(' ');
-  return { display, blankedWords };
+  const resultElements = blankedElements.length > 0
+    ? [...new Set(blankedElements)]
+    : [...new Set(line.elements || [])];
+  return { display, blankedWords, resultElements };
 }
 
 export default function FillBlankMode({ item, onBack, onComplete }) {
-  const lines = (item.content?.lines || []).filter(l => l.elements?.length > 0);
+  const chunks = item.content?.chunks || [];
+  const lines = (item.content?.lines || [])
+    .map((line, lineIndex) => ({ ...line, lineIndex, chunkId: findChunkForLineIndex(chunks, lineIndex) }))
+    .filter(l => l.elements?.length > 0);
   const elementMap = item.content?.elementMap || {};
 
-  const session = useTypedQuizSession({ itemId: item.id, mode: 'fill-blank', totalCount: lines.length, onComplete });
+  const session = useTypedQuizSession({
+    itemId: item.id, mode: 'fill-blank', totalCount: lines.length, mapResult: mapFillBlankResult, onComplete,
+  });
 
   const line = session.isDone ? null : lines[session.idx];
-  const { display, blankedWords } = line ? blankLineElements(line, elementMap) : { display: '', blankedWords: [] };
+  const { display, blankedWords, resultElements } = line
+    ? blankLineElements(line, elementMap)
+    : { display: '', blankedWords: [], resultElements: [] };
 
   function check(skipped = false) {
     session.submit((rawAnswer) => {
@@ -37,6 +65,8 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
         correct: expectedWords.every((ew, i) => userWords[i] === ew),
         expected: blankedWords.join(', '),
         answered: skipped ? '' : rawAnswer,
+        chunkId: line.chunkId,
+        elements: resultElements,
       };
     });
   }
@@ -61,7 +91,7 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
       inputHint="Name the blanked elements (comma-separated):"
       inputPlaceholder={`${blankedWords.length} element${blankedWords.length > 1 ? 's' : ''}...`}
       inputAriaLabel="Missing elements"
-      inputClassName="w-full bg-port-bg border border-port-border rounded px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
+      inputClassName="w-full bg-port-bg border border-port-border rounded px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
       nextLabel={session.idx + 1 < lines.length ? 'Next' : 'Finish'}
       onBack={onBack}
       onCheck={check}

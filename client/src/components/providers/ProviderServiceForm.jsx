@@ -9,8 +9,9 @@ import { FormField } from '../ui/FormField';
 import { INPUT_CLASS } from '../apps/constants';
 import { getProviderServiceDefinitions, createProviderService } from '../../services/apiProviders.js';
 import { DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from '../../../../server/lib/aiToolkit/internal/ollamaBacked.js';
-import { SERVICE_SLUG_RE, customOpenAiOrigin } from '../../../../server/lib/serviceDefinitions.js';
+import { SERVICE_SLUG_RE } from '../../../../server/lib/serviceDefinitions.js';
 import { transportsFromDraft } from '../../lib/providerManagement';
+import CustomEndpointTrustControl from './CustomEndpointTrustControl';
 
 /**
  * "Add service" (#7567): definition → plan → credential / endpoint, in that
@@ -197,34 +198,48 @@ export default function ProviderServiceForm({ onClose, onCreated }) {
               </fieldset>
             )}
 
-            {declaredTransports.map(([protocol, baseUrl]) => (
-              <FormField
-                key={protocol}
-                label={`${protocol} endpoint${definition.family === 'api-key' ? '' : ' *'}`}
-                hint={definition.family === 'api-key' ? 'The vendor default — change it only for a self-hosted gateway' : 'Where this install reaches the daemon'}
-              >
-                <input
-                  id={`service-endpoint-${protocol}`}
-                  type="url"
-                  value={baseUrl}
-                  required={definition.family !== 'api-key'}
-                  onChange={(e) => { const value = e.target.value; setDraft((prev) => ({ ...prev, transports: { ...prev.transports, [protocol]: value }, trustCustomEndpoint: false })); }}
-                  className={INPUT_CLASS}
-                  placeholder={DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL}
-                />
-              </FormField>
-            ))}
+            {declaredTransports.map(([protocol, baseUrl]) => {
+              const defaultBaseUrl = definition.transports?.[protocol]?.defaultBaseUrl || null;
+              const isRequired = !defaultBaseUrl;
+              const hint = defaultBaseUrl
+                ? 'The vendor default — change it only for a self-hosted gateway'
+                : definition.family === 'local'
+                  ? 'Where this install reaches the daemon'
+                  : 'Enter the base URL for your custom gateway';
+              const placeholder = definition.family === 'local'
+                ? DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL
+                : (defaultBaseUrl || 'https://api.example.com/v1');
+              return (
+                <FormField
+                  key={protocol}
+                  label={`${protocol} endpoint${isRequired ? ' *' : ''}`}
+                  hint={hint}
+                >
+                  <input
+                    id={`service-endpoint-${protocol}`}
+                    type="url"
+                    value={baseUrl}
+                    required={isRequired}
+                    onChange={(e) => { const value = e.target.value; setDraft((prev) => ({ ...prev, transports: { ...prev.transports, [protocol]: value }, trustCustomEndpoint: false })); }}
+                    className={INPUT_CLASS}
+                    placeholder={placeholder}
+                  />
+                </FormField>
+              );
+            })}
 
             {customEndpoint && (
               <div className="space-y-2">
-                <label htmlFor="trust-custom-endpoint" className="flex items-start gap-2 text-sm">
-                  <input id="trust-custom-endpoint" type="checkbox" checked={draft.trustCustomEndpoint}
-                    disabled={!customOpenAiOrigin(draft.transports.openai)}
-                    onChange={(e) => { const checked = e.target.checked; setDraft((prev) => ({ ...prev, trustCustomEndpoint: checked })); }}
-                    className="accent-port-accent" />
-                  <span>Trust this HTTPS origin with this service's API key. Only choose a host you trust.</span>
-                </label>
-                <Banner tone="info" size="sm">Free is a declared plan, not a provider pricing guarantee. A trusted free connection stays on the selected provider instead of PortOS falling back to paid services. Confirm the model and spending limits with the gateway.</Banner>
+                <CustomEndpointTrustControl
+                  id="trust-custom-endpoint"
+                  endpoint={draft.transports.openai}
+                  checked={draft.trustCustomEndpoint}
+                  onChange={(checked) => setDraft((prev) => ({ ...prev, trustCustomEndpoint: checked }))}
+                  note="Only choose a host you trust."
+                />
+                {draft.plan === 'free' && (
+                  <Banner tone="info" size="sm">Free is a declared plan, not a provider pricing guarantee. A trusted free connection stays on the selected provider instead of PortOS falling back to paid services. Confirm the model and spending limits with the gateway.</Banner>
+                )}
               </div>
             )}
 

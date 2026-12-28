@@ -13,9 +13,9 @@ const RETRY_BUTTON = /^(Retry|Try again|Redo|Regenerate)\b/i;
 const STOP_BUTTON = /^(Stop response|Stop generating|Stop generation|Stop)\b/i;
 export const RETRIED_MARK = 'data-portos-retried';
 // Selectors cover both the legacy Angular chat DOM and the React island rollout (2026-12-08).
-export const COMPOSER_TEXTBOX = /Enter a prompt|Ask Gemini|Describe your image/i;
-export const TOOLS_MENU_BUTTON = /^(Upload & tools|Open input menu)/i;
-export const UPLOAD_FILES_ITEM = /Upload files/i;
+const COMPOSER_TEXTBOX = /Enter a prompt|Ask Gemini|Describe your image/i;
+const TOOLS_MENU_BUTTON = /^(Upload & tools|Open input menu)/i;
+const UPLOAD_FILES_ITEM = /Upload files/i;
 export const MODEL_RESPONSE_SELECTOR = 'model-response, [data-test-id="model-response"], [data-testid="model-response"]';
 export const CHAT_TURN_SELECTOR = `${MODEL_RESPONSE_SELECTOR}, user-query, [data-testid="user-query"], [data-test-id="user-query"]`;
 export const RESPONSE_ACTIONS_SELECTOR = 'message-actions button, [data-testid="chat-response-action-bar"] button, [data-test-id="chat-response-action-bar"] button';
@@ -42,7 +42,7 @@ export function busyExhaustedMessage(err) {
 export const geminiRetryWaitBegan = (wait) => wait.remainingMs === TRANSIENT_RETRY_DELAYS_MS[wait.retry - 1];
 
 /** The tab should stay open after this failure: the user has something to do or see there. */
-export const geminiWebKeepsTab = (err) => ['GEMINI_WEB_CONSENT_REQUIRED', 'PUBLISH_LOGIN_REQUIRED', 'GEMINI_WEB_TIMEOUT', 'GEMINI_WEB_DOWNLOAD_FAILED'].includes(err?.code);
+const geminiWebKeepsTab = (err) => ['GEMINI_WEB_CONSENT_REQUIRED', 'PUBLISH_LOGIN_REQUIRED', 'GEMINI_WEB_TIMEOUT', 'GEMINI_WEB_DOWNLOAD_FAILED'].includes(err?.code);
 
 /**
  * Return the live tab's URL, or null if the tab is closed or unreadable.
@@ -186,7 +186,7 @@ async function pressRetry(page, readLatestResponse) {
 }
 
 /** Press Gemini's Stop button on a hung response when present. Returns true if clicked. */
-export async function pressStopGeneration(page) {
+async function pressStopGeneration(page) {
   const stop = page.getByRole('button', { name: STOP_BUTTON }).filter({ visible: true }).first();
   if (!(await stop.count().catch(() => 0))) return false;
   return stop.click({ timeout: STEP_TIMEOUT_MS }).then(() => true, () => false);

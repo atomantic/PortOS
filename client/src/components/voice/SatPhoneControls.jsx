@@ -179,7 +179,7 @@ function SatPhoneTalkButton({
       aria-label={buttonAriaLabel}
       title={buttonTitle}
       data-hotkey-down={hotkeyDown ? 'true' : 'false'}
-      className="satphone-paddle inline-flex min-h-9 pointer-coarse:min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
+      className="satphone-paddle inline-flex min-h-9 pointer-coarse:min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent"
     >
       <span
         aria-hidden="true"
@@ -256,7 +256,7 @@ function SatPhoneChannelStrip({
             aria-pressed={isActive}
             aria-label={displayName ? `Channel ${number}, ${displayName}` : `Channel ${number}`}
             title={channelTooltip(ch, number, displayName, isActive, Boolean(onTuneChannel))}
-            className={`group relative aspect-square min-h-11 w-full min-w-0 overflow-hidden rounded-lg border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${
+            className={`group relative aspect-square min-h-11 w-full min-w-0 overflow-hidden rounded-lg border transition-all cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent ${
               isActive
                 ? 'border-port-accent ring-1 ring-port-accent shadow-[0_0_10px_-2px_rgb(var(--port-accent)/0.65)]'
                 : 'border-port-border opacity-80 hover:opacity-100 hover:border-port-accent/60'
@@ -365,7 +365,7 @@ export function SatPhoneTelemetry({
               aria-controls={brainExpanded && brainControlsId ? brainControlsId : undefined}
               aria-label={`Voice telemetry: ${llmLine || voiceDisplay}. Open voice brain settings`}
               title={lcdTitle}
-              className="satphone-lcd block w-full min-w-0 rounded-lg border px-2.5 py-1.5 text-left transition-colors cursor-pointer hover:border-port-accent/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
+              className="satphone-lcd block w-full min-w-0 rounded-lg border px-2.5 py-1.5 text-left transition-colors cursor-pointer hover:border-port-accent/80 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent"
             >
               {lcdBody}
             </button>

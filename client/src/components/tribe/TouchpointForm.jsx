@@ -41,7 +41,7 @@ export default function TouchpointForm({ initialNote = '', initialDate, submitLa
         onChange={(event) => setNote(event.target.value)}
         limit={NOTE_LIMIT}
         rows={2}
-        className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text outline-none focus:border-port-accent"
+        className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text outline-hidden focus:border-port-accent"
       />
       <div className="flex flex-wrap items-end gap-2">
         <div className="grid gap-1">
@@ -54,7 +54,7 @@ export default function TouchpointForm({ initialNote = '', initialDate, submitLa
             // An already-stored later day must not block a note-only save.
             max={initialDate > today ? initialDate : today}
             onChange={(event) => setDate(event.target.value)}
-            className="rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text outline-none focus:border-port-accent"
+            className="rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text outline-hidden focus:border-port-accent"
           />
         </div>
         <button type="submit" disabled={saving || !date || tooLong} className="port-btn port-btn-secondary">

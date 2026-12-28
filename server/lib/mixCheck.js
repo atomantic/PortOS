@@ -14,7 +14,7 @@
 import { fftInPlace, fftPlan, hannWindow } from './audioBeatDsp.js';
 import { interpolatedPeak } from './songSynth/songSynthEngine.js';
 
-export const MIX_CHECK_BANDS = Object.freeze([
+const MIX_CHECK_BANDS = Object.freeze([
   ['sub', 20, 60], ['bass', 60, 150], ['upperBass', 150, 300], ['lowMids', 300, 600],
   ['mids', 600, 2000], ['presence', 2000, 5000], ['brilliance', 5000, 10000], ['air', 10000, 20000],
 ]);
@@ -276,7 +276,7 @@ export function measureMix(left, right, sampleRate, { bpm = null, beats = 4, bar
  * Plain notes on a report, each `{ level: 'warn' | 'info', text }`. Every note
  * names its measurement and threshold: these are meter readings, not listening.
  */
-export function mixFindings(report) {
+function mixFindings(report) {
   const notes = [];
   const warn = (text) => notes.push({ level: 'warn', text });
   const info = (text) => notes.push({ level: 'info', text });

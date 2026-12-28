@@ -151,7 +151,7 @@ export function ghRemedy(status, { hostname = null } = {}) {
     case 'rate-limited':
       return 'Wait for the GitHub quota to reset. Signing in again won’t reset the quota.';
     case 'error':
-      return 'gh failed for an unrecognised reason — run `gh api rate_limit` in a terminal to see the full output.';
+      return 'Could not reach GitHub. Check your connection and try again.';
     default:
       return null;
   }

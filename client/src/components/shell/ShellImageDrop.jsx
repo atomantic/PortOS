@@ -220,7 +220,7 @@ export default function ShellImageDrop({ onSend, placement = 'below' }) {
               }}
               rows={2}
               placeholder="What should the agent do with this photo?"
-              className="w-full px-2 py-1.5 bg-port-bg text-white text-xs rounded border border-port-border focus:outline-none focus:border-port-accent placeholder-gray-500 resize-y"
+              className="w-full px-2 py-1.5 bg-port-bg text-white text-xs rounded border border-port-border focus:outline-hidden focus:border-port-accent placeholder-gray-500 resize-y"
             />
           </FormField>
 

@@ -39,8 +39,6 @@ export const CALLER_MODE_POLICIES = Object.freeze({
   'any-text': Object.freeze({ allowedModes: EXECUTION_MODES, requiredModelCapabilities: Object.freeze({}) }),
 });
 
-export const CALLER_MODE_POLICY_IDS = Object.freeze(Object.keys(CALLER_MODE_POLICIES));
-
 const normalizedModes = (modes) => {
   const list = Array.isArray(modes) ? modes.filter((mode) => EXECUTION_MODES.includes(mode)) : [];
   return Object.freeze([...new Set(list)]);

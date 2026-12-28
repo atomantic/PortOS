@@ -17,7 +17,7 @@ import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const VISUAL_DIRECTION_LIMIT = 1200;
 
-const inputClass = 'w-full px-2 py-2 bg-port-bg border border-port-border rounded text-sm text-white focus:outline-none focus:border-port-accent';
+const inputClass = 'w-full px-2 py-2 bg-port-bg border border-port-border rounded text-sm text-white focus:outline-hidden focus:border-port-accent';
 const smallIconButton = 'inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded border border-port-border text-xs text-gray-300 hover:text-white hover:border-port-accent disabled:opacity-50 disabled:cursor-not-allowed';
 const smallButton = 'inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded border border-port-border text-xs text-gray-300 hover:text-white hover:border-port-accent disabled:opacity-50 disabled:cursor-not-allowed';
 

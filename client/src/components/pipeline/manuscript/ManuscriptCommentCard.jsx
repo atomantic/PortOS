@@ -484,7 +484,7 @@ export default function ManuscriptCommentCard({
                   value={draftText}
                   onChange={(e) => setEditDrafts((prev) => ({ ...prev, [i]: e.target.value }))}
                   rows={Math.min(14, Math.max(3, draftText.split('\n').length + 1))}
-                  className="m-2 mt-1 w-[calc(100%-1rem)] px-2 py-1.5 bg-port-bg border border-port-border rounded text-[12px] text-gray-100 font-mono resize-y focus:border-port-accent/50 focus:outline-none"
+                  className="m-2 mt-1 w-[calc(100%-1rem)] px-2 py-1.5 bg-port-bg border border-port-border rounded text-[12px] text-gray-100 font-mono resize-y focus:border-port-accent/50 focus:outline-hidden"
                 />
               </div>
             );
@@ -505,7 +505,7 @@ export default function ManuscriptCommentCard({
             value={manualText}
             onChange={(e) => setManualText(e.target.value)}
             rows={Math.min(14, Math.max(3, manualText.split('\n').length + 1))}
-            className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded text-[12px] text-gray-100 font-mono resize-y focus:border-port-accent/50 focus:outline-none"
+            className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded text-[12px] text-gray-100 font-mono resize-y focus:border-port-accent/50 focus:outline-hidden"
           />
           <div className="flex items-center gap-2">
             <button

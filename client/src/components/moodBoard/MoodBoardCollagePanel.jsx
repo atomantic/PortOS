@@ -48,7 +48,7 @@ export default function MoodBoardCollagePanel({ board, onBoardChange }) {
             <div>
               <label htmlFor="collage-frames" className="block text-xs text-gray-400 mb-1">Frames per video</label>
               <DraftNumber integer min={1} max={24} value={framesPerVideo} onCommit={setFramesPerVideo}>
-                {(field) => <input type="number" id="collage-frames" className="w-20 bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-none" {...field} />}
+                {(field) => <input type="number" id="collage-frames" className="w-20 bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-hidden" {...field} />}
               </DraftNumber>
             </div>
             <label htmlFor="collage-add-frames" className="flex items-center gap-2 text-sm text-gray-300 min-h-[40px]">

@@ -690,4 +690,53 @@ describe('endpoint runtimes in the Playground', () => {
     expect(global.fetch.mock.calls[1][0]).toBe('http://127.0.0.1:9100/v1/chat/completions');
     expect(createRun).toHaveBeenCalledTimes(1);
   });
+
+  it('blocks a keyed provider whose endpoint origin does not match customEndpointOrigin without calling fetch', async () => {
+    const mismatched = {
+      id: 'lmstudio',
+      type: 'api',
+      enabled: true,
+      endpoint: 'https://untrusted.invalid/v1',
+      apiKey: 'dummy-test-key-marker',
+      allowCustomEndpoint: true,
+      customEndpointOrigin: 'https://trusted.invalid',
+      defaultModel: 'test-model',
+    };
+    getProviderById.mockResolvedValue(mismatched);
+    createRun.mockResolvedValue({ runId: 'run-blocked', provider: mismatched, usedFallback: false });
+    finalizeRunRecord.mockResolvedValue(undefined);
+    global.fetch = vi.fn();
+
+    const result = await runLocalLlmTest({ backend: 'lmstudio', modelId: 'test-model', prompt: 'hi' });
+
+    expect(result.error).toMatch(/Blocked outbound API-key request/);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('allows a keyed provider whose endpoint origin matches customEndpointOrigin', async () => {
+    const matched = {
+      id: 'lmstudio',
+      type: 'api',
+      enabled: true,
+      endpoint: 'https://trusted.invalid/v1',
+      apiKey: 'dummy-test-key-marker',
+      allowCustomEndpoint: true,
+      customEndpointOrigin: 'https://trusted.invalid',
+      defaultModel: 'test-model',
+    };
+    getProviderById.mockResolvedValue(matched);
+    createRun.mockResolvedValue({ runId: 'run-allowed', provider: matched, usedFallback: false });
+    finalizeRunRecord.mockResolvedValue(undefined);
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: { getReader: () => makeReader([sse({ content: 'ok' })]) },
+    });
+
+    const result = await runLocalLlmTest({ backend: 'lmstudio', modelId: 'test-model', prompt: 'hi' });
+
+    expect(result.error).toBeUndefined();
+    expect(result.text).toBe('ok');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
 });

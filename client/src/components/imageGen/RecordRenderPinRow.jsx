@@ -3,7 +3,7 @@ import {
   IMAGE_PIN_MODES, RENDER_TARGET_BACKEND_AUTO, modeLabel,
 } from '../../lib/imageGenBackends';
 
-const FIELD = 'w-full max-w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+const FIELD = 'w-full max-w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
 // Per-record render pin editor (#3231 Phase 3) — one row pinning a record's
 // default image backend and the model that backend renders on. Mirrors the

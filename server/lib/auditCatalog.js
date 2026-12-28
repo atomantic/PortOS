@@ -412,7 +412,7 @@ export function applyAuditModeWrapper(promptTemplate, modeInstructions) {
 // read ONE list and a value cannot be settable yet silently absent from the
 // prompt. Absent = default.
 export const DEPFREE_MODES = ['default', 'heavy', 'extreme'];
-export const DEFAULT_DEPFREE_MODE = 'default';
+const DEFAULT_DEPFREE_MODE = 'default';
 
 // One block per DEPFREE_MODES entry: where the "Acceptable" line sits for the
 // dependency-freedom audit. Keyed by the same list the sanitizer allowlists, so

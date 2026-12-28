@@ -31,7 +31,7 @@ export const DECISION_ENGINE_ALL_IDS = DECISION_CLASSIFIER_ENGINE_IDS;
 export const DECISION_ENGINE_IDS = Object.freeze(DECISION_ENGINE_ALL_IDS.filter((id) => id !== DECISION_ENGINE_EMBEDDING_HEAD));
 
 /** `auto` follows each decision's profile; an engine id makes that engine the only one tried. */
-export const DECISION_ENGINE_AUTO = 'auto';
+const DECISION_ENGINE_AUTO = 'auto';
 export const DECISION_ENGINE_PINS = Object.freeze([DECISION_ENGINE_AUTO, ...DECISION_ENGINE_IDS]);
 
 /**
@@ -57,7 +57,7 @@ export const LAYA_DECISION_MIN_MARGIN = 0.5;
  *              documents; an abstention or an engine that cannot run changes nothing.
  */
 export const OWN_TEXT_DECISION_MODES = Object.freeze(['disabled', 'shadow', 'prefer']);
-export const OWN_TEXT_DECISION_DEFAULT_MODE = 'shadow';
+const OWN_TEXT_DECISION_DEFAULT_MODE = 'shadow';
 
 /** The decisions whose mode the operator sets. */
 export const OWN_TEXT_MODE_DECISION_IDS = Object.freeze(['brain-destination', 'importer-content-type', 'agent-failure-class', 'post-item-validity']);

@@ -284,7 +284,7 @@ export default function PostHistory({ onBack }) {
                   {...clickableProps(open)}
                   aria-label={`Session ${s.date}, score ${s.score}. Open details.`}
                   onClick={open}
-                  className="border-b border-port-border/50 hover:bg-port-bg/50 cursor-pointer focus:outline-none focus:ring-2 focus:ring-port-accent focus:ring-inset"
+                  className="border-b border-port-border/50 hover:bg-port-bg/50 cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-port-accent focus:ring-inset"
                 >
                   <td className="px-4 py-2 text-gray-500">
                     <ChevronRight size={14} />

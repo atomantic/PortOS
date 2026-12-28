@@ -56,7 +56,7 @@ export default function PostDrillGeneralTab({
               type="time"
               value={reminderTime}
               onChange={e => onChangeReminderTime(e.target.value)}
-              className="bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-port-text focus:border-port-accent focus:outline-none"
+              className="bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-port-text focus:border-port-accent focus:outline-hidden"
             />
           </div>
         )}
@@ -88,7 +88,7 @@ export default function PostDrillGeneralTab({
                 value={goals[def.key] ?? ''}
                 onChange={e => onSetGoalField(def.key, e.target.value)}
                 placeholder="—"
-                className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-port-text placeholder-port-text-muted focus:border-port-accent focus:outline-none"
+                className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-port-text placeholder-port-text-muted focus:border-port-accent focus:outline-hidden"
               />
             </div>
           ))}

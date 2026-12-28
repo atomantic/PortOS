@@ -64,7 +64,7 @@ export default function KeyframePanel({
                   value={kf.index}
                   onChange={(e) => onUpdateKeyframe(i, { index: e.target.value === '' ? '' : Number(e.target.value) })}
                   aria-label={`Keyframe ${i + 1} frame index`}
-                  className="w-16 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-port-accent"
+                  className="w-16 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:outline-hidden focus:border-port-accent"
                 />
               </div>
               <button

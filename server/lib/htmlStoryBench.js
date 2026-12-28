@@ -19,7 +19,7 @@ Options, in the words you must use for window.__MUSIC_CHOICE__:
 Set window.__MUSIC_CHOICE__ to an array of the ids you actually used, before playback, for example window.__MUSIC_CHOICE__ = ['web-audio']. Whatever you chose, renderAudio() must return that same finished soundtrack, and playback must play that buffer. The film has to run offline in a sandboxed iframe: no network, no second file, no live synthesis service.`;
 
 /** Production contract. Last Resort v3 and later offer music tools. The default requires in-document synthesis. */
-export function htmlStoryContract({ durationSec = 50, musicChoice = false } = {}) {
+function htmlStoryContract({ durationSec = 50, musicChoice = false } = {}) {
   const frames = durationSec * 30;
   const samples = durationSec * 48_000;
   const synthesis = musicChoice
@@ -265,8 +265,8 @@ const HTML_STORY_BASELINE_V4 = 'story-baseline-v4';
 const HTML_STORY_BASELINE_V5 = 'story-baseline-v5';
 const HTML_STORY_BASELINE_V6 = 'story-baseline-v6';
 const HTML_STORY_BASELINE_V7 = 'story-baseline-v7';
-export const HTML_STORY_LAST_RESORT_VARIATIONS_V1 = 'story-last-resort-variations';
-export const HTML_STORY_LAST_RESORT_VARIATIONS_V2 = 'story-last-resort-variations-v2';
+const HTML_STORY_LAST_RESORT_VARIATIONS_V1 = 'story-last-resort-variations';
+const HTML_STORY_LAST_RESORT_VARIATIONS_V2 = 'story-last-resort-variations-v2';
 const HTML_STORY_LAST_RESORT_VARIATIONS_V3 = 'story-last-resort-variations-v3';
 const HTML_STORY_LAST_RESORT_VARIATIONS_V4 = 'story-last-resort-variations-v4';
 const HTML_STORY_LAST_RESORT_VARIATIONS_V5 = 'story-last-resort-variations-v5';

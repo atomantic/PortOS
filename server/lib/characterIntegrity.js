@@ -55,7 +55,7 @@ const DIMENSION_ID_SET = new Set(INTEGRITY_DIMENSION_IDS);
  * difference is that a human/model judges whether the pressure is meaningful,
  * where a blank-count would just call every hermit incomplete.
  */
-export const INTEGRITY_FIELDS = Object.freeze([...CHARACTER_FRAMEWORK_TEXT_FIELDS, 'psychology']);
+const INTEGRITY_FIELDS = Object.freeze([...CHARACTER_FRAMEWORK_TEXT_FIELDS, 'psychology']);
 
 /** Fields each depth actually asks for. `explained` asks for none. */
 const DEPTH_FIELDS = Object.freeze({
@@ -260,7 +260,7 @@ export function buildCastIntegrityReport(characters, { characterIds = null } = {
  * pointing anywhere else is dropped rather than rendered — the report must not
  * be able to invent a field the editor has no input for.
  */
-export const INTEGRITY_FIELD_PATHS = Object.freeze([
+const INTEGRITY_FIELD_PATHS = Object.freeze([
   ...INTEGRITY_FIELDS,
   'relationshipLinks',
   'psychology.theoryOfControl',

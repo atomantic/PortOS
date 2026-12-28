@@ -129,7 +129,7 @@ export default function Metronome({ tempo = null, score = '', countInBars = 1 })
             value={bpm}
             onChange={(e) => onBpmChange(e.target.value)}
             onBlur={() => onBpmChange(bpm)}
-            className="w-24 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-none"
+            className="w-24 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-hidden"
           />
         </div>
         <label htmlFor="metronome-countin" className="flex items-center gap-2 text-xs text-gray-400 pb-2 cursor-pointer">

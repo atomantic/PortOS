@@ -92,7 +92,7 @@ function ConversationList({ conversations, totalCount, selectedKey, onSelect, qu
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
             placeholder="Search title, handle, summary…"
-            className="w-full rounded border border-port-border bg-port-bg py-2 pl-8 pr-3 text-sm text-white placeholder:text-gray-600 outline-none focus:border-port-accent"
+            className="w-full rounded border border-port-border bg-port-bg py-2 pl-8 pr-3 text-sm text-white placeholder:text-gray-600 outline-hidden focus:border-port-accent"
           />
         </div>
       </div>

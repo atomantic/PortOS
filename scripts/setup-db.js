@@ -17,8 +17,7 @@ import { parseEnvFile } from './lib/envFile.js';
 import databaseSettings from './lib/databaseSettings.cjs';
 import { resolveBashBinary } from '../server/lib/bashResolver.js';
 
-const __dirname = import.meta.dirname;
-const rootDir = join(__dirname, '..');
+const rootDir = join(import.meta.dirname, '..');
 
 const envFile = parseEnvFile(join(rootDir, '.env'));
 const settings = databaseSettings.resolveDatabaseSettings({ env: process.env, saved: envFile });

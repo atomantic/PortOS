@@ -111,8 +111,8 @@ export const SUMMARY_MAX_CHARS = 240;
 /** Per-string payload cap; the containing object gets `truncated: true`. */
 export const PAYLOAD_STRING_MAX_CHARS = 4096;
 /** Retention bounds. BOTH hold: no more rows than this, nothing older than this. */
-export const DEFAULT_MAX_ROWS = 20_000;
-export const DEFAULT_MAX_AGE_DAYS = 90;
+const DEFAULT_MAX_ROWS = 20_000;
+const DEFAULT_MAX_AGE_DAYS = 90;
 
 /** List clamps — an unbounded read of an operator log is never what a caller wants. */
 export const MAX_LIST_LIMIT = 500;

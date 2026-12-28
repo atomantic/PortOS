@@ -785,7 +785,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
                   onChange={(e) => setNewCategoryName(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') addCategory(); }}
                   placeholder="colonies, factions, species"
-                  className="w-44 bg-port-bg border border-port-border rounded px-2 py-2 text-white text-sm focus:outline-none focus:border-port-accent"
+                  className="w-44 bg-port-bg border border-port-border rounded px-2 py-2 text-white text-sm focus:outline-hidden focus:border-port-accent"
                   maxLength={WORLD_CATEGORY_KEY_MAX}
                 />
                 <button

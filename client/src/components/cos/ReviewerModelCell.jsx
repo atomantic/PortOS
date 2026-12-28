@@ -34,7 +34,7 @@ export const renderPinSelect = ({ disabled, selectId, value, options, onChange, 
     onChange={(e) => onChange(e.target.value)}
     aria-label={ariaLabel}
     title={title}
-    className={`w-full min-w-0 ${maxWidthClass} px-1.5 py-0.5 text-[11px] font-mono rounded border bg-port-bg min-h-[28px] disabled:opacity-40 focus:outline-none focus:border-port-accent ${value
+    className={`w-full min-w-0 ${maxWidthClass} px-1.5 py-0.5 text-[11px] font-mono rounded border bg-port-bg min-h-[28px] disabled:opacity-40 focus:outline-hidden focus:border-port-accent ${value
       ? setClass
       : 'text-gray-500 border-port-border/60'}`}
   >
@@ -145,7 +145,7 @@ export default function ReviewerModelCell({
             : (defaultModel
               ? `${subject} uses ${defaultModel} by default. Type an id to pin one.`
               : (emptyHint || `${subject} uses its own default model. Type an id to pin one.`)))}
-        className={`w-full min-w-0 max-w-[190px] px-1.5 py-0.5 text-[11px] font-mono rounded border bg-port-bg min-h-[28px] disabled:opacity-40 focus:outline-none focus:border-port-accent ${value
+        className={`w-full min-w-0 max-w-[190px] px-1.5 py-0.5 text-[11px] font-mono rounded border bg-port-bg min-h-[28px] disabled:opacity-40 focus:outline-hidden focus:border-port-accent ${value
           ? 'text-port-accent border-port-accent/50'
           : 'text-gray-500 border-port-border/60'}`}
       />

@@ -21,13 +21,6 @@ import { getHfCacheRoot } from './hfCache.js';
 import { PATHS } from './paths.js';
 import { slotstreamCacheDir } from './slotstreamModels.js';
 
-export const MODEL_ROOT_KINDS = Object.freeze({
-  'hf-hub': 'The shared Hugging Face hub cache: the one place downloaded weights belong.',
-  'local-dir': 'A runtime-owned or hand-placed weights directory outside the hub cache.',
-  'derived-cache': 'Regenerable artifacts converted from hub weights.',
-  'legacy-runtime': 'Leftovers of a retired runtime that nothing in PortOS reads.',
-});
-
 const portosHome = () => join(homedir(), '.portos');
 
 // `managed` marks a layout PortOS (or the runtime it supervises) writes itself; a

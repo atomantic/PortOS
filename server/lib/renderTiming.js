@@ -34,7 +34,7 @@ export function renderTimingFields(startedAtMs, nowMs = Date.now()) {
  * @param {object} record
  * @returns {object} A copy without `renderMs`/`renderStartedAt`/`renderCompletedAt`.
  */
-export function omitRenderTiming(record) {
+function omitRenderTiming(record) {
   const { renderMs, renderStartedAt, renderCompletedAt, ...rest } = record;
   return rest;
 }
@@ -50,7 +50,7 @@ export function omitHostedDeletedStamps(record) {
 }
 
 // Provider-side identity of ONE render (Runway task, fal.ai/Topaz request, Gemini chat) and the stamp that its hosted copy was deleted; never shared by a derived record.
-export const HOSTED_PROVIDER_ID_FIELDS = [
+const HOSTED_PROVIDER_ID_FIELDS = [
   'runwayTaskId', 'runwayDeletedAt', 'falRequestId', 'falDeletedAt', 'topazRequestId', 'geminiChatUrl',
 ];
 

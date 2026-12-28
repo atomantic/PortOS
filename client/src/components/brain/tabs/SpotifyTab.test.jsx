@@ -298,3 +298,10 @@ it('search shows only matching tracks, capped, and keeps the preview for a name-
   expect(screen.getByText('By artist')).toBeInTheDocument();
   expect(screen.queryByText('Needle 1')).not.toBeInTheDocument();
 });
+
+it('associates the Spotify interval label with #spotify-interval and shows helper text', async () => {
+  render(<MemoryRouter><SpotifyTab /></MemoryRouter>);
+  const input = await screen.findByLabelText('Sync interval (minutes)');
+  expect(input).toHaveAttribute('id', 'spotify-interval');
+  expect(screen.getByText(/Regular syncs capture plays while they are still available from Spotify/)).toBeInTheDocument();
+});

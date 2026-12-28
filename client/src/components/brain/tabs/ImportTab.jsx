@@ -514,7 +514,7 @@ function StepReview({ preview, isZip, fileMeta, tagsInput, setTagsInput, skipEmp
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
               placeholder="chatgpt-import, archive"
-              className="w-full px-3 py-2 bg-port-card border border-port-border rounded text-sm text-white focus:outline-none focus:border-port-accent min-h-[40px]"
+              className="w-full px-3 py-2 bg-port-card border border-port-border rounded text-sm text-white focus:outline-hidden focus:border-port-accent min-h-[40px]"
             />
             <p className="text-xs text-gray-500 mt-1">
               Comma-separated. Each conversation gets these tags so you can filter on them later in Memory.

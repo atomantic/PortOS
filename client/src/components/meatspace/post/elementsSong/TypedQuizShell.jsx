@@ -62,7 +62,7 @@ export default function TypedQuizShell({
           <div className={`bg-port-card border border-port-border rounded-lg ${cardClassName}`}>
             {prompt}
 
-            <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none">
+            <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="outline-hidden">
               {showResult && (verdictExtra ? (
                 <div className="space-y-2 mt-4">
                   <div className={`${verdictClassName} ${showResult === 'correct' ? 'text-port-success' : 'text-port-error'}`}>

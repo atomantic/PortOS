@@ -147,7 +147,7 @@ export default function MoodBoardAddPanel({ id, items, onItemAdded }) {
               value={imageUrl}
               placeholder="https://…, data:image/…, or /data/images/…"
               onChange={(e) => setImageUrl(e.target.value)}
-              className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-none"
+              className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-hidden"
             />
           </div>
         ) : (
@@ -159,7 +159,7 @@ export default function MoodBoardAddPanel({ id, items, onItemAdded }) {
               limit={ITEM_TEXT_LIMIT}
               rows={2}
               onChange={(e) => setText(e.target.value)}
-              className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-none resize-y"
+              className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-hidden resize-y"
             />
           </div>
         )}
@@ -172,7 +172,7 @@ export default function MoodBoardAddPanel({ id, items, onItemAdded }) {
               value={caption}
               maxLength={10000}
               onChange={(e) => setCaption(e.target.value)}
-              className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-none"
+              className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-hidden"
             />
           </div>
           <div>
@@ -184,7 +184,7 @@ export default function MoodBoardAddPanel({ id, items, onItemAdded }) {
               maxLength={2048}
               placeholder="where it came from"
               onChange={(e) => setSource(e.target.value)}
-              className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-none"
+              className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-white text-sm focus:border-port-accent outline-hidden"
             />
           </div>
         </div>

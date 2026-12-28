@@ -218,8 +218,8 @@ export function parseZip() {
 export const MAX_ZIP_MEMBER_BYTES = 100 * 1024 * 1024;
 
 // Buffered JSON expands further when parsed; keep the archive budget modest.
-export const MAX_ZIP_TOTAL_BYTES = 256 * 1024 * 1024;
-export const MAX_ZIP_ENTRIES = 10000;
+const MAX_ZIP_TOTAL_BYTES = 256 * 1024 * 1024;
+const MAX_ZIP_ENTRIES = 10000;
 
 /** Share one budget across every selected member of an import. */
 export function createZipBudget({ maxTotalBytes = MAX_ZIP_TOTAL_BYTES, maxEntries = MAX_ZIP_ENTRIES } = {}) {

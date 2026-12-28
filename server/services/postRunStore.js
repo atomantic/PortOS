@@ -146,7 +146,7 @@ function scoredTaskAttempt(sessionId, task, position) {
   };
 }
 
-export function scoredSessionRun(session) {
+function scoredSessionRun(session) {
   return {
     id: session.id,
     mode: 'test',

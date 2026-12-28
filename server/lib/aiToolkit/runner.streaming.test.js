@@ -726,4 +726,53 @@ it('bounds a run whose provider-readiness hook never resolves (fetch never reach
     const persisted = await readFile(join(dataDir, 'runs', 'run-stopped-reasoning', 'output.txt'), 'utf-8');
     expect(persisted).toBe('deliberating at length');
   });
+
+  it('blocks a keyless api provider pointed at a cloud-metadata endpoint before opening a stream', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const fetch = stubStreamingFetch();
+    const ensureProviderReady = vi.fn(async () => ({ success: true }));
+    const runner = createRunnerService({ dataDir, hooks: { ensureProviderReady } });
+    const { promise, resolve } = Promise.withResolvers();
+
+    await runner.executeApiRun({
+      runId: 'run-keyless-imds',
+      provider: runReady({ id: 'keyless-imds', endpoint: 'http://169.254.169.254/latest/meta-data', apiKey: '' }),
+      model: 'test-model',
+      prompt: 'hi',
+      workspacePath: process.cwd(),
+      screenshots: [],
+      onComplete: resolve,
+    });
+
+    const result = await promise;
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('Endpoint blocked');
+    expect(result.error).toContain('cloud-metadata endpoint blocked');
+    expect(ensureProviderReady).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('allows a keyless api provider pointed at a custom https endpoint without allowCustomEndpoint', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const fetch = stubStreamingFetch();
+    const runner = createRunnerService({ dataDir, hooks: { ensureProviderReady: async () => ({ success: true }) } });
+    const { promise, resolve } = Promise.withResolvers();
+
+    await runner.executeApiRun({
+      runId: 'run-keyless-custom',
+      provider: runReady({ id: 'keyless-custom', endpoint: 'https://custom-llm.example.com/v1', apiKey: '' }),
+      model: 'test-model',
+      prompt: 'hi',
+      workspacePath: process.cwd(),
+      screenshots: [],
+      onComplete: resolve,
+    });
+
+    const result = await promise;
+    expect(result.success).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toBe('https://custom-llm.example.com/v1/chat/completions');
+  });
 });

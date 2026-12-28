@@ -367,7 +367,7 @@ export default function Review() {
               onChange={(e) => setNewTodo(e.target.value)}
               aria-label="Quick add action"
               placeholder="Quick add action..."
-              className="flex-1 bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
+              className="flex-1 bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent"
             />
             <button
               type="submit"

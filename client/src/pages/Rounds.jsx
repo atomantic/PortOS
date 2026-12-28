@@ -119,7 +119,7 @@ export default function Rounds() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. 500 Miles"
-            className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none"
+            className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden"
           />
         </div>
         <div className="flex-1">
@@ -130,7 +130,7 @@ export default function Rounds() {
             value={artist}
             onChange={(e) => setArtist(e.target.value)}
             placeholder="e.g. Peter, Paul and Mary"
-            className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none"
+            className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden"
           />
         </div>
         <div className="flex gap-2">

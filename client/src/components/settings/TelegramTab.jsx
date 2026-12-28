@@ -239,7 +239,7 @@ export function TelegramTab() {
                   type={tgShowToken ? 'text' : 'password'}
                   value={tgToken}
                   onChange={e => set('token', e.target.value)}
-                  className="flex-1 min-w-0 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+                  className="flex-1 min-w-0 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent"
                   placeholder={tgStatus?.hasToken ? '••••••••••• (configured)' : 'Paste bot token from @BotFather'}
                 />
                 <button
@@ -259,7 +259,7 @@ export function TelegramTab() {
                 type="text"
                 value={tgChatId}
                 onChange={e => set('chatId', e.target.value)}
-                className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+                className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent"
                 placeholder="Message your bot /start to get your chat ID"
               />
             </div>

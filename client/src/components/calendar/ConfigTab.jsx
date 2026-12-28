@@ -202,14 +202,14 @@ export default function ConfigTab({ accounts, setAccounts }) {
                 value={form.name}
                 onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
                 placeholder="e.g. Work Calendar"
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent"
               />
             </FormField>
             <FormField label="Type">
               <select
                 value={form.type}
                 onChange={(e) => setForm(f => ({ ...f, type: e.target.value }))}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white focus:outline-none focus:border-port-accent"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white focus:outline-hidden focus:border-port-accent"
               >
                 <option value="outlook-calendar">Outlook Calendar (API)</option>
                 <option value="google-calendar">Google Calendar (MCP Push)</option>
@@ -221,7 +221,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
                 value={form.email}
                 onChange={(e) => setForm(f => ({ ...f, email: e.target.value }))}
                 placeholder="user@example.com"
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
+                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent"
               />
             </FormField>
             <div className="flex gap-2">

@@ -49,7 +49,7 @@ function BlenderShotList({ projectId, state, selectedId, onSelect, noteDrafts = 
               ref={(node) => { if (node) rows.current.set(shot.id, node); else rows.current.delete(shot.id); }}
               aria-pressed={selected}
               onClick={() => onSelect(shot.id)}
-              className={`flex min-h-[44px] w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left hover:bg-port-bg focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent ${selected ? 'bg-port-accent/10' : ''}`}
+              className={`flex min-h-[44px] w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left hover:bg-port-bg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent ${selected ? 'bg-port-accent/10' : ''}`}
             >
               <ShotThumb src={thumb ? musicVideoBlenderMediaUrl(projectId, thumb) : null} />
               <span className="min-w-0 flex-1 space-y-0.5">

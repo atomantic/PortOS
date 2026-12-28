@@ -20,7 +20,7 @@ export default function RunwayVideoSettings({
           id="runway-video-model"
           value={runwayModel?.id || clip.modelId}
           onChange={(e) => setClip({ modelId: e.target.value })}
-          className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+          className="w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent"
         >
           {!runwayCatalog.videoModels.some((m) => m.id === runwayModel?.id) && <option value={runwayModel?.id || clip.modelId}>{runwayModel?.label || clip.modelId} (unavailable)</option>}
           {runwayCatalog.videoModels.map((m) => (

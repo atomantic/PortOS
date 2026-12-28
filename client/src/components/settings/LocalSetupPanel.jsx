@@ -184,7 +184,7 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
           value={draftPath}
           onChange={(e) => handleDraftChange(e.target.value)}
           onBlur={() => commitDraft(draftPath)}
-          className="flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
+          className="flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent"
           placeholder="/usr/local/bin/python3"
         />
         <button

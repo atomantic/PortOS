@@ -174,7 +174,7 @@ export default function MoodBoardReferenceStrip({
                   value={effectiveId}
                   title={boards.find((b) => b.id === effectiveId)?.name || ''}
                   onChange={(e) => handleSelect(e.target.value)}
-                  className="min-w-[min(100%,12rem)] max-w-full flex-1 basis-[12rem] bg-port-card border border-port-border rounded px-2 py-1 text-[12px] text-white focus:outline-none focus:border-port-accent"
+                  className="min-w-[min(100%,12rem)] max-w-full flex-1 basis-[12rem] bg-port-card border border-port-border rounded px-2 py-1 text-[12px] text-white focus:outline-hidden focus:border-port-accent"
                 >
                   {controlled && <option value="">— no board linked —</option>}
                   {boards.map((b) => (

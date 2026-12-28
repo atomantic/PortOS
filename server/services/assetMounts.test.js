@@ -45,7 +45,7 @@ vi.mock('./instances.js', async () => ({
   getPeers: async () => peers,
 }));
 
-const { ASSET_DIR_ROUTES, ASSET_MOUNTS, isClientPage, mountAssetRoutes, mountClientDist } = await import('./assetMounts.js');
+const { __ASSET_DIR_ROUTESForTests, ASSET_MOUNTS, isClientPage, mountAssetRoutes, mountClientDist } = await import('./assetMounts.js');
 
 // Stand-in for the SPA fallback `server/index.js` installs after the asset
 // mounts — same extension guard, so the test exercises the real interaction
@@ -633,7 +633,7 @@ describe('ASSET_MOUNTS', () => {
     // added to `ASSET_DIRS` alone is never mounted and nothing else notices —
     // the asset just 404s. (The reverse fails loudly: a prefix with no dir
     // throws at boot.)
-    expect([...ASSET_DIR_ROUTES].sort()).toEqual([...ASSET_MOUNTS.map((m) => m.route)].sort());
+    expect([...__ASSET_DIR_ROUTESForTests].sort()).toEqual([...ASSET_MOUNTS.map((m) => m.route)].sort());
     expect(ASSET_MOUNTS.every(({ dir }) => typeof dir === 'function')).toBe(true);
   });
 });

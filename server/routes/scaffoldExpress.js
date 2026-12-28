@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite } from '../lib/fileUtils.js';
-import { CORS_SNIPPET } from '../lib/scaffoldSnippets.js';
+import { CORS_SNIPPET, EXPRESS_RANGE } from '../lib/scaffoldSnippets.js';
 
 export async function scaffoldExpress(repoPath, dirName, apiPort, addStep) {
   const pkg = {
@@ -13,7 +13,7 @@ export async function scaffoldExpress(repoPath, dirName, apiPort, addStep) {
       start: 'node index.js'
     },
     dependencies: {
-      express: '^4.21.2'
+      express: EXPRESS_RANGE
     }
   };
   await atomicWrite(join(repoPath, 'package.json'), pkg);

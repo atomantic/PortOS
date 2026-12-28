@@ -27,7 +27,7 @@ import {
 import { updateUniverse, patchUniverseCanonEntry } from '../../services/apiUniverseBuilder.js';
 import { useStoryStepRun } from './useStoryStepRuns.jsx';
 
-const FIELD_INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded px-3 py-1.5 text-sm text-gray-200 focus:border-port-accent focus:outline-none';
+const FIELD_INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded px-3 py-1.5 text-sm text-gray-200 focus:border-port-accent focus:outline-hidden';
 
 // Static read-only display by default. Passing `onCommit` (only while the step is
 // unlocked) swaps in a buffered input that commits on blur, so a small fix needs
@@ -210,7 +210,7 @@ function CharacterDescriptionField({ character, universeId, onUniverseUpdate }) 
         id={id} rows={2}
         value={draft.value} onChange={draft.onChange} onBlur={draft.onBlur}
         placeholder={fallback || 'Describe their appearance to enable a preview'}
-        className="w-full bg-port-card border border-port-border rounded px-2 py-1 text-xs text-gray-300 focus:border-port-accent focus:outline-none"
+        className="w-full bg-port-card border border-port-border rounded px-2 py-1 text-xs text-gray-300 focus:border-port-accent focus:outline-hidden"
       />
     </div>
   );

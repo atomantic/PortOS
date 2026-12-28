@@ -72,12 +72,12 @@ export const NVIDIA_SMI_QUERY_ARGS = Object.freeze([
   '--format=csv,noheader,nounits',
 ]);
 
-export const NVIDIA_SMI_UTILIZATION_QUERY_ARGS = Object.freeze([
+const NVIDIA_SMI_UTILIZATION_QUERY_ARGS = Object.freeze([
   '--query-gpu=name,utilization.gpu,memory.used,memory.total',
   '--format=csv,noheader,nounits',
 ]);
 
-export function parseNvidiaSmiUtilization(stdout) {
+function parseNvidiaSmiUtilization(stdout) {
   return String(stdout ?? '').split(/\r?\n/).flatMap((raw) => {
     const [name, utilization, memoryUsed, memoryTotal] = raw.trim().split(',').map((cell) => cell.trim());
     if (!name) return [];
@@ -289,7 +289,7 @@ export function resetCudaComputeCapabilityCache() {
 
 let cachedUtilization = null;
 let utilizationExpiresAt = 0;
-export const CUDA_UTILIZATION_TTL_MS = 4000;
+const CUDA_UTILIZATION_TTL_MS = 4000;
 
 export async function getCudaUtilization({ refresh = false, now = Date.now, ...probeOpts } = {}) {
   if (!refresh && cachedUtilization && now() < utilizationExpiresAt) return cachedUtilization;

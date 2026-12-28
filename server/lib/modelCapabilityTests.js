@@ -30,7 +30,7 @@ import {
 } from './post/postRhetoric.js';
 
 /** Verdicts every scorer returns. `partial` is real evidence, not a soft fail. */
-export const TEST_VERDICTS = Object.freeze(['passed', 'partial', 'failed']);
+const TEST_VERDICTS = Object.freeze(['passed', 'partial', 'failed']);
 
 /**
  * The prompt each generative test sends, verbatim.

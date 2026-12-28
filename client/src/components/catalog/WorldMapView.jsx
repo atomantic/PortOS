@@ -187,7 +187,7 @@ export default function WorldMap({ world, places, selected = '', drawing = null,
         ref={svgRef}
         tabIndex={0}
         viewBox={`${view.cx - viewW / 2} ${view.cz - viewH / 2} ${viewW} ${viewH}`}
-        className="block w-full touch-none select-none rounded-lg border border-port-border bg-[#20241f] focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
+        className="block w-full touch-none select-none rounded-lg border border-port-border bg-[#20241f] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent"
         style={{ aspectRatio: '1 / 1', maxHeight: '70vh' }}
         role="application"
         aria-label="World map, north is up"

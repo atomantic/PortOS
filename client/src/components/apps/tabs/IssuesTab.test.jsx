@@ -1221,3 +1221,31 @@ it('tracks assigned GitHub issues explicitly and links to the resulting Brain li
   await act(async () => finish({ created: 1, updated: 0, possiblyTruncated: false }));
   expect(button.disabled).toBe(false);
 });
+
+it('shows an inline error and Retry button inside IssueRunSettingsBar when provider loading fails', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    getProviders.mockRejectedValueOnce(new Error('Providers unreachable'));
+    await renderTab({ open: true });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Could not load AI providers/);
+    expect(alert).toHaveTextContent(/Providers unreachable/);
+
+    getProviders.mockResolvedValueOnce({
+      activeProvider: 'claude',
+      providers: [
+        {
+          id: 'claude', name: 'Claude Code TUI', type: 'cli', command: 'claude', enabled: true,
+          models: ['claude-opus-5-6'], defaultModel: 'claude-opus-5-6',
+        },
+      ],
+    });
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByLabelText('Provider')).toHaveValue('claude'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  } finally {
+    warn.mockRestore();
+  }
+});

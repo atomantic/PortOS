@@ -60,7 +60,7 @@ const RUN_HISTORY_LIMIT = 20;
 /** The safety-net re-evaluation cadence for holds no agent completion will lift. */
 const RETRY_MS = 2 * 60_000;
 
-export const MAINTENANCE_RUN_STATUS = Object.freeze({ RUNNING: 'running', COMPLETED: 'completed', STOPPED: 'stopped' });
+const MAINTENANCE_RUN_STATUS = Object.freeze({ RUNNING: 'running', COMPLETED: 'completed', STOPPED: 'stopped' });
 
 const activeRunError = (appId, runId) => new ServerError(`a maintenance run is already in progress for "${appId}" (${runId})`, { status: 409, code: 'MAINTENANCE_RUN_ACTIVE' });
 

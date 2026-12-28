@@ -9,6 +9,9 @@ export const AUDIO_ASSET_KINDS = ['audio', 'music'];
 export const validTimelineCanvas = (canvas) => Number.isInteger(canvas?.width) && Number.isInteger(canvas?.height)
   && canvas.width >= 2 && canvas.height >= 2 && canvas.width <= 8192 && canvas.height <= 8192;
 
+// A stills-only project has no clip to take geometry from; the server and the editor preview fall back to it.
+export const DEFAULT_CANVAS = { width: 1280, height: 720, fps: 24 };
+
 export const TIMELINE_NAME_MAX = 200;
 export const TRACK_LABEL_MAX = 120;
 
@@ -27,6 +30,10 @@ export const audioTrackLimitMessage = limit =>
   `Audio track limit reached (${limit}). Raise it in Settings → General or remove a track.`;
 
 export const MAX_FADE_SEC = 30;
+
+// The limits of an overlay's X and Y, in canvas fractions. Shared by the editor preview,
+// the route schema and the service validators.
+export const OVERLAY_PLACE = { min: -1, max: 2 };
 
 export const MAX_STILL_SEC = 600;
 

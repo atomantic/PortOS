@@ -72,7 +72,7 @@ export default function ElementFlashMode({ item, mastery, onBack, onComplete }) 
       inputPlaceholder="..."
       inputAriaLabel="Your answer"
       inputAutoComplete="off"
-      inputClassName="mt-6 w-48 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white text-center text-lg placeholder-gray-600 focus:border-port-accent focus:outline-none"
+      inputClassName="mt-6 w-48 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white text-center text-lg placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
       nextLabel="Next"
       completionExtra={missed.length > 0 && (
         <div className="bg-port-card border border-port-border rounded-lg p-4">

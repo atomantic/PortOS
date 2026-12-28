@@ -4,7 +4,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { ENERGY, RINGS, ringFor } from '../../lib/tribe.js';
 
-const INPUT_CLASS = 'mt-1 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white outline-none focus:border-port-accent';
+const INPUT_CLASS = 'mt-1 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white outline-hidden focus:border-port-accent';
 const LABEL_CLASS = 'block text-xs text-gray-500';
 
 export default function ContactForm({

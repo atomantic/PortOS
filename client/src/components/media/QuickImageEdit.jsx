@@ -100,7 +100,7 @@ export default function QuickImageEdit({ item, onDone, generateParams, reference
         }}
         disabled={busy}
         placeholder="e.g. make the jacket red"
-        className="block w-full min-h-[44px] px-2 py-1 text-xs rounded bg-port-card border border-port-border text-port-text selection:bg-port-accent/20 selection:text-port-text focus:outline-none focus:border-port-accent"
+        className="block w-full min-h-[44px] px-2 py-1 text-xs rounded bg-port-card border border-port-border text-port-text selection:bg-port-accent/20 selection:text-port-text focus:outline-hidden focus:border-port-accent"
       />
       <button
         type="submit"
@@ -116,7 +116,7 @@ export default function QuickImageEdit({ item, onDone, generateParams, reference
           value={editModel}
           onChange={(e) => setEditModel(e.target.value)}
           disabled={busy}
-          className="min-w-0 flex-1 px-2 py-1 text-xs rounded bg-port-card border border-port-border text-port-text focus:outline-none focus:border-port-accent disabled:opacity-50"
+          className="min-w-0 flex-1 px-2 py-1 text-xs rounded bg-port-card border border-port-border text-port-text focus:outline-hidden focus:border-port-accent disabled:opacity-50"
         >
           <option value="">Current image render</option>
           {editChoices.map((group) => (group.single

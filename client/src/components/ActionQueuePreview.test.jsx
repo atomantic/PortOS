@@ -237,11 +237,43 @@ describe('canonical action previews', () => {
       health: { label: 'Health anomalies', availability: 'available', truncation: false },
     } });
     show();
-    const notice = await screen.findByText(/Some action sources are unavailable\./);
+    const notice = (await screen.findByText(/Some action sources are unavailable\./)).closest('[role="status"]');
+    expect(notice).not.toBeNull();
     expect(screen.queryByText(/Stored review obligations/)).not.toBeInTheDocument();
     expect(within(notice).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(within(notice).getByRole('link', { name: 'View source details' })).toHaveAttribute('href', '/review?view=today');
     expect(screen.queryByRole('region', { name: 'Daily recommendations' })).not.toBeInTheDocument();
+  });
+
+  it('pins Open Actions in the header, combines unavailable and unverified notices, and scrolls the card body internally', async () => {
+    mock.getReviewQueue.mockResolvedValue({
+      ...envelope([required], true),
+      sources: {
+        review: { label: 'Stored review obligations', availability: 'unavailable', available: false },
+        updates: { label: 'Software updates', availability: 'partial', available: true, incomplete: true },
+      },
+    });
+    show();
+
+    const actions = await screen.findByRole('region', { name: 'Actions' });
+    expect(actions).toHaveClass('h-full', 'flex', 'flex-col');
+
+    const header = within(actions).getByRole('heading', { name: 'Actions', level: 2 }).parentElement;
+    expect(within(header).getByText('At least 1 required')).toBeInTheDocument();
+    expect(within(header).getByRole('link', { name: 'Open Actions' })).toHaveAttribute('href', '/review?view=today');
+
+    const statusBlocks = within(actions).getAllByRole('status');
+    expect(statusBlocks).toHaveLength(1);
+    expect(within(statusBlocks[0]).getByText('Some action sources are unavailable.')).toBeInTheDocument();
+    expect(within(statusBlocks[0]).getByText('Some action checks are unverified; automatic checks will retry.')).toBeInTheDocument();
+    expect(within(statusBlocks[0]).getByRole('link', { name: 'View source details' })).toHaveAttribute('href', '/review?view=today');
+
+    const scrollBody = statusBlocks[0].parentElement;
+    expect(scrollBody).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+    expect(within(scrollBody).getByRole('link', { name: /Disk needs attention/ })).toBeInTheDocument();
+
+    fireEvent.click(within(statusBlocks[0]).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(mock.getReviewQueue).toHaveBeenCalledTimes(2));
   });
 
   it('reserves a preview slot for product:daily-post in summary and standard modes when higher-severity optional items fill the queue', async () => {

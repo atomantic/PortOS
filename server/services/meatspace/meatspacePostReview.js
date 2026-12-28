@@ -146,10 +146,126 @@ export function reviewState(entry, now = new Date()) {
 }
 
 /**
+ * Classify a skill's reviewHistory into in-window scheduled stage buckets
+ * (7/30/90d), 3-day refresh retries, and ambiguous unattributed legacy entries.
+ */
+function classifyReviewHistory(entry, now = new Date(), windowDays = RETENTION_WINDOW_DAYS) {
+  const cutoff = now.getTime() - windowDays * DAY_MS;
+  const stages = REVIEW_INTERVALS_DAYS.map(() => ({ reviewsTaken: 0, reviewsPassed: 0 }));
+  const refresh = { reviewsTaken: 0, reviewsPassed: 0 };
+  const unattributed = { reviewsTaken: 0, reviewsPassed: 0 };
+  const history = Array.isArray(entry?.reviewHistory) ? entry.reviewHistory : [];
+  const truncatedHistory = Number.isInteger(entry?.reviewsTaken) && entry.reviewsTaken > history.length;
+  let simStage = truncatedHistory ? null : 0;
+  let simNeedsRefresh = truncatedHistory ? null : false;
+  let simPostRefresh = false;
+  let prevReviewMs = null;
+
+  for (const h of history) {
+    const t = Date.parse(h?.date ?? '');
+    const hasInterval = typeof h?.intervalDays === 'number' && Number.isFinite(h.intervalDays);
+    const isExplicitRefresh = h?.refresh === true || (hasInterval && h.intervalDays < REVIEW_INTERVALS_DAYS[0] - 0.5);
+    let reviewStageIdx = null;
+    let isRefreshAttempt = false;
+    if (isExplicitRefresh) {
+      isRefreshAttempt = true;
+      simStage = h?.passed ? null : 0;
+      simNeedsRefresh = !h?.passed;
+      simPostRefresh = Boolean(h?.passed);
+    } else if (Number.isInteger(h?.stage) && h.stage >= 0) {
+      reviewStageIdx = clampStage(h.stage);
+      simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
+      simNeedsRefresh = !h?.passed;
+      simPostRefresh = false;
+    } else if (hasInterval) {
+      reviewStageIdx = stageForIntervalDays(h.intervalDays);
+      simStage = reviewStageIdx !== null
+        ? (h?.passed ? clampStage(reviewStageIdx + 1) : 0)
+        : (h?.passed ? null : 0);
+      simNeedsRefresh = !h?.passed;
+      simPostRefresh = false;
+    } else if (simNeedsRefresh === true) {
+      // Legacy recovery attempt following a prior failure — classify as refresh retry.
+      isRefreshAttempt = true;
+      simStage = h?.passed ? null : 0;
+      simNeedsRefresh = !h?.passed;
+      simPostRefresh = Boolean(h?.passed);
+    } else if (simPostRefresh) {
+      // Metadata-less entry after a passed refresh retry: pre-upgrade histories
+      // scheduled stage 1 (30d) while post-upgrade histories schedule stage 0 (7d).
+      // Use elapsed-day evidence when unambiguous; classify genuinely ambiguous entries as unattributed.
+      const elapsedDays = prevReviewMs !== null && !Number.isNaN(t) ? (t - prevReviewMs) / DAY_MS : null;
+      if (elapsedDays !== null && elapsedDays >= REVIEW_INTERVALS_DAYS[1] - 0.5) {
+        reviewStageIdx = clampStage(1);
+      } else if (elapsedDays !== null && elapsedDays >= REVIEW_INTERVALS_DAYS[0] - 0.5) {
+        reviewStageIdx = 0;
+      } else {
+        reviewStageIdx = null;
+      }
+      simStage = reviewStageIdx !== null
+        ? (h?.passed ? clampStage(reviewStageIdx + 1) : 0)
+        : (h?.passed ? null : 0);
+      simNeedsRefresh = !h?.passed;
+      simPostRefresh = false;
+    } else if (simNeedsRefresh === false && simStage !== null) {
+      reviewStageIdx = simStage;
+      simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
+      simNeedsRefresh = !h?.passed;
+      simPostRefresh = false;
+    } else {
+      // Ambiguous legacy record (e.g. truncated history before any failure or explicit metadata).
+      reviewStageIdx = null;
+      simPostRefresh = false;
+      if (!h?.passed) {
+        simStage = 0;
+        simNeedsRefresh = true;
+      }
+    }
+    prevReviewMs = Number.isNaN(t) ? null : t;
+    if (Number.isNaN(t) || t < cutoff) continue;
+    if (reviewStageIdx !== null) {
+      stages[reviewStageIdx].reviewsTaken += 1;
+      if (h.passed) stages[reviewStageIdx].reviewsPassed += 1;
+    } else if (isRefreshAttempt) {
+      refresh.reviewsTaken += 1;
+      if (h.passed) refresh.reviewsPassed += 1;
+    } else {
+      unattributed.reviewsTaken += 1;
+      if (h.passed) unattributed.reviewsPassed += 1;
+    }
+  }
+
+  let scheduledTaken = 0;
+  let scheduledPassed = 0;
+  for (const s of stages) {
+    scheduledTaken += s.reviewsTaken;
+    scheduledPassed += s.reviewsPassed;
+  }
+  return {
+    stages,
+    scheduled: {
+      reviewsTaken: scheduledTaken,
+      reviewsPassed: scheduledPassed,
+      retentionPct: scheduledTaken ? Math.round((scheduledPassed / scheduledTaken) * 100) : null,
+    },
+    refresh: {
+      reviewsTaken: refresh.reviewsTaken,
+      reviewsPassed: refresh.reviewsPassed,
+      retentionPct: refresh.reviewsTaken ? Math.round((refresh.reviewsPassed / refresh.reviewsTaken) * 100) : null,
+    },
+    unattributed,
+  };
+}
+
+/**
  * 90-day retention: reviews passed / reviews taken within the window. Returns
  * `null` when no reviews have been taken in the window (nothing to report yet).
+ * Pass `{ scheduledOnly: true }` to restrict to scheduled 7/30/90d stage checks.
  */
-export function retentionForEntry(entry, now = new Date(), windowDays = RETENTION_WINDOW_DAYS) {
+export function retentionForEntry(entry, now = new Date(), windowDays = RETENTION_WINDOW_DAYS, { scheduledOnly = false } = {}) {
+  if (scheduledOnly) {
+    return classifyReviewHistory(entry, now, windowDays).scheduled;
+  }
   const cutoff = now.getTime() - windowDays * DAY_MS;
   const history = Array.isArray(entry?.reviewHistory) ? entry.reviewHistory : [];
   let taken = 0;
@@ -380,6 +496,10 @@ export async function getRetentionReport(now = new Date()) {
   const entries = (await getReviewSchedule()).filter(e => e.kind !== 'memory');
   let totalTaken = 0;
   let totalPassed = 0;
+  let refreshTaken = 0;
+  let refreshPassed = 0;
+  let unattributedTaken = 0;
+  let unattributedPassed = 0;
   const states = { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 };
   const stageBuckets = REVIEW_INTERVALS_DAYS.map((intervalDays, stage) => ({
     stage,
@@ -389,93 +509,24 @@ export async function getRetentionReport(now = new Date()) {
     reviewsTaken: 0,
     reviewsPassed: 0,
   }));
-  const cutoff = now.getTime() - RETENTION_WINDOW_DAYS * DAY_MS;
   const skills = entries.map(e => {
-    const ret = retentionForEntry(e, now);
+    const classified = classifyReviewHistory(e, now, RETENTION_WINDOW_DAYS);
     const state = reviewState(e, now);
-    totalTaken += ret.reviewsTaken;
-    totalPassed += ret.reviewsPassed;
+    totalTaken += classified.scheduled.reviewsTaken;
+    totalPassed += classified.scheduled.reviewsPassed;
+    refreshTaken += classified.refresh.reviewsTaken;
+    refreshPassed += classified.refresh.reviewsPassed;
+    unattributedTaken += classified.unattributed.reviewsTaken;
+    unattributedPassed += classified.unattributed.reviewsPassed;
     if (Object.hasOwn(states, state)) states[state] += 1;
     const rawStage = Number.isInteger(e.reviewStage) ? e.reviewStage : 0;
     const stageIdx = clampStage(rawStage);
     const currentBucket = stageBuckets[stageIdx];
     currentBucket.tracked += 1;
     if (isReviewDue(e, now)) currentBucket.due += 1;
-    // Count each scheduled 7/30/90d review under the stage/horizon it was
-    // actually taken at (not the skill's current promoted stage), excluding
-    // 3-day refresh/recovery retries and ambiguous truncated legacy entries
-    // from stage buckets while retaining all in-window reviews in overall retention.
-    const history = Array.isArray(e.reviewHistory) ? e.reviewHistory : [];
-    const truncatedHistory = Number.isInteger(e.reviewsTaken) && e.reviewsTaken > history.length;
-    let simStage = truncatedHistory ? null : 0;
-    let simNeedsRefresh = truncatedHistory ? null : false;
-    let simPostRefresh = false;
-    let prevReviewMs = null;
-    for (const h of history) {
-      const t = Date.parse(h?.date ?? '');
-      const hasInterval = typeof h?.intervalDays === 'number' && Number.isFinite(h.intervalDays);
-      const isExplicitRefresh = h?.refresh === true || (hasInterval && h.intervalDays < REVIEW_INTERVALS_DAYS[0] - 0.5);
-      let reviewStageIdx = null;
-      if (isExplicitRefresh) {
-        reviewStageIdx = null;
-        simStage = h?.passed ? null : 0;
-        simNeedsRefresh = !h?.passed;
-        simPostRefresh = Boolean(h?.passed);
-      } else if (Number.isInteger(h?.stage) && h.stage >= 0) {
-        reviewStageIdx = clampStage(h.stage);
-        simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
-        simNeedsRefresh = !h?.passed;
-        simPostRefresh = false;
-      } else if (hasInterval) {
-        reviewStageIdx = stageForIntervalDays(h.intervalDays);
-        simStage = reviewStageIdx !== null
-          ? (h?.passed ? clampStage(reviewStageIdx + 1) : 0)
-          : (h?.passed ? null : 0);
-        simNeedsRefresh = !h?.passed;
-        simPostRefresh = false;
-      } else if (simNeedsRefresh === true) {
-        // Legacy recovery attempt following a prior failure — exclude from 7/30/90 buckets.
-        reviewStageIdx = null;
-        simStage = h?.passed ? null : 0;
-        simNeedsRefresh = !h?.passed;
-        simPostRefresh = Boolean(h?.passed);
-      } else if (simPostRefresh) {
-        // Metadata-less entry after a passed refresh retry: pre-upgrade histories
-        // scheduled stage 1 (30d) while post-upgrade histories schedule stage 0 (7d).
-        // Use elapsed-day evidence when unambiguous; exclude genuinely ambiguous entries.
-        const elapsedDays = prevReviewMs !== null && !Number.isNaN(t) ? (t - prevReviewMs) / DAY_MS : null;
-        if (elapsedDays !== null && elapsedDays >= REVIEW_INTERVALS_DAYS[1] - 0.5) {
-          reviewStageIdx = clampStage(1);
-        } else if (elapsedDays !== null && elapsedDays >= REVIEW_INTERVALS_DAYS[0] - 0.5) {
-          reviewStageIdx = 0;
-        } else {
-          reviewStageIdx = null;
-        }
-        simStage = reviewStageIdx !== null
-          ? (h?.passed ? clampStage(reviewStageIdx + 1) : 0)
-          : (h?.passed ? null : 0);
-        simNeedsRefresh = !h?.passed;
-        simPostRefresh = false;
-      } else if (simNeedsRefresh === false && simStage !== null) {
-        reviewStageIdx = simStage;
-        simStage = h?.passed ? clampStage(reviewStageIdx + 1) : 0;
-        simNeedsRefresh = !h?.passed;
-        simPostRefresh = false;
-      } else {
-        // Ambiguous legacy record (e.g. truncated history before any failure or explicit metadata).
-        reviewStageIdx = null;
-        simPostRefresh = false;
-        if (!h?.passed) {
-          simStage = 0;
-          simNeedsRefresh = true;
-        }
-      }
-      prevReviewMs = Number.isNaN(t) ? null : t;
-      if (reviewStageIdx === null) continue;
-      if (Number.isNaN(t) || t < cutoff) continue;
-      const reviewBucket = stageBuckets[reviewStageIdx];
-      reviewBucket.reviewsTaken += 1;
-      if (h.passed) reviewBucket.reviewsPassed += 1;
+    for (let i = 0; i < stageBuckets.length; i += 1) {
+      stageBuckets[i].reviewsTaken += classified.stages[i].reviewsTaken;
+      stageBuckets[i].reviewsPassed += classified.stages[i].reviewsPassed;
     }
     return {
       skillId: e.skillId,
@@ -485,7 +536,7 @@ export async function getRetentionReport(now = new Date()) {
       reviewStage: stageIdx,
       masteredAt: e.masteredAt,
       nextReviewAt: e.nextReviewAt,
-      retentionPct: ret.retentionPct,
+      retentionPct: classified.scheduled.retentionPct,
     };
   });
   // "due" here means actually servable now (nextReviewAt elapsed) — a
@@ -502,9 +553,20 @@ export async function getRetentionReport(now = new Date()) {
     skills,
     dueCount,
     trackedCount: skills.length,
+    reviewsTaken: totalTaken,
+    reviewsPassed: totalPassed,
     retentionPct: totalTaken ? Math.round((totalPassed / totalTaken) * 100) : null,
     windowDays: RETENTION_WINDOW_DAYS,
     states,
     stages,
+    refresh: {
+      reviewsTaken: refreshTaken,
+      reviewsPassed: refreshPassed,
+      retentionPct: refreshTaken ? Math.round((refreshPassed / refreshTaken) * 100) : null,
+    },
+    unattributed: {
+      reviewsTaken: unattributedTaken,
+      reviewsPassed: unattributedPassed,
+    },
   };
 }

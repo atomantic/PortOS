@@ -7,6 +7,7 @@ vi.mock('../lib/childProcess.js', () => ({ spawn: (...args) => spawnMock(...args
 vi.mock('./github/github.js', () => ({ execGh: vi.fn() }));
 vi.mock('../lib/killWithEscalation.js', () => ({ killWithEscalation: (...args) => killWithEscalationMock(...args) }));
 
+import { GH_DEVICE_FLOW_TIMEOUT_MS } from '../lib/ghDeviceFlow.js';
 import { SSE_CLEANUP_DELAY_MS } from '../lib/sseUtils.js';
 import { execGh } from './github/github.js';
 import { runShutdownHook, hasShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
@@ -16,7 +17,6 @@ import {
   hasForgeScopeRefresh,
   cancelForgeScopeRefresh,
   forgeScopeMissingError,
-  FORGE_REFRESH_TIMEOUT_MS,
 } from './forgeScopeRefresh.js';
 
 const APP_ID = 'app-001';
@@ -158,7 +158,7 @@ describe('startForgeScopeRefresh', () => {
     const { jobId } = await startForgeScopeRefresh({ appId: APP_ID, host: 'ghe.example.com', scopes: ['workflow'] });
     const frames = attachFrames(jobId);
 
-    await vi.advanceTimersByTimeAsync(FORGE_REFRESH_TIMEOUT_MS + 1);
+    await vi.advanceTimersByTimeAsync(GH_DEVICE_FLOW_TIMEOUT_MS + 1);
 
     expect(killWithEscalationMock).toHaveBeenCalledOnce();
     child.emit('close', null);

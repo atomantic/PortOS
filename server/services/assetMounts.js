@@ -238,7 +238,7 @@ const ASSET_GATES = {
 /** The routes `ASSET_DIRS` knows a directory for — exported so a key that never
  *  reaches `ASSET_ROUTE_PREFIXES` (and is therefore never mounted) fails a test
  *  instead of silently not being served. */
-export const ASSET_DIR_ROUTES = Object.keys(ASSET_DIRS);
+export const __ASSET_DIR_ROUTESForTests = Object.keys(ASSET_DIRS);
 
 /** Every asset mount as `{ route, dir, gate? }`, in mount order. */
 export const ASSET_MOUNTS = ASSET_ROUTE_PREFIXES.map((route) => ({

@@ -11,8 +11,7 @@ import { adoptLegacyAppliedList } from './lib/migrationLedger.js';
 import { setupSpotlight } from './setup-spotlight.js';
 import { setupTimeMachine } from './setup-timemachine.js';
 
-const __dirname = import.meta.dirname;
-const rootDir = join(__dirname, '..');
+const rootDir = join(import.meta.dirname, '..');
 const dataDir = join(rootDir, 'data');
 const referenceDir = join(rootDir, 'data.reference');
 

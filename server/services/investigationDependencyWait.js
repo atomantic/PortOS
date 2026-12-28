@@ -14,7 +14,7 @@ import { getAllTasks, updateTask } from './cos/cosTaskStore.js';
 import { execGit } from '../lib/execGit.js';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,160}$/);
-export const investigationDependencyRequestSchema = z.object({ mode: z.literal('dependency-wait'),
+const investigationDependencyRequestSchema = z.object({ mode: z.literal('dependency-wait'),
   ownerTaskId: id, ownerAgentId: id, prUrl: z.string().url().max(2048) }).strict();
 const dispatchSchema = z.object({ claimedBy: z.string().min(1), claimedAt: z.string().datetime(),
   lastSpawnedAt: z.string().datetime(), totalSpawnCount: z.union([z.number().int().nonnegative(), z.string().regex(/^(0|[1-9]\d*)$/)]) }).strict();

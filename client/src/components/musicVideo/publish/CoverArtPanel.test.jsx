@@ -59,6 +59,23 @@ describe('CoverArtPanel', () => {
     expect(release.name).toBe(name);
   });
 
+  it('updates the live character counter and clears the truncation notice on custom edits', () => {
+    const name = 'Example show · S01E01 — Example episode · Opening titles · Final';
+    render(<CoverArtPanel project={{ ...project(), name }} publishKit={kit()} />);
+    const input = screen.getByLabelText('Title on the cover');
+    const clamped = input.value;
+    expect(screen.getByText(`${clamped.length}/60`)).toBeInTheDocument();
+    expect(screen.getByText(/Artwork title shortened to fit/)).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'Short Cover' } });
+    expect(screen.getByText('11/60')).toBeInTheDocument();
+    expect(screen.queryByText(/Artwork title shortened to fit/)).toBeNull();
+
+    fireEvent.change(input, { target: { value: clamped } });
+    expect(screen.getByText(`${clamped.length}/60`)).toBeInTheDocument();
+    expect(screen.getByText(/Artwork title shortened to fit/)).toBeInTheDocument();
+  });
+
   it('does not send hidden title or artist fields for a finished cover from a long release', () => {
     const publishKit = kit();
     render(<CoverArtPanel project={{ ...project({ title: 'x'.repeat(62), lettering: false }), name: 'y'.repeat(62) }} publishKit={publishKit} />);

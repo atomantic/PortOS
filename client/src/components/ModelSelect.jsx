@@ -24,7 +24,7 @@ export default function ModelSelect({
   onChange,
   getLabel = defaultGetLabel,
   id,
-  className = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50',
+  className = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50',
   disabled = false,
   emptyOption,
   ariaLabel,

@@ -6,8 +6,6 @@ import { join, resolve } from 'node:path';
 import migration from './291-claude-sglang-providers.js';
 import equalizeCliTimeouts from './475-equalize-cli-provider-timeouts.js';
 
-const __dirname = import.meta.dirname;
-
 const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf-8'));
 
@@ -196,8 +194,8 @@ describe('migration 291 — Claude SGLang providers', () => {
     // the effective install state after the later default-upgrade migration.
     await equalizeCliTimeouts.up({ rootDir });
     const migrated = readJson(providersPath).providers;
-    const reference = readJson(resolve(__dirname, '../../data.reference/providers.json')).providers;
-    const sample = readJson(resolve(__dirname, '../../server/lib/aiToolkit/defaults/providers.sample.json')).providers;
+    const reference = readJson(resolve(import.meta.dirname, '../../data.reference/providers.json')).providers;
+    const sample = readJson(resolve(import.meta.dirname, '../../server/lib/aiToolkit/defaults/providers.sample.json')).providers;
 
     for (const id of IDS) {
       expect(migrated[id]).toEqual(reference[id]);

@@ -53,7 +53,7 @@ const invalidJson = (what, { lastError, lastPreview }) => new ServerError(
 );
 
 /** Compact `[id] name — descriptor` roster of a universe's canon, per kind. */
-export function renderCanonRoster(universe) {
+function renderCanonRoster(universe) {
   const sections = [];
   for (const { field, header } of CANON_KINDS) {
     const entries = Array.isArray(universe?.[field]) ? universe[field] : [];
@@ -98,7 +98,7 @@ const deckContext = (deck) => {
   return `# Deck\n${lines.join('\n')}\n`;
 };
 
-export function buildCastPrompt({ deck, cards, universe }) {
+function buildCastPrompt({ deck, cards, universe }) {
   const universeBlock = buildUniverseStyleContext(universe, {
     includePremise: true, includeEmbrace: false, escape: true, headerSuffix: 'the deck illustrates this universe',
   });

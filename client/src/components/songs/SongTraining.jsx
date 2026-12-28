@@ -226,7 +226,7 @@ export default function SongTraining({
           value={scopeId}
           onChange={(e) => setScopeId(e.target.value)}
           disabled={running || Boolean(stream)}
-          className="w-full sm:w-72 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-none disabled:opacity-50"
+          className="w-full sm:w-72 bg-port-bg border border-port-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-port-accent focus:outline-hidden disabled:opacity-50"
         >
           <option value={WHOLE_SONG_SCOPE}>Whole song</option>
           {sections.map((s) => (

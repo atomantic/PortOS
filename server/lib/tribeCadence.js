@@ -5,9 +5,9 @@
 
 // The four inner rings owe a care cadence; `external` (former contacts, a
 // nemesis) is outside the tribe and is never nagged.
-export const DEFAULT_CADENCE_DAYS = 45;
+const DEFAULT_CADENCE_DAYS = 45;
 // A member with <= this many days left before their next check-in is "soon".
-export const SOON_WINDOW_DAYS = 7;
+const SOON_WINDOW_DAYS = 7;
 // The span of timezone offsets (UTC-12 to UTC+14): which calendar days an
 // instant can be logged as.
 export const EARLIEST_ZONE_OFFSET_HOURS = -12;

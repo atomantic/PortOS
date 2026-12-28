@@ -13,7 +13,7 @@ import { estimateTokens } from './contextBudget.js';
 export const LOCAL_PREFILL_TOKENS_PER_SECOND = 120;
 
 // Prefill at or above which a run is silent long enough to read as wedged; below one minute the card's "initializing" state covers it.
-export const LONG_PREFILL_MS = 60_000;
+const LONG_PREFILL_MS = 60_000;
 
 const positiveNumber = (value) => (Number.isFinite(value) && value > 0 ? value : null);
 

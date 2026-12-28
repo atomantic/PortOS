@@ -42,10 +42,10 @@
 import { normalizeUsage } from './openAiChatStream.js';
 
 /** Distinct client addresses retained. Oldest-seen is evicted past this. */
-export const MAX_CLIENTS = 64;
+const MAX_CLIENTS = 64;
 
 /** Per-client daily buckets retained, and the age past which a client is dropped. */
-export const RETENTION_DAYS = 30;
+const RETENTION_DAYS = 30;
 
 /** Completed requests kept for the "what just happened" list. */
 export const MAX_RECENT = 50;
@@ -58,7 +58,7 @@ export const MAX_RECENT = 50;
  * enough and a full-body buffer would mean holding every concurrent generation
  * in memory to learn two integers.
  */
-export const USAGE_TAIL_BYTES = 64 * 1024;
+const USAGE_TAIL_BYTES = 64 * 1024;
 
 /**
  * Strip the IPv4-mapped IPv6 prefix Node reports on a dual-stack listener.

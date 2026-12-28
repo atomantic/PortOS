@@ -21,6 +21,7 @@ import {
   summarizeDomainTrends,
   summarizeDrillTrends,
   summarizeMemory,
+  summarizeNewMaterial,
   summarizeRecallHorizons,
   summarizeSkillRetention,
   summarizeTransfer,
@@ -349,16 +350,23 @@ describe('summarizeRecallHorizons', () => {
         windowDays: 90,
         trackedCount: 4,
         dueCount: 1,
-        retentionPct: 80,
+        reviewsTaken: 3,
+        reviewsPassed: 2,
+        retentionPct: 67,
         states: { fresh: 1, due: 1, 'needs-refresh': 1, permanent: 1 },
         stages: [
           { intervalDays: 7, tracked: 2, due: 1, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
           { intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 1, reviewsPassed: 0, retentionPct: 0 },
           { intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
         ],
+        refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+        unattributed: { reviewsTaken: 1, reviewsPassed: 0 },
       },
       newMaterial: {
         windowDays: 30,
+        totalCards: 10,
+        dueCount: 4,
+        states: { new: 3, due: 1, scheduled: 4, learned: 2 },
         intervals: [
           { intervalDays: 1, cards: 4, reviews: 5, passed: 4, recallPct: 80 },
           { intervalDays: 7, cards: 2, reviews: 2, passed: 2, recallPct: 100 },
@@ -374,17 +382,24 @@ describe('summarizeRecallHorizons', () => {
       windowDays: 90,
       trackedCount: 4,
       dueCount: 1,
-      retentionPct: 80,
+      reviewsTaken: 3,
+      reviewsPassed: 2,
+      retentionPct: 67,
       states: { fresh: 1, due: 1, 'needs-refresh': 1, permanent: 1 },
       stages: [
         { intervalDays: 7, tracked: 2, due: 1, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
         { intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 1, reviewsPassed: 0, retentionPct: 0 },
         { intervalDays: 90, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
       ],
+      refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+      unattributed: { reviewsTaken: 1, reviewsPassed: 0 },
     });
     expect(horizons.learn).toEqual({
       status: 'ok',
       windowDays: 30,
+      totalCards: 10,
+      dueCount: 4,
+      states: { new: 3, due: 1, scheduled: 4, learned: 2 },
       intervals: [
         { intervalDays: 1, cards: 4, reviews: 5, passed: 4, recallPct: 80 },
         { intervalDays: 3, cards: 0, reviews: 0, passed: 0, recallPct: null },
@@ -445,6 +460,29 @@ describe('summarizeRecallHorizons', () => {
     expect(nullConfig.skills.status).toBe('ok');
     expect(nullConfig.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(nullConfig.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+  });
+
+  it('sanitizes missing or negative Learn inventory counts to zero in recallHorizons.learn', () => {
+    const horizons = summarizeRecallHorizons({
+      reviews: { windowDays: 90, trackedCount: 0, dueCount: 0, retentionPct: null, states: {}, stages: [] },
+      newMaterial: {
+        windowDays: 30,
+        totalCards: -5,
+        dueCount: Number.NaN,
+        states: { new: -1, due: 'bad', scheduled: undefined, learned: 0 },
+        intervals: [],
+      },
+      memoryItems: [],
+      delayedRecall: { reviews: 0, recallPct: null },
+      delayedRecall90: { reviews: 0, recallPct: null },
+    });
+    expect(horizons.learn).toMatchObject({
+      status: 'ok',
+      windowDays: 30,
+      totalCards: 0,
+      dueCount: 0,
+      states: { new: 0, due: 0, scheduled: 0, learned: 0 },
+    });
   });
 });
 
@@ -750,10 +788,75 @@ describe('summarizeMemory', () => {
 });
 
 describe('summarizeSkillRetention', () => {
-  it('distinguishes unavailable review data from a valid empty review report', () => {
+  it('distinguishes unavailable review data from a valid empty review report and exposes scheduled counts', () => {
     expect(summarizeSkillRetention(null)).toEqual({ status: 'unavailable', reason: 'review-schedule-read-failed' });
-    expect(summarizeSkillRetention({ retentionPct: null })).toEqual({ status: 'ok', retentionPct: null });
-    expect(summarizeSkillRetention({ retentionPct: 82 })).toEqual({ status: 'ok', retentionPct: 82 });
+    expect(summarizeSkillRetention({ retentionPct: null })).toEqual({
+      status: 'ok',
+      reviewsTaken: 0,
+      reviewsPassed: 0,
+      retentionPct: null,
+    });
+    expect(summarizeSkillRetention({ reviewsTaken: 3, reviewsPassed: 2, retentionPct: 67 })).toEqual({
+      status: 'ok',
+      reviewsTaken: 3,
+      reviewsPassed: 2,
+      retentionPct: 67,
+    });
+  });
+});
+
+describe('summarizeNewMaterial', () => {
+  it('allowlists inventory and 30-day fields, sanitizes counts, and strips card and deck text', () => {
+    expect(summarizeNewMaterial(null)).toEqual({ status: 'unavailable', reason: 'learn-cards-read-failed' });
+    expect(summarizeNewMaterial({
+      windowDays: 30,
+      deckCount: 1,
+      totalCards: 94,
+      dueCount: 94,
+      states: { new: 94, due: 0, scheduled: 0, learned: 0 },
+      cardsAdded: 0,
+      reviews: 0,
+      recallPct: null,
+      cardsCheckedAt7Days: 0,
+      cardsRetainedAt7Days: null,
+      deckTitle: 'Private Deck',
+      prompt: 'Private Prompt',
+      answer: 'Private Answer',
+    })).toEqual({
+      status: 'ok',
+      windowDays: 30,
+      deckCount: 1,
+      totalCards: 94,
+      newCards: 94,
+      dueCards: 94,
+      learnedCards: 0,
+      cardsAdded: 0,
+      reviews: 0,
+      recallPct: null,
+      cardsCheckedAt7Days: 0,
+      cardsRetainedAt7Days: null,
+    });
+    expect(summarizeNewMaterial({
+      windowDays: 30,
+      cardsAdded: 0,
+      reviews: 0,
+      recallPct: null,
+      cardsCheckedAt7Days: 0,
+      cardsRetainedAt7Days: null,
+    })).toEqual({
+      status: 'ok',
+      windowDays: 30,
+      deckCount: 0,
+      totalCards: 0,
+      newCards: 0,
+      dueCards: 0,
+      learnedCards: 0,
+      cardsAdded: 0,
+      reviews: 0,
+      recallPct: null,
+      cardsCheckedAt7Days: 0,
+      cardsRetainedAt7Days: null,
+    });
   });
 });
 
@@ -833,15 +936,23 @@ describe('buildPortosMetricsReport', () => {
         windowDays: 90,
         trackedCount: 1,
         dueCount: 0,
+        reviewsTaken: 4,
+        reviewsPassed: 3,
         retentionPct: 75,
         skills: [{ skillId: 'multiplication:L0', label: 'Private Skill Label' }],
         states: { fresh: 1, due: 0, 'needs-refresh': 0, permanent: 0 },
         stages: [{ intervalDays: 7, tracked: 1, due: 0, reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 }],
+        refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+        unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
       },
       delayedRecall: { reviews: 1, recallPct: 90 },
       delayedRecall90: { reviews: 2, recallPct: 85 },
       newMaterial: {
         windowDays: 30,
+        deckCount: 2,
+        totalCards: 12,
+        dueCount: 5,
+        states: { new: 4, due: 1, scheduled: 5, learned: 2 },
         cardsAdded: 3,
         reviews: 5,
         recallPct: 80,
@@ -873,8 +984,39 @@ describe('buildPortosMetricsReport', () => {
           status: 'ok',
           minutesLast30: 42,
           memory: { status: 'ok', items: 1, due: 1, averageMasteryPct: 80, delayedRecallPct: 90, delayedRecallReviews: 1 },
-          skillRetention: { status: 'ok', retentionPct: 75 },
+          newMaterial: {
+            status: 'ok',
+            windowDays: 30,
+            deckCount: 2,
+            totalCards: 12,
+            newCards: 4,
+            dueCards: 5,
+            learnedCards: 2,
+            cardsAdded: 3,
+            reviews: 5,
+            recallPct: 80,
+            cardsCheckedAt7Days: 2,
+            cardsRetainedAt7Days: 2,
+          },
+          skillRetention: { status: 'ok', reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 },
           skillRetentionPct: 75,
+          recallHorizons: {
+            skills: {
+              status: 'ok',
+              reviewsTaken: 4,
+              reviewsPassed: 3,
+              retentionPct: 75,
+              refresh: { reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+              unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
+            },
+            learn: {
+              status: 'ok',
+              windowDays: 30,
+              totalCards: 12,
+              dueCount: 5,
+              states: { new: 4, due: 1, scheduled: 5, learned: 2 },
+            },
+          },
           drills: [{ drill: 'multiplication', recentScore: 92, priorScore: null, change: null, recentDays: 1 }],
           difficulty: {
             multiplication: { level: 2, floorLevel: 1 },
@@ -992,7 +1134,7 @@ describe('buildPortosMetricsReport', () => {
     expect(memoryFailed.post.learning.status).toBe('ok');
     expect(memoryFailed.post.learning.minutesLast30).toBe(42);
     expect(memoryFailed.post.learning.memory).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
-    expect(memoryFailed.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 75 });
+    expect(memoryFailed.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 0, reviewsPassed: 0, retentionPct: 75 });
     expect(memoryFailed.post.learning.skillRetentionPct).toBe(75);
     expect(memoryFailed.daily).toHaveLength(30);
 
@@ -1104,7 +1246,7 @@ describe('buildPortosMetricsReport', () => {
     expect(report.post.learning.newMaterial).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
-    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: 75 });
+    expect(report.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 });
     expect(report.post.learning.skillRetentionPct).toBe(75);
     expect(report.post.learning.recallHorizons.skills.status).toBe('ok');
     expect(report.post.learning.difficulty.multiplication).toMatchObject({
@@ -1156,7 +1298,7 @@ describe('buildPortosMetricsReport', () => {
       delayedRecallPct: null,
       delayedRecallReviews: 0,
     });
-    expect(empty.post.learning.skillRetention).toEqual({ status: 'ok', retentionPct: null });
+    expect(empty.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 0, reviewsPassed: 0, retentionPct: null });
     expect(empty.post.learning.recallHorizons.memory.status).toBe('ok');
     expect(empty.post.learning.recallHorizons.skills.status).toBe('ok');
   });
@@ -1218,6 +1360,10 @@ describe('POST sub-store shape guards and clean ENOENT defaults', () => {
   it('rejects malformed post-learn-decks.json while preserving ENOENT defaults', async () => {
     expect(await getLearnMetrics(new Date('2026-08-30T12:00:00.000Z'))).toMatchObject({
       windowDays: 30,
+      deckCount: 0,
+      totalCards: 0,
+      dueCount: 0,
+      states: { new: 0, due: 0, scheduled: 0, learned: 0 },
       cardsAdded: 0,
       reviews: 0,
       recallPct: null,

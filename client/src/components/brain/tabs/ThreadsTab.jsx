@@ -136,7 +136,7 @@ const rebaseDraft = (draft, from, thread) => {
 
 const loadRecord = (id) => getThread(id, { silent: true });
 
-const inputClass = 'w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
+const inputClass = 'w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
 function UnavailableState({ title, message, onRetry, retryDisabled = false }) {
   return (

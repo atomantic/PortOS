@@ -226,7 +226,7 @@ function TimelineProjectEditor({ projectId }) {
                     onChange={(e) => setNameDraft(e.target.value)}
                     onBlur={(e) => renameProject(e.target.value)}
                     onKeyDown={commitOnEnterToGroup}
-                    className="w-full bg-transparent text-port-text font-medium text-lg focus:outline-none focus:bg-port-card focus:px-2 rounded transition-all"
+                    className="w-full bg-transparent text-port-text font-medium text-lg focus:outline-hidden focus:bg-port-card focus:px-2 rounded transition-all"
                   />
                 </div>
                 <span className="text-xs text-port-text-muted hidden sm:inline truncate">
@@ -242,7 +242,7 @@ function TimelineProjectEditor({ projectId }) {
                     {project.finishing && (
                       <span
                         className="inline-flex shrink-0 items-center gap-1 rounded-full border border-port-border px-2 py-0.5 text-xs text-port-text-muted"
-                        title="The render grades this cut with the film's look and its shots' own looks, timed to the prepared cut."
+                        title="The render grades this cut with the film's look. Remove leaves the shots' own looks. Clear those on each clip."
                       >
                         Film Look from Film
                         <button

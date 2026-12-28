@@ -48,7 +48,7 @@ export async function savePlanTiers(patch, options) {
  * `claude-*` provider has no subscription to meter), so a row here only ever
  * holds providers whose enablement really is the plan's enablement.
  */
-export function groupProvidersByFamily(providers) {
+function groupProvidersByFamily(providers) {
   const byFamily = new Map();
   for (const provider of providers || []) {
     const family = familyForProvider(provider);

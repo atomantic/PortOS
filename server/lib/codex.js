@@ -61,7 +61,7 @@ export function ensureCodexTuiArgs(args, provider = null) {
 }
 
 
-export const CODEX_AUTH_MODES = Object.freeze(['chatgpt', 'api']);
+const CODEX_AUTH_MODES = Object.freeze(['chatgpt', 'api']);
 
 /**
  * `["-c", "forced_login_method=\"<mode>\""]` when the provider pins Codex to

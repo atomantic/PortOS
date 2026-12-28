@@ -107,7 +107,7 @@ function MediaGalleryTile({
           <button
             type="button"
             onClick={() => onToggleStar(item)}
-            className="pointer-events-auto min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
+            className="pointer-events-auto min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent"
             title={starred ? 'Unfavorite' : 'Favorite'}
             aria-label={starred ? 'Unfavorite' : 'Favorite'}
             aria-pressed={starred}

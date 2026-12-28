@@ -17,7 +17,7 @@ export default function VideoGenPromptField({ promptFields, gates, modelInputPre
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
         rows={3}
-        className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent disabled:opacity-50 min-h-[80px] @3xl/video-form:min-h-[160px]"
+        className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-hidden focus:border-port-accent disabled:opacity-50 min-h-[80px] @3xl/video-form:min-h-[160px]"
         placeholder="Describe the video you want to generate..."
       />
       {/* The count is the SUBMITTED length, so a style preset that

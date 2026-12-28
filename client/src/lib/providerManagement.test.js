@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
-  catalogSummary, classifyServiceCategory, draftFromTransports, serviceMatchesQuery, servicePresetAction,
+  catalogSummary, classifyServiceCategory, describeCustomEndpointTrust, draftFromTransports, serviceMatchesQuery, servicePresetAction,
   localServiceReadinessCopy, serviceReadinessCopy, sortServices, transportsFromDraft,
 } from './providerManagement.js';
 
@@ -99,5 +99,31 @@ describe('transport drafts', () => {
     const wire = { openai: { baseUrl: 'http://localhost:11434/v1' }, anthropic: { baseUrl: 'http://localhost:11434' } };
     expect(transportsFromDraft(draftFromTransports(wire))).toEqual(wire);
     expect(transportsFromDraft({ openai: '  ', anthropic: ' http://h/ ' })).toEqual({ anthropic: { baseUrl: 'http://h/' } });
+  });
+});
+
+describe('describeCustomEndpointTrust', () => {
+  it('returns the validated HTTPS origin when trustable', () => {
+    expect(describeCustomEndpointTrust('https://api.example.com/v1')).toEqual({
+      origin: 'https://api.example.com',
+      canTrust: true,
+      reason: null,
+      disabledReason: null,
+    });
+  });
+
+  it.each([
+    ['', 'missing', /Enter an HTTPS endpoint URL first/],
+    ['   ', 'missing', /Enter an HTTPS endpoint URL first/],
+    ['http://api.example.com/v1', 'non-https', /Only HTTPS endpoints can be trusted/],
+    ['https://user:pass@api.example.com/v1', 'embedded-credentials', /Remove embedded credentials/],
+    ['https://token@api.example.com/v1', 'embedded-credentials', /Remove embedded credentials/],
+    ['not-a-url', 'invalid-url', /Enter a valid HTTPS URL/],
+  ])('classifies %j as %s', (input, reason, pattern) => {
+    const result = describeCustomEndpointTrust(input);
+    expect(result.origin).toBeNull();
+    expect(result.canTrust).toBe(false);
+    expect(result.reason).toBe(reason);
+    expect(result.disabledReason).toMatch(pattern);
   });
 });

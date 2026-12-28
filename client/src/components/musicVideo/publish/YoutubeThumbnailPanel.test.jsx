@@ -58,6 +58,33 @@ describe('YoutubeThumbnailPanel', () => {
     expect(release.name).toBe(name);
   });
 
+  it('keeps A/B testing enabled on load for long release names, updates counter and notices on edit, and explains dirty A/B lock', () => {
+    const k = hook();
+    const name = 'Example show · S01E01 — Example episode · Opening titles · Final';
+    const made = { filename: 'yt-1.jpg', source: { kind: 'thumbnail', filename: 'best.jpg' }, lettering: true };
+    render(<YoutubeThumbnailPanel project={{ ...project({ youtubeThumbnail: made }), name }} publishKit={k} />);
+    fireEvent.click(screen.getByRole('button', { name: /YouTube thumbnail/ }));
+    const input = screen.getByLabelText(/Title on the thumbnail/);
+    const clamped = input.value;
+    expect(clamped.length).toBeLessThanOrEqual(60);
+    expect(screen.getByText(`${clamped.length}/60`)).toBeInTheDocument();
+    expect(screen.getByText(/Artwork title shortened to fit/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add this one to the test' })).toBeEnabled();
+    expect(screen.queryByText(/Apply your thumbnail changes before adding/)).toBeNull();
+
+    fireEvent.change(input, { target: { value: 'Short Title' } });
+    expect(screen.getByText('11/60')).toBeInTheDocument();
+    expect(screen.queryByText(/Artwork title shortened to fit/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add this one to the test' })).toBeDisabled();
+    expect(screen.getByText(/Apply your thumbnail changes before adding/)).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: clamped } });
+    expect(screen.getByText(`${clamped.length}/60`)).toBeInTheDocument();
+    expect(screen.getByText(/Artwork title shortened to fit/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add this one to the test' })).toBeEnabled();
+    expect(screen.queryByText(/Apply your thumbnail changes before adding/)).toBeNull();
+  });
+
   it('omits hidden title when composing an already lettered thumbnail', () => {
     const k = hook();
     render(<YoutubeThumbnailPanel project={{ ...project({ youtubeThumbnail: { title: 'x'.repeat(62), lettering: false } }), name: 'y'.repeat(62) }} publishKit={k} />);

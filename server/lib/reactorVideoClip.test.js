@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
-  REACTOR_MAX_PROMPT_LENGTH, REACTOR_CLIP_FPS, REACTOR_MIN_CLIP_SECONDS,
+  REACTOR_MAX_PROMPT_LENGTH, REACTOR_MIN_CLIP_SECONDS,
   REACTOR_MAX_CLIP_SECONDS, REACTOR_CLIP_LENGTHS, REACTOR_DEFAULT_CLIP_LENGTH,
   REACTOR_CANVASES, REACTOR_ASPECTS, REACTOR_DEFAULT_ASPECT,
   reactorCanvas, nearestReactorAspect,
@@ -26,13 +26,14 @@ describe('reactorVideoClip', () => {
   // offered value has to be one the API can actually render. Anything between
   // the endpoints must land on a whole frame at 24fps.
   it('offers only frame-aligned interior lengths', () => {
+    const fastH3Fps = 24;
     const interior = REACTOR_CLIP_LENGTHS
       .filter((s) => s !== REACTOR_MIN_CLIP_SECONDS && s !== REACTOR_MAX_CLIP_SECONDS);
     expect(interior.length).toBeGreaterThan(0);
     for (const seconds of interior) {
-      expect(Number.isInteger(seconds * REACTOR_CLIP_FPS)).toBe(true);
+      expect(Number.isInteger(seconds * fastH3Fps)).toBe(true);
     }
-    expect(Number.isInteger(REACTOR_MAX_CLIP_SECONDS * REACTOR_CLIP_FPS)).toBe(true);
+    expect(Number.isInteger(REACTOR_MAX_CLIP_SECONDS * fastH3Fps)).toBe(true);
   });
 
   // fast-h3 renders at a 768px short edge on every canvas, so a canvas whose
