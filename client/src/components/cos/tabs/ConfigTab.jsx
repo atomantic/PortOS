@@ -238,6 +238,7 @@ export default function ConfigTab({
   config,
   onUpdate,
   onEvaluate,
+  pendingAction,
   avatarStyle,
   riggedAvatars = [],
   riggedAvatarsDegraded = false,
@@ -439,7 +440,8 @@ export default function ConfigTab({
           <button
             type="button"
             onClick={onEvaluate}
-            className="port-btn port-btn-tint gap-2 rounded-lg px-3 py-2 text-sm"
+            disabled={Boolean(pendingAction)}
+            className="port-btn port-btn-tint gap-2 rounded-lg px-3 py-2 text-sm disabled:opacity-50"
             title="Immediately check for pending tasks and spawn eligible agents"
           >
             <Activity size={14} /> Force Evaluate

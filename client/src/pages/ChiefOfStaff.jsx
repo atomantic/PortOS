@@ -322,6 +322,7 @@ export default function ChiefOfStaff() {
                     config={status.config}
                     onUpdate={fetchData}
                     onEvaluate={handleForceEvaluate}
+                    pendingAction={cos.pendingAction}
                     avatarStyle={configAvatarStyle}
                     setAvatarStyle={setAvatarStyle}
                     riggedAvatars={riggedAvatars}

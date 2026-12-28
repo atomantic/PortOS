@@ -5,6 +5,17 @@ import CosStatsCards, { CosDaemonControls } from './CosStatsCards';
 
 // Sub-labels on tinted Queue/Agent controls must use text-port-text to clear WCAG AA 4.5:1 across all themes.
 describe('CosDaemonControls labels and grouping', () => {
+  it.each([
+    { running: false, paused: false },
+    { running: true, paused: false },
+    { running: true, paused: true },
+  ])('disables all displayed controls during another daemon action (%o)', (status) => {
+    render(<CosDaemonControls cos={{ status, pendingAction: 'evaluate' }} />);
+    for (const button of screen.getAllByRole('button')) {
+      expect(button).toBeDisabled();
+    }
+  });
+
   it('uses text-port-text on running Queue and Agent sub-labels', () => {
     const cos = { status: { running: true, paused: false }, activeAgentCount: 0, pendingTaskCount: 0 };
     render(
