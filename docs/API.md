@@ -237,7 +237,7 @@ placeholder IDs. It lowers a vocal lane by 3 dB and splits one of its clips at
 8 seconds, guarded by the revision read as 7:
 
 ```http
-POST /api/daw/sessions/daw-0f8c2a4e-5b1d-4c7e-9a3b-2d6e1f0a7c55/edits
+POST /api/daw/sessions/:id/edits
 Content-Type: application/json
 
 {

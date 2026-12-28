@@ -1,10 +1,11 @@
+// Review-then-trust prompt for imported source, shared by the DAW and Music Video.
+
 import { useState } from 'react';
 import Banner from './Banner.jsx';
 import toast from './Toast';
 
 /**
- * Review-then-trust prompt for imported source. `onTrust` calls the server's trust
- * route and adopts the result; the review box is remembered per `recordId` only.
+ * `onTrust` calls the server's trust route and adopts the result; the review box is remembered per `recordId` only.
  */
 export default function ImportedSourceTrustBanner({ recordId, description, onTrust, className }) {
   const [reviewedId, setReviewedId] = useState(null);
