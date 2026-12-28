@@ -3,6 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { CalendarClock, ChevronRight, RotateCcw } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
+import ListLoadError from '../ui/ListLoadError';
 import { applyAutomationOptimizerRun, dismissAutomationOptimizerRun, revertAutomationOptimizerRun } from '../../services/apiAgents.js';
 import { useAutomationOptimizer } from '../../hooks/useAutomationOptimizer';
 import { describeCron } from '../../lib/cronHelpers';
@@ -103,20 +104,34 @@ function RunCard({ run, onReplace }) {
 
 /** The optimizer's schedule changes, newest first, with apply, dismiss and revert in place. */
 export default function AutomationOptimizerChanges({ limit = 5 }) {
-  const { state, replaceRun } = useAutomationOptimizer();
+  const { state, loading, error, refetch, replaceRun } = useAutomationOptimizer();
   const [showAll, setShowAll] = useState(false);
   const runs = state?.runs || [];
   const waiting = runs.filter(run => run.status === 'proposed').length;
   const visible = showAll ? runs : runs.slice(0, limit);
-  return (
+  const header = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 id="optimizer-changes-heading" className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-gray-500">
+        <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /> Optimizer changes
+        {waiting > 0 && <Pill tone="warning" size="xs">{waiting} waiting</Pill>}
+      </h3>
+      <Link to="/cos/config" className="text-[11px] text-port-accent hover:underline">Optimizer settings</Link>
+    </div>
+  );
+  const shell = (body) => (
     <section className="rounded-lg border border-port-border/60 bg-port-card/40 p-3" aria-labelledby="optimizer-changes-heading">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="optimizer-changes-heading" className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-gray-500">
-          <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /> Optimizer changes
-          {waiting > 0 && <Pill tone="warning" size="xs">{waiting} waiting</Pill>}
-        </h3>
-        <Link to="/cos/config" className="text-[11px] text-port-accent hover:underline">Optimizer settings</Link>
-      </div>
+      {header}
+      {body}
+    </section>
+  );
+  // A failed read must never read as "has not run yet"; retained runs stay visible under the alert.
+  const retryRow = error && <div className="mt-2"><ListLoadError what="optimizer changes" error={error} onRetry={refetch} /></div>;
+  if (!state) {
+    return shell(retryRow || <p role="status" className="mt-2 text-xs text-gray-500">{loading ? 'Loading optimizer changes…' : 'Optimizer changes are not available yet.'}</p>);
+  }
+  return shell(
+    <>
+      {retryRow}
       {runs.length === 0 ? (
         <p className="mt-2 text-xs text-gray-500">The Automation Schedule Optimizer has not run yet. Turn it on in System Tasks, or run it from Optimizer settings.</p>
       ) : (
@@ -129,6 +144,6 @@ export default function AutomationOptimizerChanges({ limit = 5 }) {
           )}
         </>
       )}
-    </section>
+    </>
   );
 }
