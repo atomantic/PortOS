@@ -332,7 +332,7 @@ describe('ACE-Step 1.5 Apple Silicon install is hash-pinned', () => {
 
   it('Apple Silicon installs from the lock with --require-hashes and resolves nothing', () => {
     expect(appleBranch).toContain('is_apple_silicon');
-    expect(appleBranch).toContain('pip install --require-hashes --no-deps -r "$SCRIPT_DIR/ml/requirements/requirements-acestep15-mlx.lock.txt"');
+    expect(appleBranch).toContain('pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-acestep15-mlx.lock.txt"');
     expect(appleBranch).toContain('pip install --no-deps --no-build-isolation --ignore-requires-python "${ACESTEP15_DIR}"');
     expect(appleBranch).not.toMatch(/pip install --upgrade/);
   });

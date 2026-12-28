@@ -240,8 +240,13 @@ describe('MuScriptor Apple Silicon install is hash-pinned', () => {
 
   it('Apple Silicon installs from the lock with --require-hashes and resolves nothing', () => {
     expect(appleBranch).toContain('is_apple_silicon');
-    expect(appleBranch).toContain('pip install --require-hashes --no-deps -r "$SCRIPT_DIR/ml/requirements/requirements-muscriptor-mlx.lock.txt"');
+    expect(appleBranch).toContain('pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-muscriptor-mlx.lock.txt"');
     expect(appleBranch).not.toMatch(/pip install --upgrade/);
+  });
+
+  it('the updater refresh also refuses source distributions', () => {
+    const updater = readFileSync(new URL('./update.mjs', import.meta.url), 'utf8');
+    expect(updater).toContain("'--require-hashes', '--no-deps', '--only-binary', ':all:',\n      '-r', 'scripts/ml/requirements/requirements-muscriptor-mlx.lock.txt'");
   });
 
   it('refuses a Python older than the 3.11 floor the lock was compiled for', () => {
@@ -272,7 +277,7 @@ describe('AudioLDM2 Apple Silicon install is hash-pinned', () => {
 
   it('Apple Silicon installs from the lock with --require-hashes and resolves nothing', () => {
     expect(appleBranch).toContain('is_apple_silicon');
-    expect(appleBranch).toContain('pip install --require-hashes --no-deps -r "$SCRIPT_DIR/ml/requirements/requirements-audioldm2-mlx.lock.txt"');
+    expect(appleBranch).toContain('pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-audioldm2-mlx.lock.txt"');
     expect(appleBranch).not.toMatch(/pip install --upgrade/);
   });
 

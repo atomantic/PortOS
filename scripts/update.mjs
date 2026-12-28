@@ -520,7 +520,7 @@ async function prepareHost() {
   }
   if (hasMuscriptor && (await run(python, ['scripts/ml/transcribe_muscriptor.py', '--check-runtime'])).code) {
     step('muscriptor', 'running', 'Refreshing the MuScriptor MIDI runtime...');
-    const pip = await run(python, ['-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--require-hashes', '--no-deps',
+    const pip = await run(python, ['-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--require-hashes', '--no-deps', '--only-binary', ':all:',
       '-r', 'scripts/ml/requirements/requirements-muscriptor-mlx.lock.txt']);
     const refreshed = !pip.code && !(await run(python, ['scripts/ml/transcribe_muscriptor.py', '--check-runtime'])).code;
     step('muscriptor', 'done', refreshed ? 'MuScriptor MIDI runtime refreshed' : 'MuScriptor refresh failed (see update log for the repair command)');
