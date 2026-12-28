@@ -37,6 +37,7 @@ import { filmCameraMarkers, filmCameraRows } from '../../../../server/lib/film/c
 import { filmShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import FilmScriptEditor from './FilmScriptEditor';
 import useFilmPlayback from './useFilmPlayback';
+import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
 import { filmChangeRanges } from './versions/filmVersionText.js';
 import { filmCuePictureStale } from '../../../../server/lib/film/soundtrack/cuePicture.js';
 import FilmSoundtrackPanel from './FilmSoundtrackPanel';
@@ -250,13 +251,26 @@ export default function FilmWorkspace({
     setAudition(null);
     playback.preview(playback.read().t);
   };
+  // Leaving the script moves the route to another shot, which makes the player seek there and pause. This effect
+  // follows the player's own in the same commit and starts the audition again from its cue.
+  const resumeAuditionAt = useRef(null);
+  useEffect(() => {
+    if (reading || resumeAuditionAt.current === null) return;
+    playback.preview(resumeAuditionAt.current, true);
+    resumeAuditionAt.current = null;
+  }, [reading, playback.preview]);
+  // Auditioning chooses the Stage, as a click on its tab does.
+  const auditionFrom = (startSec) => {
+    const left = changeDockLayout((prev) => focusDockPanel(prev, 'stage'), undefined, timelineShotAt(plan.scenes, startSec)?.sceneId);
+    if (left) resumeAuditionAt.current = startSec;
+    playback.preview(startSec, true);
+  };
   const startAudition = (cue, gain) => {
     const anchor = plan.scenes.find(item => item.sceneId === cue.picture[0].shotId);
     if (!anchor) return;
     setAudition({ candidateId: cue.id, track: { id: `audition-${cue.id}`, filename: cue.filename, role: cue.role, gain, muted: false,
       anchorShotId: anchor.sceneId, anchorAtSec: anchor.startSec, offsetSec: 0, endSec: cue.durationSec } });
-    openPanel('stage');
-    playback.preview(anchor.startSec, true);
+    auditionFrom(anchor.startSec);
   };
   // Hear a take where its cue plays, in place of the current one. Nothing is saved.
   const auditionTake = (target, take) => {
@@ -264,8 +278,7 @@ export default function FilmWorkspace({
     const track = current ? selectTrackTake({ ...current, takes: [] }, take)
       : { ...take, ...target.cue, id: 'audition-take', role: target.role, offsetSec: 0, gain: 1 };
     setAudition({ file: take.filename, replaces: current ? target.key : null, track: { ...track, followShots: undefined, muted: false, endSec: track.endSec ?? take.durationSec } });
-    openPanel('stage');
-    playback.preview(target.startSec, true);
+    auditionFrom(target.startSec);
   };
   useEffect(() => {
     if (audition && (!activeAudition || (!playback.position.playing && playback.position.t >= auditionEnd))) {
@@ -721,7 +734,8 @@ export default function FilmWorkspace({
 
   // Choosing the Stage leaves the script route: recording, the arrow keys and the header all follow the route.
   // Script and Stage can sit side by side, so splitting them apart is not a choice of the Stage.
-  function changeDockLayout(updater, mobilePanel) {
+  function changeDockLayout(updater, mobilePanel, stageShotId = currentShotId) {
+    let leftScript = false;
     if (reading && ready) {
       const before = findPaneForPanel(dockLayout, 'stage');
       const after = findPaneForPanel(typeof updater === 'function' ? updater(dockLayout) : updater, 'stage');
@@ -729,9 +743,11 @@ export default function FilmWorkspace({
       const sharing = after?.tabs.includes('script');
       const chosen = after?.activeTab === 'stage' && !(shared && !sharing)
         && (before?.activeTab !== 'stage' || (sharing && !shared));
-      if (mobilePanel === 'stage' || chosen) onView(currentShotId, false);
+      leftScript = mobilePanel === 'stage' || chosen;
+      if (leftScript) onView(stageShotId, false);
     }
     onDockLayoutChange(updater);
+    return leftScript;
   }
 
   // Ensure a blank or broken draft opens directly on the Script panel.
