@@ -524,6 +524,12 @@ describe('restorePostgres', () => {
       try {
         query.mockImplementation(restoreDbAnswer({ sessions: 1 }));
         const live = resumeDatabaseRestore(pending.id);
+        // acquireBackupSnapshotCut awaits real fs/promises I/O before inspectReplayOutcome
+        // schedules its session-settle timers; wait for the first poll before advancing them.
+        await vi.waitFor(
+          () => expect(query).toHaveBeenCalledWith(expect.stringContaining('pg_stat_activity'), [expect.stringContaining(pending.id)]),
+          { timeout: 10_000, interval: 5 },
+        );
         await vi.runAllTimersAsync();
         expect(await live).toMatchObject({ status: 'failed', reason: 'restore_commit_unknown' });
       } finally {

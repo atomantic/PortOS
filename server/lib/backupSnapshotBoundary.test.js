@@ -1,7 +1,7 @@
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from './mockPathsDataRoot.js';
 import { afterEach, describe, expect, it, vi, afterAll } from 'vitest';
 import { rmSync } from 'node:fs';
-import { _backupSnapshotWaitersForTests, backupPublicationAdmissionStatus, acquireBackupSnapshotCut, runOutsideBackupAssetPublication, withBackupAssetPublication } from './backupSnapshotBoundary.js';
+import { _backupSnapshotWaitersForTests, assertBackupSnapshotCutAvailable, backupPublicationAdmissionStatus, acquireBackupSnapshotCut, recoverDeadBackupCut, runOutsideBackupAssetPublication, withBackupAssetPublication } from './backupSnapshotBoundary.js';
 
 // The admission lease is minted from PATHS.data (backupSharedAdmission.js). Redirect
 // PATHS so it lands in an OS temp dir: a checkout nested under the install's data/
@@ -284,6 +284,45 @@ describe('backup snapshot publication admission', () => {
       expect(await first).toBe('completed');
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it('uses async admission APIs on acquireBackupSnapshotCut, recoverDeadBackupCut, and assertBackupSnapshotCutAvailable without sync calls', async () => {
+    const { backupSharedAdmission } = await import('./backupSharedAdmission.js');
+    const syncCutPending = vi.spyOn(backupSharedAdmission, 'cutPending');
+    const syncReclaim = vi.spyOn(backupSharedAdmission, 'reclaimDeadPublications');
+    const syncPublications = vi.spyOn(backupSharedAdmission, 'publications');
+    const syncDeadCut = vi.spyOn(backupSharedAdmission, 'deadCut');
+    const asyncCutPending = vi.spyOn(backupSharedAdmission, 'cutPendingAsync');
+    const asyncReclaim = vi.spyOn(backupSharedAdmission, 'reclaimDeadPublicationsAsync');
+    const asyncPublications = vi.spyOn(backupSharedAdmission, 'publicationsAsync');
+    const asyncDeadCut = vi.spyOn(backupSharedAdmission, 'deadCutAsync');
+    try {
+      await assertBackupSnapshotCutAvailable();
+      expect(asyncCutPending).toHaveBeenCalled();
+      expect(syncCutPending).not.toHaveBeenCalled();
+
+      expect(await recoverDeadBackupCut()).toBe(false);
+      expect(asyncDeadCut).toHaveBeenCalledWith('backup');
+      expect(syncDeadCut).not.toHaveBeenCalled();
+
+      const release = await acquireBackupSnapshotCut();
+      release();
+      expect(asyncReclaim).toHaveBeenCalledOnce();
+      expect(asyncPublications).toHaveBeenCalled();
+      expect(syncCutPending).not.toHaveBeenCalled();
+      expect(syncReclaim).not.toHaveBeenCalled();
+      expect(syncPublications).not.toHaveBeenCalled();
+      expect(syncDeadCut).not.toHaveBeenCalled();
+    } finally {
+      syncCutPending.mockRestore();
+      syncReclaim.mockRestore();
+      syncPublications.mockRestore();
+      syncDeadCut.mockRestore();
+      asyncCutPending.mockRestore();
+      asyncReclaim.mockRestore();
+      asyncPublications.mockRestore();
+      asyncDeadCut.mockRestore();
     }
   });
 });
