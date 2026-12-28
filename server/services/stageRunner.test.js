@@ -22,6 +22,7 @@ vi.mock('./runner.js', () => ({
   createRun: vi.fn(async () => ({ runId: 'run-abc12345' })),
   executeApiRun: vi.fn(),
   executeCliRun: vi.fn(),
+  stopRun: vi.fn(),
   extractBakedModel: vi.fn(() => null),
   hasModelFlag: vi.fn(() => false),
   patchRunMetadata: vi.fn(async () => undefined),
@@ -684,6 +685,38 @@ describe('stageRunner — runInlineLLM (#1346)', () => {
 });
 
 describe('stageRunner — runStagedLLM dispatch', () => {
+  it('refuses to start a provider run when the stage has already been canceled', async () => {
+    prompts.getStage.mockReturnValue(null);
+    providers.getActiveProvider.mockResolvedValue(apiProvider());
+    const signal = AbortSignal.abort();
+
+    await expect(runStagedLLM('s', {}, { signal })).rejects.toBe(signal.reason);
+    expect(runner.createRun).not.toHaveBeenCalled();
+    expect(runner.executeApiRun).not.toHaveBeenCalled();
+  });
+
+  it('stops the live provider run when the stage is canceled', async () => {
+    prompts.getStage.mockReturnValue(null);
+    providers.getActiveProvider.mockResolvedValue(apiProvider());
+    const controller = new AbortController();
+    const started = Promise.withResolvers();
+    runner.executeApiRun.mockImplementationOnce(async ({ runId, beforeExecute, onComplete }) => {
+      await beforeExecute();
+      started.resolve(runId);
+      runner.stopRun.mockImplementationOnce(async () => {
+        onComplete({ success: false, canceled: true, error: 'Run canceled' });
+      });
+    });
+
+    const result = runStagedLLM('s', {}, { signal: controller.signal });
+    const runId = await started.promise;
+    controller.abort();
+
+    await expect(result).rejects.toMatchObject({ code: 'RUN_CANCELED' });
+    expect(runner.stopRun).toHaveBeenCalledExactlyOnceWith(runId);
+    expect(runner.executeApiRun).toHaveBeenCalledTimes(1);
+  });
+
   it('routes CLI providers through executeCliRun', async () => {
     prompts.getStage.mockReturnValue(null);
     providers.getActiveProvider.mockResolvedValue(cliProvider());

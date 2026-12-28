@@ -223,17 +223,17 @@ export async function persistSceneImage(workId, id, { sceneId, filename, jobId, 
  *
  * @param {string} kind - A KIND_META key with a template stage.
  * @param {object} variables - Extra prompt variables (work, draftBody, brief, …).
- * @param {{ source?: string }} [opts]
+ * @param {{ source?: string, signal?: AbortSignal }} [opts]
  * @returns {Promise<{ result: any, content: string, providerId: string, model: string }>}
  */
-export async function runProsePass(kind, variables, { source } = {}) {
+export async function runProsePass(kind, variables, { source, signal } = {}) {
   const meta = KIND_META[kind];
   if (!meta) throw badRequest(`Unknown prose pass kind: ${kind}`);
   const { stage, returnsJson } = meta;
   const { content, model, providerId } = await runStagedLLM(
     stage,
     { ...variables, returnsJson },
-    { source: source || `writers-room-${kind}`, creativeTwinBriefing: kind === 'revise' },
+    { source: source || `writers-room-${kind}`, creativeTwinBriefing: kind === 'revise', signal },
   );
   const shaper = SHAPERS[kind];
   return { result: shaper ? shaper(content) : content, content, providerId, model };

@@ -25,7 +25,7 @@ const getDraftBody = (workId, draftId) => readFileSync(wrDraftPath(workId, draft
 const {
   scoreEvaluation, computeQualityScore, decideKeepRevert, shouldStopPlateau,
   mapFindingsToCuts, buildRevisionBrief, resolvePolishOptions,
-  startPolish, listSnapshots, revertToSnapshot, isPolishActive, attachClient,
+  startPolish, listSnapshots, revertToSnapshot, isPolishActive, attachClient, cancelPolish,
   DEFAULT_PLATEAU_THRESHOLD, MAX_CYCLES,
 } = polish;
 
@@ -210,6 +210,35 @@ function programPasses({ baselineIssues, postIssues, cutFindings = [], revisedBo
 }
 
 describe('startPolish runner', () => {
+  it('cancels an in-flight revision without saving a draft or emitting an error', async () => {
+    const original = 'Rain fell on the stones.';
+    const work = await seedWork(original);
+    const revising = Promise.withResolvers();
+    const stopRevision = vi.fn();
+    runProsePass.mockResolvedValueOnce({ result: { issues: [] } });
+    runProsePass.mockResolvedValueOnce({ result: { findings: [] } });
+    runProsePass.mockImplementationOnce((kind, _variables, { signal } = {}) => new Promise((_, reject) => {
+      expect(kind).toBe('revise');
+      signal?.addEventListener('abort', () => {
+        stopRevision();
+        reject(Object.assign(new Error('Run canceled'), { code: 'RUN_CANCELED' }));
+      }, { once: true });
+      revising.resolve();
+    }));
+
+    const { runId } = startPolish(work.id, { cycles: 1 });
+    const { res, frames, done } = makeFakeClient();
+    attachClient(work.id, res);
+    await revising.promise;
+    expect(cancelPolish(work.id)).toBe(true);
+    expect(stopRevision).toHaveBeenCalledOnce();
+
+    await expect(done).resolves.toMatchObject({ type: 'canceled', runId, canceledAt: expect.any(String) });
+    expect(frames.filter(({ type }) => ['canceled', 'error', 'complete'].includes(type))).toHaveLength(1);
+    expect(runProsePass).toHaveBeenCalledTimes(3);
+    expect((await local.getWorkWithBody(work.id)).body).toBe(original);
+  });
+
   it('keeps a revision that improves the score and writes it to the draft', async () => {
     const original = 'The knight stood at the gate. He explained, needlessly, that he was afraid. '.repeat(6);
     const revised = 'The knight stood at the gate, afraid.';
@@ -242,6 +271,11 @@ describe('startPolish runner', () => {
 
     // 4 LLM passes for one cycle: baseline evaluate, cuts, revise, re-evaluate.
     expect(runProsePass).toHaveBeenCalledTimes(4);
+    const signal = runProsePass.mock.calls[0][2]?.signal;
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(runProsePass.mock.calls.map(([, , options]) => options?.signal)).toEqual(
+      [signal, signal, signal, signal],
+    );
   });
 
   it('reverts a regressing revision back to the pre-cycle body', async () => {

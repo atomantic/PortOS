@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { atomicWrite, ensureDir, safeJSONParse } from '../../lib/fileUtils.js';
+import { isRunCanceledError } from '../../lib/aiToolkit/internal/errorPatterns/categories.js';
 import { createSseRunner } from '../../lib/sseUtils.js';
 import { computeSlopPenalty } from '../../lib/editorial/slopScore.js';
 import { planCutsForSection, applyCutsToText, SAFE_CUT_TYPES } from '../../lib/editorial/cutApplier.js';
@@ -284,13 +285,11 @@ const workContext = (manifest, body) => ({
  */
 export function startPolish(workId, opts = {}) {
   const cfg = resolvePolishOptions(opts);
-  return polishRunner.start(workId, async ({ runId, signal, broadcast }) => {
-    const isCanceled = () => signal.aborted;
-    const emitCanceled = () => broadcast({ type: 'canceled', runId, canceledAt: nowIso() });
-
+  const run = async ({ runId, signal, broadcast }) => {
     broadcast({ type: 'start', runId, cycles: cfg.cycles, at: nowIso() });
 
     const loaded = await getWorkWithBody(workId);
+    signal.throwIfAborted();
     const targetDraftId = loaded.manifest.activeDraftVersionId;
     if (!targetDraftId) {
       throw badRequest('Work has no active draft');
@@ -333,7 +332,8 @@ export function startPolish(workId, opts = {}) {
 
     // Baseline evaluation + snapshot.
     broadcast({ type: 'phase', cycle: 0, phase: 'evaluate', label: 'Baseline evaluation' });
-    let evalResult = (await runProsePass('evaluate', { work: ctx(), draftBody: body })).result;
+    let evalResult = (await runProsePass('evaluate', { work: ctx(), draftBody: body }, { signal })).result;
+    signal.throwIfAborted();
     let currentScore = computeQualityScore(evalResult, body);
     const baseline = await saveSnapshot(workId, buildSnapshot({
       workId, draftVersionId: targetDraftId, cycle: 0, phase: 'baseline', label: 'Baseline',
@@ -346,7 +346,7 @@ export function startPolish(workId, opts = {}) {
 
     const reports = [];
     for (let c = 1; c <= cfg.cycles; c += 1) {
-      if (isCanceled()) { emitCanceled(); return; }
+      signal.throwIfAborted();
 
       const preScore = currentScore;
       const preBody = body;
@@ -364,8 +364,8 @@ export function startPolish(workId, opts = {}) {
       const cutsResult = (await runProsePass('cuts', {
         work: ctx(), draftBody: preBody,
         cutTargetPercent: cfg.cutTargetPercent, minCuts: cfg.minCuts, maxCuts: cfg.maxCuts,
-      })).result;
-      if (isCanceled()) { emitCanceled(); return; }
+      }, { signal })).result;
+      signal.throwIfAborted();
 
       // 2. Mechanically apply the SAFE cut types (OVER-EXPLAIN + REDUNDANT).
       const { applicable, refused } = planCutsForSection(
@@ -381,16 +381,17 @@ export function startPolish(workId, opts = {}) {
       // 3. Brief-driven revision (receives the cut body as raw material).
       broadcast({ type: 'phase', cycle: c, phase: 'revise', label: 'Brief-driven revision' });
       const brief = buildRevisionBrief({ evaluate: preEval, cuts: cutsResult, wordCount: countWords(cutBody), voiceGuide });
-      const revised = (await runProsePass('revise', { work: ctx(), draftBody: cutBody, brief })).result;
+      const revised = (await runProsePass('revise', { work: ctx(), draftBody: cutBody, brief }, { signal })).result;
       const revisedBody = (revised.revisedBody && revised.revisedBody.trim()) ? revised.revisedBody : cutBody;
-      if (isCanceled()) { emitCanceled(); return; }
+      signal.throwIfAborted();
 
       // Persist tentatively so a re-evaluate reads the same on-disk body.
       if (!(await savePinnedDraft(revisedBody, preBody, c, 'revise'))) return;
 
       // 4. Re-evaluate + keep/revert gate.
       broadcast({ type: 'phase', cycle: c, phase: 'reevaluate', label: 'Re-evaluation' });
-      const postEval = (await runProsePass('evaluate', { work: ctx(), draftBody: revisedBody })).result;
+      const postEval = (await runProsePass('evaluate', { work: ctx(), draftBody: revisedBody }, { signal })).result;
+      signal.throwIfAborted();
       const postScore = computeQualityScore(postEval, revisedBody);
       const decision = decideKeepRevert(preScore, postScore);
 
@@ -425,9 +426,17 @@ export function startPolish(workId, opts = {}) {
       }
     }
 
+    signal.throwIfAborted();
     broadcast({
       type: 'complete', runId, cyclesRun: reports.length, finalScore: currentScore,
       wordCount: countWords(body), reports, completedAt: nowIso(),
     });
-  });
+  };
+
+  return polishRunner.start(workId, (context) => run(context).catch((err) => {
+    const { signal, runId, broadcast } = context;
+    const canceled = err === signal.reason || isRunCanceledError(err) || err?.name === 'AbortError';
+    if (!signal.aborted || !canceled) throw err;
+    broadcast({ type: 'canceled', runId, canceledAt: nowIso() });
+  }));
 }

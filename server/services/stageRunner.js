@@ -32,6 +32,7 @@ import { clampToRuntimeContextWindow, withModelNumCtx } from '../lib/aiToolkit/i
 import { withOllamaRuntimeContextWindow } from '../lib/ollamaContext.js';
 import { canonicalStageModelTier, isStageModelTier } from '../lib/stageModelTiers.js';
 import { resolveProviderModelTier, MIN_TIMEOUT as STAGE_TIMEOUT_MIN_MS, MAX_TIMEOUT as STAGE_TIMEOUT_MAX_MS } from '../lib/aiToolkit/constants.js';
+import { runCancellablePrompt } from './cancellablePrompt.js';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 
 // Every stage-config field that names a ROUTE. `withStagePinsIgnored` (lib/stagePinPolicy.js)
@@ -369,6 +370,7 @@ export function extractJson(text, { promptToStrip } = {}) {
  *   - callerPolicy: server-selected execution-mode policy, enforced on pins and every fallback
  *   - returnsJson: parse `content` via `extractJson` before returning
  *   - creativeTwinBriefing: include the active Twin's voice and taste
+ *   - signal: abort signal for the underlying provider attempts
  *   - source: free-form tag persisted on the run record so /runs is filterable
  */
 export async function runStagedLLM(stageName, variables, options = {}) {
@@ -426,6 +428,7 @@ export async function runStageScopedInlineLLM(stageName, prompt, options = {}) {
  * `label` names the log line.
  */
 async function executeStagePrompt({ stage, label, prompt, options }) {
+  options.signal?.throwIfAborted();
   const provider = await resolveProviderForStage(stage, options);
   const resolvedModel = resolveModel(provider, resolveModelHint(stage, options));
   const effectiveEffort = resolveEffortHint(stage, options);
@@ -443,7 +446,7 @@ async function executeStagePrompt({ stage, label, prompt, options }) {
   // The hub creates the run record (and reconciles any proactive or runtime fallback), so the
   // single attribution below comes from its result. The local-backend concurrency gate is applied
   // INSIDE runPromptThroughProvider; wrapping here would deadlock against the inner one.
-  const runResult2 = await runPromptThroughProvider({
+  const runResult2 = await runCancellablePrompt(runPromptThroughProvider, {
     provider, model: effectiveModel, prompt, source: options.source || 'staged-llm',
     timeout: effectiveTimeout,
     maxTokens: options.maxTokens,
@@ -456,7 +459,7 @@ async function executeStagePrompt({ stage, label, prompt, options }) {
     },
     onRunReady: options.onRunReady,
     onRunSettled: options.onRunSettled,
-  });
+  }, options.signal);
   const { text } = runResult2;
   const finalRunId = runResult2.runId;
   // result.provider/model are what actually ran (proactive swap or runtime fallback included).
