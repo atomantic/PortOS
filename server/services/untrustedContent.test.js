@@ -350,6 +350,45 @@ describe('automatic provider selection requires a resolvable model', () => {
       expect(await runUntrustedContentAnalysis({ ...args, ...pr })).toMatchObject({ ok: false, code: 'untrusted-content-context-too-small' });
     });
   });
+
+  describe('customEndpointOrigin pinning', () => {
+    it('blocks a keyed provider whose endpoint origin does not match customEndpointOrigin without calling fetch', async () => {
+      const mismatched = {
+        id: 'custom-generic-1',
+        type: 'api',
+        enabled: true,
+        endpoint: 'https://untrusted.invalid/v1',
+        apiKey: 'dummy-test-key-marker',
+        allowCustomEndpoint: true,
+        customEndpointOrigin: 'https://trusted.invalid',
+        defaultModel: 'test-model',
+        contextWindow: 32768,
+      };
+      const result = await runUntrustedContentAnalysis({ ...args, source: 'github-issue', provider: mismatched, model: 'test-model' });
+      expect(result).toMatchObject({ ok: false, code: 'untrusted-content-endpoint-blocked' });
+      expect(mocks.fetch).not.toHaveBeenCalled();
+    });
+
+    it('allows a keyed provider whose endpoint origin matches customEndpointOrigin', async () => {
+      const matched = {
+        id: 'custom-generic-1',
+        type: 'api',
+        enabled: true,
+        endpoint: 'https://trusted.invalid/v1',
+        apiKey: 'dummy-test-key-marker',
+        allowCustomEndpoint: true,
+        customEndpointOrigin: 'https://trusted.invalid',
+        defaultModel: 'test-model',
+        contextWindow: 32768,
+      };
+      const result = await runUntrustedContentAnalysis({ ...args, source: 'github-issue', provider: matched, model: 'test-model' });
+      expect(result).toMatchObject({ ok: true, value: { action: 'review' }, providerId: 'custom-generic-1' });
+      expect(mocks.fetch).toHaveBeenCalledWith(
+        'https://trusted.invalid/v1/chat/completions',
+        expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer dummy-test-key-marker' }) }),
+      );
+    });
+  });
 });
 
 describe('endpoint guard for keyless providers', () => {

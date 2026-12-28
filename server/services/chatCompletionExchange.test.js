@@ -94,3 +94,45 @@ it.each([
   expect(result).toMatchObject({ text: 'answer', finishReason: 'stop' });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it('blocks a keyed provider whose endpoint origin does not match customEndpointOrigin without calling fetch', async () => {
+  const fetch = replyWith({ choices: [{ message: { content: 'should not reach here' }, finish_reason: 'stop' }] });
+
+  const result = await complete({
+    provider: {
+      id: 'custom-generic-1',
+      type: 'api',
+      enabled: true,
+      endpoint: 'https://untrusted.invalid/v1',
+      apiKey: 'dummy-test-key-marker',
+      allowCustomEndpoint: true,
+      customEndpointOrigin: 'https://trusted.invalid',
+      defaultModel: 'test-model',
+    },
+    model: 'test-model',
+  });
+
+  expect(result).toMatchObject({ error: expect.stringContaining('Provider endpoint blocked') });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('allows a keyed provider whose endpoint origin matches customEndpointOrigin', async () => {
+  const fetch = replyWith({ choices: [{ message: { content: 'answer' }, finish_reason: 'stop' }] });
+
+  const result = await complete({
+    provider: {
+      id: 'custom-generic-1',
+      type: 'api',
+      enabled: true,
+      endpoint: 'https://trusted.invalid/v1',
+      apiKey: 'dummy-test-key-marker',
+      allowCustomEndpoint: true,
+      customEndpointOrigin: 'https://trusted.invalid',
+      defaultModel: 'test-model',
+    },
+    model: 'test-model',
+  });
+
+  expect(result).toMatchObject({ text: 'answer', finishReason: 'stop' });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

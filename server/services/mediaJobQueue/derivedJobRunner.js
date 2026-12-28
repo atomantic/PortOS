@@ -2,6 +2,7 @@
 
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { providerFailureEvidence } from '../../lib/provider/providerFailureEvidence.js';
 
 // Imported lazily: most derived jobs never touch the accelerator.
 async function claimAccelerator(kind, id) {
@@ -57,6 +58,7 @@ export function createDerivedJobRunner({ label, events, run, started, heavyJobKi
     const emit = (type, payload) => events.emit(type, { ...payload, generationId: jobId });
     let result;
     let failure;
+    let evidence;
     let remoteRequestOpen = false;
     let claim;
     try {
@@ -84,6 +86,8 @@ export function createDerivedJobRunner({ label, events, run, started, heavyJobKi
       if (err?.code === 'HEAVY_LOCAL_JOB_BUSY' && !signal.aborted) throw err;
       failure = signal.aborted ? 'Canceled while running' : (err?.message || `${label} failed`);
       remoteRequestOpen = !signal.aborted && err?.remoteRequestOpen === true;
+      // What lets the queue send a refused request again (transientRetry.js).
+      evidence = signal.aborted ? null : providerFailureEvidence(err);
       if (signal.aborted) console.log(`🛑 ${label} canceled [${jobId.slice(0, 8)}]: ${failure}`);
     } finally {
       // Released before the terminal event, so the next job finds the GPU free.
@@ -92,7 +96,7 @@ export function createDerivedJobRunner({ label, events, run, started, heavyJobKi
     }
     // The dispatcher consumes failed events for both errors and canceled runs.
     if (failure) {
-      emit('failed', { error: failure, ...(remoteRequestOpen ? { remoteRequestOpen } : {}) });
+      emit('failed', { error: failure, ...evidence, ...(remoteRequestOpen ? { remoteRequestOpen } : {}) });
       return null;
     }
     emit('completed', result);
