@@ -615,7 +615,7 @@ export default function CreateApp() {
                     onChange={(e) => setOverwriteEcosystem(e.target.checked)}
                     className="mt-0.5"
                   />
-                  Overwrite existing custom ecosystem.config.cjs (by default a hand-authored one is kept untouched)
+                  Overwrite existing custom ecosystem config, .cjs or .js (by default a hand-authored one is kept untouched)
                 </label>
                 {standardizing ? (
                   <div className="space-y-2">

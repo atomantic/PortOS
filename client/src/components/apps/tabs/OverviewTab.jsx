@@ -510,7 +510,7 @@ export default function OverviewTab({ app, onRefresh }) {
         <Banner tone="warning" size="md">
           <p className="text-sm">
             Existing custom <code className="bg-port-bg px-1 rounded">{preservedFiles.join(', ')}</code> was
-            preserved and not modified. Overwriting regenerates it from an LLM analysis (a git backup branch is created first).
+            preserved and not modified. Overwriting replaces it with an ecosystem.config.cjs generated from an LLM analysis (a git backup branch is created first).
           </p>
           <div className="flex gap-2 mt-2">
             <button
@@ -519,7 +519,7 @@ export default function OverviewTab({ app, onRefresh }) {
               disabled={isOperating}
               className="px-3 py-1.5 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 rounded-lg text-xs disabled:opacity-50"
             >
-              Overwrite ecosystem.config.cjs
+              Overwrite ecosystem config
             </button>
             <button
               type="button"

@@ -1,4 +1,4 @@
-import { readFile, readdir, realpath } from 'node:fs/promises';
+import { readFile, readdir, realpath, unlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, basename, } from 'node:path';
 import { bufferedSpawnOrThrow } from '../lib/bufferedSpawn.js';
@@ -9,7 +9,7 @@ import { runPromptThroughProvider } from './promptRunner.js';
 import { getReservedPorts, getAllApps } from './apps.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { usesAppLifecycle, usesPm2 } from './appProcessTypes.js';
-import { isStandardizable, parseEcosystemFromPath } from './streamingDetect.js';
+import { ECOSYSTEM_CONFIG_FILENAMES, isStandardizable, parseEcosystemFromPath } from './streamingDetect.js';
 import { deriveUiPort } from '../lib/ecosystemProcessPorts.js';
 import { getListeningPorts } from '../lib/platform.js';
 import { isBrowserUnsafePort } from '../lib/browserUnsafePorts.js';
@@ -262,7 +262,7 @@ async function gatherConfigContext(dirPath) {
   }
 
   // Read ecosystem.config
-  for (const name of ['ecosystem.config.cjs', 'ecosystem.config.js']) {
+  for (const name of ECOSYSTEM_CONFIG_FILENAMES) {
     const path = join(dirPath, name);
     if (existsSync(path)) {
       context.ecosystemConfig = await tryReadFile(path);
@@ -674,38 +674,38 @@ export async function applyStandardization(
     }
   }
 
-  // Write ecosystem.config.cjs — but never silently clobber a user-authored one.
-  // A file carrying our marker is PortOS's own output and safe to regenerate; a
-  // file without it (hand-written, or another tool's) is preserved unless the
-  // caller explicitly opted in via `overwriteEcosystem`. Re-read from disk here
-  // rather than trusting the plan's `hasEcosystem` — the file may have appeared
-  // or changed between analyze and apply, and a read failure fails safe toward
-  // preserving. This is what stops "standardize an app" from destroying a custom
-  // config (its ports/settings) without an explicit go-ahead.
-  const ecosystemPath = join(repoPath, 'ecosystem.config.cjs');
-  const ecosystemExists = existsSync(ecosystemPath);
-  const existingEcosystem = ecosystemExists ? await tryReadFile(ecosystemPath) : null;
-  const isPortOSGenerated =
-    !!existingEcosystem && existingEcosystem.includes(PORTOS_ECOSYSTEM_MARKER);
-  const preserveEcosystem = ecosystemExists && !isPortOSGenerated && !overwriteEcosystem;
+  // Write ecosystem.config.cjs — but never silently clobber, shadow or delete a
+  // user-authored config under either name. A file carrying our marker is
+  // PortOS's own output and safe to replace; a file without it (hand-written, or
+  // another tool's) is preserved unless the caller explicitly opted in via
+  // `overwriteEcosystem`. Re-read from disk here rather than trusting the plan's
+  // `hasEcosystem` — a file may have appeared or changed between analyze and
+  // apply, and a read failure fails safe toward preserving.
+  const handAuthored = [];
+  for (const name of overwriteEcosystem ? [] : ECOSYSTEM_CONFIG_FILENAMES) {
+    const path = join(repoPath, name);
+    if (!existsSync(path)) continue;
+    const content = await tryReadFile(path);
+    if (!content?.includes(PORTOS_ECOSYSTEM_MARKER)) handAuthored.push(name);
+  }
+  const preserveEcosystem = handAuthored.length > 0;
 
   if (preserveEcosystem) {
-    results.filesPreserved.push('ecosystem.config.cjs');
+    results.filesPreserved.push(...handAuthored);
     console.log(
-      '⏭️  Preserved existing ecosystem.config.cjs (not PortOS-generated; pass overwriteEcosystem to regenerate)'
+      `⏭️  Preserved existing ${handAuthored.join(', ')} (not PortOS-generated; pass overwriteEcosystem to regenerate)`
     );
   } else {
-    await atomicWrite(ecosystemPath, plan.proposedChanges.ecosystemContent);
+    await atomicWrite(join(repoPath, 'ecosystem.config.cjs'), plan.proposedChanges.ecosystemContent);
     results.filesModified.push('ecosystem.config.cjs');
     console.log(`✅ Written ecosystem.config.cjs`);
-  }
 
-  // Remove old ecosystem.config.js if we're creating .cjs
-  const oldEcosystemJs = join(repoPath, 'ecosystem.config.js');
-  if (existsSync(oldEcosystemJs) && plan.proposedChanges.createEcosystem) {
-    const { unlink } = await import('node:fs/promises');
-    await unlink(oldEcosystemJs).catch(() => null);
-    results.filesModified.push('ecosystem.config.js (removed)');
+    // The .cjs supersedes a legacy .js; remove it only once the write landed.
+    const legacyPath = join(repoPath, 'ecosystem.config.js');
+    if (existsSync(legacyPath)) {
+      await unlink(legacyPath);
+      results.filesModified.push('ecosystem.config.js (removed)');
+    }
   }
 
   // Process stray ports - remove from .env files. Skip entirely when we preserved
