@@ -577,7 +577,7 @@ describe('errorHandler.js', () => {
       const poolQuery = vi.spyOn(pg.Pool.prototype, 'query').mockRejectedValueOnce(driverError);
       try {
         await asyncHandler(() => query('SELECT 1'))(req, res, vi.fn());
-        await flushMicrotasks();
+        await vi.waitFor(() => expect(res.json).toHaveBeenCalled());
       } finally {
         poolQuery.mockRestore();
         vi.unstubAllEnvs();
