@@ -98,7 +98,7 @@ async function prepareWindow({ project, scene, numFrames, fps }) {
     || (Number.isFinite(scene?.endSec) && sampleCount / 48000 + 1 / 48000 < scene.endSec - scene.startSec)) {
     throw new ServerError('Supply a timed scene and a video window of at most 60 seconds', { status: 400, code: 'MUSIC_VIDEO_AUDIO_WINDOW_INVALID' });
   }
-  const [{ resolveMasterAudioPath }, { findFfmpeg, runFfmpegProcess }] = await Promise.all([
+  const [{ resolveMasterAudioPath }, { findFfmpeg, runFfmpegProcess, STRIP_METADATA_ARGS }] = await Promise.all([
     import('../musicVideo/masterAudioPath.js'), import('../../lib/ffmpeg.js'),
   ]);
   const { captureMusicVideoEvidence } = await import('../../lib/musicVideo/musicVideoDependencies.js');
@@ -116,7 +116,7 @@ async function prepareWindow({ project, scene, numFrames, fps }) {
     // the length the wire contract and the frame count both depend on.
     const result = await runFfmpegProcess({ bin, args: ['-v', 'error', '-i', source, '-vn',
       '-af', `aresample=48000,atrim=start_sample=${startSample}:end_sample=${endSample},asetpts=PTS-STARTPTS,apad=whole_len=${sampleCount}`,
-      '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', '-y', audioFilePath] });
+      '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', ...STRIP_METADATA_ARGS, '-y', audioFilePath] });
     const info = result.ok ? pcmAudioInfo(await readFile(audioFilePath)) : null;
     if (info?.sampleCount !== sampleCount || await sha256File(source) !== sourceSha256) {
       throw new ServerError('The recording changed or cannot cover the exact requested audio window', { status: 409, code: 'MUSIC_VIDEO_AUDIO_WINDOW_INVALID' });
