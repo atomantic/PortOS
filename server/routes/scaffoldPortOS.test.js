@@ -154,7 +154,7 @@ describe('scaffoldPortOS generated app', () => {
 
     const serverIndex = await read('server', 'index.js');
     expect(serverIndex).toContain("import { createServer } from 'node:http';");
-    expect(serverIndex).toContain("import { join } from 'node:path';");
+    expect(serverIndex).toContain("import { extname, join } from 'node:path';");
     expect(serverIndex).not.toMatch(/from ['"](http|path)['"]/);
 
     const generatedModules = [
@@ -170,6 +170,23 @@ describe('scaffoldPortOS generated app', () => {
     for (const segments of generatedModules) {
       await expect(parseModule(...segments)).resolves.toBeDefined();
     }
+  });
+
+  it('uses the ecosystem ports for dev and serves production UI from the API', async () => {
+    const clientPkg = JSON.parse(await read('client', 'package.json'));
+    expect(clientPkg.scripts.dev).toBe('vite');
+    const config = await read('client', 'vite.config.js');
+    expect(config).toContain('port: Number(process.env.VITE_PORT) || ecosystem.PORTS.UI');
+    expect(config).toContain("allowedHosts: ['.ts.net']");
+    expect(config).toContain('http://127.0.0.1:${process.env.PORT || ecosystem.PORTS.API}');
+    expect(config).toContain("'/api': {");
+    expect(config).toContain("'/socket.io': {");
+
+    const server = await read('server', 'index.js');
+    expect(server).toContain('process.env.PORT || ecosystem.PORTS.API;');
+    expect(server).toMatch(/app.get\('\/api\/health'[\s\S]*const distDir = join\(import.meta.dirname, '\.\.', "client\/dist"\);/);
+    expect(server).toContain('express.static(distDir)');
+    expect(server).toContain('res.sendFile(indexFile,');
   });
 
   it('points the generated server at the data directory the seeded providers were written to', async () => {

@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { runInNewContext } from 'node:vm';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { join, resolve } from 'node:path';
 import { existsSync, realpathSync, statSync } from 'node:fs';
@@ -19,6 +20,7 @@ vi.mock('../lib/fileUtils.js', () => ({
 
 vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
+  readFile: vi.fn(),
   readdir: vi.fn().mockResolvedValue([]),
   rm: vi.fn().mockResolvedValue(undefined),
   stat: vi.fn().mockResolvedValue({ isDirectory: () => true })
@@ -43,6 +45,8 @@ vi.mock('../services/apps.js', () => ({
   notifyAppsChanged: vi.fn()
 }));
 
+vi.mock('../services/pm2.js', () => ({ listProcessesStrict: vi.fn() }));
+
 vi.mock('../services/ports.js', () => ({
   allocatePorts: vi.fn().mockResolvedValue([5570, 5571])
 }));
@@ -59,7 +63,9 @@ vi.mock('../lib/runCliBounded.js', () => ({
 
 import scaffoldRoutes from './scaffold.js';
 import { ensureDir } from '../lib/fileUtils.js';
-import { writeFile, readdir, rm } from 'node:fs/promises';
+import { writeFile, readFile, readdir, rm } from 'node:fs/promises';
+import { planEcosystemPortEdits } from '../lib/ecosystemPortEdits.js';
+import { parseEcosystemFromPath } from '../services/streamingDetect.js';
 import { exec } from '../lib/childProcess.js';
 import { runCliBounded } from '../lib/runCliBounded.js';
 import { createApp } from '../services/apps.js';
@@ -67,6 +73,8 @@ import { allocatePorts } from '../services/ports.js';
 import { scaffoldVite } from './scaffoldVite.js';
 import { scaffoldPortOS } from './scaffoldPortOS.js';
 import { scaffoldXcode } from '../services/xcodeScaffold.js';
+
+const generatedFile = (path) => writeFile.mock.calls.findLast(([file]) => file === path)?.[1];
 
 function makeApp() {
   const app = express();
@@ -89,6 +97,8 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
 
   beforeEach(() => {
     vi.clearAllMocks();
+    existsSync.mockImplementation((p) => p === WORKSPACE || generatedFile(p) !== undefined);
+    readFile.mockImplementation(async (p) => generatedFile(p));
     app = makeApp();
   });
 
@@ -209,7 +219,8 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
 
     expect(res.status).toBe(200);
     expect(allocatePorts).toHaveBeenCalledWith(1, [5570]);
-    expect(scaffoldVite).toHaveBeenCalledWith(expect.objectContaining({ apiPort: 5570, uiPort: 5571 }));
+    const config = generatedFile(join(WORKSPACE, 'my-app', 'ecosystem.config.cjs'));
+    expect(config).toMatch(/const PORTS = \{\s+API: 5570,.*\n\s+UI: 5571/);
   });
 
   it('rejects an allocator result that collides with an explicit sibling port', async () => {
@@ -303,7 +314,7 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
   it('removes the partial directory on failure so a retry with the same name succeeds', async () => {
     const repoPath = join(WORKSPACE, 'my-app');
     const onDisk = new Set([WORKSPACE]);
-    existsSync.mockImplementation((p) => onDisk.has(p));
+    existsSync.mockImplementation((p) => onDisk.has(p) || generatedFile(p) !== undefined);
     ensureDir.mockImplementation(async (p) => { onDisk.add(p); });
     rm.mockImplementation(async (p) => { onDisk.delete(p); });
     scaffoldVite.mockRejectedValueOnce(new Error('template write failed'));
@@ -347,8 +358,6 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
       repoPath: join(WORKSPACE, 'my-app'),
       dirName: 'my-app',
       template: 'vite-express',
-      uiPort: 3100,
-      apiPort: 3101,
       addStep: expect.any(Function)
     }));
   });
@@ -367,6 +376,54 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
       apiPort: 3101,
       addStep: expect.any(Function)
     }));
+  });
+
+  it.each([
+    ['vite-react', 'my-app', 'ui'],
+    ['vite-express', 'my-app-ui', 'devUi'],
+    ['portos-stack', 'my-app-ui', 'devUi']
+  ])('registers %s from the generated PM2 config and keeps its Vite port editable', async (template, processName, label) => {
+    const repoPath = join(WORKSPACE, 'my-app');
+    const ecosystemPath = join(repoPath, 'ecosystem.config.cjs');
+    const api = label === 'devUi';
+
+    const res = await request(app).post('/api/scaffold').send({
+      ...validBody,
+      template,
+      uiPort: 3100,
+      ...(api && { apiPort: 3101 })
+    });
+
+    expect(res.status).toBe(200);
+    const { processes, portsEditable } = await parseEcosystemFromPath(repoPath);
+    expect(portsEditable).toBe(true);
+    expect(processes).toContainEqual({ name: processName, port: 3100, ports: { [label]: 3100 } });
+    expect(createApp).toHaveBeenCalledWith(expect.objectContaining({
+      repoPath,
+      processes,
+      pm2ProcessNames: processes.map(proc => proc.name),
+      uiPort: api ? 3101 : 3100,
+      apiPort: api ? 3101 : null,
+      devUiPort: api ? 3100 : null,
+      buildCommand: 'npm run build'
+    }));
+
+    const edits = [{ processName, label, oldPort: 3100, newPort: 3200 }];
+    if (api) {
+      edits.push({
+        processName: template === 'portos-stack' ? 'my-app-server' : 'my-app-api',
+        label: 'api', oldPort: 3101, newPort: 3201
+      });
+    }
+    const updated = planEcosystemPortEdits(generatedFile(ecosystemPath), edits);
+    expect(updated.unapplied).toEqual([]);
+    const module = {};
+    runInNewContext(updated.content, { module, __dirname: repoPath });
+    expect(module.exports.PORTS).toEqual({ UI: 3200, ...(api && { API: 3201 }) });
+    expect(module.exports.apps.find(proc => proc.name === processName)).toMatchObject({
+      args: expect.stringMatching(/--port 3200$/),
+      env: { VITE_PORT: 3200 }
+    });
   });
 
   it('delegates Xcode project generation to the scaffold service', async () => {

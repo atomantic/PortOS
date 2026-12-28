@@ -8,6 +8,8 @@ import { promisify } from 'node:util';
 import { platform } from 'node:os';
 import { createApp, notifyAppsChanged } from '../services/apps.js';
 import { allocatePorts } from '../services/ports.js';
+import { parseEcosystemFromPath } from '../services/streamingDetect.js';
+import { ecosystemAppFields } from '../lib/ecosystemProcessPorts.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { ensureDir, expandHome } from '../lib/fileUtils.js';
@@ -284,7 +286,7 @@ async function buildAndRegisterApp({ name, template, dirName, repoPath, uiPort, 
 
   // Generate project files based on template
   if (template === 'vite-react' || template === 'vite-express') {
-    await scaffoldVite({ repoPath, dirName, template, uiPort, apiPort, addStep });
+    await scaffoldVite({ repoPath, dirName, template, addStep });
   } else if (template === 'express-api') {
     await scaffoldExpress(repoPath, dirName, apiPort, addStep);
   } else if (template === 'ios-native') {
@@ -364,7 +366,7 @@ module.exports = {
     {
       name: '${dirName}-ui',
       script: 'npm',
-      args: 'run dev',
+      args: \`run dev -- --host 0.0.0.0 --port \${PORTS.UI}\`,
       cwd: __dirname,
       env: {
         VITE_PORT: PORTS.UI
@@ -396,7 +398,7 @@ module.exports = {
     {
       name: '${dirName}',
       script: 'npm',
-      args: 'run dev',
+      args: \`run dev -- --host 0.0.0.0 --port \${PORTS.UI}\`,
       cwd: __dirname,
       env: {
         VITE_PORT: PORTS.UI
@@ -555,35 +557,35 @@ Thumbs.db
     'xcode-multiplatform': 'xcode'
   };
 
-  let pm2Names;
-  let startCmds;
+  const webTemplate = ['portos-stack', 'vite-express', 'vite-react'].includes(template);
+  const nativeTemplate = template === 'ios-native' || template === 'xcode-multiplatform';
+  let startCmds = [template === 'vite-express' ? 'npm run dev:all' : 'npm run dev'];
   let buildCmd;
 
-  if (template === 'portos-stack') {
-    pm2Names = [`${dirName}-server`, `${dirName}-ui`];
-    startCmds = ['npm run dev'];
-  } else if (template === 'vite-express') {
-    pm2Names = [`${dirName}-ui`, `${dirName}-api`];
-    startCmds = ['npm run dev:all'];
-  } else if (template === 'ios-native' || template === 'xcode-multiplatform') {
+  if (nativeTemplate) {
     const tn = toTargetName(name);
-    pm2Names = [];
     startCmds = [`open ${tn}.xcodeproj`];
     buildCmd = `xcodebuild build -project ${tn}.xcodeproj -scheme ${tn} -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO`;
-  } else {
-    pm2Names = [dirName];
-    startCmds = ['npm run dev'];
+  }
+
+  let runtimeFields = {
+    uiPort: uiPort || null,
+    apiPort: apiPort || null,
+    pm2ProcessNames: nativeTemplate ? [] : [dirName]
+  };
+  if (webTemplate) {
+    const { processes } = await parseEcosystemFromPath(repoPath);
+    runtimeFields = ecosystemAppFields(processes);
+    buildCmd = 'npm run build';
   }
 
   const app = await createApp({
     name,
     repoPath,
     type: templateToType[template] || 'unknown',
-    uiPort: uiPort || null,
-    apiPort: apiPort || null,
+    ...runtimeFields,
     buildCommand: buildCmd,
     startCommands: startCmds,
-    pm2ProcessNames: pm2Names,
     envFile: '.env'
   });
 

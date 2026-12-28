@@ -54,7 +54,7 @@ describe('scaffoldVite generated app', () => {
   });
 
   const scaffold = (template, extra = {}) => scaffoldVite({
-    repoPath: appDir, dirName: 'example-app', template, uiPort: 3100, addStep: () => {}, ...extra
+    repoPath: appDir, dirName: 'example-app', template, addStep: () => {}, ...extra
   });
   const read = (file) => readFile(join(appDir, file), 'utf8');
   const parseModule = async (file) => parse(await read(file), { sourceType: 'module', plugins: ['jsx'] });
@@ -71,7 +71,10 @@ describe('scaffoldVite generated app', () => {
     expect(pkg.dependencies).toEqual(pins.dependencies);
     expect(pkg.devDependencies).toEqual(pins.devDependencies);
     expect(await read('index.html')).toContain('<title>example-app</title>');
-    expect(await read('vite.config.js')).toMatch(/server: \{\s*host: '0\.0\.0\.0',\s*port: 3100\s*\}/);
+    const config = await read('vite.config.js');
+    expect(config).toContain('port: Number(process.env.VITE_PORT) || ecosystem.PORTS.UI');
+    expect(config).toContain("allowedHosts: ['.ts.net']");
+    expect(config).not.toContain('proxy:');
     for (const file of ['vite.config.js', 'src/main.jsx', 'src/App.jsx']) {
       await expect(parseModule(file)).resolves.toBeDefined();
     }
@@ -80,7 +83,7 @@ describe('scaffoldVite generated app', () => {
 
   it('adds the Express server and dev runner for vite-express', async () => {
     const addStep = vi.fn();
-    await scaffold('vite-express', { apiPort: 3101, addStep });
+    await scaffold('vite-express', { addStep });
 
     expect(spawn).not.toHaveBeenCalled();
     expect(await listFiles(appDir)).toEqual([...REACT_FILES, 'scripts/dev.js', 'server/index.js'].sort());
@@ -95,8 +98,16 @@ describe('scaffoldVite generated app', () => {
     });
     expect(pkg.dependencies).toEqual({ ...pins.dependencies, express: EXPRESS_RANGE });
     expect(pkg.devDependencies).toEqual(pins.devDependencies);
-    expect(await read('vite.config.js')).toMatch(/server: \{\s*host: '0\.0\.0\.0',\s*port: 3100\s*\}/);
-    expect(await read('server/index.js')).toContain('process.env.PORT || 3101;');
+    const config = await read('vite.config.js');
+    expect(config).toContain('port: Number(process.env.VITE_PORT) || ecosystem.PORTS.UI');
+    expect(config).toContain("allowedHosts: ['.ts.net']");
+    expect(config).toContain("'/api': {");
+    expect(config).toContain('http://127.0.0.1:${process.env.PORT || ecosystem.PORTS.API}');
+    const server = await read('server/index.js');
+    expect(server).toContain('process.env.PORT || ecosystem.PORTS.API;');
+    expect(server).toMatch(/app.get\('\/api\/health'[\s\S]*const distDir = join\(import.meta.dirname, '\.\.', "dist"\);/);
+    expect(server).toContain('express.static(distDir)');
+    expect(server).toContain('res.sendFile(indexFile,');
     expect(await read('scripts/dev.js')).toContain('["dev","server"]');
     for (const file of ['vite.config.js', 'src/main.jsx', 'src/App.jsx', 'server/index.js', 'scripts/dev.js']) {
       await expect(parseModule(file)).resolves.toBeDefined();
