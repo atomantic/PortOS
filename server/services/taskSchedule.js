@@ -8,6 +8,7 @@
  * - type 'on-demand': never auto-queued; only a manual trigger runs it.
  * - type 'cron': clock-scheduled from `cronExpression` (5-field), without replaying missed slots.
  *   A slot that a `runAfter` dependency blocks is held (`cos/cosHeldScheduleSlots.js`), not missed.
+ *   A provisional scheduled claim also holds its clock slot until preflight settles.
  * - `perpetual: true` (independent of type): drain actionable work back-to-back
  *   (re-queue on completion) until a programmatic work-detector reports nothing
  *   actionable, then PARK on a recheck cadence. An on-demand+perpetual task
@@ -263,21 +264,88 @@ export async function claimProgrammaticCron(taskType, now, { hasActiveTask } = {
   });
 }
 
-/** Consume one clock slot before probing GitHub, even if there is no eligible work. */
-export async function claimIssueBatchCron(appId, now, { hasActiveTask } = {}) {
+// CoS has one scheduler per install. Protect the asynchronous preflight from
+// overlapping ticks in this process; the durable held clock slot survives an
+// interrupted process, and a restarted scheduler may replace its old receipt.
+const activeIssueBatchClaims = new Map();
+
+/** Reserve a clock slot before probing GitHub, even if there is no eligible
+ * work. Provisional claims keep the due slot durable until the caller settles
+ * it; ordinary callers can still request the existing immediate accounting. */
+export async function claimIssueBatchCron(appId, now, { hasActiveTask, provisional = false } = {}) {
   const taskType = 'claim-issue';
-  return updateSchedule(async schedule => {
-    if (!usesParallelClaimBatches(taskType, schedule.tasks[taskType])) return { result: false, changed: false };
-    const readiness = await shouldRunTask(taskType, appId, { schedule, now, hasActiveTask });
-    if (readiness.reason !== TASK_READINESS_REASON.CRON_DUE) return { result: false, changed: false };
-    for (const scope of [null, appId]) {
-      const record = ensureExecutionRecord(schedule, taskType, scope);
-      record.lastRun = new Date(now).toISOString();
-      record.count = (record.count || 0) + 1;
+  let reserved = null;
+  try {
+    return await updateSchedule(async schedule => {
+      if (activeIssueBatchClaims.has(appId) || !usesParallelClaimBatches(taskType, schedule.tasks[taskType])) {
+        return { result: false, changed: false };
+      }
+      const readiness = await shouldRunTask(taskType, appId, { schedule, now, hasActiveTask });
+      if (readiness.reason !== TASK_READINESS_REASON.CRON_DUE) return { result: false, changed: false };
+      if (provisional) {
+        const record = ensureExecutionRecord(schedule, taskType, appId);
+        const slotAt = readiness.heldSlotAt ?? readiness.nextRunAt;
+        if (!Number.isFinite(Date.parse(slotAt))) return { result: false, changed: false };
+        reserved = {
+          id: randomUUID(), appId, slotAt, claimedAt: new Date(now).toISOString(),
+          lastRun: record.lastRun ?? null, count: record.count || 0, lastSkipAt: record.lastSkipAt ?? null,
+        };
+        // Do not advance either execution counter yet. The held slot is the
+        // existing durable retry mechanism; even a process exit before
+        // settlement leaves this exact occurrence recoverable until superseded
+        // by the next clock slot. A stale receipt is not a persistent lock.
+        record.heldSlotAt = slotAt;
+        record.claimBatchReservation = reserved.id;
+        activeIssueBatchClaims.set(appId, reserved.id);
+        return { result: reserved, changed: true };
+      }
+      for (const scope of [null, appId]) {
+        const record = ensureExecutionRecord(schedule, taskType, scope);
+        record.lastRun = new Date(now).toISOString();
+        record.count = (record.count || 0) + 1;
+        delete record.heldSlotAt;
+        delete record.claimBatchReservation;
+      }
+      return { result: true, changed: true };
+    });
+  } catch (error) {
+    if (reserved && activeIssueBatchClaims.get(appId) === reserved.id) activeIssueBatchClaims.delete(appId);
+    throw error;
+  }
+}
+
+/** A late CPU hold leaves the reserved occurrence clock-due, without charging
+ * it. All other preflight outcomes consume it as before. Never rewind a
+ * newer scheduler/manual owner or another app's global execution counters. */
+export async function settleIssueBatchCron(receipt, { deferred = false } = {}) {
+  const taskType = 'claim-issue';
+  if (!receipt || activeIssueBatchClaims.get(receipt.appId) !== receipt.id) return false;
+  try {
+    return await updateSchedule(async schedule => {
+      const record = resolveExecutionRecord(schedule, taskType, receipt.appId);
+      if (record?.claimBatchReservation !== receipt.id) return { result: false, changed: false };
+      delete record.claimBatchReservation;
+      const ownsSlot = record.heldSlotAt === receipt.slotAt
+        && (record.lastRun ?? null) === receipt.lastRun && (record.count || 0) === receipt.count
+        && (record.lastSkipAt ?? null) === receipt.lastSkipAt;
+      if (!ownsSlot) return { result: false, changed: true };
+      if (deferred) return { result: true, changed: true };
+      record.lastRun = receipt.claimedAt;
+      record.count = receipt.count + 1;
       delete record.heldSlotAt;
-    }
-    return { result: true, changed: true };
-  });
+      const aggregate = ensureExecutionRecord(schedule, taskType, null);
+      // Two app preflights can settle out of order. Count each once and keep
+      // the most recent actual clock claim, not the last reply to finish.
+      if (!Number.isFinite(Date.parse(aggregate.lastRun)) || Date.parse(aggregate.lastRun) < Date.parse(receipt.claimedAt)) {
+        aggregate.lastRun = receipt.claimedAt;
+      }
+      aggregate.count = (aggregate.count || 0) + 1;
+      delete aggregate.heldSlotAt;
+      return { result: true, changed: true };
+    });
+  } finally {
+    if (activeIssueBatchClaims.get(receipt.appId) === receipt.id) activeIssueBatchClaims.delete(receipt.appId);
+  }
 }
 
 /**

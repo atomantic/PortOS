@@ -2,10 +2,12 @@
  * Clock slots that a `runAfter` dependency blocked.
  *
  * A cron slot is due only during its own minute and a missed one is never
- * replayed. The one exception is a slot refused because a dependency had not
- * finished: `heldSlotAt` on that scope's execution record keeps it due until the
+ * replayed. A slot refused by a running dependency is an exception:
+ * `heldSlotAt` on that scope's execution record keeps it due until the
  * dependencies finish or the task's next slot replaces it. A clock drain whose
- * next hop is refused holds the slot that started it the same way.
+ * next hop is refused holds the slot that started it the same way. Provisional
+ * scheduled claim preflight also uses the held slot so a late CPU hold or an
+ * interrupted process cannot consume the occurrence without dispatch.
  */
 
 import { shouldContinuePerpetualDrain, shouldRunTask } from '../taskScheduleEvaluator.js';

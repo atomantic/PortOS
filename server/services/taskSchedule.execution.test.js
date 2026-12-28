@@ -9,6 +9,7 @@ import {
   recordExecution,
   claimProgrammaticCron,
   claimIssueBatchCron,
+  settleIssueBatchCron,
   recordRecommendedAudits,
   shouldRunTask,
   getDueTasks,
@@ -778,6 +779,89 @@ describe('taskSchedule', () => {
     mockSchedule({ tasks: { [taskType]: { type: 'cron', perpetual: true, cronExpression: '*/10 * * * *', enabled: true, createdAt: '2026-11-01T00:00:00Z',
       taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } } } });
     expect(await claimIssueBatchCron('app-1', next)).toBe(false);
+  });
+
+  describe('provisional scheduled claim clock ownership', () => {
+    const taskType = 'claim-issue';
+    const slot = Date.parse('2026-11-29T12:00:00.000Z');
+    const iso = timestamp => new Date(timestamp).toISOString();
+    const next = slot + 600_000;
+    const prior = slot - 600_000;
+    const appId = 'app-1';
+    const latest = () => JSON.parse(writeFile.mock.calls.at(-1)[1]).executions[`task:${taskType}`];
+    function install(execution) {
+      mockSchedule({
+        tasks: { [taskType]: { type: 'cron', cronExpression: '*/10 * * * *', enabled: true, createdAt: '2026-11-01T00:00:00Z',
+          taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } } },
+        executions: { [`task:${taskType}`]: execution },
+      });
+      getAppTaskTypeInterval.mockReset().mockResolvedValue(null);
+      isTaskTypeEnabledForApp.mockReset().mockResolvedValue(true);
+      parseCronToNextRun.mockReset().mockImplementation((_expression, from) => new Date(from.getTime() < slot ? slot : next));
+      parseCronToPrevRun.mockReset().mockImplementation((_expression, now) => new Date(now.getTime() < next ? slot : next));
+      writeFile.mockImplementation(async (_path, body) => { readJSONFile.mockResolvedValue(JSON.parse(body)); });
+    }
+    const previous = { lastRun: iso(prior), count: 1 };
+
+    it.each([false, true])('preserves clock accounting across a late CPU hold and admits the same occurrence once after recovery (pre-held=%s)', async held => {
+      install({ ...previous, perApp: { [appId]: { ...previous, ...(held ? { heldSlotAt: iso(slot) } : {}) } } });
+      const now = slot + (held ? 120_000 : 0);
+      const first = await claimIssueBatchCron(appId, now, { provisional: true });
+      expect(first).toMatchObject({ appId, slotAt: iso(slot), claimedAt: iso(now) });
+      expect(latest()).toMatchObject(previous);
+      expect(latest().perApp[appId]).toMatchObject({ ...previous, heldSlotAt: iso(slot), claimBatchReservation: first.id });
+      expect(await claimIssueBatchCron(appId, now + 1, { provisional: true })).toBe(false);
+      expect(await settleIssueBatchCron(first, { deferred: true })).toBe(true);
+      expect(latest().perApp[appId]).toEqual({ ...previous, heldSlotAt: iso(slot) });
+      expect(latest()).toMatchObject(previous);
+      const recoveredAt = now + 120_000;
+      expect(await shouldRunTask(taskType, appId, { now: recoveredAt })).toMatchObject({ shouldRun: true, heldSlotAt: iso(slot) });
+      const second = await claimIssueBatchCron(appId, recoveredAt, { provisional: true });
+      expect(second).toMatchObject({ slotAt: iso(slot), claimedAt: iso(recoveredAt) });
+      expect(await settleIssueBatchCron(second)).toBe(true);
+      expect(latest()).toMatchObject({ lastRun: iso(recoveredAt), count: 2 });
+      expect(latest().perApp[appId]).toEqual({ lastRun: iso(recoveredAt), count: 2 });
+      expect(await settleIssueBatchCron(second)).toBe(false);
+      expect(await claimIssueBatchCron(appId, recoveredAt + 1, { provisional: true })).toBe(false);
+    });
+
+    it('reclaims an interrupted process receipt without charging or duplicating an occurrence', async () => {
+      install({ ...previous, perApp: { [appId]: { ...previous, heldSlotAt: iso(slot), claimBatchReservation: 'old-process-receipt' } } });
+      const resumed = await claimIssueBatchCron(appId, slot + 120_000, { provisional: true });
+      expect(resumed.id).not.toBe('old-process-receipt');
+      expect(resumed.slotAt).toBe(iso(slot));
+      expect(await settleIssueBatchCron(resumed)).toBe(true);
+      expect(latest()).toMatchObject({ count: 2 });
+      expect(latest().perApp[appId]).toEqual({ lastRun: iso(slot + 120_000), count: 2 });
+    });
+
+    it('never rewinds a concurrent later app or same-app owner when deferring or completing a receipt', async () => {
+      install({ ...previous, perApp: { [appId]: { ...previous } } });
+      const first = await claimIssueBatchCron(appId, slot, { provisional: true });
+      const sibling = await claimIssueBatchCron('app-2', slot + 1000, { provisional: true });
+      expect(await settleIssueBatchCron(sibling)).toBe(true);
+      expect(await settleIssueBatchCron(first, { deferred: true })).toBe(true);
+      expect(latest()).toMatchObject({ lastRun: iso(slot + 1000), count: 2 });
+      expect(latest().perApp['app-2']).toEqual({ lastRun: iso(slot + 1000), count: 1 });
+      expect(latest().perApp[appId]).toEqual({ ...previous, heldSlotAt: iso(slot) });
+      const third = await claimIssueBatchCron(appId, slot + 2000, { provisional: true });
+      await recordExecution('task:claim-issue', appId);
+      const actualRun = latest();
+      expect(await settleIssueBatchCron(third, { deferred: true })).toBe(false);
+      expect(latest()).toMatchObject({ lastRun: actualRun.lastRun, count: actualRun.count });
+      expect(latest().perApp[appId]).toEqual({ lastRun: actualRun.perApp[appId].lastRun, count: actualRun.perApp[appId].count });
+    });
+
+    it('counts out-of-order app completions once without rewinding the aggregate timestamp', async () => {
+      install({ lastRun: null, count: 0, perApp: {} });
+      const first = await claimIssueBatchCron(appId, slot, { provisional: true });
+      const sibling = await claimIssueBatchCron('app-2', slot + 1000, { provisional: true });
+      expect(await settleIssueBatchCron(sibling)).toBe(true);
+      expect(await settleIssueBatchCron(first)).toBe(true);
+      expect(latest()).toMatchObject({ lastRun: iso(slot + 1000), count: 2 });
+      expect(latest().perApp[appId]).toEqual({ lastRun: iso(slot), count: 1 });
+      expect(latest().perApp['app-2']).toEqual({ lastRun: iso(slot + 1000), count: 1 });
+    });
   });
 
   it('leaves the cron slot due for the ordinary scheduler when a custom claim prompt is saved with overlap', async () => {
