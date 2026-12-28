@@ -63,6 +63,13 @@ describe('Media Publish', () => {
     expect(api.getMusicVideoPublishDrafts).toHaveBeenCalled();
   });
 
+  it('offers no link to a deleted timeline', async () => {
+    api.getMediaRelease.mockResolvedValue({ ...project, source: { ...project.source, timelineMissing: true } });
+    open('/media/publish/mp-final');
+    expect(await screen.findByRole('link', { name: 'Open film' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open timeline' })).toBeNull();
+  });
+
   it('recovers from a failed read without offering actions for the wrong file', async () => {
     api.getMediaRelease.mockRejectedValueOnce(new Error('Unavailable'));
     open('/media/publish/mp-final');
