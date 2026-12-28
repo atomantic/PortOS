@@ -84,12 +84,16 @@ export async function removeWorktree(repoPath, worktreePath) {
  * Remove every worktree left in `parentDir` by a repair a restart interrupted.
  * The daemon runs one repair at a time, so at startup nothing there is in use.
  * Each entry is unregistered from the repository that owns it (found via its
- * git common dir) before the directory is deleted. Returns the swept ids.
+ * git common dir) before the directory is deleted. Only directories are
+ * worktrees: stray files such as macOS .DS_Store are left alone and not
+ * reported. Returns the swept ids.
  */
 export async function sweepStaleWorktrees(parentDir) {
-  const entries = await readdir(parentDir).catch(() => []);
+  const entries = await readdir(parentDir, { withFileTypes: true }).catch(() => []);
   const swept = [];
-  for (const id of entries) {
+  for (const dirent of entries) {
+    if (!dirent.isDirectory()) continue;
+    const id = dirent.name;
     const entry = join(parentDir, id);
     const { code, stdout } = await execGit(['rev-parse', '--git-common-dir'], entry);
     if (code === 0 && stdout.trim()) {

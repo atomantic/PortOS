@@ -64,6 +64,15 @@ describe('git worktree isolation (integration)', () => {
     expect(await sweepStaleWorktrees(join(scratch, 'missing'))).toEqual([]);
   });
 
+  it('sweeps only worktree directories and leaves stray files such as .DS_Store alone', async () => {
+    const parent = join(scratch, 'worktrees');
+    await createDisposableWorktree(repo, parent, 'autofixer_leaked_2_def');
+    await writeFile(join(parent, '.DS_Store'), 'finder metadata');
+
+    expect(await sweepStaleWorktrees(parent)).toEqual(['autofixer_leaked_2_def']);
+    expect(await readFile(join(parent, '.DS_Store'), 'utf8')).toBe('finder metadata');
+  });
+
   it('detects a git checkout', async () => {
     expect(await isGitRepo(repo)).toBe(true);
     const nonRepo = join(scratch, 'plain');
