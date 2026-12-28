@@ -627,6 +627,7 @@ const writersRoomWorkSummarySchema = z.object({
   wordCount: z.number(), draftCount: z.number(),
   film: z.object({
     shots: z.number(), runtimeSec: z.number(), poster: z.string().nullable(),
+    clip: z.string().nullable().optional(),
     byStatus: z.record(z.string(), z.number()),
   }).optional(),
   pipelineSeriesId: z.string().nullable(), pipelineIssueId: z.string().nullable(),

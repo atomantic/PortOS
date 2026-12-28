@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filmScript, filmShotStatus, setFilmTakeReview } from '../../lib/filmScript.js';
-import { failedClipShots, hasUnsavedDefaultTake, shotChoices, shotPosters } from './filmTakes.js';
+import { failedClipShots, hasUnsavedDefaultTake, shotChoices, shotPicture, shotPosters } from './filmTakes.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s]]', '[[TAKE first.png]]', '[[TAKE second.png]]', 'Rain.'].join('\n');
 const shotOf = (text) => filmScript(text).scenes[0];
@@ -46,5 +46,31 @@ describe('a failed clip on a shot whose only clip take was rejected', () => {
     expect([...failedClipShots([shot], new Set(), failed).keys()]).toEqual(['pier']);
     const usable = shotOf(clipBody);
     expect([...failedClipShots([usable], new Set(), failed).keys()]).toEqual([]);
+  });
+});
+
+describe('a shot whose only takes are clips', () => {
+  const clipBody = ['EXT. PIER', '[[SHOT pier 4s]]', '[[TAKE pier-1.mp4 | Video Gen clip]]', '[[TAKE pier-2.mp4 | Video Gen clip]]', 'Rain.'].join('\n');
+
+  it('shows the poster frame of its first clip on the rail', () => {
+    const shot = shotOf(clipBody);
+    expect(shotPosters([shot], null, null, '').get('pier')).toBe('/data/video-thumbnails/pier-1.jpg');
+    expect(shotPicture(shot)).toBe('/data/video-thumbnails/pier-1.jpg');
+  });
+
+  it('keeps a still ahead of a clip when the shot has both', () => {
+    const shot = shotOf(['EXT. PIER', '[[SHOT pier 4s]]', '[[TAKE pier-1.mp4 | Video Gen clip]]', '[[TAKE first.png]]', 'Rain.'].join('\n'));
+    expect(shotPicture(shot)).toBe(shot.takes[1].src);
+  });
+
+  it('never uses a rejected clip as the picture', () => {
+    const shot = shotOf(reject(clipBody, 'pier-1.mp4'));
+    expect(shotPicture(shot)).toBe('/data/video-thumbnails/pier-2.jpg');
+    expect(shotPicture(shotOf(reject(reject(clipBody, 'pier-1.mp4'), 'pier-2.mp4')))).toBeNull();
+  });
+
+  it('moves to the next clip when a poster frame is known not to load', () => {
+    const shot = shotOf(clipBody);
+    expect(shotPicture(shot, ['/data/video-thumbnails/pier-1.jpg'])).toBe('/data/video-thumbnails/pier-2.jpg');
   });
 });

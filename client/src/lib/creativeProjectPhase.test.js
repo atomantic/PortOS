@@ -171,6 +171,7 @@ describe('creativeFilmGlance', () => {
     expect(creativeFilmGlance({ film })).toEqual({ poster: '/data/images/a%20b.png', detail: '8 of 12 shots have a picture' });
     expect(creativeFilmGlance({ film: { ...film, shots: 1, byStatus: { none: 0, still: 1 } } }).detail).toBe('1 of 1 shot has a picture');
     expect(creativeFilmGlance({ film: { ...film, poster: null } }).poster).toBeNull();
+    expect(creativeFilmGlance({ film: { ...film, poster: null, clip: 'c1' } }).poster).toBe('/data/video-thumbnails/c1.jpg');
     expect(creativeFilmGlance({})).toBeNull();
     expect(creativeFilmGlance({ film: { shots: 0, runtimeSec: 0 } })).toBeNull();
   });

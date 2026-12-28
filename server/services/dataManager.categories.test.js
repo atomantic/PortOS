@@ -85,7 +85,7 @@ describe('dataManager purge scope (#3327)', () => {
   it('refuses to purge the onboard tools registry (#14508)', async () => {
     expect(CATEGORIES.tools).toEqual({
       label: 'Tools',
-      description: 'Onboard tool registry listed in Chief of Staff agent prompts — rebuilt only when Image Gen settings are saved',
+      description: 'Onboard tool registry listed in Chief of Staff agent prompts — rebuilt only when Media Gen Settings are saved',
       archivable: true,
       deletable: false,
     });

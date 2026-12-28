@@ -156,7 +156,7 @@ export const fetchHuggingfaceModel = async (repo, { token, revision, fetchImpl =
     }
     if (res.status === 401 || res.status === 403) {
       throw new ServerError(
-        `HuggingFace rejected the request (${res.status}) — this repo may be gated. Accept its license at https://huggingface.co/${repo} and add your HF token in Image Gen settings.`,
+        `HuggingFace rejected the request (${res.status}) — this repo may be gated. Accept its license at https://huggingface.co/${repo} and add your HF token in Media Gen Settings → Tokens.`,
         { status: res.status, code: 'HF_AUTH' },
       );
     }

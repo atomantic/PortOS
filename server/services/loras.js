@@ -492,7 +492,7 @@ const downloadToFile = async (url, destPath, { fetchImpl = fetch, headers = {} ,
       if (source === 'huggingface') {
         const message = hasApiKey
           ? `HuggingFace rejected the download (${res.status}) even with your saved token — accept the model's license on its HF page, or the token may be expired/scoped.`
-          : `HuggingFace download rejected (${res.status}) — this LoRA's repo is gated. Accept its license on HuggingFace and add your HF token in Image Gen settings, then retry.`;
+          : `HuggingFace download rejected (${res.status}) — this LoRA's repo is gated. Accept its license on HuggingFace and add your HF token in Media Gen Settings → Tokens, then retry.`;
         throw new ServerError(message, { status: res.status, code: 'HF_AUTH' });
       }
       const message = hasApiKey

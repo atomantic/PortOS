@@ -13,7 +13,8 @@ import useCancelableDebounce from '../../hooks/useCancelableDebounce';
 import useUrlParams from '../../hooks/useUrlParams';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { getWritersRoomWork } from '../../services/apiWritersRoom';
-import { filmDefaultTake, filmScript, filmShotStatus } from '../../lib/filmScript.js';
+import { filmScript, filmShotStatus } from '../../lib/filmScript.js';
+import { shotPicture } from './filmTakes.js';
 import { formatDateShort, formatDurationSec, plural, formatCount } from '../../lib/formatters';
 import { isHttpUrl } from '../../lib/urlNormalize.js';
 import { safeReadJsonStorage } from '../../lib/safeStorage.js';
@@ -56,8 +57,8 @@ function FeaturedFilm({ work, resume, search }) {
   const linked = shots.filter(item => item.takes.length);
   const resumeShot = resume?.draft && resume.draft === data?.activeDraftVersionId && shots.find(item => item.sceneId === resume.shot);
   const posters = linked.flatMap(item => {
-    const still = filmDefaultTake({ takes: item.takes.filter(take => !failed.includes(take.src)) }, { kind: 'still' });
-    return still ? [{ ...still, id: item.sceneId }] : [];
+    const src = shotPicture(item, failed);
+    return src ? [{ id: item.sceneId, src }] : [];
   });
   const poster = posters.find(item => item.id === cover) || posters.find(item => item.id === resumeShot?.sceneId) || posters[0];
   // The director's chosen poster leads until a strip tile is picked or its file fails to load; the shot link and strip stay on shot stills.
@@ -126,8 +127,8 @@ function FilmCard({ work, search, thread }) {
       to={path}
       linkProps={{ state }}
       title={work.title}
-      cover={film?.poster
-        ? <MediaImage thumbnail alt="" src={film.poster} loading="lazy" />
+      cover={film?.picture
+        ? <MediaImage thumbnail alt="" src={film.picture} loading="lazy" />
         : <Icon size={40} className="text-gray-400" aria-hidden="true" />}
       strip={film ? (
         <span className="flex h-1 gap-px overflow-hidden bg-port-border" aria-hidden="true" data-testid="film-card-coverage">

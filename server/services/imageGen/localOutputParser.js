@@ -171,7 +171,7 @@ export function classifyLocalRenderFailure({ lines, usesTorchVenv }) {
       userKind = 'gated_repo';
       userRepo = extractGatedRepo(gatedText);
       const repoText = userRepo || 'the model';
-      userMessage = `Access to ${repoText} is gated. Accept the license at https://huggingface.co/${userRepo || '<repo>'} and paste your HuggingFace token into Image Gen settings, then retry.`;
+      userMessage = `Access to ${repoText} is gated. Accept the license at https://huggingface.co/${userRepo || '<repo>'} and paste your HuggingFace token into Media Gen Settings → Tokens, then retry.`;
     }
   }
   return { userMessage, userKind, userRepo, invalidateTorchHealth };

@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useRef } from 'react';
 import { formatDurationSec } from '../../lib/formatters.js';
 import { noPointerFocusSurfaceProps } from '../../lib/a11yKeyboard.js';
-import { Box, Orbit } from '../icons';
+import { Box, ChevronLeft, ChevronRight, Orbit, Pause, Play } from '../icons';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
 import CutEffectOverlay from './CutEffectOverlay.jsx';
 import PreviewFilmLook from '../musicVideo/PreviewFilmLook.jsx';
@@ -39,16 +39,43 @@ export function FilmGuidePanel() {
   );
 }
 
+const transportButton = 'port-studio-btn min-h-[44px] min-w-[44px] justify-center';
+
+// One column shows either the picture or the Timeline, so the Stage carries its own transport there (#27405).
+// It drives the same playback as the Timeline: one clock, one playing state.
+function StageTransport({ shot, scenes, duration, position, read, preview, onSelectShot }) {
+  const index = scenes.findIndex((item) => item.sceneId === shot.sceneId);
+  const previous = scenes[index - 1];
+  const next = scenes[index + 1];
+  const action = position.playing ? 'Pause' : 'Play';
+  return (
+    <div role="group" aria-label="Stage transport" className="hidden shrink-0 items-center justify-center gap-2 border-t border-port-border/60 px-2 py-1 in-data-[dock-single-column]:flex">
+      <button type="button" className={transportButton} disabled={!previous} onClick={() => onSelectShot(previous)} aria-label="Previous shot" title="Previous shot">
+        <ChevronLeft size={18} aria-hidden="true" />
+      </button>
+      <button type="button" className={`${transportButton} port-studio-btn-primary`} onClick={() => preview(read().t, !position.playing)} aria-label={action} title={action}>
+        {position.playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
+      </button>
+      <button type="button" className={transportButton} disabled={!next} onClick={() => onSelectShot(next)} aria-label="Next shot" title="Next shot">
+        <ChevronRight size={18} aria-hidden="true" />
+      </button>
+      <output aria-label="Stage playhead time" aria-live="off" className="font-mono text-xs tabular-nums text-port-text">
+        {time(position.t)} / {time(duration)}
+      </output>
+    </div>
+  );
+}
 
 export function FilmStagePanel({
   shot, take, src, nextShot, nextTake, nextStartSec, scenes, duration, posters, position, read, onOpenEditor,
   activeLook, lookEnabled, onToggleLook, textEffect, frameAspect,
-  videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, speedFps = 0, reversed = false, mirrored = false, onClipLength = null,
+  preview, onSelectShot, videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0, speedFps = 0, reversed = false, mirrored = false, onClipLength = null,
 }) {
   const figureRef = useRef(null);
   const clock = useMemo(() => ({ read, playing: position.playing }), [read, position.playing]);
   const frameAt = useCallback(() => read().t * FILM_FPS, [read]);
   const hasAnyLook = Boolean(activeLook);
+  const transport = <StageTransport shot={shot} scenes={scenes} duration={duration} position={position} read={read} preview={preview} onSelectShot={onSelectShot} />;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-port-bg/30" {...noPointerFocusSurfaceProps}>
@@ -95,6 +122,7 @@ export function FilmStagePanel({
               frameAspect={previz3d.frameAspect}
             />
           </div>
+          {transport}
           <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
             <ScriptLines shot={shot} compact />
           </div>
@@ -124,21 +152,25 @@ export function FilmStagePanel({
             {textEffect && <FilmShotTextOverlay effect={textEffect} startSec={shot.startSec} endSec={shot.endSec}
               clock={clock} time={position.playing ? null : position.t} aspect={frameAspect} />}
           </div>
+          {transport}
           <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
             <ScriptLines shot={shot} compact />
           </div>
         </>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto p-4">
-          <div className="mx-auto my-auto w-full max-w-xl space-y-3">
-            <ScriptLines shot={shot} />
-            <div className="pt-1">
-              <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*" onChange={onTryFiles}>
-                Drop or pick frame / clip
-              </FilePickerButton>
+        <>
+          <div className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto p-4">
+            <div className="mx-auto my-auto w-full max-w-xl space-y-3">
+              <ScriptLines shot={shot} />
+              <div className="pt-1">
+                <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*" onChange={onTryFiles}>
+                  Drop or pick frame / clip
+                </FilePickerButton>
+              </div>
             </div>
           </div>
-        </div>
+          {transport}
+        </>
       )}
 
       {error && (

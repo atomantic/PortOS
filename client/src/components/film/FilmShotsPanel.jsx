@@ -48,6 +48,13 @@ function RenderShotsFold({ rendering, failed, unreadable, children }) {
   );
 }
 
+// The empty box stands in for no picture and for a file that does not load, such as a clip with no thumbnail.
+function ShotRowPicture({ src }) {
+  const [failed, setFailed] = useState(null);
+  if (!src || failed === src) return <Clapperboard size={14} aria-hidden="true" />;
+  return <MediaImage thumbnail src={src} onError={() => setFailed(src)} loading="lazy" alt="" className="h-full w-full object-cover" />;
+}
+
 export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, textEffect = null, onText = null, onOpenEditor, onOpenEffects = null, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
@@ -169,7 +176,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
                 }`}
               >
                 <span className="row-span-2 grid h-7 w-10 place-items-center @[26rem]:row-span-1 overflow-hidden rounded bg-port-bg">
-                  {posters.has(item.sceneId) ? <MediaImage thumbnail src={posters.get(item.sceneId)} loading="lazy" alt="" className="h-full w-full object-cover" /> : <Clapperboard size={14} aria-hidden="true" />}
+                  <ShotRowPicture src={posters.get(item.sceneId)} />
                 </span>
                 <span className="font-mono text-[11px] tabular-nums text-port-accent">{time(item.startSec)}</span>
                 <span className="col-span-2 col-start-2 row-start-2 min-w-0 truncate @[26rem]:col-span-1 @[26rem]:col-start-3 @[26rem]:row-start-1" title={`${item.sceneId} · ${item.direction || item.heading}`}>

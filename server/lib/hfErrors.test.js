@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { extractGatedRepo, isGatedRepoError } from './hfErrors.js';
+import { extractGatedRepo, hfDownloadHttpError, isGatedRepoError } from './hfErrors.js';
+
+describe('hfDownloadHttpError', () => {
+  it('tells a gated download to set its token in Media Gen Settings → Tokens', () => {
+    let thrown;
+    try { hfDownloadHttpError({ status: 403, statusText: 'Forbidden' }); } catch (err) { thrown = err; }
+    expect(thrown).toMatchObject({ code: 'HF_AUTH', status: 403 });
+    expect(thrown.message).toContain('Media Gen Settings → Tokens');
+    expect(thrown.message).not.toContain('Image Gen settings');
+  });
+});
 
 describe('extractGatedRepo', () => {
   it('pulls the repo from the GatedRepoError prose', () => {

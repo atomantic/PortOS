@@ -126,7 +126,8 @@ export default function DockWorkspace({
   // The panel on a phone's screen is the open tab in the layout too: a panel that draws only while its tab is open stayed empty here.
   const showMobilePanel = (panelId) => {
     setMobilePanelId(panelId);
-    onLayoutChange((prev) => focusDockPanel(prev, panelId));
+    // The second argument names the tab choice: the tree alone cannot show it when the panel was already its pane's open tab.
+    onLayoutChange((prev) => focusDockPanel(prev, panelId), panelId);
   };
 
   const rects = useMemo(
@@ -357,6 +358,8 @@ export default function DockWorkspace({
     <div
       role="region"
       aria-label={ariaLabel}
+      // One column: a panel styles for it with `in-data-[dock-single-column]:`.
+      data-dock-single-column={isMobile || undefined}
       className={`port-dock-workspace ${flush ? '' : 'p-1.5'} ${className}`}
     >
       <span role="status" className="sr-only">{announcement}</span>

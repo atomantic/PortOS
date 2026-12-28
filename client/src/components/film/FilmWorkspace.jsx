@@ -719,6 +719,21 @@ export default function FilmWorkspace({
     : null;
   const previz3d = { on: stage3d, setOn: setStage3d, orbit, setOrbit, model: previzModel, setNotes, onBuildShot: buildShot, frameAspect: finishing.frame?.aspect };
 
+  // Choosing the Stage leaves the script route: recording, the arrow keys and the header all follow the route.
+  // Script and Stage can sit side by side, so splitting them apart is not a choice of the Stage.
+  function changeDockLayout(updater, mobilePanel) {
+    if (reading && ready) {
+      const before = findPaneForPanel(dockLayout, 'stage');
+      const after = findPaneForPanel(typeof updater === 'function' ? updater(dockLayout) : updater, 'stage');
+      const shared = before?.tabs.includes('script');
+      const sharing = after?.tabs.includes('script');
+      const chosen = after?.activeTab === 'stage' && !(shared && !sharing)
+        && (before?.activeTab !== 'stage' || (sharing && !shared));
+      if (mobilePanel === 'stage' || chosen) onView(currentShotId, false);
+    }
+    onDockLayoutChange(updater);
+  }
+
   // Ensure a blank or broken draft opens directly on the Script panel.
   useEffect(() => {
     if (!ready && scriptPane && scriptPane.activeTab !== 'script') {
@@ -976,6 +991,8 @@ export default function FilmWorkspace({
           posters={posters}
           position={playback.position}
           read={playback.read}
+          preview={playback.preview}
+          onSelectShot={select}
           textEffect={finishing.shots[shot.sceneId]?.textEffect}
           frameAspect={finishing.frame?.aspect}
           activeLook={activeStageLook}
@@ -1127,7 +1144,7 @@ export default function FilmWorkspace({
         panelRequest={panelRequest}
         // A phone opens on the picture; a script link, or a draft with no timed shots, opens on the script.
         initialMobilePanel={reading || !ready ? 'script' : 'stage'}
-        onLayoutChange={onDockLayoutChange}
+        onLayoutChange={changeDockLayout}
         panels={panels}
         ariaLabel="Film editor workspace"
         className="flex-1 min-h-0"
