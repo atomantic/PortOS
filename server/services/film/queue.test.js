@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
+import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { runBlenderDriver } from './driver.js';
 import { __resetBlenderJobsForTests, activeBlenderJobs, listBlenderJobs, reserveBlenderSync, updateBlenderJob } from './jobs.js';
 import { writeBlenderManifest } from './manifest.js';
@@ -143,6 +144,9 @@ it('takes pictures of the action in one job, ahead of the renders that wait, and
 
   release();
   await vi.waitFor(() => expect(listBlenderJobs(owner).map(({ status }) => status)).toEqual(['done', 'done', 'done', 'error', 'canceled']));
+  // Ended jobs are refused as terminal; an id the queue never had is simply unknown.
+  await expect(cancelBlenderJob(owner, canceled.id)).resolves.toBe(CANCEL_ALREADY_TERMINAL);
+  await expect(cancelBlenderJob(owner, 'no-such-job')).resolves.toBe(false);
   const [{ job: sent }] = runBlenderDriver.mock.calls[0];
   expect(sent).toMatchObject({ mode: 'render', quality: 'still', out: dir, fps });
   expect(sent.shots).toEqual([

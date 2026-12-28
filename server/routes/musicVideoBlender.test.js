@@ -583,11 +583,15 @@ describe('Blender film shot renders', () => {
     await settled(1);
     // The next shot started once the slot was free; cancel all stops it and drops the last.
     await vi.waitFor(async () => expect(await renderStatuses()).toEqual(['canceled', 'running', 'queued']), WAIT);
-    expect((await request(app).post(api('/cancel')).send({})).body).toEqual({ ok: true });
+    expect((await request(app).post(api('/cancel')).send({})).body).toEqual({ ok: true, canceled: true });
     await settled(3);
     expect(await renderStatuses()).toEqual(['canceled', 'canceled', 'canceled']);
     expect(blender.fake.control.peak).toBe(1);
-    expect((await request(app).post(api('/jobs/unknown/cancel')).send({})).body).toEqual({ ok: false });
+    expect((await request(app).post(api('/cancel')).send({})).body).toEqual({ ok: true, canceled: false });
+    expect((await request(app).post(api('/jobs/unknown/cancel')).send({})).status).toBe(404);
+    const finished = await request(app).post(api(`/jobs/${queued.body.jobs[0].id}/cancel`)).send({});
+    expect(finished.status).toBe(409);
+    expect(finished.body.code).toBe('ALREADY_TERMINAL');
 
     // The first frame of shot 1 was written before the cancel and survives it.
     const partial = (await state()).renders.s010.final;

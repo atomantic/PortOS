@@ -326,7 +326,10 @@ describe('drawing a shot from its code', () => {
     expect((await ended(waiting.id)).status).toBe('canceled');
     expect(await cancel(running.id)).toEqual({ ok: true });
     expect((await ended(running.id)).status).toBe('canceled');
-    expect(await cancel(running.id)).toEqual({ ok: false });
+    const refused = await request(app).post(`${base}/shot-code/jobs/${running.id}/cancel`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('ALREADY_TERMINAL');
+    expect((await request(app).post(`${base}/shot-code/jobs/no-such-job/cancel`)).status).toBe(404);
     expect((await saved()).takes || []).toEqual([]);
   });
 

@@ -10,6 +10,7 @@
  */
 import { filmOwnerKey, requireExecutableFilmSource } from './owner.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
+import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { readPendingBlenderRenders, writePendingBlenderRenders, removePendingBlenderShots } from './pending.js';
 import { isMaintenanceHold, maintenance } from '../../lib/maintenanceAdmission.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
@@ -227,7 +228,8 @@ async function enqueue(owner, { shotIds = null, quality, times = null, sheet = n
 }
 
 async function cancelEntry(owner, entry) {
-  if (!isBlenderJobActive(entry) || entry.committing) return false;
+  if (!isBlenderJobActive(entry)) return CANCEL_ALREADY_TERMINAL;
+  if (entry.committing) return { ...CANCEL_ALREADY_TERMINAL, error: 'The shot list is being saved and can no longer be canceled.' };
   if (entry.job.kind === 'render') await removePendingBlenderShots(owner, entry.job.quality, [entry.job.shotId]);
   // The global pump may have started this task while the marker write awaited.
   const tasks = waiting.get(filmOwnerKey(owner)) || [];
@@ -241,7 +243,7 @@ async function cancelEntry(owner, entry) {
   return true;
 }
 
-/** Cancel one job (queued, rendering, syncing or assembling). False when it is unknown or already finished. */
+/** Cancel one job (queued, rendering, syncing or assembling). True when canceled, false when unknown, CANCEL_ALREADY_TERMINAL when it cannot be stopped any more. */
 export function cancelBlenderJob(owner, jobId) {
   return queueProject(owner, () => {
     const entry = blenderJobEntry(owner, jobId);
@@ -255,7 +257,7 @@ export function cancelBlenderProjectJobs(owner) {
     const pending = await readPendingBlenderRenders(owner);
     await writePendingBlenderRenders(owner, []);
     let canceled = pending.length > 0;
-    for (const entry of activeBlenderJobs(owner)) canceled = await cancelEntry(owner, entry) || canceled;
+    for (const entry of activeBlenderJobs(owner)) canceled = (await cancelEntry(owner, entry)) === true || canceled;
     return canceled;
   });
 }

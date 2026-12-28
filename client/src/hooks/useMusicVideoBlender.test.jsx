@@ -32,7 +32,7 @@ vi.mock('../services/apiMusicVideo.js', () => ({
 import useMusicVideoBlender from './useMusicVideoBlender.js';
 import toast from '../components/ui/Toast';
 import { musicVideoFilmApi } from '../services/apiMusicVideo.js';
-const { getMusicVideoBlender, renderMusicVideoBlender, syncMusicVideoBlender } = musicVideoFilmApi;
+const { cancelMusicVideoBlenderJob, getMusicVideoBlender, renderMusicVideoBlender, syncMusicVideoBlender } = musicVideoFilmApi;
 import { blenderFilmState } from '../test/blenderFilmFixture.js';
 
 const push = (event, payload) => act(async () => { for (const fn of handlers.get(event) || []) fn(payload); });
@@ -188,5 +188,19 @@ describe('useMusicVideoBlender', () => {
     expect(outcome.error.code).toBe('MUSIC_VIDEO_BLENDER_SCENES_CONFLICT');
     expect(toast.error).not.toHaveBeenCalled();
     expect(syncMusicVideoBlender).toHaveBeenCalledWith('mv-test', {}, { silent: true });
+  });
+
+  it('re-reads the film when a cancel finds its job gone (404) or already finished (409)', async () => {
+    const { result } = renderHook(() => useMusicVideoBlender('mv-test'));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(getMusicVideoBlender).toHaveBeenCalledTimes(1);
+    cancelMusicVideoBlenderJob.mockRejectedValueOnce(Object.assign(new Error('Job not found or expired'), { status: 404, code: 'NOT_FOUND' }));
+    await act(async () => { await result.current.cancelJob('bj-lost'); });
+    expect(getMusicVideoBlender).toHaveBeenCalledTimes(2);
+    cancelMusicVideoBlenderJob.mockRejectedValueOnce(Object.assign(new Error('Job has finished or is finishing'), { status: 409, code: 'ALREADY_TERMINAL' }));
+    await act(async () => { await result.current.cancelJob('bj-done'); });
+    expect(getMusicVideoBlender).toHaveBeenCalledTimes(3);
+    expect(toast.error).toHaveBeenCalledWith('Job not found or expired');
+    expect(toast.error).toHaveBeenCalledWith('Job has finished or is finishing');
   });
 });

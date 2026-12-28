@@ -1,6 +1,7 @@
 /** Shared film routes; the owner resolver verifies domain membership before every operation. */
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
+import { assertCancelResult } from '../lib/cancelResponse.js';
 import { withoutPaths } from '../lib/objects.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -130,12 +131,12 @@ router.post('/:id/blender/render', asyncHandler(async (req, res) => {
 
 router.post('/:id/blender/jobs/:jobId/cancel', asyncHandler(async (req, res) => {
   const { cancelBlenderJob } = await import('../services/film/queue.js');
-  res.json({ ok: await cancelBlenderJob(await ownerOf(req), req.params.jobId) });
+  res.json(assertCancelResult(await cancelBlenderJob(await ownerOf(req), req.params.jobId)));
 }));
 
 router.post('/:id/blender/cancel', asyncHandler(async (req, res) => {
   const { cancelBlenderProjectJobs } = await import('../services/film/queue.js');
-  res.json({ ok: await cancelBlenderProjectJobs(await ownerOf(req)) });
+  res.json({ ok: true, canceled: await cancelBlenderProjectJobs(await ownerOf(req)) });
 }));
 
 router.post('/:id/blender/cut', asyncHandler(async (req, res) => {
