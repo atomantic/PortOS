@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import {
   cabinLine, draft, errorAlert, muteScore, openFilm, openPanel, openSoundtrack, panel, renderVoicesButton, savedWork, saveScript, saveScriptButton,
-  soundtrackAudio, staleVoiceLines, timeline,
+  slotsSaved, soundtrackAudio, staleVoiceLines, timeline,
 } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomSoundtrack, renderFilmVoiceLines } from '../services/apiFilm.js';
@@ -156,6 +156,7 @@ describe('Film voice lines', () => {
     await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenLastCalledWith('example', 'one', {
       tracks: [], voices: { ME: 'piper:alpha' }, baseRevision: null,
     }, { silent: true }));
+    await slotsSaved();
     fireEvent.change(screen.getByLabelText('CAPTAIN'), { target: { value: 'piper:beta' } });
     await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenLastCalledWith('example', 'one', {
       tracks: [], voices, baseRevision: 'r1',
