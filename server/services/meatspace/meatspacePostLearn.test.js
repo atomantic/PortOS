@@ -1,23 +1,40 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = { decks: [] };
+const state = {
+  decks: [],
+  sessions: [],
+  entries: [],
+};
 
 vi.mock('../../lib/fileUtils.js', () => ({
-  atomicWrite: vi.fn().mockResolvedValue(undefined),
+  atomicWrite: vi.fn((filePath, data) => {
+    if (filePath.endsWith('post-learn-decks.json')) state.decks = structuredClone(data.decks);
+    else if (filePath.endsWith('post-sessions.json')) state.sessions = structuredClone(data.sessions);
+    else if (filePath.endsWith('post-training-log.json')) state.entries = structuredClone(data.entries);
+    return Promise.resolve();
+  }),
   PATHS: { meatspace: '/tmp/test-meatspace' },
   ensureDir: vi.fn().mockResolvedValue(undefined),
-  readJSONFile: vi.fn(() => Promise.resolve({ decks: structuredClone(state.decks) })),
+  readJSONFile: vi.fn((filePath, fallback) => {
+    if (filePath.endsWith('post-learn-decks.json')) return Promise.resolve({ decks: structuredClone(state.decks) });
+    if (filePath.endsWith('post-sessions.json')) return Promise.resolve({ sessions: structuredClone(state.sessions) });
+    if (filePath.endsWith('post-training-log.json')) return Promise.resolve({ entries: structuredClone(state.entries) });
+    return Promise.resolve(structuredClone(fallback));
+  }),
 }));
 
 vi.mock('../userTimezone.js', () => ({
   getUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
 
-import { getLearnMetrics } from './meatspacePostLearn.js';
+import { deleteLearnCard, deleteLearnDeck, getLearnMetrics } from './meatspacePostLearn.js';
+import { getPostStats } from './meatspacePostStats.js';
 
 describe('meatspacePostLearn retention window upper bounds', () => {
   beforeEach(() => {
     state.decks = [];
+    state.sessions = [];
+    state.entries = [];
   });
 
   it('excludes future-dated reviews, week checks, and additions from getLearnMetrics and interval buckets', async () => {
@@ -90,5 +107,239 @@ describe('meatspacePostLearn retention window upper bounds', () => {
       passed: 0,
       recallPct: null,
     });
+  });
+});
+
+describe('deleteLearnDeck and deleteLearnCard scrubbing (#27601)', () => {
+  beforeEach(() => {
+    state.decks = [];
+    state.sessions = [];
+    state.entries = [];
+  });
+
+  const makeCard = (id, prompt, answer, accept) => ({
+    id,
+    prompt,
+    answer,
+    ...(accept ? { accept } : {}),
+    addedAt: '2026-08-10T12:00:00.000Z',
+    firstPracticedAt: null,
+    weekCheck: null,
+    review: { reviewStage: -1, status: 'fresh', nextReviewAt: '2026-08-10T12:00:00.000Z', verificationPasses: 0, reviewHistory: [] },
+  });
+
+  it('scrubs deleted deck cards from mixed and single-deck sessions and training runs while preserving metrics and surviving cards', async () => {
+    state.decks = [
+      {
+        id: 'deck-secret',
+        title: 'Private Notes',
+        createdAt: '2026-08-10T12:00:00.000Z',
+        cards: [
+          makeCard('card-s1', 'Secret prompt 1', 'Secret answer 1', ['alt-1']),
+          makeCard('card-s2', 'Secret prompt 2', 'Secret answer 2'),
+        ],
+      },
+      {
+        id: 'deck-keep',
+        title: 'Public Vocab',
+        createdAt: '2026-08-10T12:00:00.000Z',
+        cards: [makeCard('card-k1', 'Keep prompt', 'Keep answer')],
+      },
+    ];
+    state.sessions = [
+      {
+        id: 'sess-mixed',
+        date: '2026-08-20',
+        startedAt: '2026-08-20T10:00:00.000Z',
+        completedAt: '2026-08-20T10:05:00.000Z',
+        score: 75,
+        modules: ['learn', 'mental-math'],
+        tasks: [
+          {
+            id: 'task-mixed',
+            module: 'learn',
+            type: 'learn-cards',
+            score: 50,
+            totalMs: 3000,
+            // Deliberately omit accuracy/completion/avgResponseMs to verify materialization.
+            questions: [
+              { cardId: 'card-s1', prompt: 'Secret prompt 1', promptLabel: 'Private Notes', expected: 'Secret answer 1', accept: ['alt-1'], answered: 'Secret answer 1', correct: true, responseMs: 1200 },
+              { cardId: 'card-k1', prompt: 'Keep prompt', promptLabel: 'Public Vocab', expected: 'Keep answer', answered: 'wrong', correct: false, responseMs: 1800 },
+            ],
+          },
+          {
+            id: 'task-math',
+            module: 'mental-math',
+            type: 'multiplication',
+            score: 100,
+            totalMs: 2000,
+            questions: [{ prompt: '6 × 7', expected: 42, answered: 42, correct: true, responseMs: 1000 }],
+          },
+        ],
+      },
+      {
+        id: 'sess-single',
+        date: '2026-08-21',
+        startedAt: '2026-08-21T10:00:00.000Z',
+        completedAt: '2026-08-21T10:03:00.000Z',
+        score: 100,
+        modules: ['learn'],
+        tasks: [
+          {
+            id: 'task-single',
+            module: 'learn',
+            type: 'learn-cards',
+            score: 100,
+            totalMs: 2000,
+            questions: [
+              { cardId: 'card-s2', prompt: 'Secret prompt 2', promptLabel: 'Private Notes', expected: 'Secret answer 2', answered: 'Secret answer 2', correct: true, responseMs: 2000 },
+            ],
+          },
+        ],
+      },
+    ];
+    state.entries = [
+      {
+        id: 'train-learn-1',
+        runId: 'run-1',
+        date: '2026-08-21',
+        timestamp: '2026-08-21T12:00:00.000Z',
+        module: 'learn',
+        drillType: 'learn-cards',
+        score: 50,
+        totalMs: 2500,
+        questions: [
+          { cardId: 'card-s1', prompt: 'Secret prompt 1', promptLabel: 'Private Notes', expected: 'Secret answer 1', answered: 'my typed secret', correct: true, responseMs: 1000 },
+          { cardId: 'card-k1', prompt: 'Keep prompt', promptLabel: 'Public Vocab', expected: 'Keep answer', answered: 'nope', correct: false, responseMs: 1500 },
+        ],
+      },
+    ];
+
+    await deleteLearnDeck('deck-secret', new Date('2026-08-22T12:00:00.000Z'));
+
+    expect(state.decks.map((d) => d.id)).toEqual(['deck-keep']);
+
+    // Mixed-deck session keeps surviving card and materializes pre-scrub metrics.
+    const mixedTask = state.sessions[0].tasks[0];
+    expect(mixedTask.questions).toHaveLength(1);
+    expect(mixedTask.questions[0].cardId).toBe('card-k1');
+    expect(mixedTask.score).toBe(50);
+    expect(mixedTask.accuracy).toBe(0.5);
+    expect(mixedTask.completion).toBe(1);
+    expect(mixedTask.avgResponseMs).toBe(1500);
+    expect(mixedTask.totalMs).toBe(3000);
+    expect(state.sessions[0].tasks[1].questions).toHaveLength(1);
+
+    // Single-deck session ends with questions: [] and materialized metrics.
+    const singleTask = state.sessions[1].tasks[0];
+    expect(singleTask.questions).toEqual([]);
+    expect(singleTask.score).toBe(100);
+    expect(singleTask.accuracy).toBe(1);
+    expect(singleTask.completion).toBe(1);
+    expect(singleTask.avgResponseMs).toBe(2000);
+
+    // Training entry scrubs deleted card and materializes counts/metrics.
+    const trainEntry = state.entries[0];
+    expect(trainEntry.questions).toHaveLength(1);
+    expect(trainEntry.questions[0].cardId).toBe('card-k1');
+    expect(trainEntry.questionCount).toBe(2);
+    expect(trainEntry.correctCount).toBe(1);
+    expect(trainEntry.accuracy).toBe(0.5);
+    expect(trainEntry.completion).toBe(1);
+    expect(trainEntry.avgResponseMs).toBe(1250);
+
+    // No secret text remains anywhere in stored sessions or training log.
+    const serialized = JSON.stringify({ sessions: state.sessions, entries: state.entries });
+    expect(serialized).not.toContain('Secret prompt');
+    expect(serialized).not.toContain('Secret answer');
+    expect(serialized).not.toContain('Private Notes');
+    expect(serialized).not.toContain('my typed secret');
+
+    // Stats aggregation continues cleanly without NaN.
+    const stats = await getPostStats(0, { sessions: state.sessions, training: state.entries });
+    expect(Number.isNaN(stats.overall)).toBe(false);
+    expect(stats.byDrillAccuracy['learn:learn-cards']).toBe(0.75);
+    expect(stats.byDrillCompletion['learn:learn-cards']).toBe(1);
+  });
+
+  it('scrubs only the deleted card on deleteLearnCard while preserving sibling cards', async () => {
+    state.decks = [
+      {
+        id: 'deck-1',
+        title: 'Mixed Deck',
+        createdAt: '2026-08-10T12:00:00.000Z',
+        cards: [
+          makeCard('card-del', 'Delete me', 'Sensitive value'),
+          makeCard('card-stay', 'Keep me', 'Safe value'),
+        ],
+      },
+    ];
+    state.sessions = [
+      {
+        id: 'sess-1',
+        date: '2026-08-20',
+        startedAt: '2026-08-20T10:00:00.000Z',
+        completedAt: '2026-08-20T10:05:00.000Z',
+        score: 50,
+        modules: ['learn'],
+        tasks: [
+          {
+            id: 'task-1',
+            module: 'learn',
+            type: 'learn-cards',
+            score: 50,
+            accuracy: 0.5,
+            completion: 1,
+            avgResponseMs: 1000,
+            totalMs: 2000,
+            questionCount: 2,
+            correctCount: 1,
+            questions: [
+              { cardId: 'card-del', prompt: 'Delete me', promptLabel: 'Mixed Deck', expected: 'Sensitive value', answered: 'Sensitive value', correct: true, responseMs: 800 },
+              { cardId: 'card-stay', prompt: 'Keep me', promptLabel: 'Mixed Deck', expected: 'Safe value', answered: 'wrong', correct: false, responseMs: 1200 },
+            ],
+          },
+        ],
+      },
+    ];
+    state.entries = [
+      {
+        id: 'train-1',
+        runId: 'run-1',
+        date: '2026-08-20',
+        timestamp: '2026-08-20T11:00:00.000Z',
+        module: 'learn',
+        drillType: 'learn-cards',
+        score: 100,
+        questionCount: 1,
+        correctCount: 1,
+        totalMs: 900,
+        questions: [
+          { cardId: 'card-del', prompt: 'Delete me', promptLabel: 'Mixed Deck', expected: 'Sensitive value', answered: 'Sensitive value', correct: true, responseMs: 900 },
+        ],
+      },
+    ];
+
+    const updatedDeck = await deleteLearnCard('deck-1', 'card-del', new Date('2026-08-22T12:00:00.000Z'));
+    expect(updatedDeck.cards.map((c) => c.id)).toEqual(['card-stay']);
+
+    expect(state.sessions[0].tasks[0].questions.map((q) => q.cardId)).toEqual(['card-stay']);
+    expect(state.sessions[0].tasks[0]).toMatchObject({
+      score: 50,
+      accuracy: 0.5,
+      completion: 1,
+      avgResponseMs: 1000,
+      totalMs: 2000,
+    });
+    expect(state.entries[0].questions).toEqual([]);
+    expect(state.entries[0]).toMatchObject({
+      score: 100,
+      questionCount: 1,
+      correctCount: 1,
+      accuracy: 1,
+      completion: 1,
+      avgResponseMs: 900,
+    });
+    expect(JSON.stringify({ sessions: state.sessions, entries: state.entries })).not.toContain('Sensitive value');
   });
 });
