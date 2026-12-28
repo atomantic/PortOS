@@ -101,9 +101,16 @@ describe('summarizeDifficulty', () => {
       morse: null,
     });
 
+    const missingLadder = {
+      status: 'unavailable',
+      reason: 'ladder-progress-unavailable',
+      level: null,
+      floorLevel: null,
+    };
+
     expect(summarizeDifficulty({ appliedNumeracy: { level: null, floorLevel: null } })).toEqual({
-      multiplication: null,
-      powers: null,
+      multiplication: missingLadder,
+      powers: missingLadder,
       appliedNumeracy: { level: null, floorLevel: null },
       mathLadders: {},
       cognitive: {},
@@ -111,19 +118,29 @@ describe('summarizeDifficulty', () => {
     });
 
     expect(summarizeDifficulty({
+      multiplication: 'corrupt',
+      powers: [],
+      appliedNumeracy: null,
       mathLadders: {
         'doubling-chain': { level: 1, floorLevel: 2, recovery: { active: true, fromLevel: 2, thresholdAccuracy: 0.5 } },
         estimation: { level: 0, floorLevel: 0, recovery: { active: false, fromLevel: null, thresholdAccuracy: 0.5 } },
+        'serial-subtraction': null,
+      },
+      cognitive: {
+        'n-back': null,
       },
     })).toEqual({
-      multiplication: null,
-      powers: null,
-      appliedNumeracy: null,
+      multiplication: missingLadder,
+      powers: missingLadder,
+      appliedNumeracy: missingLadder,
       mathLadders: {
         'doubling-chain': { level: 1, floorLevel: 2, recovering: true },
         estimation: { level: 0, floorLevel: 0 },
+        'serial-subtraction': missingLadder,
       },
-      cognitive: {},
+      cognitive: {
+        'n-back': missingLadder,
+      },
       morse: null,
     });
   });
@@ -446,6 +463,38 @@ describe('summarizeRecallHorizons', () => {
     expect(nullConfig.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(nullConfig.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
   });
+
+  it('marks memory recall horizons disabled when all stored memory items are disabled while keeping zero stored items ok', () => {
+    const allDisabledFiltered = summarizeRecallHorizons({
+      reviews: { windowDays: 90, trackedCount: 0, dueCount: 0, retentionPct: null, states: {}, stages: [] },
+      newMaterial: { windowDays: 30, intervals: [] },
+      memoryItems: [],
+      memoryStoredCount: 2,
+      delayedRecall: { reviews: 0, recallPct: null },
+      delayedRecall90: { reviews: 0, recallPct: null },
+    }, { memory: { enabled: true } });
+    expect(allDisabledFiltered.memory).toEqual({ status: 'disabled' });
+
+    const allDisabledByConfig = summarizeRecallHorizons({
+      reviews: { windowDays: 90, trackedCount: 0, dueCount: 0, retentionPct: null, states: {}, stages: [] },
+      newMaterial: { windowDays: 30, intervals: [] },
+      memoryItems: [{ id: 'm1', title: 'Private', overallPct: 80, dueCount: 1 }],
+      memoryStoredCount: 1,
+      delayedRecall: { reviews: 2, recallPct: 80 },
+      delayedRecall90: { reviews: 2, recallPct: 80 },
+    }, { memory: { enabled: true, items: { m1: { enabled: false } } } });
+    expect(allDisabledByConfig.memory).toEqual({ status: 'disabled' });
+
+    const zeroStored = summarizeRecallHorizons({
+      reviews: { windowDays: 90, trackedCount: 0, dueCount: 0, retentionPct: null, states: {}, stages: [] },
+      newMaterial: { windowDays: 30, intervals: [] },
+      memoryItems: [],
+      memoryStoredCount: 0,
+      delayedRecall: { reviews: 0, recallPct: null },
+      delayedRecall90: { reviews: 0, recallPct: null },
+    }, { memory: { enabled: true } });
+    expect(zeroStored.memory.status).toBe('ok');
+  });
 });
 
 describe('summarizeBenchmark', () => {
@@ -746,6 +795,33 @@ describe('summarizeMemory', () => {
     expect(summarizeMemory(null)).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
     expect(summarizeMemory(undefined)).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
     expect(summarizeMemory([])).toEqual({ status: 'ok', items: 0, due: 0, averageMasteryPct: null });
+    expect(summarizeMemory([], { storedCount: 0, postConfig: { memory: { enabled: true } } })).toEqual({
+      status: 'ok',
+      items: 0,
+      due: 0,
+      averageMasteryPct: null,
+    });
+  });
+
+  it('reports disabled when all stored memory items are disabled and unavailable when postConfig fails to load', () => {
+    expect(summarizeMemory([], { storedCount: 1, postConfig: { memory: { enabled: true } } })).toEqual({
+      status: 'disabled',
+    });
+    expect(summarizeMemory(
+      [{ id: 'm1', title: 'Private Poem', overallPct: 50, dueCount: 1 }],
+      { postConfig: { memory: { enabled: true, items: { m1: { enabled: false } } } } },
+    )).toEqual({ status: 'disabled' });
+    expect(summarizeMemory(
+      [
+        { id: 'm1', title: 'Enabled Poem', overallPct: 80, dueCount: 0 },
+        { id: 'm2', title: 'Disabled Poem', overallPct: 10, dueCount: 1 },
+      ],
+      { postConfig: { memory: { enabled: true, items: { m2: { enabled: false } } } } },
+    )).toEqual({ status: 'ok', items: 1, due: 0, averageMasteryPct: 80 });
+    expect(summarizeMemory(
+      [{ id: 'm1', overallPct: 50, dueCount: 1 }],
+      { postConfig: { status: 'unavailable', reason: 'post-config-read-failed' } },
+    )).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
   });
 });
 
@@ -1090,6 +1166,28 @@ describe('buildPortosMetricsReport', () => {
     });
     expect(learnDrillDisabled.post.learning.newMaterial).toEqual({ status: 'disabled' });
     expect(learnDrillDisabled.post.learning.recallHorizons.learn).toEqual({ status: 'disabled' });
+
+    // All individual memory items disabled while memory module stays enabled.
+    const allMemoryItemsDisabled = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        mastery: {
+          ...progress.mastery,
+          memoryItems: [],
+          memoryStoredCount: 1,
+          delayedRecall: { reviews: 0, recallPct: null },
+          delayedRecall90: { reviews: 0, recallPct: null },
+        },
+      },
+      postConfig: {
+        memory: { enabled: true, items: { m1: { enabled: false } } },
+      },
+    });
+    expect(allMemoryItemsDisabled.post.learning.memory).toEqual({ status: 'disabled' });
+    expect(allMemoryItemsDisabled.post.learning.recallHorizons.memory).toEqual({ status: 'disabled' });
+    expect(JSON.stringify(allMemoryItemsDisabled)).not.toContain('Top Secret Memory Title');
+    expect(JSON.stringify(allMemoryItemsDisabled)).not.toContain('m1');
   });
 
   it('marks config-gated learning blocks unavailable when postConfig fails to load while keeping skillRetention ok', () => {

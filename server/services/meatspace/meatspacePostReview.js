@@ -150,13 +150,14 @@ export function reviewState(entry, now = new Date()) {
  * `null` when no reviews have been taken in the window (nothing to report yet).
  */
 export function retentionForEntry(entry, now = new Date(), windowDays = RETENTION_WINDOW_DAYS) {
-  const cutoff = now.getTime() - windowDays * DAY_MS;
+  const nowMs = now.getTime();
+  const cutoff = nowMs - windowDays * DAY_MS;
   const history = Array.isArray(entry?.reviewHistory) ? entry.reviewHistory : [];
   let taken = 0;
   let passed = 0;
   for (const h of history) {
     const t = Date.parse(h?.date ?? '');
-    if (Number.isNaN(t) || t < cutoff) continue;
+    if (Number.isNaN(t) || t < cutoff || t > nowMs) continue;
     taken += 1;
     if (h.passed) passed += 1;
   }
@@ -389,7 +390,8 @@ export async function getRetentionReport(now = new Date()) {
     reviewsTaken: 0,
     reviewsPassed: 0,
   }));
-  const cutoff = now.getTime() - RETENTION_WINDOW_DAYS * DAY_MS;
+  const nowMs = now.getTime();
+  const cutoff = nowMs - RETENTION_WINDOW_DAYS * DAY_MS;
   const skills = entries.map(e => {
     const ret = retentionForEntry(e, now);
     const state = reviewState(e, now);
@@ -472,7 +474,7 @@ export async function getRetentionReport(now = new Date()) {
       }
       prevReviewMs = Number.isNaN(t) ? null : t;
       if (reviewStageIdx === null) continue;
-      if (Number.isNaN(t) || t < cutoff) continue;
+      if (Number.isNaN(t) || t < cutoff || t > nowMs) continue;
       const reviewBucket = stageBuckets[reviewStageIdx];
       reviewBucket.reviewsTaken += 1;
       if (h.passed) reviewBucket.reviewsPassed += 1;

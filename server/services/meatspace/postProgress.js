@@ -20,10 +20,12 @@ import {
 } from '../../lib/post/postProgression.js';
 import {
   getMemoryItems,
-  getDueMemoryItems,
+  isMemoryItemDue,
   summarizeDelayedRecall,
   MASTERY_TARGET_ACCURACY,
 } from './meatspacePostMemory.js';
+import { isMemoryItemEnabled } from '../../lib/post/postTopics.js';
+import { getPostConfig } from './postConfig.js';
 import { getLearnMetrics } from './meatspacePostLearn.js';
 import { getMorseDifficultySummary } from './meatspacePostMorse.js';
 import { applySessionToReviewSchedule, getRetentionReport } from './meatspacePostReview.js';
@@ -571,7 +573,7 @@ function finalizeMetricSeries(map) {
  * `accuracy`/`avgResponseMs` are preferred, with a per-question derivation
  * fallback for legacy sessions.
  */
-export async function getPostProgress({ days = 90, history, now } = {}) {
+export async function getPostProgress({ days = 90, history, now, postConfig } = {}) {
   const postHistory = history ?? await loadPostHistory();
   const atDate = resolveAtDate(now);
   const timezone = await getUserTimezone();
@@ -777,7 +779,7 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
   // schedule, Learn decks) degrade to null when unreadable rather than crashing
   // the rest of the progress snapshot.
   const clockOptions = { now: atDate, timezone };
-  const [mulProgress, powersProgress, appliedNumeracyProgress, mathLaddersProgress, cognitiveProgress, morseProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
+  const [mulProgress, powersProgress, appliedNumeracyProgress, mathLaddersProgress, cognitiveProgress, morseProgress, memoryItems, resolvedPostConfig, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory, clockOptions),
     getPowersProgress(postHistory, clockOptions),
     getAppliedNumeracyProgress(postHistory, clockOptions),
@@ -793,10 +795,12 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
       console.log(`⚠️ POST progress: Memory items unavailable (${error?.message || error})`);
       return null;
     }),
-    getDueMemoryItems().catch((error) => {
-      console.log(`⚠️ POST progress: Due memory items unavailable (${error?.message || error})`);
-      return null;
-    }),
+    postConfig !== undefined
+      ? Promise.resolve(postConfig)
+      : getPostConfig().catch((error) => {
+        console.log(`⚠️ POST progress: POST config unavailable (${error?.message || error})`);
+        return { status: 'unavailable', reason: 'post-config-read-failed' };
+      }),
     getRetentionReport(atDate).catch((error) => {
       console.log(`⚠️ POST progress: Skill retention unavailable (${error?.message || error})`);
       return null;
@@ -806,8 +810,13 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
       return null;
     }),
   ]);
-  const memoryAvailable = Array.isArray(memoryItems) && Array.isArray(dueItems);
-  const dueIds = memoryAvailable ? new Set(dueItems.map(i => i.id)) : null;
+  const configAvailable = Boolean(
+    resolvedPostConfig && typeof resolvedPostConfig === 'object' && resolvedPostConfig.status !== 'unavailable',
+  );
+  const memoryAvailable = Array.isArray(memoryItems) && configAvailable;
+  const enabledMemoryItems = memoryAvailable
+    ? memoryItems.filter((it) => isMemoryItemEnabled(resolvedPostConfig, it.id))
+    : null;
   // Skill re-verification retention state (issue #2096): per-skill fresh / due /
   // needs-refresh + a 90-day retention %. Empty on fresh installs (nothing
   // tracked until the first skill is mastered).
@@ -863,17 +872,18 @@ export async function getPostProgress({ days = 90, history, now } = {}) {
       cognitive: cognitiveProgress,
       morse: morseProgress,
       memoryItems: memoryAvailable
-        ? memoryItems.map(it => ({
+        ? enabledMemoryItems.map(it => ({
           id: it.id,
           title: it.title,
           overallPct: it.mastery?.overallPct ?? 0,
           // 0/1 per item so the client can sum to a total "due" count.
-          dueCount: dueIds.has(it.id) ? 1 : 0,
+          dueCount: isMemoryItemDue(it, atDate) ? 1 : 0,
         }))
         : null,
+      memoryStoredCount: Array.isArray(memoryItems) ? memoryItems.length : null,
       reviews,
-      delayedRecall: memoryAvailable ? summarizeDelayedRecall(memoryItems, atDate, 30) : null,
-      delayedRecall90: memoryAvailable ? summarizeDelayedRecall(memoryItems, atDate, 90) : null,
+      delayedRecall: memoryAvailable ? summarizeDelayedRecall(enabledMemoryItems, atDate, 30) : null,
+      delayedRecall90: memoryAvailable ? summarizeDelayedRecall(enabledMemoryItems, atDate, 90) : null,
       newMaterial,
     },
   };

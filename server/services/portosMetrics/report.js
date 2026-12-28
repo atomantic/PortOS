@@ -29,6 +29,7 @@ import {
 import { MORSE_DRILL_TYPES } from '../../lib/morseModes.js';
 import { MATH_LADDER_TYPES } from '../../lib/post/postMathLadder.js';
 import {
+  isMemoryItemEnabled,
   isMemoryPracticeEnabled,
   isTopicEnabled,
   resolveTopicForDrillType,
@@ -149,9 +150,27 @@ const isMorseEnabled = (postConfig) => (
 );
 const isMemoryDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isMemoryPracticeEnabled(postConfig);
 const isLearnDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isLearnPracticeEnabled(postConfig);
+const filterEnabledMemoryItems = (memoryItems, postConfig) => (
+  hasReadablePostConfig(postConfig)
+    ? memoryItems.filter((item) => isMemoryItemEnabled(postConfig, item?.id))
+    : memoryItems
+);
+const isAllMemoryItemsDisabled = (memoryItems, postConfig, storedCount) => {
+  if (!Array.isArray(memoryItems)) return false;
+  const enabledItems = filterEnabledMemoryItems(memoryItems, postConfig);
+  const hasStoredItems = (finite(storedCount) && storedCount > 0) || memoryItems.length > 0;
+  return enabledItems.length === 0 && hasStoredItems;
+};
 
 const pickLadderLevel = (entry, postConfig, sectionKey, drillType) => {
-  if (!entry || typeof entry !== 'object') return null;
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    return {
+      status: 'unavailable',
+      reason: 'ladder-progress-unavailable',
+      level: null,
+      floorLevel: null,
+    };
+  }
   const base = {
     level: finite(entry.level) ? entry.level : null,
     floorLevel: finite(entry.floorLevel) ? entry.floorLevel : null,
@@ -318,21 +337,23 @@ export function summarizeRecallHorizons(mastery, postConfig) {
       ? { status: 'disabled' }
       : !Array.isArray(mastery?.memoryItems)
         ? { status: 'unavailable', reason: 'memory-items-read-failed' }
-        : {
-          status: 'ok',
-          horizons: [
-            {
-              windowDays: 30,
-              reviews: nonNegInt(mastery?.delayedRecall?.reviews),
-              recallPct: finite(mastery?.delayedRecall?.recallPct) ? round(mastery.delayedRecall.recallPct) : null,
-            },
-            {
-              windowDays: 90,
-              reviews: nonNegInt(mastery?.delayedRecall90?.reviews),
-              recallPct: finite(mastery?.delayedRecall90?.recallPct) ? round(mastery.delayedRecall90.recallPct) : null,
-            },
-          ],
-        };
+        : isAllMemoryItemsDisabled(mastery.memoryItems, postConfig, mastery?.memoryStoredCount)
+          ? { status: 'disabled' }
+          : {
+            status: 'ok',
+            horizons: [
+              {
+                windowDays: 30,
+                reviews: nonNegInt(mastery?.delayedRecall?.reviews),
+                recallPct: finite(mastery?.delayedRecall?.recallPct) ? round(mastery.delayedRecall.recallPct) : null,
+              },
+              {
+                windowDays: 90,
+                reviews: nonNegInt(mastery?.delayedRecall90?.reviews),
+                recallPct: finite(mastery?.delayedRecall90?.recallPct) ? round(mastery.delayedRecall90.recallPct) : null,
+              },
+            ],
+          };
 
   return { skills, learn, memory };
 }
@@ -484,15 +505,26 @@ export function summarizeTransfer(benchmark, trainingExposure = benchmark?.train
 }
 
 /** Memory practice rollup. Item titles stay out; only counts and mastery. */
-export function summarizeMemory(memoryItems) {
+export function summarizeMemory(memoryItems, { postConfig, storedCount } = {}) {
+  if (isPostConfigUnavailable(postConfig)) {
+    return { status: 'unavailable', reason: postConfig?.reason || 'post-config-read-failed' };
+  }
+  if (isMemoryDisabled(postConfig)) {
+    return { status: 'disabled' };
+  }
   if (!Array.isArray(memoryItems)) {
     return { status: 'unavailable', reason: 'memory-items-read-failed' };
   }
-  const pcts = memoryItems.map((item) => item?.overallPct).filter(finite);
+  const enabledItems = filterEnabledMemoryItems(memoryItems, postConfig);
+  const hasStoredItems = (finite(storedCount) && storedCount > 0) || memoryItems.length > 0;
+  if (enabledItems.length === 0 && hasStoredItems) {
+    return { status: 'disabled' };
+  }
+  const pcts = enabledItems.map((item) => item?.overallPct).filter(finite);
   return {
     status: 'ok',
-    items: memoryItems.length,
-    due: memoryItems.reduce((sum, item) => sum + (item?.dueCount ? 1 : 0), 0),
+    items: enabledItems.length,
+    due: enabledItems.reduce((sum, item) => sum + (item?.dueCount ? 1 : 0), 0),
     averageMasteryPct: round(mean(pcts)),
   };
 }
@@ -541,7 +573,6 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
   const aggregate = toProductMetricsAggregate(engagement);
   const today = aggregate.today || null;
   const postEnabled = engagement.post?.status !== 'disabled';
-  const memoryDisabled = isMemoryDisabled(postConfig);
   const learnDisabled = isLearnDisabled(postConfig);
   const configUnavailable = isPostConfigUnavailable(postConfig);
   const configUnavailableReason = postConfig?.reason || 'post-config-read-failed';
@@ -560,11 +591,10 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
     post = { ...engagement.post, learning: { status: 'unavailable', reason: 'post-progress-read-failed' } };
     dailyStatus = { status: 'unavailable', reason: 'post-progress-read-failed' };
   } else {
-    const memorySummary = configUnavailable
-      ? { status: 'unavailable', reason: configUnavailableReason }
-      : memoryDisabled
-        ? { status: 'disabled' }
-        : summarizeMemory(progress.mastery?.memoryItems);
+    const memorySummary = summarizeMemory(progress.mastery?.memoryItems, {
+      postConfig,
+      storedCount: progress.mastery?.memoryStoredCount,
+    });
     const skillRetention = summarizeSkillRetention(progress.mastery?.reviews);
     const newMaterial = configUnavailable
       ? { status: 'unavailable', reason: configUnavailableReason }
@@ -621,26 +651,27 @@ export async function getPortosMetricsReport({ now = new Date() } = {}) {
   ]);
   const { postHistory, ...engagementReport } = engagement;
   const postReadable = engagementReport.post?.status === 'ok';
-  const [progress, postConfig] = postReadable
-    ? await Promise.all([
-      import('../meatspace/postProgress.js')
-        .then(({ getPostProgress }) => getPostProgress({
-          days: PORTOS_METRICS_SERIES_DAYS,
-          now,
-          ...(postHistory ? { history: postHistory } : {}),
-        }))
-        .catch((error) => {
-          console.log(`⚠️ PortOS metrics: POST progress unavailable (${error?.message || error})`);
-          return null;
-        }),
-      import('../meatspace/postConfig.js')
-        .then(({ getPostConfig }) => getPostConfig())
-        .catch((error) => {
-          console.log(`⚠️ PortOS metrics: POST config unavailable (${error?.message || error})`);
-          return { status: 'unavailable', reason: 'post-config-read-failed' };
-        }),
-    ])
-    : [null, undefined];
+  let postConfig;
+  let progress = null;
+  if (postReadable) {
+    postConfig = await import('../meatspace/postConfig.js')
+      .then(({ getPostConfig }) => getPostConfig())
+      .catch((error) => {
+        console.log(`⚠️ PortOS metrics: POST config unavailable (${error?.message || error})`);
+        return { status: 'unavailable', reason: 'post-config-read-failed' };
+      });
+    progress = await import('../meatspace/postProgress.js')
+      .then(({ getPostProgress }) => getPostProgress({
+        days: PORTOS_METRICS_SERIES_DAYS,
+        now,
+        postConfig,
+        ...(postHistory ? { history: postHistory } : {}),
+      }))
+      .catch((error) => {
+        console.log(`⚠️ PortOS metrics: POST progress unavailable (${error?.message || error})`);
+        return null;
+      });
+  }
   return buildPortosMetricsReport({
     engagement: engagementReport,
     progress,

@@ -180,18 +180,115 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.daily.at(-1).postActive).toBe(true);
   });
 
-  it('degrades only memory when getDueMemoryItems rejects while keeping daily, domains, minutesLast30, and newMaterial intact', async () => {
-    mock.getDueMemoryItems.mockRejectedValue(new Error('corrupt post-memory-items.json'));
-
+  it('reads memory items and postConfig once without calling getDueMemoryItems', async () => {
     const report = await getPortosMetricsReport({ now: NOW });
 
+    expect(mock.getMemoryItems).toHaveBeenCalledTimes(1);
+    expect(mock.getDueMemoryItems).not.toHaveBeenCalled();
+    expect(mock.getPostConfig).toHaveBeenCalledTimes(1);
     expect(report.post.learning.status).toBe('ok');
-    expect(report.post.learning.memory).toEqual({ status: 'unavailable', reason: 'memory-items-read-failed' });
-    expect(report.post.learning.minutesLast30).toBe(10);
-    expect(report.post.learning.domains).toHaveLength(1);
-    expect(report.post.learning.newMaterial).toEqual({ status: 'ok', ...SAMPLE_LEARN });
-    expect(report.daily).toHaveLength(30);
-    expect(report.daily.at(-1).postActive).toBe(true);
+    expect(report.post.learning.memory).toMatchObject({ status: 'ok', items: 1, due: 1, averageMasteryPct: 70 });
+  });
+
+  it('excludes individually disabled memory items and emits disabled when all stored memory items are disabled', async () => {
+    mock.getMemoryItems.mockResolvedValue([
+      {
+        id: 'mem-enabled',
+        title: 'Secret Enabled Text',
+        mastery: {
+          overallPct: 80,
+          recallChecks: [{ at: '2026-08-25T12:00:00.000Z', correct: 4, total: 5 }],
+        },
+        schedule: { nextReview: '2026-09-05T00:00:00.000Z' },
+      },
+      {
+        id: 'mem-disabled',
+        title: 'Secret Disabled Text',
+        mastery: {
+          overallPct: 10,
+          recallChecks: [{ at: '2026-08-26T12:00:00.000Z', correct: 0, total: 5 }],
+        },
+        schedule: { nextReview: '2026-08-01T00:00:00.000Z' },
+      },
+    ]);
+    mock.getPostConfig.mockResolvedValue({
+      ...DEFAULT_POST_CONFIG,
+      memory: { enabled: true, items: { 'mem-disabled': { enabled: false } } },
+    });
+
+    const partial = await getPortosMetricsReport({ now: NOW });
+    expect(partial.post.learning.memory).toEqual({
+      status: 'ok',
+      items: 1,
+      due: 0,
+      averageMasteryPct: 80,
+      delayedRecallPct: 80,
+      delayedRecallReviews: 1,
+    });
+    expect(partial.post.learning.recallHorizons.memory).toEqual({
+      status: 'ok',
+      horizons: [
+        { windowDays: 30, reviews: 1, recallPct: 80 },
+        { windowDays: 90, reviews: 1, recallPct: 80 },
+      ],
+    });
+    const partialJson = JSON.stringify(partial);
+    expect(partialJson).not.toContain('Secret Enabled Text');
+    expect(partialJson).not.toContain('Secret Disabled Text');
+    expect(partialJson).not.toContain('mem-enabled');
+    expect(partialJson).not.toContain('mem-disabled');
+
+    // Disabling all stored items reports explicit disabled status.
+    mock.getPostConfig.mockResolvedValue({
+      ...DEFAULT_POST_CONFIG,
+      memory: {
+        enabled: true,
+        items: {
+          'mem-enabled': { enabled: false },
+          'mem-disabled': { enabled: false },
+        },
+      },
+    });
+    const allDisabled = await getPortosMetricsReport({ now: NOW });
+    expect(allDisabled.post.learning.memory).toEqual({ status: 'disabled' });
+    expect(allDisabled.post.learning.recallHorizons.memory).toEqual({ status: 'disabled' });
+  });
+
+  it('produces deterministic memory due counts and delayed recall on backdated now runs when future checks exist', async () => {
+    vi.setSystemTime(new Date('2026-12-27T12:00:00.000Z'));
+    const backdatedNow = new Date('2026-08-30T12:00:00.000Z');
+    mock.getMemoryItems.mockResolvedValue([
+      {
+        id: 'mem-1',
+        title: 'Private Text',
+        mastery: {
+          overallPct: 75,
+          recallChecks: [
+            { at: '2026-08-20T12:00:00.000Z', correct: 8, total: 10 },
+            { at: '2026-09-10T12:00:00.000Z', correct: 0, total: 10 }, // after backdatedNow
+          ],
+        },
+        // Not due at 2026-08-30, even though overdue at wall-clock 2026-12-27.
+        schedule: { nextReview: '2026-09-05T00:00:00.000Z' },
+      },
+    ]);
+
+    const report = await getPortosMetricsReport({ now: backdatedNow });
+    expect(report.post.learning.memory).toEqual({
+      status: 'ok',
+      items: 1,
+      due: 0,
+      averageMasteryPct: 75,
+      delayedRecallPct: 80,
+      delayedRecallReviews: 1,
+    });
+    expect(report.post.learning.recallHorizons.memory).toEqual({
+      status: 'ok',
+      horizons: [
+        { windowDays: 30, reviews: 1, recallPct: 80 },
+        { windowDays: 90, reviews: 1, recallPct: 80 },
+      ],
+    });
   });
 
   it('degrades only skill retention when getRetentionReport rejects without failing post.learning or clearing daily', async () => {

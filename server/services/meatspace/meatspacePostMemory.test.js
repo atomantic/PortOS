@@ -2091,3 +2091,26 @@ describe('sequence recall chunk ordering and element mastery attribution', () =>
     expect(maintenanceIndices).toEqual([3, 4, 5, 0]);
   });
 });
+
+describe('summarizeDelayedRecall upper timestamp bound', () => {
+  it('excludes recall checks dated after now while keeping checks at or before now within the window', () => {
+    const now = new Date('2026-08-30T12:00:00.000Z');
+    const items = [
+      {
+        id: 'poem-1',
+        mastery: {
+          recallChecks: [
+            { at: '2026-07-01T12:00:00.000Z', correct: 0, total: 10 }, // before 30d cutoff
+            { at: '2026-08-20T12:00:00.000Z', correct: 8, total: 10 }, // inside window
+            { at: '2026-08-30T12:00:00.000Z', correct: 10, total: 10 }, // exactly now
+            { at: '2026-09-02T12:00:00.000Z', correct: 0, total: 10 }, // future -> excluded
+          ],
+        },
+      },
+    ];
+    expect(summarizeDelayedRecall(items, now, 30)).toEqual({
+      reviews: 2,
+      recallPct: 90,
+    });
+  });
+});

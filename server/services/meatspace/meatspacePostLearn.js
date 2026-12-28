@@ -97,11 +97,17 @@ function isCardDue(card, now, timezone) {
 
 const percent = (part, total) => (total ? Math.round((part / total) * 100) : null);
 const windowStart = (now) => now.getTime() - METRICS_WINDOW_DAYS * DAY_MS;
+const isInWindow = (value, cutoff, nowMs) => {
+  const ms = Date.parse(value ?? '');
+  return !Number.isNaN(ms) && ms >= cutoff && ms <= nowMs;
+};
 
 /** First-attempt recall over the window's due reviews, without each card's introduction. */
 function summarizeRecall(cards, now) {
+  const nowMs = now.getTime();
+  const cutoff = windowStart(now);
   const reviews = cards.flatMap(card => card.review.reviewHistory
-    .filter(review => review.date !== card.firstPracticedAt && Date.parse(review.date) >= windowStart(now)));
+    .filter(review => review.date !== card.firstPracticedAt && isInWindow(review.date, cutoff, nowMs)));
   return { reviews: reviews.length, recallPct: percent(reviews.filter(review => review.passed).length, reviews.length) };
 }
 
@@ -308,6 +314,7 @@ function intervalBucketIndex(gapDays) {
 }
 
 function summarizeLearnIntervals(cards, now) {
+  const nowMs = now.getTime();
   const cutoff = windowStart(now);
   const buckets = INTERVALS_DAYS.map((intervalDays) => ({
     intervalDays,
@@ -326,7 +333,7 @@ function summarizeLearnIntervals(cards, now) {
       const entry = history[i];
       if (!entry || entry.date === card.firstPracticedAt) continue;
       const reviewMs = Date.parse(entry.date);
-      if (Number.isNaN(reviewMs) || reviewMs < cutoff) continue;
+      if (Number.isNaN(reviewMs) || reviewMs < cutoff || reviewMs > nowMs) continue;
       const prevDate = i > 0 ? history[i - 1]?.date : card.firstPracticedAt;
       const prevMs = Date.parse(prevDate ?? '');
       const gapDays = Number.isNaN(prevMs) ? INTERVALS_DAYS[0] : Math.max(0, (reviewMs - prevMs) / DAY_MS);
@@ -346,11 +353,13 @@ function summarizeLearnIntervals(cards, now) {
 
 /** Aggregate learning outcome over the window. Counts and percentages only, never card or deck text. */
 export async function getLearnMetrics(now = new Date()) {
+  const nowMs = now.getTime();
+  const cutoff = windowStart(now);
   const cards = (await loadDecks()).flatMap(deck => deck.cards);
-  const checked = cards.filter(card => Date.parse(card.weekCheck?.at ?? '') >= windowStart(now));
+  const checked = cards.filter(card => isInWindow(card.weekCheck?.at, cutoff, nowMs));
   return {
     windowDays: METRICS_WINDOW_DAYS,
-    cardsAdded: cards.filter(card => Date.parse(card.addedAt) >= windowStart(now)).length,
+    cardsAdded: cards.filter(card => isInWindow(card.addedAt, cutoff, nowMs)).length,
     cardsCheckedAt7Days: checked.length,
     cardsRetainedAt7Days: checked.length ? checked.filter(card => card.weekCheck.passed).length : null,
     ...summarizeRecall(cards, now),
