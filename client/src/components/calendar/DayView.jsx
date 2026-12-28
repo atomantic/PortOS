@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react';
 import { useCalendarWindowEvents } from '../../hooks/useCalendarWindowEvents';
 import CalendarViewShell from './CalendarViewShell';
-import CalendarTimeGrid from './CalendarTimeGrid';
+import TimeGrid from './TimeGrid';
 import { buildSubcalendarColorMap, eventChipStyle, eventKey, eventOccursOnDay, calendarDateFromParam } from './calendarUtils';
 import { PX_PER_HOUR, layoutEvents } from './calendarTimeGrid';
 import { formatDateFull, localDateKey } from '../../lib/formatters';
@@ -105,7 +105,7 @@ export default function DayView({ accounts }) {
       )}
 
       {/* Time grid */}
-      <CalendarTimeGrid
+      <TimeGrid
         days={days}
         eventsByDay={eventsByDay}
         layoutsByDay={layoutsByDay}

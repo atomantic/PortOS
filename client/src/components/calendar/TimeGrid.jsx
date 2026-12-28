@@ -34,7 +34,7 @@ const DENSITY_STYLES = {
   },
 };
 
-export default function CalendarTimeGrid({
+export default function TimeGrid({
   days,
   eventsByDay,
   layoutsByDay,
