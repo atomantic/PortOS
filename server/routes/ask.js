@@ -242,6 +242,7 @@ async function streamAnswer(res, { body, provider, conversation, userTurn, signa
           turnsSent: evt.turnsSent,
           turnsOmitted: evt.turnsOmitted,
           ...(evt.googleCalendarExcluded ? { googleCalendarExcluded: true } : {}),
+          ...(evt.externalSourcesExcludedForTools ? { externalSourcesExcludedForTools: true } : {}),
         };
         await send('context', assistantContext);
       } else if (evt.type === 'delta') {

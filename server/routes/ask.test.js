@@ -424,7 +424,7 @@ describe('POST /api/ask (streaming happy path)', () => {
       turn: { ...turn, id: 'tid' },
     }));
     svc.runAsk.mockImplementation(async function* () {
-      yield { type: 'context', turnsSent: 12, turnsOmitted: 2 };
+      yield { type: 'context', turnsSent: 12, turnsOmitted: 2, externalSourcesExcludedForTools: true };
       yield { type: 'delta', text: 'Tightened.' };
       yield { type: 'done', answer: 'Tightened.', sources: [], providerId: 'fake', model: 'm' };
     });
@@ -439,8 +439,9 @@ describe('POST /api/ask (streaming happy path)', () => {
     expect(history[1].content).toBe(longAnswer);
     expect(res.text).toContain('event: context');
     expect(res.text).toContain('"turnsOmitted":2');
+    expect(res.text).toContain('"externalSourcesExcludedForTools":true');
     const assistantCall = convs.appendTurn.mock.calls.find((c) => c[1].role === 'assistant');
-    expect(assistantCall[1].context).toEqual({ turnsSent: 12, turnsOmitted: 2 });
+    expect(assistantCall[1].context).toEqual({ turnsSent: 12, turnsOmitted: 2, externalSourcesExcludedForTools: true });
   });
 
   it('drops the saved question and forwards the code when the prompt is over the model window', async () => {
