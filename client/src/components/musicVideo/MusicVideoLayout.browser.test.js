@@ -14,6 +14,7 @@ const entry = '/music-video-focus-fixture.jsx';
 const layout = 'src/components/musicVideo/MusicVideoLayout.jsx';
 const editor = 'src/components/musicVideo/stages/EditorStage.jsx';
 const preview = 'src/components/musicVideo/PreviewDock.jsx';
+const platformsPanel = 'src/components/musicVideo/publish/PublishPlatformsPanel.jsx';
 
 describe.skipIf(!chrome)('Music Video layout', () => {
   let fixture;
@@ -23,7 +24,7 @@ describe.skipIf(!chrome)('Music Video layout', () => {
       launchOptions: { executablePath: chrome },
       viteConfig: temp => ({
         configFile: false, root, cacheDir: join(temp, 'vite-cache'),
-        optimizeDeps: { entries: [layout, editor, preview], include: ['react', 'react-dom/client', 'react/jsx-runtime'] },
+        optimizeDeps: { entries: [layout, editor, preview, platformsPanel], include: ['react', 'react-dom/client', 'react/jsx-runtime'] },
         plugins: [react(), {
           name: 'music-video-focus-fixture',
           resolveId: id => id === entry ? '\0' + entry : undefined,
@@ -33,11 +34,16 @@ describe.skipIf(!chrome)('Music Video layout', () => {
               import React, { useState } from 'react';
               import { createRoot } from 'react-dom/client';
               import MusicVideoLayout, { MUSIC_VIDEO_PAGE_ID, MUSIC_VIDEO_SCROLL_ID } from '/${layout}';
-              import { MUSIC_VIDEO_STAGES } from '/src/lib/musicVideoStages.js';
+              import { MUSIC_VIDEO_STAGES, stageChecklist } from '/src/lib/musicVideoStages.js';
+              import StageChecklist from '/src/components/ui/StageChecklist.jsx';
+              import PublishPlatformsPanel from '/${platformsPanel}';
+              import { PUBLISH_TARGETS } from '/src/components/musicVideo/publish/PublishPostingPanel.jsx';
+              import { THEMES } from '/src/themes/portosThemes.js';
               import EditorStage from '/${editor}';
               import PreviewDock from '/${preview}';
               import { MemoryRouter } from '/src/lib/router/index.js';
               import '/src/index.css';
+              import '/src/styles/themes/glass.css';
 
               const stages = MUSIC_VIDEO_STAGES.map(stage => ({ ...stage, state: 'pending' }));
               const notes = Object.fromEntries(stages.map(({ id }) => [id, 'Example step note']));
@@ -67,6 +73,23 @@ describe.skipIf(!chrome)('Music Video layout', () => {
                       h('div', { id: MUSIC_VIDEO_SCROLL_ID, className: 'min-h-0 flex-1 p-4 max-md:flex-none md:overflow-auto md:p-6' }, layoutEl)))
                   : h('main', { className: 'h-dvh overflow-auto p-6' }, layoutEl));
               }
+              function Publish() {
+                const [platforms, setPlatforms] = useState({ youtube: { enabled: true }, x: { enabled: true } });
+                const [skipped, setSkipped] = useState([]);
+                const targets = PUBLISH_TARGETS.filter(({ target }) => platforms[target]?.enabled && !skipped.includes(target));
+                const project = { id: 'example', name: 'Example film', renderHistoryId: 'render', publishKit: {
+                  builtAt: '2026-01-01', copyDraftedAt: '2026-01-01', posts: { youtube: {} },
+                } };
+                const publishing = { platforms, targets, enabledTargets: targets.map(row => row.target),
+                  setPlatform: (key, patch) => setPlatforms(prev => ({ ...prev, [key]: { ...prev[key], ...patch } })),
+                  setTargetSkipped: (key, skip) => setSkipped(prev => skip ? [...prev, key] : prev.filter(item => item !== key)),
+                };
+                return h('main', { className: 'h-dvh overflow-auto p-6' }, h(MusicVideoLayout, {
+                  project, stage: 'publish', onStageChange() {}, progress: { stages }, notes, spend: {},
+                  lead: h(StageChecklist, { items: stageChecklist('publish', project, undefined, publishing), onAction() {} }),
+                  dock: h('div', { className: 'bg-port-card rounded-lg border border-port-border p-3' }, 'Preview'),
+                }, h(PublishPlatformsPanel, { projectId: project.id, project, publishing })));
+              }
               function Fixture() {
                 const [open, setOpen] = useState(true);
                 return h('main', { className: 'h-dvh overflow-hidden' },
@@ -82,7 +105,15 @@ describe.skipIf(!chrome)('Music Video layout', () => {
                         h('button', { type: 'button', className: 'block h-11', onClick: () => setOpen(false) }, 'Back to projects'))
                         : h('h2', null, 'Projects'))));
               }
-              createRoot(document.getElementById('root')).render(h(location.search.startsWith('?editor') ? Editor : Fixture));
+              if (location.search === '?publish') {
+                document.documentElement.dataset.portTheme = 'lumen-glass-day';
+                document.documentElement.dataset.portThemeFamily = 'glass';
+                const theme = THEMES['lumen-glass-day'];
+                for (const [name, value] of Object.entries({ ...theme.colors, ...theme.tokens })) {
+                  document.documentElement.style.setProperty(name, value);
+                }
+              }
+              createRoot(document.getElementById('root')).render(h(location.search === '?publish' ? Publish : location.search.startsWith('?editor') ? Editor : Fixture));
             `;
           },
           configureServer(vite) {
@@ -97,6 +128,33 @@ describe.skipIf(!chrome)('Music Video layout', () => {
     });
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
+
+  it('keeps the glass-theme publish checklist out of the backdrop blur layer as destinations change', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1200, height: 900 } });
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: [] }));
+      await page.goto(new URL(route + '?publish', fixture.origin).href);
+      const checklist = page.getByRole('region', { name: 'What this step needs' });
+      const destinations = page.getByRole('region', { name: 'Release destinations' });
+      const assertChecklist = async (count) => {
+        await expect.poll(() => checklist.getByText('Posted to every enabled platform (1 of ' + count + ')').isVisible()).toBe(true);
+        expect(await checklist.evaluate(node => getComputedStyle(node).backdropFilter)).toBe('none');
+        // Other glass cards keep the normal theme's blur; this is not a global theme change.
+        expect(await destinations.evaluate(node => getComputedStyle(node).backdropFilter)).toMatch(/blur\(/);
+      };
+      await assertChecklist(2);
+      await destinations.getByText(/More platforms/).click();
+      await destinations.getByRole('button', { name: 'Turn on LinkedIn' }).click();
+      await assertChecklist(3);
+      await destinations.getByRole('checkbox', { name: 'Include LinkedIn' }).uncheck();
+      await assertChecklist(2);
+      await destinations.getByRole('checkbox', { name: 'Include LinkedIn' }).check();
+      await assertChecklist(3);
+      expect(await checklist.getByText('LinkedIn: not started').isVisible()).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
 
   it('scrolls track names and clips together below the transport and range controls', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1200, height: 760 } });
