@@ -76,9 +76,10 @@ describe('listDiskReclaim', () => {
   it('never offers the conflict journal or staging a live job may hold', async () => {
     getDataOverview.mockResolvedValue({ categories: [
       category('conflict-journal', 20 * MB), category('supercollider', 20 * MB), category('code-animation-exports', 20 * MB),
+      category('video-thumbnails', 20 * MB),
     ] });
     expect((await listDiskReclaim()).categories).toEqual([]);
-    for (const key of ['conflict-journal', 'supercollider', 'code-animation-exports']) {
+    for (const key of ['conflict-journal', 'supercollider', 'code-animation-exports', 'video-thumbnails']) {
       await expect(freeDiskReclaimCategory(`data:${key}`)).rejects.toMatchObject({ status: 409 });
     }
     expect(purgeCategory).not.toHaveBeenCalled();
@@ -87,7 +88,7 @@ describe('listDiskReclaim', () => {
   it('lists host caches, safe data categories and purgeable cache entries, largest first', async () => {
     listHostCaches.mockResolvedValue([{ id: 'cache:uv', label: 'uv package cache', reason: 'uv downloads again.', estimatedBytes: 300 * MB, busy: false }]);
     getDataOverview.mockResolvedValue({ categories: [
-      category('video-thumbnails', 50 * MB),
+      category('image-thumbnails', 50 * MB),
       category('backup', 900 * MB),
       category('images', 800 * MB, { purgeScope: 'items' }),
       category('jira-reports', 100),
@@ -101,7 +102,7 @@ describe('listDiskReclaim', () => {
 
     const catalog = await listDiskReclaim();
     expect(catalog.categories.map((entry) => entry.id)).toEqual([
-      'simulators:runtime:x', 'cache:uv', 'data:video-thumbnails', 'data-cache:lane-health',
+      'simulators:runtime:x', 'cache:uv', 'data:image-thumbnails', 'data-cache:lane-health',
     ]);
     expect(catalog.categories.find((entry) => entry.id === 'simulators:runtime:x').group).toBe('review');
     expect(catalog.safeBytes).toBe(370 * MB);
@@ -147,12 +148,12 @@ describe('listDiskReclaim', () => {
 
 describe('freeDiskReclaimCategory', () => {
   it('purges a listed data category and reports the bytes it freed', async () => {
-    getDataOverview.mockResolvedValue({ categories: [category('video-thumbnails', 50 * MB)] });
-    const path = join(PATHS.data, 'video-thumbnails');
+    getDataOverview.mockResolvedValue({ categories: [category('image-thumbnails', 50 * MB)] });
+    const path = join(PATHS.data, 'image-thumbnails');
     host.sizes[path] = 50 * MB;
     purgeCategory.mockImplementation(async () => { host.sizes[path] = 2 * MB; return {}; });
-    const { result } = await freeDiskReclaimCategory('data:video-thumbnails');
-    expect(purgeCategory).toHaveBeenCalledExactlyOnceWith('video-thumbnails');
+    const { result } = await freeDiskReclaimCategory('data:image-thumbnails');
+    expect(purgeCategory).toHaveBeenCalledExactlyOnceWith('image-thumbnails');
     expect(result).toMatchObject({ status: 'cleared', freedBytes: 48 * MB });
   });
 
