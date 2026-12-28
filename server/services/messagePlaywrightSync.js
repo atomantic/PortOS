@@ -154,7 +154,7 @@ export async function openProviderPage(type, url, { waitForList = true } = {}) {
     const opened = openedPages.get(type);
     // Leave the tab alone once the person has taken it to an unrelated site.
     const reusable = !onSite && opened
-      && tabs.find(tab => tab.id === opened.id && (isAuthPage(tab) || !isLoadedPage(tab) || matchesTargetOrigin(tab.url, opened.url)));
+      && tabs.find(tab => tab.id === opened.id && (isAuthPage(tab) || tab.url?.startsWith('chrome-error:') || matchesTargetOrigin(tab.url, opened.url)));
     const page = reusable || await findOrOpenPage(url);
     if (!page?.id) return page;
 
