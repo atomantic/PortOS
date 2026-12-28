@@ -119,23 +119,29 @@ describe('excerpt render cancellation', () => {
     prime(id);
     const { jobId } = await startExcerptRender(id, { startSec: 0, endSec: 2 });
     const pending = maintenance.deferredUpdate.request();
-    let save;
-    mutateProjectRecord.mockImplementationOnce((projectId, transform) => new Promise(resolve => {
-      save = () => {
-        const outcome = transform(h.store.get(projectId));
-        h.store.set(projectId, outcome.project);
-        resolve(outcome);
-      };
-    }));
-    lastProc().emit('close', 0, null);
-    await vi.waitFor(() => expect(save).toBeTypeOf('function'));
-    expect(maintenance.deferredUpdate.acquire(pending.id)).toBe(false);
-    save();
-    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
-    expect(maintenance.deferredUpdate.acquire(pending.id)).toBe(true);
-    prime('held-render');
-    await expect(startExcerptRender('held-render', { startSec: 0, endSec: 2 })).rejects.toMatchObject({ code: 'MAINTENANCE_HELD' });
-    maintenance.deferredUpdate.finish(pending.id, false);
+    const { promise: writeAllowed, resolve: releaseWrite } = Promise.withResolvers();
+    const finalWrite = vi.fn(async (projectId, transform) => {
+      await writeAllowed;
+      const outcome = transform(h.store.get(projectId));
+      h.store.set(projectId, outcome.project);
+      return outcome;
+    });
+    mutateProjectRecord.mockImplementationOnce(finalWrite);
+    try {
+      lastProc().emit('close', 0, null);
+      await vi.waitFor(() => expect(finalWrite).toHaveBeenCalledOnce());
+      expect(maintenance.deferredUpdate.acquire(pending.id)).toBe(false);
+      releaseWrite();
+      await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+      // The terminal frame can arrive before the journal releases the render permit.
+      await maintenance.startedSettlements();
+      expect(maintenance.deferredUpdate.acquire(pending.id)).toBe(true);
+      prime('held-render');
+      await expect(startExcerptRender('held-render', { startSec: 0, endSec: 2 })).rejects.toMatchObject({ code: 'MAINTENANCE_HELD' });
+    } finally {
+      releaseWrite();
+      maintenance.deferredUpdate.finish(pending.id, false);
+    }
   });
 
   it('keeps a canceled encode owned until close, removes partial output, and settles once', async () => {
