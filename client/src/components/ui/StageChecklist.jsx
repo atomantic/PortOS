@@ -25,8 +25,11 @@ export default function StageChecklist({ items, onAction, onRevert, headerAnchor
   const done = required.filter((item) => item.done).length;
   // A stale approval keeps its row even on a finished step, so it can be kept or reverted here.
   if (done === required.length && !items.some((item) => item.stale && !item.done)) return null;
+  // Chromium can paint the glass backdrop over this changing list when rows are
+  // inserted or removed (e.g. release destinations). Keep the themed fill and
+  // elevation but avoid the composited blur on this particular surface.
   return (
-    <section aria-label={title} className="min-w-0 rounded-lg border border-port-border bg-port-card p-3">
+    <section aria-label={title} style={{ backdropFilter: 'none' }} className="min-w-0 rounded-lg border border-port-border bg-port-card p-3">
       <div className="flex items-center gap-2">
         <h4 className="text-sm font-medium">{title}</h4>
         <span className="text-xs text-port-text-muted">{`${done} of ${required.length} done`}</span>
