@@ -622,7 +622,7 @@ export default function MediaAnnotate() {
                 onChange={(e) => setTypedPrompt(e.target.value)}
                 rows={2}
                 placeholder="Leave blank to let the annotations alone guide the redraw"
-                className="w-full rounded-lg bg-port-bg border border-port-border px-3 py-2 text-sm text-gray-200 resize-none focus:outline-none focus:border-port-accent"
+                className="w-full rounded-lg bg-port-bg border border-port-border px-3 py-2 text-sm text-gray-200 resize-none focus:outline-hidden focus:border-port-accent"
               />
               <div className="mt-2"><ModelInputPreview preview={rerenderPreview} prompt={rerenderPrompt} /></div>
             </div>

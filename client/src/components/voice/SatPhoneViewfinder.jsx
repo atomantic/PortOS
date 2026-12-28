@@ -67,7 +67,7 @@ function VisionPip({ onStop }) {
       onClick={onStop}
       aria-label="Screen vision active. Click to stop sharing"
       title={flash ? 'Frame captured for assistant — click to stop sharing' : 'Live screen vision preview — click to stop sharing'}
-      className={`group absolute bottom-2 right-2 z-10 w-20 aspect-video pointer-coarse:min-h-11 pointer-coarse:min-w-11 overflow-hidden rounded-md border bg-port-bg/90 shadow-lg transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${
+      className={`group absolute bottom-2 right-2 z-10 w-20 aspect-video pointer-coarse:min-h-11 pointer-coarse:min-w-11 overflow-hidden rounded-md border bg-port-bg/90 shadow-lg transition-all cursor-pointer focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent ${
         flash
           ? 'border-port-success ring-2 ring-port-success shadow-[0_0_14px_rgb(var(--port-success)/0.7)]'
           : 'border-port-accent/80 hover:border-port-error'

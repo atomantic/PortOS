@@ -133,7 +133,7 @@ export function TimelineInShotEffects({ lanes, pxPerSec, shotName, selectedId = 
     const from = mode === 'end' ? marker.t + marker.playSec : marker.t;
     save(shot, marker, landing(shot, marker, mode, from + dir * (event.shiftKey ? 1 : 1 / 24), false));
   };
-  const handleCls = 'absolute inset-y-1 z-20 w-2 touch-none select-none cursor-ew-resize bg-port-text/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-port-text pointer-coarse:w-4';
+  const handleCls = 'absolute inset-y-1 z-20 w-2 touch-none select-none cursor-ew-resize bg-port-text/80 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-text pointer-coarse:w-4';
   return (
     <>
       {lanes.map(({ shot, effects }) => {
@@ -170,7 +170,7 @@ export function TimelineInShotEffects({ lanes, pxPerSec, shotName, selectedId = 
             onPointerDown={(event) => onDown(event, shot, marker, 'move')} onPointerMove={onMove}
             onPointerUp={onUp} onPointerCancel={(event) => onUp(event, true)}
             onKeyDown={(event) => onKey(event, shot, marker, 'move')}
-            className={`absolute inset-y-1 z-10 touch-none select-none overflow-hidden rounded-sm text-[10px] leading-none text-port-on-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-port-text pointer-coarse:min-h-11 ${tone} ${selected ? 'ring-2 ring-port-text' : ''} ${onEditShot ? 'cursor-grab' : 'cursor-pointer'}`}
+            className={`absolute inset-y-1 z-10 touch-none select-none overflow-hidden rounded-sm text-[10px] leading-none text-port-on-accent focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-text pointer-coarse:min-h-11 ${tone} ${selected ? 'ring-2 ring-port-text' : ''} ${onEditShot ? 'cursor-grab' : 'cursor-pointer'}`}
             style={{ left, width }}>
             {width >= LABEL_MIN_PX + 16 && <span aria-hidden="true" className="block truncate px-2.5 pt-1.5 pointer-coarse:pt-4">{marker.label}</span>}
           </div>,

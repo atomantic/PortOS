@@ -108,7 +108,7 @@ export default function HfTokenBanner({ modelLabel, licenseUrl, models, onSaved 
             aria-label="Hugging Face read token"
             autoComplete="off"
             spellCheck={false}
-            className="flex-1 bg-transparent text-white text-xs focus:outline-none disabled:opacity-50"
+            className="flex-1 bg-transparent text-white text-xs focus:outline-hidden disabled:opacity-50"
           />
         </div>
         <button

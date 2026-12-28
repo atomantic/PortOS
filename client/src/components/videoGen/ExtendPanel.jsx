@@ -32,7 +32,7 @@ export default function ExtendPanel({
         disabled={extendingFrame}
         onChange={(e) => onPick(e.target.value, visibleHistory.find((v) => v.id === e.target.value))}
         aria-label="Pick a previous video to extend"
-        className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+        className="w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-xs text-white focus:outline-hidden focus:border-port-accent disabled:opacity-50"
       >
         <option value="">Pick a previous video…</option>
         {visibleHistory.slice(0, 50).map((v) => (

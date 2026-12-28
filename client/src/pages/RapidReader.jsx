@@ -323,7 +323,7 @@ export default function RapidReaderPage() {
               onChange={(e) => setText(e.target.value)}
               rows={5}
               placeholder="Paste an article, email, report, or any prose…"
-              className="w-full sm:h-36 bg-port-bg border border-port-border rounded-md px-3 py-2 text-sm text-gray-200 placeholder-gray-600 font-mono focus:outline-none focus:border-port-accent/60"
+              className="w-full sm:h-36 bg-port-bg border border-port-border rounded-md px-3 py-2 text-sm text-gray-200 placeholder-gray-600 font-mono focus:outline-hidden focus:border-port-accent/60"
             />
             <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-gray-500">
               <span>

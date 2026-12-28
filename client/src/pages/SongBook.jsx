@@ -131,7 +131,7 @@ export default function SongBook() {
     return (songs || []).filter((s) => isSongDue(s, now)).length;
   }, [songs]);
 
-  const selectClass = 'bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:border-port-accent focus:outline-none';
+  const selectClass = 'bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden';
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -313,7 +313,7 @@ export default function SongBook() {
                   value={song.stage || 'new'}
                   onChange={(e) => onStageChange(song.id, e.target.value)}
                   aria-label={`Stage for ${song.title}`}
-                  className={`mt-2 text-xs rounded-full border px-2 py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${SONG_STAGE_COLORS[song.stage] || SONG_STAGE_COLORS.new}`}
+                  className={`mt-2 text-xs rounded-full border px-2 py-1 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent ${SONG_STAGE_COLORS[song.stage] || SONG_STAGE_COLORS.new}`}
                 >
                   {SONG_STAGES.map((s) => <option key={s.id} value={s.id} className="bg-port-card text-white">{s.label}</option>)}
                 </select>

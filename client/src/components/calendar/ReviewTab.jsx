@@ -149,7 +149,7 @@ export default function ReviewTab({ accounts = [] }) {
             value={date}
             onCommit={value => updateParams({ reviewDate: value ? localDateKey(calendarDateFromParam(value)) : null }, { replace: true })}
             aria-label="Review date"
-            className="bg-port-bg border border-port-border rounded px-3 py-1.5 text-sm text-white focus:outline-none focus:border-port-accent"
+            className="bg-port-bg border border-port-border rounded px-3 py-1.5 text-sm text-white focus:outline-hidden focus:border-port-accent"
           />
           <button aria-label="Next" onClick={() => changeDate(1)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-card text-gray-400 hover:text-white">
             <ChevronRight size={18} />

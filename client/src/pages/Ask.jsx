@@ -154,7 +154,7 @@ function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, o
                 aria-current={c.id === activeId ? 'page' : undefined}
                 onClick={() => onPick(c.id)}
                 title={lockedSwitch ? 'Wait for the current answer to finish' : c.title}
-                className="flex-1 min-w-0 min-h-[44px] text-left pl-3 pr-14 py-2 hover:bg-port-border/30 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent focus:outline-none focus-visible:ring-1 focus-visible:ring-port-accent"
+                className="flex-1 min-w-0 min-h-[44px] text-left pl-3 pr-14 py-2 hover:bg-port-border/30 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-accent"
               >
                 <div className="text-sm truncate">{c.title}</div>
                 <div className="text-xs text-gray-500 flex items-center gap-1.5">
@@ -343,7 +343,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
           if (id) onPick(id);
         }}
         disabled={pending}
-        className="min-h-[44px] min-w-[44px] max-w-full px-2 py-1 rounded-md text-xs bg-port-bg border border-port-border text-gray-300 focus:outline-none focus:border-port-accent/60"
+        className="min-h-[44px] min-w-[44px] max-w-full px-2 py-1 rounded-md text-xs bg-port-bg border border-port-border text-gray-300 focus:outline-hidden focus:border-port-accent/60"
       >
         <option value="" disabled>Pick a goal…</option>
         {(goals || []).map((g) => (
@@ -1027,7 +1027,7 @@ export default function Ask() {
               }}
               placeholder={mode === 'draft' ? 'Describe what you want drafted (recipient, tone, key points)…' : 'Ask yourself anything…'}
               rows={2}
-              className="flex-1 resize-none rounded-md bg-port-bg border border-port-border px-3 py-2 text-sm focus:outline-none focus:border-port-accent/60"
+              className="flex-1 resize-none rounded-md bg-port-bg border border-port-border px-3 py-2 text-sm focus:outline-hidden focus:border-port-accent/60"
             />
             {streaming ? (
               <button type="button" onClick={() => stopRef.current?.()} disabled={stopping}

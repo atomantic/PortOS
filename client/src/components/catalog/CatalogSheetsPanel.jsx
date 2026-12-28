@@ -384,7 +384,7 @@ export default function CatalogSheetsPanel({
               <div className="min-w-0 flex-1 max-w-sm">
                 <label htmlFor="catalog-sheet-form" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Age or look</label>
                 <select id="catalog-sheet-form" value={activeFormId} onChange={(e) => setFormId(e.target.value)}
-                  className="w-full px-2 py-2 bg-port-bg border border-port-border rounded text-sm text-white focus:outline-none focus:border-port-accent">
+                  className="w-full px-2 py-2 bg-port-bg border border-port-border rounded text-sm text-white focus:outline-hidden focus:border-port-accent">
                   <option value="">Canonical · present story</option>
                   {forms.map((f) => <option key={f.id} value={f.id}>{f.label || 'Unnamed'}</option>)}
                 </select>
@@ -393,7 +393,7 @@ export default function CatalogSheetsPanel({
             <div className="min-w-0 flex-1 max-w-sm">
               <label htmlFor="catalog-sheet-variant" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Sheet kind</label>
               <select id="catalog-sheet-variant" value={variantId} onChange={(e) => setVariantId(e.target.value)}
-                className="w-full px-2 py-2 bg-port-bg border border-port-border rounded text-sm text-white focus:outline-none focus:border-port-accent">
+                className="w-full px-2 py-2 bg-port-bg border border-port-border rounded text-sm text-white focus:outline-hidden focus:border-port-accent">
                 {variants.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
               </select>
             </div>
@@ -401,7 +401,7 @@ export default function CatalogSheetsPanel({
               <div className="min-w-0 flex-1 max-w-sm">
                 <span id="catalog-sheet-partner-label" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Compare with</span>
                 <button type="button" id="catalog-sheet-partner" aria-labelledby="catalog-sheet-partner-label catalog-sheet-partner" onClick={() => setPickingPartner(true)}
-                  className="w-full min-h-[40px] inline-flex items-center gap-1.5 px-2 py-2 bg-port-bg border border-port-border rounded text-sm text-left text-white hover:border-port-accent focus:outline-none focus:border-port-accent">
+                  className="w-full min-h-[40px] inline-flex items-center gap-1.5 px-2 py-2 bg-port-bg border border-port-border rounded text-sm text-left text-white hover:border-port-accent focus:outline-hidden focus:border-port-accent">
                   <Search size={14} aria-hidden="true" className="shrink-0 text-gray-500" />
                   <span className={`truncate ${partner ? '' : 'text-gray-500'}`}>{partner ? partner.name : 'Search characters…'}</span>
                 </button>

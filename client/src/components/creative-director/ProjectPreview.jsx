@@ -85,7 +85,7 @@ export default function ProjectPreview({ project, to }) {
       <div className={`relative ${aspectClass} ${frameClass} overflow-hidden flex flex-col items-center justify-center gap-2 p-3`}>
         <Frame
           {...(to ? { to, 'aria-label': `Open ${project?.name || 'project'}` } : {})}
-          className={`flex flex-col items-center gap-1 ${mutedText} hover:text-white focus:outline-none focus:ring-2 focus:ring-port-accent rounded`}
+          className={`flex flex-col items-center gap-1 ${mutedText} hover:text-white focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded`}
         >
           <Music className="w-6 h-6 text-port-accent" aria-hidden="true" />
           <span className="text-[10px]">{preview.label}{durationSuffix}</span>
@@ -142,7 +142,7 @@ export default function ProjectPreview({ project, to }) {
           onClick={() => setPlaying(true)}
           aria-label={`Play ${preview.label}`}
           title={`Play ${preview.label}`}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 always-dark absolute z-10 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus:outline-none focus:ring-2 focus:ring-port-accent"
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 always-dark absolute z-10 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus:outline-hidden focus:ring-2 focus:ring-port-accent"
         >
           <Play className="w-4 h-4" aria-hidden="true" />
         </button>

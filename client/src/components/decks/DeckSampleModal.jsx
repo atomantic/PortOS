@@ -109,7 +109,7 @@ export default function DeckSampleModal({ deck, open, onClose, onSaved }) {
             <div className="space-y-3">
               <div>
                 <label htmlFor="deck-sample-title" className="mb-1 block text-xs text-gray-400">Title (optional before analysis)</label>
-                <input id="deck-sample-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={TITLE_MAX} placeholder="Generated from the image when blank" className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none" />
+                <input id="deck-sample-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={TITLE_MAX} placeholder="Generated from the image when blank" className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden" />
               </div>
               <VisionProviderPicker label="Vision model for sample analysis" onChange={setVision} />
               {analysis?.sample?.prompt ? (

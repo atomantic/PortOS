@@ -68,7 +68,7 @@ export default function LightboxRegenControls({ item, onClose, onRegenerate, ope
           onChange={(e) => setRegenPrompt(e.target.value)}
           disabled={regenerating}
           placeholder="Leave empty for minimal change"
-          className="w-full px-2 py-1 text-xs rounded bg-port-card border border-port-border text-gray-100 placeholder:text-gray-600 focus:outline-none focus:border-port-accent"
+          className="w-full px-2 py-1 text-xs rounded bg-port-card border border-port-border text-gray-100 placeholder:text-gray-600 focus:outline-hidden focus:border-port-accent"
         />
         <ModelInputPreview preview={modelInputPreview} prompt={regenPrompt} />
       </div>

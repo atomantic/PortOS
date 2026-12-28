@@ -130,7 +130,7 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
           Element symbols in this line: {line.elements?.join(', ')}
         </div>
 
-        <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none">
+        <div ref={verdictRef} role="status" aria-live="polite" tabIndex={-1} className="outline-hidden">
           {showResult && (
             <div className="space-y-2 mt-4">
               <div className={`text-sm ${showResult === 'correct' ? 'text-port-success' : 'text-port-error'}`}>
@@ -151,7 +151,7 @@ export default function FillBlankMode({ item, onBack, onComplete }) {
               onKeyDown={e => { if (e.key === 'Enter') check(); }}
               placeholder={`${blankedWords.length} element${blankedWords.length > 1 ? 's' : ''}...`}
               aria-label="Missing elements"
-              className="w-full bg-port-bg border border-port-border rounded px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
+              className="w-full bg-port-bg border border-port-border rounded px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-hidden"
             />
           </div>
         )}

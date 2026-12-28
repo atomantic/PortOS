@@ -510,7 +510,7 @@ export default function InboxTab({ accounts }) {
             aria-label="Account"
             value={selectedAccount}
             onChange={(e) => updateParams({ filterAccount: e.target.value }, { replace: true })}
-            className="max-w-[40%] sm:max-w-[12rem] min-w-0 px-2 sm:px-3 py-2 pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded-lg text-sm text-white focus:outline-none focus:border-port-accent"
+            className="max-w-[40%] sm:max-w-[12rem] min-w-0 px-2 sm:px-3 py-2 pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded-lg text-sm text-white focus:outline-hidden focus:border-port-accent"
           >
             <option value="">All accounts</option>
             {accountList.map(a => (

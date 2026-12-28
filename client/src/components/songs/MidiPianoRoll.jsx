@@ -722,7 +722,7 @@ export default function MidiPianoRoll({
       <canvas
         ref={canvasRef}
         style={{ backgroundColor: ROLL_BG }}
-        className="block w-full rounded-lg touch-none cursor-crosshair focus:outline-none focus:ring-1 focus:ring-port-accent"
+        className="block w-full rounded-lg touch-none cursor-crosshair focus:outline-hidden focus:ring-1 focus:ring-port-accent"
         tabIndex={0}
         role="img"
         aria-label={`MIDI piano roll: ${data?.notes?.length || 0} notes, ${midiNoteName(data?.minMidi ?? 60)} to ${midiNoteName(data?.maxMidi ?? 71)}, ${formatTimecode(duration)} long. Use plus and minus to zoom, arrow keys to move the playhead, shift plus arrows to pan${onTogglePlay ? ', space to play or pause' : ''}.`}

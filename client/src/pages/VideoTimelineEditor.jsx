@@ -226,7 +226,7 @@ function TimelineProjectEditor({ projectId }) {
                     onChange={(e) => setNameDraft(e.target.value)}
                     onBlur={(e) => renameProject(e.target.value)}
                     onKeyDown={commitOnEnterToGroup}
-                    className="w-full bg-transparent text-port-text font-medium text-lg focus:outline-none focus:bg-port-card focus:px-2 rounded transition-all"
+                    className="w-full bg-transparent text-port-text font-medium text-lg focus:outline-hidden focus:bg-port-card focus:px-2 rounded transition-all"
                   />
                 </div>
                 <span className="text-xs text-port-text-muted hidden sm:inline truncate">

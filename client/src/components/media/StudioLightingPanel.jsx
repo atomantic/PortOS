@@ -50,7 +50,7 @@ function AccordionSection({ title, summary, open, onToggle, children }) {
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={panelId}
-        className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-port-bg/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent ${open ? 'bg-port-bg/40' : ''}`}
+        className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-port-bg/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-port-accent ${open ? 'bg-port-bg/40' : ''}`}
       >
         <span className="inline-flex items-center gap-1.5 font-medium text-port-text">
           {open ? (

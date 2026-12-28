@@ -530,7 +530,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
         {view && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-port-border pb-2">
             <Link to={`/models/llms-runtimes${search}`} className="inline-flex min-h-11 items-center gap-1.5 text-sm text-port-accent hover:underline"><ArrowLeft size={15} />All runtimes</Link>
-            <h2 ref={detailHeading} tabIndex={-1} className="mr-auto text-sm text-port-text-muted focus:outline-none">Runtime configuration</h2>
+            <h2 ref={detailHeading} tabIndex={-1} className="mr-auto text-sm text-port-text-muted focus:outline-hidden">Runtime configuration</h2>
             {selectedRuntime && (
               <select aria-label="Switch runtime" value={selectedRuntime} onChange={event => selectRuntime(event.target.value)}
                 className="min-h-11 max-w-full rounded-lg border border-port-border bg-port-card px-3 text-base font-medium text-port-text">

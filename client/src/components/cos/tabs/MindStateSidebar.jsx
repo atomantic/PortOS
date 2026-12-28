@@ -100,7 +100,7 @@ export default function MindStateSidebar({
           <button
             type="button"
             onClick={() => openPanel('settings')}
-            className="mt-2 block rounded text-left text-xs text-port-text-muted hover:text-port-accent focus:outline-none focus:ring-2 focus:ring-port-accent/50"
+            className="mt-2 block rounded text-left text-xs text-port-text-muted hover:text-port-accent focus:outline-hidden focus:ring-2 focus:ring-port-accent/50"
           >
             Next wake <time dateTime={state.nextWakeAt} className="font-medium text-port-text">{formatDateTime(state.nextWakeAt)}</time> · {timeUntil(state.nextWakeAt)}
             <span className="sr-only"> · Configure wake cadence</span>

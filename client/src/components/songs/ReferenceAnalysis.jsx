@@ -59,7 +59,7 @@ function SecondsInput({ valueMs, onCommit, ariaLabel }) {
       onBlur={onBlur}
       onKeyDown={commitOnEnter}
       aria-label={ariaLabel}
-      className="w-20 bg-port-bg border border-port-border rounded-lg px-2 py-1 text-xs text-white focus:border-port-accent focus:outline-none"
+      className="w-20 bg-port-bg border border-port-border rounded-lg px-2 py-1 text-xs text-white focus:border-port-accent focus:outline-hidden"
     />
   );
 }
@@ -149,7 +149,7 @@ function Waveform({ samples, durationMs, segments, playheadMs, onSeek }) {
 
   return (
     <div
-      className={`relative w-full rounded-lg ${interactive ? 'cursor-pointer focus:outline-none focus:ring-2 focus:ring-port-accent' : ''}`}
+      className={`relative w-full rounded-lg ${interactive ? 'cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-port-accent' : ''}`}
       onClick={seek}
       onKeyDown={handleKeyDown}
       role={interactive ? 'slider' : 'presentation'}
@@ -521,7 +521,7 @@ export default function ReferenceAnalysis({
                     value={seg.layerId || ''}
                     onChange={(e) => updateSegment(idx, { layerId: e.target.value })}
                     aria-label="Segment layer"
-                    className="bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:border-port-accent focus:outline-none"
+                    className="bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:border-port-accent focus:outline-hidden"
                   >
                     <option value="">— Layer —</option>
                     {layers.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
@@ -642,7 +642,7 @@ export default function ReferenceAnalysis({
                 id="ref-compare-part"
                 value={compareId}
                 onChange={(e) => setCompareId(e.target.value)}
-                className="bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:border-port-accent focus:outline-none"
+                className="bg-port-bg border border-port-border rounded-lg px-2 py-1.5 text-xs text-white focus:border-port-accent focus:outline-hidden"
               >
                 <option value="">New part</option>
                 <option value={BASE_TARGET}>Melody (base score)</option>
@@ -662,7 +662,7 @@ export default function ReferenceAnalysis({
                 onChange={(e) => setProposal((prev) => ({ ...prev, text: e.target.value }))}
                 rows={4}
                 aria-label="Proposed part notation"
-                className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-xs text-white font-mono focus:border-port-accent focus:outline-none"
+                className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-xs text-white font-mono focus:border-port-accent focus:outline-hidden"
               />
             </div>
             <div className="space-y-2">

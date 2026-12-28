@@ -50,7 +50,7 @@ export default function SpriteReferencePicker({ open, onClose, onSelect, exclude
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by name or id…"
             aria-label="Search reference sprites"
-            className="w-full pl-7 pr-7 py-1.5 text-xs bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
+            className="w-full pl-7 pr-7 py-1.5 text-xs bg-port-bg border border-port-border rounded-lg text-white placeholder-gray-500 focus:outline-hidden focus:border-port-accent"
             autoFocus
           />
           {query && (

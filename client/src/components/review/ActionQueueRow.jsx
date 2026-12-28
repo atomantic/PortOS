@@ -221,7 +221,7 @@ export function QueueTriageControls({ item, onTriage, disabled = false }) {
             aria-label={`Snooze ${item.title}`}
             onChange={snooze}
             disabled={disabled}
-            className="min-h-[36px] rounded-md border border-port-warning/30 bg-port-warning/10 px-2 py-1 text-xs font-medium text-port-warning transition-colors hover:bg-port-warning/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent disabled:cursor-not-allowed disabled:opacity-40"
+            className="min-h-[36px] rounded-md border border-port-warning/30 bg-port-warning/10 px-2 py-1 text-xs font-medium text-port-warning transition-colors hover:bg-port-warning/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent disabled:cursor-not-allowed disabled:opacity-40"
             title="Snooze this action"
           >
             <option value="">Snooze…</option>
@@ -325,7 +325,7 @@ export function QueueAskPromotion({ item, onPromoteAsk, disabled = false }) {
               onPromoteAsk(item, 'goal', goalId);
               e.target.value = '';
             }}
-            className="px-2 py-1 rounded-md text-xs font-medium text-port-accent bg-port-accent/10 hover:bg-port-accent/20 border border-port-accent/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
+            className="px-2 py-1 rounded-md text-xs font-medium text-port-accent bg-port-accent/10 hover:bg-port-accent/20 border border-port-accent/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent"
             title="Promote the latest answer into a goal's progress"
           >
             <option value="">→ Goal…</option>
@@ -413,7 +413,7 @@ export default function ActionQueueRow({
           <button
             type="button"
             onClick={() => onSelect?.(item)}
-            className="min-w-0 break-words text-sm font-medium text-white text-left pointer-coarse:min-h-11 hover:text-port-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent rounded"
+            className="min-w-0 break-words text-sm font-medium text-white text-left pointer-coarse:min-h-11 hover:text-port-accent focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent rounded"
             aria-label={`Open action ${item.title}`}
           >
             {item.title}

@@ -43,7 +43,7 @@ export default function WorkEditorProsePane({
           aria-busy={readOnly}
           onChange={(event) => onEdit(event.target.value)}
           readingTheme={readingTheme}
-          className="w-full h-full resize-none px-6 py-6 text-base focus:outline-none"
+          className="w-full h-full resize-none px-6 py-6 text-base focus:outline-hidden"
         />
       )}
       {viewMode !== 'review' && (

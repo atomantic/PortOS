@@ -65,7 +65,7 @@ export default function ReviewerRow({
             : maxRounds === 0
               ? `${subject} loops until clean (~max=0), bounded by slashdo's safety guardrail. Clear to restore the built-in cap.`
               : `${subject} runs at most ${maxRounds} review round${maxRounds === 1 ? '' : 's'} (~max=${maxRounds}). Clear to restore the built-in cap.`}
-          className={`w-12 px-1 py-0.5 text-[11px] font-mono leading-none text-center rounded border bg-port-bg min-h-[28px] disabled:opacity-40 focus:outline-none focus:border-port-accent ${maxRounds === undefined
+          className={`w-12 px-1 py-0.5 text-[11px] font-mono leading-none text-center rounded border bg-port-bg min-h-[28px] disabled:opacity-40 focus:outline-hidden focus:border-port-accent ${maxRounds === undefined
             ? 'text-gray-500 border-port-border/60 hover:border-port-border'
             : 'text-port-accent-2 border-port-accent-2/50'}`}
         />

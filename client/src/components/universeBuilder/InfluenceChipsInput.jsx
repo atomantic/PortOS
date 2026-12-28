@@ -99,7 +99,7 @@ export default function InfluenceChipsInput({
   };
 
   // focus-within carries the focus indicator for the borderless inner input,
-  // which sets `focus:outline-none` to blend into the chip row.
+  // which sets `focus:outline-hidden` to blend into the chip row.
   const containerCls = `flex flex-wrap items-center gap-1.5 p-2 bg-port-bg border border-port-border rounded focus-within:border-port-accent ${readOnly ? 'opacity-70' : ''}`;
 
   // Read-only path: no DnD wrapper, no input, no remove buttons — just chips.
@@ -162,7 +162,7 @@ export default function InfluenceChipsInput({
           placeholder={placeholder}
           aria-label={ariaLabel}
           maxLength={WORLD_INFLUENCE_ENTRY_MAX}
-          className="flex-1 min-w-[120px] bg-transparent text-sm text-white placeholder-gray-500 focus:outline-none"
+          className="flex-1 min-w-[120px] bg-transparent text-sm text-white placeholder-gray-500 focus:outline-hidden"
         />
       )}
       {safe.length >= WORLD_INFLUENCES_PER_LIST_MAX && (
@@ -190,7 +190,7 @@ function SortableChip({ token, index, total, toneClass, onRemove, onMoveLeft, on
         type="button"
         {...attributes}
         {...listeners}
-        className="inline-flex items-center justify-center pointer-coarse:min-w-11 pointer-coarse:min-h-11 port-hit-target-24 touch-none cursor-grab active:cursor-grabbing text-current/60 hover:text-current focus:outline-none focus-visible:ring-1 focus-visible:ring-port-accent rounded"
+        className="inline-flex items-center justify-center pointer-coarse:min-w-11 pointer-coarse:min-h-11 port-hit-target-24 touch-none cursor-grab active:cursor-grabbing text-current/60 hover:text-current focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-accent rounded"
         aria-label={`Drag ${token} to reorder`}
         title="Drag to reorder"
       >

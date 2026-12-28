@@ -44,7 +44,7 @@ export default function CorrectionNote({
       rows={2}
       aria-label={ariaLabel || `Correction guidance for the ${key} pose`}
       placeholder={placeholder || 'Correction (optional), e.g. no pocket on the right sleeve'}
-      className={`w-full px-1.5 py-1 bg-port-bg border border-port-border rounded text-gray-300 placeholder-gray-600 resize-y focus:border-port-accent focus:outline-none ${className}`}
+      className={`w-full px-1.5 py-1 bg-port-bg border border-port-border rounded text-gray-300 placeholder-gray-600 resize-y focus:border-port-accent focus:outline-hidden ${className}`}
     />
   );
 }

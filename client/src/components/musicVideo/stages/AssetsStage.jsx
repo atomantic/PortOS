@@ -248,7 +248,7 @@ export default function AssetsStage({ board }) {
           <Search size={14} aria-hidden="true" className="shrink-0 text-port-text-muted" />
           <span className="sr-only">Search prompts or shot number</span>
           <input id="mv-assets-search" type="search" value={query} onChange={(e) => { setQuery(e.target.value); setShown(PAGE); }}
-            placeholder="Search prompts or shot #" className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm outline-none pointer-fine:sm:min-h-[32px]" />
+            placeholder="Search prompts or shot #" className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm outline-hidden pointer-fine:sm:min-h-[32px]" />
         </label>
         <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
           {FILTERS.map((entry) => (
@@ -445,7 +445,7 @@ function LibraryAdd({ projectId, onAdded, onCancel }) {
         <Library size={14} aria-hidden="true" className="shrink-0 text-port-text-muted" />
         <span className="sr-only">Search the media library by prompt</span>
         <input id="mv-assets-library" type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus
-          placeholder="Search the media library by prompt" className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm outline-none pointer-fine:sm:min-h-[32px]" />
+          placeholder="Search the media library by prompt" className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm outline-hidden pointer-fine:sm:min-h-[32px]" />
       </label>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="min-w-0 flex-1 text-port-text-muted">

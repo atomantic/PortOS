@@ -239,7 +239,7 @@ function MusicVideoCardCover({ name, preview, importedDraft, onDraftMediaChange 
           onClick={() => setPlaying(true)}
           aria-label={`Play ${preview.label} for ${name}`}
           title={`Play ${preview.label}`}
-          className="port-media-overlay-strong absolute z-10 w-11 h-11 flex items-center justify-center rounded-full hover:scale-105 transition-all shadow-lg focus:outline-none focus:ring-2 focus:ring-port-accent"
+          className="port-media-overlay-strong absolute z-10 w-11 h-11 flex items-center justify-center rounded-full hover:scale-105 transition-all shadow-lg focus:outline-hidden focus:ring-2 focus:ring-port-accent"
         >
           <Play size={16} className="ml-0.5" aria-hidden="true" />
         </button>

@@ -27,7 +27,7 @@ export default function SubjectFamilySelect({
           <button
             type="button"
             onClick={onRetry}
-            className="rounded border border-port-border px-2 py-0.5 text-gray-200 hover:border-port-accent hover:text-white focus:border-port-accent focus:outline-none"
+            className="rounded border border-port-border px-2 py-0.5 text-gray-200 hover:border-port-accent hover:text-white focus:border-port-accent focus:outline-hidden"
           >
             Retry
           </button>
@@ -52,7 +52,7 @@ export default function SubjectFamilySelect({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
-        className="w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none disabled:opacity-50"
+        className="w-full rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden disabled:opacity-50"
       >
         {families.map((option) => (
           <option key={option.id} value={option.id}>{option.label}</option>

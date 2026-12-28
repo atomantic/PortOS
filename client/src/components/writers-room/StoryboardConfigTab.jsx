@@ -172,7 +172,7 @@ function ImageGenSettingsRow({ cfg, models, availableBackends = [], onChange }) 
   const seedId = useId();
   const presetMatch = RES_PRESETS.find((p) => p.width === cfg.width && p.height === cfg.height);
   const currentModel = models.find((m) => m.id === cfg.modelId);
-  const inputCls = 'w-full mt-0.5 bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-gray-200 focus:border-port-accent outline-none';
+  const inputCls = 'w-full mt-0.5 bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-gray-200 focus:border-port-accent outline-hidden';
   const labelCls = 'text-[9px] uppercase tracking-wider text-gray-500';
   const isLocalMode = cfg.mode === IMAGE_GEN_MODE.LOCAL;
   const isCodexMode = cfg.mode === IMAGE_GEN_MODE.CODEX;
@@ -251,7 +251,7 @@ function ImageGenSettingsRow({ cfg, models, availableBackends = [], onChange }) 
                 value={cfg.seed}
                 onChange={(e) => onChange({ ...cfg, seed: e.target.value })}
                 placeholder="random"
-                className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-gray-200 focus:border-port-accent outline-none"
+                className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-gray-200 focus:border-port-accent outline-hidden"
               />
               <button
                 type="button"

@@ -219,7 +219,7 @@ export default function CodeFileEditor({ projectId, file, actions = null, target
           onClick={(event) => updateActiveLine(event.currentTarget)}
           onKeyUp={(event) => updateActiveLine(event.currentTarget)}
           onBlur={resetTabEscape}
-          className="max-h-[60dvh] w-full min-w-0 resize-y bg-transparent p-2 font-mono text-xs leading-5 text-port-text focus:outline-none disabled:opacity-60"
+          className="max-h-[60dvh] w-full min-w-0 resize-y bg-transparent p-2 font-mono text-xs leading-5 text-port-text focus:outline-hidden disabled:opacity-60"
         />
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">

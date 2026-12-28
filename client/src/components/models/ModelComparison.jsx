@@ -29,8 +29,8 @@ const AXES = [
 ];
 const AXIS_NOUN = { money: 'cost', speed: 'speed', latency: 'latency', coverage: 'model' };
 const AXIS_TITLE = { money: 'Cost', speed: 'Speed', latency: 'Latency', coverage: 'Model' };
-const buttonClass = 'rounded-lg border border-port-border bg-port-bg/50 px-3 py-1.5 pointer-coarse:min-h-11 text-xs text-port-text transition-colors hover:bg-port-border/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50';
-const activeButtonClass = 'rounded-lg border border-port-accent bg-port-accent/15 px-3 py-1.5 pointer-coarse:min-h-11 text-xs font-medium text-port-accent transition-colors hover:bg-port-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50';
+const buttonClass = 'rounded-lg border border-port-border bg-port-bg/50 px-3 py-1.5 pointer-coarse:min-h-11 text-xs text-port-text transition-colors hover:bg-port-border/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50';
+const activeButtonClass = 'rounded-lg border border-port-accent bg-port-accent/15 px-3 py-1.5 pointer-coarse:min-h-11 text-xs font-medium text-port-accent transition-colors hover:bg-port-accent/25 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50';
 const toggleButtonClass = active => (active ? activeButtonClass : buttonClass);
 const formatAxisValue = (value, axis) => axis.kind === 'money' ? formatUsd(value, { maximumFractionDigits: 4 })
   : axis.kind === 'latency' ? `${formatCount(value, { maximumFractionDigits: 0 })} ms`

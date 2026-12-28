@@ -760,7 +760,7 @@ export default function SongBookViewer() {
                     id="song-edit-format"
                     value={draft.format}
                     onChange={(e) => setDraft({ ...draft, format: e.target.value })}
-                    className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:border-port-accent focus:outline-none"
+                    className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white focus:border-port-accent focus:outline-hidden"
                   >
                     {formatOptions.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                   </select>
@@ -987,7 +987,7 @@ export default function SongBookViewer() {
                 id="song-stage"
                 value={song.stage || 'new'}
                 onChange={(e) => onStageChange(e.target.value)}
-                className={`text-xs rounded-full border px-2 py-2 min-h-[44px] focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${stageClass}`}
+                className={`text-xs rounded-full border px-2 py-2 min-h-[44px] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent ${stageClass}`}
               >
                 {SONG_STAGES.map((s) => <option key={s.id} value={s.id} className="bg-port-card text-white">{s.label}</option>)}
               </select>
