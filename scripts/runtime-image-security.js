@@ -19,10 +19,13 @@
  * not run is never reported as zero findings.
  *
  * Findings are reported, not gated, except the actionable ones: a High or
- * Critical finding that has a fix and is absent from the newest digest of the
- * pinned tag, so bumping the pin removes it (#16425). Everything else (no fix,
- * a fix the newest digest does not carry yet, lower severity) is listed in the
- * summary; the remedy for those is the Dependabot digest update, not a review.
+ * Critical finding that has a fix and is proven absent from a newer digest of
+ * the pinned tag (or, for built targets, a non-npm package present in the
+ * newest base image SBOM whose advisory is no longer reported in that newer
+ * base digest) (#16425). Everything else (no fix, a fix the newest digest does
+ * not carry yet, lower severity, or layered DEBIAN_SNAPSHOT / npm packages
+ * without candidate-build evidence) is listed in the summary; the remedy for
+ * base-image CVEs is the Dependabot digest update, not a review.
  *
  * Builtins only (plus the pure supercollider runtime constants), so it runs on
  * a bare runner checkout with no `npm ci`.
@@ -194,6 +197,25 @@ export function extractExternalDockerfileBases(content) {
 }
 
 /**
+ * Extract every external FROM base image reference directly as written (without
+ * ARG interpolation), skipping `scratch` and earlier stage aliases.
+ */
+function extractLiteralExternalFroms(content) {
+  const stageAliases = new Set();
+  const externalBases = [];
+  for (const rawLine of String(content ?? '').split(/\r?\n/)) {
+    const fromMatch = rawLine.trim().match(/^FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?/i);
+    if (!fromMatch) continue;
+    const [, rawRef, alias] = fromMatch;
+    const refLower = rawRef.toLowerCase();
+    const isInternalOrScratch = stageAliases.has(refLower) || refLower === 'scratch';
+    if (alias) stageAliases.add(alias.toLowerCase());
+    if (!isInternalOrScratch) externalBases.push(rawRef);
+  }
+  return externalBases;
+}
+
+/**
  * Derive every scan target from the recipe sources.
  * @param {{compose: string, supercolliderDockerfile: string, eidoverseDockerfile: string, umbrelDockerfile?: string, supercolliderRecipeFiles: {name: string, content: string}[], umbrelRecipeFiles: {name: string, content: string}[]}} sources
  */
@@ -208,8 +230,15 @@ export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDocke
   if (!DIGEST_RE.test(pgvectorRef)) throw new Error(`${COMPOSE_PATH}: ${pgvectorRef} is not pinned by sha256 digest`);
 
   const scDockerfilePath = `${SUPERCOLLIDER_RECIPE_DIR}/Dockerfile`;
-  const [, debianImage] = lineValue(supercolliderDockerfile, /^ARG DEBIAN_IMAGE=(\S+)\s*$/m, 'ARG DEBIAN_IMAGE', scDockerfilePath);
-  if (!DIGEST_RE.test(debianImage)) throw new Error(`${scDockerfilePath}: ${debianImage} is not pinned by sha256 digest`);
+  const scFroms = extractLiteralExternalFroms(supercolliderDockerfile);
+  if (scFroms.length === 0) throw new Error(`${scDockerfilePath}: could not find external FROM base image`);
+  for (const ref of scFroms) {
+    if (!DIGEST_RE.test(ref)) throw new Error(`${scDockerfilePath}: ${ref} is not pinned by sha256 digest`);
+  }
+  const debianImage = scFroms[0];
+  if (scFroms.some((ref) => ref !== debianImage)) {
+    throw new Error(`${scDockerfilePath}: FROM stages use different base image digests (${scFroms.join(', ')})`);
+  }
   const [, snapshot] = lineValue(supercolliderDockerfile, /^ARG DEBIAN_SNAPSHOT=(\S+)\s*$/m, 'ARG DEBIAN_SNAPSHOT', scDockerfilePath);
   const [, scVersion] = lineValue(supercolliderDockerfile, /^ARG SC_VERSION=(\S+)\s*$/m, 'ARG SC_VERSION', scDockerfilePath);
 
@@ -254,6 +283,8 @@ export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDocke
       recipeHash: hashSuperColliderRecipe(supercolliderRecipeFiles),
       imageRef: SUPERCOLLIDER_IMAGE,
       baseImage: debianImage,
+      latestImageRef: debianImage.replace(DIGEST_RE, ''),
+      latestExpectedPackageTypes: ['deb'],
       debianSnapshot: snapshot,
       sourceVersion: scVersion,
       expectedPackageTypes: ['deb'],
@@ -267,6 +298,8 @@ export function deriveTargets({ compose, supercolliderDockerfile, eidoverseDocke
       recipeHash: hashRecipeFiles(normalizedUmbrelFiles),
       imageRef: UMBREL_IMAGE,
       baseImage: umbrelBaseImage,
+      latestImageRef: umbrelBaseImage.replace(DIGEST_RE, ''),
+      latestExpectedPackageTypes: ['deb'],
       debianSnapshot: umbrelSnapshot,
       expectedPackageTypes: ['deb', 'npm'],
     },
@@ -386,22 +419,43 @@ export function validateScan(scan, sbom = null) {
 }
 
 const findingKey = (finding) => `${finding.id}|${finding.package}`;
+const packageKey = (finding) => `${finding.type ?? ''}|${finding.package}`;
+
+const REMEDIATION_LABELS = Object.freeze({
+  'bump-pin': 'bump the pin',
+  'bump-base-digest': 'bump base digest',
+});
 
 /**
- * Mark the findings a pin bump would remove: High or Critical, fixed upstream,
- * and no longer detected in the scan of the newest digest of the same tag. With
- * no newer-digest scan nothing is actionable, because "fixed" alone is not
- * proof the newest image carries the fix.
+ * Mark the findings an update is proven to remove: High or Critical, fixed
+ * upstream, and no longer detected in the scan of a newer digest of the same
+ * tag. For built targets (layered on top of a slim base image), a bare base
+ * image scan only proves a fix for non-npm packages actually present in that
+ * newer base image SBOM (`latestNewer && basePackages.has(packageKey)`):
+ * absence of a layer-installed `DEBIAN_SNAPSHOT` or `npm` package from the
+ * bare base image is not proof that any candidate upgrade carries the fix, so
+ * layered packages stay report-only. With no newer-digest scan nothing is
+ * actionable, because "fixed" alone is not proof the newest image carries it.
  */
-export function markActionable(findings, latestFindings) {
+export function markActionable(findings, latestFindings, { isBuiltImage = false, latestNewer = true, basePackages = null } = {}) {
   const stillInLatest = new Set((latestFindings ?? []).map(findingKey));
-  return findings.map((finding) => ({
-    ...finding,
-    actionable: latestFindings != null
+  return findings.map((finding) => {
+    const provenInNewerBase = !isBuiltImage
+      || (latestNewer && finding.type !== 'npm' && Boolean(basePackages?.has(packageKey(finding))));
+    const actionable = latestFindings != null
+      && provenInNewerBase
       && ACTIONABLE_SEVERITIES.has(finding.severity)
       && finding.fixState === 'fixed'
-      && !stillInLatest.has(findingKey(finding)),
-  }));
+      && !stillInLatest.has(findingKey(finding));
+    const remediation = actionable
+      ? (isBuiltImage ? 'bump-base-digest' : 'bump-pin')
+      : null;
+    return {
+      ...finding,
+      actionable,
+      ...(remediation ? { remediation } : {}),
+    };
+  });
 }
 
 const MAX_SUMMARY_ROWS = 1000;
@@ -409,6 +463,7 @@ const MAX_SUMMARY_ROWS = 1000;
 export function renderSummary({ provenance, counts, findings, latest }) {
   const { target, arch, ref, sbom } = provenance;
   const actionable = findings.filter((finding) => finding.actionable);
+  const isBuiltImage = Boolean(ref.baseImage);
   const lines = [
     `### Runtime image security: ${target} (${arch})`,
     '',
@@ -417,20 +472,27 @@ export function renderSummary({ provenance, counts, findings, latest }) {
     `- SBOM: ${sbom.packageCount} packages (${sbom.packageTypes.join(', ')}); syft ${sbom.syftVersion}${sbom.distro ? `; ${sbom.distro}` : ''}`,
     `- Findings: ${SEVERITIES.map((severity) => `${severity} ${counts[severity]}`).join(', ')}`,
   ];
-  if (latest) lines.push(latest.newer
-    ? `- Newest digest of \`${latest.ref}\`: \`${latest.digest}\` (differs from the pin)`
-    : `- Newest digest of \`${latest.ref}\` is the pinned one: a pin bump cannot remove any finding.`);
+  if (latest) {
+    if (latest.newer) {
+      lines.push(`- Newest digest of \`${latest.ref}\`: \`${latest.digest}\` (differs from the pin)`);
+    } else if (isBuiltImage) {
+      lines.push(`- Newest digest of \`${latest.ref}\` is the pinned base digest (\`${latest.digest}\`): a base digest bump cannot remove any finding (layered \`DEBIAN_SNAPSHOT\` and \`npm\` packages stay report-only without candidate-build evidence).`);
+    } else {
+      lines.push(`- Newest digest of \`${latest.ref}\` is the pinned one: a pin bump cannot remove any finding.`);
+    }
+  }
   lines.push('');
   if (actionable.length) {
-    lines.push(
-      `**${actionable.length} actionable High/Critical finding(s): fixed in the newest digest of \`${latest.ref}\`. Bump the pin of \`${ref.image}\` to \`${latest.digest}\`.**`,
-      '',
-    );
+    const guidance = isBuiltImage
+      ? `**${actionable.length} actionable High/Critical base-image finding(s) in \`${ref.image}\`: fixed in the newest digest of \`${latest.ref}\`. Bump the base digest to \`${latest.digest}\`.**`
+      : `**${actionable.length} actionable High/Critical finding(s): fixed in the newest digest of \`${latest.ref}\`. Bump the pin of \`${ref.image}\` to \`${latest.digest}\`.**`;
+    lines.push(guidance, '');
   }
   if (findings.length) {
     lines.push('| Severity | Advisory | Package | Installed | Fix | Action |', '| --- | --- | --- | --- | --- | --- |');
     for (const finding of findings.slice(0, MAX_SUMMARY_ROWS)) {
-      lines.push(`| ${finding.severity} | ${finding.id} | ${finding.package} | ${finding.version ?? ''} | ${finding.fixedIn.join(', ') || finding.fixState || ''} | ${finding.actionable ? 'bump the pin' : 'report only'} |`);
+      const action = finding.actionable ? (REMEDIATION_LABELS[finding.remediation] ?? 'bump the pin') : 'report only';
+      lines.push(`| ${finding.severity} | ${finding.id} | ${finding.package} | ${finding.version ?? ''} | ${finding.fixedIn.join(', ') || finding.fixState || ''} | ${action} |`);
     }
     if (findings.length > MAX_SUMMARY_ROWS) lines.push('', `${findings.length - MAX_SUMMARY_ROWS} more in the uploaded findings.json.`);
     lines.push('');
@@ -454,20 +516,27 @@ export function renderUnavailable(entry) {
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
 /**
- * Validate the scan of the newest digest of the pinned tag. A digest list that
- * still contains the pin means the pin IS the newest, so no scan is expected.
+ * Validate the scan of the newest digest of the pinned tag (or base image for
+ * built targets). A digest list that still contains the pin means the pin IS
+ * the newest, so no scan is expected and nothing can be proved fixed by a bump.
  */
 function checkLatest(def, { repoDigests, sbomPath, scanPath }) {
-  const pinned = def.imageRef.match(DIGEST_RE)?.[0].slice(1);
+  const pinnedRef = def.baseImage ?? def.imageRef;
+  const pinned = pinnedRef.match(DIGEST_RE)?.[0].slice(1);
   const digests = String(repoDigests ?? '').split(',').map((entry) => entry.trim()).filter(Boolean);
   if (!digests.length) throw new Error(`No repo digest was recorded for the newest ${def.latestImageRef}`);
   const same = digests.some((entry) => entry.endsWith(`@${pinned}`));
-  const result = { ref: def.latestImageRef, digest: digests[0].slice(digests[0].indexOf('@') + 1), newer: !same, findings: null };
-  if (same) return { ...result, digest: pinned };
+  const digest = same ? pinned : digests[0].slice(digests[0].indexOf('@') + 1);
+  const result = { ref: def.latestImageRef, digest, newer: !same, findings: null, basePackages: null };
+  if (same) return result;
   if (!sbomPath || !scanPath) throw new Error(`The newest digest of ${def.latestImageRef} differs from the pin but was not scanned`);
   const sbomDocument = readJson(sbomPath);
-  validateSbom(sbomDocument, def);
-  return { ...result, findings: validateScan(readJson(scanPath), sbomDocument).findings };
+  const latestTarget = def.latestExpectedPackageTypes
+    ? { ...def, expectedPackageTypes: def.latestExpectedPackageTypes }
+    : def;
+  validateSbom(sbomDocument, latestTarget);
+  const basePackages = new Set(sbomDocument.artifacts.map((artifact) => `${artifact.type ?? ''}|${artifact.name}`));
+  return { ...result, findings: validateScan(readJson(scanPath), sbomDocument).findings, basePackages };
 }
 
 /**
@@ -475,8 +544,8 @@ function checkLatest(def, { repoDigests, sbomPath, scanPath }) {
  * code: 0 recorded, 3 strict and an actionable finding remains. Invalid evidence throws.
  *
  * `latest` describes the newest digest of the pinned tag: `{ref, repoDigests}`
- * plus the scan of that digest when it differs from the pin
- * (`{sbomPath, scanPath}`). A target without a `latestImageRef` takes none.
+ * plus the scan of that digest when it differs from the pin (`{sbomPath, scanPath}`).
+ * A target without a `latestImageRef` takes none.
  */
 export function verifyRun({ target, arch, sbomPath, scanPath, outDir, strict = false, env = process.env, root = REPO_ROOT, dbStatusPath = null, imageId = null, repoDigests = null, latest = null, summarize = (text) => process.stdout.write(`${text}\n`), annotate = (text) => process.stderr.write(`${text}\n`) }) {
   const def = loadTargets(root)[target];
@@ -488,7 +557,11 @@ export function verifyRun({ target, arch, sbomPath, scanPath, outDir, strict = f
   if (def.latestImageRef && !latest) throw new Error(`${target} needs the newest-digest evidence for ${def.latestImageRef}; without it no finding can be judged actionable`);
   if (latest && !def.latestImageRef) throw new Error(`${target} has no newest-digest reference to compare against`);
   const latestResult = latest ? checkLatest(def, latest) : null;
-  const findings = markActionable(scan.findings, latestResult?.findings ?? null);
+  const findings = markActionable(scan.findings, latestResult?.findings ?? null, {
+    isBuiltImage: Boolean(def.baseImage),
+    latestNewer: latestResult?.newer ?? false,
+    basePackages: latestResult?.basePackages ?? null,
+  });
   const actionable = findings.filter((finding) => finding.actionable);
 
   const provenance = {
@@ -519,7 +592,11 @@ export function verifyRun({ target, arch, sbomPath, scanPath, outDir, strict = f
   writeFileSync(join(outDir, 'findings.json'), `${JSON.stringify({ schema: EVIDENCE_SCHEMA, target, arch, findings }, null, 2)}\n`);
   summarize(renderSummary({ provenance, counts: scan.counts, findings, latest: provenance.latest }));
   if (actionable.length === 0) return 0;
-  annotate(`::error title=Runtime image security::${actionable.length} actionable High/Critical finding(s) in ${def.imageRef} (${arch}) are fixed in ${latestResult.digest}: bump the pin`);
+  if (def.baseImage) {
+    annotate(`::error title=Runtime image security::${actionable.length} actionable High/Critical base-image finding(s) in ${def.imageRef} (${arch}) are fixed in ${latestResult.ref}@${latestResult.digest}: bump base digest`);
+  } else {
+    annotate(`::error title=Runtime image security::${actionable.length} actionable High/Critical finding(s) in ${def.imageRef} (${arch}) are fixed in ${latestResult.digest}: bump the pin`);
+  }
   return strict ? 3 : 0;
 }
 
@@ -572,7 +649,7 @@ export function runCli(argv, env = process.env) {
   if (command === 'describe') {
     const target = loadTargets()[rest[0]];
     if (!target) throw new Error(`Unknown target: ${rest[0]}`);
-    const out = { TARGET_ID: target.id, TARGET_KIND: target.kind, TARGET_RECIPE: target.recipe, TARGET_IMAGE_REF: target.imageRef ?? '', TARGET_LATEST_IMAGE_REF: target.latestImageRef ?? '', TARGET_PACKAGE: target.package ? `${target.package}@${target.packageVersion}` : '', TARGET_RECIPE_SHA256: target.recipeHash ?? '' };
+    const out = { TARGET_ID: target.id, TARGET_KIND: target.kind, TARGET_RECIPE: target.recipe, TARGET_IMAGE_REF: target.imageRef ?? '', TARGET_BASE_IMAGE_REF: target.baseImage ?? '', TARGET_LATEST_IMAGE_REF: target.latestImageRef ?? '', TARGET_PACKAGE: target.package ? `${target.package}@${target.packageVersion}` : '', TARGET_RECIPE_SHA256: target.recipeHash ?? '' };
     for (const [key, value] of Object.entries(out)) process.stdout.write(`${key}=${value}\n`);
     return 0;
   }

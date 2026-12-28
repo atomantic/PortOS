@@ -37,9 +37,9 @@ const sbomFor = (types, extra = {}) => ({
   artifacts: types.map((type, i) => ({ name: `pkg${i}`, version: '1.0', type })),
   ...extra,
 });
-const matchFor = (id, severity, name = 'libexample', version = '1.0', fix = { state: 'fixed', versions: ['1.1'] }) => ({
+const matchFor = (id, severity, name = 'libexample', version = '1.0', fix = { state: 'fixed', versions: ['1.1'] }, type = 'deb') => ({
   vulnerability: { id, severity, fix },
-  artifact: { name, version, type: 'deb' },
+  artifact: { name, version, type },
 });
 const scanFor = (matches) => ({
   descriptor: { name: 'grype', version: '0.121.0', db: { status: { valid: true, schemaVersion: 'v6.1.10', built: '2026-11-11T00:00:00Z' }, providers: {} } },
@@ -50,7 +50,7 @@ const scanFor = (matches) => ({
 describe('target derivation from the recipes', () => {
   it('reads the pinned digests the product recipes already guard, not a second copy', () => {
     expect(targets.pgvector.imageRef).toBe(PINNED_DB_IMAGE);
-    expect(targets.supercollider.baseImage).toMatch(/^debian:trixie-\S+@sha256:[0-9a-f]{64}$/);
+    expect(targets.supercollider.baseImage).toMatch(/^debian:trixie-slim@sha256:[0-9a-f]{64}$/);
     expect(targets.supercollider.recipeHash).toMatch(/^[0-9a-f]{64}$/);
     expect(targets.supercollider.architectures).toEqual(['amd64', 'arm64']);
     expect(targets.umbrel.baseImage).toMatch(/^node:26-trixie-slim@sha256:[0-9a-f]{64}$/);
@@ -84,7 +84,12 @@ describe('target derivation from the recipes', () => {
   it('refuses a recipe that loses its digest pin or diverges across stages instead of scanning a moving tag', () => {
     const sources = baseSources();
     expect(() => deriveTargets({ ...sources, compose: sources.compose.replace(/@sha256:[0-9a-f]{64}/, '') })).toThrow('not pinned by sha256 digest');
-    expect(() => deriveTargets({ ...sources, supercolliderDockerfile: sources.supercolliderDockerfile.replace(/(ARG DEBIAN_IMAGE=\S+)@sha256:\S+/, '$1') })).toThrow('not pinned by sha256 digest');
+    expect(() => deriveTargets({ ...sources, supercolliderDockerfile: sources.supercolliderDockerfile.replace(/@sha256:[0-9a-f]{64}/, '') })).toThrow('not pinned by sha256 digest');
+    const argInterpolatedSuperCollider = sources.supercolliderDockerfile.replace(
+      /^FROM\s+(\S+)\s+AS\s+base$/m,
+      'ARG DEBIAN_IMAGE=$1\nFROM ${DEBIAN_IMAGE} AS base',
+    );
+    expect(() => deriveTargets({ ...sources, supercolliderDockerfile: argInterpolatedSuperCollider })).toThrow('not pinned by sha256 digest');
     expect(() => deriveTargets({ ...sources, umbrelDockerfile: sources.umbrelDockerfile.replace(/@sha256:[0-9a-f]{64}/, '') })).toThrow('not pinned by sha256 digest');
     const secondStageUnpinned = sources.umbrelDockerfile.replace(/\nFROM ([^\s@]+)@sha256:[0-9a-f]{64}\n/, '\nFROM $1\n');
     expect(() => deriveTargets({ ...sources, umbrelDockerfile: secondStageUnpinned })).toThrow('not pinned by sha256 digest');
@@ -149,10 +154,10 @@ describe('fail-closed evidence validation', () => {
     expect(findings.map((f) => f.id)).toEqual(['CVE-2026-0001', 'CVE-2026-0002', 'CVE-2026-0003']);
   });
 
-  it('names a pgvector newest-digest reference derived from the pin, and no other target has one', () => {
+  it('names a newest-digest reference for pgvector, supercollider, and umbrel, and omits it on npm-pin targets', () => {
     expect(targets.pgvector.latestImageRef).toBe('pgvector/pgvector:pg17');
-    expect(targets.supercollider.latestImageRef).toBeUndefined();
-    expect(targets.umbrel.latestImageRef).toBeUndefined();
+    expect(targets.supercollider.latestImageRef).toBe('debian:trixie-slim');
+    expect(targets.umbrel.latestImageRef).toBe('node:26-trixie-slim');
     expect(targets['eidoverse-rapier'].latestImageRef).toBeUndefined();
   });
 });
@@ -181,6 +186,33 @@ describe('markActionable', () => {
   it('matches the newest digest by advisory and package, so another package carrying the advisory stays actionable', () => {
     const marked = markActionable(findings(matchFor('CVE-1', 'High', 'libfoo')), findings(matchFor('CVE-1', 'High', 'libbar')));
     expect(marked[0].actionable).toBe(true);
+  });
+
+  it('only flags built-image findings proven fixed in a newer base digest, keeping layered DEBIAN_SNAPSHOT and npm packages report-only', () => {
+    const scanned = findings(
+      matchFor('CVE-BASE-FIXED', 'Critical', 'libssl3t64', '3.5.7', { state: 'fixed', versions: ['3.5.8'] }, 'deb'),
+      matchFor('CVE-BASE-STILL', 'High', 'libc6', '2.41', { state: 'fixed', versions: ['2.42'] }, 'deb'),
+      matchFor('CVE-SNAP-FIXED', 'High', 'ffmpeg', '7.1', { state: 'fixed', versions: ['7.1.1'] }, 'deb'),
+      matchFor('CVE-NPM-FIXED', 'Critical', 'lodash', '4.17.20', { state: 'fixed', versions: ['4.17.21'] }, 'npm'),
+      matchFor('CVE-NPM-COLLIDE', 'Critical', 'tar', '6.1.0', { state: 'fixed', versions: ['6.2.1'] }, 'npm'),
+      matchFor('CVE-UNFIXED', 'Critical', 'ffmpeg', '7.1', unfixed, 'deb'),
+    );
+    const latest = findings(matchFor('CVE-BASE-STILL', 'High', 'libc6', '2.41', { state: 'fixed', versions: ['2.42'] }, 'deb'));
+    const basePackages = new Set(['deb|libssl3t64', 'deb|libc6', 'npm|tar']);
+
+    // Newer base digest: only the non-npm package present in basePackages and absent from latest is actionable.
+    const withNewerBase = markActionable(scanned, latest, { isBuiltImage: true, latestNewer: true, basePackages });
+    expect(withNewerBase.filter((f) => f.actionable).map((f) => [f.id, f.remediation])).toEqual([
+      ['CVE-BASE-FIXED', 'bump-base-digest'],
+    ]);
+
+    // Same base digest (latestNewer: false): nothing is actionable, even with fixed-upstream ffmpeg and clean base.
+    const withCurrentBase = markActionable(scanned, latest, { isBuiltImage: true, latestNewer: false, basePackages });
+    expect(withCurrentBase.filter((f) => f.actionable)).toEqual([]);
+
+    // Missing basePackages on a built image fails closed (nothing actionable).
+    const withoutBasePackages = markActionable(scanned, latest, { isBuiltImage: true, latestNewer: true, basePackages: null });
+    expect(withoutBasePackages.filter((f) => f.actionable)).toEqual([]);
   });
 });
 
@@ -231,10 +263,20 @@ describe('verifyRun', () => {
     expect(run([matchFor('CVE-2026-1', 'High')], { latest: newerScan([]), annotate: () => {} }).code).toBe(0);
   });
 
-  it('fails closed when the newest digest differs but was not scanned, or when pgvector gets no newest-digest evidence', () => {
+  it('fails closed when the newest digest differs but was not scanned, or when a target gets missing/unexpected newest-digest evidence', () => {
     expect(() => run([], { latest: NEWER })).toThrow('was not scanned');
     expect(() => run([], { latest: null })).toThrow('needs the newest-digest evidence');
-    expect(() => run([], { latest: newerScan([]), scanPath: write('s2.json', scanFor([])) , target: 'supercollider', arch: 'amd64' })).toThrow('no newest-digest reference');
+    expect(() => run([], { target: 'supercollider', arch: 'amd64', latest: null })).toThrow('needs the newest-digest evidence');
+    expect(() => run([], { target: 'umbrel', arch: 'amd64', sbomPath: write('u-sbom.json', sbomFor(['deb', 'npm'])), latest: null })).toThrow('needs the newest-digest evidence');
+    const scNewerDigest = `sha256:${'8'.repeat(64)}`;
+    expect(() => run([], { target: 'supercollider', arch: 'amd64', latest: { repoDigests: `debian@${scNewerDigest}` } })).toThrow('was not scanned');
+    const source = '/scanner/rapier';
+    const npmSbom = sbomFor(['npm'], { source: { type: 'directory', metadata: { path: source } } });
+    const npmScan = { ...scanFor([]), source: { type: 'directory', target: source } };
+    expect(() => verifyRun({
+      target: 'eidoverse-rapier', arch: 'any', sbomPath: write('r-sbom.json', npmSbom), scanPath: write('r-scan.json', npmScan),
+      outDir: join(dir, 'r-out'), latest: newerScan([]), summarize: () => {},
+    })).toThrow('no newest-digest reference');
   });
 
   it('rejects an empty SBOM for the newest digest', () => {
@@ -275,6 +317,7 @@ describe('verifyRun', () => {
 
   it('records a non-null recipe.debianSnapshot in provenance.json for umbrel', () => {
     const outDir = join(dir, 'umbrel-out');
+    const umbrelPinnedDigest = targets.umbrel.baseImage.split('@')[1];
     const code = verifyRun({
       target: 'umbrel',
       arch: 'amd64',
@@ -283,12 +326,163 @@ describe('verifyRun', () => {
       outDir,
       env: { GITHUB_SHA: 'c'.repeat(40), GITHUB_RUN_ID: '9' },
       imageId: 'sha256:umbrel',
+      latest: {
+        repoDigests: `node@${umbrelPinnedDigest}`,
+      },
       summarize: () => {},
     });
     expect(code).toBe(0);
     const provenance = JSON.parse(readFileSync(join(outDir, 'provenance.json'), 'utf8'));
     expect(provenance.recipe.debianSnapshot).toBe(targets.umbrel.debianSnapshot);
     expect(provenance.recipe.debianSnapshot).toMatch(/^\d{8}T\d{6}Z$/);
+    expect(provenance.latest).toEqual({ ref: 'node:26-trixie-slim', digest: umbrelPinnedDigest, newer: false });
+  });
+
+  it('enforces --strict on supercollider only for base-image fixes proven in a newer base digest, keeping layered packages and unfixed/still-in-base CVEs report-only', () => {
+    const scPinnedDigest = targets.supercollider.baseImage.split('@')[1];
+    const scNewerDigest = `sha256:${'8'.repeat(64)}`;
+    const baseSbom = sbomFor(['deb'], { artifacts: [{ name: 'libssl3t64', version: '3.5.8', type: 'deb' }] });
+
+    // Base package fixed in newer debian:trixie-slim digest -> exit 3 + bump base digest
+    const baseErrors = [];
+    const baseOut = [];
+    const baseCode = verifyRun({
+      target: 'supercollider',
+      arch: 'amd64',
+      sbomPath: write('sc-sbom-1.json', sbomFor(['deb'])),
+      scanPath: write('sc-scan-1.json', scanFor([matchFor('CVE-2026-100', 'Critical', 'libssl3t64')])),
+      outDir: join(dir, 'sc-out-1'),
+      strict: true,
+      latest: {
+        repoDigests: `debian@${scNewerDigest}`,
+        sbomPath: write('sc-latest-sbom-1.json', baseSbom),
+        scanPath: write('sc-latest-scan-1.json', scanFor([])),
+      },
+      summarize: (t) => baseOut.push(t),
+      annotate: (t) => baseErrors.push(t),
+    });
+    expect(baseCode).toBe(3);
+    expect(baseErrors.join('\n')).toContain('bump base digest');
+    expect(baseOut.join('\n')).toContain(`Bump the base digest to \`${scNewerDigest}\``);
+
+    // Layered DEBIAN_SNAPSHOT package absent from bare base image -> report-only (exit 0) even when newer base exists or pin is current
+    for (const [label, latest] of [
+      ['current-base', { repoDigests: `debian@${scPinnedDigest}` }],
+      ['newer-base', { repoDigests: `debian@${scNewerDigest}`, sbomPath: write('sc-latest-sbom-2.json', baseSbom), scanPath: write('sc-latest-scan-2.json', scanFor([])) }],
+    ]) {
+      const snapCode = verifyRun({
+        target: 'supercollider',
+        arch: 'arm64',
+        sbomPath: write(`sc-sbom-${label}.json`, sbomFor(['deb'])),
+        scanPath: write(`sc-scan-${label}.json`, scanFor([matchFor('CVE-2026-101', 'High', 'libsndfile1')])),
+        outDir: join(dir, `sc-out-${label}`),
+        strict: true,
+        latest,
+        summarize: () => {},
+        annotate: () => { throw new Error(`should not annotate layered package (${label})`); },
+      });
+      expect(snapCode).toBe(0);
+    }
+
+    // Unfixed CVE or CVE still present in newest base digest -> exit 0
+    const passCode = verifyRun({
+      target: 'supercollider',
+      arch: 'amd64',
+      sbomPath: write('sc-sbom-3.json', sbomFor(['deb'])),
+      scanPath: write('sc-scan-3.json', scanFor([
+        matchFor('CVE-2026-102', 'Critical', 'libssl3t64'),
+        matchFor('CVE-2026-103', 'High', 'libsndfile1', '1.0', { state: 'wont-fix', versions: [] }),
+      ])),
+      outDir: join(dir, 'sc-out-3'),
+      strict: true,
+      latest: {
+        repoDigests: `debian@${scNewerDigest}`,
+        sbomPath: write('sc-latest-sbom-3.json', baseSbom),
+        scanPath: write('sc-latest-scan-3.json', scanFor([matchFor('CVE-2026-102', 'Critical', 'libssl3t64')])),
+      },
+      summarize: () => {},
+      annotate: () => { throw new Error('should not annotate non-actionable findings'); },
+    });
+    expect(passCode).toBe(0);
+  });
+
+  it('enforces --strict on umbrel only for base-image fixes proven in a newer base digest, keeping layered ffmpeg/npm report-only, and stays non-blocking on PRs', () => {
+    const umbrelPinnedDigest = targets.umbrel.baseImage.split('@')[1];
+    const umbrelNewerDigest = `sha256:${'7'.repeat(64)}`;
+    const baseSbom = sbomFor(['deb'], {
+      artifacts: [
+        { name: 'libc6', version: '2.41', type: 'deb' },
+        { name: 'libssl3t64', version: '3.5.8', type: 'deb' },
+      ],
+    });
+
+    // Current base digest with layered fixed-upstream ffmpeg & express -> exit 0 (report-only)
+    const currentOut = [];
+    const currentCode = verifyRun({
+      target: 'umbrel',
+      arch: 'amd64',
+      sbomPath: write('u-sbom-current.json', sbomFor(['deb', 'npm'])),
+      scanPath: write('u-scan-current.json', scanFor([
+        matchFor('CVE-2026-200', 'High', 'ffmpeg', '7.1', { state: 'fixed', versions: ['7.1.1'] }, 'deb'),
+        matchFor('CVE-2026-201', 'Critical', 'express', '4.18.0', { state: 'fixed', versions: ['4.21.0'] }, 'npm'),
+      ])),
+      outDir: join(dir, 'u-out-current'),
+      strict: true,
+      latest: { repoDigests: `node@${umbrelPinnedDigest}` },
+      summarize: (t) => currentOut.push(t),
+      annotate: () => { throw new Error('should not annotate when base digest is current'); },
+    });
+    expect(currentCode).toBe(0);
+    expect(currentOut.join('\n')).toContain('a base digest bump cannot remove any finding');
+
+    // Newer base digest: only libssl3t64 (present in baseSbom, absent in latest scan) is actionable; ffmpeg & express stay report-only
+    const matches = [
+      matchFor('CVE-2026-200', 'High', 'ffmpeg', '7.1', { state: 'fixed', versions: ['7.1.1'] }, 'deb'),
+      matchFor('CVE-2026-201', 'Critical', 'express', '4.18.0', { state: 'fixed', versions: ['4.21.0'] }, 'npm'),
+      matchFor('CVE-2026-202', 'High', 'libc6', '2.41', { state: 'fixed', versions: ['2.42'] }, 'deb'),
+      matchFor('CVE-2026-203', 'Critical', 'libssl3t64', '3.5.7', { state: 'fixed', versions: ['3.5.8'] }, 'deb'),
+    ];
+    const latest = {
+      repoDigests: `node@${umbrelNewerDigest}`,
+      sbomPath: write('u-latest-sbom.json', baseSbom),
+      scanPath: write('u-latest-scan.json', scanFor([matchFor('CVE-2026-202', 'High', 'libc6', '2.41', { state: 'fixed', versions: ['2.42'] }, 'deb')])),
+    };
+
+    const strictErrors = [];
+    const strictOut = [];
+    const strictCode = verifyRun({
+      target: 'umbrel',
+      arch: 'amd64',
+      sbomPath: write('u-sbom.json', sbomFor(['deb', 'npm'])),
+      scanPath: write('u-scan.json', scanFor(matches)),
+      outDir: join(dir, 'u-out-strict'),
+      strict: true,
+      latest,
+      summarize: (t) => strictOut.push(t),
+      annotate: (t) => strictErrors.push(t),
+    });
+    expect(strictCode).toBe(3);
+    expect(strictErrors.join('\n')).toContain('1 actionable High/Critical base-image finding(s)');
+    expect(strictErrors.join('\n')).toContain('bump base digest');
+    expect(strictOut.join('\n')).toContain(`Bump the base digest to \`${umbrelNewerDigest}\``);
+    const recordedFindings = JSON.parse(readFileSync(join(dir, 'u-out-strict/findings.json'), 'utf8')).findings;
+    expect(recordedFindings.filter((f) => f.actionable).map((f) => f.id)).toEqual(['CVE-2026-203']);
+
+    // Non-strict (PR) exits 0 while preserving remediation guidance
+    const prOut = [];
+    const prCode = verifyRun({
+      target: 'umbrel',
+      arch: 'amd64',
+      sbomPath: write('u-sbom-pr.json', sbomFor(['deb', 'npm'])),
+      scanPath: write('u-scan-pr.json', scanFor(matches)),
+      outDir: join(dir, 'u-out-pr'),
+      strict: false,
+      latest,
+      summarize: (t) => prOut.push(t),
+      annotate: () => {},
+    });
+    expect(prCode).toBe(0);
+    expect(prOut.join('\n')).toContain('bump base digest');
   });
 });
 
@@ -505,6 +699,9 @@ describe('workflow contract', () => {
     expect(jobs.scan).not.toContain('|| true');
     expect(jobs.scan).toContain('[ "$GITHUB_EVENT_NAME" != pull_request ] && args+=(--strict)');
     expect(jobs.scan).toContain('--latest-digests');
+    const newestDigestStep = scanSteps.find((step) => step.startsWith('name: Scan the newest digest of the pinned tag\n'));
+    expect(newestDigestStep).toContain("if: env.TARGET_LATEST_IMAGE_REF != ''\n");
+    expect(newestDigestStep).not.toContain("matrix.target == 'pgvector'");
     expect(workflow).not.toContain('reviews.json');
     expect(jobs.scan.indexOf('Validate evidence and record provenance')).toBeLessThan(jobs.scan.indexOf('Save SBOM, scan and provenance'));
     expect(jobs.scan).toContain('if: always()');
