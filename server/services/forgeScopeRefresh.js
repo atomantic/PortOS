@@ -22,10 +22,9 @@
 import { execGh } from './github/github.js';
 import { REFRESHABLE_FORGE_SCOPES, forgeScopeRefreshCommand, isForgePersonalTokenRefusal } from '../lib/forgeAccessErrors.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { GH_DEVICE_FLOW_TIMEOUT_MS, createGhDeviceFlowJobs, ghDeviceFlowEnv } from '../lib/ghDeviceFlow.js';
+import { createGhDeviceFlowJobs, ghDeviceFlowEnv } from '../lib/ghDeviceFlow.js';
 import { registerShutdownHook } from '../lib/lifecycle/shutdownHooks.js';
 
-export const FORGE_REFRESH_TIMEOUT_MS = GH_DEVICE_FLOW_TIMEOUT_MS;
 const ACTIVE_USER_TIMEOUT_MS = 15_000;
 
 // The variable gh would authenticate with for `host` ahead of the keyring. On

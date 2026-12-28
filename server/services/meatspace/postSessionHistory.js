@@ -71,12 +71,6 @@ export async function loadPostHistory({ strict = false } = {}) {
   return { sessions, training };
 }
 
-/** Evidence-filtered view of POST history (excludes lapsed runs) for scoring,
- * metrics, streaks, and recommendations while preserving raw history for inspection. */
-export async function loadPostEvidenceHistory({ strict = false } = {}) {
-  return filterPostEvidenceHistory(await loadPostHistory({ strict }));
-}
-
 /**
  * One session by id, with the same re-derived `date` the list view gets (#4168)
  * — otherwise the detail drawer would quote the frozen write-time day while the

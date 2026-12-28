@@ -7,9 +7,6 @@
 /** Longest prompt fast-h3 accepts, in characters. */
 export const REACTOR_MAX_PROMPT_LENGTH = 800;
 
-/** Frame rate fast-h3 delivers; the seconds bounds below are frame counts over it. */
-export const REACTOR_CLIP_FPS = 24;
-
 /** Shortest clip fast-h3 accepts (124 frames). */
 export const REACTOR_MIN_CLIP_SECONDS = 5.167;
 

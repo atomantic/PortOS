@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { universeStarterPatch, REALITY_STARTER_ID, STARTER_UNIVERSE_IDS } from './universeStarters.js';
+import { universeStarterPatch, REALITY_STARTER_ID } from './universeStarters.js';
 import { sanitizeTemplate } from '../../services/universeBuilder/sanitize.js';
 import {
   assembleUniverseStyleText,
@@ -26,8 +26,9 @@ it('round trips shipped text and positive/negative style through the real univer
 });
 
 it('ensures every starter universe snapshot fits within STYLE_SNAPSHOT_MAX', () => {
-  expect(STARTER_UNIVERSE_IDS.length).toBeGreaterThan(0);
-  for (const id of STARTER_UNIVERSE_IDS) {
+  const starterIds = [REALITY_STARTER_ID];
+  expect(starterIds.length).toBeGreaterThan(0);
+  for (const id of starterIds) {
     const starter = universeStarterPatch(id);
     const universe = { id, name: 'Reality', ...starter };
     const text = assembleUniverseStyleText(universe);

@@ -24,4 +24,3 @@ export const TASK_READINESS_REASON = Object.freeze({
 });
 
 export const TASK_READINESS_REASONS = Object.freeze(Object.values(TASK_READINESS_REASON));
-export const TASK_READINESS_REASON_SET = new Set(TASK_READINESS_REASONS);
