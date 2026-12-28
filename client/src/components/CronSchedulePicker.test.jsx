@@ -28,9 +28,11 @@ describe('CronSchedulePicker', () => {
     const preview = document.getElementById(toggle.getAttribute('aria-controls'));
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(preview).toHaveTextContent('Compatibility preview');
+    expect(preview).toHaveTextContent('0 7 * * *');
+    expect(preview).not.toHaveAttribute('hidden');
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(document.getElementById(toggle.getAttribute('aria-controls'))).toHaveAttribute('hidden');
+    expect(preview).toHaveAttribute('hidden');
   });
 
   it('keeps focus in the cron expression field on Escape and calls the key handler', async () => {

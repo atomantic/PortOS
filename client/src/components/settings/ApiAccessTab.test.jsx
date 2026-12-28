@@ -113,13 +113,34 @@ describe('ApiAccessTab', () => {
     expect(screen.queryByText('Image Gen (A1111-compatible)')).toBeNull();
   });
 
-  it('announces saved API access settings and manual OpenAPI refreshes', async () => {
+  it('announces saved API access settings and manual OpenAPI refreshes, including consecutive repeats', async () => {
     getSettings.mockResolvedValue({ apiAccess: { voice: { exposed: false, requireAuth: false } } });
     await renderTab();
-    fireEvent.click(screen.getByLabelText('Expose on the network'));
-    expect(await screen.findByRole('status')).toHaveTextContent('API access setting saved.');
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('OpenAPI spec refreshed.'));
+    const status = screen.getByRole('status');
+    const observed = [];
+    const observer = new MutationObserver(() => {
+      observed.push(status.textContent);
+    });
+    observer.observe(status, { childList: true, characterData: true, subtree: true });
+
+    try {
+      fireEvent.click(screen.getByLabelText('Expose on the network'));
+      await waitFor(() => expect(status).toHaveTextContent('Voice / TTS network exposure enabled saved.'));
+
+      // A second consecutive save (even toggling the same control back) clears first and emits a fresh transition.
+      fireEvent.click(screen.getByLabelText('Expose on the network'));
+      await waitFor(() => expect(status).toHaveTextContent('Voice / TTS network exposure disabled saved.'));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(status).toHaveTextContent('OpenAPI spec refreshed (0 paths).'));
+
+      // A second consecutive Refresh produces another "" -> message transition on the same status node.
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(observed.filter((text) => text === 'OpenAPI spec refreshed (0 paths).')).toHaveLength(2));
+      expect(observed).toContain('');
+    } finally {
+      observer.disconnect();
+    }
   });
 
   it('CONTRACT: toggling voice preserves retired SDAPI settings', async () => {

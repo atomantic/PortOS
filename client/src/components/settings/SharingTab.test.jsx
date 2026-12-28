@@ -330,6 +330,47 @@ describe('SharingTab — bulk enable/disable and loading state', () => {
     expect(imgA).not.toBeChecked();
     expect(screen.getByLabelText(/vid-a/)).not.toBeChecked();
   });
+
+  it('re-announces Disable all after manual checkbox edits and repeated Enable all clicks', async () => {
+    getAuthStatus.mockResolvedValue({ enabled: true });
+    getMediaShareCandidates.mockResolvedValue({
+      image: [{ engine: 'local', modelId: 'img-a', modelName: 'img-a', ready: true }],
+      video: [{ engine: 'local', modelId: 'vid-a', modelName: 'vid-a', ready: true }],
+    });
+    renderSharing();
+    const imgA = await screen.findByLabelText(/img-a/);
+    await awaitEnabled(() => screen.getByLabelText('Display name'));
+
+    const status = screen.getByRole('status');
+    const mutations = [];
+    const observer = new MutationObserver(() => {
+      mutations.push(status.textContent);
+    });
+    observer.observe(status, { childList: true, characterData: true, subtree: true });
+
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Disable all' }));
+      await waitFor(() => expect(status).toHaveTextContent('All models cleared from the sharing selection.'));
+
+      // Manual checkbox edit clears the previous bulk announcement.
+      fireEvent.click(imgA);
+      expect(imgA).toBeChecked();
+      await waitFor(() => expect(status).toHaveTextContent(''));
+
+      // Clicking Disable all again emits a fresh DOM update in the same live region.
+      fireEvent.click(screen.getByRole('button', { name: 'Disable all' }));
+      await waitFor(() => expect(status).toHaveTextContent('All models cleared from the sharing selection.'));
+      expect(mutations.filter((text) => text === 'All models cleared from the sharing selection.')).toHaveLength(2);
+
+      // Clicking Enable all twice in a row emits a fresh child mutation on the second click too.
+      fireEvent.click(screen.getByRole('button', { name: 'Enable all' }));
+      await waitFor(() => expect(status).toHaveTextContent('2 ready models selected for sharing.'));
+      fireEvent.click(screen.getByRole('button', { name: 'Enable all' }));
+      await waitFor(() => expect(mutations.filter((text) => text === '2 ready models selected for sharing.')).toHaveLength(2));
+    } finally {
+      observer.disconnect();
+    }
+  });
 });
 
 describe('SharingTab — a failed candidate fetch is not an empty catalog', () => {
