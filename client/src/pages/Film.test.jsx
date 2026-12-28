@@ -862,7 +862,7 @@ describe('Film', () => {
     finishEditing();
     expect(saveWritersRoomDraft).toHaveBeenLastCalledWith(work.id, revised, { silent: true, baseDraft: next });
     expect(await screen.findByText('I came back alone.', { selector: 'blockquote' })).toBeInTheDocument();
-    expect(screenplay().queryByLabelText('Full screenplay')).not.toBeInTheDocument();
+    await waitFor(() => expect(screenplay().queryByLabelText('Full screenplay')).not.toBeInTheDocument());
   });
 
   it('loads a local file for review and ignores a late import once the writer starts typing', async () => {
@@ -931,6 +931,8 @@ describe('Film header (#25818)', () => {
     menu.open = false;
     expect(drawer).toBeInTheDocument();
     menu.open = true;
+    // The drawer takes focus in the same pass that starts listening for Escape.
+    await waitFor(() => expect(drawer).toContainElement(document.activeElement));
     // Escape in the portaled drawer closes that layer only, not the menu under it.
     fireEvent.keyDown(within(drawer).getByRole('button', { name: 'Close review' }), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: REQUEST_REVIEW })).not.toBeInTheDocument());
