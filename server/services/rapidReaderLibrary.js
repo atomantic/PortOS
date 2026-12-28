@@ -9,6 +9,7 @@ import { atomicWrite, ensureDir, PATHS } from '../lib/fileUtils.js';
 import { createCollectionStore } from '../lib/collectionStore.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fileRevision } from '../lib/fileRevisionCache.js';
+import { createRecordWriteQueue } from '../lib/fileWriteQueue.js';
 import { htmlToText } from '../lib/htmlToText.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { isPlainObject, ownRecord } from '../lib/objects.js';
@@ -22,6 +23,7 @@ const MAX_RAPID_READER_PAGE_BYTES = 8 * 1024 * 1024;
 const MAX_TITLE_LENGTH = 200;
 const BACKFILL_CONCURRENCY = 16;
 const VALID_SOURCE_TYPES = new Set(['paste', 'fetch', 'accelerando']);
+const queueShelfRecordWrite = createRecordWriteQueue();
 const now = () => new Date().toISOString();
 const textBytes = (text) => Buffer.byteLength(text, 'utf8');
 const normalizeText = (text) => typeof text === 'string' ? text.trim() : '';
@@ -67,7 +69,7 @@ async function writeTypeIndexEntries(mutate) {
     await ensureDir(rapidReaderLibraryStore.dir);
     const index = await rapidReaderLibraryStore.loadTypeIndex();
     const entries = isPlainObject(index.config?.entries) ? { ...index.config.entries } : {};
-    await mutate(entries, index);
+    if (await mutate(entries, index) === false) return entries;
     await atomicWrite(rapidReaderLibraryStore.typeIndexPath(), {
       schemaVersion: index.schemaVersion,
       type: index.type,
@@ -170,11 +172,23 @@ export async function getRapidReaderLibraryEntry(id) {
   return entry;
 }
 async function saveEntry(entry) {
-  await rapidReaderLibraryStore.saveOne(entry.id, entry);
-  const recordRevision = await fileRevision(rapidReaderLibraryStore.recordPath(entry.id));
-  await writeTypeIndexEntries((entries) => {
-    if (recordRevision) entries[entry.id] = manifestEntry(entry, recordRevision);
-    else delete entries[entry.id];
+  // Bind the file revision to the written record bytes under a per-record
+  // write queue (wrapping saveOne so spies/callers of saveOne still observe it)
+  // so an overlapping same-ID save cannot stat a newer write's file, while
+  // keeping per-record and type-index queues unnested.
+  const recordRevision = await queueShelfRecordWrite(entry.id, async () => {
+    await rapidReaderLibraryStore.saveOne(entry.id, entry);
+    return fileRevision(rapidReaderLibraryStore.recordPath(entry.id));
+  });
+  await writeTypeIndexEntries(async (entries) => {
+    const currentRevision = await fileRevision(rapidReaderLibraryStore.recordPath(entry.id));
+    if (!currentRevision) {
+      if (!(entry.id in entries)) return false;
+      delete entries[entry.id];
+      return;
+    }
+    if (currentRevision !== recordRevision) return false;
+    entries[entry.id] = manifestEntry(entry, recordRevision);
   });
   return entry;
 }
@@ -198,8 +212,12 @@ export async function fetchRapidReaderEntry({ url, title }) {
 }
 export async function deleteRapidReaderLibraryEntry(id) {
   await getRapidReaderLibraryEntry(id);
-  await rapidReaderLibraryStore.deleteOne(id);
-  await writeTypeIndexEntries((entries) => { delete entries[id]; });
+  await queueShelfRecordWrite(id, () => rapidReaderLibraryStore.deleteOne(id));
+  await writeTypeIndexEntries(async (entries) => {
+    if (await fileRevision(rapidReaderLibraryStore.recordPath(id))) return false;
+    if (!(id in entries)) return false;
+    delete entries[id];
+  });
 }
 export async function upsertAccelerandoShelfEntry(book) {
   const current = await rapidReaderLibraryStore.loadOne('accelerando'); const timestamp = now(); const text = normalizeText(book.text); assertText(text);

@@ -13,6 +13,15 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
 
 vi.mock('../lib/safeUrlFetch.js', () => ({ fetchPublicText: vi.fn() }));
 
+let fileRevisionHook = null;
+vi.mock('../lib/fileRevisionCache.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    fileRevision: vi.fn((path) => (fileRevisionHook ? fileRevisionHook(path, actual.fileRevision) : actual.fileRevision(path))),
+  };
+});
+
 const library = await import('./rapidReaderLibrary.js');
 const { fetchPublicText } = await import('../lib/safeUrlFetch.js');
 
@@ -26,6 +35,7 @@ const ACCELERANDO = {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  fileRevisionHook = null;
   rmSync(LIBRARY_DIR, { recursive: true, force: true });
   library.rapidReaderLibraryStore.clearCache?.();
 });
@@ -299,6 +309,104 @@ describe('rapid reader shelf store', () => {
       loadOneSpy.mockClear();
       const steady = await library.listRapidReaderLibrary();
       expect(steady[0].title).toBe('Accelerando (Revised Edition)');
+      expect(loadOneSpy).not.toHaveBeenCalled();
+      loadOneSpy.mockRestore();
+    });
+
+    it('keeps fileRevision bound to the written record under queueRecordWrite during overlapping same-ID upserts', async () => {
+      let releaseEarlierStat;
+      let markEarlierStatEntered;
+      const earlierStatEntered = new Promise((resolve) => { markEarlierStatEntered = resolve; });
+      const earlierStatGate = new Promise((resolve) => { releaseEarlierStat = resolve; });
+      let pausedFirst = false;
+
+      fileRevisionHook = async (path, actualFileRevision) => {
+        if (!pausedFirst && path.endsWith(join('accelerando', 'index.json'))) {
+          pausedFirst = true;
+          markEarlierStatEntered();
+          await earlierStatGate;
+        }
+        return actualFileRevision(path);
+      };
+
+      const earlierPromise = library.upsertAccelerandoShelfEntry({
+        ...ACCELERANDO,
+        title: 'Earlier',
+        text: 'one two',
+      });
+      await earlierStatEntered;
+
+      const laterPromise = library.upsertAccelerandoShelfEntry({
+        ...ACCELERANDO,
+        title: 'Later',
+        text: 'one two three four',
+      });
+
+      // While the earlier call is paused inside fileRevision, the per-record queue must still hold
+      // so the later call cannot overwrite the record file before the earlier stat completes.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const midFlightRecord = JSON.parse(readFileSync(join(LIBRARY_DIR, 'accelerando', 'index.json'), 'utf8'));
+      expect(midFlightRecord.title).toBe('Earlier');
+
+      releaseEarlierStat();
+      await Promise.all([earlierPromise, laterPromise]);
+
+      expect((await library.getRapidReaderLibraryEntry('accelerando')).title).toBe('Later');
+      expect(readTypeIndex().config.entries.accelerando.title).toBe('Later');
+
+      const loadOneSpy = vi.spyOn(library.rapidReaderLibraryStore, 'loadOne');
+      const listed = await library.listRapidReaderLibrary();
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({ id: 'accelerando', title: 'Later', wordCount: 4 });
+      expect(loadOneSpy).not.toHaveBeenCalled();
+      loadOneSpy.mockRestore();
+    });
+
+    it('does not let an earlier same-ID upsert overwrite a later manifest entry after queueRecordWrite releases', async () => {
+      let releaseEarlierManifest;
+      let markEarlierManifestPaused;
+      const earlierManifestPaused = new Promise((resolve) => { markEarlierManifestPaused = resolve; });
+      const earlierManifestGate = new Promise((resolve) => { releaseEarlierManifest = resolve; });
+
+      const origQueueTypeIndexWrite = library.rapidReaderLibraryStore.queueTypeIndexWrite;
+      let callCount = 0;
+      const queueSpy = vi.spyOn(library.rapidReaderLibraryStore, 'queueTypeIndexWrite')
+        .mockImplementation(async (fn) => {
+          callCount += 1;
+          if (callCount === 1) {
+            markEarlierManifestPaused();
+            await earlierManifestGate;
+          }
+          return origQueueTypeIndexWrite(fn);
+        });
+
+      const earlierPromise = library.upsertAccelerandoShelfEntry({
+        ...ACCELERANDO,
+        title: 'Earlier',
+        text: 'one two',
+      });
+      await earlierManifestPaused;
+
+      // Commit the later record AND its manifest while the earlier call is paused before its manifest update.
+      await library.upsertAccelerandoShelfEntry({
+        ...ACCELERANDO,
+        title: 'Later',
+        text: 'one two three four',
+      });
+      expect(readTypeIndex().config.entries.accelerando.title).toBe('Later');
+
+      // Resume the earlier call's manifest update and verify it does not clobber Later.
+      releaseEarlierManifest();
+      await earlierPromise;
+      queueSpy.mockRestore();
+
+      expect((await library.getRapidReaderLibraryEntry('accelerando')).title).toBe('Later');
+      expect(readTypeIndex().config.entries.accelerando.title).toBe('Later');
+
+      const loadOneSpy = vi.spyOn(library.rapidReaderLibraryStore, 'loadOne');
+      const listed = await library.listRapidReaderLibrary();
+      expect(listed).toHaveLength(1);
+      expect(listed[0]).toMatchObject({ id: 'accelerando', title: 'Later', wordCount: 4 });
       expect(loadOneSpy).not.toHaveBeenCalled();
       loadOneSpy.mockRestore();
     });
