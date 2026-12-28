@@ -169,7 +169,8 @@ describe('ActionableInsightsBanner (presentational)', () => {
   });
 
   it('unblocks a task and calls onRefresh + onTaskUnblocked up (no self-poll)', async () => {
-    api.updateCosTask.mockResolvedValue({ id: 't1' });
+    const { promise, resolve } = Promise.withResolvers();
+    api.updateCosTask.mockReturnValueOnce(promise);
     const onRefresh = vi.fn();
     const onTaskUnblocked = vi.fn();
     renderBanner({
@@ -187,6 +188,12 @@ describe('ActionableInsightsBanner (presentational)', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(screen.getByText('Unblock'));
+
+    const unblocking = screen.getByRole('button', { name: 'Unblocking…' });
+    expect(unblocking).toBeDisabled();
+    fireEvent.click(unblocking);
+    expect(api.updateCosTask).toHaveBeenCalledTimes(1);
+    resolve({ id: 't1' });
 
     await waitFor(() =>
       expect(api.updateCosTask).toHaveBeenCalledWith('t1', { status: 'pending', type: 'user' }, { silent: true }),

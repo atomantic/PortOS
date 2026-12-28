@@ -27,7 +27,7 @@ function RecordRow({ children }) {
 export default function DecisionsPanel({ insights, insightsFailed, onRetryInsights, onTaskUnblocked, onRefresh }) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState({});
-  const { isApproving, reconcileButton, recoverButton, approveTask, runReconcile, runRecovery, unblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
+  const { isApproving, isUnblocking, reconcileButton, recoverButton, approveTask, runReconcile, runRecovery, unblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
   const decisions = Array.isArray(insights) ? insights.filter(insight => !QUEUE_ECHO_TYPES.has(insight.type)) : null;
   const urgent = decisions?.some(insight => insight.priority === 'critical' || insight.priority === 'high');
 
@@ -138,12 +138,13 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
                         <button
                           type="button"
                           onClick={() => unblockTask(task.id, task.taskType)}
-                          aria-label={`Unblock ${task.description}`}
+                          disabled={isUnblocking(task.id)}
+                          aria-label={`${isUnblocking(task.id) ? 'Unblocking…' : 'Unblock'} ${task.description}`}
                           className={`${ROW_BUTTON} border-port-success/40 bg-port-success/15 text-port-success hover:bg-port-success/25`}
                           title="Unblock and move to pending"
                         >
                           <Unlock size={12} aria-hidden="true" />
-                          Unblock
+                          {isUnblocking(task.id) ? 'Unblocking…' : 'Unblock'}
                         </button>
                       </RecordRow>
                     ))}

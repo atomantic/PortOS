@@ -69,6 +69,15 @@ beforeEach(() => {
 });
 
 describe('ConfigTab autosave', () => {
+  it('disables Force Evaluate while a daemon action is pending', async () => {
+    const { rerender } = renderConfig({ pendingAction: 'start' });
+    const button = screen.getByRole('button', { name: 'Force Evaluate' });
+    expect(button).toBeDisabled();
+
+    await act(async () => rerender(configTree({ pendingAction: null })));
+    expect(button).toBeEnabled();
+  });
+
   it('makes controls available immediately and saves checkbox changes as partial updates', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, autonomousJobsEnabled: false });
     const onUpdate = vi.fn();

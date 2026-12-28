@@ -1,8 +1,20 @@
+import { useState } from 'react';
+import useSingleFlight from '../../hooks/useSingleFlight';
 import { forceCosEvaluate, pauseCos, resumeCos, startCos, stopCos, updateCosConfig } from '../../services/apiAgents.js';
 import toast from '../ui/Toast';
 
 export default function useCosDaemonActions({ avatar, fetchData, applyStatus }) {
   const { setAgentState, setStatusMessage, setSpeakingFor } = avatar;
+
+  const [pendingAction, setPendingAction] = useState(null);
+  const runAction = useSingleFlight(async (action, run) => {
+    setPendingAction(action);
+    try {
+      await run();
+    } finally {
+      setPendingAction(null);
+    }
+  });
 
   // Update avatar style via server config
   const setAvatarStyle = async (style) => {
@@ -10,7 +22,7 @@ export default function useCosDaemonActions({ avatar, fetchData, applyStatus }) 
     fetchData();
   };
 
-  const handleStart = async () => {
+  const handleStart = () => runAction('start', async () => {
     const result = await startCos({ silent: true }).catch(err => {
       toast.error(err.message);
       return null;
@@ -22,9 +34,9 @@ export default function useCosDaemonActions({ avatar, fetchData, applyStatus }) 
       setSpeakingFor();
       fetchData();
     }
-  };
+  });
 
-  const handleStop = async () => {
+  const handleStop = () => runAction('stop', async () => {
     const result = await stopCos({ silent: true }).catch(err => {
       toast.error(err.message);
       return null;
@@ -35,9 +47,9 @@ export default function useCosDaemonActions({ avatar, fetchData, applyStatus }) 
       setStatusMessage("Stopped - daemon not running");
       fetchData();
     }
-  };
+  });
 
-  const handlePause = async () => {
+  const handlePause = () => runAction('pause', async () => {
     const reason = 'Paused from Chief of Staff controls';
     const result = await pauseCos(reason, { silent: true }).catch(err => {
       toast.error(err.message);
@@ -50,9 +62,9 @@ export default function useCosDaemonActions({ avatar, fetchData, applyStatus }) 
       setStatusMessage(`Paused — ${reason}`);
       fetchData();
     }
-  };
+  });
 
-  const handleResume = async () => {
+  const handleResume = () => runAction('resume', async () => {
     const result = await resumeCos({ silent: true }).catch(err => {
       toast.error(err.message);
       return null;
@@ -64,9 +76,9 @@ export default function useCosDaemonActions({ avatar, fetchData, applyStatus }) 
       setStatusMessage('Resuming daemon - scanning for tasks...');
       fetchData();
     }
-  };
+  });
 
-  const handleForceEvaluate = async () => {
+  const handleForceEvaluate = () => runAction('evaluate', async () => {
     // Only announce success / drive the "thinking" state after the request
     // actually resolves — a failed evaluate must not flash a success toast.
     try {
@@ -79,7 +91,7 @@ export default function useCosDaemonActions({ avatar, fetchData, applyStatus }) 
     } catch (err) {
       toast.error(err.message);
     }
-  };
+  });
 
-  return { setAvatarStyle, handleStart, handleStop, handlePause, handleResume, handleForceEvaluate };
+  return { pendingAction, setAvatarStyle, handleStart, handleStop, handlePause, handleResume, handleForceEvaluate };
 }

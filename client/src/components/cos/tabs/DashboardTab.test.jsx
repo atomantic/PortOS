@@ -116,7 +116,14 @@ describe('Chief of Staff dashboard', () => {
     expect(api.approveCosTask).toHaveBeenCalledWith('task-b', { silent: true });
     expect(cos.fetchData).toHaveBeenCalled();
 
-    await act(async () => fireEvent.click(decisions.getByRole('button', { name: 'Unblock Prune memories' })));
+    const { promise, resolve } = Promise.withResolvers();
+    api.updateCosTask.mockReturnValueOnce(promise);
+    fireEvent.click(decisions.getByRole('button', { name: 'Unblock Prune memories' }));
+    const unblocking = decisions.getByRole('button', { name: 'Unblocking… Prune memories' });
+    expect(unblocking).toBeDisabled();
+    fireEvent.click(unblocking);
+    expect(api.updateCosTask).toHaveBeenCalledTimes(1);
+    await act(async () => resolve({ success: true }));
     expect(api.updateCosTask).toHaveBeenCalledWith('sys-1', { status: 'pending', type: 'internal' }, { silent: true });
     expect(cos.handleTaskUnblocked).toHaveBeenCalledWith('sys-1');
   });

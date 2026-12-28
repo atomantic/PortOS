@@ -51,7 +51,7 @@ function TerminalEventLogList({ eventLogs: eventLogsProp }) {
   );
 }
 
-export default function TerminalCoSPanel({ state, speaking, statusMessage, eventLogs, running, paused = false, onStart, onStop, onPause, onResume, stats }) {
+export default function TerminalCoSPanel({ state, speaking, statusMessage, eventLogs, running, paused = false, onStart, onStop, onPause, onResume, pendingAction, stats }) {
   const stateConfig = AGENT_STATES[state] || AGENT_STATES.sleeping;
   const { theme } = useThemeContext();
   const isPaused = Boolean(running && paused);
@@ -193,7 +193,8 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
               {isPaused ? (
                 <button
                   onClick={onResume}
-                  className="flex items-center gap-1 px-2 py-1 bg-port-success/20 hover:bg-port-success/30 text-port-success rounded border border-port-success/40 text-xs transition-colors pointer-coarse:min-h-11"
+                  disabled={Boolean(pendingAction)}
+                  className="flex items-center gap-1 px-2 py-1 bg-port-success/20 hover:bg-port-success/30 text-port-success rounded border border-port-success/40 text-xs transition-colors pointer-coarse:min-h-11 disabled:opacity-50"
                   aria-label="Resume Chief of Staff"
                 >
                   <Play size={10} aria-hidden="true" />
@@ -202,7 +203,8 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
               ) : (
                 <button
                   onClick={onPause}
-                  className="flex items-center gap-1 px-2 py-1 bg-port-warning/20 hover:bg-port-warning/30 text-port-warning rounded border border-port-warning/40 text-xs transition-colors pointer-coarse:min-h-11"
+                  disabled={Boolean(pendingAction)}
+                  className="flex items-center gap-1 px-2 py-1 bg-port-warning/20 hover:bg-port-warning/30 text-port-warning rounded border border-port-warning/40 text-xs transition-colors pointer-coarse:min-h-11 disabled:opacity-50"
                   aria-label="Pause Chief of Staff"
                 >
                   <Pause size={10} aria-hidden="true" />
@@ -211,7 +213,8 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
               )}
               <button
                 onClick={onStop}
-                className="flex items-center gap-1 px-2 py-1 bg-port-error/20 hover:bg-port-error/30 text-port-error rounded border border-port-error/40 text-xs transition-colors pointer-coarse:min-h-11"
+                disabled={Boolean(pendingAction)}
+                className="flex items-center gap-1 px-2 py-1 bg-port-error/20 hover:bg-port-error/30 text-port-error rounded border border-port-error/40 text-xs transition-colors pointer-coarse:min-h-11 disabled:opacity-50"
                 aria-label="Stop Chief of Staff"
               >
                 <Square size={10} aria-hidden="true" />
@@ -221,7 +224,8 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
           ) : (
             <button
               onClick={onStart}
-              className="flex items-center gap-1 px-2 py-1 bg-port-success/20 hover:bg-port-success/30 text-port-success rounded border border-port-success/40 text-xs transition-colors pointer-coarse:min-h-11"
+              disabled={Boolean(pendingAction)}
+              className="flex items-center gap-1 px-2 py-1 bg-port-success/20 hover:bg-port-success/30 text-port-success rounded border border-port-success/40 text-xs transition-colors pointer-coarse:min-h-11 disabled:opacity-50"
               aria-label="Start Chief of Staff"
             >
               <Play size={10} aria-hidden="true" />
@@ -271,7 +275,8 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
               {isPaused ? (
                 <button
                   onClick={onResume}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-port-success/20 hover:bg-port-success/30 text-port-success rounded border border-port-success/40 text-xs transition-colors"
+                  disabled={Boolean(pendingAction)}
+                  className="flex items-center gap-2 px-3 py-1.5 bg-port-success/20 hover:bg-port-success/30 text-port-success rounded border border-port-success/40 text-xs transition-colors disabled:opacity-50"
                   aria-label="Resume Chief of Staff"
                 >
                   <Play size={12} aria-hidden="true" />
@@ -280,7 +285,8 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
               ) : (
                 <button
                   onClick={onPause}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-port-warning/20 hover:bg-port-warning/30 text-port-warning rounded border border-port-warning/40 text-xs transition-colors"
+                  disabled={Boolean(pendingAction)}
+                  className="flex items-center gap-2 px-3 py-1.5 bg-port-warning/20 hover:bg-port-warning/30 text-port-warning rounded border border-port-warning/40 text-xs transition-colors disabled:opacity-50"
                   aria-label="Pause Chief of Staff"
                 >
                   <Pause size={12} aria-hidden="true" />
@@ -289,7 +295,8 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
               )}
               <button
                 onClick={onStop}
-                className="flex items-center gap-2 px-3 py-1.5 bg-port-error/20 hover:bg-port-error/30 text-port-error rounded border border-port-error/40 text-xs transition-colors"
+                disabled={Boolean(pendingAction)}
+                className="flex items-center gap-2 px-3 py-1.5 bg-port-error/20 hover:bg-port-error/30 text-port-error rounded border border-port-error/40 text-xs transition-colors disabled:opacity-50"
                 aria-label="Stop Chief of Staff"
               >
                 <Square size={12} aria-hidden="true" />
@@ -299,7 +306,8 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
           ) : (
             <button
               onClick={onStart}
-              className="flex items-center gap-2 px-3 py-1.5 bg-port-success/20 hover:bg-port-success/30 text-port-success rounded border border-port-success/40 text-xs transition-colors"
+              disabled={Boolean(pendingAction)}
+              className="flex items-center gap-2 px-3 py-1.5 bg-port-success/20 hover:bg-port-success/30 text-port-success rounded border border-port-success/40 text-xs transition-colors disabled:opacity-50"
               aria-label="Start Chief of Staff"
             >
               <Play size={12} aria-hidden="true" />

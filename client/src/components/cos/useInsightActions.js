@@ -4,6 +4,7 @@
  * Shared by the Tasks tab banner and the dashboard's Decisions panel so both surfaces approve, unblock and reconcile through one path and report the same toasts.
  */
 import { useState } from 'react';
+import useSingleFlight from '../../hooks/useSingleFlight';
 import toast from '../ui/Toast';
 import { approveCosTask, triggerCosOnDemandTask, updateCosTask } from '../../services/apiAgents.js';
 import { recoverSpace } from '../../services/apiSystem.js';
@@ -16,6 +17,8 @@ export default function useInsightActions({ onTaskUnblocked, onRefresh } = {}) {
   // it settles first.
   const [approving, setApproving] = useState({});
   const isApproving = (taskId) => Boolean(approving[taskId]);
+  const [unblocking, setUnblocking] = useState(() => new Set());
+  const isUnblocking = (taskId) => unblocking.has(taskId);
   // Per-app, not one id: several apps can be queued from the same card, and a
   // single in-flight id would clear the first app's finish over a second app's
   // still-pending request and re-enable its button mid-flight.
@@ -76,20 +79,29 @@ export default function useInsightActions({ onTaskUnblocked, onRefresh } = {}) {
     toast.success(`Queued branch-reconcile for ${app.appName}`);
   };
 
-  const unblockTask = async (taskId, taskType) => {
-    const result = await updateCosTask(taskId, { status: 'pending', type: taskType }, { silent: true }).catch(err => {
-      toast.error(err.message);
-      return null;
-    });
-    if (!result) return;
-    toast.success('Task unblocked and moved to pending');
-    // Update the parent-owned queue and insight snapshot before starting the
-    // slower full refresh. That keeps the insight and the task list honest
-    // while the refresh is in flight; the parent also guards the refresh from
-    // writing an older pre-unblock snapshot over this state.
-    onTaskUnblocked?.(taskId);
-    onRefresh?.();
-  };
+  const unblockTask = useSingleFlight(async (taskId, taskType) => {
+    setUnblocking(prev => new Set(prev).add(taskId));
+    try {
+      const result = await updateCosTask(taskId, { status: 'pending', type: taskType }, { silent: true }).catch(err => {
+        toast.error(err.message);
+        return null;
+      });
+      if (!result) return;
+      toast.success('Task unblocked and moved to pending');
+      // Update the parent-owned queue and insight snapshot before starting the
+      // slower full refresh. That keeps the insight and the task list honest
+      // while the refresh is in flight; the parent also guards the refresh from
+      // writing an older pre-unblock snapshot over this state.
+      onTaskUnblocked?.(taskId);
+      onRefresh?.();
+    } finally {
+      setUnblocking(prev => {
+        const next = new Set(prev);
+        next.delete(taskId);
+        return next;
+      });
+    }
+  }, taskId => taskId);
 
-  return { isApproving, reconcileButton, recoverButton, approveTask, runReconcile, runRecovery, unblockTask };
+  return { isApproving, isUnblocking, reconcileButton, recoverButton, approveTask, runReconcile, runRecovery, unblockTask };
 }

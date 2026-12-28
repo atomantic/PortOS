@@ -92,18 +92,25 @@ describe('TerminalCoSPanel daemon status', () => {
 // at once; queries are scoped by visible text (`pause` vs `./pause`) to pick
 // the variant under test.
 describe('TerminalCoSPanel pause/resume controls', () => {
-  const renderControls = ({ running, paused, onPause = vi.fn(), onResume = vi.fn(), onStop = vi.fn() }) => ({
+  const renderControls = ({ running, paused, pendingAction, onPause = vi.fn(), onResume = vi.fn(), onStop = vi.fn() }) => ({
     onPause,
     onResume,
     onStop,
     ...render(
       <TerminalCoSPanel state="sleeping" speaking={false} statusMessage="" eventLogs={[]}
         running={running} paused={paused} onStart={() => {}} onStop={onStop}
-        onPause={onPause} onResume={onResume} stats={{}} />
+        onPause={onPause} onResume={onResume} pendingAction={pendingAction} stats={{}} />
     ),
   });
   const variant = (name, text) => screen.getAllByRole('button', { name })
     .find((b) => b.textContent.trim() === text);
+
+  it('disables daemon controls in both layouts while an action is pending', () => {
+    renderControls({ running: true, paused: false, pendingAction: 'stop' });
+    const buttons = screen.getAllByRole('button', { name: /^(Pause|Stop) Chief of Staff$/ });
+    expect(buttons).toHaveLength(4);
+    for (const button of buttons) expect(button).toBeDisabled();
+  });
 
   it('renders a pause control beside stop in both mobile and desktop views while running', async () => {
     const user = userEvent.setup();

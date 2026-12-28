@@ -88,13 +88,13 @@ export const INSIGHT_PRIORITY_STYLES = {
   low: {
     bg: 'bg-port-card',
     border: 'border-port-border',
-    iconColor: 'text-gray-400',
+    iconColor: 'text-port-text-muted',
     pulse: false
   },
   info: {
     bg: 'bg-port-card/50',
     border: 'border-port-border/50',
-    iconColor: 'text-gray-500',
+    iconColor: 'text-port-text-subtle',
     pulse: false
   }
 };
@@ -110,7 +110,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
   const [dismissed, setDismissed] = useState([]);
   const [expanded, setExpanded] = useState({});
   const navigate = useNavigate();
-  const { isApproving, reconcileButton, recoverButton, runRecovery, approveTask: handleApproveTask, runReconcile: handleRunReconcile, unblockTask: handleUnblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
+  const { isApproving, isUnblocking, reconcileButton, recoverButton, runRecovery, approveTask: handleApproveTask, runReconcile: handleRunReconcile, unblockTask: handleUnblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
 
   const handleDismiss = (type) => {
     setDismissed(prev => [...prev, type]);
@@ -188,7 +188,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
         {/* Content */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-medium text-white text-sm">
+            <span className="font-medium text-port-text text-sm">
               {primaryInsight.title}
             </span>
             {primaryInsight.priority === 'critical' && (
@@ -201,7 +201,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
             ) : <ProvenanceChip {...insightProvenance(primaryInsight.type)} />}
           </div>
           {primaryInsight.description && !isExpanded && (
-            <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">
+            <p className="text-xs text-port-text-muted mt-0.5 line-clamp-1">
               {primaryInsight.description}
             </p>
           )}
@@ -220,17 +220,18 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
           {hasBlockedTasks && isExpanded && (
             <div className="mt-2 space-y-1.5">
               {primaryInsight.tasks.map(task => (
-                <div key={task.id} className="flex items-center gap-2 bg-black/20 rounded px-2 py-1.5">
-                  <span className="flex-1 text-xs text-gray-300 truncate" title={task.description}>
+                <div key={task.id} className="flex items-center gap-2 bg-port-bg/20 rounded px-2 py-1.5">
+                  <span className="flex-1 text-xs text-port-text truncate" title={task.description}>
                     {task.description}
                   </span>
                   <button
                     onClick={() => handleUnblockTask(task.id, task.taskType)}
-                    className="flex items-center gap-1 px-2 py-1 text-xs font-medium bg-port-success/20 hover:bg-port-success/30 text-port-success rounded transition-colors shrink-0 min-h-[28px] pointer-coarse:min-h-11 pointer-coarse:px-3"
+                    disabled={isUnblocking(task.id)}
+                    className="flex items-center gap-1 px-2 py-1 text-xs font-medium bg-port-success/20 hover:bg-port-success/30 text-port-success rounded transition-colors shrink-0 min-h-[28px] pointer-coarse:min-h-11 pointer-coarse:px-3 disabled:opacity-50"
                     title="Unblock and move to pending"
                   >
                     <Unlock size={11} />
-                    Unblock
+                    {isUnblocking(task.id) ? 'Unblocking…' : 'Unblock'}
                   </button>
                 </div>
               ))}
@@ -244,13 +245,13 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
               {leftoverApps.map(app => (
                 <div
                   key={app.appId}
-                  className="flex flex-wrap items-center gap-x-2 gap-y-1 bg-black/20 rounded px-2 py-1.5"
+                  className="flex flex-wrap items-center gap-x-2 gap-y-1 bg-port-bg/20 rounded px-2 py-1.5"
                   title={app.branches?.length ? `Leftover branches: ${app.branches.join(', ')}` : undefined}
                 >
-                  <GitBranch size={11} className="shrink-0 text-gray-500" />
-                  <span className="text-xs text-gray-300 truncate">{app.appName}</span>
-                  <span className="text-xs text-gray-500 shrink-0">{formatBranchSummary(app)}</span>
-                  <span className="flex-1 text-xs text-gray-600 truncate text-right">
+                  <GitBranch size={11} className="shrink-0 text-port-text-subtle" />
+                  <span className="text-xs text-port-text truncate">{app.appName}</span>
+                  <span className="text-xs text-port-text-subtle shrink-0">{formatBranchSummary(app)}</span>
+                  <span className="flex-1 text-xs text-port-text-subtle truncate text-right">
                     last run {timeAgo(app.lastUserReconcileAt)}
                   </span>
                   <button
@@ -267,7 +268,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
               {primaryInsight.action?.route && (
                 <button
                   onClick={() => navigate(primaryInsight.action.route)}
-                  className="text-xs text-gray-500 hover:text-gray-300 underline"
+                  className="text-xs text-port-text-subtle hover:text-port-text underline"
                 >
                   Open the branch-reconcile schedule
                 </button>
@@ -277,7 +278,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
 
           {/* Additional insights indicator */}
           {remainingCount > 0 && (
-            <div className="flex items-center gap-1 mt-1.5 text-xs text-gray-500">
+            <div className="flex items-center gap-1 mt-1.5 text-xs text-port-text-subtle">
               <Zap size={10} />
               <span>+{remainingCount} more action{remainingCount > 1 ? 's' : ''} available</span>
             </div>
@@ -292,7 +293,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
               onClick={() => handleAction(primaryInsight)}
               aria-expanded={expandsInPlace ? Boolean(isExpanded) : undefined}
               disabled={primaryButton.disabled}
-              className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-white/10 hover:bg-white/20 text-white rounded transition-colors min-h-[32px] pointer-coarse:min-h-11 pointer-coarse:px-3 disabled:opacity-50"
+              className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-port-text/10 hover:bg-port-text/20 text-port-text rounded transition-colors min-h-[32px] pointer-coarse:min-h-11 pointer-coarse:px-3 disabled:opacity-50"
             >
               {primaryButton.label}
               {expandsInPlace
@@ -303,7 +304,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
           )}
           <button
             onClick={() => handleDismiss(primaryInsight.type)}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1.5 text-gray-500 hover:text-gray-300 hover:bg-white/5 rounded transition-colors"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center p-1.5 text-port-text-subtle hover:text-port-text hover:bg-port-text/5 rounded transition-colors"
             title="Dismiss" aria-label="Dismiss"
           >
             <X size={14} />

@@ -10,21 +10,22 @@ const ICON_SIZE = {
 };
 
 export function CosDaemonControls({ cos, className = '' }) {
-  const { status, handleStart, handleStop, handlePause, handleResume } = cos;
+  const { status, pendingAction, handleStart, handleStop, handlePause, handleResume } = cos;
   return (
     <div role="group" aria-label="Chief of Staff controls" className={`grid gap-1.5 ${status?.running ? 'grid-cols-2' : 'grid-cols-1'} ${className}`}>
-      <QueueControls status={status} onStart={handleStart} onStop={handleStop} onPause={handlePause} onResume={handleResume} />
+      <QueueControls status={status} disabled={Boolean(pendingAction)} onStart={handleStart} onStop={handleStop} onPause={handlePause} onResume={handleResume} />
     </div>
   );
 }
 
-function QueueControls({ status, onStart, onStop, onPause, onResume }) {
+function QueueControls({ status, disabled, onStart, onStop, onPause, onResume }) {
   if (!status?.running) {
     return (
       <button
         type="button"
         onClick={onStart}
-        className="bg-port-success/20 hover:bg-port-success/30 text-port-success border border-port-success/30 rounded px-2 py-1.5 flex items-center gap-2 transition-colors min-h-[52px] min-w-0"
+        disabled={disabled}
+        className="bg-port-success/20 hover:bg-port-success/30 text-port-success border border-port-success/30 rounded px-2 py-1.5 flex items-center gap-2 transition-colors disabled:opacity-50 min-h-[52px] min-w-0"
         aria-label="Start Chief of Staff agent"
       >
         <Play size={16} className="shrink-0" aria-hidden="true" />
@@ -40,7 +41,8 @@ function QueueControls({ status, onStart, onStop, onPause, onResume }) {
       <button
         type="button"
         onClick={status.paused ? onResume : onPause}
-        className={`border rounded px-2 py-1.5 flex items-center gap-2 transition-colors min-h-[52px] min-w-0 ${
+        disabled={disabled}
+        className={`border rounded px-2 py-1.5 flex items-center gap-2 transition-colors disabled:opacity-50 min-h-[52px] min-w-0 ${
           status.paused
             ? 'bg-port-success/20 hover:bg-port-success/30 text-port-success border-port-success/30'
             : 'bg-port-warning/20 hover:bg-port-warning/30 text-port-warning border-port-warning/30'
@@ -61,7 +63,8 @@ function QueueControls({ status, onStart, onStop, onPause, onResume }) {
       <button
         type="button"
         onClick={onStop}
-        className="bg-port-error/20 hover:bg-port-error/30 text-port-error border border-port-error/30 rounded px-2 py-1.5 flex items-center gap-2 transition-colors min-h-[52px] min-w-0"
+        disabled={disabled}
+        className="bg-port-error/20 hover:bg-port-error/30 text-port-error border border-port-error/30 rounded px-2 py-1.5 flex items-center gap-2 transition-colors disabled:opacity-50 min-h-[52px] min-w-0"
         aria-label="Stop Chief of Staff agent"
       >
         <Square size={16} className="shrink-0" aria-hidden="true" />
