@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 const mocks = vi.hoisted(() => ({
@@ -10,8 +10,8 @@ const mocks = vi.hoisted(() => ({
   socketEmit: vi.fn(),
   handsetProps: null,
   library: null,
+  runtime: { data: { supported: false }, error: null, updateData: vi.fn(), refetch: vi.fn() },
   patchChannel: vi.fn(),
-  listHumanoids: vi.fn(),
 }));
 
 vi.mock('../../services/socket', () => ({
@@ -31,10 +31,9 @@ vi.mock('../../services/voiceRealtime', () => ({
   startRealtimeCall: mocks.startRealtimeCall,
 }));
 vi.mock('./useAvatarRuntime', () => ({
-  useAvatarRuntime: () => ({ data: { supported: false }, error: null, updateData: vi.fn(), refetch: vi.fn() }),
+  useAvatarRuntime: () => mocks.runtime,
 }));
 vi.mock('../../services/apiVoiceAvatar', () => ({ patchAvatarChannel: mocks.patchChannel }));
-vi.mock('../../services/apiHumanoidAvatars', () => ({ listHumanoidAvatars: mocks.listHumanoids }));
 vi.mock('./useAvatarLibrary', async (original) => ({
   ...(await original()),
   useAvatarLibrary: () => mocks.library,
@@ -56,7 +55,15 @@ vi.mock('./ChannelBrainPicker', () => ({
   default: () => <div data-testid="channel-brain-picker" />,
 }));
 vi.mock('./AvatarChannelsPanel', () => ({
-  default: ({ tuneRequest }) => <div data-testid="avatar-channels-panel" data-tune={tuneRequest?.index} />,
+  default: ({ tuneRequest, appearanceRequest }) => (
+    <div
+      data-testid="avatar-channels-panel"
+      data-tune={tuneRequest?.index}
+      data-appearance-index={appearanceRequest?.index}
+      data-appearance-prompt={appearanceRequest ? String(Boolean(appearanceRequest.needsRigPrompt)) : undefined}
+      data-appearance-error={appearanceRequest?.rigError || undefined}
+    />
+  ),
 }));
 
 import VoiceCallConsole from './VoiceCallConsole';
@@ -96,6 +103,7 @@ describe('VoiceCallConsole', () => {
     vi.clearAllMocks();
     window.localStorage.clear();
     mocks.library = { data: { channels: [], active: 0 }, updateData: vi.fn(), refetch: vi.fn() };
+    mocks.runtime = { data: { supported: false }, error: null, updateData: vi.fn(), refetch: vi.fn() };
   });
 
   it('opens the requested channel for tuning from the avatar editor', async () => {
@@ -148,19 +156,73 @@ describe('VoiceCallConsole', () => {
     expect(screen.getByRole('button', { name: 'Still portrait', pressed: true })).toBeEnabled();
   });
 
-  it('leaves a still feed selected after a failed rig check and offers a replacement', async () => {
+  it('renders canonical renderer labels in order and derives Video feed chip status from the shared helper', () => {
+    mocks.library.data = { active: 0, channels: [{ label: 'Alpha', renderer: 'auto' }] };
+    const { rerender } = renderConsole();
+
+    const group = screen.getByRole('group', { name: 'Video source' });
+    const labels = within(group).getAllByRole('button').map((button) => button.textContent);
+    expect(labels).toEqual(['Automatic', 'Still portrait', '3D avatar']);
+    expect(screen.getByRole('button', { name: /Video feed/ })).toHaveTextContent('Automatic');
+
+    mocks.runtime = { data: { supported: true, phase: 'running' }, error: null, updateData: vi.fn(), refetch: vi.fn() };
+    rerender(consoleWith());
+    expect(screen.getByRole('button', { name: /Video feed/ })).toHaveTextContent('Automatic · Live');
+
+    mocks.library.data = { active: 0, channels: [{ label: 'Alpha', renderer: 'still' }] };
+    rerender(consoleWith());
+    expect(screen.getByRole('button', { name: /Video feed/ })).toHaveTextContent('Still portrait');
+
+    mocks.library.data = { active: 0, channels: [{ label: 'Alpha', renderer: 'rigged', rig: { humanoidAvatarId: 'h1', humanoidName: 'Nova' } }] };
+    rerender(consoleWith());
+    expect(screen.getByRole('button', { name: /Video feed/ })).toHaveTextContent('3D avatar');
+
+    mocks.library.data = { active: 0, channels: [{ label: 'Alpha', renderer: 'rigged', rig: { humanoidAvatarId: 'h1', unavailable: true } }] };
+    rerender(consoleWith());
+    expect(screen.getByRole('button', { name: /Video feed/ })).toHaveTextContent('3D unavailable');
+  });
+
+  it('opens Channel Appearance with a rig prompt when selecting 3D avatar without a saved rig', async () => {
+    mocks.library.data = { active: 1, channels: [{ label: 'A' }, { label: 'B', renderer: 'auto' }] };
+    renderConsole();
+
+    fireEvent.click(screen.getByRole('button', { name: '3D avatar' }));
+
+    const panel = await screen.findByTestId('avatar-channels-panel');
+    expect(panel).toHaveAttribute('data-appearance-index', '1');
+    expect(panel).toHaveAttribute('data-appearance-prompt', 'true');
+    expect(mocks.patchChannel).not.toHaveBeenCalled();
+  });
+
+  it('hands off to Channel Appearance with a rig prompt after a failed rig check', async () => {
     mocks.library.data = { active: 0, channels: [{ renderer: 'still', rig: { mediaKey: 'avatar.glb' } }] };
     mocks.patchChannel.mockRejectedValueOnce(new Error('OpenXR targets missing'));
-    mocks.listHumanoids.mockResolvedValue({ avatars: [] });
     renderConsole();
-    fireEvent.click(screen.getByRole('button', { name: '3D lip sync' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('facial animation shapes');
-    expect(await screen.findByText(/No saved humanoids yet/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Create or import' })).toHaveAttribute('href', '/3d/avatars?channel=1');
-    expect(screen.getByRole('button', { name: 'Still portrait', pressed: true })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '3D avatar' }));
+
+    const panel = await screen.findByTestId('avatar-channels-panel');
+    expect(panel).toHaveAttribute('data-appearance-index', '0');
+    expect(panel).toHaveAttribute('data-appearance-prompt', 'true');
+    expect(panel).toHaveAttribute('data-appearance-error', expect.stringContaining('facial animation shapes'));
     expect(mocks.library.updateData).not.toHaveBeenCalled();
+  });
+
+  it('opens Channel Appearance from Change model without forcing the missing-rig prompt and clears stale handoff on tab switch', async () => {
+    mocks.library.data = { active: 0, channels: [{ renderer: 'rigged', rig: { humanoidAvatarId: 'h1', humanoidName: 'Nova' } }] };
+    renderConsole();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change model' }));
+
+    const panel = await screen.findByTestId('avatar-channels-panel');
+    expect(panel).toHaveAttribute('data-appearance-index', '0');
+    expect(panel).toHaveAttribute('data-appearance-prompt', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: /Video feed/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Channels/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId('avatar-channels-panel')).not.toHaveAttribute('data-appearance-index');
+    });
   });
 
   it('leaves a reader who scrolled back in the log where they are while words arrive, until they send something (#26052)', () => {
