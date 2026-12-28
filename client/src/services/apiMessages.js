@@ -104,13 +104,13 @@ export const removeImessageBlocklist = (handle, options = {}) =>
   request(`/imessage/blocklist/${encodeURIComponent(handle)}`, { method: 'DELETE', ...options });
 
 // Feeds - RSS/Atom Feed Ingestion
-export const getFeeds = () => request('/feeds');
+export const getFeeds = (options = {}) => request('/feeds', options);
 export const getFeedStats = (options = {}) => request('/feeds/stats', options);
-export const getFeedItems = ({ feedId, unreadOnly } = {}) => {
+export const getFeedItems = ({ feedId, unreadOnly } = {}, options = {}) => {
   const params = new URLSearchParams();
   if (feedId) params.set('feedId', feedId);
   if (unreadOnly) params.set('unreadOnly', 'true');
-  return request(`/feeds/items?${params}`);
+  return request(`/feeds/items?${params}`, options);
 };
 export const addFeed = (url) => request('/feeds', {
   method: 'POST',

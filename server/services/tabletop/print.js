@@ -14,6 +14,6 @@ import { requireTabletopGame } from './records.js';
 export async function buildTabletopPrintPdf(id, { approvedOnly = false, rulebook = true, ...options } = {}) {
   const game = await requireTabletopGame(id);
   const result = await buildPrintSheetPdf({ ...options, ...tabletopPrintDescription(game, { approvedOnly, rulebook }) });
-  console.log(`🖨️ tabletop print sheet "${game.name}": ${result.pages} pages${result.missingArt.length ? `, ${result.missingArt.length} without art` : ''}`);
+  console.log(`🖨️ tabletop print sheet ${game.id}: ${result.pages} pages${result.missingArt.length ? `, ${result.missingArt.length} without art` : ''}`);
   return { ...result, filename: `${slugifyForFilename(game.name) || 'game'}-print.pdf` };
 }

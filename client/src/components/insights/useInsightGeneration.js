@@ -7,6 +7,7 @@ function generationFailureMessage(reason) {
     case 'not_computed': return 'Compute a goal scorecard before generating its narrative.';
     case 'no_activity': return 'There is no tracked activity for this scorecard.';
     case 'generation_failed': return 'The AI provider did not generate a scorecard narrative.';
+    case 'goals_changed': return 'A goal was removed while generating. Try again.';
     case 'week_changed': return 'The scorecard advanced to a newer week while generating. Try again for the current week.';
     default: return reason;
   }

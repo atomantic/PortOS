@@ -130,7 +130,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/feature-agents': 'operator',
   '/api/feature-priorities': 'open',
   '/api/federation/media/v1': 'operator',
-  '/api/feeds': 'open',
+  // Subscriptions hold full feed addresses (which can carry a token), and the articles and read state (#27449).
+  '/api/feeds': 'operator',
   '/api/film-styles': 'open',
   '/api/games': 'open',
   '/api/git': 'operator',
@@ -213,7 +214,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/provider-fallbacks': 'open',
   '/api/providers': 'open',
   '/api/providers/comparison': 'open',
-  '/api/rapid-reader': 'open',
+  // Saved texts are private documents the user pasted or fetched, and their titles and sources (#27449).
+  '/api/rapid-reader': 'operator',
   '/api/remote-desktop': 'operator',
   // Review queues, pending message drafts and migration diagnostics (#23349).
   '/api/review': 'operator',

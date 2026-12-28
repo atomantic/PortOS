@@ -291,7 +291,7 @@ export async function createLoop({ prompt, interval, name, cwd, providerId, time
   armLoop(loop);
 
   loopEvents.emit('created', { loop });
-  console.log(`🔄 Loop ${id} created: "${loop.name}" every ${formatInterval(intervalMs)}`);
+  console.log(`🔄 Loop ${id} created every ${formatInterval(intervalMs)}`);
   if (runImmediately) runNow(id);
 
   return loop;

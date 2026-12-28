@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/pro
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { MAX_TWIN_CONTENT_CHARS } from '../lib/digitalTwin/inputLimits.js';
-import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { mockPathsDataRoot, savedRunSources, seedRuns } from '../lib/mockPathsDataRoot.js';
 
 // taste-questionnaire binds PATHS.digitalTwin at module load; makePathsProxy
 // re-roots it (and every other data/-rooted member) into the temp tree so tests
@@ -1115,5 +1115,32 @@ describe('editing a saved answer (#26666)', () => {
     callProviderAISimple.mockResolvedValue({ text: 'New summary' });
     await taste.generateSectionSummary('movies');
     expect((await movies()).summaryOutdated).toBe(false);
+  });
+});
+
+describe('saved AI runs of a reset taste section', () => {
+  const runsDir = join(tempRoot, 'runs');
+  const seed = () => seedRuns(runsDir, ['taste-summary', 'taste-deep-question', 'digital-twin']);
+
+  it('purges the runs that quote taste answers', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    seed();
+    await taste.resetSection('food');
+    expect(savedRunSources(runsDir)).toEqual(['digital-twin']);
+  });
+
+  it('purges for a reset from another machine, and not for synced answers', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    const { applyDigitalTwinRemote } = await import('./digitalTwin/digital-twin-sync.js');
+    const later = () => new Date(Date.now() + 60_000).toISOString();
+    const section = (extra) => ({ taste: { sections: { music: { status: 'pending', responses: [], summary: null, ...extra } } } });
+    await taste.resetSection('music');
+    seed();
+
+    await applyDigitalTwinRemote(section({ responses: [{ questionId: 'music-core-1', answer: 'made-up answer', answeredAt: later() }] }));
+    expect(savedRunSources(runsDir)).toHaveLength(3);
+
+    await applyDigitalTwinRemote(section({ resetAt: new Date(Date.now() + 120_000).toISOString() }));
+    expect(savedRunSources(runsDir)).toEqual(['digital-twin']);
   });
 });

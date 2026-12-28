@@ -38,7 +38,7 @@
  * target the default re-rooting wouldn't produce — it merges last.
  */
 
-import { appendFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
 
@@ -458,4 +458,20 @@ export function mockPathsDataRoot({
     },
     cleanup: () => rmSync(tempRoot, { recursive: true, force: true }),
   };
+}
+
+/** Replace the saved AI runs under `runsPath` with one per source, for suites that test which runs a delete purges. */
+export function seedRuns(runsPath, sources) {
+  rmSync(runsPath, { recursive: true, force: true });
+  sources.forEach((source, i) => {
+    mkdirSync(join(runsPath, `run-${i}`), { recursive: true });
+    writeFileSync(join(runsPath, `run-${i}`, 'metadata.json'), JSON.stringify({ source }));
+  });
+}
+
+/** The sources of the runs still saved under `runsPath`, sorted. */
+export function savedRunSources(runsPath) {
+  return readdirSync(runsPath)
+    .map((id) => JSON.parse(readFileSync(join(runsPath, id, 'metadata.json'), 'utf8')).source)
+    .sort();
 }

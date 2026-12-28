@@ -337,6 +337,10 @@ export function uploadBody(data, filename) {
   return JSON.stringify({ data, ...(filename ? { filename } : {}) });
 }
 
+// A password-free install refuses an operator-only read from another device
+// (HOST_CONTROL_FORBIDDEN). Callers that show it inline pass `hostControlOptional`.
+export const isHostControlRefusal = (err) => err?.code === 'HOST_CONTROL_FORBIDDEN';
+
 export function isServerUnreachable(err) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
   if (!err) return false;

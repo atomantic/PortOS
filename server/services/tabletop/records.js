@@ -211,7 +211,7 @@ export async function createTabletopGame({ name, pitch = '', format = TABLETOP_F
   });
   await writeRaw(game.id, game);
   emitToOperators('tabletop:changed', { id: game.id });
-  console.log(`🎲 tabletop ${game.format} game created "${game.name}" (${game.id})`);
+  console.log(`🎲 tabletop ${game.format} game created (${game.id})`);
   return game;
 }
 

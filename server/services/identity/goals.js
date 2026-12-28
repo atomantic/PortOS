@@ -441,8 +441,10 @@ export async function deleteGoal(goalId) {
     goals.updatedAt = now;
     return true;
   });
-  // Outside the goals write queue: sweeping Ask history must not stall goal edits.
+  // Outside the goals write queue: sweeping copies and Ask history must not stall goal edits.
   if (deleted) {
+    const { forgetGoalCopies } = await import('../goalCopies.js');
+    await forgetGoalCopies([goalId]);
     const { eraseSourceIds } = await import('../askConversations.js');
     await eraseSourceIds([askSourceId('goal', goalId)]);
   }

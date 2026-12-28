@@ -194,3 +194,26 @@ describe('video download listing and progress stream (#23737)', () => {
     await expectRemoteRefusal(await videoMounts(), ['get', '/api/devtools/video-download/job-1/events', undefined, attachDownloadSseClient]);
   });
 });
+
+// Saved texts and feed subscriptions are operator reads (#27449). The stand-ins
+// keep the gate's decision on method and path, which is all these mounts need.
+describe('rapid reader shelf and feed reads behind the host-control gate (#27449)', () => {
+  const readMounts = [
+    ['/api/rapid-reader', stub('/accelerando', '/library', '/library/:id')],
+    ['/api/feeds', stub('/', '/items', '/stats')],
+  ];
+  const readPaths = [
+    '/api/rapid-reader/accelerando', '/api/rapid-reader/library', '/api/rapid-reader/library/example',
+    '/api/feeds', '/api/feeds/items', '/api/feeds/stats',
+  ];
+
+  it.each(readPaths)('refuses remote password-free GET %s', async (path) => {
+    await expectRemoteRefusal(readMounts, ['get', path, undefined, effect]);
+  });
+
+  it('serves the same reads to a local caller and a delegated agent session', async () => {
+    await expectAuthorizedWorkflows({
+      auth, mounts: readMounts, workflows: readPaths.map((path) => ['get', path, undefined, effect, 200]),
+    });
+  });
+});

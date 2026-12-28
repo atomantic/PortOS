@@ -50,7 +50,8 @@ const HEALTH_CHECK_DELAY_MS = 2500;
 // one.
 const OPTIONAL_STREAMS = {
   tribeCare: () => getTribeCareSummary({ silent: true }),
-  feeds: () => getFeedStats({ silent: true }),
+  // Feeds are an operator read: a refused stream hides the widget without a toast on each dashboard load (#27449).
+  feeds: () => getFeedStats({ silent: true, hostControlOptional: true }),
   meatspaceLogging: () => getMeatspaceLoggingStats({ silent: true }),
   calendarAgenda: () => getCalendarAgenda({ silent: true }),
   brainOnThisDay: () => getBrainOnThisDay({ silent: true }),

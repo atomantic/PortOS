@@ -27,6 +27,11 @@ import {
   getRapidReaderLibraryEntry,
   listRapidReaderLibrary,
 } from '../services/apiRapidReader.js';
+import { isHostControlRefusal } from '../services/apiCore.js';
+
+// The shelf and Accelerando are operator reads (#27449). Pasted text is read in this tab and never fetched.
+const OPERATOR_REFUSED_NOTE = 'The shelf and Accelerando are available on the PortOS computer, or after you sign in. Pasted text still reads here.';
+const OPERATOR_OPTIONAL = { silent: true, hostControlOptional: true };
 
 const SAMPLE = `Speed reading is a collection of techniques used to scan text quickly while still understanding what you've read. Most people read in chunks of three or four words at a time, which slows them down. Rapid serial visual presentation flashes one word at a time at a fixed location, removing the need to move your eyes. With practice, comprehension stays intact at three to five hundred words per minute, and many readers can push past six hundred for familiar material.`;
 
@@ -52,6 +57,7 @@ export default function RapidReaderPage() {
   const [shelf, setShelf] = useState([]);
   const [shelfError, setShelfError] = useState('');
   const [shelfListError, setShelfListError] = useState('');
+  const [shelfRefused, setShelfRefused] = useState(false);
   const [shelfLoading, setShelfLoading] = useState(true);
   const [saveTitle, setSaveTitle] = useState('');
   const [url, setUrl] = useState('');
@@ -81,8 +87,12 @@ export default function RapidReaderPage() {
   }, [documentText, documentIdentity]);
 
   const loadShelf = useCallback(async () => {
-    setShelfLoading(true); setShelfListError('');
-    const entries = await listRapidReaderLibrary({ silent: true }).catch((error) => { setShelfListError(error?.message || 'Could not load shelf'); return null; });
+    setShelfLoading(true); setShelfListError(''); setShelfRefused(false);
+    const entries = await listRapidReaderLibrary(OPERATOR_OPTIONAL).catch((error) => {
+      if (isHostControlRefusal(error)) setShelfRefused(true);
+      else setShelfListError(error?.message || 'Could not load shelf');
+      return null;
+    });
     if (entries) setShelf(entries);
     setShelfLoading(false);
   }, []);
@@ -91,9 +101,13 @@ export default function RapidReaderPage() {
   const [loadBook, loadingBook] = useAsyncAction(async () => {
     setBookStatus('loading');
     setBookError('');
-    const book = await getAccelerandoBook({ silent: true }).catch((error) => {
-      setBookStatus('error');
-      setBookError(error?.message || 'Could not load Accelerando');
+    const book = await getAccelerandoBook(OPERATOR_OPTIONAL).catch((error) => {
+      if (isHostControlRefusal(error)) {
+        setBookStatus('refused');
+      } else {
+        setBookStatus('error');
+        setBookError(error?.message || 'Could not load Accelerando');
+      }
       return null;
     });
     if (!book) return null;
@@ -136,8 +150,11 @@ export default function RapidReaderPage() {
     if (!shelfId) return undefined;
     setShelfError('');
     let current = true;
-    getRapidReaderLibraryEntry(shelfId, { silent: true })
-      .catch((error) => { if (current) setShelfError(error?.message || 'Could not open shelf entry'); return null; })
+    getRapidReaderLibraryEntry(shelfId, OPERATOR_OPTIONAL)
+      .catch((error) => {
+        if (current) setShelfError(isHostControlRefusal(error) ? OPERATOR_REFUSED_NOTE : error?.message || 'Could not open shelf entry');
+        return null;
+      })
       .then((entry) => {
         const entryText = entry?.text?.trim();
         if (!current) return;
@@ -489,6 +506,9 @@ export default function RapidReaderPage() {
             {bookStatus === 'cached' && (
               <p role="status" className="text-xs text-green-400">Loaded from this instance's local cache.</p>
             )}
+            {bookStatus === 'refused' && (
+              <p role="status" className="text-xs text-gray-400">{OPERATOR_REFUSED_NOTE}</p>
+            )}
             {bookStatus === 'error' && (
               <p role="alert" className="text-xs text-red-400">{bookError}</p>
             )}
@@ -500,7 +520,7 @@ export default function RapidReaderPage() {
                 <h2 className="text-sm font-medium text-gray-200">Shelf</h2>
                 <p className="text-xs text-gray-400">Saved books stay on this machine and in its backups.</p>
               </div>
-              {!shelfListError && (
+              {!shelfListError && !shelfRefused && (
                 <button type="button" onClick={loadShelf} disabled={shelfLoading || !!deletingId || !!removedId} className="min-h-10 px-3 border border-port-border rounded-md text-xs text-port-accent hover:border-port-accent disabled:opacity-50">Refresh</button>
               )}
             </div>
@@ -511,7 +531,9 @@ export default function RapidReaderPage() {
               </div>
             )}
             {shelfError && <p role="alert" className="text-xs text-red-400">{shelfError}</p>}
-            {shelfLoading ? (
+            {shelfRefused ? (
+              <p role="status" className="text-xs text-gray-400">{OPERATOR_REFUSED_NOTE}</p>
+            ) : shelfLoading ? (
               <PageSkeleton header="none" label="Loading shelf" cards={2} sidebar={false} />
             ) : shelf.length === 0 ? !shelfListError && (
               <EmptyState

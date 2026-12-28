@@ -161,7 +161,7 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     const all = await loadAll();
     all.push(project);
     const persisted = await saveAll(all);
-    console.log(`${logEmoji} Created ${logLabel} project: ${id} (${input.name})`);
+    console.log(`${logEmoji} Created ${logLabel} project: ${id}`);
     return persisted[persisted.length - 1];
   }
 

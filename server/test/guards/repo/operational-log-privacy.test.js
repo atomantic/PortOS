@@ -132,7 +132,19 @@ const FORBIDDEN = {
   'server/services/scheduledHandlers/universeBibleImages.js': [/universeName/],
   'server/services/importer/importerAnalyze.js': [/SeriesName|series\??\.name/],
   'server/services/videoTimeline/local.js': [/project\.name/],
-  'server/services/pipeline/visualStageHelpers.js': [/character\??\.name/, /\.filename/]
+  'server/services/pipeline/visualStageHelpers.js': [/character\??\.name/, /\.filename/],
+  // Names the user typed: loop names fall back to the prompt, and the rest are creative-work or project names.
+  'server/services/loops.js': [/loop\.name/, /prompt/],
+  'server/services/projectDbStore.js': [/input\.name/],
+  'server/services/projectFileStore.js': [/input\.name/],
+  'server/services/universeCanon.js': [/removed\.name/],
+  'server/services/pipeline/perspectiveRewrite.js': [/pov\.name/],
+  'server/services/tabletop/records.js': [/game\.name/],
+  'server/services/tabletop/print.js': [/game\.name/],
+  'server/services/tabletop/render.js': [/game\.name/],
+  'server/services/musicVideo/coverArtShared.js': [/style\.name/],
+  'server/services/requestedCollectionHook.js': [/target\.name/],
+  'server/services/featureAgents.js': [/\.name\}/]
 };
 
 const instanceModules = trackedFiles(REPO_ROOT).filter(path => path.startsWith('server/services/instances/')
