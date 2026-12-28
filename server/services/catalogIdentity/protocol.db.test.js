@@ -225,4 +225,107 @@ describe.skipIf(!ready)('two owner persisted canonical identity protocol', () =>
     expect((await as(owners[1], () => protocol.advanceIdentity(receipt.id))).peerState).toBe('committed');
   });
 
+  it('applies only the reviewed plan: conflicts resolved, the same hash, and one consolidation per record', async () => {
+    const input = await pair();
+    const create = body => as(owners[1], () => protocol.createIdentity(body));
+    const open = await as(owners[1], () => protocol.previewIdentity({ ...input, fieldChoices: {} }));
+    expect(open.conflicts.map(conflict => conflict.path)).toContain('/payload/description');
+    await expect(create({ ...input, fieldChoices: {}, planHash: open.planHash })).rejects.toThrow('Resolve every');
+    await expect(create({ ...input, planHash: open.planHash })).rejects.toMatchObject({ code: 'CATALOG_IDENTITY_STALE' });
+    const receipt = await propose(input);
+    await expect(create({ ...input, fieldChoices: {}, planHash: receipt.planHash })).rejects.toThrow('same reviewed plan');
+    const second = { ...input, operationId: randomUUID() };
+    const secondPlan = await as(owners[1], () => protocol.previewIdentity(second));
+    await expect(create({ ...second, planHash: secondPlan.planHash })).rejects.toThrow('active consolidation');
+    await expect(as(owners[1], () => protocol.acceptIdentity(receipt.id, 'f'.repeat(64)))).rejects.toThrow('exact reviewed plan');
+
+    // A record already consolidated locally cannot also join a shared identity.
+    const merged = await pair();
+    const reviewed = await as(owners[1], () => protocol.previewIdentity(merged));
+    await sql(owners[1], `INSERT INTO catalog_ingredient_merges(id,source_id,survivor_id,before_state,after_fingerprint)
+      VALUES ($1,$2,$3,'{}'::jsonb,'fixture')`, [`merge-${merged.operationId}`, merged.sourceId, merged.survivorId]);
+    await expect(create({ ...merged, planHash: reviewed.planHash })).rejects.toThrow('active consolidation');
+
+    // The other owner edits after proposing: this owner's accept must not fence a stale plan.
+    const moved = await pair(); const stale = await propose(moved);
+    await sql(owners[1], 'UPDATE catalog_ingredients SET name=$2 WHERE id=$1', [moved.survivorId, 'Edited after review']);
+    await expect(as(owners[0], () => protocol.acceptIdentity(stale.id, stale.planHash))).rejects.toMatchObject({ code: 'CATALOG_IDENTITY_STALE' });
+  });
+
+  it('writes nothing until the other owner has reached the same step, and repeated taps do not move a receipt back', async () => {
+    const input = await pair(); const receipt = await propose(input);
+    const description = async () => (await sql(owners[1], 'SELECT payload FROM catalog_ingredients WHERE id=$1', [input.survivorId])).rows[0].payload.description;
+    const accept = owner => as(owner, () => protocol.acceptIdentity(receipt.id, receipt.planHash));
+    const advance = owner => as(owner, () => protocol.advanceIdentity(receipt.id));
+    await accept(owners[1]);
+    expect(await advance(owners[1])).toMatchObject({ state: 'prepared' });
+    expect(await description()).toBe('Performance canon');
+    await accept(owners[0]); await advance(owners[1]); await advance(owners[0]);
+    expect(await accept(owners[1])).toMatchObject({ state: 'committed', epoch: 1 });
+    await expect(as(owners[1], () => protocol.prepareIdentityRecovery(receipt.id, 'f'.repeat(64)))).rejects.toThrow('accepted plan');
+    await as(owners[1], () => protocol.prepareIdentityRecovery(receipt.id, receipt.planHash));
+    expect(await advance(owners[1])).toMatchObject({ state: 'recovery_prepared' });
+    expect(await description()).toBe('Original biography');
+    expect(await as(owners[1], () => protocol.prepareIdentityRecovery(receipt.id, receipt.planHash))).toMatchObject({ state: 'recovery_prepared' });
+  });
+
+  it('shows a receipt only to its two owners and pages the history of one ingredient', async () => {
+    const input = await pair(); const first = await propose(input);
+    await as(owners[1], () => protocol.abortIdentity(first.id));
+    await as(owners[0], () => protocol.advanceIdentity(first.id));
+    const second = await propose({ ...input, operationId: randomUUID() });
+    await propose(await pair());
+    await expect(as(owners[1], () => protocol.peerIdentityStatus(second.id, 'fixture-third')))
+      .rejects.toMatchObject({ code: 'CATALOG_IDENTITY_PEER_FORBIDDEN' });
+    const list = query => as(owners[1], () => protocol.listIdentityOperations({ ingredientId: input.sourceId, ...query }));
+    expect(await list({ limit: 1 })).toMatchObject({ items: [{ id: second.id }], nextOffset: 1 });
+    expect(await list({ limit: 1, offset: 1 })).toMatchObject({ items: [{ id: first.id }], nextOffset: null });
+  });
+
+  it('rejects signed-looking evidence that was altered or answers a different request', async () => {
+    const input = await pair();
+    const preview = () => as(owners[1], () => protocol.previewIdentity(input));
+    wireHook = response => { response.value.ingredients[0].name = 'Altered in transit'; };
+    await expect(preview()).rejects.toMatchObject({ code: 'CATALOG_IDENTITY_EVIDENCE_INVALID' });
+    // A correctly signed answer to an earlier or different request is a replay.
+    for (const replayed of [{ challenge: 'e'.repeat(64) }, { audience: 'fixture-third' }, { target: 'another-record' }]) {
+      wireHook = response => {
+        const { mac: _mac, version: _version, audience, ...evidence } = response;
+        Object.assign(response, transport.signEvidence({ ...configs[owners[1]], instanceId: audience }, evidence),
+          transport.signEvidence({ ...configs[owners[1]], instanceId: replayed.audience ?? audience }, { ...evidence, ...replayed }));
+      };
+      await expect(preview()).rejects.toMatchObject({ code: 'CATALOG_IDENTITY_EVIDENCE_INVALID' });
+    }
+  });
+
+  it('combines both owners’ fields without dropping any, and refuses records that must not be combined', async () => {
+    const input = await pair();
+    const edit = (owner, id, patch) => sql(owner, 'UPDATE catalog_ingredients SET payload = payload || $2::jsonb WHERE id=$1', [id, JSON.stringify(patch)]);
+    await edit(owners[0], input.sourceId, { role: 'Bassist', notes: '', secrets: ['Source secret'], referenceSheetImageRef: 'source-sheet.png',
+      wardrobes: [{ id: 'coat', name: 'Coat', description: 'Long' }] });
+    await edit(owners[1], input.survivorId, { notes: 'Survivor note', secrets: ['Survivor secret'],
+      wardrobes: [{ id: 'coat', name: 'Coat' }, { id: 'hat', name: 'Hat' }] });
+    const preview = () => as(owners[1], () => protocol.previewIdentity(input));
+    const { plan, conflicts } = await preview();
+    expect(conflicts).toEqual([]);
+    expect(plan.proposed.payload).toMatchObject({ role: 'Bassist', notes: 'Survivor note', secrets: ['Survivor secret', 'Source secret'],
+      wardrobes: [{ id: 'coat', name: 'Coat', description: 'Long' }, { id: 'hat', name: 'Hat' }] });
+    expect(plan.proposed.payload.aliases).toEqual(['Fixture musician']);
+    expect(plan.archivedMedia.map(row => [row.media_key, row.role])).toEqual(expect.arrayContaining([
+      ['source-sheet.png', 'sheet:standard'], [`${input.sourceId}.png`, 'archive:identity'], [`${input.survivorId}.png`, 'archive:identity'],
+    ]));
+
+    // A union past a field's cap would silently drop values on save.
+    await edit(owners[0], input.sourceId, { secrets: Array.from({ length: 12 }, (_, i) => `source ${i}`) });
+    await edit(owners[1], input.survivorId, { secrets: Array.from({ length: 12 }, (_, i) => `survivor ${i}`) });
+    await expect(preview()).rejects.toThrow('capacity');
+
+    const refused = async (change, message) => {
+      const other = await pair(); await change(other);
+      await expect(as(owners[1], () => protocol.previewIdentity(other))).rejects.toThrow(message);
+    };
+    await refused(other => edit(owners[1], other.survivorId, { locked: true }), 'unlocked');
+    await refused(other => sql(owners[1], "UPDATE catalog_ingredients SET type='object' WHERE id=$1", [other.survivorId]), 'same-type');
+    await refused(other => sql(owners[1], 'UPDATE catalog_ingredients SET deleted=true WHERE id=$1', [other.survivorId]), 'be live');
+  });
 });

@@ -67,7 +67,7 @@ const { BIBLE_LIMITS } = await import('../lib/story/storyBible.js');
 const catalogDB = await import('../services/catalog/catalogDB.js');
 const { createUniverse, getUniverse, updateUniverse } = await import('../services/universeBuilder.js');
 const { getUniverseMutationEpoch } = await import('../services/universeBuilder/store.js');
-const { setPrimitiveOwner } = await import('../services/catalog/catalogPrimitives.js');
+const { setPrimitiveOwner, moveUniversePrimitives } = await import('../services/catalog/catalogPrimitives.js');
 const { promoteUniverseCanon } = await import('../scripts/migrateBibleToCatalog.js');
 const { up: forkCanonMigration } = await import('../scripts/db-migrations/043-fork-canon-membership.js');
 const catalogRouter = (await import('./catalog.js')).default;
@@ -691,5 +691,87 @@ describe.skipIf(!runDb)('POST /api/catalog/ingredients/:id/fork canon membership
     expect(await liveUniverseRefs(removed.id)).toEqual(['owner']);
     await withTransaction(forkCanonMigration);
     expect((await getUniverse(universe.id)).characters.filter((entry) => entry.ingredientId === ownerOnly.id)).toHaveLength(1);
+  });
+});
+
+describe.skipIf(!runDb)('catalog universe membership rules', () => {
+  const linkPath = (id) => `/api/catalog/ingredients/${id}/link`;
+  const canonOf = async (universeId, id) => (await getUniverse(universeId)).characters.filter((entry) => entry.ingredientId === id);
+
+  it('keeps a plain reference out of canon, drops removed memberships, and needs an owner before adding', async () => {
+    const universe = await makeUniverse();
+    const hero = await createInUniverse(universe.id, { type: 'character', name: 'Example hero', payload: {} });
+    const body = { refKind: 'universe', refId: universe.id };
+    expect((await request(app).delete(linkPath(hero.id)).send({ ...body, role: 'canon-character' })).status).toBe(204);
+    expect((await request(app).post(linkPath(hero.id)).send({ ...body, role: 'mentioned' })).status).toBe(201);
+    expect(await canonOf(universe.id, hero.id)).toEqual([]);
+    expect(await liveUniverseRefs(hero.id)).toEqual(['mentioned', 'owner']);
+    const details = await request(app).get(`/api/catalog/ingredients/${hero.id}/details`);
+    expect(details.body.refs.map((ref) => ref.role).sort()).toEqual(['mentioned', 'owner']);
+
+    const loose = await catalogDB.createIngredient({ type: 'character', name: 'Example unowned', payload: {} });
+    ingredientIds.add(loose.id);
+    expect((await request(app).post(linkPath(loose.id)).send({ ...body, role: 'canon-character' })).status).toBe(409);
+    expect(await canonOf(universe.id, loose.id)).toEqual([]);
+  });
+
+  it('keeps a canon entry that a story or voice profile still uses', async () => {
+    const universe = await makeUniverse();
+    const hero = await createInUniverse(universe.id, { type: 'character', name: 'Example narrator', payload: {} });
+    const [{ id: entryId }] = await canonOf(universe.id, hero.id);
+    const storyId = `story-${randomUUID()}`;
+    const voiceId = `voice-${randomUUID()}`;
+    await query('INSERT INTO fableloom_stories (id, name, universe_id, data) VALUES ($1, $2, $3, $4::jsonb)',
+      [storyId, 'Example story', universe.id, toPgJson({ nodes: [{ cast: [{ characterId: entryId }] }] })]);
+    await query("INSERT INTO voice_profiles (id, universe_id, character_id, approval_status, data) VALUES ($1, $2, $3, 'approved', '{}'::jsonb)",
+      [voiceId, universe.id, entryId]);
+    const remove = () => request(app).delete(linkPath(hero.id)).send({ refKind: 'universe', refId: universe.id, role: 'canon-character' });
+    for (const release of [
+      () => query('UPDATE fableloom_stories SET deleted = true WHERE id = $1', [storyId]),
+      () => query("UPDATE voice_profiles SET approval_status = 'retired' WHERE id = $1", [voiceId]),
+    ]) {
+      const refused = await remove();
+      expect(refused.body.code).toBe('UNIVERSE_CANON_IN_USE');
+      expect(await canonOf(universe.id, hero.id)).toHaveLength(1);
+      await release();
+    }
+    expect((await remove()).status).toBe(204);
+    expect(await canonOf(universe.id, hero.id)).toEqual([]);
+    await query('DELETE FROM fableloom_stories WHERE id = $1', [storyId]);
+    await query('DELETE FROM voice_profiles WHERE id = $1', [voiceId]);
+  });
+
+  it('refuses a deleted universe, and a fork keeps tags but not session or provider state', async () => {
+    const universe = await makeUniverse();
+    const source = await createInUniverse(universe.id, { type: 'idea', name: 'Example seed', tags: ['keep-me'],
+      payload: { summary: 'A premise.', providerState: 'x', sessionNotes: 'y', consentRecord: 'z' } });
+    const operationKey = randomUUID();
+    receiptKeys.add(operationKey);
+    const fork = await request(app).post(`/api/catalog/ingredients/${source.id}/fork`).send({ universeId: universe.id, operationKey });
+    ingredientIds.add(fork.body.id);
+    expect(fork.body.tags).toContain('keep-me');
+    expect(fork.body.payload.summary).toBe('A premise.');
+    for (const key of ['providerState', 'sessionNotes', 'consentRecord']) expect(fork.body.payload).not.toHaveProperty(key);
+
+    await query('UPDATE universes SET deleted = true WHERE id = $1', [universe.id]);
+    const name = `Orphan ${randomUUID()}`;
+    const refused = await request(app).post('/api/catalog/ingredients').send({ type: 'idea', name, payload: {}, universeId: universe.id });
+    expect(refused.status).toBe(404);
+    expect((await query('SELECT id FROM catalog_ingredients WHERE name = $1', [name])).rows).toEqual([]);
+  });
+
+  it('a universe merge moves live memberships only, and its rehearsal moves nothing', async () => {
+    const from = await makeUniverse();
+    const to = await makeUniverse();
+    const kept = await createInUniverse(from.id, { type: 'idea', name: 'Example kept', payload: {} });
+    const removed = await createInUniverse(from.id, { type: 'idea', name: 'Example removed', payload: {} });
+    await catalogDB.unlinkIngredientFromRef(removed.id, 'universe', from.id, 'reference');
+    const universeRefs = async (id) => (await catalogDB.listRefsForIngredient(id)).map((ref) => `${ref.refId}:${ref.role}`).sort();
+
+    await moveUniversePrimitives(from.id, to.id, { rehearse: true });
+    expect(await universeRefs(kept.id)).toEqual([`${from.id}:owner`, `${from.id}:reference`]);
+    await moveUniversePrimitives(from.id, to.id);
+    expect(await universeRefs(kept.id)).toEqual([`${to.id}:owner`, `${to.id}:reference`]);
+    expect(await universeRefs(removed.id)).toEqual([`${to.id}:owner`]);
   });
 });

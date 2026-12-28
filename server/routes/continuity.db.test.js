@@ -1,25 +1,59 @@
 import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { PATHS } from '../lib/fileUtils.js';
 import express from '../lib/http/index.js';
+import { initContinuityCompletionHook } from '../services/continuityAudit/completion.js';
 import { saveContinuityReport } from '../services/continuityAudit/reports.js';
+import { runContinuityAudit } from '../services/continuityAudit/runAudit.js';
+import { prepareContinuityVideo } from '../services/continuityAudit/videoInputs.js';
+import { mediaJobEvents } from '../services/mediaJobQueue/state.js';
+import { enqueueJob } from '../services/mediaJobQueue/index.js';
+import { runPromptThroughProvider } from '../services/promptRunner.js';
 import { request } from '../lib/testHelper.js';
 import router from './continuity.js';
 
 const projectId = `mv-${randomUUID()}`;
 const universeId = `universe-${randomUUID()}`;
 const shotIds = ['shot-one', 'shot-two', 'shot-three'];
-vi.mock('../services/musicVideo/projects/projects.js', () => ({
-  getStoredProjectRecord: async (id) => id === projectId ? {
+const clipIds = shotIds.map(() => randomUUID());
+vi.mock('../services/musicVideo/projects/projects.js', () => {
+  const read = async (id) => id === projectId ? {
     concept: { universeId },
-    scenes: shotIds.map((sceneId, order) => ({ sceneId, order, startSec: order * 3, endSec: (order + 1) * 3 })),
-  } : null,
-}));
+    scenes: shotIds.map((sceneId, order) => ({ sceneId, order, startSec: order * 3, endSec: (order + 1) * 3, videoHistoryId: clipIds[order] })),
+  } : null;
+  return { getStoredProjectRecord: read, getProject: read };
+});
 vi.mock('../services/provider/providers.js', async importOriginal => ({
   ...await importOriginal(), getProviderById: async id => ({ id, type: 'api', enabled: true }),
 }));
+vi.mock('../lib/fileUtils.js', async (importOriginal) => {
+  const { lazyTempDataRoot, makePathsProxy } = await import('../lib/mockPathsDataRoot.js');
+  return makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-continuity-') });
+});
+vi.mock('../services/mediaJobQueue/index.js', () => ({ enqueueJob: vi.fn(), getJob: () => null }));
+vi.mock('../services/videoGen/history.js', () => ({ getHistoryItem: async id => ({ id, filename: 'render.mp4' }) }));
+vi.mock('../services/promptRunner.js', () => ({ runPromptThroughProvider: vi.fn(), assertVisionRunUsedImages: () => {} }));
+vi.mock('../lib/ffmpeg.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  extractEvaluationFrames: async (_path, jobId, count, { outputDir }) => {
+    const { mkdir: make, writeFile: write } = await import('node:fs/promises');
+    const { join: under } = await import('node:path');
+    await make(outputDir, { recursive: true });
+    return Promise.all(Array.from({ length: count }, async (_, index) => {
+      const filename = `${jobId}-f${index + 1}.jpg`;
+      await write(under(outputDir, filename), 'frame');
+      return { filename, atSeconds: index };
+    }));
+  },
+}));
+// Render preparation skips the ledger on the dev/test file backend; one test turns that off around it.
+const backend = vi.hoisted(() => ({ file: true }));
+vi.mock('../lib/pgFileFacade.js', async importOriginal => ({ ...await importOriginal(), isFileBackend: () => backend.file }));
 vi.mock('../services/universeBuilder/crud.js', () => ({
   getUniverse: async (id) => {
     if (id !== universeId) throw Object.assign(new Error('Universe not found'), { code: 'NOT_FOUND' });
@@ -52,6 +86,10 @@ afterAll(async () => {
       OR (table_name IN ('shot_continuity_bindings', 'continuity_shot_settings') AND row_snapshot->>'project_id' = $2)`, [[projectId, universeId], projectId]);
   }
   await close();
+});
+afterAll(async () => {
+  const { cleanupTempDataRoots } = await import('../lib/mockPathsDataRoot.js');
+  cleanupTempDataRoots();
 });
 
 describe.skipIf(!runDb)('continuity ledger with PostgreSQL', () => {
@@ -132,5 +170,44 @@ describe.skipIf(!runDb)('continuity ledger with PostgreSQL', () => {
     expect((await request(app).put(path).send({ ...binding, fromSeconds: 3 })).status).toBe(400);
     expect((await request(app).put(path).send({ ...binding, range: { kind: 'through', shotId: 'shot-one' } })).status).toBe(400);
     expect((await request(app).delete(`${projectPath}/entities/${created.body.id}`)).status).toBe(204);
+  });
+
+  it('audits a finished render, serves its frames and hands a passing exit frame to the next shot', async () => {
+    const scope = `${projectPath}/shots/${shotIds[0]}`;
+    const created = await request(app).post(`${projectPath}/entities`).send(input);
+    await request(app).put(`${scope}/bindings/${created.body.id}`).send({ ...binding, fromSeconds: null, muted: false });
+    const settings = { providerId: 'example-vision', model: 'fixture-vlm', usePreviousFrame: true };
+    for (const shotId of shotIds.slice(0, 2)) await request(app).put(`${projectPath}/shots/${shotId}/settings`).send({ settings });
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, 'render.mp4'), 'clip');
+
+    const prepare = async (shotId) => {
+      backend.file = false;
+      const prepared = await prepareContinuityVideo(body(shotId), {}, { settings: {} });
+      backend.file = true;
+      return prepared;
+    };
+    const body = shotId => ({ prompt: 'Ride on.', musicVideo: { projectId, sceneId: shotId }, videoBackend: 'grok' });
+    const first = await prepare(shotIds[0]);
+    initContinuityCompletionHook();
+    mediaJobEvents.emit('completed', { id: clipIds[0], kind: 'video', params: { continuityAudit: first.audit } });
+    await vi.waitFor(() => expect(enqueueJob).toHaveBeenCalled());
+    const [[{ params }, { jobId }]] = enqueueJob.mock.calls;
+
+    runPromptThroughProvider.mockResolvedValue({ text: '{"findings":[]}' });
+    await runContinuityAudit({ jobId, ...params });
+    const { report } = (await request(app).get(`/api/continuity/assets/${clipIds[0]}`)).body;
+    expect(report).toMatchObject({ jobId, status: 'pass' });
+    expect((await request(app).get(`/api/continuity/reports/${jobId}/frames/${report.frames[0].filename}`)).status).toBe(200);
+
+    const next = await prepare(shotIds[1]);
+    expect(next.anchor).toEqual({ jobId, filename: report.frames.at(-1).filename });
+    expect(next.body.sourceImageFile).toBe(`continuity-${report.frames.at(-1).filename}`);
+    expect(next.chips.map(chip => chip.text).join()).toContain(input.description);
+
+    // A vision run that fails must never read as a pass.
+    runPromptThroughProvider.mockRejectedValue(new Error('provider offline'));
+    const failed = await runContinuityAudit({ jobId: randomUUID(), continuityAudit: { ...params.continuityAudit, assetId: randomUUID() } });
+    expect(failed).toMatchObject({ status: 'warn', error: expect.stringContaining('could not verify') });
   });
 });

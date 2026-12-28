@@ -431,6 +431,92 @@ describe.skipIf(!runDb)('POST /api/catalog/bulk-import — export-bundle ref rec
 });
 
 
+describe.skipIf(!runDb)('catalog relation, merge-undo and picture workflows over HTTP', () => {
+  const make = async (label, description) => {
+    const record = await catalogDB.createIngredient({ type: 'character', name: `${label} ${NONCE}`, payload: { description, locked: false } });
+    createdIngredientIds.add(record.id);
+    return record;
+  };
+  const api = () => request(makeApp());
+  const base = '/api/catalog/ingredients';
+
+  it('links two relatives, shows the family on both, and unlinks them', async () => {
+    const [parent, child] = [await make('Relation parent', 'Tall.'), await make('Relation child', 'Small.')];
+    const link = { toId: child.id, kind: 'mother-of' };
+    expect((await api().post(`${base}/${parent.id}/relations`).send(link)).status).toBe(201);
+    expect((await api().post(`${base}/${parent.id}/relations`).send({ ...link, toId: parent.id })).status).toBe(400);
+    expect((await api().post(`${base}/${parent.id}/relations`).send({ ...link, toId: 'cat-chr-absent' })).status).toBe(404);
+    expect((await api().get(`${base}/${parent.id}/family-context`)).body.additions.map((a) => a.text).join(' ')).toContain(child.name);
+    expect((await api().get(`${base}/${parent.id}/details`)).body.relations.outbound).toHaveLength(1);
+    expect((await api().delete(`${base}/${parent.id}/relations`).send(link)).status).toBe(204);
+    expect((await api().get(`${base}/${parent.id}/details`)).body.relations.outbound).toEqual([]);
+  });
+
+  it('lists an applied merge in history and puts both records back on recovery', async () => {
+    const [source, survivor] = [await make('Undo source', 'Source text.'), await make('Undo survivor', 'Survivor text.')];
+    await catalogDB.attachMedia(source.id, 'undo-source.png', 'reference');
+    const merge = { sourceId: source.id, survivorId: survivor.id, fieldChoices: { '/name': 'survivor', '/payload/physicalDescription': 'source' } };
+    const preview = await api().post('/api/catalog/ingredients/merge').send(merge);
+    const applied = await api().post('/api/catalog/ingredients/merge').send({ ...merge, dryRun: false, previewToken: preview.body.previewToken });
+    expect(applied.body).toMatchObject({ id: expect.any(String) });
+    mergeIds.add(applied.body.id);
+
+    const history = await api().get(`${base}/${survivor.id}/merge-history`);
+    expect(history.body.items.map((item) => item.id)).toEqual([applied.body.id]);
+    const receipt = await api().get(`/api/catalog/ingredient-merges/${applied.body.id}`);
+    expect(receipt.body.beforeState.ingredients.map((row) => row.id).sort()).toEqual([source.id, survivor.id].sort());
+
+    expect((await api().post(`/api/catalog/ingredient-merges/${applied.body.id}/recover`).send({})).status).toBe(200);
+    expect(await catalogDB.getIngredient(source.id)).toMatchObject({ id: source.id, name: source.name });
+    expect(await catalogDB.getIngredient(survivor.id)).toMatchObject({ payload: { physicalDescription: 'Survivor text.' } });
+    expect(await catalogDB.listMediaForIngredient(survivor.id)).toEqual([]);
+  });
+
+  it('attaches pictures, sets the portrait, edits the library fields, filters and detaches', async () => {
+    const record = await make('Picture subject', 'Seen.');
+    const media = `${base}/${record.id}/media`;
+    const [first, second] = ['generated-route-first.png', 'generated-route-second.png'];
+    relatedImageKeys.add(first).add(second);
+    expect((await api().post(media).send({ mediaKey: 'absent.png', kind: 'reference' })).status).toBe(422);
+    expect((await api().post(media).send({ mediaKey: first, kind: 'reference', caption: 'Front' })).status).toBe(201);
+    expect((await api().post(`${media}/portrait`).send({ mediaKey: second })).status).toBe(201);
+    const edited = await api().patch(`${media}/library`).send({ mediaKey: first, kind: 'reference', tags: ['front'], guide: true });
+    expect(edited.status).toBe(200);
+    const filtered = await api().get(`${media}?tag=front&guide=true`);
+    expect(filtered.body.map((row) => [row.mediaKey, row.caption, row.library.tags])).toEqual([[first, 'Front', ['front']]]);
+    expect((await api().get(media)).body.map((row) => [row.mediaKey, row.kind]).sort())
+      .toEqual([[first, 'reference'], [second, 'portrait']]);
+    expect((await api().delete(media).send({ mediaKey: first, kind: 'reference' })).status).toBe(204);
+    expect((await api().get(media)).body.map((row) => row.mediaKey)).toEqual([second]);
+  });
+});
+
+describe.skipIf(!runDb)('POST /api/catalog/bulk-import — tags, warnings and ownership', () => {
+  const send = (body) => request(makeApp()).post('/api/catalog/bulk-import').send(body);
+
+  it('adds default tags, reports skipped headings, and owns only new records in a real universe', async () => {
+    const universeId = `bulk-owner-${NONCE}`;
+    const name = `Bulk hero ${NONCE}`;
+    const missing = await send({ format: 'json', payload: JSON.stringify([{ type: 'character', name }]), defaults: { universeRef: universeId } });
+    expect(missing.status).toBe(404);
+    expect((await query('SELECT id FROM catalog_ingredients WHERE name = $1', [name])).rows).toEqual([]);
+
+    const typo = await send({ format: 'markdown', payload: `## Plce: Nowhere\n\n## Character: ${name}\n`, defaults: { tags: ['imported'] } });
+    expect(typo.body.warnings).toEqual([expect.stringContaining('Plce')]);
+    const [{ id }] = typo.body.created;
+    createdIngredientIds.add(id);
+    expect((await catalogDB.getIngredient(id)).tags).toContain('imported');
+
+    await query('INSERT INTO universes (id, name) VALUES ($1, $2)', [universeId, 'Bulk owner world']);
+    // Re-importing an existing record into a universe links it there without making that universe its owner.
+    const again = await send({ format: 'json', payload: JSON.stringify([{ id, type: 'character', name, roleForExportedRef: 'lead' }]),
+      defaults: { universeRef: universeId, role: 'cameo' } });
+    expect(again.status).toBe(201);
+    expect((await catalogDB.listRefsForIngredient(id)).map((ref) => ref.role)).toEqual(['cameo']);
+    await query('DELETE FROM universes WHERE id = $1', [universeId]);
+  });
+});
+
 describe.skipIf(!runDb)('catalog export identity round trip', () => {
   const send = (bundle) => request(makeApp()).post('/api/catalog/bulk-import')
     .send({ format: 'json', payload: JSON.stringify(bundle) });
