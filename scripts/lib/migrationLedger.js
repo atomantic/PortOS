@@ -9,15 +9,14 @@ import { resolveInstallRoot } from '../../server/lib/dataRoot.js';
 // through peerExecutionAdapters' lazy import) do not put the runner in their
 // `vitest related` graph: a runner-only change would otherwise select them all.
 
-const __dirname = import.meta.dirname;
 // Prefer an explicit PORTOS_DATA_ROOT env var over the executing-file location
 // so a process booted from inside a CoS agent git worktree still resolves to
 // the real install (#1947). resolveInstallRoot refuses the pin when the derived
 // path is itself a worktree, so a worktree launch falls through to its own path
 // and the runner's isWorktreeRoot backstop skips. Falls back to the derived
 // path when the env var is unset.
-export const DEFAULT_ROOT_DIR = resolveInstallRoot(join(__dirname, '..', '..'));
-export const DEFAULT_MIGRATIONS_DIR = join(__dirname, '..', 'migrations');
+export const DEFAULT_ROOT_DIR = resolveInstallRoot(join(import.meta.dirname, '..', '..'));
+export const DEFAULT_MIGRATIONS_DIR = join(import.meta.dirname, '..', 'migrations');
 
 /** Ledger locations relative to `data/`; restore reads a snapshot's copy by the same names. */
 export const APPLIED_LEDGER_RELPATH = 'migrations.applied.json';

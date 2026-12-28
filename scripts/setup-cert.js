@@ -41,8 +41,7 @@ import { readCertExpiresAt, readCertMeta } from '../lib/certMeta.js';
 import { installTailscaleCert, TAILSCALE_CERT_TIMEOUT_MS } from '../lib/tailscaleCertInstall.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-const __dirname = import.meta.dirname;
-const ROOT = join(__dirname, '..');
+const ROOT = join(import.meta.dirname, '..');
 const TAILSCALE_STATUS_TIMEOUT_MS = 15_000;
 
 const DEFAULT_DEPS = {

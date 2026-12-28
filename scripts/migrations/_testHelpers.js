@@ -23,8 +23,7 @@ import { pathWithin } from '../lib/pathWithin.js';
 export { md5 };
 
 // scripts/migrations/_testHelpers.js → ../.. is the repo root.
-const __dirname = import.meta.dirname;
-export const repoRoot = join(__dirname, '..', '..');
+export const repoRoot = join(import.meta.dirname, '..', '..');
 
 // pathWithin: each migration test passes its own names, so the test memo keys the
 // shipped prompts tree, and this read may not leave it.

@@ -15,8 +15,7 @@ import { isDirectlyInvoked } from '../scripts/lib/directInvocation.js';
 
 export { ensureDirectory } from './chromeLaunch.js';
 
-const __dirname = import.meta.dirname;
-const PROJECT_ROOT = resolve(__dirname, '..');
+const PROJECT_ROOT = resolve(import.meta.dirname, '..');
 const CONFIG_FILE = resolve(PROJECT_ROOT, 'data', 'browser-config.json');
 const DEFAULT_PROFILE_DIR = resolve(PROJECT_ROOT, 'data', 'browser-profile');
 const DEFAULT_DOWNLOAD_DIR = join(homedir(), 'Downloads');
