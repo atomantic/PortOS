@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import '../../voice/satphone.css';
 import { Link } from '../../../lib/router/index.js';
-import { ChevronRight, PanelLeftClose, PhoneOff, Radio, Settings2 } from '../../icons';
+import { ChevronDown, ChevronRight, ChevronUp, PanelLeftClose, PhoneOff, Radio, Settings2 } from '../../icons';
 import Pill from '../../ui/Pill';
 import AvatarPortrait from '../../voice/AvatarPortrait';
 import { activeChannelOf, useAvatarLibrary } from '../../voice/useAvatarLibrary';
@@ -38,8 +38,8 @@ function StandbyPortrait({ channel, dimmed }) {
 /**
  * The dashboard's call with CoS, in the rail the avatar panel holds on the
  * other tabs. Stacked above the cards (below `cos-wide`) it is height-bounded
- * and drops the portrait on short viewports, so a landscape phone keeps the
- * dashboard in view. Standby shows the active channel's portrait; Start call hosts
+ * with standby collapsed by default and the portrait omitted on short viewports.
+ * Standby shows the active channel's portrait; Start call hosts
  * the voice console here, which loads the voice model and the avatar runtime,
  * so opening the dashboard never does. A call started elsewhere on the page
  * docks here too. Hang up (here or on the handset) ends the call; leaving the
@@ -51,6 +51,9 @@ export default function CallRail({ desktopCollapsed = false, onToggleDesktop, de
   const callLive = useVoiceCallLive();
   const [onCall, setOnCall] = useState(callLive);
   const [wasLive, setWasLive] = useState(callLive);
+  const [mobileCollapsed, setMobileCollapsed] = useState(true);
+  const [railVisible, setRailVisible] = useState(false);
+  const railRef = useRef(null);
   // Dock on the rising edge only: `callLive` also falls between push-to-talk
   // turns, and undocking then would take the console away mid-conversation.
   if (wasLive !== callLive) {
@@ -64,17 +67,28 @@ export default function CallRail({ desktopCollapsed = false, onToggleDesktop, de
   }, []);
   const hangUp = () => window.dispatchEvent(new Event(END_CALL_EVENT));
   const docked = enabled && onCall;
-  // When the desktop rail collapses, release the dock host without ending the
-  // call so VoiceWidget floats the live handset instead of portaling into a
-  // hidden <aside>. Expanding re-mounts DockedConsole and re-docks the call.
-  const hostDocked = docked && !desktopCollapsed;
+  // Follow the container query even when the saved desktop preference is
+  // collapsed. A hidden desktop host must release the handset to float.
+  useLayoutEffect(() => {
+    if (!desktopCollapsed || !docked) return;
+    const rail = railRef.current;
+    const update = () => setRailVisible(rail.offsetWidth > 0);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [desktopCollapsed, docked]);
+  const hostDocked = docked && (!desktopCollapsed || railVisible);
   const live = enabled && callLive;
+  const showMobileToggle = !docked && !live;
+  const mobileExpanded = !showMobileToggle || !mobileCollapsed;
   const { data: library } = useAvatarLibrary(enabled && !docked);
   const channel = activeChannelOf(library);
 
   return (
     <div className={desktopCollapsed ? 'min-w-0 cos-wide:overflow-hidden' : 'min-w-0 cos-wide:h-full'}>
       <aside
+        ref={railRef}
         aria-labelledby="cos-call-rail-title"
         className={`flex min-h-0 min-w-0 flex-col gap-3 border-b border-port-border bg-linear-to-b from-port-card/80 to-port-card/40 p-3 cos-wide:h-full cos-wide:border-b-0 cos-wide:border-r cos-wide:px-4 cos-wide:py-4 ${
           desktopCollapsed ? 'cos-wide:hidden' : ''
@@ -88,18 +102,6 @@ export default function CallRail({ desktopCollapsed = false, onToggleDesktop, de
           <Pill tone={live ? 'success' : enabled ? 'accent' : 'muted'} size="xs" className="shrink-0">
             {live ? 'Live' : enabled ? 'Standby' : 'Voice off'}
           </Pill>
-          {onToggleDesktop && !desktopCollapsed && (
-            <button
-              ref={desktopToggleRef}
-              type="button"
-              onClick={onToggleDesktop}
-              aria-label="Collapse Call rail"
-              title="Collapse Call rail"
-              className="hidden cos-wide:inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-port-text-muted transition-colors hover:bg-port-accent/10 hover:text-port-text"
-            >
-              <PanelLeftClose size={15} aria-hidden="true" />
-            </button>
-          )}
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {docked && (
               <button
@@ -118,13 +120,40 @@ export default function CallRail({ desktopCollapsed = false, onToggleDesktop, de
               Station
               <ChevronRight size={12} aria-hidden="true" />
             </Link>
+            {onToggleDesktop && !desktopCollapsed && (
+              <button
+                ref={desktopToggleRef}
+                type="button"
+                onClick={onToggleDesktop}
+                aria-label="Collapse Call rail"
+                title="Collapse Call rail"
+                className="hidden cos-wide:inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-port-text-muted transition-colors hover:bg-port-accent/10 hover:text-port-text"
+              >
+                <PanelLeftClose size={15} aria-hidden="true" />
+              </button>
+            )}
+            {showMobileToggle && (
+              <button
+                type="button"
+                onClick={() => setMobileCollapsed((collapsed) => !collapsed)}
+                aria-expanded={mobileExpanded}
+                aria-controls="cos-call-rail-body"
+                aria-label={mobileExpanded ? 'Collapse Call details' : 'Expand Call details'}
+                className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-port-text-muted transition-colors hover:bg-port-accent/10 hover:text-port-text cos-wide:hidden"
+              >
+                {mobileExpanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+              </button>
+            )}
           </div>
         </header>
 
         {hostDocked ? <DockedConsole /> : docked ? (
           <p className="text-xs text-port-text-muted">Call is active in the floating controls. Expand the rail to dock it here.</p>
         ) : (
-          <div className="flex items-start gap-3 cos-wide:flex-col">
+          <div
+            id="cos-call-rail-body"
+            className={`${mobileExpanded ? 'flex' : 'hidden cos-wide:flex'} items-start gap-3 cos-wide:flex-col`}
+          >
             <StandbyPortrait channel={channel} dimmed={!enabled} />
             <div className="flex min-w-0 flex-1 flex-col gap-2 cos-wide:w-full">
               {enabled ? (

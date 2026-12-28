@@ -34,6 +34,28 @@ describe('Chief of Staff call rail', () => {
     library.enabledArgs = [];
   });
 
+  it('starts collapsed on mobile and toggles the standby body while keeping Station in the header', () => {
+    renderRail();
+    const toggle = rail().getByRole('button', { name: 'Expand Call details' });
+    const body = document.getElementById(toggle.getAttribute('aria-controls'));
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveClass('min-h-11', 'min-w-11', 'cos-wide:hidden');
+    expect(body).toHaveClass('hidden', 'cos-wide:flex');
+    expect(body).toContainElement(rail().getByRole('button', { name: 'Start call' }));
+    expect(body).not.toContainElement(rail().getByRole('link', { name: 'Station' }));
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName('Collapse Call details');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(body).toHaveClass('flex');
+    expect(body).not.toHaveClass('hidden');
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(body).toHaveClass('hidden');
+  });
+
   it('shows the active channel portrait on standby without hosting the call console', () => {
     renderRail();
     const portrait = rail().getByRole('img', { name: 'Channel 2, Alba' });
@@ -73,12 +95,18 @@ describe('Chief of Staff call rail', () => {
     expect(rail().getByRole('button', { name: 'Hang up' })).toBeInTheDocument();
   });
 
-  it('docks a call started while the dashboard is open', () => {
+  it('opens the collapsed mobile rail when a call goes live elsewhere', () => {
     const { rerender } = renderRail();
+    expect(rail().getByRole('button', { name: 'Expand Call details' })).toHaveAttribute('aria-expanded', 'false');
     voice.live = true;
     rerender(<MemoryRouter><CallRail /></MemoryRouter>);
     expect(voice.useVoiceConsole).toHaveBeenCalledWith('dock');
     expect(rail().getByText('Live')).toBeInTheDocument();
+    expect(rail().getByRole('button', { name: 'Hang up' })).toBeInTheDocument();
+    expect(rail().queryByRole('button', { name: /Call details/ })).not.toBeInTheDocument();
+    const host = voice.hostRef.mock.lastCall[0];
+    expect(host).toBeInTheDocument();
+    expect(host.closest('.hidden')).toBeNull();
   });
 
   it('keeps the console between turns and returns to standby when the handset ends the call', () => {
@@ -109,7 +137,11 @@ describe('Chief of Staff call rail', () => {
         <CallRail desktopCollapsed={false} onToggleDesktop={onToggleDesktop} />
       </MemoryRouter>
     );
-    fireEvent.click(rail().getByRole('button', { name: 'Collapse Call rail' }));
+    const collapse = rail().getByRole('button', { name: 'Collapse Call rail' });
+    expect(collapse).toHaveClass('hidden', 'cos-wide:inline-flex');
+    expect(collapse.previousElementSibling).toBe(rail().getByRole('link', { name: 'Station' }));
+    expect(collapse.parentElement).toHaveClass('ml-auto');
+    fireEvent.click(collapse);
     expect(onToggleDesktop).toHaveBeenCalledTimes(1);
 
     rerender(
