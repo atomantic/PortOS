@@ -400,3 +400,43 @@ describe('a clip segment\'s hold', () => {
     expect(mirrored.segments[0]).toMatchObject({ outSec: 1.5, holdSec: 1 });
   });
 });
+
+describe('fitted fade pairs survive every edit the editor can make', () => {
+  // The editor fits a 1 s + 2 s pair to the visible length; the fitted pair can sum to the length
+  // within one float ulp, which the persist-time validators must accept.
+  const LENGTHS = Array.from({ length: 295 }, (_, i) => Number((0.05 + i * 0.01).toFixed(2)));
+
+  it('accepts a fitted pair for every clip, still, overlay and audio length from 0.05 s to 2.99 s', () => {
+    for (const len of LENGTHS) {
+      const { fadeInSec, fadeOutSec } = sharedFitFades(1, 2, len);
+      const fades = { fadeInSec, fadeOutSec };
+      expect(() => validateSegments([{ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: len, ...fades }]), `clip ${len}`).not.toThrow();
+      expect(() => validateSegments([{ type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: len, ...fades }]), `still ${len}`).not.toThrow();
+      expect(() => validateOverlays([{ assetKind: 'images', assetFile: 'logo.png', startSec: 0, durationSec: len, ...fades }]), `overlay ${len}`).not.toThrow();
+      expect(() => validateAudio({ tracks: [{ assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, durationSec: len, ...fades }] }), `audio ${len}`).not.toThrow();
+    }
+  });
+
+  it('still refuses a fade pair that really outlasts a 2.5 s entry', () => {
+    let refused;
+    try {
+      validateSegments([{ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 2.5, fadeInSec: 1, fadeOutSec: 2 }]);
+    } catch (err) {
+      refused = err;
+    }
+    expect(refused?.status).toBe(400);
+    expect(refused?.message).toMatch(/exceeds its duration/);
+    expect(() => validateOverlays([{ assetKind: 'images', assetFile: 'logo.png', startSec: 0, durationSec: 2.5, fadeInSec: 1, fadeOutSec: 2 }]))
+      .toThrow(/exceeds its duration/);
+    expect(() => validateAudio({ tracks: [{ assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, durationSec: 2.5, fadeInSec: 1, fadeOutSec: 2 }] }))
+      .toThrow(/exceeds its duration/);
+  });
+
+  it('loads and saves a project with a fitted pair without changing it', () => {
+    const { fadeInSec, fadeOutSec } = sharedFitFades(1, 2, 0.37);
+    const project = { id: 'p', segments: [{ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 0.37, fadeInSec, fadeOutSec, volume: 1 }] };
+    const once = normalizeProject(project);
+    expect(normalizeProject(once)).toEqual(once);
+    expect(once.segments[0].fadeInSec + once.segments[0].fadeOutSec).toBeLessThanOrEqual(0.37 + 1e-6);
+  });
+});
