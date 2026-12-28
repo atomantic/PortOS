@@ -11,7 +11,7 @@ import { DEFAULT_VOICE_BACKEND } from './config.js';
 import { managedOllamaBaseUrl } from '../../lib/ollamaContext.js';
 import { normalizeOpenAiBaseUrl } from '../../lib/localProviderRuntime.js';
 import { isConversationalGemma } from '../../lib/voice/modelCatalog.js';
-import { assertSecretEndpoint } from '../../lib/aiToolkit/endpointGuard.js';
+import { assertSecretEndpoint, providerAllowsCustomEndpoint } from '../../lib/aiToolkit/endpointGuard.js';
 import { isTerminalStreamFrame, parseStreamFrame } from '../../lib/openAiChatStream.js';
 import { PROBE_TIMEOUT_MS, probeVoiceLlmResidency } from './llmResidency.js';
 import { emitToOperators } from '../socketIo.js';
@@ -57,7 +57,7 @@ export const resolveLlmEndpoint = async (providerId = DEFAULT_VOICE_BACKEND) => 
     // localLlmPlayground, which never exempted lmstudio.
     assertSecretEndpoint(apiBase, {
       hasSecret: Boolean(provider.apiKey),
-      allowCustomEndpoint: provider.allowCustomEndpoint === true,
+      allowCustomEndpoint: providerAllowsCustomEndpoint(provider, apiBase),
     });
     return {
       apiBase,

@@ -8,7 +8,7 @@ import { anyAbortSignal } from '../lib/requestAbort.js';
 // The SSE read loop lives in `lib/openAiChatStream.js` so the assessments
 // service can measure a bare loopback daemon that has no provider record.
 import { buildMessages, streamOllamaChat, streamOpenAiChat } from '../lib/openAiChatStream.js';
-import { assertSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
+import { assertSecretEndpoint, providerAllowsCustomEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { withModelNumCtx } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import { isEndpointRuntime } from '../lib/localProviderRuntime.js';
 import { withLocalConcurrencyGate } from '../lib/localLlmConcurrency.js';
@@ -139,7 +139,7 @@ async function streamChatCompletion({ provider, backend, modelId, prompt, system
   // or reach a cloud-metadata service (SSRF). No-ops when apiKey is unset.
   assertSecretEndpoint(provider.endpoint, {
     hasSecret: Boolean(provider.apiKey),
-    allowCustomEndpoint: provider.allowCustomEndpoint === true,
+    allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
   });
 
   const numCtx = Number(withModelNumCtx(provider, modelId)?.numCtx);

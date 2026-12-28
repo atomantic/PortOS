@@ -26,7 +26,7 @@
 import { readResponseJson } from '../lib/readResponseJson.js';
 import { normalizeReviewFinishReason } from '../lib/reviewerHealth.js';
 import { normalizeChatCompletionUsage, reportedUsageFields } from '../lib/chatCompletionUsage.js';
-import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
+import { evaluateSecretEndpoint, providerAllowsCustomEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { buildOllamaNativeChatBody, ollamaNativeChatUrl } from '../lib/aiToolkit/internal/ollamaNativeChat.js';
 import { contextWindowRejection } from '../lib/aiToolkit/providerStatus.js';
 import { withServedContextWindows } from './promptRunner/localBudget.js';
@@ -122,7 +122,7 @@ async function requestChatCompletion(provider, model, prompt, { temperature, max
     // Never send the API key to an arbitrary/metadata host (SSRF / key
     // exfiltration). Keyless local-LLM calls skip this guard entirely.
     const guard = evaluateSecretEndpoint(provider.endpoint, {
-      allowCustomEndpoint: provider.allowCustomEndpoint === true,
+      allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
     });
     if (!guard.allowed) {
       return { error: `Provider endpoint blocked: ${guard.reason}` };
