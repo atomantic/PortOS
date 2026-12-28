@@ -1,0 +1,155 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { draft, open, pushSocket, pushWorkChanged, savedWork, settleFilm } from '../../../test/filmPageMocks.jsx';
+import { getFilmIngredients, rateFilmIngredient } from '../../../services/apiFilm.js';
+import { saveWritersRoomDraft } from '../../../services/apiWritersRoom.js';
+
+vi.mock('../../../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}), refreshMediaUsages: vi.fn() }));
+
+const film = savedWork({}, { activeDraftBody: draft.activeDraftBody.replace('A door opens.', `[[TAKE test.mp4 | Alternate | rejected]]
+[[TAKE night.webm | Night]]
+[[TAKE pier.png | Second frame]]
+A door opens.`) });
+const frame = { kind: 'image', filename: 'pier.png', caption: 'Wave', rating: null };
+const clip = { kind: 'video', filename: 'test.mp4', caption: 'Boat', rating: null };
+const night = { kind: 'video', filename: 'night.webm', rating: 'good', thumbnail: 'still.webp', assetId: 'render' };
+const spare = { kind: 'video', filename: 'tide.mp4', caption: 'Tide', tags: ['raw'], rating: null };
+const pool = { ingredientIds: ['collection'], items: [frame, clip, night, spare] };
+const start = async (query = '') => {
+  open(`/film/example/shot/pier?panel=ingredients${query}`, film);
+  await settleFilm();
+  await screen.findByLabelText('Media type');
+};
+const filter = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+const press = name => fireEvent.click(screen.getByRole('button', { name }));
+const grid = () => within(screen.getByRole('list', { name: 'Film ingredients' }));
+const cards = () => grid().getAllByRole('button', { name: /^Preview / }).map(button => button.getAttribute('aria-label'));
+
+afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', vi.fn(function () {
+    this.observe = vi.fn();
+    this.unobserve = vi.fn();
+    this.disconnect = vi.fn();
+  }));
+  getFilmIngredients.mockResolvedValue(pool);
+  rateFilmIngredient.mockImplementation(async (_id, change) => change);
+});
+
+describe('Film ingredients', () => {
+  it('joins the open cut and saved pool once per file, filters on independent axes and follows project changes', async () => {
+    await start();
+    expect(screen.getByRole('tab', { name: /Ingredients/ })).toHaveAttribute('aria-selected', 'true');
+    expect(cards()).toEqual(['Preview Wave', 'Preview Boat', 'Preview Night', 'Preview Tide']);
+    const preview = grid().getByRole('button', { name: 'Preview Boat' });
+    expect(preview.querySelector('video')).toHaveAttribute('src', '/data/videos/test.mp4#t=0.001');
+    filter('Search ingredients', 'second frame');
+    expect(cards()).toEqual(['Preview Wave']);
+    filter('Search ingredients', '');
+    filter('Usage in open draft', 'used');
+    expect(cards()).toEqual(['Preview Wave', 'Preview Night']);
+    filter('Media type', 'clips');
+    expect(cards()).toEqual(['Preview Night']);
+    filter('Usage in open draft', 'unused');
+    expect(cards()).toEqual(['Preview Boat', 'Preview Tide']);
+    filter('Tag', 'raw');
+    expect(cards()).toEqual(['Preview Tide']);
+    filter('Tag', '');
+    filter('Search ingredients', 'shot 2');
+    expect(cards()).toEqual(['Preview Boat']);
+    getFilmIngredients.mockResolvedValue({ ...pool, items: [frame, { ...clip, rating: 'good' }, night, spare] });
+    await pushWorkChanged({ part: 'ingredients' });
+    await waitFor(() => expect(grid().getByRole('button', { name: 'Good, Boat' })).toHaveAttribute('aria-pressed', 'true'));
+    filter('Media type', 'frames');
+    expect(screen.getByText('No ingredients match this view.')).toBeVisible();
+  });
+
+  it('shows new linked media and puts credits-only artwork on the correct shot', async () => {
+    const credits = encodeURIComponent(JSON.stringify({ credits: { title: 'End' }, artworkImageId: 'title.png' }));
+    const title = { kind: 'image', filename: 'title.png', rating: null };
+    const items = [...pool.items, title];
+    getFilmIngredients.mockResolvedValue({ ...pool, items });
+    open('/film/example/shot/pier?panel=ingredients&usage=used&kind=frames', {
+      ...film, activeDraftBody: film.activeDraftBody + `\n\n[[SHOT outro 3s]]\n[[CREDITS ${credits}]]`,
+    });
+    await settleFilm();
+    await screen.findByLabelText('Media type');
+    expect(cards()).toEqual(['Preview Wave', 'Preview title.png']);
+    expect(grid().getByText('Used · 3')).toBeVisible();
+    filter('Usage in open draft', 'unused');
+    getFilmIngredients.mockResolvedValue({ ...pool, items: [...items, { ...title, filename: 'extra.png' }] });
+    await pushSocket('catalog:assets-changed', { ingredientId: 'collection' });
+    await screen.findByLabelText('Preview extra.png');
+    expect(cards()).toEqual(['Preview extra.png']);
+    const extras = ['second.png', 'third.png'].map(filename => ({ ...title, filename, caption: 'Alternate' }));
+    getFilmIngredients.mockResolvedValue({ ...pool, items: [...items, ...extras] });
+    await pushSocket('catalog:identity-changed', { sourceId: 'other', survivorId: 'collection' });
+    await screen.findByLabelText('Preview Alternate · second.png');
+    expect(cards()).toEqual(['Preview Alternate · second.png', 'Preview Alternate · third.png']);
+  });
+
+  it('keeps the pool accessible without guessing usage while the active draft is pending', async () => {
+    getFilmIngredients.mockResolvedValue({ ...pool, pendingDrafts: true });
+    open('/film/example?panel=ingredients&usage=unused', { ...film, activeDraftBody: '', activeDraftTextPending: true });
+    await settleFilm();
+    expect(await screen.findByLabelText('Usage in open draft')).toBeDisabled();
+    expect(grid().queryByText('Unused')).toBeNull();
+    expect(grid().getAllByText('Usage pending')).toHaveLength(4);
+    expect(screen.getByText(/Could not load every draft/)).toBeVisible();
+  });
+
+  it('keeps a used clip reversible on the cutting room floor without editing any shot', async () => {
+    await start('&kind=clips');
+    expect(cards()).toEqual(['Preview Boat', 'Preview Night', 'Preview Tide']);
+    press('Bad, Night');
+    await screen.findByText(/on the cutting room floor still in use/);
+    expect(rateFilmIngredient).toHaveBeenCalledWith('example', { kind: 'video', filename: 'night.webm', rating: 'bad' }, { silent: true });
+    expect(cards()).toEqual(['Preview Boat', 'Preview Tide']);
+    press(/Cutting room floor/);
+    expect(cards()).toEqual(['Preview Night']);
+    expect(grid().getByText('Used · 2')).toBeVisible();
+    press('Restore');
+    await screen.findByText('No ingredients match this view.');
+    expect(rateFilmIngredient).toHaveBeenLastCalledWith('example', { kind: 'video', filename: 'night.webm', rating: null }, { silent: true });
+    press(/^Unrated/);
+    expect(cards()).toEqual(['Preview Boat', 'Preview Night', 'Preview Tide']);
+    expect(saveWritersRoomDraft).not.toHaveBeenCalled();
+  });
+
+  it('deep-links on a phone, previews the original file, rates it and navigates to its shot', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390);
+    try {
+      await start('&kind=clips&ingredient=video%3Anight.webm');
+      const viewer = within(await screen.findByRole('dialog', { name: 'Night' }));
+      expect(viewer.getByLabelText('Media preview video')).toHaveAttribute('src', '/data/videos/night.webm');
+      expect(viewer.getByLabelText('Media preview video')).toHaveAttribute('poster', '/data/video-thumbnails/still.webp');
+      fireEvent.click(viewer.getByRole('button', { name: 'Good' }));
+      await waitFor(() => expect(viewer.getByRole('button', { name: 'Good' })).toHaveAttribute('aria-pressed', 'false'));
+      fireEvent.click(viewer.getByRole('button', { name: 'Shot 2 · Used' }));
+      await waitFor(() => expect(screen.getByRole('tab', { name: /Stage/ })).toHaveAttribute('aria-selected', 'true'));
+      expect(screen.queryByRole('dialog', { name: 'Night' })).toBeNull();
+    } finally { width.mockRestore(); }
+  });
+
+  it('distinguishes a failed read from no ingredients and retains the previous rating on failed writes', async () => {
+    getFilmIngredients.mockRejectedValueOnce(new Error('Studio offline'));
+    open('/film/example/shot/pier', film);
+    await settleFilm();
+    expect(getFilmIngredients).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: /Ingredients/ }));
+    await screen.findByText(/Could not load ingredients/);
+    press('Retry');
+    await screen.findByLabelText('Media type');
+    rateFilmIngredient.mockRejectedValueOnce(new Error('Save failed'));
+    press('Bad, Wave');
+    await screen.findByText(/Could not save rating/);
+    expect(grid().getByRole('button', { name: 'Bad, Wave' })).toHaveAttribute('aria-pressed', 'false');
+    press('Retry');
+    await waitFor(() => expect(screen.queryByText(/Could not save rating/)).toBeNull());
+    await screen.findByText(/on the cutting room floor still in use/);
+    press(/Cutting room floor/);
+    press('Preview Wave');
+    const viewer = within(await screen.findByRole('dialog', { name: 'Wave' }));
+    expect(viewer.getByAltText('Wave')).toHaveAttribute('src', '/data/images/pier.png');
+  });
+});

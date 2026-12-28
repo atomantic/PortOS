@@ -17,7 +17,7 @@ import { listPlaces } from './places.js';
 import { listObjects } from './objects.js';
 import { exportSliceForRef } from '../catalogDB/facets.js';
 import { FILM_BUNDLE_MAX_BYTES, isFilmBundleAssetName, validateFilmBundleEnvelope, writeFilmBundleArchive } from './filmBundleArchive.js';
-import { filmBibleMedia, filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
+import { filmBibleMedia, filmBundleMediaAreas, filmBundleRatings, filmTakeReferences } from './filmBundleReferences.js';
 import { planFilmBundleImport, planFilmBundleManifest } from './filmBundleImportPlan.js';
 import { filmPortability } from '../../lib/projectBundles/portability.js';
 import { assertBundleMedia, restampRetainedMedia, sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
@@ -78,7 +78,7 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus
     const drafts = [];
     const references = [];
     // A poster whose file is gone is left out of the bundle rather than failing the export.
-    const { posterFile, ...workWithoutPoster } = work;
+    const { posterFile, filmIngredientRatings, ...workDetails } = work;
     const poster = isFilmPosterFile(posterFile) && await lstat(join(PATHS.images, posterFile)).then(info => info.isFile(), () => false);
     if (poster) references.push({ area: 'images', filename: posterFile });
     for (const item of collection?.items ?? []) if (item.kind === 'image') references.push({ use: 'media collection of the film', area: 'images', filename: item.ref });
@@ -152,7 +152,8 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus
       assets.push(asset);
       contents.set(sha256, staged.value);
     }
-    const packedWork = { ...(poster ? work : workWithoutPoster),
+    const ratings = filmBundleRatings(filmIngredientRatings, assets);
+    const packedWork = { ...workDetails, ...(poster ? { posterFile } : {}), ...(ratings ? { filmIngredientRatings: ratings } : {}),
       ...(work.filmBundle ? { filmBundle: { ...work.filmBundle, media: restampRetainedMedia(work.filmBundle.media, assets) } } : {}) };
     return { manifest: { format: 'portos.film.bundle', version: 5, portability: filmPortability(), project: { work: packedWork, drafts, bibles, ...(collection ? { collection } : {}), ...(videoHistory.length ? { videoHistory } : {}) }, catalog, assets }, contents };
   });

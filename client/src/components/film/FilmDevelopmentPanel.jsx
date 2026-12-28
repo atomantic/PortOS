@@ -135,6 +135,10 @@ export default function FilmDevelopmentPanel({ workId, title, development, plan,
   const openArtifact = detail?.data?.artifact ?? null;
   const setOpen = (id, version = null) => setParams((prev) => {
     const next = new URLSearchParams(prev);
+    if (id && next.get('panel') === 'ingredients') {
+      next.set('panel', 'development');
+      for (const field of ['ingredient', 'kind', 'usage', 'group', 'tag']) next.delete(field);
+    }
     if (id) next.set('dev', id); else next.delete('dev');
     if (version) next.set('v', String(version)); else next.delete('v');
     // A comparison belongs to the open file and survives only version switches within it.

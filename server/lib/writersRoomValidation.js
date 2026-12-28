@@ -103,6 +103,18 @@ const writersRoomVoiceExemplarsSchema = z.array(writersRoomVoiceExemplarSchema).
 /** A Film's chosen poster is a gallery still named like a `[[TAKE <file>]]` image: a plain filename, never a path. */
 export const isFilmPosterFile = (value) => typeof value === 'string' && value.length <= 255 && /^[\w-][\w.-]*\.(png|webp|jpe?g)$/i.test(value);
 
+// As for TAKE notes, image and video filenames are disjoint. No history ids or paths in stored ratings.
+export const filmIngredientKind = filename => isFilmPosterFile(filename) ? 'image'
+  : typeof filename === 'string' && filename.length <= 255 && /^[\w-][\w.-]*\.(mp4|mov|m4v|webm)$/i.test(filename) ? 'video' : null;
+// A stored null is the last remaining link for a restored render whose original job expired.
+const ingredientRating = z.enum(['good', 'bad']).nullable();
+export const filmIngredientRatingsSchema = z.record(z.string().refine(filename => !!filmIngredientKind(filename)), ingredientRating);
+export const filmIngredientRatingSchema = z.object({
+  kind: z.enum(['image', 'video']),
+  filename: z.string().min(1).max(255),
+  rating: ingredientRating,
+}).strict().refine(({ filename, kind }) => filmIngredientKind(filename) === kind, 'Expected a matching Film image or video filename');
+
 export const writersRoomWorkUpdateSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   kind: writersRoomWorkKindSchema.optional(),

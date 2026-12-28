@@ -6,7 +6,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { httpUrlSchema } from '../../lib/sharedSchemas.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
-import { isFilmPosterFile, writersRoomFinishingSchema, writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js';
+import { filmIngredientRatingsSchema, isFilmPosterFile, writersRoomFinishingSchema, writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js';
 import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
 import { filmPrevizStoredSchema } from '../../lib/film/filmPrevizValidation.js';
 import { filmCreditsImages } from '../../lib/film/filmScript.js';
@@ -30,6 +30,7 @@ const work = z.object({ id: z.string().regex(WORK_ID_RE), title: z.string().trim
   kind: z.enum(WORK_KINDS), status: z.enum(WORK_STATUSES), releaseUrl: httpUrlSchema.max(500).optional().catch(undefined),
   moodBoardId: z.string().min(1).max(100).optional().catch(undefined), universeId: z.string().min(1).max(100).optional().catch(undefined),
   posterFile: z.string().refine(isFilmPosterFile).optional().catch(undefined), activeDraftVersionId: z.string().regex(DRAFT_ID_RE),
+  filmIngredientRatings: filmIngredientRatingsSchema.optional(),
   drafts: z.array(draft).min(1).max(200), filmBundle: z.object({ media: z.array(retainedMedia).max(4096) }).passthrough().optional(),
 }).passthrough();
 const projectSchema = z.strictObject({ work, drafts: z.array(z.strictObject({ id: z.string().regex(DRAFT_ID_RE), body: z.string().max(5_000_000) })).min(1).max(200),

@@ -320,6 +320,37 @@ it('carries Mood Board and universe links through export and import, dropping an
   } finally { await closeLoopbackServer(server); }
 });
 
+it('remaps Film votes independently when two different takes have identical bytes', async () => {
+  await mkdir(PATHS.images, { recursive: true });
+  for (const name of ['reference.png', 'fog.png', 'mist.png', 'cut.png']) await writeFile(join(PATHS.images, name), 'fictional still');
+  const work = await createWork({ title: 'Fictional reel', kind: 'screenplay' });
+  const body = 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE fog.png]]\n[[TAKE mist.png]]\n';
+  await saveDraftBody(work.id, body + '[[TAKE cut.png]]\n');
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/writers-room/works`;
+  try {
+    for (const [filename, rating] of [['fog.png', 'good'], ['mist.png', 'bad'], ['cut.png', 'bad']]) {
+      const response = await fetch(`${base}/${work.id}/film/ingredients`, { method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind: 'image', filename, rating }) });
+      expect(response.status).toBe(200);
+    }
+    await saveDraftBody(work.id, body);
+    const bundle = await fetch(`${base}/${work.id}/film-bundle`);
+    expect(bundle.status).toBe(200);
+    const zip = Buffer.from(await bundle.arrayBuffer());
+    expect(readFilmBundleArchive(zip).manifest.project.work.filmIngredientRatings).toEqual({ 'fog.png': 'good', 'mist.png': 'bad' });
+    const form = new FormData();
+    form.append('file', new Blob([zip]), 'film.zip');
+    const response = await fetch(`${base}/import-film-bundle`, { method: 'POST', body: form });
+    const { work: restored } = await response.json();
+    expect(response.status).toBe(201);
+    const opened = await (await fetch(`${base}/${restored.id}`)).json();
+    const [fog, mist] = filmScript(opened.activeDraftBody).scenes[0].takes;
+    expect(fog.filename).not.toBe(mist.filename);
+    expect(opened.filmIngredientRatings).toEqual({ [fog.filename]: 'good', [mist.filename]: 'bad' });
+  } finally { await closeLoopbackServer(server); }
+});
+
 it('chooses a poster for the library cover, falls back when its file is gone, clears, and carries it through a bundle', async () => {
   await mkdir(PATHS.images, { recursive: true });
   await writeFile(join(PATHS.images, 'slate.png'), 'fictional title slate');

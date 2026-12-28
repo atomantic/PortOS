@@ -15,7 +15,7 @@ import { sanitizeBibleList } from '../../lib/story/storyBible.js';
 import { planFilmBundleImport } from './filmBundleImportPlan.js';
 import { filmBundleAssetLocalName, publishFilmBundleAssets } from './filmBundleAssets.js';
 import { linkFilmBundleCatalog } from './filmBundleCatalogCommit.js';
-import { filmBibleMedia, filmBundleMediaAreas, remapFilmTakeReferences } from './filmBundleReferences.js';
+import { filmBibleMedia, filmBundleMediaAreas, filmBundleRatings, remapFilmTakeReferences } from './filmBundleReferences.js';
 import { createImportedFilmWork } from './local.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { publishFilmCollection } from './filmBundleCollection.js';
@@ -93,10 +93,12 @@ export function validateFilmBundleForRestore(plan) {
   const { project, catalog, items, assets } = plan;
   const sourceWork = project.work;
   const style = workStyle(sourceWork);
-  const mediaBySource = catalogMediaPlan(catalog, assets);
+  // Two files with identical bytes may have different votes. Keep their identities in both Catalog and TAKE notes.
+  const preserveIdentity = !!sourceWork.filmIngredientRatings;
+  const mediaBySource = catalogMediaPlan(catalog, assets, { preserveIdentity });
   const sourceIds = new Map(items.map(item => [item.id, item.id]));
   validateBibles(project.bibles, sourceIds);
-  return { style, mediaBySource };
+  return { style, mediaBySource, preserveIdentity };
 }
 
 /** All archive and record checks happen before the first file or Catalog write. */
@@ -109,7 +111,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
   if (!/^[a-f0-9]{64}$/.test(archiveHash ?? '')) throw fail('Film archive identity is missing');
   const { project, catalog, items, assets, bytesByHash } = plan;
   const sourceWork = project.work;
-  const { style, mediaBySource } = validateFilmBundleForRestore(plan);
+  const { style, mediaBySource, preserveIdentity } = validateFilmBundleForRestore(plan);
   const { links, notes: linkNotes } = await resolveFilmBundleLinks(sourceWork);
   const fileBackend = isFileBackend();
   if (fileBackend && project.videoHistory?.length) throw fail('Film collection video import requires PostgreSQL');
@@ -139,7 +141,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
         }
       }
       const initial = await linkFilmBundleCatalog(workId, items, { dryRun: true, client });
-      const published = await publishFilmBundleAssets([...assets.values()], bytesByHash);
+      const published = await publishFilmBundleAssets([...assets.values()], bytesByHash, { preserveIdentity });
       const linked = await linkFilmBundleCatalog(workId, items, { mediaBySource, client });
       const videos = await publishFilmBundleVideoHistory(project.videoHistory, published, stableId, timestamp);
       const collection = await publishFilmCollection(project.collection, fileBackend ? randomUUID() : stableId('collection'), published, client, videos);
@@ -181,6 +183,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
           ...(source.previz ? { previz: remapFilmPrevizIngredients(source.previz, identityMap) } : {}), body };
       });
       const media = [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(sourceKey(asset.area, asset.filename)).filename }));
+      const filmIngredientRatings = filmBundleRatings(sourceWork.filmIngredientRatings, media);
       const voiceBindings = project.bibles.characters.filter(character => character.voiceId).map(character => ({ characterId: character.id, voiceId: character.voiceId }));
       const provenance = { version: 1, sourceWork, sourceDrafts: project.drafts, sourceBibles: project.bibles, sourceCatalog: catalog, sourceCollection: project.collection ?? null,
         sourceVideoHistory: project.videoHistory ?? [], media, catalogReport: linked, voiceBindings, sourcePortability: plan.portability ?? null,
@@ -189,7 +192,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
           ...(project.collection ? ['Source collection ownership, machine and removal history are retained as metadata and are not linked to destination records.'] : []),
           ...(videos.size ? ['Source video history is retained as metadata; playback entries are reconstructed with new local identities.'] : []),
           ...(voiceBindings.length ? ['Imported voice bindings are unverified on this installation; review them before generating speech.'] : [])] };
-      const work = await createImportedFilmWork({ id: workId, title: sourceWork.title, kind: sourceWork.kind, status: sourceWork.status, releaseUrl: sourceWork.releaseUrl, ...links, style,
+      const work = await createImportedFilmWork({ id: workId, title: sourceWork.title, kind: sourceWork.kind, status: sourceWork.status, releaseUrl: sourceWork.releaseUrl, ...links, style, filmIngredientRatings,
         ...(sourceWork.posterFile ? { posterFile: published.get(sourceKey('images', sourceWork.posterFile)).filename } : {}),
         drafts, activeDraftVersionId: draftIds.get(sourceWork.activeDraftVersionId), bibles, provenance, mediaCollectionId: collectionId, client, ...(client ? { timestamp } : {}) });
       return { work, report: { catalog: linked, metadataRetained: provenance.notes, preflightChanged: !isDeepStrictEqual(initial, linked) } };

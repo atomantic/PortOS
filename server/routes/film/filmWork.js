@@ -11,7 +11,7 @@ import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
-import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
+import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
@@ -28,6 +28,19 @@ import { filmTitleDesignSchema, filmTitleShotSchema } from '../../lib/film/title
 import { saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz } from '../../services/writersRoom/local.js';
 
 const router = Router();
+
+router.get('/works/:id/film/ingredients', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { listFilmIngredients } = await import('../../services/writersRoom/film/ingredients.js');
+  res.json(await listFilmIngredients(req.params.id));
+}));
+
+router.patch('/works/:id/film/ingredients', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmIngredientRatingSchema, req.body);
+  const { rateFilmIngredient } = await import('../../services/writersRoom/film/ingredients.js');
+  res.json(await rateFilmIngredient(req.params.id, input));
+}));
 
 // Film versions (#25769): every version's one-line change summary, then one version's changed shots.
 router.get('/works/:id/versions', asyncHandler(async (req, res) => {

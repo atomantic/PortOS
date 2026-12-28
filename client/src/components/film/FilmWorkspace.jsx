@@ -1,4 +1,4 @@
-// Dockable Film Editor workspace composing Stage, Timeline, Shots, Shot Inspector, Script, Cast, Soundtrack, Guide, and Development panes.
+// Dockable Film Editor workspace composing Stage, Ingredients, Timeline, Shots, Shot Inspector, Script, Cast, Soundtrack, Guide, and Development panes.
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
@@ -10,7 +10,7 @@ import { shotEffectCount } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
-import { Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, Frame, List, Music, SlidersHorizontal, Sparkles, Type, Users, Zap } from '../icons';
+import { Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, Frame, Library, List, Music, SlidersHorizontal, Sparkles, Type, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { trimVideo, uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
 import { createFilmHandoffFrame } from '../../services/apiFilm.js';
@@ -61,6 +61,7 @@ import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
+const FilmIngredientsPanel = lazyWithReload(() => import('./ingredients/FilmIngredientsPanel.jsx'));
 const FilmSceneStudy = lazyWithReload(() => import('./study/FilmSceneStudy.jsx'));
 const FilmClipRefinement = lazyWithReload(() => import('./refine/FilmClipRefinement.jsx'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -120,7 +121,7 @@ export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   onSaveCredits = null, development = EMPTY_DEVELOPMENT, cuts, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
-  dockLayout, panelRequest = null, initialInspectorSection = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
+  dockLayout, panelRequest = null, showIngredients = false, activeDraftTextPending = false, initialInspectorSection = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [inspectorSection, setInspectorSection] = useState(() => (
     isFilmInspectorSection(initialInspectorSection) ? initialInspectorSection : 'takes'
@@ -747,10 +748,15 @@ export default function FilmWorkspace({
 
   // Ensure a blank or broken draft opens directly on the Script panel.
   useEffect(() => {
-    if (!ready && scriptPane && scriptPane.activeTab !== 'script') {
+    if (!ready && scriptPane && !['script', 'ingredients'].includes(scriptPane.activeTab)) {
       onDockLayoutChange((prev) => activateInTree(prev, scriptPane.id, 'script'));
     }
   }, [ready, scriptPane, onDockLayoutChange]);
+
+  // Apply an Ingredients link after route selection, even on the first lazy mount of the workspace.
+  useEffect(() => {
+    if (showIngredients) onFocusPanel?.('ingredients');
+  }, [showIngredients, onFocusPanel]);
 
   const inspectorSections = [
     {
@@ -1101,6 +1107,18 @@ export default function FilmWorkspace({
           activeSection={inspectorSection}
           onChangeSection={setInspectorSection}
         />
+      ),
+    },
+    {
+      id: 'ingredients',
+      title: 'Ingredients',
+      icon: Library,
+      padless: true,
+      content: (
+        <Suspense fallback={<p role="status" className="p-3 text-xs text-port-text-muted">Opening ingredients…</p>}>
+          <FilmIngredientsPanel key={workId} workId={workId} scenes={activeDraftTextPending ? null : plan.scenes}
+            onShot={ready ? next => { select(next); showPanel('stage'); } : null} />
+        </Suspense>
       ),
     },
     {

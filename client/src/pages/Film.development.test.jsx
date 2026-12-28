@@ -66,7 +66,7 @@ describe('Film Development library', () => {
       expect(migratedV2.presetId).toBeNull();
       expect(migratedV2.tree.sizes).toEqual([0.28, 0.44, 0.28]);
       expect(migratedV2.tree.children[0].sizes).toEqual([0.72, 0.28]);
-      expect(migratedV2.tree.children[0].children[0].tabs).toEqual(['script', 'guide']);
+      expect(migratedV2.tree.children[0].children[0].tabs).toEqual(['script', 'guide', 'ingredients']);
       expect(migratedV2.tree.children[0].children[1].tabs).toEqual(['shots', 'soundtrack']);
       expect(migratedV2.tree.children[0].children[1].folded).toBe(true);
       expect(migratedV2.tree.children[1].children[0].tabs).toEqual(['stage', 'cast']);

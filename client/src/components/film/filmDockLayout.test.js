@@ -13,19 +13,20 @@ import {
 import { FILM_PANEL_META } from './shell/FilmDraftActions.jsx';
 
 describe('filmDockLayout', () => {
-  it('registers 9 consolidated dock panels', () => {
+  it('registers 10 consolidated dock panels', () => {
     expect(FILM_PANEL_IDS).toEqual([
       'shots', 'stage', 'script', 'timeline', 'inspector',
-      'cast', 'guide', 'soundtrack', 'development',
+      'cast', 'guide', 'soundtrack', 'development', 'ingredients',
     ]);
-    expect(FILM_PANEL_IDS).toHaveLength(9);
+    expect(FILM_PANEL_IDS).toHaveLength(10);
+    expect(FILM_PANEL_META.map(panel => panel.id)).toEqual(expect.arrayContaining(FILM_PANEL_IDS));
   });
 
   it.each([
     ['FILM_STUDIO_LAYOUT', FILM_STUDIO_LAYOUT],
     ['FILM_SCRIPT_LAYOUT', FILM_SCRIPT_LAYOUT],
     ['FILM_REVIEW_LAYOUT', FILM_REVIEW_LAYOUT],
-  ])('%s keeps every pane at 4 tabs or fewer and covers all 9 panels once', (_name, layout) => {
+  ])('%s keeps every pane at 4 tabs or fewer and covers all 10 panels once', (_name, layout) => {
     const panes = listDockPanes(layout);
     for (const pane of panes) {
       expect(pane.tabs.length, `pane ${pane.id} exceeded 4 tabs`).toBeLessThanOrEqual(4);
@@ -88,7 +89,7 @@ describe('filmDockLayout', () => {
         collapsed: 'left',
       });
       expect(findDockNode(result.tree, 'center-custom').sizes).toEqual([0.71, 0.29]);
-      expect(findDockNode(result.tree, 'center-stage')).toMatchObject({ tabs: ['stage', 'cast'], activeTab: 'cast' });
+      expect(findDockNode(result.tree, 'center-stage')).toMatchObject({ tabs: ['stage', 'cast', 'ingredients'], activeTab: 'cast' });
       expect(findDockNode(result.tree, 'center-timeline')).toMatchObject({
         tabs: ['timeline', 'shots', 'soundtrack'],
         activeTab: 'timeline',
@@ -118,7 +119,7 @@ describe('filmDockLayout', () => {
       expect(result.presetId).toBe('review');
       expect(result.meta).toEqual({ activeSection: 'look' });
       expect(findDockNode(result.tree, 'review-shots')).toMatchObject({
-        tabs: ['shots', 'soundtrack'],
+        tabs: ['shots', 'soundtrack', 'ingredients'],
         activeTab: 'shots',
         collapsed: 'left',
       });

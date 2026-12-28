@@ -66,7 +66,7 @@ async function readDraftMedia(workId, draftId) {
   }
 }
 
-async function buildWorkTakeUsageRow(work) {
+export async function buildWorkTakeUsageRow(work) {
   if (!work || typeof work.id !== 'string') return null;
   const drafts = Array.isArray(work.drafts) ? work.drafts.filter((d) => typeof d?.id === 'string') : [];
   const media = await mapWithConcurrency(drafts, DRAFT_CONCURRENCY, ({ id }) => readDraftMedia(work.id, id).catch((err) => {
