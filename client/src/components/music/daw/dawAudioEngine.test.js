@@ -16,6 +16,7 @@ function fakeAudio() {
     cancelScheduledValues(t) { this.events.push(['cancel', t]); },
     setValueAtTime(v, t) { this.events.push(['set', v, t]); },
     linearRampToValueAtTime(v, t) { this.events.push(['ramp', v, t]); },
+    exponentialRampToValueAtTime(v, t) { this.events.push(['exponential', v, t]); },
   });
   const node = (type, extra = {}) => ({
     type,
@@ -406,11 +407,52 @@ describe('createDawEngine', () => {
     expect(synths.made[1].stopped).toBe(true);
   });
 
+  it('plays a dB-linear gain ramp from the start and seeks to the same midpoint', async () => {
+    const automatedLane = lane('vox', {
+      automation: {
+        gainDb: { enabled: true, points: [
+          { atSec: 0, value: -60, shape: 'linear' },
+          { atSec: 4, value: 0, shape: 'linear' },
+          { atSec: 5, value: 0, shape: 'hold' },
+          { atSec: 6, value: -6, shape: 'linear' },
+        ] },
+      },
+    });
+    const { engine, context } = setup([automatedLane], { bars: 4 });
+    await engine.start();
+    const [, voxStrip] = context().nodes.filter((n) => n.type === 'gain' && n.channelCountMode === 'explicit').map(readStrip);
+    const events = voxStrip.input.gain.events;
+    const [start, end, flat, hold] = events.filter(([kind]) => kind !== 'cancel');
+    expect(start).toEqual(['set', 0.001, expect.closeTo(0.03, 5)]);
+    expect(end).toEqual(['exponential', 1, expect.closeTo(4.03, 5)]);
+    expect(flat).toEqual(['set', 1, expect.closeTo(5.03, 5)]);
+    expect(hold).toEqual(['set', expect.closeTo(10 ** (-6 / 20), 5), expect.closeTo(6.03, 5)]);
+
+    const midpoint = Math.sqrt(start[1] * end[1]);
+    expect(midpoint).toBeCloseTo(0.031623, 5);
+
+    context().currentTime = 2.03;
+    const beforeEdit = events.length;
+    engine.setSession(session([{ ...automatedLane, pan: 0.25 }], { bars: 4 }));
+    expect(events.slice(beforeEdit, beforeEdit + 3)).toEqual([
+      ['cancel', 2.03],
+      ['set', expect.closeTo(midpoint, 5), 2.03],
+      ['exponential', 1, expect.closeTo(4.03, 5)],
+    ]);
+
+    const beforeSeek = events.length;
+    engine.seek(2);
+    await settle();
+    expect(events.slice(beforeSeek)).toContainEqual([
+      'set', expect.closeTo(midpoint, 5), expect.closeTo(2.06, 5),
+    ]);
+  });
+
   it('schedules gain, pan (with zero crossing), and mute automation across mid-ramp seeks and loop wraps', async () => {
     const automatedLane = lane('vox', {
       clips: [clip({ startSec: 0, inSec: 0, outSec: 8, durationSec: 8 })],
       automation: {
-        gainDb: { enabled: true, points: [{ atSec: 0, value: -12, shape: 'linear' }, { atSec: 4, value: 0, shape: 'linear' }] },
+        gainDb: { enabled: true, points: [{ atSec: 0, value: -60, shape: 'linear' }, { atSec: 4, value: 0, shape: 'linear' }] },
         pan: { enabled: true, points: [{ atSec: 0, value: -1, shape: 'linear' }, { atSec: 4, value: 1, shape: 'linear' }] },
         muted: { enabled: true, points: [{ atSec: 0, value: 0, shape: 'hold' }, { atSec: 2, value: 1, shape: 'hold' }] },
       },
@@ -420,18 +462,18 @@ describe('createDawEngine', () => {
     });
     await decodeInto(engine, 'a.wav', 10);
 
-    // Mid-ramp seek at t = 1s (quarter way from -12 dB to 0 dB => -9 dB; pan = -0.5 => left 1, right 0.5).
+    // Mid-ramp seek at t = 1s (quarter way from -60 dB to 0 dB => -45 dB; pan = -0.5 => left 1, right 0.5).
     engine.seek(1);
     await engine.resume();
     const [, voxStrip] = context().nodes.filter((n) => n.type === 'gain' && n.channelCountMode === 'explicit').map(readStrip);
 
     const gainEvents = voxStrip.input.gain.events.filter(([kind]) => kind !== 'cancel');
     expect(gainEvents[0][0]).toBe('set');
-    expect(gainEvents[0][1]).toBeCloseTo(10 ** (-9 / 20), 4);
+    expect(gainEvents[0][1]).toBeCloseTo(10 ** (-45 / 20), 4);
     expect(gainEvents[0][2]).toBeCloseTo(0.03, 5);
-    // Loop end at t = 3s interpolates -3 dB.
-    expect(gainEvents[1][0]).toBe('ramp');
-    expect(gainEvents[1][1]).toBeCloseTo(10 ** (-3 / 20), 4);
+    // Loop end at t = 3s interpolates -15 dB.
+    expect(gainEvents[1][0]).toBe('exponential');
+    expect(gainEvents[1][1]).toBeCloseTo(10 ** (-15 / 20), 4);
     expect(gainEvents[1][2]).toBeCloseTo(2.03, 5);
 
     // Pan crosses 0 at t = 2s (audio time 1.03s), where both left and right are 1.
@@ -455,12 +497,25 @@ describe('createDawEngine', () => {
       ['set', 0, expect.closeTo(1.03, 5)],
     ]);
 
-    // Loop wrap schedules the next pass starting at passEnd = 2.03s with the exact loop-start value (-9 dB).
+    // Loop wrap schedules the next pass starting at passEnd = 2.03s with the exact loop-start value (-45 dB).
     context().currentTime = 1.8;
+    const events = voxStrip.input.gain.events;
+    const beforeWrap = events.length;
     timers[0].fn();
-    const afterWrapGain = voxStrip.input.gain.events.filter(([kind]) => kind !== 'cancel');
-    expect(afterWrapGain.at(-2)).toEqual(['set', expect.closeTo(10 ** (-9 / 20), 4), expect.closeTo(2.03, 5)]);
-    expect(afterWrapGain.at(-1)).toEqual(['ramp', expect.closeTo(10 ** (-3 / 20), 4), expect.closeTo(4.03, 5)]);
+    expect(events.slice(beforeWrap)).toEqual([
+      ['set', expect.closeTo(10 ** (-45 / 20), 4), expect.closeTo(2.03, 5)],
+      ['exponential', expect.closeTo(10 ** (-15 / 20), 4), expect.closeTo(4.03, 5)],
+    ]);
+
+    // A mixer edit during lookahead retains the end ramp and the scheduled wrap.
+    engine.setSession(session([{ ...automatedLane, pan: 0.25 }], { loopRange: { startSec: 1, endSec: 3 } }));
+    expect(events.slice(-5)).toEqual([
+      ['cancel', 1.8],
+      ['set', expect.closeTo(10 ** (-18.45 / 20), 5), 1.8],
+      ['exponential', expect.closeTo(10 ** (-15 / 20), 4), expect.closeTo(2.03, 5)],
+      ['set', expect.closeTo(10 ** (-45 / 20), 4), expect.closeTo(2.03, 5)],
+      ['exponential', expect.closeTo(10 ** (-15 / 20), 4), expect.closeTo(4.03, 5)],
+    ]);
 
     // Disabling automation while playing immediately cancels and restores manual gainDb (-6 dB).
     engine.setSession(session([{
