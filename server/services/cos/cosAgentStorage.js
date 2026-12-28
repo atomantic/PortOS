@@ -123,7 +123,7 @@ function location(date, id) {
 async function safeDirectory(date, id) {
   const dir = location(date, id);
   for (const path of [AGENTS_DIR, join(AGENTS_DIR, date), dir]) {
-    if (!(await info(path))?.isDirectory()) throw new Error('Recording directory unavailable');
+    if (!(await info(path))?.isDirectory()) throw new ServerError('Recording directory unavailable', { status: 404, code: 'NOT_FOUND' });
   }
   return dir;
 }
