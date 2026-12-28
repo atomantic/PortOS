@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { HOUSE_RULES_ADDITION_ID } from '../../lib/productionRules/houseRules.js';
+import { CHECK_AGAIN } from '../../lib/provider/remoteMediaJobPoll.js';
 
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-fal-erase-'),
@@ -386,7 +387,7 @@ describe('falEraseJob cancel contract and lifecycle', () => {
       })).toBeNull();
       expect(mocks.cancelFalRequest).not.toHaveBeenCalled();
       expect(failed).toHaveBeenCalledWith({
-        generationId: 'job-erase-terminal-err', error: expect.stringMatching(/^CDN download failed\. This render may be billed: look for fal-erase-done-err in your fal\.ai account/),
+        generationId: 'job-erase-terminal-err', remoteRequestOpen: true, error: expect.stringMatching(/^CDN download failed\. This render may be billed: look for fal-erase-done-err in your fal\.ai account/),
       });
       expect(cancel('job-erase-terminal-err')).toBe(false);
     } finally {
@@ -797,12 +798,14 @@ describe('falEraseJob from the queued request to the saved clip', () => {
   });
 
   const MAY_BE_BILLED = '. This render may be billed: look for fal-erase-req in your fal.ai account before you render it again';
+  // fal.ai has the result, so the queue keeps the request.
+  const KEPT = `${MAY_BE_BILLED}. ${CHECK_AGAIN}`;
   it.each([
-    ['the final step fails', `Failed to finish the erased clip: no space left${MAY_BE_BILLED}`,
+    ['the final step fails', `Failed to finish the erased clip: no space left${KEPT}`,
       () => mocks.finalizeEraseOutput.mockImplementation(async ({ outPath }) => { await writeFile(outPath, 'half a clip'); return { ok: false, reason: 'no space left' }; })],
     ['the result has no video', `fal.ai VOID Video Inpainting returned no output video URL${MAY_BE_BILLED}`,
       () => mocks.readCompletedFalResult.mockResolvedValue({ video: {} })],
-    ['the history cannot be saved', `disk full${MAY_BE_BILLED}`, () => mocks.mutateVideoHistory.mockRejectedValue(new Error('disk full'))],
+    ['the history cannot be saved', `disk full${KEPT}`, () => mocks.mutateVideoHistory.mockRejectedValue(new Error('disk full'))],
     ['fal.ai reports that the render failed', 'fal.ai render failed: out of memory',
       () => mocks.awaitFalCompletion.mockImplementation(async ({ entry }) => { entry.remoteTerminal = true; return { outcome: 'failed', reason: 'fal.ai render failed: out of memory' }; })],
     ['fal.ai could not make the render, which it does not bill', 'fal.ai render failed: no object found',

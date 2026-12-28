@@ -219,7 +219,7 @@ const eraseVideo = createFalDerivedVideoJob({
   stagedFile: ({ maskFilename }) => maskFilename ? safeUnder(eraseStagingDir(), maskFilename) : null,
 }, async ({
   jobId, params, signal, emitProgress, stagedPath: stagedMaskPath,
-  activity, assertNotAborted, ensureJobTmpDir, uploadVideo, renderVideo, finalizeAndPublish,
+  continuing, activity, assertNotAborted, ensureJobTmpDir, uploadVideo, renderVideo, finalizeAndPublish,
 }) => {
   const {
     historyId,
@@ -268,8 +268,9 @@ const eraseVideo = createFalDerivedVideoJob({
   }
 
   const { segment, falModelId } = plan;
+  // A continued request already has its inputs; only the composite below still needs the source and the mask.
   let uploadVideoPath = sourcePath;
-  if (segment.isPartial) {
+  if (segment.isPartial && !continuing) {
     emitProgress({ progress: 0.05, message: 'Extracting selected clip window…' });
     const segPath = join(await ensureJobTmpDir(), `seg-${jobId}.mp4`);
     const extracted = await extractSegmentVideo(sourcePath, segPath, {
@@ -285,7 +286,7 @@ const eraseVideo = createFalDerivedVideoJob({
   }
 
   let maskVideoUrl = null;
-  if (hasMask) {
+  if (hasMask && !continuing) {
     emitProgress({ progress: 0.1, message: 'Rendering mask video…' });
     const maskVideoPath = join(await ensureJobTmpDir(), `mask-${jobId}.mp4`);
     const renderedMask = await renderMaskVideo(stagedMaskPath, maskVideoPath, {
@@ -307,9 +308,11 @@ const eraseVideo = createFalDerivedVideoJob({
     });
   }
 
-  console.log(`🧹 Erasing video [${historyId.slice(0, 8)}] on ${falModelId} (${segment.startSec}s–${segment.endSec}s, ${segment.frameCount}f)`);
-  emitProgress({ progress: 0.15, message: 'Uploading clip to fal.ai…' });
-  activity();
+  if (!continuing) {
+    console.log(`🧹 Erasing video [${historyId.slice(0, 8)}] on ${falModelId} (${segment.startSec}s–${segment.endSec}s, ${segment.frameCount}f)`);
+    emitProgress({ progress: 0.15, message: 'Uploading clip to fal.ai…' });
+    activity();
+  }
 
   const videoUrl = await uploadVideo(uploadVideoPath, {
     generated: segment.isPartial,

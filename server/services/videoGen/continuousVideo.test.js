@@ -48,7 +48,7 @@ const { extractLastFrame } = await import('./frameExtraction.js');
 const { getHistoryItem } = await import('./history.js');
 const { stitchVideos } = await import('./stitchVideos.js');
 const { videoGenEvents } = await import('./events.js');
-const { CHECK_AGAIN } = await import('./hostedJobRunner.js');
+const { CHECK_AGAIN } = await import('../../lib/provider/remoteMediaJobPoll.js');
 const { listActiveRenders } = await import('../renderActivity.js');
 const {
   generateContinuousVideoEpisode,

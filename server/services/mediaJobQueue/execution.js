@@ -731,7 +731,9 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
       // Tracked from the first microtask of the rejection, so a drain that saw
       // the dispatch window close cannot miss this failure (#9029).
       await trackTerminalOperation((async () => {
-        if (!isRemoteReconcile(job)) await releaseStagedUploads(job.params);
+        // An object removal's composite still needs its painted mask while the accepted request is open.
+        const keepsMask = continuesRemoteRequest(job) && !job.cancelRequested;
+        if (!isRemoteReconcile(job)) await releaseStagedUploads(keepsMask ? { ...job.params, maskFilename: null } : job.params);
         handlers.failed({ error: err.message, code: err.code, ...providerFailureEvidence(err), remoteRequestOpen: continuesRemoteRequest(job),
           remoteInputsDisposable: isRemoteMediaJob(job) && job.providerInvoked !== true && job.params?.remoteMedia?.reconcile !== true });
       })());

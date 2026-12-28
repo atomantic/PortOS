@@ -34,7 +34,7 @@ import { compileScriptToClips } from '../../lib/scriptVideoCompiler.js';
 import { lintClips } from '../../lib/video/videoPromptLinter.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoGenEvents } from './events.js';
-import { CHECK_AGAIN } from './hostedJobRunner.js';
+import { CHECK_AGAIN } from '../../lib/provider/remoteMediaJobPoll.js';
 import { isUncertainRenderError } from '../../lib/provider/remoteMediaJobPoll.js';
 import { extractLastFrame } from './frameExtraction.js';
 import { getHistoryItem } from './history.js';
