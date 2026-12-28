@@ -16,6 +16,7 @@ import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js
 import { mockApi } from './mockApi.js';
 import Film from '../pages/Film.jsx';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
+import { getFilmSpend } from '../services/apiFilm.js';
 
 // A stand-in for the server's push channel: tests emit the events the real socket would deliver.
 const socketListeners = vi.hoisted(() => new Map());
@@ -167,8 +168,11 @@ export function Destination() {
   </>;
 }
 
+let spendReadsAtOpen = 0;
+
 /** Render the Film page at `path`, serving `work` when one is given. */
 export function open(path, work) {
+  spendReadsAtOpen = getFilmSpend.mock.calls.length;
   if (work) getWritersRoomWork.mockResolvedValue(work);
   render(<MemoryRouter initialEntries={[path]}><Routes>
     <Route path="/film" element={<Film />} />
@@ -181,6 +185,16 @@ export function open(path, work) {
 
 export { socketListeners, devLibrary };
 
+/**
+ * Let the loaded film's mount reads (links, spend, chapters, version changes) land inside act. The page can
+ * show before the passive effects that start them have run, so a test ending on synchronous steps would
+ * otherwise receive their answers outside act. The spend read proves those effects ran.
+ */
+export async function settleFilm() {
+  await waitFor(() => expect(getFilmSpend.mock.calls.length).toBeGreaterThan(spendReadsAtOpen));
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
+}
+
 /** A work with one saved version, the shape most tests load. */
 export const savedWork = (version, work) => {
   const saved = { id: 'one', ...version };
@@ -189,6 +203,7 @@ export const savedWork = (version, work) => {
 export const openFilm = async (work, path = '/film/example') => {
   open(path, work);
   await screen.findAllByText('A boat drifts.');
+  await settleFilm();
 };
 export const boatLine = (scope = screen) => scope.queryByText('A boat drifts.');
 export const cabinLine = () => screen.getByText('Come in.', { selector: 'blockquote' });
@@ -218,7 +233,10 @@ export const switchVersion = (label) => {
 };
 // Each label below is written once here; the suites and the helpers share it.
 export const projectSummary = (scope = screen) => scope.getByText('Project', { selector: 'summary' });
-export const openProjectMenu = async () => fireEvent.click(await waitFor(() => projectSummary()));
+export const openProjectMenu = async () => {
+  await settleFilm();
+  fireEvent.click(projectSummary());
+};
 export const workspaceLayoutButton = (scope = screen) => scope.getByRole('button', { name: 'Film workspace layout' });
 export const exportBundleSummary = (scope = screen) => scope.getByText('Export bundle', { selector: 'summary' });
 // The review drawer's title. Its stand-in in Film.test.jsx reads it at render time, so the mock can use it.
@@ -226,7 +244,8 @@ export const REQUEST_REVIEW = 'Request review';
 export const requestReviewButton = (scope = screen) => scope.getByRole('button', { name: REQUEST_REVIEW });
 export const openChapters = async (work, path = '/film/example/script') => {
   if (work) open(path, work);
-  fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
+  await settleFilm();
+  fireEvent.click(screen.getByText('Chapters', { selector: 'summary' }));
 };
 export const addChapter = (title, position) => {
   fireEvent.change(header().getByLabelText('Chapter title'), { target: { value: title } });
@@ -249,6 +268,7 @@ export const editShot = () => {
 };
 export const openScript = async (work) => {
   open('/film/example/script/pier', work);
+  await settleFilm();
   await waitFor(editButton);
 };
 export const fullScreenplay = () => screenplay().getByLabelText('Full screenplay');
