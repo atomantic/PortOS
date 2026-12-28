@@ -33,7 +33,6 @@ function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, 
     log,
     url: () => url,
     goto: async (to) => { log.push(['goto', to]); },
-    waitForTimeout: async () => {},
     keyboard: { press: async (key) => { log.push(['press', key]); }, insertText: async (text) => { log.push(['type', text]); } },
     locator: (sel) => element(sel),
     evaluate: async (_fn, arg) => {
@@ -126,7 +125,7 @@ describe.each([['YouTube', youtubeAdapter], ['YouTube Shorts', shortsAdapter]])(
 
   it('does not claim an upload when the failure comes before the file lands', async () => {
     const page = fakePage();
-    page.locator = (sel) => ({ first: () => ({ setInputFiles: async () => { throw new Error('no input'); } }) , sel });
+    page.locator = (sel) => ({ count: async () => 1, first: () => ({ setInputFiles: async () => { throw new Error('no input'); } }), sel });
     await expect(adapter.prepare(page, payload)).rejects.toMatchObject({ code: 'PUBLISH_STEP_FAILED' });
   });
 

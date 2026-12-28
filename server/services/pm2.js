@@ -373,8 +373,14 @@ async function connectAndRun(action, timeoutMs = COMMAND_TIMEOUT_MS, { existingO
     };
     // PM2's connect() starts a daemon when none is reachable. Status reads
     // used by background checks must never have that side effect.
-    try { if (existingOnly) client.Client.launchRPC(onConnect); else client.connect(onConnect); }
-    catch (error) { finish(error); }
+    try {
+      if (existingOnly) {
+        client.Client.launchRPC(onConnect);
+        // With no daemon listening, the RPC socket reconnects forever and never calls back.
+        // PM2's pingDaemon() treats this first reconnect attempt as "no daemon running".
+        client.Client.client_sock?.once('reconnect attempt', () => finish(new Error('PM2 daemon is not running')));
+      } else client.connect(onConnect);
+    } catch (error) { finish(error); }
   });
 }
 

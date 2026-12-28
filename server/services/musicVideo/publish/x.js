@@ -7,7 +7,7 @@
  * link card from its LAST link; the payload already orders links for that.
  * submit() presses "Post all" and finds the new thread on the profile.
  */
-import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, step, waitForPageReady } from './browser.js';
 import { typeXText } from './xTyping.js';
 
 const COMPOSE_URL = 'https://x.com/compose/post';
@@ -32,8 +32,12 @@ export const xAdapter = {
   label,
   async prepare(page, payload) {
     await step(label, 'open the composer', () => page.goto(COMPOSE_URL, { waitUntil: 'domcontentloaded', timeout: T }));
-    await page.waitForTimeout(4000);
-    if (/\/login|\/i\/flow/.test(page.url())) throw loginRequired(label, COMPOSE_URL);
+    const readiness = await step(label, 'wait for the composer', () => waitForPageReady(page, {
+      signedOutUrl: /\/login|\/i\/flow/,
+      readySelector: '[data-testid=tweetTextarea_0]',
+      timeoutMs: T,
+    }));
+    if (readiness === 'signed-out') throw loginRequired(label, COMPOSE_URL);
     const account = await page.evaluate(() => (document.querySelector('[data-testid=AppTabBar_Profile_Link]')?.getAttribute('href') || '').replace(/^\//, '') || null).catch(() => null);
     const scope = await composerScope(page);
     for (const [i, post] of payload.posts.entries()) {
@@ -71,8 +75,12 @@ export const xAdapter = {
     const url = await step(label, 'find the new thread', async () => {
       const profile = await page.locator('[data-testid=AppTabBar_Profile_Link]').getAttribute('href', { timeout: T });
       await page.goto(`https://x.com${profile}`, { waitUntil: 'domcontentloaded', timeout: T });
-      await page.waitForTimeout(5000);
       const opening = payload.posts[0].text.slice(0, 40);
+      await page.waitForFunction(
+        (start) => [...document.querySelectorAll('article')].some((a) => (a.querySelector('[data-testid=tweetText]')?.innerText || '').startsWith(start)),
+        opening,
+        { timeout: 10_000, polling: 250 },
+      ).catch(() => {});
       return page.evaluate((start) => {
         const article = [...document.querySelectorAll('article')].find((a) => (a.querySelector('[data-testid=tweetText]')?.innerText || '').startsWith(start));
         const href = article && [...article.querySelectorAll('a[href*="/status/"]')].map((a) => a.getAttribute('href')).find((h) => /\/status\/\d+$/.test(h));

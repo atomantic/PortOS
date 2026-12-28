@@ -418,10 +418,14 @@ export function recordRecallCheck(item, results, now) {
  * `recallPct` is null when no due review was taken.
  */
 export function summarizeDelayedRecall(items, now = new Date(), windowDays = RECALL_WINDOW_DAYS) {
-  const cutoff = now.getTime() - windowDays * DAY_MS;
+  const nowMs = now.getTime();
+  const cutoff = nowMs - windowDays * DAY_MS;
   const ratios = (Array.isArray(items) ? items : [])
     .flatMap(item => (Array.isArray(item?.mastery?.recallChecks) ? item.mastery.recallChecks : []))
-    .filter(check => Date.parse(check?.at ?? '') >= cutoff && check.total > 0)
+    .filter(check => {
+      const t = Date.parse(check?.at ?? '');
+      return !Number.isNaN(t) && t >= cutoff && t <= nowMs && check.total > 0;
+    })
     .map(check => check.correct / check.total);
   return {
     reviews: ratios.length,

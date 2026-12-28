@@ -89,13 +89,25 @@ import SystemHealthPage, { RESOURCE_TABS } from './SystemHealthPage';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
 import { expectNoDanglingAriaRefs } from '../test/ariaRefAssertions.js';
 
-const renderPage = (path = '/system-resources/overview') => render(
-  <MemoryRouter initialEntries={[path]}>
-    <Routes>
-      <Route path="/system-resources/:tab" element={<SystemHealthPage />} />
-    </Routes>
-  </MemoryRouter>
-);
+const renderPage = async (path = '/system-resources/overview') => {
+  const result = render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/system-resources/:tab" element={<SystemHealthPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  // Settle initial health + child mount-effect fetches (e.g. BuildStampPanel's
+  // getSystemBuild) inside act(...) so late microtasks cannot fire outside act
+  // under parallel CI load.
+  await act(async () => {});
+  await act(async () => {});
+  return result;
+};
+
+const expandAlertDetails = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: /Show details/i }));
+};
 
 describe('SystemHealthPage remediation links', () => {
   it('uses the server-provided folder access action', async () => {
@@ -105,7 +117,8 @@ describe('SystemHealthPage remediation links', () => {
       message: 'macOS is blocking PortOS from the backup destination. Grant Full Disk Access to restore it.',
       action: { label: 'Show steps', to: '/settings/backup?snapshots=1' },
     }]));
-    renderPage();
+    await renderPage();
+    await expandAlertDetails();
     expect(await screen.findByRole('link', { name: /Show steps/ })).toHaveAttribute('href', '/settings/backup?snapshots=1');
   });
 
@@ -113,24 +126,67 @@ describe('SystemHealthPage remediation links', () => {
     vi.clearAllMocks();
   });
 
+  it('renders a compact collapsed alert strip by default and expands to reveal details and actions', async () => {
+    const user = userEvent.setup();
+    getSystemHealth.mockResolvedValue(withWarnings([
+      {
+        type: 'probe-unavailable',
+        source: 'pm2',
+        status: 'unavailable',
+        severity: 'warning',
+        message: 'Process manager (PM2) status unavailable — app status unavailable for 3 app(s)',
+        dismissible: false,
+        action: { label: 'Apps', to: '/apps' },
+      },
+      { type: 'database', severity: 'warning', message: 'PostgreSQL disconnected: connection refused' },
+      { type: 'forge', severity: 'warning', message: 'GitHub CLI unusable (unauthenticated)' },
+    ]));
+    await renderPage();
+
+    const strip = await screen.findByRole('region', { name: 'Active health warnings' });
+    expect(within(strip).getByText('3 active warnings')).toBeInTheDocument();
+    expect(within(strip).getByText('Processes & Apps unavailable · PostgreSQL disconnected · GitHub CLI unusable')).toBeInTheDocument();
+    expect(screen.queryByText('Process manager (PM2) status unavailable — app status unavailable for 3 app(s)')).not.toBeInTheDocument();
+
+    const toggle = within(strip).getByRole('button', { name: /Show details/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    expect(screen.getByText('Process manager (PM2) status unavailable — app status unavailable for 3 app(s)')).toBeInTheDocument();
+    expect(within(strip).getByRole('link', { name: /Apps/ })).toHaveAttribute('href', '/apps');
+    const retryWarning = within(strip).getByRole('button', {
+      name: 'Retry check for: Process manager (PM2) status unavailable — app status unavailable for 3 app(s)',
+    });
+    await user.click(retryWarning);
+    expect(getSystemHealth).toHaveBeenCalledTimes(2);
+
+    await user.click(within(strip).getByRole('button', { name: /Hide details/i }));
+    expect(screen.queryByText('Process manager (PM2) status unavailable — app status unavailable for 3 app(s)')).not.toBeInTheDocument();
+  });
+
   it('links a disk alert to the disk usage breakdown', async () => {
     getSystemHealth.mockResolvedValue(withWarnings([
       { type: 'disk', message: 'Disk usage at or above 90%' },
     ]));
-    renderPage();
+    await renderPage();
+    await expandAlertDetails();
 
     const banner = (await screen.findByText('Disk usage at or above 90%')).parentElement;
     // The alert itself carries the link, not just the drill-in nav below it.
     expect(within(banner).getByRole('link', { name: /Disk usage breakdown/ })).toHaveAttribute('href', '/system-resources/storage');
   });
 
-  it('shows the app probe warning without offering dismissal', async () => {
+  it('shows the app probe warning with retry instead of dismissal', async () => {
     getSystemHealth.mockResolvedValue(withWarnings([
       { type: 'probe-unavailable', source: 'apps', status: 'unavailable', severity: 'warning', message: 'Apps unavailable', dismissible: false },
     ]));
-    renderPage();
-    expect(await screen.findByText('Apps unavailable')).toBeInTheDocument();
+    await renderPage();
+    await expandAlertDetails();
+    const detailsList = screen.getByRole('list');
+    expect(within(detailsList).getByText('Apps unavailable')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Dismiss warning: Apps unavailable' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry check for: Apps unavailable' })).toBeInTheDocument();
   });
 
   it('renders an unavailable disk card when the disk probe fails', async () => {
@@ -139,9 +195,10 @@ describe('SystemHealthPage remediation links', () => {
       system: { ...HEALTH.system, disk: null },
       warnings: [{ type: 'probe-unavailable', source: 'disk', status: 'unavailable', severity: 'warning', message: 'Disk status unavailable', dismissible: false }],
     });
-    renderPage();
+    await renderPage();
 
     expect(await screen.findByLabelText('Disk status unavailable')).toHaveTextContent('Unavailable');
+    await expandAlertDetails();
     expect(screen.queryByRole('button', { name: 'Dismiss warning: Disk status unavailable' })).not.toBeInTheDocument();
   });
 
@@ -151,7 +208,8 @@ describe('SystemHealthPage remediation links', () => {
       { type: 'apps', message: 'App status unavailable for 2 app(s) — PM2 read failed' },
       { type: 'database', message: 'PostgreSQL disconnected' },
     ]));
-    renderPage();
+    await renderPage();
+    await expandAlertDetails();
 
     await screen.findByText('Memory usage at or above 85%');
     expect(screen.getByRole('link', { name: /Database settings/ })).toHaveAttribute('href', '/settings/database');
@@ -163,9 +221,10 @@ describe('SystemHealthPage remediation links', () => {
     getSystemHealth.mockResolvedValue(withWarnings([
       { type: 'forge', message: 'GitHub CLI unusable (unauthenticated)' },
     ]));
-    renderPage();
+    await renderPage();
+    await expandAlertDetails();
 
-    const banner = (await screen.findByText('GitHub CLI unusable (unauthenticated)')).closest('div');
+    const banner = (await screen.findByText('GitHub CLI unusable (unauthenticated)')).closest('li');
     expect(within(banner).queryByRole('link')).toBeNull();
     // The drill-in nav is unaffected — it always offers its three destinations.
     const nav = screen.getByRole('navigation', { name: 'System drill-downs' });
@@ -183,7 +242,8 @@ describe('SystemHealthPage remediation links', () => {
         { type: 'disk', severity: 'warning', message: 'Disk usage at or above 90%', dismissible: false },
       ],
     });
-    renderPage();
+    await renderPage();
+    await expandAlertDetails();
 
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.getByText('Configured thresholds unavailable')).toBeInTheDocument();
@@ -197,7 +257,7 @@ describe('SystemHealthPage remediation links', () => {
 
   it('renders the drill-in links above the metric cards', async () => {
     getSystemHealth.mockResolvedValue(withWarnings([]));
-    renderPage();
+    await renderPage();
 
     const nav = await screen.findByRole('navigation', { name: 'System drill-downs' });
     const cards = screen.getByText('Memory').closest('section');
@@ -212,7 +272,7 @@ describe('SystemHealthPage remediation links', () => {
         ...HEALTH,
         system: { ...HEALTH.system, memory: { ...HEALTH.system.memory, usagePercent: 55 } },
       });
-    renderPage();
+    await renderPage();
 
     await screen.findByText('40%');
     await user.click(screen.getByRole('button', { name: 'Refresh system health' }));
@@ -226,8 +286,9 @@ describe('SystemHealthPage remediation links', () => {
     getSystemHealth
       .mockResolvedValueOnce(withWarnings([{ type: 'disk', message: 'Disk usage at or above 90%' }]))
       .mockResolvedValueOnce(withWarnings([]));
-    renderPage();
+    await renderPage();
 
+    await expandAlertDetails();
     await screen.findByText('Disk usage at or above 90%');
     await user.click(screen.getByRole('button', { name: 'Dismiss warning: Disk usage at or above 90%' }));
 
@@ -239,8 +300,9 @@ describe('SystemHealthPage remediation links', () => {
     const user = userEvent.setup();
     getSystemHealth.mockResolvedValue(withWarnings([{ type: 'disk', message: 'Disk usage at or above 90%' }]));
     dismissHealthWarning.mockRejectedValueOnce(new Error('offline'));
-    renderPage();
+    await renderPage();
 
+    await expandAlertDetails();
     await screen.findByText('Disk usage at or above 90%');
     await user.click(screen.getByRole('button', { name: 'Dismiss warning: Disk usage at or above 90%' }));
 
@@ -262,7 +324,7 @@ describe('SystemHealthPage remediation links', () => {
       models: { downloaded: [], loaded: [], totals: { all: 0 } },
       queues: { media: { queued: 0, running: 0 }, agents: null },
     });
-    renderPage('/system-resources/storage');
+    await renderPage('/system-resources/storage');
 
     expect(screen.getByRole('tab', { name: /Storage/ })).toHaveAttribute('aria-selected', 'true');
     expect(runSystemResourceReport).not.toHaveBeenCalled();
@@ -303,7 +365,7 @@ describe('SystemHealthPage remediation links', () => {
       .mockResolvedValueOnce(firstReport)
       .mockReturnValueOnce(rescan);
     purgeDataCategory.mockReturnValue(removal);
-    renderPage('/system-resources/storage');
+    await renderPage('/system-resources/storage');
 
     fireEvent.click(screen.getByRole('button', { name: 'Run system report' }));
     expect(await screen.findByRole('button', { name: 'Remove Cache A' })).toBeInTheDocument();
@@ -340,7 +402,7 @@ describe('SystemHealthPage process supervisor', () => {
       lastCheck: '2026-01-01T00:00:00.000Z',
       issues: [{ type: 'error', category: 'processes', message: 'example-app is errored' }],
     });
-    renderPage();
+    await renderPage();
     const card = await supervisor();
 
     expect(await card.findByText('example-app is errored')).toBeInTheDocument();
@@ -350,13 +412,13 @@ describe('SystemHealthPage process supervisor', () => {
 
   it('reports a clean check only when one has been observed', async () => {
     getCosHealth.mockResolvedValue({ lastCheck: '2026-01-01T00:00:00.000Z', issues: [] });
-    renderPage();
+    await renderPage();
     expect(await (await supervisor()).findByText('No process issues detected')).toBeInTheDocument();
   });
 
   it('does not call an install that never ran a check healthy', async () => {
     getCosHealth.mockResolvedValue({ lastCheck: null, issues: [] });
-    renderPage();
+    await renderPage();
     const card = await supervisor();
 
     expect(await card.findByText(/No supervisor check has run yet/)).toBeInTheDocument();
@@ -365,7 +427,7 @@ describe('SystemHealthPage process supervisor', () => {
 
   it('shows a failed first read as unavailable, never healthy', async () => {
     getCosHealth.mockRejectedValue(new Error('private failure detail'));
-    renderPage();
+    await renderPage();
     const card = await supervisor();
 
     expect(await card.findByRole('alert')).toHaveTextContent('Supervisor health unavailable');
@@ -376,7 +438,7 @@ describe('SystemHealthPage process supervisor', () => {
   it('runs a check and re-reads the recorded result', async () => {
     getCosHealth.mockResolvedValueOnce({ lastCheck: '2026-01-01T00:00:00.000Z', issues: [] });
     forceHealthCheck.mockResolvedValue({ metrics: { timestamp: '2026-01-01T00:05:00.000Z' }, issues: [] });
-    renderPage();
+    await renderPage();
     const card = await supervisor();
     await card.findByText('No process issues detected');
 
@@ -394,7 +456,7 @@ describe('SystemHealthPage process supervisor', () => {
   it('marks last-good empty results stale when a manual check fails', async () => {
     getCosHealth.mockResolvedValue({ lastCheck: '2026-01-01T00:00:00.000Z', issues: [] });
     forceHealthCheck.mockRejectedValueOnce(new Error('failed check')).mockResolvedValueOnce({ issues: [] });
-    renderPage();
+    await renderPage();
     const card = await supervisor();
     await card.findByText('No process issues detected');
     const user = userEvent.setup();
@@ -436,8 +498,46 @@ describe('SystemHealthPage — no dangling aria-controls/aria-labelledby', () =>
   });
 
   it.each(['overview', 'storage'])('%s tab names the panel it points at, with no dangling refs', async (tab) => {
-    const { container } = renderPage(`/system-resources/${tab}`);
+    const { container } = await renderPage(`/system-resources/${tab}`);
     await waitFor(() => expect(screen.getByRole('tabpanel')).toBeInTheDocument());
+    expectNoDanglingAriaRefs(container);
+  });
+
+  it('has no dangling aria-controls on the health alert strip when collapsed or expanded', async () => {
+    const user = userEvent.setup();
+    getSystemHealth.mockResolvedValue(withWarnings([
+      {
+        type: 'probe-unavailable',
+        source: 'pm2',
+        status: 'unavailable',
+        severity: 'warning',
+        message: 'Process manager (PM2) status unavailable — app status unavailable for 2 app(s)',
+        dismissible: false,
+        action: { label: 'Apps', to: '/apps' },
+      },
+      { type: 'disk', severity: 'warning', message: 'Disk usage at or above 90%' },
+    ]));
+
+    const { container } = await renderPage('/system-resources/overview');
+    const toggle = await screen.findByRole('button', { name: /Show details/i });
+
+    // Collapsed state: omit aria-controls while the details list is unmounted.
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).not.toHaveAttribute('aria-controls');
+    expectNoDanglingAriaRefs(container);
+
+    // Expanded state: aria-controls resolves to the mounted details list.
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-controls', 'system-health-alert-details');
+    expect(document.getElementById('system-health-alert-details')).toBeInTheDocument();
+    expectNoDanglingAriaRefs(container);
+
+    // Re-collapsed state: aria-controls is omitted again with no dangling refs.
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).not.toHaveAttribute('aria-controls');
+    expect(document.getElementById('system-health-alert-details')).toBeNull();
     expectNoDanglingAriaRefs(container);
   });
 });
@@ -445,7 +545,7 @@ describe('SystemHealthPage — no dangling aria-controls/aria-labelledby', () =>
 
 it('shows labelled root and data capacity on the overview', async () => {
   getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, dataDisk: { usagePercent: 99, usedFormatted: '99 GB', totalFormatted: '100 GB' } } });
-  renderPage();
+  await renderPage();
   expect(await screen.findByText('Runtime data disk')).toBeInTheDocument();
   expect(screen.getByText('Root disk')).toBeInTheDocument();
   expect(screen.getByText('99%')).toBeInTheDocument();
@@ -453,14 +553,14 @@ it('shows labelled root and data capacity on the overview', async () => {
 
 it('shows unavailable data without substituting root capacity', async () => {
   getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, dataDisk: null } });
-  renderPage();
+  await renderPage();
   expect(await screen.findByLabelText('Runtime data disk status unavailable')).toHaveTextContent('Unavailable');
   expect(screen.getByText('92%')).toBeInTheDocument();
 });
 
 it('mounts the Audit priority section collapsed by default on overview', async () => {
   getSystemHealth.mockResolvedValue(HEALTH);
-  const { container } = renderPage();
+  const { container } = await renderPage();
   expect(await screen.findByText('Audit priority')).toBeInTheDocument();
   const details = container.querySelector('details');
   expect(details).not.toHaveAttribute('open');
@@ -475,7 +575,8 @@ describe('SystemHealthPage free up space', () => {
 
   it('offers Free up space on the disk warning and the disk card, and scans when asked', async () => {
     const { scanDiskReclaim } = await import('../services/apiSystem.js');
-    renderPage();
+    await renderPage();
+    await expandAlertDetails();
     const buttons = await screen.findAllByRole('button', { name: /Free up space/ });
     expect(buttons.length).toBeGreaterThanOrEqual(2);
     expect(scanDiskReclaim).not.toHaveBeenCalled();
@@ -485,7 +586,7 @@ describe('SystemHealthPage free up space', () => {
   });
 
   it('shows the Free up space panel on the Storage tab', async () => {
-    renderPage('/system-resources/storage');
+    await renderPage('/system-resources/storage');
     expect(await screen.findByRole('heading', { name: 'Free up space' })).toBeInTheDocument();
     expect(await screen.findByText('macOS purgeable space')).toBeInTheDocument();
   });
@@ -511,7 +612,7 @@ describe('SystemHealthPage open-file panel', () => {
     const sample = { status: 'ok', used: '80000', limit: '9223372036854775807', usagePercent: 80, severity: 'warning', observedAt: Date.now(), thresholds: { warn: 75, critical: 90 } };
     getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } });
     getFileDescriptorPressureDetails.mockResolvedValue({ observations: [sample], lastCensus: { observedAt: Date.now(), rows: [{ pid: 123, name: 'worker', count: 1500 }], scanned: 1, skipped: 0, partial: false } });
-    renderPage();
+    await renderPage();
     expect(await screen.findByText('Open files')).toBeInTheDocument();
     expect(screen.getByText('80,000 / 9,223,372,036,854,775,807 open files / system limit')).toBeInTheDocument();
     expect(screen.getByText(/Open-file usage is elevated/)).toBeInTheDocument();
@@ -531,7 +632,7 @@ describe('SystemHealthPage open-file panel', () => {
   it('shows plain-language status and remediation guidance for exhausted limits without POSIX codes', async () => {
     const sample = { status: 'unavailable', reason: 'system-file-table-exhausted', severity: 'critical', observedAt: Date.now(), thresholds: { warn: 75, critical: 90 } };
     getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } });
-    renderPage();
+    await renderPage();
     expect(await screen.findByText('System limit reached')).toBeInTheDocument();
     expect(screen.queryByText('ENFILE')).not.toBeInTheDocument();
     expect(screen.getByText(/host has reached its open-file limit/i)).toBeInTheDocument();
@@ -540,7 +641,7 @@ describe('SystemHealthPage open-file panel', () => {
   it('shows plain-language app-limit text and critical guidance', async () => {
     const sample = { status: 'unavailable', reason: 'process-file-limit-exhausted', severity: 'critical', observedAt: Date.now(), thresholds: { warn: 75, critical: 90 } };
     getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } });
-    renderPage();
+    await renderPage();
     expect(await screen.findByText('App limit reached')).toBeInTheDocument();
     expect(screen.queryByText('EMFILE')).not.toBeInTheDocument();
     expect(screen.getByText(/app has reached its open-file limit/i)).toBeInTheDocument();
@@ -550,7 +651,7 @@ describe('SystemHealthPage open-file panel', () => {
     const sample = { status: 'ok', used: '1000', limit: '100000', usagePercent: 1, severity: 'ok', observedAt: Date.now(), thresholds: { warn: 75, critical: 90 } };
     getSystemHealth.mockResolvedValue({ ...HEALTH, system: { ...HEALTH.system, fileDescriptors: sample } });
     getFileDescriptorPressureDetails.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { code: 'HOST_CONTROL_FORBIDDEN', status: 403 }));
-    renderPage();
+    await renderPage();
     await screen.findByText('Open files');
     await expandHistory();
 
@@ -565,7 +666,7 @@ describe('SystemHealthPage open-file panel', () => {
     getFileDescriptorPressureDetails
       .mockRejectedValueOnce(Object.assign(new Error('Request timed out'), { code: 'REQUEST_TIMEOUT', status: 408 }))
       .mockResolvedValueOnce({ observations: [sample], lastCensus: null });
-    renderPage();
+    await renderPage();
     await screen.findByText('Open files');
     expect(screen.getByText(/Open-file usage is critical/)).toBeInTheDocument();
     await expandHistory();

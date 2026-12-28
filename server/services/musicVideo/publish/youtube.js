@@ -8,7 +8,7 @@
  * in the channel's Content list as Private.
  */
 import { ServerError } from '../../../lib/errorHandler.js';
-import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, step, waitForPageReady } from './browser.js';
 
 const UPLOAD_URL = 'https://www.youtube.com/upload';
 // The dialog shows the watch link with or without its scheme (Shorts omit it).
@@ -121,14 +121,16 @@ function adapter(label) {
           const scope = (await subtitles.count()) ? subtitles : page;
           const opened = await clickIfVisible(scope.locator('ytcp-button, button, [role=button]').filter({ hasText: /^\s*(Add|Add subtitles|Upload)\s*$/i }));
           if (!opened) return false;
-          await page.waitForTimeout(800);
-          await clickIfVisible(page.locator('tp-yt-paper-item, button, [role=menuitem], [role=button]').filter({ hasText: /^\s*Upload file\s*$/i }));
+          const uploadFile = page.locator('tp-yt-paper-item, button, [role=menuitem], [role=button]').filter({ hasText: /^\s*Upload file\s*$/i });
+          await uploadFile.first().waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
+          await clickIfVisible(uploadFile);
         }
         const loader = page.locator('input[type=file]#captions-file-loader, input[type=file][id*=caption i], input[type=file][accept*=".srt"], input[type=file][accept*=".sbv"]').first();
         if (!(await loader.count())) return false;
         await loader.setInputFiles(payload.captions.path, { timeout: SOFT_MS });
-        await page.waitForTimeout(3000);
-        await clickIfVisible(page.locator('button, ytcp-button').filter({ hasText: /^\s*(Done|Continue)\s*$/i }).last());
+        const done = page.locator('button, ytcp-button').filter({ hasText: /^\s*(Done|Continue)\s*$/i }).last();
+        await done.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+        await clickIfVisible(done);
         return true;
       })().catch(() => false);
       if (!captions) leftForYou.push('lyric captions (upload the subtitles file in Video elements)');
@@ -160,8 +162,12 @@ function adapter(label) {
     label,
     async prepare(page, payload) {
       await step(label, 'open the upload dialog', () => page.goto(UPLOAD_URL, { waitUntil: 'domcontentloaded', timeout: T }));
-      await page.waitForTimeout(4000);
-      if (/accounts\.google\.com/.test(page.url())) throw loginRequired(label, UPLOAD_URL);
+      const readiness = await step(label, 'wait for the upload dialog', () => waitForPageReady(page, {
+        signedOutUrl: /accounts\.google\.com/,
+        readySelector: 'input[type=file][name=Filedata]',
+        timeoutMs: T,
+      }));
+      if (readiness === 'signed-out') throw loginRequired(label, UPLOAD_URL);
       await step(label, 'upload the video', () => page.locator('input[type=file][name=Filedata]').first().setInputFiles(payload.video.path, { timeout: T }));
       try {
         return await fillUploaded(page, payload);

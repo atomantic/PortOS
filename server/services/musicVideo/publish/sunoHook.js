@@ -15,11 +15,12 @@
  * whole seconds (and start plus elapsed while the preview plays), so where the
  * page shows a hover time under the waveform the window is set from that.
  */
+import { setTimeout as delay } from 'node:timers/promises';
 import { SUNO_LEGACY_CLASSES } from '../sunoControls.js';
 import { pickSongRow } from '../../../lib/sunoSongPicker.js';
 import { clamp } from '../../../lib/vectorMath.js';
 import { formatTimecode as fmtExact } from '../../../lib/primitives/timecode.js';
-import { PUBLISH_STEP_TIMEOUT_MS as T, cannotChoose, clickVisibleText, loginRequired, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, cannotChoose, clickVisibleText, loginRequired, pollUntil, step } from './browser.js';
 
 const CREATE_URL = 'https://suno.com/hooks/create';
 const label = 'Suno Hook';
@@ -33,7 +34,9 @@ const EXACT_TOLERANCE_SEC = 0.1;
 const EXACT_STEP_SEC = 0.03;
 const HOVER_SPAN_PX = 150;
 const HOVER_TRIES = 6;
-const HOVER_SETTLE_MS = 200;
+const HOVER_SETTLE_MS = 300;
+const HOVER_POLL_MS = 50;
+const HOVER_STABLE_POLLS = 2;
 // One drag stays on the waveform, so a window far from the target takes several.
 const MAX_DRAGS = 20;
 const WAVEFORM = '[data-portos-hook-waveform]';
@@ -137,7 +140,7 @@ async function searchSongRows(page, search, query, songId) {
   let rows = [];
   try {
     await search.fill(query, { timeout: T });
-    for (;;) {
+    await pollUntil(async () => {
       const searchValue = await search.inputValue();
       rows = await readRows();
       const snapshot = JSON.stringify(rows.map(({ text, html }) => [text, html]));
@@ -150,24 +153,26 @@ async function searchSongRows(page, search, query, songId) {
       const searchSucceeded = confirmedSongRow || (successfulSearches > 0 && failedSearches.size === 0);
       const resultsVerified = snapshot !== beforeSearch || sawLoading || confirmedSongRow;
       stablePolls = searchValue === query && searchSucceeded && resultsVerified && idle && snapshot === previous ? stablePolls + 1 : 0;
-      if (stablePolls >= SONG_RESULTS_STABLE_POLLS) break;
+      if (stablePolls >= SONG_RESULTS_STABLE_POLLS) return true;
       previous = snapshot;
       polls += 1;
       failedPolls = failedSearches.size && idle ? failedPolls + 1 : 0;
       if (failedPolls >= SEARCH_FAILED_GRACE_POLLS) {
-        if (tries >= SEARCH_TRIES) break;
+        if (tries >= SEARCH_TRIES) return true;
         // Stale rows are never picked after a failed search: wait as Suno asks, then search again.
-        await page.waitForTimeout(clamp(lastFailure.waitMs || SEARCH_RETRY_WAIT_MS.min * tries, SEARCH_RETRY_WAIT_MS.min, SEARCH_RETRY_WAIT_MS.max));
+        await delay(clamp(lastFailure.waitMs || SEARCH_RETRY_WAIT_MS.min * tries, SEARCH_RETRY_WAIT_MS.min, SEARCH_RETRY_WAIT_MS.max));
         tries += 1;
         polls = 0;
         failedPolls = 0;
         await search.fill('', { timeout: T });
         await search.fill(query, { timeout: T });
-        continue;
+        return false;
       }
-      if (polls >= SONG_RESULTS_POLLS) break;
-      await page.waitForTimeout(SONG_RESULTS_POLL_MS);
-    }
+      return polls >= SONG_RESULTS_POLLS;
+    }, {
+      timeoutMs: SEARCH_TRIES * (SONG_RESULTS_POLLS * SONG_RESULTS_POLL_MS + SEARCH_RETRY_WAIT_MS.max),
+      pollMs: SONG_RESULTS_POLL_MS,
+    }).catch(() => {});
   } finally {
     page.off('request', onRequest);
     page.off('response', onResponse);
@@ -282,16 +287,38 @@ const readWindowStart = async (page) => (await readWindowPill(page))?.seconds ??
 
 /** The song time Suno shows under the pointer at (x, y) on the waveform, in seconds (null when it shows none). */
 async function hoverSongTime(page, x, y) {
-  for (let attempt = 0; attempt < HOVER_TRIES; attempt += 1) {
-    // The label appears a beat after the pointer moves, and only for a move it sees.
-    await page.mouse.move(x - 4 - attempt, y - 2);
-    await page.mouse.move(x, y, { steps: 4 });
-    await page.waitForTimeout(HOVER_SETTLE_MS);
+  const readHover = async () => {
     const text = await page.evaluate(() => [...document.querySelectorAll('body *')]
       .find((el) => el.children.length === 0 && /^\d+:\d{2}\.\d{3}$/.test(el.textContent.trim())
         && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')?.textContent.trim() ?? null);
     const match = /^(\d+):(\d{2})\.(\d{3})$/.exec(text || '');
-    if (match) return Number(match[1]) * 60 + Number(match[2]) + Number(match[3]) / 1000;
+    return match ? Number(match[1]) * 60 + Number(match[2]) + Number(match[3]) / 1000 : null;
+  };
+  // Capture any already-painted tooltip before moving the pointer so an async
+  // repaint cannot be bypassed by reading the previous hover's stale value.
+  const previous = await readHover();
+  for (let attempt = 0; attempt < HOVER_TRIES; attempt += 1) {
+    // The label appears a beat after the pointer moves, and only for a move it sees.
+    await page.mouse.move(x - 4 - attempt, y - 2);
+    await page.mouse.move(x, y, { steps: 4 });
+    let last = null;
+    let stable = 0;
+    const time = await pollUntil(async () => {
+      const value = await readHover();
+      if (value == null || (previous != null && value === previous)) {
+        last = null;
+        stable = 0;
+        return false;
+      }
+      if (value === last) {
+        stable += 1;
+      } else {
+        last = value;
+        stable = 1;
+      }
+      return stable >= HOVER_STABLE_POLLS ? { value } : false;
+    }, { timeoutMs: HOVER_SETTLE_MS, pollMs: HOVER_POLL_MS }).then((r) => r.value, () => null);
+    if (time != null) return time;
   }
   return null;
 }
@@ -376,11 +403,12 @@ async function setWindowStart(page, startSec) {
     const dx = clamp((at - target) * pxPerSec * direction, -reach, reach);
     await drag(dx);
     // Poll the readout after a drag; an unchanged value at the edge is handled below.
-    const deadline = Date.now() + 2000;
     let now = await readWindowStart(page);
-    while (now === at && Date.now() < deadline) {
-      await page.waitForTimeout(100); // bounded readout polling, not a readiness delay
-      now = await readWindowStart(page);
+    if (now === at) {
+      now = await pollUntil(async () => {
+        const current = await readWindowStart(page);
+        return current !== at ? { value: current } : false;
+      }, { timeoutMs: 2000, pollMs: 100 }).then((r) => r.value, () => now);
     }
     if (now == null) throw new Error(`the window label went missing (it read ${fmtClock(at)}, wanted ${fmtClock(target)})`);
     const moved = at - now; // seconds earlier

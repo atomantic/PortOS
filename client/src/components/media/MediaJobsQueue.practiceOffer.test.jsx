@@ -143,6 +143,37 @@ describe('MediaJobsQueue — RenderPracticeOffer', () => {
     expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
   });
 
+  it('renders exactly one RenderPracticeOffer across concurrent sibling queues with practiceOffer enabled and promotes the next queue on unmount', async () => {
+    listQueueMediaJobs.mockImplementation(async ({ kind } = {}) => [runningJob(kind, `job-${kind}`)]);
+    const view = render(
+      <MemoryRouter initialEntries={['/media/video']}>
+        <div data-testid="q-video"><MediaJobsQueue kind="video" hideWhenEmpty practiceOffer /></div>
+        <div data-testid="q-upscale"><MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty practiceOffer /></div>
+        <div data-testid="q-erase"><MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty practiceOffer /></div>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('link', { name: 'One-minute drill' });
+    await flush();
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('q-video').querySelector('a')).not.toBeNull();
+    expect(screen.getByTestId('q-upscale').querySelector('a')).toBeNull();
+    expect(screen.getByTestId('q-erase').querySelector('a')).toBeNull();
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    view.rerender(
+      <MemoryRouter initialEntries={['/media/video']}>
+        <div data-testid="q-video" />
+        <div data-testid="q-upscale"><MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty practiceOffer /></div>
+        <div data-testid="q-erase"><MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty practiceOffer /></div>
+      </MemoryRouter>,
+    );
+    await flush();
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(screen.getByTestId('q-upscale').querySelector('a')).not.toBeNull();
+    expect(screen.getByTestId('q-erase').querySelector('a')).toBeNull();
+  });
+
   it('hides RenderPracticeOffer for the rest of the day when dismissed', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23, 10) });
     listQueueMediaJobs.mockResolvedValue([runningJob('image')]);

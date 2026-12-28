@@ -169,6 +169,10 @@ export default function PostProgress({ subtab, onBack }) {
   const cognitiveMastery = Object.values(mastery.cognitive || {}).filter(Boolean);
   const memoryUnavailable = progress?.mastery?.memoryItems === null;
   const memoryItems = Array.isArray(mastery.memoryItems) ? mastery.memoryItems : [];
+  const memoryStoredCount = typeof mastery.memoryStoredCount === 'number' && Number.isFinite(mastery.memoryStoredCount)
+    ? mastery.memoryStoredCount
+    : 0;
+  const memoryAllDisabled = !memoryUnavailable && memoryItems.length === 0 && memoryStoredCount > 0;
   const dueTotal = memoryItems.reduce((n, m) => n + (m.dueCount || 0), 0);
   const reviewsUnavailable = progress?.mastery?.reviews === null;
   const reviews = mastery.reviews || null;
@@ -428,6 +432,10 @@ export default function PostProgress({ subtab, onBack }) {
                       {item.dueCount > 0 && <Flame size={12} className="text-port-warning shrink-0" aria-label="Due for review" />}
                     </div>
                   ))}
+                </div>
+              ) : memoryAllDisabled ? (
+                <div className="text-center text-port-text-muted py-6 text-sm">
+                  No enabled memory items ({memoryStoredCount} saved {memoryStoredCount === 1 ? 'item is' : 'items are'} currently disabled).
                 </div>
               ) : (
                 <div className="text-center text-gray-500 py-6 text-sm">No memory items yet.</div>

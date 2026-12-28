@@ -82,7 +82,11 @@ function videoPage({ buttonDisabled = 0 } = {}) {
   const { page: sessionOnly, request } = sessionPage();
   const events = [];
   const files = [];
-  const target = (name) => ({ click: vi.fn(async () => { events.push(`click:${name}`); }) });
+  const target = (name) => ({
+    click: vi.fn(async () => { events.push(`click:${name}`); }),
+    waitFor: vi.fn(async () => {}),
+    count: vi.fn(async () => 1),
+  });
   const locator = vi.fn((selector) => ({
     ...target(selector),
     filter: ({ hasText }) => ({ first: () => target(`${selector}[${hasText}]`) }),
@@ -101,8 +105,8 @@ function videoPage({ buttonDisabled = 0 } = {}) {
   });
   const page = {
     ...sessionOnly,
+    url: () => 'https://www.reddit.com/r/example/submit/?type=MEDIA',
     goto: vi.fn(async (url) => { events.push(`goto:${url}`); }),
-    waitForTimeout: vi.fn(async () => {}),
     waitForEvent: vi.fn(async () => ({ setFiles: async (path) => { files.push(path); } })),
     getByPlaceholder: vi.fn(() => ({ last: () => target('search') })),
     keyboard: { insertText: vi.fn(async (text) => { events.push(`type:${text}`); }) },

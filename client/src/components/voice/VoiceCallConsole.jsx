@@ -9,6 +9,7 @@ import RealtimeCallPanel from './RealtimeCallPanel';
 import SatPhoneHandset from './SatPhoneHandset';
 import VoiceTurnContent from './VoiceTurnContent';
 import ChannelBrainPicker from './ChannelBrainPicker';
+import { channelRendererStatus } from './ChannelRendererSelector';
 import { useAvatarRuntime } from './useAvatarRuntime';
 import { activeChannelOf, channelLlm, formatChannelLlmLabel, useAvatarLibrary } from './useAvatarLibrary';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
@@ -27,7 +28,7 @@ const TABS = ['video', 'brain', 'avatars', 'realtime'];
  * so the handset and log stay above the fold on a phone. Each chip carries its
  * live status and opens one panel at a time; tapping the open chip folds it.
  */
-function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider, llmModel, llmResidency, onLlmSaved, agentDefaults, avatarData, avatarError, onUpdateAvatarData, onRefetchAvatar }) {
+function StationTabs({ tab, onSelectTab, tuneRequest, appearanceRequest, onOpenAppearance, runningAvatar, llmProvider, llmModel, llmResidency, onLlmSaved, agentDefaults, avatarData, avatarError, onUpdateAvatarData, onRefetchAvatar }) {
   const [realtimeMounted, setRealtimeMounted] = useState(() => tab === 'realtime');
   const library = useAvatarLibrary();
   const choose = (next) => {
@@ -37,9 +38,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
   };
   const channel = activeChannelOf(library.data);
   const renderer = channel?.renderer ?? 'auto';
-  const livePortrait = renderer === 'auto' && runningAvatar;
-  const videoStatus = renderer === 'rigged' ? channel.rig?.unavailable ? '3D unavailable' : '3D sync'
-    : livePortrait ? 'Live' : 'Still portrait';
+  const videoStatus = channelRendererStatus(channel, { runningAvatar });
   const runtime = <AvatarRuntimeSettings data={avatarData} error={avatarError} updateData={onUpdateAvatarData} refetch={onRefetchAvatar} compact />;
   const avatarsStatus = channel ? `CH${channel.index + 1} on air` : 'Channels';
   const brain = channelLlm(channel, llmProvider, llmModel);
@@ -47,7 +46,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
   const residencyBadge = voiceLlmResidencyBadge(llmResidency);
   const brainStatus = residencyBadge ? `${brainModel} · ${residencyBadge.short}` : brainModel;
   const tabs = [
-    { id: 'video', label: 'Video feed', status: videoStatus, Icon: Video, led: livePortrait ? 'bg-port-accent shadow-[0_0_6px_rgb(var(--port-accent))]' : 'bg-port-success' },
+    { id: 'video', label: 'Video feed', status: videoStatus.label, statusTitle: videoStatus.title, Icon: Video, led: videoStatus.live ? 'bg-port-accent shadow-[0_0_6px_rgb(var(--port-accent))]' : 'bg-port-success' },
     { id: 'brain', label: 'Voice brain', status: brainStatus, Icon: Brain, led: residencyBadge?.led },
     { id: 'avatars', label: 'Channels', status: avatarsStatus, Icon: ScanFace },
     { id: 'realtime', label: 'Realtime voice', status: 'Speech to speech', Icon: AudioLines },
@@ -56,7 +55,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div role="group" aria-label="Station settings" className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2">
-        {tabs.map(({ id, label, status, Icon, led }) => (
+        {tabs.map(({ id, label, status, statusTitle, Icon, led }) => (
           <button
             key={id}
             type="button"
@@ -72,7 +71,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
               <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-port-text-muted">{label}</span>
               <span className="flex items-center gap-1.5 font-mono text-xs font-semibold text-port-text">
                 {led && <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${led}`} />}
-                <span className="truncate" title={status}>{status}</span>
+                <span className="truncate" title={statusTitle || status}>{status}</span>
               </span>
             </span>
             {tab === id ? <ChevronUp size={14} aria-hidden="true" className="shrink-0 text-port-text-muted" /> : <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-port-text-muted" />}
@@ -83,7 +82,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
       {tab === 'video' && (
         <div id="station-panel-video" className="space-y-2">
           <VideoFeedPicker key={`${channel?.index}:${channel?.avatar}`}
-            library={library} channel={channel} onManage={() => onSelectTab('avatars')} />
+            library={library} channel={channel} onManage={() => onSelectTab('avatars')} onOpenAppearance={onOpenAppearance} />
           {renderer === 'auto' ? runtime : (
             <details>
               <summary className="cursor-pointer text-xs text-port-text-muted">AvatarForcing runtime (optional)</summary>
@@ -102,6 +101,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
           <AvatarChannelsPanel
             agentDefaults={{ ...agentDefaults, provider: llmProvider, model: llmModel }}
             tuneRequest={tuneRequest}
+            appearanceRequest={appearanceRequest}
           />
         </div>
       )}
@@ -133,18 +133,31 @@ export default function VoiceCallConsole({
     return saved === 'none' ? null : TABS.includes(saved) ? saved : 'video';
   });
   const [tuneRequest, setTuneRequest] = useState(() => openChannel ? { index: tune - 1, seq: 1 } : null);
+  const [appearanceRequest, setAppearanceRequest] = useState(null);
+  const appearanceSeqRef = useRef(0);
   const { data: library } = useAvatarLibrary();
   const onAirChannel = activeChannelOf(library);
   const { data, error, updateData, refetch } = useAvatarRuntime(true, { autoStart: Boolean(library && (!onAirChannel?.renderer || onAirChannel.renderer === 'auto')) });
   const selectStationTab = (next) => {
     safeWriteStorage(TAB_KEY, next || 'none');
     setStationTab(next);
+    if (next !== 'avatars') setAppearanceRequest(null);
     if (next === 'video') refetch();
   };
   const openBrainTab = () => selectStationTab(stationTab === 'brain' ? null : 'brain');
   const tuneChannel = (index) => {
     selectStationTab('avatars');
     setTuneRequest((prev) => ({ index, seq: (prev?.seq ?? 0) + 1 }));
+  };
+  const openChannelAppearance = (index, { needsRigPrompt = false, rigError = '' } = {}) => {
+    selectStationTab('avatars');
+    appearanceSeqRef.current += 1;
+    setAppearanceRequest({
+      index,
+      needsRigPrompt: Boolean(needsRigPrompt),
+      rigError: rigError || '',
+      seq: appearanceSeqRef.current,
+    });
   };
   const runningAvatar = Boolean(!error && data?.supported && data.phase === 'running');
   // The on-air channel may run its own LLM; the server reads the same channel.
@@ -330,6 +343,8 @@ export default function VoiceCallConsole({
           tab={stationTab}
           onSelectTab={selectStationTab}
           tuneRequest={tuneRequest}
+          appearanceRequest={appearanceRequest}
+          onOpenAppearance={openChannelAppearance}
           runningAvatar={runningAvatar}
           llmProvider={llmProvider}
           llmModel={llmModel}

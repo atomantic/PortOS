@@ -12,7 +12,6 @@ const fakePage = ({ dialog, dialogDelay = 0 }) => {
     calls,
     goto: async () => {},
     url: () => 'https://x.com/compose/post',
-    waitForTimeout: async () => {},
     evaluate: async (fn, arg) => {
       if (Array.isArray(arg) && typeof arg[0] === 'number') return Array.from({ length: arg[0] }, () => 5);
       return 'example';
@@ -28,6 +27,7 @@ const fakePage = ({ dialog, dialogDelay = 0 }) => {
         if (left > 0) await new Promise((r) => setTimeout(r, left));
       };
       return {
+        count: async () => 1,
         waitFor: async (o) => { calls.waited.push(sel); return waitFor(o); },
         // Playwright strict mode: a bare click on a selector matching several elements throws. From post 3 on,
         // every post carries its own addButton, so only .last() (the newest post) may be clicked.

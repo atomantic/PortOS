@@ -25,7 +25,7 @@ import { isLayeredComposition } from '../../../lib/musicVideoLayers.js';
 import { projectHasAudio } from '../../../lib/musicVideoStages.js';
 import { scenePlayableClipId } from '../../../../../server/lib/musicVideo/musicVideoSourceTake.js';
 import { songScenes } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
-import { MUSIC_VIDEO_SCROLL_ID } from '../MusicVideoLayout.jsx';
+import { MUSIC_VIDEO_SCROLL_ID, watchMusicVideoScroller } from '../MusicVideoLayout.jsx';
 import toast from '../../ui/Toast';
 import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import {
@@ -68,11 +68,11 @@ const layerPatch = ({ id, startSec, volume, voiceEnhance, muted, label, inSec, o
 function useScreenFill(el) {
   const [height, setHeight] = useState(null);
   useEffect(() => {
-    // The Music Video page scrolls in its own padded area under its title bar, not in `main`.
-    const scroller = el?.closest(`#${MUSIC_VIDEO_SCROLL_ID}`) || el?.closest('main');
-    if (!el || !scroller || typeof ResizeObserver === 'undefined') return undefined;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
     let handle = 0;
-    const apply = () => {
+    // The Music Video page scrolls in its own area (the whole page on a phone), not in `main`.
+    const header = (el.closest(`#${MUSIC_VIDEO_SCROLL_ID}`) || el.closest('main'))?.querySelector('header');
+    const stop = watchMusicVideoScroller(el, header, (scroller) => {
       const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
       const padBottom = Number.parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
       const fit = Math.max(0, Math.floor(scroller.clientHeight - top - padBottom));
@@ -82,13 +82,8 @@ function useScreenFill(el) {
         const over = scroller.scrollHeight - scroller.clientHeight;
         if (over > 0 && over < fit / 2) setHeight(fit - over);
       });
-    };
-    apply();
-    const observer = new ResizeObserver(apply);
-    observer.observe(scroller);
-    const header = scroller.querySelector('header');
-    if (header) observer.observe(header);
-    return () => { observer.disconnect(); cancelAnimationFrame(handle); };
+    });
+    return () => { stop(); cancelAnimationFrame(handle); };
   }, [el]);
   return height;
 }

@@ -29,7 +29,7 @@ vi.mock('pm2', () => ({
       disconnect: callback => callback(null),
       Client: {
         launchRPC: callback => callback(null),
-        client_sock: { connected: true },
+        client_sock: { connected: true, once: () => {} },
         client: { call: (_method, _data, callback) => callback(null, mock.processes) },
       },
     };

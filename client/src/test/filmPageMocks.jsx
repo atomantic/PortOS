@@ -222,6 +222,9 @@ const header = () => within(document.querySelector('.port-studio-bar'));
 export const saveScriptButton = () => header().queryByRole('button', { name: 'Save script' });
 export const saveScript = () => fireEvent.click(saveScriptButton());
 export const newVersionButton = () => header().getByRole('button', { name: 'New version' });
+// A slot save holds "New version" until its result has rendered; an edit made before that builds on the old slot.
+// `hidden` because an open drawer hides the header from role queries.
+export const slotsSaved = () => waitFor(() => expect(header().getByRole('button', { name: 'New version', hidden: true })).toBeEnabled());
 export const rehearseButton = () => header().getByRole('button', { name: 'Rehearse' });
 export const allDraftsLink = () => header().getByRole('link', { name: /All drafts/ });
 export const savedStatus = () => header().getByText('Saved in Writers Room');
