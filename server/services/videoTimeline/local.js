@@ -32,6 +32,7 @@ import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils
 import { ServerError } from '../../lib/errorHandler.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { findFfmpeg, hasAudioStream, safeUnder, generateThumbnail, probeVideoDuration, BT709_CONTAINER_ARGS, bt709TagFilter, STRIP_METADATA_ARGS } from '../../lib/ffmpeg.js';
+import { atempoChain } from '../../lib/ffmpeg/audioFilters.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
@@ -57,13 +58,13 @@ import {
 } from './segments.js';
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
 import { planTimelineFinish } from './finish.js';
-import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan } from '../../lib/video/videoTimelineSourceSpans.js';
+import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan, minTrimSec } from '../../lib/video/videoTimelineSourceSpans.js';
 import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
-import { validTimelineCanvas } from '../../lib/video/videoTimelineConstraints.js';
+import { validTimelineCanvas, DEFAULT_CANVAS } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
 import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
@@ -73,8 +74,6 @@ const PROJECTS_FILE = join(PATHS.data, 'video-projects.json');
 // ffprobe spawns one child per source, so cap the fan-out: a 200-segment
 // project would otherwise fork-bomb on render startup.
 const PROBE_CONCURRENCY = 8;
-// A stills-only project has no clip to take geometry from.
-const DEFAULT_CANVAS = { width: 1280, height: 720, fps: 24 };
 
 // A Film cut's finishing (Writers Room → Prepare cut): `{ filmLook, scenes }`
 // for the footage film-look pass, or null when the timeline has none.
@@ -369,7 +368,7 @@ export async function resolveTimeline(rawProject, { pictureOnly = false } = {}) 
     // outlast a clip that has since been shortened (a negative fade start
     // renders as an all-black segment).
     const { inSec, outSec, duration, fadeInSec, fadeOutSec } = resolveClipSpan(seg, historySourceDuration(entry));
-    if (duration < 1 / Math.max(1, entry.fps || 24)) {
+    if (duration < minTrimSec(entry.fps)) {
       throw new ServerError(`Clip ${i} trim too short — must be ≥ 1 frame`, {
         status: 400, code: 'CLIP_TOO_SHORT', context: { index: i, clipId: seg.clipId },
       });
@@ -576,12 +575,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
       const reverseAudio = seg.reverse ? ',areverse' : '';
       let speedAudio = '';
       if (rate !== 1) {
-        const factors = [];
-        let rem = rate;
-        while (rem > 2) { factors.push(2); rem /= 2; }
-        while (rem < 0.5) { factors.push(0.5); rem /= 0.5; }
-        factors.push(rem);
-        speedAudio = factors.map((f) => `,atempo=${fmt(f)}`).join('');
+        speedAudio = `,${atempoChain(rate)}`;
       }
       filters.push(
         `[${vIdx}:a]${AUDIO_NORM},atrim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)},asetpts=PTS-STARTPTS${reverseAudio}${speedAudio}${holdSec > 0 ? `,apad=pad_dur=${fmt(holdSec)}` : ''}${fadeChain('afade', seg, duration, lead)}[a${i}]`

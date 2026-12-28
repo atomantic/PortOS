@@ -13,6 +13,10 @@ import { clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
 // Floor for a probe-clamped audio slice: atrim with start === end produces an empty stream that amix rejects.
 export const MIN_MEDIA_SEC = 0.05;
 
+// Shortest trim the render accepts: one source frame at the clip's frame rate, falling back to 24 fps
+// when a clip reports none (matches the editor's clamp so an accepted trim is accepted by the render).
+export const minTrimSec = (fps) => 1 / Math.max(1, fps || 24);
+
 // Seconds, or null when unestablishable; rejects non-positive/non-finite so Infinity (a streamed media element) and 0 (a probe that found no duration) read as "unknown", not "available forever" or "nothing".
 const knownSeconds = (value) => (Number.isFinite(value) && value > 0 ? value : null);
 
