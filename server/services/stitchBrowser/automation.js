@@ -12,7 +12,7 @@ import { resolveStitchAuth, STITCH_FEATURE_ID } from '../portosMetrics/stitchRep
 import { getHealthStatus } from '../browserService.js';
 import { createStitchBrowserStore } from './store.js';
 import { discoverStitchLoops, discoverStitchRoster, isStitchRuntimeReady, readStitchAttempt, readStitchMetadata, switchStitchNativeToSuggestions } from './cli.js';
-import { withStitchBrowser, findStitchWorkspaceUrl } from './browser.js';
+import { withStitchBrowser, findStitchWorkspaceUrl, parseStitchOverviewUrl } from './browser.js';
 
 const CHECK_MS = 60_000;
 const HISTORY_LIMIT = 24;
@@ -64,6 +64,24 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   let timer = null;
   let checking = false;
   let rosterRead = null;
+  // Ephemeral one-time discovery evidence, bounded and scoped to the exact
+  // current workspace, repository, path and verified loop roster. No disk state
+  // or new authority is created until an operator explicitly saves settings.
+  const verifiedUrls = new Map();
+  const URL_PROOF_MS = 15 * CHECK_MS;
+  const urlProofKey = (appId, workspaceId, repository, workspaceSlug, browserRepoSlug) =>
+    JSON.stringify([appId, workspaceId, repository.toLowerCase(), workspaceSlug, browserRepoSlug]);
+  const pruneUrls = () => {
+    for (const [key, proof] of verifiedUrls) if (now() - proof.at > URL_PROOF_MS) verifiedUrls.delete(key);
+    while (verifiedUrls.size > 128) verifiedUrls.delete(verifiedUrls.keys().next().value);
+  };
+  const hasVerifiedUrl = (target, config, identity) => {
+    pruneUrls();
+    const proof = verifiedUrls.get(urlProofKey(target.appId, config.workspaceId, identity.repository, config.workspaceSlug, config.browserRepoSlug));
+    return proof?.loops.some(loop => loop.loopId === target.loopId && loop.loopName === config.loopName) === true;
+  };
+  const savedBinding = (entry, config, identity) => entry.workspaceId === config.workspaceId && sameRepo(entry, identity)
+    && entry.workspaceSlug === config.workspaceSlug && entry.repoSlug === config.browserRepoSlug;
   const withGrant = createMutex();
   const changed = () => Promise.resolve().then(notify).catch(() => {});
   const getEntry = async target => (await store.read()).entries.find(entry => matches(entry, target));
@@ -79,19 +97,42 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     const ownerInstanceId = await instanceId();
     if (!ownerInstanceId || ownerInstanceId === UNKNOWN_INSTANCE_ID) throw problem('This PortOS installation identity is not ready.');
     if (!identity) throw problem('A non-archived managed GitHub.com repository is required.');
+    const { browserRepoSlug, ...savedConfig } = config;
+    const aliased = browserRepoSlug !== undefined && browserRepoSlug !== identity.repoSlug;
+    let verifiedSavedAliasLoop = false;
+    if (aliased && !hasVerifiedUrl(target, config, identity)) {
+      const current = await store.read();
+      const prior = current.entries.find(entry => matches(entry, target));
+      if (!prior && current.entries.some(entry => savedBinding(entry, config, identity))) {
+        // Existing exact verified path can be reused across sibling loops,
+        // but verify the selected current CLI loop before the first local save.
+        try {
+          const { workspaces } = await discover(identity);
+          verifiedSavedAliasLoop = workspaces.some(workspace => workspace.workspaceId === config.workspaceId && sameRepo(workspace, identity)
+            && workspace.loops.some(loop => loop.loopId === target.loopId && loop.loopName === config.loopName));
+        } catch (error) {
+          throw problem(reasons[error?.stitchReason] || 'Could not verify this loop on the saved browser workspace. Refresh discovery and try again.');
+        }
+      }
+    }
     await withGrant(() => store.update(state => {
       const prior = state.entries.find(entry => matches(entry, target));
       if (switchingNative && switchingNative.workspaceId === config.workspaceId && switchingNative.loopId === target.loopId
         && config.enabled && !config.dryRun) throw problem('Wait for the native mode change to finish before enabling live automation.');
-      if (prior && (prior.workspaceId !== config.workspaceId || prior.workspaceSlug !== config.workspaceSlug || !sameRepo(prior, identity))) {
+      if (prior && (prior.workspaceId !== config.workspaceId || prior.workspaceSlug !== config.workspaceSlug
+        || browserRepoSlug !== undefined && prior.repoSlug !== browserRepoSlug || !sameRepo(prior, identity))) {
         throw problem('The existing loop identity is retained for Start deduplication. Configure another loop for a different workspace or repository.');
+      }
+      if (!prior && aliased && !hasVerifiedUrl(target, config, identity)
+        && !(verifiedSavedAliasLoop && state.entries.some(entry => savedBinding(entry, config, identity)))) {
+        throw problem('Find and verify the browser workspace URL before using a repository alias.');
       }
       if (state.entries.some(entry => !matches(entry, target) && entry.workspaceId === config.workspaceId && entry.loopId === target.loopId)) {
         throw problem('This Stitch workspace and loop are already configured on another app.');
       }
       if (prior && prior.ownerInstanceId !== ownerInstanceId && config.enabled) throw problem('This loop was configured on a different PortOS installation. Disable it there and save it disabled here before re-enabling.');
       const next = { nativeMode: null, lastResult: null, lastAttemptAt: null, lastStart: null, startedIds: [], history: [], ...prior,
-        ...target, ...identity, ...config, ownerInstanceId, revision: (prior?.revision ?? 0) + 1 };
+        ...target, ...identity, ...savedConfig, repoSlug: prior?.repoSlug ?? browserRepoSlug ?? identity.repoSlug, ownerInstanceId, revision: (prior?.revision ?? 0) + 1 };
       return { ...state, entries: [...state.entries.filter(entry => !matches(entry, target)), next] };
     }));
     await changed();
@@ -183,10 +224,16 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       if (!workspace?.loops?.length || workspaces.filter(item => item.label === workspace.label && sameRepo(item, identity)).length !== 1) {
         throw problem('The workspace could not be uniquely matched to this repository.');
       }
-      return await resolveWorkspaceUrl(workspace, { beforeOpen: async () => {
+      const result = await resolveWorkspaceUrl(workspace, { beforeOpen: async () => {
         const latest = await repo(appId);
         if (!await feature() || !latest || !sameRepo(latest, identity)) throw problem('Feature or managed repository changed. Refresh discovery.');
       } });
+      const path = parseStitchOverviewUrl(result?.url);
+      if (!path) throw problem('Could not verify the official Stitch workspace path.');
+      const key = urlProofKey(appId, workspace.workspaceId, identity.repository, path.workspaceSlug, path.repoSlug);
+      verifiedUrls.set(key, { at: now(), loops: workspace.loops });
+      pruneUrls();
+      return { url: path.url.href };
     } catch (error) {
       if (error instanceof ServerError) throw error;
       throw problem(reasons[error?.stitchReason] || 'Could not verify the workspace URL in the managed browser. Open Stitch and paste the official Loops URL instead.');

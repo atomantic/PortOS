@@ -26,8 +26,12 @@ matching that app's Git origin. The official workspace Loops URL is shared by
 loops on the same exact workspace/repository. Use **Find workspace URL in
 Browser** to read the visible authenticated workspace switcher and Context → Code
 repository link, or paste the actual official Loops URL once if verification
-fails. The returned URL is only a suggestion until you save; browser Start still
-revalidates the exact loop and recommendation. No settings are saved merely by
+fails. A browser repository alias that differs from the Git repository name is
+accepted only after the browser proves its exact connected GitHub repository.
+The verified route can be reused for sibling loops, and aliased browser paths
+are checked against the visible Code repository again before each recommendation
+attempt. The returned URL is only a suggestion until you save; browser Start
+still revalidates the exact loop and recommendation. No settings are saved merely by
 opening the list or finding the URL. Run a dry check after saving. It verifies
 the official CLI's current loop,
 ACTIVE insights and rank-one task-not-created assessments, and inspects their

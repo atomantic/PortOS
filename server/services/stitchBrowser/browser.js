@@ -108,7 +108,17 @@ export const withStitchBrowser = (entry, metadata, fn, { connect = connectPortos
     page = await connected.context.newPage();
     const overview = pathFor(entry);
     await page.goto(`${ORIGIN}${overview}`, { waitUntil: 'domcontentloaded', timeout: TIMEOUT });
-    const overviewFrame = await getStitchFrame(page, overview, metadata.workspaceLabel, overview, timeout);
+    let overviewFrame = await getStitchFrame(page, overview, metadata.workspaceLabel, overview, timeout);
+    if (entry.repository && entry.repoSlug.toLowerCase() !== entry.repository.split('/')[1].toLowerCase()) {
+      // An alias is never authority by itself. Recheck its actual connected
+      // GitHub repository through visible Code context on every attempt, then
+      // return through the verified Loops link before looking at recommendations.
+      const codeFrame = await verifyVisibleRepository(page, overviewFrame, overview, metadata.workspaceLabel, entry.repository, timeout);
+      const navigation = await soleVisible(codeFrame.getByRole('navigation', { name: 'Navigation', exact: true }), 'browser-workspace-unverified', timeout);
+      const back = await soleVisible(navigation.getByRole('link', { name: 'Loops', exact: true }), 'browser-workspace-unverified', timeout);
+      await followLink(page, back, new URL(`${ORIGIN}${overview}`));
+      overviewFrame = await getStitchFrame(page, overview, metadata.workspaceLabel, overview, timeout);
+    }
     const heading = await soleVisible(overviewFrame.getByRole('heading', { name: entry.loopName, exact: true, level: 2 }), 'browser-loop-unverified', timeout);
     const link = await soleVisible(heading.getByRole('link', { name: entry.loopName, exact: true }), 'browser-loop-unverified', timeout);
     const loop = verifyLoopHref(await link.getAttribute('href'), entry);
@@ -161,7 +171,28 @@ export const withStitchBrowser = (entry, metadata, fn, { connect = connectPortos
   }
 }, { label: 'Stitch', status: 'checking recommendation' });
 
-const overviewUrl = (value) => {
+async function verifyVisibleRepository(page, overviewFrame, overview, workspaceLabel, repository, timeout) {
+  const contextPath = overview.replace(/\/loops$/, '/context');
+  const navigation = await soleVisible(overviewFrame.getByRole('navigation', { name: 'Navigation', exact: true }), 'browser-workspace-unverified', timeout);
+  const contextLink = await soleVisible(navigation.getByRole('link', { name: 'Context', exact: true }), 'browser-workspace-unverified', timeout);
+  const contextUrl = new URL(await contextLink.getAttribute('href') ?? '', ORIGIN);
+  if (!allowed(contextUrl.href, contextPath)) throw problem('browser-workspace-unverified');
+  await followLink(page, contextLink, contextUrl);
+  const contextFrame = await getStitchFrame(page, contextPath, workspaceLabel, overview, timeout);
+  const code = await soleVisible(contextFrame.getByRole('tab', { name: 'Code', exact: true }), 'browser-workspace-unverified', timeout);
+  await code.click({ timeout });
+  await page.waitForURL(url => url.origin === ORIGIN && url.pathname === contextPath && url.search === '?contextTab=code' && !url.hash, { waitUntil: 'domcontentloaded', timeout });
+  const codeFrame = await visibleStitchFrame(page, contextPath, timeout, '?contextTab=code');
+  const panel = await soleVisible(codeFrame.getByRole('tabpanel', { name: 'Code', exact: true }), 'browser-workspace-unverified', timeout);
+  const repoLink = await soleVisible(panel.getByRole('link'), 'browser-workspace-unverified', timeout);
+  const repo = new URL(await repoLink.getAttribute('href') ?? '', ORIGIN);
+  if (repo.origin !== 'https://github.com' || repo.username || repo.password || repo.search || repo.hash
+    || repo.pathname.toLowerCase() !== `/${repository.toLowerCase()}`
+    || page.url() !== `${ORIGIN}${contextPath}?contextTab=code` || !matchesFramePath(codeFrame.url(), contextPath)) throw problem('browser-workspace-unverified');
+  return codeFrame;
+}
+
+export const parseStitchOverviewUrl = (value) => {
   try {
     const url = new URL(value, ORIGIN);
     const match = /^\/loop\/([A-Za-z0-9][A-Za-z0-9_-]{0,127})\/([A-Za-z0-9][A-Za-z0-9_.-]{0,99})\/loops$/.exec(url.pathname);
@@ -184,16 +215,16 @@ export const findStitchWorkspaceUrl = (workspace, { connect = connectPortosBrows
     page = await connected.context.newPage();
     // The official Loop landing redirects to the signed-in last-used workspace.
     await page.goto(`${ORIGIN}/loop/`, { waitUntil: 'domcontentloaded', timeout });
-    await page.waitForURL(url => !!overviewUrl(url.href), { waitUntil: 'domcontentloaded', timeout }).catch(() => { throw problem('browser-login-or-redirect'); });
-    const initial = overviewUrl(page.url());
+    await page.waitForURL(url => !!parseStitchOverviewUrl(url.href), { waitUntil: 'domcontentloaded', timeout }).catch(() => { throw problem('browser-login-or-redirect'); });
+    const initial = parseStitchOverviewUrl(page.url());
     if (!initial) throw problem('browser-login-or-redirect');
     const frame = await visibleStitchFrame(page, initial.url.pathname, timeout);
-    const switcher = await soleVisible(frame.getByRole('banner').getByRole('button', { name: /^(?!Account Menu$|Notifications$).+/ })
+    const switcher = await soleVisible(frame.getByRole('banner').getByRole('button', { name: /^(?!.*Account Menu$|Notifications$).+/ })
       .and(frame.locator('button[aria-haspopup="menu"]')), 'browser-workspace-unverified', timeout);
     await switcher.click({ timeout });
     const item = await soleVisible(frame.getByRole('menuitem', { name: workspace.label, exact: true }).and(frame.locator('a[data-slot="dropdown-menu-item"]')), 'browser-workspace-unverified', timeout);
-    const candidate = overviewUrl(await item.getAttribute('href'));
-    if (!candidate || candidate.repoSlug.toLowerCase() !== workspace.repoSlug.toLowerCase()) throw problem('browser-workspace-unverified');
+    const candidate = parseStitchOverviewUrl(await item.getAttribute('href'));
+    if (!candidate) throw problem('browser-workspace-unverified');
     await followLink(page, item, candidate.url);
     const overview = candidate.url.pathname;
     const selected = await getStitchFrame(page, overview, workspace.label, overview, timeout);
@@ -202,22 +233,7 @@ export const findStitchWorkspaceUrl = (workspace, { connect = connectPortosBrows
     for (const loop of workspace.loops) {
       await soleVisible(selected.getByRole('heading', { name: loop.loopName, exact: true, level: 2 }), 'browser-loop-unverified', timeout);
     }
-    const contextPath = overview.replace(/\/loops$/, '/context');
-    const navigation = await soleVisible(selected.getByRole('navigation', { name: 'Navigation', exact: true }), 'browser-workspace-unverified', timeout);
-    const contextLink = await soleVisible(navigation.getByRole('link', { name: 'Context', exact: true }), 'browser-workspace-unverified', timeout);
-    const contextUrl = new URL(await contextLink.getAttribute('href') ?? '', ORIGIN);
-    if (!allowed(contextUrl.href, contextPath)) throw problem('browser-workspace-unverified');
-    await followLink(page, contextLink, contextUrl);
-    const contextFrame = await getStitchFrame(page, contextPath, workspace.label, overview, timeout);
-    const code = await soleVisible(contextFrame.getByRole('tab', { name: 'Code', exact: true }), 'browser-workspace-unverified', timeout);
-    await code.click({ timeout });
-    await page.waitForURL(url => url.origin === ORIGIN && url.pathname === contextPath && url.search === '?contextTab=code' && !url.hash, { waitUntil: 'domcontentloaded', timeout });
-    const codeFrame = await visibleStitchFrame(page, contextPath, timeout, '?contextTab=code');
-    const panel = await soleVisible(codeFrame.getByRole('tabpanel', { name: 'Code', exact: true }), 'browser-workspace-unverified', timeout);
-    const repoLink = await soleVisible(panel.getByRole('link'), 'browser-workspace-unverified', timeout);
-    const repo = new URL(await repoLink.getAttribute('href') ?? '', ORIGIN);
-    if (repo.origin !== 'https://github.com' || repo.username || repo.password || repo.search || repo.hash
-      || repo.pathname.toLowerCase() !== `/${workspace.repository.toLowerCase()}`) throw problem('browser-workspace-unverified');
+    await verifyVisibleRepository(page, selected, overview, workspace.label, workspace.repository, timeout);
     return { url: candidate.url.href };
   } finally {
     await page?.close().catch(() => {});

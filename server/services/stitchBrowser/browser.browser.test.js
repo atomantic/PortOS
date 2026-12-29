@@ -21,11 +21,13 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
   beforeAll(async () => { fixture = await startOwnedBrowserFixture({ chromium, launchOptions: { executablePath: chrome, headless: true } }); }, 30000);
   afterAll(() => fixture?.close());
   afterEach(async () => { await context?.close(); context = null; });
-  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false } = {}) {
+  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false, aliasRepo = null } = {}) {
     context = await fixture.browser.newContext({ serviceWorkers: 'block' });
     const frameOrigin = wrongOrigin ? 'https://example.invalid' : iframe;
-    const banner = `<header><button>${workspaceLabel}</button></header><nav aria-label="Navigation"><a href="${site}${wrongRepo ? overview.replace('example-repo', 'other-repo') : overview}">Loops</a></nav>`;
+    const contextPath = overview.replace(/\/loops$/, '/context');
+    const banner = `<header><button>${workspaceLabel}</button></header><nav aria-label="Navigation"><a target="_top" href="${site}${wrongRepo ? overview.replace('example-repo', 'other-repo') : overview}">Loops</a><a target="_top" href="${site}${contextPath}">Context</a></nav>`;
     const pages = {
+      [contextPath]: `<button role="tab" onclick="top.location.href='${site}${contextPath}?contextTab=code'">Code</button><div role="tabpanel" aria-label="Code"><a href="https://github.com/${aliasRepo ?? 'example/example-repo'}">Repository</a></div>`,
       [overview]: `<h2><a target="_top" onclick="sessionStorage.setItem('loop-nav','1')" href="${site}${loop}">${loopTitle}</a></h2>`,
       [loop]: `<h1>${loopTitle}</h1><section aria-label="Tasks"><a target="_top" onclick="sessionStorage.setItem('insight-nav','1')" href="${insightHref}">${insightTitle}</a></section>`,
       [insight]: `<h1>${insightTitle}</h1><div role="tabpanel" aria-label="Solutions">${alternateOnly ? '' : `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'A')}`}${duplicate ? `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'duplicate')}` : ''}<p>Alternate approach</p>${card('B', metadata.candidate.solutionTitle, 'B')}</div>${dialog ? '<div role="dialog">Confirm?</div>' : ''}<script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
@@ -45,12 +47,12 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     context = await fixture.browser.newContext({ serviceWorkers: 'block' });
     const initial = '/loop/another-123/other-repo/loops';
     const contextPath = overview.replace(/\/loops$/, '/context');
-    const workspaceMenu = `<header><button aria-haspopup="menu">Account Menu</button><button aria-haspopup="menu">Notifications</button><button aria-haspopup="menu" onclick="document.querySelector('[role=menu]').hidden=false">Other repo</button></header><div role="menu" hidden><a role="menuitem" data-slot="dropdown-menu-item" target="_top" href="${site}${overview}">Example repo</a>${duplicate ? `<a role="menuitem" data-slot="dropdown-menu-item" target="_top" href="${site}${overview}">Example repo</a>` : ''}</div>`;
+    const workspaceMenu = `<header><button aria-haspopup="menu">Example Account Menu</button><button aria-haspopup="menu">Notifications</button><button aria-haspopup="menu" onclick="document.querySelector('[role=menu]').hidden=false">Other repo</button></header><div role="menu" hidden><a role="menuitem" data-slot="dropdown-menu-item" target="_top" href="${site}${overview}">Example repo</a>${duplicate ? `<a role="menuitem" data-slot="dropdown-menu-item" target="_top" href="${site}${overview}">Example repo</a>` : ''}</div>`;
     const banner = `<header><button>Example repo</button></header><nav aria-label="Navigation"><a target="_top" href="${site}${overview}">Loops</a><a target="_top" href="${site}${contextPath}">Context</a></nav>`;
     const pages = {
       [initial]: workspaceMenu,
       [overview]: `${banner}<h2>${wrongLoop ? 'Wrong loop' : entry.loopName}</h2>`,
-      [contextPath]: `${banner}<button role="tab" onclick="top.location.href='${site}${contextPath}?contextTab=code'">Code</button><div role="tabpanel" aria-label="Code"><a href="https://github.com/example/${wrongRepo ? 'other' : 'example-repo'}">Repository</a></div>`,
+      [contextPath]: `${banner}<button role="tab" onclick="top.location.href='${site}${contextPath}?contextTab=code'">Code</button><div role="tabpanel" aria-label="Code"><a href="https://github.com/example/${wrongRepo ? 'other' : 'real-repo'}">Repository</a></div>`,
     };
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
@@ -65,7 +67,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     await context.newPage();
     return async () => ({ browser: { close: vi.fn(async () => {}) }, context });
   }
-  const workspace = { workspaceId: 'workspace-1', label: metadata.workspaceLabel, repoSlug: entry.repoSlug, repository: 'example/example-repo', loops: [{ loopName: entry.loopName }] };
+  const workspace = { workspaceId: 'workspace-1', label: metadata.workspaceLabel, repoSlug: 'real-repo', repository: 'example/real-repo', loops: [{ loopName: entry.loopName }] };
   it('finds an exact workspace Loops URL through visible switcher and Code repository without Start', async () => {
     const connect = await connectWorkspace();
     expect(await findStitchWorkspaceUrl(workspace, { connect, timeout: 1000 })).toEqual({ url: `${site}${overview}` });
@@ -82,6 +84,20 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     expect(context.pages()).toHaveLength(1);
   });
 
+  it('rechecks an aliased browser path against the connected GitHub repo before any Start authority', async () => {
+    const aliased = { ...entry, repository: 'example/real-repo' };
+    const connect = await connectFor({ aliasRepo: 'example/real-repo' });
+    const run = vi.fn(async () => {});
+    await withStitchBrowser(aliased, metadata, run, { connect, timeout: 2000 });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+  it('refuses alias rebinding to a different GitHub repo before recommendation authority', async () => {
+    const aliased = { ...entry, repository: 'example/real-repo' };
+    const connect = await connectFor({ aliasRepo: 'example/other' });
+    const run = vi.fn();
+    await expect(withStitchBrowser(aliased, metadata, run, { connect, timeout: 1000 })).rejects.toThrow('browser-workspace-unverified');
+    expect(run).not.toHaveBeenCalled();
+  });
   it('clicks only the verified rank-A card after authorization, and closes only its scratch tab', async () => {
     const connect = await connectFor();
     const prepare = vi.fn(async () => {});

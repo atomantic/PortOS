@@ -130,17 +130,19 @@ describe('Stitch automation', () => {
   it('finds one verified workspace URL only on click, without saving, then allows a single save', async () => {
     getStitchBrowser.mockResolvedValue({ ...state, entries: [] });
     discoverStitchBrowserLoops.mockResolvedValue([{ workspaceId: 'w1', label: 'Example', repository: entry.repository, repoSlug: entry.repoSlug, loops: [{ loopId: 'first', loopName: 'First', nativeMode: 'CREATE_SUGGESTIONS' }] }]);
-    findStitchBrowserWorkspaceUrl.mockResolvedValue({ url: 'https://stitch.google.com/loop/team/PortOS/loops' });
-    saveStitchBrowserLoop.mockResolvedValue({ ...state, entries: [{ ...entry, workspaceId: 'w1', workspaceSlug: 'team', loopId: 'first', loopName: 'First' }] });
+    findStitchBrowserWorkspaceUrl.mockResolvedValue({ url: 'https://stitch.google.com/loop/team/portos-alias/loops' });
+    saveStitchBrowserLoop.mockResolvedValue({ ...state, entries: [{ ...entry, workspaceId: 'w1', workspaceSlug: 'team', repoSlug: 'portos-alias', loopId: 'first', loopName: 'First' }] });
     show({ app });
     const local = await openCard('First');
     expect(findStitchBrowserWorkspaceUrl).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Workspace Loops URL (once)'), { target: { value: 'https://stitch.google.com/loop/team/portos-alias/loops' } });
+    expect(local.getByRole('button', { name: 'Save settings' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Find workspace URL in Browser' }));
-    await waitFor(() => expect(screen.getByLabelText('Workspace Loops URL (once)')).toHaveValue('https://stitch.google.com/loop/team/PortOS/loops'));
+    await waitFor(() => expect(screen.getByLabelText('Workspace Loops URL (once)')).toHaveValue('https://stitch.google.com/loop/team/portos-alias/loops'));
     expect(findStitchBrowserWorkspaceUrl).toHaveBeenCalledExactlyOnceWith(app.id, 'w1', { silent: true });
     expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
     fireEvent.click(local.getByRole('button', { name: 'Save settings' }));
-    await waitFor(() => expect(saveStitchBrowserLoop).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(saveStitchBrowserLoop).toHaveBeenCalledExactlyOnceWith(app.id, 'first', { workspaceId: 'w1', workspaceSlug: 'team', browserRepoSlug: 'portos-alias', loopName: 'First', enabled: false, dryRun: true, intervalMinutes: 120 }, { silent: true }));
     expect(runStitchBrowserLoop).not.toHaveBeenCalled();
   });
 

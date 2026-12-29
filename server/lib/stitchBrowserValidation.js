@@ -12,6 +12,7 @@ export const stitchBrowserTargetSchema = z.object({ appId: safeId, loopId: safeI
 export const stitchBrowserConfigSchema = z.object({
   workspaceId: safeId,
   workspaceSlug: safeId,
+  browserRepoSlug: repoSlug.optional(),
   loopName: z.string().trim().min(1).max(160),
   enabled: z.boolean().default(false),
   dryRun: z.boolean().default(true),
@@ -37,7 +38,7 @@ const attemptSchema = z.object({
   insightId: safeId,
   state: z.enum(['pending', 'confirmed']),
 }).strict();
-export const stitchBrowserEntrySchema = stitchBrowserConfigSchema.extend({
+export const stitchBrowserEntrySchema = stitchBrowserConfigSchema.omit({ browserRepoSlug: true }).extend({
   appId: safeId,
   loopId: safeId,
   revision: z.number().int().min(1),

@@ -10,6 +10,7 @@ import ListLoadError from '../ui/ListLoadError';
 import { SkeletonCard } from '../ui/Skeleton';
 
 const STITCH_URL = 'https://stitch.google.com/';
+const STITCH_LOOP_HOME = `${STITCH_URL}loop/`;
 const STITCH_EVENTS = ['stitch-browser:changed', 'browser:changed'];
 const DEFAULT_AUTOMATION = { enabled: false, dryRun: true, intervalMinutes: 120 };
 const FIELD = 'w-full min-w-0 rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text focus:border-port-accent focus:outline-hidden disabled:opacity-60';
@@ -33,15 +34,17 @@ const sameWorkspace = (entry, workspace) => entry.workspaceId === workspace.work
 const sameLoop = (entry, workspace, loop) => sameWorkspace(entry, workspace) && entry.loopId === loop.loopId;
 const validSlug = slug => typeof slug === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(slug);
 const workspaceUrl = (slug, repo) => `${STITCH_URL}loop/${encodeURIComponent(slug)}/${encodeURIComponent(repo)}/loops`;
-function readWorkspaceSlug(value, repoSlug) {
+function parseWorkspaceUrl(value) {
   try {
     const url = new URL(value.trim());
     const segments = url.pathname.replace(/\/$/, '').slice(1).split('/');
     if (url.origin === 'https://stitch.google.com' && !url.username && !url.password
       && segments.length === 4 && segments[0] === 'loop' && segments[3] === 'loops'
-      && segments[2].toLowerCase() === repoSlug.toLowerCase() && validSlug(segments[1])) return segments[1];
-  } catch { /* Only the official matching Loops URL supplies a slug. */ }
-  return '';
+      && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(segments[2]) && validSlug(segments[1])) {
+      return { workspaceSlug: segments[1], browserRepoSlug: segments[2], url: workspaceUrl(segments[1], segments[2]) };
+    }
+  } catch { /* Only an official Loops URL is a candidate. */ }
+  return null;
 }
 
 function AutomationPills({ entry, state, observation }) {
@@ -94,7 +97,7 @@ function Health({ state, onRefresh, stale, busy }) {
         </div>
       </div>
       <p className="text-xs text-port-text-muted">Stitch browser actions are scoped to the configured repository and exact loop. An active or unverified native loop is held rather than started again.{' '}
-        <a href={STITCH_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">Open Google Stitch <ExternalLink size={12} aria-hidden="true" /></a>
+        <a href={STITCH_LOOP_HOME} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">Open Google Stitch <ExternalLink size={12} aria-hidden="true" /></a>
       </p>
       {stale && <p role="alert" className="text-sm text-port-warning">Showing the last loaded status. Refresh before changing settings or running a loop.</p>}
     </section>
@@ -122,7 +125,7 @@ function History({ entry }) {
   );
 }
 
-function LoopCard({ entry, stored, remoteLoop, slug, observation, state, disabled, newBlocked, collision, busy, onSave, onRun, onSwitch, expanded, onToggle }) {
+function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observation, state, disabled, newBlocked, collision, busy, onSave, onRun, onSwitch, expanded, onToggle }) {
   const id = useId();
   const saved = savedConfig(entry);
   const fingerprint = JSON.stringify({ ...saved, revision: stored?.revision ?? null });
@@ -160,6 +163,7 @@ function LoopCard({ entry, stored, remoteLoop, slug, observation, state, disable
     event.preventDefault();
     if (saveBlocked || (stored && !dirty)) return;
     if (await onSave(entry.loopId, { workspaceSlug: boundSlug, workspaceId: entry.workspaceId, loopName: values.loopName,
+      ...(!stored && browserRepoSlug && browserRepoSlug !== entry.repoSlug ? { browserRepoSlug } : {}),
       enabled: values.enabled, dryRun: values.dryRun, intervalMinutes: Number(values.intervalMinutes) })) {
       setDraft(null);
       setConfirmLive(false);
@@ -224,7 +228,7 @@ function LoopCard({ entry, stored, remoteLoop, slug, observation, state, disable
           {blockedReason && <p className="text-xs text-port-text-muted">{blockedReason}</p>}
           {observation?.held && (observation.mode == null || observation.stale) ? <p className="text-xs text-port-warning">Native mode discovery is unverified or stale. Refresh or run a dry check before starting.</p>
             : nativeActive ? <div className="space-y-2">
-              <p className="text-xs text-port-warning">Native automation is active. Browser Start is held until native mode returns to Suggestions. <a href={validSlug(boundSlug) ? workspaceUrl(boundSlug, entry.repository.split('/')[1].toLowerCase()) : STITCH_URL} target="_blank" rel="noopener noreferrer" className="text-port-accent hover:underline">Open Stitch</a> to inspect the loop.</p>
+              <p className="text-xs text-port-warning">Native automation is active. Browser Start is held until native mode returns to Suggestions. <a href={validSlug(boundSlug) ? workspaceUrl(boundSlug, stored?.repoSlug ?? browserRepoSlug ?? entry.repoSlug) : STITCH_LOOP_HOME} target="_blank" rel="noopener noreferrer" className="text-port-accent hover:underline">Open Stitch</a> to inspect the loop.</p>
               {stored?.enabled && !stored.dryRun && <p className="text-xs text-port-text-muted">Save automation off or dry-run first, so switching the native mode won't admit a scheduled live Start.</p>}
               {!remoteLoop?.nativeUpdatedAt && <p className="text-xs text-port-text-muted">Refresh discovery before switching native mode.</p>}
               {alreadySwitched && <p role="status" className="text-sm text-port-text-muted">Suggestions mode confirmed. Refresh discovery to see the new mode.</p>}
@@ -306,6 +310,7 @@ const modeObservation = (entry, workspace, loop, stale) => {
 function WorkspaceLoops({ workspace, app, central, state, entries, discoveryStale, disabled, busy, onSave, onRun, onSwitch, expandedKey, onToggle }) {
   const id = useId();
   const [url, setUrl] = useState('');
+  const [verifiedPath, setVerifiedPath] = useState(null);
   const [finding, setFinding] = useState(false);
   const [urlError, setUrlError] = useState(null);
   const mounted = useMounted();
@@ -317,8 +322,9 @@ function WorkspaceLoops({ workspace, app, central, state, entries, discoveryStal
     setUrlError(null);
     try {
       const result = await findStitchBrowserWorkspaceUrl(app.id, workspace.workspaceId, { silent: true });
-      if (!readWorkspaceSlug(result?.url ?? '', workspace.repoSlug)) throw new Error('Stitch did not return a verified workspace Loops URL.');
-      if (mounted.current) setUrl(result.url);
+      const path = parseWorkspaceUrl(result?.url ?? '');
+      if (!path) throw new Error('Stitch did not return a verified workspace Loops URL.');
+      if (mounted.current) { setVerifiedPath(path); setUrl(path.url); }
     } catch (err) {
       if (mounted.current) setUrlError(err?.message || 'Unable to verify the workspace URL. Paste the official URL instead.');
     } finally {
@@ -326,37 +332,43 @@ function WorkspaceLoops({ workspace, app, central, state, entries, discoveryStal
       if (mounted.current) setFinding(false);
     }
   };
-  const savedSlugs = [...new Set(state.entries.filter(entry => sameWorkspace(entry, workspace)).map(entry => entry.workspaceSlug).filter(validSlug))];
-  const knownSlug = savedSlugs.length === 1 ? savedSlugs[0] : '';
-  const slug = knownSlug || readWorkspaceSlug(url, workspace.repoSlug);
+  const savedPaths = [...new Set(state.entries.filter(entry => sameWorkspace(entry, workspace) && validSlug(entry.workspaceSlug))
+    .map(entry => workspaceUrl(entry.workspaceSlug, entry.repoSlug)))];
+  const knownPath = savedPaths.length === 1 ? parseWorkspaceUrl(savedPaths[0]) : null;
+  const pasted = parseWorkspaceUrl(url);
+  // A Git basename may be pasted directly. An alias must be confirmed by our
+  // browser locator's exact Code repository proof or an immutable saved path.
+  const accepted = pasted && (pasted.browserRepoSlug === workspace.repoSlug || pasted.url === verifiedPath?.url) ? pasted : null;
+  const path = knownPath ?? accepted;
+  const slug = path?.workspaceSlug ?? '';
   const findSaved = loop => entries.find(entry => sameLoop(entry, workspace, loop));
   const keyFor = loop => `${workspace.workspaceId}:${loop.loopId}`;
-  const needsUrl = !knownSlug && workspace.loops.some(loop => keyFor(loop) === expandedKey && !findSaved(loop));
+  const needsUrl = !knownPath && workspace.loops.some(loop => keyFor(loop) === expandedKey && !findSaved(loop));
   return <section className="space-y-2" aria-label={`Workspace ${workspace.label}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0"><h3 className="font-semibold text-port-text break-words">{workspace.label}</h3><p className="text-xs text-port-text-muted">{workspace.repository}</p></div>
       {central && <Link to={appPath(app.id)} className="text-xs text-port-accent hover:underline">Open {app.name} Stitch tab</Link>}
-      {knownSlug && <a href={workspaceUrl(knownSlug, workspace.repoSlug)} target="_blank" rel="noopener noreferrer" className="text-xs text-port-accent hover:underline">Saved workspace Loops page <ExternalLink size={12} className="inline" aria-hidden="true" /></a>}
+      {knownPath && <a href={knownPath.url} target="_blank" rel="noopener noreferrer" className="text-xs text-port-accent hover:underline">Saved workspace Loops page <ExternalLink size={12} className="inline" aria-hidden="true" /></a>}
     </div>
     {needsUrl && <div className="rounded-lg border border-port-border bg-port-card p-3 space-y-2">
       <label htmlFor={id} className="block text-sm font-medium text-port-text">Workspace Loops URL (once)</label>
-      <p className="text-xs text-port-text-muted">Open <a href={STITCH_URL} target="_blank" rel="noopener noreferrer" className="text-port-accent hover:underline">Google Stitch</a>, go to this repository's Loops page, and paste its actual URL. It is shared by all automation settings for this workspace. {savedSlugs.length > 1 ? 'Saved settings disagree on the workspace URL; use the actual page.' : 'The CLI verifies the repository and loop IDs but does not provide the browser URL.'}</p>
+      <p className="text-xs text-port-text-muted">Open <a href={STITCH_LOOP_HOME} target="_blank" rel="noopener noreferrer" className="text-port-accent hover:underline">Google Stitch</a>, go to this repository's Loops page, and paste its actual URL. It is shared by all automation settings for this workspace. {savedPaths.length > 1 ? 'Saved settings disagree on the workspace URL; use the actual page.' : 'The CLI verifies the repository and loop IDs but does not provide the browser URL.'}</p>
       <button type="button" className="port-btn port-btn-secondary" disabled={disabled || busy || finding || discoveryStale || !state.browser.connected} onClick={findUrl}>{finding ? 'Finding workspace URL…' : 'Find workspace URL in Browser'}</button>
       {!state.browser.connected && <p className="text-xs text-port-text-muted">Connect and sign in to PortOS Browser to find the URL, or paste it manually.</p>}
       {urlError && <p role="alert" className="text-xs text-port-warning">{urlError}</p>}
       <input id={id} className={FIELD} type="url" autoComplete="off" spellCheck={false} value={url} disabled={disabled || busy || finding} aria-invalid={Boolean(url && !slug)} onChange={event => { setUrl(event.target.value); setUrlError(null); }} />
-      {url && !slug && <p role="alert" className="text-xs text-port-warning">Use the official Loops URL for {workspace.repository}.</p>}
-      {slug && <p className="text-xs text-port-text-muted break-all">Workspace URL to save: {workspaceUrl(slug, workspace.repoSlug)}</p>}
+      {url && !slug && <p role="alert" className="text-xs text-port-warning">{pasted ? 'This browser repository alias needs verification. Use Find workspace URL in Browser.' : `Use the official Loops URL for ${workspace.repository}.`}</p>}
+      {path && <p className="text-xs text-port-text-muted break-all">Workspace URL to save: {path.url}</p>}
     </div>}
     {!workspace.loops.length && <p className="text-sm text-port-text-muted">No loops in this workspace.</p>}
     {workspace.loops.map(loop => {
       const stored = findSaved(loop);
       const collision = !stored && state.entries.some(entry => entry.appId === app.id && entry.loopId === loop.loopId
         || entry.workspaceId === workspace.workspaceId && entry.loopId === loop.loopId);
-      const entry = stored ?? { appId: app.id, workspaceId: workspace.workspaceId, repository: workspace.repository, loopId: loop.loopId, loopName: loop.loopName, ...DEFAULT_AUTOMATION };
+      const entry = stored ?? { appId: app.id, workspaceId: workspace.workspaceId, repository: workspace.repository, repoSlug: workspace.repoSlug, loopId: loop.loopId, loopName: loop.loopName, ...DEFAULT_AUTOMATION };
       const observation = modeObservation(stored, workspace, loop, discoveryStale);
       const key = keyFor(loop);
-      return <LoopCard key={key} entry={entry} stored={stored} remoteLoop={loop} slug={slug} observation={observation} state={state}
+      return <LoopCard key={key} entry={entry} stored={stored} remoteLoop={loop} slug={slug} browserRepoSlug={path?.browserRepoSlug} observation={observation} state={state}
         disabled={disabled} newBlocked={discoveryStale || finding || state.running.length > 0} collision={collision} busy={busy} expanded={expandedKey === key} onToggle={() => onToggle(key)} onSave={onSave} onRun={onRun} onSwitch={onSwitch} />;
     })}
   </section>;

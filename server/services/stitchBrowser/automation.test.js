@@ -71,6 +71,35 @@ describe('Stitch browser automation', () => {
     expect((await store.read()).entries).toEqual([]);
     expect(browser).not.toHaveBeenCalled();
   });
+  it('requires scoped browser proof for an alias and reuses saved exact route for another verified CLI loop without a second browser lookup', async () => {
+    const workspace = { workspaceId: base.workspaceId, ...identity, label: 'Example', loops: [{ loopId: target.loopId, loopName: base.loopName }, { loopId: 'loop-2', loopName: 'Other' }] };
+    const discover = vi.fn(async () => ({ workspaces: [workspace] }));
+    const resolveWorkspaceUrl = vi.fn(async () => ({ url: 'https://stitch.google.com/loop/owner-123/browser-alias/loops' }));
+    const make = () => createStitchBrowserAutomation({ store, feature, repo, discover, resolveWorkspaceUrl, now: () => now, browser, instanceId: async () => 'fixture-install', health: async () => ({ connected: false }), runtimeReady: async () => false, cliAuth: async () => 'none', notify: async () => {} });
+    const lookup = make();
+    const aliased = { ...base, browserRepoSlug: 'browser-alias' };
+    await expect(lookup.save(target, aliased)).rejects.toThrow(/Find and verify/);
+    await lookup.findWorkspaceUrl({ appId: target.appId, workspaceId: base.workspaceId });
+    await expect(lookup.save({ ...target, appId: 'other-app' }, aliased)).rejects.toThrow(/Find and verify/);
+    await expect(lookup.save({ ...target, loopId: 'wrong' }, aliased)).rejects.toThrow(/Find and verify/);
+    expect((await lookup.save(target, aliased)).entries[0]).toMatchObject({ repoSlug: 'browser-alias', repository: identity.repository });
+    expect((await store.read()).entries[0]).not.toHaveProperty('browserRepoSlug');
+    await expect(lookup.save(target, { ...aliased, browserRepoSlug: 'bad-alias' })).rejects.toThrow(/identity is retained/);
+    const resumed = make(); // no process-local locator proof remains
+    await expect(resumed.save({ ...target, loopId: 'wrong' }, aliased)).rejects.toThrow(/Find and verify/);
+    expect((await resumed.save({ ...target, loopId: 'loop-2' }, { ...aliased, loopName: 'Other' })).entries).toHaveLength(2);
+    expect(resolveWorkspaceUrl).toHaveBeenCalledTimes(1);
+    expect(browser).not.toHaveBeenCalled();
+  });
+  it('expires locator proof if no alias has been saved', async () => {
+    const workspace = { workspaceId: base.workspaceId, ...identity, label: 'Example', loops: [{ loopId: target.loopId, loopName: base.loopName }] };
+    const lookup = createStitchBrowserAutomation({ store, feature, repo, discover: async () => ({ workspaces: [workspace] }),
+      resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/browser-alias/loops' }), now: () => now, instanceId: async () => 'fixture-install' });
+    await lookup.findWorkspaceUrl({ appId: target.appId, workspaceId: base.workspaceId });
+    now += 16 * 60_000;
+    await expect(lookup.save(target, { ...base, browserRepoSlug: 'browser-alias' })).rejects.toThrow(/Find and verify/);
+  });
+
   it('one-way native mode switch checks local feature/identity and does not configure or start a loop', async () => {
     const patch = vi.fn(async () => ({ nativeMode: 'CREATE_SUGGESTIONS' }));
     const switchNative = vi.fn(async (_entry, { dispatch }) => dispatch(patch));
