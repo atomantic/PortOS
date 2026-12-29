@@ -55,7 +55,7 @@ export default function ImageGenModelSection({
         </p>
       )}
       {showModel && isLocal && models.length > 0 && (
-        <FormField label="Model" className="min-w-0" labelClassName="block text-xs font-medium text-port-text-muted mb-1">
+        <FormField label="Model" className={licenseLabel ? 'col-span-full min-w-0' : 'min-w-0'} labelClassName="block text-xs font-medium text-port-text-muted mb-1">
           <select
             value={modelId || ''}
             onChange={(e) => onModelChange?.(e.target.value)}
