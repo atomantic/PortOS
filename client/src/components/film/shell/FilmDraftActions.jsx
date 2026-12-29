@@ -102,23 +102,27 @@ export default function FilmDraftActions({
         <button
           {...passPointerFocusProps}
           type="button"
-          className="port-studio-btn"
+          title="Rehearse"
+          className="port-studio-btn max-sm:min-h-11 max-sm:min-w-11"
           disabled={!ready}
           onClick={() => onView((selected || plan.scenes[0]).sceneId, false)}
         >
-          Rehearse
+          <Clapperboard size={16} className="sm:hidden" aria-hidden="true" />
+          <span className="max-sm:sr-only">Rehearse</span>
         </button>
       ) : (
         <button
           {...passPointerFocusProps}
           type="button"
-          className="port-studio-btn"
+          title="Read &amp; edit script"
+          className="port-studio-btn max-sm:min-h-11 max-sm:min-w-11"
           onClick={() => onView(ready && (!shotId || selected) ? playingShotRef.current : undefined, true)}
         >
-          Read &amp; edit script
+          <FileText size={16} className="sm:hidden" aria-hidden="true" />
+          <span className="max-sm:sr-only">Read &amp; edit script</span>
         </button>
       )}
-      <button type="button" className="port-studio-btn tabular-nums max-sm:min-h-11 max-sm:min-w-11"
+      <button type="button" className="port-studio-btn tabular-nums max-sm:min-h-11 max-sm:min-w-11 max-sm:px-1"
         title={frameLabel} aria-label={frameLabel} onClick={showFrame}>
         {finishing.frame.aspect}<span className="max-lg:hidden"> · {size.width}×{size.height}</span>
       </button>
