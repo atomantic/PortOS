@@ -267,6 +267,12 @@ router.post('/post/drill', asyncHandler(async (req, res) => {
   if (LEARN_DRILL_TYPES.includes(data.type)) {
     const drill = await learnService.generateLearnDrill({ count: data.config.count, deckId: data.config.deckId });
     if (!drill) {
+      const decks = data.config.deckId
+        ? [await learnService.getLearnDeck(data.config.deckId)]
+        : await learnService.listLearnDecks();
+      if (decks.some(deck => deck.cardCount > 0)) {
+        throw new ServerError('Daily new-card limit reached for today. Come back tomorrow to introduce new cards, or practice a deck with already-introduced cards.', { status: 409, code: 'LEARN_DAILY_NEW_CAP' });
+      }
       throw new ServerError('There are no Learn cards to practice yet. Add a deck on the Learn page.', { status: 409, code: 'LEARN_NO_CARDS' });
     }
     return res.json(drill);

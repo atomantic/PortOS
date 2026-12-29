@@ -10,6 +10,7 @@ import { BOUNDED_DYNAMIC_IMPORTS, createModuleGraph, MODULE_SOURCE_RE, moduleSpe
 import { auditBundle } from './lib/repoHealthBundle.js';
 
 const WORKSPACES = ['server', 'client', 'scripts', 'autofixer', 'browser'];
+export const HYGIENE_WORKSPACES = Object.freeze([...WORKSPACES, 'lib']);
 const SPRAWL_ROOTS = ['server/lib', 'server/services', 'server/routes', 'client/src/lib',
   'client/src/hooks', 'client/src/pages', 'client/src/services'];
 const COMPONENTS = 'client/src/components';
@@ -65,7 +66,7 @@ function inventory(root) {
       }
     }
   }
-  for (const workspace of [...WORKSPACES, 'lib']) visit(workspace);
+  for (const workspace of HYGIENE_WORKSPACES) visit(workspace);
   return { sources: sources.sort(), flat };
 }
 
@@ -137,16 +138,22 @@ function indexReferenceTargets(sources) {
 // loaders that spell a path outside an import still count as references.
 function addLiteralReferences(source, path, referencedPaths, production) {
   const references = new Set();
+  const dir = posix.dirname(path);
+  const addReference = (reference) => {
+    references.add(reference);
+    if (!reference.includes('/')) {
+      references.add(posix.basename(reference));
+    } else if (reference.startsWith('./') || reference.startsWith('../')) {
+      const resolved = posix.join(dir, reference);
+      if (resolved !== '..' && !resolved.startsWith('../')) references.add(resolved);
+    }
+  };
   for (const [, doubleQuoted, singleQuoted] of source.matchAll(/"([^"\n]+)"|'([^'\n]+)'/g)) {
-    const literal = doubleQuoted ?? singleQuoted;
-    references.add(literal);
-    if (!literal.includes('/')) references.add(posix.basename(literal));
+    addReference(doubleQuoted ?? singleQuoted);
   }
   for (const [, text] of source.matchAll(/`([^`]+)`/g)) {
     for (const [rawReference] of text.matchAll(/[\w./-]+\.(?:[cm]?js|jsx|tsx?)[,;)]?/g)) {
-      const reference = rawReference.replace(/[,;)]$/, '');
-      references.add(reference);
-      if (!reference.includes('/')) references.add(posix.basename(reference));
+      addReference(rawReference.replace(/[,;)]$/, ''));
     }
   }
   for (const reference of references) {

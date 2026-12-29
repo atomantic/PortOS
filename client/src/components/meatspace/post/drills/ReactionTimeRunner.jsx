@@ -5,7 +5,7 @@ import { isPressKey } from '../../../../lib/a11yKeyboard.js';
 import DrillShell from './DrillShell';
 import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
-export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
   const mode = drill.config?.mode === 'choice' ? 'choice' : 'simple';
   const choices = drill.config?.choices || 3;
@@ -28,6 +28,7 @@ export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onCo
     drill,
     onComplete,
     onFinishEarly,
+    hasCompletedDrills,
     benchmark,
     hasProgress: (trialIdx + (phase === 'result' ? 1 : 0)) > 0,
     getQuestions: () => answersRef.current.filter(Boolean),

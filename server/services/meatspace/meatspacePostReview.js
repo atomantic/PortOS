@@ -13,8 +13,10 @@
  *     end the schedule. A failure resets that verification count, flips to
  *     "needs refresh", and schedules a sooner re-review — but NEVER demotes the
  *     underlying `floorLevel` (the anti-frustration guard lives elsewhere).
- *   - Actively practicing a mastered skill (any non-review session at it) resets
- *     its staleness clock, so only genuinely inactive skills ever surface.
+ *   - Actively practicing a mastered skill before its review is due updates
+ *     `lastPracticedAt` without postponing `nextReviewAt`. Once the review is
+ *     due (or `needs-refresh` is due), a gated normal drill settles the review
+ *     through the same pass/fail state machine without serving a duplicate rep.
  *
  * Storage: `data/meatspace/post-review-schedule.json` — a small sibling of the
  * other `data/meatspace/post-*.json` files. Meatspace is `file-primary` per
@@ -354,34 +356,23 @@ export function applyReviewResult(entry, passed, now = new Date(), plan = SKILL_
 }
 
 /**
- * Actively practicing a mastered skill (a normal, non-review session at it)
- * resets its staleness clock so it doesn't nag for a maintenance rep the user is
- * already doing. Refreshes `lastPracticedAt` and pushes `nextReviewAt` out by
- * the current stage's interval for `fresh` skills; does not count as a formal
- * review. When a skill is in `needs-refresh` after a failed review, normal
- * practice updates `lastPracticedAt` without clearing `needs-refresh` or
- * delaying the scheduled refresh retry date.
+ * Apply a normal (non-review) practice drill to a tracked skill entry:
+ *   - Permanent skills remain immutable.
+ *   - Before `nextReviewAt`, updates `lastPracticedAt` without changing
+ *     `nextReviewAt`, `reviewStage`, `verificationPasses`, or `status`.
+ *   - On or after `nextReviewAt` (including due `needs-refresh` retries), when
+ *     a gated boolean `passed` outcome is supplied, settles the due review
+ *     through `applyReviewResult` (advancing toward permanent mastery on pass,
+ *     or flagging `needs-refresh` with a 3-day retry on fail).
  */
-export function applyPractice(entry, now = new Date()) {
+export function applyPractice(entry, now = new Date(), { passed = null } = {}) {
   if (entry?.status === 'permanent') return entry;
-  const nowIso = now.toISOString();
-  if (entry?.status === 'needs-refresh') {
-    return {
-      ...entry,
-      lastPracticedAt: nowIso,
-    };
+  if (isReviewDue(entry, now) && typeof passed === 'boolean') {
+    return applyReviewResult(entry, passed, now);
   }
-  const nowMs = now.getTime();
   return {
     ...entry,
-    lastPracticedAt: nowIso,
-    // Only push the clock FORWARD — never pull a due review earlier.
-    nextReviewAt: (() => {
-      const bumped = addDays(nowMs, intervalForStage(entry.reviewStage || 0));
-      const cur = Date.parse(entry.nextReviewAt ?? '');
-      return Number.isNaN(cur) || Date.parse(bumped) > cur ? bumped : entry.nextReviewAt;
-    })(),
-    status: entry.status,
+    lastPracticedAt: now.toISOString(),
   };
 }
 
@@ -396,21 +387,30 @@ export function applyPractice(entry, now = new Date()) {
  *      metadata but keep their review schedule.
  *   2. Record formal review results for review reps in this session
  *      (`reviewResults`) — pass pushes the interval out, fail → needs-refresh.
- *   3. Reset the staleness clock for mastered skills actively practiced this
- *      session (`practicedSkillIds`) that were NOT themselves review reps.
+ *   3. Apply gated normal practice (`practiceResults`, plus fallback
+ *      `practicedSkillIds`) for tracked skills not already formally reviewed:
+ *      updates `lastPracticedAt` before due, and settles overdue reviews via
+ *      `applyReviewResult` once due.
  *
  * @param {object} args
  * @param {Array} args.masteredSkills - current mastered-skill descriptors
  * @param {string[]} [args.practicedSkillIds] - skill ids exercised this session
- * @param {Array<{skillId,passed}>} [args.reviewResults] - review-rep outcomes
+ * @param {Array<{skillId:string,passed:boolean}>} [args.practiceResults] - gated non-review drill outcomes
+ * @param {Array<{skillId:string,passed:boolean}>} [args.reviewResults] - formal review-rep outcomes
  * @param {Date} [args.now]
  * @returns {Promise<{added:number, reviewed:number, refreshed:number}>}
  */
-export async function applySessionToReviewSchedule({ masteredSkills = [], practicedSkillIds = [], reviewResults = [], now = new Date() } = {}) {
-  return queueReviewScheduleWrite(() => updateReviewSchedule(masteredSkills, practicedSkillIds, reviewResults, now));
+export async function applySessionToReviewSchedule({
+  masteredSkills = [],
+  practicedSkillIds = [],
+  practiceResults = [],
+  reviewResults = [],
+  now = new Date(),
+} = {}) {
+  return queueReviewScheduleWrite(() => updateReviewSchedule(masteredSkills, practicedSkillIds, practiceResults, reviewResults, now));
 }
 
-async function updateReviewSchedule(masteredSkills, practicedSkillIds, reviewResults, now) {
+async function updateReviewSchedule(masteredSkills, practicedSkillIds, practiceResults, reviewResults, now) {
   const schedule = await loadReviewSchedule();
   const skills = schedule.skills;
   let added = 0;
@@ -446,12 +446,28 @@ async function updateReviewSchedule(masteredSkills, practicedSkillIds, reviewRes
     reviewed += 1;
   }
 
-  // 3. Reset staleness for actively-practiced (non-review) mastered skills.
+  // 3. Apply gated normal practice to tracked skills not already formally reviewed.
+  const practiceOutcomes = new Map();
+  for (const p of practiceResults) {
+    if (!p?.skillId || practiceOutcomes.has(p.skillId)) continue;
+    practiceOutcomes.set(p.skillId, Boolean(p.passed));
+  }
   for (const id of practicedSkillIds) {
-    if (reviewedIds.has(id)) continue; // a review rep already updated it
-    if (!skills[id]) continue;
-    skills[id] = applyPractice(skills[id], now);
-    refreshed += 1;
+    if (!id || practiceOutcomes.has(id)) continue;
+    practiceOutcomes.set(id, null);
+  }
+
+  for (const [id, passed] of practiceOutcomes) {
+    if (reviewedIds.has(id)) continue; // a formal review rep already updated it
+    const entry = skills[id];
+    if (!entry || entry.status === 'permanent') continue;
+    const due = isReviewDue(entry, now);
+    skills[id] = applyPractice(entry, now, { passed });
+    if (due && typeof passed === 'boolean') {
+      reviewed += 1;
+    } else {
+      refreshed += 1;
+    }
   }
 
   await saveReviewSchedule(schedule);

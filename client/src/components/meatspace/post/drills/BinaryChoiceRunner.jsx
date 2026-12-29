@@ -4,7 +4,7 @@ import { scoreFlankerTrial, scoreTaskSwitchTrial } from '../cognitiveScoring';
 import DrillShell from './DrillShell';
 import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
-export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
   const cueDelayMs = type === 'task-switching' ? (drill.config?.cueStimulusIntervalMs || 700) : 0;
   const deadlineMs = drill.config?.responseDeadlineMs || 1800;
@@ -21,6 +21,7 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
     drill,
     onComplete,
     onFinishEarly,
+    hasCompletedDrills,
     benchmark,
     hasProgress: (trialIdx + (phase === 'feedback' ? 1 : 0)) > 0,
     getQuestions: () => questionsRef.current,

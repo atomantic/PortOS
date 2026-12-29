@@ -294,6 +294,9 @@ export function composedSessionDrillTypes(config, memoryItems = null, learnDueCo
 /** Cards due across Learn deck summaries. */
 export const countDueCards = (decks) => (Array.isArray(decks) ? decks.reduce((sum, deck) => sum + (deck?.dueCount || 0), 0) : 0);
 
+/** Unintroduced cards across Learn deck summaries. */
+export const countNewCards = (decks) => (Array.isArray(decks) ? decks.reduce((sum, deck) => sum + (deck?.newCount || 0), 0) : 0);
+
 // Human-readable labels for all drill types
 export const DRILL_LABELS = {
   'doubling-chain': 'Doubling Chain',

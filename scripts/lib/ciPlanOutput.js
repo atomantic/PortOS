@@ -64,6 +64,7 @@ export function suiteReasonsFor(plan) {
     client: suite('client', plan.build ? 'client-impacting source changed' : 'client test and contract coverage selected'),
     db: job(plan.db, 'database-risk source changed', 'no database-risk source changed'),
     lint: job(plan.lint.mode !== 'skip', 'changed lintable source', 'no changed source needs linting'),
+    hygiene: job(plan.hygiene, 'scanned workspace changed', 'no scanned workspace changed'),
     build: job(plan.build, 'client-impacting source changed', 'no client-impacting source changed'),
     smoke: job(plan.smoke, 'server-impacting source changed', 'no server-impacting source changed'),
     native: plan.native ? full : 'skipped: browser, native and container jobs run on the schedule and for releases (docs/TESTING_STRATEGY.md)',
@@ -106,6 +107,7 @@ export function githubPlanOutput(plan) {
       || (plan.lint.mode === 'files' && (Boolean(plan.shellLint) || selectShellFiles(plan.lint.files).length > 0 || touchesShellcheckTooling(plan.lint.files))),
     python_lint: plan.lint.mode === 'full'
       || (plan.lint.mode === 'files' && (selectPythonFiles(plan.lint.files).length > 0 || touchesRuffConfig(plan.lint.files) || touchesRuffTooling(plan.lint.files))),
+    hygiene: plan.hygiene,
     build: plan.build,
     smoke: plan.smoke,
     slashdo: plan.slashdo,
@@ -126,6 +128,7 @@ export function formatPlanSummary(output, shards, gatedBaseSha) {
     `- DB tests: ${code(output.db)}${output.db && output.db_mode === 'files' ? ` (${output.db_files.length} files)` : ''}`,
     `- Live pg_dump restore: ${code(output.db_live_restore)}`,
     `- Client lint: ${code(output.lint_mode)}`,
+    `- Repository hygiene: ${code(output.hygiene)}`,
     `- Client build: ${code(output.build)}`,
     `- Server smoke: ${code(output.smoke)}`,
     `- Slashdo submodule: ${code(output.slashdo)}`,

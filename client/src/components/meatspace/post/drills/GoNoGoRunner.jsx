@@ -5,7 +5,7 @@ import { scoreGoNoGoTrial } from '../cognitiveScoring';
 import DrillShell from './DrillShell';
 import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
-export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
   const stimulusMs = drill.config?.stimulusMs || 600;
   const deadlineMs = drill.config?.responseDeadlineMs || 1400;
@@ -24,6 +24,7 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
     drill,
     onComplete,
     onFinishEarly,
+    hasCompletedDrills,
     benchmark,
     hasProgress: (trialIdx + (feedback ? 1 : 0)) > 0,
     getQuestions: () => questionsRef.current,

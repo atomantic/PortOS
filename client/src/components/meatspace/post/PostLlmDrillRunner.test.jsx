@@ -561,4 +561,50 @@ describe('PostLlmDrillRunner — mid-drill Finish & save', () => {
     await waitFor(() => expect(onFinishEarly).toHaveBeenCalledTimes(2));
     expect(onComplete).not.toHaveBeenCalled();
   });
+
+  it('shows Finish & save at prompt 0 when hasCompletedDrills is true and exits directly without LLM scoring', () => {
+    const onComplete = vi.fn();
+    const onFinishEarly = vi.fn();
+
+    render(
+      <PostLlmDrillRunner
+        drill={multiPromptDrill}
+        timeLimitSec={120}
+        drillIndex={1}
+        drillCount={2}
+        onComplete={onComplete}
+        onFinishEarly={onFinishEarly}
+        hasCompletedDrills
+        isTraining={false}
+      />
+    );
+
+    const finishBtn = screen.getByRole('button', { name: 'Finish & save' });
+    expect(finishBtn).toBeInTheDocument();
+    fireEvent.click(finishBtn);
+
+    expect(onFinishEarly).toHaveBeenCalledTimes(1);
+    expect(onFinishEarly).toHaveBeenCalledWith();
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(scorePostLlmDrill).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Scoring your completed drill/)).not.toBeInTheDocument();
+  });
+
+  it('never renders Finish & save at prompt 0 in benchmark mode even when hasCompletedDrills is true', () => {
+    render(
+      <PostLlmDrillRunner
+        drill={multiPromptDrill}
+        timeLimitSec={120}
+        drillIndex={1}
+        drillCount={2}
+        onComplete={noop}
+        onFinishEarly={vi.fn()}
+        hasCompletedDrills
+        benchmark={{ formId: 'a', protocolVersion: 1 }}
+        isTraining={false}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
+  });
 });

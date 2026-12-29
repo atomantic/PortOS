@@ -52,6 +52,7 @@ export default function PostCognitiveDrillRunner({
   drillCount,
   onComplete,
   onFinishEarly = null,
+  hasCompletedDrills = false,
   benchmark = null,
   isTraining,
 }) {
@@ -63,7 +64,8 @@ export default function PostCognitiveDrillRunner({
     );
   }
 
-  const shared = { drill, drillIndex, drillCount, onComplete, onFinishEarly, benchmark, isTraining };
+  const shared = { drill, drillIndex, drillCount, onComplete, onFinishEarly, hasCompletedDrills, benchmark, isTraining };
+  const canFinishEarlyOnGate = Boolean(onFinishEarly) && !benchmark && hasCompletedDrills;
   // These drills are timed/stimulus-driven — the stimulus starts flashing the
   // instant the runner mounts, which is disorienting the first time. Gate the
   // first-ever encounter of each drill type behind a how-to card so the timers
@@ -80,6 +82,7 @@ export default function PostCognitiveDrillRunner({
         isTraining={isTraining}
         drillIndex={drillIndex}
         drillCount={drillCount}
+        onFinishEarly={canFinishEarlyOnGate ? () => onFinishEarly() : null}
       >
         {renderCognitiveDrill(shared)}
       </DrillTutorialGate>
@@ -118,7 +121,7 @@ function renderCognitiveDrill(shared) {
 // Hold the runner until the first-run tutorial is dismissed. Settings and
 // launcher surfaces import the tutorial directly without mounting the runner.
 
-function DrillTutorialGate({ drill, isTraining, drillIndex, drillCount, children }) {
+function DrillTutorialGate({ drill, isTraining, drillIndex, drillCount, onFinishEarly = null, children }) {
   const [showTutorial, setShowTutorial] = useState(
     () => hasDrillTutorial(drill.type) && !hasSeenDrillTutorial(drill.type),
   );
@@ -127,7 +130,15 @@ function DrillTutorialGate({ drill, isTraining, drillIndex, drillCount, children
     <CognitiveDrillTutorial
       drill={drill}
       tut={getDrillTutorial(drill)}
-      header={<DrillHeader type={drill.type} isTraining={isTraining} drillIndex={drillIndex} drillCount={drillCount} />}
+      header={(
+        <DrillHeader
+          type={drill.type}
+          isTraining={isTraining}
+          drillIndex={drillIndex}
+          drillCount={drillCount}
+          onFinishEarly={onFinishEarly}
+        />
+      )}
       onAction={() => { markDrillTutorialSeen(drill.type); setShowTutorial(false); }}
       actionLabel="Start drill"
       ActionIcon={Play}
