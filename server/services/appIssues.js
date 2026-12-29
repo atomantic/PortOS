@@ -269,10 +269,10 @@ async function fetchGitlabIssues(repoPath) {
  * refuses to list anything for those, since a claim wouldn't touch it.
  *
  * @param {object} app - managed app record (needs `repoPath`, `workTracker`)
- * @returns {Promise<{forge:'github'|'gitlab'|null, tracker:string|null, fullName:string|null, issues:object[], reason:string, transient:boolean, headline:string|null, remedy:string|null}>}
+ * @returns {Promise<{forge:'github'|'gitlab'|null, tracker:string|null, fullName:string|null, apiHost:string|null, issues:object[], reason:string, transient:boolean, headline:string|null, remedy:string|null}>}
  */
 export async function listAppIssues(app, { interactive = false } = {}) {
-  const base = { forge: null, tracker: null, fullName: null, issues: [], transient: false, headline: null, remedy: null };
+  const base = { forge: null, tracker: null, fullName: null, apiHost: null, issues: [], transient: false, headline: null, remedy: null };
   if (!app?.repoPath) return { ...base, reason: 'no-repo-path' };
 
   const { tracker, target } = await resolveAppForgeTarget(app);
@@ -295,6 +295,7 @@ export async function listAppIssues(app, { interactive = false } = {}) {
     forge: target.forge,
     tracker,
     fullName: target.fullName,
+    apiHost: target.apiHost,
     issues: result.issues,
     enumeration: result.enumeration || null,
     reason: result.reason,

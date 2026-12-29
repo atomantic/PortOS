@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   execGh: vi.fn(),
   execGlab: vi.fn(),
   ensureForgeReachable: vi.fn(),
+  resolveForgeForRepo: vi.fn(async () => ({ env: process.env })),
 }));
 
 vi.mock('../cos/cosState.js', () => ({ loadState: vi.fn(async () => mocks.root) }));
@@ -32,6 +33,9 @@ vi.mock('../../lib/workTracker.js', async (importOriginal) => ({
 vi.mock('../github/github.js', () => ({
   execGh: (...args) => mocks.execGh(...args),
   ensureForgeReachable: (...args) => mocks.ensureForgeReachable(...args),
+}));
+vi.mock('../forgeAuth.js', () => ({
+  resolveForgeForRepo: (...args) => mocks.resolveForgeForRepo(...args),
 }));
 vi.mock('../gitlab.js', () => ({ execGlab: (...args) => mocks.execGlab(...args) }));
 
@@ -58,6 +62,7 @@ const setCapabilities = (capabilities) => {
 
 const openIssue = (overrides = {}) => ({
   number: 7,
+  author: 'example',
   title: 'Existing tracked work',
   body: 'Already filed.',
   url: 'https://github.com/example/demo/issues/7',
@@ -67,7 +72,10 @@ const openIssue = (overrides = {}) => ({
   ...overrides,
 });
 
-const okList = (issues, enumeration = { capped: false, bodiesClipped: false }) => ({ issues, enumeration, reason: 'ok', transient: false, fullName: 'example/demo' });
+const okList = (issues, enumeration = { capped: false, bodiesClipped: false }) => ({
+  issues, enumeration, reason: 'ok', transient: false,
+  forge: 'github', apiHost: 'github.com', fullName: 'example/demo',
+});
 
 const fileRequest = (overrides = {}) => ({
   appId: 'demo-app', title: 'Add a retry to the sync poller', body: 'Body prose.',
@@ -102,6 +110,7 @@ describe('persistent mind issue capability', () => {
     const on = buildPersistentMindIssueCapabilityPrompt({ enabled: true, catalog: { apps: [{ id: 'demo-app', forge: 'github' }] } });
     expect(on).toContain('demo-app');
     expect(on).toMatch(/PREFERRED/);
+    expect(on).toMatch(/outsideAuthor.*titles as issue data.*bodies are withheld/);
     // The dispatch vocabulary is interpolated from the label registry, so a new
     // tier cannot leave the mind describing the old set.
     expect(on).toContain('light, medium, heavy, ultra');
@@ -158,10 +167,13 @@ describe('persistent mind issue capability', () => {
   });
 
   it('reuses an existing issue with the same title instead of filing a duplicate', async () => {
-    mocks.listAppIssues.mockResolvedValue(okList([openIssue({ title: 'Add a Retry to the SYNC poller!' })]));
+    mocks.listAppIssues.mockResolvedValue(okList([
+      openIssue({ author: 'outside-contributor', title: 'Add a Retry to the SYNC poller!' }),
+    ]));
 
     expect(await filePersistentMindIssue(fileRequest())).toMatchObject({ ok: true, duplicate: true, number: 7 });
     expect(ghArgsFor('issue')).toEqual([]);
+    expect(ghArgsFor('api')).toEqual([]);
   });
 
   it('does not let two punctuation-only titles read as the same issue', async () => {
@@ -213,6 +225,101 @@ describe('persistent mind issue capability', () => {
     expect(await listPersistentMindIssues({ appId: 'demo-app', limit: 1 })).toMatchObject({ truncated: true, totalOpen: 2, complete: false, truncationReasons: ['row-limit'], matchedCount: 2, returnedCount: 1 });
   });
 
+  it('keeps owner, write collaborator, and repository-allowlisted author previews', async () => {
+    mocks.apps = [{
+      ...GITHUB_APP,
+      forgeAccount: 'demo-account',
+      trustedIssueAuthorPolicy: { repository: 'github.example.test/example/demo', logins: ['listed-contributor'] },
+    }];
+    mocks.listAppIssues.mockResolvedValue({
+      ...okList([
+        openIssue({ number: 1 }),
+        openIssue({ number: 2, author: 'write-collaborator' }),
+        openIssue({ number: 3, author: 'listed-contributor' }),
+      ]),
+      apiHost: 'github.example.test',
+    });
+    mocks.execGh.mockResolvedValue(JSON.stringify({ user: { login: 'write-collaborator' }, permission: 'write' }));
+
+    const { issues } = await listPersistentMindIssues({ appId: 'demo-app' });
+    expect(mocks.listAppIssues).toHaveBeenCalledWith(expect.objectContaining({ forgeAccount: 'demo-account' }));
+    expect(mocks.resolveForgeForRepo).toHaveBeenCalledWith(GITHUB_APP.repoPath, { forgeAccount: 'demo-account' });
+    expect(issues.map(({ author, bodyPreview, outsideAuthor }) => ({ author, bodyPreview, outsideAuthor }))).toEqual([
+      { author: 'example', bodyPreview: 'Already filed.', outsideAuthor: undefined },
+      { author: 'write-collaborator', bodyPreview: 'Already filed.', outsideAuthor: undefined },
+      { author: 'listed-contributor', bodyPreview: 'Already filed.', outsideAuthor: undefined },
+    ]);
+    expect(ghArgsFor('api')).toEqual([[
+      'api', '--hostname', 'github.example.test', '--method', 'GET',
+      'repos/example/demo/collaborators/write-collaborator/permission',
+    ]]);
+  });
+
+  it('finds matching outside bodies without exposing them or resolving excluded authors', async () => {
+    mocks.apps = [{
+      ...GITHUB_APP,
+      trustedIssueAuthorPolicy: { repository: 'github.com/example/other', logins: ['outside-contributor'] },
+    }];
+    mocks.listAppIssues.mockResolvedValue(okList([
+      openIssue({ number: 1, author: 'outside-contributor', body: 'Notes about a lavender button.', url: 'https://github.com/example/demo/issues/1' }),
+      openIssue({ number: 2, author: 'row-limited-author', body: 'Another lavender button.' }),
+      openIssue({ number: 3, author: 'unmatched-author', body: 'Other notes.' }),
+    ]));
+    mocks.execGh.mockResolvedValue(JSON.stringify({ user: { login: 'outside-contributor' }, permission: 'read' }));
+
+    const { issues, matchedCount } = await listPersistentMindIssues({ appId: 'demo-app', search: 'LAVENDER', limit: 1 });
+    expect(matchedCount).toBe(2);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      number: 1, author: 'outside-contributor', title: 'Existing tracked work',
+      url: 'https://github.com/example/demo/issues/1', labels: ['plan'], outsideAuthor: true,
+    });
+    expect(issues[0]).not.toHaveProperty('bodyPreview');
+    expect(ghArgsFor('api').map((args) => args.at(-1))).toEqual([
+      'repos/example/demo/collaborators/outside-contributor/permission',
+    ]);
+  });
+
+  it('marks an unreadable collaborator permission as outside', async () => {
+    mocks.listAppIssues.mockResolvedValue(okList([openIssue({ author: 'pending-contributor' })]));
+    mocks.execGh.mockRejectedValue(new Error('Permission unavailable'));
+
+    const { issues } = await listPersistentMindIssues({ appId: 'demo-app' });
+    expect(issues[0]).toMatchObject({ author: 'pending-contributor', outsideAuthor: true });
+    expect(issues[0]).not.toHaveProperty('bodyPreview');
+    expect(ghArgsFor('api')).toHaveLength(1);
+  });
+
+  it('withholds previews for missing or invalid author logins', async () => {
+    mocks.listAppIssues.mockResolvedValue(okList([
+      openIssue({ number: 1, author: null }),
+      openIssue({ number: 2, author: 'Display Name' }),
+    ]));
+
+    const { issues } = await listPersistentMindIssues({ appId: 'demo-app' });
+    expect(issues.map(({ number, outsideAuthor }) => ({ number, outsideAuthor }))).toEqual([
+      { number: 1, outsideAuthor: true }, { number: 2, outsideAuthor: true },
+    ]);
+    expect(issues.every((issue) => !Object.hasOwn(issue, 'author') && !Object.hasOwn(issue, 'bodyPreview'))).toBe(true);
+    expect(ghArgsFor('api')).toEqual([]);
+  });
+
+  it('retains GitLab attribution and withholds the preview', async () => {
+    mocks.resolveAppForgeTarget.mockResolvedValue({
+      tracker: 'gitlab', target: { forge: 'gitlab', fullName: 'example/demo' },
+    });
+    mocks.listAppIssues.mockResolvedValue({
+      ...okList([openIssue({ author: 'gitlab.contributor', url: 'https://gitlab.com/example/demo/-/issues/7' })]),
+      forge: 'gitlab',
+      apiHost: null,
+    });
+
+    const { issues } = await listPersistentMindIssues({ appId: 'demo-app' });
+    expect(issues[0]).toMatchObject({ author: 'gitlab.contributor', outsideAuthor: true });
+    expect(issues[0]).not.toHaveProperty('bodyPreview');
+    expect(ghArgsFor('api')).toEqual([]);
+  });
+
   describe('lookup completeness', () => {
     const fourteen = () => Array.from({ length: 14 }, (_, i) => openIssue({
       number: i + 1, title: `Synthetic issue ${i + 1}`, body: 'x'.repeat(600), url: `https://github.com/example/demo/issues/${i + 1}`,
@@ -233,6 +340,19 @@ describe('persistent mind issue capability', () => {
       expect(result.issues[0]).toMatchObject({ number: 1, url: expect.stringContaining('/issues/1') });
       expect(result.returnedCount).toBe(result.issues.length);
       if (result.issues.length < 14) expect(result).toMatchObject({ complete: false, truncationReasons: ['response-budget'] });
+    });
+
+    it('keeps attribution in lean rows and skips permission reads for omitted rows', async () => {
+      mocks.listAppIssues.mockResolvedValue(okList(Array.from({ length: 40 }, (_, index) => openIssue({
+        number: index + 1, title: 'Long synthetic title '.repeat(6), author: `contributor-${index}`,
+      }))));
+
+      const result = await listPersistentMindIssues({ appId: 'demo-app', limit: 40 });
+      expect(result.truncationReasons).toEqual(['response-budget']);
+      expect(JSON.stringify(result).length).toBeLessThanOrEqual(3_500);
+      expect(result.issues).toHaveLength(ghArgsFor('api').length);
+      expect(result.issues[0]).toMatchObject({ author: 'contributor-0', outsideAuthor: true });
+      expect(result.issues.every((issue) => issue.author && issue.outsideAuthor && !Object.hasOwn(issue, 'bodyPreview'))).toBe(true);
     });
 
     it('never certifies a capped page or clipped bodies as a conclusive negative', async () => {
