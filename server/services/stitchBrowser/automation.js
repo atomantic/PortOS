@@ -1,4 +1,5 @@
 /** Opt-in scheduled and manual Stitch browser Starts, with exact identity/mode checks and a durable single-attempt fence. */
+import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/http/serverError.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { githubApiHost } from '../../lib/workTracker.js';
@@ -58,6 +59,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   let running = null;
   let timer = null;
   let checking = false;
+  const withGrant = createMutex();
   const changed = () => Promise.resolve().then(notify).catch(() => {});
   const getEntry = async target => (await store.read()).entries.find(entry => matches(entry, target));
   const replace = (target, fn) => store.update(state => ({ ...state, entries: state.entries.map(entry => matches(entry, target) ? fn(entry) : entry) }));
@@ -72,7 +74,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     const ownerInstanceId = await instanceId();
     if (!ownerInstanceId || ownerInstanceId === UNKNOWN_INSTANCE_ID) throw problem('This PortOS installation identity is not ready.');
     if (!identity) throw problem('A non-archived managed GitHub.com repository is required.');
-    await store.update(state => {
+    await withGrant(() => store.update(state => {
       const prior = state.entries.find(entry => matches(entry, target));
       if (prior && (prior.workspaceId !== config.workspaceId || prior.workspaceSlug !== config.workspaceSlug || !sameRepo(prior, identity))) {
         throw problem('The existing loop identity is retained for Start deduplication. Configure another loop for a different workspace or repository.');
@@ -84,7 +86,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       const next = { nativeMode: null, lastResult: null, lastAttemptAt: null, lastStart: null, startedIds: [], history: [], ...prior,
         ...target, ...identity, ...config, ownerInstanceId, revision: (prior?.revision ?? 0) + 1 };
       return { ...state, entries: [...state.entries.filter(entry => !matches(entry, target)), next] };
-    });
+    }));
     await changed();
     await reconcile();
     return status();
@@ -114,14 +116,21 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   }
   async function reserve(initial, candidate) {
     const at = nowIso(now);
+    let previous;
     await store.update(state => {
       const current = state.entries.find(entry => matches(entry, initial));
       if (!current || current.revision !== initial.revision || !current.enabled || current.dryRun) throw problem('Saved loop settings changed; Start was refused.');
       const related = state.entries.filter(entry => sameRepo(entry, current));
       if (related.some(entry => entry.lastStart?.state === 'pending')) throw problem('A prior Start is unconfirmed. Inspect it in Stitch before another Start.');
       if (related.some(entry => entry.startedIds.includes(candidate.itemId))) throw problem('This recommendation was already attempted; it will not be started again.');
+      previous = current.lastStart;
       return { ...state, entries: state.entries.map(entry => matches(entry, initial) ? { ...entry, startedIds: [...entry.startedIds, candidate.itemId], lastStart: { at, itemId: candidate.itemId, insightId: candidate.insightId, state: 'pending' } } : entry) };
     });
+    return { at, previous };
+  }
+  async function releaseUndispatched(initial, candidate, receipt) {
+    await replace(initial, entry => entry.lastStart?.at === receipt.at && entry.lastStart.itemId === candidate.itemId && entry.lastStart.state === 'pending'
+      ? { ...entry, lastStart: receipt.previous, startedIds: entry.startedIds.filter(id => id !== candidate.itemId) } : entry);
   }
   async function discoverApp({ appId }) {
     if (!await feature()) throw problem('Turn on Stitch Loop reporting in Settings > Features first.');
@@ -173,20 +182,39 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
               await note(target, 'dry-run', 'Verified the exact recommended Start control. No Start was clicked.', candidate.itemId, mode);
               return 'dry-run';
             }
-            await control.start(async () => {
-              // Each click requires a fresh official CLI proof of the same active
-              // rank-one assessment, suggestions-only mode, and live local grant.
+            await control.start(async ({ verify, click }) => {
+              // Read remote authority outside the local grant lock, so a user
+              // can save a disable while the network or browser is preparing.
               const fresh = await readMetadata(initial, { insightId: candidate.insightId });
               mode = fresh.mode;
               if (mode !== 'CREATE_SUGGESTIONS' || !fresh.pending.some(value => sameCandidate(candidate, value)) || fresh.workspaceLabel !== metadata.workspaceLabel) throw problem('Stitch native mode or recommendation changed; no Start was attempted.');
-              await checkAuthority(initial, false);
-              await reserve(initial, candidate);
-              reserved = true;
+              await withGrant(async () => {
+                await verify();
+                await checkAuthority(initial, false);
+                const receipt = await reserve(initial, candidate);
+                reserved = true;
+                let dispatched = false;
+                try {
+                  // A completed save cannot precede a stale Start. The last
+                  // local/feature check follows all browser awaits; only an
+                  // actual dispatch attempt can leave an ambiguous receipt.
+                  await verify();
+                  await checkAuthority(initial, false);
+                  dispatched = true;
+                  await click();
+                } catch (error) {
+                  if (!dispatched) {
+                    await releaseUndispatched(initial, candidate, receipt);
+                    reserved = false;
+                  }
+                  throw error;
+                }
+              });
             });
             const confirmed = await confirmAttempt(target);
             await note(target, confirmed ? 'started' : 'uncertain', confirmed ? 'Stitch confirmed the task was created.' : 'Start was clicked, but task creation is not yet confirmed. No additional Start will run for this repository.', candidate.itemId, mode);
             return confirmed ? 'started' : 'uncertain';
-          });
+          }, { beforeOpen: () => checkAuthority(initial, dryRun) });
           if (outcome === 'uncertain') break;
         }
       }

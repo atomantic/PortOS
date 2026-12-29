@@ -27,14 +27,13 @@ beforeEach(async () => {
   readMetadata = vi.fn(async () => ({ mode, workspaceLabel: 'Example repo', recommendations: structuredClone(candidates), pending: candidates.filter(i => !i.taskCreated).map(i => ({ ...i })), candidate: candidates.find(i => !i.taskCreated) ?? null }));
   click = vi.fn();
   confirm = true;
-  browser = vi.fn(async (_entry, metadata, fn) => fn({ start: async authorize => {
-    await authorize();
+  browser = vi.fn(async (_entry, metadata, fn) => fn({ start: admit => admit({ verify: async () => {}, click: async () => {
     const state = await store.read();
     const current = state.entries[0];
     expect(current.lastStart).toMatchObject({ itemId: metadata.candidate.itemId, state: 'pending' });
     click(metadata.candidate.itemId);
     if (confirm) candidates.find(i => i.itemId === metadata.candidate.itemId).taskCreated = true;
-  } }));
+  } }) }));
   service = setup();
 });
 afterEach(async () => { service.stop(); await rm(dir, { recursive: true, force: true }); });
@@ -91,7 +90,7 @@ describe('Stitch browser automation', () => {
     expect((await service.run(target, { dryRun: false })).entries[0].nativeMode).toBe(mode);
     expect(browser).not.toHaveBeenCalled();
     mode = 'CREATE_SUGGESTIONS';
-    browser.mockImplementationOnce(async (_entry, _meta, fn) => { mode = 'SUBMIT_ASSETS'; return fn({ start: authorize => authorize() }); });
+    browser.mockImplementationOnce(async (_entry, _meta, fn) => { mode = 'SUBMIT_ASSETS'; return fn({ start: admit => admit({ verify: async () => {}, click: async () => {} }) }); });
     const status = await service.run(target, { dryRun: false });
     expect(status.entries[0].lastResult.outcome).toBe('held');
     expect(status.entries[0].startedIds).toEqual([]);
@@ -100,7 +99,7 @@ describe('Stitch browser automation', () => {
   it('revalidates local saved config after browser preparation and refuses concurrent run', async () => {
     await configure({ enabled: true, dryRun: false });
     const entered = Promise.withResolvers(), release = Promise.withResolvers();
-    browser.mockImplementationOnce(async (_entry, _meta, fn) => { entered.resolve(); await release.promise; return fn({ start: authorize => authorize() }); });
+    browser.mockImplementationOnce(async (_entry, _meta, fn) => { entered.resolve(); await release.promise; return fn({ start: admit => admit({ verify: async () => {}, click: async () => {} }) }); });
     const run = service.run(target, { dryRun: false });
     await entered.promise;
     await expect(service.run(target)).rejects.toThrow(/Another/);
@@ -127,7 +126,7 @@ describe('Stitch browser automation', () => {
   it('admits an HTTP run promptly and permits a saved disable while it is still checking', async () => {
     await configure({ enabled: true, dryRun: false });
     const entered = Promise.withResolvers(), release = Promise.withResolvers();
-    browser.mockImplementationOnce(async (_entry, _meta, fn) => { entered.resolve(); await release.promise; return fn({ start: authorize => authorize() }); });
+    browser.mockImplementationOnce(async (_entry, _meta, fn) => { entered.resolve(); await release.promise; return fn({ start: admit => admit({ verify: async () => {}, click: async () => {} }) }); });
     const queued = await service.queueRun(target, { dryRun: false });
     expect(queued.running).toEqual([target]);
     await entered.promise;
@@ -136,6 +135,36 @@ describe('Stitch browser automation', () => {
     release.resolve();
     await vi.waitFor(async () => expect((await service.status()).running).toEqual([]));
     expect((await service.status()).entries[0].lastResult.outcome).toBe('held');
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('serializes a saved disable against final dispatch and never starts another item afterwards', async () => {
+    await configure({ enabled: true, dryRun: false });
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    const order = [];
+    browser.mockImplementationOnce(async (_entry, metadata, fn) => fn({ start: admit => admit({
+      verify: (() => { let count = 0; return async () => { if (++count === 2) { entered.resolve(); await release.promise; } }; })(),
+      click: async () => { order.push('click'); click(metadata.candidate.itemId); candidates[0].taskCreated = true; },
+    }) }));
+    const run = service.run(target, { dryRun: false });
+    await entered.promise;
+    const disable = configure({ enabled: false, dryRun: true }).then(() => order.push('disabled'));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(order).toEqual([]);
+    release.resolve();
+    await Promise.all([run, disable]);
+    expect(order).toEqual(['click', 'disabled']);
+    expect(click.mock.calls).toEqual([['item-1']]);
+  });
+  it('settles a known undispatched reservation when the feature is disabled during final DOM verification', async () => {
+    await configure({ enabled: true, dryRun: false });
+    browser.mockImplementationOnce(async (_entry, _metadata, fn) => fn({ start: admit => admit({
+      verify: (() => { let count = 0; return async () => { if (++count === 2) feature.mockResolvedValue(false); }; })(),
+      click: async () => click('unexpected'),
+    }) }));
+    await expect(service.run(target, { dryRun: false })).rejects.toThrow(/Feature/);
+    const entry = (await store.read()).entries[0];
+    expect(entry.lastStart).toBeNull();
+    expect(entry.startedIds).toEqual([]);
     expect(click).not.toHaveBeenCalled();
   });
   it('honors interval and stops when disabled, even on a configured schedule', async () => {

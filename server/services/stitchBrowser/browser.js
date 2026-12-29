@@ -1,5 +1,5 @@
 /** Verify and operate only the official Stitch web UI's visible recommended solution Start control. */
-import { connectPortosBrowser } from '../musicVideo/publish/browser.js';
+import { connectPortosBrowser, serializeBrowserOperation } from '../musicVideo/publish/browser.js';
 
 const ORIGIN = 'https://stitch.google.com';
 const FRAME_ORIGIN = 'https://jules-web.uc.r.appspot.com';
@@ -12,8 +12,11 @@ const allowed = (url, path) => {
     return parsed.origin === ORIGIN && !parsed.username && !parsed.password && parsed.pathname === path && !parsed.search && !parsed.hash;
   } catch { return false; }
 };
-const isFrameOrigin = url => {
-  try { return new URL(url).origin === FRAME_ORIGIN; } catch { return false; }
+const matchesFramePath = (url, outerPath) => {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === FRAME_ORIGIN && parsed.pathname === outerPath.slice('/loop'.length);
+  } catch { return false; }
 };
 
 async function soleVisible(locator, reason, timeout = TIMEOUT) {
@@ -31,8 +34,8 @@ async function getStitchFrame(page, exactPath, workspaceLabel, overview, timeout
   const frame = await handle?.contentFrame();
   await handle?.dispose();
   if (!frame || frame.parentFrame() !== page.mainFrame()) throw problem('browser-layout-unverified');
-  await frame.waitForURL(url => url.origin === FRAME_ORIGIN, { waitUntil: 'domcontentloaded', timeout: TIMEOUT }).catch(() => { throw problem('browser-layout-unverified'); });
-  if (!allowed(page.url(), exactPath) || !isFrameOrigin(frame.url())) throw problem('browser-login-or-redirect');
+  await frame.waitForURL(url => matchesFramePath(url.href, exactPath), { waitUntil: 'domcontentloaded', timeout: TIMEOUT }).catch(() => { throw problem('browser-layout-unverified'); });
+  if (!allowed(page.url(), exactPath) || !matchesFramePath(frame.url(), exactPath)) throw problem('browser-login-or-redirect');
   const banner = frame.getByRole('banner');
   await soleVisible(banner.getByRole('button', { name: workspaceLabel, exact: true }), 'browser-workspace-unverified', timeout);
   const expected = `${ORIGIN}${overview}`;
@@ -84,7 +87,8 @@ const isRecommendedLabel = card => card.evaluate(node => {
 
 /** Fresh scratch page in the managed signed-in browser. Never reuses, navigates,
  * or closes an existing user tab; never reads cookies, scripts or hidden state. */
-export async function withStitchBrowser(entry, metadata, fn, { connect = connectPortosBrowser, timeout = TIMEOUT } = {}) {
+export const withStitchBrowser = (entry, metadata, fn, { connect = connectPortosBrowser, timeout = TIMEOUT, beforeOpen = async () => {}, serialize = serializeBrowserOperation } = {}) => serialize(async () => {
+  await beforeOpen();
   let browser;
   let page;
   try {
@@ -116,23 +120,28 @@ export async function withStitchBrowser(entry, metadata, fn, { connect = connect
       const card = await soleVisible(cards, 'browser-recommended-unverified', timeout);
       if (!await isRecommendedLabel(card)) throw problem('browser-recommended-unverified');
       const start = await soleVisible(card.locator('[data-slot="solution-row-actions"]').getByRole('button', { name: 'Start', exact: true }), 'browser-start-unavailable', timeout);
-      if (!await start.isEnabled() || !allowed(page.url(), insight.pathname) || !isFrameOrigin(frame.url())) throw problem('browser-start-unavailable');
+      if (!await start.isEnabled() || !allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)) throw problem('browser-start-unavailable');
       if (await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()) throw problem('browser-confirmation-unverified');
       return { start, frame, heading, card };
     };
     await verifiedAction();
-    return await fn({ start: async authorize => {
+    return await fn({ start: async admit => {
       const { start, frame, heading, card } = await verifiedAction();
-      await authorize();
-      // No auto-retry through a changed tab/frame/heading or new confirmation.
-      if (!allowed(page.url(), insight.pathname) || !isFrameOrigin(frame.url())
-        || await heading.count() !== 1 || !await heading.isVisible() || !await isRecommendedLabel(card)
-        || await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()
-        || await start.count() !== 1 || !await start.isVisible() || !await start.isEnabled()) throw problem('browser-start-unavailable');
-      await start.click({ timeout: Math.min(timeout, 2000) });
+      // This is only a capability to reverify and dispatch the already-scoped
+      // control. The caller performs its final local authorization immediately
+      // before click(), holding the same admission lock as configuration saves.
+      return admit({
+        verify: async () => {
+          if (!allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)
+            || await heading.count() !== 1 || !await heading.isVisible() || !await isRecommendedLabel(card)
+            || await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()
+            || await start.count() !== 1 || !await start.isVisible() || !await start.isEnabled()) throw problem('browser-start-unavailable');
+        },
+        click: () => start.click({ timeout: Math.min(timeout, 2000) }),
+      });
     } });
   } finally {
     await page?.close().catch(() => {});
     await browser?.close().catch(() => {});
   }
-}
+}, { label: 'Stitch', status: 'checking recommendation' });

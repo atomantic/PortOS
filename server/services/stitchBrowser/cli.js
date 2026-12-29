@@ -8,8 +8,9 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const validMode = new Set(['CREATE_SUGGESTIONS', 'CREATE_ASSETS', 'SUBMIT_ASSETS']);
 export const isStitchRuntimeReady = async () => (await import('../optionalRuntimes/npmRuntime.js')).isOptionalNpmRuntimeReady('stitch');
 const loadCli = async () => {
-  if (!await isStitchRuntimeReady()) throw problem('cli-runtime-required');
-  return (await (await import('../optionalRuntimes/npmRuntime.js')).loadOptionalNpmRuntime('stitch')).stitchCliPath;
+  const runtime = await (await import('../optionalRuntimes/npmRuntime.js')).loadReadyOptionalNpmRuntime('stitch');
+  if (!runtime?.stitchCliPath) throw problem('cli-runtime-required');
+  return runtime.stitchCliPath;
 };
 const problem = code => Object.assign(new Error(code), { stitchReason: code });
 

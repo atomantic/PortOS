@@ -178,3 +178,15 @@ export async function isOptionalNpmRuntimeReady(type) {
     return false;
   }
 }
+
+/** Read an already-published runtime without entering the installer path, even
+ * if its ready marker or modules disappear during a concurrent update. */
+export async function loadReadyOptionalNpmRuntime(type) {
+  if (!Object.hasOwn(RUNTIMES, type)) return null;
+  try {
+    const { digest, dest } = await locate(type);
+    return await ready(dest, digest) ? require(join(dest, SDK_ENTRY)) : null;
+  } catch {
+    return null;
+  }
+}

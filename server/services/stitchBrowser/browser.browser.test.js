@@ -32,9 +32,10 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     };
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
-      if (!Object.hasOwn(pages, url.pathname)) return route.abort();
-      if (url.origin === site) return route.fulfill({ contentType: 'text/html', body: `<iframe src="${frameOrigin}${url.pathname}" style="width:800px;height:500px"></iframe><iframe src="https://accounts.google.com/hfcr" style="display:none"></iframe>` });
-      if (url.origin === frameOrigin) return route.fulfill({ contentType: 'text/html', body: `${banner}${pages[url.pathname]}` });
+      const outerPath = url.origin === site ? url.pathname : `/loop${url.pathname}`;
+      if (!Object.hasOwn(pages, outerPath)) return route.abort();
+      if (url.origin === site) return route.fulfill({ contentType: 'text/html', body: `<iframe src="${frameOrigin}${url.pathname.slice(5)}" style="width:800px;height:500px"></iframe><iframe src="https://accounts.google.com/hfcr" style="display:none"></iframe>` });
+      if (url.origin === frameOrigin) return route.fulfill({ contentType: 'text/html', body: `${banner}${pages[outerPath]}` });
       return route.abort();
     });
     await context.newPage(); // existing tab: adapter must never close/navigate it
@@ -44,7 +45,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     const connect = await connectFor();
     const prepare = vi.fn(async () => {});
     await withStitchBrowser(entry, metadata, async control => {
-      await control.start(prepare);
+      await control.start(async ({verify, click}) => { await verify(); await prepare(); await click(); });
       const page = context.pages().find(p => p.url() !== 'about:blank');
       const frame = page.frames().find(f => f.url().startsWith(iframe));
       expect(await frame.locator('body').getAttribute('data-started')).toBe('A');
@@ -63,9 +64,22 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
   it('refuses navigation inside the iframe after authorization, before Start', async () => {
     const connect = await connectFor();
     await expect(withStitchBrowser(entry, metadata, async control => {
-      await control.start(async () => {
+      await control.start(async ({verify, click}) => {
         const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
         await frame.goto('about:blank');
+        await verify();
+        await click();
+      });
+    }, { connect, timeout: 2000 })).rejects.toThrow('browser-start-unavailable');
+  });
+  it('refuses a same-origin inner route drift even with the original card still mounted', async () => {
+    const connect = await connectFor();
+    await expect(withStitchBrowser(entry, metadata, async control => {
+      await control.start(async ({ verify, click }) => {
+        const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
+        await frame.evaluate(() => history.replaceState(null, '', '/other-repo/loops/other/insights/other'));
+        await verify();
+        await click();
       });
     }, { connect, timeout: 2000 })).rejects.toThrow('browser-start-unavailable');
   });
