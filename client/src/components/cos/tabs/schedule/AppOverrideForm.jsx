@@ -9,45 +9,48 @@ import { ISSUE_AUTHOR_FILTER_TASK_TYPES } from '../../constants';
 import { agentToggleFields, defaultScheduleLabel } from './appOverrideFields';
 
 const CONTROL_CLASS = 'min-h-10 pointer-coarse:min-h-11 rounded-lg border bg-port-bg px-3 text-sm text-port-text';
+const NAME_CLASS = 'flex items-center self-start text-sm text-port-text-muted @md/app-options:min-h-10';
 const borderClass = (changed) => (changed ? 'border-port-accent' : 'border-port-border');
 const splitLabels = (text) => text.split(',').map((label) => label.trim()).filter(Boolean);
 
 // One setting: its full name on the left, its control on the right. A narrow list puts the name above.
 function SettingRow({ label, htmlFor, children }) {
-  const Name = htmlFor ? 'label' : 'span';
   return (
     <div className="grid gap-1 @md/app-options:grid-cols-[10rem_minmax(0,1fr)] @md/app-options:gap-3">
-      <Name htmlFor={htmlFor} className="flex items-center self-start text-sm text-port-text-muted @md/app-options:min-h-10">{label}</Name>
+      {htmlFor ? <label htmlFor={htmlFor} className={NAME_CLASS}>{label}</label> : <span className={NAME_CLASS}>{label}</span>}
       <div className="flex min-w-0 flex-wrap items-center gap-2 @md/app-options:min-h-10">{children}</div>
     </div>
   );
 }
 
-function SettingSelect({ id, value, defaultLabel, options, onChange }) {
+// A setting picked from a list. `children` are the controls that one of its choices opens.
+function SelectSetting({ label, value, defaultLabel, options, onChange, children }) {
+  const id = useId();
   return (
-    <select id={id} value={value} onChange={(event) => onChange(event.target.value)} className={`w-full ${CONTROL_CLASS} ${borderClass(value !== '')}`}>
-      <option value="">Default ({defaultLabel})</option>
-      {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-    </select>
+    <SettingRow label={label} htmlFor={id}>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)} className={`w-full ${CONTROL_CLASS} ${borderClass(value !== '')}`}>
+        <option value="">Default ({defaultLabel})</option>
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      {children}
+    </SettingRow>
   );
 }
 
 const SCHEDULE_CHOICES = [{ value: 'on-demand', label: 'On demand' }, { value: 'cron', label: 'Own schedule' }];
 
 function ScheduleField({ config, interval, onSave }) {
-  const id = useId();
   const [editing, setEditing] = useState(false);
   const hasCron = isCronExpression(interval);
   const saveInterval = (next) => { setEditing(false); onSave(next); };
   return (
-    <SettingRow label="Schedule" htmlFor={id}>
-      <SettingSelect
-        id={id}
-        value={editing || hasCron ? 'cron' : interval || ''}
-        defaultLabel={defaultScheduleLabel(config)}
-        options={SCHEDULE_CHOICES}
-        onChange={(next) => (next === 'cron' ? setEditing(true) : saveInterval(next || null))}
-      />
+    <SelectSetting
+      label="Schedule"
+      value={editing || hasCron ? 'cron' : interval || ''}
+      defaultLabel={defaultScheduleLabel(config)}
+      options={SCHEDULE_CHOICES}
+      onChange={(next) => (next === 'cron' ? setEditing(true) : saveInterval(next || null))}
+    >
       {editing ? (
         <CronInput value={hasCron ? interval : DEFAULT_CRON} onSave={saveInterval} onCancel={() => setEditing(false)} />
       ) : hasCron && (
@@ -57,7 +60,7 @@ function ScheduleField({ config, interval, onSave }) {
           <Pencil size={14} aria-hidden="true" className="text-port-text-muted" />
         </button>
       )}
-    </SettingRow>
+    </SelectSetting>
   );
 }
 
@@ -66,7 +69,6 @@ const LABEL_CHOICES = [{ value: 'none', label: 'No labels' }, { value: 'custom',
 // `own` is undefined while the app follows the global list. An empty list is a choice of
 // its own: this app claims issues with any label.
 function SkippedLabelsField({ own, globalList, onSave }) {
-  const id = useId();
   const [listing, setListing] = useState(false);
   const draft = useFieldDraft((own || []).join(', '), (next) => {
     const labels = splitLabels(next);
@@ -82,8 +84,7 @@ function SkippedLabelsField({ own, globalList, onSave }) {
     else if (next === '' && own) onSave('');
   };
   return (
-    <SettingRow label="Labels to skip" htmlFor={id}>
-      <SettingSelect id={id} value={choice} defaultLabel={globalList?.join(', ') || 'none'} options={LABEL_CHOICES} onChange={choose} />
+    <SelectSetting label="Labels to skip" value={choice} defaultLabel={globalList?.join(', ') || 'none'} options={LABEL_CHOICES} onChange={choose}>
       {choice === 'custom' && (
         <input
           type="text"
@@ -96,13 +97,12 @@ function SkippedLabelsField({ own, globalList, onSave }) {
         />
       )}
       <p className="text-xs text-port-text-muted">Issues labeled in-progress are always skipped.</p>
-    </SettingRow>
+    </SelectSetting>
   );
 }
 
 /** Every setting one app can change for a scheduled task. Mounted only while the app's row is open. */
 export default function AppOverrideForm({ app, taskType, config, override, options, selectFields, managedNote, inheritedProviderText, providers, providersLoaded, onPatch, onMetadata, onToggle }) {
-  const id = useId();
   return (
     <div className="space-y-3">
       <ScheduleField config={config} interval={override?.interval || null} onSave={(interval) => onPatch({ interval })} />
@@ -121,16 +121,15 @@ export default function AppOverrideForm({ app, taskType, config, override, optio
         </div>
       </SettingRow>
       {selectFields.map(({ field, label, value, defaultLabel, options: choices }) => (
-        <SettingRow key={field} label={label} htmlFor={`${id}-${field}`}>
-          <SettingSelect
-            id={`${id}-${field}`}
-            value={value}
-            defaultLabel={defaultLabel}
-            options={choices}
-            // The server drops a count that arrives as text, so send the option's own value.
-            onChange={(next) => onMetadata(field, choices.find((choice) => String(choice.value) === next)?.value ?? '')}
-          />
-        </SettingRow>
+        <SelectSetting
+          key={field}
+          label={label}
+          value={value}
+          defaultLabel={defaultLabel}
+          options={choices}
+          // The server drops a count that arrives as text, so send the option's own value.
+          onChange={(next) => onMetadata(field, choices.find((choice) => String(choice.value) === next)?.value ?? '')}
+        />
       ))}
       {ISSUE_AUTHOR_FILTER_TASK_TYPES.has(taskType) && (
         <SkippedLabelsField
