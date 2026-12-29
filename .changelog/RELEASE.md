@@ -10,7 +10,7 @@ Released: 2026-12-29
 ## Highlights
 
 - **Frame a film for its destination.** Set the output frame per film version, reframe individual shots, and carry the crop through rehearsal, rendering and editable exports.
-- **Review footage while you edit.** Film's Ingredients dock brings clips and frames alongside the cut editor, with aspect filters, a maximized view and a restored layout when you return.
+- **Review footage while you edit.** Film's Ingredients dock brings clips and frames alongside the cut editor, with aspect filters, a maximized view and a cutting room floor for rejected picks.
 
 ## Added
 
@@ -41,7 +41,8 @@ Released: 2026-12-29
 - Music Video supports correcting saved post links and catches misplaced YouTube URLs.
 - Deleting Learn and Memory content clears saved history copies, while genome erasure also clears affected synced snapshots and narrative.
 - Mail previews and draft headers are handled more safely, and eligible external calendar or digest text is withheld from Ask providers with tools.
-- Accepted image jobs can resume, unavailable media tools produce clearer errors and deleting an orphaned catalog record is distinguished from attempting to delete a consolidated one.
+- Accepted image jobs can resume, and media tools report when a required dependency is missing.
+- Creative Catalog explains why a consolidated record cannot be deleted.
 
 ## Removed
 
