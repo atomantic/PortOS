@@ -67,7 +67,8 @@ export default function AppProviderPin({
       label={label}
       emptyProviderOption={inheritLabel}
       emptyModelOption="Default model"
-      alwaysShowModel
+      // A model belongs to a provider, so an app that pins none has no model to choose.
+      alwaysShowModel={Boolean(selectedProviderId)}
       disabled={disabled}
       loading={loading}
       compact={compact}

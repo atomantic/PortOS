@@ -1,0 +1,154 @@
+import { useId, useState } from 'react';
+import CronInput from '../../../CronInput';
+import ToggleSwitch from '../../../ToggleSwitch';
+import { Pencil } from '../../../icons';
+import useFieldDraft from '../../../../hooks/useFieldDraft';
+import { DEFAULT_CRON, describeCron, isCronExpression } from '../../../../lib/cronHelpers';
+import AppProviderPin from '../../AppProviderPin';
+import { ISSUE_AUTHOR_FILTER_TASK_TYPES } from '../../constants';
+import { agentToggleFields, defaultScheduleLabel } from './appOverrideFields';
+
+const CONTROL_CLASS = 'min-h-10 pointer-coarse:min-h-11 rounded-lg border bg-port-bg px-3 text-sm text-port-text';
+const borderClass = (changed) => (changed ? 'border-port-accent' : 'border-port-border');
+const splitLabels = (text) => text.split(',').map((label) => label.trim()).filter(Boolean);
+
+// One setting: its full name on the left, its control on the right. A narrow list puts the name above.
+function SettingRow({ label, htmlFor, children }) {
+  const Name = htmlFor ? 'label' : 'span';
+  return (
+    <div className="grid gap-1 @md/app-options:grid-cols-[10rem_minmax(0,1fr)] @md/app-options:gap-3">
+      <Name htmlFor={htmlFor} className="flex items-center self-start text-sm text-port-text-muted @md/app-options:min-h-10">{label}</Name>
+      <div className="flex min-w-0 flex-wrap items-center gap-2 @md/app-options:min-h-10">{children}</div>
+    </div>
+  );
+}
+
+function SettingSelect({ id, value, defaultLabel, options, onChange }) {
+  return (
+    <select id={id} value={value} onChange={(event) => onChange(event.target.value)} className={`w-full ${CONTROL_CLASS} ${borderClass(value !== '')}`}>
+      <option value="">Default ({defaultLabel})</option>
+      {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </select>
+  );
+}
+
+const SCHEDULE_CHOICES = [{ value: 'on-demand', label: 'On demand' }, { value: 'cron', label: 'Own schedule' }];
+
+function ScheduleField({ config, interval, onSave }) {
+  const id = useId();
+  const [editing, setEditing] = useState(false);
+  const hasCron = isCronExpression(interval);
+  const saveInterval = (next) => { setEditing(false); onSave(next); };
+  return (
+    <SettingRow label="Schedule" htmlFor={id}>
+      <SettingSelect
+        id={id}
+        value={editing || hasCron ? 'cron' : interval || ''}
+        defaultLabel={defaultScheduleLabel(config)}
+        options={SCHEDULE_CHOICES}
+        onChange={(next) => (next === 'cron' ? setEditing(true) : saveInterval(next || null))}
+      />
+      {editing ? (
+        <CronInput value={hasCron ? interval : DEFAULT_CRON} onSave={saveInterval} onCancel={() => setEditing(false)} />
+      ) : hasCron && (
+        <button type="button" onClick={() => setEditing(true)} title={`Change schedule (${interval})`}
+          className={`inline-flex items-center gap-2 hover:border-port-accent ${CONTROL_CLASS} border-port-border`}>
+          {describeCron(interval)}
+          <Pencil size={14} aria-hidden="true" className="text-port-text-muted" />
+        </button>
+      )}
+    </SettingRow>
+  );
+}
+
+const LABEL_CHOICES = [{ value: 'none', label: 'No labels' }, { value: 'custom', label: 'Own list' }];
+
+// `own` is undefined while the app follows the global list. An empty list is a choice of
+// its own: this app claims issues with any label.
+function SkippedLabelsField({ own, globalList, onSave }) {
+  const id = useId();
+  const [listing, setListing] = useState(false);
+  const draft = useFieldDraft((own || []).join(', '), (next) => {
+    const labels = splitLabels(next);
+    if (labels.length === 0) setListing(false);
+    onSave(labels.length ? labels : '');
+  });
+  const choice = listing || own?.length ? 'custom' : own ? 'none' : '';
+  const choose = (next) => {
+    draft.reset();
+    setListing(next === 'custom');
+    // The list itself is saved when the field is left, so opening it changes nothing yet.
+    if (next === 'none') onSave([]);
+    else if (next === '' && own) onSave('');
+  };
+  return (
+    <SettingRow label="Labels to skip" htmlFor={id}>
+      <SettingSelect id={id} value={choice} defaultLabel={globalList?.join(', ') || 'none'} options={LABEL_CHOICES} onChange={choose} />
+      {choice === 'custom' && (
+        <input
+          type="text"
+          aria-label="Own list of labels to skip"
+          value={draft.value}
+          onChange={draft.onChange}
+          onBlur={draft.onBlur}
+          placeholder="good first issue, help wanted"
+          className={`w-full ${CONTROL_CLASS} ${borderClass(own?.length)}`}
+        />
+      )}
+      <p className="text-xs text-port-text-muted">Issues labeled in-progress are always skipped.</p>
+    </SettingRow>
+  );
+}
+
+/** Every setting one app can change for a scheduled task. Mounted only while the app's row is open. */
+export default function AppOverrideForm({ app, taskType, config, override, options, selectFields, managedNote, inheritedProviderText, providers, providersLoaded, onPatch, onMetadata, onToggle }) {
+  const id = useId();
+  return (
+    <div className="space-y-3">
+      <ScheduleField config={config} interval={override?.interval || null} onSave={(interval) => onPatch({ interval })} />
+      <SettingRow label="AI provider">
+        <div className="w-full">
+          <AppProviderPin
+            providers={providers}
+            loading={!providersLoaded}
+            providerId={override?.providerId}
+            model={override?.model}
+            onChange={onPatch}
+            label={`Provider for ${app.name}`}
+            inheritLabel={`Default (${inheritedProviderText})`}
+            compact
+          />
+        </div>
+      </SettingRow>
+      {selectFields.map(({ field, label, value, defaultLabel, options: choices }) => (
+        <SettingRow key={field} label={label} htmlFor={`${id}-${field}`}>
+          <SettingSelect
+            id={`${id}-${field}`}
+            value={value}
+            defaultLabel={defaultLabel}
+            options={choices}
+            // The server drops a count that arrives as text, so send the option's own value.
+            onChange={(next) => onMetadata(field, choices.find((choice) => String(choice.value) === next)?.value ?? '')}
+          />
+        </SettingRow>
+      ))}
+      {ISSUE_AUTHOR_FILTER_TASK_TYPES.has(taskType) && (
+        <SkippedLabelsField
+          own={override?.taskMetadata?.issueExcludeLabels}
+          globalList={config.taskMetadata?.issueExcludeLabels}
+          onSave={(value) => onMetadata('issueExcludeLabels', value)}
+        />
+      )}
+      {agentToggleFields(config, options).map(({ field, label, description }) => {
+        const { on, own, state } = options[field];
+        return (
+          <SettingRow key={field} label={<span title={description}>{label}</span>}>
+            <ToggleSwitch enabled={on} onChange={() => onToggle(field)} size="sm" ariaLabel={`${label}: ${state}`} />
+            <span className={`text-xs ${own ? 'text-port-accent-text' : 'text-port-text-muted'}`}>{own ? 'Changed for this app' : 'Default'}</span>
+          </SettingRow>
+        );
+      })}
+      {managedNote && <p className="text-xs text-port-text-muted">{managedNote}</p>}
+    </div>
+  );
+}
