@@ -106,6 +106,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       if (!prior && current.entries.some(entry => savedBinding(entry, config, identity))) {
         // Existing exact verified path can be reused across sibling loops,
         // but verify the selected current CLI loop before the first local save.
+        if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
         try {
           const { workspaces } = await discover(identity);
           verifiedSavedAliasLoop = workspaces.some(workspace => workspace.workspaceId === config.workspaceId && sameRepo(workspace, identity)
