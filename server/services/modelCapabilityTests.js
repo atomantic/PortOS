@@ -46,6 +46,8 @@ import { pathWithin } from '../../lib/pathWithin.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { PATHS, ensureDir, sha256File } from '../lib/fileUtils.js';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
+import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
 import { claimHeavyLocalJob } from '../lib/heavyJobClaim.js';
 import { formatAgentEvent } from '../lib/opencodeStream.js';
 import {
@@ -368,6 +370,7 @@ async function runSandboxRepair({ backend, modelId, signal, emit, runId, provide
     // reporting a success it did not achieve.
     const verify = await bufferedSpawn(SANDBOX_VERIFY_COMMAND[0], SANDBOX_VERIFY_COMMAND.slice(1), {
       cwd: sandbox,
+      env: withSpawnCwdEnv(withoutServerSecretsEnv(), sandbox),
       timeoutMs: VERIFY_TIMEOUT_MS,
     });
 

@@ -1,7 +1,5 @@
 /**
- * Drop-in `child_process` replacement with scrubbed ambient env and default `windowsHide: true`
- * (`CREATE_NO_WINDOW`), so a console-less PM2 fork never makes Windows allocate a visible console for
- * a child.
+ * Drop-in `child_process` replacement that filters ambient secrets and hides child consoles on Windows.
  *
  * Explicit child environments and `windowsHide: false` are preserved.
  *

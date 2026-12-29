@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { CREDENTIALS } from '../../lib/credentialRegistry.js';
 import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
+import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { rmGuarded } from '../../lib/fileUtils.js';
 import { normalizeResetAt } from '../../lib/quota/quotaReset.js';
 import { normalizePersistentMindWakeSignals } from '../../lib/persistent/persistentMindWakeSignals.js';
@@ -54,7 +56,9 @@ export async function previewGrokVideoRule() {
   let cwd;
   try {
     cwd = await mkdtemp(join(tmpdir(), 'portos-mind-grok-usage-'));
-    const result = await bufferedSpawn(launch.command, launch.args, { cwd, timeoutMs: 15_000, shell: false });
+    const result = await bufferedSpawn(launch.command, launch.args, {
+      cwd, env: withSpawnCwdEnv(withoutServerSecretsEnv(), cwd), timeoutMs: 15_000, shell: false,
+    });
     if (!result.success) return unknown('The Grok media CLI could not read its subscription allowance.');
     return evaluateGrokVideoRule(JSON.parse(result.stdout), grokVideoRule);
   } catch {
