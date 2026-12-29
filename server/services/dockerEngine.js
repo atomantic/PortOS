@@ -12,6 +12,7 @@
  * autofixer package can import it.
  */
 
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { existsSync } from 'node:fs';
 import { bufferedSpawn, spawnFailureDetail } from '../lib/bufferedSpawn.js';
 import { whichFirst } from '../lib/processEnv.js';
@@ -51,7 +52,7 @@ export function clipDiagnostic(text) {
  * resolver verified. Tests pass a fake with the same methods.
  */
 function createDockerCli(bin, { globalArgs = [], stream = null } = {}) {
-  const env = { ...process.env };
+  const env = withoutServerSecretsEnv();
   // The explicit endpoint below must win over anything the server inherited.
   if (globalArgs.length) { delete env.DOCKER_HOST; delete env.DOCKER_CONTEXT; }
   return {

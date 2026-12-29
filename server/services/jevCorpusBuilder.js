@@ -40,6 +40,7 @@
  * the operator's own repository.
  */
 
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { execFile } from '../lib/childProcess.js';
@@ -85,7 +86,7 @@ const failure = (code) => ({ ok: false, code });
 async function ghJson(args, { cwd, env, signal }) {
   const result = await execFileAsync('gh', args, {
     cwd,
-    env: env || process.env,
+    env: env ?? withoutServerSecretsEnv(),
     timeout: FORGE_TIMEOUT_MS,
     signal,
     maxBuffer: 32 * 1024 * 1024,

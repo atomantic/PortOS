@@ -3,6 +3,7 @@
  * that settles even if the child ignores signals.
  */
 
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { spawn } from './childProcess.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,7 +49,7 @@ function probe(cmd, args, { timeoutMs, env, cwd, maxBuffer = DEFAULT_MAX_BUFFER 
     // Fail closed like any probe failure: callers treat this as a promise that never rejects.
     return Promise.resolve(null);
   }
-  const probeEnv = { ...(env || process.env), TMPDIR: scratchDir, TMP: scratchDir, TEMP: scratchDir };
+  const probeEnv = { ...(env ?? withoutServerSecretsEnv()), TMPDIR: scratchDir, TMP: scratchDir, TEMP: scratchDir };
   const cleanup = () => {
     try {
       rmSync(scratchDir, { recursive: true, force: true });

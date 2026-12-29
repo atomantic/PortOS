@@ -13,6 +13,7 @@
  * package can import it. Settings and the feature flag are the caller's input.
  */
 
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { spawn } from '../lib/childProcess.js';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, chmod, writeFile } from 'node:fs/promises';
@@ -130,7 +131,7 @@ function runDocker(cli, args, { timeoutMs = 0, signal, onLine, onTerminate, maxB
     let truncated = false;
     let terminated = null;
     let settled = false;
-    const child = spawnImpl(cli.bin, [...(cli.globalArgs ?? []), ...args], { env: cli.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawnImpl(cli.bin, [...(cli.globalArgs ?? []), ...args], { env: cli.env ?? withoutServerSecretsEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     const finish = (exitCode, error = null) => {
       if (settled) return;
       settled = true;

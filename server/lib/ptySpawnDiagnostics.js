@@ -4,6 +4,7 @@
  * node-pty reports every POSIX launch failure as `posix_spawn failed: No such file or directory` without saying WHICH file was missing; three faults collapse into it: (1) the executable is gone (ruled out upstream: the CoS runner resolves it on the child PATH and runs a `--version` probe before opening a PTY); (2) the `cwd` no longer exists (a worktree reaped from under a spawn); (3) **node-pty's own runtime is broken**: on macOS/Linux `pty.fork()` execs a sibling `spawn-helper` read from disk on EVERY spawn, so an emptied `server/node_modules` breaks all future spawns while the loaded binding keeps the runner healthy-looking. (3) cost a day: `npm ci` inside a CoS worktree whose `server/node_modules` symlinks at the primary empties the SYMLINK TARGET (see the "Never run `npm ci` …" rule in root `AGENTS.md`), so every later spawn fails identically; as a generic `spawn-rejected` it looked transient, so every task type burned MAX_TASK_RETRIES, blocked, and filed a meta-investigation that failed the same way. The probe separates (3): re-launch a known-good command in a known-good directory; if THAT fails, the PTY layer itself is unusable.
  */
 
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { existsSync } from 'node:fs';
 import { withSpawnCwdEnv } from './spawnCwd.js';
 
@@ -36,7 +37,7 @@ export function probePtyRuntime(pty, probeCwd) {
       rows: 24,
       cwd: probeCwd,
       // The child is a bare `echo` that never reads PWD, but the tree-wide guard in server/test/guards/runtime/spawnCwd.test.js refuses special-casing (it stops being true if the probe command changes); pin it like every other cwd-passing spawn (#3193).
-      env: withSpawnCwdEnv(process.env, probeCwd),
+      env: withSpawnCwdEnv(withoutServerSecretsEnv(), probeCwd),
     });
     try {
       probe.kill();

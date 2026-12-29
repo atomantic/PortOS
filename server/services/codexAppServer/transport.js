@@ -14,7 +14,7 @@ import { spawn } from '../../lib/childProcess.js';
 import { killProcessTree, prepareWindowsSafeSpawn } from '../../lib/bufferedSpawn.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createLineReader } from '../../lib/streamLines.js';
-import { findCommandOnPath } from '../../lib/processEnv.js';
+import { cliProbeEnv, findCommandOnPath } from '../../lib/processEnv.js';
 import {
   CODEX_APP_SERVER_ARGS,
   CODEX_APP_SERVER_COMMAND,
@@ -62,7 +62,7 @@ export const codexError = (code, message, options = {}) => new ServerError(messa
  * A synchronous PATH walk, not a spawn — this is the gate that keeps a
  * runtime-missing host from launching a child that can only fail with ENOENT.
  */
-export const resolveCodexBinary = () => findCommandOnPath(CODEX_APP_SERVER_COMMAND);
+export const resolveCodexBinary = (env) => findCommandOnPath(CODEX_APP_SERVER_COMMAND, { env });
 
 /**
  * Fail every in-flight request and drop the connection.
@@ -197,7 +197,8 @@ export const sendNotification = (target, method, params = {}) =>
  * lifecycle, where an unhandled rejection from a process event kills the node.
  */
 const openConnection = async () => {
-  const binary = resolveCodexBinary();
+  const env = cliProbeEnv({ command: CODEX_APP_SERVER_COMMAND });
+  const binary = resolveCodexBinary(env);
   if (!binary) {
     throw codexError(
       CODEX_ERROR_CODES.runtimeMissing,
@@ -211,13 +212,13 @@ const openConnection = async () => {
   // ChatGPT sign-in failed there (#5838). The canonical wrap (see
   // `prepareWindowsSafeSpawn` for why, and #1865) is a no-op off Windows and
   // for a native `codex.exe`; this spawner was the last site bypassing it.
-  const { command, args } = prepareWindowsSafeSpawn(binary, [...CODEX_APP_SERVER_ARGS]);
+  const { command, args } = prepareWindowsSafeSpawn(binary, [...CODEX_APP_SERVER_ARGS], undefined, env);
 
   let child = null;
   try {
-    // Fixed argv, inherited env, no shell — nothing from a request or a stored
+    // Fixed argv, Codex auth env, no shell — nothing from a request or a stored
     // provider record reaches this command line.
-    child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    child = spawn(command, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
   } catch (err) {
     throw codexError(CODEX_ERROR_CODES.startFailed, `Codex app-server failed to start: ${err.message}`);
   }

@@ -1,4 +1,5 @@
 // DCP readiness checks: locates the DCP tools and inspects a project's source for problems before a build.
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { access, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { constants, createReadStream } from 'node:fs';
@@ -65,7 +66,7 @@ export async function inspectDcpReadiness(projectId, { signal } = {}) {
   try {
     const compatible = async (path, flags) => {
       if (!path) return false;
-      const env = { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp };
+      const env = { ...withoutServerSecretsEnv(), TMPDIR: temp, TMP: temp, TEMP: temp };
       const result = await exec(path, ['--help'], safeChildProcessOptions({ env, signal, timeout: 10000, maxBuffer: 1024 * 1024 })).catch(error => ({ stdout: error.stdout || '', stderr: error.stderr || '' }));
       const text = `${result?.stdout || ''} ${result?.stderr || ''}`;
       return flags.every(flag => text.includes(flag));
@@ -76,7 +77,7 @@ export async function inspectDcpReadiness(projectId, { signal } = {}) {
       compatible(verifier, ['--quiet', 'report']),
     ]);
     if (createOk && encoderOk) {
-      const env = { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp };
+      const env = { ...withoutServerSecretsEnv(), TMPDIR: temp, TMP: temp, TEMP: temp };
       const version = async path => {
         const result = await exec(path, ['--version'], safeChildProcessOptions({ env, signal, timeout: 10000 })).catch(() => null);
         return /dcpomatic version (2\.18\.51)(?:\s|$)/.exec(result?.stdout || '')?.[1] || null;

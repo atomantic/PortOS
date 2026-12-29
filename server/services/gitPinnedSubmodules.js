@@ -1,3 +1,4 @@
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { join } from 'node:path';
 import { execGitSafe } from '../lib/execGit.js';
 
@@ -10,7 +11,7 @@ import { execGitSafe } from '../lib/execGit.js';
 export async function inspectPinnedSubmoduleDrift(repoPath) {
   const status = await execGitSafe([
     'status', '--porcelain=v2', '-z', '--ignore-submodules=none', '--untracked-files=all',
-  ], repoPath, { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
+  ], repoPath, { env: { ...withoutServerSecretsEnv(), GIT_OPTIONAL_LOCKS: '0' } });
   if (status.exitCode !== 0) return { repairablePaths: [], onlyRepairable: false };
 
   const records = status.stdout.split('\0').filter(Boolean);

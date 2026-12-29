@@ -1,3 +1,4 @@
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { Router } from '../lib/http/index.js';
 import { writeFile, readdir, stat, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -456,7 +457,7 @@ module.exports = {
       cwd: repoPath,
       timeoutMs: 30_000,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      env: { ...withoutServerSecretsEnv(), GIT_TERMINAL_PROMPT: '0' },
     });
     if (result.code !== 0) {
       throw new Error(`git ${args[0]} failed: ${result.stderr.trim() || result.stdout.trim() || `exited with code ${result.code}`}`);
@@ -537,7 +538,7 @@ Thumbs.db
       cwd: repoPath,
       timeoutMs: 60_000,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' },
+      env: { ...withoutServerSecretsEnv(), GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' },
     });
 
     if (result.code !== 0) {

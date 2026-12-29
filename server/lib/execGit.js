@@ -12,6 +12,7 @@
  * `{ exitCode: 1, stdout: '', stderr }`.
  */
 
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { startGit, windowsGitFailureMetadata } from './windowsGitProcess.js';
 import { currentGitMutationLifetime } from './gitMutationLifetime.js';
 import { trackDetachedGroup } from './detachedProcessGroups.js';
@@ -63,8 +64,8 @@ async function stopGroup(child) {
  * @param {boolean} [options.processGroup] - Run Git in its own POSIX process group, so that stopping it also
  *   stops the repository's hooks. Windows contains every Git command's descendants without it.
  * @param {boolean} [options.ignoreExitCode] - Resolve instead of reject on non-zero exit
- * @param {object} [options.env] - Explicit child environment; omitted inherits
- *   process.env. Either way LANGUAGE is pinned so git reports in English.
+ * @param {object} [options.env] - Explicit child environment; omitted inherits the server environment
+ *   with secrets removed. Either way LANGUAGE is pinned so git reports in English.
  * @param {AbortSignal} [options.signal] - Optional cancellation signal; cancels the owned Git process before settling
  * @returns {Promise<{stdout: string|Buffer, stderr: string|Buffer, exitCode: number|null, signal?: string, terminated?: boolean}>}
  */
@@ -109,7 +110,7 @@ export function execGit(args, cwd, options = {}) {
       // and git translates it under a non-English locale: a pre-existing branch
       // then reads as an orphan that worktree cleanup force-deletes. LANGUAGE
       // outranks LC_ALL/LC_MESSAGES/LANG for messages and leaves LC_CTYPE alone.
-      env: { ...(options.env ?? process.env), LANGUAGE: 'en' },
+      env: { ...(options.env ?? withoutServerSecretsEnv()), LANGUAGE: 'en' },
     }, child => {
       wired = true;
       trackDetachedGroup(child, ownsGroup);

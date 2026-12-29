@@ -1,3 +1,4 @@
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -28,7 +29,7 @@ export async function getStatus(dir, { paths = [], expandUntracked = false } = {
   const result = await execGit(
     ['status', '--porcelain', '-z', ...(expandUntracked ? ['--untracked-files=all'] : []), ...(paths.length ? ['--', ...paths] : [])],
     dir,
-    { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } },
+    { env: { ...withoutServerSecretsEnv(), GIT_OPTIONAL_LOCKS: '0' } },
   );
 
   // -z: without it git quotes a path holding a space or special character and
@@ -68,7 +69,7 @@ export async function getStatus(dir, { paths = [], expandUntracked = false } = {
  */
 export async function getStatusPorcelain(dir) {
   return (await execGit(['status', '--porcelain'], dir,
-    { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } })).stdout;
+    { env: { ...withoutServerSecretsEnv(), GIT_OPTIONAL_LOCKS: '0' } })).stdout;
 }
 
 /**
@@ -180,7 +181,7 @@ async function commitAdmitted(dir, message, { paths = [] } = {}) {
   let result;
   try {
     result = await execGitMutation(['commit', '-m', message, ...pathspecs], dir, 'GIT_COMMIT_FAILED', {
-      env: { ...process.env, GIT_REFLOG_ACTION: action }
+      env: { ...withoutServerSecretsEnv(), GIT_REFLOG_ACTION: action }
     });
   } catch (error) {
     if (error.code !== 'GIT_COMMIT_FAILED' && error.exitCode !== null) throw error;

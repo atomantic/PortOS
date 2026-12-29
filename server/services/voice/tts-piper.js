@@ -1,5 +1,6 @@
 // Piper TTS backend — spawn-per-request CLI: text on stdin, WAV on stdout.
 
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { spawn } from '../../lib/childProcess.js';
 import { randomUUID } from 'node:crypto';
 import { access, readFile, unlink } from 'node:fs/promises';
@@ -61,7 +62,7 @@ export const synthesizePiper = async (text, cfg, signal) => {
     // on other libraries (MKL, Metal plugins, locally-built deps) don't have
     // their paths clobbered. Piper's dylibs win first-match without erasing
     // the caller's environment.
-    const env = { ...process.env };
+    const env = withoutServerSecretsEnv();
     if (hasPiperLib) {
       env.DYLD_LIBRARY_PATH = process.env.DYLD_LIBRARY_PATH
         ? `${piperLib}${delimiter}${process.env.DYLD_LIBRARY_PATH}`

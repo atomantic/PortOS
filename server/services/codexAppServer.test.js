@@ -119,10 +119,15 @@ beforeEach(() => {
   findCommandOnPath.mockReturnValue('/usr/local/bin/codex');
 });
 
-afterEach(() => { __resetCodexAppServer(); });
+afterEach(() => {
+  __resetCodexAppServer();
+  vi.unstubAllEnvs();
+});
 
 describe('spawning the app-server', () => {
   it('spawns the fixed `codex app-server` argv and completes the handshake before any account read', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'example-codex-key');
+    vi.stubEnv('PGPASSWORD', 'example-db-password');
     const promise = getCodexAccountReadiness();
     await scripted(child, promise, [['initialize', {}], ['account/read', READY_ACCOUNT], ['account/rateLimits/read', { rateLimits: {} }]]);
     const readiness = await promise;
@@ -130,6 +135,8 @@ describe('spawning the app-server', () => {
     expect(spawn).toHaveBeenCalledTimes(1);
     expect(spawn.mock.calls[0][0]).toBe('/usr/local/bin/codex');
     expect(spawn.mock.calls[0][1]).toEqual(['app-server']);
+    expect(spawn.mock.calls[0][2].env.OPENAI_API_KEY).toBe('example-codex-key');
+    expect(spawn.mock.calls[0][2].env.PGPASSWORD).toBeUndefined();
     // The `initialized` notification must follow the handshake and precede the read.
     expect(child.written.map((f) => f.method))
       .toEqual(['initialize', 'initialized', 'account/read', 'account/rateLimits/read']);
@@ -163,7 +170,9 @@ describe('spawning the app-server', () => {
     await scripted(child, promise, [['initialize', {}], ['account/read', { account: null }]]);
     await promise;
 
-    expect(prepareWindowsSafeSpawn).toHaveBeenCalledWith('C:\\npm\\codex.cmd', ['app-server']);
+    expect(prepareWindowsSafeSpawn).toHaveBeenCalledWith(
+      'C:\\npm\\codex.cmd', ['app-server'], undefined, spawn.mock.calls[0][2].env,
+    );
     // spawn() received the wrapped pair, NOT the raw shim path.
     expect(spawn.mock.calls[0][0]).toBe('cmd.exe');
     expect(spawn.mock.calls[0][1]).toEqual(['/c', 'C:\\npm\\codex.cmd', 'app-server']);

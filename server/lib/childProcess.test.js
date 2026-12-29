@@ -41,39 +41,47 @@ beforeEach(() => {
   calls.length = 0;
 });
 
-describe('childProcess windowsHide default', () => {
+const defaultOptions = { windowsHide: true, env: expect.any(Object) };
+
+describe('childProcess defaults', () => {
   it('injects windowsHide into every spawn family helper', () => {
     spawn('example-program', ['status']);
-    expect(lastOptions()).toEqual({ windowsHide: true });
+    expect(lastOptions()).toEqual(defaultOptions);
 
     spawnSync('example-program', ['status']);
-    expect(lastOptions()).toEqual({ windowsHide: true });
+    expect(lastOptions()).toEqual(defaultOptions);
 
     fork('./worker.js', ['--flag']);
-    expect(lastOptions()).toEqual({ windowsHide: true });
+    expect(lastOptions()).toEqual(defaultOptions);
 
     execSync('example-program status');
-    expect(lastOptions()).toEqual({ windowsHide: true });
+    expect(lastOptions()).toEqual(defaultOptions);
 
     execFileSync('example-program', ['status']);
-    expect(lastOptions()).toEqual({ windowsHide: true });
+    expect(lastOptions()).toEqual(defaultOptions);
 
     exec('example-program status');
-    expect(lastOptions()).toEqual({ windowsHide: true });
+    expect(lastOptions()).toEqual(defaultOptions);
 
     execFile('example-program', ['status']);
-    expect(lastOptions()).toEqual({ windowsHide: true });
+    expect(lastOptions()).toEqual(defaultOptions);
   });
 
   it('preserves caller options alongside the injected flag', () => {
     spawn('example-program', ['status'], { cwd: '/repo', stdio: 'pipe' });
-    expect(lastOptions()).toEqual({ cwd: '/repo', stdio: 'pipe', windowsHide: true });
+    expect(lastOptions()).toEqual({ ...defaultOptions, cwd: '/repo', stdio: 'pipe' });
   });
 
   it('respects an explicit windowsHide: false', () => {
     // The default fills a gap; it must never override a stated intent.
     spawn('example-program', ['status'], { windowsHide: false });
-    expect(lastOptions()).toEqual({ windowsHide: false });
+    expect(lastOptions()).toEqual({ ...defaultOptions, windowsHide: false });
+  });
+
+  it('forwards an explicit environment unchanged', () => {
+    const env = { PORTOS_API_TOKEN: 'example-delegated-token', PGPASSWORD: 'example-db-password' };
+    spawn('example-program', ['status'], { env });
+    expect(lastOptions().env).toBe(env);
   });
 
   it('does not mutate the caller-supplied options object', () => {
@@ -86,7 +94,7 @@ describe('childProcess windowsHide default', () => {
 describe('childProcess overload handling', () => {
   it('treats a non-array second argument as options, like node does', () => {
     spawn('example-program', { cwd: '/repo' });
-    expect(calls.at(-1).args).toEqual(['example-program', { cwd: '/repo', windowsHide: true }]);
+    expect(calls.at(-1).args).toEqual(['example-program', { ...defaultOptions, cwd: '/repo' }]);
   });
 
   it('keeps the args array in its positional slot', () => {
@@ -94,33 +102,33 @@ describe('childProcess overload handling', () => {
     expect(calls.at(-1).args).toEqual([
       'example-program',
       ['status', '--porcelain'],
-      { cwd: '/repo', windowsHide: true },
+      { ...defaultOptions, cwd: '/repo' },
     ]);
   });
 
   it('handles exec(command, callback) without swallowing the callback', () => {
     const cb = () => {};
     exec('example-program status', cb);
-    expect(calls.at(-1).args).toEqual(['example-program status', { windowsHide: true }, cb]);
+    expect(calls.at(-1).args).toEqual(['example-program status', defaultOptions, cb]);
   });
 
   it('handles every execFile overload', () => {
     const cb = () => {};
 
     execFile('example-program', cb);
-    expect(calls.at(-1).args).toEqual(['example-program', { windowsHide: true }, cb]);
+    expect(calls.at(-1).args).toEqual(['example-program', defaultOptions, cb]);
 
     execFile('example-program', ['status'], cb);
-    expect(calls.at(-1).args).toEqual(['example-program', ['status'], { windowsHide: true }, cb]);
+    expect(calls.at(-1).args).toEqual(['example-program', ['status'], defaultOptions, cb]);
 
     execFile('example-program', { cwd: '/repo' });
-    expect(calls.at(-1).args).toEqual(['example-program', { cwd: '/repo', windowsHide: true }]);
+    expect(calls.at(-1).args).toEqual(['example-program', { ...defaultOptions, cwd: '/repo' }]);
 
     execFile('example-program', ['status'], { cwd: '/repo' }, cb);
     expect(calls.at(-1).args).toEqual([
       'example-program',
       ['status'],
-      { cwd: '/repo', windowsHide: true },
+      { ...defaultOptions, cwd: '/repo' },
       cb,
     ]);
   });

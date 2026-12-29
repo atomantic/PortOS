@@ -1,5 +1,6 @@
 /** Run short-lived CLIs with bounded output and timeout escalation. */
 
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { spawn } from './childProcess.js';
 import { killWithEscalation } from './killWithEscalation.js';
 import { withSpawnCwdEnv } from './spawnCwd.js';
@@ -59,7 +60,7 @@ export function runCliBounded(cmd, args, { timeoutMs = DEFAULT_CLI_TIMEOUT_MS, s
       child = spawn(cmd, args, {
         shell: false,
         ...options,
-        env: withSpawnCwdEnv(options.env ?? process.env, options.cwd),
+        env: withSpawnCwdEnv(options.env ?? withoutServerSecretsEnv(), options.cwd),
       });
     } catch (err) {
       resolve({ code: -1, stdout: '', stderr: err.message });
